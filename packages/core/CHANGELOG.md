@@ -1,5 +1,17 @@
 # @bake-native/core
 
+## 0.4.0
+
+### Minor Changes
+
+- 547c7c8: Open the selected iOS simulator in Device Hub on Xcode 27. Include the Android runtime with the CLI so new apps can run on an emulator without a BakeNative checkout or a separate Maven repository.
+  
+  Keep React Fast Refresh from reading native module members when registering exports. Resolve the Android launcher activity before starting a standalone build.
+
+### Patch Changes
+
+- bf25bf3: New native apps use BakeNative icons. React and Octane router starters center their content, show Go About on Home, and hide the tab bar on About and Message. Android stacks now slide and fade by default on push and back. Edge-to-edge pages extend behind pinned bars on Android and iOS.
+
 ## 0.3.0
 
 ### Minor Changes

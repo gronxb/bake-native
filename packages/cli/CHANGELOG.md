@@ -1,5 +1,19 @@
 # bake-native
 
+## 0.4.0
+
+### Minor Changes
+
+- 547c7c8: Open the selected iOS simulator in Device Hub on Xcode 27. Include the Android runtime with the CLI so new apps can run on an emulator without a BakeNative checkout or a separate Maven repository.
+  
+  Keep React Fast Refresh from reading native module members when registering exports. Resolve the Android launcher activity before starting a standalone build.
+
+### Patch Changes
+
+- Updated dependencies [547c7c8]
+- Updated dependencies [bf25bf3]
+  - @bake-native/core@0.4.0
+
 ## 0.3.0
 
 ### Patch Changes
