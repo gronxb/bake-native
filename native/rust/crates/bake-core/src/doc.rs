@@ -7,6 +7,7 @@ mod attributes;
 mod commit;
 mod computed_style;
 mod host_apply;
+mod inline_ifc;
 mod interaction;
 mod layout_dump;
 mod layout_queries;
@@ -320,6 +321,8 @@ pub struct Doc {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
+    /// Opt-in flag for hosts that render `Node::inline_fragments` (multi-run CSS IFC).
+    pub supports_inline_fragments: bool,
     pub live_nodes: u32,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
@@ -360,6 +363,7 @@ impl Doc {
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
+            supports_inline_fragments: false,
             live_nodes: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),

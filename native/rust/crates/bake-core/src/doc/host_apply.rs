@@ -77,12 +77,17 @@ impl Doc {
             };
             (rf, (0.0, 0.0), (0.0, 0.0), rf)
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 {
-            let raw = self.layout.frame((*node).layout_id);
             let is_top_layer = self.overlays.is_open(node);
-            let mut rel = taffy_frame_relative_to_parent(node, raw, is_top_layer);
-            if (*node).line_box {
-                rel = self.line_box_frame(node, rel);
-            }
+            let mut rel = if let Some(ifc) = (*node).ifc_frame {
+                ifc
+            } else {
+                let raw = self.layout.frame((*node).layout_id);
+                let mut r = taffy_frame_relative_to_parent(node, raw, is_top_layer);
+                if (*node).line_box {
+                    r = self.line_box_frame(node, r);
+                }
+                r
+            };
             if !(*node).parent.is_null()
                 && (*(*node).parent).is_root
                 && (*node).computed.position != POSITION_FIXED

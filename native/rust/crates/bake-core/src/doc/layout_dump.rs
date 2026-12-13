@@ -320,9 +320,13 @@ impl Doc {
                     out.push_str("\"normal\"");
                 }
                 if matches!(role, "text" | "styledButton" | "button") && !txt.is_empty() {
-                    let (lw, lh) = n.applied.frame.map_or((f.w, f.h), |lf| (lf.w, lf.h));
-                    if let Some(lines) = doc.text_line_count(n, txt, lw, lh) {
-                        let _ = write!(out, ",\"lines\":{lines}");
+                    if n.inline_line_count > 0 {
+                        let _ = write!(out, ",\"lines\":{}", n.inline_line_count);
+                    } else {
+                        let (lw, lh) = n.applied.frame.map_or((f.w, f.h), |lf| (lf.w, lf.h));
+                        if let Some(lines) = doc.text_line_count(n, txt, lw, lh) {
+                            let _ = write!(out, ",\"lines\":{lines}");
+                        }
                     }
                 }
                 if has_tf {

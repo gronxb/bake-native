@@ -1225,8 +1225,14 @@ fn paint_record(
                                 }
                             },
                         );
+                        let center_y = matches!(
+                            rec.tag,
+                            bake_core::tags::Tag::Button
+                                | bake_core::tags::Tag::Td
+                                | bake_core::tags::Tag::Th
+                        );
                         let total_h = lh * (wrapped.len() as f32);
-                        let y_start = if wrapped.len() <= 1 {
+                        let y_start = if center_y && wrapped.len() <= 1 {
                             ((text_bounds.size.height - total_h) * 0.5).max(px(0.0))
                         } else {
                             px(0.0)
@@ -1688,8 +1694,18 @@ fn paint_record(
                                     && content_h <= f32::from(lh) * 1.65
                                     && sw <= content_w + 8.0));
 
+                        let center_y = matches!(
+                            rec.tag,
+                            bake_core::tags::Tag::Button
+                                | bake_core::tags::Tag::Td
+                                | bake_core::tags::Tag::Th
+                        );
                         if fits_single {
-                            let y_off = (text_bounds.size.height - lh) * 0.5;
+                            let y_off = if center_y {
+                                (text_bounds.size.height - lh) * 0.5
+                            } else {
+                                px(0.0)
+                            };
                             paint_line_str(text, false, text_bounds.origin.y + y_off, window, cx);
                         } else {
                             let text_sys = window.text_system().clone();
@@ -1733,7 +1749,7 @@ fn paint_record(
                                 },
                             );
                             let total_h = lh * (wrapped.len() as f32);
-                            let y_start = if wrapped.len() <= 1 {
+                            let y_start = if center_y && wrapped.len() <= 1 {
                                 ((text_bounds.size.height - total_h) * 0.5).max(px(0.0))
                             } else {
                                 px(0.0)

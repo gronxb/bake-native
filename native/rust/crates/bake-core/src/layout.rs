@@ -1779,6 +1779,19 @@ impl TaffyLayout {
         let _ = self.tree.remove(wrapper);
     }
 
+    pub fn set_height_override(&mut self, id: LayoutNodeId, height: Option<f32>) {
+        if let Ok(mut style) = self.tree.style(id).cloned() {
+            let next = match height {
+                Some(h) => Dimension::length(h),
+                None => Dimension::auto(),
+            };
+            if style.size.height != next {
+                style.size.height = next;
+                let _ = self.tree.set_style(id, style);
+            }
+        }
+    }
+
     pub fn content_insets(&self, id: LayoutNodeId) -> [f32; 4] {
         match self.tree.layout(id) {
             Ok(l) => [

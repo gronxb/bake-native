@@ -69,6 +69,9 @@ impl Doc {
                 external_tabbar: self.external_tabbar,
             });
 
+            // Reset any previous IFC paragraph height overrides before a fresh layout pass.
+            self.reset_ifc_height_overrides(root);
+
             // CSS anchor positioning: lay out, resolve `anchor()` insets against the laid-out
             // anchor boxes, and lay out again with them (an anchor's box never depends on what is
             // anchored to it, so this settles; bounded for anchors chained through each other).
@@ -110,7 +113,13 @@ impl Doc {
                 anchor_passes += 1;
                 let containers_changed = self.resolve_container_queries(w, h);
                 let anchors_changed = self.resolve_anchor_insets(w, h);
-                if anchor_passes > 3 || (!containers_changed && !anchors_changed) {
+                if !containers_changed && !anchors_changed {
+                    let ifc_heights_changed = self.layout_inline_paragraphs();
+                    if !ifc_heights_changed || anchor_passes > 4 {
+                        break;
+                    }
+                } else if anchor_passes > 4 {
+                    let _ = self.layout_inline_paragraphs();
                     break;
                 }
             }

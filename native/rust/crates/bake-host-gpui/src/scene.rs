@@ -1775,7 +1775,43 @@ unsafe fn visit_node(
     } else {
         effective_clip
     };
-    out.push(record);
+    if !n.inline_fragments.is_empty() && matches!(record.content, PaintContent::Text { .. }) {
+        let base_bounds = record.bounds;
+        for frag in &n.inline_fragments {
+            let mut frag_rec = record.clone();
+            frag_rec.bounds = Frame {
+                x: base_bounds.x + frag.x * scale_x,
+                y: base_bounds.y + frag.y * scale_y,
+                w: frag.w * scale_x,
+                h: frag.h * scale_y,
+            };
+            if let PaintContent::Text {
+                ref mut text,
+                ref mut text_align,
+                ref mut max_lines,
+                ref mut ellipsis,
+                ref mut nowrap,
+                ref mut insets,
+                ..
+            } = frag_rec.content
+            {
+                *text = frag.text.clone();
+                *text_align = 0;
+                *max_lines = 0;
+                *ellipsis = false;
+                *nowrap = true;
+                *insets = [
+                    frag.insets[0] * scale_y,
+                    frag.insets[1] * scale_x,
+                    frag.insets[2] * scale_y,
+                    frag.insets[3] * scale_x,
+                ];
+            }
+            out.push(frag_rec);
+        }
+    } else {
+        out.push(record);
+    }
     if absorb_filtered_children {
         return;
     }

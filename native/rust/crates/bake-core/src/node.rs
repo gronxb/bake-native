@@ -56,6 +56,21 @@ pub enum GeneratedKind {
     AnonymousText,
 }
 
+/// One single-line text fragment produced by `inline_ifc` for a text run or inline box
+/// whose content wraps across multiple line boxes inside an `InlineRole::Paragraph`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InlineFragment {
+    pub text: String,
+    /// Fragment visual box relative to the owning node's `ifc_frame` origin (CSS px).
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// `[top, right, bottom, left]` text-line insets relative to `[x, y, w, h]`.
+    pub insets: [f32; 4],
+    pub line_idx: u16,
+}
+
 pub struct Node {
     pub doc: *mut Doc,
     pub kind: Tag,
@@ -101,6 +116,14 @@ pub struct Node {
     /// box, `[top, right, bottom, left]` ([`crate::doc::Doc`] sets it after layout). The hosts draw
     /// the text in it.
     pub text_item_insets: [f32; 4],
+    /// Multi-run IFC override frame relative to immediate DOM parent (`inline_ifc`).
+    pub ifc_frame: Option<crate::style::Frame>,
+    /// Per-line text fragments relative to `ifc_frame` when `inline_ifc` splits a wrapped text run.
+    pub inline_fragments: Vec<InlineFragment>,
+    /// Distinct line-box count recorded by `inline_ifc` (`0` when not laid out by `inline_ifc`).
+    pub inline_line_count: u16,
+    /// Height override fed back into Taffy when multi-run IFC packs into a different line count.
+    pub ifc_height_override: Option<f32>,
     /// A part of a `border-collapse: collapse` table: the full widths of the collapsed lines on
     /// its sides (zero for every part but a cell, whose lines the cells paint) and their color
     /// ([`crate::table::collapsed_sides`]).
@@ -181,6 +204,10 @@ impl Node {
             line_box: false,
             line_box_insets: [0.0; 2],
             text_item_insets: [0.0; 4],
+            ifc_frame: None,
+            inline_fragments: Vec::new(),
+            inline_line_count: 0,
+            ifc_height_override: None,
             table_lines: None,
             table_paint: None,
             table_layout_reason: None,

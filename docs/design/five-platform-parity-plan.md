@@ -27,7 +27,16 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 39, 2026-12-13)
+### 현재 핸드오프 (Iteration 43, 2026-12-13)
+
+Wave 40~43 연속 엔진·호스트 개선으로 macOS `parity5` 누적 통과율이 **353 / 385 (91.7%)**에 도달했다(잔여 32셀). 아울러 Android 실기기 타겟 검증(`1cd110e36`)에서 `app-rtl-root` 초기 우측 스크롤(`scrollX = 976`, 구조 23/23 일치, 픽셀 `2.177% → 0.628%`)과 `css-c1` `p.c1-all`(`word-break: break-all`, 4줄·`0 px` 차이) 수정을 확인했다:
+1. **Wave 43 — 멀티런 CSS IFC 줄바꿈·단편 렌더링 (`bake-core/src/doc/inline_ifc.rs`, `layout.rs`, `node.rs`, `doc/{commit,host_apply,layout_dump,text_measure}.rs`, `bake-host-gpui/src/{host,scene,element}.rs`)**: `InlineRole::Paragraph` 내 다중 텍스트/인라인 요소(`<em>`, `<strong>`, `<code>`, 중첩 `<span>`)를 단어 단위로 줄바꿈하고 Blink 기준선·`text-align`·자동 높이 수렴(`set_height_override`)까지 계산해 `Node::inline_fragments`로 전달했다. GPUI에서 비-버튼/비-테이블셀 단행 텍스트의 과잉 세로 중앙정렬을 제거해 **`app-inline` 6/6, `codex-relay-preview` 6/6, `inbox` 6/6, `inbox-scrolled` 3/3, `inbox-settings` 6/6 (+21셀) 전원 `✓ same`** 달성(누적 **353 / 385 = 91.7%**; 기존 통과 67/67 회귀 0건, `bake-core` 단위 테스트 55/55, `bake-studio/web.ts` 통과).
+2. **Wave 42 (`1cd110e36`) — CSS `@font-face` WOFF2·가변 `wght`·`unicode-range` (`bake-host-gpui/src/fonts.rs`, `bake-core` `styled_measure`/`styled_font_metrics`)**: CoreText WOFF2/TTF/OTF 디코딩, 가변 `wght` 축, `unicode-range` 멀티런 셰이핑·래스터화를 구현해 **`font-face` 6/6 `✓ same`**(누적 332/385).
+3. **Wave 41 (`d8e3b1a2d`) — macOS 외부 `NSToolbar` 탭 바 + RTL 초기 스크롤 순서 + Android `word-break: break-all` + `#text` 상속**: **`tabs` 6/6, `norrow-shop-scrolled` 3/3, `norrow-browse-scrolled` 3/3, `css-c1` 6/6 (+10셀) `✓ same`**(누적 326/385).
+4. **Wave 40 (`c090e57db`) — Skia 오프스크린 CSS 페인트 효과 (`bake-host-gpui/src/effects.rs`)**: `box-shadow`(다중/inset), `outline`(solid/dashed/dotted/offset), `filter`(색상 행렬/`blur`/`drop-shadow`), `text-shadow` 구현으로 **`css-c1-paint` 6/6 `✓ same`**(누적 316/385).
+5. **잔여 macOS 32셀**: `react-shadcn-dialog-open` (1, `backdrop-filter: blur`), `app-rtl`/`app-rtl-root` (12, 히브리어 폴백 + RTL bidi), `codex-relay-chat`/`pair` phone/tablet (8, `manualPairingRow`), `swift-ui`/`swift-ui-sheet` (12) — plus `react-shadcn-popover-open` `shadow-md` 0.113% 점검.
+
+### 이전 핸드오프 (Iteration 39, 2026-12-13)
 
 4건의 공통 코어·GPUI 수정을 반영해 macOS에서 **기존 실패 셀 +10건이 신규 `✓ same`**으로 전환되며 **80%를 돌파했다(누적 310 / 385 = 80.5%)**:
 1. **`bake-core` RTL 루트 좌측 오버플로 좌표 시프트 (`layout.rs`, `css_bridge.rs`, `doc.rs`, `doc/commit.rs`, `doc/host_apply.rs`)**: `html`/`body`의 `direction: rtl`을 루트 노드로 전파(`root_direction`)하고, 좌측 오버플로(`rtl_left_overflow`)만큼 비-fixed 루트 자식의 문서 좌표를 우측 시프트하며 `root.scroll_x`를 같은 델타만큼 이동시켜 초기 뷰포트가 우측 끝을 가리키도록 정렬했다(`rtl_root_shifts_left_overflow_and_starts_scrolled_to_right_edge` 테스트 통과). `app-rtl-root` 태블릿·데스크톱 4셀의 구조 차이가 **0건**으로 해소됐다.
@@ -125,10 +134,10 @@ pnpm exec e2e run --config e2e.android.config.ts --grep "(react-view-defaults|rn
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| **Last Updated** | 2026-12-13 (Iteration 32) |
-| **Base Commit** | `4074e142a` (`origin/main`) + 작업트리(폼 컨트롤, 플리커 3종, Android 헤더/탭 바, iOS `order-summary` 접근성) |
-| **Current Phase** | 3플랫폼 전체 `parity5` 기준선 수집 완료(macOS `4287d16b9` 253/385, iOS `4287d16b9` 242/375, Android `e311af8ce` 203/665 · 구조 557/665, 실행 오류 0건). 공통 플리커 3종(`react-shadcn-slider`, `codex-relay-chat` desktop, `codex-relay-preview`) 0px 해소 및 Android 헤더·탭 바 수정 통합 완료. |
-| **Active Cursor (Next Task)** | A1.6 — `codex-relay-preview` 실제 마크다운 구조/픽셀 정합, `app-inline`/`app-rtl*`/`inbox` 레이아웃 차이, 실기기 iPhone 12 최신 빌드 재설치 후 `router`/`embedded`/`react-shadcn` 재검증. |
+| **Last Updated** | 2026-12-13 (Iteration 43) |
+| **Base Commit** | `1cd110e36` (`origin/main`) + Wave 43 (`inline_ifc.rs` 멀티런 IFC, macOS 353/385 = 91.7%) |
+| **Current Phase** | macOS `parity5` **353 / 385 (91.7%)** 도달(Wave 40~43 +43셀 신규 `✓ same`: `css-c1-paint` 6, `tabs` 6, `norrow-*-scrolled` 6, `font-face` 6, `app-inline` 6, `codex-relay-preview` 6, `inbox` 6, `inbox-scrolled` 3 등). Android 실기기 `1cd110e36` 검증에서 `app-rtl-root` 초기 우측 스크롤 및 `css-c1` `p.c1-all` `0 px` 해소 확인. |
+| **Active Cursor (Next Task)** | A1.6 Wave 44 — macOS 잔여 32셀(`react-shadcn-dialog-open` `backdrop-filter: blur` + `popover-open` `shadow-md`, `app-rtl`/`app-rtl-root` 12셀, `codex-relay-chat`/`pair` phone/tablet 8셀, `swift-ui*` 12셀) 및 Android 실기기 `inline_ifc`·잔여 타겟 검증. |
 | **Known Blockers** | 기기 업로드 중 홈 Simlock 연결이 끊기거나 설치 응답이 지연됐다. Android 15 설치본은 APK 해시로 확인했다. Simlock의 캡처 다운로드가 HTTP 401을 반환해 인증 화면은 같은 임대 기기에서 직접 캡처했다. 기존 기록은 다음과 같다. (1) `react-shadcn` Android(`1.470%` 중 99.8%)·iOS(`1.547%` 대부분) 잔여는 `ring-1` inset vs outset(`bake_applied_visual` C ABI 승인 대기; macOS GPUI는 이미 6/6 통과). (2) `rn-migration` 스냅샷 플리커는 `Dimensions.get('window').width` 800dp 베이크 vs 실기기 폭 차이; `rn-parity-suite` `U+2026` 말줄임은 `BakeParitySans`의 GSUB/폰트 폴백 차이. (3) macOS `a11y-hosts` 하네스(`3fa257d7`)·iOS `com.bakenative.e2e.a11y` 훅(`297b3a75`) 업스트림 삭제로 OS 트리 비교 불가. (4) Windows e2e 엔진 parity5는 대화형 데스크톱 세션 필요 → Tier 1 headless 5/5로 측정. (5) Windows `bake-jsi` `hermes_tests`는 PATH `hermesvm.dll`의 `Intl` 부재(Mac 풀 게이트 통과). (6) `tests/fail-closed` 스위트 14/17 실패(삭제된 `bake-frame` 의존). (7) `BakeUIKitTests` 6케이스(16건)는 `main` 기존 실패. |
 
 ### North-Star Metrics (매 이터레이션 갱신)

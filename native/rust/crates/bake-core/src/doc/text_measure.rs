@@ -1,7 +1,7 @@
 use super::*;
 use std::cell::RefCell;
 
-fn node_font_families(n: &Node) -> &[String] {
+pub(super) fn node_font_families(n: &Node) -> &[String] {
     if let Some(cs) = &n.css_computed {
         if !cs.font_family.is_empty() {
             return cs.font_family.as_slice();

@@ -1619,6 +1619,7 @@ impl BakeDesktopHost {
         let mut doc = Doc::new(host_cb, 1 as *mut c_void);
         doc.styled_measure = Some(gpui_styled_measure_text);
         doc.styled_font_metrics = Some(gpui_styled_font_metrics);
+        doc.supports_inline_fragments = true;
         doc.layout.html_pickers = true;
         doc.viewport_w = width;
         doc.viewport_h = height;
