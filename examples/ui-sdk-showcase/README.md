@@ -2,8 +2,7 @@
 
 Relay, a release dashboard whose behaviors are [UI SDK](https://github.com/vercel-labs/ui)
 primitives (`@ui-sdk/core` 0.1.0-beta.18) rendered by a small Octane adapter. It builds for the
-web, iOS and macOS. Android and Windows have not been tried: the `Intl` the core's modules use
-(`Intl.Collator`, `Intl.NumberFormat`) is on every Hermes target now.
+web, iOS, macOS, Android and Windows with the published UI SDK package.
 
 - `src/primitives.ts`: the behaviors, written with `definePrimitive`. `choice` drives the range
   picker, the views, the deploy strategy and the log level, `onOff` the error overlay and the

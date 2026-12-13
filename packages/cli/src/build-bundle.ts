@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, matchesGlob, normalize, relative, resolve, sep } from 'node:path';
 import { parseSync as parseTsrx } from '@tsrx/oxc/parser';
 import { directReport, hostElementTest } from './direct-report.ts';
+import { canvasDependencies } from './canvas-dependencies.ts';
 import { imageAssets } from './assets.ts';
 import { parseModuleSpec } from './native-specs.ts';
 import { viewCatalog } from './native-views.ts';
@@ -20,7 +21,6 @@ import {
 } from './fail-closed.ts';
 import * as UI_SCOPE from './ui-scope.js';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
-import { HERMES_TARGETS } from './intl.ts';
 import { formatjsEnabled, intlPlan } from './formatjs.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
@@ -29,7 +29,6 @@ import {
   throwErrors,
   type BuildFinding,
   type SwiftImport,
-  intlLint,
   sourcePosition,
   realpathOr,
 } from './build-checks.ts';
@@ -638,7 +637,6 @@ export async function bundleNative(
   const ui = uiScope(opts.root, target);
   const removed = removedModules(opts.root);
   const extensions = formatjsEnabled(target, opts.locales);
-  const intl = HERMES_TARGETS.has(target) ? intlLint(opts.root, target, extensions) : null;
   // The host runtime's fetch / URL / AbortController (web-fetch.js, ~65 KB of bytecode)
   // goes into the bundle only when the app or a dependency references one of those globals:
   // built without it first, then again with it if the bundle names one (BAKE_WEB_FETCH=1 always
@@ -710,9 +708,9 @@ export async function bundleNative(
               ui.plugin,
               images.plugin,
               pureModules(adapter),
+              ...(canvas ? [canvasDependencies()] : []),
               ...stylePlugins,
               fonts.plugin,
-              ...(intl ? [intl.plugin] : []),
               ...(direct ? directExclude(opts.root, opts.direct) : []),
               ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews)] : []),
               octane?.({
@@ -909,7 +907,6 @@ export async function bundleNative(
     ...removed.errors,
     ...ui.errors,
     ...(jsx?.errors ?? []),
-    ...(intl?.errors ?? []),
     ...images.errors,
     ...fonts.errors,
     ...modules!.errors,

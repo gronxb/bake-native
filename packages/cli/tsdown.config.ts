@@ -22,6 +22,8 @@ const BUNDLED = [
   'quansync',
   '@quansync/fs',
   'defu',
+  'magic-string',
+  '@jridgewell/sourcemap-codec',
 ];
 
 // Ship the hashes of the lockfile's web polyfills. Installing the CLI should

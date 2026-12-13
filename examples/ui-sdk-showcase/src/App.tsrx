@@ -11,7 +11,6 @@ import { busy, checklist, choice, disclosureGroup, gauge, menu, onOff, overlay, 
 // the range picker and the views are a `choice`, the error overlay and the alerts are `onOff`,
 // the release checklist is a `checklist`, the budget is a `gauge`, the service filter is the
 // README's search field. Styling is plain CSS, responsive by width with @media (src/styles.css).
-// Web and iOS (and macOS); not Android or Windows, where the core's Intl use does not build.
 // The overlays are primitives too: `overlay` (the deploy dialog, the rollback alert, the service
 // sheet, the command palette), `menu` (a deploy row's actions, anchored to its trigger),
 // `toaster`; the incidents are a `disclosureGroup` (an accordion), the canary share a `range`
@@ -76,7 +75,8 @@ let nextDeploy = 6;
 
 export function App() @{
   const [, setVersion] = useState(0);
-  useEffect(() => watch(INSTANCES, () => setVersion((v) => v + 1)), []);
+  // Subscribe before the host replays the press that woke the baked screen.
+  useLayoutEffect(() => watch(INSTANCES, () => setVersion((v) => v + 1)), []);
   const [picked, setPicked] = useState(-1);
   const [deploys, setDeploys] = useState(DEPLOYS);
   const [shipped, setShipped] = useState(false);

@@ -21,7 +21,7 @@ import {
 import * as UI_SCOPE from './ui-scope.js';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
-import { intlMessage, intlUses } from './intl.ts';
+import { HERMES_TARGETS, intlMessage, intlUses } from './intl.ts';
 import { isExtension } from './formatjs.ts';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
@@ -57,58 +57,18 @@ export interface SourcePos {
   abs?: string;
 }
 
-// ---------------------------------------------------------------- Intl lint (fail closed)
-
-/** Vite plugin: collects the Intl members Hermes does not have, in every bundled module (app and
- *  dependencies). */
-export function intlLint(root: string, target: string, extensions = false) {
-  const errors: BuildFinding[] = [];
-  const realRoot = realpathOr(root);
-  return {
-    errors,
-    plugin: {
-      name: 'bake-intl-lint',
-      enforce: 'post',
-      transform(this: { parse: (code: string) => any }, code: string, id: string) {
-        const file = id.split('?')[0];
-        if (id.startsWith('\0') || !/\.(m?[jt]sx?|tsrx)$/.test(file) || !/\bIntl\b/.test(code)) return;
-        let uses: { name: string; start: number }[];
-        try {
-          uses = intlUses(this.parse(code)).filter((u) => !extensions || !isExtension(u.name));
-        } catch {
-          return;
-        }
-        if (!uses.length) return;
-        // Positions are in transformed code; point at the matching occurrence in the source (the
-        // k-th finding of a member at its k-th occurrence after `Intl.`, `Intl['` or a key of a
-        // pattern) when the original is readable, else the module's first line.
-        let text = '';
-        try {
-          text = readFileSync(file, 'utf8');
-        } catch {}
-        const source = relative(realRoot, realpathOr(file)).replaceAll('\\', '/');
-        const seen: Record<string, number> = {};
-        for (const u of uses) {
-          const needle = new RegExp(
-            `\\bIntl\\s*(?:\\.\\s*|\\[\\s*['"\`])${u.name}\\b|\\b${u.name}\\b(?=[^=]*\\}\\s*=\\s*Intl\\b)`,
-            'g',
-          );
-          const hits = text ? [...text.matchAll(needle)].map((m) => m.index! + m[0].lastIndexOf(u.name)) : [];
-          const k = (seen[u.name] = (seen[u.name] ?? -1) + 1);
-          const at = hits.length ? hits[Math.min(k, hits.length - 1)] : -1;
-          const before = at >= 0 ? text.slice(0, at) : '';
-          errors.push({
-            file: source,
-            line: at >= 0 ? before.split('\n').length : 1,
-            column: at >= 0 ? at - before.lastIndexOf('\n') : 1,
-            id: 'intl-unsupported',
-            message: intlMessage(u.name, target),
-          });
-        }
-      },
-    },
-  };
+/** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
+export function intlLint(
+  { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
+  target: string,
+  extensions = false,
+): BuildFinding[] {
+  if (!HERMES_TARGETS.has(target)) return [];
+  return intlUses(program)
+    .filter(({ name }) => !extensions || !isExtension(name))
+    .map(({ name, start }) => ({ ...where(start), id: 'intl-unsupported', message: intlMessage(name, target) }));
 }
+
 /**
  * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (Android, Windows). Its swiftui-* hosts
  * in the bundle are element-target findings inside swift-ui/index.tsrx, one per element, whenever

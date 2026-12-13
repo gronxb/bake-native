@@ -15,6 +15,7 @@ import {
   swiftUiTarget,
   LOWERED_CSS,
   loweredLocations,
+  intlLint,
   lintCSS,
   moduleSupport,
   nativeRegistryChunks,
@@ -102,6 +103,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   linkNativeImports(prepared);
   for (const p of prepared) {
     const r = finishBundleCheck(p, moduleNames);
+    errors.push(...intlLint(p, target, !!bundle.intl));
     calls.push(...r.nativeUses);
     sourceWarnings.push(...r.warnings);
     errors.push(...swiftUiTarget(r.errors, r.swiftUses, swiftImports, target));

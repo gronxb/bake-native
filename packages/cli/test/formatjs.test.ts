@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { parseAst } from 'vite';
+import { build, parseAst } from 'vite';
 import { afterEach, test, vi } from 'vitest';
 import { intlLint } from '../src/build-checks.ts';
 import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '../src/formatjs.ts';
@@ -31,11 +31,42 @@ test('only explicitly localized native bundles can extend the Hermes surface', (
     assert.equal(formatjsEnabled(target, locales), target !== 'web');
   }
   for (const enabled of [true, false]) {
-    const lint = intlLint(process.cwd(), 'android', enabled);
-    lint.plugin.transform.call({ parse: parseAst }, 'new Intl.PluralRules(); Intl.unknown();', 'app.js');
-    assert.equal(lint.errors.length, enabled ? 1 : 2);
-    assert.match(lint.errors.at(-1)!.message, /Intl.unknown/);
+    const program = parseAst('new Intl.PluralRules(); Intl.unknown();');
+    const where = (offset: number) => ({ file: 'app.js', line: 1, column: offset + 1 });
+    const errors = intlLint({ program, where }, 'android', enabled);
+    assert.equal(errors.length, enabled ? 1 : 2);
+    assert.match(errors.at(-1)!.message, /Intl.unknown/);
   }
+});
+
+test('Intl diagnostics ignore unused exports but still check lazy code', async () => {
+  const result = await build({
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [
+      {
+        name: 'intl-fixture',
+        resolveId(id) {
+          if (['main', 'lib', 'lazy'].includes(id)) return id;
+        },
+        load(id) {
+          if (id === 'main') return "import { label } from 'lib'; console.log(label); import('lazy')";
+          if (id === 'lib')
+            return "export const label = 'OK'; export function unused() { return new Intl.ListFormat() }";
+          if (id === 'lazy') return 'console.log(new Intl.PluralRules())';
+        },
+      },
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: 'main' } },
+  });
+  const errors = (Array.isArray(result) ? result[0] : result).output.flatMap((chunk) => {
+    if (chunk.type !== 'chunk') return [];
+    const where = (offset: number) => ({ file: chunk.fileName, line: 1, column: offset + 1 });
+    return intlLint({ program: parseAst(chunk.code), where }, 'android');
+  });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /Intl.PluralRules/);
+  assert.match(errors[0].file, /lazy/);
 });
 
 test('Apple registration links the selected adapter and reuses the arm64 device and simulator archive', () => {

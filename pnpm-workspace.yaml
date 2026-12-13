@@ -43,13 +43,6 @@ catalogs:
     react: 19.3.1
     react-dom: 19.3.1
 
-# @ui-sdk/core: without an Intl global (Hermes on Android and Windows) it formats numbers, compares
-# text and canonicalizes locales by hand, and reads Intl through globalThis where there is one, so
-# bake build's global-Intl lint passes and examples/ui-sdk-showcase builds for every target.
-patchedDependencies:
-  three@0.187.0: patches/three@0.187.0.patch
-  '@ui-sdk/core@0.1.0-beta.18': patches/@ui-sdk__core@0.1.0-beta.18.patch
-
 onlyBuiltDependencies:
   - esbuild
 

@@ -2,9 +2,9 @@
   "name": "@bake-native/example-ui-sdk-showcase",
   "private": true,
   "type": "module",
-  "description": "A release dashboard on UI SDK (@ui-sdk/core) primitives rendered by a small Octane adapter, responsive from phone to tablet (web and iOS)",
+  "description": "A release dashboard on UI SDK (@ui-sdk/core) primitives rendered by a small Octane adapter, responsive from phone to tablet",
   "scripts": {
-    "build": "bake build --target web,ios,mac"
+    "build": "bake build --target web,ios,mac,android,windows"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.18",

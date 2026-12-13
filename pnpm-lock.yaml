@@ -69,14 +69,6 @@ catalogs:
 overrides:
   '@e2e-dev/mobile>agent-device': 0.22.4
 
-patchedDependencies:
-  '@ui-sdk/core@0.1.0-beta.18':
-    hash: 421f970fa46296b758aa1d7a6a4cd863533e828618ae771e377c8a3e36d10254
-    path: patches/@ui-sdk__core@0.1.0-beta.18.patch
-  three@0.187.0:
-    hash: e6d635d9fb19c1489513bcd236169fc69cd23a2aa63e294ca60652bae463b58e
-    path: patches/three@0.187.0.patch
-
 importers:
 
   .:
@@ -544,7 +536,7 @@ importers:
     dependencies:
       '@ui-sdk/core':
         specifier: 0.1.0-beta.18
-        version: 0.1.0-beta.18(patch_hash=421f970fa46296b758aa1d7a6a4cd863533e828618ae771e377c8a3e36d10254)
+        version: 0.1.0-beta.18
       octane:
         specifier: catalog:octane
         version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
@@ -575,7 +567,7 @@ importers:
         version: 19.3.1(react@19.3.1)
       three:
         specifier: 0.187.0
-        version: 0.187.0(patch_hash=e6d635d9fb19c1489513bcd236169fc69cd23a2aa63e294ca60652bae463b58e)
+        version: 0.187.0
     devDependencies:
       '@types/react':
         specifier: catalog:react
@@ -647,6 +639,9 @@ importers:
       '@types/node':
         specifier: catalog:devtools
         version: 24.19.4
+      magic-string:
+        specifier: 0.30.21
+        version: 0.30.21
       octane:
         specifier: catalog:octane
         version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)(vite@8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
@@ -9663,7 +9658,7 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@ui-sdk/core@0.1.0-beta.18(patch_hash=421f970fa46296b758aa1d7a6a4cd863533e828618ae771e377c8a3e36d10254)': {}
+  '@ui-sdk/core@0.1.0-beta.18': {}
 
   '@ungap/structured-clone@1.4.0': {}
 
@@ -12114,7 +12109,7 @@ snapshots:
       commander: 2.20.3
       source-map-support: 0.5.21
 
-  three@0.187.0(patch_hash=e6d635d9fb19c1489513bcd236169fc69cd23a2aa63e294ca60652bae463b58e): {}
+  three@0.187.0: {}
 
   tiny-invariant@1.3.3: {}
 

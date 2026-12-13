@@ -68,8 +68,7 @@ export const checklist = definePrimitive({
   }),
 });
 
-/** A measured amount in a known range, as the ARIA meter role describes it. The text is
- *  formatted here (no Intl: the core's NumberFormat path is what Android and Windows lack). */
+/** A measured amount in a known range, as the ARIA meter role describes it. The text shows a whole percentage. */
 export const gauge = definePrimitive({
   name: 'gauge',
   state: (options: { value?: number; max?: number }) => ({ value: options.value ?? 0, max: options.max ?? 100 }),
