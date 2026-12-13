@@ -979,6 +979,9 @@ export const test = base.extend<{ benchDevice: ConnectedBenchDevice; benchRunner
         });
 
         mergeBenchmarkSlice(benchDevice, 'E', 'large20', rows);
+        if (process.env.BENCH_SKIP_VIDEO !== '1') {
+          await captureAndComposeSection({ device: benchDevice, section: 'E', arms, renderDocs: false });
+        }
         return rows;
       },
     };

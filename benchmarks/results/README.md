@@ -330,7 +330,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 #### Apple iPhone 12 (`iPhone13,2`, 60 Hz, iOS 26.6.1, arm64 Release) — 20-Screen Heavy Catalog App (4-Way)
 
-Identical 20-screen app (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches after 1 priming launch). Bake Native uses pre-baked Frame 0 + Resumable QRL (Octane) / Resumable after frame (React); Nitro UI runs Static Hermes AOT; React Native runs Fabric + Hermes. Every metric is derived directly from a native Perfetto trace.
+Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
 | Rank | Configuration | First Content | First Successful Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -341,7 +341,7 @@ Identical 20-screen app (~2 MiB JS, 1,200 indexed catalog items per screen, 5 in
 
 #### Samsung Galaxy A18 (`SM-A185N`, 90 Hz, Android 17, arm64-v8a Release) — 20-Screen Heavy Catalog App (4-Way)
 
-Identical 20-screen app (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches after 1 priming launch). Bake Native uses pre-baked Frame 0 + Resumable QRL (Octane) / Resumable after frame (React); Nitro UI runs Static Hermes AOT; React Native runs Fabric + Hermes. Every metric is derived directly from a native Perfetto trace.
+Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
 | Rank | Configuration | First Content | First Successful Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
@@ -408,7 +408,7 @@ pnpm bench:run --target android
 pnpm bench:resumability
 ```
 
-The command measures A/B/C/D on physical hardware (deriving all metrics from Perfetto-compatible traces), records separate four-way takes for A/B/C, then updates the MP4s, posters, traces, rankings and docs together. Add `--deploy` to publish to bake-native.com or `--grep C1` / `--grep D1` to run a single section. For a measurement-only run, use `--skip-video`. Compare any two traces phase-by-phase with `pnpm bench:trace-diff <before.trace.json> <after.trace.json>`.
+The command measures A/B/C/D/E1 on physical hardware (deriving all metrics from Perfetto-compatible traces), records separate four-way takes for A/B/C/E1, then updates the MP4s, posters, traces, rankings and docs together. Add `--deploy` to publish to bake-native.com or `--grep C1` / `--grep D1` to run a single section. For a measurement-only run, use `--skip-video`. Compare any two traces phase-by-phase with `pnpm bench:trace-diff <before.trace.json> <after.trace.json>`.
 
 - **CoinList:** Install Python 3 for the first source build. The runner generates 5,000 coins with 48-point histories and verifies the source fixture by SHA-256. Build the Android reference APKs with that same `benchmarks/.cache/coins.json` file. The runner cannot check the data inside prebuilt APKs. Each app updates four subscribed rows every 50 ms with the same seeded price feed. The rows can differ because each list manages its own recycling pool.
 - **Nitro UI:** Prepare the external workspaces and reference APKs with `nitro-ui-renderer@0.6.1`. Rebuild the reference APKs whenever the SDK or benchmark source changes.

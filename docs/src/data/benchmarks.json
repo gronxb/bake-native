@@ -5863,7 +5863,20 @@
               }
             }
           }
-        ]
+        ],
+        "video": {
+          "src": "/videos/bench/e-large20-iphone12.mp4",
+          "poster": "/videos/bench/e-large20-iphone12-poster.jpg",
+          "updatedAt": "2026-12-13",
+          "durationSec": 5.2,
+          "order": [
+            "bakenative-octane",
+            "bakenative-react",
+            "nitro-ui",
+            "react-native"
+          ],
+          "caption": "4-way side-by-side launch and first tap (0.5× slow-mo, synced at launch, ranked #1 → #4 on iPhone 12)"
+        }
       }
     },
     "galaxyA18": {

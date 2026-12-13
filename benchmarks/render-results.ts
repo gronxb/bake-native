@@ -609,7 +609,7 @@ function renderLarge20DeviceSection(dev, includeTraceLinks = true) {
   const lines = [
     `#### ${dev.name} (\`${dev.model}\`, ${dev.refreshHz} Hz, ${dev.os}) — 20-Screen Heavy Catalog App (4-Way)`,
     '',
-    'Identical 20-screen app (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches after 1 priming launch). Bake Native uses pre-baked Frame 0 + Resumable QRL (Octane) / Resumable after frame (React); Nitro UI runs Static Hermes AOT; React Native runs Fabric + Hermes. Every metric is derived directly from a native Perfetto trace.',
+    `Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, ${rows[0].interactionRuns.length} interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.`,
     '',
     `| Rank | Configuration | First Content | First Successful Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |`,
     '| :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |',
@@ -765,7 +765,7 @@ pnpm bench:run --target android
 pnpm bench:resumability
 \`\`\`
 
-The command measures A/B/C/D on physical hardware (deriving all metrics from Perfetto-compatible traces), records separate four-way takes for A/B/C, then updates the MP4s, posters, traces, rankings and docs together. Add \`--deploy\` to publish to bake-native.com or \`--grep C1\` / \`--grep D1\` to run a single section. For a measurement-only run, use \`--skip-video\`. Compare any two traces phase-by-phase with \`pnpm bench:trace-diff <before.trace.json> <after.trace.json>\`.
+The command measures A/B/C/D/E1 on physical hardware (deriving all metrics from Perfetto-compatible traces), records separate four-way takes for A/B/C/E1, then updates the MP4s, posters, traces, rankings and docs together. Add \`--deploy\` to publish to bake-native.com or \`--grep C1\` / \`--grep D1\` to run a single section. For a measurement-only run, use \`--skip-video\`. Compare any two traces phase-by-phase with \`pnpm bench:trace-diff <before.trace.json> <after.trace.json>\`.
 
 - **CoinList:** Install Python 3 for the first source build. The runner generates 5,000 coins with 48-point histories and verifies the source fixture by SHA-256. Build the Android reference APKs with that same \`benchmarks/.cache/coins.json\` file. The runner cannot check the data inside prebuilt APKs. Each app updates four subscribed rows every 50 ms with the same seeded price feed. The rows can differ because each list manages its own recycling pool.
 - **Nitro UI:** Prepare the external workspaces and reference APKs with \`nitro-ui-renderer@${NITRO_VERSION}\`. Rebuild the reference APKs whenever the SDK or benchmark source changes.
@@ -818,7 +818,8 @@ ${
 [Large20](/benchmarks/large20.ts) deliberately stresses startup.
 One generator gives all four builds the same 20 screens of seeded catalog data and indexing code for 1,200 items each.
 
-The probe taps **Increment** when six products appear and waits for the counter to change.
+Each build prepares six sample products. Row spacing affects how many fit onscreen.
+The probe taps **Increment** at first content.
 
 <Callout title="Synthetic catalog · 24,000 items">
 
@@ -826,10 +827,17 @@ ${comparisons.join('\n\n')}
 
 </Callout>
 
-**Tap latency** starts at the tap. A build can respond sooner from launch even if the tap itself takes longer.
-Each column reports a median over five interleaved cold launches per build after one warmup.
+The animation uses medians from interleaved cold launches after one warmup per build.
+Select a time to freeze all four counters. **Tap latency** starts at the tap.
+
+${charts('Large20Chart', catalog)}
+
+<details>
+<summary>Exact launch times and tap latency</summary>
 
 ${catalog.map(renderLaunchTable).join('\n\n')}
+
+</details>
 
 ${
   qrl
@@ -845,14 +853,7 @@ Bake Native’s Octane and React builds show a prebuilt frame and can queue taps
 Nitro UI uses Static Hermes and React Native uses Fabric. Both reference apps import all screens and select the first directly.
 Bake Native uses routers.
 
-This workload rewards deferring unused screens and does not measure navigating to them.
-
-<details>
-<summary>Compare memory, launch timelines and individual traces</summary>
-
-${charts('Large20Chart', catalog)}
-
-</details>`
+This workload rewards deferring unused screens and does not measure navigating to them.`
     : ''
 }
 
@@ -861,27 +862,24 @@ ${
     ? `## Frame drops while scrolling
 
 This separate test scrolls 5,000 coins for eight seconds while prices update 20 times per second.
-The last columns count intervals longer than each threshold. On Android, a gap over 25 ms counts in both columns.
+On Android, a gap over 25 ms counts toward both thresholds.
 
 iOS measures scroll timer ticks and Android measures Choreographer callbacks.
 Gaps indicate stalls without counting missed display frames directly.
-Counts are medians across three runs.
-
-${scroll.map(renderScrollTable).join('\n\n')}
-
-<details>
-<summary>Compare scroll videos, CPU and memory</summary>
+Counts are medians across runs.
 
 ${charts('CoinListChart', scroll)}
+
+<details>
+<summary>Exact scroll rates and gap counts</summary>
+
+${scroll.map(renderScrollTable).join('\n\n')}
 
 </details>`
     : ''
 }
 
-## Additional tests
-
-<details>
-<summary>Animation capacity</summary>
+## Animation capacity
 
 Each ball must render and move. Both display FPS and animation callbacks must stay within 3.5 of the refresh rate.
 
@@ -892,10 +890,7 @@ ${charts(
   devices.filter((d) => d.B?.ballsRef),
 )}
 
-</details>
-
-<details>
-<summary>Norrow storefront and first tap</summary>
+## Norrow storefront and first tap
 
 Norrow uses eager Bake Native builds. The storefronts differ in layout and image count.
 
@@ -907,33 +902,30 @@ ${charts(
   devices.filter((d) => d.D?.firstInteraction?.length),
 )}
 
-</details>
-
-<details>
-<summary>Norrow cold launch videos and JavaScript readiness</summary>
+## Norrow cold launch and JavaScript readiness
 
 This separate cold start test ranks first visible content. The JS ready signal comes from the app.
 It does not measure tap response.
-
-${renderStartupTable(cases)}
 
 ${charts(
   'ColdStartChart',
   devices.filter((d) => d.C?.norrow?.length),
 )}
 
+<details>
+<summary>Exact startup times</summary>
+
+${renderStartupTable(cases)}
+
 </details>
 
 ${
   data.resumability?.arms?.length
-    ? `<details>
-<summary>How much code loads before the first tap?</summary>
+    ? `## How much code loads before the first tap?
 
 These measurements use fresh headless Hermes processes. Compare build modes here and use the phone results above for visible response times.
 
-<ResumabilityChart />
-
-</details>`
+<ResumabilityChart />`
     : ''
 }
 
@@ -948,7 +940,7 @@ These checks confirm that Norrow runs on desktop. They do not rank desktop perfo
 
 ## Verify these results
 
-The phone tests use release builds. Videos come from separate runs.
+Videos show separate release runs. Large20 includes a second tap after the first response.
 See the [full tables and ranking rules](https://github.com/gronxb/bake-native/blob/main/benchmarks/results/README.md) or the [glossary](/docs/reference/glossary).
 
 Download the [measurement data](/benchmarks/measurements.json), [ranking code](/benchmarks/ranking.ts) and [trace index](/benchmarks/traces/index.json).
@@ -1126,6 +1118,20 @@ export function renderAll({ check = false, jsonPath = LATEST_JSON } = {}) {
   ];
 
   if (check) {
+    for (const device of orderedDevices(data)) {
+      const video = device.E?.video;
+      if (!video) continue;
+      for (const asset of [video.src, video.poster]) {
+        if (!asset || !existsSync(resolve(REPO, 'docs/public', '.' + asset))) {
+          throw new Error(`Missing Large20 recording asset for ${device.key}: ${asset}`);
+        }
+      }
+      assert.deepEqual(
+        video.order,
+        rankFirstInteraction(device.E.large20).map((r) => r.id),
+        `Stale Large20 video ranking for ${device.key}. Re-record with pnpm bench:video --target ${device.platform} --only e`,
+      );
+    }
     const stale = outputs.filter(([path, expected]) => !existsSync(path) || readFileSync(path, 'utf8') !== expected);
     if (stale.length) {
       throw new Error(

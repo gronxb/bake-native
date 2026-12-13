@@ -363,7 +363,7 @@ export function mergeBenchmarkSlice(
   current.devices[device.deviceKey][section] ??= {};
   const result = current.devices[device.deviceKey][section];
   result[workloadKey] = payload;
-  if (section !== 'D' && section !== 'E') delete result.video;
+  if (section !== 'D') delete result.video;
 
   mkdirSync(dirname(jsonPath), { recursive: true });
   const tmpPath = `${jsonPath}.tmp.${process.pid}`;

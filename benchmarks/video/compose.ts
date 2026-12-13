@@ -166,17 +166,19 @@ function buildRoundedMask(maskPng, w, h, radius) {
   );
 }
 
+const HOME_LEAD_SEC = 0.25;
+
 /**
  * Detects the exact frame where the phone leaves its calm pre-launch Home Screen using
  * 60 fps grayscale pixel-diff against the calm baseline (frame 2), so Cold Start 4-way
  * videos start on the exact same Home Screen and launch in frame-locked unison.
  */
-function detectLaunchOnsetSec(clipPath, hintSec = 0.5) {
+function detectLaunchOnsetSec(clipPath) {
   try {
     const fps = 60;
     const w = 96;
     const h = 192;
-    const scanDur = Math.min(3.5, Math.max(2.2, hintSec + 1.8));
+    const scanDur = 2.3;
     const buf = execFileSync(
       FFMPEG,
       [
@@ -208,7 +210,7 @@ function detectLaunchOnsetSec(clipPath, hintSec = 0.5) {
       }
     }
   } catch {}
-  return Math.max(0, hintSec);
+  throw new Error(`No launch transition detected in ${clipPath}. Re-record from a still Home Screen.`);
 }
 
 /**
@@ -222,6 +224,7 @@ function detectLaunchOnsetSec(clipPath, hintSec = 0.5) {
  * @param {string} opts.outMp4
  * @param {string} opts.outPoster
  * @param {'steady'|'launch'} [opts.alignMode='steady']
+ * @param {'ios'|'android'} [opts.platform]
  * @param {number} [opts.durationSec=6]
  * @param {number} [opts.fps=60]
  * @param {number} [opts.slowFactor=1]  >1 slows playback (e.g. 2.0 for 0.5x cold-start slow-mo)
@@ -234,6 +237,7 @@ export async function composeFourWayVideo({
   outMp4,
   outPoster,
   alignMode = 'steady',
+  platform = undefined,
   durationSec = 6,
   fps = 60,
   slowFactor = 1,
@@ -433,13 +437,17 @@ export async function composeFourWayVideo({
     const filterParts = [];
     let prev = '[0:v]';
 
+    // iOS zooms out of the Home Screen before showing the app. Blur the same
+    // lead-in on every panel, in source time, without moving the launch point.
+    const homeEnd = HOME_LEAD_SEC + (platform === 'ios' ? 0.1 : 0);
+    const privacy = alignMode === 'launch' ? `,gblur=sigma=34:enable='lt(t,${homeEnd * slowFactor})'` : '';
     slots.forEach((s, i) => {
       const inIdx = i + 2;
       const info = probeVideo(s.clipPath);
       let startSec = s.trimStartSec;
       if (startSec == null) {
         if (alignMode === 'launch') {
-          startSec = Math.max(0, detectLaunchOnsetSec(s.clipPath, 0.5) - 0.25);
+          startSec = Math.max(0, detectLaunchOnsetSec(s.clipPath) - HOME_LEAD_SEC);
         } else {
           // Steady-state motion: skip initial launch/warm-up so all 4 panels show live scrolling/bouncing.
           const maxTrim = Math.max(0, info.duration - durationSec - 0.2);
@@ -453,7 +461,7 @@ export async function composeFourWayVideo({
       const timing = `fps=60:start_time=0,trim=start_frame=${startFrame},setpts=${slowFactor}*(PTS-STARTPTS),fps=${fps}:start_time=0`;
       // Scale-to-fill slotW x slotH cleanly, apply rounded corner alpha mask, freeze last frame if shorter.
       filterParts.push(
-        `[${inIdx}:v]${timing},scale=${slotW}:${slotH}:force_original_aspect_ratio=increase,crop=${slotW}:${slotH},tpad=stop_mode=clone:stop_duration=4,format=rgba[raw${i}]`,
+        `[${inIdx}:v]${timing},scale=${slotW}:${slotH}:force_original_aspect_ratio=increase,crop=${slotW}:${slotH}${privacy},tpad=stop_mode=clone:stop_duration=4,format=rgba[raw${i}]`,
       );
       filterParts.push(`[raw${i}][1:v]alphamerge[vid${i}]`);
       const next = i === slots.length - 1 ? '[outv]' : `[bg${i}]`;

@@ -1,3 +1,4 @@
+import { Large20Replay } from './large20-replay';
 import rawBenchmarks from '../data/benchmarks.json';
 
 type TraceSpanSummary = {
@@ -152,6 +153,7 @@ type SectionVideo = {
 };
 
 type Large20Row = {
+  interactionRuns: number[];
   id: string;
   name: string;
   shortName: string;
@@ -178,7 +180,7 @@ type DeviceData = {
   B?: { ballsRef?: Record<string, BallRow[]>; video?: SectionVideo };
   C?: { methodology?: string; norrow?: ColdStartRow[]; video?: SectionVideo };
   D?: { firstInteraction?: FirstInteractionRow[] };
-  E?: { large20?: Large20Row[] };
+  E?: { large20?: Large20Row[]; video?: SectionVideo };
 };
 
 type DesktopRow = {
@@ -639,7 +641,7 @@ function BarRow({
   warn?: boolean;
 }) {
   const s = armStyle(id, label);
-  const pct = value != null && max > 0 ? Math.max(2, Math.min(100, (value / max) * 100)) : 0;
+  const pct = value != null && value > 0 && max > 0 ? Math.max(2, Math.min(100, (value / max) * 100)) : 0;
 
   return (
     <div className="space-y-1">
@@ -756,6 +758,8 @@ export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) 
   const byFps = [...dev.A.coinlist20hz].sort((a, b) => (b.fps ?? 0) - (a.fps ?? 0));
   const byCpu = sortAsc(dev.A.coinlist20hz, (r) => r.cpuMsPerSec);
   const byMem = sortAsc(dev.A.coinlist20hz, (r) => r.memEndMb);
+  const gaps = dev.A.coinlist20hz;
+  const maxGaps = Math.max(1, ...gaps.map((r) => Math.max(r.drops16 ?? 0, r.drops25 ?? 0)));
   const fpsDigits = dev.platform === 'ios' ? 2 : 1;
 
   const unit = memUnit(dev);
@@ -781,6 +785,28 @@ export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) 
         </span>
       </div>
 
+      <div className="mt-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
+        {(['drops16', 'drops25'] as const).map((key) => {
+          if (!gaps.some((row) => row[key] != null)) return null;
+          return (
+            <div key={key} className="space-y-3 rounded-lg border border-fd-border bg-fd-background/40 p-3">
+              <div className="text-xs font-semibold">
+                Scroll gaps over {key === 'drops16' ? '16.7' : '25'} ms · fewer is better
+              </div>
+              {gaps.map((row) => (
+                <BarRow
+                  key={row.id}
+                  id={row.id}
+                  label={row.shortName}
+                  max={maxGaps}
+                  value={row[key]}
+                  valueLabel={fmt(row[key], 0)}
+                />
+              ))}
+            </div>
+          );
+        })}
+      </div>
       <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
         {/* Panel 1: FPS (co-#1 smooth tier >= targetHz - 1 grouped on one line) */}
         <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
@@ -1622,13 +1648,9 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
   if (!dev || !rows?.length) return null;
 
   const byInter = [...rows].sort((a, b) => a.firstSuccessfulInteractionMs - b.firstSuccessfulInteractionMs);
-  const byFc = [...rows].sort((a, b) => a.firstContentMs - b.firstContentMs);
   const byMem = [...rows].sort((a, b) => a.memAtFirstMb - b.memAtFirstMb);
   const unit = memUnit(dev);
-  const maxMs = Math.max(1, ...rows.map((r) => Math.max(r.firstContentMs, r.firstSuccessfulInteractionMs)));
   const maxMem = Math.max(1, ...rows.map((r) => Math.max(r.memAtFirstMb, r.memEndMb)));
-  const minFc = byFc[0]?.firstContentMs ?? 0;
-  const minInter = byInter[0]?.firstSuccessfulInteractionMs ?? 0;
   const minMem = byMem[0]?.memAtFirstMb ?? 0;
 
   return (
@@ -1639,7 +1661,7 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
             {shortDevice(dev)} — 20-Screen Large App (4-Way Real Device)
           </span>
           <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
-            20 screens · 24,000 indexed items · 5 cold launches
+            20 screens · 24,000 indexed items · {rows[0]!.interactionRuns.length} cold launches
           </span>
         </div>
         <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
@@ -1647,49 +1669,19 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
         </span>
       </div>
 
-      <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">First visible content</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {byFc.map((r, idx) => (
-              <BarRow
-                key={r.id}
-                id={r.id}
-                label={r.shortName}
-                rank={idx + 1}
-                value={r.firstContentMs}
-                max={maxMs}
-                valueLabel={`${fmt(r.firstContentMs, 1)} ms`}
-                isBest={r.firstContentMs === minFc}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">First successful interaction (0 ms tap)</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {byInter.map((r, idx) => (
-              <BarRow
-                key={r.id}
-                id={r.id}
-                label={r.shortName}
-                rank={idx + 1}
-                value={r.firstSuccessfulInteractionMs}
-                max={maxMs}
-                valueLabel={`${fmt(r.firstSuccessfulInteractionMs, 1)} ms`}
-                isBest={r.firstSuccessfulInteractionMs === minInter}
-              />
-            ))}
-          </div>
-        </div>
-
+      <Large20Replay
+        device={shortDevice(dev)}
+        lanes={byInter.map((row) => ({
+          id: row.id,
+          label: row.id === 'bakenative-octane' ? 'Octane + QRL' : row.id === 'bakenative-react' ? 'React Resumable' : row.shortName,
+          color: armStyle(row.id).bar,
+          frame: row.firstContentMs,
+          response: row.firstSuccessfulInteractionMs,
+        }))}
+      />
+      <BenchVideo video={dev.E?.video} title={`${shortDevice(dev)} · Large20 launch and first tap`} />
+      <details className="mt-4">
+        <summary className="mb-3 cursor-pointer text-sm font-medium">Memory and launch traces</summary>
         <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
           <div className="mb-2.5 flex items-center justify-between text-xs">
             <span className="font-semibold text-fd-foreground">Memory @ First → After Tap</span>
@@ -1710,18 +1702,17 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
             ))}
           </div>
         </div>
-      </div>
-
-      <TraceTimelineStrip
-        title="20-screen cold launch + first tap trace (Perfetto JSON)"
-        rows={byInter
-          .filter((r) => r.traceSummary)
-          .map((r) => ({
-            id: r.id,
-            label: r.shortName,
-            trace: r.traceSummary!,
-          }))}
-      />
+        <TraceTimelineStrip
+          title="20-screen cold launch + first tap trace (Perfetto JSON)"
+          rows={byInter
+            .filter((r) => r.traceSummary)
+            .map((r) => ({
+              id: r.id,
+              label: r.shortName,
+              trace: r.traceSummary!,
+            }))}
+        />
+      </details>
     </figure>
   );
 }

@@ -29,7 +29,7 @@ if (args.includes('--help') || args.includes('-h')) {
 
 Measure A / B / C / D / E1 on connected physical devices (plus E2 cold-Hermes
 resumability when available), collect Perfetto traces, record separate four-way
-videos for A / B / C, and update all benchmark docs, charts, and rankings together.
+videos for A / B / C / E1, and update all benchmark docs, charts, and rankings together.
 
 Options:
   --target <ios|android>          Select a platform (default: one device per connected platform)

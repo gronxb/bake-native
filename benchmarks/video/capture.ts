@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Mechanically records 4-way physical-device benchmark videos (A · CoinList, B · 1,000 Balls,
- * C · Norrow Cold Start), composes them ranked #1 -> #4 into `docs/public/videos/bench/`,
+ * C · Norrow Cold Start, E · Large20), composes them ranked #1 -> #4 into `docs/public/videos/bench/`,
  * writes the video manifest into `benchmarks/results/latest.json`, and re-syncs all docs.
  *
  * Called automatically at the end of each `pnpm bench:run` section (after timed telemetry finishes
@@ -20,6 +20,7 @@ import {
   rankBallsCapacity,
   rankCoinList,
   rankColdStart,
+  rankFirstInteraction,
   recommendedBallsVideoCount,
   renderAll,
 } from '../render-results.ts';
@@ -33,7 +34,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(__dirname, '../..');
 export const VIDEOS_DIR = resolve(REPO, 'docs/public/videos/bench');
 
-const SECTION_SLUG = { A: 'a-coinlist', B: 'b-balls', C: 'c-coldstart' };
+const SECTION_SLUG = { A: 'a-coinlist', B: 'b-balls', C: 'c-coldstart', E: 'e-large20' };
 
 function fmt(n, d = 1) {
   return typeof n === 'number' && Number.isFinite(n) ? n.toFixed(d) : '—';
@@ -67,6 +68,8 @@ function buildStatLine(section, row, platform) {
     const lead = cap ? `${cap} · ${rate}` : rate;
     return `${lead} · ${fmt(row.cpuMsPerSec, 0)} ms/s · ${fmt(row.memEndMb, 1)} ${unit}`;
   }
+  if (section === 'E')
+    return `Frame ${fmt(row.firstContentMs)} ms · Response ${fmt(row.firstSuccessfulInteractionMs)} ms`;
   // C: Cold Start
   const inter =
     row.interactiveMs != null && row.interactiveMs > row.firstContentMs + 1
@@ -174,7 +177,7 @@ export async function composeSectionFromClips({
   section,
   clipsByArmId,
   trimStartsByArmId = {},
-  videoCount,
+  videoCount = undefined,
   jsonPath = process.env.BENCH_LATEST_JSON || LATEST_JSON,
   renderDocs = true,
 }) {
@@ -205,10 +208,13 @@ export async function composeSectionFromClips({
     subtitle = `Shared deterministic physics · ${shownCount.toLocaleString('en-US')} native views · ranked by sustained capacity #1 → #4`;
     alignMode = 'steady';
     durationSec = 5.5;
-  } else if (section === 'C') {
-    ranked = rankColdStart(dev.C?.norrow ?? []);
-    title = `C · Norrow Cold Start — ${devShort} (${dev.platform === 'ios' ? 'iOS' : 'Android'})`;
-    subtitle = 'Home Screen → first visible storefront + photos · 0.5× slow-mo synced at launch · ranked #1 → #4';
+  } else if (section === 'C' || section === 'E') {
+    const large20 = section === 'E';
+    ranked = large20 ? rankFirstInteraction(dev.E?.large20 ?? []) : rankColdStart(dev.C?.norrow ?? []);
+    title = `${large20 ? 'E1 · Large20' : 'C · Norrow Cold Start'} — ${devShort} (${dev.platform === 'ios' ? 'iOS' : 'Android'})`;
+    subtitle = large20
+      ? '20 screens · Increment tapped at first content · frame and first response measured from launch in separate runs'
+      : 'Home Screen → first visible storefront + photos · 0.5× slow-mo synced at launch · ranked #1 → #4';
     alignMode = 'launch';
     durationSec = 2.6;
     slowFactor = 2.0;
@@ -220,7 +226,7 @@ export async function composeSectionFromClips({
     shortName: r.shortName,
     statLine: buildStatLine(section, r, dev.platform),
     clipPath: clipsByArmId[r.id],
-    trimStartSec: trimStartsByArmId[r.id],
+    trimStartSec: section === 'E' ? undefined : trimStartsByArmId[r.id],
   }));
 
   if (
@@ -244,8 +250,9 @@ export async function composeSectionFromClips({
     outMp4,
     outPoster,
     alignMode,
+    platform: dev.platform,
     durationSec,
-    fps: section === 'C' ? 30 : 60,
+    fps: alignMode === 'launch' ? 30 : 60,
     slowFactor,
   });
 
@@ -256,8 +263,8 @@ export async function composeSectionFromClips({
     durationSec: composed.durationSec,
     order: composed.order,
     caption:
-      section === 'C'
-        ? `4-way side-by-side cold start (0.5× slow-mo, synced at launch, ranked #1 → #4 on ${devShort})`
+      alignMode === 'launch'
+        ? `4-way side-by-side ${section === 'E' ? 'launch and first tap' : 'cold start'} (0.5× slow-mo, synced at launch, ranked #1 → #4 on ${devShort})`
         : `4-way side-by-side real-time recording (60 fps, ranked #1 → #4 on ${devShort})`,
   };
 
@@ -269,7 +276,7 @@ export async function composeSectionFromClips({
 }
 
 /**
- * Records all 4 arms for one section (`A`, `B`, or `C`) on a connected physical device,
+ * Records all 4 arms for one section (`A`, `B`, `C`, or `E`) on a connected physical device,
  * composes the ranked 4-way MP4 + poster, and updates `latest.json` + docs.
  *
  * Called AFTER timed telemetry runs so recording overhead never perturbs measurements.
@@ -278,7 +285,7 @@ export async function captureAndComposeSection({
   device,
   section,
   arms,
-  videoCount,
+  videoCount = undefined,
   jsonPath = process.env.BENCH_LATEST_JSON || LATEST_JSON,
   renderDocs = true,
 }) {
@@ -299,7 +306,8 @@ export async function captureAndComposeSection({
   const clipsByArmId = {};
   const trimStartsByArmId = {};
   const prelaunchWarmupMs = section === 'B' && (videoCount ?? 0) >= 2000 ? 13_000 : 0;
-  const recordDuration = section === 'C' ? 4.2 : prelaunchWarmupMs > 0 ? 7.5 : section === 'B' ? 10.5 : 9.0;
+  const fromHome = section === 'C' || section === 'E';
+  const recordDuration = fromHome ? 4.2 : prelaunchWarmupMs > 0 ? 7.5 : section === 'B' ? 10.5 : 9.0;
 
   try {
     for (const arm of arms) {
@@ -317,7 +325,7 @@ export async function captureAndComposeSection({
           durationSec: recordDuration,
           onRecordingReady: async () => {
             if (prelaunchWarmupMs > 0) return;
-            if (section === 'C') await new Promise((r) => setTimeout(r, 500));
+            if (fromHome) await new Promise((r) => setTimeout(r, 500));
             launchedPid = launchIosArm(device.deviceId, arm);
           },
         });
@@ -349,7 +357,7 @@ export async function captureAndComposeSection({
           durationSec: recordDuration,
           onRecordingReady: async () => {
             if (prelaunchWarmupMs > 0) return;
-            if (section === 'C') await new Promise((r) => setTimeout(r, 500));
+            if (fromHome) await new Promise((r) => setTimeout(r, 500));
             launchAndroidArm(device.deviceId, arm);
           },
         });
@@ -385,7 +393,7 @@ export async function captureAndComposeSection({
   }
 }
 
-// CLI entrypoint: `pnpm bench:video [--target ios|android] [--only a,b,c] [--deploy] [--compose-manifest <json>]`
+// CLI entrypoint: `pnpm bench:video [--target ios|android] [--only a,b,c,e] [--deploy] [--compose-manifest <json>]`
 async function cli() {
   const argv = process.argv.slice(2);
   const opt = (name) => {
@@ -398,7 +406,7 @@ async function cli() {
 
 Options:
   --target <ios|android>          Target platform (default: auto-detect connected iOS & Android)
-  --only <a,b,c>                  Comma-separated sections to record (default: a,b,c)
+  --only <a,b,c,e>                Sections to record (default: a,b,c,e). Use e for Large20.
   --deploy                        Deploy updated docs + videos to bake-native.com after composing
   --compose-manifest <file.json>  Compose directly from pre-recorded clips JSON
                                   ({ deviceKey, section, clipsByArmId, trimStartsByArmId? })
@@ -425,8 +433,8 @@ Options:
   } else {
     const target = opt('--target');
     if (target && target !== 'ios' && target !== 'android') throw new Error(`Unknown target: ${target}`);
-    const sections = (opt('--only') ?? 'a,b,c').toUpperCase().split(',');
-    if (sections.some((section) => !(section in SECTION_SLUG))) throw new Error('Use --only a,b,c');
+    const sections = (opt('--only') ?? 'a,b,c,e').toUpperCase().split(',');
+    if (sections.some((section) => !(section in SECTION_SLUG))) throw new Error('Use --only a,b,c,e');
 
     const data = JSON.parse(readFileSync(LATEST_JSON, 'utf8'));
     const devices = detectConnectedDevices().filter((device) => !target || device.platform === target);
@@ -443,7 +451,9 @@ Options:
               ? IOS_ARMS.ballsRef(count)
               : section === 'A'
                 ? IOS_ARMS.coinlist20hz
-                : IOS_ARMS.coldNorrow;
+                : section === 'E'
+                  ? IOS_ARMS.large20
+                  : IOS_ARMS.coldNorrow;
         await captureAndComposeSection({ device, section, arms, videoCount: count, renderDocs: false });
       }
     }
