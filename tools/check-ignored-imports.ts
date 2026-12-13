@@ -97,17 +97,11 @@ export function check(root = repo) {
     }
   }
   if (!found.length) return [];
-  // A target that is tracked although a rule matches it is fine: ask about the rules only for
-  // files git does not track.
+  // check-ignore consults the index by default, so force-added files are safe.
+  // Keep the target list on stdin even when it exceeds the Windows command line limit.
   const targets = [...new Set(found.map((f) => f.target))];
-  const trackedTargets = new Set(
-    git(root, ['ls-files', '-z', '--', ...targets])
-      .stdout.split('\0')
-      .filter(Boolean),
-  );
-  const ask = targets.filter((t) => !trackedTargets.has(t));
-  if (!ask.length) return [];
-  const r = git(root, ['check-ignore', '--stdin', '-z'], ask.join('\0') + '\0');
+  const r = git(root, ['check-ignore', '--stdin', '-z'], targets.join('\0') + '\0');
+  if (r.error) throw r.error;
   if (r.status !== 0 && r.status !== 1) throw new Error(`git check-ignore failed: ${r.stderr}`);
   const ignored = new Set(r.stdout.split('\0').filter(Boolean));
   return found.filter((f) => ignored.has(f.target));
