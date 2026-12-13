@@ -458,6 +458,22 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 49 — 2026-12-14 — iOS `parity5` 누적 352/370 구조(95.1%) · 325/370 픽셀(87.8%) 달성 및 Wave 46–49 통합
+
+- **Wave 46–48 (`main` PR #20/#22/#23 반영 및 Android 실기기 검증)**:
+  - `paint_effects.rs` 공유 래스터라이저 + 사설 Apple C ABI 브리지(`bake_apple_extras.h`) + UIKit `BakeEffectsOverlay` / `BakeFontFaceRegistry` 연동, Blink `2:1` dashed outline, 대각선·반투명 `linear-gradient` 래스터 라우팅, DPR 줌 `LayoutUnit` `line-height` 정밀화.
+  - Android 실기기 검증: `css-c1-paint-light-phone`·`css-c1-paint-android-light-phone` **2/2 PASS** (`div.p-grid` `1,394 → 210 px`), `showcase-motion` 그라디언트 카드 배경 **0 px diff**, `images`/`norrow-orders-lost`/`showcase-motion` 구조 **6/6 PASS**, `app-starter+mutated` **2/2 caught**.
+- **Wave 49 (코어·Apple ABI·UIKit 6건 근본 수정)**:
+  - `bake-core` (`node.rs`, `doc.rs`, `doc/inline_ifc.rs`): `!supports_inline_fragments` 호스트의 `InlineRole::Paragraph`에서 새 줄로 줄바꿈된 `#text` 런의 선행 공백을 CSS Text §4.1.2 규칙대로 축소(`wrapped_text_run_collapses_leading_space_without_inline_fragments` 단위 테스트 추가).
+  - `bake-core` (`css_bridge.rs`, `tests/inline_text.rs`): `CssLineHeight::Factor`의 `f32` 곱셈 후 줌 `LayoutUnit` 절사로 `100px * 1.15 == 115.0` 정밀도 보장.
+  - `bake-abi` (`apple_extras.rs`) & `native/uikit` (`BakeViews.swift`, `BakeUIKitHost.swift`, `BakeFontFaceAndEffectsTests.swift`):
+    - `VIEW_KIND_SCROLL`(`BakeScrollView`)에 `effectsHostLayer` 지원(스크롤 `contentOffset` 무관하게 `bounds.origin = .zero` 고정) 및 `bakeLayoutOuterRing`이 활성 effects 위에 `outerRingLayer`를 중복 페인트하던 버그 제거.
+    - `BakeText.computeTextOverflowPadding`에 `letter-spacing` 반영, `drawCoreText` 단일줄 여유치(`+2.5pt`)를 1줄 높이 박스로 한정, CoreText 직결 경로에 Blink Roman 밑줄(`gap = max(1, ceil(thickness / 2))`)·취소선 추가, RTL(`direction: rtl`) 텍스트에 `baseWritingDirection = .rightToLeft` 항상 적용.
+- **iOS `parity5` 검증 결과 (`ios-iPhone-17-Pro`)**:
+  - 신규 PASS: **`inbox` 6/6** (스크롤 포함), **`inbox-settings` 4/4**, **`react-shadcn-badge` 4/4**, **`norrow-shop` 비스크롤 4/4**, **`react-shadcn-dropdown-open` 1/1**, **`react-shadcn-select-open` 1/1**, **`app-rtl` 픽셀 4/4 PASS** (`0.011%` light, `"4 + 5"` → `"5 + 4"` 해소).
+  - 누적 지표: 구조 **`352/370` (95.1%)**, hydrated 픽셀 **`325/370` (87.8%)**, snapshot 픽셀 **`251/279` (90.0%)**, 폰트 폴백 **0**, 오류 **0**, self-test **2/2 caught**.
+- **다음 A1.6 (Wave 50)**: `bake-core/src/table.rs` collapsed border DPR 픽셀 중심 정렬(`react-shadcn-table` 4/4), `viewport-raster-ink-scrolled` (`drop-shadow` 자식 SVG), Android `BakeBackgroundImageDrawer` `padding-box` 기준점(`images` 91% 해소) 및 `showcase-motion` `.spinner`.
+
 ### Iteration 42 — 2026-12-13 — `font-face` 6/6 `✓ same` (누적 332/385 = 86.2%): GPUI `@font-face` WOFF2·가변 축·`unicode-range` 엔진
 
 - **코어 텍스트 측정 확장 (`bake-core`)**:

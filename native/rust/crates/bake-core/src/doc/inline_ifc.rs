@@ -241,6 +241,11 @@ impl Doc {
         if (*node).ifc_height_override.take().is_some() && (*node).computed.height == Dim::Auto {
             self.layout.set_height_override((*node).layout_id, None);
         }
+        if (*node).collapsed_leading_ws {
+            (*node).collapsed_leading_ws = false;
+            (*node).dirty |= DIRTY_TEXT;
+            self.layout.mark_dirty((*node).layout_id);
+        }
         let len = (*node).children.len();
         for i in 0..len {
             let c = *(*node).children.as_ptr().add(i);
@@ -251,15 +256,107 @@ impl Doc {
     /// Post-Taffy pass: lay out multi-run LTR `InlineRole::Paragraph` containers with word-level
     /// line breaking and Blink baseline alignment. Returns `true` if any auto-height paragraph's
     /// border-box height changed and requires one more Taffy pass to reposition following siblings.
+    ///
+    /// On hosts without fragment rendering (`!self.supports_inline_fragments`), collapses leading
+    /// collapsible whitespace on `#text` runs that wrapped onto the start of a new line box
+    /// (CSS Text §4.1.2) so following inline siblings do not shift right by one space advance.
     pub(super) unsafe fn layout_inline_paragraphs(&mut self) -> bool {
-        if !self.supports_inline_fragments || self.root.is_null() {
+        if self.root.is_null() {
             return false;
         }
         let root = self.root;
+        if !self.supports_inline_fragments {
+            let mut changed = false;
+            self.collapse_wrapped_paragraph_leading_ws(root, &mut changed);
+            return changed;
+        }
         self.clear_ifc_state(root);
         let mut height_changed = false;
         self.visit_inline_paragraphs(root, &mut height_changed);
         height_changed
+    }
+
+    unsafe fn collapse_wrapped_paragraph_leading_ws(&mut self, node: *mut Node, changed: &mut bool) {
+        if node.is_null() || (*node).removed || (*node).computed.display == DISPLAY_NONE {
+            return;
+        }
+        if !(*node).is_root
+            && (*node).computed.inherited.direction == 0
+            && self.should_run_ifc(node)
+        {
+            let p = &*node;
+            let p_frame = self.layout.frame(p.layout_id);
+            let pad_l = match p.computed.padding_left { Dim::Point(v) => v, _ => 0.0 };
+            let pad_r = match p.computed.padding_right { Dim::Point(v) => v, _ => 0.0 };
+            let content_right = (p_frame.w - pad_r - p.computed.border_width_right).max(pad_l);
+            let mut have_prev = false;
+            let mut prev_was_br = false;
+            let mut line_y = 0.0f32;
+            let mut line_bottom = 0.0f32;
+            let mut line_right = pad_l + p.computed.border_width_left;
+
+            let len = p.children.len();
+            for i in 0..len {
+                let c = *p.children.as_ptr().add(i);
+                if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
+                    continue;
+                }
+                if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+                    continue;
+                }
+                if (*c).kind == Tag::Br {
+                    have_prev = true;
+                    prev_was_br = true;
+                    continue;
+                }
+                let cf = self.layout.frame((*c).layout_id);
+                let wrapped = have_prev
+                    && (prev_was_br
+                        || (cf.y >= line_bottom - 2.0 && cf.y > line_y + 1.0)
+                        || (cf.x < line_right - 1.0 && cf.y > line_y + 1.0));
+                if wrapped
+                    && is_text_run(&*c)
+                    && !(*c).collapsed_leading_ws
+                    && (*c).computed.inherited.white_space == 0
+                {
+                    if let Some(raw) = (*c).text.as_deref() {
+                        let trimmed = raw.trim_start_matches(|ch: char| {
+                            matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c')
+                        });
+                        if trimmed.len() < raw.len() && !trimmed.is_empty() {
+                            // Only collapse when the trimmed run still wraps to the new line
+                            // (or follows an explicit `<br>`), preventing layout oscillation.
+                            let stays_wrapped = prev_was_br || {
+                                let trimmed_w = self.ifc_measure_text(c, trimmed);
+                                line_right + trimmed_w > content_right - 0.5
+                            };
+                            if stays_wrapped {
+                                (*c).collapsed_leading_ws = true;
+                                (*c).dirty |= DIRTY_LAYOUT | DIRTY_TEXT;
+                                self.layout.mark_dirty((*c).layout_id);
+                                *changed = true;
+                            }
+                        }
+                    }
+                }
+                if !have_prev || wrapped {
+                    line_y = cf.y;
+                    line_bottom = cf.y + cf.h;
+                    line_right = cf.x + cf.w;
+                } else {
+                    line_bottom = line_bottom.max(cf.y + cf.h);
+                    line_right = line_right.max(cf.x + cf.w);
+                }
+                have_prev = true;
+                prev_was_br = false;
+            }
+            return;
+        }
+        let len = (*node).children.len();
+        for i in 0..len {
+            let c = *(*node).children.as_ptr().add(i);
+            self.collapse_wrapped_paragraph_leading_ws(c, changed);
+        }
     }
 
     unsafe fn visit_inline_paragraphs(&mut self, node: *mut Node, height_changed: &mut bool) {
@@ -1089,6 +1186,70 @@ mod tests {
             // Paragraph height converges to 2 lines (40px) and shifts `.after` to y = 40px.
             assert!(((*p).applied.frame.unwrap().h - 40.0).abs() < 0.5);
             assert!(((*after).applied.frame.unwrap().y - 40.0).abs() < 0.5);
+        }
+    }
+
+    #[test]
+    fn wrapped_text_run_collapses_leading_space_without_inline_fragments() {
+        unsafe extern "C" fn measure_fixed(
+            _ctx: *mut c_void,
+            ptr: *const u8,
+            len: usize,
+            _font_size: f32,
+            _weight: u16,
+            _max_lines: u8,
+            max_w: f32,
+            out_w: *mut f32,
+            out_h: *mut f32,
+        ) {
+            let s = std::str::from_utf8(std::slice::from_raw_parts(ptr, len)).unwrap_or("");
+            let w = (s.chars().count() as f32) * 10.0;
+            if max_w.is_finite() && w > max_w && max_w > 0.0 {
+                let lines = (w / max_w).ceil().max(1.0);
+                *out_w = max_w;
+                *out_h = lines * 20.0;
+            } else {
+                *out_w = w;
+                *out_h = 20.0;
+            }
+        }
+        unsafe {
+            let mut doc = Doc::new(
+                HostCallbacks {
+                    measure_text: Some(measure_fixed),
+                    ..Default::default()
+                },
+                std::ptr::null_mut(),
+            );
+            assert!(!doc.supports_inline_fragments);
+            doc.set_stylesheet(
+                "test",
+                "body, p { margin: 0; } p { display: block; width: 220px; line-height: 20px; } code, strong { display: inline; }",
+            );
+            let p = doc.create_node(Tag::P);
+            let t0 = doc.create_node(Tag::Text);
+            doc.set_attr(t0, "data-bake-text", Some("1"));
+            doc.set_text(t0, "Numbers are "); // 120px
+            let code = doc.create_node(Tag::Code);
+            doc.set_text(code, "weekly"); // 60px -> total 180px on line 1 (40px left)
+            let t1 = doc.create_node(Tag::Text);
+            doc.set_attr(t1, "data-bake-text", Some("1"));
+            doc.set_text(t1, " filtered to "); // 130px raw, 120px without leading space -> wraps to line 2
+            let strong = doc.create_node(Tag::Strong);
+            doc.set_text(strong, "new"); // 30px
+            doc.insert_node(p, t0, std::ptr::null_mut());
+            doc.insert_node(p, code, std::ptr::null_mut());
+            doc.insert_node(p, t1, std::ptr::null_mut());
+            doc.insert_node(p, strong, std::ptr::null_mut());
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            doc.commit(300.0, 200.0);
+
+            assert!((*t1).collapsed_leading_ws);
+            let t1_f = (*t1).applied.frame.unwrap();
+            let strong_f = (*strong).applied.frame.unwrap();
+            // Leading space collapsed: "filtered to " is 120px (not 130px), so `strong` starts at x=120.
+            assert!((t1_f.w - 120.0).abs() < 0.5, "expected t1.w=120, got {}", t1_f.w);
+            assert!((strong_f.x - 120.0).abs() < 0.5, "expected strong.x=120, got {}", strong_f.x);
         }
     }
 }

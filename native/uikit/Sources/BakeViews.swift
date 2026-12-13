@@ -1038,6 +1038,16 @@ func bakeLayoutOuterRing(of view: UIView) {
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
   else { return }
+  if state.effectsHostLayer != nil
+      || (view as? BakeView)?.hasEffectsOverlay == true
+      || (view as? BakeText)?.hasEffectsOverlay == true
+  {
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    shape.isHidden = true
+    CATransaction.commit()
+    return
+  }
   let w = CGFloat(visual.border_width)
   let b = view.bounds
   let clampR = { (v: Float) in bakeClampedRadius(CGFloat(v), bounds: b) }
@@ -1115,7 +1125,7 @@ func bakeLayoutEffectsHostLayer(of view: UIView) {
       parent.layer.insertSublayer(host, below: view.layer)
     }
     host.anchorPoint = view.layer.anchorPoint
-    host.bounds = view.layer.bounds
+    host.bounds = CGRect(origin: .zero, size: view.layer.bounds.size)
     host.position = view.layer.position
     host.transform = view.layer.transform
     host.zPosition = view.layer.zPosition
@@ -1126,6 +1136,65 @@ func bakeLayoutEffectsHostLayer(of view: UIView) {
     host.removeFromSuperlayer()
   }
   CATransaction.commit()
+}
+
+/// Hosts a premultiplied CSS paint-effects bitmap on `view.superview.layer` behind `view.layer`
+/// so outer shadows/rings/outlines render unclipped for clipping containers (`BakeView` with
+/// `overflow: hidden` and `BakeScrollView`).
+@MainActor
+@discardableResult
+func bakeApplySuperlayerEffectsBitmap(
+  to view: UIView,
+  padLeft: CGFloat,
+  padTop: CGFloat,
+  widthPx: Int,
+  heightPx: Int,
+  rgba: UnsafePointer<UInt8>,
+  rgbaLen: Int,
+  scale: CGFloat
+) -> Bool {
+  guard let cgImage = makeBakePremulCGImage(widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen),
+        let state = bakeAuxState(for: view, create: true)
+  else { return false }
+  let hostLayer = state.effectsHostLayer ?? {
+    let l = CALayer()
+    l.masksToBounds = false
+    state.effectsHostLayer = l
+    return l
+  }()
+  let imgLayer = state.effectsImageLayer ?? {
+    let l = CALayer()
+    l.contentsGravity = .resize
+    l.magnificationFilter = .nearest
+    l.minificationFilter = .nearest
+    hostLayer.addSublayer(l)
+    state.effectsImageLayer = l
+    return l
+  }()
+  let s = max(1, scale)
+  imgLayer.contents = cgImage
+  imgLayer.contentsScale = s
+  state.effectsHostRect = CGRect(
+    x: -padLeft,
+    y: -padTop,
+    width: CGFloat(widthPx) / s,
+    height: CGFloat(heightPx) / s
+  )
+  bakeLayoutEffectsHostLayer(of: view)
+  return true
+}
+
+/// Removes a superlayer-hosted CSS paint-effects bitmap from `view`, returning whether one existed.
+@MainActor
+@discardableResult
+func bakeClearSuperlayerEffectsBitmap(of view: UIView) -> Bool {
+  guard let state = bakeAuxState(for: view, create: false), state.effectsHostLayer != nil else {
+    return false
+  }
+  state.effectsHostLayer?.removeFromSuperlayer()
+  state.effectsHostLayer = nil
+  state.effectsImageLayer = nil
+  return true
 }
 
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
@@ -1495,6 +1564,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private var borderOverlayLayer: CAShapeLayer?
   private var blurView: UIVisualEffectView?
   private var effectsOverlay: BakeEffectsOverlayView?
+  var hasEffectsOverlay: Bool { effectsOverlay != nil }
   private var bgImageView: BakeBgImageLayerView?
   private var bgImageUrl: String = ""
   private var bgSpec = bake_bg_image_spec()
@@ -1911,43 +1981,21 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         ov.removeFromSuperview()
         effectsOverlay = nil
       }
-      guard let cgImage = makeBakePremulCGImage(widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen),
-            let state = bakeAuxState(for: self, create: true)
-      else { return }
-      let hostLayer = state.effectsHostLayer ?? {
-        let l = CALayer()
-        l.masksToBounds = false
-        state.effectsHostLayer = l
-        return l
-      }()
-      let imgLayer = state.effectsImageLayer ?? {
-        let l = CALayer()
-        l.contentsGravity = .resize
-        l.magnificationFilter = .nearest
-        l.minificationFilter = .nearest
-        hostLayer.addSublayer(l)
-        state.effectsImageLayer = l
-        return l
-      }()
-      let s = max(1, scale)
-      imgLayer.contents = cgImage
-      imgLayer.contentsScale = s
-      state.effectsHostRect = CGRect(
-        x: -padLeft,
-        y: -padTop,
-        width: CGFloat(widthPx) / s,
-        height: CGFloat(heightPx) / s
-      )
-      bakeLayoutEffectsHostLayer(of: self)
+      guard bakeApplySuperlayerEffectsBitmap(
+        to: self,
+        padLeft: padLeft,
+        padTop: padTop,
+        widthPx: widthPx,
+        heightPx: heightPx,
+        rgba: rgba,
+        rgbaLen: rgbaLen,
+        scale: scale
+      ) else { return }
       suppressNativeBoxPaintForEffects()
       return
     }
 
-    if let state = bakeAuxState(for: self, create: false) {
-      state.effectsHostLayer?.removeFromSuperlayer()
-      state.effectsHostLayer = nil
-      state.effectsImageLayer = nil
-    }
+    _ = bakeClearSuperlayerEffectsBitmap(of: self)
     let ov = effectsOverlay ?? {
       let v = BakeEffectsOverlayView(frame: .zero)
       v.layer.zPosition = -1001
@@ -2161,6 +2209,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var overflowPadBottom: CGFloat = 0
   private var resolvedTextColor: UIColor = .label
   private var effectsOverlay: BakeEffectsOverlayView?
+  var hasEffectsOverlay: Bool { effectsOverlay != nil }
   private var customFontFamilyCSV: String = ""
   private var fontSynthesis: UInt8 = bakeFontSynthesisAll
   private var textShadows: [BakeTextShadow] = []
@@ -2463,7 +2512,6 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           let f = font,
           let meta = lastMeta,
           meta.direction == 0,
-          (meta.text_decoration & 3) == 0,
           textAlignment != .justified
     else { return (0, 0, 0, 0, false) }
 
@@ -2502,18 +2550,28 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           )?.font ?? (f as CTFont))
         : (f as CTFont)
       let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
-      let (firstBaselineY, _) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
+      let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
       let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
-      let isSingle = !rawText.utf8.contains(0x0A) && (
-        lastMaxLines == 1 ||
-        CGFloat(CTLineGetTypographicBounds(
-          CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: [.font: activeCTFont])),
-          nil, nil, nil
-        )) <= availW + 2.5
-      )
+      let isSingle: Bool
+      if rawText.utf8.contains(0x0A) {
+        isSingle = false
+      } else if lastMaxLines == 1 {
+        isSingle = true
+      } else {
+        let probeLine = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: [.font: activeCTFont]))
+        let rawW = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
+        let hasTracking = abs(meta.letter_spacing) > 0.01
+        let probeW = hasTracking ? max(0, rawW + CGFloat(CTLineGetGlyphCount(probeLine)) * CGFloat(meta.letter_spacing)) : rawW
+        isSingle = probeW <= availW + 0.05 || (bounds.height < CGFloat(lineH) * 1.5 && probeW <= availW + 2.5)
+      }
       if isSingle {
         let topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
-        let bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
+        var bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
+        if (meta.text_decoration & 1) != 0 {
+          let ulThick = max(1.0, CGFloat(CTFontGetUnderlineThickness(activeCTFont)))
+          let ulGap = max(1.0, ceil(ulThick * 0.5))
+          bottomEdge = max(bottomEdge, firstBaselineY + ulGap + ulThick + 1.0)
+        }
         if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
         if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
       }
@@ -2696,7 +2754,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     let usesCoreTextDirect = clampedPrefix == nil && (
       lastWasPlainText || (
         !rawText.isEmpty && font != nil && lastMeta.map {
-          $0.direction == 0 && ($0.text_decoration & 3) == 0 && textAlignment != .justified
+          $0.direction == 0 && textAlignment != .justified
         } == true
       )
     )
@@ -2884,13 +2942,43 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     return drawCoreText(in: rect, ctx: ctx)
   }
 
+  private func drawCoreTextDecorations(
+    textDecoration: UInt8,
+    font: CTFont,
+    fontSize: Float,
+    color: UIColor,
+    lineX: CGFloat,
+    lineWidth: CGFloat,
+    baselineY: CGFloat,
+    scale: Double,
+    in ctx: CGContext
+  ) {
+    guard (textDecoration & 3) != 0, lineWidth > 0.5 else { return }
+    let s = CGFloat(max(1.0, scale))
+    let rawThick = max(1.0, CGFloat(CTFontGetUnderlineThickness(font)))
+    let thick = max(1.0, round(rawThick * s)) / s
+    ctx.setFillColor(color.cgColor)
+    if (textDecoration & 1) != 0 {
+      // Blink `TextDecorationOffset::ComputeUnderlineOffsetForRoman`:
+      // gap = max(1, ceil(thickness / 2)) below the alphabetic baseline.
+      let ulGap = max(1.0, ceil(thick * 0.5))
+      let ulTop = round((baselineY + ulGap) * s) / s
+      ctx.fill(CGRect(x: lineX, y: bounds.height - ulTop - thick, width: lineWidth, height: thick))
+    }
+    if (textDecoration & 2) != 0 {
+      let xH = CGFloat(CTFontGetXHeight(font))
+      let stMid = baselineY - (xH > 0 ? xH * 0.5 : CGFloat(fontSize) * 0.3)
+      let stTop = round((stMid - thick * 0.5) * s) / s
+      ctx.fill(CGRect(x: lineX, y: bounds.height - stTop - thick, width: lineWidth, height: thick))
+    }
+  }
+
   private func drawCoreText(in rect: CGRect, ctx: CGContext) -> Bool {
     guard clampedPrefix == nil,
           !rawText.isEmpty,
           let f = font,
           let meta = lastMeta,
           meta.direction == 0,
-          (meta.text_decoration & 3) == 0,
           textAlignment != .justified
     else { return false }
 
@@ -2915,7 +3003,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let glyphCount = CTLineGetGlyphCount(line)
       let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
-      if lastMaxLines == 1 || lineW <= availW + 2.5 {
+      let fitsSingleLine = lastMaxLines == 1
+        || lineW <= availW + 0.05
+        || (bounds.height < CGFloat(lineH) * 1.5 && lineW <= availW + 2.5)
+      if fitsSingleLine {
         let lineX: CGFloat = switch textAlignment {
         case .center: contentInsets.left + (availW - lineW) * 0.5
         case .right: contentInsets.left + (availW - lineW)
@@ -2931,13 +3022,28 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         ctx.textMatrix = .identity
         ctx.translateBy(x: 0, y: bounds.height)
         ctx.scaleBy(x: 1, y: -1)
+        let drawX = lineX + (offset ?? 0)
         drawCTLine(
           line,
-          at: CGPoint(x: lineX + (offset ?? 0), y: bounds.height - firstBaselineY),
+          at: CGPoint(x: drawX, y: bounds.height - firstBaselineY),
           letterSpacing: meta.letter_spacing,
           color: color,
           in: ctx
         )
+        if (meta.text_decoration & 3) != 0 {
+          let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+          drawCoreTextDecorations(
+            textDecoration: meta.text_decoration,
+            font: fullBuilt.primaryFont,
+            fontSize: meta.font_size,
+            color: color,
+            lineX: drawX,
+            lineWidth: max(0, lineW - trailingW),
+            baselineY: firstBaselineY,
+            scale: scale,
+            in: ctx
+          )
+        }
         ctx.restoreGState()
         return true
       }
@@ -3010,6 +3116,19 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         color: color,
         in: ctx
       )
+      if (meta.text_decoration & 3) != 0 {
+        drawCoreTextDecorations(
+          textDecoration: meta.text_decoration,
+          font: fullBuilt.primaryFont,
+          fontSize: meta.font_size,
+          color: color,
+          lineX: lineX,
+          lineWidth: visibleW,
+          baselineY: baselineY,
+          scale: scale,
+          in: ctx
+        )
+      }
     }
     ctx.restoreGState()
     return true
@@ -3346,7 +3465,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     let (displayed, prefix) = displayStringForCurrentWidth(str, font: resolvedFont, letterSpacing: meta.letter_spacing)
     clampedPrefix = prefix
 
-    if hasUnderline || hasStrike || hasLineHeight || hasLetterSpacing {
+    let isRtl = meta.direction == 1
+    if hasUnderline || hasStrike || hasLineHeight || hasLetterSpacing || isRtl {
       var attrs: [NSAttributedString.Key: Any] = [
         .font: resolvedFont,
         .foregroundColor: resolvedColor,
@@ -3354,14 +3474,16 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       if hasUnderline { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
       if hasStrike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
       if hasLetterSpacing { attrs[.tracking] = CGFloat(meta.letter_spacing) }
-      if hasLineHeight {
+      if hasLineHeight || isRtl {
         let p = NSMutableParagraphStyle()
         p.alignment = align
         p.lineBreakMode = lineBreakMode
         p.lineBreakStrategy = []
-        p.minimumLineHeight = CGFloat(meta.line_height)
-        p.maximumLineHeight = CGFloat(meta.line_height)
-        if meta.direction == 1 { p.baseWritingDirection = .rightToLeft }
+        if hasLineHeight {
+          p.minimumLineHeight = CGFloat(meta.line_height)
+          p.maximumLineHeight = CGFloat(meta.line_height)
+        }
+        if isRtl { p.baseWritingDirection = .rightToLeft }
         attrs[.paragraphStyle] = p
       }
       lastWasPlainText = false
@@ -6665,6 +6787,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
+  private var lastVisual: bake_applied_visual?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -6679,6 +6802,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview == nil {
+      bakeDetachOuterRing(of: self)
+    }
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    bakeLayoutOuterRing(of: self)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     updateContentSizeIfNeeded()
@@ -6686,6 +6821,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     // Called on every scroll: the box decorations stay put while the content scrolls
     // (background-attachment: scroll).
     bakePlaceBoxDecorations(of: self)
+    bakeLayoutOuterRing(of: self)
   }
 
   func markContentSizeDirty() {
@@ -6724,7 +6860,58 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   }
 
   func applyVisual(_ visual: bake_applied_visual) {
+    lastVisual = visual
     applyCommonVisual(self, visual)
+    if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
+      suppressNativeBoxPaintForEffects()
+      bakeLayoutEffectsHostLayer(of: self)
+    }
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat,
+    padTop: CGFloat,
+    padRight: CGFloat,
+    padBottom: CGFloat,
+    widthPx: Int,
+    heightPx: Int,
+    rgba: UnsafePointer<UInt8>,
+    rgbaLen: Int,
+    scale: CGFloat,
+    suppressChildren: Bool
+  ) {
+    _ = padRight
+    _ = padBottom
+    _ = suppressChildren
+    guard bakeApplySuperlayerEffectsBitmap(
+      to: self,
+      padLeft: padLeft,
+      padTop: padTop,
+      widthPx: widthPx,
+      heightPx: heightPx,
+      rgba: rgba,
+      rgbaLen: rgbaLen,
+      scale: scale
+    ) else { return }
+    suppressNativeBoxPaintForEffects()
+  }
+
+  func clearEffectsBitmap() {
+    guard bakeClearSuperlayerEffectsBitmap(of: self) else { return }
+    if let v = lastVisual {
+      applyCommonVisual(self, v)
+    }
+  }
+
+  private func suppressNativeBoxPaintForEffects() {
+    backgroundColor = .clear
+    layer.borderWidth = 0
+    layer.shadowOpacity = 0
+    bakePaddingBoxBackground(of: self)?.isHidden = true
+    for sub in subviews where sub is BakeBorderRing {
+      sub.isHidden = true
+    }
+    bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
   }
 
   func setScrollHandler(_ handler: (@MainActor (CGPoint, CGSize) -> Void)?) {

@@ -960,7 +960,10 @@ pub fn merge_css_and_inline(
     let line_height = match css.line_height {
         CssLineHeight::Normal => 0.0,
         CssLineHeight::Px(px) => ((px * scale_unit).round() / scale_unit) as f32,
-        CssLineHeight::Factor(f) => (((css.font_size * f) * scale_unit).trunc() / scale_unit) as f32,
+        CssLineHeight::Factor(f) => {
+            let raw = f64::from((css.font_size * f) as f32);
+            ((raw * scale_unit).trunc() / scale_unit) as f32
+        }
     };
 
     let text_align = match css.text_align {
@@ -1447,8 +1450,8 @@ pub fn merge_css_and_inline(
         apply_inline_overrides(&mut out, &inline_resolved, inline);
         if inline.get(StyleKey::FontSize).is_some() && inline.get(StyleKey::LineHeight).is_none() {
             if let CssLineHeight::Factor(f) = css.line_height {
-                out.inherited.line_height =
-                    (((f64::from(out.inherited.font_size) * f) * scale_unit).trunc() / scale_unit) as f32;
+                let raw = f64::from((f64::from(out.inherited.font_size) * f) as f32);
+                out.inherited.line_height = ((raw * scale_unit).trunc() / scale_unit) as f32;
             }
         }
     }

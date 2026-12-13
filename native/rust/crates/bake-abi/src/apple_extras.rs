@@ -18,7 +18,7 @@ use bake_core::paint_effects::{
     BoxEffectSpec, EffectChildBox, effects_outsets, needs_effects_or_complex_gradient,
     raster_box_effects_premul_rgba,
 };
-use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
 use bake_css::{CssFilterOp, CssShadow, Rgba};
 
 pub type BakeAppleStyledMeasureFn = unsafe extern "C" fn(
@@ -290,7 +290,7 @@ unsafe fn sync_box_effects(
     let vk = n.effective_view_kind();
     let view_key = n.view as usize;
 
-    let eligible_view = matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_TEXT);
+    let eligible_view = matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL);
     let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
     let css = n.css_computed.as_deref();
 

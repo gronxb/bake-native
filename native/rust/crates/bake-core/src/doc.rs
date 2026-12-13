@@ -525,6 +525,13 @@ unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
         (*node.parent).computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     ) {
+        if node.collapsed_leading_ws {
+            return match node.computed.inherited.white_space {
+                0 | 1 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')),
+                4 => text.trim_start_matches(|c: char| matches!(c, ' ' | '\t')),
+                _ => text,
+            };
+        }
         return text;
     }
     match node.computed.inherited.white_space {

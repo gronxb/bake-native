@@ -1,5 +1,9 @@
 import XCTest
 @testable import BakeNativeKit
+#if canImport(UIKit)
+import UIKit
+import CBakeNativeRust
+#endif
 
 final class BakeFontFaceAndEffectsTests: XCTestCase {
   func testParseBakeTextShadows() {
@@ -94,4 +98,49 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "שלום"))
     XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Face, sans-serif", defaultFamily: "Bake Parity Sans", text: "Hello"))
   }
+
+#if canImport(UIKit)
+  @MainActor
+  func testScrollViewSuperlayerEffectsIgnoreContentOffsetAndHideOuterRing() {
+    let container = UIView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+    let sv = BakeScrollView(frame: CGRect(x: 20, y: 30, width: 160, height: 120))
+    container.addSubview(sv)
+
+    var vis = bake_applied_visual()
+    vis.bg_argb = 0xFFFFFFFF
+    vis.border_argb = 0x33000000
+    vis.border_width = 1
+    vis.border_style = 4 // outer ring flag
+    vis.opacity = 1
+    sv.applyVisual(vis)
+
+    let rgba: [UInt8] = [255, 0, 0, 255]
+    rgba.withUnsafeBufferPointer { buf in
+      sv.applyEffectsBitmap(
+        padLeft: 8,
+        padTop: 8,
+        padRight: 8,
+        padBottom: 8,
+        widthPx: 1,
+        heightPx: 1,
+        rgba: buf.baseAddress!,
+        rgbaLen: buf.count,
+        scale: 1,
+        suppressChildren: false
+      )
+    }
+
+    sv.contentOffset = CGPoint(x: 0, y: 45)
+    sv.layoutSubviews()
+
+    let state = bakeAuxState(for: sv, create: false)
+    XCTAssertNotNil(state?.effectsHostLayer)
+    XCTAssertTrue(state?.effectsHostLayer?.superlayer === container.layer)
+    XCTAssertEqual(state?.effectsHostLayer?.bounds, CGRect(x: 0, y: 0, width: 160, height: 120))
+    XCTAssertEqual(state?.outerRingLayer?.isHidden, true)
+
+    sv.clearEffectsBitmap()
+    XCTAssertNil(bakeAuxState(for: sv, create: false)?.effectsHostLayer)
+  }
+#endif
 }

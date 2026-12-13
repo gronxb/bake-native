@@ -771,6 +771,19 @@ final class BakeUIKitHost {
             scale: scale,
             suppressChildren: suppressChildren != 0
           )
+        } else if let bsv = v as? BakeScrollView {
+          bsv.applyEffectsBitmap(
+            padLeft: CGFloat(padL),
+            padTop: CGFloat(padT),
+            padRight: CGFloat(padR),
+            padBottom: CGFloat(padB),
+            widthPx: Int(width),
+            heightPx: Int(height),
+            rgba: rgba,
+            rgbaLen: rgbaLen,
+            scale: scale,
+            suppressChildren: suppressChildren != 0
+          )
         }
       }
     }
@@ -783,6 +796,8 @@ final class BakeUIKitHost {
           bv.clearEffectsBitmap()
         } else if let bt = v as? BakeText {
           bt.clearEffectsBitmap()
+        } else if let bsv = v as? BakeScrollView {
+          bsv.clearEffectsBitmap()
         }
       }
     }

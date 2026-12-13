@@ -154,8 +154,12 @@ fn fractional_line_heights_place_the_next_button_like_chromium() {
             let fixed = text(&mut doc, order, Tag::P, "fixed", "Past orders");
             let total = text(&mut doc, order, Tag::P, "total", "$214");
             doc.commit(390.0, 844.0);
-            assert_eq!(rect_in(label, order)[1], 53.484375);
-            assert_eq!(rect_in(fixed, order)[3], 18.203125);
+            let units = f64::from(dpr) * 64.0;
+            let title_h = ((f64::from(17.0f32 * 1.4f32) * units).trunc() / units) as f32;
+            let detail_h = ((f64::from(13.0f32 * 1.4f32) * units).trunc() / units) as f32;
+            let expected_fixed = ((18.2f64 * units).round() / units) as f32;
+            assert!((rect_in(label, order)[1] - (title_h + detail_h + 11.5)).abs() <= 1e-4);
+            assert!((rect_in(fixed, order)[3] - expected_fixed).abs() <= 1e-4);
             assert_eq!(rect_in(total, order)[3], 115.0);
         }
     }

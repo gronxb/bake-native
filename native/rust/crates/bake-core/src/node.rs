@@ -124,6 +124,9 @@ pub struct Node {
     pub inline_line_count: u16,
     /// Height override fed back into Taffy when multi-run IFC packs into a different line count.
     pub ifc_height_override: Option<f32>,
+    /// True when a `#text` run wrapped to the start of a line inside a Taffy `InlineRole::Paragraph`
+    /// and its collapsible leading whitespace should collapse to 0px per CSS Text §4.1.2.
+    pub collapsed_leading_ws: bool,
     /// A part of a `border-collapse: collapse` table: the full widths of the collapsed lines on
     /// its sides (zero for every part but a cell, whose lines the cells paint) and their color
     /// ([`crate::table::collapsed_sides`]).
@@ -208,6 +211,7 @@ impl Node {
             inline_fragments: Vec::new(),
             inline_line_count: 0,
             ifc_height_override: None,
+            collapsed_leading_ws: false,
             table_lines: None,
             table_paint: None,
             table_layout_reason: None,
