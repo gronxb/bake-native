@@ -766,7 +766,6 @@ export function CoinListChart({ device, compact = false }: { device: 'iphone12' 
   const byCpu = sortAsc(dev.A.coinlist20hz, (r) => r.cpuMsPerSec);
   const byMem = sortAsc(dev.A.coinlist20hz, (r) => r.memEndMb);
   const gaps = dev.A.coinlist20hz;
-  const maxGaps = Math.max(1, ...gaps.map((r) => Math.max(r.drops16 ?? 0, r.drops25 ?? 0)));
   const fpsDigits = dev.platform === 'ios' ? 2 : 1;
 
   const unit = memUnit(dev);
@@ -777,7 +776,7 @@ export function CoinListChart({ device, compact = false }: { device: 'iphone12' 
   const minMem = byMem[0]?.memEndMb ?? 0;
 
   return (
-    <figure className="not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
+    <figure className="@container not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-fd-foreground">
@@ -792,32 +791,52 @@ export function CoinListChart({ device, compact = false }: { device: 'iphone12' 
         </span>
       </div>
 
-      {gaps.every((row) => row.drops25 === 0 && row.drops16 == null) ? (
-        <p className="mt-3 text-sm">All builds had a median of zero scroll gaps over 25 ms.</p>
-      ) : (
-        <div className="mt-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
-          {(['drops16', 'drops25'] as const).map((key) => {
-            if (!gaps.some((row) => row[key] != null)) return null;
-            return (
-              <div key={key} className="space-y-3 rounded-lg border border-fd-border bg-fd-background/40 p-3">
-                <div className="text-xs font-semibold">
-                  Scroll gaps over {key === 'drops16' ? '16.7' : '25'} ms · fewer is better
-                </div>
-                {gaps.map((row) => (
-                  <BarRow
-                    key={row.id}
-                    id={row.id}
-                    label={row.shortName}
-                    max={maxGaps}
-                    value={row[key]}
-                    valueLabel={fmt(row[key], 0)}
-                  />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {(['drops16', 'drops25'] as const).map((key) => {
+        const measured = gaps.filter((row) => row[key] != null);
+        if (!measured.length) return null;
+        const counts = [...new Set(measured.map((row) => row[key]!))].sort((a, b) => a - b);
+        return (
+          <table key={key} className="mt-4 w-full text-left text-xs tabular-nums">
+            <thead className="text-fd-muted-foreground">
+              <tr>
+                <th className="w-16 pb-2 font-medium">Rank</th>
+                <th className="pb-2 font-medium">Builds</th>
+                <th className="pb-2 text-right font-medium">
+                  Median gaps <span className="whitespace-nowrap">&gt; {key === 'drops16' ? '16.7' : '25'} ms</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {counts.map((count) => {
+                const tied = measured.filter((row) => row[key] === count);
+                const allTied = tied.length === gaps.length && tied.length > 1;
+                const rank = 1 + measured.filter((row) => row[key]! < count).length;
+                return (
+                  <tr key={count} className="border-t border-fd-border">
+                    <td className="py-2 pr-2">
+                      <span className="whitespace-nowrap rounded bg-fd-secondary px-1.5 py-1 font-semibold">
+                        {tied.length > 1 && 'Tied '}#{rank}
+                      </span>
+                    </td>
+                    <td className="py-2">
+                      {allTied && <span className="whitespace-nowrap @2xl:hidden">All {tied.length} builds</span>}
+                      <div className={`flex-wrap gap-x-3 gap-y-1 ${allTied ? 'hidden @2xl:flex' : 'flex'}`}>
+                        {tied.map((row) => (
+                          <span key={row.id} className="inline-flex items-center gap-1">
+                            <span className={`size-2 shrink-0 rounded-sm ${armStyle(row.id).dot}`} />
+                            {row.shortName}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-2 text-right font-mono font-semibold">{count}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        );
+      })}
       <BenchVideo video={dev.A?.video} title={`${shortDevice(dev)} · Live price updates while scrolling`} />
       {!compact && (
         <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">

@@ -755,7 +755,7 @@ export function renderComparisonMdx(data) {
     if (targets.length < 2) return panels.join('');
     const labels = targets.map(shortDeviceLabel);
     const tabs = panels.map((panel, i) => `<Tab value="${labels[i]}">\n${panel}\n</Tab>`);
-    return `<Tabs items={${JSON.stringify(labels)}} groupId="comparison-device">\n${tabs.join('\n')}\n</Tabs>`;
+    return `<Tabs items={${JSON.stringify(labels)}}>\n${tabs.join('\n')}\n</Tabs>`;
   };
 
   return `---
@@ -767,7 +767,7 @@ description: Compare First Frame, Time to First Interaction and Frame Drops on p
 
 <BenchmarkUpdatedBanner compact />
 
-Choose a phone to compare four builds. The charts show medians. Videos show separate runs on the same devices.
+Choose a phone in each section to compare four builds. The charts show medians. Videos show separate runs on the same devices.
 
 ${
   catalog.length

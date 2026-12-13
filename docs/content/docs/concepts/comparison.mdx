@@ -7,7 +7,7 @@ description: Compare First Frame, Time to First Interaction and Frame Drops on p
 
 <BenchmarkUpdatedBanner compact />
 
-Choose a phone to compare four builds. The charts show medians. Videos show separate runs on the same devices.
+Choose a phone in each section to compare four builds. The charts show medians. Videos show separate runs on the same devices.
 
 ## From launch to the first tap
 
@@ -20,7 +20,7 @@ The probe taps **Increment** as soon as content appears.
 Bake Native shows a prebuilt frame. Octane + QRL loads the handler on demand and React resumes after the frame.
 Nitro UI and React Native import all screens upfront.
 
-<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tabs items={["iPhone 12","Galaxy A18"]}>
 <Tab value="iPhone 12">
 <Large20Chart device="iphone12" />
 </Tab>
@@ -36,7 +36,7 @@ Nitro UI and React Native import all screens upfront.
 We count long gaps between iOS timer ticks or Android frame callbacks. A gap can span several display frames.
 On Android, gaps over 25 ms count toward both thresholds.
 
-<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tabs items={["iPhone 12","Galaxy A18"]}>
 <Tab value="iPhone 12">
 <CoinListChart compact device="iphone12" />
 </Tab>
@@ -50,7 +50,7 @@ On Android, gaps over 25 ms count toward both thresholds.
 **How many balls keep moving smoothly?** Watch the four builds animate the same number of balls.
 The capacity test checks both display FPS and animation updates.
 
-<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tabs items={["iPhone 12","Galaxy A18"]}>
 <Tab value="iPhone 12">
 <BenchmarkDemo section="B" device="iphone12" />
 </Tab>
@@ -64,7 +64,7 @@ The capacity test checks both display FPS and animation updates.
 **When do the first products appear?** This cold launch uses the Norrow storefront with eager loading.
 Layouts and image counts differ across builds.
 
-<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tabs items={["iPhone 12","Galaxy A18"]}>
 <Tab value="iPhone 12">
 <BenchmarkDemo section="C" device="iphone12" />
 </Tab>
