@@ -1664,6 +1664,7 @@ unsafe fn visit_node(
                         .as_ref()
                         .map(|s| s.bg.clone())
                         .unwrap_or_default(),
+                    svg_rgba: None,
                 });
             }
             absorb_filtered_children = true;

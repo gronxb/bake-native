@@ -282,6 +282,7 @@ impl Doc {
                 lines,
                 [ax, ay, ax + my_frame.w, ay + my_frame.h],
                 [sx, sy, sx + emit_frame.w, sy + emit_frame.h],
+                self.dpr,
             );
             if (*node).table_paint != Some(paint) {
                 (*node).table_paint = Some(paint);

@@ -1658,6 +1658,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         val ov = effectsOverlay
         if (ov != null && ov.isActive) {
             ov.draw(canvas)
+            bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
             return
         }
         box.drawShadow(canvas, w, h)

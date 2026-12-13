@@ -1021,9 +1021,11 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   let shape = state.outerRingLayer ?? {
     let s = CAShapeLayer()
     s.fillRule = .evenOdd
+    s.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
     state.outerRingLayer = s
     return s
   }()
+  shape.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
   state.outerRingVisual = visual
   shape.fillColor = bakeColor(visual.border_argb).cgColor
   bakeLayoutOuterRing(of: view)
@@ -1411,10 +1413,12 @@ private func bakeSyncShapeBorder(
     let blayer = borderOverlayLayer ?? {
       let s = CAShapeLayer()
       s.fillColor = nil
+      s.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
       view.layer.addSublayer(s)
       borderOverlayLayer = s
       return s
     }()
+    blayer.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
     let bw = CGFloat(visual.border_width)
     blayer.strokeColor = bakeColor(visual.border_argb).cgColor
     blayer.lineWidth = bw
@@ -3566,6 +3570,7 @@ final class BakeChartView: UIView, BakeFramedView {
     lineLayer.lineWidth = 1.5
     lineLayer.lineCap = .round
     lineLayer.lineJoin = .round
+    lineLayer.contentsScale = UIScreen.main.scale
     lineLayer.actions = Self.noActions
     dotLayer.bounds = CGRect(x: 0, y: 0, width: 6, height: 6)
     dotLayer.cornerRadius = 3
@@ -4224,10 +4229,12 @@ final class BakeSvgView: UIView, BakeFramedView, BakePressableView {
       let vl = self.vectorLayer ?? {
         let s = CAShapeLayer()
         s.actions = Self.noActions
+        s.contentsScale = max(1.0, self.window?.screen.scale ?? UIScreen.main.scale)
         self.layer.addSublayer(s)
         self.vectorLayer = s
         return s
       }()
+      vl.contentsScale = max(1.0, self.window?.screen.scale ?? UIScreen.main.scale)
       vl.frame = self.bounds
       vl.path = cgPath
       vl.strokeColor = strokeColor

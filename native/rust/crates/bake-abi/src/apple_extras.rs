@@ -18,7 +18,10 @@ use bake_core::paint_effects::{
     BoxEffectSpec, EffectChildBox, effects_outsets, needs_effects_or_complex_gradient,
     raster_box_effects_premul_rgba,
 };
-use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+use bake_core::tags::{
+    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL, VIEW_KIND_SVG, VIEW_KIND_TEXT,
+    VIEW_KIND_VIEW,
+};
 use bake_css::{CssFilterOp, CssShadow, Rgba};
 
 pub type BakeAppleStyledMeasureFn = unsafe extern "C" fn(
@@ -333,20 +336,51 @@ unsafe fn sync_box_effects(
     if has_filter && !n.children.is_empty() && vk == VIEW_KIND_VIEW {
         let all_simple = n.children.iter().all(|&c| {
             let cn = &*c;
+            let cvk = cn.effective_view_kind();
             !cn.removed
                 && cn.computed.display != DISPLAY_NONE
                 && cn.computed.inherited.visibility != 1
                 && !cn.computed.clip_path_empty
-                && cn.effective_view_kind() == VIEW_KIND_VIEW
+                && matches!(cvk, VIEW_KIND_VIEW | VIEW_KIND_SVG)
                 && cn.children.is_empty()
                 && cn.text.is_none()
                 && cn.computed.transform.is_identity()
                 && cn.handlers == 0
+                && (cvk != VIEW_KIND_SVG
+                    || cn.custom.as_ref().and_then(|d| d.payload.as_deref()).is_some())
         });
         if all_simple {
             for &c in &n.children {
                 let cn = &*c;
                 let cf = cn.applied.snapped_frame.or(cn.applied.frame).unwrap_or_default();
+                let svg_rgba = if cn.effective_view_kind() == VIEW_KIND_SVG {
+                    cn.custom
+                        .as_ref()
+                        .and_then(|d| d.payload.as_deref())
+                        .and_then(bake_svg::SvgElement::from_aux)
+                        .and_then(|elem| {
+                            let sw = ((cf.w * dpr).round().max(1.0)) as u32;
+                            let sh = ((cf.h * dpr).round().max(1.0)) as u32;
+                            let col = cn.computed.inherited.color;
+                            let cc = bake_svg::SvgRgba::new(
+                                ((col >> 16) & 0xFF) as f64 / 255.0,
+                                ((col >> 8) & 0xFF) as f64 / 255.0,
+                                (col & 0xFF) as f64 / 255.0,
+                                ((col >> 24) & 0xFF) as f64 / 255.0,
+                            );
+                            bake_svg::rasterize(
+                                &elem,
+                                bake_svg::Size::new(cf.w as f64, cf.h as f64),
+                                sw,
+                                sh,
+                                bake_svg::Transform::scale(dpr as f64, dpr as f64),
+                                cc,
+                            )
+                            .map(|r| (r.width, r.height, r.data))
+                        })
+                } else {
+                    None
+                };
                 effect_children.push(EffectChildBox {
                     x: cf.x,
                     y: cf.y,
@@ -371,6 +405,7 @@ unsafe fn sync_box_effects(
                         .as_deref()
                         .map(|s| s.bg.clone())
                         .unwrap_or_default(),
+                    svg_rgba,
                 });
             }
             suppress_children = true;

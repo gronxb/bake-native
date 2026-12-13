@@ -653,24 +653,36 @@ internal class BakeBackgroundImageDrawer {
         val save = canvas.save()
         box.clipToBounds(canvas, 0f, 0f, w, h)
 
+        // CSS Backgrounds 3 §3.8: default `background-origin` is `padding-box` (inset by border
+        // widths), while `background-clip` defaults to `border-box`.
+        val ins = if (box.borderIsRing) FloatArray(4) else box.paddingBoxInsets()
+        val padL = ins[0]
+        val padT = ins[1]
+        val pw = max(0f, w - ins[0] - ins[2])
+        val ph = max(0f, h - ins[1] - ins[3])
+        if (pw <= 0f || ph <= 0f) {
+            canvas.restoreToCount(save)
+            return
+        }
+
         val natW = max(1f, (if (naturalWDp > 0f) naturalWDp else bmp.width.toFloat()) * density)
         val natH = max(1f, (if (naturalHDp > 0f) naturalHDp else bmp.height.toFloat()) * density)
         val drawW: Float
         val drawH: Float
         when (sizeMode) {
             1 -> { // cover
-                val s = max(w / natW, h / natH)
+                val s = max(pw / natW, ph / natH)
                 drawW = natW * s
                 drawH = natH * s
             }
             2 -> { // contain
-                val s = min(w / natW, h / natH)
+                val s = min(pw / natW, ph / natH)
                 drawW = natW * s
                 drawH = natH * s
             }
             else -> {
-                val tw = if (!widthAuto) w * widthPct + widthPx * density else -1f
-                val th = if (!heightAuto) h * heightPct + heightPx * density else -1f
+                val tw = if (!widthAuto) pw * widthPct + widthPx * density else -1f
+                val th = if (!heightAuto) ph * heightPct + heightPx * density else -1f
                 when {
                     tw >= 0f && th >= 0f -> {
                         drawW = tw
@@ -694,8 +706,8 @@ internal class BakeBackgroundImageDrawer {
         if (drawW >= 0.5f && drawH >= 0.5f) {
             val sx = drawW / bmp.width.toFloat()
             val sy = drawH / bmp.height.toFloat()
-            val originX = (w - drawW) * posXPct + posXPx * density
-            val originY = (h - drawH) * posYPct + posYPx * density
+            val originX = padL + (pw - drawW) * posXPct + posXPx * density
+            val originY = padT + (ph - drawH) * posYPct + posYPx * density
             val repX = (repeatMode and 1) != 0
             val repY = (repeatMode and 2) != 0
             val colStart = if (repX) floor((-originX) / drawW).toInt() else 0

@@ -416,13 +416,15 @@ pub unsafe fn forget_lines(part: *mut Node) {
 }
 
 /// What of its lines `lines` a cell paints: Chromium paints a collapsed line of width `w` on the
-/// boundary `b` (in the page, CSS px) at `round(b - w / 2)`, on whole CSS pixels at every
-/// device scale, and the cells on its two sides paint the parts of it inside their snapped
-/// frames. `exact` and `snapped` are the cell's `[left, top, right, bottom]` edges in the page.
-pub fn painted(lines: Sides, exact: [f32; 4], snapped: [f32; 4]) -> Sides {
+/// boundary `b` (in the page, CSS px) at device-pixel-rounded `round((b - w / 2) * dpr) / dpr`,
+/// and the cells on its two sides paint the parts of it inside their snapped frames.
+/// `exact` and `snapped` are the cell's `[left, top, right, bottom]` edges in the page.
+pub fn painted(lines: Sides, exact: [f32; 4], snapped: [f32; 4], dpr: f32) -> Sides {
     let [top, right, bottom, left] = lines.widths;
-    let start = |w: f32, e: f32, s: f32| if w > 0.0 { ((e - w / 2.0 + 0.5).floor() + w - s).clamp(0.0, w) } else { 0.0 };
-    let end = |w: f32, e: f32, s: f32| if w > 0.0 { (s - (e - w / 2.0 + 0.5).floor()).clamp(0.0, w) } else { 0.0 };
+    let scale = if dpr > 0.0 && dpr.is_finite() { dpr } else { 1.0 };
+    let line_start = |w: f32, e: f32| ((e - w / 2.0) * scale + 0.5).floor() / scale;
+    let start = |w: f32, e: f32, s: f32| if w > 0.0 { (line_start(w, e) + w - s).clamp(0.0, w) } else { 0.0 };
+    let end = |w: f32, e: f32, s: f32| if w > 0.0 { (s - line_start(w, e)).clamp(0.0, w) } else { 0.0 };
     Sides {
         widths: [
             start(top, exact[1], snapped[1]),
@@ -1109,4 +1111,29 @@ unsafe fn layout(host: &mut dyn InlineHost<*mut Node>, id: NodeId, table: *mut N
         });
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn collapsed_border_painted_rounds_on_device_pixels_across_dpr() {
+        let top_cell_lines = Sides { widths: [0.0, 0.0, 1.0, 0.0], color: 0xFFE5_E5E5 };
+        let bot_cell_lines = Sides { widths: [1.0, 0.0, 0.0, 0.0], color: 0xFFE5_E5E5 };
+        let top_edges = [24.0, 168.0, 378.0, 208.0];
+        let bot_edges = [24.0, 208.0, 378.0, 245.0];
+
+        // 1x: boundary 208 - 0.5 = 207.5 rounds to 208 -> full 1px in bottom cell.
+        assert!((painted(top_cell_lines, top_edges, top_edges, 1.0).widths[2] - 0.0).abs() < 1e-4);
+        assert!((painted(bot_cell_lines, bot_edges, bot_edges, 1.0).widths[0] - 1.0).abs() < 1e-4);
+
+        // 2x: 207.5 * 2 = 415 -> 0.5px in top cell + 0.5px in bottom cell.
+        assert!((painted(top_cell_lines, top_edges, top_edges, 2.0).widths[2] - 0.5).abs() < 1e-4);
+        assert!((painted(bot_cell_lines, bot_edges, bot_edges, 2.0).widths[0] - 0.5).abs() < 1e-4);
+
+        // 3x: 207.5 * 3 = 622.5 rounds to 623 (207.667) -> 1/3 px in top cell + 2/3 px in bottom cell.
+        assert!((painted(top_cell_lines, top_edges, top_edges, 3.0).widths[2] - (1.0 / 3.0)).abs() < 1e-4);
+        assert!((painted(bot_cell_lines, bot_edges, bot_edges, 3.0).widths[0] - (2.0 / 3.0)).abs() < 1e-4);
+    }
 }

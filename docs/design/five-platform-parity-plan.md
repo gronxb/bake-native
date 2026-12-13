@@ -458,6 +458,19 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 50 — 2026-12-14 — iOS `parity5` 누적 330/370 픽셀(89.2%) · `react-shadcn-table` 4/4 & `viewport-raster-ink` 2/2 `0.0000%` 달성
+
+- **코어 테이블·필터 SVG 자식 (`bake-core`, `bake-abi`, `bake-host-android`, `bake-host-gpui`)**:
+  - `table.rs` · `doc/host_apply.rs` · `tests/table.rs`: `table::painted`가 collapsed border 시작 좌표를 Chromium zoom-for-DSF와 동일하게 디바이스 픽셀(`round((b - w / 2) * dpr) / dpr`)로 정렬하도록 수정(`collapsed_border_painted_rounds_on_device_pixels_across_dpr`, `collapsed_lines_are_painted_on_device_pixels` 통과).
+  - `paint_effects.rs` · `apple_extras.rs`: `EffectChildBox`에 `svg_rgba` 지원을 추가하고, 필터 컨테이너의 `<svg>` 자식을 `bake_svg::rasterize`로 프리래스터해 CSS `filter`(`drop-shadow` 등) 체인 전에 합성(`drop_shadow_projects_svg_child_bitmap_into_outset` 통과).
+- **UIKit & Android 호스트 보강**:
+  - `native/uikit/Sources/BakeViews.swift`: `outerRingLayer`·`borderOverlayLayer`·`BakeChartView.lineLayer`·`BakeSvgView.vectorLayer` `CAShapeLayer`에 화면 `contentsScale` 적용.
+  - `native/android/.../{BakeSupport.kt,BakeViews.kt}`: `BakeBackgroundImageDrawer`가 CSS Backgrounds 3 §3.8 기본 `background-origin: padding-box`(외곽 ring 제외) 기준으로 타일 크기·원점을 계산하도록 정렬하고, `effectsOverlay` 활성 시에도 `bgImgDrawer`가 누락되지 않도록 보강.
+- **iOS `parity5` 검증 결과 (`ios-iPhone-17-Pro`)**:
+  - 신규 PASS: **`react-shadcn-table` 4/4 (`0.0000%`)**, **`viewport-raster-ink` 2/2 (`scrolled: 0.0000%`)**, **`showcase-motion` 4/4 (`0.0383%`)** 확인.
+  - 누적 지표: 구조 **`352/370` (95.1%)**, hydrated 픽셀 **`330/370` (89.2%)**, snapshot 픽셀 **`255/279` (91.4%)**, 폰트 폴백 **0**, 오류 **0**, self-test **2/2 caught**.
+- **다음 A1.6 (Wave 51)**: Windows 실기기에서 Wave 49–50(`inbox`, `images`, `react-shadcn-table`) 검증 병렬 실행 + `bake-core/src/doc/interaction.rs` `scroll_to` 클램핑(`codex-relay-preview` 4/4) + `showcase`/`showcase-losers` 스파크라인 AA 정렬.
+
 ### Iteration 49 — 2026-12-14 — iOS `parity5` 누적 352/370 구조(95.1%) · 325/370 픽셀(87.8%) 달성 및 Wave 46–49 통합
 
 - **Wave 46–48 (`main` PR #20/#22/#23 반영 및 Android 실기기 검증)**:

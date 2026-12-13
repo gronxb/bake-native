@@ -609,22 +609,38 @@ unsafe fn painted_rows(table: *mut Node) -> Vec<(f32, f32, u32)> {
     merged
 }
 
-/// Chromium paints a collapsed line of width `w` on the boundary `b` at `round(b - w / 2)`, on
-/// whole CSS pixels at device scale 1 and 2 (Playwright screenshots); the cells on its two sides
-/// paint it between them, and the row whose border it is paints none of its own.
+/// Chromium (with zoom-for-DSF) paints a collapsed line of width `w` on the boundary `b` at
+/// device-pixel-rounded `round((b - w / 2) * dpr) / dpr`; the cells on its two sides paint it
+/// between them, and the row whose border it is paints none of its own.
 #[test]
-fn collapsed_lines_are_painted_on_whole_css_pixels() {
+fn collapsed_lines_are_painted_on_device_pixels() {
     unsafe {
-        // (row 0's border and cell 0's height, the table's top margin, the painted rows)
-        let cases: [(&str, (f32, f32)); 5] = [
-            ("#r0 { border-bottom: 1px solid red; } #c0 { height: 40px; }", (40.0, 41.0)),
-            ("#r0 { border-bottom: 1px solid red; }", (36.0, 37.0)),
-            ("#r0 { border-bottom: 3px solid red; } #c0 { height: 40px; }", (39.0, 42.0)),
-            ("#r0 { border-bottom: 2px solid red; }", (36.0, 38.0)),
-            ("table { margin-top: 0.25px; } #r0 { border-bottom: 1px solid red; }", (36.0, 37.0)),
+        // (row 0's border and cell 0's height, the table's top margin, expected (top, bottom) at 1x / 2x / 3x)
+        let cases: [(&str, [(f32, f32); 3]); 5] = [
+            (
+                "#r0 { border-bottom: 1px solid red; } #c0 { height: 40px; }",
+                [(40.0, 41.0), (39.5, 40.5), (119.0 / 3.0, 122.0 / 3.0)],
+            ),
+            (
+                "#r0 { border-bottom: 1px solid red; }",
+                [(36.0, 37.0), (36.0, 37.0), (36.0, 37.0)],
+            ),
+            (
+                "#r0 { border-bottom: 3px solid red; } #c0 { height: 40px; }",
+                [(39.0, 42.0), (38.5, 41.5), (116.0 / 3.0, 125.0 / 3.0)],
+            ),
+            (
+                "#r0 { border-bottom: 2px solid red; }",
+                [(36.0, 38.0), (36.0, 38.0), (36.0, 38.0)],
+            ),
+            (
+                "table { margin-top: 0.25px; } #r0 { border-bottom: 1px solid red; }",
+                [(36.0, 37.0), (36.5, 37.5), (109.0 / 3.0, 112.0 / 3.0)],
+            ),
         ];
-        for dpr in [1.0, 2.0] {
-            for (css, (top, bottom)) in cases {
+        for (di, dpr) in [1.0f32, 2.0, 3.0].into_iter().enumerate() {
+            for (css, expected) in cases {
+                let (top, bottom) = expected[di];
                 let mut doc = doc_with(&format!("table {{ width: 100px; }} td {{ padding: 8px; }} {css}"));
                 let dc: D = &mut *doc;
                 (*dc).dpr = dpr;
@@ -639,7 +655,13 @@ fn collapsed_lines_are_painted_on_whole_css_pixels() {
                 let r1 = el(dc, tb, "tr", "");
                 block(dc, el(dc, r1, "td", ""), 40.0, 20.0);
                 (*dc).commit(800.0, 600.0);
-                assert_eq!(painted_rows(t), vec![(top, bottom, 0xFFFF0000)], "{css} at {dpr}x");
+                let got = painted_rows(t);
+                assert_eq!(got.len(), 1, "{css} at {dpr}x: {got:?}");
+                assert!(
+                    (got[0].0 - top).abs() < 1e-4 && (got[0].1 - bottom).abs() < 1e-4 && got[0].2 == 0xFFFF0000,
+                    "{css} at {dpr}x: got {:?}, expected ({top}, {bottom}, 0xFFFF0000)",
+                    got[0]
+                );
                 assert_eq!((*r0).applied.visual.unwrap().border_widths, [0.0; 4], "the row paints no border of its own");
             }
         }

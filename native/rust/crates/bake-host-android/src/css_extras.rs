@@ -240,6 +240,7 @@ unsafe fn sync_box_effects(
                         .as_deref()
                         .map(|s| s.bg.clone())
                         .unwrap_or_default(),
+                    svg_rgba: None,
                 });
             }
             suppress_children = true;
