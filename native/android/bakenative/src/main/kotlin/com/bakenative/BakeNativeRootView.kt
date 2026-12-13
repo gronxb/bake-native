@@ -2658,7 +2658,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         } else {
             0
         }
-        val scrollTop = if (headerVisible && !hdr.isTransparentHeader) headerTotalH else effTopPx
+        val scrollTop = if (!ignoresSafeArea && headerVisible && !hdr.isTransparentHeader) headerTotalH else effTopPx
 
         val bar = pinnedTabBar
         val bottomInsetPx = (insetBottomDp * density).roundToInt().coerceAtLeast(0)
@@ -2672,7 +2672,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             0
         }
         val scrollRight = (w - effRightPx).coerceAtLeast(effLeftPx)
-        val scrollBottom = if (tabVisible) {
+        val scrollBottom = if (!ignoresSafeArea && tabVisible) {
             (h - tabH).coerceAtLeast(scrollTop)
         } else {
             (h - effBottomPx).coerceAtLeast(scrollTop)
@@ -2686,7 +2686,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             hdr.applyPinnedFrame(0, 0, w, headerTotalH)
         }
         if (tabVisible && tabH > 0) {
-            bar.applyPinnedFrame(0, scrollBottom, w, h, tabBottomPadPx, effLeftPx, effRightPx)
+            bar.applyPinnedFrame(0, h - tabH, w, h, tabBottomPadPx, effLeftPx, effRightPx)
         }
         if (scrimView.left != 0 || scrimView.top != 0 ||
             scrimView.right != w || scrimView.bottom != h

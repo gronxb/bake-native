@@ -49,6 +49,9 @@ const BASE_FILES = [
   'android/gradlew',
   'android/gradlew.bat',
   'android/settings.gradle.kts',
+  'assets/icon.icns',
+  'assets/icon.ico',
+  'assets/icon.png',
   'ios/App/App.swift',
   'ios/App/Performance/BakePerfWindow.swift',
   'ios/App/Performance/PerfOverlay.swift',
@@ -146,7 +149,7 @@ function tempDir(prefix: string) {
 }
 
 function assertNoUnfilledPlaceholders(app: string, files: string[]) {
-  for (const file of files.filter((f) => !f.endsWith('.jar'))) {
+  for (const file of files.filter((f) => !/\.(jar|png|icns|ico)$/.test(f))) {
     const text = readFileSync(join(app, file), 'utf8');
     // Bundler annotations in copied module specs are not template variables.
     assert.doesNotMatch(

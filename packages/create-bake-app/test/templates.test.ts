@@ -62,6 +62,9 @@ for (const renderer of RENDERERS) {
         createApp({ dir: blank, name: 'sample', renderer, template: 'blank', targets: ['web'] });
         assert.deepEqual(readFileSync(join(dir, 'src/styles.css')), readFileSync(join(blank, 'src/styles.css')));
         assert.ok(app.includes("router.push('/about/$name', { params: { name: APP } })"));
+        assert.match(app, />\s*Go About\s*<\/button>/);
+        assert.ok(app.includes("hideTabBarOn: ['/about/$name']"));
+        assert.ok(app.includes("hideTabBarOn: ['/message']"));
         assert.ok(app.includes('route.params.name'));
         assert.ok(app.includes('Hello World') && app.includes('https://bake-native.com/demo/'));
         assert.match(app, />Back<\/button>/);
@@ -70,6 +73,7 @@ for (const renderer of RENDERERS) {
       }
       assert.ok(files.filter((file) => /\.tsr?x$/.test(file)).every((file) => file.endsWith(extension)));
       assert.equal(files.includes('components.json'), renderer === 'react' && template === 'shadcn');
+      assert.ok(!files.some((file) => file.startsWith('assets/')));
       assert.ok(!files.some((file) => /^(android|ios|macos|windows)\//.test(file)));
     });
   }
@@ -99,4 +103,34 @@ test('the React shadcn starter ships the selected light and dark tokens', () => 
   assert.equal(pairs.size, 5);
   assert.throws(() => templateValues({ name, template, renderer: 'octane', theme: 'orange' }), /--theme/);
   assert.throws(() => templateValues({ name, template: 'router', theme: 'blue' }), /--theme/);
+});
+
+test('native starters include the app icons referenced by their selected hosts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-icons-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const { files } = createApp({
+    dir,
+    name: 'sample',
+    renderer: 'react',
+    template: 'router',
+    targets: ['ios', 'android', 'mac', 'windows'],
+  });
+  const config = readFileSync(join(dir, 'bake.config.ts'), 'utf8');
+  for (const [file, logo] of [
+    ['icon.png', 'ios/AppIcon.appiconset/AppIcon-1024.png'],
+    ['icon.icns', 'macos/AppIcon.icns'],
+    ['icon.ico', 'web/favicon.ico'],
+  ]) {
+    assert.ok(files.includes('assets/' + file));
+    assert.ok(config.includes("icon: './assets/" + file + "'"));
+    assert.deepEqual(
+      readFileSync(join(dir, 'assets', file)),
+      readFileSync(join(import.meta.dirname, '../../../docs/logo', logo)),
+    );
+  }
+  assert.match(readFileSync(join(dir, 'ios/App/App.swift'), 'utf8'), /rootView.ignoresSafeArea = true/);
+  assert.match(
+    readFileSync(join(dir, 'android/app/src/main/kotlin/MainActivity.kt'), 'utf8'),
+    /ignoresSafeArea = true/,
+  );
 });

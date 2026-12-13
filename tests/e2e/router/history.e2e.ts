@@ -5,12 +5,39 @@ for (const id of ['router', 'router-react'] as const) {
   const options = { tags: scenarioTags(id), timeout: 90000 };
 
   test(
+    `${id} hides the tab bar on About and restores the same layout on back`,
+    options,
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id, { clearScreen: true });
+      await screen.getByText('Browse tabs').tap();
+      const tabs = screen.getByRole(platform === 'android' ? 'group' : 'tab', { name: 'Notes', exact: true });
+      const open = screen.getByRole('button', 'Go About');
+      await expect(tabs).toBeVisible();
+      const before = await open.boundingBox();
+      await open.tap();
+      const back = screen.getByRole('button', 'Back to places');
+      await expect(back).toBeVisible();
+      await expect(tabs).toBeHidden();
+      await back.tap();
+      await expect(back).toBeHidden();
+      await expect(tabs).toBeVisible();
+      await expect(open).toBeVisible();
+      expect(await open.boundingBox()).toEqual(before);
+    },
+  );
+
+  test(
     `${id} tabs keep detail visits and local state across native back`,
     { ...options, timeout: 180000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
-      const select = (name: string) =>
-        screen.getByRole(platform === 'android' ? 'group' : 'tab', { name, exact: true }).tap();
+      const select = async (name: string) => {
+        const tab = screen.getByRole(platform === 'android' ? 'group' : 'tab', { name, exact: true });
+        if (platform !== 'ios') return tab.tap();
+        // UIKit exposes the selected tab's icon over its tap target on iOS 18.
+        const { x, y, width, height } = (await tab.boundingBox())!;
+        await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+      };
       await screen.getByText('Browse tabs').tap();
       await screen.getByText('Open museum').tap();
       await screen.getByText('Tickets 0').tap();
@@ -20,14 +47,14 @@ for (const id of ['router', 'router-react'] as const) {
       await select('Places');
       await expect(screen.getByText('Tickets 1')).toBeVisible();
       if (platform === 'android') await device!.back();
-      else if (platform === 'ios') await screen.getByTestId('BackButton').tap();
+      else if (platform === 'ios') await screen.getByRole('navigation').getByRole('button').tap();
       else await screen.getByText('Leave museum').tap();
       await expect(screen.getByText('Open museum')).toBeVisible();
       await select('Notes');
       await expect(screen.getByText('Close note')).toBeVisible();
       await select('Notes');
       await expect(screen.getByText('Read note')).toBeVisible();
-      await screen.getByText('Exit tabs').tap();
+      await screen.getByRole('button', 'Exit tabs').tap();
       await expect(screen.getByText('Open Kyoto')).toBeVisible();
     },
   );

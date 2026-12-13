@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.animation.AnimatorSet
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
@@ -77,6 +78,49 @@ class BakeScreenStackTest {
         assertEquals(false, stack.call("push", args))
         views["detail"] = View(activity).also { container.addView(it) }
         main.idleFor(150, TimeUnit.MILLISECONDS)
+    }
+
+    @Test
+    fun edgeToEdgeStackKeepsItsFullHeightUnderThePinnedHeader() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.layout(0, 0, 1080, 2400)
+        val header = root.host.createView(10) as BakeHeaderView
+        first.addView(header)
+        root.host.setCustomPayload(header, 0, """{"title":"Home"}""")
+        root.showScreenHeader(first)
+        assertTrue(root.pageScrollView.top > 0)
+        root.ignoresSafeArea = true
+        assertEquals(0, root.pageScrollView.top)
+        assertEquals(2400, root.pageScrollView.height)
+        root.destroy()
+    }
+
+    @Test
+    fun defaultPushAndReturnMoveTheWholePageInOppositeDirections() {
+        push(held = false)
+        main.idleFor(1, TimeUnit.SECONDS)
+        val detail = requireNotNull(manager.findFragmentByTag("detail"))
+        assertTrue(first.isTransitionGroup)
+        val enter = detail.enterTransition as Fade
+        val view = requireNotNull(detail.view)
+        view.layout(0, 0, 400, 800)
+        val incoming = enter.onAppear(container, view, null, null)!!
+        incoming.start()
+        assertTrue(view.translationX > 0f)
+        incoming.end()
+        assertEquals(0f, view.translationX, 0f)
+        val outgoing = (detail.returnTransition as Fade).onDisappear(container, view, null, null)!!
+        outgoing.start()
+        (outgoing as AnimatorSet).currentPlayTime = outgoing.totalDuration / 2
+        assertTrue(view.translationX > 0f)
+        outgoing.end()
+        assertEquals(0f, view.translationX, 0f)
     }
 
     @Test

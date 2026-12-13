@@ -155,6 +155,9 @@ export default defineConfig({
   deps: { onlyBundle: BUNDLED },
   plugins: [bundledPackages()],
   copy: [
+    { from: '../../docs/logo/ios/AppIcon.appiconset/AppIcon-1024.png', to: 'dist/icons' },
+    { from: '../../docs/logo/macos/AppIcon.icns', to: 'dist/icons' },
+    { from: '../../docs/logo/web/favicon.ico', to: 'dist/icons' },
     { from: '../screens/src/BakeNativeScreen.native.ts', to: 'dist/screens' },
     { from: '../../native/android/gradle/libs.versions.toml', to: 'dist/android/gradle' },
     { from: '../../native/android/gradlew.bat', to: 'dist/android' },

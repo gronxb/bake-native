@@ -150,6 +150,9 @@ internal class BakeScreenStack(
                 }
                 val from = requireNotNull(manager.findFragmentById(container.id))
                 val next = fragment(page)
+                // FragmentManager otherwise animates each text and icon by its own width.
+                (from.view as? ViewGroup)?.isTransitionGroup = transition.exit is PageFade
+                (page as? ViewGroup)?.isTransitionGroup = transition.enter is PageFade
                 from.exitTransition = transition.exit
                 from.reenterTransition = transition.popEnter
                 next.enterTransition = transition.enter

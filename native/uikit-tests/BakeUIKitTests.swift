@@ -660,6 +660,27 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testEdgeToEdgeStackKeepsItsViewportWhenTheTabBarIsPinned() throws {
+    let js = """
+      var bar = __bn.create(67);
+      __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }] }));
+      __bn.insert(__bn.root(), bar, null);
+      __bn.commit();
+    """
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    root.layoutIfNeeded()
+    let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
+    XCTAssertEqual(root.viewportSizeForTesting.height, bar.frame.minY, accuracy: 0.5)
+    root.ignoresSafeArea = true
+    root.layoutIfNeeded()
+    XCTAssertEqual(root.viewportSizeForTesting.height, root.bounds.height, accuracy: 0.5)
+    XCTAssertEqual(root.pageScrollViewForTesting.contentInset.bottom, 0, accuracy: 0.5)
+    XCTAssertEqual(bar.frame.maxY, root.bounds.maxY, accuracy: 0.5)
+  }
+
+  @MainActor
   func testControlsHeaderTabBarModalAndVideo() {
     let js = """
       var root = __bn.root();

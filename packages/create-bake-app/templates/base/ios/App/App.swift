@@ -15,6 +15,7 @@ final class RootViewController: UIViewController {
   private let rootView = BakeNativeRootView()
 
   override func loadView() {
+__IOS_EDGE_TO_EDGE__
     view = rootView
   }
 

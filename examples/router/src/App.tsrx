@@ -65,6 +65,7 @@ function Places() @{
   <main>
     <Header title="Places" />
     <button onClick={() => router.push('/museum')}>Open museum</button>
+    <button onClick={() => router.push('/about')}>Go About</button>
     <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
   </main>
 }
@@ -75,6 +76,14 @@ function Notes() @{
     <Header title="Notes" />
     <button onClick={() => router.push('/note')}>Read note</button>
     <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
+  </main>
+}
+
+function About() @{
+  const router = useRouter<typeof appRouter>();
+  <main>
+    <Header title="About" />
+    <button onClick={() => router.back()}>Back to places</button>
   </main>
 }
 
@@ -104,8 +113,8 @@ const appRouter = createRouter([
     route('/city/$id', { component: City, defaultParams: { id: 'Kyoto' }, defaultSearch: { tab: 'guide' } }),
   ]),
   group('library', [tabs([
-      tab('places', {title:'Places',icon:'home',routes:[
-        route('/places', {component: Places}), route('/museum', {component: Museum}),
+      tab('places', {title:'Places',icon:'home',hideTabBarOn:['/about'],routes:[
+        route('/places', {component: Places}), route('/museum', {component: Museum}), route('/about', {component: About}),
       ]}),
       tab('notes', {title:'Notes',icon:'inbox',routes:[
         route('/notes', {component: Notes}), route('/note', {component: Note}),

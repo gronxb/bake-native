@@ -339,7 +339,18 @@ export function templateValues(
     SWIFT_NAME: product,
     MAC_RESOURCE_BUNDLE: `${product}_${product}`,
     APP_ID: appId,
-    APP_CONFIG: targets.some((target) => target !== 'web') ? `  app: { appId: '${appId}' },` : '',
+    APP_CONFIG: targets.some((target) => target !== 'web')
+      ? [
+          '  app: {',
+          `    appId: '${appId}',`,
+          ...(hasMobileHost(targets) ? ["    icon: './assets/icon.png',"] : []),
+          ...(targets.includes('mac') ? ["    mac: { icon: './assets/icon.icns' },"] : []),
+          ...(targets.includes('windows') ? ["    windows: { icon: './assets/icon.ico' },"] : []),
+          '  },',
+        ].join('\n')
+      : '',
+    IOS_EDGE_TO_EDGE: template === 'router' ? '    rootView.ignoresSafeArea = true' : '',
+    ANDROID_EDGE_TO_EDGE: template === 'router' ? '            ignoresSafeArea = true' : '',
     BAKENATIVE: bakenative,
     BAKENATIVE_SWIFT: prebuilt ? `../${APPLE_RUNTIME_DIR}` : bakenative,
     BAKENATIVE_SWIFT_FROM: prebuilt
@@ -495,6 +506,15 @@ export function createApp(o: CreateOptions) {
     written.add('src/styles.css');
   }
   copyTree(overlayDir, false);
+
+  function copyIcon(source: string, file: string) {
+    mkdirSync(join(dest, 'assets'), { recursive: true });
+    copyFileSync(join(packageRoot, 'dist/icons', source), join(dest, 'assets', file));
+    written.add('assets/' + file);
+  }
+  if (mobile) copyIcon('AppIcon-1024.png', 'icon.png');
+  if (targets.includes('mac')) copyIcon('AppIcon.icns', 'icon.icns');
+  if (targets.includes('windows')) copyIcon('favicon.ico', 'icon.ico');
 
   // Ship the same version catalog as the runtime so Maven consumers need no source checkout.
   if (targets.includes('android')) {
