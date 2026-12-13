@@ -8,7 +8,8 @@ export function androidRuntime(host: string, env: NodeJS.ProcessEnv, bakenative?
   if (repository && bakenative) throw new Error('Choose either BAKE_ANDROID_MAVEN or --bakenative.');
   if (repository) return { repository };
 
-  const settings = readFileSync(join(host, 'settings.gradle.kts'), 'utf8');
+  const settingsFile = join(host, 'settings.gradle.kts');
+  const settings = existsSync(settingsFile) ? readFileSync(settingsFile, 'utf8') : '';
   const path = /\bval bakenative = file\("([^"]+)"\)/.exec(settings)?.[1];
   const checkout = bakenative ? resolve(bakenative) : path && resolve(host, path);
   if (checkout && existsSync(join(checkout, 'native/android/bakenative/build-rust.sh'))) return { checkout };

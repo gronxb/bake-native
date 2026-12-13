@@ -60,8 +60,8 @@ export function iosDevices(run: typeof execTool): MobileDevice[] {
 export function bootSimulator(device: MobileDevice, run: typeof execTool): MobileDevice {
   run('xcrun', ['simctl', 'bootstatus', device.id, '-b']);
   const developer = run('xcode-select', ['-p']).trim();
-  const hub = join(developer, '../Applications/DeviceHub.app');
-  if (existsSync(hub)) run('open', ['-a', hub, `devices://device/open?id=${device.id}`]);
+  const hub = developer ? join(developer, '../Applications/DeviceHub.app') : '';
+  if (hub && existsSync(hub)) run('open', ['-a', hub, `devices://device/open?id=${encodeURIComponent(device.id)}`]);
   else run('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', device.id]);
   return { ...device, state: 'booted' };
 }

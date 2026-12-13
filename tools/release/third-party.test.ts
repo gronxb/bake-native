@@ -2,12 +2,17 @@
 // text, and the tables it reads, without cargo (`third-party.ts --check` runs the inventories).
 //   node --test tools/release/third-party.test.ts
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { NOTICES_FORMAT, REQUIRED } from '../../packages/cli/src/notices.ts';
 import { packageFiles } from './stage-toolchain.ts';
 import {
   ALLOWED,
+  bundledAndroidRuntimeNotices,
+  bundledAndroidRuntimeRelPath,
   checkLicense,
   chosenLicenses,
   firstParty,
@@ -233,4 +238,126 @@ test('every published package ships its notices', () => {
       'create-bake-app',
     ],
   );
+});
+
+function storedZip(entries: Record<string, string | Buffer>): Buffer {
+  const locals: Buffer[] = [];
+  const centrals: Buffer[] = [];
+  let offset = 0;
+  for (const [name, content] of Object.entries(entries)) {
+    const nameBuf = Buffer.from(name, 'utf8');
+    const dataBuf = Buffer.isBuffer(content) ? content : Buffer.from(content, 'utf8');
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt32LE(dataBuf.length, 18);
+    local.writeUInt32LE(dataBuf.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    nameBuf.copy(local, 30);
+    locals.push(local, dataBuf);
+
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt32LE(dataBuf.length, 20);
+    central.writeUInt32LE(dataBuf.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+    centrals.push(central);
+    offset += local.length + dataBuf.length;
+  }
+  const centralBuf = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(centrals.length, 8);
+  eocd.writeUInt16LE(centrals.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, centralBuf, eocd]);
+}
+
+test('bundledAndroidRuntimeNotices reads valid AAR notices, rewrites where, and fails closed when incomplete', () => {
+  const rel = bundledAndroidRuntimeRelPath('0.4.0');
+  assert.equal(rel, 'android/com/bakenative/bakenative/0.4.0/bakenative-0.4.0.aar');
+
+  const dir = mkdtempSync(join(tmpdir(), 'bake-aar-notices-'));
+  try {
+    const validDoc = {
+      format: NOTICES_FORMAT,
+      title: 'com.bakenative:bakenative 0.4.0',
+      generator: 'tools/build-android-aar (BakeNative)',
+      components: [
+        {
+          name: REQUIRED.bakeNative,
+          version: '0.4.0',
+          license: 'Apache-2.0',
+          url: 'https://github.com/gronxb/bake-native',
+          where: ['jni/arm64-v8a/libbakenative.so'],
+          texts: [{ title: 'LICENSE', text: 'Apache 2.0' }],
+        },
+        {
+          name: REQUIRED.hermes,
+          version: 'abc',
+          license: 'MIT',
+          url: 'https://github.com/facebook/hermes',
+          where: ['jni/arm64-v8a/libbakenative.so'],
+          texts: [{ title: 'LICENSE', text: 'MIT' }],
+        },
+        {
+          name: REQUIRED.rustStd,
+          version: '1.85',
+          license: 'MIT OR Apache-2.0',
+          url: 'https://github.com/rust-lang/rust',
+          where: ['jni/arm64-v8a/libbakenative.so'],
+          texts: [{ title: 'LICENSE', text: 'MIT' }],
+        },
+        {
+          name: REQUIRED.libcxx,
+          version: '(Android NDK)',
+          license: 'Apache-2.0 WITH LLVM-exception',
+          url: 'https://libcxx.llvm.org',
+          where: ['jni/arm64-v8a/libbakenative.so'],
+          texts: [{ title: 'LICENSE', text: 'LLVM' }],
+        },
+      ],
+    };
+
+    const validAar = join(dir, 'valid.aar');
+    writeFileSync(validAar, storedZip({ 'assets/bakenative-runtime/THIRD_PARTY_NOTICES.json': JSON.stringify(validDoc) }));
+    const ok = bundledAndroidRuntimeNotices(validAar, rel);
+    assert.deepEqual(ok.problems, []);
+    assert.deepEqual(
+      ok.components.map((c) => c.name),
+      [REQUIRED.hermes, REQUIRED.rustStd, REQUIRED.libcxx],
+    );
+    assert.ok(ok.components.every((c) => c.where.length === 1 && c.where[0] === rel));
+
+    const missingEntryAar = join(dir, 'missing-entry.aar');
+    writeFileSync(missingEntryAar, storedZip({ 'AndroidManifest.xml': '<manifest/>' }));
+    const missing = bundledAndroidRuntimeNotices(missingEntryAar, rel);
+    assert.equal(missing.components.length, 0);
+    assert.match(missing.problems[0], /is missing assets\/bakenative-runtime\/THIRD_PARTY_NOTICES\.json/);
+
+    const incompleteAar = join(dir, 'incomplete.aar');
+    writeFileSync(
+      incompleteAar,
+      storedZip({
+        'assets/bakenative-runtime/THIRD_PARTY_NOTICES.json': JSON.stringify({
+          ...validDoc,
+          components: validDoc.components.filter((c) => c.name !== REQUIRED.libcxx),
+        }),
+      }),
+    );
+    const incomplete = bundledAndroidRuntimeNotices(incompleteAar, rel);
+    assert.match(incomplete.problems[0], /does not list LLVM libc\+\+/);
+
+    const corruptAar = join(dir, 'corrupt.aar');
+    writeFileSync(corruptAar, 'not a zip');
+    const corrupt = bundledAndroidRuntimeNotices(corruptAar, rel);
+    assert.match(corrupt.problems[0], /cannot be read/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

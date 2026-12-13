@@ -42,8 +42,13 @@ import {
   assetComponent,
   canonicalLicense,
   licenseFiles,
+  mergeComponents,
   NOTICES,
+  NOTICES_FORMAT,
+  NOTICES_JSON,
+  placedAt,
   renderComponents,
+  REQUIRED,
   sortComponents,
   writeOutputNotices,
 } from '../../packages/cli/src/notices.ts';
@@ -235,10 +240,59 @@ function packedFiles(dir) {
   return (Array.isArray(json) ? json[0] : Object.values(json)[0]).files.map((f) => f.path);
 }
 
+const ANDROID_RUNTIME_NOTICES_ENTRY = `assets/bakenative-runtime/${NOTICES_JSON}`;
+const ANDROID_RUNTIME_REQUIRED = [REQUIRED.bakeNative, REQUIRED.hermes, REQUIRED.rustStd, REQUIRED.libcxx];
+
+/** Package-relative path of the Android runtime AAR staged into bake-native for release. */
+export const bundledAndroidRuntimeRelPath = (version) =>
+  `android/com/bakenative/bakenative/${version}/bakenative-${version}.aar`;
+
+/**
+ * Reads the third-party components embedded in a staged Android runtime AAR
+ * (`assets/bakenative-runtime/THIRD_PARTY_NOTICES.json`, written by tools/build-android-aar/build.ts).
+ */
+export function bundledAndroidRuntimeNotices(aarFile, relPath) {
+  let raw;
+  try {
+    const entry = zipEntries(readFileSync(aarFile)).get(ANDROID_RUNTIME_NOTICES_ENTRY);
+    if (!entry) return { components: [], problems: [`bake-native: ${relPath} is missing ${ANDROID_RUNTIME_NOTICES_ENTRY}`] };
+    raw = entry().toString('utf8');
+  } catch (e) {
+    return { components: [], problems: [`bake-native: ${relPath} cannot be read (${e.message})`] };
+  }
+  let doc;
+  try {
+    doc = JSON.parse(raw);
+  } catch (e) {
+    return {
+      components: [],
+      problems: [`bake-native: ${relPath} has invalid ${ANDROID_RUNTIME_NOTICES_ENTRY} (${e.message})`],
+    };
+  }
+  if (doc?.format !== NOTICES_FORMAT || !Array.isArray(doc.components)) {
+    return {
+      components: [],
+      problems: [`bake-native: ${relPath} ${ANDROID_RUNTIME_NOTICES_ENTRY} is not format ${NOTICES_FORMAT}`],
+    };
+  }
+  const problems = [];
+  const names = new Set(doc.components.map((c) => c?.name));
+  for (const required of ANDROID_RUNTIME_REQUIRED) {
+    if (!names.has(required))
+      problems.push(`bake-native: ${relPath} ${ANDROID_RUNTIME_NOTICES_ENTRY} does not list ${required}`);
+  }
+  const components = placedAt(
+    doc.components.filter((c) => c && typeof c === 'object' && c.name !== REQUIRED.bakeNative),
+    relPath,
+  );
+  return { components, problems };
+}
+
 function jsInventory(name) {
   const dir = join(repo, 'packages', JS_PACKAGES[name]);
-  const components = [];
+  let components = [];
   const problems = [];
+  const coveredFiles = [];
   if (name === 'bake-native' || name === 'create-bake-app') {
     const manifest = join(dir, 'dist/third-party.json');
     if (!existsSync(manifest))
@@ -260,6 +314,17 @@ function jsInventory(name) {
       }
     }
   }
+  if (name === 'bake-native') {
+    const version = JSON.parse(read(join(dir, 'package.json'))).version;
+    const aarRel = bundledAndroidRuntimeRelPath(version);
+    const aarFile = join(dir, aarRel);
+    if (existsSync(aarFile)) {
+      const runtime = bundledAndroidRuntimeNotices(aarFile, aarRel);
+      problems.push(...runtime.problems);
+      components = mergeComponents(components, runtime.components);
+      coveredFiles.push(aarRel);
+    }
+  }
   const assets = ASSETS[name] ?? [];
   const zip = (file, entry) =>
     zipEntries(readFileSync(file)).get(entry)?.().toString('utf8').replace(/\r\n/g, '\n') ?? null;
@@ -269,7 +334,7 @@ function jsInventory(name) {
       problems.push(`${name}: ${a.name}: ${missing.join(', ')} not found (packages/cli/src/notices.ts ASSETS)`);
     components.push(assetComponent(a, dir, { zip }));
   }
-  return { components, problems, assets };
+  return { components, problems, assets, coveredFiles };
 }
 
 // ------------------------------------------------------------------------------------------ the toolchain packages
@@ -880,10 +945,11 @@ export function inventory(nameOrKey, { strict = true } = {}) {
     problems,
     notes = [],
     assets = [],
+    coveredFiles = [],
   }: Record<string, any> = key ? toolchainInventory(key, strict) : jsInventory(name);
   // Fonts, archives and native files in an npm package's own sources must be declared.
   if (!key) {
-    const covered = new Set(assets.flatMap((a) => a.files));
+    const covered = new Set([...assets.flatMap((a) => a.files), ...coveredFiles]);
     for (const file of packedFiles(entry.dir))
       if (OPAQUE.test(file) && !covered.has(file))
         problems.push(
