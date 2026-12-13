@@ -745,11 +745,11 @@ Use \`pnpm bench:render\` to regenerate the docs from \`latest.json\` alone.
 }
 
 export function renderComparisonMdx(data) {
-  const devices = orderedDevices(data);
+  const devices = orderedDevices(data).sort((a, b) => Number(b.key === 'galaxyA18') - Number(a.key === 'galaxyA18'));
   const catalog = devices.filter((d) => d.E?.large20?.length);
   const scroll = devices.filter((d) => d.A?.coinlist20hz?.length);
-  const balls = devices.filter((d) => d.B?.video?.src);
-  const storefront = devices.filter((d) => d.C?.video?.src);
+  const balls = devices.filter((d) => d.B?.video?.src && d.B.ballsRef);
+  const storefront = devices.filter((d) => d.C?.video?.src && d.C.norrow?.length);
   const charts = (name, targets) => {
     const panels = targets.map((d) => `<${name} device="${d.key}" />`);
     if (targets.length < 2) return panels.join('');
@@ -792,8 +792,9 @@ ${
 
 **How often does scrolling stall?** Prices update 20 times per second as the list scrolls through 5,000 coins for eight seconds.
 
-We count long gaps between iOS timer ticks or Android frame callbacks. A gap can span several display frames.
-On Android, gaps over 25 ms count toward both thresholds.
+We count gaps between iOS timer ticks or Android frame callbacks. Each gap can span several frames.
+
+Shorter bars mean fewer stalls. On Android, gaps over 25 ms count toward both thresholds.
 
 ${charts('CoinListChart compact', scroll)}`
     : ''
@@ -814,7 +815,7 @@ ${
   storefront.length
     ? `## First Frame in a storefront
 
-**When do the first products appear?** This cold launch uses the Norrow storefront with eager loading.
+**When does the storefront first show content?** This cold launch uses the Norrow storefront with eager loading.
 Layouts and image counts differ across builds.
 
 ${charts('BenchmarkDemo section="C"', storefront)}`
@@ -1163,6 +1164,10 @@ function runSelftest() {
   const qrl = example.E.large20.find((r) => r.id === 'bakenative-octane');
   Object.assign(qrl, { firstContentMs: 10, firstSuccessfulInteractionMs: 20, firstTapLatencyMs: 7 });
   assert.match(renderLarge20DeviceSection(example), /10.00 ms.*20.00 ms.*7.00 ms/);
+  for (const [, items] of comparison.matchAll(/<Tabs items=\{(.*?)\}>/g)) {
+    const labels = JSON.parse(items);
+    if (labels.includes('Galaxy A18')) assert.equal(labels[0], 'Galaxy A18');
+  }
   assert.match(comparison, /<CoinListChart compact/);
   assert.match(comparison, /<Large20Chart/);
   assert.match(comparison, /\/benchmarks\/traces\/index\.json/);

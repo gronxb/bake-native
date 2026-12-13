@@ -1,4 +1,4 @@
-import { Large20Replay } from './large20-replay';
+import { LaunchReplay } from './large20-replay';
 import rawBenchmarks from '../data/benchmarks.json';
 
 type TraceSpanSummary = {
@@ -483,7 +483,57 @@ export function BenchmarkDemo({ device, section }: { device: string; section: 'B
   const dev = DATA.devices[device];
   if (!dev) return null;
   const title = section === 'B' ? 'Bouncing balls' : 'Norrow cold launch';
-  return <BenchVideo video={dev[section]?.video} title={`${shortDevice(dev)} · ${title}`} />;
+  return (
+    <figure className="not-prose rounded-xl bg-fd-card p-4 sm:p-5">
+      {section === 'B' ? (
+        <BallCapacityBars rows={rankBallsCapacity(dev.B?.ballsRef ?? {}, dev.refreshHz)} hz={dev.refreshHz} />
+      ) : (
+        <LaunchReplay
+          device={shortDevice(dev)}
+          lanes={rankColdStart(dev.C?.norrow ?? []).map((row) => ({
+            id: row.id,
+            label: row.shortName,
+            color: armStyle(row.id).bar,
+            frame: row.firstContentMs,
+          }))}
+        />
+      )}
+      <BenchVideo video={dev[section]?.video} title={`${shortDevice(dev)} · ${title}`} />
+    </figure>
+  );
+}
+
+function BallCapacityBars({ rows, hz }: { rows: BallCapacityRow[]; hz: number }) {
+  const max = Math.max(1, ...rows.map((row) => row.sustainedBalls));
+  return (
+    <div className="space-y-4 rounded-xl border border-slate-700 bg-slate-950 p-3 text-xs text-slate-100 sm:p-5">
+      <div className="flex flex-wrap justify-between gap-2">
+        <strong className="text-sm">Sustained ball count · {hz} Hz</strong>
+        <span className="text-slate-300">Higher is better</span>
+      </div>
+      {rows.map((row) => (
+        <div key={row.id}>
+          <div className="mb-2 flex items-baseline justify-between gap-2 font-semibold">
+            <span>{row.shortName}</span>
+            <span className="whitespace-nowrap font-mono">
+              {row.sustainedBalls === 0
+                ? `< ${fmtComma(row.minTestedBalls, 0)}`
+                : `${fmtComma(row.sustainedBalls, 0)}${row.reachedCeiling ? '' : '+'}`} balls
+            </span>
+          </div>
+          <div className="h-3 rounded bg-slate-800" aria-hidden>
+            <div
+              className="h-full rounded"
+              style={{ background: armStyle(row.id).bar, width: `${(100 * row.sustainedBalls) / max}%` }}
+            />
+          </div>
+        </div>
+      ))}
+      <p className="border-t border-slate-800 pt-3 text-slate-300">
+        Each bar shows the highest count that passed the smoothness test. The video uses one shared load.
+      </p>
+    </div>
+  );
 }
 
 function Legend({ rows }: { rows?: Array<{ id: string; shortName?: string }> }) {
@@ -766,6 +816,7 @@ export function CoinListChart({ device, compact = false }: { device: 'iphone12' 
   const byCpu = sortAsc(dev.A.coinlist20hz, (r) => r.cpuMsPerSec);
   const byMem = sortAsc(dev.A.coinlist20hz, (r) => r.memEndMb);
   const gaps = dev.A.coinlist20hz;
+  const maxGaps = Math.max(1, ...gaps.map((row) => Math.max(row.drops16 ?? 0, row.drops25 ?? 0)));
   const fpsDigits = dev.platform === 'ios' ? 2 : 1;
 
   const unit = memUnit(dev);
@@ -829,7 +880,17 @@ export function CoinListChart({ device, compact = false }: { device: 'iphone12' 
                         ))}
                       </div>
                     </td>
-                    <td className="py-2 text-right font-mono font-semibold">{count}</td>
+                    <td className="w-1/4 py-2 pl-2 text-right font-mono font-semibold">
+                      <div className="flex items-center justify-end gap-2">
+                        <div className="h-2.5 flex-1 overflow-hidden rounded bg-fd-secondary" aria-hidden>
+                          <div
+                            className="h-full rounded bg-amber-500"
+                            style={{ width: `${(100 * count) / maxGaps}%` }}
+                          />
+                        </div>
+                        <span className={count === 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}>{count}</span>
+                      </div>
+                    </td>
                   </tr>
                 );
               })}
@@ -1688,7 +1749,7 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
         </span>
       </div>
 
-      <Large20Replay
+      <LaunchReplay
         device={shortDevice(dev)}
         lanes={byInter.map((row) => ({
           id: row.id,

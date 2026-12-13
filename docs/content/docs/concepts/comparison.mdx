@@ -20,12 +20,12 @@ The probe taps **Increment** as soon as content appears.
 Bake Native shows a prebuilt frame. Octane + QRL loads the handler on demand and React resumes after the frame.
 Nitro UI and React Native import all screens upfront.
 
-<Tabs items={["iPhone 12","Galaxy A18"]}>
-<Tab value="iPhone 12">
-<Large20Chart device="iphone12" />
-</Tab>
+<Tabs items={["Galaxy A18","iPhone 12"]}>
 <Tab value="Galaxy A18">
 <Large20Chart device="galaxyA18" />
+</Tab>
+<Tab value="iPhone 12">
+<Large20Chart device="iphone12" />
 </Tab>
 </Tabs>
 
@@ -33,15 +33,16 @@ Nitro UI and React Native import all screens upfront.
 
 **How often does scrolling stall?** Prices update 20 times per second as the list scrolls through 5,000 coins for eight seconds.
 
-We count long gaps between iOS timer ticks or Android frame callbacks. A gap can span several display frames.
-On Android, gaps over 25 ms count toward both thresholds.
+We count gaps between iOS timer ticks or Android frame callbacks. Each gap can span several frames.
 
-<Tabs items={["iPhone 12","Galaxy A18"]}>
-<Tab value="iPhone 12">
-<CoinListChart compact device="iphone12" />
-</Tab>
+Shorter bars mean fewer stalls. On Android, gaps over 25 ms count toward both thresholds.
+
+<Tabs items={["Galaxy A18","iPhone 12"]}>
 <Tab value="Galaxy A18">
 <CoinListChart compact device="galaxyA18" />
+</Tab>
+<Tab value="iPhone 12">
+<CoinListChart compact device="iphone12" />
 </Tab>
 </Tabs>
 
@@ -50,26 +51,26 @@ On Android, gaps over 25 ms count toward both thresholds.
 **How many balls keep moving smoothly?** Watch the four builds animate the same number of balls.
 The capacity test checks both display FPS and animation updates.
 
-<Tabs items={["iPhone 12","Galaxy A18"]}>
-<Tab value="iPhone 12">
-<BenchmarkDemo section="B" device="iphone12" />
-</Tab>
+<Tabs items={["Galaxy A18","iPhone 12"]}>
 <Tab value="Galaxy A18">
 <BenchmarkDemo section="B" device="galaxyA18" />
+</Tab>
+<Tab value="iPhone 12">
+<BenchmarkDemo section="B" device="iphone12" />
 </Tab>
 </Tabs>
 
 ## First Frame in a storefront
 
-**When do the first products appear?** This cold launch uses the Norrow storefront with eager loading.
+**When does the storefront first show content?** This cold launch uses the Norrow storefront with eager loading.
 Layouts and image counts differ across builds.
 
-<Tabs items={["iPhone 12","Galaxy A18"]}>
-<Tab value="iPhone 12">
-<BenchmarkDemo section="C" device="iphone12" />
-</Tab>
+<Tabs items={["Galaxy A18","iPhone 12"]}>
 <Tab value="Galaxy A18">
 <BenchmarkDemo section="C" device="galaxyA18" />
+</Tab>
+<Tab value="iPhone 12">
+<BenchmarkDemo section="C" device="iphone12" />
 </Tab>
 </Tabs>
 

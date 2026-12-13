@@ -235,12 +235,13 @@ Keep the comparison page focused on three questions after every refresh.
    eight-second scroll. Label timer or callback gaps and keep them separate
    from E1. These probes cannot count missed display frames directly.
 
-Keep device tabs independent so switching a phone leaves earlier sections in place.
+Show Galaxy A18 first wherever available. Keep device tabs independent so switching a phone leaves earlier sections in place.
 Group equal median gap counts into one row per threshold with a shared rank.
 Keep every available recording inline directly
 under its metric and scenario. Never put demos or results in disclosure panels.
-Pair E1 with the launch replay, A with scroll gaps, and show B and C as short
-demo sections. Verify each device's video source and poster. Keep missing
+Pair E1 with its two-milestone replay, A with shared-scale gap bars, B with
+sustained ball counts and C with a first-frame replay. Show each chart above
+its video. Never invent stall timestamps or tap times for C. Verify each device's video source and poster. Keep missing
 recordings explicit and never substitute another phone's footage.
 
 Scrub to both labeled milestones and check all four counters share one clock.
