@@ -113,9 +113,16 @@ struct CheckoutScreen: UIViewControllerRepresentable {
 Run the app and open Checkout. Check the Xcode console after the screen becomes interactive.
 A count of zero means hydration created no extra views.
 
-## Connect the screen to the rest of your app
+## Give the screen a navigation stack [#native-stack]
 
-- [Install a native navigation stack](/docs/guides/transitions) to zoom from a thumbnail and register your own transition templates.
+```swift
+root.installScreenStack(in: self)
+```
+
+In the UIKit example, insert this before `root.mount` in `viewDidLoad()`. Push the controller onto a `UINavigationController`.
+Follow [native transition templates](/docs/guides/transitions) to zoom from a thumbnail or register custom animations.
+
+## Connect the screen to the rest of your app
 
 - Set `initialProps` and [register native handlers](/docs/guides/brownfield#example-an-order-screen) before `loadBundle`.
 - When the container already applies padding, use `setSafeAreaInsets(_:)` to pass only the remaining insets.

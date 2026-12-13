@@ -134,6 +134,17 @@ If images are missing, check the asset prefix and copy the entire bundle again.
   For a card inside a scrolling parent, [measure the content height](/docs/guides/brownfield#embedded-views-height-from-content).
 </Callout>
 
+## Give the screen a navigation stack [#native-stack]
+
+```kotlin
+root.installScreenStack(this)
+```
+
+For a screen that owns navigation, change `CheckoutActivity` to extend `androidx.fragment.app.FragmentActivity`. Insert this line after `setContentView(root)`.
+Remove the example’s `onBackPressedDispatcher.addCallback` block so FragmentManager handles Back.
+
+Follow [native transition templates](/docs/guides/transitions) to zoom from a thumbnail or register custom AndroidX transitions.
+
 <Cards>
   <Card title="Send data between screens" href="/docs/guides/brownfield#example-an-order-screen" description="Pass initial values and register callbacks before loading." />
   <Card title="Export a feature AAR" href="/docs/guides/binary-distribution" description="Hand off a compiled screen to the Android team." />
