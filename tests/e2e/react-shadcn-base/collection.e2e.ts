@@ -15,7 +15,8 @@ test('Studio kit saves a brief and announces the draft', options, async ({ app, 
   await openScenario({ app, device, platform }, 'react-shadcn-base');
   await screen.getByRole('button', 'Studio kit').tap();
   await screen.getByRole('textbox', 'Project name').fill('Orbit refresh');
-  if (platform !== 'web') await device.dismissKeyboard();
+  if (platform === 'ios') await screen.getByText('Creative brief').tap();
+  else if (platform === 'android') await device.dismissKeyboard();
   const notify = screen.getByRole(platform === 'ios' ? 'button' : 'switch', 'Notify reviewers');
   if (platform !== 'web') await reveal(screen, notify);
   await notify.tap();
@@ -34,11 +35,12 @@ test('Studio kit sends a reply and records a palette vote', options, async ({ ap
   await screen.getByRole('button', 'Studio kit').tap();
   await screen.getByRole(platform === 'web' ? 'tab' : 'button', 'Inbox').tap();
   await screen.getByRole('textbox', 'Reply').fill('Mint works for Bloom');
-  if (platform !== 'web') await device.dismissKeyboard();
-  await screen.getByRole('button', 'Send reply').tap();
+  if (platform === 'ios') await screen.getByText('Palette uploaded').tap();
+  else if (platform === 'android') await device.dismissKeyboard();
+  await screen.getByRole('button', 'Send reply').last().tap();
   await expect(screen.getByText('Mint works for Bloom')).toBeVisible(wait);
   if (platform !== 'web') await reveal(screen, screen.getByRole('button', 'Vote'));
-  await screen.getByRole(platform === 'ios' ? 'button' : 'radio', 'Mint').tap();
+  await screen.getByRole('radio', 'Mint').tap();
   await screen.getByRole('button', 'Vote').tap();
   await expect(screen.getByText('You chose Mint')).toBeVisible(wait);
 });
@@ -68,3 +70,17 @@ test('Studio kit picks a project in the command dialog', options, async ({ app, 
   await screen.getByRole('button', 'Back to board').tap();
   await expect(screen.getByText('2 of 4 shipped')).toBeVisible(wait);
 });
+
+test(
+  'Studio navigation opens the hours report and returns to the project table',
+  options,
+  async ({ app, device, platform, screen }) => {
+    await openScenario({ app, device, platform }, 'react-shadcn-base');
+    const menu = screen.getByRole('button', 'Open navigation');
+    if (await menu.isVisible()) await menu.tap();
+    await screen.getByRole('button', 'Reports').tap();
+    await expect(screen.getByText(/26 of 40 hours/)).toBeVisible(wait);
+    await screen.getByRole('button', 'Back to board').tap();
+    await expect(screen.getByRole('button', 'Bloom identity')).toBeVisible(wait);
+  },
+);

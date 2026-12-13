@@ -101,18 +101,21 @@ export function DrawerContent({ children }: Part) {
     </dialog>
   );
 }
-export function SheetContent({ children }: Part) {
+export function SheetContent({ children, side = 'right' }: Part & { side?: 'left' | 'right' }) {
   const layer = useLayer();
   if (!layer.open) return null;
   return (
     <dialog
       open
-      className="fixed inset-y-0 right-0 left-auto m-0 h-full w-4/5 bg-card p-5"
+      className={cn(
+        'fixed inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
+        side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
+      )}
       onClose={() => layer.set(false)}
     >
       <div className="flex flex-col gap-4">
         {children}
-        <Close className="border">Close library</Close>
+        <Close className="border">{side === 'left' ? 'Close menu' : 'Close library'}</Close>
       </div>
     </dialog>
   );
@@ -120,8 +123,8 @@ export function SheetContent({ children }: Part) {
 export const SidebarProvider = panel('flex flex-col'),
   SidebarContent = panel('flex flex-col gap-1 p-2'),
   ScrollArea = panel('overflow-y-auto');
-export function Sidebar({ children }: { children: ReactNode; collapsible: string }) {
-  return <aside className="rounded-xl bg-muted">{children}</aside>;
+export function Sidebar({ children, className }: Part & { collapsible: string }) {
+  return <aside className={cn('flex flex-col rounded-xl bg-muted', className)}>{children}</aside>;
 }
 export const Popover = Popup,
   PopoverTrigger = Open;

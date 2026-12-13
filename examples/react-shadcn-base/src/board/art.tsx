@@ -8,27 +8,31 @@ const colors = {
   fruit: 'bg-[#ffeca4] text-[#8c4b08]',
 };
 
-export function Cover({ art }: Pick<Project, 'art'>) {
+export function Cover({ art, compact = false }: Pick<Project, 'art'> & { compact?: boolean }) {
   return (
-    <div aria-hidden="true" className={`flex size-14 shrink-0 items-center justify-center rounded-2xl ${colors[art]}`}>
-      {art === 'flower' && <Flower2 size={32} />}
-      {art === 'orbit' && <Aperture size={32} />}
-      {art === 'waves' && <Waves size={32} />}
-      {art === 'fruit' && <Citrus size={32} />}
+    <div
+      aria-hidden="true"
+      className={`flex ${compact ? 'size-8' : 'size-11'} shrink-0 items-center justify-center rounded-lg ${colors[art]}`}
+    >
+      {art === 'flower' && <Flower2 size={compact ? 20 : 26} />}
+      {art === 'orbit' && <Aperture size={compact ? 20 : 26} />}
+      {art === 'waves' && <Waves size={compact ? 20 : 26} />}
+      {art === 'fruit' && <Citrus size={compact ? 20 : 26} />}
     </div>
   );
 }
 
-export function Mark() {
+export function Mark({ small, wide }: { small?: boolean; wide?: boolean }) {
+  const size = small ? 'size-3' : wide ? 'size-14' : 'size-9';
   return (
     <div aria-hidden="true" className="flex shrink-0 flex-col">
       <div className="flex">
-        <div className="size-10 rounded-tl-full rounded-br-full bg-[#b3efb5]" />
-        <div className="size-10 rounded-t-full bg-[#ff8966]" />
+        <div className={size + ' rounded-tl-full rounded-br-full bg-[#b3efb5]'} />
+        <div className={size + ' rounded-t-full bg-[#ff8966]'} />
       </div>
       <div className="flex">
-        <div className="size-10 rounded-full bg-[#ffdb70]" />
-        <div className="size-10 rounded-tr-full rounded-bl-full bg-[#bdacff]" />
+        <div className={size + ' rounded-full bg-[#ffdb70]'} />
+        <div className={size + ' rounded-tr-full rounded-bl-full bg-[#bdacff]'} />
       </div>
     </div>
   );

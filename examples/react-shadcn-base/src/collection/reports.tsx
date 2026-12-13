@@ -14,8 +14,8 @@ export function Reports() {
   const data = weeks[week];
   const total = data.reduce((sum, d) => sum + d.hours, 0);
   return (
-    <div className="space-y-4">
-      <Card className="p-5">
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+      <Card className="w-full min-w-0 lg:flex-1 p-5">
         <CardTitle className="text-xl">Studio hours</CardTitle>
         <Progress value={total} max={40}>
           <ProgressLabel>
@@ -64,7 +64,7 @@ export function Reports() {
           </PaginationContent>
         </Pagination>
       </Card>
-      <Card className="p-5">
+      <Card className="w-full min-w-0 lg:flex-1 p-5">
         <CardTitle>Color studies</CardTitle>
         <Carousel className="mx-10">
           <CarouselContent>

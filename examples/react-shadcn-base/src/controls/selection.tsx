@@ -19,8 +19,22 @@ function Group({ defaultValue, children, className, role }: Part & { defaultValu
     </Selection.Provider>
   );
 }
-export function Tabs(props: Part & { defaultValue: string }) {
-  return <Group {...props} className={cn('flex-col', props.className)} />;
+export function Tabs({
+  value,
+  onValueChange,
+  children,
+  className,
+}: {
+  value: string;
+  onValueChange: (value: string) => void;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <Selection.Provider value={{ value, choose: onValueChange }}>
+      <div className={cn('flex flex-col', className)}>{children}</div>
+    </Selection.Provider>
+  );
 }
 export function TabsList({ className, children }: Part) {
   return (

@@ -44,9 +44,9 @@ export function Preferences() {
   const [quality, setQuality] = useState(80);
   const [saved, setSaved] = useState('');
   return (
-    <Card className="gap-3 p-4">
+    <Card className="gap-3 p-4 lg:p-6">
       <CardTitle className="text-xl">Creative brief</CardTitle>
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-2 lg:gap-4">
         <Field>
           <FieldLabel htmlFor="name">Project name</FieldLabel>
           <Input
@@ -123,7 +123,7 @@ export function Preferences() {
         </Label>
         <Label htmlFor="quality">Quality {quality}%</Label>
         <Slider id="quality" value={quality} onValueChange={(value) => setQuality(Number(value))} />
-        <Button onClick={save} disabled={!name.trim()}>
+        <Button className="h-10" onClick={save} disabled={!name.trim()}>
           Save brief
         </Button>
         {saved && (

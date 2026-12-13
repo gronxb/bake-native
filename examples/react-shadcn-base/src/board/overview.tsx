@@ -1,87 +1,130 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, CheckCircle2, Clock3 } from 'lucide-react';
 import { Badge } from '../components/ui/badge';
+import { Button } from '../components/ui/button';
 import { ButtonGroup } from '../components/ui/button-group';
 import { Card } from '../components/ui/card';
-import { Button as Action } from '../components/ui/button';
-import { Cover, Mark } from './art';
-import { projects, visibleProjects, type Filter, type Project } from './projects';
+import { Table, TableHeader, TableRow, TableHead, TableCell, TableBody } from '../components/ui/table';
+import { Cover } from './art';
+import { visibleProjects, type Filter, type Project } from './projects';
+import { HoursSummary, Summary } from './summary';
 
 type Props = {
   filter: Filter;
   selectFilter: (value: Filter) => void;
   shipped: string[];
   open: (project: Project) => void;
+  wide: boolean;
+  report: () => void;
 };
+const avatars = { Mira: 'bg-[#ffdac6]', Theo: 'bg-[#dfd3ff]', Lena: 'bg-[#c8e9ff]', Jae: 'bg-[#ffedaa]' };
 
-export function Overview({ filter, selectFilter, shipped, open }: Props) {
+export function Overview({ filter, selectFilter, shipped, open, wide, report }: Props) {
   const visible = visibleProjects(filter, shipped);
   return (
     <>
-      <Card className="gap-5 bg-[#104f49] p-5 text-white ring-0">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <p className="mb-1 text-xs font-semibold tracking-widest text-[#b3efb5]">SPRINT 08</p>
-            <h1 className="text-3xl font-semibold tracking-tight">Launch week</h1>
-            <p role="status" className="mt-2 text-sm text-[#dcf8ed]">
-              {shipped.length} of {projects.length} shipped
+      <Summary shipped={shipped.length} report={report} wide={wide} />
+      <section className="flex flex-col gap-4">
+        <div className={wide ? 'flex items-center justify-between' : 'flex flex-col gap-2'}>
+          <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+            Projects{' '}
+            <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              {visible.length}
+            </span>
+          </h2>
+          <ButtonGroup aria-label="Filter projects">
+            {(['All', 'In review', 'Shipped'] as const).map((label) => (
+              <Button
+                key={label}
+                aria-pressed={filter === label}
+                variant={filter === label ? 'default' : 'outline'}
+                className="h-9 px-4"
+                onClick={() => selectFilter(label)}
+              >
+                {label}
+              </Button>
+            ))}
+          </ButtonGroup>
+        </div>
+        <Card className="rounded-xl p-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted">
+                <TableHead className="pl-4 text-xs text-muted-foreground">Project</TableHead>
+                {wide && <TableHead className="text-xs text-muted-foreground">Category</TableHead>}
+                <TableHead className="text-xs text-muted-foreground">Owner</TableHead>
+                <TableHead className="text-xs text-muted-foreground">Status</TableHead>
+                {wide && <TableHead aria-label="Open project" />}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {visible.map((project) => {
+                const done = shipped.includes(project.name);
+                return (
+                  <TableRow key={project.name}>
+                    <TableCell className={wide ? 'py-3 pl-4' : 'py-2 pl-3'}>
+                      <div className="flex items-center gap-2">
+                        <Cover art={project.art} compact={!wide} />
+                        <Button
+                          variant="link"
+                          className="h-auto flex-col items-start gap-0 p-0 text-sm font-semibold text-foreground"
+                          aria-label={project.name}
+                          onClick={() => open(project)}
+                        >
+                          {project.name}
+                          {!wide && <span className="text-xs font-normal text-muted-foreground">{project.format}</span>}
+                        </Button>
+                      </div>
+                    </TableCell>
+                    {wide && <TableCell className="text-muted-foreground">{project.format}</TableCell>}
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        {wide && (
+                          <span
+                            aria-hidden="true"
+                            className={
+                              'flex size-7 items-center justify-center rounded-full text-xs font-semibold ' +
+                              avatars[project.owner]
+                            }
+                          >
+                            {project.owner.slice(0, 2).toUpperCase()}
+                          </span>
+                        )}
+                        {project.owner}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        className={done ? 'gap-1 bg-[#d3f4e5] text-[#116254]' : 'gap-1 bg-[#ffe6d5] text-[#963920]'}
+                      >
+                        {wide && (done ? <CheckCircle2 /> : <Clock3 />)}
+                        {done ? 'Shipped' : 'In review'}
+                      </Badge>
+                    </TableCell>
+                    {wide && (
+                      <TableCell className="w-14">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={'View ' + project.name}
+                          onClick={() => open(project)}
+                        >
+                          <ChevronRight />
+                        </Button>
+                      </TableCell>
+                    )}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {!visible.length && (
+            <p className="px-5 pb-5 text-muted-foreground">
+              {filter === 'Shipped' ? 'Nothing shipped yet.' : 'All projects shipped.'}
             </p>
-          </div>
-          <Mark />
-        </div>
-        <div aria-hidden="true" className="flex gap-1.5">
-          {projects.map(({ name }, index) => (
-            <div
-              key={name}
-              className={`h-2 flex-1 rounded-full ${index < shipped.length ? 'bg-[#b3efb5]' : 'bg-[#39726b]'}`}
-            />
-          ))}
-        </div>
-      </Card>
-      <section className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold tracking-tight">Projects</h2>
-        <ButtonGroup aria-label="Filter projects">
-          {(['All', 'In review', 'Shipped'] as const).map((label) => (
-            <Action
-              key={label}
-              aria-pressed={filter === label}
-              variant={filter === label ? 'default' : 'outline'}
-              className="h-10 px-4"
-              onClick={() => selectFilter(label)}
-            >
-              {label}
-            </Action>
-          ))}
-        </ButtonGroup>
-        {visible.map((project) => {
-          const done = shipped.includes(project.name);
-          return (
-            <Card key={project.name} className="flex-row items-center gap-3 p-3">
-              <Cover art={project.art} />
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                <Action
-                  variant="link"
-                  className="h-auto p-0 text-base font-semibold text-foreground"
-                  onClick={() => open(project)}
-                >
-                  {project.name}
-                  <ChevronRight size={14} />
-                </Action>
-                <div className="flex items-center gap-2">
-                  <Badge className={done ? 'bg-[#d3f4e5] text-[#116254]' : 'bg-[#ffe6d5] text-[#963920]'}>
-                    {done ? 'Shipped' : 'In review'}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">{project.format}</span>
-                </div>
-              </div>
-            </Card>
-          );
-        })}
-        {!visible.length && (
-          <Card className="p-5 text-muted-foreground">
-            {filter === 'Shipped' ? 'Nothing shipped yet.' : 'All projects shipped.'}
-          </Card>
-        )}
+          )}
+        </Card>
       </section>
+      {!wide && <HoursSummary report={report} />}
     </>
   );
 }

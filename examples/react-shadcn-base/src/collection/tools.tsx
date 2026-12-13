@@ -75,8 +75,8 @@ export function Tools() {
   const [preview, setPreview] = useState<string[]>(['Ready']);
   const duplicate = () => choose(chosen + ' copy');
   return (
-    <div className="space-y-4">
-      <Card className="gap-4 p-4">
+    <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
+      <Card className="w-full min-w-0 lg:flex-1 gap-4 p-4">
         <CardTitle className="text-xl">Workspace</CardTitle>
         <div className="flex flex-wrap gap-2">
           <Menubar>
@@ -216,7 +216,7 @@ export function Tools() {
           </AlertDialog>
         </div>
       </Card>
-      <Card className="p-4">
+      <Card className="w-full min-w-0 lg:flex-1 p-4">
         <CardTitle>Preview state</CardTitle>
         <ToggleGroup
           variant="outline"
