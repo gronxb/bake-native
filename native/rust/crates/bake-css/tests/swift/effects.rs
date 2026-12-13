@@ -83,13 +83,12 @@ fn effects_lint() {
     assert!(mac_ids(".a { backdrop-filter: blur(4px) }").is_empty());
     assert!(mac_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
     assert_eq!(mac_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
-    assert_eq!(
-        lint_with(".a { backdrop-filter: blur(4px) }", Some("windows"), &Vars::new())
-            .iter()
-            .map(|d| d.id.to_owned())
-            .collect::<Vec<_>>(),
-        ["css-backdrop-filter"]
-    );
+    let win_ids = |css: &str| {
+        lint_with(css, Some("windows"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
+    };
+    assert!(win_ids(".a { backdrop-filter: blur(4px) }").is_empty());
+    assert!(win_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
+    assert_eq!(win_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
     assert_eq!(ids(".a { box-shadow: 0 0 10% red }"), ["css-value"]);
 }
 

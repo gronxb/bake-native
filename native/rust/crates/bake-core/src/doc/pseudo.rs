@@ -164,12 +164,16 @@ impl Doc {
                 let want_text = if text.is_empty() { None } else { Some(text.into_boxed_str()) };
                 if let Some(pos) = existing_pos {
                     let ptr = (&(*parent).children)[pos];
-                    let style_differs = (*ptr).css_computed.as_deref() != Some(&*css_arc);
+                    let style_differs = (*ptr)
+                        .pending_pseudo_css
+                        .as_deref()
+                        .or((*ptr).css_computed.as_deref())
+                        != Some(&*css_arc);
                     let tag_differs = (*ptr).kind != want_tag;
                     let text_differs = (*ptr).text != want_text;
                     if style_differs || tag_differs || text_differs {
                         (*ptr).kind = want_tag;
-                        (*ptr).css_computed = Some(css_arc);
+                        (*ptr).pending_pseudo_css = Some(css_arc);
                         (*ptr).text = want_text;
                         (*ptr).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
                         self.layout.mark_dirty((*ptr).layout_id);
@@ -192,7 +196,7 @@ impl Doc {
                     let ptr = self.create_baked_node(want_tag);
                     (*ptr).generated = Some(kind);
                     (*ptr).parent = parent;
-                    (*ptr).css_computed = Some(css_arc);
+                    (*ptr).pending_pseudo_css = Some(css_arc);
                     (*ptr).text = want_text;
                     (*ptr).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
                     if at_start {

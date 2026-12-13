@@ -281,7 +281,12 @@ impl Doc {
                 } else {
                     match (*node).generated {
                         Some(crate::node::GeneratedKind::Before | crate::node::GeneratedKind::After) => {
-                            (*node).css_computed.clone()
+                            let resolved = (*node)
+                                .pending_pseudo_css
+                                .take()
+                                .or_else(|| (*node).css_computed.clone());
+                            (*node).css_computed = resolved.clone();
+                            resolved
                         }
                         Some(crate::node::GeneratedKind::AnonymousText) => None,
                         None => {

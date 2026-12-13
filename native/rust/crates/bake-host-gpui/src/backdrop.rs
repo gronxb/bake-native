@@ -1015,6 +1015,177 @@ fn composite_record_text(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (origin, single_face_font, ellipsis_cmap_glyph, svg_cache, window);
+        if let Some(backend) = bake_text::TextSystem::installed() {
+            let mut families = font_family.clone();
+            if let Some(def) = default_font {
+                if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
+                    families.push(def.to_owned());
+                }
+            }
+            if families.is_empty() {
+                families.push("system-ui".to_owned());
+            }
+            composite_text_with_bake_text(
+                canvas,
+                &*backend,
+                text,
+                &families,
+                *font_size,
+                *font_weight,
+                *italic,
+                *line_height,
+                *text_align,
+                *max_lines,
+                *ellipsis,
+                *preserve_spaces,
+                *nowrap,
+                *word_break,
+                *rtl,
+                *letter_spacing,
+                content_x,
+                content_y,
+                content_w,
+                content_h,
+                matches!(
+                    rec.tag,
+                    bake_core::tags::Tag::Button | bake_core::tags::Tag::Td | bake_core::tags::Tag::Th
+                ),
+                eff_argb,
+                eff_opacity,
+                scale,
+                scissor,
+            );
+        }
+    }
+}
+
+/// Cross-platform `bake_text::TextBackend::glyph_mask` software text compositor for backdrop blur
+/// (used on Windows via `bake-text-windows` DirectWrite + Skia mask gamma table, and directly
+/// unit-tested across all platforms).
+#[allow(clippy::too_many_arguments)]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn composite_text_with_bake_text(
+    canvas: &mut BackdropCanvas,
+    backend: &dyn bake_text::TextBackend,
+    text: &str,
+    families: &[String],
+    font_size: f32,
+    font_weight: u16,
+    italic: bool,
+    line_height: f32,
+    text_align: u8,
+    max_lines: u8,
+    ellipsis: bool,
+    preserve_spaces: bool,
+    nowrap: bool,
+    word_break: u8,
+    rtl: bool,
+    letter_spacing: f32,
+    content_x: f32,
+    content_y: f32,
+    content_w: f32,
+    content_h: f32,
+    center_y: bool,
+    eff_argb: u32,
+    eff_opacity: f32,
+    scale: f32,
+    scissor: [i32; 4],
+) {
+    if text.is_empty() || eff_opacity <= 0.001 {
+        return;
+    }
+    let s = f64::from(scale).max(1.0);
+    let r = f64::from((eff_argb >> 16) & 0xFF) / 255.0;
+    let g = f64::from((eff_argb >> 8) & 0xFF) / 255.0;
+    let b = f64::from(eff_argb & 0xFF) / 255.0;
+    let a = (f64::from((eff_argb >> 24) & 0xFF) / 255.0) * f64::from(eff_opacity.clamp(0.0, 1.0));
+    let style = bake_text::TextStyle {
+        font_family: Arc::new(families.to_vec()),
+        font_size: f64::from(font_size),
+        font_weight: i64::from(font_weight),
+        italic,
+        letter_spacing: f64::from(letter_spacing),
+        color: bake_css::Rgba { r, g, b, a },
+        scale: s,
+        ..bake_text::TextStyle::default()
+    };
+    let fm = backend.device_font_metrics(&style);
+    let asc_r = bake_text::round_device(fm.ascent.abs(), s) as f32;
+    let desc_r = bake_text::round_device(fm.descent.abs(), s) as f32;
+    let natural_lh = (asc_r + desc_r).max(1.0);
+    let lh_f = if line_height > 0.0 { line_height } else { natural_lh };
+    let wrapped = wrap_text_lines_styled(
+        text,
+        content_w,
+        max_lines,
+        ellipsis,
+        preserve_spaces,
+        nowrap,
+        word_break,
+        |seg| bake_text::single_line_width(backend, seg, &style) as f32,
+    );
+    let y_start = if center_y && wrapped.len() <= 1 {
+        ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
+    } else {
+        0.0
+    };
+    let above = bake_core::doc::half_leading_above(lh_f - (asc_r + desc_r), scale.max(1.0));
+    let color_rgba = [r, g, b, a];
+
+    for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
+        let full_line: std::borrow::Cow<'_, str> = if *has_ell {
+            std::borrow::Cow::Owned(format!("{line}…"))
+        } else {
+            std::borrow::Cow::Borrowed(line.as_str())
+        };
+        if full_line.is_empty() {
+            continue;
+        }
+        let align_str = if matches!(text_align, 1 | 2) {
+            full_line.trim_end_matches(' ')
+        } else {
+            full_line.as_ref()
+        };
+        let line_w = bake_text::single_line_width(backend, align_str, &style) as f32;
+        let x_off = match text_align {
+            1 => ((content_w - line_w) * 0.5).max(0.0),
+            2 => (content_w - line_w).max(0.0),
+            _ => 0.0,
+        };
+        let x_pos = content_x + x_off;
+        let y_pos = content_y + y_start + lh_f * (idx as f32);
+        let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
+        let utf16: Vec<u16> = full_line.encode_utf16().collect();
+        if utf16.is_empty() {
+            continue;
+        }
+        let shaped = backend.shape_directed(
+            &utf16,
+            &[bake_text::ShapeRun {
+                range: 0..utf16.len(),
+                style: &style,
+            }],
+            rtl,
+        );
+        if let Some(masks) = backend.glyph_mask(
+            &shaped.paragraph,
+            (f64::from(x_pos) * s, f64::from(target_baseline) * s),
+            s,
+            color_rgba,
+        ) {
+            for m in masks {
+                canvas.blit_alpha_mask(
+                    m.left,
+                    m.top,
+                    m.width,
+                    m.height,
+                    &m.coverage,
+                    eff_argb,
+                    eff_opacity,
+                    scissor,
+                );
+            }
+        }
     }
 }
 
@@ -1149,5 +1320,93 @@ mod tests {
         assert!(c.rgba[15 * 4] > 235);
         let seam = c.rgba[8 * 4];
         assert!(seam > 80 && seam < 200, "expected blended seam, got {seam}");
+    }
+
+    #[test]
+    fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
+        struct MockMaskBackend;
+        impl bake_text::TextBackend for MockMaskBackend {
+            fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+                let s = style.font_size;
+                bake_text::FontMetrics {
+                    ascent: (0.8 * s).round(),
+                    descent: (0.2 * s).round(),
+                    leading: 0.0,
+                    normal_line_height: s.round(),
+                    space_advance: 0.5 * s,
+                }
+            }
+
+            fn shape(&self, text: &[u16], _runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+                bake_text::Shaped {
+                    advances: vec![8.0; text.len()],
+                    paragraph: bake_text::Paragraph::none(),
+                }
+            }
+
+            fn line_breaks(&self, _text: &[u16]) -> Vec<usize> {
+                Vec::new()
+            }
+
+            fn draw(
+                &self,
+                _paragraph: &bake_text::Paragraph,
+                _lines: &[bake_text::LineBox],
+                _origin: (f64, f64),
+                _target: bake_text::PaintTarget,
+            ) {
+            }
+
+            fn glyph_mask(
+                &self,
+                _paragraph: &bake_text::Paragraph,
+                origin: (f64, f64),
+                _scale: f64,
+                _color: [f64; 4],
+            ) -> Option<Vec<bake_text::GlyphMask>> {
+                Some(vec![bake_text::GlyphMask {
+                    left: origin.0.round() as i32,
+                    top: origin.1.round() as i32 - 4,
+                    width: 4,
+                    height: 4,
+                    coverage: vec![255u8; 16],
+                }])
+            }
+        }
+
+        let mut canvas = BackdropCanvas::new(0, 0, 32, 32, 0xFFFF_FFFF);
+        let sc = canvas.full_scissor();
+        composite_text_with_bake_text(
+            &mut canvas,
+            &MockMaskBackend,
+            "Hi",
+            &["system-ui".to_owned()],
+            10.0,
+            400,
+            false,
+            10.0,
+            0,
+            0,
+            false,
+            false,
+            false,
+            0,
+            false,
+            0.0,
+            4.0,
+            6.0,
+            24.0,
+            12.0,
+            false,
+            0xFF00_0000,
+            1.0,
+            1.0,
+            sc,
+        );
+        // Baseline = y(6) + ascent(8) = 14 -> mask covers x=[4..8), y=[10..14).
+        let dark_off = (11 * 32 + 5) * 4;
+        assert_eq!(canvas.rgba[dark_off], 0, "expected black glyph pixel inside mask");
+        let bg_off = (1 * 32 + 1) * 4;
+        assert_eq!(canvas.rgba[bg_off], 255, "expected untouched white backdrop pixel");
     }
 }

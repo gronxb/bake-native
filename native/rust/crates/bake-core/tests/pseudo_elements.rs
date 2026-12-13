@@ -133,3 +133,60 @@ fn before_and_after_generate_block_and_inline_boxes_without_leaking_into_dom_wal
         assert_eq!((*li2_kids[1]).text.as_deref(), Some("Second"));
     }
 }
+
+#[test]
+fn newly_generated_pseudo_element_with_transition_does_not_start_frame0_transition() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet(
+            "test",
+            r#"
+            .tab { position: relative; width: 80px; height: 28px; }
+            .tab::after {
+                content: "";
+                position: absolute;
+                left: 0;
+                right: 0;
+                bottom: -5px;
+                height: 2px;
+                background-color: #0a0a0a;
+                opacity: 0;
+                transition: opacity 150ms ease;
+            }
+            .tab.line::after { opacity: 1; }
+            "#,
+        );
+
+        let btn = doc.create_node(Tag::Button);
+        doc.set_class_list(btn, "tab");
+        doc.set_text(btn, "Account");
+        doc.insert_node(doc.root, btn, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        let after = (*btn)
+            .children
+            .iter()
+            .copied()
+            .find(|&c| (*c).generated == Some(GeneratedKind::After))
+            .expect("generated ::after node");
+        // CSS Transitions Level 1: newly generated pseudo-element has no before-change style,
+        // so `opacity: 0` commits immediately on frame 0 instead of transitioning from 1 -> 0.
+        assert_eq!(
+            (*after).computed.opacity,
+            0.0,
+            "new ::after with opacity:0 + transition must commit opacity 0 on frame 0"
+        );
+        assert!(
+            doc.motion.is_empty(),
+            "new ::after must not start a spurious frame-0 opacity transition"
+        );
+
+        // Subsequent style update (`0 -> 1`) DOES have a real before-change style and starts a transition.
+        doc.set_class_list(btn, "tab line");
+        doc.commit(390.0, 844.0);
+        assert!(
+            !doc.motion.is_empty(),
+            "subsequent ::after opacity change (0 -> 1) should start its transition"
+        );
+    }
+}

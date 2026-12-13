@@ -481,6 +481,22 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 56 — 2026-12-14 — `backdrop-filter: blur(...)` 5/5 플랫폼 완성(Windows GPUI 개방) · 생성 `::before`/`::after` 프레임 0 가짜 transition 수정(`react-shadcn-overlays` tablet 2/2 PASS) · Android 실기기 Wave 54+55 검증 완료
+
+- **Android 실기기 Wave 54+55 검증 (`2540be98b`, 9/9 실행, 오류 0 · 플리커 0 px · 폰트 폴백 0)**:
+  - **`react-shadcn-dialog` light/dark (`backdrop-filter: blur(4px)`)**: **구조 `129/129` 0 diff**, **블러 스크림 픽셀 차이 `0 px`**(전체 `0.081%` / `1,063 px`, 다이얼로그 내부 `"Pause summary"` 단일 텍스트 노드의 데스크톱 ClearType 차이만 잔존).
+  - **`showcase-motion` light/dark (`BakeSupport.kt` 정사각형 `border-radius` 수정)**: `div.spinner` **`5,549 px → 50 px` (-99.1%)**, 구조 `31/31` 0 diff, 플리커 `0 px`.
+  - **`inbox` light/dark/scrolled (`BakeViews.kt` `dumpLineCount()` 수정)**: `p.r-p:nth-child(6) > em` `lines: 2` 일치 → **3셀 모두 구조 `148/148` 0 diff**, `inbox-scrolled-light-phone` **`0.045%` (`599 px`, 단일 `"M"` 데스크톱 ClearType 차이만 잔존)**.
+  - **`app-starter+mutated` 2/2 caught PASS**.
+- **Wave 56 수정 (코어 · Windows GPUI · parity5 하네스)**:
+  - `bake-core` (`node.rs`, `doc/pseudo.rs`, `doc/commit.rs`, `tests/pseudo_elements.rs`): 생성된 `::before`/`::after` 노드의 스타일을 커밋 전 `pending_pseudo_css`에 대기시켜 첫 커밋에서 `prev_css == None`을 유지(CSS Transitions Level 1 준수: 새로 생성된 `TabsTrigger::after` `opacity: 0; transition: opacity 150ms`가 프레임 0에 `1 → 0` 가짜 transition을 시작해 검은 `2px` 바를 그리던 5플랫폼 공통 버그 해소; 후속 상태 변경에서는 실제 before-change `css_computed`와 비교해 정상 transition 시작).
+  - `bake-host-gpui` (`backdrop.rs`) & `bake-css` (`support.rs`, `tests/swift/effects.rs`): `bake_text::TextBackend::glyph_mask` 기반 크로스플랫폼 소프트웨어 텍스트 합성기(`composite_text_with_bake_text`)를 `backdrop.rs`에 연결해 Windows GPUI(DirectWrite + Skia mask gamma table)에서도 `backdrop-filter: blur(...)` 지원. `BACKDROP_BLUR_PENDING_TARGETS`를 `[]`로 비워 **Web·iOS·Android·macOS·Windows 5/5 전 플랫폼 개방**(비-blur 함수는 fail-closed 유지).
+  - `tests/e2e/parity5/windows.ts`: `mac.ts`와 동일하게 `actionCells(variant)`(`--actions`)를 실행하도록 연결해 Windows에서도 `react-shadcn-dialog-open-light-phone` 등 인터랙션 셀 직접 검증 가능.
+- **검증**:
+  - macOS `parity5`: **`react-shadcn-overlays-light-tablet` PASS**, **`react-shadcn-overlays-dark-tablet` PASS**, **`react-shadcn-dialog-open-light-phone` PASS**, `app-starter+mutated` 2/2 caught (누적 macOS 픽셀 **`211/231`**, 오류 `0`).
+  - 단위/API/규칙 검증: `cargo test -p bake-core --test pseudo_elements` 2/2, `cargo test -p bake-host-gpui backdrop` 3/3(`bake_text_backend_glyph_mask_blits_onto_backdrop_canvas` 포함), `cargo test -p bake-css` 전수, `cargo check -p bake-host-android` & `bake-wasm`, `node tools/native-support.ts --check`, `node tools/check-native-api.ts` (284 entries), `pnpm check --only rules,names,e2e-helpers` 전부 통과.
+- **다음 A1.6 (Wave 57)**: Wave 56 `main` PR 머지 후 Windows 호스트에서 Windows GPUI `react-shadcn-dialog-open-light-phone` (`backdrop-filter: blur(4px)`) + `react-shadcn-overlays` tablet 검증 위임, 병렬로 Android `app-inline` (`p.ifc.metrics` `span.dot.top` +1.46px) / `app-rtl` / `inbox-light-phone` (`p.msg-subject` +0.56px) 잔여 비-ClearType 차이 분석 및 수정.
+
 ### Iteration 55 — 2026-12-14 — macOS GPUI `backdrop-filter: blur(...)` + subpixel box/effects(`react-shadcn-dialog-open` PASS) & Android `BakeSupport.kt`/`BakeViews.kt` 수정
 
 - **Wave 52–54 누적 머지 결과 (`main`)**:

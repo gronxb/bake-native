@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { judge, variantOf } from './cell.ts';
 import { platformChecks } from './platform.ts';
-import { MUTATIONS, VARIANTS, WINDOWS_VARIANTS, out, repo, scrollCells } from './variants.ts';
+import { MUTATIONS, VARIANTS, WINDOWS_VARIANTS, actionCells, out, repo, scrollCells } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const SIZES = { phone: [390, 844], tablet: [820, 1180], desktop: [1280, 800] };
@@ -29,6 +29,9 @@ for (const variant of [...WINDOWS_VARIANTS, ...Object.keys(MUTATIONS)]) {
   for (const { suffix, innerScroll } of scrollCells(variant)) {
     for (const size of sizes)
       cells.push({ name: `${variant}-${suffix}-light-${size}`, variant, scheme: 'light', size, innerScroll });
+  }
+  for (const { suffix, actions } of actionCells(variant)) {
+    cells.push({ name: `${variant}-${suffix}-light-phone`, variant, scheme: 'light', size: 'phone', actions });
   }
 }
 const selected = only ? cells.filter((c) => only.some((o) => c.name.includes(o))) : cells;
@@ -53,15 +56,27 @@ for (const c of selected) {
             .join(';'),
         ]
       : [];
+    const actionArgs = c.actions ? ['--actions', JSON.stringify(c.actions)] : [];
     execFileSync(
       host,
-      ['--bundle', bundle, '--size', SIZES[c.size].join('x'), '--scheme', c.scheme, '--out', raw, ...scrollArgs],
+      [
+        '--bundle',
+        bundle,
+        '--size',
+        SIZES[c.size].join('x'),
+        '--scheme',
+        c.scheme,
+        '--out',
+        raw,
+        ...scrollArgs,
+        ...actionArgs,
+      ],
       { stdio: ['ignore', 'ignore', 'pipe'], timeout: 90000 },
     );
     const dump = JSON.parse(readFileSync(join(raw, 'hydrated.json'), 'utf8'));
     const dump2 = JSON.parse(readFileSync(join(raw, 'hydrated-again.json'), 'utf8'));
     const snapshot =
-      !c.innerScroll && !variantOf(c.variant).hydratedOnly && existsSync(join(raw, 'snapshot.json'))
+      !c.innerScroll && !c.actions && !variantOf(c.variant).hydratedOnly && existsSync(join(raw, 'snapshot.json'))
         ? { dump: JSON.parse(readFileSync(join(raw, 'snapshot.json'), 'utf8')), png: join(raw, 'snapshot.png') }
         : undefined;
     if (dump.errors?.length) failures.push(`host errors: ${dump.errors.slice(0, 2).join(' | ')}`);
@@ -73,6 +88,7 @@ for (const c of selected) {
       hydrated: { dump, png: join(raw, 'hydrated.png'), dump2, png2: join(raw, 'hydrated-again.png') },
       snapshot,
       innerScroll: c.innerScroll,
+      actions: c.actions,
       meta: { device: 'Windows', os: dump.os, cell: c.name, size: c.size, launch: dump.launch },
     });
     failures.push(...report.failures);

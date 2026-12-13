@@ -89,6 +89,11 @@ pub struct Node {
     pub element_state: ElementState,
     /// Cached `bake-css` computed style when stylesheets are active on the document.
     pub css_computed: Option<Arc<bake_css::ComputedStyle>>,
+    /// Newly resolved style for generated `::before` / `::after` nodes waiting for their
+    /// commit pass, kept separate from `css_computed` so first-commit style resolution has
+    /// `prev_css == None` (no spurious CSS transition from default `StyleComputed`) and
+    /// subsequent updates retain the true before-change `css_computed`.
+    pub pending_pseudo_css: Option<Arc<bake_css::ComputedStyle>>,
     /// Laid-out content-box `(width, height)` for `@container` queries (`container-type != normal`).
     pub container_size: Option<(f32, f32)>,
 
@@ -194,6 +199,7 @@ impl Node {
             attributes: Vec::new(),
             element_state: ElementState::NONE,
             css_computed: None,
+            pending_pseudo_css: None,
             container_size: None,
             computed,
             direct_transform: None,
