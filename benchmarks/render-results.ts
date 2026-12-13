@@ -783,6 +783,7 @@ export function renderComparisonMdx(data) {
   const catalog = devices.filter((d) => d.E?.large20?.length);
   const scroll = devices.filter((d) => d.A?.coinlist20hz?.length);
   const charts = (name, targets) => targets.map((d) => `<${name} device="${d.key}" />`).join('\n\n');
+  const qrl = data.resumability?.arms?.find((r) => r.id === 'octane-20screen-resumable-qrl');
   const comparisons = catalog.flatMap((d) => {
     const octane = d.E.large20.find((r) => r.id === 'bakenative-octane');
     const rn = d.E.large20.find((r) => r.id === 'react-native');
@@ -814,10 +815,10 @@ ${
   catalog.length
     ? `## From launch to the first tap
 
-We deliberately made [Large20](/benchmarks/large20.ts) heavy to test startup with many screens.
+[Large20](/benchmarks/large20.ts) deliberately stresses startup.
 One generator gives all four builds the same 20 screens of seeded catalog data and indexing code for 1,200 items each.
 
-Only six products appear on the first screen. The probe taps **Increment** as soon as content appears and waits for the counter to change.
+The probe taps **Increment** when six products appear and waits for the counter to change.
 
 <Callout title="Synthetic catalog · 24,000 items">
 
@@ -826,11 +827,16 @@ ${comparisons.join('\n\n')}
 </Callout>
 
 **Tap latency** starts at the tap. A build can respond sooner from launch even if the tap itself takes longer.
-After one uncounted launch per build, the test alternates builds for five cold launches each.
-
-Each column reports a separate median.
+Each column reports a median over five interleaved cold launches per build after one warmup.
 
 ${catalog.map(renderLaunchTable).join('\n\n')}
+
+${
+  qrl
+    ? `**Octane + QRL loaded ${fmtKiB(qrl.bootHbcBytes)} at boot and ${fmtKiB(qrl.loadedChunksBytes)} total by the first tap** from a ${fmtKiB(qrl.bootHbcBytes + qrl.lazyChunksBytes)} Hermes bytecode bundle.
+A separate headless 20-screen test measures file sizes. Phone traces omit byte counts.`
+    : ''
+}
 
 Bake Native’s Octane and React builds show a prebuilt frame and can queue taps before Hermes starts.
 [Octane + QRL](/docs/concepts/resumability) loads the handler on demand. React resumes after the frame.
@@ -1307,6 +1313,14 @@ function runSelftest() {
   assert.match(comparison, /<ResumabilityChart/);
   assert.match(comparison, /\/benchmarks\/traces\/index\.json/);
   assert.doesNotMatch(comparison, /frame\.baked|viewsCreatedOnAdopt|\bOTA\b|## Approach/);
+
+  const bytecode = structuredClone(data);
+  const arm = bytecode.resumability.arms.find((r) => r.id === 'octane-20screen-resumable-qrl');
+  Object.assign(arm, { bootHbcBytes: 2048, loadedChunksBytes: 3072, lazyChunksBytes: 8192 });
+  assert.match(
+    renderComparisonMdx(bytecode),
+    /2\.0 KiB at boot and 3\.0 KiB total by the first tap\*\* from a 10\.0 KiB/,
+  );
 
   const rankedInter = rankFirstInteraction([
     { shortName: 'Dropped', earlyTapSuccessRate: 60, firstSuccessfulInteractionMs: 100 },

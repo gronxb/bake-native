@@ -216,7 +216,9 @@ Keep the comparison page focused on three questions after every refresh.
 Disclose the synthetic workload above the results. Verify the shared seed,
 index size, visible sample, Increment action and build-specific loading strategies
 against the generator before publishing. Check the tables against all four arms on each device. Keep D's
-eager storefront and E2's headless timings in the additional tests.
+eager storefront and E2's headless timings in the additional tests. Label
+E2 bytecode sizes near the phone tables as headless file sizes. The cumulative
+`loadedChunksBytes` already includes `bootHbcBytes`.
 
 The docs landing page (`docs/src/pages/(home)/index.tsx`, `launch-replay.tsx`,
 `norrow-demos.tsx`, and `agent-loop-showcase.tsx`) automatically derives all

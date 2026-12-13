@@ -17,10 +17,10 @@ Lower is better for all three. [Jump to scrolling](#frame-drops-while-scrolling)
 
 ## From launch to the first tap
 
-We deliberately made [Large20](/benchmarks/large20.ts) heavy to test startup with many screens.
+[Large20](/benchmarks/large20.ts) deliberately stresses startup.
 One generator gives all four builds the same 20 screens of seeded catalog data and indexing code for 1,200 items each.
 
-Only six products appear on the first screen. The probe taps **Increment** as soon as content appears and waits for the counter to change.
+The probe taps **Increment** when six products appear and waits for the counter to change.
 
 <Callout title="Synthetic catalog · 24,000 items">
 
@@ -31,9 +31,7 @@ On Galaxy A18, Octane + QRL showed the first tap result **309.45 ms earlier** th
 </Callout>
 
 **Tap latency** starts at the tap. A build can respond sooner from launch even if the tap itself takes longer.
-After one uncounted launch per build, the test alternates builds for five cold launches each.
-
-Each column reports a separate median.
+Each column reports a median over five interleaved cold launches per build after one warmup.
 
 ### iPhone 12
 
@@ -52,6 +50,9 @@ Each column reports a separate median.
 | React resumable | 171.08 ms | 220.90 ms | 49.72 ms |
 | Nitro UI | 300.51 ms | 306.44 ms | 10.30 ms |
 | React Native | 491.75 ms | 516.18 ms | 24.08 ms |
+
+**Octane + QRL loaded 6.1 KiB at boot and 7.1 KiB total by the first tap** from a 2230.8 KiB Hermes bytecode bundle.
+A separate headless 20-screen test measures file sizes. Phone traces omit byte counts.
 
 Bake Native’s Octane and React builds show a prebuilt frame and can queue taps before Hermes starts.
 [Octane + QRL](/docs/concepts/resumability) loads the handler on demand. React resumes after the frame.
