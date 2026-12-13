@@ -104,19 +104,33 @@ export function DrawerContent({ children }: Part) {
 export function SheetContent({ children, side = 'right' }: Part & { side?: 'left' | 'right' }) {
   const layer = useLayer();
   if (!layer.open) return null;
-  return (
-    <dialog
-      open
-      className={cn(
-        'fixed inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
-        side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
-      )}
-      onClose={() => layer.set(false)}
-    >
-      <div className="flex flex-col gap-4">
-        {children}
-        <Close className="border">{side === 'left' ? 'Close menu' : 'Close library'}</Close>
+  const content = (
+    <div className="flex flex-col gap-4">
+      {children}
+      <Close className="border">{side === 'left' ? 'Close menu' : 'Close library'}</Close>
+    </div>
+  );
+  const className = cn(
+    'fixed inset-y-0 m-0 h-full w-4/5 overflow-y-auto bg-card p-5',
+    side === 'left' ? 'left-0 right-auto' : 'right-0 left-auto',
+  );
+  if (import.meta.env.BAKE_TARGET === 'windows' || import.meta.env.BAKE_TARGET === 'mac') {
+    return (
+      <div
+        className="fixed inset-0 z-50 bg-black/30"
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) layer.set(false);
+        }}
+      >
+        <div className={className}>{content}</div>
       </div>
+    );
+  }
+  return (
+    <dialog open className={className} onClose={() => layer.set(false)}>
+      {content}
     </dialog>
   );
 }

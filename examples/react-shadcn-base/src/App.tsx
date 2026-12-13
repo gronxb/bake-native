@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useWindowDimensions } from '@bake-native/react';
+import { useIsMobile } from './hooks/use-mobile';
 import { ChevronRight } from 'lucide-react';
 import { Detail } from './board/detail';
 import { Overview } from './board/overview';
@@ -9,7 +9,7 @@ import { KitButton, MobileMenu, Rail, type Page } from './navigation';
 import './index.css';
 
 export default function App() {
-  const wide = useWindowDimensions().width >= 960;
+  const wide = !useIsMobile(960);
   const [page, setPage] = useState<Page>('Overview');
   const [filter, setFilter] = useState<Filter>('All');
   const [shipped, setShipped] = useState<string[]>(() => projects.filter((p) => p.shipped).map((p) => p.name));
