@@ -1,5 +1,16 @@
 # @bake-native/react
 
+## 0.2.0
+
+### Patch Changes
+
+- Updated dependencies [ec2533c]
+- Updated dependencies [b90fb5c]
+- Updated dependencies [ee74b3e]
+- Updated dependencies [68e3151]
+  - bake-native@0.2.0
+  - @bake-native/core@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes

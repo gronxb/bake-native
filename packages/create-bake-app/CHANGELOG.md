@@ -1,5 +1,16 @@
 # create-bake-app
 
+## 0.2.0
+
+### Minor Changes
+
+- db28191: Generate a responsive Base UI dashboard for the React shadcn starter. Choose a light and dark accent pair with --theme.
+
+### Patch Changes
+
+- f761739: The React and Octane blank starters now show Hello World, a counter, the file to edit and links to the docs and examples. Replace the root App file to remove the whole example. The generated agent notes explain how to find the app's configuration, source files and verification commands.
+- 416b843: Add a router starter with native headers for React and Octane. New apps pin screens and the selected router to the versions published under the npm latest tag when the app is created.
+
 ## 0.1.0
 
 ### Minor Changes

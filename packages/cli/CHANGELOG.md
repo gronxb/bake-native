@@ -1,5 +1,20 @@
 # bake-native
 
+## 0.2.0
+
+### Minor Changes
+
+- ee74b3e: Baked native builds now boot from a small resumable shell by default. `resumable` in `bake.config.ts` takes three values: `true` (default) starts the app right after the baked first screen, `'interaction'` waits for the first input, and `false` starts at once with no shell. The `--resumable`, `--no-resumable` and `--resumable-idle` flags and `resumable: { idleMs }` are removed, and the manifest's `resumableIdleMs` is replaced by `resumable: true | "interaction"`.
+  
+  Octane can resume taps beside independent baked lists without loading the full app. Early taps retain their state when the runtime starts.
+
+### Patch Changes
+
+- ec2533c: `resumable: 'interaction'` now fails the build when a baked screen has no element whose input could start the app, such as a button, field or scroller. Such a screen would otherwise stay frozen. Use `resumable: true` for those screens.
+- b90fb5c: Check unsupported Intl APIs after tree shaking, including lazy chunks. Native canvas builds now handle optional browser type checks in graphics dependencies without installing DOM or WebXR globals.
+- Updated dependencies [68e3151]
+  - @bake-native/core@0.2.0
+
 ## 0.1.0
 
 ### Minor Changes
