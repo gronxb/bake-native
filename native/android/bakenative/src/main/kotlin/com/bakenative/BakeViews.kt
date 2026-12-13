@@ -876,6 +876,7 @@ internal object BakeImageLoader {
 
     private val currentColorRegex = Regex("currentColor", RegexOption.IGNORE_CASE)
     private val svgTagRegex = Regex("<svg\\b([^>]*)>", RegexOption.IGNORE_CASE)
+    private val rootColorAttrRegex = Regex("(^|\\s)color\\s*=", RegexOption.IGNORE_CASE)
     private val widthAttrRegex = Regex("\\bwidth\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
     private val heightAttrRegex = Regex("\\bheight\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
     private val viewBoxAttrRegex = Regex("\\bviewBox\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
@@ -910,7 +911,16 @@ internal object BakeImageLoader {
         } else {
             String.format(Locale.US, "rgba(%d,%d,%d,%.3f)", r, g, b, a / 255.0)
         }
-        return currentColorRegex.replace(xml, css)
+        // Inject the inherited root `color` on `<svg>` instead of globally replacing `currentColor`,
+        // so descendant elements with their own CSS/inline `color="..."` (e.g. `styled_svg` from
+        // `bake-core` on `<g>`/`<path>`/`<rect>`/`<circle>`) keep per-element `currentColor`
+        // resolution inside `bake-svg`.
+        val match = svgTagRegex.find(xml) ?: return currentColorRegex.replace(xml, css)
+        val attrs = match.groupValues[1]
+        if (rootColorAttrRegex.containsMatchIn(attrs)) return xml
+        val selfClosing = attrs.trimEnd().endsWith("/")
+        val insertPos = if (selfClosing) match.range.last - 1 else match.range.last
+        return xml.substring(0, insertPos) + " color=\"$css\"" + xml.substring(insertPos)
     }
 
     fun parseSvgNaturalSize(xml: String): Pair<Float, Float>? {

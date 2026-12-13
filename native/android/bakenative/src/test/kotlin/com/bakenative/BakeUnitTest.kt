@@ -113,6 +113,15 @@ class BakeUnitTest {
     }
 
     @Test
+    fun substituteCurrentColorSetsRootColorWithoutClobberingDescendantColors() {
+        val xml = """<svg viewBox="0 0 320 96"><g color="#c62828" stroke="currentColor"><path d="M0 24h320" /></g><circle cx="120" cy="48" r="14" fill="currentColor" /></svg>"""
+        val out = BakeImageLoader.substituteCurrentColor(xml, 0xFF1D1D1F.toInt())
+        assertTrue(out.startsWith("""<svg viewBox="0 0 320 96" color="#1D1D1F">"""))
+        assertTrue(out.contains("""<g color="#c62828" stroke="currentColor">"""))
+        assertTrue(out.contains("""fill="currentColor""""))
+    }
+
+    @Test
     fun transformOriginPercentDividesBy100() {
         val host = makeHost()
         val v = host.createView(0) as BakeView
