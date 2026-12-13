@@ -4,7 +4,7 @@ import { Message, MessageContent, MessageHeader } from '../components/ui/message
 import { Separator } from '../components/ui/separator';
 import { Marker, MarkerContent } from '../components/ui/marker';
 import { Cover } from './art';
-import { Action } from './action';
+import { Button as Action } from '../components/ui/button';
 import type { Project } from './projects';
 
 export function Detail({

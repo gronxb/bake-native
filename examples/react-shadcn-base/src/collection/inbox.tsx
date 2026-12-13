@@ -1,15 +1,17 @@
-import { Card } from '../components/ui/card';
-import { Item, ItemContent, ItemTitle, ItemDescription } from '../components/ui/item';
-import { Avatar, AvatarFallback } from '../components/ui/avatar';
-import { Tooltip, TooltipTrigger, TooltipContent } from '../components/ui/tooltip';
-import { Toggle } from '../components/ui/toggle';
 import {
+  Avatar,
+  AvatarFallback,
   MessageScrollerProvider,
   MessageScroller,
   MessageScrollerViewport,
   MessageScrollerContent,
   MessageScrollerItem,
-} from '../components/ui/message-scroller';
+  CodeBlock,
+  CodeBlockContent,
+} from './kit';
+import { Card } from '../components/ui/card';
+import { Item, ItemContent, ItemTitle, ItemDescription } from '../components/ui/item';
+import { ReadToggle } from './tooltip';
 import { Message, MessageContent } from '../components/ui/message';
 import { Bubble, BubbleContent } from '../components/ui/bubble';
 import {
@@ -19,23 +21,21 @@ import {
   AttachmentTitle,
   AttachmentDescription,
 } from '../components/ui/attachment';
-import { CodeBlock, CodeBlockContent } from '../components/ui/code-block';
 import { InputGroup, InputGroupInput, InputGroupAddon, InputGroupButton } from '../components/ui/input-group';
 import { Trace, TraceLine, TraceIcon, TraceTitle } from '../components/ui/trace';
-import {
-  Questionnaire,
-  QuestionnaireItem,
-  QuestionnaireTitle,
-  QuestionnaireChoices,
-  QuestionnaireChoice,
-  QuestionnaireActions,
-  QuestionnaireSubmit,
-} from '../components/ui/questionnaire';
+import { Poll } from './palette';
 import { useState } from 'react';
 import { Check, Paperclip, Send } from 'lucide-react';
 
 export function Inbox() {
   const [sent, setSent] = useState<string[]>([]);
+  const [reply, setReply] = useState('');
+  function send() {
+    if (reply.trim()) {
+      setSent((current) => [...current, reply.trim()]);
+      setReply('');
+    }
+  }
   const [vote, setVote] = useState('');
   return (
     <div className="space-y-4">
@@ -48,12 +48,7 @@ export function Inbox() {
             <ItemTitle>Mira</ItemTitle>
             <ItemDescription>Brand designer</ItemDescription>
           </ItemContent>
-          <Tooltip>
-            <TooltipTrigger render={<Toggle aria-label="Mark as read" />}>
-              <Check />
-            </TooltipTrigger>
-            <TooltipContent>Mark as read</TooltipContent>
-          </Tooltip>
+          <ReadToggle />
         </Item>
         <MessageScrollerProvider>
           <MessageScroller className="h-56">
@@ -63,7 +58,9 @@ export function Inbox() {
                   <Message>
                     <MessageContent>
                       <Bubble variant="secondary">
-                        <BubbleContent>Can we use the new mint for Bloom?</BubbleContent>
+                        <BubbleContent className="rounded-xl bg-secondary px-3 py-2 text-secondary-foreground">
+                          Can we use the new mint for Bloom?
+                        </BubbleContent>
                       </Bubble>
                       <Attachment>
                         <AttachmentMedia>
@@ -85,7 +82,9 @@ export function Inbox() {
                     <Message align="end">
                       <MessageContent>
                         <Bubble>
-                          <BubbleContent>{line}</BubbleContent>
+                          <BubbleContent className="self-end rounded-xl bg-primary px-3 py-2 text-primary-foreground">
+                            {line}
+                          </BubbleContent>
                         </Bubble>
                       </MessageContent>
                     </Message>
@@ -95,25 +94,23 @@ export function Inbox() {
             </MessageScrollerViewport>
           </MessageScroller>
         </MessageScrollerProvider>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const line = String(new FormData(e.currentTarget).get('reply')).trim();
-            if (line) {
-              setSent([...sent, line]);
-              e.currentTarget.reset();
-            }
-          }}
-        >
-          <InputGroup>
-            <InputGroupInput aria-label="Reply" placeholder="Reply to Mira" name="reply" required />
-            <InputGroupAddon align="inline-end">
-              <InputGroupButton aria-label="Send reply" type="submit">
-                <Send />
-              </InputGroupButton>
-            </InputGroupAddon>
-          </InputGroup>
-        </form>
+        <InputGroup>
+          <InputGroupInput
+            aria-label="Reply"
+            placeholder="Reply to Mira"
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') send();
+            }}
+          />
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton aria-label="Send reply" onClick={send} disabled={!reply.trim()}>
+              <Send />
+            </InputGroupButton>
+          </InputGroupAddon>
+        </InputGroup>
+
         <Trace>
           <TraceLine>
             <TraceIcon>
@@ -125,28 +122,11 @@ export function Inbox() {
       </Card>
       <Card className="p-5">
         {vote ? (
-          <p role="status">You chose {vote}</p>
+          <div role="status">
+            <p>You chose {vote}</p>
+          </div>
         ) : (
-          <Questionnaire
-            onSubmit={(e) => {
-              e.preventDefault();
-              setVote(String(new FormData(e.currentTarget).get('palette')));
-            }}
-          >
-            <QuestionnaireItem name="palette" required>
-              <QuestionnaireTitle>Pick a palette</QuestionnaireTitle>
-              <QuestionnaireChoices>
-                {['Mint', 'Coral', 'Lilac'].map((color) => (
-                  <QuestionnaireChoice key={color} value={color}>
-                    {color}
-                  </QuestionnaireChoice>
-                ))}
-              </QuestionnaireChoices>
-            </QuestionnaireItem>
-            <QuestionnaireActions>
-              <QuestionnaireSubmit>Vote</QuestionnaireSubmit>
-            </QuestionnaireActions>
-          </Questionnaire>
+          <Poll vote={setVote} />
         )}
       </Card>
     </div>

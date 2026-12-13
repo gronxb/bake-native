@@ -1,7 +1,5 @@
+import { Progress, ProgressLabel, Collapsible, CollapsibleTrigger, CollapsibleContent } from './kit';
 import { Card, CardTitle } from '../components/ui/card';
-import { Progress, ProgressLabel } from '../components/ui/progress';
-import { ChartContainer } from '../components/ui/chart';
-import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '../components/ui/collapsible';
 import { Button } from '../components/ui/button';
 import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from '../components/ui/table';
 import { Pagination, PaginationContent, PaginationItem, PaginationLink } from '../components/ui/pagination';
@@ -9,13 +7,8 @@ import { Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext
 import { AspectRatio } from '../components/ui/aspect-ratio';
 import { ResizablePanelGroup, ResizablePanel, ResizableHandle } from '../components/ui/resizable';
 import { useState } from 'react';
-import { BarChart, Bar, XAxis } from 'recharts';
-
-const weeks = [
-  [3, 6, 4, 8, 5],
-  [6, 4, 7, 3, 9],
-].map((values) => values.map((hours, i) => ({ day: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i], hours })));
-
+import { HoursChart } from './hours-chart';
+import { weeks } from './hours';
 export function Reports() {
   const [week, setWeek] = useState(0);
   const data = weeks[week];
@@ -29,12 +22,7 @@ export function Reports() {
             Week {week + 1} &middot; {total} of 40 hours
           </ProgressLabel>
         </Progress>
-        <ChartContainer config={{ hours: { label: 'Hours', color: 'var(--chart-3)' } }}>
-          <BarChart data={data}>
-            <XAxis dataKey="day" axisLine={false} tickLine={false} />
-            <Bar dataKey="hours" fill="var(--color-hours)" radius={6} />
-          </BarChart>
-        </ChartContainer>
+        <HoursChart data={data} />
         <Collapsible>
           <CollapsibleTrigger render={<Button variant="outline" />}>Daily breakdown</CollapsibleTrigger>
           <CollapsibleContent>

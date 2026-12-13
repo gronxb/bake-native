@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react';
 import { Badge } from '../components/ui/badge';
 import { ButtonGroup } from '../components/ui/button-group';
 import { Card } from '../components/ui/card';
-import { Action } from './action';
+import { Button as Action } from '../components/ui/button';
 import { Cover, Mark } from './art';
 import { projects, visibleProjects, type Filter, type Project } from './projects';
 

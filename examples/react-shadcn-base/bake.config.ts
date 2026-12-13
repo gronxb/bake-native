@@ -11,6 +11,13 @@ export default {
       ':host',
       'resize',
       '::selection',
+      'list-style-type',
+      'font-variant-numeric',
+      'scrollbar-width',
+      '-ms-overflow-style',
+      'scroll-snap-type',
+      'scroll-snap-align',
+      'overscroll-behavior-x',
       'text-underline-offset',
       // shadcn's shimmer utility.
       '-webkit-text-fill-color',

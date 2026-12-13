@@ -1,53 +1,70 @@
-import { expect, test } from 'e2e';
-import { openScenario, scenarioTags } from '../scenarios';
+import { expect, test, type Locator } from 'e2e';
+import { type Fixtures, openScenario, scenarioTags } from '../scenarios';
 
-const options = { tags: scenarioTags('react-shadcn-base'), platforms: ['web'] as ['web'] };
+const options = { tags: scenarioTags('react-shadcn-base'), timeout: 300000 };
+const wait = { timeout: 30000 };
+
+async function reveal(screen: Fixtures['screen'], target: Locator) {
+  if (!(await target.isVisible())) {
+    await screen.swipe({ direction: 'down' });
+    await expect(target).toBeVisible(wait);
+  }
+}
 
 test('Studio kit saves a brief and announces the draft', options, async ({ app, device, platform, screen }) => {
   await openScenario({ app, device, platform }, 'react-shadcn-base');
   await screen.getByRole('button', 'Studio kit').tap();
   await screen.getByRole('textbox', 'Project name').fill('Orbit refresh');
-  await screen.getByRole('switch', 'Notify reviewers').tap();
-  await expect(screen.getByRole('switch', 'Notify reviewers')).not.toBeChecked();
-  await screen.getByRole('button', 'Save brief').tap();
-  await expect(screen.getByText('Saved Orbit refresh')).toBeVisible();
-  await expect(screen.getByText('Brief saved')).toBeVisible();
+  if (platform !== 'web') await device.dismissKeyboard();
+  const notify = screen.getByRole(platform === 'ios' ? 'button' : 'switch', 'Notify reviewers');
+  if (platform !== 'web') await reveal(screen, notify);
+  await notify.tap();
+  await expect(screen.getByText('Reviewers muted')).toBeVisible(wait);
+  if (platform === 'web') await expect(screen.getByRole('switch', 'Notify reviewers')).not.toBeChecked();
+  const save = screen.getByRole('button', 'Save brief');
+  if (platform !== 'web') await reveal(screen, save);
+  await save.tap();
+  if (platform !== 'web') await reveal(screen, screen.getByText('Saved Orbit refresh'));
+  await expect(screen.getByText('Saved Orbit refresh')).toBeVisible(wait);
+  await expect(screen.getByText('Brief saved')).toBeVisible(wait);
 });
 
 test('Studio kit sends a reply and records a palette vote', options, async ({ app, device, platform, screen }) => {
   await openScenario({ app, device, platform }, 'react-shadcn-base');
   await screen.getByRole('button', 'Studio kit').tap();
-  await screen.getByRole('tab', 'Inbox').tap();
+  await screen.getByRole(platform === 'web' ? 'tab' : 'button', 'Inbox').tap();
   await screen.getByRole('textbox', 'Reply').fill('Mint works for Bloom');
+  if (platform !== 'web') await device.dismissKeyboard();
   await screen.getByRole('button', 'Send reply').tap();
-  await expect(screen.getByText('Mint works for Bloom')).toBeVisible();
-  await screen.getByRole('radio', 'Mint').tap();
+  await expect(screen.getByText('Mint works for Bloom')).toBeVisible(wait);
+  if (platform !== 'web') await reveal(screen, screen.getByRole('button', 'Vote'));
+  await screen.getByRole(platform === 'ios' ? 'button' : 'radio', 'Mint').tap();
   await screen.getByRole('button', 'Vote').tap();
-  await expect(screen.getByText('You chose Mint')).toBeVisible();
+  await expect(screen.getByText('You chose Mint')).toBeVisible(wait);
 });
 
 test('Studio kit changes weeks and expands the daily totals', options, async ({ app, device, platform, screen }) => {
   await openScenario({ app, device, platform }, 'react-shadcn-base');
   await screen.getByRole('button', 'Studio kit').tap();
-  await screen.getByRole('tab', 'Reports').tap();
-  await expect(screen.getByText(/26 of 40 hours/)).toBeVisible();
+  await screen.getByRole(platform === 'web' ? 'tab' : 'button', 'Reports').tap();
+  await expect(screen.getByText(/26 of 40 hours/)).toBeVisible(wait);
   await screen.getByRole('button', 'Week 2').tap();
   await screen.getByRole('button', 'Daily breakdown').tap();
-  await expect(screen.getByText(/29 of 40 hours/)).toBeVisible();
-  await expect(screen.getByRole('cell', '9')).toBeVisible();
+  await expect(screen.getByText(/29 of 40 hours/)).toBeVisible(wait);
+  await expect(platform === 'web' ? screen.getByRole('cell', '9') : screen.getByText('9')).toBeVisible(wait);
 });
 
 test('Studio kit picks a project in the command dialog', options, async ({ app, device, platform, screen }) => {
   await openScenario({ app, device, platform }, 'react-shadcn-base');
   await screen.getByRole('button', 'Studio kit').tap();
-  await screen.getByRole('tab', 'Tools').tap();
+  await screen.getByRole(platform === 'web' ? 'tab' : 'button', 'Tools').tap();
   await screen.getByRole('button', 'Find project').tap();
-  const dialog = screen.getByRole('dialog', 'Projects');
-  await expect(dialog).toBeVisible();
-  await screen.getByRole('option', 'Orbit player').tap();
+  const dialog = platform === 'web' ? screen.getByRole('dialog', 'Projects') : screen.getByText('Projects');
+  await expect(dialog).toBeVisible(wait);
+  await screen.getByRole(platform === 'web' ? 'option' : 'button', 'Orbit player').tap();
   await screen.getByRole('button', 'Done').tap();
-  await expect(dialog).not.toBeVisible();
-  await expect(screen.getByText('Orbit player')).toBeVisible();
+  await expect(dialog).not.toBeVisible(wait);
+  await expect(screen.getByText(/^Orbit player/)).toBeVisible(wait);
   await screen.getByRole('button', 'Back to board').tap();
-  await expect(screen.getByText('2 of 4 shipped')).toBeVisible();
+  await expect(screen.getByText('2 of 4 shipped')).toBeVisible(wait);
 });

@@ -1,26 +1,26 @@
-import { Card, CardTitle } from '../components/ui/card';
-import { Menubar, MenubarMenu, MenubarTrigger, MenubarContent, MenubarItem } from '../components/ui/menubar';
 import {
+  Menubar,
+  MenubarMenu,
+  MenubarTrigger,
+  MenubarContent,
+  MenubarItem,
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-} from '../components/ui/dropdown-menu';
-import { Button } from '../components/ui/button';
-import { ContextMenu, ContextMenuTrigger, ContextMenuContent, ContextMenuItem } from '../components/ui/context-menu';
-import {
+  ContextMenu,
+  ContextMenuTrigger,
+  ContextMenuContent,
+  ContextMenuItem,
   Dialog,
   DialogTrigger,
   DialogContent,
   DialogTitle,
   DialogDescription,
   DialogClose,
-} from '../components/ui/dialog';
-import { Command, CommandInput, CommandList, CommandEmpty, CommandItem } from '../components/ui/command';
-import { Kbd } from '../components/ui/kbd';
-import { Popover, PopoverTrigger, PopoverContent } from '../components/ui/popover';
-import { Calendar } from '../components/ui/calendar';
-import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
   Drawer,
   DrawerTrigger,
   DrawerContent,
@@ -28,9 +28,6 @@ import {
   DrawerTitle,
   DrawerDescription,
   DrawerClose,
-} from '../components/ui/drawer';
-import { Empty, EmptyHeader, EmptyTitle } from '../components/ui/empty';
-import {
   Sheet,
   SheetTrigger,
   SheetContent,
@@ -38,10 +35,10 @@ import {
   SheetTitle,
   SheetDescription,
   SheetClose,
-} from '../components/ui/sheet';
-import { SidebarProvider, Sidebar, SidebarContent } from '../components/ui/sidebar';
-import { ScrollArea } from '../components/ui/scroll-area';
-import {
+  SidebarProvider,
+  Sidebar,
+  SidebarContent,
+  ScrollArea,
   AlertDialog,
   AlertDialogContent,
   AlertDialogTitle,
@@ -49,24 +46,31 @@ import {
   AlertDialogFooter,
   AlertDialogCancel,
   AlertDialogAction,
-} from '../components/ui/alert-dialog';
-import { ToggleGroup, ToggleGroupItem } from '../components/ui/toggle-group';
-import { Spinner } from '../components/ui/spinner';
-import { Skeleton } from '../components/ui/skeleton';
-import { HoverCard, HoverCardTrigger, HoverCardContent } from '../components/ui/hover-card';
-import {
+  ToggleGroup,
+  ToggleGroupItem,
+  HoverCard,
+  HoverCardTrigger,
+  HoverCardContent,
   NavigationMenu,
   NavigationMenuList,
   NavigationMenuItem,
   NavigationMenuLink,
-} from '../components/ui/navigation-menu';
+  toast,
+} from './kit';
+import { Card, CardTitle } from '../components/ui/card';
+import { Button } from '../components/ui/button';
+import { Command, CommandInput, CommandList, CommandEmpty, CommandItem } from '../components/ui/command';
+import { Kbd } from '../components/ui/kbd';
+import { Calendar } from '../components/ui/calendar';
+import { Empty, EmptyHeader, EmptyTitle } from '../components/ui/empty';
+import { Spinner } from '../components/ui/spinner';
+import { Skeleton } from '../components/ui/skeleton';
 import { useState } from 'react';
 import { projects } from '../board/projects';
-import { toast } from '../components/ui/toast';
 
 export function Tools() {
   const [chosen, choose] = useState('Bloom identity');
-  const [date, setDate] = useState<Date | undefined>(new Date(2026, 11, 14));
+  const [date, setDate] = useState<Date | undefined>(new Date(2026, 11, 14, 12));
   const [reset, setReset] = useState(false);
   const [preview, setPreview] = useState<string[]>(['Ready']);
   const duplicate = () => choose(chosen + ' copy');
@@ -111,7 +115,7 @@ export function Tools() {
         <ContextMenu>
           <ContextMenuTrigger className="rounded-xl bg-[#ffdfcd] p-5">
             <p className="text-lg font-semibold">{chosen}</p>
-            <p>Right-click for actions</p>
+            <p>{import.meta.env.BAKE_TARGET === 'web' ? 'Right-click for actions' : 'Touch and hold for actions'}</p>
           </ContextMenuTrigger>
           <ContextMenuContent>
             <ContextMenuItem onClick={duplicate}>Duplicate</ContextMenuItem>
@@ -120,7 +124,7 @@ export function Tools() {
         <div className="flex flex-wrap gap-2">
           <Dialog>
             <DialogTrigger render={<Button />}>Find project</DialogTrigger>
-            <DialogContent>
+            <DialogContent aria-label="Projects">
               <DialogTitle>Projects</DialogTitle>
               <DialogDescription>Choose the active project.</DialogDescription>
               <Command>
@@ -140,7 +144,12 @@ export function Tools() {
           </Dialog>
           <Popover>
             <PopoverTrigger render={<Button variant="outline" />}>
-              Due {date ? date.getDate() + ' ' + date.toLocaleString('en', { month: 'short' }) : 'date'}
+              Due{' '}
+              {date
+                ? date.getDate() +
+                  ' ' +
+                  ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()]
+                : 'date'}
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0">
               <Calendar mode="single" defaultMonth={date} selected={date} onSelect={setDate} />
@@ -196,7 +205,7 @@ export function Tools() {
                 <AlertDialogAction
                   onClick={() => {
                     choose(projects[0].name);
-                    setDate(new Date(2026, 11, 14));
+                    setDate(new Date(2026, 11, 14, 12));
                     setReset(false);
                   }}
                 >

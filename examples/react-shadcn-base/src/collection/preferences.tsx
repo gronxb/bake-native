@@ -1,6 +1,3 @@
-import { Card, CardTitle } from '../components/ui/card';
-import { Field, FieldLabel } from '../components/ui/field';
-import { Input } from '../components/ui/input';
 import {
   Combobox,
   ComboboxInput,
@@ -8,41 +5,59 @@ import {
   ComboboxEmpty,
   ComboboxList,
   ComboboxItem,
-} from '../components/ui/combobox';
-import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '../components/ui/select';
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectContent,
+  SelectItem,
+  RadioGroup,
+  RadioGroupItem,
+  Switch,
+  Checkbox,
+  Slider,
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+  toast,
+} from './kit';
+import { Card, CardTitle } from '../components/ui/card';
+import { Field, FieldLabel } from '../components/ui/field';
+import { Input } from '../components/ui/input';
 import { NativeSelect, NativeSelectOption } from '../components/ui/native-select';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
-import { RadioGroup, RadioGroupItem } from '../components/ui/radio-group';
-import { Switch } from '../components/ui/switch';
-import { Checkbox } from '../components/ui/checkbox';
-import { Slider } from '../components/ui/slider';
 import { Button } from '../components/ui/button';
 import { Alert, AlertTitle, AlertDescription } from '../components/ui/alert';
-import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp';
 import { useState } from 'react';
-import { toast } from '../components/ui/toast';
 
 const people = ['Mira', 'Theo', 'Lena', 'Jae'];
 export function Preferences() {
+  const [name, setName] = useState('Bloom identity');
+  function save() {
+    if (!name.trim()) return;
+    setSaved(name.trim());
+    toast.add({ title: 'Brief saved', description: name.trim(), type: 'success' });
+  }
+  const [notify, setNotify] = useState(true);
   const [quality, setQuality] = useState(80);
   const [saved, setSaved] = useState('');
   return (
-    <Card className="gap-4 p-5">
+    <Card className="gap-3 p-4">
       <CardTitle className="text-xl">Creative brief</CardTitle>
-      <form
-        className="flex flex-col gap-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const name = String(new FormData(event.currentTarget).get('name'));
-          setSaved(name);
-          toast.add({ title: 'Brief saved', description: name, type: 'success' });
-        }}
-      >
+      <div className="flex flex-col gap-3">
         <Field>
           <FieldLabel htmlFor="name">Project name</FieldLabel>
-          <Input id="name" name="name" required defaultValue="Bloom identity" />
+          <Input
+            id="name"
+            aria-label="Project name"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') save();
+            }}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="owner">Reviewer</FieldLabel>
@@ -90,32 +105,34 @@ export function Preferences() {
         </Field>
         <RadioGroup defaultValue="team" className="flex">
           <Label>
-            <RadioGroupItem value="team" />
+            <RadioGroupItem aria-label="Team" value="team" />
             Team
           </Label>
           <Label>
-            <RadioGroupItem value="public" />
+            <RadioGroupItem aria-label="Public" value="public" />
             Public
           </Label>
         </RadioGroup>
         <Label>
-          <Switch defaultChecked />
-          Notify reviewers
+          <Switch aria-label="Notify reviewers" checked={notify} onCheckedChange={setNotify} />
+          {notify ? 'Notify reviewers' : 'Reviewers muted'}
         </Label>
         <Label>
-          <Checkbox defaultChecked />
+          <Checkbox aria-label="Include source files" defaultChecked />
           Include source files
         </Label>
         <Label htmlFor="quality">Quality {quality}%</Label>
         <Slider id="quality" value={quality} onValueChange={(value) => setQuality(Number(value))} />
-        <Button type="submit">Save brief</Button>
+        <Button onClick={save} disabled={!name.trim()}>
+          Save brief
+        </Button>
         {saved && (
           <Alert>
             <AlertTitle>Saved {saved}</AlertTitle>
             <AlertDescription>This draft stays open until you leave.</AlertDescription>
           </Alert>
         )}
-      </form>
+      </div>
       <Accordion>
         <AccordionItem value="access">
           <AccordionTrigger>Access code</AccordionTrigger>

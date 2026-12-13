@@ -1,11 +1,16 @@
 @import "tailwindcss" source(none);
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@source not inline("table table-cell table-row table-caption transform border-dashed");
+@source not inline("table table-cell table-row table-caption transform border-dashed data-[state=idle]:border-dashed group-data-[state=uploading]/attachment:shimmer group-data-[state=processing]/attachment:shimmer running data-[status=running]:*:data-[slot=trace-title]:shimmer scroll-fade-x");
 
-/* Utility sources shared by the board on all targets. The web kit loads its own stylesheet. */
+/* The native compiler only needs the variants used by the studio. Browser-only utilities ship in collection/styles.css. */
+@source "./components/ui/button-variants.ts";
+@source "./components/ui/*.native.tsx";
 @source "./App.tsx";
 @source "./board";
+@source "./controls";
+@source "./collection";
+@source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,calendar,carousel,command,empty,field,input-group,input-otp,input,item,kbd,label,native-select,pagination,resizable,skeleton,spinner,table,textarea,trace}.tsx";
 @source "./components/ui/{card,badge,button,separator,button-group,message,marker}.tsx";
 
 @custom-variant dark (&:is(.dark *));
