@@ -22,6 +22,7 @@ import com.bakenative.BakeNativeRootView
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
@@ -87,8 +88,12 @@ class Parity5Activity : Activity() {
         }
 
         val dark = scheme == "dark"
+        val localeTag = intent.getStringExtra("locale")?.takeIf { it.isNotBlank() } ?: "en-US"
+        val locale = Locale.forLanguageTag(localeTag)
+        Locale.setDefault(locale)
         val ctx = ContextThemeWrapper(this, android.R.style.Theme_Material_Light_NoActionBar).apply {
             applyOverrideConfiguration(Configuration().apply {
+                setLocale(locale)
                 uiMode = Configuration.UI_MODE_TYPE_NORMAL or if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
             })
         }
@@ -104,7 +109,7 @@ class Parity5Activity : Activity() {
         if (!hbcFile.isFile) return fail("app.hbc missing in $bundle")
         val bakedFile = listOf(File(bundle, "frame.baked"), File(bundle, "app.baked")).firstOrNull { it.isFile }
         hasBaked = bakedFile != null
-        opened.put("frame", bakedFile?.name ?: JSONObject.NULL).put("locale", JSONObject.NULL)
+        opened.put("frame", bakedFile?.name ?: JSONObject.NULL).put("locale", locale.toLanguageTag())
 
         view = BakeNativeRootView(ctx).apply {
             bundleDir = bundle

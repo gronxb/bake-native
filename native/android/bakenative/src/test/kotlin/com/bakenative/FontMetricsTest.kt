@@ -255,4 +255,65 @@ class FontMetricsTest {
         }
         org.junit.Assert.assertTrue("RTL line 0 should align flush right near 240px, got $rightCol", rightCol >= 232)
     }
+
+    @Test
+    @Config(qualifiers = "xhdpi")
+    fun textMeasurementAndRenderingHonorContextLocaleOverrideForGposKerning() {
+        val prev = java.util.Locale.getDefault()
+        try {
+            // Simulate a Korean device where default Locale.KOREA selects the KOR LangSys in
+            // BakeParitySans GPOS and drops Latin kerning pairs (~+0.84dp on brand-note, +1.5dp on ifc.metrics).
+            java.util.Locale.setDefault(java.util.Locale.KOREA)
+            val base = RuntimeEnvironment.getApplication()
+            val enCfg = android.content.res.Configuration(base.resources.configuration).apply {
+                setLocale(java.util.Locale.US)
+            }
+            val enCtx = base.createConfigurationContext(enCfg)
+            val enHost = BakeViewHost(
+                context = enCtx,
+                onDispatchEvent = { _, _, _, _ -> },
+                onFireTimer = {},
+                onFireRaf = { _, _ -> },
+                onResolveFetch = { _, _, _, _, _ -> },
+            )
+            fun widthOf(s: String, size: Float): Float =
+                java.lang.Float.intBitsToFloat((enHost.measureText(s, size, 400, 0, -1f) ushr 32).toInt())
+
+            // Chromium measures "One .tsrx app on web, macOS and iOS" at 12px as 208.90625dp
+            // (vs 209.75dp under ko_KR without Latin GPOS kerning).
+            assertEquals(208.90625f, widthOf("One .tsrx app on web, macOS and iOS", 12f), 0.05f)
+            // Inline `p.ifc.metrics` dot.top x stays at 162.54dp (vs 164.0dp under ko_KR).
+            val xDotTop = 24f +
+                widthOf("H", 16f) +
+                widthOf("2", 12f) +
+                widthOf("O, x", 16f) +
+                widthOf("2", 12f) +
+                widthOf(",", 16f) +
+                12f +
+                widthOf(" text-top, ", 16f)
+            assertEquals(162.54f, xDotTop, 0.15f)
+
+            // Verify BakeText drawing also honors en-US context locale under ko_KR process default.
+            fun inkWidthPx(ctx: android.content.Context): Int {
+                val tv = BakeText(ctx)
+                tv.layout(0, 0, 460, 40)
+                tv.applyText("One .tsrx app on web, macOS and iOS", Color.BLACK, 24f, 400, 1, 0)
+                val bmp = Bitmap.createBitmap(460, 40, Bitmap.Config.ARGB_8888)
+                tv.draw(Canvas(bmp))
+                val cols = (0 until 460).filter { x -> (0 until 40).any { y -> Color.alpha(bmp.getPixel(x, y)) >= 64 } }
+                return cols.last() - cols.first()
+            }
+            val enPx = inkWidthPx(enCtx)
+            val koCfg = android.content.res.Configuration(base.resources.configuration).apply {
+                setLocale(java.util.Locale.KOREA)
+            }
+            val koPx = inkWidthPx(base.createConfigurationContext(koCfg))
+            org.junit.Assert.assertTrue(
+                "en-US BakeText ($enPx px) should apply Latin GPOS kerning narrower than ko-KR ($koPx px)",
+                enPx < koPx,
+            )
+        } finally {
+            java.util.Locale.setDefault(prev)
+        }
+    }
 }

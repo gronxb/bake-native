@@ -126,7 +126,10 @@ class BakeViewHost(
 
     private val density: Float = context.resources.displayMetrics.density
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
-    private val measurer = BakeTextMeasurer(density)
+    private val measurer = BakeTextMeasurer(
+        density,
+        context.resources.configuration.locales.let { if (!it.isEmpty) it[0] else null },
+    )
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timerRunnables = HashMap<Int, Runnable>()
     private val rafCallbacks = HashMap<Int, Choreographer.FrameCallback>()

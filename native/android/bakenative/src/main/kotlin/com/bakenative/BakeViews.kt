@@ -783,7 +783,10 @@ internal fun withExplicitHyphenBreaks(text: String): String {
     return sb?.toString() ?: text
 }
 
-internal class BakeTextMeasurer(private val density: Float) {
+internal class BakeTextMeasurer(
+    private val density: Float,
+    textLocale: java.util.Locale? = null,
+) {
     // Layout revisits labels while resolving their parents' sizes. Key by the
     // resolved face so a newly loaded font can't reuse the fallback's metrics.
     private data class MeasureKey(
@@ -797,6 +800,9 @@ internal class BakeTextMeasurer(private val density: Float) {
     private val measurements = LruCache<MeasureKey, Long>(256)
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
+        if (textLocale != null) {
+            this.textLocale = textLocale
+        }
     }
 
     fun measure(
@@ -1886,6 +1892,10 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     private val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
         hinting = Paint.HINTING_OFF
+        val cfgLocales = context.resources.configuration.locales
+        if (!cfgLocales.isEmpty) {
+            textLocale = cfgLocales[0]
+        }
     }
     var textValue: String = ""
         private set
