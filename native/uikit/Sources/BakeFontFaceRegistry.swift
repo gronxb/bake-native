@@ -1,0 +1,574 @@
+import CoreGraphics
+import CoreText
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+let bakeFontSynthesisWeight: UInt8 = 1
+let bakeFontSynthesisStyle: UInt8 = 2
+let bakeFontSynthesisAll: UInt8 = bakeFontSynthesisWeight | bakeFontSynthesisStyle
+
+/// Pure descriptor for a bundled `@font-face` rule parsed from `manifest.json`.
+struct BakeFontFaceRule: Equatable {
+  let family: String
+  let familyLower: String
+  let weightMin: Int
+  let weightMax: Int
+  let italic: Bool
+  let unicodeRanges: [ClosedRange<UInt32>]
+  let fileURL: URL?
+  let isVariable: Bool
+  let order: Int
+
+  func coversCodePoint(_ cp: UInt32) -> Bool {
+    if unicodeRanges.isEmpty { return true }
+    for r in unicodeRanges {
+      if r.contains(cp) { return true }
+    }
+    return false
+  }
+}
+
+/// Parses a CSS `font-weight` descriptor (`"400"`, `"700"`, `"100 900"`, `"bold"`, `"normal"`).
+func parseCssFontWeightRange(_ raw: String?) -> (Int, Int) {
+  guard let raw else { return (400, 400) }
+  let tokens = raw.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+  guard !tokens.isEmpty else { return (400, 400) }
+  func parseOne(_ tok: String) -> Int? {
+    switch tok.lowercased() {
+    case "normal": return 400
+    case "bold": return 700
+    default:
+      guard let v = Double(tok), v.isFinite else { return nil }
+      return max(1, min(1000, Int(v.rounded())))
+    }
+  }
+  guard let first = parseOne(tokens[0]) else { return (400, 400) }
+  let second = tokens.count > 1 ? (parseOne(tokens[1]) ?? first) : first
+  return (min(first, second), max(first, second))
+}
+
+/// Extracts `unicode-range` codepoint intervals from an `@font-face` CSS declaration string.
+func parseCssUnicodeRanges(_ css: String?) -> [ClosedRange<UInt32>] {
+  guard let css, !css.isEmpty else { return [] }
+  guard let range = css.range(of: #"unicode-range\s*:\s*([^;]+)"#, options: [.regularExpression, .caseInsensitive]) else {
+    return []
+  }
+  let matched = String(css[range])
+  guard let colonIdx = matched.firstIndex(of: ":") else { return [] }
+  let raw = matched[matched.index(after: colonIdx)...]
+  var out: [ClosedRange<UInt32>] = []
+  for part in raw.split(separator: ",") {
+    let tok = part.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard tok.count >= 3 else { continue }
+    let lower = tok.lowercased()
+    guard lower.hasPrefix("u+") else { continue }
+    let body = String(lower.dropFirst(2))
+    if let dash = body.firstIndex(of: "-") {
+      let loStr = String(body[..<dash])
+      let hiStr = String(body[body.index(after: dash)...])
+      if let lo = UInt32(loStr, radix: 16), let hi = UInt32(hiStr, radix: 16), lo <= hi {
+        out.append(lo...hi)
+      }
+    } else if body.contains("?") {
+      let loStr = body.replacingOccurrences(of: "?", with: "0")
+      let hiStr = body.replacingOccurrences(of: "?", with: "f")
+      if let lo = UInt32(loStr, radix: 16), let hi = UInt32(hiStr, radix: 16), lo <= hi {
+        out.append(lo...hi)
+      }
+    } else if let cp = UInt32(body, radix: 16) {
+      out.append(cp...cp)
+    }
+  }
+  return out
+}
+
+/// Splits a comma-delimited CSS `font-family` stack, stripping outer quotes and whitespace.
+func parseCssFamilyList(_ csv: String?) -> [String] {
+  guard let csv, !csv.isEmpty else { return [] }
+  let quoteSet = CharacterSet(charactersIn: "\"'").union(.whitespacesAndNewlines)
+  return csv.split(separator: ",").compactMap { part in
+    let cleaned = part.trimmingCharacters(in: quoteSet)
+    return cleaned.isEmpty ? nil : cleaned
+  }
+}
+
+/// CSS Fonts 4 §5.2 font-weight matching for a single family's style-filtered candidates.
+/// Returns all matching faces with identical best descriptor range (segmented unicode-range faces),
+/// ordered last-declared first per CSS Fonts 4 §4.5.
+func matchCssFontFaces(
+  candidates: [BakeFontFaceRule],
+  targetWeight: Int,
+  italic: Bool
+) -> [BakeFontFaceRule] {
+  guard !candidates.isEmpty else { return [] }
+  // Step 1: font-style matching (exact italic preference, else fallback).
+  let styleExact = candidates.filter { $0.italic == italic }
+  let pool = styleExact.isEmpty ? candidates : styleExact
+  let w = max(1, min(1000, targetWeight))
+
+  // Step 2: font-weight matching (CSS Fonts 4 §5.2 step 4d).
+  let directHits = pool.filter { w >= $0.weightMin && w <= $0.weightMax }
+  if !directHits.isEmpty {
+    return directHits.sorted { $0.order > $1.order }
+  }
+
+  func dist(_ rule: BakeFontFaceRule) -> Int {
+    if w < rule.weightMin { return rule.weightMin - w }
+    if w > rule.weightMax { return w - rule.weightMax }
+    return 0
+  }
+
+  let best: BakeFontFaceRule?
+  if w >= 400 && w <= 500 {
+    best = pool.filter { $0.weightMin >= w && $0.weightMin <= 500 }.min(by: { $0.weightMin < $1.weightMin })
+      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
+      ?? pool.filter { $0.weightMin > 500 }.min(by: { $0.weightMin < $1.weightMin })
+  } else if w < 400 {
+    best = pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
+      ?? pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
+  } else {
+    best = pool.filter { $0.weightMin > w }.min(by: { $0.weightMin < $1.weightMin })
+      ?? pool.filter { $0.weightMax < w }.max(by: { $0.weightMax < $1.weightMax })
+  }
+  guard let winner = best ?? pool.min(by: { dist($0) < dist($1) }) else { return [] }
+  return pool
+    .filter { $0.weightMin == winner.weightMin && $0.weightMax == winner.weightMax }
+    .sorted { $0.order > $1.order }
+}
+
+/// Manifest JSON representation of `manifest.json#fonts`.
+private struct ManifestFontSource: Decodable {
+  let url: String?
+  let local: String?
+}
+
+private struct ManifestFontEntry: Decodable {
+  let family: String?
+  let weight: String?
+  let style: String?
+  let sources: [ManifestFontSource]?
+  let css: String?
+}
+
+private struct ManifestFontsRoot: Decodable {
+  let fonts: [ManifestFontEntry]?
+}
+
+/// Loads `@font-face` rules from `<bundleDir>/manifest.json` using CoreText
+/// (`CTFontManagerCreateFontDescriptorsFromData`, supporting `.ttf`, `.otf`, `.woff`, `.woff2`
+/// and variable `wght` axes via `kCTFontVariationAttribute`).
+@MainActor
+final class BakeFontFaceRegistry {
+  static let shared = BakeFontFaceRegistry()
+
+  private var rulesByFamily: [String: [BakeFontFaceRule]] = [:]
+  private var descriptorCache: [String: CTFontDescriptor] = [:]
+  private var missingDescriptors: Set<String> = []
+  private var ctFontCache: [String: CTFont] = [:]
+  private var glyphCoverageCache: [String: Bool] = [:]
+  private var registeredBundlePath: String?
+
+  var hasDeclaredFaces: Bool { !rulesByFamily.isEmpty }
+
+  /// Resets and parses `manifest.json#fonts` from `bundleDirectory`.
+  func registerManifest(in bundleDirectory: URL?) {
+    let path = bundleDirectory?.standardizedFileURL.path
+    if path == registeredBundlePath { return }
+    registeredBundlePath = path
+    rulesByFamily.removeAll(keepingCapacity: true)
+    ctFontCache.removeAll(keepingCapacity: true)
+    glyphCoverageCache.removeAll(keepingCapacity: true)
+
+    guard let bundleDirectory else { return }
+    let manifestURL = bundleDirectory.appendingPathComponent("manifest.json")
+    guard let data = try? Data(contentsOf: manifestURL),
+          let decoded = try? JSONDecoder().decode(ManifestFontsRoot.self, from: data),
+          let entries = decoded.fonts,
+          !entries.isEmpty
+    else { return }
+
+    registerEntries(entries, bundleDirectory: bundleDirectory)
+  }
+
+  /// Registers rules directly (also used by unit tests).
+  func registerRules(_ rules: [BakeFontFaceRule]) {
+    rulesByFamily.removeAll(keepingCapacity: true)
+    ctFontCache.removeAll(keepingCapacity: true)
+    glyphCoverageCache.removeAll(keepingCapacity: true)
+    for r in rules {
+      rulesByFamily[r.familyLower, default: []].append(r)
+    }
+  }
+
+  private func registerEntries(_ entries: [ManifestFontEntry], bundleDirectory: URL) {
+    for (idx, entry) in entries.enumerated() {
+      guard let rawFamily = entry.family?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !rawFamily.isEmpty
+      else { continue }
+      let (wMin, wMax) = parseCssFontWeightRange(entry.weight)
+      let isItalic = (entry.style ?? "").lowercased().contains("italic")
+        || (entry.style ?? "").lowercased().contains("oblique")
+      let ranges = parseCssUnicodeRanges(entry.css)
+
+      var resolvedURL: URL?
+      if let sources = entry.sources {
+        for src in sources {
+          if let rel = src.url, !rel.isEmpty {
+            let trimmed = rel.hasPrefix("./") ? String(rel.dropFirst(2)) : rel
+            let candidate = bundleDirectory.appendingPathComponent(trimmed)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+              resolvedURL = candidate
+              break
+            }
+          }
+        }
+      }
+      guard let fileURL = resolvedURL else { continue }
+      let isVariable = wMax > wMin
+      let rule = BakeFontFaceRule(
+        family: rawFamily,
+        familyLower: rawFamily.lowercased(),
+        weightMin: wMin,
+        weightMax: wMax,
+        italic: isItalic,
+        unicodeRanges: ranges,
+        fileURL: fileURL,
+        isVariable: isVariable,
+        order: idx
+      )
+      rulesByFamily[rule.familyLower, default: []].append(rule)
+    }
+  }
+
+  /// True when `familiesCSV` resolves to a declared `@font-face` that differs from `defaultFamily`
+  /// (either as the primary family, or as a fallback `@font-face` needed for non-ASCII text such as
+  /// Hebrew/Arabic in `["Bake Parity Sans", "Bake Parity Hebrew"]`).
+  func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
+    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return false }
+    let families = parseCssFamilyList(familiesCSV)
+    let defLower = defaultFamily?.lowercased()
+    var sawDefault = false
+    for fam in families {
+      let lower = fam.lowercased()
+      if let rules = rulesByFamily[lower], !rules.isEmpty {
+        if let defLower, lower == defLower {
+          sawDefault = true
+          continue
+        }
+        if !sawDefault { return true }
+        if let t = text {
+          if t.unicodeScalars.contains(where: { $0.value > 0x7F }) { return true }
+        } else {
+          return true
+        }
+      } else if let defLower, lower == defLower {
+        sawDefault = true
+      }
+    }
+    return false
+  }
+
+  /// Loads and caches the CoreText `CTFontDescriptor` for a bundled font file (`.ttf`/`.otf`/`.woff`/`.woff2`).
+  private func loadDescriptor(for url: URL) -> CTFontDescriptor? {
+    let key = url.standardizedFileURL.path
+    if let cached = descriptorCache[key] { return cached }
+    if missingDescriptors.contains(key) { return nil }
+    guard let data = try? Data(contentsOf: url),
+          let arr = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor],
+          let first = arr.first
+    else {
+      missingDescriptors.insert(key)
+      return nil
+    }
+    descriptorCache[key] = first
+    return first
+  }
+
+  /// Creates a `CTFont` for `rule` at `size`, clamping `wght` for variable faces and applying
+  /// synthetic oblique only when allowed by `synthesis`.
+  func makeCTFont(
+    for rule: BakeFontFaceRule,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8
+  ) -> CTFont? {
+    guard let url = rule.fileURL, let baseDesc = loadDescriptor(for: url) else { return nil }
+    let safeSize = max(1, size)
+    let clampedWeight = rule.isVariable
+      ? max(rule.weightMin, min(rule.weightMax, Int(weight)))
+      : rule.weightMin
+    let applyOblique = italic && !rule.italic && (synthesis & bakeFontSynthesisStyle) != 0
+    let cacheKey = "\(url.path)|\(safeSize.bitPattern)|\(clampedWeight)|\(applyOblique ? 1 : 0)"
+    if let cached = ctFontCache[cacheKey] { return cached }
+
+    var desc = baseDesc
+    if rule.isVariable {
+      // 'wght' OpenType variation axis tag = 0x77676874
+      let wghtTag = NSNumber(value: 0x7767_6874 as UInt32)
+      let attrs: [CFString: Any] = [
+        kCTFontVariationAttribute: [wghtTag: NSNumber(value: Double(clampedWeight))],
+      ]
+      desc = CTFontDescriptorCreateCopyWithAttributes(baseDesc, attrs as CFDictionary)
+    }
+
+    let font: CTFont
+    if applyOblique {
+      // CSS synthetic oblique shear (~14 deg, matching Blink/Skia skewX(-0.25)).
+      var matrix = CGAffineTransform(a: 1, b: 0, c: 0.249328, d: 1, tx: 0, ty: 0)
+      font = CTFontCreateWithFontDescriptor(desc, safeSize, &matrix)
+    } else {
+      font = CTFontCreateWithFontDescriptor(desc, safeSize, nil)
+    }
+    if ctFontCache.count >= 512 {
+      ctFontCache.removeAll(keepingCapacity: true)
+    }
+    ctFontCache[cacheKey] = font
+    return font
+  }
+
+  /// Checks whether `font` has a glyph for Unicode scalar `cp`.
+  private func hasGlyph(font: CTFont, filePath: String, scalar: Unicode.Scalar) -> Bool {
+    let key = "\(filePath)|\(scalar.value)"
+    if let cached = glyphCoverageCache[key] { return cached }
+    var utf16 = Array(String(scalar).utf16)
+    var glyphs = [CGGlyph](repeating: 0, count: utf16.count)
+    let ok = CTFontGetGlyphsForCharacters(font, &utf16, &glyphs, utf16.count)
+    if glyphCoverageCache.count >= 8192 {
+      glyphCoverageCache.removeAll(keepingCapacity: true)
+    }
+    glyphCoverageCache[key] = ok
+    return ok
+  }
+
+  /// Builds the ordered fallback chain for `familiesCSV` at `(weight, italic)`.
+  private func resolvedChain(
+    familiesCSV: String,
+    weight: UInt16,
+    italic: Bool
+  ) -> [(rule: BakeFontFaceRule?, platformFamily: String?)] {
+    var chain: [(BakeFontFaceRule?, String?)] = []
+    for fam in parseCssFamilyList(familiesCSV) {
+      let lower = fam.lowercased()
+      if let candidates = rulesByFamily[lower], !candidates.isEmpty {
+        for r in matchCssFontFaces(candidates: candidates, targetWeight: Int(weight), italic: italic) {
+          chain.append((r, nil))
+        }
+      } else {
+        chain.append((nil, fam))
+      }
+    }
+    return chain
+  }
+
+  /// Resolves an installed non-generic platform font family without silent system-font fallback.
+  private static func resolveInstalledPlatformFont(family: String, size: CGFloat) -> CTFont? {
+    let attrs: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
+    let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
+    guard let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
+    return CTFontCreateWithFontDescriptor(matched, max(1, size), nil)
+  }
+
+  /// Resolves the CSS "first available font" (first face covering U+0020) for line metrics.
+  func firstAvailableFont(
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    fallbackFont: CTFont
+  ) -> (font: CTFont, familyName: String)? {
+    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return nil }
+    let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
+    for item in chain {
+      if let rule = item.rule {
+        if rule.coversCodePoint(0x20),
+           let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+          return (ct, rule.family)
+        }
+      } else if let pf = item.platformFamily {
+        let lower = pf.lowercased()
+        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == "serif" || lower == "monospace" {
+          return (fallbackFont, pf)
+        }
+        if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
+          return (ct, pf)
+        }
+      }
+    }
+    // Fallback to first loadable declared face even if its unicode-range omits space.
+    for item in chain {
+      if let rule = item.rule,
+         let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+        return (ct, rule.family)
+      }
+    }
+    return nil
+  }
+
+  /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
+  /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
+  func buildAttributedString(
+    text: String,
+    familiesCSV: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    synthesis: UInt8,
+    fallbackFont: CTFont,
+    extraAttrs: [NSAttributedString.Key: Any] = [:]
+  ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
+    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return nil }
+    let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
+    guard !chain.isEmpty else { return nil }
+
+    // Pre-resolve CTFonts for each chain entry once per string.
+    var resolvedEntries: [(rule: BakeFontFaceRule?, font: CTFont, family: String)] = []
+    for item in chain {
+      if let rule = item.rule {
+        if let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+          resolvedEntries.append((rule, ct, rule.family))
+        }
+      } else if let pf = item.platformFamily {
+        let lower = pf.lowercased()
+        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == "serif" || lower == "monospace" {
+          resolvedEntries.append((nil, fallbackFont, pf))
+        } else if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
+          resolvedEntries.append((nil, ct, pf))
+        }
+      }
+    }
+    guard !resolvedEntries.isEmpty else { return nil }
+
+    let primaryEntry = resolvedEntries.first(where: { $0.rule?.coversCodePoint(0x20) ?? true }) ?? resolvedEntries[0]
+    let out = NSMutableAttributedString(string: text, attributes: extraAttrs)
+    if text.isEmpty {
+      return (out, primaryEntry.family, primaryEntry.font)
+    }
+
+    var utf16Offset = 0
+    var runStart = 0
+    var runFont: CTFont?
+
+    func flushRun(end: Int) {
+      guard let f = runFont, end > runStart else { return }
+      out.addAttribute(NSAttributedString.Key(kCTFontAttributeName as String), value: f, range: NSRange(location: runStart, length: end - runStart))
+    }
+
+    for scalar in text.unicodeScalars {
+      let scalarLen = scalar.utf16.count
+      var chosen: CTFont = fallbackFont
+      for entry in resolvedEntries {
+        if let rule = entry.rule {
+          if rule.coversCodePoint(scalar.value),
+             let path = rule.fileURL?.path,
+             hasGlyph(font: entry.font, filePath: path, scalar: scalar) {
+            chosen = entry.font
+            break
+          }
+        } else {
+          chosen = entry.font
+          break
+        }
+      }
+      if let cur = runFont, cur === chosen {
+        // extend current run
+      } else {
+        flushRun(end: utf16Offset)
+        runStart = utf16Offset
+        runFont = chosen
+      }
+      utf16Offset += scalarLen
+    }
+    flushRun(end: utf16Offset)
+
+    return (out, primaryEntry.family, primaryEntry.font)
+  }
+
+  /// Measures styled text using `@font-face` per-character runs and `BakeTextMeasure` Blink rounding.
+  func measureStyledText(
+    familiesCSV: String,
+    text: String,
+    fontSize: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    maxLines: Int,
+    maxW: Float,
+    scale: Double,
+    defaultFamily: String?,
+    fallbackFont: CTFont
+  ) -> (Float, Float)? {
+    guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
+    guard let first = firstAvailableFont(
+      familiesCSV: familiesCSV,
+      size: fontSize,
+      weight: weight,
+      italic: italic,
+      synthesis: 0,
+      fallbackFont: fallbackFont
+    ) else { return nil }
+
+    let lineH = CGFloat(BakeTextMeasure.lineHeight(first.font, scale: scale))
+    let isBoundedW = maxW.isFinite && maxW >= 0
+    let limitW: Float? = isBoundedW ? maxW : nil
+
+    func measureParagraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
+      if p.isEmpty { return (0, 1, false) }
+      guard let built = buildAttributedString(
+        text: p,
+        familiesCSV: familiesCSV,
+        size: fontSize,
+        weight: weight,
+        italic: italic,
+        synthesis: 0,
+        fallbackFont: fallbackFont
+      ) else { return (0, 1, false) }
+      let attr = built.attributed as CFAttributedString
+      let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(attr))
+      let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
+      guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }
+      if limitW <= 0.5 { return (0, 1, false) }
+      if lineBudget == 1 { return (CGFloat(limitW), 1, false) }
+      let ts = CTTypesetterCreateWithAttributedString(attr)
+      let total = (p as NSString).length
+      var start = 0
+      var count = 0
+      while start < total {
+        let n = CTTypesetterSuggestLineBreak(ts, start, Double(limitW))
+        if n <= 0 { break }
+        count += 1
+        if lineBudget > 0 && count >= lineBudget { break }
+        start += n
+      }
+      count = max(1, count)
+      return (count > 1 ? CGFloat(limitW) : min(singleW, CGFloat(limitW)), count, count > 1)
+    }
+
+    var measuredW: CGFloat = 0
+    var lineCount = 0
+    if text.isEmpty {
+      lineCount = 1
+    } else if !text.utf8.contains(0x0A) && !text.utf8.contains(0x0D) {
+      let r = measureParagraph(text, lineBudget: maxLines)
+      measuredW = r.w
+      lineCount = r.lines
+    } else {
+      let paragraphs = text.replacingOccurrences(of: "\r\n", with: "\n")
+        .split(separator: "\n", omittingEmptySubsequences: false)
+        .flatMap { $0.split(separator: "\r", omittingEmptySubsequences: false) }
+      var wrapped = false
+      for p in paragraphs {
+        let budget = maxLines > 0 ? maxLines - lineCount : 0
+        if maxLines > 0 && budget <= 0 { break }
+        let r = measureParagraph(String(p), lineBudget: budget)
+        measuredW = max(measuredW, r.w)
+        lineCount += r.lines
+        wrapped = wrapped || r.wrapped
+      }
+      if wrapped, let limitW { measuredW = CGFloat(limitW) }
+    }
+    return (Float(measuredW), Float(lineH * CGFloat(max(1, lineCount))))
+  }
+}

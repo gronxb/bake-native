@@ -338,6 +338,9 @@ private final class BakeViewAuxState {
   var touchActionMask: UInt32 = 0
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
+  var effectsHostLayer: CALayer?
+  var effectsImageLayer: CALayer?
+  var effectsHostRect: CGRect = .zero
 }
 
 @MainActor
@@ -1030,6 +1033,7 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
 /// Updates the geometry, transform, opacity and host superlayer of `view`'s outside ring (if any).
 @MainActor
 func bakeLayoutOuterRing(of view: UIView) {
+  bakeLayoutEffectsHostLayer(of: view)
   guard let state = bakeAuxState(for: view, create: false),
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
@@ -1088,12 +1092,40 @@ func bakeLayoutOuterRing(of view: UIView) {
 /// Detaches `view`'s outside ring layer from any parent superlayer when `view` leaves its superview.
 @MainActor
 func bakeDetachOuterRing(of view: UIView) {
-  guard let state = bakeAuxState(for: view, create: false),
-        let shape = state.outerRingLayer
-  else { return }
-  if shape.superlayer !== view.layer {
+  guard let state = bakeAuxState(for: view, create: false) else { return }
+  if let shape = state.outerRingLayer, shape.superlayer !== view.layer {
     shape.removeFromSuperlayer()
   }
+  state.effectsHostLayer?.removeFromSuperlayer()
+}
+
+/// Syncs a superlayer-hosted effects bitmap behind a clipping (`clipsToBounds == true`) view so
+/// outer `box-shadow` / `outline` paint unclipped while children stay clipped to `view.bounds`.
+@MainActor
+func bakeLayoutEffectsHostLayer(of view: UIView) {
+  guard let state = bakeAuxState(for: view, create: false),
+        let host = state.effectsHostLayer,
+        let img = state.effectsImageLayer
+  else { return }
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  if let parent = view.superview {
+    if host.superlayer !== parent.layer {
+      host.removeFromSuperlayer()
+      parent.layer.insertSublayer(host, below: view.layer)
+    }
+    host.anchorPoint = view.layer.anchorPoint
+    host.bounds = view.layer.bounds
+    host.position = view.layer.position
+    host.transform = view.layer.transform
+    host.zPosition = view.layer.zPosition
+    host.opacity = view.layer.opacity
+    host.isHidden = view.isHidden
+    img.frame = state.effectsHostRect
+  } else {
+    host.removeFromSuperlayer()
+  }
+  CATransaction.commit()
 }
 
 /// Shows or removes `view`'s `BakeBorderRing` and returns whether it shows one.
@@ -1462,6 +1494,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   private var cornerMaskLayer: CAShapeLayer?
   private var borderOverlayLayer: CAShapeLayer?
   private var blurView: UIVisualEffectView?
+  private var effectsOverlay: BakeEffectsOverlayView?
   private var bgImageView: BakeBgImageLayerView?
   private var bgImageUrl: String = ""
   private var bgSpec = bake_bg_image_spec()
@@ -1523,6 +1556,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     super.didAddSubview(subview)
     if let count = plainSubviewCount {
       plainSubviewCount = subview is BakeDecorationView ? nil : count + 1
+    }
+    if let ov = effectsOverlay, subview !== ov {
+      sendSubviewToBack(ov)
+      if ov.suppressChildren, !(subview is BakeDecorationView) {
+        subview.isHidden = true
+      }
     }
     if let bgv = bgImageView, subview !== bgv {
       sendSubviewToBack(bgv)
@@ -1750,11 +1789,15 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let prev = lastVisual, bakeVisualGeometryEqual(prev, visual) {
       lastVisual = visual
       if prev.bg_argb != visual.bg_argb {
-        let bgAlpha = (visual.bg_argb >> 24) & 0xFF
-        if let pb = bakePaddingBoxBackground(of: self) {
-          pb.backgroundColor = bgAlpha > 0 && visual.gradient.stop_count < 2 ? bakeColor(visual.bg_argb) : .clear
+        if effectsOverlay != nil {
+          backgroundColor = .clear
         } else {
-          backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
+          let bgAlpha = (visual.bg_argb >> 24) & 0xFF
+          if let pb = bakePaddingBoxBackground(of: self) {
+            pb.backgroundColor = bgAlpha > 0 && visual.gradient.stop_count < 2 ? bakeColor(visual.bg_argb) : .clear
+          } else {
+            backgroundColor = bgAlpha > 0 ? bakeColor(visual.bg_argb) : .clear
+          }
         }
       }
       if prev.opacity != visual.opacity {
@@ -1843,6 +1886,143 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     }
 
     updateDecorationGeometry()
+    if effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
+      suppressNativeBoxPaintForEffects()
+      bakeLayoutEffectsHostLayer(of: self)
+    }
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat,
+    padTop: CGFloat,
+    padRight: CGFloat,
+    padBottom: CGFloat,
+    widthPx: Int,
+    heightPx: Int,
+    rgba: UnsafePointer<UInt8>,
+    rgbaLen: Int,
+    scale: CGFloat,
+    suppressChildren: Bool
+  ) {
+    let hasOutsets = padLeft > 0 || padTop > 0 || padRight > 0 || padBottom > 0
+    let isClippingContainer = (lastVisual?.overflow_clip ?? 0) != 0 && hasOutsets && !suppressChildren
+    if isClippingContainer {
+      if let ov = effectsOverlay {
+        ov.removeFromSuperview()
+        effectsOverlay = nil
+      }
+      guard let cgImage = makeBakePremulCGImage(widthPx: widthPx, heightPx: heightPx, rgba: rgba, rgbaLen: rgbaLen),
+            let state = bakeAuxState(for: self, create: true)
+      else { return }
+      let hostLayer = state.effectsHostLayer ?? {
+        let l = CALayer()
+        l.masksToBounds = false
+        state.effectsHostLayer = l
+        return l
+      }()
+      let imgLayer = state.effectsImageLayer ?? {
+        let l = CALayer()
+        l.contentsGravity = .resize
+        l.magnificationFilter = .nearest
+        l.minificationFilter = .nearest
+        hostLayer.addSublayer(l)
+        state.effectsImageLayer = l
+        return l
+      }()
+      let s = max(1, scale)
+      imgLayer.contents = cgImage
+      imgLayer.contentsScale = s
+      state.effectsHostRect = CGRect(
+        x: -padLeft,
+        y: -padTop,
+        width: CGFloat(widthPx) / s,
+        height: CGFloat(heightPx) / s
+      )
+      bakeLayoutEffectsHostLayer(of: self)
+      suppressNativeBoxPaintForEffects()
+      return
+    }
+
+    if let state = bakeAuxState(for: self, create: false) {
+      state.effectsHostLayer?.removeFromSuperlayer()
+      state.effectsHostLayer = nil
+      state.effectsImageLayer = nil
+    }
+    let ov = effectsOverlay ?? {
+      let v = BakeEffectsOverlayView(frame: .zero)
+      v.layer.zPosition = -1001
+      insertSubview(v, at: 0)
+      effectsOverlay = v
+      return v
+    }()
+    let prevSuppress = ov.suppressChildren
+    guard ov.updateBitmap(
+      padLeft: padLeft,
+      padTop: padTop,
+      padRight: padRight,
+      padBottom: padBottom,
+      widthPx: widthPx,
+      heightPx: heightPx,
+      rgba: rgba,
+      rgbaLen: rgbaLen,
+      scale: scale,
+      suppressChildren: suppressChildren
+    ) else { return }
+    ov.syncFrame(in: bounds)
+    sendSubviewToBack(ov)
+    if prevSuppress != suppressChildren || suppressChildren {
+      for sub in subviews where !(sub is BakeDecorationView) {
+        sub.isHidden = suppressChildren
+      }
+    }
+    suppressNativeBoxPaintForEffects()
+  }
+
+  func clearEffectsBitmap() {
+    var hadAny = false
+    var hadSuppress = false
+    if let ov = effectsOverlay {
+      hadAny = true
+      hadSuppress = ov.suppressChildren
+      ov.removeFromSuperview()
+      effectsOverlay = nil
+    }
+    if let state = bakeAuxState(for: self, create: false), state.effectsHostLayer != nil {
+      hadAny = true
+      state.effectsHostLayer?.removeFromSuperlayer()
+      state.effectsHostLayer = nil
+      state.effectsImageLayer = nil
+    }
+    guard hadAny else { return }
+    if hadSuppress {
+      for sub in subviews where !(sub is BakeDecorationView) {
+        sub.isHidden = false
+      }
+    }
+    if let v = lastVisual {
+      lastVisual = nil
+      applyVisual(v)
+    }
+  }
+
+  private func suppressNativeBoxPaintForEffects() {
+    backgroundColor = .clear
+    layer.borderWidth = 0
+    layer.shadowOpacity = 0
+    gradientLayer?.isHidden = true
+    borderOverlayLayer?.isHidden = true
+    blurView?.isHidden = true
+    bakePaddingBoxBackground(of: self)?.isHidden = true
+    for sub in subviews where sub is BakeBorderRing {
+      sub.isHidden = true
+    }
+    bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
+    if let ov = effectsOverlay, (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0) {
+      if (lastVisual?.overflow_clip ?? 0) == 0 || ov.suppressChildren {
+        clipsToBounds = false
+        layer.mask = nil
+      }
+    }
   }
 
   private func updateDecorationGeometry() {
@@ -1855,6 +2035,10 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     let clampedUniform = uniformRadius ? bakeClampedRadius(tl, bounds: bounds) : 0
     let curve: CALayerCornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
 
+    if let ov = effectsOverlay {
+      ov.syncFrame(in: bounds)
+      sendSubviewToBack(ov)
+    }
     if let bgv = bgImageView {
       bgv.frame = bounds
       bgv.layer.cornerRadius = clampedUniform
@@ -1971,9 +2155,16 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var paddingBoxInsets: UIEdgeInsets?
   private let gradientMask = CAShapeLayer()
   private var overflowTextView: BakeOverflowTextView?
+  private var overflowPadLeft: CGFloat = 0
   private var overflowPadTop: CGFloat = 0
+  private var overflowPadRight: CGFloat = 0
   private var overflowPadBottom: CGFloat = 0
   private var resolvedTextColor: UIColor = .label
+  private var effectsOverlay: BakeEffectsOverlayView?
+  private var customFontFamilyCSV: String = ""
+  private var fontSynthesis: UInt8 = bakeFontSynthesisAll
+  private var textShadows: [BakeTextShadow] = []
+  private(set) var resolvedFontFamily: String?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -2104,6 +2295,107 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     updateCornerGeometry()
     updateDecorationLayers()
     syncLineBreakMode()
+    if effectsOverlay != nil {
+      suppressNativeBoxPaintForEffects()
+    }
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat,
+    padTop: CGFloat,
+    padRight: CGFloat,
+    padBottom: CGFloat,
+    widthPx: Int,
+    heightPx: Int,
+    rgba: UnsafePointer<UInt8>,
+    rgbaLen: Int,
+    scale: CGFloat,
+    suppressChildren: Bool
+  ) {
+    let ov = effectsOverlay ?? {
+      let v = BakeEffectsOverlayView(frame: .zero)
+      v.layer.zPosition = -1001
+      insertSubview(v, at: 0)
+      effectsOverlay = v
+      return v
+    }()
+    guard ov.updateBitmap(
+      padLeft: padLeft,
+      padTop: padTop,
+      padRight: padRight,
+      padBottom: padBottom,
+      widthPx: widthPx,
+      heightPx: heightPx,
+      rgba: rgba,
+      rgbaLen: rgbaLen,
+      scale: scale,
+      suppressChildren: suppressChildren
+    ) else { return }
+    ov.syncFrame(in: bounds)
+    sendSubviewToBack(ov)
+    suppressNativeBoxPaintForEffects()
+    updateOverflowTextLayer()
+  }
+
+  func clearEffectsBitmap() {
+    guard let ov = effectsOverlay else { return }
+    ov.removeFromSuperview()
+    effectsOverlay = nil
+    if let v = lastVisual {
+      lastVisual = nil
+      applyVisual(v)
+    }
+    updateOverflowTextLayer()
+  }
+
+  private func suppressNativeBoxPaintForEffects() {
+    backgroundColor = .clear
+    paddingBoxInsets = nil
+    layer.borderWidth = 0
+    layer.shadowOpacity = 0
+    gradientLayer?.isHidden = true
+    borderOverlayLayer?.isHidden = true
+    for sub in subviews where sub is BakeBorderRing {
+      sub.isHidden = true
+    }
+    bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
+    if let ov = effectsOverlay, (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0) {
+      clipsToBounds = false
+      layer.mask = nil
+    }
+  }
+
+  func applyTextExtras(fontFamilyCSV: String, fontSynthesis: UInt8, textShadowSpec: String) {
+    let newShadows = parseBakeTextShadows(textShadowSpec)
+    if customFontFamilyCSV == fontFamilyCSV && self.fontSynthesis == fontSynthesis && textShadows == newShadows {
+      return
+    }
+    customFontFamilyCSV = fontFamilyCSV
+    self.fontSynthesis = fontSynthesis
+    textShadows = newShadows
+    if !customFontFamilyCSV.isEmpty,
+       let meta = lastMeta,
+       let f = font,
+       BakeFontFaceRegistry.shared.hasCustomMatch(
+         familiesCSV: customFontFamilyCSV,
+         defaultFamily: BakeFontRegistry.defaultFamily,
+         text: rawText.isEmpty ? nil : rawText
+       ),
+       let first = BakeFontFaceRegistry.shared.firstAvailableFont(
+         familiesCSV: customFontFamilyCSV,
+         size: CGFloat(meta.font_size),
+         weight: meta.weight,
+         italic: meta.italic != 0,
+         synthesis: fontSynthesis,
+         fallbackFont: f as CTFont
+       )
+    {
+      resolvedFontFamily = first.familyName
+    } else {
+      resolvedFontFamily = nil
+    }
+    updateOverflowTextLayer()
+    setNeedsDisplay()
   }
 
   func applyBackgroundImage(url: String, spec: bake_bg_image_spec, bundleDirectory: URL?) {
@@ -2149,6 +2441,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       layoutGradient(gl)
       CATransaction.commit()
     }
+    if let ov = effectsOverlay {
+      ov.syncFrame(in: bounds)
+      sendSubviewToBack(ov)
+    }
     if let bgv = bgImageView {
       bgv.frame = bounds
       bgv.setNeedsDisplay()
@@ -2159,9 +2455,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// Vertical overflow padding `[top, bottom]` (pt) needed when an unclipped CoreText label's
   /// ascender/descender extends beyond `bounds` (e.g. `28px` heading in a `34px` `line-height`
   /// box whose `'g'` descender paints below `bounds.height`).
-  private func computeTextOverflowPadding() -> (CGFloat, CGFloat) {
-    guard !clipsToBounds,
-          clampedPrefix == nil,
+  private func computeTextOverflowPadding() -> (left: CGFloat, top: CGFloat, right: CGFloat, bottom: CGFloat, forceOverlay: Bool) {
+    guard clampedPrefix == nil,
           !rawText.isEmpty,
           bounds.width > 0.5,
           bounds.height > 0.5,
@@ -2170,30 +2465,67 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           meta.direction == 0,
           (meta.text_decoration & 3) == 0,
           textAlignment != .justified
-    else { return (0, 0) }
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let (firstBaselineY, _) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
-    let m = BakeTextMeasure.metrics(f as CTFont, scale: scale)
-    // Check single-line vertical bleed (multi-line boxes already size to lineCount * lineH).
-    let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
-    let isSingle = !rawText.utf8.contains(0x0A) && (
-      lastMaxLines == 1 ||
-      CGFloat(CTLineGetTypographicBounds(
-        CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: [.font: f])),
-        nil, nil, nil
-      )) <= availW + 2.5
-    )
-    guard isSingle else { return (0, 0) }
-    let topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
-    let bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
-    let padTop = topEdge < 0 ? ceil(-topEdge) : 0
-    let padBottom = bottomEdge > bounds.height ? ceil(bottomEdge - bounds.height) : 0
-    return (padTop, padBottom)
+    else { return (0, 0, 0, 0, false) }
+
+    let hasCustomFace = !customFontFamilyCSV.isEmpty
+      && BakeFontFaceRegistry.shared.hasCustomMatch(
+        familiesCSV: customFontFamilyCSV,
+        defaultFamily: BakeFontRegistry.defaultFamily,
+        text: rawText
+      )
+    let hasShadows = !textShadows.isEmpty
+    let hasEffects = effectsOverlay != nil
+
+    var padLeft: CGFloat = 0
+    var padTop: CGFloat = 0
+    var padRight: CGFloat = 0
+    var padBottom: CGFloat = 0
+
+    for s in textShadows {
+      let reach = ceil(s.blur * 1.5) + 2
+      padLeft = max(padLeft, max(0, reach - s.dx))
+      padTop = max(padTop, max(0, reach - s.dy))
+      padRight = max(padRight, max(0, reach + s.dx))
+      padBottom = max(padBottom, max(0, reach + s.dy))
+    }
+
+    if !clipsToBounds {
+      let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+      let activeCTFont: CTFont = hasCustomFace
+        ? (BakeFontFaceRegistry.shared.firstAvailableFont(
+            familiesCSV: customFontFamilyCSV,
+            size: CGFloat(meta.font_size),
+            weight: meta.weight,
+            italic: meta.italic != 0,
+            synthesis: fontSynthesis,
+            fallbackFont: f as CTFont
+          )?.font ?? (f as CTFont))
+        : (f as CTFont)
+      let m = BakeTextMeasure.metrics(activeCTFont, scale: scale)
+      let (firstBaselineY, _) = blinkFirstLineBaselineY(ctFont: activeCTFont, meta: meta, scale: scale)
+      let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
+      let isSingle = !rawText.utf8.contains(0x0A) && (
+        lastMaxLines == 1 ||
+        CGFloat(CTLineGetTypographicBounds(
+          CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: [.font: activeCTFont])),
+          nil, nil, nil
+        )) <= availW + 2.5
+      )
+      if isSingle {
+        let topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
+        let bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
+        if topEdge < 0 { padTop = max(padTop, ceil(-topEdge)) }
+        if bottomEdge > bounds.height { padBottom = max(padBottom, ceil(bottomEdge - bounds.height)) }
+      }
+    }
+
+    return (padLeft, padTop, padRight, padBottom, hasEffects || hasShadows || hasCustomFace)
   }
 
   private func updateOverflowTextLayer() {
-    let (padTop, padBottom) = computeTextOverflowPadding()
-    if padTop > 0 || padBottom > 0 {
+    let pad = computeTextOverflowPadding()
+    let needsOverlay = pad.left > 0 || pad.top > 0 || pad.right > 0 || pad.bottom > 0 || pad.forceOverlay
+    if needsOverlay {
       let ov = overflowTextView ?? {
         let v = BakeOverflowTextView(frame: .zero)
         v.owner = self
@@ -2201,19 +2533,25 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         overflowTextView = v
         return v
       }()
-      overflowPadTop = padTop
-      overflowPadBottom = padBottom
+      overflowPadLeft = pad.left
+      overflowPadTop = pad.top
+      overflowPadRight = pad.right
+      overflowPadBottom = pad.bottom
       let targetFrame = CGRect(
-        x: 0,
-        y: -padTop,
-        width: bounds.width,
-        height: bounds.height + padTop + padBottom
+        x: -pad.left,
+        y: -pad.top,
+        width: bounds.width + pad.left + pad.right,
+        height: bounds.height + pad.top + pad.bottom
       )
       if ov.frame != targetFrame {
         ov.frame = targetFrame
       }
+      if let fx = effectsOverlay {
+        sendSubviewToBack(fx)
+      }
+      bringSubviewToFront(ov)
       // Keep `UILabel.text` intact for accessibility/tests while suppressing `_UILabelLayer`
-      // drawing so only `BakeOverflowTextView` paints the unclipped CoreText glyphs.
+      // drawing so only `BakeOverflowTextView` paints the unclipped CoreText glyphs on top of effects.
       if attributedText != nil { attributedText = nil }
       if text != rawText { text = rawText }
       super.textColor = .clear
@@ -2223,7 +2561,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       ov.owner = nil
       ov.removeFromSuperview()
       overflowTextView = nil
+      overflowPadLeft = 0
       overflowPadTop = 0
+      overflowPadRight = 0
       overflowPadBottom = 0
       super.textColor = resolvedTextColor
       setNeedsDisplay()
@@ -2232,7 +2572,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   fileprivate func drawOverflowText(in ctx: CGContext) {
     ctx.saveGState()
-    ctx.translateBy(x: 0, y: overflowPadTop)
+    ctx.translateBy(x: overflowPadLeft, y: overflowPadTop)
     _ = drawCoreText(in: bounds, ctx: ctx)
     ctx.restoreGState()
   }
@@ -2410,7 +2750,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
   /// Blink's floored device-pixel baseline below the top of a line box of height `lineH` at `scale`.
   private func blinkFirstLineBaselineY(font f: UIFont, meta: bake_text_meta, scale: Double) -> (baselineY: CGFloat, lineH: Double) {
-    let m = BakeTextMeasure.metrics(f as CTFont, scale: scale)
+    blinkFirstLineBaselineY(ctFont: f as CTFont, meta: meta, scale: scale)
+  }
+
+  private func blinkFirstLineBaselineY(ctFont f: CTFont, meta: bake_text_meta, scale: Double) -> (baselineY: CGFloat, lineH: Double) {
+    let m = BakeTextMeasure.metrics(f, scale: scale)
     let lineH = meta.line_height > 0.5 ? Double(meta.line_height) : m.normalLineHeight
     let leading = lineH - (m.ascent + m.descent)
     let deviceLeading = (leading * scale * 64.0).rounded() / 64.0
@@ -2453,37 +2797,83 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
-  /// adding CSS `letter-spacing` after each glyph, matching Blink/HarfBuzz.
+  /// adding CSS `letter-spacing` after each glyph and painting CSS `text-shadow` layers underneath.
   private func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
+    func strokeOrDraw(_ drawBlock: () -> Void) {
+      if !textShadows.isEmpty {
+        for s in textShadows.reversed() {
+          ctx.saveGState()
+          // CoreGraphics shadow offsets live in default user space (y-down in UIKit).
+          ctx.setShadow(offset: CGSize(width: s.dx, height: s.dy), blur: s.blur, color: bakeColor(s.argb).cgColor)
+          drawBlock()
+          ctx.restoreGState()
+        }
+      }
+      drawBlock()
+    }
     if abs(letterSpacing) <= 0.01 {
-      ctx.textPosition = origin
-      CTLineDraw(line, ctx)
+      strokeOrDraw {
+        ctx.textPosition = origin
+        CTLineDraw(line, ctx)
+      }
       return
     }
     let ls = CGFloat(letterSpacing)
-    ctx.setFillColor(color.cgColor)
     let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
-    var glyphIndex = 0
-    for run in runs {
-      let count = CTRunGetGlyphCount(run)
-      guard count > 0 else { continue }
-      let runAttrs = CTRunGetAttributes(run) as NSDictionary
-      guard let runFontObj = runAttrs[kCTFontAttributeName as String] else {
+    strokeOrDraw {
+      ctx.setFillColor(color.cgColor)
+      var glyphIndex = 0
+      for run in runs {
+        let count = CTRunGetGlyphCount(run)
+        guard count > 0 else { continue }
+        let runAttrs = CTRunGetAttributes(run) as NSDictionary
+        guard let runFontObj = runAttrs[kCTFontAttributeName as String] else {
+          glyphIndex += count
+          continue
+        }
+        let runFont = runFontObj as! CTFont
+        var glyphs = [CGGlyph](repeating: 0, count: count)
+        var positions = [CGPoint](repeating: .zero, count: count)
+        CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+        CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+        for i in 0..<count {
+          positions[i].x += origin.x + CGFloat(glyphIndex + i) * ls
+          positions[i].y += origin.y
+        }
+        CTFontDrawGlyphs(runFont, &glyphs, &positions, count, ctx)
         glyphIndex += count
-        continue
       }
-      let runFont = runFontObj as! CTFont
-      var glyphs = [CGGlyph](repeating: 0, count: count)
-      var positions = [CGPoint](repeating: .zero, count: count)
-      CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
-      CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
-      for i in 0..<count {
-        positions[i].x += origin.x + CGFloat(glyphIndex + i) * ls
-        positions[i].y += origin.y
-      }
-      CTFontDrawGlyphs(runFont, &glyphs, &positions, count, ctx)
-      glyphIndex += count
     }
+  }
+
+  /// Builds an attributed string for `str` using custom `@font-face` runs when matched, else `baseAttrs`.
+  private func makeCoreTextAttributedString(
+    _ str: String,
+    meta: bake_text_meta,
+    fallbackFont: UIFont,
+    baseAttrs: [NSAttributedString.Key: Any]
+  ) -> (attr: NSAttributedString, primaryFont: CTFont, isCustom: Bool) {
+    if !customFontFamilyCSV.isEmpty,
+       BakeFontFaceRegistry.shared.hasCustomMatch(
+         familiesCSV: customFontFamilyCSV,
+         defaultFamily: BakeFontRegistry.defaultFamily,
+         text: str
+       ),
+       let built = BakeFontFaceRegistry.shared.buildAttributedString(
+         text: str,
+         familiesCSV: customFontFamilyCSV,
+         size: CGFloat(meta.font_size),
+         weight: meta.weight,
+         italic: meta.italic != 0,
+         synthesis: fontSynthesis,
+         fallbackFont: fallbackFont as CTFont,
+         extraAttrs: [.foregroundColor: baseAttrs[.foregroundColor] ?? resolvedTextColor]
+       )
+    {
+      resolvedFontFamily = built.primaryFamily
+      return (built.attributed, built.primaryFont, true)
+    }
+    return (NSAttributedString(string: str, attributes: baseAttrs), fallbackFont as CTFont, false)
   }
 
   /// Draws single-line or wrapped LTR undecorated text with CoreText and Blink's device-pixel
@@ -2513,11 +2903,15 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
+    let fullBuilt = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
+    if !fullBuilt.isCustom {
+      resolvedFontFamily = nil
+    }
+    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: fullBuilt.primaryFont, meta: meta, scale: scale)
 
     let hasNewline = rawText.utf8.contains(0x0A)
     if !hasNewline {
-      let line = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: baseAttrs))
+      let line = CTLineCreateWithAttributedString(fullBuilt.attr)
       let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let glyphCount = CTLineGetGlyphCount(line)
       let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
@@ -2530,7 +2924,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
         ctx.saveGState()
         ctx.setShouldSubpixelPositionFonts(true)
-        let offset = !hasTracking && lineW <= availW && f.lineHeight <= rect.height
+        let offset = !fullBuilt.isCustom && !hasTracking && lineW <= availW && f.lineHeight <= rect.height
           ? cachedGlyphOffset(line, x: lineX, width: lineW, meta: meta, matrix: ctx.ctm)
           : nil
         ctx.setShouldSubpixelQuantizeFonts(offset != nil)
@@ -2562,7 +2956,16 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
         continue
       }
-      let attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
+      let attrStr: NSAttributedString
+      if fullBuilt.isCustom {
+        let mut = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(paraStr, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr)
+        if hasTracking {
+          mut.addAttribute(.tracking, value: CGFloat(meta.letter_spacing), range: NSRange(location: 0, length: mut.length))
+        }
+        attrStr = mut
+      } else {
+        attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
+      }
       let typesetter = CTTypesetterCreateWithAttributedString(attrStr)
       let totalLen = (paraStr as NSString).length
       var start = 0
@@ -2572,7 +2975,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         if count <= 0 { break }
         if hasTracking {
           let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
-          lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: sub, attributes: baseAttrs)))
+          let subAttr = makeCoreTextAttributedString(sub, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
+          lines.append(CTLineCreateWithAttributedString(subAttr))
         } else {
           lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
         }
@@ -2926,7 +3330,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
 
     let align: NSTextAlignment = switch meta.text_align {
     case 1: .center
-    case 2: .right
+    case 2: meta.direction == 1 ? .left : .right
     case 3: .justified
     default: meta.direction == 1 ? .right : .left
     }

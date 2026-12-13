@@ -666,6 +666,145 @@ final class BakeUIKitHost {
     return cb
   }
 
+  /// Installs private Apple styled-text measurement and font-metrics callbacks (`@font-face`).
+  func installStyledTextCallbacks(doc: OpaquePointer?) {
+    guard let doc else { return }
+    let measureCb: bake_apple_styled_measure_fn = { ctx, famPtr, famLen, textPtr, textLen, fontSize, weight, italic, maxLines, maxW, outW, outH in
+      MainActor.assumeIsolated {
+        guard let famPtr, famLen > 0 else { return false }
+        let famCSV = String(decoding: UnsafeRawBufferPointer(start: famPtr, count: famLen), as: UTF8.self)
+        let text: String
+        if let textPtr, textLen > 0 {
+          text = String(decoding: UnsafeRawBufferPointer(start: textPtr, count: textLen), as: UTF8.self)
+        } else {
+          text = ""
+        }
+        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
+        let scale = Double(host?.textScale ?? UIScreen.main.scale)
+        let fallback = bakeFont(size: CGFloat(fontSize), weight: weight, italic: italic != 0) as CTFont
+        guard let (w, h) = BakeFontFaceRegistry.shared.measureStyledText(
+          familiesCSV: famCSV,
+          text: text,
+          fontSize: CGFloat(fontSize),
+          weight: weight,
+          italic: italic != 0,
+          maxLines: Int(maxLines),
+          maxW: maxW,
+          scale: scale,
+          defaultFamily: BakeFontRegistry.defaultFamily,
+          fallbackFont: fallback
+        ) else { return false }
+        outW?.pointee = w
+        outH?.pointee = h
+        return true
+      }
+    }
+
+    let metricsCb: bake_apple_styled_metrics_fn = { ctx, famPtr, famLen, fontSize, weight, italic, outAscent, outDescent, outNormalLH in
+      MainActor.assumeIsolated {
+        guard let famPtr, famLen > 0, let outAscent, let outDescent, let outNormalLH else { return false }
+        let famCSV = String(decoding: UnsafeRawBufferPointer(start: famPtr, count: famLen), as: UTF8.self)
+        guard BakeFontFaceRegistry.shared.hasCustomMatch(
+          familiesCSV: famCSV,
+          defaultFamily: BakeFontRegistry.defaultFamily,
+          text: nil
+        ) else { return false }
+        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
+        let scale = Double(host?.textScale ?? UIScreen.main.scale)
+        let fallback = bakeFont(size: CGFloat(fontSize), weight: weight, italic: italic != 0) as CTFont
+        guard let first = BakeFontFaceRegistry.shared.firstAvailableFont(
+          familiesCSV: famCSV,
+          size: CGFloat(fontSize),
+          weight: weight,
+          italic: italic != 0,
+          synthesis: 0,
+          fallbackFont: fallback
+        ) else { return false }
+        let m = BakeTextMeasure.metrics(first.font, scale: scale)
+        outAscent.pointee = Float(m.ascent)
+        outDescent.pointee = Float(m.descent)
+        outNormalLH.pointee = Float(m.normalLineHeight)
+        return true
+      }
+    }
+
+    bake_apple_doc_install_styled_text(doc, measureCb, metricsCb)
+  }
+
+  /// Syncs cached CSS paint effects (`box-shadow`, `outline`, `radial`/`conic` gradient, `filter`,
+  /// `background-clip: padding-box`) and text extras (`font-family`, `font-synthesis`, `text-shadow`)
+  /// from `bake-core` to mounted UIKit views after a commit.
+  func syncCssExtras(doc: OpaquePointer?) {
+    guard let doc else { return }
+    let ctx = Unmanaged.passUnretained(self).toOpaque()
+    let dpr = Float(max(1.0, textScale > 0 ? textScale : UIScreen.main.scale))
+
+    let onEffects: bake_apple_effects_cb = { ctx, viewPtr, padL, padT, padR, padB, width, height, rgba, rgbaLen, suppressChildren in
+      guard let ctx, let viewPtr, let rgba else { return }
+      MainActor.assumeIsolated {
+        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+        let scale = max(1.0, host.textScale > 0 ? host.textScale : UIScreen.main.scale)
+        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        if let bv = v as? BakeView {
+          bv.applyEffectsBitmap(
+            padLeft: CGFloat(padL),
+            padTop: CGFloat(padT),
+            padRight: CGFloat(padR),
+            padBottom: CGFloat(padB),
+            widthPx: Int(width),
+            heightPx: Int(height),
+            rgba: rgba,
+            rgbaLen: rgbaLen,
+            scale: scale,
+            suppressChildren: suppressChildren != 0
+          )
+        } else if let bt = v as? BakeText {
+          bt.applyEffectsBitmap(
+            padLeft: CGFloat(padL),
+            padTop: CGFloat(padT),
+            padRight: CGFloat(padR),
+            padBottom: CGFloat(padB),
+            widthPx: Int(width),
+            heightPx: Int(height),
+            rgba: rgba,
+            rgbaLen: rgbaLen,
+            scale: scale,
+            suppressChildren: suppressChildren != 0
+          )
+        }
+      }
+    }
+
+    let onClearEffects: bake_apple_clear_effects_cb = { _, viewPtr in
+      guard let viewPtr else { return }
+      MainActor.assumeIsolated {
+        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        if let bv = v as? BakeView {
+          bv.clearEffectsBitmap()
+        } else if let bt = v as? BakeText {
+          bt.clearEffectsBitmap()
+        }
+      }
+    }
+
+    let onTextExtras: bake_apple_text_extras_cb = { _, viewPtr, famPtr, famLen, synth, shPtr, shLen in
+      guard let viewPtr else { return }
+      MainActor.assumeIsolated {
+        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        guard let bt = v as? BakeText else { return }
+        let famCSV = (famPtr != nil && famLen > 0)
+          ? String(decoding: UnsafeRawBufferPointer(start: famPtr!, count: famLen), as: UTF8.self)
+          : ""
+        let shadowSpec = (shPtr != nil && shLen > 0)
+          ? String(decoding: UnsafeRawBufferPointer(start: shPtr!, count: shLen), as: UTF8.self)
+          : ""
+        bt.applyTextExtras(fontFamilyCSV: famCSV, fontSynthesis: synth, textShadowSpec: shadowSpec)
+      }
+    }
+
+    bake_apple_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
+  }
+
   func makeJsiEnv() -> bake_jsi_env_c {
     let ctx = Unmanaged.passUnretained(self).toOpaque()
     var env = bake_jsi_env_c()

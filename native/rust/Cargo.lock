@@ -442,6 +442,7 @@ name = "bake-abi"
 version = "0.1.0"
 dependencies = [
  "bake-core",
+ "bake-css",
  "bake-jsi",
  "bake-svg",
  "bake-text",

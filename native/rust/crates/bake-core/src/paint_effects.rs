@@ -321,6 +321,7 @@ fn composite_gradient_into(
 
 /// Draw a CSS `outline` (`solid`, `dashed`, or `dotted`, with optional `outline-offset` and
 /// rounded corners) into `canvas` in box-local CSS coordinates.
+#[allow(clippy::too_many_arguments)]
 fn paint_outline(
     canvas: &mut BoxCanvas,
     w: f32,
@@ -330,6 +331,7 @@ fn paint_outline(
     width: f32,
     offset: f32,
     color: SvgRgba,
+    scale: f32,
 ) {
     if style == CssOutlineStyle::None || width <= 0.0 || color.a <= 0.0 {
         return;
@@ -375,9 +377,18 @@ fn paint_outline(
             let (ox, oy, or_, ob_) = outer.rect;
             let ow = (or_ - ox).max(0.0);
             let oh = (ob_ - oy).max(0.0);
+            // Blink (`StrokeData::SetupPaintDashPathEffect`) switches dashed stroke ratios by
+            // zoomed device-pixel thickness: >= 3 device px uses 2:1 (dash=2w, gap=1w, step=3w);
+            // < 3 device px uses 3:2 (dash=3w, gap=2w, step=5w).
+            let device_thickness = width * scale.max(1.0);
+            let (dash_mult, step_mult) = if device_thickness >= 3.0 {
+                (2.0f32, 3.0f32)
+            } else {
+                (3.0f32, 5.0f32)
+            };
             let draw_h_dashes = |canvas: &mut BoxCanvas, y: f32| {
-                let nominal_dash = 3.0 * width;
-                let nominal_step = 5.0 * width;
+                let nominal_dash = dash_mult * width;
+                let nominal_step = step_mult * width;
                 if ow <= nominal_dash * 1.5 {
                     canvas.fill_rect(ox, y, ow, width, color);
                     return;
@@ -396,8 +407,8 @@ fn paint_outline(
                 }
             };
             let draw_v_dashes = |canvas: &mut BoxCanvas, x: f32| {
-                let nominal_dash = 3.0 * width;
-                let nominal_step = 5.0 * width;
+                let nominal_dash = dash_mult * width;
+                let nominal_step = step_mult * width;
                 if oh <= nominal_dash * 1.5 {
                     canvas.fill_rect(x, oy, width, oh, color);
                     return;
@@ -779,6 +790,7 @@ pub fn raster_box_effects_premul_rgba(spec: &BoxEffectSpec, scale: f32) -> Optio
         fx.outline_width as f32,
         fx.outline_offset as f32,
         outline_rgba,
+        scale,
     );
 
     let top_data = top_canvas.finish().data;

@@ -1,0 +1,97 @@
+import XCTest
+@testable import BakeNativeKit
+
+final class BakeFontFaceAndEffectsTests: XCTestCase {
+  func testParseBakeTextShadows() {
+    let parsed = parseBakeTextShadows("1.000,2.500,4.000,2164195328;-2.000,0.000,0.000,4278190335")
+    XCTAssertEqual(parsed.count, 2)
+    XCTAssertEqual(parsed[0].dx, 1.0, accuracy: 0.001)
+    XCTAssertEqual(parsed[0].dy, 2.5, accuracy: 0.001)
+    XCTAssertEqual(parsed[0].blur, 4.0, accuracy: 0.001)
+    XCTAssertEqual(parsed[0].argb, 2164195328)
+    XCTAssertEqual(parsed[1].dx, -2.0, accuracy: 0.001)
+    XCTAssertEqual(parsed[1].argb, 4278190335)
+    XCTAssertTrue(parseBakeTextShadows("").isEmpty)
+  }
+
+  func testParseCssFontWeightRange() {
+    XCTAssertEqual(parseCssFontWeightRange("400").0, 400)
+    XCTAssertEqual(parseCssFontWeightRange("400").1, 400)
+    XCTAssertEqual(parseCssFontWeightRange("100 900").0, 100)
+    XCTAssertEqual(parseCssFontWeightRange("100 900").1, 900)
+    XCTAssertEqual(parseCssFontWeightRange("bold").0, 700)
+    XCTAssertEqual(parseCssFontWeightRange("normal").1, 400)
+    XCTAssertEqual(parseCssFontWeightRange(nil).0, 400)
+  }
+
+  func testParseCssUnicodeRanges() {
+    let ranges = parseCssUnicodeRanges("font-family: \"Mixed\"; unicode-range: U+30-39, U+4??, U+0020;")
+    XCTAssertEqual(ranges, [0x30...0x39, 0x400...0x4FF, 0x20...0x20])
+    XCTAssertTrue(parseCssUnicodeRanges("font-family: \"Plain\";").isEmpty)
+  }
+
+  func testParseCssFamilyList() {
+    XCTAssertEqual(
+      parseCssFamilyList("\"Bake Face\", 'Bake Parity Sans', sans-serif"),
+      ["Bake Face", "Bake Parity Sans", "sans-serif"]
+    )
+  }
+
+  func testMatchCssFontFacesWeightAndOrder() {
+    let reg = BakeFontFaceRule(
+      family: "Bake Face", familyLower: "bake face",
+      weightMin: 400, weightMax: 400, italic: false,
+      unicodeRanges: [], fileURL: nil, isVariable: false, order: 0
+    )
+    let bold = BakeFontFaceRule(
+      family: "Bake Face", familyLower: "bake face",
+      weightMin: 700, weightMax: 700, italic: false,
+      unicodeRanges: [], fileURL: nil, isVariable: false, order: 1
+    )
+    let matchedSemi = matchCssFontFaces(candidates: [reg, bold], targetWeight: 600, italic: false)
+    XCTAssertEqual(matchedSemi.first?.weightMin, 700)
+
+    let matchedMid = matchCssFontFaces(candidates: [reg, bold], targetWeight: 500, italic: false)
+    XCTAssertEqual(matchedMid.first?.weightMin, 400)
+
+    // Segmented faces with identical weight range return last-declared first per CSS Fonts 4 §4.5.
+    let seg1 = BakeFontFaceRule(
+      family: "Mixed", familyLower: "mixed",
+      weightMin: 400, weightMax: 400, italic: false,
+      unicodeRanges: [0x0...0x7F], fileURL: nil, isVariable: false, order: 0
+    )
+    let seg2 = BakeFontFaceRule(
+      family: "Mixed", familyLower: "mixed",
+      weightMin: 400, weightMax: 400, italic: false,
+      unicodeRanges: [0x30...0x39], fileURL: nil, isVariable: false, order: 1
+    )
+    let segMatch = matchCssFontFaces(candidates: [seg1, seg2], targetWeight: 400, italic: false)
+    XCTAssertEqual(segMatch.map(\.order), [1, 0])
+  }
+
+  @MainActor
+  func testHasCustomMatchRespectsDefaultFamilyAndNonAsciiFallback() {
+    let reg = BakeFontFaceRegistry()
+    reg.registerRules([
+      BakeFontFaceRule(
+        family: "Bake Parity Sans", familyLower: "bake parity sans",
+        weightMin: 1, weightMax: 1000, italic: false,
+        unicodeRanges: [], fileURL: nil, isVariable: true, order: 0
+      ),
+      BakeFontFaceRule(
+        family: "Bake Parity Hebrew", familyLower: "bake parity hebrew",
+        weightMin: 400, weightMax: 400, italic: false,
+        unicodeRanges: [], fileURL: nil, isVariable: false, order: 1
+      ),
+      BakeFontFaceRule(
+        family: "Bake Face", familyLower: "bake face",
+        weightMin: 400, weightMax: 400, italic: false,
+        unicodeRanges: [], fileURL: nil, isVariable: false, order: 2
+      ),
+    ])
+    XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, sans-serif", defaultFamily: "Bake Parity Sans", text: "Hello"))
+    XCTAssertFalse(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "ASCII only"))
+    XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Parity Sans, Bake Parity Hebrew", defaultFamily: "Bake Parity Sans", text: "שלום"))
+    XCTAssertTrue(reg.hasCustomMatch(familiesCSV: "Bake Face, sans-serif", defaultFamily: "Bake Parity Sans", text: "Hello"))
+  }
+}

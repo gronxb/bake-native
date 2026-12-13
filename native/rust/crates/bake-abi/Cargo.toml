@@ -19,10 +19,12 @@ bake-jsi = { path = "../bake-jsi", optional = true }
 # itself with (one copy of TextSystem for the engine and the backend).
 bake-text = { path = "../bake-text" }
 
-# The Apple hosts draw SVG through bake_svg.h (src/svg.rs).
+# The Apple hosts draw SVG through bake_svg.h (src/svg.rs) and CSS extras through bake_apple_extras.h.
 [target.'cfg(target_vendor = "apple")'.dependencies]
+bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["json", "raster", "text"] }
 
 [dev-dependencies]
-# The SVG C ABI (src/svg.rs) is compiled for tests on every platform.
+# The SVG and Apple CSS extras C ABIs are compiled for tests on every platform.
+bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["json", "raster", "text"] }

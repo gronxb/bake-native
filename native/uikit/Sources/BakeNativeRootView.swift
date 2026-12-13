@@ -518,6 +518,7 @@ public final class BakeNativeRootView: UIView {
       }
       var stats = bake_commit_stats()
       bake_doc_commit_current(doc, &stats)
+      host.syncCssExtras(doc: doc)
     }
     return CGPoint(x: cx, y: cy)
   }
@@ -557,7 +558,15 @@ public final class BakeNativeRootView: UIView {
         let role = n["role"] as? String ?? ""
         let txt = n["text"] as? String ?? ""
         if !txt.isEmpty && (role == "text" || role == "styledButton" || role == "button") {
-          n["font"] = defaultFam
+          var resolvedFam = defaultFam
+          let nodePtrVal = (n["text_node_ptr"] as? NSNumber)?.uintValue ?? (n["node_ptr"] as? NSNumber)?.uintValue ?? 0
+          if nodePtrVal != 0, let rawView = bake_apple_doc_node_view(doc, nodePtrVal) {
+            let v = Unmanaged<UIView>.fromOpaque(rawView).takeUnretainedValue()
+            if let tv = v as? BakeText, let customFam = tv.resolvedFontFamily, !customFam.isEmpty {
+              resolvedFam = customFam
+            }
+          }
+          n["font"] = resolvedFam
           let fs = (n["fontSize"] as? NSNumber)?.doubleValue ?? 16.0
           let lhStr = n["lineHeight"] as? String ?? "normal"
           let lh: Double
@@ -1034,12 +1043,14 @@ public final class BakeNativeRootView: UIView {
     }
     if let doc {
       bake_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
+      host.installStyledTextCallbacks(doc: doc)
     }
     host.docPtr = doc
     syncEnvironment()
   }
 
   private func syncPostCommitChrome() {
+    host.syncCssExtras(doc: doc)
     screenStack?.mount()
     updateContentHeightIfNeeded()
     layoutPinnedTabBarIfNeeded()
@@ -4210,6 +4221,7 @@ public final class BakeNativeRootView: UIView {
     if let d = doc {
       doc = nil
       host.docPtr = nil
+      bake_apple_doc_release_extras(d)
       _ = bake_doc_drain_release_queue(d)
       bake_doc_free(d)
     }

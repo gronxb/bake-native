@@ -459,7 +459,9 @@ enum BakeResourceLoader {
 
   /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText and records
   /// their family names as fallback cascade faces for the active bundle (e.g. Hebrew/Arabic).
+  /// Also loads `@font-face` rules from `<bundleDir>/manifest.json` (including `.woff2` and variable `wght`).
   static func registerBundleFonts(in bundleDirectory: URL?) {
+    BakeFontFaceRegistry.shared.registerManifest(in: bundleDirectory)
     guard let bundleDirectory else {
       BakeFontRegistry.setFallbackFamilies([])
       return

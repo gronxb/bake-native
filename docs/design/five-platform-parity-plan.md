@@ -27,7 +27,15 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 46, 2026-12-14)
+### 현재 핸드오프 (Iteration 47, 2026-12-14)
+
+Wave 46(`72c78e084`, PR #20) Android 실기기 검증에서 `p-shadow-multi`(`2,851 px → 114 px`)와 `p-bgclip-unequal`(`140 px → 0 px`) 해소를 확인하고, 잔여 `css-c1-paint` 오차(`0.122%`, `div.p-grid` `1,394 px`)의 86%가 `paint_outline`의 Blink 고배율 대시 비율(`width * scale >= 3`일 때 `2:1`) 차이임을 규명했다. 이어 Wave 47에서 공용 아웃라인 수정 + iOS UIKit 공용 페인트 효과/`@font-face` 엔진을 구축해 **iOS `ios-iPhone-17-Pro` `321/370` 구조(+32), `278/370` 픽셀(+40), `214/279` 스냅샷(+44), 폰트 폴백 `0`, 에러 `0`**으로 끌어올렸다:
+1. **공용 `paint_outline` Blink 고배율 대시 비율 (`bake-core/src/paint_effects.rs`)**: `width * scale >= 3.0`에서 Blink `StrokeData::SetupPaintDashPathEffect`와 동일하게 `2:1` 대시(`dash=2w, step=3w`), 미만에서 `3:2`(`dash=3w, step=5w`)를 적용해 `1x`/`2x`/`3x` 전 배율에서 Chromium과 일치하도록 수정했다.
+2. **iOS UIKit 공용 CSS 페인트 효과·`text-shadow` (`bake-abi/src/apple_extras.rs`, `bake_apple_extras.h`, `BakeEffectsOverlay.swift`, `BakeViews.swift`, `BakeUIKitHost.swift`, `BakeNativeRootView.swift`)**: `native-public-api.txt`와 `swift-public-api.txt` 변경 0건으로 `bake_core::paint_effects`를 iOS UIKit에 연결하고, `overflow: hidden` + 외곽 그림자(`.p-clip`)는 `superview.layer` 뒤 호스트 레이어로 분리해 자식 클리핑을 유지하면서 외곽 그림자가 잘리지 않도록 구현했다 → **`css-c1-paint` 4/4 PASS (`13.545% → 0.027%` 라이트 / `0.031%` 다크, worst tile `0.8%` / `1.2%`)**.
+3. **iOS UIKit `@font-face` 엔진 (`BakeFontFaceRegistry.swift`, `BakeSupport.swift`, `BakeViews.swift`)**: `manifest.json#fonts`의 `.ttf`/`.otf`/`.woff`/`.woff2`와 가변 `wght` 축(`kCTFontVariationAttribute`), `unicode-range` 런 분할, `font-synthesis`, 미설치 패밀리 폴스루(`CTFontDescriptorCreateMatchingFontDescriptor`)를 `Doc::styled_measure` / `Doc::styled_font_metrics` + CoreText 렌더링에 연결했다 → **`font-face` 구조 차이 `0` · 폰트 폴백 `0` · `6.513% → 0.270%`**(10개 중 9개 문단 `0 px` 차이).
+4. **iOS RTL `text-align: end` 및 스윕 수확 (`BakeViews.swift`)**: RTL에서 `text-align: end`를 `.left`로 매핑해 `app-rtl`을 `7.082% → 0.041%`(라이트) / `0.052%`(다크)로 축소했고, `app-stacking` 4/4 · `norrow-orders` 4/4 · `shadcn` 4/4 · `shadcn-account` 4/4 · `shadcn-menu` 4/4 · `codex-relay-chat` 4/4 · `codex-relay-pair` 4/4 · `react-shadcn-slider` 4/4 PASS를 확정했다.
+
+### 이전 핸드오프 (Iteration 46, 2026-12-14)
 
 Wave 45B(`4fa2a99ee`, PR #17) Android 실기기 검증에서 **`font-face-ttf-light-phone` PASS(`5.961% → 0.000%`, `0 px` 차이, 14/14 텍스트 통과, 구조 차이 0, 모든 `@font-face` 패밀리명 일치)** 및 **`css-c1-paint`/`css-c1-paint-android` `11.8% → 0.341%`**(17개 이상 타일 `0 px` 차이, `p-text` `text-shadow` 10/10 텍스트 통과)를 확정했고, Wave 46에서 Android 잔여 2건 보완과 iOS UIKit 핵심 수정으로 **iOS +12셀 신규 PASS**를 달성했다:
 1. **iOS `app-engine` 4/4 PASS (`BakeViews.swift`, `BakeNativeRootView.swift`)**: `BakeText` CoreText 경로를 다행 `CTTypesetter` 줄바꿈(Blink 디바이스 픽셀 기준선·행간 + trailing whitespace 제외 정렬)으로 확장해 좁은 버튼(`Two line label`/`Two line flex`) 2번째 줄 누락을 해소하고, `layoutDumpJson()`의 버튼 `lines = 1` 하드코딩을 코어 값 우선으로 수정했다.
