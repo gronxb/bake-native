@@ -125,6 +125,44 @@ class BakeScreenStackTest {
     }
 
     @Test
+    fun interruptedPageFadePreservesRestingTranslationAndRespectsRootRtl() {
+        val view = FrameLayout(activity)
+        container.layout(0, 0, 400, 800)
+        view.layout(0, 0, 400, 800)
+
+        // Start enter, pause mid-flight, then interrupt with return before cancelling the first animator.
+        val enter = PageFade(1f).onAppear(container, view, null, null) as AnimatorSet
+        enter.start()
+        enter.currentPlayTime = enter.totalDuration / 2
+        assertTrue(view.translationX > 0f)
+
+        val interrupt = PageFade(1f).onDisappear(container, view, null, null) as AnimatorSet
+        enter.cancel()
+        interrupt.start()
+        interrupt.end()
+        assertEquals(0f, view.translationX, 0f)
+
+        // RTL on the attached scene root flips slide direction even if a disappearing snapshot lacks layoutDirection.
+        activity.applicationInfo.flags =
+            activity.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
+        container.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        assertEquals(View.LAYOUT_DIRECTION_RTL, container.layoutDirection)
+        val detached = View(activity)
+        val rtlEnter = PageFade(1f).onAppear(container, detached, null, null) as AnimatorSet
+        rtlEnter.start()
+        assertTrue(detached.translationX < 0f)
+        rtlEnter.end()
+        assertEquals(0f, detached.translationX, 0f)
+
+        val rtlExit = PageFade(1f).onDisappear(container, detached, null, null) as AnimatorSet
+        rtlExit.start()
+        rtlExit.currentPlayTime = rtlExit.totalDuration / 2
+        assertTrue(detached.translationX < 0f)
+        rtlExit.end()
+        assertEquals(0f, detached.translationX, 0f)
+    }
+
+    @Test
     fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)

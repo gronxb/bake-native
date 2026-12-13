@@ -14,6 +14,7 @@ import androidx.transition.Fade
 import androidx.transition.Transition
 import androidx.transition.TransitionSet
 import androidx.transition.TransitionValues
+import java.util.WeakHashMap
 
 /** A fresh set of AndroidX transitions for one push and its matching back operation. */
 class BakeScreenTransition(
@@ -45,24 +46,37 @@ class BakeScreenTransition(
 // Reusing the same transitions for pop reverses the two pages' roles.
 internal class PageFade(private val direction: Float) : Fade() {
     override fun onAppear(root: ViewGroup, view: View, start: TransitionValues?, end: TransitionValues?) =
-        move(view, super.onAppear(root, view, start, end), true)
+        move(root, view, super.onAppear(root, view, start, end), true)
 
     override fun onDisappear(root: ViewGroup, view: View, start: TransitionValues?, end: TransitionValues?) =
-        move(view, super.onDisappear(root, view, start, end), false)
+        move(root, view, super.onDisappear(root, view, start, end), false)
 
-    private fun move(view: View, fade: Animator?, entering: Boolean): Animator {
-        val origin = view.translationX
-        val offset = direction * view.width * if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) -0.1f else 0.1f
-        val from = if (entering) origin + offset else origin
+    private fun move(root: ViewGroup, view: View, fade: Animator?, entering: Boolean): Animator {
+        val existing = activeSlides[view]
+        val origin = existing?.origin ?: view.translationX
+        val width = if (view.width > 0) view.width else root.width
+        val offset = direction * width * if (root.layoutDirection == View.LAYOUT_DIRECTION_RTL) -0.1f else 0.1f
+        val from = if (existing != null) view.translationX else if (entering) origin + offset else origin
         val to = if (entering) origin else origin + offset
         val slide = ObjectAnimator.ofFloat(view, View.TRANSLATION_X, from, to)
         return AnimatorSet().apply {
             if (fade == null) play(slide) else playTogether(fade, slide)
+            val token = ActiveSlide(origin)
+            activeSlides[view] = token
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
-                    view.translationX = origin
+                    if (activeSlides[view] === token) {
+                        activeSlides.remove(view)
+                        view.translationX = origin
+                    }
                 }
             })
         }
+    }
+
+    private class ActiveSlide(val origin: Float)
+
+    private companion object {
+        val activeSlides = WeakHashMap<View, ActiveSlide>()
     }
 }
