@@ -2327,6 +2327,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
     height_px: jint,
     viewport_width: jfloat,
     viewport_height: jfloat,
+    scale: jfloat,
 ) -> jni::sys::jbyteArray {
     if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
         return std::ptr::null_mut();
@@ -2337,6 +2338,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
     };
     let w = width_px as u32;
     let h = height_px as u32;
+    let s = if scale.is_finite() && scale > 0.0 { scale as f64 } else { 1.0 };
     let Some(svg) = bake_svg::SvgElement::parse(&xml) else {
         return std::ptr::null_mut();
     };
@@ -2345,7 +2347,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         bake_svg::Size::new(viewport_width as f64, viewport_height as f64),
         w,
         h,
-        bake_svg::Transform::scale(1.0, 1.0),
+        bake_svg::Transform::scale(s, s),
         bake_svg::SvgRgba::new(0.0, 0.0, 0.0, 1.0),
     ) else {
         return std::ptr::null_mut();

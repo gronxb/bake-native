@@ -24,17 +24,24 @@ impl Doc {
         if node.is_null() || (*node).removed {
             return;
         }
-        // Hosts without a platform scroll view consume this offset directly.
-        if self.host.set_scroll_to.is_none() && (*node).effective_view_kind() == VIEW_KIND_SCROLL {
+        // Always clamp scroll containers to their laid-out scrollable bounds (CSSOM View §4.5).
+        // Native scroll views (UIScrollView / NestedScrollView) clamp `setContentOffset` without
+        // emitting a scroll callback when already at the bound, so storing an unclamped offset
+        // would leave `node.scroll_x/scroll_y` permanently out of sync with the painted view.
+        let (cx, cy) = if (*node).effective_view_kind() == VIEW_KIND_SCROLL {
             let (_, (max_x, max_y)) = self.node_scroll_metrics(node);
-            self.set_scroll_offset(node, x.clamp(0.0, max_x), y.clamp(0.0, max_y));
+            (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
+        } else {
+            (x, y)
+        };
+        if self.host.set_scroll_to.is_none() && (*node).effective_view_kind() == VIEW_KIND_SCROLL {
+            self.set_scroll_offset(node, cx, cy);
             return;
         }
-        (*node).scroll_x = x;
-        (*node).scroll_y = y;
+        self.set_scroll_offset(node, cx, cy);
         if !(*node).view.is_null() {
             if let Some(f) = self.host.set_scroll_to {
-                f(self.host.ctx, (*node).view, x, y, u8::from(animated));
+                f(self.host.ctx, (*node).view, cx, cy, u8::from(animated));
             }
         }
     }

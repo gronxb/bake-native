@@ -458,6 +458,22 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 51 — 2026-12-14 — iOS `parity5` 누적 342/370 픽셀(92.4%) · `codex-relay-preview` 4/4 · `showcase`/`showcase-losers` 8/8 및 Android `react-shadcn-table` 0-diff 달성
+
+- **Android 실기기 Wave 49–50 검증 (`171b160af`, 8/8 실행, 오류 0 · 플리커 0 px · 폰트 폴백 0)**:
+  - **`react-shadcn-table` light/dark: 2/2 PASS (`0.000%` / `0 px`, 구조 `160/160` 일치)**.
+  - **`images` `padding-box` 수정 확인**: `div.bg.*`(tile/x/contain/cover/pos) 5종 전부 **`0 px diff`** 달성(`images-light-phone` `11,099 → 1,017 px`, `0.077%`; 잔여 `1,009 px`는 `viewBox` 없는 `<img src="data:image/svg+xml,...">` DPR 스케일 누락 확정).
+  - **`inbox` 선행 공백 축소 확인**: `p.r-p:nth-child(8) > strong` X 오프셋 해소(잔여 1건 `p.r-p:nth-child(6) > em` 멀티런 분할).
+  - **`app-starter+mutated` 2/2 caught PASS**.
+- **Wave 51 코어·UIKit·Android 3건 근본 수정**:
+  - `bake-core` (`doc/interaction.rs`, `tests/core_tests.rs`): `Doc::scroll_to`가 `VIEW_KIND_SCROLL` 컨테이너에 대해 네이티브 스크롤 호스트(`set_scroll_to: Some(...)`)에서도 `(0..max_x, 0..max_y)` 범위로 클램프하고 `set_scroll_offset`을 동기화하도록 수정(스크롤 불가 영역에서 `scrollToEnd()` 호출 시 `node.scroll_y`와 실제 `UIScrollView`/`NestedScrollView` 오프셋 불일치 제거, 단위 테스트 `scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts` 통과).
+  - `native/uikit` (`BakeViews.swift`, `BakeFontFaceAndEffectsTests.swift`): `BakeSvgView`에서 CoreAnimation `CAShapeLayer` `<polyline>`/`<polygon>` 우회 경로를 제거하고 모든 인라인 SVG를 Skia 동등 `bake-svg` (`tiny-skia`) 래스터라이저로 통일(소형 SVG `<= 150,000 px`는 캐시 미스 시 동기 래스터화해 첫 프레임 플리커 제거, `testSvgViewRasterizesPolylineSynchronouslyWithBakeSvg` 추가).
+  - `bake-host-android` (`host_jni.rs`, `natives.rs`) & `native/android` (`BakeNativeRootView.kt`, `BakeViews.kt`): 사설 JNI `nativeRasterizeSvgViewport`에 `scale` 인자를 추가하고 `BakeImageLoader.rasterizeSvg`·`BakeSvgView.rasterizeIfNeeded`가 CSS 뷰포트 + DPR `Transform::scale(dpr, dpr)`로 호출하도록 정렬(`viewBox` 없는 SVG `<img>` / 인라인 `<svg>`의 1x 축소 버그 해소).
+- **iOS `parity5` 검증 결과 (`ios-iPhone-17-Pro`, 21셀 타겟)**:
+  - 신규 PASS (+12셀): **`codex-relay-preview` 4/4**, **`showcase-losers` 4/4**, **`showcase` 비스크롤 4/4** (`app-engine` 4/4 무회귀, `app-starter+mutated` 2/2 caught).
+  - 누적 지표: 구조 **`352/370` (95.1%)**, hydrated 픽셀 **`342/370` (92.4%)**, snapshot 픽셀 **`267/279` (95.7%)**, 폰트 폴백 **0**, 오류 **0**, self-test **2/2 caught**.
+- **다음 A1.6 (Wave 52)**: Wave 51을 `main` PR 스쿼시 머지 + Windows 실기기에서 `images`/`codex-relay-preview`/`app-starter+mutated` 검증 위임 + iOS `backdrop-filter: blur(radius)` (`react-shadcn-dialog` 4 + `react-shadcn-dialog-open` 1 = +5셀) 및 `shadcn-dialog` `<dialog>.showModal()` 초기 포커스 / `norrow-browse` 뷰포트 높이 정렬.
+
 ### Iteration 50 — 2026-12-14 — iOS `parity5` 누적 330/370 픽셀(89.2%) · `react-shadcn-table` 4/4 & `viewport-raster-ink` 2/2 `0.0000%` 달성
 
 - **코어 테이블·필터 SVG 자식 (`bake-core`, `bake-abi`, `bake-host-android`, `bake-host-gpui`)**:

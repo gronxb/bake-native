@@ -799,6 +799,7 @@ struct FullHost {
     bg_images: Vec<(String, u8, u8)>,
     motion_ends: Vec<(bool, String)>,
     stickies: Vec<StickyConstraint>,
+    scroll_tos: Vec<(f32, f32, bool)>,
 }
 
 unsafe extern "C" fn fh_create_view(ctx: *mut c_void, vk: u32) -> *mut c_void {
@@ -897,6 +898,10 @@ unsafe extern "C" fn fh_set_sticky(ctx: *mut c_void, _v: *mut c_void, sc: *const
         h.stickies.push(*sc);
     }
 }
+unsafe extern "C" fn fh_set_scroll_to(ctx: *mut c_void, _v: *mut c_void, x: f32, y: f32, animated: u8) {
+    let h = &mut *(ctx as *mut FullHost);
+    h.scroll_tos.push((x, y, animated != 0));
+}
 
 fn make_full_callbacks(host: &mut FullHost) -> HostCallbacks {
     HostCallbacks {
@@ -912,6 +917,7 @@ fn make_full_callbacks(host: &mut FullHost) -> HostCallbacks {
         set_background_image: Some(fh_set_bg_image),
         on_motion_end: Some(fh_on_motion_end),
         set_sticky: Some(fh_set_sticky),
+        set_scroll_to: Some(fh_set_scroll_to),
         ..Default::default()
     }
 }
@@ -2995,5 +3001,48 @@ fn text_child_inherits_parent_inline_font_size_under_css() {
         assert_eq!((*p).computed.inherited.font_size, 14.0);
         assert_eq!((*txt).computed.inherited.font_size, 14.0);
         assert_eq!((*code).computed.inherited.font_size, 13.0);
+    }
+}
+
+#[test]
+fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
+    unsafe {
+        let mut fh = FullHost::default();
+        let mut doc = Doc::new(make_full_callbacks(&mut fh), 1 as *mut c_void);
+        doc.load_stylesheet(
+            "body { margin: 0; }
+             .scroller { width: 390px; height: 580px; overflow-y: auto; }
+             .content { height: 200px; }
+             .tall-scroller { width: 390px; height: 200px; overflow-y: auto; }
+             .tall-content { height: 500px; }",
+        );
+
+        let scroller = doc.create_node(Tag::Div);
+        doc.set_class_list(scroller, "scroller");
+        let content = doc.create_node(Tag::Div);
+        doc.set_class_list(content, "content");
+        doc.insert_node(scroller, content, std::ptr::null_mut());
+        doc.insert_node(doc.root, scroller, std::ptr::null_mut());
+
+        let tall_scroller = doc.create_node(Tag::Div);
+        doc.set_class_list(tall_scroller, "tall-scroller");
+        let tall_content = doc.create_node(Tag::Div);
+        doc.set_class_list(tall_content, "tall-content");
+        doc.insert_node(tall_scroller, tall_content, std::ptr::null_mut());
+        doc.insert_node(doc.root, tall_scroller, std::ptr::null_mut());
+
+        doc.commit(390.0, 844.0);
+
+        // Non-overflowing scroller (content 200 <= viewport 580): scrollTo(0, 580) clamps to 0.
+        doc.scroll_to(scroller, 0.0, 580.0, false);
+        assert_eq!((*scroller).scroll_y, 0.0);
+        assert_eq!(doc.node_rect(content).y, 0.0);
+        assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 0.0, false)));
+
+        // Overflowing scroller (content 500 > viewport 200, max_y = 300): clamps to 300.
+        doc.scroll_to(tall_scroller, -10.0, 999.0, true);
+        assert_eq!((*tall_scroller).scroll_x, 0.0);
+        assert!(((*tall_scroller).scroll_y - 300.0).abs() < 0.5, "scroll_y={}", (*tall_scroller).scroll_y);
+        assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 300.0, true)));
     }
 }

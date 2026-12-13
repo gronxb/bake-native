@@ -1133,8 +1133,11 @@ internal object BakeImageLoader {
             natH > 0f -> (natH * density).roundToInt().coerceIn(1, 1024)
             else -> (256 * density).roundToInt().coerceIn(1, 512)
         }
+        val dpr = density.coerceAtLeast(1f)
+        val cssW = rw.toFloat() / dpr
+        val cssH = rh.toFloat() / dpr
         val bytes = try {
-            BakeNativeRootView.nativeRasterizeSvg(xml, rw, rh)
+            BakeNativeRootView.rasterizeSvgViewport(xml, rw, rh, cssW, cssH, dpr)
         } catch (_: Throwable) {
             null
         } ?: return null
@@ -2744,8 +2747,9 @@ class BakeSvgView(context: Context) : View(context), BakeFramedView {
             bitmap = null
             return
         }
+        val dpr = resources.displayMetrics.density.coerceAtLeast(1f)
         val colorKey = if (hasCurrentColor) currentColorArgb else 0
-        val key = "${w}x${h}:$viewportWidth:$viewportHeight:$colorKey:$svgXml"
+        val key = "${w}x${h}:$viewportWidth:$viewportHeight:$dpr:$colorKey:$svgXml"
         val cached = svgCache.get(key)
         if (cached != null) {
             bitmap = cached
@@ -2757,7 +2761,9 @@ class BakeSvgView(context: Context) : View(context), BakeFramedView {
             svgXml
         }
         val bytes = try {
-            BakeNativeRootView.rasterizeSvgViewport(effectiveXml, w, h, viewportWidth, viewportHeight)
+            BakeNativeRootView.rasterizeSvgViewport(
+                effectiveXml, w, h, viewportWidth / dpr, viewportHeight / dpr, dpr,
+            )
         } catch (_: Throwable) {
             null
         } ?: return

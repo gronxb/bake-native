@@ -142,5 +142,19 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     sv.clearEffectsBitmap()
     XCTAssertNil(bakeAuxState(for: sv, create: false)?.effectsHostLayer)
   }
+
+  @MainActor
+  func testSvgViewRasterizesPolylineSynchronouslyWithBakeSvg() {
+    let svg = BakeSvgView(frame: .zero)
+    svg.applyFrame(CGRect(x: 0, y: 0, width: 96, height: 32))
+    svg.applySvg(
+      "<svg width=\"96\" height=\"32\" viewBox=\"0 0 96 32\" fill=\"none\"><polyline points=\"0,16 48,4 96,28\" stroke=\"#22c55e\" stroke-width=\"1.5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/></svg>"
+    )
+    let imgView = svg.subviews.compactMap { $0 as? UIImageView }.first
+    XCTAssertNotNil(imgView?.image)
+    XCTAssertEqual(imgView?.isHidden, false)
+    XCTAssertEqual(imgView?.image?.size.width ?? 0, 96, accuracy: 0.5)
+    XCTAssertEqual(imgView?.image?.size.height ?? 0, 32, accuracy: 0.5)
+  }
 #endif
 }

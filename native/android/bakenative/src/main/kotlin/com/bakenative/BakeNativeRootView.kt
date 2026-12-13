@@ -424,15 +424,25 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
         @JvmStatic
         fun nativeRasterizeSvg(xml: String, widthPx: Int, heightPx: Int): ByteArray? =
-            rasterizeSvgViewport(xml, widthPx, heightPx, widthPx.toFloat(), heightPx.toFloat())
+            rasterizeSvgViewport(xml, widthPx, heightPx, widthPx.toFloat(), heightPx.toFloat(), 1f)
 
         internal fun rasterizeSvgViewport(
-            xml: String, widthPx: Int, heightPx: Int, viewportWidthPx: Float, viewportHeightPx: Float,
-        ): ByteArray? = nativeRasterizeSvgViewport(xml, widthPx, heightPx, viewportWidthPx, viewportHeightPx)
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
+            scale: Float = 1f,
+        ): ByteArray? = nativeRasterizeSvgViewport(xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, scale)
 
         @JvmStatic
         private external fun nativeRasterizeSvgViewport(
-            xml: String, widthPx: Int, heightPx: Int, viewportWidthPx: Float, viewportHeightPx: Float,
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
+            scale: Float,
         ): ByteArray?
 
         /** Register a font file (.ttf/.otf) under a family name for text rendering and measurement. */
