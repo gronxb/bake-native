@@ -1,6 +1,6 @@
 import { useState } from 'octane';
 import { Header } from '@bake-native/octane/ui';
-import { createRouter, group, route, RouterProvider, useRouter, useRouterState, useIsFocused, setScreenGroup, type RouteProps } from '@bake-native/octane-router';
+import { createRouter, tab, tabs, group, route, RouterProvider, useRouter, useRouterState, useIsFocused, setScreenGroup, type RouteProps } from '@bake-native/octane-router';
 
 function Trips() @{
   const router = useRouter<typeof appRouter>();
@@ -21,6 +21,7 @@ function Trips() @{
     <button onClick={open}>Open Kyoto</button>
     <button onClick={back}>Try back</button>
     <p>{backResult}</p>
+      <button onClick={() => setScreenGroup('library')}>Browse tabs</button>
   </main>
 }
 
@@ -59,12 +60,58 @@ function Missing() @{
   <main><h1>Trip not found</h1></main>
 }
 
+function Places() @{
+  const router = useRouter<typeof appRouter>();
+  <main>
+    <Header title="Places" />
+    <button onClick={() => router.push('/museum')}>Open museum</button>
+    <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
+  </main>
+}
+
+function Notes() @{
+  const router = useRouter<typeof appRouter>();
+  <main>
+    <Header title="Notes" />
+    <button onClick={() => router.push('/note')}>Read note</button>
+    <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
+  </main>
+}
+
+function Museum() @{
+  const router = useRouter<typeof appRouter>();
+  const [count, setCount] = useState(0);
+  <main>
+    <Header title="Museum" />
+    <button onClick={() => setCount(count + 1)}>{'Tickets ' + count}</button>
+    <button onClick={() => router.back()}>Leave museum</button>
+    <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
+  </main>
+}
+
+function Note() @{
+  const router = useRouter<typeof appRouter>();
+  <main>
+    <Header title="Note" />
+    <button onClick={() => router.back()}>Close note</button>
+    <button onClick={() => setScreenGroup('traveler')}>Exit tabs</button>
+  </main>
+}
+
 const appRouter = createRouter([
   group('traveler', [
     route('/', { component: Trips }),
     route('/city/$id', { component: City, defaultParams: { id: 'Kyoto' }, defaultSearch: { tab: 'guide' } }),
   ]),
-  group('guest', [route('/login', { component: Login })]),
+  group('library', [tabs([
+      tab('places', {title:'Places',icon:'home',routes:[
+        route('/places', {component: Places}), route('/museum', {component: Museum}),
+      ]}),
+      tab('notes', {title:'Notes',icon:'inbox',routes:[
+        route('/notes', {component: Notes}), route('/note', {component: Note}),
+      ]}),
+    ])]),
+    group('guest', [route('/login', { component: Login })]),
 ], { notFound: Missing });
 
 export function App() @{

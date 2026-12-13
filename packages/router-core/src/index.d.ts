@@ -1,9 +1,4 @@
-import type {
-  BakeExtractPathParams,
-  BakeGroupOptions,
-  BakeRouteOptions,
-  BakeScreenRoute,
-} from '@bake-native/core';
+import type { BakeExtractPathParams, BakeGroupOptions, BakeRouteOptions, BakeScreenRoute } from '@bake-native/core';
 import type { ScreenEntry } from '@bake-native/screens';
 
 export { setScreenGroup } from '@bake-native/core';
@@ -16,6 +11,7 @@ export interface RouteProps<Path extends string, Query extends Search = Record<s
 
 type RouterVisit = BakeScreenRoute<string, Search, Search> & { readonly key: string };
 export interface RouterState {
+  readonly activeTab: string | null;
   /** Visits in order, starting with the root. */
   readonly routes: readonly RouterVisit[];
   /** Zero-based index of the focused visit. */
@@ -31,7 +27,7 @@ type Route<Path extends string = string, Query extends Search = Search> = {
   readonly __bnRoute: { readonly defaultSearch: Query };
 };
 
-type Group<Name extends string = string, Routes extends readonly Route[] = readonly Route[]> = {
+type Group<Name extends string = string, Routes extends Entries = Entries> = {
   readonly __bnKind: 'group';
   readonly name: Name;
   readonly __bnGroup: { readonly routes: Routes };
@@ -45,13 +41,30 @@ export function route<Path extends `/${string}`, Query extends Search = Record<s
   },
 ): Route<Path, NoInfer<Query>>;
 
-export function group<Name extends string, const Routes extends readonly Route[]>(
-  name: Name,
-  routes: Routes,
-  options?: BakeGroupOptions,
-): Group<Name, Routes>;
+type Tab<Id extends string = string, Routes extends readonly Route[] = readonly Route[]> = {
+  readonly id: Id;
+  readonly routes: Routes;
+  readonly title: string;
+  readonly icon: string;
+  readonly hideTabBarOn: readonly string[];
+};
+type Tabs<Items extends readonly Tab[] = readonly Tab[]> = { readonly __bnKind: 'tabs'; readonly items: Items };
+type Entries = readonly Route[] | readonly [Tabs];
 
-type Routes<Entry> = Entry extends Group ? Entry['__bnGroup']['routes'][number] : Entry extends Route ? Entry : never;
+export function tab<const Id extends string, const R extends readonly Route[]>(
+  id: Id,
+  options: { title: string; icon: string; routes: R; hideTabBarOn?: readonly NoInfer<R[number]['path']>[] },
+): Tab<Id, R>;
+export function tabs<const Items extends readonly Tab[]>(items: Items): Tabs<Items>;
+export function group<Name extends string, const R extends Entries>(
+  name: Name,
+  routes: R,
+  options?: BakeGroupOptions,
+): Group<Name, R>;
+
+type Members<E> = E extends Group ? E['__bnGroup']['routes'][number] : E;
+type Routes<E> = E extends Tabs ? E['items'][number]['routes'][number] : E extends Route ? E : never;
+type TabIds<E> = E extends Tabs ? E['items'][number]['id'] : never;
 type Table = Record<string, Search>;
 // Without an application route table a hook still accepts string path parameters.
 type Destination<T extends Table> = string extends keyof T
@@ -68,7 +81,8 @@ interface Options<Query extends Search> {
 }
 
 declare const routerBrand: unique symbol;
-export interface Router<T extends Table = Table> {
+export interface Router<T extends Table = Table, TabId extends string = string> {
+  switchTab(id: TabId): void;
   readonly [routerBrand]: true;
   /** A new visit, even when the path and params are unchanged. */
   push(...destination: Destination<T>): void;
@@ -86,11 +100,14 @@ export interface Router<T extends Table = Table> {
 }
 
 /** Create the app's memory stack at module scope, then mount one RouterProvider. */
-export function createRouter<const Entries extends readonly (Route | Group)[]>(
+export function createRouter<const Entries extends readonly (Route | Group)[] | readonly [Tabs]>(
   entries: Entries,
   options?: {
-    default?: Routes<Entries[number]>['path'];
+    default?: Routes<Members<Entries[number]>>['path'];
     defaultGroup?: Extract<Entries[number], Group>['name'];
     notFound?: () => unknown;
   },
-): Router<{ [R in Routes<Entries[number]> as R['path']]: R['__bnRoute']['defaultSearch'] }>;
+): Router<
+  { [R in Routes<Members<Entries[number]>> as R['path']]: R['__bnRoute']['defaultSearch'] },
+  TabIds<Members<Entries[number]>>
+>;

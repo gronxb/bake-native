@@ -6,10 +6,21 @@ export function transitionId() {
   return sequence;
 }
 
+function scopedDriver(driver, id) {
+  const send = (action, key = '', template = '', args = {}) => driver.stack(id, action, { key, template, ...args });
+  return {
+    activate: (active) => send(active ? 'activate' : 'deactivate'),
+    push: (key, template, args) => send('push', key, template, args),
+    pop: () => send('pop'),
+    reset: () => send('reset'),
+  };
+}
+
 // The caller owns the desired screens. Native views can lag behind by one transition.
 // Keep an outgoing view mounted until the host confirms removal, including interactive back.
-export function createScreenHost(initial) {
-  const base = (screen) => ({ id: 'bn-screen-0', screen });
+export function createScreenHost(initial, stackId) {
+  const containerId = stackId && 'bn-tab-' + stackId;
+  const base = (screen) => ({ id: stackId ? 'bn-root-' + stackId : 'bn-screen-0', screen });
   let pages = [base(initial[0])];
   let desired = [];
   let driver, publish, dismiss, dismissedKey;
@@ -38,12 +49,16 @@ export function createScreenHost(initial) {
   }
 
   return {
+    containerId,
     initial: pages,
+    activate(active) {
+      driver?.activate?.(active);
+    },
     connect(setPages) {
       publish = setPages;
       const screenDriver = NativeModuleRegistry.get('BakeNativeScreen');
       if (!screenDriver) return;
-      driver = screenDriver;
+      driver = stackId ? scopedDriver(screenDriver, stackId) : screenDriver;
       const entered = host.on('BakeNativeScreen.entered', (id) => {
         if (pending !== 'push' || id !== top()?.id) return;
         pending = null;
@@ -72,7 +87,7 @@ export function createScreenHost(initial) {
       dismiss = onDismiss;
       if (!driver) {
         if (pages.length !== screens.length || pages.some((p, i) => p.screen?.key !== screens[i].key)) {
-          pages = screens.map((screen, i) => i === 0 ? base(screen) : { id: 'bn-screen-web-' + screen.key, screen });
+          pages = screens.map((screen, i) => (i === 0 ? base(screen) : { id: 'bn-screen-web-' + screen.key, screen }));
           publish(pages);
         }
         return;

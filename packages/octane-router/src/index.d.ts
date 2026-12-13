@@ -1,6 +1,16 @@
 import type { RouterState, Router } from '@bake-native/router-core';
 
-export { createRouter, group, route, setScreenGroup, type RouteProps, type Router, type RouterState } from '@bake-native/router-core';
+export {
+  createRouter,
+  group,
+  tab,
+  tabs,
+  route,
+  setScreenGroup,
+  type RouteProps,
+  type Router,
+  type RouterState,
+} from '@bake-native/router-core';
 export declare function RouterProvider(props: { router: Router }): unknown;
 /** Read the closest provider's router. Pass the app router type to check destinations and parameters. */
 export declare function useRouter<R extends Router = Router>(): R;

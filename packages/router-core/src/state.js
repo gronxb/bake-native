@@ -1,6 +1,6 @@
 // The host can keep a dismissed page alive during its exit animation. Focus follows
 // the router's history, independently of which native views are still mounted.
-export function createStateStore(read) {
+export function createStateStore(read, activeTab = () => null) {
   const listeners = new Set();
   let previous, snapshot;
 
@@ -9,7 +9,7 @@ export function createStateStore(read) {
     if (screens !== previous) {
       const routes = Object.freeze(screens.map((screen) => screen.route));
       const index = routes.length - 1;
-      snapshot = Object.freeze({ routes, index, current: routes[index], canGoBack: index > 0 });
+      snapshot = Object.freeze({ activeTab: activeTab(), routes, index, current: routes[index], canGoBack: index > 0 });
       previous = screens;
     }
     return snapshot;

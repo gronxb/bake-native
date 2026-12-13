@@ -10,10 +10,11 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { TabBar } from '@bake-native/react/ui';
 import { ScreenStack } from '@bake-native/react/screens';
 import { resolveRouteComponent } from '@bake-native/core/host';
 
-export { createRouter, group, route, setScreenGroup } from '@bake-native/router-core';
+export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
 
 const RouterContext = createContext(null);
 const VisitContext = createContext(null);
@@ -43,7 +44,7 @@ const Page = memo(function Page({ screen: { entry, route } }) {
     if (typeof Component?.then !== 'function') return Component && createElement(Component, { route });
     entry.lazyComponent = lazy(async () => {
       const mod = await Component;
-      return { default: typeof mod === 'function' ? mod : mod[entry.__bnExport] ?? mod.default ?? mod.App };
+      return { default: typeof mod === 'function' ? mod : (mod[entry.__bnExport] ?? mod.default ?? mod.App) };
     });
   }
   return createElement(Suspense, { fallback: null }, createElement(entry.lazyComponent, { route }));
@@ -56,6 +57,29 @@ function renderScreen(screen) {
 export function RouterProvider({ router }) {
   const [screens, setScreens] = useState(router.read);
   useLayoutEffect(() => router.connect(setScreens), [router]);
+  const layout = router.layout();
+  if (layout) {
+    return createElement(
+      RouterContext.Provider,
+      { value: router },
+      layout.stacks.map(({ id, screens }) =>
+        createElement(ScreenStack, {
+          key: id,
+          stackId: id,
+          active: layout.active === id,
+          screens,
+          renderScreen,
+          onDismiss: router.dismiss,
+        }),
+      ),
+      createElement(TabBar, {
+        tabs: layout.bar,
+        selected: layout.active,
+        hidden: layout.hidden,
+        onSelect: router.switchTab,
+      }),
+    );
+  }
   return createElement(
     RouterContext.Provider,
     { value: router },

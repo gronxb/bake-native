@@ -2,8 +2,19 @@ import type { ReactElement } from 'react';
 import type { BakeRouteOptions } from '@bake-native/core';
 import type { RouterState, Router, RouteProps, route as defineRoute } from '@bake-native/router-core';
 
-export { createRouter, group, setScreenGroup, type RouteProps, type Router, type RouterState } from '@bake-native/router-core';
-type LazyScreen<Path extends string, Query extends Record<string, string>> = (props: RouteProps<Path, Query>) => unknown;
+export {
+  createRouter,
+  group,
+  tab,
+  tabs,
+  setScreenGroup,
+  type RouteProps,
+  type Router,
+  type RouterState,
+} from '@bake-native/router-core';
+type LazyScreen<Path extends string, Query extends Record<string, string>> = (
+  props: RouteProps<Path, Query>,
+) => unknown;
 type LazyModule<Path extends string, Query extends Record<string, string>> =
   | LazyScreen<Path, Query>
   | { default: LazyScreen<Path, Query> };

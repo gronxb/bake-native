@@ -203,18 +203,10 @@ export const TEMPLATE_INFO: Record<BakeTemplate, TemplateMetadata> = {
     layout: () => '',
     configBlock: '',
   },
-  tabs: {
-    label: 'tabs',
-    hint: 'Native Header + TabBar with three tabs',
-    summary: 'a starter with a native Header and TabBar',
-    entryDesc: (renderer) => `the app: Header, TabBar (@bake-native/${renderer}/ui) and three tab pages`,
-    layout: () => '',
-    configBlock: '',
-  },
   router: {
     label: 'router',
-    hint: 'Home and About routes with native headers',
-    summary: 'a two-screen router starter with native headers',
+    hint: 'Three tabs with independent navigation and native headers',
+    summary: 'a three-tab router starter with separate histories and native headers',
     entryDesc: (renderer) => 'the routes (@bake-native/' + renderer + '-router) and Header on each screen',
     layout: () => '',
     configBlock: '',
@@ -355,7 +347,9 @@ export function templateValues(
     ...(template === 'router'
       ? {
           SCREENS_NOTE:
-            'In `__APP_ENTRY__`, Home passes the app name to About as a route parameter. Use Back to return home.',
+            'In `__APP_ENTRY__`, `@bake-native/' +
+            renderer +
+            '-router` keeps a stack for each tab. Home passes the app name to About as a route parameter. Use Back to return home.',
         }
       : {}),
   };

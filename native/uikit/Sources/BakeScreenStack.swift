@@ -2,7 +2,7 @@
 import UIKit
 
 @MainActor
-private final class BakePageController: UIViewController {
+final class BakePageController: UIViewController {
   private let viewport = UIView()
   private weak var root: BakeNativeRootView?
   var entered: (() -> Void)?
@@ -100,6 +100,8 @@ final class BakeScreenStack {
   private weak var root: BakeNativeRootView?
   private weak var owner: UIViewController?
   private var pending: Enter?
+  private var tabs: BakeTabStacks?
+  var hostsTabs: Bool { tabs?.isMounted == true }
   private let templates: [String: BakeScreenTemplate]
 
   private final class Enter {
@@ -116,16 +118,22 @@ final class BakeScreenStack {
     }
   }
 
-  init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate]) {
+  init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate], embedded: Bool = false) {
     self.root = root
     self.owner = owner
     self.templates = BakeScreenTemplate.builtIns.merging(templates) { _, custom in custom }
+    if embedded { return }
+    tabs = BakeTabStacks(root: root, owner: owner, templates: templates)
     root.registerModule("BakeNativeScreen") { [weak self] method, args in
       self?.call(method, args)
     }
   }
 
-  private func call(_ method: String, _ args: [Any]) -> Any? {
+  func call(_ method: String, _ args: [Any]) -> Any? {
+    if method == "stack" { return tabs?.call(args) }
+    if let child = tabs?.activeStack, method == "postponeEnterTransition" || method == "startPostponedEnterTransition" {
+      return child.call(method, args)
+    }
     guard let owner, let nav = owner.navigationController else { return false }
     switch method {
     case "push":
@@ -158,6 +166,8 @@ final class BakeScreenStack {
     return nil
   }
 
+  func removeTabs() { tabs?.removeAll() }
+
   private func cancel() {
     guard let enter = pending else { return }
     pending = nil
@@ -167,11 +177,13 @@ final class BakeScreenStack {
   // A postponed page must never paint over the source while its image is loading.
   // Detach in the rendering transaction, before the deferred navigation push.
   func detachPendingPage() {
+    tabs?.detachPendingPages()
     guard let enter = pending else { return }
     root?.transitionSource(id: enter.key)?.removeFromSuperview()
   }
 
   func mount() {
+    tabs?.mount()
     guard let root, let nav = owner?.navigationController else { return }
     if let page = nav.topViewController as? BakePageController { page.syncHeader() }
     guard let enter = pending, let page = root.transitionSource(id: enter.key) else { return }

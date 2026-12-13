@@ -56,7 +56,7 @@ for (const renderer of RENDERERS) {
         assert.match(dependencies['@bake-native/screens'], /^link:/);
         assert.ok(!files.includes('native/bake-native-screen/BakeNativeScreen.native.ts'));
         const app = readFileSync(join(dir, 'src/App' + extension), 'utf8');
-        assert.equal(app.match(/<Header /g)?.length, 2);
+        assert.equal(app.match(/<Header /g)?.length, 5);
         assert.match(app, /<RouterProvider/);
         const blank = join(dir, 'blank');
         createApp({ dir: blank, name: 'sample', renderer, template: 'blank', targets: ['web'] });
@@ -88,5 +88,5 @@ test('the React shadcn starter ships the selected light and dark tokens', () => 
   }
   assert.equal(pairs.size, 5);
   assert.throws(() => templateValues({ name, template, renderer: 'octane', theme: 'orange' }), /--theme/);
-  assert.throws(() => templateValues({ name, template: 'tabs', theme: 'blue' }), /--theme/);
+  assert.throws(() => templateValues({ name, template: 'router', theme: 'blue' }), /--theme/);
 });

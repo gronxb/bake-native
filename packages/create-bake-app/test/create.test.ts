@@ -258,31 +258,31 @@ test('Android can resolve the pinned Maven runtime independently of the checkout
   assert.ok(appBuild.includes('implementation(project(":bakenative"))'));
 });
 
-test('create-bake-app scaffolds tabs template for React and Octane', () => {
+test('create-bake-app maps the legacy tabs flag to the router template for React and Octane', () => {
   const parent = tempDir('create-bake-tabs-');
 
   const reactRes = runCreate(['my-tabs', '--template', 'tabs', '--renderer', 'react'], parent);
   assert.equal(reactRes.status, 0, reactRes.stderr);
-  assert.match(reactRes.stdout, /react tabs app/);
+  assert.match(reactRes.stdout, /react router app/);
   const reactApp = join(parent, 'my-tabs');
   const reactFiles = tree(reactApp).sort();
   assert.ok(reactFiles.includes('src/App.tsx'));
   assert.ok(!reactFiles.includes('src/App.tsrx'));
   assertNoUnfilledPlaceholders(reactApp, reactFiles);
   assertCleanDependencies(reactApp);
-  assert.ok(readFileSync(join(reactApp, 'README.md'), 'utf8').includes('@bake-native/react/screens'));
-  assert.match(readFileSync(join(reactApp, 'src/App.tsx'), 'utf8'), /TabBar/);
+  assert.ok(readFileSync(join(reactApp, 'README.md'), 'utf8').includes('@bake-native/react-router'));
+  assert.match(readFileSync(join(reactApp, 'src/App.tsx'), 'utf8'), /tabs\(\[/);
 
   const octaneRes = runCreate(['my-octane-tabs', '--template', 'tabs', '--renderer', 'octane'], parent);
   assert.equal(octaneRes.status, 0, octaneRes.stderr);
-  assert.match(octaneRes.stdout, /octane tabs app/);
+  assert.match(octaneRes.stdout, /octane router app/);
   const octaneApp = join(parent, 'my-octane-tabs');
   const octaneFiles = tree(octaneApp).sort();
   assert.ok(octaneFiles.includes('src/App.tsrx'));
   assert.ok(!octaneFiles.includes('src/App.tsx'));
   assert.ok(!octaneFiles.includes('tsconfig.json'));
   assertNoUnfilledPlaceholders(octaneApp, octaneFiles);
-  assert.ok(readFileSync(join(octaneApp, 'README.md'), 'utf8').includes('@bake-native/octane/screens'));
+  assert.ok(readFileSync(join(octaneApp, 'README.md'), 'utf8').includes('@bake-native/octane-router'));
   assertCleanDependencies(octaneApp);
   assert.match(readFileSync(join(octaneApp, 'bake.config.ts'), 'utf8'), /compiler: \{ strong: true \}/);
 });

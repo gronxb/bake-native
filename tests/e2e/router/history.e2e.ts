@@ -4,6 +4,34 @@ import { type Fixtures, openScenario, scenarioTags } from '../scenarios';
 for (const id of ['router', 'router-react'] as const) {
   const options = { tags: scenarioTags(id), timeout: 90000 };
 
+  test(
+    `${id} tabs keep detail visits and local state across native back`,
+    options,
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id, { clearScreen: true });
+      const select = (name: string) =>
+        screen.getByRole(platform === 'web' ? 'tab' : 'button', { name, exact: true }).tap();
+      await screen.getByText('Browse tabs').tap();
+      await screen.getByText('Open museum').tap();
+      await screen.getByText('Tickets 0').tap();
+      await select('Notes');
+      await screen.getByText('Read note').tap();
+      await expect(screen.getByText('Close note')).toBeVisible();
+      await select('Places');
+      await expect(screen.getByText('Tickets 1')).toBeVisible();
+      if (platform === 'android') await device!.back();
+      else if (platform === 'ios') await screen.getByTestId('BackButton').tap();
+      else await screen.getByText('Leave museum').tap();
+      await expect(screen.getByText('Open museum')).toBeVisible();
+      await select('Notes');
+      await expect(screen.getByText('Close note')).toBeVisible();
+      await select('Notes');
+      await expect(screen.getByText('Read note')).toBeVisible();
+      await screen.getByText('Exit tabs').tap();
+      await expect(screen.getByText('Open Kyoto')).toBeVisible();
+    },
+  );
+
   async function openCity({ app, device, platform, screen }: Fixtures) {
     await openScenario({ app, device, platform }, id, { clearScreen: true });
     await screen.getByText('Open Kyoto').tap();

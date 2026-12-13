@@ -428,6 +428,7 @@ const STEPS = {
       'packages/react/src/native-reconciler.test.ts',
       'packages/router-core/src/router.test.ts',
       'packages/router-core/src/state.test.ts',
+      'packages/router-core/src/tabs.test.ts',
       'packages/react/src/primitives.test.ts',
       'packages/react/src/radix.test.ts',
       'packages/react/src/primitives.native.test.ts',

@@ -9,7 +9,9 @@ import {
 import { createStateStore } from './state.js';
 import { reduceStack } from './stack.js';
 
-export { group, route, setScreenGroup } from '@bake-native/core';
+import { tabConfiguration, tabHistory } from './tabs.js';
+export { group, tab, tabs } from './tabs.js';
+export { route, setScreenGroup } from '@bake-native/core';
 
 // Only the launch visit reads host parameters. Each push owns its own params and search.
 function visit(key, entry, params, search, transition) {
@@ -24,7 +26,9 @@ function visit(key, entry, params, search, transition) {
 }
 
 export function createRouter(entries, options = {}) {
-  const config = normalizeScreensConfig(entries, options);
+  const { routes, groups } = tabConfiguration(entries);
+  const config = normalizeScreensConfig(routes, options);
+  let tabs;
   let sequence = 0;
   let screens;
   let activeGroup;
@@ -47,19 +51,47 @@ export function createRouter(entries, options = {}) {
     );
   }
 
-  const read = () => (screens ??= [launch()]);
-  const state = createStateStore(read);
-  function dispatch(action) {
-    const next = reduceStack(read(), action);
-    if (next === screens) return;
+  function initialize() {
+    const initial = launch();
+    const items = groups.get(activeGroup);
+    tabs = items
+      ? tabHistory(items, initial, (path) => {
+          const entry = config.entryMap[path];
+          return visit(
+            String(sequence++),
+            entry,
+            buildRouteParams(entry.defaultParams, false),
+            buildRouteSearch(entry.defaultSearch, false),
+          );
+        })
+      : null;
+    return tabs?.screens ?? [initial];
+  }
+
+  const read = () => (screens ??= initialize());
+  const state = createStateStore(read, () => tabs?.active ?? null);
+  function commit(next) {
     screens = next;
+    if (tabs) tabs.screens = next;
     publish?.(next);
     state.notify();
+  }
+  function switchTab(id) {
+    read();
+    if (!tabs) throw new RangeError('No tabs in the active group');
+    if (tabs.active === id) return pop(read().length - 1);
+    tabs.select(id);
+    commit(tabs.screens);
+  }
+  function dispatch(action) {
+    const next = reduceStack(read(), action);
+    if (next !== screens) commit(next);
+    else if (action.type === 'dismiss' && tabs?.dismissInactive(action.key, reduceStack)) publish?.([...screens]);
   }
 
   function connect(setScreens) {
     publish = setScreens;
-    const relaunch = () => dispatch({ type: 'reset', screen: launch() });
+    const relaunch = () => commit(initialize());
     const unsubscribe = subscribeScreenGroup(relaunch);
     if (screens && resolveActiveScreen(config).group !== activeGroup) relaunch();
     else setScreens(read());
@@ -74,6 +106,7 @@ export function createRouter(entries, options = {}) {
     const entry = config.entryMap[path];
     if (!entry) throw new RangeError(`Unknown route "${path}"`);
     if (entry.group && entry.group !== activeGroup) throw new RangeError(`Inactive screen group "${entry.group}"`);
+    tabs?.validate(path);
     for (const name of Object.keys(entry.defaultParams)) {
       if (typeof params?.[name] !== 'string') throw new TypeError(`Missing string parameter "${name}" for ${path}`);
     }
@@ -92,6 +125,8 @@ export function createRouter(entries, options = {}) {
   return {
     read,
     connect,
+    switchTab,
+    layout: () => tabs?.layout() ?? null,
     subscribe: state.subscribe,
     select: state.select,
     dismiss: (key) => dispatch({ type: 'dismiss', key }),

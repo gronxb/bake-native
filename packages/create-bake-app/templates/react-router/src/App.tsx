@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { View } from '@bake-native/react';
 import { Linking } from '../native/linking/Linking.native';
 import { Header } from '@bake-native/react/ui';
-import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
+import { createRouter, route, tab, tabs, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
 
 const APP = '__TITLE__';
 
@@ -83,9 +83,58 @@ function About({ route }: RouteProps<'/about/$name'>) {
   );
 }
 
+function Inbox() {
+  const router = useRouter<typeof appRouter>();
+  return (
+    <View>
+      <Header title="Inbox" />
+      <div style={page}>
+        <div style={title}>Inbox</div>
+        <button type="button" style={primary} onClick={() => router.push('/message')}>Read</button>
+      </div>
+    </View>
+  );
+}
+
+function Message() {
+  const router = useRouter<typeof appRouter>();
+  return (
+    <View>
+      <Header title="Message" />
+      <div style={page}>
+        <div style={title}>Welcome to BakeNative</div>
+        <button type="button" style={primary} onClick={() => router.canGoBack() ? router.back() : router.replace('/inbox')}>Inbox</button>
+      </div>
+    </View>
+  );
+}
+
+function Settings() {
+  return (
+    <View>
+      <Header title="Settings" />
+      <div style={page}>
+        <div style={title}>Settings</div>
+        <div style={hint}>Choose a tab to resume where you left off.</div>
+      </div>
+    </View>
+  );
+}
+
 const appRouter = createRouter([
-  route('/', { component: Home }),
-  route('/about/$name', { component: About, defaultParams: { name: APP } }),
+  tabs([
+    tab('home', { title: 'Home', icon: 'home', routes: [
+      route('/', { component: Home }),
+      route('/about/$name', { component: About, defaultParams: { name: APP } }),
+    ] }),
+    tab('inbox', { title: 'Inbox', icon: 'inbox', routes: [
+      route('/inbox', { component: Inbox }),
+      route('/message', { component: Message }),
+    ] }),
+    tab('settings', { title: 'Settings', icon: 'settings', routes: [
+      route('/settings', { component: Settings }),
+    ] }),
+  ]),
 ]);
 
 export default function App() {

@@ -1,8 +1,9 @@
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'octane';
+import { TabBar } from '@bake-native/octane/ui';
 import { ScreenStack } from '@bake-native/octane/screens';
 import { resolveRouteComponent } from '@bake-native/core/host';
 
-export { createRouter, group, route, setScreenGroup } from '@bake-native/router-core';
+export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
 
 const RouterContext = createContext(null);
 const VisitContext = createContext(null);
@@ -38,7 +39,17 @@ const Page = memo(RoutePage);
 export function RouterProvider({ router }) @{
   const [screens, setScreens] = useState(router.read);
   useLayoutEffect(() => router.connect(setScreens), [router]);
+  const layout = router.layout();
   <RouterContext value={router}>
-    <ScreenStack screens={screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+    @if (layout) {
+      <>
+      @for (const stack of layout.stacks; key stack.id) {
+        <ScreenStack stackId={stack.id} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+      }
+      <TabBar tabs={layout.bar} selected={layout.active} hidden={layout.hidden} onSelect={router.switchTab} />
+      </>
+    } @else {
+      <ScreenStack screens={screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+    }
   </RouterContext>
 }

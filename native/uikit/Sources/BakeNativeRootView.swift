@@ -60,6 +60,7 @@ public final class BakeNativeRootView: UIView {
 
   /// Install one screen host per runtime before loadBundle. Templates override built-ins by name.
   public func installScreenStack(in owner: UIViewController, templates: [String: BakeScreenTemplate] = [:]) {
+    screenStack?.removeTabs()
     screenStack = BakeScreenStack(root: self, owner: owner, templates: templates)
   }
   private let pageScrollView = BakeScrollView()
@@ -3535,6 +3536,7 @@ public final class BakeNativeRootView: UIView {
   }
 
   private func syncHeaderChrome() {
+    if screenStack?.hostsTabs == true { return }
     guard !fitsContent, !isContainerMounted, !chromeSyncSuspended else { return }
     guard let vc = hostViewController() else { return }
     guard !vc.isMovingFromParent, !vc.isBeingDismissed else { return }
@@ -4099,6 +4101,7 @@ public final class BakeNativeRootView: UIView {
   /// Empties this root for another bundle: the mounted document ends (`releaseDocument`) and an
   /// empty one starts on the same views. The root's observers and its window stay.
   private func resetDocument() {
+    screenStack?.removeTabs()
     endEditing(true)
     releaseDocument()
     hermesStarted = false
@@ -4130,6 +4133,7 @@ public final class BakeNativeRootView: UIView {
   #endif
 
   public func destroy() {
+    screenStack?.removeTabs()
     pendingMount = nil
     #if DEBUG
     devClient?.close()

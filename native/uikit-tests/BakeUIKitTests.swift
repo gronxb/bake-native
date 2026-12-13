@@ -254,6 +254,36 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testTabStacksUseSeparateChildNavigationControllers() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    let owner = UIViewController()
+    owner.view = root
+    let nav = UINavigationController(rootViewController: owner)
+    root.installScreenStack(in: owner)
+    let js = """
+      for (const id of ["home", "inbox"]) {
+        const container = __bn.create(0);
+        __bn.attr(container, "id", "bn-tab-" + id);
+        const page = __bn.create(0);
+        __bn.attr(page, "id", "bn-root-" + id);
+        __bn.insert(container, page, null);
+        __bn.insert(__bn.root(), container, null);
+        __bn.commit();
+        native.BakeNativeScreen.stack(id, "activate", {});
+      }
+      native.BakeNativeScreen.stack("home", "activate", {});
+      __bn.commit();
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    XCTAssertEqual(owner.children.compactMap { $0 as? UINavigationController }.count, 2)
+    XCTAssertTrue(nav.topViewController === owner)
+    root.installScreenStack(in: owner)
+    XCTAssertTrue(owner.children.isEmpty)
+    XCTAssertFalse(nav.isNavigationBarHidden)
+  }
+
+  @MainActor
   func testPushedScreenOwnsItsNavigationItem() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     defer { root.destroy() }

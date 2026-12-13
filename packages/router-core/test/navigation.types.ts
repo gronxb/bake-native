@@ -1,4 +1,4 @@
-import { createRouter, group, route } from '@bake-native/router-core';
+import { createRouter, group, route, tab, tabs } from '@bake-native/router-core';
 
 const router = createRouter([
   route('/', { component: () => null }),
@@ -31,3 +31,18 @@ router.push('/photo/$id/edit', { params: { id: 42 } });
 router.replace('/photo/$id/edit', { params: { id: '42' }, search: { filter: 'warm' } });
 // @ts-expect-error The home route has no search fields.
 router.push('/', { search: { tab: 'colors' } });
+
+const tabRouter = createRouter([
+  tabs([
+    tab('home', { title: 'Home', icon: 'home', routes: [route('/', { component: () => null })] }),
+    tab('inbox', { title: 'Inbox', icon: 'inbox', routes: [route('/message/$id', { component: () => null })] }),
+  ]),
+]);
+tabRouter.switchTab('inbox');
+tabRouter.push('/message/$id', { params: { id: 'a' } });
+// @ts-expect-error A tab name is not a route.
+tabRouter.push('home');
+// @ts-expect-error Tab names come from the declarations.
+tabRouter.switchTab('missing');
+// @ts-expect-error Dynamic routes inside tabs still require params.
+tabRouter.push('/message/$id');

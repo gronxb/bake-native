@@ -1,0 +1,88 @@
+#if canImport(UIKit)
+import UIKit
+
+// Each visited tab owns a child navigation controller. Its container stays in the
+// renderer tree so switching tabs never pops a controller or tears down a page.
+@MainActor
+final class BakeTabStacks {
+  private struct Tab {
+    let navigation: UINavigationController
+    let stack: BakeScreenStack
+  }
+
+  private weak var root: BakeNativeRootView?
+  private weak var owner: UIViewController?
+  private let templates: [String: BakeScreenTemplate]
+  private var tabs: [String: Tab] = [:]
+  private var active: String?
+  private var wasHidden = false
+  var isMounted: Bool { !tabs.isEmpty }
+  var activeStack: BakeScreenStack? { active.flatMap { tabs[$0]?.stack } }
+
+  init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate]) {
+    self.root = root
+    self.owner = owner
+    self.templates = templates
+  }
+
+  func call(_ args: [Any]) -> Any? {
+    guard args.count == 3, let id = args[0] as? String, let action = args[1] as? String else { return false }
+    switch action {
+    case "activate":
+      active = id
+      mount()
+    case "deactivate":
+      if active == id { active = nil }
+    case "reset":
+      remove(id)
+    default:
+      guard let tab = tabs[id] else { return false }
+      let payload = args[2] as? [String: Any] ?? [:]
+      return tab.stack.call(action, [payload["key"] as? String ?? "", payload["template"] as? String ?? "default", payload])
+    }
+    return nil
+  }
+
+  func detachPendingPages() {
+    for tab in tabs.values { tab.stack.detachPendingPage() }
+  }
+
+  func mount() {
+    guard let root, let owner, let id = active else { return }
+    if tabs[id] == nil, let container = root.transitionSource(id: "bn-tab-" + id),
+       let first = root.transitionSource(id: "bn-root-" + id) {
+      let page = BakePageController()
+      let nav = UINavigationController()
+      if tabs.isEmpty {
+        wasHidden = owner.navigationController?.isNavigationBarHidden ?? false
+        owner.navigationController?.setNavigationBarHidden(true, animated: false)
+      }
+      let stack = BakeScreenStack(root: root, owner: page, templates: templates, embedded: true)
+      tabs[id] = Tab(navigation: nav, stack: stack)
+      owner.addChild(nav)
+      first.removeFromSuperview()
+      page.install(first, from: root, in: nav)
+      nav.setViewControllers([page], animated: false)
+      nav.view.frame = container.bounds
+      nav.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      container.addSubview(nav.view)
+      nav.didMove(toParent: owner)
+    }
+    for tab in tabs.values { tab.stack.mount() }
+  }
+
+  func removeAll() {
+    for id in Array(tabs.keys) { remove(id) }
+  }
+
+  private func remove(_ id: String) {
+    if active == id { active = nil }
+    guard let tab = tabs.removeValue(forKey: id) else { return }
+    let nav = tab.navigation
+    nav.willMove(toParent: nil)
+    nav.view.removeFromSuperview()
+    nav.removeFromParent()
+    if tabs.isEmpty { owner?.navigationController?.setNavigationBarHidden(wasHidden, animated: false) }
+  }
+}
+#endif

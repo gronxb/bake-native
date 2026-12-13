@@ -27,6 +27,8 @@ export interface ScreenEntry {
 }
 
 export interface ScreenStackProps<T extends ScreenEntry, Content> {
+  readonly stackId?: string;
+  readonly active?: boolean;
   readonly screens: readonly T[];
   readonly renderScreen: (screen: T) => Content;
   /** A native back completed. Remove this key in the owner of screens. */
@@ -41,7 +43,10 @@ interface ScreenPage<T> {
 /** One host per mounted stack. Keep each page alive until its native exit completes. */
 export declare function createScreenHost<T extends ScreenEntry>(
   initial: readonly T[],
+  stackId?: string,
 ): {
+  readonly containerId?: string;
+  activate(active: boolean): void;
   readonly initial: readonly ScreenPage<T>[];
   connect(publish: (pages: readonly ScreenPage<T>[]) => void): (() => void) | undefined;
   update(screens: readonly T[], onDismiss: (key: string) => void): void;

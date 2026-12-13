@@ -1,6 +1,6 @@
 export type BakeRenderer = 'react' | 'octane';
 export const RENDERERS: readonly BakeRenderer[] = ['react', 'octane'];
-export const TEMPLATES = ['blank', 'tabs', 'router', 'shadcn'] as const;
+export const TEMPLATES = ['blank', 'router', 'shadcn'] as const;
 export type BakeTemplate = (typeof TEMPLATES)[number];
 
 // The wizard, flags and programmatic API resolve to the same single directory.

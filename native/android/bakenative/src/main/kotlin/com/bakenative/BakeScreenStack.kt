@@ -44,9 +44,11 @@ internal class BakeScreenStack(
     private val entered: (String) -> Unit = {},
     templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     private val onPageChanged: (View?) -> Unit = {},
+    private val manager: FragmentManager = activity.supportFragmentManager,
+    private val tab: BakeTabFragment? = null,
 ) {
     private val transitions = BakeScreenTransition.builtIns + templates
-    private val manager = activity.supportFragmentManager
+    private val tabs = if (tab == null) BakeTabStacks(activity, root, find, popped, entered, templates, onPageChanged) else null
     private var pending: Enter? = null
     private var popping = false
 
@@ -57,6 +59,7 @@ internal class BakeScreenStack(
 
     fun call(method: String, args: List<Any?>): Any {
         when (method) {
+            "stack" -> return tabs?.call(args) ?: false
             "push" -> {
                 if (pending != null || popping || manager.isStateSaved || manager.isDestroyed) return false
                 val key = args[0] as String
@@ -85,7 +88,7 @@ internal class BakeScreenStack(
                 } else if (ownsTop()) {
                     popping = true
                     manager.popBackStack()
-                } else {
+                } else if (tab == null) {
                     activity.finishAfterTransition()
                 }
             }
@@ -100,6 +103,7 @@ internal class BakeScreenStack(
     fun reset() {
         pending?.finish()
         if (manager.isDestroyed || manager.isStateSaved) return
+        tabs?.reset()
         manager.fragments.filterIsInstance<BakePageFragment>().forEach { it.removed = null }
         if (ownsTop()) manager.popBackStackImmediate(STACK, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         val first = manager.findFragmentByTag(FIRST) as? BakePageFragment
@@ -131,12 +135,13 @@ internal class BakeScreenStack(
             if (pending !== this || manager.isStateSaved || manager.isDestroyed) return true
             if (destination == null) {
                 val page = find(key) ?: return true
-                val container = page.parent as? ViewGroup ?: return true
-                val first = find(FIRST) ?: return true
-                container.removeView(page)
+                val parent = page.parent as? ViewGroup ?: return true
+                val container = tab?.view as? ViewGroup ?: parent
+                val first = find(tab?.rootKey ?: FIRST) ?: return true
+                parent.removeView(page)
                 if (container.id == View.NO_ID) container.id = View.generateViewId()
                 if (manager.findFragmentByTag(FIRST) == null) {
-                    container.removeView(first)
+                    (first.parent as? ViewGroup)?.removeView(first)
                     manager.beginTransaction().add(container.id, fragment(first), FIRST).commitNow()
                 }
                 val from = requireNotNull(manager.findFragmentById(container.id))
