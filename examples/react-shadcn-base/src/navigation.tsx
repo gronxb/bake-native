@@ -113,7 +113,7 @@ export function MobileMenu(props: Props) {
           />
         </SheetContent>
       </Sheet>
-      <span className="text-base font-semibold tracking-tight">Mosaic Studio</span>
+      <span className="text-base font-semibold tracking-tight">Mosaic</span>
     </div>
   );
 }

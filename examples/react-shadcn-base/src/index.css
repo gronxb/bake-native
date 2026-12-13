@@ -11,6 +11,7 @@
 @source "./board";
 @source "./controls";
 @source "./collection";
+@source "./gallery";
 @source "./components/ui/{alert,aspect-ratio,attachment,breadcrumb,calendar,carousel,command,empty,field,input-group,input-otp,input,item,kbd,label,native-select,pagination,resizable,skeleton,spinner,table,textarea,trace}.tsx";
 @source "./components/ui/{card,badge,button,separator,button-group,message,marker}.tsx";
 

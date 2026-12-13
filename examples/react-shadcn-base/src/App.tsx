@@ -6,6 +6,8 @@ import { Overview } from './board/overview';
 import { changeStatus, projects, type Filter, type Project } from './board/projects';
 import Collection from './collection';
 import { KitButton, MobileMenu, Rail, type Page } from './navigation';
+import { Gallery } from './gallery';
+import { Button } from './components/ui/button';
 import './index.css';
 
 export default function App() {
@@ -22,6 +24,8 @@ export default function App() {
     setPage('Overview');
     setProject(item);
   }
+  const [gallery, showGallery] = useState(false);
+  if (gallery) return <Gallery close={() => showGallery(false)} />;
   const nav = { page, project, navigate, open };
   return (
     <div className="flex w-full">
@@ -44,7 +48,12 @@ export default function App() {
             <MobileMenu {...nav} />
           )}
           {page === 'Overview' ? (
-            <KitButton open={() => navigate('Brief')} />
+            <div className="flex items-center gap-2">
+              <Button variant="outline" className="h-9" onClick={() => showGallery(true)}>
+                Components
+              </Button>
+              <KitButton open={() => navigate('Brief')} />
+            </div>
           ) : (
             <span className="rounded-full bg-[#e8dfff] px-3 py-1 text-xs font-semibold text-[#53378a]">Design</span>
           )}

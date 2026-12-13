@@ -83,7 +83,15 @@ export function Tooltip({ children }: Part) {
     </Hint.Provider>
   );
 }
-export function Toggle({ 'aria-label': label, children }: { 'aria-label': string; children?: ReactNode }) {
+export function Toggle({
+  'aria-label': label,
+  children,
+  onPressedChange,
+}: {
+  'aria-label': string;
+  onPressedChange?: (value: boolean) => void;
+  children?: ReactNode;
+}) {
   const [pressed, set] = useState(false);
   const hint = useContext(Hint);
   return (
@@ -93,6 +101,7 @@ export function Toggle({ 'aria-label': label, children }: { 'aria-label': string
       className={cn('flex size-9 items-center justify-center rounded-lg', pressed && 'bg-primary text-white')}
       onClick={() => {
         set(!pressed);
+        onPressedChange?.(!pressed);
         hint?.toggle();
       }}
     >

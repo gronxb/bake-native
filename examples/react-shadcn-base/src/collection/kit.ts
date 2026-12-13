@@ -80,3 +80,4 @@ export { Switch } from '../components/ui/switch';
 export { Checkbox } from '../components/ui/checkbox';
 export { Slider } from '../components/ui/slider';
 export { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
+export { Toggle } from '../components/ui/toggle';

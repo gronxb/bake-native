@@ -112,15 +112,18 @@ export function RadioGroupItem({ value, 'aria-label': label }: Option & { 'aria-
     />
   );
 }
-type Checkable = { 'aria-label': string; defaultChecked?: boolean };
-export function Checkbox({ defaultChecked, 'aria-label': label }: Checkable) {
+type Checkable = { 'aria-label': string; defaultChecked?: boolean; onCheckedChange?: (checked: boolean) => void };
+export function Checkbox({ defaultChecked, onCheckedChange, 'aria-label': label }: Checkable) {
   const [checked, check] = useState(!!defaultChecked);
   return (
     <button
       role="checkbox"
       aria-label={label}
       aria-checked={checked}
-      onClick={() => check(!checked)}
+      onClick={() => {
+        check(!checked);
+        onCheckedChange?.(!checked);
+      }}
       className={cn(
         'flex size-5 items-center justify-center rounded border',
         checked ? 'border-primary bg-primary text-white' : 'border-input',
