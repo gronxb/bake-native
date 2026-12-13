@@ -115,11 +115,21 @@ A count of zero means hydration created no extra views.
 
 ## Give the screen a navigation stack [#native-stack]
 
+For a full-screen gallery, let the first route's `Header` control the existing navigation bar. Replace the UIKit example's `viewDidLoad` and add `loadView`.
+
 ```swift
-root.installScreenStack(in: self)
+override func loadView() { view = root }
+
+override func viewDidLoad() {
+  super.viewDidLoad()
+  guard let dir = Bundle.main.url(forResource: "ios", withExtension: nil) else { return }
+  root.installScreenStack(in: self)
+  root.loadBundle(at: dir)
+}
 ```
 
-In the UIKit example, insert this before `root.mount` in `viewDidLoad()`. Push the controller onto a `UINavigationController`.
+Push the controller onto a `UINavigationController`. Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
+
 Follow [native transition templates](/docs/guides/transitions) to zoom from a thumbnail or register custom animations.
 
 ## Connect the screen to the rest of your app

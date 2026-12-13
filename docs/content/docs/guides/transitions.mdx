@@ -48,7 +48,7 @@ npm create bake-app my-app
 Follow [Quick start](/docs/quick-start), choosing **router** and your mobile platforms. Both starters install the native stack and include the router.
 For a blank starter, [add the router](/docs/guides/router#add-the-router).
 
-Already embedding a screen? Install the stack in your [iOS controller](/docs/guides/ios#native-stack) or [Android activity](/docs/guides/android#native-stack) and add the router.
+In an existing app, use a [full-screen iOS controller](/docs/guides/ios#native-stack) or [Android activity](/docs/guides/android#native-stack) and add the router.
 
 </Step>
 <Step>
@@ -107,11 +107,13 @@ Place the header above the grid and give each thumbnail a unique ID.
 
 Each button supplies the accessible name for `<img id={photo.id} src={photo.src} alt="" />`. The detail image uses `id="expanded-photo"`.
 
-A leftward drag and a tap both call `open`.
+A leftward drag and a tap both call `open`. Ignore the click Android can send after a drag ends inside the button.
 
 ```ts
 const dx = p.x - e.clientX;
-if (dx > 48 && dx > Math.abs(e.clientY - p.y)) open(photo.id);
+const dy = Math.abs(e.clientY - p.y);
+if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
+if (dx > 48 && dx > dy) open(photo.id);
 ```
 
 iOS uses a [transparent header](/docs/guides/ui#header-tabbar). Android shows the active screen’s toolbar. Pointer capture keeps the gesture on the original tile when your finger crosses another photo.

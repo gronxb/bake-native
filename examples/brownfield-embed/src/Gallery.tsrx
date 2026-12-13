@@ -31,6 +31,8 @@ export function Gallery() @{
     if (galleryScreen) setScreen({ route: galleryScreen.route, photoId: galleryScreen.photoId });
   }, []);
   const start = useRef(null);
+  // Android can deliver a click after pointerup when a swipe ends inside the tile.
+  const ignoreClickUntil = useRef(0);
   const openPhoto = (item) => pushScreen('photo', {
     template: 'zoom',
     context: { sourceId: item.id, destinationId: 'expanded-photo', postpone: true },
@@ -53,17 +55,23 @@ export function Gallery() @{
       </header>
       <div class="gallery-grid">
         @for (const item of PHOTOS; key item.id) {
-          <button class="gallery-tile" aria-label={item.title} onClick={() => openPhoto(item)}
+          <button class="gallery-tile" aria-label={item.title}
+                  onClick={() => {
+                    if (Date.now() >= ignoreClickUntil.current) openPhoto(item);
+                  }}
                   onPointerDown={(event) => {
+                    ignoreClickUntil.current = 0;
                     event.currentTarget.setPointerCapture(event.pointerId);
-                    start.current = { x: event.clientX, y: event.clientY };
+                    start.current = { x: event.clientX, y: event.clientY, pointer: event.pointerId };
                   }}
                   onPointerUp={(event) => {
                     const point = start.current;
+                    if (!point || point.pointer !== event.pointerId) return;
                     start.current = null;
-                    if (!point) return;
                     const dx = point.x - event.clientX;
-                    if (dx > 48 && dx > Math.abs(point.y - event.clientY)) openPhoto(item);
+                    const dy = Math.abs(point.y - event.clientY);
+                    if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
+                    if (dx > 48 && dx > dy) openPhoto(item);
                   }}
                   onPointerCancel={() => { start.current = null; }}>
             <img class="gallery-thumbnail" id={item.id} src={item.source} alt="" />

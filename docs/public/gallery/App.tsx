@@ -6,6 +6,7 @@ import { photos } from './photos';
 function Library() {
   const router = useRouter<typeof appRouter>();
   const start = useRef({ x: 0, y: 0, pointer: -1 });
+  const ignoreClickUntil = useRef(0);
 
   function open(id: string) {
     router.push('/photo/$id', {
@@ -23,17 +24,24 @@ function Library() {
       <div className="library">
         {photos.map(photo => (
           <button key={photo.id} aria-label={photo.id}
-            onClick={() => open(photo.id)}
+            onClick={() => {
+              if (Date.now() >= ignoreClickUntil.current) open(photo.id);
+            }}
             onPointerDown={e => {
+              ignoreClickUntil.current = 0;
               e.currentTarget.setPointerCapture(e.pointerId);
               start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
             }}
             onPointerUp={e => {
               const p = start.current;
               if (p.pointer !== e.pointerId) return;
+              p.pointer = -1;
               const dx = p.x - e.clientX;
-              if (dx > 48 && dx > Math.abs(e.clientY - p.y)) open(photo.id);
-            }}>
+              const dy = Math.abs(e.clientY - p.y);
+              if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
+              if (dx > 48 && dx > dy) open(photo.id);
+            }}
+            onPointerCancel={() => { start.current.pointer = -1; }}>
             <img id={photo.id} src={photo.src} alt="" />
           </button>
         ))}

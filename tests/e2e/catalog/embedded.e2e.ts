@@ -40,7 +40,7 @@ test(
 
 test(
   'Swiping left on a gallery tile opens that photo and returns to the grid',
-  { tags: scenarioTags('gallery'), platforms: ['ios'] },
+  { tags: scenarioTags('gallery'), platforms: ['ios', 'android'] },
   async ({ device, platform, screen }: Fixtures) => {
     await openScenario({ device, platform }, 'gallery');
     const tile = screen.getByRole('button', 'Across the Water');
@@ -53,7 +53,8 @@ test(
       duration: 200,
     });
     await expect(screen.getByRole('image', 'Across the Water')).toBeVisible();
-    await screen.getByRole('button', 'Back to library').tap();
+    if (platform === 'android') await device.back();
+    else await screen.getByRole('button', 'Back to library').tap();
     await expect(tile).toBeVisible();
   },
 );
