@@ -32,6 +32,7 @@ object BakeNativeScreen {
         root: BakeNativeRootView,
         templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     ) {
+        root.screenStack?.dispose()
         val stack = BakeScreenStack(
             activity, root, root::transitionSource,
             popped = { root.sendEvent("BakeNativeScreen.popped", it) },
@@ -39,6 +40,7 @@ object BakeNativeScreen {
             templates = templates,
             onPageChanged = root::showScreenHeader,
         )
+        root.screenStack = stack
         root.registerModule("BakeNativeScreen", stack::call)
     }
 

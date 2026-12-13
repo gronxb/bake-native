@@ -123,7 +123,7 @@ export async function main() {
 
   let theme = input.theme;
   let name = input.name;
-  let template: BakeTemplate | undefined = input.template === 'tabs' ? 'router' : input.template;
+  let template: BakeTemplate | undefined = input.template;
   let renderer: BakeRenderer | undefined = input.renderer;
   let targets: BakeTarget[] | undefined = input.targets;
 

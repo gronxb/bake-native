@@ -48,11 +48,14 @@ class BakeScreenStackTest {
             stack.call("stack", listOf(id, "activate"))
         }
         for (id in listOf("home", "inbox")) {
-            val slot = FrameLayout(activity).also { container.addView(it) }
+            val slot = BakeView(activity).also { container.addView(it) }
             views["bn-tab-" + id] = slot
             views["bn-root-" + id] = View(activity).also { slot.addView(it) }
             select(id)
-            views[id] = View(activity).also { slot.addView(it) }
+            slot.applyFrame(0, 0, 360, 640)
+            assertEquals(360, manager.primaryNavigationFragment!!.requireView().width)
+            assertEquals(640, manager.primaryNavigationFragment!!.requireView().height)
+            views[id] = BakeView(activity).also { slot.addView(it); it.applyFrame(0, 0, 360, 640) }
             assertEquals(true, stack.call("stack", listOf(id, "push", mapOf("key" to id, "template" to "default"))))
             main.idleFor(500, TimeUnit.MILLISECONDS)
         }

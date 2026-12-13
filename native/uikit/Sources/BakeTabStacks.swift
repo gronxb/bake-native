@@ -31,6 +31,7 @@ final class BakeTabStacks {
     case "activate":
       active = id
       mount()
+      return tabs[id] != nil
     case "deactivate":
       if active == id { active = nil }
     case "reset":

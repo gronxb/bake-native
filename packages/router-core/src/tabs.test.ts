@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
+import { registerWebModule } from '@bake-native/core';
+import { createScreenHost, postponeEnterTransition } from '@bake-native/screens';
 import { createRouter, group, route, setScreenGroup, tab, tabs } from './history.js';
 
 const component = () => null;
@@ -67,4 +69,66 @@ test('reject unknown destinations, duplicate tab ids and empty tabs', () => {
   const router = createRouter([items()]);
   assert.throws(() => router.push('/mail'), /switchTab/);
   assert.equal(router.select()().current.path, '/');
+});
+
+test('chained group options preserve tabs and recovery from notFound initializes the selected tab', () => {
+  const member = group('member', [items()]).default().bake(false);
+  assert.equal(createRouter([member]).select()().activeTab, 'home');
+  const descriptor = items();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, '__bnScreen');
+  try {
+    Object.defineProperty(globalThis, '__bnScreen', { configurable: true, value: '/missing' });
+    const router = createRouter([descriptor], { notFound: component });
+    assert.equal(router.select()().activeTab, null);
+    router.reset('/inbox');
+    assert.equal(router.select()().activeTab, 'inbox');
+    router.switchTab('home');
+    assert.equal(router.select()().current.path, '/');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, '__bnScreen', previous);
+    else Reflect.deleteProperty(globalThis, '__bnScreen');
+  }
+});
+
+test('switching between groups with matching tab names creates new native hosts', () => {
+  const guest = tabs([tab('home', { title: 'Guest', icon: 'home', routes: [route('/login', { component })] })]);
+  const router = createRouter([group('member', [items()]), group('guest', [guest])]);
+  const disconnect = router.connect(() => {});
+  try {
+    const original = router.layout().stacks[0].stackId;
+    router.push('/detail/$id', { params: { id: 'secret' } });
+    assert.equal(router.layout().stacks[0].stackId, original);
+    setScreenGroup('guest');
+    assert.notEqual(router.layout().stacks[0].stackId, original);
+    setScreenGroup('member');
+    assert.notEqual(router.layout().stacks[0].stackId, original);
+  } finally {
+    disconnect();
+  }
+});
+
+test('a delayed image releases the original tab even when a different tab pushed', () => {
+  const stack = vi.fn(() => true);
+  registerWebModule('BakeNativeScreen', { stack });
+  const router = createRouter([items()]);
+  const a = createScreenHost(router.read(), 'home');
+  const stopA = a.connect(() => {});
+  a.activate(true);
+  router.push('/detail/$id', { params: { id: '1' } });
+  a.update(router.read(), router.dismiss);
+  const release = postponeEnterTransition();
+  a.activate(false);
+  router.switchTab('inbox');
+  const b = createScreenHost(router.read(), 'inbox');
+  const stopB = b.connect(() => {});
+  try {
+    b.activate(true);
+    router.push('/mail');
+    b.update(router.read(), router.dismiss);
+    release();
+    assert.deepEqual(stack.mock.calls.at(-1)?.slice(0, 2), ['home', 'startPostponedEnterTransition']);
+  } finally {
+    stopA?.();
+    stopB?.();
+  }
 });

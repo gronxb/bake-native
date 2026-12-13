@@ -1,19 +1,10 @@
+import { scopedDriver } from './tab-driver.js';
 import { host, NativeModuleRegistry } from '@bake-native/core';
 
 // Native view IDs are opaque. Never reuse an ID for a later visit to the same history entry.
 let sequence = 0;
 export function transitionId() {
   return sequence;
-}
-
-function scopedDriver(driver, id) {
-  const send = (action, key = '', template = '', args = {}) => driver.stack(id, action, { key, template, ...args });
-  return {
-    activate: (active) => send(active ? 'activate' : 'deactivate'),
-    push: (key, template, args) => send('push', key, template, args),
-    pop: () => send('pop'),
-    reset: () => send('reset'),
-  };
 }
 
 // The caller owns the desired screens. Native views can lag behind by one transition.
@@ -25,10 +16,22 @@ export function createScreenHost(initial, stackId) {
   let desired = [];
   let driver, publish, dismiss, dismissedKey;
   let pending = null;
+  let ready = !stackId;
+  let retry;
+  function activate(selected) {
+    if (!driver || !stackId) return;
+    if (retry !== undefined) cancelAnimationFrame(retry);
+    retry = undefined;
+    const accepted = driver.activate(selected);
+    ready = selected && accepted !== false;
+    if (selected && !ready) {
+      retry = requestAnimationFrame(() => activate(true));
+    } else if (ready && desired.length) sync();
+  }
   const top = () => pages[pages.length - 1];
 
   function sync() {
-    if (pending) return;
+    if (pending || !ready) return;
     const mismatch = pages.findIndex((page, i) => page.screen?.key !== desired[i]?.key);
     if (mismatch !== -1 && pages.length > 1) {
       pending = 'pop';
@@ -51,9 +54,7 @@ export function createScreenHost(initial, stackId) {
   return {
     containerId,
     initial: pages,
-    activate(active) {
-      driver?.activate?.(active);
-    },
+    activate,
     connect(setPages) {
       publish = setPages;
       const screenDriver = NativeModuleRegistry.get('BakeNativeScreen');
@@ -80,6 +81,7 @@ export function createScreenHost(initial, stackId) {
       return () => {
         entered();
         popped();
+        if (retry !== undefined) cancelAnimationFrame(retry);
         driver.reset();
       };
     },

@@ -51,8 +51,7 @@ export function createRouter(entries, options = {}) {
     );
   }
 
-  function initialize() {
-    const initial = launch();
+  function initialize(initial = launch()) {
     const items = groups.get(activeGroup);
     tabs = items
       ? tabHistory(items, initial, (path) => {
@@ -117,7 +116,9 @@ export function createRouter(entries, options = {}) {
       Object.freeze({ ...entry.defaultSearch, ...search }),
       transition,
     );
-    dispatch({ type, screen });
+    if (!tabs && groups.has(activeGroup) && screens[0].entry.path === NOT_FOUND_SCREEN) {
+      commit(initialize(screen));
+    } else dispatch({ type, screen });
   }
 
   const pop = (count = 1) => dispatch({ type: 'pop', count });

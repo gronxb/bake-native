@@ -1,6 +1,15 @@
 import { group as defineGroup } from '@bake-native/core';
 
-const grouped = new WeakMap();
+// Core's immutable group builders return fresh descriptors. Carry the tab
+// definition across both builders without changing route or frame metadata.
+function withTabs(descriptor, items) {
+  return Object.freeze({
+    ...descriptor,
+    tabItems: items,
+    bake: (flag) => withTabs(descriptor.bake(flag), items),
+    default: (flag) => withTabs(descriptor.default(flag), items),
+  });
+}
 
 export function tab(id, { title, icon, routes, hideTabBarOn = [] }) {
   if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9_-]*$/.test(id)) throw new RangeError('Invalid tab id');
@@ -35,8 +44,7 @@ function unpack(entries) {
 export function group(name, entries, options) {
   const { routes, items } = unpack(entries);
   const descriptor = defineGroup(name, routes, options);
-  if (items) grouped.set(descriptor, items);
-  return descriptor;
+  return items ? withTabs(descriptor, items) : descriptor;
 }
 
 export function tabConfiguration(entries) {
@@ -44,7 +52,7 @@ export function tabConfiguration(entries) {
   const { routes, items } = unpack(entries);
   if (items) groups.set(null, items);
   for (const entry of routes) {
-    const nested = grouped.get(entry);
+    const nested = entry?.tabItems;
     if (nested) groups.set(entry.name, nested);
   }
   return { routes, groups };
@@ -93,7 +101,7 @@ export function tabHistory(items, initial, createRoot) {
         bar,
         active: selected.id,
         hidden: selected.hideTabBarOn.includes(this.screens[this.screens.length - 1].route.path),
-        stacks: Array.from(stacks, ([id, screens]) => ({ id, screens })),
+        stacks: Array.from(stacks, ([id, screens]) => ({ id, stackId: initial.key + '-' + id, screens })),
       };
     },
   };

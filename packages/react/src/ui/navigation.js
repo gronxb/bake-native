@@ -1,7 +1,7 @@
 import { createElement as h, Fragment } from 'react';
 import { headerIcons, tabIcon, tabLabel } from '@bake-native/core/host';
 
-const web = import.meta.env.BAKE_TARGET === 'web';
+const web = import.meta.env?.BAKE_TARGET === 'web';
 
 function headerItems(items, p) {
   return items?.map((it) => {
@@ -183,4 +183,4 @@ function NativeTabBar({ tabs = [], onSelect, selected, labeled = true, hidden = 
     onTabSelect: onSelect && ((e) => onSelect(e.id, { reselect: selected === e.id })),
   });
 }
-export const TabBar = web || import.meta.env.BAKE_TARGET === 'windows' ? CssTabBar : NativeTabBar;
+export const TabBar = web || import.meta.env?.BAKE_TARGET === 'windows' ? CssTabBar : NativeTabBar;

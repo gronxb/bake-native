@@ -75,6 +75,16 @@ for (const renderer of RENDERERS) {
   }
 }
 
+test('the former tabs API creates the router starter', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-alias-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const options = { name: 'sample', renderer: 'react', template: 'tabs', dir } as const;
+  assert.equal(templateValues(options).STARTER, 'react-router');
+  const { files } = createApp({ ...options, targets: ['web'] });
+  assert.ok(files.includes('src/styles.css'));
+  assert.ok(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dependencies['@bake-native/react-router']);
+});
+
 test('the React shadcn starter ships the selected light and dark tokens', () => {
   const name = 'studio';
   const template = 'shadcn';

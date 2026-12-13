@@ -43,8 +43,8 @@ export function RouterProvider({ router }) @{
   <RouterContext value={router}>
     @if (layout) {
       <>
-      @for (const stack of layout.stacks; key stack.id) {
-        <ScreenStack stackId={stack.id} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
+      @for (const stack of layout.stacks; key stack.stackId) {
+        <ScreenStack stackId={stack.stackId} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
       }
       <TabBar tabs={layout.bar} selected={layout.active} hidden={layout.hidden} onSelect={router.switchTab} />
       </>

@@ -100,10 +100,14 @@ internal class BakeScreenStack(
     private fun ownsTop(): Boolean = manager.backStackEntryCount > 0 &&
         manager.getBackStackEntryAt(manager.backStackEntryCount - 1).name == STACK
 
-    fun reset() {
+    fun dispose() {
         pending?.finish()
-        if (manager.isDestroyed || manager.isStateSaved) return
         tabs?.reset()
+    }
+
+    fun reset() {
+        dispose()
+        if (manager.isDestroyed || manager.isStateSaved) return
         manager.fragments.filterIsInstance<BakePageFragment>().forEach { it.removed = null }
         if (ownsTop()) manager.popBackStackImmediate(STACK, FragmentManager.POP_BACK_STACK_INCLUSIVE)
         val first = manager.findFragmentByTag(FIRST) as? BakePageFragment

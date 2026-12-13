@@ -10,8 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { TabBar } from '@bake-native/react/ui';
-import { ScreenStack } from '@bake-native/react/screens';
+import { ScreenStack, TabBar } from '@bake-native/react/screens';
 import { resolveRouteComponent } from '@bake-native/core/host';
 
 export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
@@ -62,10 +61,10 @@ export function RouterProvider({ router }) {
     return createElement(
       RouterContext.Provider,
       { value: router },
-      layout.stacks.map(({ id, screens }) =>
+      layout.stacks.map(({ id, stackId, screens }) =>
         createElement(ScreenStack, {
-          key: id,
-          stackId: id,
+          key: stackId,
+          stackId,
           active: layout.active === id,
           screens,
           renderScreen,

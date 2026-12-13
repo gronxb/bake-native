@@ -6,7 +6,8 @@
   "exports": {
     ".": {
       "types": "./src/index.d.ts",
-      "default": "./src/index.js"
+      "node": "./src/index.js",
+      "default": "./src/styled.js"
     }
   },
   "files": [

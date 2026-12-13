@@ -14,7 +14,14 @@ import { fileURLToPath } from 'node:url';
 import { reporter, type Reporter } from '../../cli/src/terminal.ts';
 import * as ops from '../../cli/src/bake-add.ts';
 import { starterDependencies } from './starter-dependencies.ts';
-import { RENDERERS, TEMPLATES, templateName, type BakeRenderer, type BakeTemplate } from './templates.ts';
+import {
+  RENDERERS,
+  TEMPLATES,
+  canonicalTemplate,
+  templateName,
+  type BakeRenderer,
+  type BakeTemplate,
+} from './templates.ts';
 
 export type BakeTarget = 'web' | 'ios' | 'android' | 'mac' | 'windows';
 export const TARGETS: readonly BakeTarget[] = ['web', 'ios', 'android', 'mac', 'windows'];
@@ -194,7 +201,7 @@ const SHADCN_WEB_ONLY_CONFIG = `  fonts: ['geist'],
     ],
   },`;
 
-export const TEMPLATE_INFO: Record<BakeTemplate, TemplateMetadata> = {
+export const TEMPLATE_INFO: Record<(typeof TEMPLATES)[number], TemplateMetadata> = {
   blank: {
     label: 'blank',
     hint: 'Hello World with a counter, docs and examples',
@@ -294,7 +301,7 @@ export function templateValues(
   const inCheckout = checkout();
   const prebuilt = prebuiltApple(o);
   const renderer: BakeRenderer = o.renderer ?? 'react';
-  const template: BakeTemplate = o.template ?? 'blank';
+  const template = canonicalTemplate(o.template ?? 'blank');
   const starter = templateName(renderer, template);
   const templateInfo = TEMPLATE_INFO[template];
   const meta = readMeta();
@@ -429,7 +436,7 @@ export function createApp(o: CreateOptions) {
   const targets = TARGETS.filter((t) => o.targets.includes(t));
   const screensDir = join(packageRoot, 'dist/screens');
   const mobile = hasMobileHost(targets);
-  const dependencies = starterDependencies(o.renderer, o.template, mobile, checkout() ? repo : undefined);
+  const dependencies = starterDependencies(o.renderer, values.TEMPLATE, mobile, checkout() ? repo : undefined);
   const skipped = TARGETS.filter((t) => !targets.includes(t)).flatMap((t) => HOST_DIRS[t] ?? []);
   const written = new Set<string>();
 
@@ -481,7 +488,7 @@ export function createApp(o: CreateOptions) {
   };
 
   copyTree(baseDir, true);
-  if (o.template === 'router') {
+  if (values.TEMPLATE === 'router') {
     const blank = join(templatesRoot, templateName(o.renderer, 'blank'));
     mkdirSync(join(dest, 'src'), { recursive: true });
     copyFileSync(join(blank, 'src/styles.css'), join(dest, 'src/styles.css'));
@@ -557,7 +564,7 @@ export async function runCreate(o: CreateOptions, ui: Reporter) {
   const { dest } = createApp(o);
   const where = relative(process.cwd(), dest) || '.';
   const targets = TARGETS.filter((t) => o.targets.includes(t));
-  const summary = `${where}  ${o.renderer} ${o.template} app  (targets: ${targets.join(', ')})`;
+  const summary = `${where}  ${o.renderer} ${canonicalTemplate(o.template)} app  (targets: ${targets.join(', ')})`;
   ui.line('success', `${where} · ${targets.join(', ')}`, '✓ ' + summary);
   const modules = await ui.task('Adding starter modules', () => addDefaultModules(dest, o));
   for (const line of modules) ui.line(line.trimStart().startsWith('note') ? 'warn' : 'step', line.trimStart(), line);

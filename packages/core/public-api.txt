@@ -30,8 +30,8 @@ bin bake -> ./dist/bake.js
 ./native-globals (types) -> ./src/native-globals.d.ts
 ./package.json -> ./package.json
 ./renderer -> ./src/renderer.js: mount, reactRenderer
-./screens (types) -> ./src/screen-stack.d.ts: ScreenStack
-./screens (default) -> ./src/screen-stack.js: ScreenStack
+./screens (types) -> ./src/screen-stack.d.ts: ScreenStack, TabBar
+./screens (default) -> ./src/screen-stack.js: ScreenStack, TabBar
 ./signal -> ./src/signal/index.js: List, createRenderer, createRoot, getDefaultRenderer, hydrateRoot, mount, validateHydrationStrategy
 ./tsconfig.native.json -> ./tsconfig.native.json
 ./ui (types) -> ./src/ui/index.d.ts: BottomSheet, BottomSheetProps, Button, ButtonProps, Checkbox, Column, Header, HeaderItem, HeaderProps, Host, HostProps, Picker, PickerItem, PickerItemProps, PickerProps, Row, Slider, SliderProps, Spacer, SpacerProps, StackProps, Switch, TAB_ICONS, Tab, TabBar, TabBarProps, TabIcon, Text, TextInput, TextInputProps, TextProps, TextStyle, ToggleProps
@@ -66,16 +66,17 @@ types -> ./src/index.d.ts: AccessibilityValue, ActivityIndicator, ActivityIndica
 ./spec -> ./src/BakeNativeScreen.native.ts: BakeNativeScreen
 
 @bake-native/router-core
-. (types) -> ./src/index.d.ts: RouteProps, Router, RouterState, createRouter, group, route, setScreenGroup
-. (default) -> ./src/history.js: createRouter, group, route, setScreenGroup
+. (types) -> ./src/index.d.ts: RouteProps, Router, RouterState, createRouter, group, route, setScreenGroup, tab, tabs
+. (default) -> ./src/history.js: createRouter, group, route, setScreenGroup, tab, tabs
 
 @bake-native/react-router
-. (types) -> ./src/index.d.ts: RouteProps, Router, RouterProvider, RouterState, createRouter, group, route, setScreenGroup, useIsFocused, useRouter, useRouterState
-. (default) -> ./src/index.js: RouterProvider, createRouter, group, route, setScreenGroup, useIsFocused, useRouter, useRouterState
+. (types) -> ./src/index.d.ts: RouteProps, Router, RouterProvider, RouterState, createRouter, group, route, setScreenGroup, tab, tabs, useIsFocused, useRouter, useRouterState
+. (node) -> ./src/index.js: RouterProvider, createRouter, group, route, setScreenGroup, tab, tabs, useIsFocused, useRouter, useRouterState
+. (default) -> ./src/styled.js: RouterProvider, createRouter, group, route, setScreenGroup, tab, tabs, useIsFocused, useRouter, useRouterState
 
 @bake-native/octane-router
-. (types) -> ./src/index.d.ts: RouteProps, Router, RouterProvider, RouterState, createRouter, group, route, setScreenGroup, useIsFocused, useRouter, useRouterState
-. (default) -> ./src/index.tsrx: RouterProvider, createRouter, group, route, setScreenGroup, useIsFocused, useRouter, useRouterState
+. (types) -> ./src/index.d.ts: RouteProps, Router, RouterProvider, RouterState, createRouter, group, route, setScreenGroup, tab, tabs, useIsFocused, useRouter, useRouterState
+. (default) -> ./src/index.tsrx: RouterProvider, createRouter, group, route, setScreenGroup, tab, tabs, useIsFocused, useRouter, useRouterState
 
 create-bake-app
 . (types) -> ./dist/index.d.ts: APP_ID_PATTERN, APP_NAME_PATTERN, BakeRenderer, BakeTarget, BakeTemplate, BakeTheme, CreateOptions, DEFAULT_MODULES, HOST_DIRS, RENDERERS, TARGETS, TEMPLATES, TEMPLATE_INFO, THEMES, TemplateMetadata, addDefaultModules, bakeNativePath, checkout, createApp, createCommand, prebuiltApple, templateValues

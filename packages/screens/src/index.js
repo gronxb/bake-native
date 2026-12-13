@@ -1,4 +1,5 @@
 import { hasNative, NativeModuleRegistry } from '@bake-native/core';
+import { activeTabDriver } from './tab-driver.js';
 import { transitionId } from './stack.js';
 
 export { createScreenHost } from './stack.js';
@@ -20,6 +21,8 @@ export function popScreen() {
 
 /** Hold a pending enter and return a release scoped to this visit. */
 export function postponeEnterTransition() {
+  const tab = activeTabDriver();
+  if (tab) return tab.hold();
   const ticket = transitionId();
   NativeModuleRegistry.get('BakeNativeScreen')?.postponeEnterTransition();
   return () => {
@@ -29,5 +32,7 @@ export function postponeEnterTransition() {
 
 /** Ask the host to run the postponed enter transition once the target is laid out. */
 export function startPostponedEnterTransition() {
+  const tab = activeTabDriver();
+  if (tab) return tab.release();
   NativeModuleRegistry.get('BakeNativeScreen')?.startPostponedEnterTransition();
 }

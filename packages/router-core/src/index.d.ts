@@ -29,6 +29,8 @@ type Route<Path extends string = string, Query extends Search = Search> = {
 
 type Group<Name extends string = string, Routes extends Entries = Entries> = {
   readonly __bnKind: 'group';
+  default(flag?: boolean): Group<Name, Routes>;
+  bake(flag: boolean): Group<Name, Routes>;
   readonly name: Name;
   readonly __bnGroup: { readonly routes: Routes };
 };

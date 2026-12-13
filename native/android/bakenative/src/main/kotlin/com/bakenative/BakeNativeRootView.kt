@@ -3270,7 +3270,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
+    internal var screenStack: BakeScreenStack? = null
+
     private fun releaseDocumentChrome() {
+        screenStack?.dispose()
         dismissModalDialog(clearNativeViewport = false)
         dismissSheetDialog(notifyJs = false)
         pendingHostEvents.clear()
