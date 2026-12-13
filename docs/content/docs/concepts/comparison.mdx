@@ -51,8 +51,9 @@ Each column reports a median over five interleaved cold launches per build after
 | Nitro UI | 300.51 ms | 306.44 ms | 10.30 ms |
 | React Native | 491.75 ms | 516.18 ms | 24.08 ms |
 
-**Octane + QRL loaded 6.1 KiB at boot and 7.1 KiB total by the first tap** from a 2230.8 KiB Hermes bytecode bundle.
-A separate headless 20-screen test measures file sizes. Phone traces omit byte counts.
+The separate headless 20-screen test measures Hermes bytecode file sizes.
+**Octane + QRL loaded 6.1 KiB at boot and 7.1 KiB total by the first tap** from a 2230.8 KiB bundle.
+Phone traces omit byte counts.
 
 Bake Native’s Octane and React builds show a prebuilt frame and can queue taps before Hermes starts.
 [Octane + QRL](/docs/concepts/resumability) loads the handler on demand. React resumes after the frame.

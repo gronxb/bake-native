@@ -833,8 +833,9 @@ ${catalog.map(renderLaunchTable).join('\n\n')}
 
 ${
   qrl
-    ? `**Octane + QRL loaded ${fmtKiB(qrl.bootHbcBytes)} at boot and ${fmtKiB(qrl.loadedChunksBytes)} total by the first tap** from a ${fmtKiB(qrl.bootHbcBytes + qrl.lazyChunksBytes)} Hermes bytecode bundle.
-A separate headless 20-screen test measures file sizes. Phone traces omit byte counts.`
+    ? `The separate headless 20-screen test measures Hermes bytecode file sizes.
+**Octane + QRL loaded ${fmtKiB(qrl.bootHbcBytes)} at boot and ${fmtKiB(qrl.loadedChunksBytes)} total by the first tap** from a ${fmtKiB(qrl.bootHbcBytes + qrl.lazyChunksBytes)} bundle.
+Phone traces omit byte counts.`
     : ''
 }
 
