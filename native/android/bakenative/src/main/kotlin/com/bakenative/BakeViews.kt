@@ -582,7 +582,12 @@ internal object BakeTypefaceCache {
     }
 
     @Synchronized
-    fun getForText(text: String, weight: Int, italic: Boolean = false): Typeface {
+    fun getForText(
+        text: String,
+        weight: Int,
+        italic: Boolean = false,
+        fontSynthesis: Int = FONT_SYNTHESIS_ALL,
+    ): Typeface {
         if (bundledFamilyTypefaces.isNotEmpty() && text.isNotEmpty()) {
             val puaCp = firstPrivateUseCodePoint(text)
             if (puaCp >= 0) {
@@ -606,7 +611,7 @@ internal object BakeTypefaceCache {
                 }
             }
         }
-        return get(weight, italic)
+        return get(weight, italic, fontSynthesis)
     }
 
     private fun firstPrivateUseCodePoint(text: String): Int {
@@ -675,14 +680,43 @@ internal object BakeTypefaceCache {
     }
 
     @Synchronized
-    fun get(weight: Int, italic: Boolean = false): Typeface {
+    fun addFallbackFamiliesTo(tb: Typeface.CustomFallbackBuilder) {
+        if (Build.VERSION.SDK_INT < 29) return
+        val primaryName = defaultFamily
+        for ((fam, files) in registeredFiles) {
+            if (fam == primaryName || files.isEmpty()) continue
+            var b: FontFamily.Builder? = null
+            val seenStyles = HashSet<Long>()
+            for (f in files) {
+                val font = runCatching { Font.Builder(f).build() }.getOrNull() ?: continue
+                val st = font.style
+                val styleKey = (st.weight.toLong() shl 8) or st.slant.toLong()
+                if (!seenStyles.add(styleKey)) continue
+                b = if (b == null) FontFamily.Builder(font) else b.addFont(font)
+            }
+            b?.build()?.let { tb.addCustomFallback(it) }
+        }
+    }
+
+    @Synchronized
+    fun get(
+        weight: Int,
+        italic: Boolean = false,
+        fontSynthesis: Int = FONT_SYNTHESIS_ALL,
+    ): Typeface {
         val clamped = weight.coerceIn(100, 900)
-        val key = (clamped shl 1) or (if (italic) 1 else 0)
+        val synthWeight = (fontSynthesis and FONT_SYNTHESIS_WEIGHT) != 0
+        val synthStyle = (fontSynthesis and FONT_SYNTHESIS_STYLE) != 0
+        val key = (clamped shl 3) or (if (italic) 4 else 0) or (fontSynthesis and 3)
         val custom = customBaseTypeface
         if (custom != null) {
             return cache.getOrPut(key) {
-                val effWeight = if (customHasBoldFace) clamped else 400
-                val effItalic = italic && (customHasItalicFace || italic)
+                val effWeight = if (customHasBoldFace || synthWeight) {
+                    if (customHasBoldFace) clamped else 400
+                } else {
+                    400
+                }
+                val effItalic = italic && (customHasItalicFace || synthStyle)
                 if ((effWeight != 400 || effItalic) && Build.VERSION.SDK_INT >= 28) {
                     Typeface.create(custom, effWeight, effItalic)
                 } else {
@@ -691,13 +725,15 @@ internal object BakeTypefaceCache {
             }
         }
         return cache.getOrPut(key) {
+            val effWeight = if (synthWeight) clamped else 400
+            val effItalic = italic && synthStyle
             if (Build.VERSION.SDK_INT >= 28) {
-                Typeface.create(Typeface.DEFAULT, clamped, italic)
+                Typeface.create(Typeface.DEFAULT, effWeight, effItalic)
             } else {
                 val style = when {
-                    clamped >= 600 && italic -> Typeface.BOLD_ITALIC
-                    clamped >= 600 -> Typeface.BOLD
-                    italic -> Typeface.ITALIC
+                    effWeight >= 600 && effItalic -> Typeface.BOLD_ITALIC
+                    effWeight >= 600 -> Typeface.BOLD
+                    effItalic -> Typeface.ITALIC
                     else -> Typeface.NORMAL
                 }
                 Typeface.create(Typeface.DEFAULT, style)
@@ -834,6 +870,89 @@ internal class BakeTextMeasurer(private val density: Float) {
      */
     fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
         lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
+
+    fun measureStyled(
+        fontFamilyCsv: String,
+        text: String,
+        fontSizeDp: Float,
+        weight: Int,
+        italic: Boolean,
+        maxLines: Int,
+        maxWidthDp: Float,
+        fontSynthesis: Int,
+    ): Long {
+        val families = parseCssFamilyList(fontFamilyCsv)
+        val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
+            ?: return 0L
+        val runs = resolved.runs
+        if (runs == null || runs.size <= 1) {
+            val face = resolved.primaryTypeface
+            if (text.length > 256) return measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp)
+            val key = MeasureKey(text, face, fontSizeDp, maxLines, maxWidthDp)
+            measurements.get(key)?.let { return it }
+            val result = measureUncached(text, fontSizeDp, face, maxLines, maxWidthDp)
+            measurements.put(key, result)
+            return result
+        }
+        return measureMixedRunsUncached(text, runs, resolved.primaryTypeface, fontSizeDp, maxLines, maxWidthDp)
+    }
+
+    fun lineMetricsStyled(
+        fontFamilyCsv: String,
+        fontSizeDp: Float,
+        weight: Int,
+        italic: Boolean,
+        fontSynthesis: Int,
+    ): FloatArray? {
+        val families = parseCssFamilyList(fontFamilyCsv)
+        val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, "") ?: return null
+        return lineMetrics(resolved.primaryTypeface, fontSizeDp)
+    }
+
+    private fun measureMixedRunsUncached(
+        text: String,
+        runs: List<BakeFontRun>,
+        primaryFace: Typeface,
+        fontSizeDp: Float,
+        maxLines: Int,
+        maxWidthDp: Float,
+    ): Long {
+        val naturalLineHDp = lineMetrics(primaryFace, fontSizeDp)[2]
+        if (text.isEmpty()) return packFloats(0f, naturalLineHDp)
+        val spanned = BakeFontRegistry.toSpannable(text, runs)
+        paint.textSize = fontSizeDp
+        paint.typeface = primaryFace
+        val desiredDp = Layout.getDesiredWidth(spanned, paint)
+        val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
+        if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
+            val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
+            return packFloats(wDp, naturalLineHDp)
+        }
+        val scale = 8f
+        paint.textSize = fontSizeDp * scale
+        val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
+        val builder = StaticLayout.Builder.obtain(spanned, 0, spanned.length, paint, layoutWidth)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(false)
+        if (maxLines > 0) {
+            builder.setMaxLines(maxLines)
+            builder.setEllipsize(TextUtils.TruncateAt.END)
+        }
+        val sl = builder.build()
+        val wDp = if (sl.lineCount > 1 && hasMaxW) {
+            maxWidthDp
+        } else {
+            var widest = 0f
+            for (i in 0 until sl.lineCount) {
+                val lw = sl.getLineWidth(i)
+                if (lw > widest) widest = lw
+            }
+            val wDpRaw = widest / scale
+            if (hasMaxW) min(wDpRaw, maxWidthDp) else wDpRaw
+        }
+        val hDp = sl.lineCount.coerceAtLeast(1) * naturalLineHDp
+        return packFloats(wDp, hDp)
+    }
 
     private fun lineMetrics(face: Typeface, fontSizeDp: Float): FloatArray {
         paint.textSize = fontSizeDp
@@ -1227,6 +1346,37 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         invalidate()
     }
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
+    internal var effectsOverlay: BakeEffectsOverlay? = null
+
+    internal fun applyEffectsBitmap(
+        outsetLeftPx: Float,
+        outsetTopPx: Float,
+        outsetRightPx: Float,
+        outsetBottomPx: Float,
+        widthPx: Int,
+        heightPx: Int,
+        rgba: ByteBuffer,
+        suppressChildren: Boolean,
+    ) {
+        val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
+        ov.update(
+            outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
+            widthPx, heightPx, rgba, suppressChildren,
+        )
+        if (elevation != 0f) elevation = 0f
+        updateWillNotDraw()
+        invalidate()
+        (parent as? View)?.invalidate()
+    }
+
+    internal fun clearEffectsBitmap() {
+        val ov = effectsOverlay ?: return
+        if (ov.clear()) {
+            updateWillNotDraw()
+            invalidate()
+            (parent as? View)?.invalidate()
+        }
+    }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
@@ -1435,25 +1585,37 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
             super.draw(canvas)
             return
         }
-        val save = if (box.overflowClip || childCount == 0) {
+        val ov = effectsOverlay?.takeIf { it.isActive }
+        val save = if (ov != null && (box.overflowClip || childCount == 0 || ov.suppressChildren)) {
+            canvas.saveLayerAlpha(
+                -ov.outsetLeftPx,
+                -ov.outsetTopPx,
+                width.toFloat() + ov.outsetRightPx,
+                height.toFloat() + ov.outsetBottomPx,
+                groupAlpha,
+            )
+        } else if (box.overflowClip || childCount == 0) {
             canvas.saveLayerAlpha(null, groupAlpha)
         } else {
             // On a recording canvas getClipBounds() only covers this view's display list.
             val p = parent as? View
             val x0 = (p?.scrollX ?: 0) - x
             val y0 = (p?.scrollY ?: 0) - y
-            canvas.saveLayerAlpha(
-                min(0f, x0), min(0f, y0),
-                max(width.toFloat(), x0 + (p?.width ?: 0)),
-                max(height.toFloat(), y0 + (p?.height ?: 0)), groupAlpha,
-            )
+            val left = min(if (ov != null) -ov.outsetLeftPx else 0f, x0)
+            val top = min(if (ov != null) -ov.outsetTopPx else 0f, y0)
+            val right = max(width.toFloat() + (ov?.outsetRightPx ?: 0f), x0 + (p?.width ?: 0))
+            val bottom = max(height.toFloat() + (ov?.outsetBottomPx ?: 0f), y0 + (p?.height ?: 0))
+            canvas.saveLayerAlpha(left, top, right, bottom, groupAlpha)
         }
         super.draw(canvas)
         canvas.restoreToCount(save)
     }
 
     private fun updateWillNotDraw() {
-        val needsDraw = groupAlpha != 255 || box.hasDrawableContent || bgImgDrawer?.hasBitmap == true
+        val needsDraw = groupAlpha != 255 ||
+            box.hasDrawableContent ||
+            bgImgDrawer?.hasBitmap == true ||
+            effectsOverlay?.isActive == true
         if (willNotDraw() == needsDraw) {
             setWillNotDraw(!needsDraw)
         }
@@ -1476,6 +1638,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        if (effectsOverlay?.suppressChildren == true) return
         if (box.overflowClip && width > 0 && height > 0) {
             val save = canvas.save()
             val sx = scrollX.toFloat()
@@ -1492,6 +1655,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        val ov = effectsOverlay
+        if (ov != null && ov.isActive) {
+            ov.draw(canvas)
+            return
+        }
         box.drawShadow(canvas, w, h)
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
@@ -1524,6 +1692,90 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         invalidate()
     }
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
+    internal var effectsOverlay: BakeEffectsOverlay? = null
+    private var fontFamilies: List<String> = emptyList()
+    private var fontFamilyCsv: String = ""
+    private var fontSynthesis: Int = FONT_SYNTHESIS_ALL
+    private var textShadows: List<BakeTextShadow> = emptyList()
+    private var textShadowSpec: String = ""
+    private var resolvedFamilyName: String? = null
+    private var resolvedRuns: List<BakeFontRun>? = null
+    private var shadowPaint: TextPaint? = null
+    private var runPaint: TextPaint? = null
+
+    internal fun applyEffectsBitmap(
+        outsetLeftPx: Float,
+        outsetTopPx: Float,
+        outsetRightPx: Float,
+        outsetBottomPx: Float,
+        widthPx: Int,
+        heightPx: Int,
+        rgba: ByteBuffer,
+    ) {
+        val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
+        ov.update(
+            outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
+            widthPx, heightPx, rgba, suppressChildren = false,
+        )
+        if (elevation != 0f) elevation = 0f
+        invalidate()
+        (parent as? View)?.invalidate()
+    }
+
+    internal fun clearEffectsBitmap() {
+        val ov = effectsOverlay ?: return
+        if (ov.clear()) {
+            invalidate()
+            (parent as? View)?.invalidate()
+        }
+    }
+
+    internal fun applyTextExtras(
+        fontFamilyCsv: String,
+        fontSynthesis: Int,
+        textShadowSpec: String,
+    ) {
+        val famChanged = this.fontFamilyCsv != fontFamilyCsv
+        val synthChanged = this.fontSynthesis != fontSynthesis
+        val shadowChanged = this.textShadowSpec != textShadowSpec
+        if (!famChanged && !synthChanged && !shadowChanged) return
+        if (famChanged) {
+            this.fontFamilyCsv = fontFamilyCsv
+            this.fontFamilies = parseCssFamilyList(fontFamilyCsv)
+        }
+        if (synthChanged) {
+            this.fontSynthesis = fontSynthesis
+        }
+        if (shadowChanged) {
+            this.textShadowSpec = textShadowSpec
+            this.textShadows = parseBakeTextShadows(textShadowSpec, density)
+        }
+        if (famChanged || synthChanged) {
+            refreshResolvedFont()
+            layoutDirty = true
+            directMeasuredWidthPx = -1
+        }
+        invalidate()
+        if (shadowChanged) (parent as? View)?.invalidate()
+    }
+
+    private fun refreshResolvedFont() {
+        val w = if (lastWeight > 0) lastWeight else 400
+        val resolved = if (fontFamilies.isNotEmpty()) {
+            BakeFontRegistry.resolve(fontFamilies, w, lastItalic, fontSynthesis, textValue)
+        } else {
+            null
+        }
+        if (resolved != null) {
+            resolvedFamilyName = resolved.family
+            resolvedRuns = resolved.runs
+            paint.typeface = resolved.primaryTypeface
+        } else {
+            resolvedFamilyName = null
+            resolvedRuns = null
+            paint.typeface = BakeTypefaceCache.getForText(textValue, w, lastItalic, fontSynthesis)
+        }
+    }
     internal var bundleAssetPrefix: String? = null
     internal var bundleDir: File? = null
 
@@ -1746,7 +1998,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             paint.letterSpacing = if (fontSizePx > 0f) letterSpacingPx / fontSizePx else 0f
         }
         if (typefaceNeedsUpdate) {
-            paint.typeface = BakeTypefaceCache.getForText(str, weight, italic)
+            refreshResolvedFont()
         }
         if (layoutPropsChanged) {
             this.maxLines = maxLines
@@ -1778,7 +2030,13 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             2 -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_NORMAL
         }
-        val desiredW = ceil(Layout.getDesiredWidth(textValue, paint).toDouble()).toInt()
+        val runs = resolvedRuns
+        val desiredSource: CharSequence = if (runs != null && runs.size > 1) {
+            BakeFontRegistry.toSpannable(textValue, runs)
+        } else {
+            textValue
+        }
+        val desiredW = ceil(Layout.getDesiredWidth(desiredSource, paint).toDouble()).toInt()
         val tolPx = (3f * resources.displayMetrics.density).roundToInt().coerceAtLeast(2)
         val contentH = (height - insetTopPx - insetBottomPx).coerceAtLeast(0f)
         val fmSingle = paint.fontMetrics
@@ -1813,11 +2071,16 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             return b.build()
         }
         val clampLines = if (maxLines > 0) maxLines else if (textOverflow == 1) 1 else 0
-        val layoutText = withExplicitHyphenBreaks(textValue)
+        val layoutText = if (runs != null && runs.size > 1) textValue else withExplicitHyphenBreaks(textValue)
+        val layoutSource: CharSequence = if (runs != null && runs.size > 1) {
+            BakeFontRegistry.toSpannable(layoutText, runs)
+        } else {
+            layoutText
+        }
         val sl = if (clampLines > 0 && textOverflow == 1) {
             // Wrap at word boundaries first, then clamp to `clampLines` with a trailing `…`,
             // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
-            val unclamped = buildLayout(layoutText, 0, false)
+            val unclamped = buildLayout(layoutSource, 0, false)
             if (unclamped.lineCount <= clampLines) {
                 unclamped
             } else {
@@ -1832,7 +2095,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                 buildLayout(prefix + last + "…", clampLines, false)
             }
         } else {
-            buildLayout(layoutText, clampLines, false)
+            buildLayout(layoutSource, clampLines, false)
         }
         staticLayout = sl
         layoutWidthPx = availW
@@ -1848,7 +2111,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         return ensureLayout(contentW).lineCount
     }
 
-    internal fun dumpFontFamily(): String = BakeTypefaceCache.currentDefaultFamily()
+    internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
 
     private fun lineOrigin(width: Int, advance: Float): Float {
         // Before Android 15, drawText put half the tracking before the first glyph.
@@ -1861,19 +2124,61 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         }
     }
 
+    private fun drawTextWithShadows(
+        canvas: Canvas,
+        drawAt: (Canvas, TextPaint, Float, Float) -> Unit,
+    ) {
+        if (textShadows.isNotEmpty()) {
+            val sp = shadowPaint ?: TextPaint(paint).also { shadowPaint = it }
+            drawBakeTextShadows(canvas, textShadows, paint, sp, drawAt)
+        }
+        drawAt(canvas, paint, 0f, 0f)
+    }
+
+    private fun drawMixedRunsSegment(
+        canvas: Canvas,
+        src: CharSequence,
+        start: Int,
+        end: Int,
+        x: Float,
+        baselineY: Float,
+        basePaint: TextPaint,
+        runs: List<BakeFontRun>,
+    ) {
+        val rp = runPaint ?: TextPaint(basePaint).also { runPaint = it }
+        rp.set(basePaint)
+        var curX = x
+        for (run in runs) {
+            val rs = max(start, run.start)
+            val re = min(end, run.end)
+            if (re <= rs) continue
+            rp.typeface = run.typeface
+            canvas.drawText(src, rs, re, curX, baselineY, rp)
+            curX += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+        }
+    }
+
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        box.drawShadow(canvas, w, h)
-        box.drawBackground(canvas, w, h)
-        bgImgDrawer?.draw(canvas, box, w, h, density)
+        val ov = effectsOverlay
+        val hasEffects = ov != null && ov.isActive
+        if (hasEffects) {
+            ov!!.draw(canvas)
+        } else {
+            box.drawShadow(canvas, w, h)
+            box.drawBackground(canvas, w, h)
+            bgImgDrawer?.draw(canvas, box, w, h, density)
+        }
         if (textValue.isNotEmpty()) {
             val contentW = max(1, (w - insetLeftPx - insetRightPx).roundToInt())
             val contentH = (h - insetTopPx - insetBottomPx).coerceAtLeast(0f)
+            val runs = resolvedRuns
+            val hasMixedRuns = runs != null && runs.size > 1
             if (directMeasuredWidthPx != contentW) {
                 directMeasuredWidthPx = contentW
-                if (textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0) {
+                if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0) {
                     // measureText rounds up to a whole pixel, shifting aligned text.
                     val end = textValue.length
                     val tw = paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
@@ -1897,12 +2202,16 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                 if (box.overflowClip) {
                     val save = canvas.save()
                     canvas.clipRect(insetLeftPx, insetTopPx, w - insetRightPx, h - insetBottomPx)
-                    canvas.drawText(textValue, drawX, baselineY, paint)
+                    drawTextWithShadows(canvas) { c, p, ox, oy ->
+                        c.drawText(textValue, drawX + ox, baselineY + oy, p)
+                    }
                     canvas.restoreToCount(save)
                 } else {
-                    canvas.drawText(textValue, drawX, baselineY, paint)
+                    drawTextWithShadows(canvas) { c, p, ox, oy ->
+                        c.drawText(textValue, drawX + ox, baselineY + oy, p)
+                    }
                 }
-                box.drawBorder(canvas, w, h)
+                if (!hasEffects) box.drawBorder(canvas, w, h)
                 return
             }
             val sl = ensureLayout(contentW)
@@ -1943,11 +2252,19 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                         }
                     }
                     val lineX = lineOrigin(contentW, advance)
-                    if (src.indexOf('\u200B', start).let { it in start until end }) {
+                    if (hasMixedRuns && runs != null) {
+                        drawTextWithShadows(canvas) { c, p, ox, oy ->
+                            drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
+                        }
+                    } else if (src.indexOf('\u200B', start).let { it in start until end }) {
                         val cleaned = src.substring(start, end).replace("\u200B", "")
-                        canvas.drawText(cleaned, lineX, baselineY, paint)
+                        drawTextWithShadows(canvas) { c, p, ox, oy ->
+                            c.drawText(cleaned, lineX + ox, baselineY + oy, p)
+                        }
                     } else {
-                        canvas.drawText(src, start, end, lineX, baselineY, paint)
+                        drawTextWithShadows(canvas) { c, p, ox, oy ->
+                            c.drawText(src, start, end, lineX + ox, baselineY + oy, p)
+                        }
                     }
                 }
             } else {
@@ -1971,7 +2288,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             }
             canvas.restoreToCount(save)
         }
-        box.drawBorder(canvas, w, h)
+        if (!hasEffects) box.drawBorder(canvas, w, h)
     }
 }
 

@@ -27,7 +27,14 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 44, 2026-12-13)
+### 현재 핸드오프 (Iteration 45, 2026-12-14)
+
+Wave 45A(`2b4b03946`, PR #16) Android 실기기 검증에서 **`app-engine-light-phone` PASS**(`svg > g` 오차 `36,761 px → 9 px`, 전체 `0.0013%` / `17 px`, 구조 25/25, 텍스트 18/18, 플리커 `0 px`) 및 **`app-layout-light-phone` PASS**(포지션 레이어 `0 px`, 전체 `0.0019%` / `25 px`, 구조 61/61, 텍스트 31/31, 플리커 `0 px`, `app-starter+mutated` 2/2 caught)를 확정했고, 로컬 iOS 시뮬레이터 타겟 실행에서도 **`codex-relay-editor` 4/4 PASS** 및 **`css-c1` 4/4 PASS**를 확인했다. 이어 Wave 45B에서 Android 대형 잔여 항목(`css-c1-paint` / `css-c1-paint-android` / `font-face-ttf`)을 공용 엔진으로 일괄 구현했다:
+1. **공용 순수 Rust CSS 페인트 효과·그라데이션 래스터라이저 (`bake-core/src/paint_effects.rs`, `bake-host-gpui/src/effects.rs`, `bake-host-android/src/css_extras.rs`, `BakeEffectsOverlay.kt`)**: GPUI의 `bake_svg::BoxCanvas` 기반 외곽/다중/내부 `box-shadow`, `outline`(solid/dashed/dotted/rounded/offset), `radial-gradient`/`conic-gradient`, CSS `filter`(`blur`/`brightness`/`contrast`/`grayscale`/`opacity`/`saturate`/`drop-shadow`) 래스터화를 `bake-core::paint_effects`로 승격해 GPUI와 Android가 단일 구현을 공유하도록 통합했다. Android는 커밋 후 캐시 기반 오프스크린 프리멀티플라이드 RGBA8 비트맵(`BakeEffectsOverlay`)과 Skia `BlurMaskFilter` `text-shadow`를 적용하며, `kotlin-public-api.txt`와 `native-public-api.txt` 변경은 0건이다.
+2. **Android CSS Fonts 4 `@font-face` 레지스트리 및 `styled_measure` 연동 (`BakeFontRegistry.kt`, `BakeNativeRootView.kt`, `BakeViewHost.kt`, `BakeViews.kt`, `bake-host-android/src/css_extras.rs`)**: `manifest.json` `fonts[]`의 `weight` 범위·`style`·`unicode-range`를 파싱하고, 정적 굵기 매칭(500→400, 600→700), 가변 `wght` 축(`Font.Builder.setFontVariationSettings`), 혼합 `unicode-range` 멀티런 렌더링, 폴백 스택(`"Not Declared", "Bake Face"`), `font-synthesis: none` 억제 및 `Doc::styled_measure` / `Doc::styled_font_metrics`를 연결했다(`BakeFontRegistryTest` 단위 테스트 추가).
+3. **다음 단계**: Wave 45B PR 머지 후 Android 실기기에서 `css-c1-paint`, `css-c1-paint-android`, `font-face-ttf`, `app-rtl`, `app-rtl-root`를 검증하고, iOS 시뮬레이터 잔여 이슈(`app-rtl-root` 초기 `UIScrollView` `contentOffset.x` 클램프, `app-engine` 좁은 버튼 2줄 줄바꿈, `css-c1-paint`)를 Wave 46으로 이어서 수정한다.
+
+### 이전 핸드오프 (Iteration 44, 2026-12-13)
 
 Wave 44 RTL `@font-face` 글리프 커버리지·CoreText RTL Bidi·멀티런 RTL IFC 구현으로 **`app-rtl` 6/6 + `app-rtl-root` 태블릿·데스크톱 4/4 (+10셀)이 신규 `✓ same`**으로 전환되며 macOS 누적 통과율이 **363 / 385 (94.3%)**에 도달했다(잔여 22셀):
 1. **CSS Fonts 4 `cmap` 글리프 커버리지 + 보조 `@font-face` 폴백 + CoreText RTL Bidi (`bake-host-gpui/src/{fonts,host,scene,element}.rs`)**: `should_use_custom_faces`가 기본 폰트(`Bake Parity Sans`) 뒤의 보조 `@font-face`(`Bake Parity Hebrew`, `Bake Parity Arabic`)를 비-ASCII/RTL 텍스트에서 활성화하고, `CTFontGetGlyphsForCharacters`로 실제 폰트 글리프 존재 여부를 캐시 검사하며, `kCTParagraphStyleSpecifierBaseWritingDirection = kCTWritingDirectionRightToLeft`로 CoreText UAX #9 RTL Bidi를 적용했다. 아울러 커스텀 폰트 우측/중앙 정렬 폭 계산에 `letter-spacing`을 반영해 `h2.demo-title`(`-0.02em`)의 5px 오차를 제거했다.

@@ -23,6 +23,7 @@ pub mod motion;
 pub mod node;
 mod node_release;
 pub mod overlay;
+pub mod paint_effects;
 pub mod screen;
 pub mod sticky;
 pub mod style;

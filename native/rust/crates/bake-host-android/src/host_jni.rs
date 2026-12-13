@@ -35,7 +35,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jdouble, jfloat, jint, jlong, jlon
 use bake_jsi::{BakeJsiValueRaw, BakeRuntime, JsiEnvC, JsiValue};
 
 #[allow(dead_code)]
-struct HostMethodIds {
+pub(crate) struct HostMethodIds {
     create_view: JMethodID,
     create_custom_view: JMethodID,
     insert_child: JMethodID,
@@ -53,6 +53,11 @@ struct HostMethodIds {
     set_text: JMethodID,
     set_image: JMethodID,
     present_canvas: JMethodID,
+    pub(crate) apply_effects_bitmap: JMethodID,
+    pub(crate) clear_effects_bitmap: JMethodID,
+    pub(crate) apply_text_extras: JMethodID,
+    pub(crate) measure_styled_text: JMethodID,
+    pub(crate) styled_font_metrics: JMethodID,
     set_custom_floats: JMethodID,
     set_custom_payload: JMethodID,
     set_control: JMethodID,
@@ -82,7 +87,7 @@ struct HostMethodIds {
 unsafe impl Send for HostMethodIds {}
 unsafe impl Sync for HostMethodIds {}
 
-static METHODS: OnceLock<HostMethodIds> = OnceLock::new();
+pub(crate) static METHODS: OnceLock<HostMethodIds> = OnceLock::new();
 
 fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
     METHODS.get_or_init(|| {
@@ -143,6 +148,37 @@ fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
             present_canvas: env
                 .get_method_id(&cls, "presentCanvas", "(Landroid/view/View;IILjava/nio/ByteBuffer;)V")
                 .expect("presentCanvas"),
+            apply_effects_bitmap: env
+                .get_method_id(
+                    &cls,
+                    "applyEffectsBitmap",
+                    "(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;Z)V",
+                )
+                .expect("applyEffectsBitmap"),
+            clear_effects_bitmap: env
+                .get_method_id(&cls, "clearEffectsBitmap", "(Landroid/view/View;)V")
+                .expect("clearEffectsBitmap"),
+            apply_text_extras: env
+                .get_method_id(
+                    &cls,
+                    "applyTextExtras",
+                    "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;)V",
+                )
+                .expect("applyTextExtras"),
+            measure_styled_text: env
+                .get_method_id(
+                    &cls,
+                    "measureStyledText",
+                    "(Ljava/lang/String;Ljava/lang/String;FIZIFI)J",
+                )
+                .expect("measureStyledText"),
+            styled_font_metrics: env
+                .get_method_id(
+                    &cls,
+                    "styledFontMetrics",
+                    "(Ljava/lang/String;FIZI)[F",
+                )
+                .expect("styledFontMetrics"),
             set_custom_floats: env
                 .get_method_id(&cls, "setCustomFloats", "(Landroid/view/View;I[FI)V")
                 .expect("setCustomFloats"),
@@ -238,14 +274,14 @@ struct AndroidViewHandle {
 }
 
 #[allow(dead_code)]
-struct AndroidDirectInstance {
+pub(crate) struct AndroidDirectInstance {
     /// Drop order: `runtime` drops first (JS finalizers push into `doc.release_queue`),
     /// then `doc` drops while `root_view_ref`, `host_ref`, and `vm` are still alive.
     #[cfg(feature = "hermes")]
     runtime: Option<BakeRuntime>,
-    doc: Box<Doc>,
+    pub(crate) doc: Box<Doc>,
     root_view_ref: GlobalRef,
-    host_ref: GlobalRef,
+    pub(crate) host_ref: GlobalRef,
     vm: JavaVM,
     start_time: Instant,
     _platform_cstr: CString,
@@ -264,10 +300,12 @@ struct AndroidDirectInstance {
     scratch_tx_ids: RefCell<Option<(GlobalRef, usize)>>,
     scratch_tx_xy: RefCell<Option<(GlobalRef, usize)>>,
     scratch_floats: RefCell<Option<(GlobalRef, usize)>>,
+    pub(crate) effects_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedEffectsKey>>,
+    pub(crate) text_extras_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedTextExtras>>,
 }
 
 impl AndroidDirectInstance {
-    fn env(&self) -> Option<JNIEnv<'_>> {
+    pub(crate) fn env(&self) -> Option<JNIEnv<'_>> {
         self.vm.attach_current_thread_as_daemon().ok()
     }
 
@@ -411,10 +449,13 @@ unsafe extern "C" fn cb_create_custom_view(
 
 unsafe extern "C" fn cb_release_view(ctx: *mut c_void, view: *mut c_void) {
     if !view.is_null() {
+        let view_key = view as usize;
         let handle = Box::from_raw(view as *mut AndroidViewHandle);
-        if handle.id >= 0 && !ctx.is_null() {
+        if !ctx.is_null() {
             let inst = &*(ctx as *const AndroidDirectInstance);
-            if !inst.host_ref.as_obj().is_null() {
+            inst.effects_cache.borrow_mut().remove(&view_key);
+            inst.text_extras_cache.borrow_mut().remove(&view_key);
+            if handle.id >= 0 && !inst.host_ref.as_obj().is_null() {
                 if let Some(mut env) = inst.env() {
                     inst.flush_pending_translations(&mut env);
                     let m = METHODS.get().unwrap();
@@ -431,7 +472,7 @@ unsafe extern "C" fn cb_release_view(ctx: *mut c_void, view: *mut c_void) {
     }
 }
 
-unsafe fn view_obj(view: *mut c_void) -> jobject {
+pub(crate) unsafe fn view_obj(view: *mut c_void) -> jobject {
     if view.is_null() {
         std::ptr::null_mut()
     } else {
@@ -1397,6 +1438,7 @@ unsafe extern "C" fn jsi_load_chunk(
 unsafe extern "C" fn jsi_on_commit(ctx: *mut c_void, stats: CommitStats) {
     let inst = &mut *(ctx as *mut AndroidDirectInstance);
     inst.last_commit = stats;
+    crate::css_extras::sync_android_css_extras(inst);
     if let Some(mut env) = inst.env() {
         if let Some(m) = METHODS.get() {
             let _ = env.call_method_unchecked(
@@ -1859,9 +1901,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         scratch_tx_ids: RefCell::new(None),
         scratch_tx_xy: RefCell::new(None),
         scratch_floats: RefCell::new(None),
+        effects_cache: RefCell::new(std::collections::HashMap::new()),
+        text_extras_cache: RefCell::new(std::collections::HashMap::new()),
     });
     let inst_ptr: *mut AndroidDirectInstance = &mut *inst;
     inst.doc.present_canvas = Some(cb_present_canvas);
+    inst.doc.styled_measure = Some(crate::css_extras::cb_styled_measure_text);
+    inst.doc.styled_font_metrics = Some(crate::css_extras::cb_styled_font_metrics);
     inst.doc.host = HostCallbacks {
         ctx: inst_ptr as *mut c_void,
         create_view: Some(cb_create_view),
@@ -1957,6 +2003,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     }
     let stats = inst.doc.commit(w_dp, h_dp);
     inst.last_commit = stats;
+    crate::css_extras::sync_android_css_extras(inst);
     let vals: [jlong; 3] = [
         stats.nodes_visited as jlong,
         stats.host_calls as jlong,
@@ -2325,6 +2372,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
         let w = inst.doc.viewport_w;
         let h = inst.doc.viewport_h;
         inst.doc.commit(w, h);
+        crate::css_extras::sync_android_css_extras(inst);
         (completions, inst.doc.host.on_motion_end, inst.doc.host.ctx)
     };
     if let Some(cb) = on_end {
@@ -2512,7 +2560,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReset
     })) as *mut c_void;
     let mut fresh = Doc::new(inst.doc.host, root_box);
     fresh.present_canvas = Some(cb_present_canvas);
+    fresh.styled_measure = Some(crate::css_extras::cb_styled_measure_text);
+    fresh.styled_font_metrics = Some(crate::css_extras::cb_styled_font_metrics);
     drop(std::mem::replace(&mut inst.doc, fresh));
+    inst.effects_cache.borrow_mut().clear();
+    inst.text_extras_cache.borrow_mut().clear();
     inst.start_time = Instant::now();
     inst.last_commit = CommitStats::default();
     inst.pre_eval_scripts.clear();

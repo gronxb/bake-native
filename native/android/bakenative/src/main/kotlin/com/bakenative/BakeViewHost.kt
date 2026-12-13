@@ -815,6 +815,49 @@ class BakeViewHost(
         if (previous === bitmap) target.invalidate() else target.setImageBitmap(bitmap)
     }
 
+    private fun applyEffectsBitmap(
+        view: View,
+        outsetLeftPx: Float,
+        outsetTopPx: Float,
+        outsetRightPx: Float,
+        outsetBottomPx: Float,
+        widthPx: Int,
+        heightPx: Int,
+        rgba: java.nio.ByteBuffer,
+        suppressChildren: Boolean,
+    ) {
+        when (view) {
+            is BakeView -> view.applyEffectsBitmap(
+                outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
+                widthPx, heightPx, rgba, suppressChildren,
+            )
+            is BakeText -> view.applyEffectsBitmap(
+                outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
+                widthPx, heightPx, rgba,
+            )
+        }
+    }
+
+    private fun clearEffectsBitmap(view: View) {
+        when (view) {
+            is BakeView -> view.clearEffectsBitmap()
+            is BakeText -> view.clearEffectsBitmap()
+        }
+    }
+
+    private fun applyTextExtras(
+        view: View,
+        fontFamilyCsv: String,
+        fontSynthesis: Int,
+        textShadowSpec: String,
+    ) {
+        ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.applyTextExtras(
+            fontFamilyCsv = fontFamilyCsv,
+            fontSynthesis = fontSynthesis,
+            textShadowSpec = textShadowSpec,
+        )
+    }
+
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
         when (view) {
             is BakeSvgView -> view.applySvgWithColor(payload, customTypeId, customTypeId != 0)
@@ -1566,6 +1609,27 @@ class BakeViewHost(
 
     /** The core's `font_metrics`: [ascent, descent, line-height: normal] of the font [measureText] uses. */
     fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics("", fontSizeDp, weight)
+
+    private fun measureStyledText(
+        fontFamilyCsv: String,
+        text: String,
+        fontSizeDp: Float,
+        weight: Int,
+        italic: Boolean,
+        maxLines: Int,
+        maxWidthDp: Float,
+        fontSynthesis: Int,
+    ): Long = measurer.measureStyled(
+        fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis,
+    )
+
+    private fun styledFontMetrics(
+        fontFamilyCsv: String,
+        fontSizeDp: Float,
+        weight: Int,
+        italic: Boolean,
+        fontSynthesis: Int,
+    ): FloatArray? = measurer.lineMetricsStyled(fontFamilyCsv, fontSizeDp, weight, italic, fontSynthesis)
 
     fun onCommit() {
         onNativeCommit()

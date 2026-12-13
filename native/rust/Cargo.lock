@@ -485,6 +485,7 @@ name = "bake-host-android"
 version = "0.1.0"
 dependencies = [
  "bake-core",
+ "bake-css",
  "bake-jsi",
  "bake-svg",
  "jni",

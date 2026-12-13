@@ -1627,8 +1627,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             }
             null
         }.getOrNull()
-        if (manifestText.isNullOrBlank()) return
+        if (manifestText.isNullOrBlank()) {
+            BakeFontRegistry.replaceManifestFontFaces(emptyList())
+            return
+        }
 
+        val parsedRules = ArrayList<BakeFontFaceRule>()
         runCatching {
             val manifest = JSONObject(manifestText)
             val fonts = manifest.optJSONArray("fonts") ?: return@runCatching
@@ -1637,6 +1641,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             for (i in 0 until fonts.length()) {
                 val entry = fonts.optJSONObject(i) ?: continue
                 val family = entry.optString("family").trim().ifEmpty { "bundled-font-$i" }
+                val weightRaw = entry.optString("weight").trim()
+                val styleRaw = entry.optString("style").trim()
+                val cssDecl = entry.optString("css").trim()
+                val (wMin, wMax) = parseCssWeightRange(weightRaw)
+                val isItalic = styleRaw.equals("italic", ignoreCase = true) ||
+                    styleRaw.startsWith("oblique", ignoreCase = true)
+                val unicodeRanges = parseCssUnicodeRanges(cssDecl)
+                val isVariable = wMin < wMax
                 val sources = entry.optJSONArray("sources") ?: continue
                 for (j in 0 until sources.length()) {
                     val src = sources.optJSONObject(j) ?: continue
@@ -1648,13 +1660,43 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                         val file = File(dir, rawUrl)
                         if (file.isFile) {
                             BakeTypefaceCache.registerFont(family, file)
+                            parsedRules.add(
+                                BakeFontFaceRule(
+                                    family = family,
+                                    familyLower = family.lowercase(java.util.Locale.US),
+                                    weightMin = wMin,
+                                    weightMax = wMax,
+                                    italic = isItalic,
+                                    unicodeRanges = unicodeRanges,
+                                    file = file,
+                                    assetPath = null,
+                                    assets = null,
+                                    isVariable = isVariable,
+                                ),
+                            )
                         }
                     } else if (!prefix.isNullOrEmpty()) {
-                        BakeTypefaceCache.registerAssetFont(family, context.assets, "$prefix/$rawUrl")
+                        val assetPath = "$prefix/$rawUrl"
+                        BakeTypefaceCache.registerAssetFont(family, context.assets, assetPath)
+                        parsedRules.add(
+                            BakeFontFaceRule(
+                                family = family,
+                                familyLower = family.lowercase(java.util.Locale.US),
+                                weightMin = wMin,
+                                weightMax = wMax,
+                                italic = isItalic,
+                                unicodeRanges = unicodeRanges,
+                                file = null,
+                                assetPath = assetPath,
+                                assets = context.assets,
+                                isVariable = isVariable,
+                            ),
+                        )
                     }
                 }
             }
         }
+        BakeFontRegistry.replaceManifestFontFaces(parsedRules)
     }
 
     private fun queuePreEvalBootstrap(handle: Long) {
