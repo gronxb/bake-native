@@ -25,9 +25,18 @@ import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkAndroidSerial, createAdb } from './adb.ts';
+import { cloudCommand } from './cloud-command.ts';
 import { simctlScreenshot } from './simctl.ts';
 
-const execFileAsync = promisify(execFile);
+const exec = promisify(execFile);
+function execFileAsync(
+  binary: string,
+  args: string[],
+  options: { env: NodeJS.ProcessEnv; timeout: number; maxBuffer?: number },
+) {
+  const command = cloudCommand(binary, args);
+  return exec(command.file, command.args, options);
+}
 
 export const PC_ANDROID_DEFAULTS = Object.freeze({
   baseUrl: 'http://127.0.0.1:4310/agent-device',
@@ -150,10 +159,7 @@ export const AGENT_DEVICE_CLOUD_DEFAULTS = Object.freeze({
   androidOsEnv: 'E2E_ANDROID_CLOUD_OS',
 });
 
-export function resolveCloudBinary(
-  explicit: string | undefined,
-  env: Record<string, string | undefined>,
-): string {
+export function resolveCloudBinary(explicit: string | undefined, env: Record<string, string | undefined>): string {
   const configured = explicit ?? env.AGENT_DEVICE_CLOUD_BIN;
   if (configured && configured !== 'agent-device') return configured;
   const pathVal = env.PATH ?? process.env.PATH ?? '';
@@ -166,9 +172,7 @@ export function resolveCloudBinary(
   }
   // Prefer a global `agent-device` (>= 0.22 with cloud plugins) over a pinned workspace
   // `node_modules/.bin/agent-device` placed ahead on PATH by `pnpm exec`.
-  const globalBin = candidates.find(
-    (p) => !p.includes(`${join('node_modules', '.bin')}`),
-  );
+  const globalBin = candidates.find((p) => !p.includes(`${join('node_modules', '.bin')}`));
   return globalBin ?? candidates[0] ?? 'agent-device';
 }
 
@@ -711,10 +715,14 @@ export function agentDeviceCloud({
       if (!sessionName) return;
       const runEnv = { ...process.env, ...context.env };
       try {
-        await execFileAsync(lease?._binary ?? resolveCloudBinary(binary, runEnv), ['disconnect', '--session', sessionName], {
-          env: runEnv,
-          timeout: Math.min(context.timeoutMs ?? 30_000, 30_000),
-        });
+        await execFileAsync(
+          lease?._binary ?? resolveCloudBinary(binary, runEnv),
+          ['disconnect', '--session', sessionName],
+          {
+            env: runEnv,
+            timeout: Math.min(context.timeoutMs ?? 30_000, 30_000),
+          },
+        );
         context.log(`agent-device-cloud: disconnected ${sessionName}`);
       } catch (err: any) {
         context.log(`agent-device-cloud: disconnect ${sessionName} warning: ${err?.message ?? err}`);

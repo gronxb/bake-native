@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
+import { cloudCommand } from './cloud-command.ts';
 import { adbFixture, checkAndroidSerial, createAdb } from './adb.ts';
 import { ParityError, expectParity, verdictOf } from './parity.ts';
 import {
@@ -321,22 +322,19 @@ test('agentDeviceCloud refuses to capture a different device from the attached s
         E2E_ANDROID_SERIAL: 'emulator-5610',
         E2E_ADB_SERVER_SOCKET: 'tcp:127.0.0.1:5038',
       };
-      await assert.rejects(
-        async () => {
-          const lease = await provider.acquire({
-            platform,
-            targetName: platform + '-cloud',
-            slot: 0,
-            slots: 1,
-            runId: 'run-1',
-            env,
-            signal: new AbortController().signal,
-            log: () => {},
-          });
-          await provider.release(lease, { env, log: () => {} });
-        },
-        /does not match the capture device/,
-      );
+      await assert.rejects(async () => {
+        const lease = await provider.acquire({
+          platform,
+          targetName: platform + '-cloud',
+          slot: 0,
+          slots: 1,
+          runId: 'run-1',
+          env,
+          signal: new AbortController().signal,
+          log: () => {},
+        });
+        await provider.release(lease, { env, log: () => {} });
+      }, /does not match the capture device/);
     }
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
@@ -440,4 +438,21 @@ test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridg
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test('cloud commands launch npm and pnpm Windows shims through Node without shell parsing', () => {
+  const args = ['type', 'a b & c', '--session', 'board'];
+  for (const bin of ['tools', join('node_modules', '.bin')]) {
+    const shim = join(bin, 'agent-device.cmd');
+    const base = bin === 'tools' ? join(bin, 'node_modules') : 'node_modules';
+    const entry = join(base, 'agent-device', 'bin', 'agent-device.mjs');
+    assert.deepEqual(
+      cloudCommand(shim, args, (path) => path === entry),
+      {
+        file: process.execPath,
+        args: [entry, ...args],
+      },
+    );
+  }
+  assert.deepEqual(cloudCommand('agent-device', args), { file: 'agent-device', args });
 });
