@@ -1,7 +1,11 @@
-// Videos in the docs and on the landing page: no controls, muted, looping forever, sized and
-// rounded like the page's other media so they read as part of the page rather than a player.
+// Keep the demos muted and looping. Gesture recordings have controls for replay.
 
 const videos = {
+  gallery: {
+    src: '/videos/gallery-zoom-ios.mp4',
+    poster: '/images/gallery-zoom-ios.jpg',
+    label: 'Opening photos from a three-by-three grid and returning with the iOS zoom transition',
+  },
   indexed: {
     src: '/videos/norrow-iphone12-indexed-bakenative-expo.mp4',
     poster: '/videos/norrow-iphone12-indexed-bakenative-expo-poster.jpg',
@@ -23,13 +27,15 @@ const videos = {
 
 export function TeaserVideo({ video, caption }: { video: keyof typeof videos; caption?: string }) {
   const { src, poster, label } = videos[video];
+  const portrait = video === 'gallery';
   return (
     <figure className="not-prose my-6">
       <video
         src={src}
         poster={poster}
-        width={1920}
-        height={1080}
+        width={portrait ? undefined : 1920}
+        height={portrait ? undefined : 1080}
+        controls={portrait}
         autoPlay
         muted
         loop
@@ -38,8 +44,8 @@ export function TeaserVideo({ video, caption }: { video: keyof typeof videos; ca
         disableRemotePlayback
         preload="auto"
         aria-label={label}
-        className="block w-full h-auto rounded-xl border bg-black pointer-events-none select-none"
-        style={{ aspectRatio: '16 / 9' }}
+        className={`block w-full h-auto rounded-xl border bg-black select-none ${portrait ? 'mx-auto max-w-xs' : 'pointer-events-none'}`}
+        style={portrait ? undefined : { aspectRatio: '16 / 9' }}
       />
       {caption ? (
         <figcaption className="mt-2 text-center text-sm text-fd-muted-foreground">{caption}</figcaption>

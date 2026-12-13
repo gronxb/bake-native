@@ -23,7 +23,7 @@ npm install @bake-native/screens
 </Accordion>
 </Accordions>
 
-On iOS and Android, the starter connects the router to native back gestures. On macOS, Windows and web, the same buttons work without native transitions.
+On iOS and Android, the starter connects the router to native back gestures. On macOS, Windows and web, the same buttons work without native transitions. On iOS, try [native transition templates](/docs/guides/transitions) to zoom from a thumbnail.
 
 <FrameworkTabs label="Set up navigation">
 <FrameworkTab value="React">
@@ -157,7 +157,7 @@ Each screen gets its own `route.params` and `route.search`. Pass the pattern `/t
 <Tabs items={['From Home', 'From a link']}>
 <Tab value="From Home">
 
-Press **Open thread**. Home stays in the history, so `state.canGoBack` is `true`. Press **Back** to reveal the original Home screen.
+If the app launched from a link, press **Home** first. Press **Open thread**. Home stays in history, so `state.canGoBack` is `true` and **Back** reveals the original Home screen.
 
 ![React and Octane in Chromium showing Thread 42 · files with a Back button](/images/router-web-push.webp)
 

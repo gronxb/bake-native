@@ -136,6 +136,22 @@ final class ScreenViewController: UIViewController {
     if receivesPush && Bundle.main.object(forInfoDictionaryKey: "BakePushEnabled") as? Bool == true {
       rootView.installRegistryModules(only: ["Notifications", "Permissions"])
     }
+    if galleryRoute == "gallery" {
+      title = "Library"
+      navigationItem.hidesBackButton = true
+      navigationItem.rightBarButtonItem = UIBarButtonItem(primaryAction: UIAction(title: "Close") { [weak self] _ in
+        guard let self else { return }
+        if self.navigationController?.viewControllers.first === self {
+          self.dismiss(animated: true)
+        } else {
+          self.navigationController?.popViewController(animated: true)
+        }
+      })
+      let appearance = UINavigationBarAppearance()
+      appearance.configureWithTransparentBackground()
+      navigationItem.standardAppearance = appearance
+      navigationItem.scrollEdgeAppearance = appearance
+    }
     registerScreenModules()
 
     view.addSubview(rootView)
@@ -198,7 +214,7 @@ final class ScreenViewController: UIViewController {
       view.backgroundColor = .systemBackground
     }
     if edgeToEdge || galleryRoute != nil {
-      navigationController?.setNavigationBarHidden(true, animated: animated)
+      navigationController?.setNavigationBarHidden(galleryRoute != "gallery", animated: animated)
       navigationController?.interactivePopGestureRecognizer?.delegate = nil
     }
     if rootView.bounds.isEmpty {

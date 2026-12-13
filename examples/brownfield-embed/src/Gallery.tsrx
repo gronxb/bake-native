@@ -1,5 +1,6 @@
+import { Platform } from '@bake-native/core';
 import { popScreen, pushScreen, startPostponedEnterTransition } from '@bake-native/screens';
-import { useEffect, useState } from 'octane';
+import { useEffect, useRef, useState } from 'octane';
 import { NativeModuleRegistry } from '@bake-native/octane';
 import coast from './gallery-photos/coast.jpg';
 import forest from './gallery-photos/forest.jpg';
@@ -29,24 +30,42 @@ export function Gallery() @{
     const galleryScreen = NativeModuleRegistry.get('GalleryScreen');
     if (galleryScreen) setScreen({ route: galleryScreen.route, photoId: galleryScreen.photoId });
   }, []);
+  const start = useRef(null);
+  const openPhoto = (item) => pushScreen('photo', {
+    template: 'zoom',
+    context: { sourceId: item.id, destinationId: 'expanded-photo', postpone: true },
+    params: { photoId: item.id },
+  });
   const photo = PHOTOS.find((item) => item.id === screen.photoId);
 
   @if (screen.route === 'gallery') {
     <main class="gallery">
       <header class="gallery-heading">
         <div>
-          <h1>Library</h1>
+          @if (Platform.OS !== 'ios') {
+            <h1>Library</h1>
+          }
           <p>{PHOTOS.length + ' Photos'}</p>
         </div>
-        <button class="gallery-button" onClick={() => popScreen()}>Close</button>
+        @if (Platform.OS !== 'ios') {
+          <button class="gallery-button" onClick={() => popScreen()}>Close</button>
+        }
       </header>
       <div class="gallery-grid">
         @for (const item of PHOTOS; key item.id) {
-          <button class="gallery-tile" aria-label={item.title} onClick={() => pushScreen('photo', {
-            template: 'zoom',
-            context: { sourceId: item.id, destinationId: 'expanded-photo', postpone: true },
-            params: { photoId: item.id },
-          })}>
+          <button class="gallery-tile" aria-label={item.title} onClick={() => openPhoto(item)}
+                  onPointerDown={(event) => {
+                    event.currentTarget.setPointerCapture(event.pointerId);
+                    start.current = { x: event.clientX, y: event.clientY };
+                  }}
+                  onPointerUp={(event) => {
+                    const point = start.current;
+                    start.current = null;
+                    if (!point) return;
+                    const dx = point.x - event.clientX;
+                    if (dx > 48 && dx > Math.abs(point.y - event.clientY)) openPhoto(item);
+                  }}
+                  onPointerCancel={() => { start.current = null; }}>
             <img class="gallery-thumbnail" id={item.id} src={item.source} alt="" />
           </button>
         }

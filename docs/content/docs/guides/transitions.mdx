@@ -1,0 +1,187 @@
+---
+title: Native transition templates
+description: Zoom from a photo grid into a detail screen and register your own transitions in an existing iOS app.
+---
+
+<Availability scope="router" targets="ios" />
+
+Tap a thumbnail or swipe left across it to open the photo. The router names a template and UIKit runs the animation.
+
+```ts
+router.push('/photo/$id', {
+  params: { id },
+  transition: {
+    template: 'zoom',
+    context: { sourceId: id, destinationId: 'expanded-photo' },
+  },
+});
+```
+
+Start with the built-in `zoom` on **iOS 18+**. On iOS 16 and 17, the same push uses the standard transition.
+[Add more templates in Swift](#custom-templates) as your app grows.
+
+## Watch the Brownfield navigation example
+
+<TeaserVideo video="gallery" caption="Octane in the iPhone simulator. Swipe left to open a photo and drag from the left edge to return." />
+
+If you already have the Brownfield sample installed, open **BakeNative Navigation**. Otherwise, follow the steps below in your own iOS app.
+
+<Accordions type="single">
+<Accordion title="Inspect the first screen">
+
+![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
+
+</Accordion>
+</Accordions>
+
+The [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx) opens a separate host controller per screen.
+The smaller example below shares one root between both routes and uses UIKit’s back button.
+
+## Connect your existing navigation controller
+
+<Steps>
+<Step>
+
+### Install the stack
+
+```swift
+root.installScreenStack(in: self)
+```
+
+Follow the [iOS setup](/docs/guides/ios) through the UIKit example. In `CheckoutViewController.viewDidLoad()`, insert this line before `root.mount`.
+Push that controller onto your existing `UINavigationController`.
+
+</Step>
+<Step>
+
+### Prepare nine photos
+
+[Install the router](/docs/guides/router#add-the-router) and keep your starter’s stylesheet.
+Save nine JPEGs in `src/photos` using the names below, or use the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos).
+
+Save [photos.ts](/gallery/photos.ts) and [gallery.d.ts](/gallery/gallery.d.ts) in `src` for stable IDs and native TypeScript declarations.
+
+```text
+coast.jpg       forest.jpg       lighthouse.jpg
+tangerines.jpg  mountains.jpg    harbor.jpg
+daisies.jpg     snow.jpg         waves.jpg
+```
+
+</Step>
+<Step>
+
+### Lay out the grid
+
+Append [these styles](/gallery/styles.css) to `src/styles.css`. The grid uses three equal columns.
+
+```css
+.library { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
+.library img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; }
+```
+
+Square crops keep the rows even while the detail shows the entire image.
+
+</Step>
+<Step>
+
+### Connect both gestures to one push
+
+Replace your app entry with the complete file for your framework. Its first route renders the grid below.
+
+<FrameworkTabs label="Photo routes">
+<FrameworkTab value="React">
+
+[Get src/App.tsx](/gallery/App.tsx)
+
+```tsx
+<Header title="Library" transparent />
+<div className="library">
+  {photos.map(photo => (
+    <button key={photo.id} onClick={() => open(photo.id)}>
+      <img id={photo.id} src={photo.src} alt={photo.id} />
+    </button>
+  ))}
+</div>
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+[Get src/App.tsrx](/gallery/App.tsrx)
+
+```tsx
+<Header title="Library" transparent />
+<div class="library">
+  @for (const photo of photos; key photo.id) {
+    <button onClick={() => open(photo.id)}>
+      <img id={photo.id} src={photo.src} alt={photo.id} />
+    </button>
+  }
+</div>
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+The complete files also handle a leftward drag. On release, they check the direction and distance before calling the same `open` function.
+
+```ts
+const dx = p.x - e.clientX;
+if (dx > 48 && dx > Math.abs(e.clientY - p.y)) open(photo.id);
+```
+
+The [transparent header](/docs/guides/ui#header-tabbar) belongs to the first screen. Pointer capture keeps the gesture on the original tile when your finger crosses another photo.
+
+</Step>
+<Step>
+
+### Run the gallery
+
+```npm
+npx bake build --target ios
+```
+
+Refresh the [bundle in Xcode](/docs/guides/ios#add-the-runtime-and-screen-to-xcode) and run the host app. Swipe left on the center tile to open the mountains.
+Use **Back** or swipe from the left edge to return.
+
+</Step>
+</Steps>
+
+## Define more templates in Swift [#custom-templates]
+
+Replace the installation line with this registration. The new `wholePage` template zooms the thumbnail to the entire controller instead of aligning it to the detail image.
+
+```swift
+root.installScreenStack(in: self, templates: [
+  "wholePage": .configure { root, _, destination, context in
+    guard #available(iOS 18.0, *),
+          let id = context["sourceId"] as? String,
+          root.transitionSource(id: id)?.window != nil else { return }
+
+    destination.preferredTransition = .zoom { [weak root] _ in
+      root?.transitionSource(id: id)
+    }
+  }
+])
+```
+
+In `open`, replace the `transition` field and rebuild the bundle. Run the updated host from Xcode.
+
+```ts
+transition: { template: 'wholePage', context: { sourceId: id } },
+```
+
+Keep the grid mounted with stable IDs. UIKit asks for the source again on return, so the closure looks up the current view.
+
+| When you want to… | Use |
+| --- | --- |
+| Align two images | Built-in `zoom` with the thumbnail’s `sourceId` and the detail’s `destinationId` |
+| Configure UIKit before a push | `.configure` with the root, current controller, destination and context |
+| Draw your own push and pop | `.animator` returning a `UIViewControllerAnimatedTransitioning` for each operation |
+
+Add more names to the same dictionary. A matching name overrides a built-in. An unknown name falls back to `default`.
+
+<Callout title="Already have a navigation delegate?">
+  For `.animator`, forward `navigationController(_:animationControllerFor:from:to:)` to the root for BakeNative transitions.
+  BakeNative installs the root as delegate only when the navigation controller has none.
+</Callout>

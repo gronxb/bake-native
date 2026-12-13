@@ -39,6 +39,26 @@ test(
 );
 
 test(
+  'Swiping left on a gallery tile opens that photo and returns to the grid',
+  { tags: scenarioTags('gallery'), platforms: ['ios'] },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'gallery');
+    const tile = screen.getByRole('button', 'Across the Water');
+    await expect(tile).toBeVisible();
+    const { x, y, width, height } = await tile.boundingBox();
+    const row = y + height / 2;
+    await screen.swipe({
+      from: { x: x + width * 0.9, y: row },
+      to: { x: x + width * 0.1, y: row },
+      duration: 200,
+    });
+    await expect(screen.getByRole('image', 'Across the Water')).toBeVisible();
+    await screen.getByRole('button', 'Back to library').tap();
+    await expect(tile).toBeVisible();
+  },
+);
+
+test(
   'Picking and clearing a chart bar updates the native activity header',
   { tags: scenarioTags('home-embed'), platforms: ['ios', 'android'] },
   async ({ device, platform, screen }: Fixtures) => {

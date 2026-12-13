@@ -1,0 +1,58 @@
+import { useRef } from 'octane';
+import { Header } from '@bake-native/octane/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
+import { photos } from './photos';
+
+function Library() @{
+  const router = useRouter<typeof appRouter>();
+  const start = useRef({ x: 0, y: 0, pointer: -1 });
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: {
+        template: 'zoom',
+        context: { sourceId: id, destinationId: 'expanded-photo' },
+      },
+    });
+  }
+
+    <main>
+      <Header title="Library" transparent />
+      <div class="library">
+        @for (const photo of photos; key photo.id) {
+          <button aria-label={photo.id}
+            onClick={() => open(photo.id)}
+            onPointerDown={e => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              start.current = { x: e.clientX, y: e.clientY, pointer: e.pointerId };
+            }}
+            onPointerUp={e => {
+              const p = start.current;
+              if (p.pointer !== e.pointerId) return;
+              const dx = p.x - e.clientX;
+              if (dx > 48 && dx > Math.abs(e.clientY - p.y)) open(photo.id);
+            }}>
+            <img id={photo.id} src={photo.src} alt="" />
+          </button>
+        }
+      </div>
+    </main>
+}
+
+function Photo({ route }: RouteProps<'/photo/$id'>) @{
+  const photo = photos.find(item => item.id === route.params.id) ?? photos[0];
+    <main>
+      <Header title={photo.id} />
+      <img class="full-photo" id="expanded-photo" src={photo.src} alt={photo.id} />
+    </main>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
+}

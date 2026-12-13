@@ -25,6 +25,7 @@
     "---[Route]Navigation---",
     "guides/screens",
     "guides/router",
+    "guides/transitions",
     "---[Smartphone]Existing Apps---",
     "guides/brownfield",
     "guides/ios",
