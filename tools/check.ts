@@ -374,15 +374,16 @@ const STEPS = {
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
           step(
-            'shadcn controls and encrypted Codex Relay pairing on the headless desktop host',
+            'Radix controls and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
-            [
-              'run',
-              'tests/e2e/react-shadcn/gallery.headless.test.ts',
-              'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
-              'tests/e2e/codex-relay/desktop.headless.test.ts',
-            ],
+            ['run', 'tests/e2e/react-shadcn/gallery.headless.test.ts', 'tests/e2e/codex-relay/desktop.headless.test.ts'],
             // Reuse the checker built above. Building it again waits for the concurrent release tests.
+            { env: { BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
+          ),
+          step(
+            'Base UI catalog and controls on the headless desktop host',
+            vitest,
+            ['run', 'tests/e2e/react-shadcn-base/catalog.test.ts', 'tests/e2e/react-shadcn-base/gallery.headless.test.ts'],
             { env: { BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
           ),
         ]

@@ -4,7 +4,8 @@ import { categories, groups, title, type Demo } from '../../../examples/react-sh
 
 const web = { platforms: ['web'] as ['web'], tags: scenarioTags('react-shadcn-base'), timeout: 120000 };
 const byText = (text: string) => (screen: Screen) => screen.getByText(text);
-const byRole = (role: string, name?: string) => (screen: Screen) => screen.getByRole(role, name);
+const byRole = (role: Parameters<Screen['getByRole']>[0], name?: string) => (screen: Screen) =>
+  name === undefined ? screen.getByRole(role) : screen.getByRole(role, name);
 
 // Check the demo itself, independently of its gallery title and navigation controls.
 const examples: Record<Demo, ReturnType<typeof byText>> = {
@@ -58,7 +59,7 @@ const examples: Record<Demo, ReturnType<typeof byText>> = {
   skeleton: byText('Finish loading'),
   spinner: byRole('status'),
   table: byRole('cell', 'Mon'),
-  chart: byRole('application'),
+  chart: (screen) => screen.getByText('Mon').first(),
   calendar: byText('December 2026'),
   carousel: byText('Coral'),
   resizable: byText('Sky'),
@@ -73,8 +74,8 @@ const examples: Record<Demo, ReturnType<typeof byText>> = {
   trace: byText('Review complete'),
 };
 for (const group of categories) {
-  test('Gallery renders each ' + group + ' demo', web, async ({ app, device, platform, screen }) => {
-    await openScenario({ app, device, platform }, 'react-shadcn-base');
+  test('Gallery renders each ' + group + ' demo', web, async ({ app, platform, screen }) => {
+    await openScenario({ app, platform }, 'react-shadcn-base');
     await screen.getByRole('button', 'Components').tap();
     await screen.getByRole('button', group).tap();
     const items = groups[group];
@@ -91,8 +92,8 @@ for (const group of categories) {
 test(
   'Gallery finds components across sections and recovers from an empty search',
   web,
-  async ({ app, device, platform, screen }) => {
-    await openScenario({ app, device, platform }, 'react-shadcn-base');
+  async ({ app, platform, screen }) => {
+    await openScenario({ app, platform }, 'react-shadcn-base');
     await screen.getByRole('button', 'Components').tap();
     const search = screen.getByRole('textbox', 'Find component');
     await search.fill('unknown');
@@ -130,8 +131,8 @@ for (const group of categories) {
     const action = actions[id];
     if (!action) continue;
     const [name, outcome] = action;
-    test('Gallery ' + title(id) + ' responds to ' + name, web, async ({ app, device, platform, screen }) => {
-      await openScenario({ app, device, platform }, 'react-shadcn-base');
+    test('Gallery ' + title(id) + ' responds to ' + name, web, async ({ app, platform, screen }) => {
+      await openScenario({ app, platform }, 'react-shadcn-base');
       await screen.getByRole('button', 'Components').tap();
       await screen.getByRole('button', group).tap();
       await screen.getByRole('button', title(id)).tap();
