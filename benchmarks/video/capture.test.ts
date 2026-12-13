@@ -13,7 +13,7 @@ vi.mock('./compose.ts', () => ({
   })),
 }));
 
-test('Large20 aligns launches and ranks by first response, then invalidates the video on remeasurement', async () => {
+test('Large20 aligns launches and ranks by time to first interaction, then invalidates the video on remeasurement', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'large20-video-'));
   const jsonPath = join(dir, 'latest.json');
   vi.stubEnv('BENCH_LATEST_JSON', jsonPath);
@@ -47,7 +47,10 @@ test('Large20 aligns launches and ranks by first response, then invalidates the 
     const [options] = vi.mocked(composeFourWayVideo).mock.calls[0];
     expect(options.panels[0].trimStartSec).toBeUndefined();
     expect(options).toMatchObject({ platform: 'ios', alignMode: 'launch', slowFactor: 2, fps: 30 });
-    expect(options.panels[0]).toMatchObject({ clipPath: clipsByArmId.d, statLine: 'Frame 53.0 ms · Response 97.0 ms' });
+    expect(options.panels[0]).toMatchObject({
+      clipPath: clipsByArmId.d,
+      statLine: 'First Frame 53.00 ms\nTime to First Interaction 97.00 ms',
+    });
     const section = () => JSON.parse(readFileSync(jsonPath, 'utf8')).devices.phone.E;
     expect(section()).toEqual({ large20: rows, video: meta });
     expect(meta).toMatchObject({ src: '/videos/bench/e-large20-phone.mp4', order: ['d', 'c', 'b', 'a'] });

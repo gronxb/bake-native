@@ -69,7 +69,7 @@ function buildStatLine(section, row, platform) {
     return `${lead} · ${fmt(row.cpuMsPerSec, 0)} ms/s · ${fmt(row.memEndMb, 1)} ${unit}`;
   }
   if (section === 'E')
-    return `Frame ${fmt(row.firstContentMs)} ms · Response ${fmt(row.firstSuccessfulInteractionMs)} ms`;
+    return `First Frame ${fmt(row.firstContentMs, 2)} ms\nTime to First Interaction ${fmt(row.firstSuccessfulInteractionMs, 2)} ms`;
   // C: Cold Start
   const inter =
     row.interactiveMs != null && row.interactiveMs > row.firstContentMs + 1
@@ -213,7 +213,7 @@ export async function composeSectionFromClips({
     ranked = large20 ? rankFirstInteraction(dev.E?.large20 ?? []) : rankColdStart(dev.C?.norrow ?? []);
     title = `${large20 ? 'E1 · Large20' : 'C · Norrow Cold Start'} — ${devShort} (${dev.platform === 'ios' ? 'iOS' : 'Android'})`;
     subtitle = large20
-      ? '20 screens · Increment tapped at first content · frame and first response measured from launch in separate runs'
+      ? '20 screens · Increment tapped at first content · both times measured from launch in separate runs'
       : 'Home Screen → first visible storefront + photos · 0.5× slow-mo synced at launch · ranked #1 → #4';
     alignMode = 'launch';
     durationSec = 2.6;

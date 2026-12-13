@@ -227,24 +227,26 @@ This updates:
 
 Keep the comparison page focused on three questions after every refresh.
 
-1. **First frame** uses E1 `firstContentMs` from cold launch to visible content.
-2. **First response** uses E1 `firstSuccessfulInteractionMs` from the same launch
-   with a tap at first content (+0 ms). Show `firstTapLatencyMs` separately.
+1. **First Frame** uses E1 `firstContentMs` from cold launch to visible content.
+2. **Time to First Interaction** uses E1 `firstSuccessfulInteractionMs` from the same launch
+   until the counter visibly changes after a tap at first content (+0 ms). Show `firstTapLatencyMs` separately.
    Use the measured median for each field. Never subtract medians or substitute JS readiness.
-3. **Frame drops** use A `drops25` and, where measured, `drops16` during the
+3. **Frame Drops** use A `drops25` and, where measured, `drops16` during the
    eight-second scroll. Label timer or callback gaps and keep them separate
    from E1. These probes cannot count missed display frames directly.
 
-Keep both device replays, charts and recorded videos visible above the
-expandable tables. Scrub to the first frame and response on each lane and
+Show one device at a time in synced tabs. Keep the launch replay and scroll
+gaps visible. Fold recordings, extra tests and tables into expandable sections.
+Lead the Hermes section with boot evaluation time, then show the bytecode chart. Scrub to both labeled milestones on each lane and
 check that all four counters follow the same clock. Show scroll gaps as
 counts because the traces lack individual stall timestamps.
 
 Disclose the synthetic workload above the results. Verify the shared seed,
 index size, visible sample, Increment action and build-specific loading strategies
 against the generator before publishing. Check the tables against all four arms on each device. Keep D's
-eager storefront and E2's headless timings in the additional tests. Label
-E2 bytecode sizes near the phone tables as headless file sizes. The cumulative
+eager storefront in the additional tests. Report E2 HBC file sizes separately
+from phone timings. Never infer physical reads or a speedup from size alone.
+Compare boot evaluation times and disclose that startup work also changes. The cumulative
 `loadedChunksBytes` already includes `bootHbcBytes`.
 
 The docs landing page (`docs/src/pages/(home)/index.tsx`, `launch-replay.tsx`,

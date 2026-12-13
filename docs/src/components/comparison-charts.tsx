@@ -785,147 +785,154 @@ export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) 
         </span>
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
-        {(['drops16', 'drops25'] as const).map((key) => {
-          if (!gaps.some((row) => row[key] != null)) return null;
-          return (
-            <div key={key} className="space-y-3 rounded-lg border border-fd-border bg-fd-background/40 p-3">
-              <div className="text-xs font-semibold">
-                Scroll gaps over {key === 'drops16' ? '16.7' : '25'} ms · fewer is better
+      {gaps.every((row) => row.drops25 === 0 && row.drops16 == null) ? (
+        <p className="mt-3 text-sm">All builds had a median of zero scroll gaps over 25 ms.</p>
+      ) : (
+        <div className="mt-4 grid gap-4 sm:grid-cols-[repeat(auto-fit,minmax(240px,1fr))]">
+          {(['drops16', 'drops25'] as const).map((key) => {
+            if (!gaps.some((row) => row[key] != null)) return null;
+            return (
+              <div key={key} className="space-y-3 rounded-lg border border-fd-border bg-fd-background/40 p-3">
+                <div className="text-xs font-semibold">
+                  Scroll gaps over {key === 'drops16' ? '16.7' : '25'} ms · fewer is better
+                </div>
+                {gaps.map((row) => (
+                  <BarRow
+                    key={row.id}
+                    id={row.id}
+                    label={row.shortName}
+                    max={maxGaps}
+                    value={row[key]}
+                    valueLabel={fmt(row[key], 0)}
+                  />
+                ))}
               </div>
-              {gaps.map((row) => (
-                <BarRow
-                  key={row.id}
-                  id={row.id}
-                  label={row.shortName}
-                  max={maxGaps}
-                  value={row[key]}
-                  valueLabel={fmt(row[key], 0)}
-                />
-              ))}
+            );
+          })}
+        </div>
+      )}
+      <details className="mt-4">
+        <summary className="cursor-pointer text-sm font-medium">Scroll recording, FPS, CPU and memory</summary>
+        <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
+          {/* Panel 1: FPS (co-#1 smooth tier >= targetHz - 1 grouped on one line) */}
+          <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
+            <div className="mb-2.5 flex items-center justify-between text-xs">
+              <span className="font-semibold text-fd-foreground">Scroll FPS</span>
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400">≥ {targetHz - 1} FPS = Co-#1</span>
             </div>
-          );
-        })}
-      </div>
-      <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
-        {/* Panel 1: FPS (co-#1 smooth tier >= targetHz - 1 grouped on one line) */}
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">Scroll FPS</span>
-            <span className="text-[11px] text-emerald-600 dark:text-emerald-400">≥ {targetHz - 1} FPS = Co-#1</span>
+            <div className="space-y-2.5">
+              {(() => {
+                const smoothFloor = targetHz - 1;
+                const smooth = byFps.filter((r) => (r.fps ?? 0) >= smoothFloor);
+                const slower = byFps.filter((r) => (r.fps ?? 0) < smoothFloor);
+                const nodes: React.ReactNode[] = [];
+                if (smooth.length > 1) {
+                  const minSmooth = Math.min(...smooth.map((r) => r.fps ?? 0));
+                  const maxSmooth = Math.max(...smooth.map((r) => r.fps ?? 0));
+                  const minStr = fmt(minSmooth, fpsDigits);
+                  const maxStr = fmt(maxSmooth, fpsDigits);
+                  const maxDrops = Math.max(...smooth.map((r) => r.drops25 ?? 0));
+                  nodes.push(
+                    <TiedBarRow
+                      key="smooth-co-1"
+                      items={smooth.map((r) => ({ id: r.id, label: r.shortName }))}
+                      rankLabel="Tied #1"
+                      value={maxSmooth}
+                      max={targetHz}
+                      valueLabel={minStr === maxStr ? `${maxStr} FPS` : `${minStr}–${maxStr} FPS`}
+                      subLabel={maxDrops === 0 ? '0 drops' : `≤ ${maxDrops} drops`}
+                      isBest
+                    />,
+                  );
+                } else if (smooth.length === 1) {
+                  const r = smooth[0]!;
+                  nodes.push(
+                    <BarRow
+                      key={r.id}
+                      id={r.id}
+                      label={r.shortName}
+                      rank={1}
+                      value={r.fps ?? 0}
+                      max={targetHz}
+                      valueLabel={`${fmt(r.fps, fpsDigits)} FPS`}
+                      subLabel={`${r.drops25 ?? 0} drops`}
+                      isBest
+                      warn={(r.drops25 ?? 0) >= 10}
+                    />,
+                  );
+                }
+                const offset = smooth.length;
+                for (const { row: r, rank, label } of metricRanks(
+                  slower,
+                  (x) => x.fps ?? 0,
+                  fpsDigits,
+                  () => 0.6,
+                )) {
+                  nodes.push(
+                    <BarRow
+                      key={r.id}
+                      id={r.id}
+                      label={r.shortName}
+                      rank={rank + offset}
+                      rankLabel={label ? label.replace(/\d+/g, (m) => String(Number(m) + offset)) : undefined}
+                      value={r.fps ?? 0}
+                      max={targetHz}
+                      valueLabel={`${fmt(r.fps, fpsDigits)} FPS`}
+                      subLabel={`${r.drops25 ?? 0} drops`}
+                      warn={(r.drops25 ?? 0) >= 10}
+                    />,
+                  );
+                }
+                return nodes;
+              })()}
+            </div>
           </div>
-          <div className="space-y-2.5">
-            {(() => {
-              const smoothFloor = targetHz - 1;
-              const smooth = byFps.filter((r) => (r.fps ?? 0) >= smoothFloor);
-              const slower = byFps.filter((r) => (r.fps ?? 0) < smoothFloor);
-              const nodes: React.ReactNode[] = [];
-              if (smooth.length > 1) {
-                const minSmooth = Math.min(...smooth.map((r) => r.fps ?? 0));
-                const maxSmooth = Math.max(...smooth.map((r) => r.fps ?? 0));
-                const minStr = fmt(minSmooth, fpsDigits);
-                const maxStr = fmt(maxSmooth, fpsDigits);
-                const maxDrops = Math.max(...smooth.map((r) => r.drops25 ?? 0));
-                nodes.push(
-                  <TiedBarRow
-                    key="smooth-co-1"
-                    items={smooth.map((r) => ({ id: r.id, label: r.shortName }))}
-                    rankLabel="Tied #1"
-                    value={maxSmooth}
-                    max={targetHz}
-                    valueLabel={minStr === maxStr ? `${maxStr} FPS` : `${minStr}–${maxStr} FPS`}
-                    subLabel={maxDrops === 0 ? '0 drops' : `≤ ${maxDrops} drops`}
-                    isBest
-                  />,
-                );
-              } else if (smooth.length === 1) {
-                const r = smooth[0]!;
-                nodes.push(
-                  <BarRow
-                    key={r.id}
-                    id={r.id}
-                    label={r.shortName}
-                    rank={1}
-                    value={r.fps ?? 0}
-                    max={targetHz}
-                    valueLabel={`${fmt(r.fps, fpsDigits)} FPS`}
-                    subLabel={`${r.drops25 ?? 0} drops`}
-                    isBest
-                    warn={(r.drops25 ?? 0) >= 10}
-                  />,
-                );
-              }
-              const offset = smooth.length;
-              for (const { row: r, rank, label } of metricRanks(
-                slower,
-                (x) => x.fps ?? 0,
-                fpsDigits,
-                () => 0.6,
-              )) {
-                nodes.push(
-                  <BarRow
-                    key={r.id}
-                    id={r.id}
-                    label={r.shortName}
-                    rank={rank + offset}
-                    rankLabel={label ? label.replace(/\d+/g, (m) => String(Number(m) + offset)) : undefined}
-                    value={r.fps ?? 0}
-                    max={targetHz}
-                    valueLabel={`${fmt(r.fps, fpsDigits)} FPS`}
-                    subLabel={`${r.drops25 ?? 0} drops`}
-                    warn={(r.drops25 ?? 0) >= 10}
-                  />,
-                );
-              }
-              return nodes;
-            })()}
+
+          {/* Panel 2: CPU (sorted lowest -> highest) */}
+          <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
+            <div className="mb-2.5 flex items-center justify-between text-xs">
+              <span className="font-semibold text-fd-foreground">App CPU</span>
+              <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
+            </div>
+            <div className="space-y-2.5">
+              {renderRankedBars(
+                metricRanks(byCpu, (r) => r.cpuMsPerSec, 1),
+                {
+                  max: maxCpu,
+                  valueLabel: (r) => `${fmtComma(r.cpuMsPerSec, 1)} ms/s`,
+                  isBest: (r) => r.cpuMsPerSec === minCpu,
+                  warn: (r, i) => i === byCpu.length - 1 && r.cpuMsPerSec >= minCpu * 1.8,
+                },
+              )}
+            </div>
+          </div>
+
+          {/* Panel 3: Memory (sorted lowest -> highest) */}
+          <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
+            <div className="mb-2.5 flex items-center justify-between text-xs">
+              <span className="font-semibold text-fd-foreground">End Memory</span>
+              <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
+            </div>
+            <div className="space-y-2.5">
+              {renderRankedBars(
+                metricRanks(byMem, (r) => r.memEndMb, 1),
+                {
+                  max: maxMem,
+                  valueLabel: (r) => `${fmt(r.memEndMb, 1)} ${unit}`,
+                  isBest: (r) => r.memEndMb === minMem,
+                  warn: (r, i) => i === byMem.length - 1 && r.memEndMb >= minMem * 1.8,
+                },
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Panel 2: CPU (sorted lowest -> highest) */}
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">App CPU</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {renderRankedBars(
-              metricRanks(byCpu, (r) => r.cpuMsPerSec, 1),
-              {
-                max: maxCpu,
-                valueLabel: (r) => `${fmtComma(r.cpuMsPerSec, 1)} ms/s`,
-                isBest: (r) => r.cpuMsPerSec === minCpu,
-                warn: (r, i) => i === byCpu.length - 1 && r.cpuMsPerSec >= minCpu * 1.8,
-              },
-            )}
-          </div>
+        <BenchVideo video={dev.A?.video} title={`${shortDevice(dev)} · 20 Hz CoinList (4-Way Recording)`} />
+
+        <div className="mt-3 pt-2 border-t border-fd-border/60">
+          <Legend rows={dev.A.coinlist20hz} />
         </div>
-
-        {/* Panel 3: Memory (sorted lowest -> highest) */}
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">End Memory</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {renderRankedBars(
-              metricRanks(byMem, (r) => r.memEndMb, 1),
-              {
-                max: maxMem,
-                valueLabel: (r) => `${fmt(r.memEndMb, 1)} ${unit}`,
-                isBest: (r) => r.memEndMb === minMem,
-                warn: (r, i) => i === byMem.length - 1 && r.memEndMb >= minMem * 1.8,
-              },
-            )}
-          </div>
-        </div>
-      </div>
-
-      <BenchVideo video={dev.A?.video} title={`${shortDevice(dev)} · 20 Hz CoinList (4-Way Recording)`} />
-
-      <div className="mt-3 pt-2 border-t border-fd-border/60">
-        <Legend rows={dev.A.coinlist20hz} />
-      </div>
+      </details>
     </figure>
   );
 }
@@ -1347,20 +1354,12 @@ const TRACE_SOURCE_LABEL: Record<TraceSummary['traceSource'], string> = {
   reconstructed: 'Summary trace',
 };
 
-const RESUMABILITY_ARM_SHORT_LABEL: Record<string, string> = {
-  'octane-20screen-monolithic': 'Octane · Monolithic',
-  'octane-20screen-resumable-idle': 'Octane · After frame',
-  'octane-20screen-resumable-qrl': 'Octane · QRL',
-  'react-20screen-monolithic': 'React · Monolithic',
-  'react-20screen-resumable-idle': 'React · After frame',
-};
-
 const RESUMABILITY_ARM_LABEL: Record<string, string> = {
-  'octane-20screen-monolithic': 'Octane · Monolithic',
-  'octane-20screen-resumable-idle': 'Octane · Resumable (after frame)',
-  'octane-20screen-resumable-qrl': 'Octane · Per-Screen QRL',
-  'react-20screen-monolithic': 'React · Monolithic',
-  'react-20screen-resumable-idle': 'React · Resumable (after frame)',
+  'octane-20screen-monolithic': 'Octane · All at once',
+  'octane-20screen-resumable-idle': 'Octane · After first frame',
+  'octane-20screen-resumable-qrl': 'Octane + QRL · On tap',
+  'react-20screen-monolithic': 'React · All at once',
+  'react-20screen-resumable-idle': 'React · After first frame',
 };
 
 function TraceTimelineStrip({
@@ -1574,7 +1573,7 @@ export function FirstInteractionChart({ device = 'iphone12' }: { device?: string
       <div className="mt-3.5 grid gap-3.5 lg:grid-cols-2">
         <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
           <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">First successful interaction (0 ms tap)</span>
+            <span className="font-semibold text-fd-foreground">Time to First Interaction (0 ms tap)</span>
             <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
           </div>
           <div className="space-y-2.5">
@@ -1676,10 +1675,15 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
           label: row.id === 'bakenative-octane' ? 'Octane + QRL' : row.id === 'bakenative-react' ? 'React Resumable' : row.shortName,
           color: armStyle(row.id).bar,
           frame: row.firstContentMs,
-          response: row.firstSuccessfulInteractionMs,
+          interaction: row.firstSuccessfulInteractionMs,
         }))}
       />
-      <BenchVideo video={dev.E?.video} title={`${shortDevice(dev)} · Large20 launch and first tap`} />
+      {dev.E?.video && (
+        <details className="mt-4">
+          <summary className="cursor-pointer text-sm font-medium">Watch the four builds launch side by side</summary>
+          <BenchVideo video={dev.E.video} title={`${shortDevice(dev)} · Large20 launch and first tap`} />
+        </details>
+      )}
       <details className="mt-4">
         <summary className="mb-3 cursor-pointer text-sm font-medium">Memory and launch traces</summary>
         <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
@@ -1725,110 +1729,77 @@ export function ResumabilityChart() {
   if (!res?.arms?.length) return null;
 
   const multi = res.arms.filter((a) => a.suite === 'multi-screen-20');
-  const displayArms = multi.length ? multi : res.arms;
-  const armLabel = (id: string) => RESUMABILITY_ARM_LABEL[id] ?? id;
-  const shortArmLabel = (id: string) => RESUMABILITY_ARM_SHORT_LABEL[id] ?? id;
-  const armBarId = (a: ResumabilityArmRow) =>
-    a.id.includes('monolithic') ? 'react-native' : a.renderer === 'octane' ? 'bakenative-octane' : 'bakenative-react';
-  const maxBootKb = Math.max(1, ...displayArms.map((a) => a.bootHbcBytes / 1024));
-  const maxLoadedKb = Math.max(1, ...displayArms.map((a) => (a.loadedChunksBytes ?? a.bootHbcBytes) / 1024));
-  const maxDeadZone = Math.max(1, ...displayArms.map((a) => a.median.jsReadyMs));
-  const minBoot = Math.min(...displayArms.map((a) => a.bootHbcBytes));
-  const minLoaded = Math.min(...displayArms.map((a) => a.loadedChunksBytes ?? a.bootHbcBytes));
-  const minDeadZone = Math.min(...displayArms.map((a) => a.median.jsReadyMs));
+  const loaded = (arm: ResumabilityArmRow) => arm.loadedChunksBytes ?? arm.bootHbcBytes;
+  const rows = [...(multi.length ? multi : res.arms)].sort((a, b) => loaded(a) - loaded(b));
+  const maxBytes = Math.max(1, ...rows.map(loaded));
+  const label = (id: string) => RESUMABILITY_ARM_LABEL[id] ?? id;
+  const columns = 'items-center gap-x-3 gap-y-1 @lg:grid-cols-[minmax(0,1fr)_6rem_7rem_5rem]';
 
   return (
-    <figure className="not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold text-fd-foreground">
-            20-Screen App — Monolithic vs Resumable after frame vs Octane on interaction
-          </span>
-          <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
-            Cold Hermes ({res.runs} runs)
+    <figure className="@container not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
+      <figcaption className="mb-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-1">
+          <strong className="text-sm text-fd-foreground">Bytecode loaded by the first tap</strong>
+          <span className="text-xs text-fd-muted-foreground">
+            Cold Hermes · {res.runs} runs · {res.updatedAt}
           </span>
         </div>
-        <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
-          Updated {res.updatedAt}
-        </span>
+        <p className="mt-1 text-xs text-fd-muted-foreground">
+          {multi.length > 0 && '20 screens. '}Bars show total HBC file size through the first tap, including startup code.
+        </p>
+      </figcaption>
+      <div className={`${columns} hidden text-right text-xs text-fd-muted-foreground @lg:grid`}>
+        <span className="text-left">Build</span>
+        <span>At startup</span>
+        <span className="font-semibold text-fd-foreground">By first tap</span>
+        <span>JS ready</span>
       </div>
-
-      <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">Boot shell (app.hbc)</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {displayArms.map((a) => (
-              <BarRow
-                key={a.id}
-                id={armBarId(a)}
-                label={shortArmLabel(a.id)}
-                value={a.bootHbcBytes / 1024}
-                max={maxBootKb}
-                valueLabel={`${(a.bootHbcBytes / 1024).toFixed(1)} KiB`}
-                isBest={a.bootHbcBytes === minBoot}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">Loaded through first tap</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {displayArms.map((a) => {
-              const loaded = a.loadedChunksBytes ?? a.bootHbcBytes;
-              return (
-                <BarRow
-                  key={a.id}
-                  id={armBarId(a)}
-                  label={shortArmLabel(a.id)}
-                  value={loaded / 1024}
-                  max={maxLoadedKb}
-                  valueLabel={`${(loaded / 1024).toFixed(1)} KiB`}
-                  isBest={loaded === minLoaded}
+      <div className="divide-y divide-fd-border">
+        {rows.map((arm) => {
+          const bytes = loaded(arm);
+          const best = bytes === loaded(rows[0]!);
+          return (
+            <div key={arm.id} className="py-3">
+              <div className={`${columns} grid grid-cols-[1fr_auto] text-xs tabular-nums`}>
+                <span className="font-medium text-fd-foreground">{label(arm.id)}</span>
+                <span className="row-start-2 text-fd-muted-foreground @lg:row-auto @lg:text-right">
+                  <span className="@lg:hidden">Startup </span>
+                  {fmtComma(arm.bootHbcBytes / 1024)} KiB
+                </span>
+                <strong
+                  className={`col-start-2 row-start-1 text-right @lg:col-auto @lg:row-auto ${best ? 'text-emerald-700 dark:text-emerald-300' : 'text-fd-foreground'}`}
+                >
+                  {fmtComma(bytes / 1024)} KiB
+                </strong>
+                <span className="text-right text-fd-muted-foreground">
+                  <span className="@lg:hidden">JS ready </span>
+                  {fmt(arm.median.jsReadyMs, 2)} ms
+                </span>
+              </div>
+              <div className="mt-2 h-2 overflow-hidden rounded-full bg-fd-secondary" aria-hidden>
+                <div
+                  className={`h-full rounded-full ${best ? 'bg-emerald-500' : arm.renderer === 'octane' ? 'bg-cyan-500' : 'bg-slate-400'}`}
+                  style={{ width: `${(100 * bytes) / maxBytes}%` }}
                 />
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">JS-ready dead-zone</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {displayArms.map((a) => (
-              <BarRow
-                key={a.id}
-                id={armBarId(a)}
-                label={shortArmLabel(a.id)}
-                value={a.median.jsReadyMs}
-                max={maxDeadZone}
-                valueLabel={`${fmt(a.median.jsReadyMs, 2)} ms`}
-                isBest={a.median.jsReadyMs === minDeadZone}
-              />
-            ))}
-          </div>
-        </div>
+              </div>
+            </div>
+          );
+        })}
       </div>
-
-      <TraceTimelineStrip
-        title="Execution timeline (Frame 0 → Hermes → first tap)"
-        rows={displayArms
-          .filter((a) => a.traceSummary)
-          .map((a) => ({
-            id: a.id,
-            label: armLabel(a.id),
-            badge: a.id === 'octane-20screen-resumable-qrl' ? '0-hydration · 1 QRL chunk' : undefined,
-            trace: a.traceSummary!,
-          }))}
-      />
+      <details className="mt-1 border-t border-fd-border pt-3">
+        <summary className="cursor-pointer text-xs font-medium">Execution timeline and trace files</summary>
+        <TraceTimelineStrip
+          title="From the first frame to the first tap"
+          rows={rows
+            .filter((arm) => arm.traceSummary)
+            .map((arm) => ({
+              id: arm.id,
+              label: label(arm.id),
+              badge: arm.mode === 'resumable-qrl' ? `QRL chunks loaded: ${arm.chunksLoadedAfterTap}` : undefined,
+              trace: arm.traceSummary!,
+            }))}
+        />
+      </details>
     </figure>
   );
 }

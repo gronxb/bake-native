@@ -384,7 +384,8 @@ export async function composeFourWayVideo({
     font-size: 14px;
     font-weight: 600;
     color: #cbd5e1;
-    white-space: nowrap;
+    white-space: pre;
+    text-align: center;
   }
   .bezel {
     position: absolute;

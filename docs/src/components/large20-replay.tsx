@@ -7,12 +7,12 @@ type Lane = {
   id: string;
   label: string;
   frame: number;
-  response: number;
+  interaction: number;
   color: string;
 };
 
 export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[] }) {
-  const end = Math.max(...lanes.map((lane) => lane.response));
+  const end = Math.max(...lanes.map((lane) => lane.interaction));
   const slowdown = end < 250 ? 30 : 10;
   const [time, setTime] = useState(end);
   const [playing, setPlaying] = useState(false);
@@ -88,7 +88,7 @@ export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[]
         onChange={(e) => inspect(e.currentTarget.valueAsNumber)}
       />
       <div className="mb-5 grid grid-cols-4 gap-1.5 sm:gap-3" aria-hidden>
-        {lanes.map(({ id, label, color, frame, response }) => (
+        {lanes.map(({ id, label, color, frame, interaction }) => (
           <div key={id} className="min-w-0 text-center">
             <div className="mb-2 truncate text-[10px] font-semibold sm:text-xs" style={{ color }}>
               {label.split(' ')[0]}
@@ -99,13 +99,13 @@ export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[]
               ) : (
                 <div className="flex h-full flex-col justify-evenly bg-slate-50 px-1.5 sm:px-3">
                   <span className="text-[10px] font-bold text-slate-900 sm:text-sm">
-                    Count: {time >= response ? 1 : 0}
+                    Count: {time >= interaction ? 1 : 0}
                   </span>
                   <div
-                    className={`relative rounded py-1 text-[8px] font-semibold sm:text-xs ${time < response ? 'bg-amber-300 text-slate-950' : 'bg-slate-900 text-white'}`}
+                    className={`relative rounded py-1 text-[8px] font-semibold sm:text-xs ${time < interaction ? 'bg-amber-300 text-slate-950' : 'bg-slate-900 text-white'}`}
                   >
                     Increment
-                    {time < response && (
+                    {time < interaction && (
                       <span className="absolute -right-1 top-1/2 size-3 rounded-full border-2 border-white bg-sky-500 shadow" />
                     )}
                   </div>
@@ -121,9 +121,9 @@ export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[]
         ))}
       </div>
       <div className="relative space-y-4">
-        {lanes.map(({ id, label, frame, response, color }) => {
+        {lanes.map(({ id, label, frame, interaction, color }) => {
           const visible = time >= frame;
-          const done = time >= response;
+          const done = time >= interaction;
           return (
             <div key={id}>
               <div className="flex items-center justify-between gap-1 text-xs">
@@ -146,29 +146,29 @@ export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[]
                   className="absolute h-full bg-amber-300"
                   style={{
                     left: `${(100 * frame) / end}%`,
-                    width: `${(100 * Math.max(0, Math.min(time, response) - frame)) / end}%`,
+                    width: `${(100 * Math.max(0, Math.min(time, interaction) - frame)) / end}%`,
                   }}
                 />
                 <span className="absolute -top-1 h-5 w-px bg-white/70" style={{ left: `${(100 * frame) / end}%` }} />
                 <span
                   className={`absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 ${done ? 'border-emerald-200 bg-emerald-400' : 'border-slate-500 bg-slate-900'}`}
-                  style={{ left: `${(100 * response) / end}%` }}
+                  style={{ left: `${(100 * interaction) / end}%` }}
                 />
               </div>
-              <div className="flex flex-wrap justify-between gap-x-2 text-[11px] tabular-nums text-slate-300">
+              <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-[11px] tabular-nums text-slate-300">
                 <button
                   type="button"
                   className="underline decoration-slate-600 underline-offset-2"
                   onClick={() => inspect(frame)}
                 >
-                  Frame + tap {frame.toFixed(2)} ms
+                  First Frame {frame.toFixed(2)} ms
                 </button>
                 <button
                   type="button"
                   className="text-emerald-300 underline decoration-emerald-700 underline-offset-2"
-                  onClick={() => inspect(response)}
+                  onClick={() => inspect(interaction)}
                 >
-                  Response {response.toFixed(2)} ms
+                  Time to First Interaction {interaction.toFixed(2)} ms
                 </button>
               </div>
             </div>
@@ -176,9 +176,8 @@ export function Large20Replay({ device, lanes }: { device: string; lanes: Lane[]
         })}
       </div>
       <p className="mt-4 border-t border-slate-800 pt-3 text-xs leading-relaxed text-slate-300">
-        The white tick marks the first frame and tap. Amber spans the gap to the first response. These are separate
-        medians, so the gap can differ from median tap latency. Drag the slider or select a time to pause all four
-        builds.
+        The white tick marks the first frame and tap. Amber ends when the counter changes. These are separate medians,
+        so the gap can differ from median tap latency. Drag the slider or select a time to pause all four builds.
       </p>
     </div>
   );

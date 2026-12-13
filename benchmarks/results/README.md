@@ -226,7 +226,7 @@ Raw 5-launch `firstContentMs` samples (Realistic Storefront App — Norrow (3,00
 
 First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` after first visible content) plus warm second-tap latency. Bake Native runs an eager Norrow build with Pre-Hermes event queueing (capturing Frame-0 taps before Hermes starts); Nitro UI runs Static Hermes AOT and React Native runs Fabric. Note: Bake Native's `Orders` tab renders the full courier SVG map + delivery tracker + past orders, while Nitro UI and React Native render the past-orders list.
 
-| Rank | Configuration | First Content | JS Ready | First Successful Interaction (0 ms tap) | First Tap Latency | Early Tap Capture | Warm Second Tap | Trace |
+| Rank | Configuration | First Content | JS Ready | Time to First Interaction (0 ms tap) | First Tap Latency | Early Tap Capture | Warm Second Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | **#1** | **Nitro UI (Static Hermes)** | 83.08 ms | — | **87.10 ms** | 4.27 ms | **100%** | 27.13 ms | [Trace](/benchmarks/traces/iphone12-d-first-interaction-nitro-ui.trace.json) |
 | **#2** | **Bake Native (React)** | 83.20 ms | 107.91 ms | **114.58 ms** | 33.17 ms | **100%** | 39.48 ms | [Trace](/benchmarks/traces/iphone12-d-first-interaction-bakenative-react.trace.json) |
@@ -235,7 +235,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Nitro UI (Static Hermes):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 0% | 87.10 ms | 4.27 ms | 26.63 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-nitro-ui-0ms.trace.json) |
 | +16 ms | 100% | 0% | 105.60 ms | 4.21 ms | 27.35 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-nitro-ui-16ms.trace.json) |
@@ -245,7 +245,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Bake Native (React):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 100% | 114.58 ms | 33.17 ms | 38.81 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-bakenative-react-0ms.trace.json) |
 | +16 ms | 100% | 0% | 121.86 ms | 13.43 ms | 39.27 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-bakenative-react-16ms.trace.json) |
@@ -255,7 +255,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Bake Native (Octane):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 100% | 120.06 ms | 38.96 ms | 42.74 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-bakenative-octane-0ms.trace.json) |
 | +16 ms | 100% | 0% | 120.80 ms | 16.50 ms | 43.46 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-bakenative-octane-16ms.trace.json) |
@@ -265,7 +265,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — RN (Fabric):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 0% | 150.50 ms | 2.06 ms | 30.13 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-react-native-0ms.trace.json) |
 | +16 ms | 100% | 0% | 166.40 ms | 2.15 ms | 31.77 ms | [JSON](/benchmarks/traces/iphone12-d-first-interaction-react-native-16ms.trace.json) |
@@ -277,7 +277,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` after first visible content) plus warm second-tap latency. Bake Native runs an eager Norrow build with Pre-Hermes event queueing (capturing Frame-0 taps before Hermes starts); Nitro UI runs Static Hermes AOT and React Native runs Fabric. Note: Bake Native's `Orders` tab renders the full courier SVG map + delivery tracker + past orders, while Nitro UI and React Native render the past-orders list.
 
-| Rank | Configuration | First Content | JS Ready | First Successful Interaction (0 ms tap) | First Tap Latency | Early Tap Capture | Warm Second Tap | Trace |
+| Rank | Configuration | First Content | JS Ready | Time to First Interaction (0 ms tap) | First Tap Latency | Early Tap Capture | Warm Second Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | **#1** | **Nitro UI (Static Hermes)** | 260.36 ms | — | **280.11 ms** | 20.36 ms | **100%** | 21.40 ms | [Trace](/benchmarks/traces/galaxya18-d-first-interaction-nitro-ui.trace.json) |
 | **#2** | **Bake Native (React)** | 268.30 ms | 307.30 ms | **348.76 ms** | 80.27 ms | **100%** | 22.68 ms | [Trace](/benchmarks/traces/galaxya18-d-first-interaction-bakenative-react.trace.json) |
@@ -286,7 +286,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Nitro UI (Static Hermes):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 0% | 280.11 ms | 20.36 ms | 20.38 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-nitro-ui-0ms.trace.json) |
 | +16 ms | 100% | 0% | 288.57 ms | 21.30 ms | 21.21 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-nitro-ui-16ms.trace.json) |
@@ -296,7 +296,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Bake Native (React):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 100% | 348.76 ms | 80.27 ms | 23.31 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-bakenative-react-0ms.trace.json) |
 | +16 ms | 100% | 0% | 343.90 ms | 44.37 ms | 22.40 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-bakenative-react-16ms.trace.json) |
@@ -306,7 +306,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — Bake Native (Octane):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 100% | 382.78 ms | 121.02 ms | 28.26 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-bakenative-octane-0ms.trace.json) |
 | +16 ms | 100% | 0% | 396.47 ms | 58.49 ms | 26.27 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-bakenative-octane-16ms.trace.json) |
@@ -316,7 +316,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 **Early-tap sweep — RN (Fabric):**
 
-| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | First Successful Interaction | First Tap Latency | Warm Second Tap | Trace |
+| Tap Offset (+ms after first content) | Early Tap Capture | Pre-Hermes Queued | Time to First Interaction | First Tap Latency | Warm Second Tap | Trace |
 | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | +0 ms | 100% | 0% | 572.18 ms | 44.06 ms | 67.11 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-react-native-0ms.trace.json) |
 | +16 ms | 100% | 0% | 579.80 ms | 35.16 ms | 74.45 ms | [JSON](/benchmarks/traces/galaxya18-d-first-interaction-react-native-16ms.trace.json) |
@@ -332,7 +332,7 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
-| Rank | Configuration | First Content | First Successful Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
+| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | **#1** | **Bake Native (Octane QRL)** | 58.13 ms | **76.51 ms** | 100% | 2.80 ms | 7.36 MiB | 11.83 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-octane.trace.json) |
 | **#2** | **Bake Native (React Resumable)** | **58.09 ms** | 77.65 ms | 100% | 3.79 ms | **7.28 MiB** | 11.94 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-react.trace.json) |
@@ -343,7 +343,7 @@ Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 
 
 Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
-| Rank | Configuration | First Content | First Successful Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
+| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
 | **#1** | **Bake Native (Octane QRL)** | **157.65 ms** | **206.73 ms** | 100% | 11.06 ms | 61.00 MB | 72.99 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json) |
 | **#2** | **Bake Native (React Resumable)** | 171.08 ms | 220.90 ms | 100% | 8.28 ms | **60.67 MB** | 73.29 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json) |
@@ -390,13 +390,31 @@ Cold OS-process Hermes + Rolldown + pre-baked snapshot measurements (15 runs, 2 
 ## How to read the results
 
 - **CoinList.** All four arms render the same 5,000 coins with a 48-point polyline sparkline (`96 × 32`) and 20 Hz live updates. Bake Native uses `BakeRecyclerList` + `bake-chart`, Nitro UI uses its built-in `List` + `BenchChart` on Static Hermes, and React Native uses Fabric + `@legendapp/list` (`LegendList` with `recycleItems`) + `react-native-svg` (`Svg` + `Polyline`). Arms reaching at least `refreshHz - 1` FPS (59 FPS on 60 Hz, 89 FPS on 90 Hz) share the equal-FPS smooth tier and are ranked by lower App CPU, then lower memory, then fewer >25 ms drops.
-- **Bouncing Balls.** Bake Native uses `ViewRef.setTransform`, Nitro UI uses `ViewRef.setTranslation` on Static Hermes, and React Native uses Fabric + `react-native-reanimated` (`useFrameCallback` + `useAnimatedStyle` on the UI thread). Capacity is the highest tested ball count where every ball is rendered, moves smoothly within 3.5 FPS of the display refresh rate, and keeps >25 ms drops within 1%. Display FPS can stay high even when motion stalls, so animation callbacks per second (rAF/s) and native rendered/moved ball counts decide validity.
+- **Bouncing Balls.** Bake Native uses `ViewRef.setTransform`, Nitro UI uses `ViewRef.setTranslation` on Static Hermes, and React Native uses Fabric + `react-native-reanimated` (`useFrameCallback` + `useAnimatedStyle` on the UI thread). Capacity is the highest tested ball count where display FPS and animation callbacks per second reach refresh minus 3.5, with at most five gaps over 25 ms at 60 Hz or eight at 90 Hz. When reported, rendered and moving counts must reach 98% and 95% of the target respectively, rounded down. Display FPS can stay high even when motion stalls, so animation callbacks per second (rAF/s) and native rendered/moved ball counts decide validity.
 - **Norrow.** Bake Native boots from a pre-baked snapshot before hydrating JS, Nitro UI runs on Static Hermes, and React Native runs on Fabric. First content ends when the populated storefront is visible. The JS ready signal comes from app telemetry, not a test of when a tap works. If an app did not emit that signal, the result is Not measured. The storefronts differ in layout and image count. On both devices, Bake Native shows tabs above the catalog and category icons. Nitro UI and React Native show bottom tabs and category photos.
 - **Test conditions.** Mobile results come from release builds on physical devices. The videos are recorded in separate runs. The ball sweep rotates the order of active apps, interleaves their trials and extends cooldowns based on device temperature or `ProcessInfo.thermalState`. A capacity result requires two passing trials out of up to three. The ranking preserves failed majority votes even when the individual metric medians pass.
 - **Trace-based measurement.** Every benchmark run produces a canonical Perfetto / Chrome Trace Event JSON file (`process_start` → `native_init` → `snapshot_decode_commit` → `first_content` → `hermes_init` → `boot_eval` → `js_ready` → `first_user_input` → `qrl_chunk_load` → `handler_exec` → `first_interaction_presented`). Summary metrics are derived directly from each trial trace. Each trace explicitly tags its provenance (`native`, `headless`, `telemetry`, or `reconstructed`).
 - **Chart ranks.** Co-leaders and tied values are grouped on a single horizontal line so no tied framework appears visually above another. Blue close groups mark gaps of up to 1.0 FPS on CoinList, 2 animation callbacks per second, 5% for CPU, memory, or APK size, and 10% up to 10 ms for first content. These are display thresholds, not statistical ties.
 
 ---
+
+## How to reproduce the rankings
+
+- **CoinList** groups builds within 1 FPS of refresh, then compares CPU, memory and gaps over 25 ms.
+- **Animation** ranks sustained ball counts. Ties compare rates at the same next failed count when they differ by over one callback per second, then drops and CPU.
+- **Cold start** ranks first content, then memory at that point.
+- **First interaction** ranks tap capture, then Time to First Interaction, first tap latency and warm second tap latency.
+
+From the repository root, run this command to list the winners.
+
+```sh
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { benchmarkCases } from "./benchmarks/ranking.ts";
+  const data = JSON.parse(readFileSync("benchmarks/results/latest.json"));
+  for (const test of benchmarkCases(data))
+    console.log(test.section, test.device.name, test.ranked[0].shortName)'
+```
 
 ## Re-running the Benchmarks
 
