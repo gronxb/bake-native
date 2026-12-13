@@ -27,7 +27,13 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 47, 2026-12-14)
+### 현재 핸드오프 (Iteration 48, 2026-12-14)
+
+Wave 47(`fafc7ce47`, PR #22) Android 실기기 검증에서 **`css-c1-paint-light-phone` PASS(`0.122% → 0.0324%`, `div.p-grid` `1,394 → 210 px`)** 및 **`css-c1-paint-android-light-phone` PASS(`0.136% → 0.0461%`)**(다크 2셀도 `div.p-grid` `1,236 → 52 px`, 텍스트 잉크 외 비텍스트 오차 0건, `app-starter+mutated` 2/2 PASS)를 확정했다. 이어 Wave 48에서 `bake-core` 공용 엔진 2건을 개선해 **iOS `ios-iPhone-17-Pro`가 `332/370` 구조(89.7%), `305/370` 픽셀(82.4%, +67), `239/279` 스냅샷(85.7%, +69), 폰트 폴백 `0`, 에러 `0`**으로 300셀을 돌파했다:
+1. **DPR 줌 기준 Blink `LayoutUnit` `line-height` (`bake-core/src/css_bridge.rs`, `doc/commit.rs`)**: `merge_css_and_inline`이 `dpr * 64` 단위로 `CssLineHeight::Px`/`Factor`를 반올림/절사해 Chromium의 EffectiveZoom `LayoutUnit`과 6자리까지 일치시켰다 → **`font-face` 4/4 PASS(`0.000%`, worst tile `0.0%`, 전 4셀 픽셀 차이 0)** 및 **`norrow-orders-lost` 4/4 PASS(`0.027%`)**.
+2. **대각선/알파 `linear-gradient` 공용 페인트 효과 라우팅 (`bake-core/src/paint_effects.rs`)**: `needs_effects_or_complex_gradient`가 축 비정렬(대각선/코너) 및 반투명 스톱 `linear-gradient`를 `raster_box_effects_premul_rgba`로 라우팅해 네이티브 정규화 좌표계 각도 왜곡을 제거했다 → **`showcase-motion` 4/4 PASS(`1.799% → PASS`)**, iOS `images` 4/4·`react-shadcn-avatar` 4/4·`react-shadcn-forms` 4/4·`scroll` 6/6·`viewport-raster-ink` 1/2 PASS 추가 수확.
+
+### 이전 핸드오프 (Iteration 47, 2026-12-14)
 
 Wave 46(`72c78e084`, PR #20) Android 실기기 검증에서 `p-shadow-multi`(`2,851 px → 114 px`)와 `p-bgclip-unequal`(`140 px → 0 px`) 해소를 확인하고, 잔여 `css-c1-paint` 오차(`0.122%`, `div.p-grid` `1,394 px`)의 86%가 `paint_outline`의 Blink 고배율 대시 비율(`width * scale >= 3`일 때 `2:1`) 차이임을 규명했다. 이어 Wave 47에서 공용 아웃라인 수정 + iOS UIKit 공용 페인트 효과/`@font-face` 엔진을 구축해 **iOS `ios-iPhone-17-Pro` `321/370` 구조(+32), `278/370` 픽셀(+40), `214/279` 스냅샷(+44), 폰트 폴백 `0`, 에러 `0`**으로 끌어올렸다:
 1. **공용 `paint_outline` Blink 고배율 대시 비율 (`bake-core/src/paint_effects.rs`)**: `width * scale >= 3.0`에서 Blink `StrokeData::SetupPaintDashPathEffect`와 동일하게 `2:1` 대시(`dash=2w, step=3w`), 미만에서 `3:2`(`dash=3w, step=5w`)를 적용해 `1x`/`2x`/`3x` 전 배율에서 Chromium과 일치하도록 수정했다.

@@ -879,6 +879,7 @@ pub fn merge_css_and_inline(
     viewport_w: f32,
     viewport_h: f32,
     root_font_size: f32,
+    dpr: f32,
 ) -> StyleComputed {
     let defs = tag.defaults();
 
@@ -953,12 +954,13 @@ pub fn merge_css_and_inline(
     };
 
     let font_size = css.font_size as f32;
-    // Blink resolves each line to 1/64 CSS px before stacking lines. Fixed
-    // lengths round to the nearest unit, while a unitless multiple truncates.
+    // Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
+    // before stacking lines. Fixed lengths round to the nearest unit; unitless factors truncate.
+    let scale_unit = f64::from(dpr.max(1.0)) * 64.0;
     let line_height = match css.line_height {
         CssLineHeight::Normal => 0.0,
-        CssLineHeight::Px(px) => (px * 64.0).round() as f32 / 64.0,
-        CssLineHeight::Factor(f) => ((css.font_size * f) as f32 * 64.0).trunc() / 64.0,
+        CssLineHeight::Px(px) => ((px * scale_unit).round() / scale_unit) as f32,
+        CssLineHeight::Factor(f) => (((css.font_size * f) * scale_unit).trunc() / scale_unit) as f32,
     };
 
     let text_align = match css.text_align {
@@ -1446,7 +1448,7 @@ pub fn merge_css_and_inline(
         if inline.get(StyleKey::FontSize).is_some() && inline.get(StyleKey::LineHeight).is_none() {
             if let CssLineHeight::Factor(f) = css.line_height {
                 out.inherited.line_height =
-                    ((f64::from(out.inherited.font_size) * f) as f32 * 64.0).trunc() / 64.0;
+                    (((f64::from(out.inherited.font_size) * f) * scale_unit).trunc() / scale_unit) as f32;
             }
         }
     }

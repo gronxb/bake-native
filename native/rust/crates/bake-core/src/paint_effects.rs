@@ -75,8 +75,9 @@ pub fn has_box_effects(fx: &EffectsStyle, border_is_ring: bool) -> bool {
     has_outline || has_filter || has_shadow
 }
 
-/// True when a native host that already handles simple solid/linear fills should route this box
-/// through `raster_box_effects_premul_rgba` (any box effect OR radial/conic gradient).
+/// True when a native host that already handles simple axis-aligned solid/linear fills should
+/// route this box through `raster_box_effects_premul_rgba` (any box effect, radial/conic
+/// gradient, >4-stop linear gradient, diagonal linear gradient, or alpha-interpolated gradient).
 pub fn needs_effects_or_complex_gradient(
     bg: &BackgroundStyle,
     fx: &EffectsStyle,
@@ -85,10 +86,17 @@ pub fn needs_effects_or_complex_gradient(
     has_box_effects(fx, border_is_ring)
         || bg.background_radial.is_some()
         || bg.background_conic.is_some()
-        || bg
-            .background_gradient
-            .as_ref()
-            .is_some_and(|g| g.stops.len() > 4)
+        || bg.background_gradient.as_ref().is_some_and(|g| {
+            g.stops.len() > 4
+                || g.stops.iter().any(|s| s.color.a < 0.999)
+                || match g.direction {
+                    bake_css::GradientDirection::Corner { .. } => true,
+                    bake_css::GradientDirection::Angle(a) => {
+                        let rem = a.rem_euclid(90.0);
+                        rem > 0.5 && (90.0 - rem) > 0.5
+                    }
+                }
+        })
 }
 
 /// Device-pixel-snapped ink outsets `[top, right, bottom, left]` in CSS px beyond the border box.
@@ -1031,9 +1039,80 @@ mod tests {
         bg.write().background_radial = None;
         bg.write().background_conic = Some(ConicGradient {
             center,
-            stops,
+            stops: stops.clone(),
             from: 45.0,
         });
         assert!(needs_effects_or_complex_gradient(&bg, &fx, false));
+
+        // Axis-aligned opaque linear gradients stay on the fast native path; diagonal and
+        // semi-transparent linear gradients route through the shared CSS pixel-space rasterizer.
+        bg.write().background_conic = None;
+        bg.write().background_gradient = Some(bake_css::LinearGradient {
+            direction: bake_css::GradientDirection::Angle(180.0),
+            stops: stops.clone(),
+        });
+        assert!(!needs_effects_or_complex_gradient(&bg, &fx, false));
+        bg.write().background_gradient = Some(bake_css::LinearGradient {
+            direction: bake_css::GradientDirection::Angle(135.0),
+            stops: stops.clone(),
+        });
+        assert!(needs_effects_or_complex_gradient(&bg, &fx, false));
+        bg.write().background_gradient = Some(bake_css::LinearGradient {
+            direction: bake_css::GradientDirection::Corner { x: 1, y: 1 },
+            stops,
+        });
+        assert!(needs_effects_or_complex_gradient(&bg, &fx, false));
+    }
+
+    #[test]
+    fn dashed_outline_uses_blink_device_thickness_ratio() {
+        let mut fx = Rare::<EffectsStyle>::new();
+        fx.write().outline_style = CssOutlineStyle::Dashed;
+        fx.write().outline_width = 2.0;
+        fx.write().outline_offset = 2.0;
+        fx.write().outline_color = Some(Rgba {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        });
+        let spec = BoxEffectSpec {
+            w: 80.0,
+            h: 50.0,
+            radii: [0.0; 4],
+            border_widths: [0.0; 4],
+            border_color: 0,
+            bg_argb: 0xFFFF_FFFF,
+            text_color_argb: 0xFF00_0000,
+            background_clip: 0,
+            css_background: Rare::new(),
+            css_effects: fx,
+            children: Vec::new(),
+            clip_children: false,
+        };
+        let count_top_runs = |scale: f32| -> usize {
+            let outsets = effects_outsets(&spec.css_effects, scale);
+            let bmp = raster_box_effects_premul_rgba(&spec, scale).unwrap();
+            let y = ((outsets[0] - 3.0) * scale).round() as u32;
+            let mut runs = 0;
+            let mut in_run = false;
+            for x in 0..bmp.width {
+                let a = bmp.premul_rgba[((y * bmp.width + x) * 4 + 3) as usize];
+                if a > 128 {
+                    if !in_run {
+                        runs += 1;
+                        in_run = true;
+                    }
+                } else {
+                    in_run = false;
+                }
+            }
+            runs
+        };
+        // At 1x (2 device px < 3), Blink uses 3:2 -> 9 dashes across 88px;
+        // at 2x/3x (>= 3 device px), Blink uses 2:1 -> 15 dashes across 88px.
+        assert_eq!(count_top_runs(1.0), 9);
+        assert_eq!(count_top_runs(2.0), 15);
+        assert_eq!(count_top_runs(3.0), 15);
     }
 }

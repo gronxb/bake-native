@@ -300,6 +300,7 @@ impl Doc {
                         eff_w,
                         eff_h,
                         self.root_font_size,
+                        self.dpr,
                     )
                 } else {
                     StyleComputed::resolve(
