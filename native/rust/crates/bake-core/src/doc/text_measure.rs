@@ -208,6 +208,7 @@ pub(super) unsafe fn measurer(
                         if line_h_override > 0.0 && out_h > 0.0 {
                             let single_line_h = styled_font_metrics
                                 .and_then(|fm| fm(host.ctx, families, font_size, weight, italic))
+                                .or_else(|| host.query_font_metrics(font_size, weight))
                                 .map(|m| m.normal_line_height.max(1.0))
                                 .unwrap_or(out_h.max(1.0));
                             let mut lines = (out_h / single_line_h).round().max(1.0);

@@ -1175,6 +1175,7 @@ fn paint_record(
                 preserve_spaces,
                 nowrap,
                 word_break,
+                rtl,
                 bg_argb,
                 text_decoration,
                 letter_spacing,
@@ -1190,7 +1191,7 @@ fn paint_record(
                         && cfg!(target_os = "macos")
                         && app_fonts
                             .borrow()
-                            .should_use_custom_faces(font_family, default_font);
+                            .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
                     if use_custom_faces {
                         let scale = window.scale_factor();
                         let s = f64::from(scale).max(1.0);
@@ -1277,10 +1278,15 @@ fn paint_record(
                             } else {
                                 full_line.as_ref()
                             };
-                            let line_w = app_fonts
+                            let base_line_w = app_fonts
                                 .borrow_mut()
                                 .measure_line_width(align_str, font_family, *font_size, *font_weight, *italic)
                                 .unwrap_or(0.0);
+                            let line_w = if has_ls {
+                                (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
+                            } else {
+                                base_line_w
+                            };
                             let x_off = match *text_align {
                                 1 => ((content_w - line_w) * 0.5).max(0.0),
                                 2 => (content_w - line_w).max(0.0),
@@ -1303,6 +1309,7 @@ fn paint_record(
                                 scale_bits: scale.to_bits(),
                                 quarter_x,
                                 letter_spacing_bits: ls.to_bits(),
+                                rtl: *rtl,
                             };
                             if let Some((img, ox, oy, iw, ih, _, _, _)) =
                                 svg_cache.borrow_mut().get_or_raster_font_line(key, || {
@@ -1317,6 +1324,7 @@ fn paint_record(
                                         scale,
                                         quarter_x,
                                         ls,
+                                        *rtl,
                                     )
                                 })
                             {
@@ -2775,7 +2783,7 @@ fn paint_record(
         }
 
         // Outer spread-only CSS ring (`focus-visible:ring-3`, etc.) alongside an explicit border
-        if rec.ring_width > 0.0 && ((rec.ring_color_argb >> 24) & 0xFF) > 0 {
+        if !painted_effects && rec.ring_width > 0.0 && ((rec.ring_color_argb >> 24) & 0xFF) > 0 {
             let rc = argb_to_hsla(rec.ring_color_argb, rec.opacity);
             let rw = [rec.ring_width; 4];
             let (r_bounds, r_corners) = ring_quad_bounds_and_corners(bounds, clamped_r, rw);

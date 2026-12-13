@@ -95,7 +95,20 @@ impl Doc {
         let max_lines = if n.computed.inherited.white_space == 1 { 1 } else { n.computed.number_of_lines };
         let fs = n.computed.inherited.font_size;
         let weight = n.computed.inherited.font_weight;
-        let (_, one) = self.measure_text_raw("Ag", fs, weight, 1, f32::INFINITY);
+        let italic = n.computed.inherited.font_style != 0;
+        let families = super::text_measure::node_font_families(n);
+        let one = self
+            .styled_font_metrics
+            .and_then(|fm| {
+                if families.is_empty() {
+                    None
+                } else {
+                    fm(self.host.ctx, families, fs, weight, italic)
+                }
+            })
+            .or_else(|| self.host.query_font_metrics(fs, weight))
+            .map(|m| m.normal_line_height)
+            .unwrap_or_else(|| self.measure_text_raw("Ag", fs, weight, 1, f32::INFINITY).1);
         if one <= 0.0 || content_w <= 0.0 {
             return None;
         }
@@ -117,10 +130,30 @@ impl Doc {
         } else {
             content_w
         };
-        let (out_w, mut h) = self.measure_text_raw(text, fs, weight, max_lines, eff_max_w);
+        let measure_with = |s: &str, mw: f32| -> (f32, f32) {
+            if let Some(sm) = self.styled_measure {
+                if !families.is_empty() {
+                    if let Some(pair) = sm(
+                        self.host.ctx,
+                        families,
+                        s,
+                        fs,
+                        weight,
+                        italic,
+                        max_lines,
+                        mw,
+                        n.computed.inherited.word_break,
+                    ) {
+                        return pair;
+                    }
+                }
+            }
+            self.measure_text_raw(s, fs, weight, max_lines, mw)
+        };
+        let (out_w, mut h) = measure_with(text, eff_max_w);
         if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
             let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
-            let (_, wrap_h) = self.measure_text_raw(text, fs, weight, max_lines, scaled_w);
+            let (_, wrap_h) = measure_with(text, scaled_w);
             h = wrap_h.max(h);
         }
         Some((h / one).round().max(1.0) as u32)

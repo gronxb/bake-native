@@ -284,8 +284,7 @@ impl Doc {
         if crate::layout::inline_role(p) != InlineRole::Paragraph {
             return false;
         }
-        if p.computed.inherited.direction != 0
-            || p.computed.inherited.white_space != 0
+        if p.computed.inherited.white_space != 0
             || p.computed.number_of_lines > 0
             || p.computed.text_overflow != 0
         {
@@ -569,7 +568,9 @@ impl Doc {
             return false;
         }
 
+        let is_rtl = (*para).computed.inherited.direction == 1;
         let text_align = (*para).computed.inherited.text_align;
+        let css_text_align = (*para).css_computed.as_ref().map(|c| c.text_align);
         let origin_x = insets[3];
         let mut cursor_y = insets[0];
 
@@ -791,14 +792,28 @@ impl Doc {
             }
             let line_h = round_dev(max_above + max_below, dpr);
             let line_baseline = cursor_y + max_above;
-            let align_x = match text_align {
+            let physical_align = if is_rtl && text_align != 1 {
+                match css_text_align {
+                    Some(bake_css::CssTextAlign::Left) => 0u8,
+                    Some(bake_css::CssTextAlign::Right) => 2u8,
+                    Some(bake_css::CssTextAlign::Center) => 1u8,
+                    Some(bake_css::CssTextAlign::End) => 0u8,
+                    Some(bake_css::CssTextAlign::Start | bake_css::CssTextAlign::Justify) | None => {
+                        if text_align == 2 { 0u8 } else { 2u8 }
+                    }
+                }
+            } else {
+                text_align
+            };
+            let align_x = match physical_align {
                 1 => ((avail_w - total_w) * 0.5).max(0.0),
                 2 => (avail_w - total_w).max(0.0),
                 _ => 0.0,
             };
             let mut x = origin_x + align_x;
+            let mut rx = origin_x + align_x + total_w;
 
-            // 3. Place each chunk on this line.
+            // 3. Place each chunk on this line (left-to-right for LTR, right-to-left for RTL).
             for ch in &chunks {
                 match ch {
                     LineChunk::TextRun {
@@ -818,8 +833,17 @@ impl Doc {
                         pad_left,
                         pad_right,
                     } => {
-                        x += *lead_space_w + *edge_l;
-                        let box_x = x - *pad_left;
+                        let box_x = if is_rtl {
+                            rx -= *lead_space_w + *edge_r + *w;
+                            let bx = rx - *pad_left;
+                            rx -= *edge_l + *trailing_space_w;
+                            bx
+                        } else {
+                            x += *lead_space_w + *edge_l;
+                            let bx = x - *pad_left;
+                            x += *w + *edge_r + *trailing_space_w;
+                            bx
+                        };
                         let box_w = *w + *pad_left + *pad_right;
                         let content_h = *asc + *desc;
                         let box_y = line_baseline - *asc - *pad_top;
@@ -857,7 +881,6 @@ impl Doc {
                             record_bound(&mut node_bounds, anc, box_x, ay0, box_x + box_w, ay1);
                             record_line_idx(&mut node_lines, anc, li_u16);
                         }
-                        x += *w + *edge_r + *trailing_space_w;
                     }
                     LineChunk::Atomic {
                         node,
@@ -873,9 +896,19 @@ impl Doc {
                         edge_r,
                         ..
                     } => {
-                        x += *lead_space_w + *edge_l + *ml;
+                        let ax = if is_rtl {
+                            rx -= *lead_space_w + *edge_r + *mr + *w;
+                            let pos = rx;
+                            rx -= *ml + *edge_l;
+                            pos
+                        } else {
+                            x += *lead_space_w + *edge_l + *ml;
+                            let pos = x;
+                            x += *w + *mr + *edge_r;
+                            pos
+                        };
                         let y = line_baseline - *baseline + *mt;
-                        record_bound(&mut node_bounds, *node, x, y, x + *w, y + *h);
+                        record_bound(&mut node_bounds, *node, ax, y, ax + *w, y + *h);
                         for &anc in ancestors {
                             let an = &*anc;
                             let (a_asc, a_desc, _) = self.ifc_font_metrics(anc);
@@ -885,18 +918,18 @@ impl Doc {
                                 + an.computed.border_width_bottom;
                             let ay0 = line_baseline - a_asc - a_pt;
                             let ay1 = line_baseline + a_desc + a_pb;
-                            record_bound(&mut node_bounds, anc, x, ay0, x + *w, ay1);
+                            record_bound(&mut node_bounds, anc, ax, ay0, ax + *w, ay1);
                             record_line_idx(&mut node_lines, anc, li_u16);
                         }
-                        x += *w + *mr + *edge_r;
                     }
                     LineChunk::Break { node, asc, desc } => {
+                        let bx = if is_rtl { rx } else { x };
                         record_bound(
                             &mut node_bounds,
                             *node,
-                            x,
+                            bx,
                             line_baseline - *asc,
-                            x,
+                            bx,
                             line_baseline + *desc,
                         );
                     }

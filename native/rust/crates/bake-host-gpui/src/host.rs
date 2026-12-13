@@ -452,7 +452,7 @@ unsafe fn gpui_styled_font_metrics(
     let st = &*(ctx as *const SharedHostState);
     let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
     let mut reg = st.app_fonts.borrow_mut();
-    if !reg.should_use_custom_faces(families, default_font) {
+    if !reg.should_use_custom_faces(families, default_font, None, false) {
         return None;
     }
     let (ascent, descent, normal_line_height) = reg.line_metrics(families, font_size, weight, italic)?;
@@ -481,7 +481,7 @@ unsafe fn gpui_styled_measure_text(
     let st = &*(ctx as *const SharedHostState);
     let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
     let mut reg = st.app_fonts.borrow_mut();
-    if !reg.should_use_custom_faces(families, default_font) {
+    if !reg.should_use_custom_faces(families, default_font, Some(text), false) {
         return None;
     }
     reg.measure_wrapped(text, families, font_size, weight, italic, max_lines, max_w, word_break)

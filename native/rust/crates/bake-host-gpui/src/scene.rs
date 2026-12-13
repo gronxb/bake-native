@@ -104,6 +104,8 @@ pub enum PaintContent {
         nowrap: bool,
         /// CSS `word-break` mode (0 = normal, 1 = break-all, 2 = keep-all).
         word_break: u8,
+        /// True when resolved CSS `direction` is `rtl`.
+        rtl: bool,
         /// Effective composited ancestor background behind this text (ARGB), used to compensate
         /// GPUI's linear-sRGB monochrome glyph blend on light-on-dark text.
         bg_argb: u32,
@@ -1463,6 +1465,7 @@ unsafe fn visit_node(
                 preserve_spaces: matches!(n.computed.inherited.white_space, 2 | 3),
                 nowrap: n.computed.inherited.white_space == 1,
                 word_break: n.computed.inherited.word_break,
+                rtl: n.computed.inherited.direction == 1,
                 bg_argb: effective_bg_argb,
                 text_decoration: meta.map_or(n.computed.text_decoration, |m| m.text_decoration),
                 letter_spacing: meta.map_or(n.computed.inherited.letter_spacing, |m| m.letter_spacing)

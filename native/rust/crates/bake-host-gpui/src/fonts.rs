@@ -44,6 +44,7 @@ pub(crate) struct FontLineKey {
     pub scale_bits: u32,
     pub quarter_x: u8,
     pub letter_spacing_bits: u32,
+    pub rtl: bool,
 }
 
 /// Loaded app `@font-face` registry and platform native font handle cache.
@@ -92,29 +93,41 @@ impl AppFontRegistry {
         }
     }
 
-    /// True when `families` resolves to a declared `@font-face` family other than the host's
-    /// single-face `default_font` (e.g. `"Bake Face"`, `"Bake Face Var"`, `"Bake Face Mixed"`,
-    /// `"Not Declared", "Bake Face"`).
-    pub fn should_use_custom_faces(&self, families: &[String], default_font: Option<&str>) -> bool {
+    /// True when `families` resolves to a declared `@font-face` that differs from `default_font`
+    /// (either as the primary family, or as a fallback `@font-face` needed for non-ASCII / RTL text
+    /// such as `["Bake Parity Sans", "Bake Parity Hebrew"]`).
+    pub fn should_use_custom_faces(
+        &self,
+        families: &[String],
+        default_font: Option<&str>,
+        text: Option<&str>,
+        rtl: bool,
+    ) -> bool {
         if self.set.is_empty() || families.is_empty() {
             return false;
         }
         let chain = self.set.chain(families, 400.0, false, 100.0);
+        let mut saw_default = false;
         for entry in chain {
             match entry {
                 ChainEntry::Face(f) => {
-                    if let Some(def) = default_font {
-                        if f.rule.family.eq_ignore_ascii_case(def) {
-                            return false;
-                        }
+                    let is_def = default_font.is_some_and(|def| f.rule.family.eq_ignore_ascii_case(def));
+                    if is_def {
+                        saw_default = true;
+                        continue;
                     }
-                    return true;
+                    if !saw_default {
+                        return true;
+                    }
+                    // Secondary `@font-face` behind `default_font` (e.g. Hebrew/Arabic fallback):
+                    // engage whenever the text has non-ASCII codepoints or RTL bidi layout.
+                    if rtl || text.is_some_and(|t| !t.is_ascii()) {
+                        return true;
+                    }
                 }
                 ChainEntry::Platform(name) => {
-                    if let Some(def) = default_font {
-                        if name.eq_ignore_ascii_case(def) {
-                            return false;
-                        }
+                    if default_font.is_some_and(|def| name.eq_ignore_ascii_case(def)) {
+                        saw_default = true;
                     }
                 }
             }
@@ -219,7 +232,59 @@ impl AppFontRegistry {
         None
     }
 
-    /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs.
+    /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs
+    /// (checking both CSS `unicode-range` and each font's actual glyph `cmap` coverage).
+    #[cfg(target_os = "macos")]
+    fn segment_runs_covered(
+        &mut self,
+        text: &str,
+        families: &[String],
+        weight: u16,
+        italic: bool,
+    ) -> Vec<(String, FontFace)> {
+        let faces: Vec<FontFace> = self
+            .set
+            .chain(families, f32::from(weight), italic, 100.0)
+            .into_iter()
+            .filter_map(|e| match e {
+                ChainEntry::Face(f) => Some(f.clone()),
+                ChainEntry::Platform(_) => None,
+            })
+            .collect();
+        if faces.is_empty() || text.is_empty() {
+            return Vec::new();
+        }
+        let mut runs: Vec<(String, FontFace)> = Vec::new();
+        let mut cur_start = 0usize;
+        let mut cur_idx: Option<usize> = None;
+        for (idx, ch) in text.char_indices() {
+            let cp = ch as u32;
+            let chosen = faces
+                .iter()
+                .enumerate()
+                .find(|(_, f)| f.covers(cp) && self.mac.face_has_glyph(f, ch, weight))
+                .or_else(|| faces.iter().enumerate().find(|(_, f)| f.covers(cp)))
+                .map(|(i, _)| i)
+                .unwrap_or(0);
+            match cur_idx {
+                None => {
+                    cur_start = idx;
+                    cur_idx = Some(chosen);
+                }
+                Some(prev) if prev == chosen => {}
+                Some(prev) => {
+                    runs.push((text[cur_start..idx].to_owned(), faces[prev].clone()));
+                    cur_start = idx;
+                    cur_idx = Some(chosen);
+                }
+            }
+        }
+        if let Some(prev) = cur_idx {
+            runs.push((text[cur_start..].to_owned(), faces[prev].clone()));
+        }
+        runs
+    }
+
     #[cfg(target_os = "macos")]
     pub fn measure_line_width(
         &mut self,
@@ -232,11 +297,7 @@ impl AppFontRegistry {
         if line.is_empty() {
             return Some(0.0);
         }
-        let runs: Vec<(String, FontFace)> = self
-            .segment_runs_pure(line, families, weight, italic)
-            .into_iter()
-            .map(|r| (r.text.to_owned(), r.face.clone()))
-            .collect();
+        let runs = self.segment_runs_covered(line, families, weight, italic);
         if runs.is_empty() {
             return None;
         }
@@ -347,12 +408,9 @@ impl AppFontRegistry {
         scale: f32,
         quarter_x: u8,
         letter_spacing: f32,
+        rtl: bool,
     ) -> Option<RasterizedLine> {
-        let runs: Vec<(String, FontFace)> = self
-            .segment_runs_pure(line, families, weight, italic)
-            .into_iter()
-            .map(|r| (r.text.to_owned(), r.face.clone()))
-            .collect();
+        let runs = self.segment_runs_covered(line, families, weight, italic);
         if runs.is_empty() {
             return None;
         }
@@ -365,6 +423,7 @@ impl AppFontRegistry {
             scale,
             quarter_x,
             letter_spacing,
+            rtl,
         )
     }
 
@@ -382,6 +441,7 @@ impl AppFontRegistry {
         _scale: f32,
         _quarter_x: u8,
         _letter_spacing: f32,
+        _rtl: bool,
     ) -> Option<RasterizedLine> {
         None
     }
@@ -408,9 +468,19 @@ mod mac_ct {
     type CTFontRef = *const c_void;
     type CTLineRef = *const c_void;
     type CTRunRef = *const c_void;
+    type CTParagraphStyleRef = *const c_void;
     type CGContextRef = *mut c_void;
     type CGGlyph = u16;
     type CFIndex = isize;
+
+    #[repr(C)]
+    struct CTParagraphStyleSetting {
+        spec: u32,
+        value_size: usize,
+        value: *const c_void,
+    }
+    const K_CT_PARAGRAPH_STYLE_SPECIFIER_BASE_WRITING_DIRECTION: u32 = 13;
+    const K_CT_WRITING_DIRECTION_RIGHT_TO_LEFT: i8 = 1;
 
     #[repr(C)]
     #[derive(Copy, Clone)]
@@ -466,6 +536,17 @@ mod mac_ct {
         static kCTFontAttributeName: CFStringRef;
         static kCTFontVariationAttribute: CFStringRef;
         static kCTKernAttributeName: CFStringRef;
+        static kCTParagraphStyleAttributeName: CFStringRef;
+        fn CTParagraphStyleCreate(
+            settings: *const CTParagraphStyleSetting,
+            setting_count: usize,
+        ) -> CTParagraphStyleRef;
+        fn CTFontGetGlyphsForCharacters(
+            font: CTFontRef,
+            characters: *const u16,
+            glyphs: *mut CGGlyph,
+            count: CFIndex,
+        ) -> bool;
         fn CTFontManagerCreateFontDescriptorsFromData(data: CFDataRef) -> CFArrayRef;
         fn CTFontDescriptorCreateCopyWithAttributes(
             original: CTFontDescriptorRef,
@@ -510,6 +591,7 @@ mod mac_ct {
     pub(super) struct CtFaceCache {
         descriptors: HashMap<PathBuf, Option<CTFontDescriptorRef>>,
         fonts: HashMap<(PathBuf, u32, u32), Option<CTFontRef>>,
+        glyph_coverage: HashMap<(PathBuf, u32), bool>,
     }
 
     impl Drop for CtFaceCache {
@@ -646,6 +728,29 @@ mod mac_ct {
             ct_font
         }
 
+        pub(super) fn face_has_glyph(&mut self, face: &FontFace, ch: char, weight: u16) -> bool {
+            let Some(path) = face_file_path(face).cloned() else {
+                return false;
+            };
+            let key = (path, ch as u32);
+            if let Some(&cached) = self.glyph_coverage.get(&key) {
+                return cached;
+            }
+            let covered = self.font_for(face, 16.0, weight).is_some_and(|ct_font| unsafe {
+                let mut u16_buf = [0u16; 2];
+                let slice = ch.encode_utf16(&mut u16_buf);
+                let mut glyphs = [0u16; 2];
+                CTFontGetGlyphsForCharacters(
+                    ct_font,
+                    slice.as_ptr(),
+                    glyphs.as_mut_ptr(),
+                    slice.len() as CFIndex,
+                ) && glyphs[0] != 0
+            });
+            self.glyph_coverage.insert(key, covered);
+            covered
+        }
+
         pub(super) fn face_line_metrics(
             &mut self,
             face: &FontFace,
@@ -666,6 +771,7 @@ mod mac_ct {
             point_size: f32,
             weight: u16,
             letter_spacing_px: f32,
+            rtl: bool,
         ) -> Option<CTLineRef> {
             let mut resolved: Vec<(&str, CTFontRef)> = Vec::with_capacity(runs.len());
             for (s, face) in runs {
@@ -710,6 +816,24 @@ mod mac_ct {
                     }
                     utf16_offset += u16_len;
                 }
+                if rtl && utf16_offset > 0 {
+                    let dir = K_CT_WRITING_DIRECTION_RIGHT_TO_LEFT;
+                    let setting = CTParagraphStyleSetting {
+                        spec: K_CT_PARAGRAPH_STYLE_SPECIFIER_BASE_WRITING_DIRECTION,
+                        value_size: std::mem::size_of::<i8>(),
+                        value: (&dir as *const i8).cast(),
+                    };
+                    let ps = CTParagraphStyleCreate(&setting, 1);
+                    if !ps.is_null() {
+                        CFAttributedStringSetAttribute(
+                            astr,
+                            CFRange { location: 0, length: utf16_offset },
+                            kCTParagraphStyleAttributeName,
+                            ps,
+                        );
+                        CFRelease(ps);
+                    }
+                }
                 let line = CTLineCreateWithAttributedString(astr);
                 CFRelease(astr);
                 if line.is_null() { None } else { Some(line) }
@@ -722,7 +846,7 @@ mod mac_ct {
             font_size: f32,
             weight: u16,
         ) -> Option<f32> {
-            let line = self.build_line(runs, font_size, weight, 0.0)?;
+            let line = self.build_line(runs, font_size, weight, 0.0, false)?;
             unsafe {
                 let (mut a, mut d, mut l) = (0.0f64, 0.0f64, 0.0f64);
                 let w = CTLineGetTypographicBounds(line, &mut a, &mut d, &mut l);
@@ -742,9 +866,10 @@ mod mac_ct {
             scale: f32,
             quarter_x: u8,
             letter_spacing: f32,
+            rtl: bool,
         ) -> Option<RasterizedLine> {
             let s = scale.max(1.0);
-            let line = self.build_line(runs, font_size * s, weight, letter_spacing * s)?;
+            let line = self.build_line(runs, font_size * s, weight, letter_spacing * s, rtl)?;
             let shift_x = f64::from(quarter_x) * 0.25;
             unsafe {
                 let (mut asc_px, mut desc_px, mut lead_px) = (0.0f64, 0.0f64, 0.0f64);
@@ -918,6 +1043,7 @@ mod tests {
     fn sample_registry() -> AppFontRegistry {
         let bodies = vec![
             r#"font-family: "Bake Parity Sans"; src: url("fonts/BakeParitySans.ttf"); font-weight: 1 1000;"#.to_owned(),
+            r#"font-family: "Bake Parity Hebrew"; src: url("fonts/BakeParityHebrew.ttf"); font-weight: 1 1000;"#.to_owned(),
             r#"font-family: "Bake Face"; src: url("fonts/Regular.ttf"); font-weight: 400;"#.to_owned(),
             r#"font-family: "Bake Face"; src: url("fonts/Bold.ttf"); font-weight: 700;"#.to_owned(),
             r#"font-family: "Bake Face Var"; src: url("fonts/Var.woff2"); font-weight: 100 900;"#.to_owned(),
@@ -930,11 +1056,31 @@ mod tests {
     #[test]
     fn custom_face_detection_skips_default_parity_font_and_handles_fallthrough() {
         let reg = sample_registry();
-        assert!(!reg.should_use_custom_faces(&["Bake Parity Sans".into()], Some("Bake Parity Sans")));
-        assert!(reg.should_use_custom_faces(&["Bake Face".into()], Some("Bake Parity Sans")));
+        assert!(!reg.should_use_custom_faces(&["Bake Parity Sans".into()], Some("Bake Parity Sans"), Some("hello"), false));
+        assert!(reg.should_use_custom_faces(&["Bake Face".into()], Some("Bake Parity Sans"), Some("hello"), false));
         assert!(reg.should_use_custom_faces(
             &["Not Declared".into(), "Bake Face".into()],
-            Some("Bake Parity Sans")
+            Some("Bake Parity Sans"),
+            Some("hello"),
+            false
+        ));
+        assert!(!reg.should_use_custom_faces(
+            &["Bake Parity Sans".into(), "Bake Parity Hebrew".into()],
+            Some("Bake Parity Sans"),
+            Some("hello"),
+            false
+        ));
+        assert!(reg.should_use_custom_faces(
+            &["Bake Parity Sans".into(), "Bake Parity Hebrew".into()],
+            Some("Bake Parity Sans"),
+            Some("שלום"),
+            true
+        ));
+        assert!(reg.should_use_custom_faces(
+            &["Bake Parity Sans".into(), "Bake Parity Hebrew".into()],
+            Some("Bake Parity Sans"),
+            Some("4 + 5"),
+            true
         ));
     }
 
