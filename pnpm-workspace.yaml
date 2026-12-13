@@ -9,6 +9,7 @@ packages:
   - examples/inspect
   - examples/native-view
   - examples/react-shadcn
+  - examples/react-shadcn-base
   - examples/shadcn
   - examples/ui-sdk-showcase
   - examples/webgpu

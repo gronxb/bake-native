@@ -172,6 +172,7 @@ export default {
     'enriched-markdown/*.e2e.ts',
     'webgpu/*.e2e.ts',
     'holo-cards/tilted-seam.e2e.ts',
+    'react-shadcn-base/*.e2e.ts',
     'react-shadcn/interactions.e2e.ts',
     'catalog/*.e2e.ts',
     'router/*.e2e.ts',

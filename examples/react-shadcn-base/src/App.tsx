@@ -1,0 +1,37 @@
+import { useState } from 'react';
+import { Layers } from 'lucide-react';
+import { Detail } from './board/detail';
+import { Overview } from './board/overview';
+import { changeStatus, projects, type Filter, type Project } from './board/projects';
+import './index.css';
+
+export default function App() {
+  const [filter, setFilter] = useState<Filter>('All');
+  const [shipped, setShipped] = useState<string[]>(() => projects.filter((p) => p.shipped).map((p) => p.name));
+  const [project, open] = useState<Project | null>(null);
+
+  return (
+    <main className="mx-auto flex max-w-xl flex-col gap-5 px-5 py-7">
+      <header className="flex items-center justify-between">
+        <div className="flex items-center gap-2 text-xl font-semibold tracking-tight">
+          <Layers className="text-primary" size={24} />
+          Mosaic Studio
+        </div>
+        <span className="rounded-full bg-[#e2d7ff] px-3 py-1 text-xs font-semibold text-[#53378a]">Design</span>
+      </header>
+      {project ? (
+        <Detail
+          project={project}
+          done={shipped.includes(project.name)}
+          back={() => open(null)}
+          change={() => {
+            setShipped((current) => changeStatus(current, project.name));
+            open(null);
+          }}
+        />
+      ) : (
+        <Overview filter={filter} selectFilter={setFilter} shipped={shipped} open={open} />
+      )}
+    </main>
+  );
+}

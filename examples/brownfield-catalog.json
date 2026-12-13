@@ -996,11 +996,25 @@
       "bundle": "router"
     },
     {
+      "id": "react-shadcn-base",
+      "renderer": "react",
+      "category": "ui",
+      "section": "screen",
+      "order": 74,
+      "title": "Studio board",
+      "description": "shadcn/ui with Base UI. Filter studio projects, review milestones and publish a design.",
+      "example": "examples/react-shadcn-base",
+      "bundle": "react-shadcn-base",
+      "fonts": {
+        "geist": false
+      }
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 74,
+      "order": 75,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
