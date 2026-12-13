@@ -27,7 +27,14 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 53, 2026-12-14)
+### 현재 핸드오프 (Iteration 54, 2026-12-14)
+
+Wave 54에서 **공용 `SkTileMode::kMirror` 가우시안 블러(`blur_premul_rgba_mirror`) 및 Android 1급 CSS `backdrop-filter: blur(...)` 파이프라인**을 구현하고 `BACKDROP_BLUR_PENDING_TARGETS`에서 `"android"`를 해제했으며(`docs/content/docs/reference/support.mdx` 동기화 포함), 병행으로 누락된 macOS `react-shadcn-{forms,overlays}` 번들을 빌드·검증해 **macOS 에러 `12 → 0`, +10 PASS(`react-shadcn-forms` 6/6 + `react-shadcn-overlays` 4/6, 누적 `208/231` 픽셀 · `209/231` 구조)**를 달성했다:
+1. **공용 `SkTileMode::kMirror` 가우시안 블러 (`native/rust/crates/bake-core/src/paint_effects.rs`)**: `blur_premul_rgba_mirror`를 추가해 뷰포트 경계에서 Chromium `SkiaRenderer`와 동일하게 반사(`kMirror`) 블러를 수행한다(균일 필드 불변 및 경계 반사 단위 테스트 통과).
+2. **Android 1급 CSS `backdrop-filter: blur(...)` (`bake-css/src/support.rs`, `bake-host-android/src/{css_extras,host_jni,natives}.rs`, `BakeEffectsOverlay.kt`, `BakeViewHost.kt`, `BakeViews.kt`, `BakeNativeRootView.kt`, `TextOverflowTest.kt`)**: `BACKDROP_BLUR_PENDING_TARGETS`에서 `"android"`를 해제하고(`mac`, `windows` 및 비-blur 함수는 fail-closed 유지), 비공개 JNI `nativeBlurBackdropMirror` + `BakeViewHost.setBackdropBlur` + `BakeNativeRootView.dispatchDraw` 직전 동기 백드롭 캡처(타깃 및 상위 z/후행 형제 숨김, 뷰포트 클램프 패딩, `box.clipToBounds` 둥근 모서리 클리핑)를 연결했다(`native-public-api.txt` 284 · `kotlin-public-api.txt` 불변, `natives.test.ts` 6/6 및 Robolectric 백드롭 캡처 단위 테스트 통과).
+3. **다음 단계 (Wave 55+)**: Windows Galaxy A18 실기기에서 Wave 53(진행 중) 및 Wave 54(`react-shadcn-dialog`·`react-shadcn-dialog-open` `backdrop-filter: blur`) 검증을 완료하고, `showcase-motion` `.spinner` 및 데스크톱 GPUI(`mac`/`windows`) `backdrop-filter: blur(...)`로 5플랫폼 전수 `backdrop-filter: blur(...)`를 마무리한다.
+
+### 이전 핸드오프 (Iteration 53, 2026-12-14)
 
 Wave 53에서 **멀티런 CSS IFC(`supports_inline_fragments`) iOS UIKit & Android 양쪽 연동 · 공용 Chromium UA `:focus-visible` 포커스 링 · DPR 줌 기준 `vertical-align: sub | super` · `VIEW_KIND_CONTROL` 전체 `<input>` `"control"` 역할 보고 · iOS 둥근 알약 디센더 무클리핑 및 접힌 헤더 뷰포트 높이 갱신**을 구현해, **iOS `ios-iPhone-17-Pro`가 구조 `370/370 (100.0%!)`, 픽셀 `360/370 (97.3%, +12)`, 스냅샷 `275/279 (98.6%)`, 폰트 폴백 `0`, 에러 `0`, self-test `2/2` caught**에 도달했다(잔여 비-PUI 픽셀 차이 단 10셀):
 1. **멀티런 CSS IFC (`supports_inline_fragments`) iOS UIKit & Android 연동 (`bake-abi/src/apple_extras.rs`, `bake_apple_extras.h`, `BakeUIKitHost.swift`, `BakeViews.swift`, `BakeFontFaceAndEffectsTests.swift`, `bake-host-android/src/{host_jni,css_extras}.rs`, `BakeViewHost.kt`, `BakeViews.kt`, `TextOverflowTest.kt`)**: `bake-core`의 `inline_ifc` 단편(`Node::inline_fragments`)을 비공개 C/JNI 경로로 양 모바일 호스트에 연결해 다행 래핑 인라인(`<em>`, `<strong>`, `<span class="mark">`, RTL 혼합 문단)의 단편별 배경·기준선·CoreText/Android Canvas 렌더링을 구현했다(`native-public-api.txt` 284 · `swift-public-api.txt` · `kotlin-public-api.txt` 불변). 아울러 iOS `BakeText`에서 균일 `border-radius` 알약(`overflow: visible`)이 `clipsToBounds = false`를 유지한 채 `layer.backgroundColor` + `layer.cornerRadius`로 모서리를 둥글리고 `BakeOverflowTextView`가 `'g'` 디센더를 잘라내지 않도록 수정해 → **`app-rtl` 4/4, `app-inline` 4/4, `inbox` + `inbox-scrolled` 전원 PASS**.

@@ -4,9 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Rect
 import android.text.TextPaint
+import android.view.View
+import android.view.ViewGroup
 import java.nio.ByteBuffer
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Offscreen Skia-parity CSS effects & radial/conic gradient bitmap overlay rasterized by
@@ -163,4 +170,192 @@ internal fun textShadowSpecsEqual(a: List<BakeTextShadow>, b: List<BakeTextShado
         }
     }
     return true
+}
+
+/**
+ * Per-view CSS `backdrop-filter: blur(...)` state rendered behind the view's own background
+ * (`bg-black/10`, etc.), clipped to its border-box rounded rect.
+ */
+internal class BakeBackdropBlurState(var radiusDp: Float) {
+    var bitmap: Bitmap? = null
+        private set
+    var offsetXPx: Float = 0f
+        private set
+    var offsetYPx: Float = 0f
+        private set
+    private val drawPaint = Paint()
+
+    val hasBitmap: Boolean
+        get() = bitmap != null
+
+    fun update(bmp: Bitmap, offsetXPx: Float, offsetYPx: Float) {
+        this.bitmap = bmp
+        this.offsetXPx = offsetXPx
+        this.offsetYPx = offsetYPx
+    }
+
+    fun clearBitmap() {
+        bitmap = null
+        offsetXPx = 0f
+        offsetYPx = 0f
+    }
+
+    fun draw(canvas: Canvas, box: BakeBoxVisual, w: Float, h: Float) {
+        val bmp = bitmap ?: return
+        val save = canvas.save()
+        box.clipToBounds(canvas, 0f, 0f, w, h)
+        canvas.drawBitmap(bmp, offsetXPx, offsetYPx, drawPaint)
+        canvas.restoreToCount(save)
+    }
+}
+
+/**
+ * Expands [rectInRoot] by [padPx] and clamps strictly to `[0, 0, rootW, rootH]` so interior
+ * backdrop blurs sample neighboring pixels while viewport-edge blurs mirror at the viewport
+ * boundary (`SkTileMode::kMirror`), matching Chromium `SkiaRenderer`.
+ */
+internal fun computeBackdropCaptureBounds(
+    rectInRoot: Rect,
+    rootW: Int,
+    rootH: Int,
+    padPx: Int,
+): Rect? {
+    if (rootW <= 0 || rootH <= 0 || rectInRoot.width() <= 0 || rectInRoot.height() <= 0) {
+        return null
+    }
+    val l = max(0, rectInRoot.left - padPx)
+    val t = max(0, rectInRoot.top - padPx)
+    val r = min(rootW, rectInRoot.right + padPx)
+    val b = min(rootH, rectInRoot.bottom + padPx)
+    return if (r > l && b > t) Rect(l, t, r, b) else null
+}
+
+/**
+ * Temporarily hides [target] and any sibling/ancestor branch painting above it inside
+ * [snapshotRoot] (higher `z`, or equal `z` with greater child index) so snapshot rendering
+ * captures only layers behind [target].
+ */
+internal fun hideForegroundViewsForBackdrop(
+    target: View,
+    snapshotRoot: ViewGroup,
+): List<Pair<View, Int>> {
+    val saved = ArrayList<Pair<View, Int>>()
+    var cur: View? = target
+    while (cur != null && cur !== snapshotRoot) {
+        val parent = cur.parent as? ViewGroup ?: break
+        val idx = parent.indexOfChild(cur)
+        if (idx >= 0) {
+            val nodeZ = cur.z
+            for (sibIdx in 0 until parent.childCount) {
+                val sib = parent.getChildAt(sibIdx)
+                val sibZ = sib.z
+                val isForeground = (sib === target) ||
+                    (sib !== cur && (sibZ > nodeZ || (sibZ == nodeZ && sibIdx > idx)))
+                if (isForeground && sib.visibility == View.VISIBLE) {
+                    saved.add(sib to sib.visibility)
+                    sib.visibility = View.INVISIBLE
+                }
+            }
+        } else if (cur === target && cur.visibility == View.VISIBLE) {
+            saved.add(cur to cur.visibility)
+            cur.visibility = View.INVISIBLE
+        }
+        cur = parent
+    }
+    return saved
+}
+
+internal fun restoreForegroundViews(saved: List<Pair<View, Int>>) {
+    for ((v, vis) in saved) {
+        v.visibility = vis
+    }
+}
+
+private fun rectInSnapshotRoot(target: View, snapshotRoot: ViewGroup): Rect? {
+    if (target.width <= 0 || target.height <= 0) return null
+    var x = 0f
+    var y = 0f
+    var cur: View? = target
+    var reachedRoot = false
+    while (cur != null) {
+        if (cur === snapshotRoot) {
+            reachedRoot = true
+            break
+        }
+        x += cur.x
+        y += cur.y
+        val p = cur.parent as? View ?: break
+        x -= p.scrollX.toFloat()
+        y -= p.scrollY.toFloat()
+        cur = p
+    }
+    if (!reachedRoot) {
+        val tLoc = IntArray(2)
+        val rLoc = IntArray(2)
+        target.getLocationOnScreen(tLoc)
+        snapshotRoot.getLocationOnScreen(rLoc)
+        x = (tLoc[0] - rLoc[0]).toFloat()
+        y = (tLoc[1] - rLoc[1]).toFloat()
+    }
+    val l = x.roundToInt()
+    val t = y.roundToInt()
+    return Rect(l, t, l + target.width, t + target.height)
+}
+
+/**
+ * Captures the backdrop behind [target] from [snapshotRoot], applies Gaussian blur via [blurFn]
+ * (`SkTileMode::kMirror` in premultiplied RGBA8), and installs the blurred bitmap onto [target].
+ */
+internal fun refreshBackdropBlur(
+    target: BakeView,
+    snapshotRoot: ViewGroup,
+    fallbackBgArgb: Int,
+    density: Float,
+    blurFn: (ByteBuffer, Int, Int, Float) -> Unit,
+) {
+    val state = target.backdropBlur ?: return
+    val radiusDp = state.radiusDp
+    if (radiusDp <= 0.05f || target.visibility != View.VISIBLE || target.alpha <= 0.01f) {
+        state.clearBitmap()
+        return
+    }
+    val rootW = snapshotRoot.width
+    val rootH = snapshotRoot.height
+    val rectInRoot = rectInSnapshotRoot(target, snapshotRoot)
+    val sigmaPx = (radiusDp * density).coerceAtLeast(0.1f)
+    val padPx = ceil(sigmaPx * 3.0).toInt()
+    val cap = rectInRoot?.let { computeBackdropCaptureBounds(it, rootW, rootH, padPx) }
+    if (rectInRoot == null || cap == null) {
+        state.clearBitmap()
+        return
+    }
+    val cw = cap.width()
+    val ch = cap.height()
+    val prev = state.bitmap
+    val bmp = if (prev != null && prev.width == cw && prev.height == ch && prev.isMutable) {
+        prev
+    } else {
+        Bitmap.createBitmap(cw, ch, Bitmap.Config.ARGB_8888)
+    }
+    bmp.eraseColor(if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt())
+
+    val saved = hideForegroundViewsForBackdrop(target, snapshotRoot)
+    try {
+        val canvas = Canvas(bmp)
+        canvas.translate(-cap.left.toFloat(), -cap.top.toFloat())
+        snapshotRoot.draw(canvas)
+    } finally {
+        restoreForegroundViews(saved)
+    }
+
+    val buf = ByteBuffer.allocateDirect(cw * ch * 4)
+    bmp.copyPixelsToBuffer(buf)
+    blurFn(buf, cw, ch, sigmaPx)
+    buf.rewind()
+    bmp.copyPixelsFromBuffer(buf)
+    state.update(
+        bmp = bmp,
+        offsetXPx = (cap.left - rectInRoot.left).toFloat(),
+        offsetYPx = (cap.top - rectInRoot.top).toFloat(),
+    )
 }

@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -262,5 +263,77 @@ class TextOverflowTest {
         for (y in 0 until 20) for (x in 60 until 120) if ((bmp.getPixel(x, y) and 0xFF) < 120) line0Ink++
         for (y in 20 until 40) for (x in 0 until 50) if ((bmp.getPixel(x, y) and 0xFF) < 120) line1Ink++
         assertTrue("expected glyph ink in both wrapped fragments (line0=$line0Ink, line1=$line1Ink)", line0Ink > 10 && line1Ink > 10)
+    }
+
+    @Test
+    fun backdropBlurCapturesUnderlyingViewsOnlyAndClampsToViewport() {
+        val ctx = RuntimeEnvironment.getApplication()
+        // 1. Capture bounds clamp strictly to viewport while padding interior edges.
+        assertEquals(
+            android.graphics.Rect(0, 0, 100, 80),
+            computeBackdropCaptureBounds(android.graphics.Rect(0, 0, 100, 80), 100, 80, 12),
+        )
+        assertEquals(
+            android.graphics.Rect(18, 8, 72, 62),
+            computeBackdropCaptureBounds(android.graphics.Rect(30, 20, 60, 50), 100, 80, 12),
+        )
+
+        // 2. Backdrop capture excludes target + foreground siblings and composites target bg on top.
+        val root = BakeView(ctx)
+        val under = BakeView(ctx)
+        under.applyVisual(
+            bgArgb = Color.rgb(40, 120, 220),
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthPx = 0f, borderArgb = 0, borderStyle = 0,
+            elevationPx = 0f, opacity = 1f, overflowClip = false,
+        )
+        val overlay = BakeView(ctx)
+        overlay.applyVisual(
+            bgArgb = Color.argb(64, 0, 0, 0),
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthPx = 0f, borderArgb = 0, borderStyle = 0,
+            elevationPx = 0f, opacity = 1f, overflowClip = false,
+        )
+        overlay.setBackdropBlurRadius(4f)
+        val modal = BakeView(ctx)
+        modal.applyVisual(
+            bgArgb = Color.RED,
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthPx = 0f, borderArgb = 0, borderStyle = 0,
+            elevationPx = 0f, opacity = 1f, overflowClip = false,
+        )
+
+        root.addView(under)
+        root.addView(overlay)
+        root.addView(modal)
+        root.applyFrame(0, 0, 60, 40)
+        under.applyFrame(0, 0, 60, 40)
+        overlay.applyFrame(0, 0, 60, 40)
+        modal.applyFrame(10, 10, 40, 30)
+
+        var blurredDims = Pair(0, 0)
+        var capturedRedCenter = -1
+        var capturedBlueCenter = -1
+        refreshBackdropBlur(
+            target = overlay,
+            snapshotRoot = root,
+            fallbackBgArgb = Color.WHITE,
+            density = 2f,
+        ) { buf, w, h, sigma ->
+            blurredDims = Pair(w, h)
+            assertEquals(8f, sigma, 0.01f)
+            val off = (20 * w + 25) * 4
+            capturedRedCenter = buf.get(off).toInt() and 0xFF
+            capturedBlueCenter = buf.get(off + 2).toInt() and 0xFF
+        }
+
+        assertEquals(Pair(60, 40), blurredDims)
+        // Center pixel (25, 20) sits under `modal` (RED), so it must capture `under` (40, 120, 220),
+        // NOT the foreground `modal` red panel.
+        assertEquals(40, capturedRedCenter)
+        assertEquals(220, capturedBlueCenter)
+        assertEquals(android.view.View.VISIBLE, overlay.visibility)
+        assertEquals(android.view.View.VISIBLE, modal.visibility)
+        assertTrue(overlay.backdropBlur?.hasBitmap == true)
     }
 }

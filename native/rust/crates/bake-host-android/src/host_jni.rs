@@ -25,7 +25,7 @@ use bake_core::style::{
 };
 use jni::JNIEnv;
 use jni::JavaVM;
-use jni::objects::{GlobalRef, JByteArray, JClass, JFloatArray, JIntArray, JMethodID, JObject, JString, JValue};
+use jni::objects::{GlobalRef, JByteArray, JByteBuffer, JClass, JFloatArray, JIntArray, JMethodID, JObject, JString, JValue};
 #[cfg(feature = "hermes")]
 use jni::objects::{JObjectArray, JValueOwned};
 use jni::signature::{Primitive, ReturnType};
@@ -57,6 +57,7 @@ pub(crate) struct HostMethodIds {
     pub(crate) clear_effects_bitmap: JMethodID,
     pub(crate) apply_text_extras: JMethodID,
     pub(crate) set_inline_fragments: JMethodID,
+    pub(crate) set_backdrop_blur: JMethodID,
     pub(crate) measure_styled_text: JMethodID,
     pub(crate) styled_font_metrics: JMethodID,
     set_custom_floats: JMethodID,
@@ -173,6 +174,9 @@ fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
                     "(Landroid/view/View;[F[Ljava/lang/String;)V",
                 )
                 .expect("setInlineFragments"),
+            set_backdrop_blur: env
+                .get_method_id(&cls, "setBackdropBlur", "(Landroid/view/View;F)V")
+                .expect("setBackdropBlur"),
             measure_styled_text: env
                 .get_method_id(
                     &cls,
@@ -311,6 +315,7 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) effects_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) text_extras_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedTextExtras>>,
     pub(crate) inline_fragments_cache: RefCell<std::collections::HashMap<usize, Vec<bake_core::node::InlineFragment>>>,
+    pub(crate) backdrop_blur_cache: RefCell<std::collections::HashMap<usize, u32>>,
 }
 
 impl AndroidDirectInstance {
@@ -1913,6 +1918,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         effects_cache: RefCell::new(std::collections::HashMap::new()),
         text_extras_cache: RefCell::new(std::collections::HashMap::new()),
         inline_fragments_cache: RefCell::new(std::collections::HashMap::new()),
+        backdrop_blur_cache: RefCell::new(std::collections::HashMap::new()),
     });
     let inst_ptr: *mut AndroidDirectInstance = &mut *inst;
     inst.doc.present_canvas = Some(cb_present_canvas);
@@ -2370,6 +2376,37 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror<'local>(
+    env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    rgba_buf: JByteBuffer<'local>,
+    width_px: jint,
+    height_px: jint,
+    sigma_px: jfloat,
+) {
+    if rgba_buf.is_null() || width_px <= 0 || height_px <= 0 || !sigma_px.is_finite() || sigma_px <= 0.05 {
+        return;
+    }
+    let Ok(ptr) = env.get_direct_buffer_address(&rgba_buf) else {
+        return;
+    };
+    let Ok(cap) = env.get_direct_buffer_capacity(&rgba_buf) else {
+        return;
+    };
+    let needed = (width_px as usize).saturating_mul(height_px as usize).saturating_mul(4);
+    if ptr.is_null() || cap < needed {
+        return;
+    }
+    let slice = std::slice::from_raw_parts_mut(ptr, needed);
+    bake_core::paint_effects::blur_premul_rgba_mirror(
+        slice,
+        width_px as u32,
+        height_px as u32,
+        sigma_px,
+    );
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
@@ -2580,6 +2617,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReset
     inst.effects_cache.borrow_mut().clear();
     inst.text_extras_cache.borrow_mut().clear();
     inst.inline_fragments_cache.borrow_mut().clear();
+    inst.backdrop_blur_cache.borrow_mut().clear();
     inst.start_time = Instant::now();
     inst.last_commit = CommitStats::default();
     inst.pre_eval_scripts.clear();

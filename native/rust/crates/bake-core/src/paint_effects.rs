@@ -559,9 +559,33 @@ pub fn apply_color_filter(rgba: &mut [u8], op: CssFilterOp) {
     }
 }
 
+#[inline]
+fn mirror_index(i: i32, len: i32) -> usize {
+    if len <= 1 {
+        return 0;
+    }
+    let period = len * 2;
+    let m = i.rem_euclid(period);
+    if m < len {
+        m as usize
+    } else {
+        (period - 1 - m) as usize
+    }
+}
+
 /// Separable Gaussian blur on premultiplied RGBA8 (matches Skia `SkImageFilters::Blur` for CSS
-/// `filter: blur(sigma)` where `sigma_px = sigma * scale`).
+/// `filter: blur(sigma)` where `sigma_px = sigma * scale` with transparent out-of-bounds edges).
 pub fn blur_premul_rgba(rgba: &mut [u8], w: u32, h: u32, sigma_px: f32) {
+    blur_premul_rgba_with_edge(rgba, w, h, sigma_px, false);
+}
+
+/// Separable Gaussian blur on premultiplied RGBA8 with `SkTileMode::kMirror` boundary reflection,
+/// matching Chromium `SkiaRenderer` CSS `backdrop-filter: blur(...)` at viewport edges.
+pub fn blur_premul_rgba_mirror(rgba: &mut [u8], w: u32, h: u32, sigma_px: f32) {
+    blur_premul_rgba_with_edge(rgba, w, h, sigma_px, true);
+}
+
+fn blur_premul_rgba_with_edge(rgba: &mut [u8], w: u32, h: u32, sigma_px: f32, mirror: bool) {
     if sigma_px <= 0.05 || w == 0 || h == 0 {
         return;
     }
@@ -588,8 +612,15 @@ pub fn blur_premul_rgba(rgba: &mut [u8], w: u32, h: u32, sigma_px: f32) {
             let mut acc = [0.0f32; 4];
             for (ki, &kw) in kernel.iter().enumerate() {
                 let sx = x + (ki as i32) - radius;
-                if sx >= 0 && sx < wi {
-                    let off = (row + sx as usize) * 4;
+                let sample_x = if sx >= 0 && sx < wi {
+                    Some(sx as usize)
+                } else if mirror {
+                    Some(mirror_index(sx, wi))
+                } else {
+                    None
+                };
+                if let Some(ux) = sample_x {
+                    let off = (row + ux) * 4;
                     acc[0] += rgba[off] as f32 * kw;
                     acc[1] += rgba[off + 1] as f32 * kw;
                     acc[2] += rgba[off + 2] as f32 * kw;
@@ -606,8 +637,15 @@ pub fn blur_premul_rgba(rgba: &mut [u8], w: u32, h: u32, sigma_px: f32) {
             let mut acc = [0.0f32; 4];
             for (ki, &kw) in kernel.iter().enumerate() {
                 let sy = y + (ki as i32) - radius;
-                if sy >= 0 && sy < hi {
-                    let off = ((sy as usize) * (w as usize) + x as usize) * 4;
+                let sample_y = if sy >= 0 && sy < hi {
+                    Some(sy as usize)
+                } else if mirror {
+                    Some(mirror_index(sy, hi))
+                } else {
+                    None
+                };
+                if let Some(uy) = sample_y {
+                    let off = (uy * (w as usize) + x as usize) * 4;
                     acc[0] += tmp[off] * kw;
                     acc[1] += tmp[off + 1] * kw;
                     acc[2] += tmp[off + 2] * kw;
@@ -1295,5 +1333,34 @@ mod tests {
         assert_eq!(px(ox + 28, oy), [0, 95, 204, 255]);
         assert_eq!(px(ox + 28, oy - 3), [255, 255, 255, 255]);
         assert_eq!(px(ox + 28, oy + 28)[3], 0);
+    }
+
+    #[test]
+    fn blur_premul_rgba_mirror_preserves_uniform_field_and_reflects_edges() {
+        let mut uniform = vec![0u8; 8 * 8 * 4];
+        for px in uniform.chunks_exact_mut(4) {
+            px.copy_from_slice(&[200, 150, 100, 255]);
+        }
+        blur_premul_rgba_mirror(&mut uniform, 8, 8, 4.0);
+        for px in uniform.chunks_exact(4) {
+            assert_eq!(px, &[200, 150, 100, 255]);
+        }
+
+        // Single-column bright stripe at x=0 mirrors across x=0 (`-1 -> 0`, `-2 -> 1`, ...),
+        // keeping x=0 brighter than zero-padded blur.
+        let mut mir = vec![0u8; 8 * 4 * 4];
+        let mut zero = vec![0u8; 8 * 4 * 4];
+        for y in 0..4 {
+            for x in 0..8 {
+                let v = if x == 0 { 240 } else { 40 };
+                let i = (y * 8 + x) * 4;
+                mir[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+                zero[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+            }
+        }
+        blur_premul_rgba_mirror(&mut mir, 8, 4, 2.0);
+        blur_premul_rgba(&mut zero, 8, 4, 2.0);
+        assert!(mir[0] > zero[0] + 30, "mirrored edge {} should stay much brighter than zero-pad {}", mir[0], zero[0]);
+        assert_eq!(mir[3], 255);
     }
 }

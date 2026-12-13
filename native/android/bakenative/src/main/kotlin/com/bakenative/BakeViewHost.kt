@@ -125,6 +125,7 @@ class BakeViewHost(
     }
 
     private val density: Float = context.resources.displayMetrics.density
+    internal val backdropBlurViews = LinkedHashSet<BakeView>()
     private val measurer = BakeTextMeasurer(density)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timerRunnables = HashMap<Int, Runnable>()
@@ -188,6 +189,7 @@ class BakeViewHost(
             val view = viewsById[id]
             if (view != null) {
                 if (view is BakeScroll) view.scrollLimit = null
+                if (view is BakeView) backdropBlurViews.remove(view)
                 if (view is DefinedView<*>) view.setCustomEventEmitter(null)
                 viewNodePtrs.remove(view)?.let { ptr ->
                     handlerBindings.remove(ptr)
@@ -865,6 +867,17 @@ class BakeViewHost(
         texts: Array<String>?,
     ) {
         (view as? BakeText)?.setInlineFragments(rects, texts)
+    }
+
+    @Suppress("unused")
+    private fun setBackdropBlur(view: View, radiusDp: Float) {
+        val bv = view as? BakeView ?: return
+        bv.setBackdropBlurRadius(radiusDp)
+        if (radiusDp > 0.05f) {
+            backdropBlurViews.add(bv)
+        } else {
+            backdropBlurViews.remove(bv)
+        }
     }
 
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {

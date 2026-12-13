@@ -137,6 +137,7 @@ unsafe fn walk_node(
         sync_box_effects(inst, env, node, dpr);
         sync_text_extras(inst, env, node);
         sync_inline_fragments(inst, env, node);
+        sync_backdrop_blur(inst, env, node);
     }
 
     for &child in &n.children {
@@ -502,6 +503,61 @@ unsafe fn sync_inline_fragments(
     inst.inline_fragments_cache
         .borrow_mut()
         .insert(view_key, frags.clone());
+}
+
+unsafe fn sync_backdrop_blur(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    node: *mut Node,
+) {
+    let n = &*node;
+    if n.effective_view_kind() != VIEW_KIND_VIEW {
+        return;
+    }
+    let view_key = n.view as usize;
+    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
+    let mut radius_dp: f32 = 0.0;
+    if !hidden {
+        if let Some(cs) = n.css_computed.as_deref() {
+            for op in &cs.fx.backdrop_filter {
+                if let CssFilterOp::Blur(r) = *op {
+                    let rf = r as f32;
+                    if rf.is_finite() && rf > 0.05 {
+                        radius_dp = rf;
+                    }
+                }
+            }
+        }
+    }
+    let bits = radius_dp.to_bits();
+    {
+        let cache = inst.backdrop_blur_cache.borrow();
+        match cache.get(&view_key).copied() {
+            Some(prev) if prev == bits => return,
+            None if radius_dp <= 0.05 => return,
+            _ => {}
+        }
+    }
+
+    let m = METHODS.get().unwrap();
+    let v = JObject::from_raw(view_obj(n.view));
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.set_backdrop_blur,
+        ReturnType::Primitive(Primitive::Void),
+        &[
+            JValue::Object(&v).as_jni(),
+            JValue::Float(radius_dp).as_jni(),
+        ],
+    );
+    std::mem::forget(v);
+
+    let mut cache = inst.backdrop_blur_cache.borrow_mut();
+    if radius_dp <= 0.05 {
+        cache.remove(&view_key);
+    } else {
+        cache.insert(view_key, bits);
+    }
 }
 
 /// Optional Rust-host `Doc::styled_measure` callback wired to Android `BakeFontRegistry`.

@@ -445,6 +445,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             scale: Float,
         ): ByteArray?
 
+        @JvmStatic
+        private external fun nativeBlurBackdropMirror(
+            rgba: java.nio.ByteBuffer,
+            widthPx: Int,
+            heightPx: Int,
+            sigmaPx: Float,
+        )
+
         /** Register a font file (.ttf/.otf) under a family name for text rendering and measurement. */
         fun registerFont(family: String, file: File) {
             BakeTypefaceCache.registerFont(family, file)
@@ -802,6 +810,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (h != 0L) nativeSetRootScrollOffset(h, xDp, yDp)
             if (scrimView.visibility == VISIBLE) {
                 scrimView.invalidate()
+            }
+            if (host.backdropBlurViews.isNotEmpty()) {
+                backdropBlurDirty = true
+                invalidate()
             }
             if (!fitsContent) {
                 val effH = if (hDp > 0f) hDp else if (viewportHDp > 0f) viewportHDp else height.toFloat() / density
@@ -1875,6 +1887,38 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             syncPinnedTabBar()
         }
         syncOverlayAndScrollLock()
+        if (host.backdropBlurViews.isNotEmpty()) {
+            backdropBlurDirty = true
+            invalidate()
+        }
+    }
+
+    private var backdropBlurDirty: Boolean = false
+    private var capturingBackdropBlur: Boolean = false
+
+    private fun refreshActiveBackdropBlurs() {
+        if (capturingBackdropBlur || host.backdropBlurViews.isEmpty()) return
+        capturingBackdropBlur = true
+        try {
+            val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            val fallbackBg = when {
+                ((lastSyncedPageBg ushr 24) and 0xFF) > 0 -> lastSyncedPageBg
+                else -> if (isDark) Color.BLACK else Color.WHITE
+            }
+            val snapshot = host.backdropBlurViews.toList()
+            for (bv in snapshot) {
+                if (!bv.isAttachedToWindow) continue
+                refreshBackdropBlur(
+                    target = bv,
+                    snapshotRoot = pageScrollView,
+                    fallbackBgArgb = fallbackBg,
+                    density = density,
+                    blurFn = ::nativeBlurBackdropMirror,
+                )
+            }
+        } finally {
+            capturingBackdropBlur = false
+        }
     }
 
     private fun notifyJsViewportChange() {
@@ -2869,6 +2913,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
+        if (backdropBlurDirty && !capturingBackdropBlur && host.backdropBlurViews.isNotEmpty()) {
+            backdropBlurDirty = false
+            refreshActiveBackdropBlurs()
+        }
         super.dispatchDraw(canvas)
         if (!firstDrawLogged) {
             firstDrawLogged = true

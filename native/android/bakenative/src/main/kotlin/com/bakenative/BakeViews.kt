@@ -1350,6 +1350,27 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
+    internal var backdropBlur: BakeBackdropBlurState? = null
+
+    internal fun setBackdropBlurRadius(radiusDp: Float) {
+        if (radiusDp <= 0.05f) {
+            if (backdropBlur != null) {
+                backdropBlur = null
+                updateWillNotDraw()
+                invalidate()
+            }
+            return
+        }
+        val state = backdropBlur
+        if (state == null) {
+            backdropBlur = BakeBackdropBlurState(radiusDp)
+            updateWillNotDraw()
+            invalidate()
+        } else if (state.radiusDp != radiusDp) {
+            state.radiusDp = radiusDp
+            invalidate()
+        }
+    }
 
     internal fun applyEffectsBitmap(
         outsetLeftPx: Float,
@@ -1618,7 +1639,8 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         val needsDraw = groupAlpha != 255 ||
             box.hasDrawableContent ||
             bgImgDrawer?.hasBitmap == true ||
-            effectsOverlay?.isActive == true
+            effectsOverlay?.isActive == true ||
+            backdropBlur != null
         if (willNotDraw() == needsDraw) {
             setWillNotDraw(!needsDraw)
         }
@@ -1660,11 +1682,13 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         if (w <= 0f || h <= 0f) return
         val ov = effectsOverlay
         if (ov != null && ov.isActive) {
+            backdropBlur?.draw(canvas, box, w, h)
             ov.draw(canvas)
             bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
             return
         }
         box.drawShadow(canvas, w, h)
+        backdropBlur?.draw(canvas, box, w, h)
         box.drawBackground(canvas, w, h)
         bgImgDrawer?.draw(canvas, box, w, h, resources.displayMetrics.density)
         box.drawBorder(canvas, w, h)
