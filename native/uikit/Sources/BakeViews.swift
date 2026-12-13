@@ -325,7 +325,7 @@ func bakeEllipticalRoundedRectPath(
 // MARK: - Pointer & Decoration Weak Storage (pure Swift, zero ObjC runtime)
 
 @MainActor
-private final class BakeViewAuxState {
+internal final class BakeViewAuxState {
   var pointerRecognizer: BakePointerRecognizer?
   var baseTransform: CGAffineTransform = .identity
   var stickyOffset: CGPoint = .zero
@@ -349,7 +349,7 @@ private final class BakeViewAuxState {
 private let bakeAuxTable = NSMapTable<UIView, BakeViewAuxState>.weakToStrongObjects()
 
 @MainActor
-private func bakeAuxState(for view: UIView, create: Bool) -> BakeViewAuxState? {
+internal func bakeAuxState(for view: UIView, create: Bool) -> BakeViewAuxState? {
   if let existing = bakeAuxTable.object(forKey: view) {
     return existing
   }
@@ -5189,9 +5189,11 @@ final class BakeControlContainer: UIView, BakeFramedView {
       btn.backgroundColor = .systemBlue
       btn.layer.borderColor = UIColor.systemBlue.cgColor
       btn.layer.borderWidth = 0
+      let boxSide = bounds.width > 0 && bounds.height > 0 ? min(min(bounds.width, bounds.height), 24) : 20
+      let symSize = max(8, min(12, boxSide * 0.65))
       let img = UIImage(
         systemName: "checkmark",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .bold)
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: symSize, weight: .bold)
       )?.withRenderingMode(.alwaysTemplate)
       btn.setImage(img, for: .normal)
       btn.tintColor = .white
@@ -5533,8 +5535,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
       sw.center = CGPoint(x: bounds.midX, y: bounds.midY)
     case .checkbox:
       guard let btn = checkButton else { return }
-      let side = bounds.width > 0 && bounds.height > 0 ? min(min(bounds.width, bounds.height), 24) : 20
-      let clampedSide = max(16, side)
+      let clampedSide = bounds.width > 0 && bounds.height > 0 ? min(min(bounds.width, bounds.height), 24) : 20
       btn.frame = CGRect(
         x: (bounds.width - clampedSide) * 0.5,
         y: (bounds.height - clampedSide) * 0.5,
@@ -5542,10 +5543,12 @@ final class BakeControlContainer: UIView, BakeFramedView {
         height: clampedSide
       )
       btn.layer.cornerRadius = min(5, clampedSide * 0.25)
+      if isChecked {
+        updateCheckboxAppearance()
+      }
     case .radio:
       guard let btn = radioButton else { return }
-      let side = bounds.width > 0 && bounds.height > 0 ? min(min(bounds.width, bounds.height), 24) : 20
-      let clampedSide = max(16, side)
+      let clampedSide = bounds.width > 0 && bounds.height > 0 ? min(min(bounds.width, bounds.height), 24) : 20
       btn.frame = CGRect(
         x: (bounds.width - clampedSide) * 0.5,
         y: (bounds.height - clampedSide) * 0.5,

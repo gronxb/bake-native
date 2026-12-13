@@ -481,6 +481,18 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 59 — 2026-12-14 — Windows GPUI `backdrop.rs`/`element.rs` 보완(PR #33) & iOS `BakeControlContainer` checkbox/radio 13×13 바운즈 오버플로 해소
+
+- **Wave 58 (PR #33, `d2231d9a5`)**:
+  - `bake-host-gpui` (`backdrop.rs`, `element.rs`): Windows GPUI `#[cfg(not(target_os = "macos"))]` 경로의 `Arc<Vec<String>>` 클론(`(**font_family).clone()`) 수정 및 `element.rs`의 `paint_backdrop_blur` macOS 전용 게이트 제거 → Windows GPUI에서 `backdrop-filter: blur(...)` 실제 호출 활성화.
+- **Wave 59 (iOS UIKit)**:
+  - `native/uikit/Sources/BakeViews.swift`: `BakeControlContainer.layoutActiveControl()`에서 `.checkbox`/`.radio`의 `max(16, side)` 강제 하한을 제거하고 체크마크 심볼 크기를 박스 크기에 비례 스케일(`max(8, min(12, boxSide * 0.65))`)해 HTML `13×13` 체크박스·라디오가 레이아웃 박스 바깥으로 `1.5pt`씩 넘치던 버그 해소. `BakeViewAuxState`/`bakeAuxState`를 `internal`로 열어 iOS 시뮬레이터 `BakeNativeKitTests` 컴파일 복구(public Swift API 불변).
+  - `native/uikit-tests/BackgroundClipTests.swift` & `BakeFontFaceAndEffectsTests.swift`: `testCheckboxAndRadioStayInsideTheirLayoutBounds` 추가 및 `testScrollViewSuperlayerEffectsIgnoreContentOffsetAndHideOuterRing`의 `border_curve = 0x02` 플래그 교정.
+- **검증**:
+  - iOS `parity5` (`app-controls-light-text`, `app-controls-dark-text`): 4개 checkbox/radio 행의 바운즈 외곽 오버플로 `1,358 px` 전부 **`0 px`** 해소(`0.210% → 0.157%`, `0.261% → 0.208%`, 구조 100% 일치).
+  - iOS 시뮬레이터 XCTest (`BakeNativeKitTests`: `BackgroundClipTests/testCheckboxAndRadioStayInsideTheirLayoutBounds`, `BakeFontFaceAndEffectsTests` 전수) + `pnpm check --only swift-api,rules,names` 전부 통과.
+- **다음 A1.6 (Wave 60)**: Wave 59 `main` PR 머지 후 진행 중인 Windows GPUI(PR #31+33) + Galaxy A18 Wave 57(PR #32) 통합 검증 결과 수렴 및 잔여 차이 지속 해소.
+
 ### Iteration 57 — 2026-12-14 — Android `BakeTextMeasure` 디바이스 스케일 `1/64` subpixel advance 전환 & `BakeText` RTL 멀티라인 Chromium 기준선/정렬 보정
 
 - **Android 호스트 수정 (`native/android`)**:

@@ -110,7 +110,7 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     vis.bg_argb = 0xFFFFFFFF
     vis.border_argb = 0x33000000
     vis.border_width = 1
-    vis.border_style = 4 // outer ring flag
+    vis.border_curve = 0x02 // outer ring flag
     vis.opacity = 1
     sv.applyVisual(vis)
 

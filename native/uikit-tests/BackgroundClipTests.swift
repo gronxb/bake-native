@@ -321,5 +321,23 @@ final class BackgroundClipTests: XCTestCase {
     let afterRemove = try render(parent)
     XCTAssertTrue(isWhite(pixel(afterRemove, 9, 30)), "ring layer must detach when card leaves superview")
   }
+
+  /// HTML `<input type="checkbox">` and `<input type="radio">` lay out as 13×13 boxes; their
+  /// UIKit control subviews must stay inside those bounds rather than overflowing 1.5pt outside.
+  func testCheckboxAndRadioStayInsideTheirLayoutBounds() throws {
+    for (name, kind) in [("checkbox", UInt8(2)), ("radio", UInt8(12))] {
+      let parent = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+      parent.backgroundColor = .white
+      let ctrl = BakeControlContainer(frame: .zero)
+      parent.addSubview(ctrl)
+      ctrl.applyControl(kind: kind, value: "", checked: true, disabled: false, numericValue: 0)
+      ctrl.applyFrame(CGRect(x: 10, y: 10, width: 13, height: 13))
+      let img = try render(parent)
+      for (x, y) in [(8, 16), (9, 16), (23, 16), (24, 16), (16, 8), (16, 9), (16, 23), (16, 24)] {
+        XCTAssertTrue(isWhite(pixel(img, x, y)), "\(name) overflowed its 13x13 box at (\(x),\(y)): \(pixel(img, x, y))")
+      }
+      XCTAssertFalse(isWhite(pixel(img, 16, 16)), "\(name) should still paint inside its 13x13 box")
+    }
+  }
 }
 #endif
