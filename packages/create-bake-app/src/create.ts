@@ -256,7 +256,7 @@ function bakeNativeNote(targets: BakeTarget[], prebuilt: boolean) {
     );
   if (targets.includes('android'))
     lines.push(
-      'For Android, set `BAKE_ANDROID_MAVEN` to a Maven repository containing the matching `com.bakenative:bakenative` runtime, or use a BakeNative checkout at `__BAKENATIVE__`.',
+      'The Android CLI uses the runtime bundled with `bake-native` when there is no checkout at `__BAKENATIVE__`. Set `BAKE_ANDROID_MAVEN` to use a different Maven repository.',
     );
   const source = targets.filter((t) => t === 'mac' || t === 'windows');
   if (source.length)

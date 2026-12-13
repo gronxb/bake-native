@@ -88,6 +88,7 @@ function moduleProxy(name) {
       {},
       {
         get(_, key) {
+          if (key === Symbol.toStringTag) return 'NativeModule';
           if (inert(key)) return undefined;
           // While baking (no native modules): recorded, and a member that does nothing.
           if (recordRead(`native.${name}.${String(key)}`)) return () => undefined;
@@ -206,6 +207,7 @@ function noopModuleProxy(name) {
       {},
       {
         get(_, key) {
+          if (key === Symbol.toStringTag) return 'NativeModule';
           if (inert(key)) return undefined;
           if (recordRead(`native.${name}.${String(key)}`)) return () => undefined;
           if (lookup(name)) return moduleProxy(name)[key];

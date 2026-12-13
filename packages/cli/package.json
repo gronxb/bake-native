@@ -19,6 +19,7 @@
     "bake": "./dist/bake.js"
   },
   "files": [
+    "android",
     "templates",
     "licenses",
     "dist",

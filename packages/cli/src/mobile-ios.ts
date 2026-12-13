@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SimulatorDevice } from './devices.ts';
@@ -59,6 +59,9 @@ export function iosDevices(run: typeof execTool): MobileDevice[] {
 
 export function bootSimulator(device: MobileDevice, run: typeof execTool): MobileDevice {
   run('xcrun', ['simctl', 'bootstatus', device.id, '-b']);
-  run('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', device.id]);
+  const developer = run('xcode-select', ['-p']).trim();
+  const hub = join(developer, '../Applications/DeviceHub.app');
+  if (existsSync(hub)) run('open', ['-a', hub, `devices://device/open?id=${device.id}`]);
+  else run('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', device.id]);
   return { ...device, state: 'booted' };
 }

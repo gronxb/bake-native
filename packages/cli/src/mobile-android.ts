@@ -27,6 +27,22 @@ export function androidTool(name: 'adb' | 'emulator') {
   return existsSync(file) ? file : name;
 }
 
+export async function androidLauncher(pkg: string, adb: (...args: string[]) => string | Promise<string>) {
+  const output = await adb(
+    'shell',
+    'cmd',
+    'package',
+    'resolve-activity',
+    '--brief',
+    '-c',
+    'android.intent.category.LAUNCHER',
+    pkg,
+  );
+  const component = output.trim().split('\n').at(-1)?.trim();
+  // adb shell interprets the component again when launching the activity.
+  return component?.startsWith(pkg + '/') && /^[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.]+$/.test(component) ? component : undefined;
+}
+
 function avdName(run: typeof execTool, serial: string) {
   try {
     const [name] = run(androidTool('adb'), ['-s', serial, 'emu', 'avd', 'name'], { timeoutSec: 5 })

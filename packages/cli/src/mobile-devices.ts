@@ -1,6 +1,7 @@
 import { select } from '@clack/prompts';
 import { answer, interactiveTerminal } from './terminal.ts';
 import {
+  androidLauncher,
   androidTool,
   attachedAndroid,
   prepareAndroid,
@@ -100,21 +101,10 @@ export function mobileDevices(run: typeof execTool, start: StartEmulator) {
       // adb shell sends one command to the remote shell. Only accept a validated package name.
       if (!/^[a-zA-Z][a-zA-Z0-9_]*(\.[a-zA-Z][a-zA-Z0-9_]*)+$/.test(appId))
         throw new Error(`Invalid Android application ID: ${appId}`);
-      const output = run(androidTool('adb'), [
-        '-s',
-        id,
-        'shell',
-        'am',
-        'start',
-        '-W',
-        '-S',
-        '-a',
-        'android.intent.action.MAIN',
-        '-c',
-        'android.intent.category.LAUNCHER',
-        '-p',
-        appId,
-      ]);
+      const adb = (...args: string[]) => run(androidTool('adb'), ['-s', id, ...args]);
+      const component = await androidLauncher(appId, adb);
+      if (!component) throw new Error(`No launcher Activity for ${appId} on ${id}.`);
+      const output = adb('shell', 'am', 'start', '-W', '-S', '-n', component);
       if (!/^Status:\s*ok\s*$/m.test(output)) throw new Error(`Android launch failed on ${id}: ${output.trim()}`);
     } else if (device.kind === 'simulator')
       run('xcrun', ['simctl', 'launch', '--terminate-running-process', id, appId]);

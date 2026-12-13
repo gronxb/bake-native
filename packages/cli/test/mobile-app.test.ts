@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { onTestFinished, test } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import { writeZip } from '../src/build-android-package.ts';
+import { COMPAT } from '../src/compat.ts';
 import { buildMobileApp, type MobileBuildTools } from '../src/mobile-app.ts';
+import { checkMobileTools } from '../src/mobile-doctor.ts';
 import { signingTeams } from '../src/mobile-signing.ts';
+import * as paths from '../src/package-root.ts';
 
 function put(file: string, contents: string | Buffer = 'fixture') {
   mkdirSync(dirname(file), { recursive: true });
@@ -180,6 +183,46 @@ test('Android release run uses the device ABI and the APK recorded by Gradle, ne
   const { output } = buildMobileApp({ ...opts, run: true, release: true, abi: 'x86_64' }, tools);
   assert.deepEqual(readFileSync(output), readFileSync(join(dir, 'app-release.apk')));
   assert.throws(() => buildMobileApp({ ...opts, abi: 'x86' }, tools), /Unsupported ABI/);
+});
+
+test('an npm Android app runs with the bundled runtime without a checkout, Rust or NDK', () => {
+  const opts = fixture('android');
+  const cli = join(opts.root, 'node_modules/bake-native');
+  const repo = join(cli, 'android');
+  const version = COMPAT['@bake-native/core'];
+  const root = vi.spyOn(paths, 'cliRoot', 'get').mockReturnValue(cli);
+  vi.stubEnv('BAKE_ANDROID_MAVEN', undefined);
+  onTestFinished(() => {
+    root.mockRestore();
+    vi.unstubAllEnvs();
+  });
+  const tools = fakeTools((file, args) => {
+    assert.equal(file, 'sh');
+    assert.deepEqual(args, [
+      'gradlew',
+      ':app:assembleDebug',
+      '-Pbakenative.maven=' + repo,
+      '-Pbakenative.abis=arm64-v8a',
+      '-Pbakenative.version=' + version,
+    ]);
+    put(
+      join(opts.root, 'android/app/build/outputs/apk/debug/app-debug.apk'),
+      writeZip({ 'lib/arm64-v8a/libbakenative.so': 'native' }),
+    );
+    return '';
+  });
+  const run = { ...opts, run: true, abi: 'arm64-v8a' };
+  put(join(repo, 'com/bakenative/bakenative/0.0.0/bakenative-0.0.0.aar'));
+  assert.throws(() => buildMobileApp(run, tools), /Android runtime missing/);
+  put(join(repo, 'com/bakenative/bakenative', version, `bakenative-${version}.aar`));
+  assert.ok(existsSync(buildMobileApp(run, tools).output));
+  assert.throws(
+    () => buildMobileApp({ ...run, bakenative: join(opts.root, 'missing') }, tools),
+    /Android runtime missing/,
+  );
+  const { checks } = checkMobileTools(opts.root, 'android', () => 'ok');
+  assert.equal(checks.find((check) => check.name === 'Android runtime')?.detail, repo);
+  assert.ok(!checks.some((check) => ['cargo-ndk', 'Android NDK'].includes(check.name)));
 });
 
 test('Android builds missing Hermes libraries with the compiler used to bake the app', () => {

@@ -155,9 +155,10 @@ for abi in $abis; do
   case $abi in arm64-v8a) triple=aarch64-linux-android ;; x86_64) triple=x86_64-linux-android ;; esac
   "$llvm/llvm-strip" --strip-unneeded -o "$out/libc++_shared.so" "$llvm/../sysroot/usr/lib/$triple/libc++_shared.so"
 done
-if [[ -n "$static" ]]; then exit 0; fi
-# The JSI headers of this Hermes: the native-view / module glue an app builds (Gradle CMake)
-# compiles against them and links libhermesvm.so (which exports JSI) and libbakehermes.so.
-inc="$root/native/hermes/artifacts/android/include/jsi"
-rm -rf "$inc" && mkdir -p "$inc"
-cp "$src/API/jsi/jsi/"*.h "$inc/"
+# Both runtime builds compile bake-jsi against this Hermes, even on hosts without Apple artifacts.
+inc="$root/native/hermes/artifacts/android/include"
+rm -rf "$inc/jsi" "$inc/hermes"
+mkdir -p "$inc/jsi" "$inc/hermes/Public"
+cp "$src/API/jsi/jsi/"*.h "$inc/jsi/"
+cp "$src/API/hermes/"*.h "$inc/hermes/"
+cp "$src/public/hermes/Public/"*.h "$inc/hermes/Public/"

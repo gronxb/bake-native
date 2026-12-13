@@ -199,6 +199,12 @@ for (const { dir, pkg } of packages) {
   }
   checkTarget(published.exports);
   checkTarget(published.bin);
+  if (pkg.name === 'bake-native') {
+    const runtime = `android/com/bakenative/bakenative/${version}/bakenative-${version}`;
+    for (const ext of ['aar', 'pom', 'module']) {
+      if (!paths.has(`package/${runtime}.${ext}`)) tarIssues.push(`missing Android runtime ${runtime}.${ext}`);
+    }
+  }
   if (
     ['bake-native', '@bake-native/react', '@bake-native/octane'].includes(pkg.name) &&
     published.dependencies?.['@bake-native/core'] !== version

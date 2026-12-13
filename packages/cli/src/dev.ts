@@ -81,7 +81,7 @@ import {
 import { adbDevices, pickAndroid, pickSimulator } from './devices.ts';
 import { pruneDevBuilds } from './dev-builds.ts';
 import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
-import { androidTool } from './mobile-android.ts';
+import { androidLauncher, androidTool } from './mobile-android.ts';
 import { type DevControlServer, devControlServer } from './dev-protocol.ts';
 import { packagedTool } from './compat.js';
 import { repo } from './toolchain.js';
@@ -1687,18 +1687,8 @@ async function androidRunner(opts: DevOptions, emit: EmitFn, port: number | unde
   const adb = (...args: string[]) => run(adbExe, ['-s', serial, ...args], { maxBuffer: 64 << 20 });
   const pkg = opts.package;
   if (!/^[A-Za-z0-9_.]+$/.test(pkg)) throw new Error(`--package ${pkg} is not a package name`);
-  // The launcher Activity (`cmd package resolve-activity --brief` prints `<pkg>/<activity>` last).
-  let component = '';
-  try {
-    component = (
-      await adb('shell', 'cmd', 'package', 'resolve-activity', '--brief', '-c', 'android.intent.category.LAUNCHER', pkg)
-    ).stdout
-      .trim()
-      .split('\n')
-      .pop()!
-      .trim();
-  } catch {}
-  if (!component.startsWith(pkg + '/') || !/^[a-zA-Z0-9_.]+\/[a-zA-Z0-9_.]+$/.test(component))
+  const component = await androidLauncher(pkg, async (...args) => (await adb(...args)).stdout).catch(() => undefined);
+  if (!component)
     throw new Error(
       `${pkg} is not installed on ${serial} (or has no launcher Activity): install a debug build whose Activity calls BakeNativeDev (\`pnpm android\`), or pass --package <name>`,
     );

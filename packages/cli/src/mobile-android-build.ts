@@ -1,23 +1,17 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { readZip } from './aar-check.ts';
+import { androidRuntime } from './android-runtime.ts';
 import { androidSdk } from './mobile-android.js';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
 function sourceRuntime(
-  host: string,
+  checkout: string,
   opts: MobileBuildOptions,
   tools: MobileBuildTools,
   env: NodeJS.ProcessEnv,
   abis: string,
 ) {
-  const settings = readFileSync(join(host, 'settings.gradle.kts'), 'utf8');
-  const path = /\bval bakenative = file\("([^"]+)"\)/.exec(settings)?.[1];
-  const checkout = opts.bakenative ? resolve(opts.bakenative) : path && resolve(host, path);
-  if (!checkout || !existsSync(join(checkout, 'native/android/bakenative/build-rust.sh')))
-    throw new Error(
-      'Android runtime missing. Set BAKE_ANDROID_MAVEN to a runtime Maven repository or pass --bakenative <checkout>.',
-    );
   const ndkDir = join(env.ANDROID_HOME!, 'ndk');
   const ndk =
     env.ANDROID_NDK_ROOT ||
@@ -75,14 +69,15 @@ export function buildAndroidApp(opts: MobileBuildOptions, tools: MobileBuildTool
     if (!['arm64-v8a', 'x86_64'].includes(abi)) throw new Error(`Unsupported ABI: ${abi}. Choose arm64-v8a or x86_64.`);
   }
   const abis = [...new Set(selected)].join(',');
-  const repository = env.BAKE_ANDROID_MAVEN?.trim();
-  if (repository && opts.bakenative) throw new Error('Choose either BAKE_ANDROID_MAVEN or --bakenative.');
-  const runtime = repository
-    ? `-Pbakenative.maven=${/^(?:https?|file):\/\//.test(repository) ? repository : resolve(repository)}`
-    : `-Pbakenative.checkout=${sourceRuntime(host, opts, tools, env, abis)}`;
+  const { repository, checkout, version } = androidRuntime(host, env, opts.bakenative);
+  const runtime =
+    repository !== undefined
+      ? `-Pbakenative.maven=${/^(?:https?|file):\/\//.test(repository) ? repository : resolve(repository)}`
+      : `-Pbakenative.checkout=${sourceRuntime(checkout, opts, tools, env, abis)}`;
   const config = opts.release || opts.aab ? 'Release' : 'Debug';
   const variant = config.toLowerCase();
   const args = [`:app:${opts.aab ? 'bundle' : 'assemble'}${config}`, runtime, `-Pbakenative.abis=${abis}`];
+  if (version) args.push(`-Pbakenative.version=${version}`);
   if (opts.run && opts.release && !opts.aab) args.push('-Pbakenative.run=true');
   if (tools.platform === 'win32') {
     const java = env.JAVA_HOME ? join(env.JAVA_HOME, 'bin/java.exe') : 'java.exe';

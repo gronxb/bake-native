@@ -28,6 +28,7 @@ out/
 packages/*/THIRD_PARTY_NOTICES.txt
 # The Android runtime AAR: its libraries and the local Maven repository (tools/build-android-aar)
 /build/
+/packages/cli/android/
 
 # Automated benchmark build cache, fingerprints, and staging projects
 benchmarks/.cache/

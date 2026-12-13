@@ -1,5 +1,6 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { androidRuntime } from './android-runtime.ts';
 import { APPLE_RUNTIME_DIR, assertAppleRuntime, installedAppleRuntime } from './apple-runtime.ts';
 import { androidSdk, androidTool } from './mobile-android.ts';
 import { readProject } from './mobile-ios-build.ts';
@@ -77,22 +78,17 @@ export function checkMobileTools(root: string, target?: MobileTarget, run = exec
     check('Emulator', () => tool(androidTool('emulator'), '-version'), true);
     const host = join(root, 'android');
     check('Gradle wrapper', () => file(join(host, 'gradle/wrapper/gradle-wrapper.jar')), !existsSync(host));
-    if (existsSync(host) && !process.env.BAKE_ANDROID_MAVEN?.trim()) {
-      check('cargo-ndk', () => tool('cargo', 'ndk', '--version'));
-      check('Android NDK', () =>
-        file(process.env.ANDROID_NDK_ROOT || process.env.ANDROID_NDK_HOME || join(androidSdk(), 'ndk')),
-      );
-    }
     check(
       'Android runtime',
       () => {
-        const repo = process.env.BAKE_ANDROID_MAVEN?.trim();
-        if (repo) return /^https:\/\//.test(repo) ? 'HTTPS Maven repository configured' : file(resolve(repo));
-        const path = /\bval bakenative = file\("([^"]+)"\)/.exec(
-          readFileSync(join(host, 'settings.gradle.kts'), 'utf8'),
-        )?.[1];
-        if (!path) throw new Error('Set BAKE_ANDROID_MAVEN or use a BakeNative checkout.');
-        return file(resolve(host, path, 'native/android/bakenative/build-rust.sh'));
+        const { repository, checkout } = androidRuntime(host, process.env);
+        if (repository !== undefined)
+          return /^https:\/\//.test(repository) ? 'HTTPS Maven repository configured' : file(resolve(repository));
+        check('cargo-ndk', () => tool('cargo', 'ndk', '--version'));
+        check('Android NDK', () =>
+          file(process.env.ANDROID_NDK_ROOT || process.env.ANDROID_NDK_HOME || join(androidSdk(), 'ndk')),
+        );
+        return checkout;
       },
       !existsSync(host),
     );

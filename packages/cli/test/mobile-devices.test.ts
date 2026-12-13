@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { existsSync, writeFileSync } from 'node:fs';
-import { basename } from 'node:path';
-import { afterEach, beforeEach, test, vi } from 'vitest';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { afterEach, beforeEach, onTestFinished, test, vi } from 'vitest';
 import { androidSdk } from '../src/mobile-android.ts';
 import { mobileDevices, type MobileDevice } from '../src/mobile-devices.ts';
 import { selector } from '../src/mobile-selection.ts';
@@ -65,13 +66,33 @@ test('choose an available iOS simulator, wait for boot, install and launch by UD
   });
   await api.installMobileApp(sim, '/build/My App.app');
   await api.launchMobileApp(sim, 'dev.example');
-  assert.deepEqual(api.calls.slice(-4), [
+  assert.deepEqual(api.calls.slice(-5), [
     ['xcrun', 'simctl', 'bootstatus', 'a', '-b'],
+    ['xcode-select', '-p'],
     ['open', '-a', 'Simulator', '--args', '-CurrentDeviceUDID', 'a'],
     ['xcrun', 'simctl', 'install', 'a', '/build/My App.app'],
     ['xcrun', 'simctl', 'launch', '--terminate-running-process', 'a', 'dev.example'],
   ]);
   await assert.rejects(api.selectMobileDevice('ios', { simulator: 'iPhone' }), /No available/);
+});
+
+test('Xcode 27 opens the selected simulator in Device Hub after it finishes booting', async () => {
+  const contents = mkdtempSync(join(tmpdir(), 'Xcode Beta-'));
+  onTestFinished(() => rmSync(contents, { recursive: true, force: true }));
+  const hub = join(contents, 'Applications/DeviceHub.app');
+  mkdirSync(hub, { recursive: true });
+  const api = fixture((command) => {
+    if (command.startsWith('xcrun simctl list')) return simulatorList;
+    if (command === 'xcode-select -p') return join(contents, 'Developer') + '\n';
+    if (command.startsWith('open -a Simulator')) throw new Error("Unable to find application named 'Simulator'");
+    return '';
+  });
+  await api.selectMobileDevice('ios', { udid: 'a' });
+  assert.deepEqual(api.calls.slice(-3), [
+    ['xcrun', 'simctl', 'bootstatus', 'a', '-b'],
+    ['xcode-select', '-p'],
+    ['open', '-a', hub, 'devices://device/open?id=a'],
+  ]);
 });
 
 test('same-name simulators require selection in JSON mode, never pick an arbitrary runtime', async () => {
@@ -175,7 +196,13 @@ test('boot only the selected AVD even with other devices attaching, use its own 
       if (command === 'adb -s emulator-5558 shell getprop sys.boot_completed') return '1';
       if (command === 'adb -s emulator-5558 shell getprop ro.product.cpu.abi') return 'arm64-v8a';
       if (command.startsWith('adb -s emulator-5558 install')) return 'Performing Streamed Install\r\nSuccess\r\n';
-      if (command.startsWith('adb -s emulator-5558 shell am start')) return 'Status: ok\r\nComplete\r\n';
+      if (
+        command ===
+        'adb -s emulator-5558 shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER dev.example'
+      )
+        return 'priority=0 preferredOrder=0\r\ndev.example/com.sample.MainActivity\r\n';
+      if (command === 'adb -s emulator-5558 shell am start -W -S -n dev.example/com.sample.MainActivity')
+        return 'Status: ok\r\nComplete\r\n';
       return androidOutput(command);
     },
     async (name) => {
@@ -189,8 +216,7 @@ test('boot only the selected AVD even with other devices attaching, use its own 
   assert.equal(emu.abi, 'arm64-v8a');
   await api.installMobileApp(emu, '/tmp/App Release.apk');
   await api.launchMobileApp(emu, 'dev.example');
-  assert.deepEqual(api.calls.at(-2), ['adb', '-s', emu.id, 'install', '-r', '-t', '/tmp/App Release.apk']);
-  assert.deepEqual(api.calls.at(-1)?.slice(-2), ['-p', 'dev.example']);
+  assert.deepEqual(api.calls.at(-3), ['adb', '-s', emu.id, 'install', '-r', '-t', '/tmp/App Release.apk']);
 });
 
 test('emulator startup failures and unsupported ABIs fail before build', async () => {
@@ -232,9 +258,14 @@ test('noninteractive Android selection never defaults to a phone or an arbitrary
 
 test('reject adb failures with successful exit codes and prevent shell interpretation of invalid package IDs', async () => {
   const phone: MobileDevice = { target: 'android', kind: 'device', id: 'phone', name: 'Pixel', state: 'connected' };
-  const api = fixture(() => 'Failure [INSTALL_FAILED]\r\n');
+  const api = fixture((command) =>
+    command.includes('resolve-activity') ? 'dev.example/.MainActivity' : 'Failure [INSTALL_FAILED]\r\n',
+  );
   await assert.rejects(api.launchMobileApp(phone, 'dev.example; unwanted'), /Invalid Android application ID/);
   assert.deepEqual(api.calls, []);
   await assert.rejects(api.installMobileApp(phone, '/tmp/App.apk'), /INSTALL_FAILED/);
   await assert.rejects(api.launchMobileApp(phone, 'dev.example'), /launch failed/);
+  const other = fixture(() => 'dev.other/.MainActivity');
+  await assert.rejects(other.launchMobileApp(phone, 'dev.example'), /launcher Activity/);
+  assert.equal(other.calls.length, 1);
 });
