@@ -3041,7 +3041,6 @@ impl Element for BakeGpuiRootElement {
             ));
         }
         for (rec_idx, rec) in prepaint.scene.records.iter().enumerate() {
-            #[cfg(target_os = "macos")]
             if let Some(blur_css) = crate::backdrop::backdrop_blur_css_px(rec) {
                 crate::backdrop::paint_backdrop_blur(
                     &prepaint.scene.records[..rec_idx],

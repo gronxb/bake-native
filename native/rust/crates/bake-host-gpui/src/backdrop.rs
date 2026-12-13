@@ -17,16 +17,16 @@ use bake_core::paint_effects::{
 };
 use bake_core::style::Frame;
 use bake_css::CssFilterOp;
-use gpui::{
-    App, Bounds, Corners, FontStyle, FontWeight, Pixels, RenderImage, SharedString, TextRun,
-    Window, point, px, size,
-};
+use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
+#[cfg(target_os = "macos")]
+use gpui::{FontStyle, FontWeight, SharedString, TextRun};
 use smallvec::smallvec;
 
 use crate::decorations::Decoration;
+use crate::element::{clamp_css_radii, preblend_argb_over_backdrop};
+#[cfg(target_os = "macos")]
 use crate::element::{
-    argb_to_hsla, blink_aligned_paint_y, clamp_css_radii, font_weight_from_u16,
-    letter_spaced_glyph_x, preblend_argb_over_backdrop, raw_glyph_id,
+    argb_to_hsla, blink_aligned_paint_y, font_weight_from_u16, letter_spaced_glyph_x, raw_glyph_id,
 };
 use crate::fonts::AppFontRegistry;
 use crate::host::wrap_text_lines_styled;
@@ -1016,7 +1016,7 @@ fn composite_record_text(
     {
         let _ = (origin, single_face_font, ellipsis_cmap_glyph, svg_cache, window);
         if let Some(backend) = bake_text::TextSystem::installed() {
-            let mut families = font_family.clone();
+            let mut families: Vec<String> = (**font_family).clone();
             if let Some(def) = default_font {
                 if !families.iter().any(|f| f.eq_ignore_ascii_case(def)) {
                     families.push(def.to_owned());
