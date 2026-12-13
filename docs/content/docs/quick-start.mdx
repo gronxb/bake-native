@@ -148,11 +148,16 @@ If you use a [coding agent](/docs/guides/agents), point it to the generated `AGE
 </Step>
 <Step>
 
-### Build your selected platforms
+### Run on mobile or build your selected platforms
 
-Stop the running command with Ctrl+C. Check every target in `bake.config.ts`, then build the bundles.
+Stop the running command with Ctrl+C. For the quickest mobile launch, run just the line for your platform.
 
 ```npm
+# Choose one after mobile setup
+npx bake run ios
+npx bake run android
+
+# Check and build all targets in bake.config.ts
 npx bake check
 npx bake build
 ```
@@ -165,13 +170,6 @@ To produce an installable app, see [Build a standalone app](/docs/guides/packagi
 
 </Step>
 </Steps>
-
-## Fastest way to run on iOS or Android
-
-After [mobile setup](/docs/guides/run-mobile), run one of these commands from `my-app` if you use pnpm.
-
-- **iOS** — `pnpm bake run ios`
-- **Android** — `pnpm bake run android`
 
 ## Where to go next
 
