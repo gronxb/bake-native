@@ -69,14 +69,22 @@ export function SelectItem({ children, value }: { children: ReactNode; value: st
 export const Combobox = Select,
   ComboboxContent = SelectContent,
   ComboboxItem = SelectItem;
-export function ComboboxInput({ id, placeholder }: { id: string; placeholder: string }) {
+export function ComboboxInput({
+  id,
+  placeholder,
+  'aria-label': label = 'Reviewer',
+}: {
+  id: string;
+  placeholder: string;
+  'aria-label'?: string;
+}) {
   const { open, toggle, query, search, selected } = usePicker();
   return (
     <div className="flex items-center gap-2">
       <Input
         className="flex-1"
         id={id}
-        aria-label="Reviewer"
+        aria-label={label}
         placeholder={open ? selected : placeholder}
         onFocus={() => toggle(true)}
         value={open ? query : selected}

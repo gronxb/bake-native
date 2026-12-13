@@ -20,3 +20,4 @@ export {
   type CreateOptions,
   type TemplateMetadata,
 } from './create.ts';
+export { THEMES, type BakeTheme } from './themes.ts';

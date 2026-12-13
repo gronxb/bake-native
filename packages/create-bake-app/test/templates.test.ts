@@ -37,3 +37,19 @@ for (const renderer of RENDERERS) {
     });
   }
 }
+
+test('the React shadcn starter ships the selected light and dark tokens', () => {
+  const name = 'studio';
+  const template = 'shadcn';
+  const defaults = templateValues({ name, template });
+  assert.equal(defaults.PRIMARY, '#0f766e');
+  const pairs = new Set<string>();
+  for (const theme of ['teal', 'blue', 'violet', 'orange', 'neutral'] as const) {
+    const values = templateValues({ name, template, theme });
+    assert.notEqual(values.PRIMARY, values.PRIMARY_DARK);
+    pairs.add(values.PRIMARY);
+  }
+  assert.equal(pairs.size, 5);
+  assert.throws(() => templateValues({ name, template, renderer: 'octane', theme: 'orange' }), /--theme/);
+  assert.throws(() => templateValues({ name, template: 'tabs', theme: 'blue' }), /--theme/);
+});

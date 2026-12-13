@@ -268,7 +268,7 @@ test('create-bake-app scaffolds shadcn template for React and Octane with Tailwi
   const parent = tempDir('create-bake-shadcn-');
 
   const reactRes = runCreate(
-    ['ui-react', '--template', 'shadcn', '--renderer', 'react', '--targets', 'web,ios'],
+    ['ui-react', '--template', 'shadcn', '--theme', 'violet', '--renderer', 'react', '--targets', 'web,ios'],
     parent,
   );
   assert.equal(reactRes.status, 0, reactRes.stderr);
@@ -290,6 +290,12 @@ test('create-bake-app scaffolds shadcn template for React and Octane with Tailwi
   assertNoUnfilledPlaceholders(reactApp, reactFiles);
   assertCleanDependencies(reactApp);
   const reactPkg = JSON.parse(readFileSync(join(reactApp, 'package.json'), 'utf8'));
+  assert.ok(reactPkg.dependencies['@base-ui/react']);
+  assert.ok(reactPkg.dependencies['lucide-react']);
+  assert.equal(JSON.parse(readFileSync(join(reactApp, 'components.json'), 'utf8')).style, 'base-nova');
+  assert.match(readFileSync(join(reactApp, 'src/styles.css'), 'utf8'), /--primary: #6d28d9/);
+  assert.match(readFileSync(join(reactApp, 'src/components/ui/button.tsx'), 'utf8'), /@base-ui\/react\/button/);
+  assert.doesNotMatch(readFileSync(join(reactApp, 'src/components/ui/button.native.tsx'), 'utf8'), /@base-ui/);
   assert.ok(reactPkg.dependencies['class-variance-authority']);
   assert.ok(reactPkg.dependencies.clsx);
   assert.ok(reactPkg.dependencies['tailwind-merge']);

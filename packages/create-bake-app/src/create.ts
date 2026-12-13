@@ -1,3 +1,4 @@
+import { themeValues, type BakeTheme } from './themes.ts';
 import {
   copyFileSync,
   existsSync,
@@ -41,6 +42,7 @@ export interface CreateOptions {
   targets: BakeTarget[];
   renderer: BakeRenderer;
   template: BakeTemplate;
+  theme?: BakeTheme;
   dir?: string;
   appId?: string;
   registry?: string;
@@ -58,6 +60,8 @@ interface PackageMeta {
     tailwindcss: string;
     tailwindPostcss: string;
     postcss: string;
+    baseUi: string;
+    lucide: string;
     cva: string;
     clsx: string;
     tailwindMerge: string;
@@ -212,11 +216,19 @@ export const TEMPLATE_INFO: Record<BakeTemplate, TemplateMetadata> = {
     label: 'shadcn',
     hint: 'Tailwind v4 + shadcn/ui starter (Button, Card, Badge)',
     summary: 'a Tailwind v4 and shadcn/ui starter',
-    entryDesc: () => 'the app: Tailwind v4 + shadcn/ui Card, Badge and Button starter',
+    entryDesc: (renderer) =>
+      renderer === 'react'
+        ? 'the dashboard with project filters, chart and theme switch'
+        : 'the app: Tailwind v4 + shadcn/ui Card, Badge and Button starter',
     layout: (renderer) =>
       [
         'postcss.config.ts   Tailwind v4 PostCSS plugin (@tailwindcss/postcss)',
-        ...(renderer === 'react' ? ['components.json     shadcn/ui CLI configuration'] : []),
+        ...(renderer === 'react'
+          ? [
+              'components.json     shadcn/ui CLI configuration (Base UI, Nova)',
+              'src/dashboard/      project data, navigation, activity and project list',
+            ]
+          : []),
         'src/lib/utils.ts    cn() class merging helper',
         'src/components/ui/  Button, Card and Badge components',
       ].join('\n'),
@@ -274,7 +286,7 @@ function targetValues(targets: BakeTarget[], prebuilt: boolean, renderer: BakeRe
 /** The values a template's `__KEY__` placeholders take. */
 export function templateValues(
   o: Pick<CreateOptions, 'name' | 'appId'> &
-    Partial<Pick<CreateOptions, 'bakenative' | 'targets' | 'renderer' | 'template'>>,
+    Partial<Pick<CreateOptions, 'bakenative' | 'targets' | 'renderer' | 'template' | 'theme'>>,
   dest = resolve(o.name),
 ) {
   const words = o.name.split('-').filter(Boolean);
@@ -290,10 +302,16 @@ export function templateValues(
   const bakenative = bakeNativePath({ bakenative: o.bakenative }, dest);
   const targets = TARGETS.filter((t) => (o.targets ?? TARGETS).includes(t));
   return {
+    ...themeValues(starter, o.theme),
+    DESIGN_GUIDANCE:
+      starter === 'react-shadcn'
+        ? '- Keep the Base UI Nova styling, Geist type and Lucide icons. Reuse the light and dark tokens in `src/styles.css`.\n  Keep primary actions in the chosen accent and use coral, mint and violet for project and status cues.\n  Check compact and wide layouts. Pair browser-only primitives with a native implementation in a .native.tsx file.'
+        : '',
     NAME: o.name,
     TEMPLATE: template,
     STARTER: starter,
-    TEMPLATE_SUMMARY: templateInfo.summary,
+    TEMPLATE_SUMMARY:
+      starter === 'react-shadcn' ? 'a shadcn/ui dashboard with Base UI, Nova and Tailwind v4' : templateInfo.summary,
     TEMPLATE_ENTRY_DESC: templateInfo.entryDesc(renderer),
     TEMPLATE_LAYOUT: templateInfo.layout(renderer),
     TEMPLATE_CONFIG: templateInfo.configBlock,
@@ -370,6 +388,11 @@ function packageJson(
   }
   if (values.RENDERER === 'octane') pkg.devDependencies['@tsrx/oxc'] = values.OXC;
   if (template === 'shadcn') {
+    if (values.RENDERER === 'react') {
+      pkg.dependencies['@base-ui/react'] = meta.shadcn.baseUi;
+      pkg.dependencies['lucide-react'] = meta.shadcn.lucide;
+      pkg.dependencies['react-dom'] = values.REACT_DOM;
+    }
     pkg.dependencies['class-variance-authority'] = meta.shadcn.cva;
     pkg.dependencies.clsx = meta.shadcn.clsx;
     pkg.dependencies['tailwind-merge'] = meta.shadcn.tailwindMerge;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { CANCEL_SYMBOL, multiselect, select, text } from '@clack/prompts';
 import { test, vi } from 'vitest';
-import { platforms, projectName, renderer, template } from '../src/prompts.ts';
+import { platforms, projectName, renderer, template, theme } from '../src/prompts.ts';
 
 vi.mock('@clack/prompts', async (load) => ({
   ...(await load<typeof import('@clack/prompts')>()),
@@ -32,4 +32,21 @@ test('the wizard validates names, preserves the defaults and orders the selected
 test('canceling a prompt interrupts scaffolding', async () => {
   vi.mocked(multiselect).mockResolvedValueOnce(CANCEL_SYMBOL);
   await assert.rejects(platforms(), /Cancelled/);
+});
+
+test('only React offers Base UI and the accent defaults to teal', async () => {
+  vi.mocked(select).mockImplementation(async ({ initialValue }) => initialValue);
+  for (const renderer of ['react', 'octane'] as const) {
+    await template(renderer);
+    const labels = vi.mocked(select).mock.lastCall![0].options.map((option) => option.label);
+    assert.equal(
+      labels.some((label) => label?.includes('Base UI')),
+      renderer === 'react',
+    );
+    assert.equal(
+      labels.some((label) => label?.includes('Radix')),
+      false,
+    );
+  }
+  assert.equal(await theme(), 'teal');
 });

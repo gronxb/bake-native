@@ -2,6 +2,7 @@
 
 This app uses __RENDERER_NAME__ (`__STARTER__` template). The UI lives in `__APP_ENTRY__` and `src/styles.css`.
 
+__DESIGN_GUIDANCE__
 - For app work, follow [bakenative-app](.agents/skills/bakenative-app/SKILL.md).
   For platform APIs or native views, follow [bakenative-native](.agents/skills/bakenative-native/SKILL.md)
   to check installed APIs and the registry before creating a custom implementation.

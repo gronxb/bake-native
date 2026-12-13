@@ -22,12 +22,13 @@ pnpm create bake-app my-app --template tabs --renderer react --targets web,ios,a
 | --- | --- |
 | `blank` | Minimal counter starter |
 | `tabs` | Native `Header` and `TabBar` with three tabs |
-| `shadcn` | Tailwind v4 + shadcn/ui starter (`Button`, `Card`, `Badge`) |
+| `shadcn` | React gets a Base UI dashboard with Nova and Tailwind v4. Octane gets Button, Card and Badge. |
 
 Both `react` (`.tsx`) and `octane` (`.tsrx`) renderers are supported for every template.
 
 ## Options
 
+- `--theme teal|violet|blue|orange|neutral` — React shadcn accent (default: `teal`)
 - `--template blank|tabs|shadcn` — App template (default: `blank`)
 - `--renderer react|octane` — Renderer framework (default: `react`)
 - `--targets web,ios,android,mac,windows` — Comma-separated platforms (default: all five)

@@ -78,8 +78,8 @@ types -> ./src/index.d.ts: AccessibilityValue, ActivityIndicator, ActivityIndica
 . (default) -> ./src/index.tsrx: RouterProvider, createRouter, group, route, setScreenGroup, useIsFocused, useRouter, useRouterState
 
 create-bake-app
-. (types) -> ./dist/index.d.ts: APP_ID_PATTERN, APP_NAME_PATTERN, BakeRenderer, BakeTarget, BakeTemplate, CreateOptions, DEFAULT_MODULES, HOST_DIRS, RENDERERS, TARGETS, TEMPLATES, TEMPLATE_INFO, TemplateMetadata, addDefaultModules, bakeNativePath, checkout, createApp, createCommand, prebuiltApple, templateValues
-. (default) -> ./dist/index.js: APP_ID_PATTERN, APP_NAME_PATTERN, DEFAULT_MODULES, HOST_DIRS, RENDERERS, TARGETS, TEMPLATES, TEMPLATE_INFO, addDefaultModules, bakeNativePath, checkout, createApp, createCommand, prebuiltApple, templateValues
+. (types) -> ./dist/index.d.ts: APP_ID_PATTERN, APP_NAME_PATTERN, BakeRenderer, BakeTarget, BakeTemplate, BakeTheme, CreateOptions, DEFAULT_MODULES, HOST_DIRS, RENDERERS, TARGETS, TEMPLATES, TEMPLATE_INFO, THEMES, TemplateMetadata, addDefaultModules, bakeNativePath, checkout, createApp, createCommand, prebuiltApple, templateValues
+. (default) -> ./dist/index.js: APP_ID_PATTERN, APP_NAME_PATTERN, DEFAULT_MODULES, HOST_DIRS, RENDERERS, TARGETS, TEMPLATES, TEMPLATE_INFO, THEMES, addDefaultModules, bakeNativePath, checkout, createApp, createCommand, prebuiltApple, templateValues
 ./package.json -> ./package.json
 bin create-bake-app -> ./dist/bin.js
 

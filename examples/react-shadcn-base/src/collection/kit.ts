@@ -78,6 +78,6 @@ export { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '.
 export { RadioGroup, RadioGroupItem } from '../components/ui/radio-group';
 export { Switch } from '../components/ui/switch';
 export { Checkbox } from '../components/ui/checkbox';
-export { Slider } from '../components/ui/slider';
+export { Slider } from './slider';
 export { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from '../components/ui/accordion';
 export { Toggle } from '../components/ui/toggle';

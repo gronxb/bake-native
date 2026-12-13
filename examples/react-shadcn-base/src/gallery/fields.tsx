@@ -106,7 +106,7 @@ export const fields = {
   ),
   combobox: (
     <Combobox items={colors} defaultValue="Coral">
-      <ComboboxInput id="palette" placeholder="Choose color" />
+      <ComboboxInput aria-label="Palette" id="palette" placeholder="Choose color" />
       <ComboboxContent>
         <ComboboxEmpty>No matches</ComboboxEmpty>
         <ComboboxList>

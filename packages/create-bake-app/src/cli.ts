@@ -1,3 +1,4 @@
+import { THEMES } from './themes.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { object } from '@optique/core/constructs';
@@ -64,6 +65,11 @@ const parser = object({
       description: message`App template: ${TEMPLATES.join(', ')} (default: blank).`,
     }),
   ),
+  theme: optional(
+    option('--theme', choice(THEMES), {
+      description: message`React shadcn accent: ${THEMES.join(', ')} (default: teal).`,
+    }),
+  ),
   renderer: optional(
     option('--renderer', choice(RENDERERS), {
       description: message`Render the app with React (.tsx) or Octane (.tsrx) (default: react).`,
@@ -115,6 +121,7 @@ export async function main() {
   const ui = reporter();
   const interactive = !input.yes && ui.prompt;
 
+  let theme = input.theme;
   let name = input.name;
   let template: BakeTemplate | undefined = input.template;
   let renderer: BakeRenderer | undefined = input.renderer;
@@ -132,13 +139,15 @@ export async function main() {
   if (interactive) {
     name ??= await prompts.projectName();
     renderer ??= await prompts.renderer();
-    template ??= await prompts.template();
+    template ??= await prompts.template(renderer);
+    if (renderer === 'react' && template === 'shadcn') theme ??= await prompts.theme();
     targets ??= await prompts.platforms();
   }
 
   const options: CreateOptions = {
     name: name ?? 'my-bake-app',
     template: template ?? 'blank',
+    theme,
     renderer: renderer ?? 'react',
     targets: targets ?? [...TARGETS],
     dir: input.dir,

@@ -96,7 +96,7 @@ function writeMetadata() {
   const octanePkg = readJson('packages/octane/package.json');
   const screensPkg = readJson('packages/screens/package.json');
   const compat = readJson('packages/core/compat.json');
-  const shadcnExample = readJson('examples/react-shadcn/package.json');
+  const shadcnExample = readJson('examples/react-shadcn-base/package.json');
 
   const meta = {
     core: {
@@ -131,6 +131,8 @@ function writeMetadata() {
       tailwindcss: String(shadcnExample.dependencies.tailwindcss),
       tailwindPostcss: String(shadcnExample.devDependencies['@tailwindcss/postcss']),
       postcss: String(shadcnExample.devDependencies.postcss),
+      baseUi: String(shadcnExample.dependencies['@base-ui/react']),
+      lucide: String(shadcnExample.dependencies['lucide-react']),
       cva: String(shadcnExample.dependencies['class-variance-authority']),
       clsx: '^2.1.1',
       tailwindMerge: '^3.3.0',

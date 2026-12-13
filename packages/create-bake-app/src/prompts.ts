@@ -1,3 +1,4 @@
+import { THEMES, type BakeTheme } from './themes.ts';
 import { multiselect, select, text } from '@clack/prompts';
 import { answer } from '../../cli/src/terminal.ts';
 import {
@@ -27,14 +28,26 @@ export async function projectName() {
   return value.trim() || defaultName;
 }
 
-export async function template() {
+export async function theme() {
+  return answer(
+    await select<BakeTheme>({
+      message: 'Accent color',
+      options: THEMES.map((value) => ({ value, label: value[0].toUpperCase() + value.slice(1) })),
+      initialValue: 'teal',
+    }),
+  );
+}
+export async function template(renderer: BakeRenderer = 'react') {
   return answer(
     await select<BakeTemplate>({
       message: 'Starter',
       options: TEMPLATES.map((value) => ({
         value,
-        label: TEMPLATE_INFO[value].label,
-        hint: TEMPLATE_INFO[value].hint,
+        label: value === 'shadcn' && renderer === 'react' ? 'shadcn/ui (Base UI)' : TEMPLATE_INFO[value].label,
+        hint:
+          value === 'shadcn' && renderer === 'react'
+            ? 'Nova dashboard with a chart and project list'
+            : TEMPLATE_INFO[value].hint,
       })),
       initialValue: 'blank',
     }),

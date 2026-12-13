@@ -1,52 +1,51 @@
 import { useState } from 'react';
-import { Badge } from './components/ui/badge';
+import { Moon, Sun } from 'lucide-react';
 import { Button } from './components/ui/button';
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './components/ui/card';
-
-const APP = '__TITLE__';
+import { Brand, Navigation } from './dashboard/navigation';
+import { Activity } from './dashboard/activity';
+import { ProjectList } from './dashboard/project-list';
+import { dashboard, projects, toggle, type Filter } from './dashboard/projects';
 
 export default function App() {
-  const [count, setCount] = useState(0);
   const [dark, setDark] = useState(false);
-
+  const [filter, select] = useState<Filter>('All');
+  const [shipped, setShipped] = useState([projects[1].name, projects[2].name]);
+  const { visible, hours } = dashboard(shipped, filter);
+  const navigation = <Navigation filter={filter} select={select} />;
   return (
     <div
       className={
-        dark ? 'dark min-h-screen bg-background text-foreground' : 'min-h-screen bg-background text-foreground'
+        dark
+          ? 'dark flex min-h-screen bg-background text-foreground'
+          : 'flex min-h-screen bg-background text-foreground'
       }
     >
-      <main className="mx-auto flex max-w-lg flex-col gap-5 px-6 py-12">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight">{APP}</h1>
-            <Badge variant="secondary">shadcn/ui</Badge>
+      <aside className="hidden w-60 flex-col gap-10 border-r bg-card px-5 py-8 lg:flex">
+        <Brand />
+        {navigation}
+      </aside>
+      <main className="mx-auto flex w-full min-w-0 max-w-5xl flex-1 flex-col gap-5 px-4 pb-16 pt-5 lg:gap-7 lg:px-10 lg:pt-10">
+        <header className="flex items-center justify-between gap-3">
+          <div className="min-w-0 lg:hidden">
+            <Brand />
           </div>
-          <Button variant="outline" size="sm" onClick={() => setDark((d) => !d)}>
+          <h1 className="hidden text-3xl font-semibold tracking-tight lg:block">Project overview</h1>
+          <Button variant="outline" onClick={() => setDark(!dark)}>
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
             {dark ? 'Light' : 'Dark'}
           </Button>
+        </header>
+        <div className="flex flex-col gap-4 lg:hidden">
+          <h1 className="text-2xl font-semibold tracking-tight">Project overview</h1>
+          {navigation}
         </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Tailwind v4 + shadcn/ui</CardTitle>
-            <CardDescription>
-              Edit src/App.tsx and src/styles.css. Add more components with the shadcn CLI.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex items-center justify-between gap-4">
-            <div className="flex flex-col gap-0.5">
-              <span className="text-sm font-medium">Counter</span>
-              <span className="text-xs text-muted-foreground">Shared UI across every target</span>
-            </div>
-            <span className="text-3xl font-semibold tracking-tight">{count}</span>
-          </CardContent>
-          <CardFooter className="justify-end">
-            <Button variant="outline" onClick={() => setCount(0)}>
-              Reset
-            </Button>
-            <Button onClick={() => setCount((n) => n + 1)}>Increment</Button>
-          </CardFooter>
-        </Card>
+        <Activity hours={hours} total={projects.length} shipped={shipped.length} />
+        <ProjectList
+          visible={visible}
+          shipped={shipped}
+          change={(name) => setShipped((current) => toggle(current, name))}
+          reset={() => select('All')}
+        />
       </main>
     </div>
   );
