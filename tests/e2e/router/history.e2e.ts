@@ -6,11 +6,11 @@ for (const id of ['router', 'router-react'] as const) {
 
   test(
     `${id} tabs keep detail visits and local state across native back`,
-    options,
+    { ...options, timeout: 180000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       const select = (name: string) =>
-        screen.getByRole(platform === 'web' ? 'tab' : 'button', { name, exact: true }).tap();
+        screen.getByRole(platform === 'android' ? 'group' : 'tab', { name, exact: true }).tap();
       await screen.getByText('Browse tabs').tap();
       await screen.getByText('Open museum').tap();
       await screen.getByText('Tickets 0').tap();

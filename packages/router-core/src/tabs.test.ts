@@ -132,3 +132,40 @@ test('a delayed image releases the original tab even when a different tab pushed
     stopB?.();
   }
 });
+
+test('a transient refusal of a native push or pop retries while the stack is active', () => {
+  const frames = new Map<number, () => void>();
+  let serial = 0;
+  vi.stubGlobal('requestAnimationFrame', (fn: () => void) => {
+    frames.set(++serial, fn);
+    return serial;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => frames.delete(id));
+  const calls: string[] = [];
+  registerWebModule('BakeNativeScreen', {
+    stack(_id: string, action: string) {
+      calls.push(action);
+      return action === 'activate' || calls.filter((item) => item === action).length > 1;
+    },
+  });
+  const router = createRouter([items()]);
+  const host = createScreenHost(router.read(), 'home');
+  let pages = host.initial;
+  const stop = host.connect((next) => {
+    pages = next;
+  });
+  try {
+    host.activate(true);
+    router.push('/detail/$id', { params: { id: '1' } });
+    host.update(router.read(), router.dismiss);
+    frames.get(serial)!();
+    for (const listener of globalThis.__bakeHostListeners.get('BakeNativeScreen.entered')) listener(pages[1].id);
+    router.back();
+    host.update(router.read(), router.dismiss);
+    frames.get(serial)!();
+    assert.deepEqual(calls, ['activate', 'push', 'push', 'pop', 'pop']);
+  } finally {
+    stop?.();
+    vi.unstubAllGlobals();
+  }
+});

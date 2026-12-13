@@ -393,6 +393,7 @@ class CatalogActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra("clearLaunchScreen", false) || intent.getStringExtra("BakeE2EClearScreen") == "1") {
             getSharedPreferences("bakenative.kv.default", MODE_PRIVATE).edit().clear().commit()
+            getSharedPreferences("bakenative.screen_group", MODE_PRIVATE).edit().clear().commit()
         }
         if (intent.getStringExtra("BakeE2ENoTransitions") == "1") {
             BrownfieldApp.noTransitions = true

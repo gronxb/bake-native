@@ -81,7 +81,7 @@ internal class BakeScreenStack(
                 }
             }
             "pop" -> {
-                if (popping || manager.isStateSaved) return Unit
+                if (popping || manager.isStateSaved) return false
                 val enter = pending
                 if (enter != null) {
                     enter.cancel()
@@ -90,7 +90,7 @@ internal class BakeScreenStack(
                     manager.popBackStack()
                 } else if (tab == null) {
                     activity.finishAfterTransition()
-                }
+                } else return false
             }
             "reset" -> reset()
         }

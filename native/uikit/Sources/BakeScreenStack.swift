@@ -157,7 +157,10 @@ final class BakeScreenStack {
       DispatchQueue.main.async { [weak self] in self?.mount() }
     case "pop":
       if pending != nil { cancel() }
-      else if nav.transitionCoordinator == nil { nav.popViewController(animated: true) }
+      else {
+        guard nav.transitionCoordinator == nil, nav.topViewController !== owner else { return false }
+        return nav.popViewController(animated: true) != nil
+      }
     case "reset":
       pending = nil
       nav.popToViewController(owner, animated: false)

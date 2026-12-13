@@ -10,6 +10,8 @@ import androidx.fragment.app.FragmentActivity
 // A child FragmentManager keeps each tab's back stack separate. AndroidX sends
 // system back only to the primary navigation fragment's child manager.
 internal class BakeTabFragment : Fragment() {
+    // Deliberately not saved. Restored fragments no longer have a JS owner.
+    var attachedToRuntime = false
     val rootKey get() = "bn-root-" + requireArguments().getString("tab")
     private var parentView: ViewGroup? = null
     private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit() }
@@ -53,10 +55,21 @@ internal class BakeTabStacks(
     private var active: String? = null
     private var previous: Fragment? = null
 
+    init {
+        if (!manager.isStateSaved && !manager.isDestroyed) {
+            manager.fragments.filterIsInstance<BakeTabFragment>().filterNot { it.attachedToRuntime }.forEach {
+                manager.beginTransaction().remove(it).commitNow()
+            }
+        }
+    }
+
     private fun mount(id: String): Tab? {
         val container = find("bn-tab-" + id) as? ViewGroup ?: return null
         if (container.id == View.NO_ID) container.id = View.generateViewId()
-        val host = BakeTabFragment().apply { arguments = Bundle().apply { putString("tab", id) } }
+        val host = BakeTabFragment().apply {
+            attachedToRuntime = true
+            arguments = Bundle().apply { putString("tab", id) }
+        }
         if (tabs.isEmpty()) previous = manager.primaryNavigationFragment
         manager.beginTransaction().add(container.id, host, "bn-tab-" + id).commitNow()
         val tab = Tab(host)

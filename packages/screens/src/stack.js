@@ -30,12 +30,23 @@ export function createScreenHost(initial, stackId) {
   }
   const top = () => pages[pages.length - 1];
 
+  function retryTransition() {
+    if (!stackId || retry !== undefined) return;
+    retry = requestAnimationFrame(() => {
+      retry = undefined;
+      sync();
+    });
+  }
+
   function sync() {
     if (pending || !ready) return;
     const mismatch = pages.findIndex((page, i) => page.screen?.key !== desired[i]?.key);
     if (mismatch !== -1 && pages.length > 1) {
       pending = 'pop';
-      driver.pop();
+      if (driver.pop() === false && stackId) {
+        pending = null;
+        retryTransition();
+      }
       return;
     }
     if (mismatch === 0) {
@@ -45,7 +56,8 @@ export function createScreenHost(initial, stackId) {
     const screen = desired[pages.length];
     if (!screen || screen.key === dismissedKey) return;
     const id = 'bn-screen-' + ++sequence;
-    if (driver.push(id, screen.template ?? 'default', { context: screen.context ?? {}, params: {} }) === false) return;
+    if (driver.push(id, screen.template ?? 'default', { context: screen.context ?? {}, params: {} }) === false)
+      return retryTransition();
     pending = 'push';
     pages = [...pages, { id, screen }];
     publish(pages);

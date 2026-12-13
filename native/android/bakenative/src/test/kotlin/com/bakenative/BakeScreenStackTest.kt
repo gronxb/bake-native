@@ -184,6 +184,23 @@ class BakeScreenStackTest {
     }
 
     @Test
+    fun onlyRestoredTabHostsAreRemovedWhenAnotherRuntimeStarts() {
+        views["bn-tab-home"] = FrameLayout(activity).also { container.addView(it) }
+        stack.call("stack", listOf("home", "activate"))
+        BakeScreenStack(activity, container, views::get, popped::add)
+        assertTrue(manager.primaryNavigationFragment is BakeTabFragment)
+        val saved = Bundle()
+        controller.pause().saveInstanceState(saved).stop().destroy()
+        val restored = Robolectric.buildActivity(FragmentActivity::class.java).create(saved)
+        val host = restored.get()
+        val newRoot = FrameLayout(host).also { host.setContentView(it) }
+        BakeScreenStack(host, newRoot, { null }, popped::add)
+        restored.start().resume().visible()
+        main.idle()
+        assertTrue(host.supportFragmentManager.fragments.none { it is BakeTabFragment })
+    }
+
+    @Test
     fun aNewRuntimeDoesNotRestoreFragmentsFromTheOldViewTree() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)

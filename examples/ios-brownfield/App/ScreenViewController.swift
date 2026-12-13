@@ -255,6 +255,7 @@ final class ScreenViewController: UIViewController {
       rootView.holdHydration = true
     }
     if E2E.clearScreen {
+      UserDefaults.standard.removeObject(forKey: "bakenative.screenGroup.\(bundleDir.lastPathComponent)")
       let suite = "\(Bundle.main.bundleIdentifier ?? "bakenative.app").bakenative.kv.default"
       UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
     }
