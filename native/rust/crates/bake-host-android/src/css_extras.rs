@@ -12,11 +12,11 @@ use std::ffi::c_void;
 use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::paint_effects::{
-    BoxEffectSpec, EffectChildBox, effects_outsets, needs_effects_or_complex_gradient,
+    BoxEffectSpec, EffectChildBox, effects_outsets_for_spec, needs_effects_or_complex_gradient,
     raster_box_effects_premul_rgba,
 };
-use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
-use bake_css::{CssFilterOp, CssShadow, Rgba};
+use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+use bake_css::{CssFilterOp, CssOutlineStyle, CssShadow, Rgba};
 use jni::JNIEnv;
 use jni::objects::{JFloatArray, JObject, JValue};
 use jni::signature::{Primitive, ReturnType};
@@ -136,6 +136,7 @@ unsafe fn walk_node(
     if !n.is_root && !n.view.is_null() {
         sync_box_effects(inst, env, node, dpr);
         sync_text_extras(inst, env, node);
+        sync_inline_fragments(inst, env, node);
     }
 
     for &child in &n.children {
@@ -157,6 +158,16 @@ unsafe fn sync_box_effects(
     let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
     let css = n.css_computed.as_deref();
 
+    let has_author_outline = css.is_some_and(|cs| {
+        cs.fx.outline_style != CssOutlineStyle::None && cs.fx.outline_width > 0.0
+    });
+    let ua_focus_ring = inst.doc.input.focused == node
+        && inst.doc.input.focus_visible
+        && n.computed.ring_width <= 0.0
+        && !n.computed.border_is_ring
+        && !matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT)
+        && !has_author_outline;
+
     let has_unequal_border_bgclip = n.computed.background_clip == 1
         && [
             n.computed.border_width_top,
@@ -168,7 +179,8 @@ unsafe fn sync_box_effects(
         .any(|&w| w > 0.0);
     let needs_raster = eligible_view
         && !hidden
-        && (has_unequal_border_bgclip
+        && (ua_focus_ring
+            || has_unequal_border_bgclip
             || css.is_some_and(|cs| {
                 needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
             }));
@@ -279,6 +291,7 @@ unsafe fn sync_box_effects(
         css_effects: cs_fx,
         children: effect_children,
         clip_children: n.computed.overflow_x != 0 || n.computed.overflow_y != 0,
+        ua_focus_ring,
     };
 
     let key = CachedEffectsKey {
@@ -293,7 +306,7 @@ unsafe fn sync_box_effects(
         }
     }
 
-    let outsets = effects_outsets(&key.spec.css_effects, dpr);
+    let outsets = effects_outsets_for_spec(&key.spec, dpr);
     let Some(mut bmp) = raster_box_effects_premul_rgba(&key.spec, dpr) else {
         return;
     };
@@ -387,6 +400,108 @@ unsafe fn sync_text_extras(
     } else {
         cache.insert(view_key, next);
     }
+}
+
+unsafe fn sync_inline_fragments(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    node: *mut Node,
+) {
+    let n = &*node;
+    if n.effective_view_kind() != VIEW_KIND_TEXT {
+        return;
+    }
+    let view_key = n.view as usize;
+    let frags = &n.inline_fragments;
+    {
+        let cache = inst.inline_fragments_cache.borrow();
+        if frags.is_empty() {
+            if !cache.contains_key(&view_key) {
+                return;
+            }
+        } else if cache.get(&view_key) == Some(frags) {
+            return;
+        }
+    }
+
+    let m = METHODS.get().unwrap();
+    let v = JObject::from_raw(view_obj(n.view));
+    if frags.is_empty() {
+        let null_obj = JObject::null();
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.set_inline_fragments,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Object(&null_obj).as_jni(),
+                JValue::Object(&null_obj).as_jni(),
+            ],
+        );
+        std::mem::forget(v);
+        inst.inline_fragments_cache.borrow_mut().remove(&view_key);
+        return;
+    }
+
+    let count = frags.len();
+    let mut rects = Vec::with_capacity(count * 8);
+    for f in frags {
+        rects.extend_from_slice(&[
+            f.x,
+            f.y,
+            f.w,
+            f.h,
+            f.insets[0],
+            f.insets[1],
+            f.insets[2],
+            f.insets[3],
+        ]);
+    }
+    let Ok(j_rects) = env.new_float_array(rects.len() as i32) else {
+        std::mem::forget(v);
+        return;
+    };
+    if env.set_float_array_region(&j_rects, 0, &rects).is_err() {
+        let _ = env.delete_local_ref(j_rects);
+        std::mem::forget(v);
+        return;
+    }
+    let Ok(str_cls) = env.find_class("java/lang/String") else {
+        let _ = env.delete_local_ref(j_rects);
+        std::mem::forget(v);
+        return;
+    };
+    let Ok(j_texts) = env.new_object_array(count as i32, &str_cls, JObject::null()) else {
+        let _ = env.delete_local_ref(str_cls);
+        let _ = env.delete_local_ref(j_rects);
+        std::mem::forget(v);
+        return;
+    };
+    for (idx, f) in frags.iter().enumerate() {
+        if let Ok(js) = env.new_string(&f.text) {
+            let _ = env.set_object_array_element(&j_texts, idx as i32, &js);
+            let _ = env.delete_local_ref(js);
+        }
+    }
+    let j_rects_obj: JObject = j_rects.into();
+    let j_texts_obj: JObject = j_texts.into();
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.set_inline_fragments,
+        ReturnType::Primitive(Primitive::Void),
+        &[
+            JValue::Object(&v).as_jni(),
+            JValue::Object(&j_rects_obj).as_jni(),
+            JValue::Object(&j_texts_obj).as_jni(),
+        ],
+    );
+    let _ = env.delete_local_ref(j_texts_obj);
+    let _ = env.delete_local_ref(str_cls);
+    let _ = env.delete_local_ref(j_rects_obj);
+    std::mem::forget(v);
+    inst.inline_fragments_cache
+        .borrow_mut()
+        .insert(view_key, frags.clone());
 }
 
 /// Optional Rust-host `Doc::styled_measure` callback wired to Android `BakeFontRegistry`.

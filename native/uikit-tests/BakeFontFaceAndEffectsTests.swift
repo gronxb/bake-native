@@ -241,5 +241,45 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     input.clearEffectsBitmap()
     XCTAssertTrue(bakeAuxSuperlayerDecorations(of: input).isEmpty)
   }
+
+  @MainActor
+  func testBakeTextMultiFragmentClearsUnionBackground() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 120, height: 40))
+    var vis = bake_applied_visual()
+    vis.opacity = 1
+    vis.bg_argb = 0xFF_FF_EE_AA
+    label.applyVisual(vis)
+    XCTAssertNotEqual(label.backgroundColor, .clear)
+    label.setInlineFragments([
+      BakeInlineFragment(x: 40, y: 0, w: 60, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "alpha"),
+      BakeInlineFragment(x: 0, y: 20, w: 50, h: 20, insetTop: 0, insetRight: 0, insetBottom: 0, insetLeft: 0, text: "beta"),
+    ])
+    XCTAssertEqual(label.backgroundColor, .clear)
+    label.setInlineFragments([])
+    XCTAssertNotEqual(label.backgroundColor, .clear)
+  }
+
+  @MainActor
+  func testBakeTextRoundedPillKeepsDescendersUnclipped() {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 72, height: 20))
+    var vis = bake_applied_visual()
+    vis.opacity = 1
+    vis.bg_argb = 0xFF_E5_E5_EA
+    vis.radius_tl = 999
+    vis.radius_tr = 999
+    vis.radius_br = 999
+    vis.radius_bl = 999
+    vis.overflow_clip = 0
+    label.applyVisual(vis)
+    label.applyTextForTesting("gamma", fontSize: 16, lineHeight: 20)
+    XCTAssertFalse(label.clipsToBounds)
+    XCTAssertEqual(label.layer.cornerRadius, 10, accuracy: 0.01)
+    XCTAssertNotNil(label.layer.backgroundColor)
+    XCTAssertEqual(label.backgroundColor, .clear)
+    XCTAssertTrue(
+      label.subviews.contains { $0.frame.maxY > label.bounds.height },
+      "Expected overflow text overlay to extend below bounds for hanging descenders"
+    )
+  }
 #endif
 }

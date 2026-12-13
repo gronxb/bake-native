@@ -13,16 +13,16 @@ use std::os::raw::c_char;
 use std::sync::{Mutex, OnceLock, RwLock};
 
 use bake_core::doc::{Doc, HostFontMetrics};
-use bake_core::node::Node;
+use bake_core::node::{InlineFragment, Node};
 use bake_core::paint_effects::{
-    BoxEffectSpec, EffectChildBox, effects_outsets, needs_effects_or_complex_gradient,
+    BoxEffectSpec, EffectChildBox, effects_outsets_for_spec, needs_effects_or_complex_gradient,
     raster_box_effects_premul_rgba,
 };
 use bake_core::tags::{
     DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_SVG,
     VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
-use bake_css::{CssFilterOp, CssShadow, Rgba};
+use bake_css::{CssFilterOp, CssOutlineStyle, CssShadow, Rgba};
 
 pub type BakeAppleStyledMeasureFn = unsafe extern "C" fn(
     ctx: *mut c_void,
@@ -80,6 +80,27 @@ pub type BakeAppleTextExtrasCb = unsafe extern "C" fn(
 pub type BakeAppleBackdropBlurCb =
     unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, radius_pt: f32);
 
+#[repr(C)]
+pub struct BakeAppleInlineFragment {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub inset_top: f32,
+    pub inset_right: f32,
+    pub inset_bottom: f32,
+    pub inset_left: f32,
+    pub text: *const c_char,
+    pub text_len: usize,
+}
+
+pub type BakeAppleInlineFragmentsCb = unsafe extern "C" fn(
+    ctx: *mut c_void,
+    view: *mut c_void,
+    fragments: *const BakeAppleInlineFragment,
+    count: usize,
+);
+
 #[derive(Clone, Copy, Default)]
 struct StyledTextHooks {
     measure: Option<BakeAppleStyledMeasureFn>,
@@ -105,6 +126,7 @@ struct DocExtrasCache {
     effects: HashMap<usize, CachedEffectsKey>,
     text_extras: HashMap<usize, CachedTextExtras>,
     backdrop_blurs: HashMap<usize, u32>,
+    inline_fragments: HashMap<usize, Vec<InlineFragment>>,
 }
 
 fn styled_hooks() -> &'static RwLock<StyledTextHooks> {
@@ -285,7 +307,17 @@ pub unsafe extern "C" fn bake_apple_doc_install_styled_text(
     };
 }
 
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_apple_doc_set_supports_inline_fragments(
+    doc: *mut Doc,
+    enabled: bool,
+) {
+    let Some(doc) = doc.as_mut() else { return };
+    doc.supports_inline_fragments = enabled;
+}
+
 unsafe fn sync_box_effects(
+    doc: &Doc,
     cache: &mut HashMap<usize, CachedEffectsKey>,
     ctx: *mut c_void,
     node: *const Node,
@@ -304,6 +336,16 @@ unsafe fn sync_box_effects(
     let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
     let css = n.css_computed.as_deref();
 
+    let has_author_outline = css.is_some_and(|cs| {
+        cs.fx.outline_style != CssOutlineStyle::None && cs.fx.outline_width > 0.0
+    });
+    let ua_focus_ring = doc.input.focused as *const Node == node
+        && doc.input.focus_visible
+        && n.computed.ring_width <= 0.0
+        && !n.computed.border_is_ring
+        && !matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT)
+        && !has_author_outline;
+
     let has_border_bgclip = n.computed.background_clip == 1
         && [
             n.computed.border_width_top,
@@ -315,7 +357,8 @@ unsafe fn sync_box_effects(
         .any(|&w| w > 0.0);
     let needs_raster = eligible_view
         && !hidden
-        && (has_border_bgclip
+        && (ua_focus_ring
+            || has_border_bgclip
             || css.is_some_and(|cs| {
                 needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
             }));
@@ -451,6 +494,7 @@ unsafe fn sync_box_effects(
         css_effects: cs_fx,
         children: effect_children,
         clip_children: n.computed.overflow_x != 0 || n.computed.overflow_y != 0,
+        ua_focus_ring,
     };
 
     let key = CachedEffectsKey {
@@ -462,7 +506,7 @@ unsafe fn sync_box_effects(
         return;
     }
 
-    let outsets = effects_outsets(&key.spec.css_effects, dpr);
+    let outsets = effects_outsets_for_spec(&key.spec, dpr);
     let Some(bmp) = raster_box_effects_premul_rgba(&key.spec, dpr) else {
         return;
     };
@@ -531,6 +575,7 @@ unsafe fn sync_text_extras(
 }
 
 unsafe fn walk_node(
+    doc: &Doc,
     cache: &mut DocExtrasCache,
     ctx: *mut c_void,
     node: *const Node,
@@ -548,12 +593,13 @@ unsafe fn walk_node(
     }
 
     if !n.is_root && !n.view.is_null() {
-        sync_box_effects(&mut cache.effects, ctx, node, dpr, on_effects, on_clear_effects);
+        sync_box_effects(doc, &mut cache.effects, ctx, node, dpr, on_effects, on_clear_effects);
         sync_text_extras(&mut cache.text_extras, ctx, node, on_text_extras);
     }
 
     for &child in &n.children {
         walk_node(
+            doc,
             cache,
             ctx,
             child,
@@ -587,6 +633,7 @@ pub unsafe extern "C" fn bake_apple_doc_sync_css_extras(
     let Ok(mut map) = doc_caches().lock() else { return };
     let cache = map.entry(doc_key).or_default();
     walk_node(
+        doc_ref,
         cache,
         ctx,
         doc_ref.root,
@@ -662,6 +709,83 @@ pub unsafe extern "C" fn bake_apple_doc_sync_backdrop_blur(
         .collect();
     for k in stale {
         cache.backdrop_blurs.remove(&k);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_apple_doc_sync_inline_fragments(
+    doc: *const Doc,
+    ctx: *mut c_void,
+    on_inline_fragments: Option<BakeAppleInlineFragmentsCb>,
+) {
+    let Some(doc_ref) = doc.as_ref() else { return };
+    if doc_ref.root.is_null() {
+        return;
+    }
+    let Some(cb) = on_inline_fragments else { return };
+    let doc_key = doc as usize;
+    let Ok(mut map) = doc_caches().lock() else { return };
+    let cache = map.entry(doc_key).or_default();
+
+    unsafe fn walk_frags(
+        cache: &mut DocExtrasCache,
+        visited: &mut std::collections::HashSet<usize>,
+        ctx: *mut c_void,
+        node: *const Node,
+        cb: BakeAppleInlineFragmentsCb,
+    ) {
+        if node.is_null() {
+            return;
+        }
+        let n = &*node;
+        if n.removed || n.computed.display == DISPLAY_NONE {
+            return;
+        }
+        if !n.view.is_null() {
+            let view_key = n.view as usize;
+            visited.insert(view_key);
+            if !n.inline_fragments.is_empty() && n.effective_view_kind() == VIEW_KIND_TEXT {
+                if cache.inline_fragments.get(&view_key) != Some(&n.inline_fragments) {
+                    let ffi: Vec<BakeAppleInlineFragment> = n
+                        .inline_fragments
+                        .iter()
+                        .map(|f| BakeAppleInlineFragment {
+                            x: f.x,
+                            y: f.y,
+                            w: f.w,
+                            h: f.h,
+                            inset_top: f.insets[0],
+                            inset_right: f.insets[1],
+                            inset_bottom: f.insets[2],
+                            inset_left: f.insets[3],
+                            text: f.text.as_ptr() as *const c_char,
+                            text_len: f.text.len(),
+                        })
+                        .collect();
+                    cb(ctx, n.view, ffi.as_ptr(), ffi.len());
+                    cache
+                        .inline_fragments
+                        .insert(view_key, n.inline_fragments.clone());
+                }
+            } else if cache.inline_fragments.remove(&view_key).is_some() {
+                cb(ctx, n.view, std::ptr::null(), 0);
+            }
+        }
+        for &child in &n.children {
+            walk_frags(cache, visited, ctx, child, cb);
+        }
+    }
+
+    let mut visited = std::collections::HashSet::new();
+    walk_frags(cache, &mut visited, ctx, doc_ref.root, cb);
+    let stale: Vec<usize> = cache
+        .inline_fragments
+        .keys()
+        .copied()
+        .filter(|k| !visited.contains(k))
+        .collect();
+    for k in stale {
+        cache.inline_fragments.remove(&k);
     }
 }
 
@@ -927,6 +1051,131 @@ mod tests {
             doc.commit(390.0, 844.0);
             bake_apple_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
             assert_eq!(seen.blurs, vec![4.0, 0.0]);
+
+            bake_apple_doc_release_extras(doc_ptr);
+            drop(doc);
+            drop(Box::from_raw(root_sentinel as *mut u8));
+        }
+    }
+
+    #[test]
+    fn sync_inline_fragments_and_ua_focus_ring_emit_and_cache() {
+        use bake_core::doc::{Doc, HostCallbacks};
+        use bake_core::tags::Tag;
+
+        unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+            Box::into_raw(Box::new(0u8)) as *mut c_void
+        }
+        unsafe extern "C" fn release_view(_ctx: *mut c_void, view: *mut c_void) {
+            if !view.is_null() {
+                drop(Box::from_raw(view as *mut u8));
+            }
+        }
+        unsafe extern "C" fn measure_text(
+            _ctx: *mut c_void,
+            text: *const u8,
+            len: usize,
+            font_size: f32,
+            _weight: u16,
+            _max_lines: u8,
+            _max_w: f32,
+            out_w: *mut f32,
+            out_h: *mut f32,
+        ) {
+            let s = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap_or("");
+            *out_w = (s.chars().count() as f32) * (font_size * 0.6);
+            *out_h = font_size * 1.25;
+        }
+        #[derive(Default)]
+        struct Seen {
+            frag_batches: Vec<Vec<String>>,
+            fx_calls: usize,
+        }
+        unsafe extern "C" fn on_frags(
+            ctx: *mut c_void,
+            _view: *mut c_void,
+            frags: *const BakeAppleInlineFragment,
+            count: usize,
+        ) {
+            let seen = &mut *(ctx as *mut Seen);
+            let mut texts = Vec::with_capacity(count);
+            for i in 0..count {
+                let f = &*frags.add(i);
+                let s = std::str::from_utf8(std::slice::from_raw_parts(
+                    f.text as *const u8,
+                    f.text_len,
+                ))
+                .unwrap_or("");
+                texts.push(s.to_owned());
+            }
+            seen.frag_batches.push(texts);
+        }
+        unsafe extern "C" fn on_fx(
+            ctx: *mut c_void,
+            _view: *mut c_void,
+            pl: f32,
+            _pt: f32,
+            _pr: f32,
+            _pb: f32,
+            w: u32,
+            h: u32,
+            _rgba: *const u8,
+            _rgba_len: usize,
+            _suppress: u8,
+        ) {
+            assert!(pl >= 2.0);
+            assert!(w > 0 && h > 0);
+            let seen = &mut *(ctx as *mut Seen);
+            seen.fx_calls += 1;
+        }
+
+        let mut host = HostCallbacks::default();
+        host.create_view = Some(create_view);
+        host.release_view = Some(release_view);
+        host.measure_text = Some(measure_text);
+        let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
+        let mut doc = Doc::new(host, root_sentinel);
+        unsafe {
+            bake_apple_doc_set_supports_inline_fragments(&mut *doc, true);
+            assert!(doc.supports_inline_fragments);
+            doc.load_stylesheet(
+                "p { display: block; width: 90px; font-size: 16px; line-height: 20px; } \
+                 em { display: inline; } \
+                 .close { width: 28px; height: 28px; border-radius: 6px; }",
+            );
+            let p = doc.create_node(Tag::P);
+            let t1 = doc.create_node(Tag::Text);
+            doc.set_attr(t1, "data-bake-text", Some("1"));
+            doc.set_text(t1, "alpha ");
+            let em = doc.create_node(Tag::Em);
+            doc.set_text(em, "beta gamma");
+            doc.insert_node(p, t1, std::ptr::null_mut());
+            doc.insert_node(p, em, std::ptr::null_mut());
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+
+            let close = doc.create_node(Tag::Div);
+            doc.set_class_list(close, "close");
+            doc.insert_node(doc.root, close, std::ptr::null_mut());
+            doc.input.focused = close;
+            doc.input.focus_visible = true;
+
+            doc.commit(200.0, 200.0);
+
+            let mut seen = Seen::default();
+            let doc_ptr: *const Doc = &*doc;
+            let ctx = (&mut seen as *mut Seen) as *mut c_void;
+            bake_apple_doc_sync_inline_fragments(doc_ptr, ctx, Some(on_frags));
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+
+            assert!(seen.frag_batches.iter().any(|b| b.len() >= 2));
+            assert_eq!(seen.fx_calls, 1);
+
+            // Second sync without changes hits both caches.
+            let prev_batches = seen.frag_batches.len();
+            bake_apple_doc_sync_inline_fragments(doc_ptr, ctx, Some(on_frags));
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+            assert_eq!(seen.frag_batches.len(), prev_batches);
+            assert_eq!(seen.fx_calls, 1);
 
             bake_apple_doc_release_extras(doc_ptr);
             drop(doc);

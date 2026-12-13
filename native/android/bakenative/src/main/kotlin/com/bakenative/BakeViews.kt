@@ -1706,6 +1706,22 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var resolvedRuns: List<BakeFontRun>? = null
     private var shadowPaint: TextPaint? = null
     private var runPaint: TextPaint? = null
+    private var inlineFragmentRects: FloatArray? = null
+    private var inlineFragmentTexts: Array<String>? = null
+
+    internal fun setInlineFragments(rects: FloatArray?, texts: Array<String>?) {
+        if (rects == null || texts == null || texts.isEmpty() || rects.size < texts.size * 8) {
+            if (inlineFragmentTexts != null) {
+                inlineFragmentRects = null
+                inlineFragmentTexts = null
+                invalidate()
+            }
+            return
+        }
+        inlineFragmentRects = rects
+        inlineFragmentTexts = texts
+        invalidate()
+    }
 
     internal fun applyEffectsBitmap(
         outsetLeftPx: Float,
@@ -2166,6 +2182,50 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
+        val fragRects = inlineFragmentRects
+        val fragTexts = inlineFragmentTexts
+        if (fragRects != null && fragTexts != null && fragTexts.isNotEmpty() && fragRects.size >= fragTexts.size * 8) {
+            val multiFrag = fragTexts.size > 1
+            val ov = effectsOverlay
+            val hasEffects = ov != null && ov.isActive
+            if (hasEffects) {
+                ov!!.draw(canvas)
+            } else if (!multiFrag) {
+                box.drawShadow(canvas, w, h)
+                box.drawBackground(canvas, w, h)
+                bgImgDrawer?.draw(canvas, box, w, h, density)
+            }
+            val fm = paint.fontMetrics
+            val ascentPx = kotlin.math.round(-fm.ascent)
+            val textH = (ascentPx + kotlin.math.round(fm.descent)).coerceAtLeast(1f)
+            val lineBoxH = if (lineHeightPx > 0f) lineHeightPx else textH
+            for (idx in fragTexts.indices) {
+                val base = idx * 8
+                val fx = fragRects[base] * density
+                val fy = fragRects[base + 1] * density
+                val fw = fragRects[base + 2] * density
+                val fh = fragRects[base + 3] * density
+                val inTop = fragRects[base + 4] * density
+                val inLeft = fragRects[base + 7] * density
+                if (multiFrag && !hasEffects) {
+                    val saveBg = canvas.save()
+                    canvas.translate(fx, fy)
+                    box.drawBackground(canvas, fw, fh)
+                    box.drawBorder(canvas, fw, fh)
+                    canvas.restoreToCount(saveBg)
+                }
+                val txt = fragTexts[idx]
+                if (txt.isNotEmpty()) {
+                    val baselineY = chromiumBaseline(fy + inTop, lineBoxH, ascentPx, textH)
+                    val drawX = fx + inLeft
+                    drawTextWithShadows(canvas) { c, p, ox, oy ->
+                        c.drawText(txt, drawX + ox, baselineY + oy, p)
+                    }
+                }
+            }
+            if (!multiFrag && !hasEffects) box.drawBorder(canvas, w, h)
+            return
+        }
         val ov = effectsOverlay
         val hasEffects = ov != null && ov.isActive
         if (hasEffects) {

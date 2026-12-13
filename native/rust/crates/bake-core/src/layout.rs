@@ -1679,15 +1679,18 @@ impl TaffyLayout {
                                 let p_fs = p_inh.font_size;
                                 let p_metrics = env.host.query_font_metrics(p_fs, p_inh.font_weight);
                                 let base_b = out.baselines.first.unwrap_or(out.size.height);
+                                let dpr = env.dpr.max(1.0);
                                 let shifted = match va {
                                     CssVerticalAlign::Sub => {
-                                        // Blink `InlineBoxState::ComputeShift`: -(parent_font_size / 5 + 1), 1/64 px.
-                                        let shift = ((p_fs / 5.0 + 1.0) * 64.0).trunc() / 64.0;
+                                        // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
+                                        // `-LayoutUnit(parent_font_size * dpr / 5 + 1) / dpr`.
+                                        let shift = ((p_fs * dpr / 5.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
                                         base_b - shift
                                     }
                                     CssVerticalAlign::Super => {
-                                        // Blink `InlineBoxState::ComputeShift`: +(parent_font_size / 3 + 1), 1/64 px.
-                                        let shift = ((p_fs / 3.0 + 1.0) * 64.0).trunc() / 64.0;
+                                        // Blink `InlineBoxState::ComputeShift` runs in zoomed device px:
+                                        // `+LayoutUnit(parent_font_size * dpr / 3 + 1) / dpr`.
+                                        let shift = ((p_fs * dpr / 3.0 + 1.0) * 64.0).trunc() / (64.0 * dpr);
                                         base_b + shift
                                     }
                                     CssVerticalAlign::TextTop => {

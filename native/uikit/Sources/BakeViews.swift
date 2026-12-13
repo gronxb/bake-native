@@ -2242,6 +2242,20 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 // MARK: - BakeText
 
 @MainActor
+/// One per-line text fragment produced by `bake-core`'s multi-run CSS IFC (`inline_ifc.rs`).
+struct BakeInlineFragment: Equatable {
+  let x: CGFloat
+  let y: CGFloat
+  let w: CGFloat
+  let h: CGFloat
+  let insetTop: CGFloat
+  let insetRight: CGFloat
+  let insetBottom: CGFloat
+  let insetLeft: CGFloat
+  let text: String
+}
+
+/// Core text view (`p`, `span`, `h1`..`h6`, `label`, etc.).
 final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var tapGesture: BakeNativeTapGesture?
   private var cornerMaskLayer: CAShapeLayer?
@@ -2281,6 +2295,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   private var customFontFamilyCSV: String = ""
   private var fontSynthesis: UInt8 = bakeFontSynthesisAll
   private var textShadows: [BakeTextShadow] = []
+  private var inlineFragments: [BakeInlineFragment] = []
   private(set) var resolvedFontFamily: String?
 
   override init(frame: CGRect) {
@@ -2313,6 +2328,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       updateDecorationLayers()
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
     }
   }
 
@@ -2337,11 +2353,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
        bakeVisualGeometryEqual(prev, visual) {
       lastVisual = visual
       if prev.bg_argb != visual.bg_argb {
-        if paddingBoxInsets != nil {
-          setNeedsDisplay()
-        } else {
-          backgroundColor = visual.bg_argb >> 24 > 0 ? bakeColor(visual.bg_argb) : .clear
-        }
+        syncTextLayerBackground()
+        setNeedsDisplay()
       }
       return
     }
@@ -2350,7 +2363,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     // `background-clip: padding-box`: drawn under the text in `draw(_:)` (a subview would cover
     // the text, which the label draws into its own layer).
     paddingBoxInsets = bakePaddingBoxInsets(visual)
-    if paddingBoxInsets != nil { backgroundColor = .clear }
+    if paddingBoxInsets != nil || inlineFragments.count > 1 { backgroundColor = .clear }
     setNeedsDisplay()
     lastCornerRadius = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
     let newOverflowClip = visual.overflow_clip != 0
@@ -2414,7 +2427,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     syncLineBreakMode()
     if effectsOverlay != nil {
       suppressNativeBoxPaintForEffects()
+    } else {
+      syncTextLayerBackground()
     }
+    updateOverflowTextLayer()
   }
 
   func applyEffectsBitmap(
@@ -2466,7 +2482,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   private func suppressNativeBoxPaintForEffects() {
-    backgroundColor = .clear
+    super.backgroundColor = .clear
+    layer.backgroundColor = nil
     paddingBoxInsets = nil
     layer.borderWidth = 0
     layer.shadowOpacity = 0
@@ -2699,7 +2716,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   fileprivate func drawOverflowText(in ctx: CGContext) {
     ctx.saveGState()
     ctx.translateBy(x: overflowPadLeft, y: overflowPadTop)
-    _ = drawCoreText(in: bounds, ctx: ctx)
+    if !inlineFragments.isEmpty {
+      drawInlineFragments(in: ctx)
+    } else {
+      _ = drawCoreText(in: bounds, ctx: ctx)
+    }
     ctx.restoreGState()
   }
 
@@ -2816,7 +2837,15 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if overflowTextView != nil {
       return
     }
-    // A plain label (or LTR undecorated label handled by CoreText) already shapes and positions
+    // Multi-fragment inline boxes draw per-fragment backgrounds and CoreText directly inside
+    // `drawInlineFragments(in:)`, bypassing `UILabel` layout.
+    if !inlineFragments.isEmpty {
+      if let ctx = UIGraphicsGetCurrentContext() {
+        drawInlineFragments(in: ctx)
+      }
+      return
+    }
+    // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
     let usesCoreTextDirect = clampedPrefix == nil && (
@@ -2849,6 +2878,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   }
 
   override func drawText(in rect: CGRect) {
+    if !inlineFragments.isEmpty, let ctx = UIGraphicsGetCurrentContext() {
+      drawInlineFragments(in: ctx)
+      return
+    }
     if drawClampedWithCmapEllipsis(in: rect) || drawSingleLineWithCoreText(in: rect) {
       return
     }
@@ -2856,6 +2889,109 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     isDrawingText = true
     defer { isDrawingText = false }
     super.drawText(in: box)
+  }
+
+  /// Installs or clears per-line multi-run CSS IFC fragments from `bake-core`.
+  func setInlineFragments(_ fragments: [BakeInlineFragment]) {
+    guard inlineFragments != fragments else { return }
+    let hadMulti = inlineFragments.count > 1
+    inlineFragments = fragments
+    let isMulti = fragments.count > 1
+    if isMulti {
+      // Multi-line wrapped inline boxes paint per-fragment backgrounds in `drawInlineFragments`
+      // instead of filling the union bounding box.
+      syncTextLayerBackground()
+      if let ov = overflowTextView {
+        ov.removeFromSuperview()
+        overflowTextView = nil
+      }
+    } else if hadMulti {
+      syncTextLayerBackground()
+    }
+    overflowTextView?.setNeedsDisplay()
+    setNeedsDisplay()
+  }
+
+  /// Renders each `BakeInlineFragment` at its exact `inline_ifc` box with Blink device-pixel
+  /// baselines and CoreText shaping (supporting both LTR and RTL inline runs).
+  private func drawInlineFragments(in ctx: CGContext) {
+    guard let f = font, let meta = lastMeta else { return }
+    let color = resolvedTextColor
+    var baseAttrs: [NSAttributedString.Key: Any] = [
+      .font: f,
+      .foregroundColor: color,
+    ]
+    if meta.direction == 1 {
+      let ps = NSMutableParagraphStyle()
+      ps.baseWritingDirection = .rightToLeft
+      baseAttrs[.paragraphStyle] = ps
+    }
+    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let drawPerFragmentBg = inlineFragments.count > 1
+    let bgArgb = lastVisual?.bg_argb ?? 0
+    let hasBg = drawPerFragmentBg && ((bgArgb >> 24) & 0xFF) > 0
+    let radius = lastVisual.map { CGFloat($0.radius_tl) } ?? 0
+
+    if hasBg {
+      ctx.saveGState()
+      ctx.setFillColor(bakeColor(bgArgb).cgColor)
+      for frag in inlineFragments {
+        let r = CGRect(x: frag.x, y: frag.y, width: frag.w, height: frag.h)
+        if radius > 0.05 {
+          let clampedR = min(radius, min(r.width, r.height) * 0.5)
+          ctx.addPath(UIBezierPath(roundedRect: r, cornerRadius: clampedR).cgPath)
+          ctx.fillPath()
+        } else {
+          ctx.fill(r)
+        }
+      }
+      ctx.restoreGState()
+    }
+
+    ctx.saveGState()
+    ctx.setShouldSubpixelPositionFonts(true)
+    ctx.setShouldSubpixelQuantizeFonts(false)
+    ctx.textMatrix = .identity
+    ctx.translateBy(x: 0, y: bounds.height)
+    ctx.scaleBy(x: 1, y: -1)
+
+    for frag in inlineFragments {
+      guard !frag.text.isEmpty else { continue }
+      let built = makeCoreTextAttributedString(frag.text, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
+      let line = CTLineCreateWithAttributedString(built.attr)
+      let m = BakeTextMeasure.metrics(built.primaryFont, scale: scale)
+      let lineH = meta.line_height > 0.5 ? Double(meta.line_height) : m.normalLineHeight
+      let leading = lineH - (m.ascent + m.descent)
+      let deviceLeading = (leading * scale * 64.0).rounded() / 64.0
+      let blinkAbove = floor(deviceLeading / 2.0) / scale
+      let baselineY = frag.y + frag.insetTop + CGFloat(((blinkAbove + m.ascent) * scale).rounded() / scale)
+      let drawX = frag.x + frag.insetLeft
+      drawCTLine(
+        line,
+        at: CGPoint(x: drawX, y: bounds.height - baselineY),
+        letterSpacing: meta.letter_spacing,
+        color: color,
+        in: ctx
+      )
+      if (meta.text_decoration & 3) != 0 {
+        let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+        let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+        let hasTracking = abs(meta.letter_spacing) > 0.01
+        let lineW = hasTracking ? max(0, baseW + CGFloat(CTLineGetGlyphCount(line)) * CGFloat(meta.letter_spacing)) : baseW
+        drawCoreTextDecorations(
+          textDecoration: meta.text_decoration,
+          font: built.primaryFont,
+          fontSize: meta.font_size,
+          color: color,
+          lineX: drawX,
+          lineWidth: max(0, lineW - trailingW),
+          baselineY: baselineY,
+          scale: scale,
+          in: ctx
+        )
+      }
+    }
+    ctx.restoreGState()
   }
 
   /// Resolves the font's cmap glyph for `U+2026` (Horizontal Ellipsis) without CoreText's Latin
@@ -3046,15 +3182,19 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           !rawText.isEmpty,
           let f = font,
           let meta = lastMeta,
-          meta.direction == 0,
           textAlignment != .justified
     else { return false }
 
     let color = resolvedTextColor
-    let baseAttrs: [NSAttributedString.Key: Any] = [
+    var baseAttrs: [NSAttributedString.Key: Any] = [
       .font: f,
       .foregroundColor: color,
     ]
+    if meta.direction == 1 {
+      let ps = NSMutableParagraphStyle()
+      ps.baseWritingDirection = .rightToLeft
+      baseAttrs[.paragraphStyle] = ps
+    }
     let hasTracking = abs(meta.letter_spacing) > 0.01
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
@@ -3071,9 +3211,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
       let glyphCount = CTLineGetGlyphCount(line)
       let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
+      let availH = max(0, rect.height - contentInsets.top - contentInsets.bottom)
       let fitsSingleLine = lastMaxLines == 1
         || lineW <= availW + 0.05
-        || (bounds.height < CGFloat(lineH) * 1.5 && lineW <= availW + 2.5)
+        || (availH < CGFloat(lineH) * 1.5 && lineW <= availW + 2.5)
       if fitsSingleLine {
         let lineX: CGFloat = switch textAlignment {
         case .center: contentInsets.left + (availW - lineW) * 0.5
@@ -3117,7 +3258,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       }
     }
 
-    guard availW > 0.5 else { return false }
+    guard meta.direction == 0, availW > 0.5 else { return false }
     var wrapAttrs = baseAttrs
     if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
@@ -3308,7 +3449,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       layer.cornerRadius = clamped
       layer.cornerCurve = ((visual?.border_curve ?? 0) & 0x01) == 1 ? .continuous : .circular
     }
-    clipsToBounds = lastOverflowClip || clamped > 0 || cornerMaskLayer != nil || bgDecoded != nil || (visual?.gradient.stop_count ?? 0) >= 2
+    // Keep `clipsToBounds == false` when a uniform `border-radius` pill has `overflow: visible`:
+    // `CALayer.cornerRadius` rounds `layer.backgroundColor` without masking subviews, so
+    // `BakeOverflowTextView` can still paint hanging descenders (e.g. 'g' in a 20px pill) unclipped.
+    clipsToBounds = lastOverflowClip || cornerMaskLayer != nil || bgDecoded != nil || (visual?.gradient.stop_count ?? 0) >= 2
+    syncTextLayerBackground()
     if let visual {
       bakeLayoutShapeBorder(
         in: bounds,
@@ -3321,6 +3466,26 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
+    }
+  }
+
+  private func syncTextLayerBackground() {
+    guard effectsOverlay == nil, paddingBoxInsets == nil, inlineFragments.count <= 1,
+          let v = lastVisual, ((v.bg_argb >> 24) & 0xFF) > 0
+    else {
+      super.backgroundColor = .clear
+      layer.backgroundColor = nil
+      return
+    }
+    let color = bakeColor(v.bg_argb)
+    if !clipsToBounds && layer.cornerRadius > 0 {
+      // `UILabel.backgroundColor` fills `_UILabelLayer`'s backing store as an unclipped rectangle;
+      // painting via `layer.backgroundColor` lets `CALayer.cornerRadius` round the pill without
+      // `masksToBounds = true`, keeping hanging descenders unclipped in `overflowTextView`.
+      super.backgroundColor = .clear
+      layer.backgroundColor = color.cgColor
+    } else {
+      super.backgroundColor = color
     }
   }
 
@@ -6482,6 +6647,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   override func adjustedContentInsetDidChange() {
     super.adjustedContentInsetDidChange()
     applyStickyOffsets()
+    onScrollOffset?(contentOffset, bounds.size)
   }
 
   func setSticky(view: UIView, constraint: bake_sticky_constraint?) {

@@ -816,6 +816,7 @@ fn paint_record(
                     css_effects: rec.css_effects.clone(),
                     children: rec.effect_children.clone(),
                     clip_children: rec.content_clip.is_some(),
+                    ua_focus_ring: false,
                 };
                 let fx_bounds = Bounds {
                     origin: point(bounds.origin.x - px(ol), bounds.origin.y - px(ot)),

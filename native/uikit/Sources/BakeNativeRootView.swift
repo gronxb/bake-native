@@ -721,6 +721,7 @@ public final class BakeNativeRootView: UIView {
 
   private var lastDispatchedScrollX: CGFloat = -.greatestFiniteMagnitude
   private var lastDispatchedScrollY: CGFloat = -.greatestFiniteMagnitude
+  private var lastDispatchedScrollH: CGFloat = -.greatestFiniteMagnitude
 
   private func setupEngine() {
     pageScrollView.frame = effectiveSafeFrame()
@@ -739,10 +740,13 @@ public final class BakeNativeRootView: UIView {
       let visH = max(0, h - self.pageScrollView.adjustedContentInset.top - self.pageScrollView.adjustedContentInset.bottom)
       let maxScrollY = max(0, self.pageScrollView.contentSize.height - visH)
       let atEdge = docOffset.y <= 0.5 || docOffset.y >= maxScrollY - 0.5
-      let moved = abs(docOffset.y - self.lastDispatchedScrollY) >= 16.0 || abs(docOffset.x - self.lastDispatchedScrollX) >= 16.0
+      let moved = abs(docOffset.y - self.lastDispatchedScrollY) >= 16.0
+        || abs(docOffset.x - self.lastDispatchedScrollX) >= 16.0
+        || abs(visH - self.lastDispatchedScrollH) >= 1.0
       if atEdge || moved {
         self.lastDispatchedScrollX = docOffset.x
         self.lastDispatchedScrollY = docOffset.y
+        self.lastDispatchedScrollH = visH
         self.sendHostEventValue("scroll", payload: [
           "x": (Double(docOffset.x) * 100.0).rounded() / 100.0,
           "y": (Double(docOffset.y) * 100.0).rounded() / 100.0,

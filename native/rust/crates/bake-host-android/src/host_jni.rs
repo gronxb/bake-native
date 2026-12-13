@@ -56,6 +56,7 @@ pub(crate) struct HostMethodIds {
     pub(crate) apply_effects_bitmap: JMethodID,
     pub(crate) clear_effects_bitmap: JMethodID,
     pub(crate) apply_text_extras: JMethodID,
+    pub(crate) set_inline_fragments: JMethodID,
     pub(crate) measure_styled_text: JMethodID,
     pub(crate) styled_font_metrics: JMethodID,
     set_custom_floats: JMethodID,
@@ -165,6 +166,13 @@ fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
                     "(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;)V",
                 )
                 .expect("applyTextExtras"),
+            set_inline_fragments: env
+                .get_method_id(
+                    &cls,
+                    "setInlineFragments",
+                    "(Landroid/view/View;[F[Ljava/lang/String;)V",
+                )
+                .expect("setInlineFragments"),
             measure_styled_text: env
                 .get_method_id(
                     &cls,
@@ -302,6 +310,7 @@ pub(crate) struct AndroidDirectInstance {
     scratch_floats: RefCell<Option<(GlobalRef, usize)>>,
     pub(crate) effects_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedEffectsKey>>,
     pub(crate) text_extras_cache: RefCell<std::collections::HashMap<usize, crate::css_extras::CachedTextExtras>>,
+    pub(crate) inline_fragments_cache: RefCell<std::collections::HashMap<usize, Vec<bake_core::node::InlineFragment>>>,
 }
 
 impl AndroidDirectInstance {
@@ -1903,11 +1912,13 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         scratch_floats: RefCell::new(None),
         effects_cache: RefCell::new(std::collections::HashMap::new()),
         text_extras_cache: RefCell::new(std::collections::HashMap::new()),
+        inline_fragments_cache: RefCell::new(std::collections::HashMap::new()),
     });
     let inst_ptr: *mut AndroidDirectInstance = &mut *inst;
     inst.doc.present_canvas = Some(cb_present_canvas);
     inst.doc.styled_measure = Some(crate::css_extras::cb_styled_measure_text);
     inst.doc.styled_font_metrics = Some(crate::css_extras::cb_styled_font_metrics);
+    inst.doc.supports_inline_fragments = true;
     inst.doc.host = HostCallbacks {
         ctx: inst_ptr as *mut c_void,
         create_view: Some(cb_create_view),
@@ -2564,9 +2575,11 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeReset
     fresh.present_canvas = Some(cb_present_canvas);
     fresh.styled_measure = Some(crate::css_extras::cb_styled_measure_text);
     fresh.styled_font_metrics = Some(crate::css_extras::cb_styled_font_metrics);
+    fresh.supports_inline_fragments = true;
     drop(std::mem::replace(&mut inst.doc, fresh));
     inst.effects_cache.borrow_mut().clear();
     inst.text_extras_cache.borrow_mut().clear();
+    inst.inline_fragments_cache.borrow_mut().clear();
     inst.start_time = Instant::now();
     inst.last_commit = CommitStats::default();
     inst.pre_eval_scripts.clear();

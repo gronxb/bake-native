@@ -24,7 +24,10 @@ fn layout_dump_tag_and_role(node: &Node) -> (&'static str, &'static str) {
         Tag::Textarea => ("textarea", "input"),
         Tag::Input => {
             let ty = node.get_attr("type").unwrap_or("text");
-            if matches!(ty, "checkbox" | "radio" | "range" | "switch") {
+            if matches!(
+                ty,
+                "checkbox" | "radio" | "range" | "switch" | "toggle" | "date" | "time" | "datetime-local" | "color"
+            ) {
                 ("input", "control")
             } else {
                 ("input", "input")

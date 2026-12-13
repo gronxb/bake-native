@@ -83,6 +83,31 @@ void bake_apple_doc_install_styled_text(
 /// Called when a view's CSS `backdrop-filter: blur(<radius>px)` changes (`0` clears it).
 typedef void (*bake_apple_backdrop_blur_cb)(void *ctx, void *view, float radius_pt);
 
+/// One per-line text fragment produced by `bake-core`'s multi-run CSS IFC (`inline_ifc.rs`),
+/// positioned relative to the owning view's frame in CSS points.
+typedef struct {
+    float x;
+    float y;
+    float w;
+    float h;
+    float inset_top;
+    float inset_right;
+    float inset_bottom;
+    float inset_left;
+    const char *text;
+    size_t text_len;
+} bake_apple_inline_fragment;
+
+/// Called when a text view's multi-run IFC fragments change (`count == 0` clears them).
+typedef void (*bake_apple_inline_fragments_cb)(
+    void *ctx,
+    void *view,
+    const bake_apple_inline_fragment *fragments,
+    size_t count);
+
+/// Opts `doc` into `bake-core`'s multi-run CSS IFC fragment layout (`Doc::supports_inline_fragments`).
+void bake_apple_doc_set_supports_inline_fragments(bake_doc *doc, bool enabled);
+
 /// Walks `doc` after a commit and emits cached CSS paint effect bitmaps and text extras.
 void bake_apple_doc_sync_css_extras(
     const bake_doc *doc,
@@ -97,6 +122,12 @@ void bake_apple_doc_sync_backdrop_blur(
     const bake_doc *doc,
     void *ctx,
     bake_apple_backdrop_blur_cb on_backdrop_blur);
+
+/// Walks `doc` after a commit and emits cached multi-run CSS IFC text fragments.
+void bake_apple_doc_sync_inline_fragments(
+    const bake_doc *doc,
+    void *ctx,
+    bake_apple_inline_fragments_cb on_inline_fragments);
 
 /// Releases per-document CSS extras caches when `doc` is destroyed or reset.
 void bake_apple_doc_release_extras(const bake_doc *doc);

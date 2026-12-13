@@ -55,6 +55,9 @@ pub struct BoxEffectSpec {
     pub css_effects: Rare<EffectsStyle>,
     pub children: Vec<EffectChildBox>,
     pub clip_children: bool,
+    /// When true, paints Chromium's two-stroke UA `:focus-visible` ring (`1px` outer white halo at
+    /// `[+1..+2]` and `2px` `#005FCC` blue ring straddling `[-1..+1]`).
+    pub ua_focus_ring: bool,
 }
 
 /// True when `bg` declares any CSS gradient (`radial-gradient`, `conic-gradient`, or
@@ -130,6 +133,20 @@ pub fn effects_outsets(fx: &EffectsStyle, scale: f32) -> [f32; 4] {
             ((v as f32 * s).ceil() + 1.0) / s
         }
     })
+}
+
+/// Device-pixel-snapped ink outsets `[top, right, bottom, left]` for `spec`, expanding to include
+/// the 2 CSS px Chromium UA `:focus-visible` halo when `spec.ua_focus_ring` is set.
+pub fn effects_outsets_for_spec(spec: &BoxEffectSpec, scale: f32) -> [f32; 4] {
+    let mut out = effects_outsets(&spec.css_effects, scale);
+    if spec.ua_focus_ring {
+        let s = scale.max(1.0);
+        let min_pad = ((2.0 * s).ceil() + 1.0) / s;
+        for v in &mut out {
+            *v = v.max(min_pad);
+        }
+    }
+    out
 }
 
 /// Interpolate a gradient stop list in premultiplied sRGB, returning straight RGBA8 `[r, g, b, a]`.
@@ -640,7 +657,7 @@ pub fn raster_box_effects_premul_rgba(spec: &BoxEffectSpec, scale: f32) -> Optio
         return None;
     }
     let fx = &spec.css_effects;
-    let [ot, or, ob, ol] = effects_outsets(fx, scale);
+    let [ot, or, ob, ol] = effects_outsets_for_spec(spec, scale);
     let cw = ((spec.w + ol + or) * scale).round().max(1.0) as u32;
     let ch = ((spec.h + ot + ob) * scale).round().max(1.0) as u32;
     if cw > 4096 || ch > 4096 || (cw as u64) * (ch as u64) > 2_097_152 {
@@ -803,6 +820,32 @@ pub fn raster_box_effects_premul_rgba(spec: &BoxEffectSpec, scale: f32) -> Optio
         outline_rgba,
         scale,
     );
+    if spec.ua_focus_ring {
+        // Chromium's auto focus ring straddles the border edge (`[-1..+1]` in `#005FCC`) with a
+        // `1px` outer white halo (`[+1..+2]`) so it stays legible over dark surfaces.
+        paint_outline(
+            &mut top_canvas,
+            spec.w,
+            spec.h,
+            clamped_r,
+            CssOutlineStyle::Solid,
+            1.0,
+            1.0,
+            argb_to_svg_rgba(0xFFFFFFFF),
+            scale,
+        );
+        paint_outline(
+            &mut top_canvas,
+            spec.w,
+            spec.h,
+            clamped_r,
+            CssOutlineStyle::Solid,
+            2.0,
+            -1.0,
+            argb_to_svg_rgba(0xFF005FCC),
+            scale,
+        );
+    }
 
     let top_data = top_canvas.finish().data;
     for (dst, src) in rgba.chunks_exact_mut(4).zip(top_data.chunks_exact(4)) {
@@ -970,6 +1013,7 @@ mod tests {
             css_effects: fx,
             children: Vec::new(),
             clip_children: false,
+            ua_focus_ring: false,
         };
         let outsets = effects_outsets(&spec.css_effects, 1.0);
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
@@ -1018,6 +1062,7 @@ mod tests {
             css_effects: fx,
             children: Vec::new(),
             clip_children: false,
+            ua_focus_ring: false,
         };
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
         let px = |x: u32, y: u32| -> [u8; 4] {
@@ -1069,6 +1114,7 @@ mod tests {
             css_effects: fx.clone(),
             children: Vec::new(),
             clip_children: false,
+            ua_focus_ring: false,
         };
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
         assert_eq!(bmp.width, 20);
@@ -1127,6 +1173,7 @@ mod tests {
             css_effects: fx,
             children: Vec::new(),
             clip_children: false,
+            ua_focus_ring: false,
         };
         let count_top_runs = |scale: f32| -> usize {
             let outsets = effects_outsets(&spec.css_effects, scale);
@@ -1199,6 +1246,7 @@ mod tests {
                 svg_rgba: Some((10, 4, svg_pix)),
             }],
             clip_children: false,
+            ua_focus_ring: false,
         };
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
         let outsets = effects_outsets(&spec.css_effects, 1.0);
@@ -1209,5 +1257,43 @@ mod tests {
         let i_sh = (((oy + 32) * bmp.width + (ox + 5)) * 4) as usize;
         assert_eq!(&bmp.premul_rgba[i_src..i_src + 4], &[255, 68, 0, 255]);
         assert_eq!(&bmp.premul_rgba[i_sh..i_sh + 4], &[0, 136, 255, 255]);
+    }
+
+    #[test]
+    fn ua_focus_ring_paints_chromium_blue_and_white_halo_with_outsets() {
+        let spec = BoxEffectSpec {
+            w: 28.0,
+            h: 28.0,
+            radii: [6.0; 4],
+            border_widths: [0.0; 4],
+            border_color: 0,
+            bg_argb: 0,
+            text_color_argb: 0xFF00_0000,
+            background_clip: 0,
+            css_background: Rare::new(),
+            css_effects: Rare::new(),
+            children: Vec::new(),
+            clip_children: false,
+            ua_focus_ring: true,
+        };
+        let outsets = effects_outsets_for_spec(&spec, 2.0);
+        assert!(outsets.iter().all(|&o| o >= 2.0));
+        let bmp = raster_box_effects_premul_rgba(&spec, 2.0).unwrap();
+        let ox = (outsets[3] * 2.0).round() as usize;
+        let oy = (outsets[0] * 2.0).round() as usize;
+        // Mid-top edge straddling y = 0..2px: blue #005FCC at y = oy (border edge), white halo
+        // outside at y = oy - 3 (1.5 CSS px outside).
+        let px = |x: usize, y: usize| -> [u8; 4] {
+            let i = (y * bmp.width as usize + x) * 4;
+            [
+                bmp.premul_rgba[i],
+                bmp.premul_rgba[i + 1],
+                bmp.premul_rgba[i + 2],
+                bmp.premul_rgba[i + 3],
+            ]
+        };
+        assert_eq!(px(ox + 28, oy), [0, 95, 204, 255]);
+        assert_eq!(px(ox + 28, oy - 3), [255, 255, 255, 255]);
+        assert_eq!(px(ox + 28, oy + 28)[3], 0);
     }
 }

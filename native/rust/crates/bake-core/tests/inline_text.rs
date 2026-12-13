@@ -1243,3 +1243,34 @@ fn nested_inline_spans_share_a_line_and_baseline_in_an_inline_paragraph() {
         assert!(rpill[0] > router[0], "nested pill must sit inside outer on line 1: pill={rpill:?}");
     }
 }
+
+#[test]
+fn sub_and_super_vertical_align_use_dpr_zoomed_blink_shift() {
+    unsafe {
+        let mut doc = doc_with(
+            "p { margin: 0; width: 300px; font-size: 16px; line-height: normal; } \
+             .low { vertical-align: sub; font-size: 12px; } \
+             .high { vertical-align: super; font-size: 12px; }",
+        );
+        doc.set_environment(false, 3.0, false, "en");
+        let root = doc.root;
+        let p = el(&mut doc, root, Tag::P, "");
+        let t0 = text(&mut doc, p, Tag::Text, "", "H");
+        doc.set_attr(t0, "data-bake-text", Some("1"));
+        let low = text(&mut doc, p, Tag::Span, "low", "2");
+        let t1 = text(&mut doc, p, Tag::Text, "", "O, x");
+        doc.set_attr(t1, "data-bake-text", Some("1"));
+        let high = text(&mut doc, p, Tag::Span, "high", "2");
+        doc.commit(390.0, 844.0);
+
+        let r_low = rect_in(low, p);
+        let r_high = rect_in(high, p);
+        // At 3x DPR, Blink computes super = (16*3/3 + 1)/3 = 5.6667 and sub = floor((16*3/5 + 1)*64)/(64*3) = 3.53125
+        // so `low.y - high.y == 9.1979` (vs 10.533 without DPR zoom).
+        let delta = r_low[1] - r_high[1];
+        assert!(
+            (delta - 9.1979).abs() < 0.05,
+            "expected DPR-zoomed sub-super separation ~9.1979 at 3x, got {delta} (low={r_low:?}, high={r_high:?})"
+        );
+    }
+}

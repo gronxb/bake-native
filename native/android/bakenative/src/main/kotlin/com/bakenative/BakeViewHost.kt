@@ -858,6 +858,15 @@ class BakeViewHost(
         )
     }
 
+    @Suppress("unused")
+    private fun setInlineFragments(
+        view: View,
+        rects: FloatArray?,
+        texts: Array<String>?,
+    ) {
+        (view as? BakeText)?.setInlineFragments(rects, texts)
+    }
+
     fun setCustomPayload(view: View, customTypeId: Int, payload: String) {
         when (view) {
             is BakeSvgView -> view.applySvgWithColor(payload, customTypeId, customTypeId != 0)

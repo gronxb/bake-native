@@ -731,6 +731,7 @@ final class BakeUIKitHost {
     }
 
     bake_apple_doc_install_styled_text(doc, measureCb, metricsCb)
+    bake_apple_doc_set_supports_inline_fragments(doc, true)
   }
 
   /// Syncs cached CSS paint effects (`box-shadow`, `outline`, `radial`/`conic` gradient, `filter`,
@@ -849,8 +850,41 @@ final class BakeUIKitHost {
       }
     }
 
+    let onInlineFragments: bake_apple_inline_fragments_cb = { _, viewPtr, fragsPtr, count in
+      guard let viewPtr else { return }
+      MainActor.assumeIsolated {
+        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        guard let bt = v as? BakeText else { return }
+        if count == 0 || fragsPtr == nil {
+          bt.setInlineFragments([])
+          return
+        }
+        let buf = UnsafeBufferPointer(start: fragsPtr!, count: count)
+        var parsed: [BakeInlineFragment] = []
+        parsed.reserveCapacity(count)
+        for f in buf {
+          let txt = (f.text != nil && f.text_len > 0)
+            ? String(decoding: UnsafeRawBufferPointer(start: f.text!, count: f.text_len), as: UTF8.self)
+            : ""
+          parsed.append(BakeInlineFragment(
+            x: CGFloat(f.x),
+            y: CGFloat(f.y),
+            w: CGFloat(f.w),
+            h: CGFloat(f.h),
+            insetTop: CGFloat(f.inset_top),
+            insetRight: CGFloat(f.inset_right),
+            insetBottom: CGFloat(f.inset_bottom),
+            insetLeft: CGFloat(f.inset_left),
+            text: txt
+          ))
+        }
+        bt.setInlineFragments(parsed)
+      }
+    }
+
     bake_apple_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
     bake_apple_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
+    bake_apple_doc_sync_inline_fragments(doc, ctx, onInlineFragments)
   }
 
   /// Re-snapshots and blurs the layers behind any active `backdrop-filter: blur(...)` views.

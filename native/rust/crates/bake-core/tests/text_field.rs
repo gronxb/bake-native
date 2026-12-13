@@ -344,6 +344,14 @@ fn date_and_time_editors_reserve_space_for_each_field_and_picker_icon() {
             doc.commit(390., 844.);
             let frame = (*input).applied.frame.unwrap();
             assert_eq!((frame.w, frame.h), (width, 31.), "{kind}");
+            let dump = doc.layout_dump_json();
+            assert!(dump.contains("\"role\":\"control\""), "expected control role for input[type={kind}]: {dump}");
         }
+        doc.set_attr(input, "type", Some("color"));
+        doc.commit(390., 844.);
+        assert!(doc.layout_dump_json().contains("\"role\":\"control\""));
+        doc.set_attr(input, "type", Some("text"));
+        doc.commit(390., 844.);
+        assert!(doc.layout_dump_json().contains("\"role\":\"input\""));
     }
 }
