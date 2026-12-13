@@ -1,0 +1,634 @@
+# @bake-native/react
+
+## 0.1.0
+
+### Minor Changes
+
+- 96eec81: Build React apps with `@bake-native/react` and keep existing Octane apps on `@bake-native/octane`. Both adapters use the shared `bake` CLI and native runtime from `@bake-native/core`. Configure fonts in `bake.config.ts` and import app APIs from the adapter root. Universal UI and SwiftUI keep their dedicated entry points. React apps can render long, fixed-height lists with `List` from the adapter root.
+  
+  Native React builds reject an initial screen containing only asynchronously decoded images or content hidden behind an opaque viewport cover.
+  
+  React swaps adjacent groups of keyed siblings by moving the smaller group, preserving native views and focus during list reorders.
+  
+  Rebuild native bundles with `bake build` when upgrading the host. Host protocol 4 uses `.baked` first-frame artifacts and rejects bundles built for older protocols.
+- 96eec81: Import `defineConfig` and configuration types such as `BakeConfig` from `bake-native` in `bake.config.ts`. The core and renderer packages no longer export them. Install `bake-native` as a development dependency if your project only uses a global CLI.
+- 96eec81: Rename native host package namespaces from `dev.bakenative` to `com.bakenative` (matching `bake-native.com`), replace `Bn*` native host/view prefixes with `BakeNative*` (public entrypoints: `BakeNativeRootView`, `BakeNativeMetrics`, `BakeNativeCustomViewRegistry`, `BakeNativeLinking`) and `Bake*` (views and internal types), and rename Rust crates and C ABI symbols from `bn-core`/`bn-jsi`/`bn_*`/`BN_*` to `bake-core`/`bake-jsi`/`bake_*`/`BAKE_*`.
+- 96eec81: `bake dev` now hot-updates the running app without losing component state: web targets run Vite's dev server with React Fast Refresh and Octane HMR behind a fail-closed gate, and native hosts (Windows/macOS GPUI, iOS UIKit, Android) connect over a local TCP control channel to apply keyed CSS updates, Hermes bytecode module patches (React Fast Refresh and Octane HMR), and in-process soft reloads.
+- 96eec81: Add BakeNative Signal Engine architecture (`bake-core`, `bake-jsi`, `bake-host-gpui`, Signal Android `BakeRecyclerList` and iOS `BakeCollectionList` hosts, binary `.baked` zero-view cold-start adoption, fixed-box `<Text>` zero-layout updates, `hydrateRoot`, and support for `StyleSheet`, `List` and style arrays).
+- 96eec81: `document.addEventListener('pointerdown', fn, { capture })` works on native targets: the document is the stage above the root, so its capture listeners run before the elements' and its other listeners after them, with `currentTarget` the document. A press anywhere on the page reaches it: on text, on empty space, on a scroll view and on a button. Every other document event type is still a build error (`document-event`) and a TypeError at run time. A touch host's `pointerdown` and `pointerup` now carry `button: 0`, as on the web.
+  
+  Hosts: the core now gives the root node's handlers to the host view the page is in. iOS sends a touch only to the nearest view with pointer handlers, as the GPUI host does, so the page does not send a press a nearer element already sent. On Android, the page root (a ScrollView) takes no touch listener. Instead, the root view sends a press that no element sent to the root's node, after its children had it.
+  
+  Radix DismissableLayer listens on the document for `pointerdown`, as published. A press outside every layer now closes an open NavigationMenu, as in Chromium. A press is inside a layer when it went down in the layer's React tree, including its portalled child layers, or in a branch. A layer whose Popper content is in the top layer leaves outside presses to the core's light dismiss, so the press is reported once. Deferred presses (a dialog) are still reported when they end on the overlay. `onPointerDownOutside` and `onInteractOutside` on NavigationMenuContent are supported. `onFocusOutside` still throws, because focus leaving the content is not reported.
+- 96eec81: Add first-party, frame-synchronized keyboard controller primitives (`Keyboard`, `KeyboardAvoidingView`, `KeyboardStickyView`, and `useKeyboardState`) across iOS, Android, and Web, with native `WindowInsetsAnimation` / iOS keyboard transition tracking, ref-counted manual avoidance mode (`Keyboard.setAvoidanceMode`), and interactive scroll-to-dismiss on iOS.
+- 96eec81: Remove hidden `'react-native'` bundler auto-aliasing in favor of explicit unified `@bake-native/react` and `@bake-native/octane` root imports (with `tools/rn-doctor.ts` migration diagnostics), unify RN component styling and strict fail-closed prop/a11y contracts, add strictly validated dynamic inline styles and `ref.addEventListener` support, expand native Radix adapters (`label`, `collection`, `roving-focus`), and fix `bake-core` accessibility (56 ARIA roles, `aria-labelledby`, `<label for>`) and layout parity (`ring-1` zero layout inset, CSS Grid `normal` track stretching, anonymous `#text` CSS isolation).
+- 96eec81: Support foldable layouts with native child slots, SwiftUI ArrangementView and custom view dependencies. The new arrangement-view and hinge registry entries let apps adopt two panes and angle readings independently.
+- 96eec81: Define native modules and views in the host, or generate bindings from TypeScript with `bake module` and `bake view`. Wrap host calls with `invoke` without a spec. Calls without a spec now report missing modules at runtime. New greenfield hosts register linked registry implementations automatically after a rebuild. Embedded hosts choose what to register.
+- 96eec81: Complete native system dialogs (`alert`, `confirm`, `prompt`) across iOS, Android, macOS, and Windows (#241); wire Page Visibility (`document.visibilityState`, `document.hidden`, `visibilitychange`) on all Signal Engine hosts (#242); implement full-screen top-layer `dialog.showModal()` above host chrome while keeping `<dialog open>` as a content-sized sheet (#235); and add `visualViewport`, per-key soft keyboard `keydown`/`beforeinput`/`input`/`keyup`/`composition*` events, and scroll-drag keyboard dismissal (#234).
+- 96eec81: Add on-demand synchronous lazy `.hbc` chunks (`__bn.evalChunk`) with zero-cascade content-hashed Delta OTA, ultra-lightweight `--resumable` / `--resumable-idle` boot shells, automatic `createRouter` per-route chunk splitting and immutable `vendor` chunk isolation, Octane Phase 2 single-screen and per-screen 0-hydration QRL (`__bn.bakedNode` / `__bn.bakedNodeIndex`), and Pre-Hermes interaction capture/replay on iOS and Android.
+- 96eec81: Breaking change for list imports. React and Octane now expose one `List` component. Pass `data`, a fixed `itemHeight` and `renderItem={({ item, index }) => ...}`. Set a height on the list to scroll it independently. Render headers, footers and empty states separately. Use a horizontal `ScrollView` for a short row of cards.
+- 96eec81: Runtime files now ship by directory. Update imports that used these removed entry points.
+  
+  - Use `@bake-native/react/signal` for `signal/reconciler` and `signal/list`.
+  - Use `@bake-native/octane/signal` for `signal/adapter`.
+  - Import `resolveOctaneConfig` from `@bake-native/octane/compiler`.
+  - Import scenario helpers from `@bake-native/core/host` in place of each renderer's `testing/native-scenarios`.
+  
+  Removed the obsolete `directStyleBindings` helper from `@bake-native/core/host` after the migration to Signal Engine.
+- 96eec81: Native Radix Accordion: `@radix-ui/react-accordion` builds for native targets, so shadcn's Accordion runs as the CLI wrote it, on the native Collapsible. The arrow keys, Home and End move the focus through the enabled triggers as published. Items in a native Radix collection (Accordion, the menus, Menubar, NavigationMenu, Select, and the roving focus of Tabs, Radio Group and Toggle Group) now keep the order they mounted in; before, an item that re-rendered moved to the end, so keyboard focus could go to the wrong item.
+- 96eec81: Native Radix Collapsible: `@radix-ui/react-collapsible` builds for native targets, so shadcn's Collapsible runs as the CLI wrote it. The content measures its box after each render and publishes `--radix-collapsible-content-height` / `-width` as the published content does; a content open at mount does not play its open animation. On every native target, the `hidden` attribute now reaches the core (so `[hidden]` hides the element, as on the web), and inline `animation-*` and `transition-*` longhands in a `style` prop are applied instead of dropped.
+- 96eec81: Native targets now stand in for `@radix-ui/react-avatar`, `@radix-ui/react-checkbox`, `@radix-ui/react-switch` and `@radix-ui/react-radio-group`, so the shadcn/ui Avatar, Checkbox, Switch and Radio Group files run unmodified from the CLI. Avatar's `<img>` reports its own load and error to choose between image and fallback. The checkable controls render the `<button>` with `role`, `aria-checked` (`"mixed"` for an indeterminate checkbox), `aria-required` and `data-state`, without the hidden form input Radix adds on the web; the form-only props `name`, `form` and a checkbox's or switch's `value` throw on native targets instead of being dropped.
+- 96eec81: Native Radix menus: `@radix-ui/react-menu`, `-dropdown-menu`, `-context-menu` and `-menubar` build for native targets, so shadcn's DropdownMenu, ContextMenu and Menubar run as the CLI wrote them. The Popper takes a `virtualRef` point anchor (ContextMenu) and keeps content shown by the press that opened it; a DismissableLayer hears Escape and Back as a close request (`CloseWatcher`), so the newest layer closes wherever the focus is.
+- 96eec81: Native Radix NavigationMenu: `@radix-ui/react-navigation-menu` builds for native targets, so shadcn's NavigationMenu runs as the CLI wrote it, with or without its Viewport. A Link's `onSelect` gets a plain `navigationMenu.linkSelect` event and the Link closes the menu through React context (no CustomEvent). The List's track renders the Indicator (no portal). The Viewport and the Indicator read their boxes after each render and on a viewport resize (no ResizeObserver). The content's Links and Triggers are its tab order. A press outside an open menu does not close it on native targets, and `onPointerDownOutside`, `onFocusOutside` and `onInteractOutside` on Content throw instead of never firing.
+- 96eec81: React on native targets: `@bake-native/react` stands in for Radix's Popper, Tooltip and HoverCard, so shadcn/ui's Popover, Tooltip and Hover Card run as the CLI writes them. Anchored content is shown in the top layer next to its anchor (`anchor-name`, `position-anchor`, `anchor()` insets), placed as Floating UI places it (side, `sideOffset`, `align`, `alignOffset`, flip and shift with `collisionPadding`, the arrow), with Radix's `data-side`, `data-align` and `--radix-popper-*` variables; a press outside or Escape closes it through its DismissableLayer. `collisionBoundary`, `hideWhenDetached`, `updatePositionStrategy: 'always'` and `virtualRef` throw on native targets instead of being ignored.
+- 96eec81: Native Radix ScrollArea: `@radix-ui/react-scroll-area` builds for native targets, so shadcn's ScrollArea runs as the CLI wrote it, with its own scrollbars (types `hover`, `scroll`, `auto` and `always`), the thumb drag, a press on the track and the wheel over a scrollbar as published. Sizes are read when the boxes are laid out at a new size instead of on a ResizeObserver, and the native scroll views draw no scrollbar of their own (the published `<style>` hides the browser's). iOS has no wheel: a touch scrolls the viewport itself.
+- 96eec81: Native Radix Select: `@radix-ui/react-select` builds for native targets, so shadcn's Select runs as the CLI wrote it with `position="popper"`. The closed list stays mounted (not shown) so the Value names the selected item, the viewport scrolls with `scrollTo()`, and the press that opened the list selects nothing. `name`, `form` and `autoComplete` (form submission) and `position="item-aligned"` throw on native targets instead of being dropped.
+- 96eec81: Native Radix Slider: `@radix-ui/react-slider` builds for native targets, so shadcn's Slider runs as the CLI wrote it, with its pointer drag (pointer capture), keys and ARIA values as published. A thumb's size is read from its element after each render (no ResizeObserver), and its wrapper is placed with the values the published `calc()` and `var()` resolve to. Native targets submit no forms: `name` and `form` on Slider and `name` on a Thumb throw instead of doing nothing.
+- 96eec81: React on native targets: `@bake-native/react` stands in for Radix Tabs. A tab is selected by a mouse's primary-button `pointerdown` and by a touch or pen press (native targets deliver no `mousedown`, which the published trigger listens for), so shadcn/ui's Tabs build with the tabs on the first screen and a press on a tab selects it. `onMouseDown` on a `TabsTrigger` throws on native targets instead of being dropped, and a panel that is selected when the tabs mount and runs an animation throws (the published panel stops it with an inline `animation-duration` native targets do not take).
+- 96eec81: Generate typed React components from native view specs. React and Octane wrappers use the same native props, event slots, commands and platform implementations.
+  
+  Windows builds now report app-declared views at their use site and suggest a platform fallback. Native linking also rejects a bundle that requires a missing view or an incompatible view signature.
+- 96eec81: Run shadcn/ui's React Card, Button and Dialog on iOS and Android as the shadcn CLI writes them. `bake build` lowers Tailwind v4 output for native targets (cascade layers, `@property`, `oklch()` and `color-mix()`, `@supports`). List generated CSS a native target may leave out under `css.webOnly` in `bake.config.ts`. The build prints what each target left out.
+  
+  React checks props spread onto an element, an element type chosen at run time and `cloneElement` when the element is created. A failing element on the first screen is a build error with its source location. Radix's portal, focus scope, dismissable layer, presence and scroll lock run on native. A modal dialog closes on the accessibility escape on iOS and on Back on Android. React writes a boolean on an `aria-` or `data-` attribute as its text, as react-dom does, so `[aria-expanded="true"]` matches and `false` is a value, not a missing attribute.
+  
+  When a stylesheet uses cascade layers, the control baseline is the first layer on every target, so utilities override it on the web as they do on native.
+- 96eec81: React's `View` and `Text` send less and check less on native targets. Their React Native defaults (flex column, `position: relative`, `box-sizing: border-box` and the rest) now come from a stylesheet of the adapter that `bake build` adds to the bundle. They are no longer sent as an inline style with every element. The defaults rank like a browser's own defaults: the app's rules, its class rules included, and the element's own `style` override them. A `Text` inside a `Text` needs no context provider on native targets.
+  
+  `StyleSheet.create` now freezes each style it returns. A primitive checks and converts such a style once and renders the same host style afterwards. Assigning to a property of a created style throws in a module (strict mode); build a new object, or pass the changing value inline (`style={[styles.row, { width }]}`). Style validation reports the same errors with less work for each property.
+- 96eec81: React's `View`, `Text`, `Image` and `Pressable` cost React one element on native targets, as a `<div>` does. `bake build` puts the host element in the place of a built-in view written in JSX, so React no longer renders a component for it. The element's `type` is the host tag (`bake-container`, `bake-text`, `bake-image`, `button`): code that compares `element.type` with `View` or `Text` no longer matches an element written in JSX. A view stays a component where it is passed to `createElement`, takes a spread, or where its file uses the imported name as a value (`const Label = Text`). A `View` or a `Text` whose props are `className`, its children and a style object written in place passes those props on without a conversion, unless the style has a `padding` or `margin` property, `flex`, `fontSize`, `lineHeight`, `fontFamily` or `textAlign`.
+  
+  The adapter now checks a view's props and style where a developer sees the result: in the source (every build, as before), in the build's first render, and on every render in `bake dev`. A bundle from `bake build` or `bake package` no longer checks them while the app runs. There a prop or a style property the view does not have is left out, a value of the wrong type is left out, and any other value goes to the style engine, which ignores a declaration it cannot read, as CSS does. Before, such a value threw in the render and React removed the screen. `BAKE_DEV_CHECKS=1 bake build` builds a bundle that checks every render, for a test run against a built app. An unsupported value in the first render still fails the build, now with the line of the view.
+- 96eec81: Add composable `route('/thread/$id', { component, defaultParams?, defaultSearch?, bake? })`, `group('auth', [...])`, and `createRouter([...], { notFound? })` DSL with framework-agnostic `setScreenGroup()` / `screenGroup()` / `screenGroups()` / `subscribeScreenGroup()` (persisting the active group synchronously for frame-0 cold launch and immediately re-rendering across React and Octane), clean separation of path `route.params` (`defaultParams`) vs query `route.search` (`defaultSearch`) in Rust `bake-core` before Hermes starts (`viewsCreatedOnAdopt === 0`), per-route/per-group `bake: false` opt-out, and terminal `frames/__notFound.baked` 404 support.
+- 96eec81: Extend `bake add` and the official module registry to support custom views (`kind: "view"`) with first-class TypeScript/TSX client wrappers (`role: "client"`), deterministic `customViewTypeId(name)` / `defineCustomView` helpers, `BakeNativeCustomView` intrinsic auto-height reporting on iOS/Android/Rust, and automatic `BakeNativeAppViews.registerCustomViews()` generation in `bake native link`.
+- 96eec81: Remove the legacy public `native` Proxy export in favor of `NativeModuleRegistry`, and add `unsupported?: 'throw' | 'noop'` to `NativeModuleRegistry.getEnforcing<T>(name, options?)`.
+  
+  - `NativeModuleRegistry.getEnforcing<T>(name, { unsupported: 'noop' })` returns a safe no-op proxy on unsupported targets (validated at spec-parse time so only sync `void` methods and `onX` events can opt in) and omits the module from `manifest.requires` on targets without an implementation.
+  - `registry/modules/haptics` (`2.0.4`) opts into `unsupported: 'noop'`, so importing and calling `Haptics.impact('light')` directly works safely across all targets including Windows without `BAKE_TARGET` guards.
+  - `registry/modules/notifications` (`1.2.2`) migrates `push.ts` from `native.Notifications` to the direct `Notifications` spec import.
+  - Removes `export const native` from `@bake-native/core`, `@bake-native/react`, and `@bake-native/octane` (keeping `globalThis.native` as the internal host JSI install point).
+- 96eec81: Use `createRouter` and `RouterProvider` from the matching router package for both launch routes and in-app navigation. The renderer roots no longer export the previous screen registration helper.
+  
+  Read the nearest RouterProvider's router with `useRouter()` from a screen or any child component. Pass the app router type to check navigation paths, parameters and search keys across files.
+  
+  Use `useRouterState(selector)` to subscribe to a value in the navigation history, `useRouterState()` for the whole stack, and `useIsFocused()` to track the active visit.
+- 96eec81: Align remaining legacy `direct` names with the Signal Engine naming:
+  - Hoist Android host package from `com.bakenative.direct` to `com.bakenative` and rename `bake-host-android/src/direct_jni.rs` to `host_jni.rs`.
+  - Rename iOS UIKit source folder `native/uikit/Direct` to `native/uikit/Sources` and `BakeDirectSupport.swift` to `BakeSupport.swift`.
+  - Rename JS Signal Engine subpaths and helpers from `direct/` (`createMockBn`, `createOctaneDirectAdapter`, `mock-bn.js`) to `signal/` (`createMockHost`, `createOctaneSignalAdapter`, `mock-host.js`).
+  - Rename `tools/direct-catalog-build.mjs` to `tools/catalog-build.mjs` and the `direct-engine` check stage to `signal-engine`.
+- 96eec81: Separate the `bake` CLI, compiler, bundler, and native toolchain dependencies into `bake-native`, slim `@bake-native/core` down to a zero-dependency shared runtime with consolidated exports (removing internal subpaths such as `./rn-apis` and `./rn-style`), move Octane-specific AOT checks and native view codegen into `@bake-native/octane/compiler`, and open `BakeConfig.renderer` to any renderer string.
+- 96eec81: Expose SwiftUI's `buttonBorderShape` modifier for bordered and glass buttons, including circular icon buttons.
+- 96eec81: Add SwiftUI `ContentUnavailableView` for native empty states with a title, symbol and description.
+- 96eec81: Add SwiftUI `Link` and `LabeledContent` for native forms and settings.
+- 96eec81: Add native SwiftUI row swipe actions for React and Octane. Put the row in `SwipeActions` and its buttons in a `SwipeActionGroup`.
+  
+  Add the `contentShape('rectangle')`, `labelStyle('iconOnly')`, and `monospacedDigit()` modifiers used by native forms.
+- 96eec81: Android, iOS, macOS, and Windows apply eligible live React layout updates before React layout effects run by default. Android and macOS expose `BakeNativeView.synchronousReactCommits`, iOS exposes `BakeNativeView.Options.synchronousReactCommits`, and Windows exposes `ViewOptions::synchronous_react_commits`. Set the option to `false` before loading a screen to retain queued application. Initial rendering and adoption retain their existing scheduling. On the web, ReactDOM continues to apply DOM updates during its commit.
+- 96eec81: Use `NativeModuleRegistry.get<T>(name)` to look up an optional host module or `getEnforcing<T>(name)` to require it. The CLI tracks these lookups in the bundle manifest. Handwritten interfaces type calls without generating native code.
+- 96eec81: Unify React Native-compatible components, hooks, and platform APIs directly on the root exports of both `@bake-native/react` and `@bake-native/octane` (`View`, `SafeAreaView`, `Text`, `Image`, `ImageBackground`, `Pressable`, `TouchableOpacity`, `TouchableHighlight`, `ScrollView`, `List`, `TextInput`, `Switch`, `ActivityIndicator`, `Modal`, `Chart`, `CustomView`, `StyleSheet`, `Platform`, `Dimensions`, `PixelRatio`, `useWindowDimensions`, `Linking`, `Share`, `Alert`, `AppState`), remove the `@bake-native/react/rn` subpath, and enforce root export parity between `@bake-native/react` and `@bake-native/octane` in `tools/check-js-api.ts`.
+- 96eec81: Add a controlled BottomSheet to Universal UI with keyboard-aware positioning for forms.
+- 96eec81: Add SafeAreaView to React and Octane with CSS safe-area padding on selected edges.
+- 96eec81: The `ref` of the built-in `View` gives a `ViewRef` in React and Octane. `ref.current.setTransform(transform().translate(x, y))` and `ref.current.setOpacity(0.5)` move and fade the native view from a frame loop without a render, a batch, a restyle, a layout or a commit. On the web they set the element's inline style. A later render that changes the view's `style.transform` or `style.opacity` shows the declared value again. A native view whose transform or opacity a transition, an animation, `translate` / `rotate` / `scale` or an overriding rule owns is not written, and the reason is logged once (`E_DIRECT_REFUSED`). `ref` on `Text`, `Image` or `Pressable` is an error that says to wrap it in a `View`.
+  
+  Breaking: the benchmark helper `createDirectTransforms` and its `testing/direct` subpath in `@bake-native/core`, `@bake-native/react` and `@bake-native/octane` are removed. Use a `View` ref.
+- 96eec81: React and Octane View refs now accept `setTransform(x, y)` to replace the transform with a translation. The native signal runtime passes both coordinates directly to the host without allocating a transform object for each frame. Large groups of sibling views also mount faster.
+
+### Patch Changes
+
+- 96eec81: Android `BakeNativeRootView.layoutDumpJson()` now computes the transformed 4-corner axis-aligned bounding box (matching Chromium `getBoundingClientRect()` for rotated views such as `ResizableHandle`) and preserves `bake-core`'s `lines == 0` for clipped zero-line boxes (`.sr-only`). Also assigns a render-1 fallback index to `SliderThumb` in `@radix-ui/react-slider` so `.baked` frame 0 places thumbs at their initial percentages without `display: none` (`viewsCreatedOnAdopt == 0`).
+- 96eec81: Restore label activation on native controls, keep OTP fields tappable and accessible, and measure Accordion and Collapsible content at its full height on each open.
+  
+  On Android, preserve context menu holds through stationary pointer events, update native selects even when their size stays the same, and fix a crash when closing a modal with a focused text input.
+- 96eec81: Add the built-in Image component with bundled imports, remote sources, and resize modes. Both adapters use the shared image host on native platforms and preserve the image view when its source changes.
+- 96eec81: Add native compatibility module for `cmdk` (1.x) and support exact `cmdk-*` attributes on `div`, `input`, and `label` so shadcn/ui's unmodified CLI `Command` runs across web, iOS, Android, macOS, and Windows with strict fail-closed validation.
+- 96eec81: Add native `embla-carousel-react` 8.x compat adapter (`packages/react/compat/embla-carousel-react.js`) and allow `aria-roledescription` on native targets so unmodified shadcn/ui `carousel.tsx` builds and runs across all 5 targets (49/52).
+- 96eec81: Add native compatibility module for `input-otp` (1.x) so shadcn/ui's unmodified CLI `InputOTP` runs across web, iOS, Android, macOS, and Windows with strict fail-closed validation for browser-only options.
+- 96eec81: Add native `react-day-picker` 10.x compat adapter (`packages/react/compat/react-day-picker.js`) supporting `single`/`multiple`/`range` modes, multi-month grids, disabled/hidden matchers, custom components and keyboard navigation with fail-closed validation so unmodified shadcn/ui `calendar.tsx` builds and runs across all 5 targets (50/52).
+- 96eec81: Add native compatibility module for `react-resizable-panels` (4.x) so shadcn/ui's unmodified CLI `Resizable` runs across web, iOS, Android, macOS, and Windows with strict fail-closed validation for unsupported options and non-percentage units.
+- 96eec81: Add native `sonner` 2.x (`packages/react/compat/sonner.js`) and `next-themes` 0.x (`packages/react/compat/next-themes.js`) compat adapters so unmodified shadcn/ui `sonner.tsx` builds and runs across all 5 targets while keeping the idle first screen at zero extra visible boxes and zero layout shift (51/52).
+- 96eec81: Add native compatibility module for `vaul` (1.x) so shadcn/ui's unmodified CLI `Drawer` runs across web, iOS, Android, macOS, and Windows with strict fail-closed validation for unsupported drag/snap/scaling options.
+- 96eec81: - Follow WAI-ARIA AccName 1.2 for `aria-labelledby` referencing `aria-hidden="true"` targets and fall through empty `node.text` to descendant text (fixing Command group names and Accordion heading names).
+  - Add first-class `Tag::Kbd` (`<kbd>`) in `bake-core` and `@bake-native/core/signal/style-keys`.
+  - Remove fabricated `data-active` attribute from `@bake-native/react`'s `roving-focus` adapter to match published `@radix-ui/react-roving-focus` (fixing active tab background parity with Chromium).
+- 96eec81: Avoid creating host views for `display: none` subtrees in `bake-core` (`apply_tree`), defer Radix `Portal` mounting during baked adoption (`__bakeAdopting`), avoid initial `cmdk` empty-state flash on adoption, and mount `AvatarImage`'s transparent probe on render 1 for zero-view adoption.
+- 96eec81: Convert all internal `.mjs` sources to `.ts`, make all workspace manifests and `tsdown` build outputs pure ESM `.js` (keeping the IIFE transform at the Hermes boundary), upgrade TypeScript to 7 with `tsrs`, and add `oxlint`, `oxfmt`, and Nx workspace orchestration.
+- 96eec81: `<fieldset>` and `<legend>` build for native targets: a fieldset is a group named by its first legend, laid out with its rendered legend as in Chromium (see the support list for what fails closed). shadcn/ui's Field runs as the CLI writes it. `disabled`, `form` and `name` on a fieldset stay build errors: a disabled fieldset does not disable its controls on native targets, so set `disabled` on each control.
+- 96eec81: A native React app whose screens have their own entry files (`screens: { name: { entry } }` in `bake.config.ts`) and no `src/App.tsx` builds again: the first-screen check reads each screen's root component from its entry.
+- 96eec81: Fixes macOS GPUI and iOS UIKit parity across the 50 shadcn/ui components:
+  - GPUI (`bake-host-gpui`) pre-blends foreground content inside `opacity < 1` stacking contexts over known solid backdrops instead of double-blending against already-faded group backgrounds (fixing disabled primary button text contrast and ink parity).
+  - `bake-core` encodes spread-only `box-shadow` rings (`border_is_ring`) in `AppliedVisual::border_curve` bit 1 (zero C ABI change) and UIKit (`BakeViews`) renders them outside the element's border box without clipping by `overflow: hidden`.
+  - `bake-core` lays out flex-row `<table>` grids (`tr { display: flex }`) via Taffy flexbox while preserving `<thead>`/`<tbody>` non-margin-collapsing row groups, and `@bake-native/react`'s `react-day-picker` adapter emits semantic `<table>`/`<thead>`/`<tbody>`/`<tr>`/`<th>`/`<td>` matching v10.
+  - `@radix-ui/react-scroll-area` enables `overflowY: 'scroll'` on render 1 so `.baked` frame 0 creates `VIEW_KIND_SCROLL` directly (`viewsCreatedOnAdopt == 0`).
+- 96eec81: - Compute accessible name from contents for `AxRole::GridCell` in `bake-core` (matching Chromium's AXTree for calendar/grid cells).
+  - Match published `react-resizable-panels` Panel flex wrapper structure and published `cmdk` sr-only `<label cmdk-label>` structure in `@bake-native/react` compat adapters.
+- 96eec81: Fix iOS UIKit `BakeText` single-line subpixel horizontal positioning, cmap `U+2026` ellipsis glyph rendering for line-clamped text, and float-snapped inline span baseline calculation at high DPI.
+- 96eec81: Drop dead legacy BakeBuffer bridge imports from `host-runtime.js`, tighten JSI spec parity in `bake_jsi` (variadic `setTimeout`/`setInterval` args, WebIDL `crypto.getRandomValues` validation, full `DOMException` and `AbortSignal`/`AbortController`), back native `URL` and `URLSearchParams` with the Rust `url` crate (including IDNA/Punycode), eliminate JSON serialization across all JSI boundaries (modules, view commands, fetch headers, screen params, host events, promise settlement, DOM input events, and bootstrap globals) using typed `bake_jsi_value` trees, and support zero-JSON binary `Uint8Array` streaming chunks in `signal-fetch.js`.
+- 96eec81: Keep postponed iOS screens off the source page until their transition starts and respect the navigation bar when zooming. Move keyboard-aware forms with the keyboard, preserve focus between toolbar actions, and restore the original scroll position during dismissal.
+- 96eec81: On native, a `<List>` without a `style` (it scrolls with the page) keeps its rows in view after a re-render while the page is scrolled. The core's layout event gives the List's box in the viewport. The List used that box as its top in the page, so the row window ran ahead of the screen by the scroll distance and the screen went white. It now adds the page scroll, as the web path adds `window.scrollY`.
+- 96eec81: `List` renders only the slots whose row changed when the window moves. The List itself and the slots that keep their row are no longer rendered on scroll, which cuts the JavaScript work of a row rebind.
+- 96eec81: A `<List>` with a `style` lays out the same on the web and on native. On the web it was the page-scrolling list, as tall as all its rows, and the `style` was dropped. It is now its own scrollport with that style, like the native `bake-list`, and it virtualizes against its own scroll. On native, a List is a scroll container for layout: `flex: 1` in a column of auto height is 0 tall, as in Chromium, not as tall as its rows. Like a View, it doesn't shrink below its height.
+- 96eec81: Improve macOS GPUI and core CSS/Radix rendering parity with Chromium:
+  
+  - Preserve `GPOS` kerning when painting `letter-spacing` in GPUI, apply gamma-2.0 alpha compensation for light-on-dark monochrome glyph compositing, avoid double-multiplying `box-shadow` alpha, and render truncated ellipsis with the font's raw `cmap` glyph matching Blink.
+  - Preserve outer spread `box-shadow` rings alongside explicit CSS borders, set `:focus-visible` when focusing text-editing inputs, classify empty flex/grid `<span>` elements as zero-height boxes, and emit anonymous text runs inside mixed containers in `layout_dump_json`.
+  - Align Radix `RovingFocus` (`data-active`), `FocusScope` (initial focus on first tabbable descendant), and empty Sonner `Toaster` DOM structure with web behavior.
+- 96eec81: Support custom native view event dispatch (`onCustomEvent`) in the React Signal reconciler and add built-in native `BakeCameraView` (`customTypeId = 201`) and `BakeWebView` (`customTypeId = 202`) views on iOS (UIKit `AVCaptureSession` + `WKWebView`) and Android (`Camera2` + `android.webkit.WebView`).
+- 96eec81: Create built-in View containers with the first baked frame on native targets. React and Octane share the host kind and use a platform opacity update when the view's other paint and layout properties stay the same. Eligible opacity changes reuse the computed style and layout.
+  
+  React and Octane Text share a built-in native text kind with the core's baked and live text runs. UIKit updates changed text runs without reconfiguring the surrounding view.
+- 96eec81: Wire bounded-height `List` to native `UICollectionView` (`BakeCollectionList`) and `RecyclerView` (`BakeRecyclerList`), add direct zero-commit `set_custom_floats` / fixed-box `set_text` fast paths, cache frozen style objects in `style-keys.js`, and quantize page-scroll JS event dispatches.
+- 96eec81: Install `URL`, `URLSearchParams`, `Headers`, `AbortController`, and other `web-fetch` globals on Signal Engine hosts even when native `fetch` is already present (preserving native `fetch`), and wire `@bake-native/react` `TextInput` (`onChangeText`, `onSubmitEditing`, `onChange`, keyboard/return-key props) and `Switch` (`checked`, `onValueChange`) to native `input`, `submit`, and `change` events.
+- 96eec81: Place the native one-time code field in an overlay that covers the slots without participating in flex layout.
+- 96eec81: Expose `aria-invalid` and its validation message to native accessibility. Report unsupported attributes on React host prop spreads once during runtime and keep rendering.
+- 96eec81: Support the Radix primitive import of hideOthers on native targets without changing how BakeNative isolates modal dialogs.
+- 96eec81: Native React builds accept namespace members from `radix-ui`, including shadcn's default Slot, AlertDialog, and Dialog imports.
+- 96eec81: React on native targets: Radix Presence (Dialog, Sheet, Alert Dialog, Popover, Tooltip, Hover Card) listens for `animationend` only, the one animation event native cores deliver, instead of failing on `animationstart` / `animationcancel`. The animation a state starts with is read when the state changes, and an exit animation taken away ends the wait on the next frame. shadcn/ui's Dialog, Popover and Tooltip now open and dismiss on the desktop host, with their exit animations.
+- 96eec81: Radix Popper content (shadcn Popover, Tooltip, Hover Card) on native targets is now placed by `@floating-ui/core` itself, with the same middleware chain Radix runs on the web, so it takes the same side, align, position, available size, arrow and transform origin as Chromium. The previous hand-written placement flipped before shifting, never tried the opposite align and clamped the arrow differently.
+- 96eec81: A Radix Select (shadcn/ui Select) now builds for iOS, Android, macOS and Windows. Its trigger no longer carries `aria-autocomplete="none"`, the ARIA default that native targets do not read, which `bake build` rejected.
+- 96eec81: React updates on native targets do less JS work. An element whose only child is a string or a number has no separate fiber for its text, as in React DOM. An element whose props keep their values skips the prop conversion. A scroll of `List` notifies only the slots whose row changed. On the recycling coin List this is 9% fewer Hermes instructions per scroll step. The native views are the same. When an element's children switch between several children and one string, its text node is now replaced in one batch instead of updated, as React DOM sets `textContent`.
+- 96eec81: Invoke React `onChange` on native `input` events for text controls (deduplicating unchanged blur `change` events), keep GPUI's window `FocusHandle` attached when JS programmatically focuses a text input, and honor `text-align` and `font-weight` in GPUI text input controls.
+- 96eec81: Read the parent-relative frame of a View or Pressable with onLayout on native and web. Native List and raw host layout events continue to use document coordinates.
+- 96eec81: On native, a `List` row mounted for another item now takes over the previous row's views where that is safe, instead of creating every view again. Row components still start again for each item, so state, effects and refs never reach the next item. Images, form controls, `<details>`, `<dialog>`, popovers and their buttons, media and native views, and any element that had a ref or was an event target, are created again as before. Set `recycleViews={false}` to create every view again.
+- 96eec81: Optimize `@bake-native/react` on the Signal Engine path: freeze converted `StyleSheet` host styles to hit style/CSS caches, cache single-property `[sheet, inline]` style overlays, bypass batch command allocation for in-place text/style/chart updates on live Signal Engine nodes, cache pair-diffs for frozen style maps, skip idle post-batch microtasks, and cache `SignalViewRef` node records for direct `setTransform` writes.
+- 96eec81: React compares a view's props with its previous ones once per update instead of in three separate walks. Moving 100 views by `style.transform` from state on every frame takes about 15% fewer JS instructions per frame. A style update is also no longer skipped when the previous style had a key set to `undefined` and the next style has another key in its place.
+- 96eec81: On native targets, `onChange` of a text `<input>`, a `<textarea>` and a range or date-like `<input>` now runs on every edit, as in React DOM, instead of only when the field commits (Return or leaving it). A checkbox, a radio and a `<select>` keep `change`. With both `onInput` and `onChange` on one field, each edit runs `onInput`, then `onChange`. Return in a field still runs its `onSubmit`.
+- 96eec81: A class rule now overrides the defaults of React's `View` and `Text`, as a browser's own defaults give way to the page's CSS. `<View className="pin" />` with `.pin { position: absolute; left: 10px; … }` lays out as `<div className="pin">` on every target; before, the View kept `position: relative` and the other defaults over the class. Properties no rule sets keep the React Native defaults. On the web a `View` is a `div` with the class `bake-view` and a `Text` a `span` with the class `bake-text`, and their defaults no longer come inline. An app that set a defaulted property in a class rule with `!important` to win can drop the `!important`.
+  
+  `View` accepts `aria-hidden`: the View and its subtree leave the accessibility tree on every host, as a `div` with `aria-hidden` does. A value other than a boolean (or `"true"` / `"false"`) is a build error.
+- 96eec81: `View` styles take a CSS transform string of `translate`, `translateX`, `translateY`, `scale`, `scaleX`, `scaleY` and `rotate` functions, such as `"translate(4px, 8px) rotate(45deg)"`, so moving views can use transform-only updates. Other transform functions are an error that names the supported ones.
+- 96eec81: Keep centered Select menus aligned with their trigger when the menu grows to match the trigger width.
+- 96eec81: Move ScreenStack to the renderer. Import it from `@bake-native/react/screens` or `@bake-native/octane/screens` and keep `@bake-native/screens` installed for the shared host and transition controls. The previous renderer subpaths of `@bake-native/screens` have been removed.
+- 96eec81: Improve cross-platform React Native primitive parity and compiler diagnostics: add `pointerEvents` style support, imperative `ScrollView` handle (`scrollTo`/`scrollToEnd`), async multi-button `Alert.alert`, CSS `translateY` transforms in `KeyboardAvoidingView`/`KeyboardStickyView`, full-viewport `Modal` sizing and hoisted modal frame offset preservation on UIKit, clamped `setContentOffset` on UIKit, `Text` `numberOfLines` clamping on native targets, forwarded `Pressable` function-style/children handling in host-call rewrites, static `SpreadElement`/`undefined`/parameter style tracking in the React compiler, and linear-time string scanning in `fail-closed` analysis.
+- 96eec81: Fix flex/grid anonymous text-run whitespace collapsing, `letter-spacing` / `.sr-only` line counts, `grid` `row` accessible names, and shadcn compat parity (`cmdk`, `react-resizable-panels`, `embla-carousel-react`, `react-day-picker`, `sonner`).
+- 96eec81: Align Signal Engine layout, styling, accessibility, overlay, and event dispatch behavior across iOS and Android hosts:
+  - Forward inline CSS `env()`, `calc()`, `min()`, `max()`, `clamp()`, and `var()` functions to the native CSS engine and resolve `env(safe-area-inset-*)`, `aspect-ratio`, `grid-template-columns` (`minmax(0, 1fr)`), `margin: auto`, and unbreakable word min-content text widths.
+  - Wire accessibility roles (including native radio, menu item, and modal attributes), focus management, `background-image` tiling on text/view nodes, root scroll locking, and full-screen overlay scrims across portrait and landscape orientations.
+  - Defer `onLayout`, `aria-modal` auto-focus, and popover `toggle` synthetic events to microtasks so commit listener activation and effect cleanup run without re-entrancy.
+- 96eec81: Optimize Signal Engine runtime across Rust core, JSI, iOS UIKit, Android, and JS reconcilers with direct transform fast paths (`__bn.translate`), fixed-box text layout skipping, native vector SVG polyline rendering, bounded image/SVG caches, and async SF Symbol tab bar resolution.
+- 96eec81: Position Radix Slider thumbs with CSS percentage transforms instead of post-layout `offsetWidth` measurements so frame-0 snapshots and hydrated frames match without flicker.
+- 96eec81: Fold `@bake-native/core/swift-ui`, `@bake-native/core/devtools`, and `@bake-native/core/testing/native-scenarios` into `@bake-native/core/host` (with lazy global hook installation in `devtools.js`), narrowing `@bake-native/core`'s package exports to 7 entries while preserving `@bake-native/react` and `@bake-native/octane` public subpaths.
+- 96eec81: Add a SwiftUI BottomSheet onDismiss callback for work that must wait until the sheet has closed.
+- 96eec81: Support full-screen SwiftUI sheets on iOS with the same controlled dismissal events. Add the native Close button role, secondary foreground style and list row backgrounds used by native settings and subscription forms.
+- 96eec81: `<table>`, `<caption>`, `<thead>`, `<tbody>`, `<tfoot>`, `<tr>`, `<td>` and `<th>` run on native targets. The core lays a table out as Chromium does (auto column widths from the cells' min- and max-content, rows as tall as their tallest cell, `vertical-align` in the row, the first `<thead>` on top and the first `<tfoot>` at the bottom, captions above or below, `colSpan`, kept in the baked first screen), paints collapsed borders on the CSS pixels Chromium paints them on, and exposes the table named by its caption with its rows, column headers and cells named by their contents. What it does not lay out fails closed: `<col>`, `<colgroup>`, `rowSpan` and `scope` and the properties `table-layout` and `border-spacing` when the app builds; `border-collapse: separate`, cells aligned by baseline, percentage or min / max sizes on cells, a table height, a `<th>` in a row with `<td>` cells (Chromium exposes it as a row header), collapsed borders on the table's outer edge or not solid, and `colSpan` cells wider than their columns when the page renders.
+- 96eec81: Size a native textarea from its rows attribute and line height, including when the row count changes after mount.
+- 96eec81: Add `autoFocus` and `readOnly` to `TextInputProps` type declarations to match the existing runtime implementation and prop contract.
+- 96eec81: Support `onKeyDown` on `TextInput` and `Modal` across web and native targets so multiline composers can handle desktop keyboard shortcuts (such as Enter to send vs Shift+Enter for a newline) and modal dialogs can handle Escape key dismissal.
+- 96eec81: On the web a `TextInput` has React Native's box: its `height` includes its border and padding, and it has no margin, padding or border of its own (the input or textarea gets the class `bake-textinput`, which `primitives.css` styles with no specificity). A `TextInput` with `height: 36` is 36px tall in the browser, as on native (it was 46px).
+- 96eec81: Fix direct `HttpStream.open` binary chunk forwarding in `signal-fetch.js` when not initiated by `fetch()`, resolve realpath roots in `bake dev` web HMR so symlinked project directories trigger hot updates on macOS, and allow `undefined` values for known optional keys in `accessibilityState` validation while keeping unknown keys and non-boolean values fail-closed.
+- 96eec81: Support `onKeyDown` on `View` and `Pressable`, and `aria-current` on shared primitives across `@bake-native/react` and `@bake-native/octane`.
+- 96eec81: Fill virtual page lists from the native viewport after mounting, so the first screen has enough rows before you scroll. Keep the list's document position stable when layout updates during a scroll.
+- 96eec81: Speed up native startup for baked screens with many sibling views and reduce the work React and Octane do when removing rows from a list.
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+- Updated dependencies [96eec81]
+  - @bake-native/core@0.1.0
+  - @bake-native/screens@0.1.0
+  - bake-native@0.1.0

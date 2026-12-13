@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/toolchain-darwin-x64",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "type": "module",
   "description": "The prebuilt native tools BakeNative runs on macOS on Intel (hermesc). Installed by BakeNative as an optional dependency.",
   "os": [

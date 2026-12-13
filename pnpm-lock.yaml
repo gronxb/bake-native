@@ -730,7 +730,7 @@ importers:
   packages/octane-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.0.1 <1
+        specifier: workspace:>=0.1.0 <1.0.0-0
         version: link:../core
       '@bake-native/octane':
         specifier: workspace:^
@@ -782,7 +782,7 @@ importers:
   packages/react-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.0.1 <1
+        specifier: workspace:>=0.1.0 <1.0.0-0
         version: link:../core
       '@bake-native/react':
         specifier: workspace:^
@@ -804,16 +804,16 @@ importers:
   packages/router-core:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.0.1 <1
+        specifier: workspace:>=0.1.0 <1.0.0-0
         version: link:../core
       '@bake-native/screens':
-        specifier: workspace:>=0.0.1 <1
+        specifier: workspace:>=0.1.0 <1.0.0-0
         version: link:../screens
 
   packages/screens:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.0.1 <1
+        specifier: workspace:>=0.1.0 <1.0.0-0
         version: link:../core
 
   packages/testing:

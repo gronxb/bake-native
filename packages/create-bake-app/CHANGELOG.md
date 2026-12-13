@@ -1,0 +1,37 @@
+# create-bake-app
+
+## 0.1.0
+
+### Minor Changes
+
+- 96eec81: Streamline and unify the `bake` CLI surface:
+  - Remove `--bake` from `bake build` (frame 0 is always baked unless `bake: false` in `bake.config.ts`) and remove legacy `bake native new --spec`.
+  - Move standalone Octane AOT checking from top-level `bake aot` to `bake check --aot`.
+  - Split `bake package` into explicit subcommands (`ios`, `spm`, `desktop`, `check`, `host-check`), moving `bake build --xcframework` into `bake package spm` and `bake package --standalone` into `bake package desktop`.
+  - Group registry module commands under `bake module <add|diff|status|upgrade|remove>` while keeping `bake add` as a top-level shortcut, and add `--json` to `module remove` and `registry build`.
+  - Unify target naming (`web`, `ios`, `android`, `mac`, `windows`) and `-t/--target` flags across commands, rename `native new --target` to `--kotlin-package`, rename `release fingerprint --check` to `--compare`, and replace `inspect net route --abort [CODE]` with `--abort` / `--abort-code CODE`.
+  - Harden option validation, exit codes (`1` for check/compare failures), `--json` output, and `bake.config.ts` forwarding across `build`, `check`, `dev`, `package`, `release`, `native`, `module`, and `inspect`.
+- 96eec81: Replace `bake create` with the standalone `create-bake-app` scaffolder (`pnpm create bake-app`) with interactive prompts and `blank`, `tabs`, and `shadcn` templates for React and Octane.
+- 96eec81: Define native modules and views in the host, or generate bindings from TypeScript with `bake module` and `bake view`. Wrap host calls with `invoke` without a spec. Calls without a spec now report missing modules at runtime. New greenfield hosts register linked registry implementations automatically after a rebuild. Embedded hosts choose what to register.
+- 96eec81: Install the CLI as `bake-native` and keep using the `bake` command. Configure Vite plugins, aliases and definitions in the `vite` field of `bake.config.ts`. The CLI supplies Vite 8 and the required web and native transforms. New apps no longer need a separate Vite installation.
+- 96eec81: Add on-demand synchronous lazy `.hbc` chunks (`__bn.evalChunk`) with zero-cascade content-hashed Delta OTA, ultra-lightweight `--resumable` / `--resumable-idle` boot shells, automatic `createRouter` per-route chunk splitting and immutable `vendor` chunk isolation, Octane Phase 2 single-screen and per-screen 0-hydration QRL (`__bn.bakedNode` / `__bn.bakedNodeIndex`), and Pre-Hermes interaction capture/replay on iOS and Android.
+- 96eec81: Enable single-codebase Micro-Native greenfield and brownfield packaging: allow `app` in `bake.config.ts` alongside `bake package ios|android|spm`, add `bake package android` for runtime-free feature AARs verified by `checkAar`, update iOS XCFramework packaging to `BakeNativeRootView` with both full-screen and inline (`fitsContent: true`) embedding, and add `package:ios` / `package:android` scripts to `create-bake-app`.
+- 96eec81: Build, install and run standalone iOS and Android apps with `bake run`. Discover devices and check prerequisites with `bake devices` and `bake doctor`. Export standalone builds, SwiftPM features and Android AARs from the same project.
+- 96eec81: Install a single-runtime screen host in new Android and iOS apps. Existing hosts can register native transition templates on their root view before loading the bundle.
+- 96eec81: Separate the `bake` CLI, compiler, bundler, and native toolchain dependencies into `bake-native`, slim `@bake-native/core` down to a zero-dependency shared runtime with consolidated exports (removing internal subpaths such as `./rn-apis` and `./rn-style`), move Octane-specific AOT checks and native view codegen into `@bake-native/octane/compiler`, and open `BakeConfig.renderer` to any renderer string.
+- 96eec81: Extend `bake run` across all five targets (`ios`, `android`, `mac`/`macos`, `windows`, and `web`). Running `bake run <target>` builds the native host when needed and starts HMR development mode by default, while `--release` builds and launches the release app (or serves the production `dist/web` bundle for web). Update `create-bake-app` templates to wire debug-only HMR dev support in the macOS and Windows GPUI hosts and generate `bake run <target>` scripts for every selected platform.
+
+### Patch Changes
+
+- 96eec81: Add a shake menu with a floating FPS and memory monitor to new iOS and Android debug apps.
+- 96eec81: Runtime files now ship by directory. Update imports that used these removed entry points.
+  
+  - Use `@bake-native/react/signal` for `signal/reconciler` and `signal/list`.
+  - Use `@bake-native/octane/signal` for `signal/adapter`.
+  - Import `resolveOctaneConfig` from `@bake-native/octane/compiler`.
+  - Import scenario helpers from `@bake-native/core/host` in place of each renderer's `testing/native-scenarios`.
+  
+  Removed the obsolete `directStyleBindings` helper from `@bake-native/core/host` after the migration to Signal Engine.
+- 96eec81: Move ScreenStack to the renderer. Import it from `@bake-native/react/screens` or `@bake-native/octane/screens` and keep `@bake-native/screens` installed for the shared host and transition controls. The previous renderer subpaths of `@bake-native/screens` have been removed.
+- 96eec81: New apps include agent skills for building and verifying app flows, finding registry modules and implementing missing native APIs and views.
+- 96eec81: Show build progress and timed results in interactive terminals. Use arrow keys to choose devices, signing teams, and starter options. The renderer and starter answers now select a single named template such as `react-tabs` or `octane-shadcn`. Piped output and JSON reports keep their existing formats.

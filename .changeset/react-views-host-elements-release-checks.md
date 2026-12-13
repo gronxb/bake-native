@@ -1,8 +1,0 @@
----
-"@bake-native/core": minor
-"@bake-native/react": minor
----
-
-React's `View`, `Text`, `Image` and `Pressable` cost React one element on native targets, as a `<div>` does. `bake build` puts the host element in the place of a built-in view written in JSX, so React no longer renders a component for it. The element's `type` is the host tag (`bake-container`, `bake-text`, `bake-image`, `button`): code that compares `element.type` with `View` or `Text` no longer matches an element written in JSX. A view stays a component where it is passed to `createElement`, takes a spread, or where its file uses the imported name as a value (`const Label = Text`). A `View` or a `Text` whose props are `className`, its children and a style object written in place passes those props on without a conversion, unless the style has a `padding` or `margin` property, `flex`, `fontSize`, `lineHeight`, `fontFamily` or `textAlign`.
-
-The adapter now checks a view's props and style where a developer sees the result: in the source (every build, as before), in the build's first render, and on every render in `bake dev`. A bundle from `bake build` or `bake package` no longer checks them while the app runs. There a prop or a style property the view does not have is left out, a value of the wrong type is left out, and any other value goes to the style engine, which ignores a declaration it cannot read, as CSS does. Before, such a value threw in the render and React removed the screen. `BAKE_DEV_CHECKS=1 bake build` builds a bundle that checks every render, for a test run against a built app. An unsupported value in the first render still fails the build, now with the line of the view.

@@ -1,0 +1,7 @@
+# @bake-native/toolchain-darwin-x64
+
+## 0.1.0
+
+### Patch Changes
+
+- 96eec81: Convert all internal `.mjs` sources to `.ts`, make all workspace manifests and `tsdown` build outputs pure ESM `.js` (keeping the IIFE transform at the Hermes boundary), upgrade TypeScript to 7 with `tsrs`, and add `oxlint`, `oxfmt`, and Nx workspace orchestration.
