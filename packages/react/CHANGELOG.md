@@ -1,5 +1,18 @@
 # @bake-native/react
 
+## 0.3.0
+
+### Minor Changes
+
+- cb4aebd: Add tab() and tabs() to the React and Octane routers. Each visited tab keeps its own navigation stack and screen state. Reselect a tab to return to its root. The router starter now includes Home, Inbox and Settings, and --template tabs selects the same starter. Rebuild mobile hosts and refresh the BakeNativeScreen spec before using tabs.
+
+### Patch Changes
+
+- Updated dependencies [cb4aebd]
+  - @bake-native/core@0.3.0
+  - @bake-native/screens@0.2.0
+  - bake-native@0.3.0
+
 ## 0.2.0
 
 ### Patch Changes
