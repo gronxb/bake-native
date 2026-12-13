@@ -46,8 +46,9 @@ a pull request against `main`. Direct pushes to `main` are blocked, including fo
 - Describe the change and list the checks you ran in the PR template.
 - When you open a non-draft PR or mark a draft ready for review, a workflow posts
   `@codex review`. To request another review after a fix, post the same comment.
-- Use the install commands in the pkg.pr.new comment to test the PR's JavaScript packages in
-  your app. The preview updates on each push. Native toolchain binaries come from the regular release.
+- To test the PR's JavaScript packages in your app, open the `preview` check and copy the
+  pkg.pr.new install commands from the publish step. Each push updates the preview.
+  Native toolchain binaries come from the regular release.
 - Commit messages and pull request titles follow
   [Conventional Commits](https://www.conventionalcommits.org): `<type>(<scope>)?: <summary>`.
   `type` is one of `feat`, `fix`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`,
