@@ -816,6 +816,69 @@ internal class BakeTextMeasurer(private val density: Float) {
         return result
     }
 
+    private fun ceilDeviceLayoutUnitDp(widthPx: Float): Float {
+        if (!(widthPx > 0f)) return 0f
+        return (ceil(widthPx.toDouble() * 64.0) / (64.0 * density.toDouble())).toFloat()
+    }
+
+    /**
+     * Exact single/multi-line advance width at device scale (matching Blink zoom-for-DSF
+     * `LayoutUnit` 1/64 device-px precision), avoiding `Layout.getDesiredWidth`'s whole-dp
+     * `Math.ceil` inflation that accumulates across inline runs and shifts right-aligned/RTL text.
+     */
+    private fun measureExactDesiredDp(text: String, fontSizeDp: Float, face: Typeface): Float {
+        paint.textSize = fontSizeDp * density
+        paint.typeface = face
+        var widestPx = 0f
+        var start = 0
+        val len = text.length
+        while (start <= len) {
+            val nl = text.indexOf('\n', start).let { if (it < 0) len else it }
+            if (nl > start) {
+                val adv = paint.getRunAdvance(text, start, nl, start, nl, false, nl)
+                val wPx = if (adv > 0f) adv else paint.measureText(text, start, nl)
+                if (wPx > widestPx) widestPx = wPx
+            }
+            start = nl + 1
+        }
+        paint.textSize = fontSizeDp
+        return if (widestPx > 0f) ceilDeviceLayoutUnitDp(widestPx) else Layout.getDesiredWidth(text, paint)
+    }
+
+    private fun measureMixedDesiredDp(
+        text: String,
+        runs: List<BakeFontRun>,
+        primaryFace: Typeface,
+        fontSizeDp: Float,
+    ): Float {
+        paint.textSize = fontSizeDp * density
+        var widestPx = 0f
+        var start = 0
+        val len = text.length
+        while (start <= len) {
+            val nl = text.indexOf('\n', start).let { if (it < 0) len else it }
+            if (nl > start) {
+                var linePx = 0f
+                for (r in runs) {
+                    val rs = max(start, r.start)
+                    val re = min(nl, r.end)
+                    if (re <= rs) continue
+                    paint.typeface = r.typeface
+                    val adv = paint.getRunAdvance(text, rs, re, rs, re, false, re)
+                    linePx += if (adv > 0f) adv else paint.measureText(text, rs, re)
+                }
+                if (linePx > widestPx) widestPx = linePx
+            }
+            start = nl + 1
+        }
+        paint.typeface = primaryFace
+        paint.textSize = fontSizeDp
+        return if (widestPx > 0f) ceilDeviceLayoutUnitDp(widestPx) else {
+            val spanned = BakeFontRegistry.toSpannable(text, runs)
+            Layout.getDesiredWidth(spanned, paint)
+        }
+    }
+
     private fun measureUncached(
         text: String,
         fontSizeDp: Float,
@@ -827,7 +890,7 @@ internal class BakeTextMeasurer(private val density: Float) {
         if (text.isEmpty()) {
             return packFloats(0f, naturalLineHDp)
         }
-        val desiredDp = Layout.getDesiredWidth(text, paint)
+        val desiredDp = measureExactDesiredDp(text, fontSizeDp, face)
         val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
 
         if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
@@ -919,15 +982,13 @@ internal class BakeTextMeasurer(private val density: Float) {
     ): Long {
         val naturalLineHDp = lineMetrics(primaryFace, fontSizeDp)[2]
         if (text.isEmpty()) return packFloats(0f, naturalLineHDp)
-        val spanned = BakeFontRegistry.toSpannable(text, runs)
-        paint.textSize = fontSizeDp
-        paint.typeface = primaryFace
-        val desiredDp = Layout.getDesiredWidth(spanned, paint)
+        val desiredDp = measureMixedDesiredDp(text, runs, primaryFace, fontSizeDp)
         val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
         if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
             val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
             return packFloats(wDp, naturalLineHDp)
         }
+        val spanned = BakeFontRegistry.toSpannable(text, runs)
         val scale = 8f
         paint.textSize = fontSizeDp * scale
         val layoutWidth = max(1, (maxWidthDp * scale).roundToInt())
@@ -2101,7 +2162,14 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             if (lineHeightPx > 0f) {
                 val fm = paint.fontMetrics
                 val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
-                b.setLineSpacing(lineHeightPx - naturalLineH, 1f)
+                // Keep non-negative spacing when StaticLayout will be drawn line-by-line (RTL /
+                // justify) so adjacent lines never overlap inside each line's clip strip.
+                val extra = if (textDirection == 1 || textAlign == 3) {
+                    (lineHeightPx - naturalLineH).coerceAtLeast(0f)
+                } else {
+                    lineHeightPx - naturalLineH
+                }
+                b.setLineSpacing(extra, 1f)
             }
             if (textAlign == 3) {
                 b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
@@ -2358,23 +2426,37 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                     }
                 }
             } else {
-                val dy = if (lineHeightPx > 0f) {
-                    val fm = paint.fontMetrics
-                    val naturalLineH = (fm.descent - fm.ascent).coerceAtLeast(1f)
-                    val lineHForHalf = if (sl.lineCount == 1) sl.height.toFloat() else naturalLineH
-                    val halfLeading = kotlin.math.floor(((lineHeightPx - lineHForHalf) * 0.5f).toDouble()).toFloat()
-                    if (sl.lineCount == 1 && contentH > lineHeightPx) {
-                        kotlin.math.floor((insetTopPx + (contentH - sl.height) * 0.5f).toDouble()).toFloat()
-                    } else {
-                        insetTopPx + halfLeading
+                // RTL / justified text uses StaticLayout for full UAX #9 BiDi reordering, Arabic
+                // shaping, and inter-word justification, while placing each line at its exact
+                // Chromium baseline (`lineStep`) and subpixel horizontal alignment inside contentWF.
+                val fm = paint.fontMetrics
+                val ascentPx = kotlin.math.round(-fm.ascent)
+                val textH = (ascentPx + kotlin.math.round(fm.descent)).coerceAtLeast(1f)
+                val lineStep = if (lineHeightPx > 0f) lineHeightPx else textH
+                val contentWF = (w - insetLeftPx - insetRightPx).coerceAtLeast(0f)
+                val isRight = (textDirection == 0 && textAlign == 2) || (textDirection == 1 && textAlign == 0)
+                val isCenter = textAlign == 1
+                for (i in 0 until sl.lineCount) {
+                    val lineBoxTop = if (sl.lineCount == 1 && contentH > lineStep) insetTopPx else insetTopPx + i * lineStep
+                    val lineBoxH = if (sl.lineCount == 1 && contentH > lineStep) contentH else lineStep
+                    val targetBaseline = chromiumBaseline(lineBoxTop, lineBoxH, ascentPx, textH)
+                    val lineDy = targetBaseline - sl.getLineBaseline(i).toFloat()
+                    val lineDx = when {
+                        textAlign == 3 -> 0f
+                        isCenter -> contentWF * 0.5f - (sl.getLineLeft(i) + sl.getLineRight(i)) * 0.5f
+                        isRight -> contentWF - sl.getLineRight(i)
+                        else -> -sl.getLineLeft(i)
                     }
-                } else if (sl.lineCount == 1) {
-                    kotlin.math.floor((insetTopPx + (contentH - sl.height) * 0.5f).toDouble()).toFloat()
-                } else {
-                    insetTopPx
+                    val lineSave = canvas.save()
+                    canvas.translate(insetLeftPx + lineDx, lineDy)
+                    if (sl.lineCount > 1) {
+                        val clipTop = if (i == 0) -10000f else sl.getLineTop(i).toFloat()
+                        val clipBottom = if (i == sl.lineCount - 1) 10000f else sl.getLineBottom(i).toFloat()
+                        canvas.clipRect(-10000f, clipTop, 10000f, clipBottom)
+                    }
+                    sl.draw(canvas)
+                    canvas.restoreToCount(lineSave)
                 }
-                canvas.translate(insetLeftPx + dx, dy)
-                sl.draw(canvas)
             }
             canvas.restoreToCount(save)
         }

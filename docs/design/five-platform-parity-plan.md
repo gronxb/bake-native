@@ -481,6 +481,16 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 57 — 2026-12-14 — Android `BakeTextMeasure` 디바이스 스케일 `1/64` subpixel advance 전환 & `BakeText` RTL 멀티라인 Chromium 기준선/정렬 보정
+
+- **Android 호스트 수정 (`native/android`)**:
+  - `BakeViews.kt` (`BakeTextMeasure.measureExactDesiredDp`, `measureMixedDesiredDp`): 단일·다중 런 폭 측정에서 `Layout.getDesiredWidth`(정수 dp `Math.ceil` 올림)를 제거하고 `fontSizeDp * density` 디바이스 픽셀에서 `paint.getRunAdvance(...)`를 `1/64` 디바이스 px(`LayoutUnit` zoom-for-DSF 동등)로 올림하도록 전환. `app-inline` `p.ifc.metrics`의 누적 `+1.46 dp` 드리프트(`span.dot.top` `164 → 162.54`), `shadcn-dialog` `span.truncate` `+1 dp`, `app-rtl-root` 우측 정렬 박스 `+0.46..+0.84 dp` 드리프트의 공통 근본 원인 해소.
+  - `BakeViews.kt` (`BakeText.ensureLayout`, `BakeText.onDraw`): RTL(`direction == 1`) 및 양쪽 정렬(`textAlign == 3`) `StaticLayout` 경로를 줄별 `chromiumBaseline(lineBoxTop, lineBoxH, ascentPx, textH)` 및 `contentWF` 대비 정확한 subpixel 수평 정렬(`isRight`/`isCenter`/`isLeft`)로 그려 다중 줄 RTL 문단(`app-rtl` `p.para:nth-child(6)` `5,081 px`)의 줄 간격 누적 오차와 RTL overflow `dx` 누락을 해소.
+  - `FontMetricsTest.kt`: Robolectric `@GraphicsMode(NATIVE)` 단위 테스트 2건 추가(`subpixelRunAdvanceAvoidsIntegerCeilDriftAcrossInlineRuns` — 실측 `BakeParitySans-Regular.ttf` @ xhdpi에서 `span.dot.top` `x = 162.54 ± 0.15 dp` 검증, `rtlMultilineParagraphStepsAtExactChromiumLineHeight` — 3줄 RTL 문단 `44 px` 스텝·우측 정렬 검증).
+- **검증**:
+  - `pnpm check --only android-host,kotlin-api,rules,names`: **150/150 Robolectric 테스트 + `natives.test.ts` 6/6 + `kotlin-api` + `rules` + `names` 전부 통과**.
+- **다음 A1.6 (Wave 58)**: Wave 57 `main` PR 머지 후 Galaxy A18 실기기에서 `app-inline`, `app-rtl`, `app-rtl-root`, `shadcn-dialog`, `app-controls`, `app-starter+mutated` 재검증 위임 + Windows GPUI Wave 56 검증 결과 수렴 + iOS `app-controls` / `showcase-scrolled` 잔여 셀 분석.
+
 ### Iteration 56 — 2026-12-14 — `backdrop-filter: blur(...)` 5/5 플랫폼 완성(Windows GPUI 개방) · 생성 `::before`/`::after` 프레임 0 가짜 transition 수정(`react-shadcn-overlays` tablet 2/2 PASS) · Android 실기기 Wave 54+55 검증 완료
 
 - **Android 실기기 Wave 54+55 검증 (`2540be98b`, 9/9 실행, 오류 0 · 플리커 0 px · 폰트 폴백 0)**:

@@ -188,4 +188,71 @@ class FontMetricsTest {
         assertEquals(165.23f, inkCenter(0), 0.4f)
         assertEquals(168.99f, inkCenter(70), 0.4f)
     }
+
+    @Test
+    @Config(qualifiers = "xhdpi")
+    fun subpixelRunAdvanceAvoidsIntegerCeilDriftAcrossInlineRuns() {
+        val host = host()
+        fun widthOf(s: String, size: Float): Float =
+            java.lang.Float.intBitsToFloat((host.measureText(s, size, 400, 0, -1f) ushr 32).toInt())
+
+        // Space at 16px Bake Parity Sans is ~4.44dp, not integer-ceiled 5.0dp.
+        val spaceW = widthOf(" ", 16f)
+        org.junit.Assert.assertTrue("expected fractional space width < 4.9dp, got $spaceW", spaceW > 3.5f && spaceW < 4.9f)
+
+        // Exact `app-inline` `p.ifc.metrics` run sequence before `<span class="dot top">`
+        // (JSX strips the newline indentation between `,` and `<span class="dot mid">`):
+        // `24 + "H"(16) + "2"(12) + "O, x"(16) + "2"(12) + ","(16) + dot.mid(12) + " text-top, "(16)`
+        // Chromium places `span.dot.top` at x = 162.54; integer-ceiled Layout.getDesiredWidth drifted to 164+.
+        val xDotTop = 24f +
+            widthOf("H", 16f) +
+            widthOf("2", 12f) +
+            widthOf("O, x", 16f) +
+            widthOf("2", 12f) +
+            widthOf(",", 16f) +
+            12f +
+            widthOf(" text-top, ", 16f)
+        assertEquals("dot.top x should match Chromium 162.54 without integer-ceil drift", 162.54f, xDotTop, 0.15f)
+    }
+
+    @Test
+    @Config(qualifiers = "xhdpi")
+    fun rtlMultilineParagraphStepsAtExactChromiumLineHeight() {
+        val view = BakeText(RuntimeEnvironment.getApplication())
+        // 2x xhdpi: 120dp x 90dp = 240px x 180px, lineHeight = 22dp (44px)
+        view.layout(0, 0, 240, 180)
+        view.applyText(
+            "Alpha beta\nGamma delta\nEpsilon zeta",
+            Color.BLACK,
+            32f, // 16dp * 2x
+            400,
+            0,
+            0, // ALIGN_NORMAL -> right-aligned in RTL
+            lineHeightPx = 44f,
+            direction = 1,
+        )
+        val bitmap = Bitmap.createBitmap(240, 180, Bitmap.Config.ARGB_8888)
+        view.draw(Canvas(bitmap))
+        fun lineCentroidY(bandTop: Int): Float {
+            var ink = 0L
+            var moment = 0L
+            for (y in bandTop until bandTop + 44) for (x in 0 until bitmap.width) {
+                val a = Color.alpha(bitmap.getPixel(x, y))
+                ink += a
+                moment += a * y
+            }
+            org.junit.Assert.assertTrue("expected ink in band $bandTop..${bandTop + 44}", ink > 0L)
+            return moment.toFloat() / ink
+        }
+        val c0 = lineCentroidY(0)
+        val c1 = lineCentroidY(44)
+        val c2 = lineCentroidY(88)
+        assertEquals("line 1 - line 0 step should equal 44px", 44f, c1 - c0, 1.5f)
+        assertEquals("line 2 - line 1 step should equal 44px", 44f, c2 - c1, 1.5f)
+        // Rightmost ink column on line 0 should sit near the right edge (240px), confirming RTL alignment.
+        val rightCol = (0 until bitmap.width).last { x ->
+            (0 until 44).any { y -> Color.alpha(bitmap.getPixel(x, y)) >= 128 }
+        }
+        org.junit.Assert.assertTrue("RTL line 0 should align flush right near 240px, got $rightCol", rightCol >= 232)
+    }
 }
