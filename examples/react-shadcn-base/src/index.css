@@ -3,9 +3,10 @@
 @import "shadcn/tailwind.css";
 @source not inline("table table-cell table-row table-caption transform border-dashed");
 
+/* Utility sources shared by the board on all targets. The web kit loads its own stylesheet. */
 @source "./App.tsx";
 @source "./board";
-@source "./components/ui/{card,badge,button,separator,alert,button-group,message,marker}.tsx";
+@source "./components/ui/{card,badge,button,separator,button-group,message,marker}.tsx";
 
 @custom-variant dark (&:is(.dark *));
 
