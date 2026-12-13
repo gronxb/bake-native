@@ -681,6 +681,47 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testHidingPinnedTabBarRestoresBottomCssSafeInset() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let vc = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    defer { root.destroy() }
+    root.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    vc.view.frame = window.bounds
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    vc.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 34, right: 0)
+    vc.view.setNeedsLayout()
+    vc.view.layoutIfNeeded()
+
+    let js = """
+      var bar = __bn.create(67);
+      __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }] }));
+      __bn.insert(__bn.root(), bar, null);
+      __bn.commit();
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    root.layoutIfNeeded()
+    let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
+    let expectedBottom = root.safeAreaInsets.bottom
+    XCTAssertGreaterThanOrEqual(expectedBottom, 34.0)
+    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+
+    // Hiding the pinned tab bar expands the viewport to the bottom edge, so CSS must clear the home indicator again.
+    bar.isHidden = true
+    root.simulateCommitForTesting()
+    root.layoutIfNeeded()
+    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, expectedBottom, accuracy: 0.5)
+
+    // Showing the tab bar again hands bottom clearance back to the native tab bar.
+    bar.isHidden = false
+    root.simulateCommitForTesting()
+    root.layoutIfNeeded()
+    XCTAssertEqual(root.lastReportedCssSafeInsetsForTesting.bottom, 0, accuracy: 0.5)
+  }
+
+  @MainActor
   func testControlsHeaderTabBarModalAndVideo() {
     let js = """
       var root = __bn.root();

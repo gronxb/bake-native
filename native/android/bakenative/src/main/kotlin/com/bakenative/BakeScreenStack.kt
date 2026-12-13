@@ -21,6 +21,7 @@ internal class BakePageFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        (page as? ViewGroup)?.isTransitionGroup = returnTransition is PageFade
         onPageChanged?.invoke(page)
         entered?.invoke()
         entered = null

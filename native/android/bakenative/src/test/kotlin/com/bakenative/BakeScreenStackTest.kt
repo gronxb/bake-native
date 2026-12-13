@@ -76,7 +76,7 @@ class BakeScreenStackTest {
         val args = listOf("detail", "default", mapOf("context" to mapOf("postpone" to held)))
         assertEquals(true, stack.call("push", args))
         assertEquals(false, stack.call("push", args))
-        views["detail"] = View(activity).also { container.addView(it) }
+        views["detail"] = FrameLayout(activity).also { container.addView(it) }
         main.idleFor(150, TimeUnit.MILLISECONDS)
     }
 
@@ -107,8 +107,9 @@ class BakeScreenStackTest {
         main.idleFor(1, TimeUnit.SECONDS)
         val detail = requireNotNull(manager.findFragmentByTag("detail"))
         assertTrue(first.isTransitionGroup)
+        val view = requireNotNull(detail.view) as FrameLayout
+        assertTrue(view.isTransitionGroup)
         val enter = detail.enterTransition as Fade
-        val view = requireNotNull(detail.view)
         view.layout(0, 0, 400, 800)
         val incoming = enter.onAppear(container, view, null, null)!!
         incoming.start()
@@ -121,6 +122,48 @@ class BakeScreenStackTest {
         assertTrue(view.translationX > 0f)
         outgoing.end()
         assertEquals(0f, view.translationX, 0f)
+    }
+
+    @Test
+    fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
+        push(held = false)
+        main.idleFor(1, TimeUnit.SECONDS)
+        val detail = views["detail"] as FrameLayout
+        assertTrue(detail.isTransitionGroup)
+
+        // Pushing a non-PageFade screen clears transitionGroup so shared elements can resolve.
+        val zoom = FrameLayout(activity).also { container.addView(it) }
+        views["photo"] = zoom
+        assertEquals(true, stack.call("push", listOf("photo", "zoom", emptyMap<String, Any>())))
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertFalse(detail.isTransitionGroup)
+        assertFalse(zoom.isTransitionGroup)
+
+        // Popping back to detail restores transitionGroup for detail's own PageFade return.
+        stack.call("pop", emptyList())
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertTrue(detail.isTransitionGroup)
+
+        // Reverse order: pushing default on top of a zoom screen sets transitionGroup,
+        // and popping restores false when returning to the zoom screen.
+        stack.call("pop", emptyList())
+        main.idleFor(1, TimeUnit.SECONDS)
+        val zoomBase = FrameLayout(activity).also { container.addView(it) }
+        views["zoom-base"] = zoomBase
+        assertEquals(true, stack.call("push", listOf("zoom-base", "zoom", emptyMap<String, Any>())))
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertFalse(zoomBase.isTransitionGroup)
+
+        val leaf = FrameLayout(activity).also { container.addView(it) }
+        views["leaf"] = leaf
+        assertEquals(true, stack.call("push", listOf("leaf", "default", emptyMap<String, Any>())))
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertTrue(zoomBase.isTransitionGroup)
+        assertTrue(leaf.isTransitionGroup)
+
+        stack.call("pop", emptyList())
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertFalse(zoomBase.isTransitionGroup)
     }
 
     @Test

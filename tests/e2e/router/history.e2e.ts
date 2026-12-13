@@ -13,7 +13,9 @@ for (const id of ['router', 'router-react'] as const) {
       const tabs = screen.getByRole(platform === 'android' ? 'group' : 'tab', { name: 'Notes', exact: true });
       const open = screen.getByRole('button', 'Go About');
       await expect(tabs).toBeVisible();
+      await expect(open).toBeVisible();
       const before = await open.boundingBox();
+      expect(before).not.toBeNull();
       await open.tap();
       const back = screen.getByRole('button', 'Back to places');
       await expect(back).toBeVisible();
@@ -22,7 +24,7 @@ for (const id of ['router', 'router-react'] as const) {
       await expect(back).toBeHidden();
       await expect(tabs).toBeVisible();
       await expect(open).toBeVisible();
-      expect(await open.boundingBox()).toEqual(before);
+      await expect.poll(() => open.boundingBox()).toEqual(before);
     },
   );
 

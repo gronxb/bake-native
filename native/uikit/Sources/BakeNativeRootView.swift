@@ -388,7 +388,8 @@ public final class BakeNativeRootView: UIView {
   /// insets (`effectiveLayoutSafeInsets()`) are 0; a pinned tab bar covers the bottom itself.
   private func cssSafeInsets() -> UIEdgeInsets {
     if ignoresSafeArea { return safeAreaInsets }
-    return UIEdgeInsets(top: 0, left: 0, bottom: pinnedTabBar != nil ? 0 : safeAreaInsets.bottom, right: 0)
+    let hasVisibleTabBar = pinnedTabBar?.isHidden == false
+    return UIEdgeInsets(top: 0, left: 0, bottom: hasVisibleTabBar ? 0 : safeAreaInsets.bottom, right: 0)
   }
 
   private func effectiveSafeFrame(insets: UIEdgeInsets? = nil) -> CGRect {
