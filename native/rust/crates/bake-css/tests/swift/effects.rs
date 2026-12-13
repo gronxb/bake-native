@@ -66,6 +66,18 @@ fn effects_lint() {
     assert_eq!(ids(".a { backdrop-filter: blur(4px) }"), ["css-backdrop-filter"]);
     assert_eq!(ids(".a { -webkit-backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
     assert!(ids(".a { backdrop-filter: none }").is_empty());
+    // Target-scoped iOS backdrop blur: accepts blur(...) and @supports var(--tw) probes, rejects other functions.
+    let ios_ids = |css: &str| lint_with(css, Some("ios"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>();
+    assert!(ios_ids(".a { backdrop-filter: blur(4px) }").is_empty());
+    assert!(ios_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
+    assert_eq!(ios_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
+    assert_eq!(
+        lint_with(".a { backdrop-filter: blur(4px) }", Some("windows"), &Vars::new())
+            .iter()
+            .map(|d| d.id.to_owned())
+            .collect::<Vec<_>>(),
+        ["css-backdrop-filter"]
+    );
     assert_eq!(ids(".a { box-shadow: 0 0 10% red }"), ["css-value"]);
 }
 

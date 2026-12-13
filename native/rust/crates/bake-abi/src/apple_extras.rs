@@ -19,8 +19,8 @@ use bake_core::paint_effects::{
     raster_box_effects_premul_rgba,
 };
 use bake_core::tags::{
-    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_SCROLL, VIEW_KIND_SVG, VIEW_KIND_TEXT,
-    VIEW_KIND_VIEW,
+    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_SCROLL, VIEW_KIND_SVG,
+    VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
 use bake_css::{CssFilterOp, CssShadow, Rgba};
 
@@ -77,6 +77,9 @@ pub type BakeAppleTextExtrasCb = unsafe extern "C" fn(
     text_shadow_len: usize,
 );
 
+pub type BakeAppleBackdropBlurCb =
+    unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, radius_pt: f32);
+
 #[derive(Clone, Copy, Default)]
 struct StyledTextHooks {
     measure: Option<BakeAppleStyledMeasureFn>,
@@ -101,6 +104,7 @@ struct CachedTextExtras {
 struct DocExtrasCache {
     effects: HashMap<usize, CachedEffectsKey>,
     text_extras: HashMap<usize, CachedTextExtras>,
+    backdrop_blurs: HashMap<usize, u32>,
 }
 
 fn styled_hooks() -> &'static RwLock<StyledTextHooks> {
@@ -293,7 +297,10 @@ unsafe fn sync_box_effects(
     let vk = n.effective_view_kind();
     let view_key = n.view as usize;
 
-    let eligible_view = matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL);
+    let eligible_view = matches!(
+        vk,
+        VIEW_KIND_VIEW | VIEW_KIND_TEXT | VIEW_KIND_SCROLL | VIEW_KIND_INPUT
+    );
     let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
     let css = n.css_computed.as_deref();
 
@@ -591,6 +598,74 @@ pub unsafe extern "C" fn bake_apple_doc_sync_css_extras(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_apple_doc_sync_backdrop_blur(
+    doc: *const Doc,
+    ctx: *mut c_void,
+    on_backdrop_blur: Option<BakeAppleBackdropBlurCb>,
+) {
+    let Some(doc_ref) = doc.as_ref() else { return };
+    if doc_ref.root.is_null() {
+        return;
+    }
+    let Some(cb) = on_backdrop_blur else { return };
+    let doc_key = doc as usize;
+    let Ok(mut map) = doc_caches().lock() else { return };
+    let cache = map.entry(doc_key).or_default();
+
+    unsafe fn walk_blur(
+        cache: &mut DocExtrasCache,
+        visited: &mut std::collections::HashSet<usize>,
+        ctx: *mut c_void,
+        node: *const Node,
+        cb: BakeAppleBackdropBlurCb,
+    ) {
+        if node.is_null() {
+            return;
+        }
+        let n = &*node;
+        if n.removed || n.computed.display == DISPLAY_NONE {
+            return;
+        }
+        if !n.view.is_null() {
+            let vk = n.effective_view_kind();
+            let view_key = n.view as usize;
+            visited.insert(view_key);
+            let eligible = matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_SCROLL);
+            let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
+            let radius = if eligible && !hidden && n.computed.backdrop_blur > 0.0 {
+                n.computed.backdrop_blur
+            } else {
+                0.0
+            };
+            if radius > 0.0 {
+                let bits = radius.to_bits();
+                if cache.backdrop_blurs.get(&view_key).copied() != Some(bits) {
+                    cache.backdrop_blurs.insert(view_key, bits);
+                    cb(ctx, n.view, radius);
+                }
+            } else if cache.backdrop_blurs.remove(&view_key).is_some() {
+                cb(ctx, n.view, 0.0);
+            }
+        }
+        for &child in &n.children {
+            walk_blur(cache, visited, ctx, child, cb);
+        }
+    }
+
+    let mut visited = std::collections::HashSet::new();
+    walk_blur(cache, &mut visited, ctx, doc_ref.root, cb);
+    let stale: Vec<usize> = cache
+        .backdrop_blurs
+        .keys()
+        .copied()
+        .filter(|k| !visited.contains(k))
+        .collect();
+    for k in stale {
+        cache.backdrop_blurs.remove(&k);
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_apple_doc_release_extras(doc: *const Doc) {
     if doc.is_null() {
         return;
@@ -773,6 +848,85 @@ mod tests {
             );
             assert_eq!(seen.effects_calls, 1);
             assert_eq!(seen.text_calls, 1);
+
+            bake_apple_doc_release_extras(doc_ptr);
+            drop(doc);
+            drop(Box::from_raw(root_sentinel as *mut u8));
+        }
+    }
+
+    #[test]
+    fn sync_backdrop_blur_and_input_effects_emit_and_cache() {
+        unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+            Box::into_raw(Box::new(1u8)) as *mut c_void
+        }
+        unsafe extern "C" fn release_view(_ctx: *mut c_void, view: *mut c_void) {
+            if !view.is_null() {
+                drop(Box::from_raw(view as *mut u8));
+            }
+        }
+        #[derive(Default)]
+        struct Seen {
+            blurs: Vec<f32>,
+            input_fx_calls: usize,
+        }
+        unsafe extern "C" fn on_blur(ctx: *mut c_void, _view: *mut c_void, r: f32) {
+            let seen = &mut *(ctx as *mut Seen);
+            seen.blurs.push(r);
+        }
+        unsafe extern "C" fn on_fx(
+            ctx: *mut c_void,
+            _view: *mut c_void,
+            _pl: f32,
+            _pt: f32,
+            _pr: f32,
+            _pb: f32,
+            _w: u32,
+            _h: u32,
+            _rgba: *const u8,
+            _rgba_len: usize,
+            _suppress: u8,
+        ) {
+            let seen = &mut *(ctx as *mut Seen);
+            seen.input_fx_calls += 1;
+        }
+
+        let mut host = HostCallbacks::default();
+        host.create_view = Some(create_view);
+        host.release_view = Some(release_view);
+        let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
+        let mut doc = Doc::new(host, root_sentinel);
+        unsafe {
+            doc.load_stylesheet(
+                ".scrim { width: 200px; height: 200px; backdrop-filter: blur(4px); } \
+                 .scrim.clear { backdrop-filter: none; } \
+                 input.ringed { width: 120px; height: 32px; box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.25); }",
+            );
+            let scrim = doc.create_node(Tag::Div);
+            doc.set_class_list(scrim, "scrim");
+            doc.insert_node(doc.root, scrim, std::ptr::null_mut());
+            let inp = doc.create_node(Tag::Input);
+            doc.set_class_list(inp, "ringed");
+            doc.insert_node(doc.root, inp, std::ptr::null_mut());
+            doc.commit(390.0, 844.0);
+
+            let mut seen = Seen::default();
+            let doc_ptr: *const Doc = &*doc;
+            let ctx = (&mut seen as *mut Seen) as *mut c_void;
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, Some(on_fx), None, None);
+            bake_apple_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+            assert_eq!(seen.input_fx_calls, 1);
+            assert_eq!(seen.blurs, vec![4.0]);
+
+            // Unchanged commit hits cache.
+            bake_apple_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+            assert_eq!(seen.blurs, vec![4.0]);
+
+            // Clearing backdrop-filter emits 0.0 once.
+            doc.set_class_list(scrim, "scrim clear");
+            doc.commit(390.0, 844.0);
+            bake_apple_doc_sync_backdrop_blur(doc_ptr, ctx, Some(on_blur));
+            assert_eq!(seen.blurs, vec![4.0, 0.0]);
 
             bake_apple_doc_release_extras(doc_ptr);
             drop(doc);

@@ -519,6 +519,7 @@ public final class BakeNativeRootView: UIView {
       var stats = bake_commit_stats()
       bake_doc_commit_current(doc, &stats)
       host.syncCssExtras(doc: doc)
+      host.refreshBackdropBlurs(in: self)
     }
     return CGPoint(x: cx, y: cy)
   }
@@ -1057,6 +1058,7 @@ public final class BakeNativeRootView: UIView {
     syncOverlayBackdrop()
     syncSystemBarsToPageBackground()
     syncHeaderChromeIfNeeded()
+    host.refreshBackdropBlurs(in: self)
     updateMotionLink()
   }
 
@@ -1479,7 +1481,13 @@ public final class BakeNativeRootView: UIView {
     var jsiEnv = host.makeJsiEnv()
 
     let t0 = CFAbsoluteTimeGetCurrent()
-    let rt = bake_jsi_runtime_new(doc, &jsiEnv, Float(viewportSize.width), Float(viewportSize.height), scale)
+    let rt = bake_jsi_runtime_new(
+      doc,
+      &jsiEnv,
+      Float(viewportSize.width),
+      Float(jsViewportHeight(for: viewportSize.height)),
+      scale
+    )
     let t1 = CFAbsoluteTimeGetCurrent()
     runtime = rt
 
@@ -1930,7 +1938,7 @@ public final class BakeNativeRootView: UIView {
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
     if let rt = runtime {
-      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(nextViewport.height), scale)
+      bake_jsi_update_viewport(rt, Float(nextViewport.width), Float(jsViewportHeight(for: nextViewport.height)), scale)
     }
     var stats = bake_commit_stats()
     bake_doc_commit(doc, Float(nextViewport.width), Float(nextViewport.height), &stats)
@@ -2012,6 +2020,12 @@ public final class BakeNativeRootView: UIView {
         pageContentView.frame = targetFrame
       }
     }
+  }
+
+  private func jsViewportHeight(for rawHeight: CGFloat) -> CGFloat {
+    guard usesPageScrollView else { return rawHeight }
+    let baseBottom = max(0, pageScrollView.adjustedContentInset.bottom - keyboardBottomInset)
+    return max(1, rawHeight - pageScrollView.adjustedContentInset.top - baseBottom)
   }
 
   private func syncPageScrollBottomInset() {
@@ -2633,6 +2647,10 @@ public final class BakeNativeRootView: UIView {
 
       applyFixedHoistedFrame(match.view, container.bounds)
       container.sendSubviewToBack(match.view)
+      if let blurLayer = bakeBackdropBlurLayer(of: match.view, create: false) {
+        blurLayer.removeFromSuperlayer()
+        container.layer.insertSublayer(blurLayer, below: match.view.layer)
+      }
 
       for entry in hoistedFixedForegroundViews {
         guard let v = entry.view, v.superview === container else { continue }

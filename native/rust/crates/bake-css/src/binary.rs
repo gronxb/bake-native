@@ -698,6 +698,21 @@ impl ComputedStyle {
         put!(129, c1.tab_size, |w, v| w.u8(*v));
         put!(130, c1.clip_path_empty, |w, v| w.u8(u8::from(*v)));
         put!(131, c1.text_wrap, |w, v| w.string(v.as_str()));
+        put!(132, fx.backdrop_filter, |w, v| {
+            w.u32(v.len() as u32);
+            for f in v {
+                match f {
+                    CssFilterOp::Blur(x) => (w.u8(0), w.f64(*x)).1,
+                    CssFilterOp::Brightness(x) => (w.u8(1), w.f64(*x)).1,
+                    CssFilterOp::Contrast(x) => (w.u8(2), w.f64(*x)).1,
+                    CssFilterOp::Grayscale(x) => (w.u8(3), w.f64(*x)).1,
+                    CssFilterOp::Opacity(x) => (w.u8(4), w.f64(*x)).1,
+                    CssFilterOp::Saturate(x) => (w.u8(5), w.f64(*x)).1,
+                    CssFilterOp::DropShadow(s) => (w.u8(6), w.shadow(s)).1,
+                    CssFilterOp::Unsupported => w.u8(7),
+                }
+            }
+        });
         w.u8(0xFF);
     }
 
@@ -858,6 +873,24 @@ impl ComputedStyle {
                 129 => crate::rare_set!(s.c1, tab_size, r.u8()?),
                 130 => crate::rare_set!(s.c1, clip_path_empty, r.u8()? != 0),
                 131 => crate::rare_set!(s.c1, text_wrap, r.raw(CssTextWrap::from_keyword)?),
+                132 => {
+                    let n = r.u32()? as usize;
+                    let mut v = Vec::with_capacity(n.min(16));
+                    for _ in 0..n {
+                        v.push(match r.u8()? {
+                            0 => CssFilterOp::Blur(r.f64()?),
+                            1 => CssFilterOp::Brightness(r.f64()?),
+                            2 => CssFilterOp::Contrast(r.f64()?),
+                            3 => CssFilterOp::Grayscale(r.f64()?),
+                            4 => CssFilterOp::Opacity(r.f64()?),
+                            5 => CssFilterOp::Saturate(r.f64()?),
+                            6 => CssFilterOp::DropShadow(r.shadow()?),
+                            7 => CssFilterOp::Unsupported,
+                            _ => return Err(StyleBinaryError::BadValue(132)),
+                        });
+                    }
+                    crate::rare_set!(s.fx, backdrop_filter, v);
+                }
                 97 => {
                     s.c1.write().content = r.optional(|r| {
                         let n = r.u32()? as usize;

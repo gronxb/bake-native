@@ -341,6 +341,8 @@ private final class BakeViewAuxState {
   var effectsHostLayer: CALayer?
   var effectsImageLayer: CALayer?
   var effectsHostRect: CGRect = .zero
+  var backdropBlurRadius: CGFloat = 0
+  var backdropBlurLayer: CALayer?
 }
 
 @MainActor
@@ -1109,6 +1111,68 @@ func bakeDetachOuterRing(of view: UIView) {
     shape.removeFromSuperlayer()
   }
   state.effectsHostLayer?.removeFromSuperlayer()
+  state.backdropBlurLayer?.removeFromSuperlayer()
+}
+
+@MainActor
+func bakeSetBackdropBlurRadius(_ radiusPt: CGFloat, on view: UIView) {
+  let clamped = radiusPt.isFinite && radiusPt > 0 ? radiusPt : 0
+  if clamped <= 0 {
+    if let state = bakeAuxState(for: view, create: false) {
+      state.backdropBlurRadius = 0
+      state.backdropBlurLayer?.removeFromSuperlayer()
+      state.backdropBlurLayer = nil
+    }
+    return
+  }
+  if let state = bakeAuxState(for: view, create: true) {
+    state.backdropBlurRadius = clamped
+  }
+}
+
+@MainActor
+func bakeBackdropBlurRadius(of view: UIView) -> CGFloat {
+  bakeAuxState(for: view, create: false)?.backdropBlurRadius ?? 0
+}
+
+@MainActor
+func bakeBackdropBlurLayer(of view: UIView, create: Bool) -> CALayer? {
+  guard let state = bakeAuxState(for: view, create: create) else { return nil }
+  if let existing = state.backdropBlurLayer {
+    return existing
+  }
+  guard create else { return nil }
+  let layer = CALayer()
+  layer.actions = [
+    "bounds": NSNull(),
+    "position": NSNull(),
+    "frame": NSNull(),
+    "contents": NSNull(),
+    "hidden": NSNull(),
+    "opacity": NSNull(),
+    "cornerRadius": NSNull(),
+    "transform": NSNull(),
+    "zPosition": NSNull(),
+  ]
+  state.backdropBlurLayer = layer
+  return layer
+}
+
+@MainActor
+func bakeClearBackdropBlurLayer(of view: UIView) {
+  guard let state = bakeAuxState(for: view, create: false) else { return }
+  state.backdropBlurLayer?.removeFromSuperlayer()
+  state.backdropBlurLayer = nil
+}
+
+@MainActor
+func bakeAuxSuperlayerDecorations(of view: UIView) -> [CALayer] {
+  guard let state = bakeAuxState(for: view, create: false) else { return [] }
+  var out: [CALayer] = []
+  if let l = state.effectsHostLayer { out.append(l) }
+  if let l = state.outerRingLayer, l.superlayer !== view.layer { out.append(l) }
+  if let l = state.backdropBlurLayer { out.append(l) }
+  return out
 }
 
 /// Syncs a superlayer-hosted effects bitmap behind a clipping (`clipsToBounds == true`) view so
@@ -4268,11 +4332,50 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   override func layoutSubviews() {
     super.layoutSubviews()
     layer.cornerRadius = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    bakeLayoutEffectsHostLayer(of: self)
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if superview == nil {
+      bakeDetachOuterRing(of: self)
+    } else {
+      bakeLayoutEffectsHostLayer(of: self)
+    }
   }
 
   func applyFrame(_ rect: CGRect) {
     bakeApplyFrame(self, rect)
     layer.cornerRadius = bakeClampedRadius(lastCornerRadius, bounds: bounds)
+    bakeLayoutEffectsHostLayer(of: self)
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat,
+    padTop: CGFloat,
+    padRight _: CGFloat,
+    padBottom _: CGFloat,
+    widthPx: Int,
+    heightPx: Int,
+    rgba: UnsafePointer<UInt8>,
+    rgbaLen: Int,
+    scale: CGFloat,
+    suppressChildren _: Bool
+  ) {
+    _ = bakeApplySuperlayerEffectsBitmap(
+      to: self,
+      padLeft: padLeft,
+      padTop: padTop,
+      widthPx: widthPx,
+      heightPx: heightPx,
+      rgba: rgba,
+      rgbaLen: rgbaLen,
+      scale: scale
+    )
+  }
+
+  func clearEffectsBitmap() {
+    _ = bakeClearSuperlayerEffectsBitmap(of: self)
   }
 
   func applyVisual(_ visual: bake_applied_visual) {

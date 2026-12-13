@@ -1427,6 +1427,7 @@ impl StyleResolver {
             P::OutlineColor => crate::rare_set!(s.fx, outline_color, src.fx.outline_color),
             P::OutlineOffset => crate::rare_set!(s.fx, outline_offset, src.fx.outline_offset),
             P::Filter => crate::rare_set!(s.fx, filter, src.fx.filter.clone()),
+            P::BackdropFilter => crate::rare_set!(s.fx, backdrop_filter, src.fx.backdrop_filter.clone()),
             P::ObjectFit => crate::rare_set!(s.bg, object_fit, src.bg.object_fit),
             P::ObjectPosition => crate::rare_set!(s.bg, object_position, src.bg.object_position.clone()),
             P::BackgroundSize => crate::rare_set!(s.bg, background_size, src.bg.background_size.clone()),
@@ -1805,7 +1806,7 @@ impl StyleResolver {
                 s.text_decoration_line_through = *line_through;
                 s.text_decoration_overline = *overline;
             }
-            Spec::Raw(r) if matches!(p, P::BoxShadow | P::TextShadow | P::Filter) => {
+            Spec::Raw(r) if matches!(p, P::BoxShadow | P::TextShadow | P::Filter | P::BackdropFilter) => {
                 let current = s.color;
                 let scheme = s.color_scheme;
                 let len = |t: &str| lengths::lin(t).filter(|l| !l.has_pct).map(|l| c.length_lin(&l).resolve(Some(0.0)).unwrap_or(0.0));
@@ -1813,6 +1814,8 @@ impl StyleResolver {
                 match (p, r) {
                     (P::Filter, Some(r)) => crate::rare_set!(s.fx, filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
                     (P::Filter, None) => crate::rare_set!(s.fx, filter, Vec::new()),
+                    (P::BackdropFilter, Some(r)) => crate::rare_set!(s.fx, backdrop_filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
+                    (P::BackdropFilter, None) => crate::rare_set!(s.fx, backdrop_filter, Vec::new()),
                     (_, Some(r)) => {
                         let v = crate::effects::shadows(r, p == P::BoxShadow, &len, &col, current).unwrap_or_default();
                         if p == P::BoxShadow { crate::rare_set!(s.fx, box_shadow, v) } else { crate::rare_set!(s.fx, text_shadow, v) }

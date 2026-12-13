@@ -724,7 +724,9 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
   }
   // The native background under a node's glyphs, where it differs from Chromium's by a level or
   // three (a translucent background blended with other rounding; within the 12/255 pixel rule):
-  // per channel, the median of native - no-glyph capture over the node's pixels away from glyphs.
+  // per channel, the median of native - Chromium over the node's pixels away from glyphs (comparing
+  // against Chromium rather than the no-glyph capture keeps blurred text under `backdrop-filter`
+  // reflexive: Chromium's own low-level blur tail is not subtracted from native).
   // Native coverage is read against it, so faint text (under `opacity`) is not given or denied ink
   // by the background's rounding.
   const bgOff = nodes.map((_, k) => {
@@ -735,8 +737,8 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
         const idx = y * W + x;
         if (ink[idx] || owner[idx] !== k) continue;
         const i = (y * A.width + x) * 4,
-          j = (y * G.width + x) * 4;
-        for (let c = 0; c < 3; c++) d[c].push(A.data[i + c] - G.data[j + c]);
+          j = (y * B.width + x) * 4;
+        for (let c = 0; c < 3; c++) d[c].push(A.data[i + c] - B.data[j + c]);
       }
     if (d[0].length < 16) return null;
     const med = (v) => {

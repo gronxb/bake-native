@@ -405,6 +405,8 @@ pub struct EffectsStyle {
     pub text_shadow: Vec<CssShadow>,
     /// `filter`; empty == none.
     pub filter: Vec<CssFilterOp>,
+    /// `backdrop-filter`; empty == none.
+    pub backdrop_filter: Vec<CssFilterOp>,
     /// `outline-style`; `none` makes the used width 0.
     pub outline_style: CssOutlineStyle,
     /// `outline-width` as specified, px (`medium` = 3).
@@ -422,6 +424,7 @@ impl RareGroup for EffectsStyle {
             box_shadow: Vec::new(),
             text_shadow: Vec::new(),
             filter: Vec::new(),
+            backdrop_filter: Vec::new(),
             outline_style: CssOutlineStyle::None,
             outline_width: 3.0,
             outline_color: None,

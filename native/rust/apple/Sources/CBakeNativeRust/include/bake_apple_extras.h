@@ -80,6 +80,9 @@ void bake_apple_doc_install_styled_text(
     bake_apple_styled_measure_fn measure_fn,
     bake_apple_styled_metrics_fn metrics_fn);
 
+/// Called when a view's CSS `backdrop-filter: blur(<radius>px)` changes (`0` clears it).
+typedef void (*bake_apple_backdrop_blur_cb)(void *ctx, void *view, float radius_pt);
+
 /// Walks `doc` after a commit and emits cached CSS paint effect bitmaps and text extras.
 void bake_apple_doc_sync_css_extras(
     const bake_doc *doc,
@@ -88,6 +91,12 @@ void bake_apple_doc_sync_css_extras(
     bake_apple_effects_cb on_effects,
     bake_apple_clear_effects_cb on_clear_effects,
     bake_apple_text_extras_cb on_text_extras);
+
+/// Walks `doc` after a commit and emits cached CSS `backdrop-filter: blur(...)` radii.
+void bake_apple_doc_sync_backdrop_blur(
+    const bake_doc *doc,
+    void *ctx,
+    bake_apple_backdrop_blur_cb on_backdrop_blur);
 
 /// Releases per-document CSS extras caches when `doc` is destroyed or reset.
 void bake_apple_doc_release_extras(const bake_doc *doc);

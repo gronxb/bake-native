@@ -1211,12 +1211,26 @@ pub fn merge_css_and_inline(
         })
         .fold(0.0f32, f32::max);
 
-    let backdrop_blur = css
-        .declared
-        .get("backdrop-filter")
-        .or_else(|| css.declared.get("-webkit-backdrop-filter"))
-        .map(|raw| parse_blur_from_css_str(raw, font_size, root_font_size))
-        .unwrap_or(0.0);
+    let backdrop_blur = {
+        let from_fx = css
+            .fx
+            .backdrop_filter
+            .iter()
+            .filter_map(|op| match op {
+                CssFilterOp::Blur(sigma) => Some(*sigma as f32),
+                _ => None,
+            })
+            .fold(0.0f32, f32::max);
+        if from_fx > 0.0 {
+            from_fx
+        } else {
+            css.declared
+                .get("backdrop-filter")
+                .or_else(|| css.declared.get("-webkit-backdrop-filter"))
+                .map(|raw| parse_blur_from_css_str(raw, font_size, root_font_size))
+                .unwrap_or(0.0)
+        }
+    };
 
     let object_fit = if css_declared("object-fit") {
         object_fit_to_u8(css.bg.object_fit)

@@ -26,6 +26,8 @@ final class BakeUIKitHost {
 
   weak var rootView: UIView?
   var docPtr: OpaquePointer?
+  let backdropBlurViews = NSHashTable<UIView>.weakObjects()
+  private var isRefreshingBackdropBlurs = false
   var bundleDirectory: URL? {
     didSet {
       // Update any image/video views already created before bundleDirectory was assigned
@@ -784,6 +786,19 @@ final class BakeUIKitHost {
             scale: scale,
             suppressChildren: suppressChildren != 0
           )
+        } else if let ti = v as? BakeTextInput {
+          ti.applyEffectsBitmap(
+            padLeft: CGFloat(padL),
+            padTop: CGFloat(padT),
+            padRight: CGFloat(padR),
+            padBottom: CGFloat(padB),
+            widthPx: Int(width),
+            heightPx: Int(height),
+            rgba: rgba,
+            rgbaLen: rgbaLen,
+            scale: scale,
+            suppressChildren: suppressChildren != 0
+          )
         }
       }
     }
@@ -798,6 +813,8 @@ final class BakeUIKitHost {
           bt.clearEffectsBitmap()
         } else if let bsv = v as? BakeScrollView {
           bsv.clearEffectsBitmap()
+        } else if let ti = v as? BakeTextInput {
+          ti.clearEffectsBitmap()
         }
       }
     }
@@ -817,7 +834,41 @@ final class BakeUIKitHost {
       }
     }
 
+    let onBackdropBlur: bake_apple_backdrop_blur_cb = { ctx, viewPtr, radiusPt in
+      guard let ctx, let viewPtr else { return }
+      MainActor.assumeIsolated {
+        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        let r = CGFloat(radiusPt)
+        bakeSetBackdropBlurRadius(r, on: v)
+        if r > 0 {
+          host.backdropBlurViews.add(v)
+        } else {
+          host.backdropBlurViews.remove(v)
+        }
+      }
+    }
+
     bake_apple_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
+    bake_apple_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
+  }
+
+  /// Re-snapshots and blurs the layers behind any active `backdrop-filter: blur(...)` views.
+  func refreshBackdropBlurs(in rootView: UIView) {
+    guard !isRefreshingBackdropBlurs else { return }
+    let views = backdropBlurViews.allObjects
+    guard !views.isEmpty else { return }
+    isRefreshingBackdropBlurs = true
+    defer { isRefreshingBackdropBlurs = false }
+    for v in views {
+      let r = bakeBackdropBlurRadius(of: v)
+      if r > 0 {
+        bakeRefreshBackdropBlur(for: v, in: rootView, radiusPt: r)
+      } else {
+        bakeClearBackdropBlurLayer(of: v)
+        backdropBlurViews.remove(v)
+      }
+    }
   }
 
   func makeJsiEnv() -> bake_jsi_env_c {

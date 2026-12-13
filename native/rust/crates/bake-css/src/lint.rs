@@ -751,10 +751,38 @@ impl<'a> Linter<'a> {
         }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
+            // Targets with native backdrop blur (iOS) accept `blur(...)` and `@supports`
+            // `var(...)` feature probes; other functions and other targets fail closed.
             let v = text::lower(text::trim(&value));
-            if !matches!(v.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
-                self.report(DiagnosticKind::Property, "css-backdrop-filter", at, format!("`{name}: {value}`"));
+            if matches!(v.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
+                return;
             }
+            let allows_blur = self.target.is_some_and(|t| !support::BACKDROP_BLUR_PENDING_TARGETS.contains(&t));
+            if allows_blur {
+                let any_len = |s: &str| crate::lengths::lin(s).is_some().then_some(0.0);
+                let any_col = |s: &str| crate::colors::parse(s).map(|_| crate::Rgba::rgb(0.0, 0.0, 0.0));
+                let mut ok = true;
+                for candidate in substitutions(&value, self.vars, 0) {
+                    let c = text::lower(text::trim(&candidate));
+                    if c.is_empty()
+                        || matches!(c.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer")
+                    {
+                        continue;
+                    }
+                    let Some(ops) = crate::effects::filters(&candidate, &any_len, &any_col, crate::Rgba::rgb(0.0, 0.0, 0.0)) else {
+                        ok = false;
+                        break;
+                    };
+                    if !ops.iter().all(|op| matches!(op, crate::CssFilterOp::Blur(_))) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok {
+                    return;
+                }
+            }
+            self.report(DiagnosticKind::Property, "css-backdrop-filter", at, format!("`{name}: {value}`"));
             return;
         }
         if name == "line-clamp" {

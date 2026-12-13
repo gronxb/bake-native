@@ -213,6 +213,9 @@ pub const EFFECTS_PENDING_TARGETS: [&str; 1] = ["android"];
 /// their text backend shapes paragraphs left to right ([`bake_text`'s `shape_directed`]).
 pub const RTL_PENDING_TARGETS: [&str; 1] = ["windows"];
 
+/// Native targets whose host does not render `backdrop-filter: blur(...)` yet.
+pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 3] = ["android", "mac", "windows"];
+
 /// The Android API level that draws `filter: blur()` / `drop-shadow()` (`RenderEffect`): an app
 /// whose minSdk (`android: { minSdk }` in bake.config.ts) is at least this passes `css-effects-host`.
 pub const ANDROID_RENDER_EFFECT_SDK: u32 = 31;

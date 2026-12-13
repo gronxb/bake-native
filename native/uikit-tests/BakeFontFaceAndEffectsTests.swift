@@ -156,5 +156,90 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     XCTAssertEqual(imgView?.image?.size.width ?? 0, 96, accuracy: 0.5)
     XCTAssertEqual(imgView?.image?.size.height ?? 0, 32, accuracy: 0.5)
   }
+
+  @MainActor
+  func testGaussianBackdropBlurDiffusesSharpEdgePreservingSize() {
+    // 20x20 image with left half black and right half white.
+    let w = 20, h = 20
+    var rgba = [UInt8](repeating: 0, count: w * h * 4)
+    for y in 0..<h {
+      for x in 0..<w {
+        let i = (y * w + x) * 4
+        let v: UInt8 = x >= 10 ? 255 : 0
+        rgba[i] = v; rgba[i + 1] = v; rgba[i + 2] = v; rgba[i + 3] = 255
+      }
+    }
+    let src = rgba.withUnsafeBufferPointer { buf in
+      makeBakePremulCGImage(widthPx: w, heightPx: h, rgba: buf.baseAddress!, rgbaLen: buf.count)
+    }
+    XCTAssertNotNil(src)
+    let blurred = src.flatMap { bakeApplyGaussianBlur(to: $0, radiusPt: 4, scale: 1) }
+    XCTAssertEqual(blurred?.width, w)
+    XCTAssertEqual(blurred?.height, h)
+  }
+
+  func testMirrorPadReflectsEdgesLikeSkiaMirror() {
+    // 4x4 gradient image where pixel (x, y) has R = x*60, G = y*60, B = 0, A = 255.
+    let w = 4
+    let h = 4
+    var rgba = [UInt8](repeating: 255, count: w * h * 4)
+    for y in 0..<h {
+      for x in 0..<w {
+        let i = (y * w + x) * 4
+        rgba[i] = UInt8(x * 60)
+        rgba[i + 1] = UInt8(y * 60)
+        rgba[i + 2] = 0
+        rgba[i + 3] = 255
+      }
+    }
+    let src = rgba.withUnsafeBufferPointer { buf in
+      makeBakePremulCGImage(widthPx: w, heightPx: h, rgba: buf.baseAddress!, rgbaLen: buf.count)
+    }
+    guard let src, let padded = bakeMirrorPad(src, padPx: 2) else {
+      XCTFail("Expected mirror-padded image")
+      return
+    }
+    XCTAssertEqual(padded.pad, 2)
+    XCTAssertEqual(padded.image.width, 8)
+    XCTAssertEqual(padded.image.height, 8)
+    var out = [UInt8](repeating: 0, count: 8 * 8 * 4)
+    let ctx = CGContext(
+      data: &out,
+      width: 8,
+      height: 8,
+      bitsPerComponent: 8,
+      bytesPerRow: 8 * 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )
+    ctx?.draw(padded.image, in: CGRect(x: 0, y: 0, width: 8, height: 8))
+    // Top-left pixel of original (x=0, y=0 -> R=0, G=0) sits at (2, 2); mirrored 1px left is (1, 2)
+    // which must equal original (0, 0), and 2px left is (0, 2) which must equal original (1, 0) (R=60).
+    XCTAssertEqual(out[(2 * 8 + 1) * 4], 0)
+    XCTAssertEqual(out[(2 * 8 + 0) * 4], 60)
+    // Right edge of original (x=3 -> R=180) sits at (5, 2); mirrored 1px right at (6, 2) = 180,
+    // and 2px right at (7, 2) = original x=2 (R=120).
+    XCTAssertEqual(out[(2 * 8 + 6) * 4], 180)
+    XCTAssertEqual(out[(2 * 8 + 7) * 4], 120)
+  }
+
+  @MainActor
+  func testTextInputSuperlayerEffectsMountBehindInputLayer() {
+    let container = UIView(frame: CGRect(x: 0, y: 0, width: 240, height: 80))
+    let input = BakeTextInput(frame: CGRect(x: 16, y: 16, width: 160, height: 32))
+    container.addSubview(input)
+    let rgba: [UInt8] = [0, 0, 0, 128]
+    rgba.withUnsafeBufferPointer { buf in
+      input.applyEffectsBitmap(
+        padLeft: 3, padTop: 3, padRight: 3, padBottom: 3,
+        widthPx: 1, heightPx: 1,
+        rgba: buf.baseAddress!, rgbaLen: buf.count,
+        scale: 1, suppressChildren: false
+      )
+    }
+    XCTAssertNotNil(bakeAuxSuperlayerDecorations(of: input).first)
+    input.clearEffectsBitmap()
+    XCTAssertTrue(bakeAuxSuperlayerDecorations(of: input).isEmpty)
+  }
 #endif
 }

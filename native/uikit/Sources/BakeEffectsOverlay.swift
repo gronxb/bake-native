@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 #if canImport(UIKit)
+import CoreImage
 import UIKit
 #endif
 
@@ -128,5 +129,228 @@ func makeBakePremulCGImage(
     shouldInterpolate: false,
     intent: .defaultIntent
   )
+}
+
+/// Shared CoreImage context operating directly in sRGB pixel space (`workingColorSpace: NSNull()`)
+/// so `CIGaussianBlur` matches Chromium / Skia `SkBlurImageFilter` gamma behavior.
+private let bakeBackdropCIContext: CIContext = CIContext(options: [
+  .workingColorSpace: NSNull(),
+  .outputColorSpace: NSNull(),
+])
+
+/// Mirror-pads `cgImage` outward by `padPx` on every side (`SkTileMode::kMirror`), matching
+/// Chromium's `SkiaRenderer` backdrop-filter boundary behavior at the viewport edge.
+func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)? {
+  let w = cgImage.width
+  let h = cgImage.height
+  let pad = min(max(0, padPx), min(w, h))
+  guard w > 0, h > 0 else { return nil }
+  guard pad > 0 else { return (cgImage, 0) }
+  let outW = w + pad * 2
+  let outH = h + pad * 2
+  guard let ctx = CGContext(
+    data: nil,
+    width: outW,
+    height: outH,
+    bitsPerComponent: 8,
+    bytesPerRow: outW * 4,
+    space: cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+  ) else { return nil }
+  ctx.interpolationQuality = .none
+  let imgRect = CGRect(x: 0, y: 0, width: w, height: h)
+  for dy in -1...1 {
+    let ry = dy == -1 ? 0 : (dy == 0 ? pad : pad + h)
+    let rh = dy == 0 ? h : pad
+    let ty = CGFloat(dy == 1 ? pad + 2 * h : pad)
+    let sy: CGFloat = dy == 0 ? 1 : -1
+    for dx in -1...1 {
+      let rx = dx == -1 ? 0 : (dx == 0 ? pad : pad + w)
+      let rw = dx == 0 ? w : pad
+      let tx = CGFloat(dx == 1 ? pad + 2 * w : pad)
+      let sx: CGFloat = dx == 0 ? 1 : -1
+      ctx.saveGState()
+      ctx.clip(to: CGRect(x: rx, y: ry, width: rw, height: rh))
+      ctx.translateBy(x: tx, y: ty)
+      ctx.scaleBy(x: sx, y: sy)
+      ctx.draw(cgImage, in: imgRect)
+      ctx.restoreGState()
+    }
+  }
+  guard let padded = ctx.makeImage() else { return nil }
+  return (padded, pad)
+}
+
+/// Applies a Gaussian blur matching CSS `backdrop-filter: blur(radiusPt)` to `cgImage` using
+/// mirrored edge reflection (`SkTileMode::kMirror`) and crops the result to `outputRectPx`
+/// (in CoreImage bottom-left pixel coordinates of `cgImage`, defaulting to the full extent).
+func bakeApplyGaussianBlur(
+  to cgImage: CGImage,
+  radiusPt: CGFloat,
+  scale: CGFloat,
+  outputRectPx: CGRect? = nil
+) -> CGImage? {
+  guard radiusPt > 0, cgImage.width > 0, cgImage.height > 0 else { return nil }
+  let sigmaPx = Double(radiusPt * max(1, scale))
+  let padReq = Int(ceil(sigmaPx * 3.0))
+  let padded = bakeMirrorPad(cgImage, padPx: padReq)
+  let sourceCG = padded?.image ?? cgImage
+  let pad = CGFloat(padded?.pad ?? 0)
+  let input = CIImage(cgImage: sourceCG)
+  let baseCrop = outputRectPx ?? CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height)
+  guard baseCrop.width >= 1, baseCrop.height >= 1 else { return nil }
+  let cropRect = baseCrop.offsetBy(dx: pad, dy: pad)
+  guard let filter = CIFilter(name: "CIGaussianBlur") else { return nil }
+  filter.setValue(input.clampedToExtent(), forKey: kCIInputImageKey)
+  filter.setValue(sigmaPx, forKey: kCIInputRadiusKey)
+  guard let output = filter.outputImage?.cropped(to: cropRect) else { return nil }
+  return bakeBackdropCIContext.createCGImage(output, from: cropRect)
+}
+
+/// Temporarily hides `view`, any siblings painted in front of `view` along the ancestor chain up
+/// to `snapshotRoot`, and their superlayer-hosted decoration layers (`effectsHostLayer`,
+/// `outerRingLayer`, `backdropBlurLayer`), returning previous `isHidden` states for restoration.
+@MainActor
+private func bakeHideForegroundViews(
+  of view: UIView,
+  upTo snapshotRoot: UIView
+) -> (views: [(UIView, Bool)], layers: [(CALayer, Bool)]) {
+  var savedViews: [(UIView, Bool)] = []
+  var savedLayers: [(CALayer, Bool)] = []
+  func hideDecorations(of target: UIView) {
+    for l in bakeAuxSuperlayerDecorations(of: target) where !l.isHidden {
+      savedLayers.append((l, false))
+      l.isHidden = true
+    }
+  }
+  var cur: UIView? = view
+  while let node = cur, node !== snapshotRoot {
+    guard let parent = node.superview else { break }
+    let siblings = parent.subviews
+    if let idx = siblings.firstIndex(where: { $0 === node }) {
+      let nodeZ = node.layer.zPosition
+      for (sibIdx, sib) in siblings.enumerated() {
+        let sibZ = sib.layer.zPosition
+        let isForeground = (sib === view)
+          || (sib !== node && ((sibZ > nodeZ) || (sibZ == nodeZ && sibIdx > idx)))
+        if isForeground {
+          hideDecorations(of: sib)
+          if !sib.isHidden {
+            savedViews.append((sib, false))
+            sib.isHidden = true
+          }
+        }
+      }
+    } else if node === view {
+      hideDecorations(of: node)
+      if !node.isHidden {
+        savedViews.append((node, false))
+        node.isHidden = true
+      }
+    }
+    cur = parent
+  }
+  return (savedViews, savedLayers)
+}
+
+/// Snapshots the layers behind `view`, applies CSS `backdrop-filter: blur(radiusPt)`, and installs
+/// the blurred image in a superlayer directly below `view.layer` so `view`'s own translucent
+/// `backgroundColor` (e.g. `bg-black/10`) composites cleanly on top.
+@MainActor
+func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CGFloat) {
+  guard radiusPt > 0,
+        !view.isHidden,
+        view.alpha > 0,
+        view.bounds.width > 0.5,
+        view.bounds.height > 0.5,
+        let superlayer = view.superview?.layer
+  else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+  let snapshotRoot: UIView = view.isDescendant(of: rootView) ? rootView : (rootView.window ?? rootView)
+  guard view.isDescendant(of: snapshotRoot) else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+
+  let rectInRoot = view.convert(view.bounds, to: snapshotRoot)
+  guard rectInRoot.width > 0.5, rectInRoot.height > 0.5 else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+
+  let scale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
+  // Expand the capture rect by 3*sigma within `snapshotRoot.bounds` so interior backdrop-blur
+  // elements sample real neighboring content while edges at the viewport boundary stop strictly
+  // at `snapshotRoot.bounds` and are mirror-reflected by `bakeApplyGaussianBlur` (`kMirror`),
+  // matching Chromium's RenderPass backdrop blur.
+  let padPt = ceil(radiusPt * 3.0)
+  let captureRect = rectInRoot.insetBy(dx: -padPt, dy: -padPt).intersection(snapshotRoot.bounds)
+  guard !captureRect.isNull, captureRect.width > 0.5, captureRect.height > 0.5 else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  let saved = bakeHideForegroundViews(of: view, upTo: snapshotRoot)
+
+  let format = UIGraphicsImageRendererFormat()
+  format.scale = scale
+  format.opaque = true
+  format.preferredRange = .standard
+  let renderer = UIGraphicsImageRenderer(size: captureRect.size, format: format)
+  let snapImage = renderer.image { ctx in
+    if let bg = snapshotRoot.backgroundColor ?? rootView.backgroundColor {
+      bg.setFill()
+      ctx.fill(CGRect(origin: .zero, size: captureRect.size))
+    }
+    ctx.cgContext.translateBy(x: -captureRect.origin.x, y: -captureRect.origin.y)
+    snapshotRoot.layer.render(in: ctx.cgContext)
+  }
+
+  for (v, wasHidden) in saved.views {
+    v.isHidden = wasHidden
+  }
+  for (l, wasHidden) in saved.layers {
+    l.isHidden = wasHidden
+  }
+  CATransaction.commit()
+
+  guard let snapCG = snapImage.cgImage else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+  let outX = max(0, ((rectInRoot.minX - captureRect.minX) * scale).rounded())
+  let outY = max(0, ((captureRect.maxY - rectInRoot.maxY) * scale).rounded())
+  let outW = min(CGFloat(snapCG.width) - outX, max(1, (rectInRoot.width * scale).rounded()))
+  let outH = min(CGFloat(snapCG.height) - outY, max(1, (rectInRoot.height * scale).rounded()))
+  let outputRectPx = CGRect(x: outX, y: outY, width: outW, height: outH)
+
+  guard let blurredCG = bakeApplyGaussianBlur(to: snapCG, radiusPt: radiusPt, scale: scale, outputRectPx: outputRectPx),
+        let blurLayer = bakeBackdropBlurLayer(of: view, create: true)
+  else {
+    bakeClearBackdropBlurLayer(of: view)
+    return
+  }
+
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  blurLayer.removeFromSuperlayer()
+  superlayer.insertSublayer(blurLayer, below: view.layer)
+  blurLayer.bounds = CGRect(origin: .zero, size: view.layer.bounds.size)
+  blurLayer.position = view.layer.position
+  blurLayer.transform = view.layer.transform
+  blurLayer.zPosition = view.layer.zPosition
+  blurLayer.opacity = view.layer.opacity
+  blurLayer.cornerRadius = view.layer.cornerRadius
+  blurLayer.cornerCurve = view.layer.cornerCurve
+  blurLayer.masksToBounds = view.layer.cornerRadius > 0
+  blurLayer.contents = blurredCG
+  blurLayer.contentsScale = scale
+  blurLayer.contentsGravity = .resize
+  blurLayer.isHidden = false
+  CATransaction.commit()
 }
 #endif

@@ -180,7 +180,8 @@ props! {
     TextIndent = "text-indent",
     FontFeatureSettings = "font-feature-settings",
     FontVariationSettings = "font-variation-settings",
-    TextWrap = "text-wrap"
+    TextWrap = "text-wrap",
+    BackdropFilter = "backdrop-filter"
 }
 
 impl Prop {
@@ -248,6 +249,7 @@ impl Prop {
                 ("-webkit-flex-basis", Prop::FlexBasis), ("-webkit-text-decoration-line", Prop::TextDecorationLine),
                 ("-webkit-appearance", Prop::Appearance), ("-webkit-transform", Prop::Transform),
                 ("word-wrap", Prop::OverflowWrap), ("-webkit-user-select", Prop::UserSelect),
+                ("-webkit-backdrop-filter", Prop::BackdropFilter),
             ];
             for &(k, v) in aliases {
                 d.insert(k, v);
@@ -969,7 +971,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             crate::effects::shadows(value, prop == P::BoxShadow, &any_len, &any_color, Rgba::rgb(0.0, 0.0, 0.0))?;
             Some(Spec::Raw(if t == "none" { None } else { Some(value.to_owned()) }))
         }
-        P::Filter => {
+        P::Filter | P::BackdropFilter => {
             crate::effects::filters(value, &any_len, &any_color, Rgba::rgb(0.0, 0.0, 0.0))?;
             Some(Spec::Raw(if t == "none" { None } else { Some(value.to_owned()) }))
         }
