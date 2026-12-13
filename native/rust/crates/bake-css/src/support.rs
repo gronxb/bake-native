@@ -214,7 +214,7 @@ pub const EFFECTS_PENDING_TARGETS: [&str; 1] = ["android"];
 pub const RTL_PENDING_TARGETS: [&str; 1] = ["windows"];
 
 /// Native targets whose host does not render `backdrop-filter: blur(...)` yet.
-pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 2] = ["mac", "windows"];
+pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 1] = ["windows"];
 
 /// The Android API level that draws `filter: blur()` / `drop-shadow()` (`RenderEffect`): an app
 /// whose minSdk (`android: { minSdk }` in bake.config.ts) is at least this passes `css-effects-host`.

@@ -481,6 +481,20 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
 
+### Iteration 55 — 2026-12-14 — macOS GPUI `backdrop-filter: blur(...)` + subpixel box/effects(`react-shadcn-dialog-open` PASS) & Android `BakeSupport.kt`/`BakeViews.kt` 수정
+
+- **Wave 52–54 누적 머지 결과 (`main`)**:
+  - **Wave 52 (PR #27, `661c3c26b`)**: CSS `backdrop-filter: blur(...)` 1급 엔진 지원(`bake-css`, `bake-core`, iOS CoreImage `SkTileMode::kMirror`), iOS `VIEW_KIND_INPUT` superlayer 효과, `jsViewportHeight`, `compare.ts` `bgOff` 대칭성 보강 → iOS `parity5` 픽셀 `348/370`.
+  - **Wave 53 (PR #28, `1156b9f30`)**: iOS/Android 멀티런 IFC(`supports_inline_fragments`), 공용 Chromium 2-stroke UA `:focus-visible` 링(`BoxEffectSpec.ua_focus_ring`), DPR-zoomed `vertical-align: sub|super`, `VIEW_KIND_CONTROL` `"control"` 역할, iOS 둥근 pill 하향자(descender) 비클립(`BakeText.syncTextLayerBackground`) → **iOS `parity5` 구조 `370/370 (100.0%)`, 픽셀 `360/370 (97.3%)`, 스냅샷 `275/279 (98.6%)`**, Android 실기기 `app-controls`·`app-rtl` 구조 0 diff 및 `inbox` 본문 0 px diff 확인.
+  - **Wave 54 (PR #29, `a35a2e505`)**: 공용 `blur_premul_rgba_mirror`(`SkTileMode::kMirror`) + Android 1급 `backdrop-filter: blur(...)` (`BakeEffectsOverlay.kt`/`BakeViewHost.kt`/`BakeNativeRootView.kt`, Robolectric 테스트 포함), macOS 누락 번들 빌드(`react-shadcn-{forms,overlays}`)로 macOS +10 PASS 및 오류 `12 → 0`.
+- **Wave 55 수정 (코어 · macOS GPUI · Android 호스트)**:
+  - `bake-host-gpui` (`backdrop.rs`, `decorations.rs`, `effects.rs`, `images.rs`, `scene.rs`, `element.rs`, `lib.rs`) & `bake-core` (`paint_effects.rs`): macOS GPUI용 소프트웨어 `backdrop-filter: blur(...)` 합성기(`BackdropCache` + `blur_premul_rgba_mirror`)와 분수 CSS transform(`-translate-y-1/2` 등)용 subpixel `Decoration::Rounded` / `raster_box_effects_premul_rgba_subpixel` 추가. `bake-css/src/support.rs`에서 `"mac"`을 `BACKDROP_BLUR_PENDING_TARGETS`에서 해제해 **Web·iOS·Android·macOS 4/5 플랫폼** `backdrop-filter: blur(...)` 개방(`"windows"` 및 비-blur 함수는 fail-closed 유지).
+  - `native/android` (`BakeSupport.kt`, `BakeViews.kt`, `TextOverflowTest.kt`): `drawFill`에서 `uniformRadiusPx >= half - 0.5f` 비교 오류로 정사각형 `0 < border-radius < w/2` 박스가 가운데 원으로 그려지던 버그 수정(`showcase-motion` `div.spinner` `5,549 px` 원인), `BakeText.dumpLineCount()`가 `inlineFragmentTexts` 줄 수를 보고하도록 수정(`inbox` `p.r-p > em` `lines: 1 vs 2` 해소), Robolectric 단위 테스트 2건 추가.
+- **검증**:
+  - macOS `parity5`: **`react-shadcn-dialog-open-light-phone` PASS (`7.490% → 0.645% → 0.234% → ✓ same`)**, `app-starter+mutated` 2/2 caught, 누적 구조 `209/231`, 픽셀 `209/231`, 오류 `0`.
+  - 단위/API 검증: `cargo test -p bake-core paint_effects` 8/8, `cargo test -p bake-host-gpui backdrop` 2/2, `decorations` 4/4, `cargo test -p bake-css` 전수, `cargo check -p bake-host-android` & `bake-wasm`, `pnpm check --only kotlin-api,swift-api,rules,names,android-host`, `node tools/native-support.ts --check`, `node tools/check-native-api.ts` (284 entries) 전부 통과.
+- **다음 A1.6 (Wave 56)**: Wave 55 `main` 머지 후 Windows 연결 머신에 Android 실기기 Wave 54+55 검증(`react-shadcn-dialog`, `showcase-motion`, `inbox`, `app-starter+mutated`) 위임 + Windows GPUI `backdrop-filter: blur(...)` 개방(5/5 완성) 및 macOS `react-shadcn-overlays` tablet / `app-rtl-root` phone 잔여 4셀 해소.
+
 ### Iteration 51 — 2026-12-14 — iOS `parity5` 누적 342/370 픽셀(92.4%) · `codex-relay-preview` 4/4 · `showcase`/`showcase-losers` 8/8 및 Android `react-shadcn-table` 0-diff 달성
 
 - **Android 실기기 Wave 49–50 검증 (`171b160af`, 8/8 실행, 오류 0 · 플리커 0 px · 폰트 폴백 0)**:

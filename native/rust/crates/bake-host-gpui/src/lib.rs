@@ -7,6 +7,7 @@
 pub mod a11y;
 pub mod a11y_macos;
 pub mod a11y_windows;
+mod backdrop;
 mod dev_client;
 #[cfg(test)]
 mod dev_tests;

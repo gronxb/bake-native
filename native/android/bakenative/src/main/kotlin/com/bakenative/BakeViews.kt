@@ -2149,6 +2149,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     internal fun dumpLineCount(): Int {
         if (textValue.isEmpty()) return 0
+        val frags = inlineFragmentTexts
+        if (frags != null && frags.isNotEmpty()) return frags.size
         val existing = staticLayout
         if (!layoutDirty && existing != null) return existing.lineCount
         val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())

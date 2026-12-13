@@ -134,7 +134,7 @@ pub(crate) fn argb_to_hsla(argb: u32, opacity: f32) -> Hsla {
 }
 
 #[inline]
-fn font_weight_from_u16(w: u16) -> FontWeight {
+pub(crate) fn font_weight_from_u16(w: u16) -> FontWeight {
     match w {
         0..=150 => FontWeight::THIN,
         151..=250 => FontWeight::EXTRA_LIGHT,
@@ -163,7 +163,7 @@ fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels> {
     }
 }
 
-fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
+pub(crate) fn clamp_css_radii(r: [f32; 4], w: f32, h: f32) -> [f32; 4] {
     if w <= 0.0 || h <= 0.0 {
         return [0.0; 4];
     }
@@ -786,6 +786,28 @@ fn paint_record(
         // Snap both box edges independently. Text keeps its fractional layout origin.
         let content_bounds = bounds;
         let bounds = if general_xform { bounds } else { snapped_box(bounds, window.scale_factor()) };
+        let subpixel_rounded = |b: Bounds<Pixels>, s: f32| -> (Bounds<Pixels>, u8, u8) {
+            let s = s.max(1.0);
+            let qx = (f32::from(b.origin.x) * s * 4.0).round() as i32;
+            let qy = (f32::from(b.origin.y) * s * 4.0).round() as i32;
+            let sub_x = qx.rem_euclid(4) as u8;
+            let sub_y = qy.rem_euclid(4) as u8;
+            if sub_x == 0 && sub_y == 0 {
+                return (b, 0, 0);
+            }
+            let ox = (qx - sub_x as i32) as f32 / (4.0 * s);
+            let oy = (qy - sub_y as i32) as f32 / (4.0 * s);
+            let pw = if sub_x > 0 { 1.0 / s } else { 0.0 };
+            let ph = if sub_y > 0 { 1.0 / s } else { 0.0 };
+            (
+                Bounds {
+                    origin: point(px(ox), px(oy)),
+                    size: size(b.size.width + px(pw), b.size.height + px(ph)),
+                },
+                sub_x,
+                sub_y,
+            )
+        };
 
         // 1. Unified CSS paint effects path (outer/multiple/inset `box-shadow`, `outline`,
         //    `filter` chain, and filtered child boxes) rasterized via Skia-parity `BoxCanvas`.
@@ -799,8 +821,9 @@ fn paint_record(
             && crate::effects::has_box_effects(&rec.css_effects, rec.border_is_ring)
             && {
                 let scale = window.scale_factor();
-                let bw: f32 = bounds.size.width.into();
-                let bh: f32 = bounds.size.height.into();
+                let fx_src = if rec.subpixel_transform { content_bounds } else { bounds };
+                let bw: f32 = fx_src.size.width.into();
+                let bh: f32 = fx_src.size.height.into();
                 let [ot, or, ob, ol] = crate::effects::effects_outsets(&rec.css_effects, scale);
                 let real_border = rec.has_visible_border() && !rec.border_is_ring;
                 let spec = crate::effects::BoxEffectSpec {
@@ -818,17 +841,22 @@ fn paint_record(
                     clip_children: rec.content_clip.is_some(),
                     ua_focus_ring: false,
                 };
-                let fx_bounds = Bounds {
-                    origin: point(bounds.origin.x - px(ol), bounds.origin.y - px(ot)),
+                let raw_fx_bounds = Bounds {
+                    origin: point(fx_src.origin.x - px(ol), fx_src.origin.y - px(ot)),
                     size: size(px(bw + ol + or), px(bh + ot + ob)),
+                };
+                let (fx_bounds, fx_sx, fx_sy) = if rec.subpixel_transform {
+                    subpixel_rounded(raw_fx_bounds, scale)
+                } else {
+                    (raw_fx_bounds, 0, 0)
                 };
                 svg_cache
                     .borrow_mut()
                     .decorations
                     .get(
-                        crate::decorations::Decoration::Effects(Box::new(spec)),
-                        bw + ol + or,
-                        bh + ot + ob,
+                        crate::decorations::Decoration::Effects(Box::new(spec), fx_sx, fx_sy),
+                        fx_bounds.size.width.into(),
+                        fx_bounds.size.height.into(),
                         scale,
                     )
                     .is_some_and(|image| {
@@ -908,9 +936,16 @@ fn paint_record(
             gpui::transparent_black()
         };
 
+        let scale = window.scale_factor();
+        let (rounded_bounds, rounded_sx, rounded_sy) = if rec.subpixel_transform {
+            subpixel_rounded(content_bounds, scale)
+        } else {
+            (bounds, 0, 0)
+        };
         // GPUI's distance field differs from Chromium/Skia along rounded corners and rings.
         // Rasterize opaque rounded boxes (including `background-clip: padding-box` with a
-        // transparent border) through `DecorationCache` so corners match Chromium pixel-for-pixel.
+        // transparent border) through `DecorationCache` so corners and fractional subpixel
+        // positions (e.g. `-translate-y-1/2` modals at `.5px` on 1x) match Chromium pixel-for-pixel.
         let painted_box = (has_border || has_bg)
             && uniform_border.is_some()
             && rec.border_style == 0
@@ -920,7 +955,7 @@ fn paint_record(
             && !rec.border_is_ring
             && !rec.opacity_group_has_ancestor_bg
             && match padding_box {
-                None => clamped_r.iter().any(|&r| r > 0.0)
+                None => (clamped_r.iter().any(|&r| r > 0.0) || rounded_sx > 0 || rounded_sy > 0)
                     && svg_cache.borrow_mut().decorations.get(
                         crate::decorations::Decoration::Rounded {
                             radii: clamped_r,
@@ -928,16 +963,18 @@ fn paint_record(
                             border: if has_border { uniform_border_argb } else { 0 },
                             background: rec.bg_argb,
                             padding_clip: false,
+                            sub_x: rounded_sx,
+                            sub_y: rounded_sy,
                         },
-                        bounds.size.width.into(), bounds.size.height.into(), window.scale_factor(),
+                        rounded_bounds.size.width.into(), rounded_bounds.size.height.into(), scale,
                     ).is_some_and(|image| {
                         let mut ok = false;
-                        paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
-                            ok = window.paint_image(bounds, Corners::all(px(0.0)), image, 0, false).is_ok();
+                        paint_with_opacity(rec.opacity, rounded_bounds, window, cx, |window, _cx| {
+                            ok = window.paint_image(rounded_bounds, Corners::all(px(0.0)), image, 0, false).is_ok();
                         });
                         ok
                     }),
-                Some(_) if clamped_r.iter().any(|&r| r > 0.0) => svg_cache
+                Some(_) if clamped_r.iter().any(|&r| r > 0.0) || rounded_sx > 0 || rounded_sy > 0 => svg_cache
                     .borrow_mut()
                     .decorations
                     .get(
@@ -947,16 +984,18 @@ fn paint_record(
                             border: if has_border { uniform_border_argb } else { 0 },
                             background: if has_bg { rec.bg_argb } else { 0 },
                             padding_clip: true,
+                            sub_x: rounded_sx,
+                            sub_y: rounded_sy,
                         },
-                        bounds.size.width.into(),
-                        bounds.size.height.into(),
-                        window.scale_factor(),
+                        rounded_bounds.size.width.into(),
+                        rounded_bounds.size.height.into(),
+                        scale,
                     )
                     .is_some_and(|image| {
                         let mut ok = false;
-                        paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+                        paint_with_opacity(rec.opacity, rounded_bounds, window, cx, |window, _cx| {
                             ok = window
-                                .paint_image(bounds, Corners::all(px(0.0)), image, 0, false)
+                                .paint_image(rounded_bounds, Corners::all(px(0.0)), image, 0, false)
                                 .is_ok();
                         });
                         ok
@@ -1028,27 +1067,97 @@ fn paint_record(
                 gpui::transparent_black().into()
             };
             if rec.border_is_ring {
+                let use_subpixel_ring = (rounded_sx > 0 || rounded_sy > 0)
+                    && !has_grad
+                    && !has_media_layer
+                    && !rec.opacity_group_has_ancestor_bg
+                    && uniform_border.is_some();
                 if has_bg {
-                    window.paint_quad(quad(
-                        bounds,
-                        corners,
-                        bg,
-                        Edges::all(px(0.0)),
-                        gpui::transparent_black(),
-                        bstyle,
-                    ));
+                    let painted_sub_bg = use_subpixel_ring
+                        && svg_cache
+                            .borrow_mut()
+                            .decorations
+                            .get(
+                                crate::decorations::Decoration::Rounded {
+                                    radii: clamped_r,
+                                    widths: [0.0; 4],
+                                    border: 0,
+                                    background: rec.bg_argb,
+                                    padding_clip: false,
+                                    sub_x: rounded_sx,
+                                    sub_y: rounded_sy,
+                                },
+                                rounded_bounds.size.width.into(),
+                                rounded_bounds.size.height.into(),
+                                scale,
+                            )
+                            .is_some_and(|image| {
+                                let mut ok = false;
+                                paint_with_opacity(rec.opacity, rounded_bounds, window, cx, |window, _cx| {
+                                    ok = window.paint_image(rounded_bounds, Corners::all(px(0.0)), image, 0, false).is_ok();
+                                });
+                                ok
+                            });
+                    if !painted_sub_bg {
+                        window.paint_quad(quad(
+                            bounds,
+                            corners,
+                            bg,
+                            Edges::all(px(0.0)),
+                            gpui::transparent_black(),
+                            bstyle,
+                        ));
+                    }
                 }
                 if has_border && !has_media_layer {
+                    let ring_src = if rec.subpixel_transform { content_bounds } else { bounds };
                     let (ring_bounds, ring_corners) =
-                        ring_quad_bounds_and_corners(bounds, clamped_r, rec.border_widths);
-                    window.paint_quad(quad(
-                        ring_bounds,
-                        ring_corners,
-                        border_only_quad_bg(bc),
-                        borders,
-                        bc,
-                        bstyle,
-                    ));
+                        ring_quad_bounds_and_corners(ring_src, clamped_r, rec.border_widths);
+                    let (rb, rsx, rsy) = if rec.subpixel_transform {
+                        subpixel_rounded(ring_bounds, scale)
+                    } else {
+                        (ring_bounds, 0, 0)
+                    };
+                    let painted_sub_ring = use_subpixel_ring
+                        && svg_cache
+                            .borrow_mut()
+                            .decorations
+                            .get(
+                                crate::decorations::Decoration::Rounded {
+                                    radii: [
+                                        f32::from(ring_corners.top_left),
+                                        f32::from(ring_corners.top_right),
+                                        f32::from(ring_corners.bottom_right),
+                                        f32::from(ring_corners.bottom_left),
+                                    ],
+                                    widths: rec.border_widths,
+                                    border: uniform_border_argb,
+                                    background: 0,
+                                    padding_clip: false,
+                                    sub_x: rsx,
+                                    sub_y: rsy,
+                                },
+                                rb.size.width.into(),
+                                rb.size.height.into(),
+                                scale,
+                            )
+                            .is_some_and(|image| {
+                                let mut ok = false;
+                                paint_with_opacity(rec.opacity, rb, window, cx, |window, _cx| {
+                                    ok = window.paint_image(rb, Corners::all(px(0.0)), image, 0, false).is_ok();
+                                });
+                                ok
+                            });
+                    if !painted_sub_ring {
+                        window.paint_quad(quad(
+                            ring_bounds,
+                            ring_corners,
+                            border_only_quad_bg(bc),
+                            borders,
+                            bc,
+                            bstyle,
+                        ));
+                    }
                 }
             } else {
                 match padding_box {
@@ -2903,6 +3012,7 @@ impl Element for BakeGpuiRootElement {
         #[cfg(target_os = "macos")]
         self.svg_cache.borrow_mut().glyphs.begin_frame(window);
         self.svg_cache.borrow_mut().decorations.begin_frame(window);
+        self.svg_cache.borrow_mut().backdrops.begin_frame(window);
         self.svg_cache.borrow_mut().release_canvas_frames(window);
         let origin = bounds.origin;
         let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
@@ -2930,7 +3040,25 @@ impl Element for BakeGpuiRootElement {
                 BorderStyle::Solid,
             ));
         }
-        for rec in &prepaint.scene.records {
+        for (rec_idx, rec) in prepaint.scene.records.iter().enumerate() {
+            #[cfg(target_os = "macos")]
+            if let Some(blur_css) = crate::backdrop::backdrop_blur_css_px(rec) {
+                crate::backdrop::paint_backdrop_blur(
+                    &prepaint.scene.records[..rec_idx],
+                    rec,
+                    blur_css,
+                    root_bg_argb,
+                    bounds,
+                    origin,
+                    default_font.as_deref(),
+                    single_face,
+                    ellipsis_gid,
+                    &app_fonts,
+                    &self.svg_cache,
+                    window,
+                    cx,
+                );
+            }
             paint_record(
                 rec,
                 prepaint.views.get_mut(&rec.node_ptr),

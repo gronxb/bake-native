@@ -336,4 +336,52 @@ class TextOverflowTest {
         assertEquals(android.view.View.VISIBLE, modal.visibility)
         assertTrue(overlay.backdropBlur?.hasBitmap == true)
     }
+
+    @Test
+    fun squareBoxWithSubHalfRadiusDrawsRoundedRectNotCenteredCircle() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val v = BakeView(ctx)
+        // 88x88 px square with 24px border-radius (< 44px half): must paint a rounded square
+        // reaching x=2, y=44 (not a centered 48x48 circle starting at x=20).
+        v.applyVisual(
+            bgArgb = Color.rgb(34, 197, 94),
+            rTL = 24f, rTR = 24f, rBR = 24f, rBL = 24f,
+            borderWidthPx = 0f, borderArgb = 0, borderStyle = 0,
+            elevationPx = 0f, opacity = 1f, overflowClip = false,
+        )
+        v.applyFrame(0, 0, 88, 88)
+        val bmp = Bitmap.createBitmap(88, 88, Bitmap.Config.ARGB_8888)
+        bmp.eraseColor(Color.BLACK)
+        v.draw(Canvas(bmp))
+
+        // Mid-left edge at (2, 44) must be green, while outer corner (0, 0) remains black.
+        assertEquals(Color.rgb(34, 197, 94), bmp.getPixel(2, 44))
+        assertEquals(Color.rgb(34, 197, 94), bmp.getPixel(85, 44))
+        assertEquals(Color.BLACK, bmp.getPixel(0, 0))
+    }
+
+    @Test
+    fun dumpLineCountReflectsWrappedInlineFragments() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val tv = BakeText(ctx)
+        tv.applyText(
+            str = "commit to",
+            argb = Color.BLACK,
+            fontSizePx = 14f,
+            weight = 400,
+            maxLines = 0,
+            textAlign = 0,
+            lineHeightPx = 20f,
+        )
+        tv.applyFrame(0, 0, 300, 40)
+        assertEquals(1, tv.dumpLineCount())
+        tv.setInlineFragments(
+            floatArrayOf(
+                240f, 0f, 60f, 20f, 0f, 0f, 0f, 0f,
+                0f, 20f, 20f, 20f, 0f, 0f, 0f, 0f,
+            ),
+            arrayOf("commit", "to"),
+        )
+        assertEquals(2, tv.dumpLineCount())
+    }
 }

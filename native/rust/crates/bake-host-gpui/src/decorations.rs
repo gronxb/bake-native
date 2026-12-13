@@ -17,12 +17,14 @@ pub(crate) enum Decoration {
         border: u32,
         background: u32,
         padding_clip: bool,
+        sub_x: u8,
+        sub_y: u8,
     },
-    Effects(Box<crate::effects::BoxEffectSpec>),
+    Effects(Box<crate::effects::BoxEffectSpec>, u8, u8),
 }
 
 impl Decoration {
-    fn raster(&self, w: u32, h: u32, scale: f32) -> Option<image::RgbaImage> {
+    pub(crate) fn raster(&self, w: u32, h: u32, scale: f32) -> Option<image::RgbaImage> {
         match self {
             Self::Gradient {
                 bg,
@@ -88,29 +90,37 @@ impl Decoration {
                 border,
                 background,
                 padding_clip,
+                sub_x,
+                sub_y,
             } => {
-                let mut canvas =
-                    bake_svg::BoxCanvas::new(w, h, bake_svg::Transform::IDENTITY, (0, 0))?;
+                let xform = if *sub_x > 0 || *sub_y > 0 {
+                    bake_svg::Transform::translation(f64::from(*sub_x) * 0.25, f64::from(*sub_y) * 0.25)
+                } else {
+                    bake_svg::Transform::IDENTITY
+                };
+                let box_w = (w as f32 - if *sub_x > 0 { 1.0 } else { 0.0 }).max(1.0);
+                let box_h = (h as f32 - if *sub_y > 0 { 1.0 } else { 0.0 }).max(1.0);
+                let mut canvas = bake_svg::BoxCanvas::new(w, h, xform, (0, 0))?;
                 if *padding_clip && widths.iter().any(|&b| b > 0.0) {
                     let [bt, br, bb, bl] = widths.map(|b| (b * scale).max(0.0));
                     let clamped = bake_svg::clamp_border_radii(
-                        w as f64,
-                        h as f64,
+                        box_w as f64,
+                        box_h as f64,
                         radii.map(|r| (r * scale) as f64),
                     )
                     .map(|v| v as f32);
                     let outer = bake_svg::RoundedRect::new(
                         0.0,
                         0.0,
-                        w as f32,
-                        h as f32,
+                        box_w,
+                        box_h,
                         clamped.map(|v| (v, v)),
                     );
                     let inner = bake_svg::RoundedRect::new(
                         bl,
                         bt,
-                        (w as f32 - bl - br).max(0.0),
-                        (h as f32 - bt - bb).max(0.0),
+                        (box_w - bl - br).max(0.0),
+                        (box_h - bt - bb).max(0.0),
                         [
                             ((clamped[0] - bl).max(0.0), (clamped[0] - bt).max(0.0)),
                             ((clamped[1] - br).max(0.0), (clamped[1] - bt).max(0.0)),
@@ -137,8 +147,8 @@ impl Decoration {
                     // half its width of background, including along the antialiased arc.
                     bake_svg::paint_plain_box(
                         &mut canvas,
-                        w as f32,
-                        h as f32,
+                        box_w,
+                        box_h,
                         radii.map(|r| r * scale),
                         widths.map(|b| b * scale),
                         border.rotate_left(8),
@@ -147,7 +157,7 @@ impl Decoration {
                 }
                 image::RgbaImage::from_raw(w, h, crate::images::straight_bgra(canvas.finish().data))
             }
-            Self::Effects(spec) => crate::effects::raster_box_effects(spec, scale),
+            Self::Effects(spec, sx, sy) => crate::effects::raster_box_effects_subpixel(spec, scale, *sx, *sy),
         }
     }
 }
@@ -182,7 +192,7 @@ impl DecorationCache {
         // Bound texture dimensions even for a background spanning a long page.
         let scale = match decoration {
             Decoration::Gradient { .. } => scale.min(4096.0 / w.max(h)),
-            Decoration::Rounded { .. } | Decoration::Effects(_) => {
+            Decoration::Rounded { .. } | Decoration::Effects(..) => {
                 // Keep oversize layers on the GPU instead of resampling a thin border.
                 if w.max(h) * scale > 4096.0 || w * h * scale * scale > 2_097_152.0 {
                     return None;
@@ -220,6 +230,8 @@ mod tests {
             border: 0xff1d1d1f,
             background: 0xfffde2e1,
             padding_clip: false,
+            sub_x: 0,
+            sub_y: 0,
         };
         let image = card.raster(120, 35, 1.0).unwrap();
         assert_eq!(image.get_pixel(0, 0)[3], 0);
@@ -241,6 +253,8 @@ mod tests {
             border: 0x80ff0000,
             background: 0,
             padding_clip: false,
+            sub_x: 0,
+            sub_y: 0,
         };
         let image = ring.raster(32, 32, 2.0).unwrap();
         assert_eq!(image.get_pixel(1, 1)[3], 0);
@@ -263,5 +277,26 @@ mod tests {
         assert_eq!(image.get_pixel(0, 0)[3], 0);
         assert_eq!(image.get_pixel(31, 0)[3], 0);
         assert_eq!(image.get_pixel(16, 16)[3], 255);
+    }
+
+    #[test]
+    fn subpixel_half_px_y_blends_top_and_bottom_edges() {
+        let box_dec = Decoration::Rounded {
+            radii: [0.0; 4],
+            widths: [0.0; 4],
+            border: 0,
+            background: 0xFF00_0000,
+            padding_clip: false,
+            sub_x: 0,
+            sub_y: 2, // +0.5 device px vertical shift
+        };
+        let img = box_dec.raster(16, 9, 1.0).unwrap();
+        // 8px tall box at y=+0.5 covers half of row 0, all of rows 1..7, and half of row 8.
+        let top_a = img.get_pixel(8, 0)[3];
+        let mid_a = img.get_pixel(8, 4)[3];
+        let bot_a = img.get_pixel(8, 8)[3];
+        assert!(top_a.abs_diff(128) <= 4, "expected ~50% top AA, got {top_a}");
+        assert_eq!(mid_a, 255);
+        assert!(bot_a.abs_diff(128) <= 4, "expected ~50% bottom AA, got {bot_a}");
     }
 }

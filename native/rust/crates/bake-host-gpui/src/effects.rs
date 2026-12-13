@@ -6,8 +6,15 @@ pub(crate) use bake_core::paint_effects::{
     BoxEffectSpec, EffectChildBox, effects_outsets, has_box_effects,
 };
 
-pub(crate) fn raster_box_effects(spec: &BoxEffectSpec, scale: f32) -> Option<image::RgbaImage> {
-    let bmp = bake_core::paint_effects::raster_box_effects_premul_rgba(spec, scale)?;
+pub(crate) fn raster_box_effects_subpixel(
+    spec: &BoxEffectSpec,
+    scale: f32,
+    sub_x_q: u8,
+    sub_y_q: u8,
+) -> Option<image::RgbaImage> {
+    let bmp = bake_core::paint_effects::raster_box_effects_premul_rgba_subpixel(
+        spec, scale, sub_x_q, sub_y_q,
+    )?;
     image::RgbaImage::from_raw(
         bmp.width,
         bmp.height,

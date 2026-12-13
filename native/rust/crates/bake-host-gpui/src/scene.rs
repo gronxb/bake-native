@@ -221,6 +221,10 @@ pub struct PaintRecord {
     pub shadow: ShadowSpec,
     pub handlers: u32,
     pub focus_visible: bool,
+    /// True when this node or an ancestor applies a fractional CSS `transform: translate(...)`
+    /// (such as `-translate-y-1/2` on an odd-height modal) that Chromium composites at subpixel
+    /// coordinates instead of pixel-snapping.
+    pub subpixel_transform: bool,
     pub content: PaintContent,
 }
 
@@ -760,6 +764,7 @@ fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         shadow: ShadowSpec::default(),
         handlers: 0,
         focus_visible: false,
+        subpixel_transform: false,
         content: PaintContent::Box,
     }
 }
@@ -1232,6 +1237,7 @@ unsafe fn visit_node(
                 shadow: ShadowSpec::default(),
                 handlers: n.handlers,
                 focus_visible: false,
+                subpixel_transform: false,
                 content: PaintContent::Header(hp),
             });
         }
@@ -1284,6 +1290,7 @@ unsafe fn visit_node(
                 shadow: ShadowSpec::default(),
                 handlers: n.handlers,
                 focus_visible: false,
+                subpixel_transform: false,
                 content: PaintContent::TabBar(tp),
             });
         }
@@ -1672,6 +1679,24 @@ unsafe fn visit_node(
     }
 
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;
+    let subpixel_transform = {
+        let dpr = doc.dpr.max(1.0);
+        let is_frac = |v: f32| {
+            let f = (v * dpr).fract().abs();
+            f > 1e-3 && (1.0 - f) > 1e-3
+        };
+        let mut found = false;
+        let mut cur: *const Node = node;
+        while !cur.is_null() {
+            let ct = (*cur).computed.transform;
+            if is_frac(ct.tx) || is_frac(ct.ty) {
+                found = true;
+                break;
+            }
+            cur = (*cur).parent;
+        }
+        found
+    };
     let mut record = PaintRecord {
         node_ptr: node as usize,
         tag: n.kind,
@@ -1715,6 +1740,7 @@ unsafe fn visit_node(
         shadow: n.computed.shadow,
         handlers: n.applied.handlers.unwrap_or(n.handlers),
         focus_visible,
+        subpixel_transform,
         content,
     };
     if let Some((cf, cr)) = rounded_clip {
@@ -1988,6 +2014,7 @@ mod tests {
             shadow: ShadowSpec::default(),
             handlers: 0,
             focus_visible: false,
+            subpixel_transform: false,
             content: PaintContent::Box,
         }
     }

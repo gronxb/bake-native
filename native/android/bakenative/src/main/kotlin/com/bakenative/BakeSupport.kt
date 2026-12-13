@@ -509,8 +509,9 @@ internal class BakeBoxVisual {
         if (hasAnyRadius) {
             rect.set(0f, 0f, w, h)
             if (hasUniformRadius) {
-                val r = min(uniformRadiusPx, min(w, h) * 0.5f)
-                if (abs(w - h) <= 0.5f && uniformRadiusPx >= r - 0.5f) {
+                val half = min(w, h) * 0.5f
+                val r = min(uniformRadiusPx, half)
+                if (abs(w - h) <= 0.5f && uniformRadiusPx >= half - 0.5f) {
                     canvas.drawCircle(w * 0.5f, h * 0.5f, r, paint)
                 } else {
                     canvas.drawRoundRect(rect, r, r, paint)

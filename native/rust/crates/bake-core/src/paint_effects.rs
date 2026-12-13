@@ -691,19 +691,32 @@ fn apply_drop_shadow(rgba: &mut Vec<u8>, w: u32, h: u32, s: CssShadow, scale: f3
 /// Rasterize a box's CSS effects (shadows, background/gradient, inset shadows, border, optional
 /// filtered children, outline, and CSS filter chain) into a premultiplied RGBA8 bitmap.
 pub fn raster_box_effects_premul_rgba(spec: &BoxEffectSpec, scale: f32) -> Option<RasterizedBitmap> {
+    raster_box_effects_premul_rgba_subpixel(spec, scale, 0, 0)
+}
+
+/// Like [`raster_box_effects_premul_rgba`], shifted by `(sub_x_q / 4, sub_y_q / 4)` device pixels
+/// (with `+1` device pixel canvas padding along any shifted axis) for fractional CSS transforms.
+pub fn raster_box_effects_premul_rgba_subpixel(
+    spec: &BoxEffectSpec,
+    scale: f32,
+    sub_x_q: u8,
+    sub_y_q: u8,
+) -> Option<RasterizedBitmap> {
     if !(spec.w > 0.0 && spec.h > 0.0) {
         return None;
     }
     let fx = &spec.css_effects;
     let [ot, or, ob, ol] = effects_outsets_for_spec(spec, scale);
-    let cw = ((spec.w + ol + or) * scale).round().max(1.0) as u32;
-    let ch = ((spec.h + ot + ob) * scale).round().max(1.0) as u32;
+    let pad_x = u32::from(sub_x_q > 0);
+    let pad_y = u32::from(sub_y_q > 0);
+    let cw = ((spec.w + ol + or) * scale).round().max(1.0) as u32 + pad_x;
+    let ch = ((spec.h + ot + ob) * scale).round().max(1.0) as u32 + pad_y;
     if cw > 4096 || ch > 4096 || (cw as u64) * (ch as u64) > 2_097_152 {
         return None;
     }
 
-    let ox_px = (ol * scale).round() as f64;
-    let oy_px = (ot * scale).round() as f64;
+    let ox_px = (ol * scale).round() as f64 + f64::from(sub_x_q) * 0.25;
+    let oy_px = (ot * scale).round() as f64 + f64::from(sub_y_q) * 0.25;
     let mut canvas = BoxCanvas::new(
         cw,
         ch,

@@ -77,6 +77,12 @@ fn effects_lint() {
     assert!(android_ids(".a { backdrop-filter: blur(4px) }").is_empty());
     assert!(android_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
     assert_eq!(android_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
+    let mac_ids = |css: &str| {
+        lint_with(css, Some("mac"), &Vars::new()).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
+    };
+    assert!(mac_ids(".a { backdrop-filter: blur(4px) }").is_empty());
+    assert!(mac_ids(".a { -webkit-backdrop-filter: var(--tw) }").is_empty());
+    assert_eq!(mac_ids(".a { backdrop-filter: saturate(2) }"), ["css-backdrop-filter"]);
     assert_eq!(
         lint_with(".a { backdrop-filter: blur(4px) }", Some("windows"), &Vars::new())
             .iter()
