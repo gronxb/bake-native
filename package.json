@@ -59,6 +59,7 @@
     "octane": "catalog:octane",
     "oxfmt": "catalog:devtools",
     "oxlint": "catalog:devtools",
+    "pkg-pr-new": "0.0.95",
     "react": "catalog:react",
     "react-dom": "catalog:react",
     "tsrs": "catalog:devtools",
