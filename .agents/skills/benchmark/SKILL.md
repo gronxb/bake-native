@@ -199,8 +199,24 @@ This updates:
 - `docs/content/docs/concepts/comparison.mdx`
 - `docs/public/benchmarks/measurements.json`
 - `docs/public/benchmarks/ranking.ts`
+- `docs/public/benchmarks/large20.ts` (the shared synthetic app generator)
 - `docs/public/benchmarks/traces/*.trace.json` and `index.json`
 - `docs/src/data/benchmarks.json`
+
+Keep the comparison page focused on three questions after every refresh.
+
+1. **First frame** uses E1 `firstContentMs` from cold launch to visible content.
+2. **First response** uses E1 `firstSuccessfulInteractionMs` from the same launch
+   with a tap at first content (+0 ms). Show `firstTapLatencyMs` separately.
+   Use the measured median for each field. Never subtract medians or substitute JS readiness.
+3. **Frame drops** use A `drops25` and, where measured, `drops16` during the
+   eight-second scroll. Label timer or callback gaps and keep them separate
+   from E1. These probes cannot count missed display frames directly.
+
+Disclose the synthetic workload above the results. Verify the shared seed,
+index size, visible sample, Increment action and build-specific loading strategies
+against the generator before publishing. Check the tables against all four arms on each device. Keep D's
+eager storefront and E2's headless timings in the additional tests.
 
 The docs landing page (`docs/src/pages/(home)/index.tsx`, `launch-replay.tsx`,
 `norrow-demos.tsx`, and `agent-loop-showcase.tsx`) automatically derives all
