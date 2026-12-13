@@ -25,7 +25,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
-import { VARIANTS, out } from './variants.ts';
+import { VARIANTS, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const artifacts = join(here, '../.e2e/parity5/a11y');
@@ -316,8 +316,17 @@ async function webSnapshot(browser, variant, size) {
 }
 
 function coreSnapshot(variant, size) {
-  const host = join(out, 'windows-host', 'bakenative-parity5.exe');
-  if (!existsSync(host)) throw new Error(`${host} missing: node tests/e2e/parity5/build.ts --targets web,windows`);
+  const isMac = process.platform === 'darwin';
+  const targetDir = process.env.CARGO_TARGET_DIR
+    ? process.env.CARGO_TARGET_DIR
+    : join(repo, 'native/rust/target');
+  const host = isMac
+    ? join(targetDir, 'release', 'bakenative-parity5')
+    : join(out, 'windows-host', 'bakenative-parity5.exe');
+  const bundleTarget = isMac ? 'mac' : 'windows';
+  if (!existsSync(host)) {
+    throw new Error(`${host} missing: node tests/e2e/parity5/build.ts --targets web,${bundleTarget}`);
+  }
   const raw = join(artifacts, variant, 'raw');
   rmSync(raw, { recursive: true, force: true });
   mkdirSync(raw, { recursive: true });
@@ -325,7 +334,7 @@ function coreSnapshot(variant, size) {
     host,
     [
       '--bundle',
-      join(out, 'variants', variant, 'dist/windows'),
+      join(out, 'variants', variant, `dist/${bundleTarget}`),
       '--size',
       size.join('x'),
       '--scheme',

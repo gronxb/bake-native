@@ -179,3 +179,100 @@ fn grid_row_computes_name_from_contents_while_table_row_stays_empty() {
         );
     }
 }
+
+/// W3C HTML-AAM & SVG-AAM parity with Chromium CDP AXTree:
+/// - Unnamed `<section>` is `generic`; named `<section>` (aria-label / aria-labelledby / title) or
+///   explicit `role="region"` is `region`.
+/// - Decorative `<img alt="">` is `generic`; `<img alt="Logo">` and `<img>` without `alt` are `img`.
+/// - Visible `<svg>` is `img`; `<svg aria-hidden="true">` is omitted.
+/// - `<p>` with `display: block` is `paragraph`; `<p>` with `display: flex` is `generic`.
+/// - `<details>` is `group`, `<summary>` is `button` with `expanded` reflecting `open`.
+/// - `<input type="date|time|datetime-local|color">` map to `date`/`time`/`datetime`/`color`.
+/// - `<bake-header>` (`Tag::NativeHeader`) is `generic` while HTML `<header>` is `banner`.
+#[test]
+fn html_aam_section_img_svg_paragraph_details_and_native_inputs_match_chromium() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        doc.load_stylesheet(
+            "section, div, header, p, details, summary { display: block; }
+             .flex-p { display: flex; }",
+        );
+        let root = doc.root;
+
+        // 1. Sections
+        let unnamed_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-unnamed")], None);
+        let _ = unnamed_sec;
+        let named_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-named"), ("aria-label", "Winter edit")], None);
+        let _ = named_sec;
+        let labelled_h = el(&mut doc, root, Tag::H3, &[("id", "sec-h")], Some("Popular"));
+        let _ = labelled_h;
+        let labelled_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-by"), ("aria-labelledby", "sec-h")], None);
+        let _ = labelled_sec;
+        let explicit_sec = el(&mut doc, root, Tag::Section, &[("id", "sec-explicit"), ("role", "region")], None);
+        let _ = explicit_sec;
+
+        // 2. Decorative vs meaningful images & SVGs
+        let _img_empty = el(&mut doc, root, Tag::Img, &[("id", "img-empty"), ("alt", "")], None);
+        let _img_named = el(&mut doc, root, Tag::Img, &[("id", "img-named"), ("alt", "Mug")], None);
+        let _img_no_alt = el(&mut doc, root, Tag::Img, &[("id", "img-no-alt")], None);
+        let _svg_vis = el(&mut doc, root, Tag::Svg, &[("id", "svg-vis")], None);
+        let _svg_hidden = el(&mut doc, root, Tag::Svg, &[("id", "svg-hidden"), ("aria-hidden", "true")], None);
+
+        // 3. Block vs flex <p>
+        let _p_block = el(&mut doc, root, Tag::P, &[("id", "p-block")], Some("Title"));
+        let _p_flex = el(&mut doc, root, Tag::P, &[("id", "p-flex"), ("class", "flex-p")], Some("$17"));
+
+        // 4. <details> + <summary> (closed & open)
+        let det_closed = el(&mut doc, root, Tag::Details, &[("id", "det-closed")], None);
+        let _sum_closed = el(&mut doc, det_closed, Tag::Summary, &[("id", "sum-closed")], Some("FAQ 1"));
+        let det_open = el(&mut doc, root, Tag::Details, &[("id", "det-open"), ("open", "")], None);
+        let _sum_open = el(&mut doc, det_open, Tag::Summary, &[("id", "sum-open")], Some("FAQ 2"));
+
+        // 5. Specialized <input> controls
+        let _in_date = el(&mut doc, root, Tag::Input, &[("id", "in-date"), ("type", "date"), ("aria-label", "Day")], None);
+        let _in_time = el(&mut doc, root, Tag::Input, &[("id", "in-time"), ("type", "time"), ("aria-label", "Time")], None);
+        let _in_dt = el(&mut doc, root, Tag::Input, &[("id", "in-dt"), ("type", "datetime-local"), ("aria-label", "When")], None);
+        let _in_color = el(&mut doc, root, Tag::Input, &[("id", "in-color"), ("type", "color"), ("aria-label", "Accent")], None);
+
+        // 6. NativeHeader vs HTML <header>
+        let _native_hdr = el(&mut doc, root, Tag::NativeHeader, &[("id", "nhdr")], None);
+        let _html_hdr = el(&mut doc, root, Tag::Header, &[("id", "hhdr")], None);
+
+        doc.commit(390.0, 844.0);
+        let json = a11y_json(&doc);
+
+        assert!(json.contains("{\"role\":\"generic\",\"testId\":\"sec-unnamed\""), "unnamed <section> must be generic: {json}");
+        assert!(json.contains("{\"role\":\"region\",\"name\":\"Winter edit\",\"testId\":\"sec-named\""), "named <section> must be region: {json}");
+        assert!(json.contains("{\"role\":\"region\",\"name\":\"Popular\",\"testId\":\"sec-by\""), "aria-labelledby <section> must be region: {json}");
+        assert!(json.contains("{\"role\":\"region\",\"testId\":\"sec-explicit\""), "explicit role=region must stay region: {json}");
+
+        assert!(json.contains("{\"role\":\"generic\",\"testId\":\"img-empty\""), "decorative <img alt=\"\"> must be generic: {json}");
+        assert!(json.contains("{\"role\":\"img\",\"name\":\"Mug\",\"testId\":\"img-named\""), "<img alt=Mug> must be img: {json}");
+        assert!(json.contains("{\"role\":\"img\",\"testId\":\"img-no-alt\""), "<img> without alt must be img: {json}");
+        assert!(json.contains("{\"role\":\"img\",\"testId\":\"svg-vis\""), "visible <svg> must be img: {json}");
+        assert!(!json.contains("\"testId\":\"svg-hidden\""), "aria-hidden <svg> must be omitted: {json}");
+
+        assert!(json.contains("{\"role\":\"paragraph\",\"testId\":\"p-block\""), "block <p> must be paragraph: {json}");
+        assert!(json.contains("{\"role\":\"generic\",\"testId\":\"p-flex\""), "flex <p> must be generic: {json}");
+
+        assert!(json.contains("{\"role\":\"group\",\"testId\":\"det-closed\""), "<details> must be group: {json}");
+        assert!(
+            json.contains("{\"role\":\"button\",\"name\":\"FAQ 1\",\"testId\":\"sum-closed\"")
+                && json.contains("\"expanded\":false"),
+            "closed <summary> must be button with expanded=false: {json}"
+        );
+        assert!(
+            json.contains("{\"role\":\"button\",\"name\":\"FAQ 2\",\"testId\":\"sum-open\"")
+                && json.contains("\"expanded\":true"),
+            "open <summary> must be button with expanded=true: {json}"
+        );
+
+        assert!(json.contains("{\"role\":\"date\",\"name\":\"Day\",\"testId\":\"in-date\""), "{json}");
+        assert!(json.contains("{\"role\":\"time\",\"name\":\"Time\",\"testId\":\"in-time\""), "{json}");
+        assert!(json.contains("{\"role\":\"datetime\",\"name\":\"When\",\"testId\":\"in-dt\""), "{json}");
+        assert!(json.contains("{\"role\":\"color\",\"name\":\"Accent\",\"testId\":\"in-color\""), "{json}");
+
+        assert!(json.contains("{\"role\":\"generic\",\"testId\":\"nhdr\""), "NativeHeader must not emit ghost banner: {json}");
+        assert!(json.contains("{\"role\":\"banner\",\"testId\":\"hhdr\""), "HTML <header> must stay banner: {json}");
+    }
+}

@@ -86,7 +86,14 @@ impl DesktopA11yNode {
                     actions.push("setValue");
                     actions.push("focus");
                 }
-                AxRole::Slider | AxRole::SpinButton | AxRole::ComboBox | AxRole::ListBox => {
+                AxRole::Slider
+                | AxRole::SpinButton
+                | AxRole::ComboBox
+                | AxRole::ListBox
+                | AxRole::Date
+                | AxRole::Time
+                | AxRole::DateTime
+                | AxRole::Color => {
                     actions.push("setValue");
                     actions.push("focus");
                 }

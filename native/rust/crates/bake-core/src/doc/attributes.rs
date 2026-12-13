@@ -298,6 +298,14 @@ impl Doc {
             let ctrl = (*node).control.get_or_insert_with(ControlState::default);
             ctrl.max_length = ml;
             mark_dirty(node, DIRTY_CONTROL);
+        } else if name.eq_ignore_ascii_case("title") && (*node).kind == Tag::Section {
+            mark_dirty(node, DIRTY_A11Y);
+        } else if name.eq_ignore_ascii_case("open") && (*node).kind == Tag::Details {
+            for &c in &(*node).children {
+                if !c.is_null() && (*c).kind == Tag::Summary {
+                    mark_dirty(c, DIRTY_A11Y);
+                }
+            }
         } else if name.eq_ignore_ascii_case("style") {
             if value.is_some_and(|s| !s.trim().is_empty()) {
                 self.css.observe_inline_style();

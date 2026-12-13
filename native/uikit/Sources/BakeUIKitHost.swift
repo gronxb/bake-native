@@ -1404,7 +1404,7 @@ final class BakeUIKitHost {
     var computedValue: String?
 
     switch props.role {
-    case 1, 11, 22: // Button, ComboBox, Tab
+    case 1, 11, 22, 57, 58, 59, 60: // Button, ComboBox, Tab, Date, Time, DateTime, Color
       traits.insert(.button)
     case 2: // Link
       traits.insert(.link)

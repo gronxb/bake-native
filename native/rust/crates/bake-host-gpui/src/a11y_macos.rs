@@ -27,6 +27,8 @@ pub fn mac_ax_role(role: &str) -> &'static str {
         "slider" => "AXSlider",
         "spinbutton" => "AXIncrementor",
         "combobox" => "AXPopUpButton",
+        "date" | "time" | "datetime" => "AXDateField",
+        "color" => "AXColorWell",
         "progressbar" => "AXProgressIndicator",
         "meter" => "AXLevelIndicator",
         "list" | "listbox" => "AXList",

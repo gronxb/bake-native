@@ -27,7 +27,20 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 54, 2026-12-14)
+### 현재 핸드오프 (Iteration 60, 2026-12-14)
+
+Wave 55~60 연속 추진으로 **5/5 플랫폼(Web·iOS·Android·macOS·Windows) CSS `backdrop-filter: blur(...)` 전수 완료(`BACKDROP_BLUR_PENDING_TARGETS = []`), W3C HTML-AAM/SVG-AAM `parity5` `a11y.ts` `15/15 (100.0%, 643/643 노드)` 완전 일치, macOS `211/231` 픽셀(에러 0), iOS `370/370` 구조(100.0%) · `app-controls` 체크박스/라디오 `0 px` 해소, Windows GPUI(DX11) `backdrop-filter: blur(4px)` 실증, Android 실기기(Galaxy A18) `react-shadcn-dialog` 블러 백드롭 `0 px` · `showcase-motion` `div.spinner` `5,549 → 50 px` · `inbox` 3/3 구조 `0`차이 · `app-rtl` 다행 히브리어 `5,081 → 0 px`**를 달성했다:
+1. **Wave 60 — W3C HTML-AAM / SVG-AAM 접근성 15/15 (100%) 완전 일치 (`bake-core/src/{a11y.rs,doc/attributes.rs}`, `bake-core/tests/a11y_json.rs`, `bake-host-gpui/src/{a11y,a11y_macos,a11y_windows}.rs`, `BakeUIKitHost.swift`, `BakeViewHost.kt`, `tests/e2e/parity5/a11y.ts`)**:
+   - 무명 `<section>`은 `generic`(접근성 이름 `aria-label`/`aria-labelledby`/`title` 또는 명시적 `role="region"` 있을 때만 `region`), 장식용 `<img alt="">`은 `generic`, 가시 `<svg>`는 `img`, 비-블록플로 `<p>`(`display: flex`/`grid`/`inline`)는 Blink `AXNodeObject`와 동일하게 `generic`, `<details>`/`<summary>`는 `group`/`button`(`open` 연동 `expanded`), `<input type="date|time|datetime-local|color">`는 전용 `AxRole::Date|Time|DateTime|Color`(57..=60)로 매핑하고 `<bake-header>`(`Tag::NativeHeader`)의 유령 `banner ""`를 제거했다(`native-public-api.txt` 284 · `swift-public-api.txt` · `kotlin-public-api.txt` 불변).
+   - `tests/e2e/parity5/a11y.ts`가 macOS(`bakenative-parity5` + `dist/mac`)와 Windows 양쪽에서 실행되도록 확장해 **`15/15` 변형 전부 일치(`app-a11y`, `app-starter`, `app-transit`, `app-todo`, `app-stats`, `app-controls`, `app-inline`, `app-layout`, `norrow-shop`, `norrow-browse`, `norrow-orders`, `react-view-defaults`, `rn-migration`, `rn-parity-suite`, `react-shadcn`, `host ok`)**를 달성했다.
+2. **Wave 55~59 — 5플랫폼 `backdrop-filter: blur(...)` · 프레임 0 의사요소 전환 차단 · iOS 체크박스/라디오 경계 · Android RTL/스피너/인라인**:
+   - **Wave 55 (PR #30)**: macOS GPUI 소프트웨어 `backdrop-filter: blur(...)` + Android `BakeSupport.kt` 정사각 둥근 사각형 클리핑 수정(`showcase-motion` `div.spinner` **`5,549 → 50 px`**) + `BakeText.dumpLineCount()` 멀티런 단편 반영(`inbox` 3/3 구조 차이 `0`).
+   - **Wave 56 + 58 (PR #31, PR #33)**: `bake-core` `Node.pending_pseudo_css`로 신규 생성 `::before`/`::after` 프레임 0 거짓 `opacity` 트랜지션 차단(shadcn `TabsTrigger::after` 2px 검은 막대 제거 → macOS `react-shadcn-overlays` 2/2 PASS, `react-shadcn-dialog-open` PASS, 누적 **`211/231`**) + Windows GPUI `bake-text` DirectWrite 백드롭 블러 컴포지터 완성(`BACKDROP_BLUR_PENDING_TARGETS = []`, 5/5 플랫폼 완료). **Windows DX11 실증 (`d2231d9a5`)**: `cargo test -p bake-host-gpui backdrop` 5/5 PASS, `react-shadcn-dialog-open-light-phone` 구조 차이 `0` 및 매끄러운 `blur(4px)` 백드롭 시각 확인, `react-shadcn-overlays` 2/2 구조 차이 `0`, self-test 2/2 caught.
+   - **Wave 57 (PR #32)**: Android `BakeViews.kt` `BakeTextMeasurer` 서브픽셀 `getRunAdvance` 및 RTL/양쪽정렬 줄별 `chromiumBaseline` 렌더링(Robolectric 150/150 PASS). **Galaxy A18 실증 (`d2231d9a5`)**: `app-rtl` 다행 히브리어 `p.para:nth-child(6)` **`5,081 → 0 px`**, `span.chip` 10/10 시프트 오차 `0`, `app-rtl-light-phone` **`1.118% → 0.293%`**, `app-rtl-root` `h1.brand` **`1,302 → 0 px`**, `app-controls` 비-컨트롤 구조 차이 `0`.
+   - **Wave 59 (PR #34)**: iOS `BakeViews.swift` `.checkbox`/`.radio` `max(16, side)` 강제 확대 제거 및 심볼 비례 축소(`BakeNativeKitTests` iOS 시뮬레이터 전수 PASS; `app-controls-light/dark-text` 체크박스/라디오 4행 `1,358 px → 0 px`).
+3. **다음 단계 (Wave 61+)**: Android Galaxy A18 잔여 텍스트 미세 폭 오차(`app-inline` `span.dot.top` `164 vs 162.5`, `shadcn-dialog` `span.truncate` `176.5 vs 175.5`, `app-rtl-root` `p.brand-note` `210 vs 209` — Android Skia `LINEAR_TEXT_FLAG` vs Blink `subpixel` 메트릭 원인 규명)와 macOS `a11y-hosts.ts` GPUI 연동, Windows GPUI `react-shadcn` DirectWrite 텍스트 폭 정합을 이어서 해결한다.
+
+### 이전 핸드오프 (Iteration 54, 2026-12-14)
 
 Wave 54에서 **공용 `SkTileMode::kMirror` 가우시안 블러(`blur_premul_rgba_mirror`) 및 Android 1급 CSS `backdrop-filter: blur(...)` 파이프라인**을 구현하고 `BACKDROP_BLUR_PENDING_TARGETS`에서 `"android"`를 해제했으며(`docs/content/docs/reference/support.mdx` 동기화 포함), 병행으로 누락된 macOS `react-shadcn-{forms,overlays}` 번들을 빌드·검증해 **macOS 에러 `12 → 0`, +10 PASS(`react-shadcn-forms` 6/6 + `react-shadcn-overlays` 4/6, 누적 `208/231` 픽셀 · `209/231` 구조)**를 달성했다:
 1. **공용 `SkTileMode::kMirror` 가우시안 블러 (`native/rust/crates/bake-core/src/paint_effects.rs`)**: `blur_premul_rgba_mirror`를 추가해 뷰포트 경계에서 Chromium `SkiaRenderer`와 동일하게 반사(`kMirror`) 블러를 수행한다(균일 필드 불변 및 경계 반사 단위 테스트 통과).
@@ -194,10 +207,10 @@ pnpm exec e2e run --config e2e.android.config.ts --grep "(react-view-defaults|rn
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| **Last Updated** | 2026-12-14 (Iteration 53) |
-| **Base Commit** | `origin/main` (PR #27) + Wave 53 (iOS `ios-iPhone-17-Pro` 구조 **370/370 = 100.0%**, 픽셀 **360/370 = 97.3%**, 스냅샷 **275/279 = 98.6%**, 에러 0, 폴백 0) |
-| **Current Phase** | iOS `parity5` 구조 **100.0% (370/370)** · 픽셀 **97.3% (360/370)** 돌파(Wave 52–53 +22셀 PASS: `react-shadcn-dialog*` 5/5, `react-shadcn-popover-open` 1/1, `norrow-browse` 4/4, `app-rtl` 4/4, `app-inline` 4/4, `shadcn-dialog` 4/4, `inbox-scrolled` 2/2). 잔여 iOS 10셀: `norrow-{shop,browse}-light-*-scrolled` 4(iOS 26 Liquid Glass scroll-edge feathering), `app-controls` 4(iOS 26 UISlider/UISwitch/select 고유 크기), `showcase-light-*-scrolled` 2(`0.1106%` 감마 원형 림). |
-| **Active Cursor (Next Task)** | A1.6 Wave 54 — Android 실기기 Wave 53 검증 위임 + Android/GPUI(macOS/Windows) `backdrop-filter: blur(...)` (`blur_premul_rgba_mirror`) 및 macOS `parity5` 잔여 셀 수확. |
+| **Last Updated** | 2026-12-14 (Iteration 60) |
+| **Base Commit** | `origin/main` (PR #34) + Wave 60 (5/5 플랫폼 `backdrop-filter: blur(...)` 완료 · `parity5` `a11y.ts` **15/15 = 100.0%** · macOS **211/231** · iOS 구조 **370/370 = 100.0%** / 픽셀 **360/370 = 97.3%**) |
+| **Current Phase** | `parity5` `a11y.ts` **15/15 (100.0%, 643/643)** 완전 일치 달성(Wave 60). 5/5 플랫폼 `backdrop-filter: blur(...)` 실증 완료(iOS 5/5 PASS · Android 블러 백드롭 `0 px` · macOS PASS · Windows DX11 블러 확인). Android Galaxy A18 `app-rtl` `1.118% → 0.293%` (`p.para` `5,081 → 0 px`), `showcase-motion` `.spinner` `5,549 → 50 px`, `inbox` 3/3 구조 `0`차이. |
+| **Active Cursor (Next Task)** | A1.6 Wave 61 — Android `BakeViews.kt` 텍스트 폭 `+0.5~1%` 원인(`LINEAR_TEXT_FLAG`/측정 경로) 해결로 `app-inline`/`shadcn-dialog`/`app-rtl-root`/`app-controls` 구조·텍스트 오차 제거 + `a11y-hosts.ts` macOS GPUI 연동 + Windows GPUI 텍스트 정합. |
 | **Known Blockers** | 기기 업로드 중 홈 Simlock 연결이 끊기거나 설치 응답이 지연됐다. Android 15 설치본은 APK 해시로 확인했다. Simlock의 캡처 다운로드가 HTTP 401을 반환해 인증 화면은 같은 임대 기기에서 직접 캡처했다. 기존 기록은 다음과 같다. (1) `react-shadcn` Android(`1.470%` 중 99.8%)·iOS(`1.547%` 대부분) 잔여는 `ring-1` inset vs outset(`bake_applied_visual` C ABI 승인 대기; macOS GPUI는 이미 6/6 통과). (2) `rn-migration` 스냅샷 플리커는 `Dimensions.get('window').width` 800dp 베이크 vs 실기기 폭 차이; `rn-parity-suite` `U+2026` 말줄임은 `BakeParitySans`의 GSUB/폰트 폴백 차이. (3) macOS `a11y-hosts` 하네스(`3fa257d7`)·iOS `com.bakenative.e2e.a11y` 훅(`297b3a75`) 업스트림 삭제로 OS 트리 비교 불가. (4) Windows e2e 엔진 parity5는 대화형 데스크톱 세션 필요 → Tier 1 headless 5/5로 측정. (5) Windows `bake-jsi` `hermes_tests`는 PATH `hermesvm.dll`의 `Intl` 부재(Mac 풀 게이트 통과). (6) `tests/fail-closed` 스위트 14/17 실패(삭제된 `bake-frame` 의존). (7) `BakeUIKitTests` 6케이스(16건)는 `main` 기존 실패. |
 
 ### North-Star Metrics (매 이터레이션 갱신)

@@ -73,10 +73,10 @@ pub const UIA_TOGGLE_PATTERN: i32 = 10015;
 /// Map a WAI-ARIA role string to its W3C Core-AAM UIA `ControlTypeId`.
 pub fn uia_control_type_id(role: &str) -> i32 {
     match role {
-        "button" => UIA_BUTTON_CONTROL_TYPE,
+        "button" | "color" => UIA_BUTTON_CONTROL_TYPE,
         "checkbox" | "switch" | "menuitemcheckbox" => UIA_CHECKBOX_CONTROL_TYPE,
         "combobox" => UIA_COMBOBOX_CONTROL_TYPE,
-        "textbox" | "searchbox" => UIA_EDIT_CONTROL_TYPE,
+        "textbox" | "searchbox" | "date" | "time" | "datetime" => UIA_EDIT_CONTROL_TYPE,
         "link" => UIA_HYPERLINK_CONTROL_TYPE,
         "img" => UIA_IMAGE_CONTROL_TYPE,
         "listitem" | "option" => UIA_LISTITEM_CONTROL_TYPE,

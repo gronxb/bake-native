@@ -141,6 +141,10 @@ pub enum AxRole {
     Figure = 54,
     Note = 55,
     MenuBar = 56,
+    Date = 57,
+    Time = 58,
+    DateTime = 59,
+    Color = 60,
 }
 
 impl AxRole {
@@ -204,6 +208,10 @@ impl AxRole {
             AxRole::Paragraph => "paragraph",
             AxRole::Figure => "figure",
             AxRole::Note => "note",
+            AxRole::Date => "date",
+            AxRole::Time => "time",
+            AxRole::DateTime => "datetime",
+            AxRole::Color => "color",
         }
     }
 
@@ -282,6 +290,10 @@ impl AxRole {
                 ControlKind::Select => return Self::ComboBox,
                 ControlKind::Meter => return Self::Meter,
                 ControlKind::Progress | ControlKind::Spinner => return Self::ProgressIndicator,
+                ControlKind::Date => return Self::Date,
+                ControlKind::Time => return Self::Time,
+                ControlKind::DateTime => return Self::DateTime,
+                ControlKind::Color => return Self::Color,
                 ControlKind::TextInput => {
                     if let Some(ty) = node.get_attr("type") {
                         if ty.eq_ignore_ascii_case("search") {
@@ -296,6 +308,27 @@ impl AxRole {
                 ControlKind::TextArea => return Self::TextField,
                 _ => {}
             }
+        }
+        // W3C HTML-AAM: `<img alt="">` (explicitly empty `alt`, no author name, no explicit role,
+        // and not focusable) is decorative (`presentation` / `generic`).
+        if matches!(node.kind, Tag::Img | Tag::Image)
+            && node.get_attr("alt") == Some("")
+            && node.a11y.label.as_deref().is_none_or(|s| s.is_empty())
+            && node.a11y.labelled_by.is_none()
+            && node.tab_index.is_none()
+        {
+            return Self::Generic;
+        }
+        // Blink AXNodeObject::NativeRoleIgnoringAria(): `<p>` exposes role `paragraph` only when
+        // laid out as a block-flow container (`block` / `inline-block`); `display: flex`, `grid`,
+        // `inline-flex`, `inline`, etc. demote it to `generic`.
+        if node.kind == Tag::P
+            && !matches!(
+                node.computed.display,
+                crate::tags::DISPLAY_BLOCK | crate::tags::DISPLAY_INLINE_BLOCK
+            )
+        {
+            return Self::Generic;
         }
         if matches!(
             node.kind,
@@ -322,7 +355,7 @@ impl AxRole {
             Tag::P => Self::Paragraph,
             Tag::Text | Tag::Span | Tag::Label | Tag::Strong | Tag::B | Tag::Em | Tag::Code | Tag::Small => Self::Text,
             Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => Self::Heading,
-            Tag::Image | Tag::Img => Self::Image,
+            Tag::Image | Tag::Img | Tag::Svg => Self::Image,
             Tag::TextInput | Tag::Input | Tag::Textarea => Self::TextField,
             Tag::Switch => Self::Switch,
             Tag::Select => Self::ComboBox,
@@ -332,9 +365,11 @@ impl AxRole {
             Tag::List | Tag::Ul | Tag::Ol => Self::List,
             Tag::Li => Self::ListItem,
             Tag::Modal | Tag::Dialog => Self::Dialog,
+            Tag::Details => Self::Group,
+            Tag::Summary => Self::Button,
             Tag::Nav => Self::Navigation,
             Tag::Main => Self::Main,
-            Tag::Header | Tag::NativeHeader => Self::Banner,
+            Tag::Header => Self::Banner,
             Tag::Footer => Self::ContentInfo,
             Tag::Section => Self::Region,
             Tag::Aside => Self::Complementary,
@@ -656,12 +691,56 @@ unsafe fn resolve_labelled_by(node: *const Node) -> String {
     out
 }
 
+/// W3C HTML-AAM (`el-section`): `<section>` maps to `region` only when given an accessible name
+/// (`aria-label`, `aria-labelledby`, or non-empty `title`), or an explicit `role="region"`.
+unsafe fn has_section_accessible_name(node: *const Node) -> bool {
+    let n = &*node;
+    if n.a11y.label.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+        return true;
+    }
+    if !resolve_labelled_by(node).trim().is_empty() {
+        return true;
+    }
+    n.get_attr("title").is_some_and(|s| !s.trim().is_empty())
+}
+
+/// Resolve a node's effective ARIA role, accounting for tree-dependent HTML-AAM rules
+/// (such as unnamed `<section>` demoting from `region` to `generic`).
+pub unsafe fn effective_role(node: *const Node) -> AxRole {
+    let n = &*node;
+    let role = AxRole::from_node(n);
+    if n.a11y.role_override.is_none()
+        && n.kind == Tag::Section
+        && role == AxRole::Region
+        && !has_section_accessible_name(node)
+    {
+        return AxRole::Generic;
+    }
+    role
+}
+
+/// W3C HTML-AAM: `<summary>` exposes `expanded` matching its parent `<details>` `open` attribute
+/// unless explicitly overridden by `aria-expanded`.
+unsafe fn effective_expanded(node: *const Node) -> Option<bool> {
+    let n = &*node;
+    if n.a11y.expanded.is_some() {
+        return n.a11y.expanded;
+    }
+    if n.kind == Tag::Summary && !n.parent.is_null() && (*n.parent).kind == Tag::Details {
+        let open = (*n.parent)
+            .get_attr("open")
+            .is_some_and(|v| !v.eq_ignore_ascii_case("false"));
+        return Some(open);
+    }
+    None
+}
+
 pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     if node.is_null() {
         return AppliedA11y::default();
     }
     let n = &*node;
-    let role = AxRole::from_node(n);
+    let role = effective_role(node);
     let heading_level = if n.a11y.heading_level > 0 {
         n.a11y.heading_level
     } else {
@@ -722,7 +801,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     if n.a11y.selected {
         flags |= BAKE_A11Y_SELECTED;
     }
-    if let Some(exp) = n.a11y.expanded {
+    if let Some(exp) = effective_expanded(node) {
         flags |= BAKE_A11Y_HAS_EXPANDED;
         if exp {
             flags |= BAKE_A11Y_EXPANDED;
@@ -759,6 +838,12 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
                 collect_descendant_text(c, &mut buf);
             }
             buf
+        } else if role == AxRole::Region {
+            n.get_attr("title")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_owned()
         } else {
             String::new()
         }
@@ -996,7 +1081,7 @@ pub unsafe fn build_a11y_snapshot(
         w: f.w,
         h: f.h,
     };
-    let role = AxRole::from_node(n);
+    let role = effective_role(node);
 
     let heading_level = if n.a11y.heading_level > 0 {
         n.a11y.heading_level
@@ -1053,6 +1138,12 @@ pub unsafe fn build_a11y_snapshot(
             } else {
                 String::new()
             }
+        } else if role == AxRole::Region {
+            n.get_attr("title")
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("")
+                .to_owned()
         } else {
             String::new()
         }
@@ -1158,7 +1249,7 @@ pub unsafe fn build_a11y_snapshot(
         }),
         checked_mixed: n.a11y.checked_mixed,
         pressed: n.a11y.pressed,
-        expanded: n.a11y.expanded,
+        expanded: effective_expanded(node),
         heading_level,
         live_region: n.a11y.live_region,
         range_min,

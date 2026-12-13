@@ -1418,6 +1418,7 @@ class BakeViewHost(
             43 -> "android.widget.Button"
             45 -> "android.widget.NumberPicker"
             56 -> "android.widget.MenuBar"
+            57, 58, 59, 60 -> "android.widget.Button"
             else -> null
         }
         val mappedRoleDescription = when (effectiveRole) {
