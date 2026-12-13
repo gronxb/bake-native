@@ -428,9 +428,29 @@ final class BakeUIKitHost {
     cb.set_scroll_to = { _, viewPtr, x, y, animated in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
-        if let sv = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue() as? UIScrollView {
-          // A scroll command can follow a change to the content frame in the same commit.
-          (sv as? BakeScrollView)?.updateContentSizeIfNeeded()
+        let rawView = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
+        let sv: UIScrollView? = (rawView as? UIScrollView) ?? (rawView.superview as? UIScrollView)
+        if let sv {
+          // A scroll command can follow a change to the content frame in the same commit
+          // (including RTL root horizontal overflow applied to `pageContentView` inside `pageScrollView`).
+          if rawView === sv, let bsv = sv as? BakeScrollView {
+            bsv.updateContentSizeIfNeeded()
+          } else {
+            var maxW = sv.contentSize.width
+            var maxH = sv.contentSize.height
+            for sub in rawView.subviews {
+              if sub.frame.maxX > maxW { maxW = sub.frame.maxX }
+              if sub.frame.maxY > maxH { maxH = sub.frame.maxY }
+            }
+            let nextW = max(maxW, sv.bounds.width)
+            let nextH = max(maxH, sv.bounds.height)
+            if abs(sv.contentSize.width - nextW) > 0.5 || abs(sv.contentSize.height - nextH) > 0.5 {
+              sv.contentSize = CGSize(width: nextW, height: nextH)
+              if rawView !== sv {
+                rawView.frame = CGRect(x: 0, y: 0, width: nextW, height: nextH)
+              }
+            }
+          }
           let maxX = max(0, sv.contentSize.width - sv.bounds.width + sv.adjustedContentInset.left + sv.adjustedContentInset.right)
           let maxY = max(0, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
           let cx = min(max(0, CGFloat(x)), maxX) - sv.adjustedContentInset.left

@@ -27,7 +27,15 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 45, 2026-12-14)
+### 현재 핸드오프 (Iteration 46, 2026-12-14)
+
+Wave 45B(`4fa2a99ee`, PR #17) Android 실기기 검증에서 **`font-face-ttf-light-phone` PASS(`5.961% → 0.000%`, `0 px` 차이, 14/14 텍스트 통과, 구조 차이 0, 모든 `@font-face` 패밀리명 일치)** 및 **`css-c1-paint`/`css-c1-paint-android` `11.8% → 0.341%`**(17개 이상 타일 `0 px` 차이, `p-text` `text-shadow` 10/10 텍스트 통과)를 확정했고, Wave 46에서 Android 잔여 2건 보완과 iOS UIKit 핵심 수정으로 **iOS +12셀 신규 PASS**를 달성했다:
+1. **iOS `app-engine` 4/4 PASS (`BakeViews.swift`, `BakeNativeRootView.swift`)**: `BakeText` CoreText 경로를 다행 `CTTypesetter` 줄바꿈(Blink 디바이스 픽셀 기준선·행간 + trailing whitespace 제외 정렬)으로 확장해 좁은 버튼(`Two line label`/`Two line flex`) 2번째 줄 누락을 해소하고, `layoutDumpJson()`의 버튼 `lines = 1` 하드코딩을 코어 값 우선으로 수정했다.
+2. **iOS `app-rtl-root` 4/4 PASS (`BakeUIKitHost.swift`, `BakeNativeRootView.swift`, `BakeSupport.swift`, `BakeViews.swift`)**: 루트 `pageScrollView`의 수평 `contentSize` 및 `set_scroll_to` 클램프 계산에 `pageContentView` 자식 최대 X를 반영해 초기 RTL 우측 스크롤을 복구하고, 번들 폰트(`Bake Parity Hebrew`/`Arabic`)를 `UIFontDescriptor.cascadeList`에 자동 연결했다.
+3. **iOS `app-layout` 4/4 PASS (`BakeViews.swift`)**: `clipsToBounds == false` 라벨에서 디센더/어센더가 `bounds`를 넘을 때(예: `28px` 폰트/`34px` `line-height` 헤딩의 `'g'` 디센더 6px 잘림) 경량 `BakeOverflowTextView`로 무클리핑 렌더링하고, CoreText `drawCTLine`으로 GPOS 커닝을 보존한 CSS `letter-spacing`을 적용했다(`ios-iPhone-17-Pro` 픽셀 `238 → 250`, 스냅샷 `170 → 182`, 구조 `289 → 293`).
+4. **Android `css-c1-paint` 보완 (`bake-host-android/src/css_extras.rs`)**: `border_is_ring`일 때 `BoxEffectSpec` 내부 `border_widths` 중복 페인트(`p-shadow-multi` `2,851 px`)를 제거하고, `background-clip: padding-box` + 테두리(`p-bgclip-unequal` `140 px`)도 `BoxCanvas` 경로로 통합했다.
+
+### 이전 핸드오프 (Iteration 45, 2026-12-14)
 
 Wave 45A(`2b4b03946`, PR #16) Android 실기기 검증에서 **`app-engine-light-phone` PASS**(`svg > g` 오차 `36,761 px → 9 px`, 전체 `0.0013%` / `17 px`, 구조 25/25, 텍스트 18/18, 플리커 `0 px`) 및 **`app-layout-light-phone` PASS**(포지션 레이어 `0 px`, 전체 `0.0019%` / `25 px`, 구조 61/61, 텍스트 31/31, 플리커 `0 px`, `app-starter+mutated` 2/2 caught)를 확정했고, 로컬 iOS 시뮬레이터 타겟 실행에서도 **`codex-relay-editor` 4/4 PASS** 및 **`css-c1` 4/4 PASS**를 확인했다. 이어 Wave 45B에서 Android 대형 잔여 항목(`css-c1-paint` / `css-c1-paint-android` / `font-face-ttf`)을 공용 엔진으로 일괄 구현했다:
 1. **공용 순수 Rust CSS 페인트 효과·그라데이션 래스터라이저 (`bake-core/src/paint_effects.rs`, `bake-host-gpui/src/effects.rs`, `bake-host-android/src/css_extras.rs`, `BakeEffectsOverlay.kt`)**: GPUI의 `bake_svg::BoxCanvas` 기반 외곽/다중/내부 `box-shadow`, `outline`(solid/dashed/dotted/rounded/offset), `radial-gradient`/`conic-gradient`, CSS `filter`(`blur`/`brightness`/`contrast`/`grayscale`/`opacity`/`saturate`/`drop-shadow`) 래스터화를 `bake-core::paint_effects`로 승격해 GPUI와 Android가 단일 구현을 공유하도록 통합했다. Android는 커밋 후 캐시 기반 오프스크린 프리멀티플라이드 RGBA8 비트맵(`BakeEffectsOverlay`)과 Skia `BlurMaskFilter` `text-shadow`를 적용하며, `kotlin-public-api.txt`와 `native-public-api.txt` 변경은 0건이다.

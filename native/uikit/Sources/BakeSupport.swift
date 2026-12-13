@@ -455,29 +455,47 @@ public enum BakeNativeLinking {
 
 @MainActor
 enum BakeResourceLoader {
-  private static var registeredFontPaths: Set<String> = []
+  private static var registeredFontFamiliesByPath: [String: String] = [:]
 
-  /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText.
+  /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText and records
+  /// their family names as fallback cascade faces for the active bundle (e.g. Hebrew/Arabic).
   static func registerBundleFonts(in bundleDirectory: URL?) {
-    guard let bundleDirectory else { return }
+    guard let bundleDirectory else {
+      BakeFontRegistry.setFallbackFamilies([])
+      return
+    }
     let fontsDir = bundleDirectory.appendingPathComponent("fonts", isDirectory: true)
     guard let entries = try? FileManager.default.contentsOfDirectory(
       at: fontsDir,
       includingPropertiesForKeys: nil,
       options: [.skipsHiddenFiles]
-    ) else { return }
+    ) else {
+      BakeFontRegistry.setFallbackFamilies([])
+      return
+    }
 
-    for url in entries {
+    var bundleFamilies: [String] = []
+    for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
       let ext = url.pathExtension.lowercased()
       guard ext == "ttf" || ext == "otf" else { continue }
       let path = url.standardizedFileURL.path
-      if registeredFontPaths.contains(path) { continue }
-      registeredFontPaths.insert(path)
-      guard let provider = CGDataProvider(url: url as CFURL),
-            let cgFont = CGFont(provider) else { continue }
-      var cfErr: Unmanaged<CFError>?
-      _ = CTFontManagerRegisterGraphicsFont(cgFont, &cfErr)
+      let familyName: String
+      if let cached = registeredFontFamiliesByPath[path] {
+        familyName = cached
+      } else {
+        guard let provider = CGDataProvider(url: url as CFURL),
+              let cgFont = CGFont(provider) else { continue }
+        var cfErr: Unmanaged<CFError>?
+        _ = CTFontManagerRegisterGraphicsFont(cgFont, &cfErr)
+        let ct = CTFontCreateWithGraphicsFont(cgFont, 12, nil, nil)
+        familyName = CTFontCopyFamilyName(ct) as String
+        registeredFontFamiliesByPath[path] = familyName
+      }
+      if !familyName.isEmpty && !bundleFamilies.contains(familyName) {
+        bundleFamilies.append(familyName)
+      }
     }
+    BakeFontRegistry.setFallbackFamilies(bundleFamilies)
   }
 
   /// Resolves an `asset://`, `file://`, relative (`assets/...`), or `http(s)://` URI to a URL.

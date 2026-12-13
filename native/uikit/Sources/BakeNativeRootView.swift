@@ -569,10 +569,12 @@ public final class BakeNativeRootView: UIView {
             : lh
           // The core reports the lines its text measure laid the text out in; the box height is
           // only a fallback (padding or a fixed height make it taller than its text).
-          if role == "styledButton" || role == "button" {
-            n["lines"] = 1
-          } else if n["lines"] == nil {
-            n["lines"] = max(1, Int((h / lh).rounded()))
+          if n["lines"] == nil {
+            if role == "styledButton" || role == "button" {
+              n["lines"] = 1
+            } else {
+              n["lines"] = max(1, Int((h / lh).rounded()))
+            }
           }
         }
         n["node_ptr"] = nil
@@ -1969,13 +1971,19 @@ public final class BakeNativeRootView: UIView {
     } else {
       let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
       let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
+      var maxSubW: CGFloat = 0
+      for sub in pageContentView.subviews {
+        if sub.frame.maxX > maxSubW { maxSubW = sub.frame.maxX }
+      }
+      let contentW = max(vpW, maxSubW)
       let baseBottom = max(0, pageScrollView.adjustedContentInset.bottom - keyboardBottomInset)
       let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - baseBottom)
       let visWithKeyboardH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
-      let scrollable = scrollsPage && (h > visVpH + 1.0 || (keyboardBottomInset > 0 && h > visWithKeyboardH + 1.0))
+      let scrollable = (scrollsPage && (h > visVpH + 1.0 || (keyboardBottomInset > 0 && h > visWithKeyboardH + 1.0)))
+        || contentW > vpW + 1.0
       let scrollLocked = bake_doc_root_scroll_locked(doc) != 0
       pageScrollView.isScrollEnabled = scrollable && !scrollLocked
-      let targetSize = CGSize(width: max(vpW, 0), height: scrollsPage ? max(visVpH, h) : max(visVpH, 0))
+      let targetSize = CGSize(width: max(contentW, 0), height: scrollsPage ? max(visVpH, h) : max(visVpH, 0))
       if abs(pageScrollView.contentSize.height - targetSize.height) > 0.5
         || abs(pageScrollView.contentSize.width - targetSize.width) > 0.5
       {

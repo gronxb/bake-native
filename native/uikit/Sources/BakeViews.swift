@@ -120,9 +120,20 @@ private func bakeFontCacheKey(size: CGFloat, weight: UInt16, italic: Bool) -> UI
 @MainActor
 enum BakeFontRegistry {
   static var defaultFamily: String?
+  static var fallbackFamilies: [String] = []
 
   static func setDefaultFamily(_ family: String?) {
     defaultFamily = family
+    invalidateCaches()
+  }
+
+  static func setFallbackFamilies(_ families: [String]) {
+    if fallbackFamilies == families { return }
+    fallbackFamilies = families
+    invalidateCaches()
+  }
+
+  private static func invalidateCaches() {
     bakeFontCache.removeAll(keepingCapacity: true)
     bakeFontAttrsCache.removeAll(keepingCapacity: true)
     bakeCTFontAttrsCache.removeAll(keepingCapacity: true)
@@ -140,12 +151,16 @@ func bakeFont(size: CGFloat, weight: UInt16, italic: Bool = false) -> UIFont {
   if let fam = BakeFontRegistry.defaultFamily, !fam.isEmpty {
     let customBase = UIFont(name: fam, size: safeSize)
       ?? UIFont(descriptor: UIFontDescriptor(fontAttributes: [.family: fam]), size: safeSize)
-    let resolved: UIFont
-    if italic, let desc = customBase.fontDescriptor.withSymbolicTraits(.traitItalic) {
-      resolved = UIFont(descriptor: desc, size: safeSize)
-    } else {
-      resolved = customBase
+    var desc = customBase.fontDescriptor
+    if italic, let italicDesc = desc.withSymbolicTraits(.traitItalic) {
+      desc = italicDesc
     }
+    let fallbacks = BakeFontRegistry.fallbackFamilies.filter { $0.caseInsensitiveCompare(fam) != .orderedSame }
+    if !fallbacks.isEmpty {
+      let cascade = fallbacks.map { UIFontDescriptor(fontAttributes: [.family: $0]) }
+      desc = desc.addingAttributes([.cascadeList: cascade])
+    }
+    let resolved = UIFont(descriptor: desc, size: safeSize)
     if bakeFontCache.count >= 512 {
       bakeFontCache.removeAll(keepingCapacity: true)
     }
@@ -1955,6 +1970,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   /// `background-clip: padding-box` with a border: the padding box's insets.
   private var paddingBoxInsets: UIEdgeInsets?
   private let gradientMask = CAShapeLayer()
+  private var overflowTextView: BakeOverflowTextView?
+  private var overflowPadTop: CGFloat = 0
+  private var overflowPadBottom: CGFloat = 0
+  private var resolvedTextColor: UIColor = .label
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -2134,6 +2153,88 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       bgv.frame = bounds
       bgv.setNeedsDisplay()
     }
+    updateOverflowTextLayer()
+  }
+
+  /// Vertical overflow padding `[top, bottom]` (pt) needed when an unclipped CoreText label's
+  /// ascender/descender extends beyond `bounds` (e.g. `28px` heading in a `34px` `line-height`
+  /// box whose `'g'` descender paints below `bounds.height`).
+  private func computeTextOverflowPadding() -> (CGFloat, CGFloat) {
+    guard !clipsToBounds,
+          clampedPrefix == nil,
+          !rawText.isEmpty,
+          bounds.width > 0.5,
+          bounds.height > 0.5,
+          let f = font,
+          let meta = lastMeta,
+          meta.direction == 0,
+          (meta.text_decoration & 3) == 0,
+          textAlignment != .justified
+    else { return (0, 0) }
+    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let (firstBaselineY, _) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
+    let m = BakeTextMeasure.metrics(f as CTFont, scale: scale)
+    // Check single-line vertical bleed (multi-line boxes already size to lineCount * lineH).
+    let availW = max(0, bounds.width - contentInsets.left - contentInsets.right)
+    let isSingle = !rawText.utf8.contains(0x0A) && (
+      lastMaxLines == 1 ||
+      CGFloat(CTLineGetTypographicBounds(
+        CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: [.font: f])),
+        nil, nil, nil
+      )) <= availW + 2.5
+    )
+    guard isSingle else { return (0, 0) }
+    let topEdge = firstBaselineY - CGFloat(m.ascent) - 1.0
+    let bottomEdge = firstBaselineY + CGFloat(m.descent) + 2.0
+    let padTop = topEdge < 0 ? ceil(-topEdge) : 0
+    let padBottom = bottomEdge > bounds.height ? ceil(bottomEdge - bounds.height) : 0
+    return (padTop, padBottom)
+  }
+
+  private func updateOverflowTextLayer() {
+    let (padTop, padBottom) = computeTextOverflowPadding()
+    if padTop > 0 || padBottom > 0 {
+      let ov = overflowTextView ?? {
+        let v = BakeOverflowTextView(frame: .zero)
+        v.owner = self
+        addSubview(v)
+        overflowTextView = v
+        return v
+      }()
+      overflowPadTop = padTop
+      overflowPadBottom = padBottom
+      let targetFrame = CGRect(
+        x: 0,
+        y: -padTop,
+        width: bounds.width,
+        height: bounds.height + padTop + padBottom
+      )
+      if ov.frame != targetFrame {
+        ov.frame = targetFrame
+      }
+      // Keep `UILabel.text` intact for accessibility/tests while suppressing `_UILabelLayer`
+      // drawing so only `BakeOverflowTextView` paints the unclipped CoreText glyphs.
+      if attributedText != nil { attributedText = nil }
+      if text != rawText { text = rawText }
+      super.textColor = .clear
+      ov.setNeedsDisplay()
+      setNeedsDisplay()
+    } else if let ov = overflowTextView {
+      ov.owner = nil
+      ov.removeFromSuperview()
+      overflowTextView = nil
+      overflowPadTop = 0
+      overflowPadBottom = 0
+      super.textColor = resolvedTextColor
+      setNeedsDisplay()
+    }
+  }
+
+  fileprivate func drawOverflowText(in ctx: CGContext) {
+    ctx.saveGState()
+    ctx.translateBy(x: 0, y: overflowPadTop)
+    _ = drawCoreText(in: bounds, ctx: ctx)
+    ctx.restoreGState()
   }
 
   private func singleLineToleranceWidth(for availWidth: CGFloat) -> CGFloat {
@@ -2244,9 +2345,22 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       ctx.addPath(bakePaddingBoxPath(v, insets: insets, bounds: bounds))
       ctx.fillPath()
     }
-    // A plain label already shapes and positions its own line. Avoid asking UILabel to lay
-    // out the same text first. Use the full bounds even when only part of the layer is dirty.
-    if lastWasPlainText && clampedPrefix == nil {
+    // When `overflowTextView` owns rendering (so descenders/ascenders paint unclipped outside
+    // `bounds`), skip drawing text into the clipped `UILabel` backing store.
+    if overflowTextView != nil {
+      return
+    }
+    // A plain label (or LTR undecorated label handled by CoreText) already shapes and positions
+    // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
+    // when only part of the layer is dirty.
+    let usesCoreTextDirect = clampedPrefix == nil && (
+      lastWasPlainText || (
+        !rawText.isEmpty && font != nil && lastMeta.map {
+          $0.direction == 0 && ($0.text_decoration & 3) == 0 && textAlignment != .justified
+        } == true
+      )
+    )
+    if usesCoreTextDirect {
       drawText(in: bounds)
     } else {
       super.draw(rect)
@@ -2338,52 +2452,161 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     #endif
   }
 
-  /// Draws single-line LTR undecorated text with CoreText and Blink's device-pixel baseline.
+  /// Draws a `CTLine` shaped without `.kern`/`.tracking` (preserving GPOS kerning tables) while
+  /// adding CSS `letter-spacing` after each glyph, matching Blink/HarfBuzz.
+  private func drawCTLine(_ line: CTLine, at origin: CGPoint, letterSpacing: Float, color: UIColor, in ctx: CGContext) {
+    if abs(letterSpacing) <= 0.01 {
+      ctx.textPosition = origin
+      CTLineDraw(line, ctx)
+      return
+    }
+    let ls = CGFloat(letterSpacing)
+    ctx.setFillColor(color.cgColor)
+    let runs = (CTLineGetGlyphRuns(line) as? [CTRun]) ?? []
+    var glyphIndex = 0
+    for run in runs {
+      let count = CTRunGetGlyphCount(run)
+      guard count > 0 else { continue }
+      let runAttrs = CTRunGetAttributes(run) as NSDictionary
+      guard let runFontObj = runAttrs[kCTFontAttributeName as String] else {
+        glyphIndex += count
+        continue
+      }
+      let runFont = runFontObj as! CTFont
+      var glyphs = [CGGlyph](repeating: 0, count: count)
+      var positions = [CGPoint](repeating: .zero, count: count)
+      CTRunGetGlyphs(run, CFRange(location: 0, length: count), &glyphs)
+      CTRunGetPositions(run, CFRange(location: 0, length: count), &positions)
+      for i in 0..<count {
+        positions[i].x += origin.x + CGFloat(glyphIndex + i) * ls
+        positions[i].y += origin.y
+      }
+      CTFontDrawGlyphs(runFont, &glyphs, &positions, count, ctx)
+      glyphIndex += count
+    }
+  }
+
+  /// Draws single-line or wrapped LTR undecorated text with CoreText and Blink's device-pixel
+  /// baseline and line step, preventing UILabel from dropping the last line when a snapped box
+  /// height is a subpixel shorter than `UIFont.lineHeight * lineCount`.
   private func drawSingleLineWithCoreText(in rect: CGRect) -> Bool {
+    guard let ctx = UIGraphicsGetCurrentContext() else { return false }
+    return drawCoreText(in: rect, ctx: ctx)
+  }
+
+  private func drawCoreText(in rect: CGRect, ctx: CGContext) -> Bool {
     guard clampedPrefix == nil,
           !rawText.isEmpty,
           let f = font,
           let meta = lastMeta,
           meta.direction == 0,
           (meta.text_decoration & 3) == 0,
-          textAlignment != .justified,
-          !rawText.utf8.contains(0x0A),
-          let ctx = UIGraphicsGetCurrentContext()
+          textAlignment != .justified
     else { return false }
 
-    let color = textColor ?? .label
-    var attrs: [NSAttributedString.Key: Any] = [
+    let color = resolvedTextColor
+    let baseAttrs: [NSAttributedString.Key: Any] = [
       .font: f,
       .foregroundColor: color,
     ]
-    if abs(meta.letter_spacing) > 0.01 { attrs[.kern] = CGFloat(meta.letter_spacing) }
+    let hasTracking = abs(meta.letter_spacing) > 0.01
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
-    let line = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: attrs))
-    let lineW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
-    if lastMaxLines != 1 && lineW > availW + 2.5 {
-      return false
+    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
+
+    let hasNewline = rawText.utf8.contains(0x0A)
+    if !hasNewline {
+      let line = CTLineCreateWithAttributedString(NSAttributedString(string: rawText, attributes: baseAttrs))
+      let baseW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+      let glyphCount = CTLineGetGlyphCount(line)
+      let lineW = hasTracking ? max(0, baseW + CGFloat(glyphCount) * CGFloat(meta.letter_spacing)) : baseW
+      if lastMaxLines == 1 || lineW <= availW + 2.5 {
+        let lineX: CGFloat = switch textAlignment {
+        case .center: contentInsets.left + (availW - lineW) * 0.5
+        case .right: contentInsets.left + (availW - lineW)
+        default: contentInsets.left
+        }
+
+        ctx.saveGState()
+        ctx.setShouldSubpixelPositionFonts(true)
+        let offset = !hasTracking && lineW <= availW && f.lineHeight <= rect.height
+          ? cachedGlyphOffset(line, x: lineX, width: lineW, meta: meta, matrix: ctx.ctm)
+          : nil
+        ctx.setShouldSubpixelQuantizeFonts(offset != nil)
+        ctx.textMatrix = .identity
+        ctx.translateBy(x: 0, y: bounds.height)
+        ctx.scaleBy(x: 1, y: -1)
+        drawCTLine(
+          line,
+          at: CGPoint(x: lineX + (offset ?? 0), y: bounds.height - firstBaselineY),
+          letterSpacing: meta.letter_spacing,
+          color: color,
+          in: ctx
+        )
+        ctx.restoreGState()
+        return true
+      }
     }
 
-    let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let (baselineY, _) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
-    let lineX: CGFloat = switch textAlignment {
-    case .center: contentInsets.left + (availW - lineW) * 0.5
-    case .right: contentInsets.left + (availW - lineW)
-    default: contentInsets.left
+    guard availW > 0.5 else { return false }
+    var wrapAttrs = baseAttrs
+    if hasTracking { wrapAttrs[.tracking] = CGFloat(meta.letter_spacing) }
+    let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
+    var lines: [CTLine] = []
+    let paragraphs = rawText.split(separator: "\n", omittingEmptySubsequences: false)
+    outer: for para in paragraphs {
+      if lines.count >= maxLinesLimit { break }
+      let paraStr = String(para)
+      if paraStr.isEmpty {
+        lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: "", attributes: baseAttrs)))
+        continue
+      }
+      let attrStr = NSAttributedString(string: paraStr, attributes: wrapAttrs)
+      let typesetter = CTTypesetterCreateWithAttributedString(attrStr)
+      let totalLen = (paraStr as NSString).length
+      var start = 0
+      while start < totalLen {
+        if lines.count >= maxLinesLimit { break outer }
+        let count = CTTypesetterSuggestLineBreak(typesetter, start, Double(availW) + 0.05)
+        if count <= 0 { break }
+        if hasTracking {
+          let sub = (paraStr as NSString).substring(with: NSRange(location: start, length: count))
+          lines.append(CTLineCreateWithAttributedString(NSAttributedString(string: sub, attributes: baseAttrs)))
+        } else {
+          lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: start, length: count)))
+        }
+        start += count
+      }
     }
+    guard !lines.isEmpty else { return false }
 
     ctx.saveGState()
     ctx.setShouldSubpixelPositionFonts(true)
-    let offset = lineW <= availW && f.lineHeight <= rect.height
-      ? cachedGlyphOffset(line, x: lineX, width: lineW, meta: meta, matrix: ctx.ctm)
-      : nil
-    ctx.setShouldSubpixelQuantizeFonts(offset != nil)
+    ctx.setShouldSubpixelQuantizeFonts(false)
     ctx.textMatrix = .identity
     ctx.translateBy(x: 0, y: bounds.height)
     ctx.scaleBy(x: 1, y: -1)
-    ctx.textPosition = CGPoint(x: lineX + (offset ?? 0), y: bounds.height - baselineY)
-    CTLineDraw(line, ctx)
+
+    for (idx, line) in lines.enumerated() {
+      let fullW = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
+      let trailingW = CGFloat(CTLineGetTrailingWhitespaceWidth(line))
+      let extraTracking = hasTracking ? CGFloat(CTLineGetGlyphCount(line)) * CGFloat(meta.letter_spacing) : 0
+      let visibleW = max(0, fullW - trailingW + extraTracking)
+      let lineX: CGFloat = switch textAlignment {
+      case .center: contentInsets.left + (availW - visibleW) * 0.5
+      case .right: contentInsets.left + (availW - visibleW)
+      default: contentInsets.left
+      }
+      let baselineY = firstBaselineY + CGFloat(Double(idx) * lineH)
+      drawCTLine(
+        line,
+        at: CGPoint(x: lineX, y: bounds.height - baselineY),
+        letterSpacing: meta.letter_spacing,
+        color: color,
+        in: ctx
+      )
+    }
     ctx.restoreGState()
     return true
   }
@@ -2398,14 +2621,14 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           let (ellFont, ellGlyph, ellAdv) = Self.cmapEllipsisGlyph(for: f as CTFont)
     else { return false }
 
-    let color = textColor ?? .label
+    let color = resolvedTextColor
     var attrs: [NSAttributedString.Key: Any] = [
       .font: f,
       .foregroundColor: color,
     ]
     if (meta.text_decoration & 1) != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
     if (meta.text_decoration & 2) != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-    if abs(meta.letter_spacing) > 0.01 { attrs[.kern] = CGFloat(meta.letter_spacing) }
+    if abs(meta.letter_spacing) > 0.01 { attrs[.tracking] = CGFloat(meta.letter_spacing) }
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
@@ -2532,7 +2755,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     let maxLines = Int(lastMaxLines)
     var measureAttrs: [NSAttributedString.Key: Any] = [.font: font]
     if abs(letterSpacing) > 0.01 {
-      measureAttrs[.kern] = CGFloat(letterSpacing)
+      measureAttrs[.tracking] = CGFloat(letterSpacing)
     }
     let nsStr = str as NSString
     let totalLen = nsStr.length
@@ -2661,9 +2884,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         let f = font ?? bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
         if shouldApplyLineHeight(meta: meta, font: f, str: str) == hasAppliedLineHeight {
           lastMeta = meta
-          textColor = bakeColor(meta.argb)
+          resolvedTextColor = bakeColor(meta.argb)
+          textColor = overflowTextView != nil ? .clear : resolvedTextColor
           if !(lastMaxLines > 0 && lastEllipsis) {
             if rawChanged { text = str }
+            updateOverflowTextLayer()
             return
           }
           lastClampedWidth = bounds.width - contentInsets.left - contentInsets.right
@@ -2692,6 +2917,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     let resolvedFont = bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
     let resolvedColor = bakeColor(meta.argb)
     font = resolvedFont
+    resolvedTextColor = resolvedColor
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
     lastEllipsis = meta.text_overflow == 1
@@ -2723,7 +2949,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       ]
       if hasUnderline { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
       if hasStrike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-      if hasLetterSpacing { attrs[.kern] = CGFloat(meta.letter_spacing) }
+      if hasLetterSpacing { attrs[.tracking] = CGFloat(meta.letter_spacing) }
       if hasLineHeight {
         let p = NSMutableParagraphStyle()
         p.alignment = align
@@ -2743,6 +2969,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       if attributedText != nil { attributedText = nil }
       if text != displayed { text = displayed }
     }
+    updateOverflowTextLayer()
   }
 
   func setPressHandler(_ handler: (@MainActor () -> Void)?) {
@@ -2764,6 +2991,27 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       return true
     }
     return super.accessibilityActivate()
+  }
+}
+
+@MainActor
+private final class BakeOverflowTextView: UIView, BakeDecorationView {
+  weak var owner: BakeText?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isOpaque = false
+    backgroundColor = .clear
+    isUserInteractionEnabled = false
+    clipsToBounds = false
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  override func draw(_ rect: CGRect) {
+    guard let ctx = UIGraphicsGetCurrentContext() else { return }
+    owner?.drawOverflowText(in: ctx)
   }
 }
 

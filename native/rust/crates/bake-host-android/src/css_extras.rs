@@ -157,11 +157,21 @@ unsafe fn sync_box_effects(
     let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
     let css = n.css_computed.as_deref();
 
+    let has_unequal_border_bgclip = n.computed.background_clip == 1
+        && [
+            n.computed.border_width_top,
+            n.computed.border_width_right,
+            n.computed.border_width_bottom,
+            n.computed.border_width_left,
+        ]
+        .iter()
+        .any(|&w| w > 0.0);
     let needs_raster = eligible_view
         && !hidden
-        && css.is_some_and(|cs| {
-            needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
-        });
+        && (has_unequal_border_bgclip
+            || css.is_some_and(|cs| {
+                needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
+            }));
 
     if !needs_raster {
         let had = inst.effects_cache.borrow_mut().remove(&view_key).is_some();
@@ -179,13 +189,14 @@ unsafe fn sync_box_effects(
         return;
     }
 
-    let cs = css.unwrap();
+    let cs_bg = css.map(|cs| cs.bg.clone()).unwrap_or_default();
+    let cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
     let frame = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
     if !(frame.w > 0.0 && frame.h > 0.0) {
         return;
     }
 
-    let has_filter = cs.fx.filter.iter().any(CssFilterOp::is_supported);
+    let has_filter = cs_fx.filter.iter().any(CssFilterOp::is_supported);
     let mut effect_children: Vec<EffectChildBox> = Vec::new();
     let mut suppress_children = false;
     if has_filter && !n.children.is_empty() && vk == VIEW_KIND_VIEW {
@@ -235,6 +246,7 @@ unsafe fn sync_box_effects(
         }
     }
 
+    let real_border = !n.computed.border_is_ring;
     let spec = BoxEffectSpec {
         w: frame.w,
         h: frame.h,
@@ -244,18 +256,26 @@ unsafe fn sync_box_effects(
             n.computed.border_radius_br,
             n.computed.border_radius_bl,
         ],
-        border_widths: [
-            n.computed.border_width_top,
-            n.computed.border_width_right,
-            n.computed.border_width_bottom,
-            n.computed.border_width_left,
-        ],
-        border_color: n.computed.active_border_color(),
+        border_widths: if real_border {
+            [
+                n.computed.border_width_top,
+                n.computed.border_width_right,
+                n.computed.border_width_bottom,
+                n.computed.border_width_left,
+            ]
+        } else {
+            [0.0; 4]
+        },
+        border_color: if real_border {
+            n.computed.active_border_color()
+        } else {
+            0
+        },
         bg_argb: n.computed.background_color,
         text_color_argb: n.computed.inherited.color,
         background_clip: n.computed.background_clip,
-        css_background: cs.bg.clone(),
-        css_effects: cs.fx.clone(),
+        css_background: cs_bg,
+        css_effects: cs_fx,
         children: effect_children,
         clip_children: n.computed.overflow_x != 0 || n.computed.overflow_y != 0,
     };
