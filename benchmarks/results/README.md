@@ -332,23 +332,23 @@ First-tap responsiveness across early tap offsets (`0 / 16 / 50 / 100 / 200 ms` 
 
 Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
-| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
-| :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| **#1** | **Bake Native (Octane QRL)** | 58.13 ms | **76.51 ms** | 100% | 2.80 ms | 7.36 MiB | 11.83 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-octane.trace.json) |
-| **#2** | **Bake Native (React Resumable)** | **58.09 ms** | 77.65 ms | 100% | 3.79 ms | **7.28 MiB** | 11.94 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-react.trace.json) |
-| **#3** | **Nitro UI (Static Hermes)** | 103.76 ms | 105.54 ms | 0% | 2.63 ms | 24.50 MiB | 24.81 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-nitro-ui.trace.json) |
-| **#4** | **RN (Fabric)** | 140.37 ms | 142.35 ms | 0% | 4.88 ms | 28.30 MiB | 28.61 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-react-native.trace.json) |
+| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Tap latency | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
+| :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **#1** | **Bake Native (Octane QRL)** | 58.13 ms | **76.51 ms** | 17.96 ms | 100% | 2.80 ms | 7.36 MiB | 11.83 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-octane.trace.json) |
+| **#2** | **Bake Native (React Resumable)** | **58.09 ms** | 77.65 ms | 17.66 ms | 100% | 3.79 ms | **7.28 MiB** | 11.94 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-bakenative-react.trace.json) |
+| **#3** | **Nitro UI (Static Hermes)** | 103.76 ms | 105.54 ms | 2.35 ms | 0% | 2.63 ms | 24.50 MiB | 24.81 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-nitro-ui.trace.json) |
+| **#4** | **RN (Fabric)** | 140.37 ms | 142.35 ms | 3.27 ms | 0% | 4.88 ms | 28.30 MiB | 28.61 MiB | [Trace](/benchmarks/traces/iphone12-e-large20-react-native.trace.json) |
 
 #### Samsung Galaxy A18 (`SM-A185N`, 90 Hz, Android 17, arm64-v8a Release) — 20-Screen Heavy Catalog App (4-Way)
 
 Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 interleaved cold launches per build after one priming launch). Bake Native uses pre-baked Frame 0 with resumable QRL (Octane) or resumes after the frame (React). Nitro UI runs Static Hermes AOT and React Native runs Fabric with Hermes. Metrics come from native Perfetto traces.
 
-| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
-| :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| **#1** | **Bake Native (Octane QRL)** | **157.65 ms** | **206.73 ms** | 100% | 11.06 ms | 61.00 MB | 72.99 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json) |
-| **#2** | **Bake Native (React Resumable)** | 171.08 ms | 220.90 ms | 100% | 8.28 ms | **60.67 MB** | 73.29 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json) |
-| **#3** | **Nitro UI (Static Hermes)** | 300.51 ms | 306.44 ms | 0% | 4.05 ms | 94.90 MB | 96.78 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-nitro-ui.trace.json) |
-| **#4** | **RN (Fabric)** | 491.75 ms | 516.18 ms | 0% | 15.87 ms | 103.77 MB | 104.08 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-react-native.trace.json) |
+| Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Tap latency | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
+| :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
+| **#1** | **Bake Native (Octane QRL)** | **157.65 ms** | **206.73 ms** | 49.00 ms | 100% | 11.06 ms | 61.00 MB | 72.99 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json) |
+| **#2** | **Bake Native (React Resumable)** | 171.08 ms | 220.90 ms | 49.72 ms | 100% | 8.28 ms | **60.67 MB** | 73.29 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json) |
+| **#3** | **Nitro UI (Static Hermes)** | 300.51 ms | 306.44 ms | 10.30 ms | 0% | 4.05 ms | 94.90 MB | 96.78 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-nitro-ui.trace.json) |
+| **#4** | **RN (Fabric)** | 491.75 ms | 516.18 ms | 24.08 ms | 0% | 15.87 ms | 103.77 MB | 104.08 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-react-native.trace.json) |
 
 Cold OS-process Hermes + Rolldown + pre-baked snapshot measurements (15 runs, 2 warm-up, updated `2026-12-12`). Every arm's timings are derived from a Perfetto-compatible execution trace.
 

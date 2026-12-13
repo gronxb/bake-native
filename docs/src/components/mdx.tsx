@@ -20,6 +20,7 @@ import { TypeTable } from 'fumadocs-ui/components/type-table';
 import type { MDXComponents } from 'mdx/types';
 import {
   BallsScalingChart,
+  BenchmarkDemo,
   BenchmarkUpdatedBanner,
   CoinListChart,
   ColdStartChart,
@@ -61,6 +62,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Accordions,
     BallsScalingChart,
     Banner,
+    BenchmarkDemo,
     BenchmarkUpdatedBanner,
     Callout,
     Card,

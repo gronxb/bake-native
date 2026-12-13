@@ -479,6 +479,13 @@ function BenchVideo({ video, title }: { video?: SectionVideo; title: string }) {
   );
 }
 
+export function BenchmarkDemo({ device, section }: { device: string; section: 'B' | 'C' }) {
+  const dev = DATA.devices[device];
+  if (!dev) return null;
+  const title = section === 'B' ? 'Bouncing balls' : 'Norrow cold launch';
+  return <BenchVideo video={dev[section]?.video} title={`${shortDevice(dev)} · ${title}`} />;
+}
+
 function Legend({ rows }: { rows?: Array<{ id: string; shortName?: string }> }) {
   const items = ['bakenative-react', 'bakenative-octane', 'nitro-ui', 'react-native'];
   const labelById = new Map((rows ?? []).map((r) => [r.id, r.shortName]));
@@ -751,7 +758,7 @@ export function BenchmarkUpdatedBanner({ compact = false }: { compact?: boolean 
  * Visual chart panel for Benchmark A (5,000-coin 20 Hz list + scroll).
  * Each sub-panel sorts its own bars #1 -> #4 mechanically by that metric!
  */
-export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) {
+export function CoinListChart({ device, compact = false }: { device: 'iphone12' | 'galaxyA18'; compact?: boolean }) {
   const dev = DATA.devices[device];
   if (!dev?.A?.coinlist20hz?.length) return null;
 
@@ -811,8 +818,8 @@ export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) 
           })}
         </div>
       )}
-      <details className="mt-4">
-        <summary className="cursor-pointer text-sm font-medium">Scroll recording, FPS, CPU and memory</summary>
+      <BenchVideo video={dev.A?.video} title={`${shortDevice(dev)} · Live price updates while scrolling`} />
+      {!compact && (
         <div className="mt-3.5 grid gap-3.5 lg:grid-cols-3">
           {/* Panel 1: FPS (co-#1 smooth tier >= targetHz - 1 grouped on one line) */}
           <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
@@ -926,13 +933,12 @@ export function CoinListChart({ device }: { device: 'iphone12' | 'galaxyA18' }) 
             </div>
           </div>
         </div>
-
-        <BenchVideo video={dev.A?.video} title={`${shortDevice(dev)} · 20 Hz CoinList (4-Way Recording)`} />
-
+      )}
+      {!compact && (
         <div className="mt-3 pt-2 border-t border-fd-border/60">
           <Legend rows={dev.A.coinlist20hz} />
         </div>
-      </details>
+      )}
     </figure>
   );
 }
@@ -1647,17 +1653,12 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
   if (!dev || !rows?.length) return null;
 
   const byInter = [...rows].sort((a, b) => a.firstSuccessfulInteractionMs - b.firstSuccessfulInteractionMs);
-  const byMem = [...rows].sort((a, b) => a.memAtFirstMb - b.memAtFirstMb);
-  const unit = memUnit(dev);
-  const maxMem = Math.max(1, ...rows.map((r) => Math.max(r.memAtFirstMb, r.memEndMb)));
-  const minMem = byMem[0]?.memAtFirstMb ?? 0;
-
   return (
     <figure className="not-prose my-4 rounded-xl border border-fd-border bg-fd-card p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold text-fd-foreground">
-            {shortDevice(dev)} — 20-Screen Large App (4-Way Real Device)
+            {shortDevice(dev)} · Large20
           </span>
           <span className="rounded-md bg-fd-secondary px-2 py-0.5 text-[11px] text-fd-muted-foreground">
             20 screens · 24,000 indexed items · {rows[0]!.interactionRuns.length} cold launches
@@ -1678,45 +1679,11 @@ export function Large20Chart({ device = 'iphone12' }: { device?: string }) {
           interaction: row.firstSuccessfulInteractionMs,
         }))}
       />
-      {dev.E?.video && (
-        <details className="mt-4">
-          <summary className="cursor-pointer text-sm font-medium">Watch the four builds launch side by side</summary>
-          <BenchVideo video={dev.E.video} title={`${shortDevice(dev)} · Large20 launch and first tap`} />
-        </details>
+      {dev.E?.video?.src ? (
+        <BenchVideo video={dev.E.video} title={`${shortDevice(dev)} · Large20 launch and first tap`} />
+      ) : (
+        <p className="mt-3 text-xs text-fd-muted-foreground">No launch recording for {shortDevice(dev)}.</p>
       )}
-      <details className="mt-4">
-        <summary className="mb-3 cursor-pointer text-sm font-medium">Memory and launch traces</summary>
-        <div className="rounded-lg border border-fd-border/70 bg-fd-background/40 p-3">
-          <div className="mb-2.5 flex items-center justify-between text-xs">
-            <span className="font-semibold text-fd-foreground">Memory @ First → After Tap</span>
-            <span className="text-[11px] text-sky-600 dark:text-sky-400">Lower ↓</span>
-          </div>
-          <div className="space-y-2.5">
-            {byMem.map((r, idx) => (
-              <BarRow
-                key={r.id}
-                id={r.id}
-                label={r.shortName}
-                rank={idx + 1}
-                value={r.memAtFirstMb}
-                max={maxMem}
-                valueLabel={`${fmt(r.memAtFirstMb, 1)} → ${fmt(r.memEndMb, 1)} ${unit}`}
-                isBest={r.memAtFirstMb === minMem}
-              />
-            ))}
-          </div>
-        </div>
-        <TraceTimelineStrip
-          title="20-screen cold launch + first tap trace (Perfetto JSON)"
-          rows={byInter
-            .filter((r) => r.traceSummary)
-            .map((r) => ({
-              id: r.id,
-              label: r.shortName,
-              trace: r.traceSummary!,
-            }))}
-        />
-      </details>
     </figure>
   );
 }

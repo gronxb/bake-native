@@ -235,18 +235,18 @@ Keep the comparison page focused on three questions after every refresh.
    eight-second scroll. Label timer or callback gaps and keep them separate
    from E1. These probes cannot count missed display frames directly.
 
-Show one device at a time in synced tabs. Keep the launch replay and scroll
-gaps visible. Fold recordings, extra tests and tables into expandable sections.
-Lead the Hermes section with boot evaluation time, then show the bytecode chart. Scrub to both labeled milestones on each lane and
-check that all four counters follow the same clock. Show scroll gaps as
-counts because the traces lack individual stall timestamps.
+Use synchronized device tabs. Keep every available recording inline directly
+under its metric and scenario. Never put demos or results in disclosure panels.
+Pair E1 with the launch replay, A with scroll gaps, and show B and C as short
+demo sections. Verify each device's video source and poster. Keep missing
+recordings explicit and never substitute another phone's footage.
 
-Disclose the synthetic workload above the results. Verify the shared seed,
-index size, visible sample, Increment action and build-specific loading strategies
-against the generator before publishing. Check the tables against all four arms on each device. Keep D's
-eager storefront in the additional tests. Report E2 HBC file sizes separately
-from phone timings. Never infer physical reads or a speedup from size alone.
-Compare boot evaluation times and disclose that startup work also changes. The cumulative
+Scrub to both labeled milestones and check all four counters share one clock.
+Show scroll gaps as counts because the traces lack individual stall timestamps.
+Disclose the synthetic workload and loading strategies. Check the seed, index
+size, visible sample and Increment action against the generator. Keep tap latency
+in the full results. Link to the separate headless bytecode chart and raw data.
+E2 file sizes cannot establish disk reads or speedups. The cumulative
 `loadedChunksBytes` already includes `bootHbcBytes`.
 
 The docs landing page (`docs/src/pages/(home)/index.tsx`, `launch-replay.tsx`,

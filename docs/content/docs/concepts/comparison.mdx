@@ -7,18 +7,18 @@ description: Compare First Frame, Time to First Interaction and Frame Drops on p
 
 <BenchmarkUpdatedBanner compact />
 
-## What we measure
-
-1. **First Frame** — How long from cold launch until the first screen shows content?
-2. **Time to First Interaction** — How long from cold launch until the first tap visibly changes the counter?
-3. **Frame Drops** — How often does scrolling stall while live data changes?
-
-Lower is better for all three. [Jump to scrolling](#frame-drops-while-scrolling).
+Choose a phone to compare four builds. The charts show medians. Videos show separate runs on the same devices.
 
 ## From launch to the first tap
 
-[Large20](/benchmarks/large20.ts) is a synthetic app with 20 screens and 24,000 products.
-The probe taps **Increment** at first content. Select a time to pause all four counters.
+- **First Frame** — When does the first screen show content?
+- **Time to First Interaction** — How long from cold launch until the first tap changes the counter?
+
+[Large20](/benchmarks/large20.ts) gives every build the same synthetic catalog of 20 screens with 1,200 products each.
+The probe taps **Increment** as soon as content appears.
+
+Bake Native shows a prebuilt frame. Octane + QRL loads the handler on demand and React resumes after the frame.
+Nitro UI and React Native import all screens upfront.
 
 <Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
 <Tab value="iPhone 12">
@@ -29,177 +29,50 @@ The probe taps **Increment** at first content. Select a time to pause all four c
 </Tab>
 </Tabs>
 
-<details>
-<summary>Exact launch times and tap latency</summary>
-
-On iPhone 12, Octane + QRL showed the first tap result **65.84 ms earlier** than React Native.
-
-On Galaxy A18, Octane + QRL showed the first tap result **309.45 ms earlier** than React Native.
-
-**Tap latency** measures only the time from tap to visible change.
-
-### iPhone 12
-
-| Build | First Frame | Time to First Interaction | Tap latency |
-| --- | ---: | ---: | ---: |
-| Octane + QRL | 58.13 ms | **76.51 ms** | 17.96 ms |
-| React resumable | 58.09 ms | 77.65 ms | 17.66 ms |
-| Nitro UI | 103.76 ms | 105.54 ms | 2.35 ms |
-| React Native | 140.37 ms | 142.35 ms | 3.27 ms |
-
-### Galaxy A18
-
-| Build | First Frame | Time to First Interaction | Tap latency |
-| --- | ---: | ---: | ---: |
-| Octane + QRL | 157.65 ms | **206.73 ms** | 49.00 ms |
-| React resumable | 171.08 ms | 220.90 ms | 49.72 ms |
-| Nitro UI | 300.51 ms | 306.44 ms | 10.30 ms |
-| React Native | 491.75 ms | 516.18 ms | 24.08 ms |
-
-</details>
-
-<details>
-<summary>How we built and measured Large20</summary>
-
-One generator gives all four builds the same seeded data and indexing code for 1,200 items per screen.
-Each build prepares six sample products. Row spacing affects how many fit onscreen.
-
-The animation uses medians from interleaved cold launches after one warmup per build.
-
-Bake Native’s Octane and React builds show a prebuilt frame and can queue taps before Hermes starts.
-[Octane + QRL](/docs/concepts/resumability) loads the handler on demand. React resumes after the frame.
-
-Nitro UI uses Static Hermes and React Native uses Fabric. Both reference apps import all screens and select the first directly.
-Bake Native uses routers.
-
-This workload rewards deferring unused screens and does not measure navigating to them.
-
-</details>
-
 ## Frame Drops while scrolling
 
-This separate test scrolls 5,000 coins for eight seconds while prices update 20 times per second.
-On Android, a gap over 25 ms counts toward both thresholds.
+**How often does scrolling stall?** Prices update 20 times per second as the list scrolls through 5,000 coins for eight seconds.
 
-iOS measures scroll timer ticks and Android measures Choreographer callbacks.
-Gaps indicate stalls without counting missed display frames directly.
-Counts are medians across runs.
+We count long gaps between iOS timer ticks or Android frame callbacks. A gap can span several display frames.
+On Android, gaps over 25 ms count toward both thresholds.
 
 <Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
 <Tab value="iPhone 12">
-<CoinListChart device="iphone12" />
+<CoinListChart compact device="iphone12" />
 </Tab>
 <Tab value="Galaxy A18">
-<CoinListChart device="galaxyA18" />
+<CoinListChart compact device="galaxyA18" />
 </Tab>
 </Tabs>
 
-<details>
-<summary>Exact scroll rates and gap counts</summary>
+## Animation under load
 
-**iPhone 12 · 60 Hz**
+**How many balls keep moving smoothly?** Watch the four builds animate the same number of balls.
+The capacity test checks both display FPS and animation updates.
 
-| Stack | Scroll FPS | >25 ms |
-| --- | ---: | ---: |
-| Bake Native (Octane) | 60.00 | 0 |
-| Bake Native (React) | 60.00 | 0 |
-| Nitro UI (List) | 59.99 | 0 |
-| RN + LegendList | 60.00 | 0 |
+<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tab value="iPhone 12">
+<BenchmarkDemo section="B" device="iphone12" />
+</Tab>
+<Tab value="Galaxy A18">
+<BenchmarkDemo section="B" device="galaxyA18" />
+</Tab>
+</Tabs>
 
-**Galaxy A18 · 90 Hz**
+## First Frame in a storefront
 
-| Stack | Scroll FPS | >16.7 ms | >25 ms |
-| --- | ---: | ---: | ---: |
-| Bake Native (Octane) | 89.92 | 2 | 1 |
-| Bake Native (React) | 89.76 | 3 | 1 |
-| Nitro UI (List) | 89.95 | 3 | 0 |
-| RN + LegendList | 89.59 | 6 | 0 |
+**When do the first products appear?** This cold launch uses the Norrow storefront with eager loading.
+Layouts and image counts differ across builds.
 
-</details>
+<Tabs items={["iPhone 12","Galaxy A18"]} groupId="comparison-device">
+<Tab value="iPhone 12">
+<BenchmarkDemo section="C" device="iphone12" />
+</Tab>
+<Tab value="Galaxy A18">
+<BenchmarkDemo section="C" device="galaxyA18" />
+</Tab>
+</Tabs>
 
-## More benchmarks
+## Data and methodology
 
-<details>
-<summary>What does Hermes run at startup?</summary>
-
-This separate test starts a fresh Hermes process without a phone UI.
-Octane spent **36.02 ms** evaluating the full bundle at startup and **0.03 ms** evaluating the QRL shell.
-
-[Hermes](https://engineering.fb.com/2019/07/12/android/hermes/) can load bytecode pages on demand.
-Both startup work and file size changed, so this test cannot isolate the effect of size.
-
-**Octane + QRL loaded 6.1 KiB at boot and 7.1 KiB total by the first tap** from a 2230.8 KiB bundle.
-
-The bars count whole files. Actual disk reads can differ. JS readiness excludes chunks loaded later.
-
-<ResumabilityChart />
-
-</details>
-
-<details>
-<summary>Animation capacity</summary>
-
-When reported, rendered and moving counts must reach 98% and 95% of the target respectively, rounded down.
-Both display FPS and animation callbacks per second must reach the refresh rate minus 3.5.
-
-The limit for gaps over 25 ms is five at 60 Hz and eight at 90 Hz. Two of up to three trials must pass.
-
-<BallsScalingChart device="iphone12" />
-
-<BallsScalingChart device="galaxyA18" />
-
-</details>
-
-<details>
-<summary>Norrow storefront and first tap</summary>
-
-Norrow uses eager Bake Native builds. The storefronts differ in layout and image count.
-
-Bake Native’s Orders tab includes a courier map and delivery tracker alongside past orders.
-Nitro UI and React Native show past orders only.
-
-<FirstInteractionChart device="iphone12" />
-
-<FirstInteractionChart device="galaxyA18" />
-
-</details>
-
-<details>
-<summary>Norrow cold launch and JavaScript readiness</summary>
-
-This separate cold start test ranks first visible content. The JS ready signal comes from the app.
-It does not measure tap response.
-
-<ColdStartChart device="iphone12" />
-
-<ColdStartChart device="galaxyA18" />
-
-| Device | Configuration | First visible content | JS ready signal |
-| --- | --- | ---: | ---: |
-| iPhone 12 | Bake Native (Octane) | 77.51 ms | 96.70 ms |
-| iPhone 12 | Bake Native (React) | 78.98 ms | 95.04 ms |
-| iPhone 12 | Nitro UI (Static Hermes) | 82.73 ms | Not measured |
-| iPhone 12 | RN (Fabric) | 143.81 ms | Not measured |
-| Galaxy A18 | Bake Native (Octane) | 191.00 ms | 295.00 ms |
-| Galaxy A18 | Bake Native (React) | 195.00 ms | 277.00 ms |
-| Galaxy A18 | Nitro UI (Static Hermes) | 215.00 ms | Not measured |
-| Galaxy A18 | RN (Fabric) | 410.00 ms | Not measured |
-
-</details>
-
-<details>
-<summary>Desktop verification</summary>
-
-These checks confirm that Norrow runs on desktop. They do not rank desktop performance.
-
-<DesktopVerificationCard summaryOnly />
-
-</details>
-
-## Verify these results
-
-Videos show separate release runs. Large20 includes a second tap after the counter changes.
-See the [full tables and ranking rules](https://github.com/gronxb/bake-native/blob/main/benchmarks/results/README.md) or the [glossary](/docs/reference/glossary).
-
-Download the [measurement data](/benchmarks/measurements.json), [ranking code](/benchmarks/ranking.ts) and [trace index](/benchmarks/traces/index.json).
-Open individual traces in [Perfetto](https://ui.perfetto.dev) or Chrome DevTools.
+[Full results and test setup](https://github.com/gronxb/bake-native/blob/main/benchmarks/results/README.md) · [Hermes bytecode chart](/docs/concepts/resumability#measured-20-screen-benchmark) · [measurement data](/benchmarks/measurements.json) · [ranking code](/benchmarks/ranking.ts) · [trace index](/benchmarks/traces/index.json)
