@@ -179,7 +179,10 @@ function startEvent(name, key, path) {
   if (testMocks.has(name)) {
     const mocked = testMocks.get(name);
     if (!mocked || mocked === TEST_UNAVAILABLE) return null;
-    const stop = mocked[key]((value) => dispatchHostEvent(path, value));
+    const stop = mocked[key]((value) => {
+      if (testHostEventDispatcher) testHostEventDispatcher(path, value);
+      else dispatchHostEvent(path, value);
+    });
     return typeof stop === 'function' ? stop : null;
   }
   const mod = installed?.[name];
@@ -190,6 +193,13 @@ function startEvent(name, key, path) {
   // The web implementation: onX(emit) -> unsubscribe.
   const stop = webModules.get(name)[key]((value) => dispatchHostEvent(path, value));
   return typeof stop === 'function' ? stop : null;
+}
+
+let testHostEventDispatcher = null;
+
+/** Register a test-harness host-event dispatcher so mocked module `onX(emit)` callbacks run in test scopes. */
+export function __setTestHostEventDispatcher(fn) {
+  testHostEventDispatcher = fn ?? null;
 }
 
 /** The listeners of a web module's event (native ones are called by the host runtime). */
@@ -215,9 +225,21 @@ export function __setTestNativeModule(name, impl) {
   testMocks.set(name, impl === null ? TEST_UNAVAILABLE : impl);
 }
 
-/** Remove one native module test override. */
+/** Remove one native module test override and clean up its event refcounts. */
 export function __deleteTestNativeModule(name) {
   testMocks.delete(name);
+  const prefix = `${name}.`;
+  for (const [path, state] of [...events.entries()]) {
+    if (!path.startsWith(prefix)) continue;
+    events.delete(path);
+    try {
+      state.stop?.();
+    } catch {}
+    globalThis.__bakeHostListeners?.delete(path);
+  }
+  for (const path of [...eventMembers.keys()]) {
+    if (path.startsWith(prefix)) eventMembers.delete(path);
+  }
 }
 
 /** Clear all native module test overrides and reset cached event listener states. */
@@ -232,9 +254,11 @@ export function __clearTestNativeModules() {
   eventMembers.clear();
 }
 
-/** Dispatch a synthetic host/module event to all listeners registered via `host.on` / `Module.onX`. */
+/** Dispatch a synthetic host/module event synchronously (rethrowing listener errors in tests). */
 export function __dispatchTestHostEvent(name, payload) {
-  dispatchHostEvent(name, payload);
+  for (const handler of [...(globalThis.__bakeHostListeners?.get(name) ?? [])]) {
+    handler(payload);
+  }
 }
 
 const noop = () => undefined;

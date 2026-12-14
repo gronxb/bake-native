@@ -262,13 +262,16 @@ export function currentCheckedOf(rec) {
   if (ariaChecked === 'true' || ariaChecked === true) return true;
   if (ariaChecked === 'false' || ariaChecked === false) return false;
   if (ariaChecked === 'mixed') return 'mixed';
+  if (typeof rec.props?.checked === 'boolean') return rec.props.checked;
+  if (
+    typeof rec.props?.value === 'boolean' &&
+    (rec.type === 'Switch' || rec.type === 'bake-switch' || rec.type === 'swiftui-toggle')
+  ) {
+    return rec.props.value;
+  }
   const handleChecked = rec.handle?.attrs?.get('checked');
   if (handleChecked === 'true') return true;
   if (handleChecked === 'false') return false;
-  if (typeof rec.props?.checked === 'boolean') return rec.props.checked;
-  if (typeof rec.props?.value === 'boolean' && (rec.type === 'Switch' || rec.type === 'bake-switch')) {
-    return rec.props.value;
-  }
   if (typeof rec.props?.defaultChecked === 'boolean') return rec.props.defaultChecked;
   return undefined;
 }
@@ -329,7 +332,7 @@ export function wrapTestNode(rec, context) {
       return isHiddenRec(rec);
     },
     get focused() {
-      return context.session.getActiveElementId?.() === rec.id || Boolean(rec.handle?.focused);
+      return context.session.activeElementId === rec.id;
     },
     get role() {
       return roleOf(rec);

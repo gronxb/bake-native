@@ -55,14 +55,14 @@ export function octaneTestPlugin() {
         test: {
           server: {
             deps: {
-              inline: [/@bake-native\/octane/],
+              inline: [/@bake-native\/octane/, /^octane$/],
             },
           },
         },
       };
     },
     resolveId(source) {
-      if (source === 'bake:renderer') return VIRTUAL_RENDERER_ID;
+      if (source === 'bake:renderer' || source === 'octane') return VIRTUAL_RENDERER_ID;
       if (source === '@bake-native/octane') return resolveOctaneIndex();
       return null;
     },

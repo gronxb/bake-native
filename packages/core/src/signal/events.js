@@ -1176,6 +1176,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
     if (type === 'scroll') {
       event.nativeEvent = { contentOffset: { x: event.scrollLeft || 0, y: event.scrollTop || 0 } };
+    } else if (type === 'layout') {
+      const box = {
+        x: Number(parsedPayload?.x ?? 0),
+        y: Number(parsedPayload?.y ?? 0),
+        width: Number(parsedPayload?.width ?? 0),
+        height: Number(parsedPayload?.height ?? 0),
+      };
+      event.x = box.x;
+      event.y = box.y;
+      event.width = box.width;
+      event.height = box.height;
+      event.nativeEvent = { layout: box };
     } else if (type === 'input') {
       event.nativeEvent = inputMetaObj ? { text: valStr, ...inputMetaObj } : { text: valStr };
     } else if (targetRec.customTypeId >= 100) {

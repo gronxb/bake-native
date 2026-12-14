@@ -41,12 +41,22 @@ export function createTestHarness(adapter, harnessOptions = {}) {
             if (rec?.handle) rec.handle.attrs.set('value', String(v ?? ''));
           },
           focus() {
-            const rec = session.nodes.get(id);
-            if (rec?.handle) rec.handle.focused = true;
+            if (typeof session.focus === 'function') {
+              session.focus(id);
+            } else {
+              session.activeElementId = id;
+              const rec = session.nodes.get(id);
+              if (rec?.handle) rec.handle.focused = true;
+            }
           },
           blur() {
-            const rec = session.nodes.get(id);
-            if (rec?.handle) rec.handle.focused = false;
+            if (typeof session.blur === 'function') {
+              session.blur(id);
+            } else {
+              if (session.activeElementId === id) session.activeElementId = null;
+              const rec = session.nodes.get(id);
+              if (rec?.handle) rec.handle.focused = false;
+            }
           },
           getBoundingClientRect() {
             const rec = session.nodes.get(id);
@@ -133,7 +143,7 @@ export function createTestHarness(adapter, harnessOptions = {}) {
     const unregisterScope = root.runInput
       ? registerHostEventScope((fn) => {
           root.runInput(fn);
-          session.flushDirectCommit?.();
+          session.commitDirect?.();
         })
       : null;
 
@@ -153,13 +163,11 @@ export function createTestHarness(adapter, harnessOptions = {}) {
       const { Component, props } = resolveTarget(nextTarget, nextOptions);
       const execute = () => {
         root.render(Component, props);
-        session.flushDirectCommit?.();
+        session.commitDirect?.();
       };
       if (wrapAction) wrapAction(execute);
       else execute();
     };
-
-    runRender(target, options);
 
     let disposed = false;
     const unmount = () => {
@@ -178,18 +186,18 @@ export function createTestHarness(adapter, harnessOptions = {}) {
       else delete globalThis.__bnPlatform;
       if (hadViewport) globalThis.__bnViewport = prevViewport;
       else delete globalThis.__bnViewport;
+      if (options.viewport) Dimensions._notify?.();
       if (hadInitialProps) globalThis.__bakeInitialProps = prevInitialProps;
       else delete globalThis.__bakeInitialProps;
       if (hadBn) globalThis.__bn = prevBn;
       else delete globalThis.__bn;
-      if (options.locale) {
-        __setTestLocale(hadLocale ? prevLocale?.tag : undefined);
-        if (hadLocale) globalThis.__bakeAppLocale = prevLocale;
-      }
+      __setTestLocale(hadLocale ? prevLocale?.tag : undefined);
+      if (hadLocale) globalThis.__bakeAppLocale = prevLocale;
       if (latestResult === result) latestResult = null;
     };
 
     const queries = createQueries(() => session.rootRec, ctx);
+    let currentOptions = { ...options };
 
     const result = {
       ...queries,
@@ -197,9 +205,10 @@ export function createTestHarness(adapter, harnessOptions = {}) {
         return wrapTestNode(session.rootRec, ctx);
       },
       host: bn,
-      rerender(nextTarget, nextOptions = options) {
+      rerender(nextTarget, nextOptions) {
         if (disposed) throw new Error('Cannot rerender an unmounted component.');
-        runRender(nextTarget, nextOptions);
+        currentOptions = nextOptions ? { ...currentOptions, ...nextOptions } : currentOptions;
+        runRender(nextTarget, currentOptions);
       },
       unmount,
       debug(node) {
@@ -213,21 +222,28 @@ export function createTestHarness(adapter, harnessOptions = {}) {
     };
 
     const entry = { unmount, result };
+    try {
+      runRender(target, currentOptions);
+    } catch (err) {
+      unmount();
+      throw err;
+    }
+
     mounted.add(entry);
     latestResult = result;
     return result;
   }
 
   function cleanup() {
-    for (const entry of [...mounted]) {
+    // Unmount in LIFO order so nested render() calls restore saved globals cleanly.
+    for (const entry of [...mounted].reverse()) {
       entry.unmount();
     }
     mounted.clear();
     latestResult = null;
     restoreNativeMocks();
-    if (globalThis.__bakeHostListeners instanceof Map) {
-      globalThis.__bakeHostListeners.clear();
-    }
+    // Delete (rather than `.clear()`) so bridges caching the Map reference (e.g. Keyboard) re-attach cleanly.
+    delete globalThis.__bakeHostListeners;
   }
 
   const screen = new Proxy(

@@ -203,7 +203,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const { declaredScreens } = previews;
   if (resumable && resumableWake === 'interaction' && opts.bake && !excluded) {
     const baked = declaredScreens
-      ? declaredScreens.entries.filter((e) => e.bake !== false).map((e) => [e.name, previews.screenPreviews.get(e.name)] as const)
+      ? declaredScreens.entries
+          .filter((e) => e.bake !== false)
+          .map((e) => [e.name, previews.screenPreviews.get(e.name)] as const)
       : [['', previews.preview] as const];
     const err = interactionWakeError(
       target,
@@ -378,6 +380,10 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       jsRel: w.jsRel,
       hbcRel: w.hbcRel,
       code: w.code,
+      sourceUrl: w.sourceUrl ?? w.jsRel,
+      sourceMap: w.sourceMap ?? null,
+      chunkFileName: w.chunkFileName,
+      firstLineColShift: 0,
       isWorker: true as const,
     }));
   const extraChunks: NativeExtraChunk[] = [...splitChunks, ...uniqueWorkerChunks];
@@ -397,7 +403,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (emitSymbols) {
     symbolsDir = join(opts.out, 'symbols', target);
     const defaultMapDir = resolve(opts.root, 'dist');
-    const chunkMapDir = (fileName?: string) => (fileName ? dirname(resolve(opts.root, 'dist', fileName)) : defaultMapDir);
+    const chunkMapDir = (fileName?: string) =>
+      fileName ? dirname(resolve(opts.root, 'dist', fileName)) : defaultMapDir;
     const bundleInputs: BundleSourceMapInput[] = [
       {
         hbcRel: 'app.hbc',
@@ -430,6 +437,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       hermesBytecode: compiled.hermesBytecode,
       bundles: bundleInputs,
     });
+  } else if (!dev && !opts.checkOnly) {
+    rmSync(join(opts.out, 'symbols', target), { recursive: true, force: true });
   }
   const res: Record<string, any> = {
     dir: outDir,
@@ -612,9 +621,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       kind: 'full',
       state: devState,
       devModules:
-        dev && intlLineShift > 0
-          ? dev.modules.map((m) => ({ ...m, line: m.line + intlLineShift }))
-          : dev?.modules,
+        dev && intlLineShift > 0 ? dev.modules.map((m) => ({ ...m, line: m.line + intlLineShift })) : dev?.modules,
     });
   return res;
 }

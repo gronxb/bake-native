@@ -49,7 +49,9 @@ function stableLogicalChunkId(chunk: any, root: string, nameCounts: Map<string, 
 // Every emitted chunk is chunks/<logicalId>-<hash8>.hbc. Keep only the hashes
 // in the shell and construct a path when that module is actually requested.
 export function chunkManifest(chunkMap: Record<string, string>): string {
-  const hashes = Object.keys(chunkMap).sort().map((id) => [id, chunkMap[id].slice(-12, -4)]);
+  const hashes = Object.keys(chunkMap)
+    .sort()
+    .map((id) => [id, chunkMap[id].slice(-12, -4)]);
   return `__bnChunk.m=${JSON.stringify(Object.fromEntries(hashes))};`;
 }
 
@@ -66,7 +68,8 @@ export function lazyRouteScreensPlugin(parseAst: (code: string) => any) {
     name: 'bake-lazy-route-screens',
     transform(code: string, id: string) {
       if (id.startsWith('\0') || id.includes('/node_modules/') || id.includes('\\node_modules\\')) return null;
-      const usesRouter = code.includes('createRouter') && /['"]@bake-native\/(?:router-core|[\w-]+-router)['"]/.test(code);
+      const usesRouter =
+        code.includes('createRouter') && /['"]@bake-native\/(?:router-core|[\w-]+-router)['"]/.test(code);
       if (!usesRouter || !code.includes('route')) return null;
       let ast: any;
       try {
@@ -328,9 +331,13 @@ export function splitNativeChunks(
     );
     // Lower route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native
     // because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
+    // Preserve newline count so downstream lines keep exact source map line alignment.
     return withLogicalIds.replace(
       /(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*(?:\(\)\s*=>\s*|function\s*\(\)\s*\{\s*return\s+)((?:\/\*[^*]*\*\/\s*)?(?:__toESM\()?require\(["'][^"']+["']\)\)?)\s*;?\s*\}?\s*\)/g,
-      '$1$2',
+      (match: string, p1: string, p2: string) => {
+        const newlines = (match.match(/\n/g) ?? []).length;
+        return p1 + p2 + (newlines > 0 ? '\n'.repeat(newlines) : '');
+      },
     );
   };
   const extraChunks: NativeExtraChunk[] = [];
@@ -383,9 +390,7 @@ export function splitNativeChunks(
     });
     lazyChunkCode.set(mainHbcRel, mainCode);
     js =
-      LAZY_CHUNK_RUNTIME +
-      chunkManifest(chunkMap) +
-      resumableBootShell('app-main', (opts.wake ?? 'frame') === 'frame');
+      LAZY_CHUNK_RUNTIME + chunkManifest(chunkMap) + resumableBootShell('app-main', (opts.wake ?? 'frame') === 'frame');
   } else {
     const entryPrefix =
       LAZY_CHUNK_RUNTIME + chunkManifest(chunkMap) + '__bnChunk.d("app.js",function(require,module,exports){';

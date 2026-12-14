@@ -47,7 +47,7 @@ test('queries handle RegExp, exact: false, aria-labelledby, getAllBy*, queryBy* 
 test('fireEvent supports keyDown, scroll, layout geometry updates, and rejects unmounted targets', () => {
   const keys: string[] = [];
   const layouts: { width: number; height: number }[] = [];
-  const scrolls: number[] = [];
+  const scrolls: { top: number; offsetY: number }[] = [];
 
   function InteractiveBox() {
     const [count, setCount] = useState(0);
@@ -56,11 +56,12 @@ test('fireEvent supports keyDown, scroll, layout geometry updates, and rejects u
       {
         'data-testid': 'box',
         onKeyDown: (e: any) => keys.push(String(e.key ?? '')),
-        onScroll: (e: any) => scrolls.push(Number(e.scrollY ?? e.contentOffset?.y ?? 0)),
+        onScroll: (e: any) =>
+          scrolls.push({ top: Number(e.scrollTop ?? 0), offsetY: Number(e.nativeEvent?.contentOffset?.y ?? 0) }),
         onLayout: (e: any) =>
           layouts.push({
-            width: e.width ?? e.nativeEvent?.layout?.width ?? 0,
-            height: e.height ?? e.nativeEvent?.layout?.height ?? 0,
+            width: Number(e.nativeEvent?.layout?.width ?? 0),
+            height: Number(e.nativeEvent?.layout?.height ?? 0),
           }),
         onClick: () => setCount((c) => c + 1),
       },
@@ -76,11 +77,51 @@ test('fireEvent supports keyDown, scroll, layout geometry updates, and rejects u
   harness.fireEvent.layout(box, { x: 10, y: 20, width: 320, height: 180 });
 
   assert.deepEqual(keys, ['Enter']);
-  assert.equal(scrolls.length, 1);
-  assert.equal(layouts.length, 1);
+  assert.deepEqual(scrolls, [{ top: 120, offsetY: 120 }]);
+  assert.deepEqual(layouts, [{ width: 320, height: 180 }]);
 
   view.unmount();
   assert.throws(() => harness.fireEvent.press(box), /has been unmounted/);
+});
+
+test('focus is exclusive, controlled switches reject unapplied toggles, and cleanup restores LIFO & throw globals', () => {
+  // 1. Throw during initial render must still restore globals.
+  const prevPlat = (globalThis as any).__bnPlatform;
+  function Boom(): any {
+    throw new Error('render boom');
+  }
+  assert.throws(() => harness.render(h(Boom), { platform: 'android' }), /render boom/);
+  assert.equal((globalThis as any).__bnPlatform, prevPlat);
+
+  // 2. Focus moves exclusively between inputs and controlled Switch keeps prop value when handler ignores change.
+  const view = harness.render(
+    h(
+      'div',
+      null,
+      h('input', { 'data-testid': 'a' }),
+      h('input', { 'data-testid': 'b' }),
+      h('Switch', { 'data-testid': 'sw', value: false, onChange: () => {} }),
+    ),
+    { platform: 'android' },
+  );
+  const a = view.getByTestId('a');
+  const b = view.getByTestId('b');
+  harness.fireEvent.focus(a);
+  assert.equal(a.focused, true);
+  assert.equal(b.focused, false);
+  harness.fireEvent.focus(b);
+  assert.equal(a.focused, false);
+  assert.equal(b.focused, true);
+
+  const sw = view.getByTestId('sw');
+  harness.fireEvent.change(sw, true);
+  assert.equal(sw.checked, false);
+
+  // 3. Nested render + LIFO cleanup restores original globals and deletes __bakeHostListeners.
+  harness.render(h('div', null, 'second'), { platform: 'ios' });
+  harness.cleanup();
+  assert.equal((globalThis as any).__bnPlatform, prevPlat);
+  assert.equal((globalThis as any).__bakeHostListeners, undefined);
 });
 
 test('mockNativeModule validates inputs, restores cleanly, and supports waitFor timeout rejection', async () => {

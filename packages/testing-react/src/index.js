@@ -29,6 +29,8 @@ const harness = createTestHarness(reactRenderer, {
 export async function act(callback) {
   const result = await callback();
   await harness.flushMicrotasks(3);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await harness.flushMicrotasks(2);
   return result;
 }
 

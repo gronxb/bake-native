@@ -27,6 +27,9 @@ export interface CompiledWorkerChunk {
   code: string;
   jsRel: string;
   hbcRel: string;
+  sourceUrl?: string;
+  sourceMap?: any;
+  chunkFileName?: string;
   entryPath: string;
   isWorker: true;
 }
@@ -80,11 +83,7 @@ function isImportMetaUrl(node: any): boolean {
   if (!node || node.type !== 'MemberExpression' || node.computed) return false;
   if (node.property?.type !== 'Identifier' || node.property.name !== 'url') return false;
   const obj = node.object;
-  return (
-    obj?.type === 'MetaProperty' &&
-    obj.meta?.name === 'import' &&
-    obj.property?.name === 'meta'
-  );
+  return obj?.type === 'MetaProperty' && obj.meta?.name === 'import' && obj.property?.name === 'meta';
 }
 
 function resolveWorkerEntry(importerFile: string, specifier: string): string | null {
@@ -389,7 +388,12 @@ export function nativeWorkersPlugin(root: string, parseAst: (code: string) => an
  */
 export async function bundleNativeWorkers(
   workers: DiscoveredWorker[],
-  opts: { root: string; build: (config: Record<string, any>) => Promise<any>; define: Record<string, string>; plugins?: any[] },
+  opts: {
+    root: string;
+    build: (config: Record<string, any>) => Promise<any>;
+    define: Record<string, string>;
+    plugins?: any[];
+  },
 ): Promise<CompiledWorkerChunk[]> {
   const compiled: CompiledWorkerChunk[] = [];
   for (const w of workers) {
@@ -405,6 +409,7 @@ export async function bundleNativeWorkers(
         target: 'es2020',
         cssCodeSplit: false,
         reportCompressedSize: false,
+        sourcemap: 'hidden',
         lib: {
           entry: w.entryPath,
           name: '__bakeWorker',
@@ -431,6 +436,9 @@ export async function bundleNativeWorkers(
       code,
       jsRel: `${base}.js`,
       hbcRel: `${base}.hbc`,
+      sourceUrl: `${base}.js`,
+      sourceMap: chunk.map ?? null,
+      chunkFileName: chunk.fileName,
       entryPath: w.entryPath,
       isWorker: true,
     });

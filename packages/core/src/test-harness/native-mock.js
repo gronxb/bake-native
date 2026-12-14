@@ -5,6 +5,7 @@ import {
   __clearTestNativeModules,
   __deleteTestNativeModule,
   __dispatchTestHostEvent,
+  __setTestHostEventDispatcher,
   __setTestNativeModule,
 } from '../native.js';
 
@@ -20,15 +21,18 @@ export function registerHostEventScope(scope) {
 
 /** Tracks globalThis.native keys we modified so `restore()` leaves the global clean. */
 const savedGlobalNative = new Map();
-let hadGlobalNativeObject = false;
-let ownsGlobalNativeObject = false;
+let savedGlobalNativeRoot = null;
 
 function ensureGlobalNative() {
-  if (!ownsGlobalNativeObject) {
-    hadGlobalNativeObject = Object.prototype.hasOwnProperty.call(globalThis, 'native');
-    if (!hadGlobalNativeObject || !globalThis.native || typeof globalThis.native !== 'object') {
+  if (!savedGlobalNativeRoot) {
+    const existed = Object.prototype.hasOwnProperty.call(globalThis, 'native');
+    const descriptor = existed ? Object.getOwnPropertyDescriptor(globalThis, 'native') : undefined;
+    const isObj = existed && globalThis.native !== null && typeof globalThis.native === 'object';
+    if (!isObj) {
+      savedGlobalNativeRoot = { existed, descriptor, replaced: true };
       globalThis.native = {};
-      ownsGlobalNativeObject = true;
+    } else {
+      savedGlobalNativeRoot = { existed, descriptor, replaced: false };
     }
   }
   return globalThis.native;
@@ -57,11 +61,19 @@ function restoreGlobalNativeEntry(name) {
     if (saved.existed) globalThis.native[name] = saved.value;
     else delete globalThis.native[name];
   }
-  if (savedGlobalNative.size === 0 && ownsGlobalNativeObject && !hadGlobalNativeObject) {
-    delete globalThis.native;
-    ownsGlobalNativeObject = false;
+  if (savedGlobalNative.size === 0 && savedGlobalNativeRoot) {
+    if (savedGlobalNativeRoot.replaced) {
+      if (savedGlobalNativeRoot.existed && savedGlobalNativeRoot.descriptor) {
+        Object.defineProperty(globalThis, 'native', savedGlobalNativeRoot.descriptor);
+      } else {
+        delete globalThis.native;
+      }
+    }
+    savedGlobalNativeRoot = null;
   }
 }
+
+__setTestHostEventDispatcher((path, payload) => emitHostEvent(path, payload));
 
 /**
  * Mock a BakeNative native module for the current test.

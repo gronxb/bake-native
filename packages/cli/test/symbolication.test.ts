@@ -176,10 +176,46 @@ test('composeSourceMaps chains TS/TSX -> JS -> Hermes .hbc and preserves offsets
   assert.equal(strippedVirtual.frames[0].file, 'src/price.tsx');
   assert.equal(strippedVirtual.frames[0].line, 3);
 
-  // 3. Hermes function-index + local byte offset format (`app.hbc:2:6` where func 2 starts at 36 -> 42)
+  // 3. Hermes 3-number `<segment>:<funcIdx>:<byteOffset>` format (including funcIdx 0 and 2)
+  const hermes3Func0 = symbolicateCrash('Error: Invalid price\n    at anonymous (app.hbc:0:0:10)', ctx);
+  assert.equal(hermes3Func0.frames[0].file, 'src/price.tsx');
+  assert.equal(hermes3Func0.frames[0].line, 1);
+
+  const hermes3Func2 = symbolicateCrash('Error: Invalid price\n    at anonymous (app.hbc:0:2:6)', ctx);
+  assert.equal(hermes3Func2.frames[0].file, 'src/price.tsx');
+  assert.equal(hermes3Func2.frames[0].line, 3);
+
+  // 4. Hermes 2-number function-index + local byte offset format (`app.hbc:2:6` where func 2 starts at 36 -> 42)
   const fnIdxResult = symbolicateCrash('Error: Invalid price\n    at anonymous (app.hbc:2:6)', ctx);
   assert.equal(fnIdxResult.frames[0].file, 'src/price.tsx');
   assert.equal(fnIdxResult.frames[0].line, 3);
+});
+
+test('composeSourceMaps does not snap prepended wrapper offsets before firstLineColShift onto user source line 1', () => {
+  const shiftedJs = shiftSourceMap(
+    {
+      version: 3,
+      sources: ['src/App.tsx'],
+      sourcesContent: ['export function App() { return null; }\n'],
+      mappings: encodeFullMappings([[[0, 0, 0, 0]]]),
+    },
+    0,
+    100,
+  );
+  const hbcMap: SourceMapV3 = {
+    version: 3,
+    sources: ['app.js'],
+    mappings: encodeFullMappings([
+      [
+        [10, 0, 0, 20], // Inside wrapper prefix (col 20 < 100): must NOT map to App.tsx
+        [50, 0, 0, 100], // At user code start (col 100): maps to App.tsx:1:1
+      ],
+    ]),
+  };
+  const composed = composeSourceMaps(shiftedJs, hbcMap, { file: 'app.hbc' });
+  const decoded = decodeFullMappings(composed.mappings);
+  assert.equal(decoded[0].length, 1);
+  assert.equal(decoded[0][0][0], 50);
 });
 
 test('symbolicateCrash resolves multi-chunk resumable bundles and web maps by filename or debugId', () => {
@@ -228,27 +264,64 @@ test('symbolicateCrash resolves multi-chunk resumable bundles and web maps by fi
   assert.equal(res.frames[1].functionName, 'App');
   assert.deepEqual(res.debugIds.sort(), [mainDebugId, settingsDebugId].sort());
 
-  // Debug ID override resolves even when frame filename is unknown/obfuscated.
-  const byId = symbolicateCrash('Error: x\n    at anonymous (address at unknown.hbc:1:64)', ctx, {
-    debugId: settingsDebugId,
-  });
+  // Debug ID override resolves unknown filenames without hijacking already-matched sibling chunks,
+  // and throws when an explicit unknown debugId is passed.
+  const byId = symbolicateCrash(
+    'Error: x\n    at anonymous (address at unknown.hbc:1:64)\n    at anonymous (address at chunks/app-main-a1b2c3d4.hbc:1:120)',
+    ctx,
+    { debugId: settingsDebugId },
+  );
   assert.equal(byId.frames[0].file, 'src/screens/Settings.tsx');
-  assert.equal(byId.frames[0].line, 2);
+  assert.equal(byId.frames[1].file, 'src/App.tsx');
+  assert.throws(
+    () =>
+      symbolicateCrash('Error: x\n    at anonymous (address at app.hbc:1:1)', ctx, {
+        debugId: '00000000-0000-4000-8000-000000000000',
+      }),
+    /Debug ID .* not found/,
+  );
 });
 
-test('normalizeSourceMap normalizes relative paths inside root and loads sourcesContent safely', () => {
+test('normalizeSourceMap honors sourceRoot and verifySymbolsDir blocks path traversal', () => {
   const root = makeTempDir('bake-sym-norm-');
   mkdirSync(join(root, 'src'), { recursive: true });
   writeFileSync(join(root, 'src/App.tsx'), 'export const x = 1;\n');
   const mapDir = join(root, 'dist');
   const raw: SourceMapV3 = {
     version: 3,
-    sources: ['../src/App.tsx'],
+    sourceRoot: '../src',
+    sources: ['App.tsx'],
     mappings: encodeFullMappings([[[0, 0, 0, 0]]]),
   };
   const normalized = normalizeSourceMap(raw, { root, mapDir, file: 'app.js' });
   assert.deepEqual(normalized.sources, ['src/App.tsx']);
   assert.deepEqual(normalized.sourcesContent, ['export const x = 1;\n']);
+
+  const symDir = join(root, 'dist/symbols/ios');
+  mkdirSync(symDir, { recursive: true });
+  writeFileSync(
+    join(symDir, 'symbols.json'),
+    JSON.stringify({
+      version: 1,
+      target: 'ios',
+      renderer: 'react',
+      hbcIdentity: '0123456789abcdef',
+      hermesBytecode: 96,
+      bundles: {
+        'app.hbc': {
+          map: '../../../etc/passwd',
+          debugId: deterministicDebugId('traversal'),
+          sha256: '00',
+          sourceUrl: 'app.js',
+          sources: 1,
+          hasHermesOffsets: true,
+        },
+      },
+    }),
+  );
+  const report = verifySymbolsDir(symDir);
+  assert.equal(report.ok, false);
+  assert.match(report.issues[0].message, /escapes symbols directory/);
 });
 
 test('emitProductionSymbols removes raw .hbc.map from bundleDir and verifySymbolsDir catches tampering', () => {

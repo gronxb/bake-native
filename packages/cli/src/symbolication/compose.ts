@@ -94,8 +94,8 @@ export function composeSourceMaps(jsMap: SourceMapV3, hbcMap: SourceMapV3, optio
       const jsLine = seg[2];
       const jsCol = seg[3];
       const hit = lookupSegment(decodedJs, jsLine, jsCol, {
-        allowFirstOnLine: true,
-        allowPreviousLineFallback: true,
+        allowFirstOnLine: false,
+        allowPreviousLineFallback: jsLine > 0,
       });
       if (!hit) continue;
       const newSrc = internSource(hit[1]);

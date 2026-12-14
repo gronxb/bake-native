@@ -208,7 +208,12 @@ export function loadSymbolicationContext(options: {
     if (existsSync(manifestPath)) {
       manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as SymbolsManifest;
       for (const [hbcRel, entry] of Object.entries(manifest.bundles ?? {})) {
-        const mapPath = join(location, entry.map);
+        const mapPath = resolveInsideRoot(entry.map, location);
+        if (!mapPath) {
+          throw new Error(
+            `Invalid symbols.json entry "${hbcRel}": map path ${JSON.stringify(entry.map)} escapes ${location}`,
+          );
+        }
         if (!existsSync(mapPath)) continue;
         const loaded = loadOneMap(mapPath, hbcRel, { debugId: entry.debugId, sourceUrl: entry.sourceUrl });
         maps.push(loaded);
@@ -254,15 +259,45 @@ export function createSymbolicationContext(
   return { maps, byKey, byDebugId };
 }
 
+interface ParsedCrashFrame extends RawStackFrame {
+  hermesSegment?: string;
+  hermesFunctionIndex?: number;
+}
+
+/**
+ * Parse Hermes 3-number frames (`at fn (app.hbc:0:2:6)` -> segment 0, funcIdx 2, offset 6)
+ * as well as all standard Hermes, V8, and JSC frames.
+ */
+function parseCrashFrames(input: string): ParsedCrashFrame[] {
+  const frames: ParsedCrashFrame[] = [];
+  for (const rawLine of input.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const hermes3 = /^at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+):(\d+)\)?$/.exec(line);
+    if (hermes3 && !/^https?:\/\//.test(hermes3[2])) {
+      const fn = (hermes3[1] ?? '').trim();
+      frames.push({
+        functionName: !fn || fn === 'anonymous' ? '<anonymous>' : fn,
+        file: hermes3[2].trim(),
+        line: Number(hermes3[4]),
+        column: Number(hermes3[5]),
+        hermesSegment: hermes3[3],
+        hermesFunctionIndex: Number(hermes3[4]),
+        raw: line,
+      });
+      continue;
+    }
+    const parsed = parseStackTrace(line);
+    for (const f of parsed) frames.push(f);
+  }
+  return frames;
+}
+
 function matchMapForFrame(
   ctx: SymbolicationContext,
-  frame: RawStackFrame,
+  frame: ParsedCrashFrame,
   preferredDebugId?: string,
 ): LoadedSourceMap | null {
-  if (preferredDebugId) {
-    const byId = ctx.byDebugId.get(preferredDebugId.toLowerCase());
-    if (byId) return byId;
-  }
   const norm = normalizeFrameKey(frame.file);
   const direct = ctx.byKey.get(norm) ?? ctx.byKey.get(basename(norm));
   if (direct) return direct;
@@ -270,38 +305,55 @@ function matchMapForFrame(
   for (const [key, map] of ctx.byKey) {
     if (norm.endsWith('/' + key) || norm === key) return map;
   }
-  if (ctx.maps.length === 1) return ctx.maps[0];
+  if (preferredDebugId) {
+    const byId = ctx.byDebugId.get(preferredDebugId.toLowerCase());
+    if (byId) return byId;
+  }
+  // Single-map fallback: only when the frame isn't obviously an unrelated external HTTP origin.
+  if (ctx.maps.length === 1 && !/^https?:\/\//.test(frame.file)) return ctx.maps[0];
   return null;
 }
 
 /**
  * Resolve one raw stack frame against a loaded source map.
  * Supports:
- * 1. Hermes virtual bytecode offsets (`address at app.hbc:1:420` or `app.hbc:1:420` on composed `.hbc.map`).
- * 2. Hermes function-index + local-offset coordinates via `x_hermes_function_offsets` (`app.hbc:funcIdx:offset`).
- * 3. Standard 1-based line:column JS maps (`app.js:12:34` or web `assets/index-abc.js:1:4200`).
+ * 1. Explicit Hermes 3-number frames (`app.hbc:<segment>:<funcIdx>:<byteOffset>`) via `x_hermes_function_offsets`.
+ * 2. Hermes virtual bytecode offsets (`address at app.hbc:1:420` or `app.hbc:1:420` on composed `.hbc.map`).
+ * 3. Hermes 2-number function-index frames (`app.hbc:<funcIdx>:<byteOffset>` when `funcIdx >= 2` or `funcIdx === 0`).
+ * 4. Standard 1-based line:column JS maps (`app.js:12:34` or web `assets/index-abc.js:1:4200`).
  */
 export function resolveFrame(
   loaded: LoadedSourceMap,
-  frame: RawStackFrame,
+  frame: ParsedCrashFrame,
 ): { file: string; line: number; column: number; name?: string; sourceIndex: number } | null {
   let seg: FullSegment | null = null;
 
   if (loaded.isHermesBytecodeMap) {
-    const line1 = Math.max(1, frame.line);
     const col = Math.max(0, frame.column);
 
-    if (frame.isBytecodeAddress || line1 === 1) {
-      // Hermes `address at file:1:<virtualOffset>` uses line 1 (0-based line 0) and 0-based byte offset.
+    if (frame.hermesFunctionIndex !== undefined && loaded.map.x_hermes_function_offsets) {
+      const segKey = frame.hermesSegment ?? '0';
+      const segOffsets = loaded.map.x_hermes_function_offsets[segKey];
+      if (
+        Array.isArray(segOffsets) &&
+        frame.hermesFunctionIndex >= 0 &&
+        frame.hermesFunctionIndex < segOffsets.length
+      ) {
+        const virtualOffset = segOffsets[frame.hermesFunctionIndex] + col;
+        seg = lookupSegment(loaded.decoded, 0, virtualOffset, { allowFirstOnLine: true });
+      }
+    } else if (frame.isBytecodeAddress || frame.line === 1) {
+      // Hermes `address at file:1:<virtualOffset>` (and Sentry's stripped `file:1:<virtualOffset>`)
+      // uses line 1 (0-based line 0) and 0-based virtual bytecode offset.
       seg = lookupSegment(loaded.decoded, 0, col, { allowFirstOnLine: true });
     } else if (loaded.map.x_hermes_function_offsets) {
-      // Some crash collectors report `file:<segment>:<functionIndex>:<byteOffset>` or `<line=funcIdx>:<byteOffset>`.
       const segOffsets = loaded.map.x_hermes_function_offsets['0'];
-      if (Array.isArray(segOffsets) && line1 < segOffsets.length) {
-        const virtualOffset = segOffsets[line1] + col;
+      if (Array.isArray(segOffsets) && frame.line >= 0 && frame.line < segOffsets.length) {
+        const virtualOffset = segOffsets[frame.line] + col;
         seg = lookupSegment(loaded.decoded, 0, virtualOffset, { allowFirstOnLine: true });
       }
     }
+    const line1 = Math.max(1, frame.line);
     if (!seg && line1 - 1 < loaded.decoded.length) {
       seg = lookupSegment(loaded.decoded, line1 - 1, Math.max(0, col - 1), {
         allowFirstOnLine: true,
@@ -372,6 +424,11 @@ export function symbolicateCrash(
   ctx: SymbolicationContext,
   options: { root?: string; contextLines?: number; debugId?: string } = {},
 ): SymbolicationResult {
+  if (options.debugId && !ctx.byDebugId.has(options.debugId.toLowerCase())) {
+    throw new Error(
+      `Debug ID ${JSON.stringify(options.debugId)} not found in loaded source maps (available: ${[...ctx.byDebugId.keys()].join(', ') || 'none'}).`,
+    );
+  }
   const contextLines = options.contextLines ?? 3;
   const rawLines = input.split(/\r?\n/);
   const header: string[] = [];
@@ -380,14 +437,14 @@ export function symbolicateCrash(
   for (const line of rawLines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (parseStackTrace(trimmed).length > 0) {
+    if (parseCrashFrames(trimmed).length > 0) {
       sawFrame = true;
       break;
     }
     if (!sawFrame) header.push(line);
   }
 
-  const rawFrames = parseStackTrace(input);
+  const rawFrames = parseCrashFrames(input);
   const frames: SymbolicatedCrashFrame[] = [];
   const debugIdSet = new Set<string>();
   let topAppMap: LoadedSourceMap | null = null;
@@ -528,7 +585,11 @@ export function verifySymbolsDir(symbolsDir: string, bundleDir?: string): Symbol
     if (!UUID_V4_RE.test(entry.debugId ?? '')) {
       issues.push({ bundle: hbcRel, message: `Invalid UUID v4 debugId: ${JSON.stringify(entry.debugId)}` });
     }
-    const mapPath = join(symbolsDir, entry.map);
+    const mapPath = resolveInsideRoot(entry.map, symbolsDir);
+    if (!mapPath) {
+      issues.push({ bundle: hbcRel, message: `Source map path escapes symbols directory: ${entry.map}` });
+      continue;
+    }
     if (!existsSync(mapPath)) {
       issues.push({ bundle: hbcRel, message: `Missing source map file: ${entry.map}` });
       continue;
@@ -549,7 +610,11 @@ export function verifySymbolsDir(symbolsDir: string, bundleDir?: string): Symbol
     }
 
     if (bundleDir) {
-      const hbcPath = join(bundleDir, hbcRel);
+      const hbcPath = resolveInsideRoot(hbcRel, bundleDir);
+      if (!hbcPath) {
+        issues.push({ bundle: hbcRel, message: `Bundle path escapes bundle directory: ${hbcRel}` });
+        continue;
+      }
       if (!existsSync(hbcPath)) {
         issues.push({ bundle: hbcRel, message: `Missing compiled bundle ${hbcRel} in ${bundleDir}` });
       } else {
@@ -561,7 +626,8 @@ export function verifySymbolsDir(symbolsDir: string, bundleDir?: string): Symbol
           });
         }
       }
-      if (existsSync(join(bundleDir, `${hbcRel}.map`))) {
+      const leakedMap = resolveInsideRoot(`${hbcRel}.map`, bundleDir);
+      if (leakedMap && existsSync(leakedMap)) {
         issues.push({
           bundle: hbcRel,
           message: `Leaked source map ${hbcRel}.map found inside shipped bundle directory ${bundleDir}`,

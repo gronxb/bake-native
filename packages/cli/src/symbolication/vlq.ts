@@ -217,9 +217,14 @@ export function normalizeSourceMap(
   const sources: string[] = [];
   const sourcesContent: (string | null)[] = [];
 
+  const sourceRoot = typeof map.sourceRoot === 'string' ? map.sourceRoot : '';
   for (let i = 0; i < (map.sources?.length ?? 0); i++) {
     const raw = map.sources[i] ?? '';
-    const cleaned = raw.split('?')[0];
+    const withRoot =
+      sourceRoot && raw && !isAbsolute(raw) && !raw.startsWith('\0') && !raw.startsWith('virtual:')
+        ? `${sourceRoot.replace(/\/+$/, '')}/${raw.replace(/^\/+/, '')}`
+        : raw;
+    const cleaned = withRoot.split('?')[0];
     let normalized = cleaned.replaceAll('\\', '/');
     let absPath: string | null = null;
 

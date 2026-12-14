@@ -77,6 +77,7 @@ test('octaneTestPlugin compiles .tsrx files with scoped <style> and resolves @ba
   const plugin = octaneTestPlugin();
   const virtualId = plugin.resolveId('bake:renderer');
   assert.equal(virtualId, '\0bake:renderer');
+  assert.equal(plugin.resolveId('octane'), '\0bake:renderer');
   const virtualCode = plugin.load(virtualId!);
   assert.ok(virtualCode?.includes('registerUniversalStyles'));
   assert.ok(virtualCode?.includes('octane/universal/native'));

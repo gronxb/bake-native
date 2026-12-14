@@ -100,6 +100,11 @@ export async function symbolicateCommand(input: SymbolicateInput): Promise<void>
   const outDir = resolve(root, input.out);
 
   if (input.verify) {
+    if (input.target === 'web' && !input.map) {
+      throw new Error(
+        '--verify validates native dist/symbols/<target>/symbols.json manifests (web builds emit hidden .js.map files under dist/web/assets/).',
+      );
+    }
     const symbolsDir = input.map ? resolve(input.map) : input.target ? join(outDir, 'symbols', input.target) : null;
     if (!symbolsDir) {
       throw new Error('Pass --target <ios|android|mac|windows> or --map <symbols-dir> with --verify.');

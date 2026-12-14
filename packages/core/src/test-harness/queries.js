@@ -62,7 +62,7 @@ function formatQueryError(summary, rootRec) {
 function buildQueryFamily(name, matcherFn, getRootRec, context) {
   const queryAll = (matcher, options = {}) => {
     const rootRec = getRootRec();
-    const matched = matcherFn(rootRec, matcher, options);
+    const matched = matcherFn(rootRec, matcher, options, context.session.rootRec);
     return matched.map((rec) => wrapTestNode(rec, context));
   };
 
@@ -129,7 +129,7 @@ function matchByText(rootRec, matcher, options) {
   return matching;
 }
 
-function matchByRole(rootRec, expectedRole, options) {
+function matchByRole(rootRec, expectedRole, options, documentRoot) {
   const elements = collectElements(rootRec);
   const targetRole = String(expectedRole).toLowerCase();
   const out = [];
@@ -138,7 +138,7 @@ function matchByRole(rootRec, expectedRole, options) {
     const actualRole = roleOf(rec);
     if (actualRole !== targetRole) continue;
     if (options.name !== undefined) {
-      const name = accessibleNameOf(rec, rootRec);
+      const name = accessibleNameOf(rec, documentRoot ?? rootRec);
       if (!matchesText(name, options.name, options)) continue;
     }
     if (options.checked !== undefined) {

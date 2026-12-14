@@ -18,7 +18,7 @@ function dispatchRaw(ctx, rec, type, payload = 0, extra = '') {
   const { session, root, elementFn, closeRequestFn, wrapAction } = ctx;
   const run = () => {
     const res = session.dispatchFromNative(root, elementFn, closeRequestFn, rec.key, type, payload, extra);
-    session.flushDirectCommit?.();
+    session.commitDirect?.();
     return res;
   };
   return wrapAction ? wrapAction(run) : run();
@@ -56,11 +56,15 @@ fireEvent.changeText = function changeText(node, text) {
   const { rec, ctx } = assertNode(node, 'changeText');
   if (isDisabledRec(rec)) return 0;
   const value = String(text ?? '');
-  if (rec.handle) rec.handle.attrs.set('value', value);
-  // React maps onChange on text fields to the native `input` event; Octane/HTML may listen to `input` or `change`.
+  const isControlled = rec.props?.value !== undefined && rec.props?.value !== null;
+  if (!isControlled && rec.handle) rec.handle.attrs.set('value', value);
+  // React maps onChange on text fields to the native `input` event, and signal/events dispatches
+  // `textchange` / `valuechange` on `input`. Only emit a follow-up `change` if a dedicated `change`
+  // listener exists, using the post-`input` controlled value so rejected edits are never overwritten.
   const r1 = dispatchRaw(ctx, rec, 'input', 0, value);
-  if (rec.listeners?.has('change') || rec.listeners?.has('textchange')) {
-    dispatchRaw(ctx, rec, 'change', 0, value);
+  if (rec.listeners?.has('change')) {
+    const effective = isControlled ? String(rec.props?.value ?? '') : value;
+    dispatchRaw(ctx, rec, 'change', 0, effective);
   }
   return r1;
 };
@@ -75,6 +79,7 @@ fireEvent.change = function change(node, valueOrPayload) {
   if (
     rec.type === 'Switch' ||
     rec.type === 'bake-switch' ||
+    rec.type === 'swiftui-toggle' ||
     (rec.type === 'input' && (rec.props?.type === 'checkbox' || rec.props?.type === 'radio'))
   ) {
     const next =
@@ -83,7 +88,11 @@ fireEvent.change = function change(node, valueOrPayload) {
         : valueOrPayload && typeof valueOrPayload === 'object' && 'checked' in valueOrPayload
           ? Boolean(valueOrPayload.checked)
           : !currentCheckedOf(rec);
-    if (rec.handle) rec.handle.attrs.set('checked', String(next));
+    const isControlled =
+      typeof rec.props?.checked === 'boolean' ||
+      ((rec.type === 'Switch' || rec.type === 'bake-switch' || rec.type === 'swiftui-toggle') &&
+        typeof rec.props?.value === 'boolean');
+    if (!isControlled && rec.handle) rec.handle.attrs.set('checked', String(next));
     return dispatchRaw(ctx, rec, 'change', next ? 1 : 0, { checked: next, value: next });
   }
 
@@ -101,7 +110,7 @@ fireEvent.change = function change(node, valueOrPayload) {
     valueOrPayload && typeof valueOrPayload === 'object' && 'value' in valueOrPayload
       ? String(valueOrPayload.value ?? '')
       : String(valueOrPayload ?? '');
-  if (rec.handle) rec.handle.attrs.set('value', val);
+  if (rec.props?.value === undefined && rec.handle) rec.handle.attrs.set('value', val);
   return dispatchRaw(ctx, rec, 'change', 0, val);
 };
 
@@ -112,12 +121,19 @@ fireEvent.input = function input(node, value) {
 fireEvent.focus = function focus(node) {
   const { rec, ctx } = assertNode(node, 'focus');
   if (isDisabledRec(rec)) return 0;
+  const prevId = ctx.session.activeElementId;
+  if (prevId != null && prevId !== rec.id) {
+    const prevRec = ctx.session.nodes.get(prevId);
+    if (prevRec?.handle) prevRec.handle.focused = false;
+  }
+  ctx.session.activeElementId = rec.id;
   if (rec.handle) rec.handle.focused = true;
   return dispatchRaw(ctx, rec, 'focus', 0, '');
 };
 
 fireEvent.blur = function blur(node) {
   const { rec, ctx } = assertNode(node, 'blur');
+  if (ctx.session.activeElementId === rec.id) ctx.session.activeElementId = null;
   if (rec.handle) rec.handle.focused = false;
   return dispatchRaw(ctx, rec, 'blur', 0, '');
 };
@@ -141,17 +157,21 @@ fireEvent.submit = function submit(node) {
 
 fireEvent.scroll = function scroll(node, metrics = {}) {
   const { rec, ctx } = assertNode(node, 'scroll');
+  const scrollX = metrics.scrollX ?? metrics.x ?? 0;
+  const scrollY = metrics.scrollY ?? metrics.y ?? 0;
   const payload = {
-    scrollX: metrics.scrollX ?? metrics.x ?? 0,
-    scrollY: metrics.scrollY ?? metrics.y ?? 0,
+    x: scrollX,
+    y: scrollY,
+    scrollX,
+    scrollY,
     contentWidth: metrics.contentWidth ?? 0,
     contentHeight: metrics.contentHeight ?? 0,
   };
   if (rec.handle) {
-    rec.handle.scrollX = payload.scrollX;
-    rec.handle.scrollY = payload.scrollY;
+    rec.handle.scrollX = scrollX;
+    rec.handle.scrollY = scrollY;
   }
-  return dispatchRaw(ctx, rec, 'scroll', 0, payload);
+  return dispatchRaw(ctx, rec, 'scroll', scrollY, payload);
 };
 
 fireEvent.layout = function layout(node, rect = {}) {
@@ -162,7 +182,8 @@ fireEvent.layout = function layout(node, rect = {}) {
     width: rect.width ?? 0,
     height: rect.height ?? 0,
   };
-  ctx.rects.set(rec.handle, box);
+  if (rec.handle) ctx.rects.set(rec.handle, box);
+  rec.lastLayout = box;
   return dispatchRaw(ctx, rec, 'layout', 0, box);
 };
 
