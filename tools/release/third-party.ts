@@ -222,6 +222,8 @@ const JS_PACKAGES = {
   '@bake-native/router-core': 'router-core',
   '@bake-native/react-router': 'react-router',
   '@bake-native/octane-router': 'octane-router',
+  '@bake-native/testing-react': 'testing-react',
+  '@bake-native/testing-octane': 'testing-octane',
   '@bake-native/screens': 'screens',
   'create-bake-app': 'create-bake-app',
 };

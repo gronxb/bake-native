@@ -13,6 +13,7 @@ import {
   encodePropsStyles,
   resolveTag,
 } from '@bake-native/core/host';
+export { octaneRenderer } from '../octane-renderer.js';
 
 export function createOctaneSignalAdapter(bnOverride) {
   const getBn = () => {

@@ -849,6 +849,7 @@ export function createSignalSession(bn, opts = {}) {
     bn,
     nodes,
     byKey,
+    rootRec,
     ...events.api,
     /** Call when retiring this session and its native host. */
     dispose() {

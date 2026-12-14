@@ -78,7 +78,14 @@ export function readTarball(file) {
 export const REPOSITORY = 'git+https://github.com/gronxb/bake-native.git';
 
 // 1. The version table is consistent, the packages to release.
-const independent = ['screens', 'router-core', 'react-router', 'octane-router'].map((name) => `@bake-native/${name}`);
+const independent = [
+  'screens',
+  'router-core',
+  'react-router',
+  'octane-router',
+  'testing-react',
+  'testing-octane',
+].map((name) => `@bake-native/${name}`);
 if (values.screens && values.independent !== undefined) throw new Error('Select one independent package');
 const choice = values.screens ? 'screens' : values.independent;
 const selected = choice === undefined ? null : `@bake-native/${choice}`;

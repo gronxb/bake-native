@@ -176,7 +176,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
             emptyOutDir: true,
             target: 'es2022',
             reportCompressedSize: false,
-            sourcemap: 'hidden',
+            sourcemap: opts.sourcemap === false ? false : 'hidden',
             assetsInlineLimit: (file: string) => (/\.(ttf|otf|woff2?)$/i.test(file) ? false : undefined),
           },
         }),

@@ -7,7 +7,8 @@ import { performance } from 'node:perf_hooks';
 import { coreSource as here } from './toolchain.js';
 import { computeHbcIdentity } from '@bake-native/core/host';
 import { COMPAT } from './compat.js';
-import { sha256, type splitNativeChunks } from './native-chunks.ts';
+import { sha256, type NativeExtraChunk } from './native-chunks.ts';
+import { debugIdFooter, deterministicDebugId } from './symbolication/vlq.ts';
 import { toolTimeout } from './tool-run.js';
 
 export const bakePreludeSource = join(here, 'bake-prelude.js');
@@ -100,21 +101,44 @@ function fnv1a64(buf: Uint8Array): string {
   return h.toString(16).padStart(16, '0');
 }
 
+/** Insert a zero-line-shift Debug ID footer right before any trailing `//# sourceURL=` comment. */
+function withDebugId(code: string, debugId: string): string {
+  const footer = debugIdFooter(debugId);
+  const idx = code.lastIndexOf('\n//# sourceURL=');
+  if (idx >= 0) {
+    return code.slice(0, idx + 1) + footer + code.slice(idx + 1);
+  }
+  return code + (code.endsWith('\n') ? '' : '\n') + footer;
+}
+
 export function compileNative(
   opts: HermesOptions,
   target: string,
   outDir: string,
   js: string,
-  extraChunks: ReturnType<typeof splitNativeChunks>['extraChunks'],
+  extraChunks: NativeExtraChunk[],
 ) {
-  const files: Record<string, string> = { 'app.js': sha256(js) };
-  writeFileSync(join(outDir, 'app.js'), js);
+  const debugIds: Record<string, string> = {};
+  let appSource = js;
+  if (opts.sourceMap) {
+    const id = deterministicDebugId(`${target}:app.hbc:${COMPAT.hermes.bytecode}:${js}`);
+    debugIds['app.hbc'] = id;
+    appSource = withDebugId(js, id);
+  }
+  const files: Record<string, string> = { 'app.js': sha256(appSource) };
+  writeFileSync(join(outDir, 'app.js'), appSource);
   const chunks = extraChunks.map(({ code, jsRel, hbcRel }) => {
+    let chunkSource = code;
+    if (opts.sourceMap) {
+      const id = deterministicDebugId(`${target}:${hbcRel}:${COMPAT.hermes.bytecode}:${code}`);
+      debugIds[hbcRel] = id;
+      chunkSource = withDebugId(code, id);
+    }
     const path = join(outDir, jsRel);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, code);
-    files[jsRel] = sha256(code);
-    return { id: hbcRel, jsBytes: Buffer.byteLength(code), hbcBytes: 0 };
+    writeFileSync(path, chunkSource);
+    files[jsRel] = sha256(chunkSource);
+    return { id: hbcRel, jsBytes: Buffer.byteLength(chunkSource), hbcBytes: 0 };
   });
   const warnings: string[] = [];
   let hermescMs = 0;
@@ -136,15 +160,16 @@ export function compileNative(
   }
   const hbc = compile('app.js', 'app.hbc');
   for (const [i, c] of extraChunks.entries()) {
-    const workerFlags = (c as { isWorker?: boolean }).isWorker ? ['-emit-async-break-check'] : [];
+    const workerFlags = c.isWorker ? ['-emit-async-break-check'] : [];
     chunks[i].hbcBytes = compile(c.jsRel, c.hbcRel, workerFlags).length;
   }
   return {
     files,
     chunks,
+    debugIds,
     hermescMs,
     warnings,
-    jsBytes: Buffer.byteLength(js),
+    jsBytes: Buffer.byteLength(appSource),
     hbcBytes: hbc.length,
     hbcFnv: hbcIdentity(hbc),
     frameIdentity: computeHbcIdentity(hbc),

@@ -14,6 +14,8 @@ const packages = [
   'packages/router-core',
   'packages/react-router',
   'packages/octane-router',
+  'packages/testing-react',
+  'packages/testing-octane',
   'packages/create-bake-app',
 ].map((dir) => {
   const manifest = new URL(`../${dir}/package.json`, import.meta.url);

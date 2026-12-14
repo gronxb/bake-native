@@ -617,6 +617,7 @@ export async function buildTargets(
           if (!stage && target !== 'web' && opts.bake && !opts.checkOnly) {
             try {
               rmSync(join(opts.out, target), { recursive: true, force: true });
+              rmSync(join(opts.out, 'symbols', target), { recursive: true, force: true });
             } catch (cleanup: any) {
               diagnostics.push(`could not remove the failed ${target} bundle: ${cleanup.message}`);
             }
@@ -641,6 +642,21 @@ export async function buildTargets(
         if (r.artifacts) for (const file of Object.keys(r.artifacts)) r.artifacts[file] = resolve(dest, file);
         if (r.entry) r.entry = join(dest, relative(r.dir!, r.entry));
         r.dir = dest;
+        const symbolsDest = join(opts.out, 'symbols', target);
+        if (r.symbols && existsSync(r.symbols)) {
+          mkdirSync(join(opts.out, 'symbols'), { recursive: true });
+          const oldSymbols = join(stage, `symbols-${target}.previous`);
+          if (existsSync(symbolsDest)) renameSync(symbolsDest, oldSymbols);
+          try {
+            renameSync(r.symbols, symbolsDest);
+          } catch (e) {
+            if (existsSync(oldSymbols) && !existsSync(symbolsDest)) renameSync(oldSymbols, symbolsDest);
+            throw e;
+          }
+          r.symbols = symbolsDest;
+        } else if (target !== 'web') {
+          rmSync(symbolsDest, { recursive: true, force: true });
+        }
       }
     } else if (stage) {
       for (const [target, r] of Object.entries(report.targets)) {

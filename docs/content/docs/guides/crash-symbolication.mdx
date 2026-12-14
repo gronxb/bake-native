@@ -1,0 +1,158 @@
+---
+title: Symbolicate production crashes
+description: Restore Hermes bytecode and web stack traces to TS, TSX and TSRX lines, verify Debug IDs, and upload composed maps to Sentry or other crash reporters.
+---
+
+<Availability scope="cli" />
+
+Production `bake build` compiles Hermes bytecode with external source maps and composes the full chain (`TS / TSX / TSRX → JS → .hbc`) into `dist/symbols/<target>/`.
+The shipped native bundle in `dist/<target>/` never contains `.map` files.
+
+## Where symbols are written [#output-layout]
+
+```npm
+npx bake build --target ios,android
+```
+
+Every native target writes runtime files into `dist/<target>/` and its composed crash maps into a sibling `dist/symbols/<target>/` folder.
+
+<Files>
+  <Folder name="dist" defaultOpen>
+    <Folder name="ios">
+      <File name="app.hbc" />
+      <File name="manifest.json" />
+    </Folder>
+    <Folder name="symbols" defaultOpen>
+      <Folder name="ios" defaultOpen>
+        <File name="symbols.json" />
+        <File name="app.hbc.map" />
+        <Folder name="chunks">
+          <File name="app-main-a1b2c3d4.hbc.map" />
+        </Folder>
+      </Folder>
+      <Folder name="android">
+        <File name="symbols.json" />
+        <File name="app.hbc.map" />
+      </Folder>
+    </Folder>
+  </Folder>
+</Files>
+
+Each `.hbc.map` is a standard Source Map v3 containing original `sources`, `sourcesContent`, `names`, Hermes `x_hermes_function_offsets`, and a deterministic ECMA-426 `debugId`.
+Archive `dist/symbols/<target>/` with your CI release artifacts so you can symbolicate crashes from that build offline.
+
+<Callout type="info" title="Web target and development builds">
+  `bake build --target web` writes hidden `.js.map` files under `dist/web/assets/` without `symbols.json`; exclude `*.map` when deploying `dist/web/`. `bake dev` keeps inline Hermes debug info for live [error modals](/docs/guides/devtools#error-modal).
+</Callout>
+
+## Symbolicate a stack trace with the CLI [#bake-symbolicate]
+
+Pass a crash log file, redirect stdin, or pass `--stack` directly.
+
+<Tabs items={['From a file', 'Redirect stdin', 'By Debug ID']}>
+<Tab value="From a file">
+
+```npm
+npx bake symbolicate crash.txt --target ios
+```
+
+</Tab>
+<Tab value="Redirect stdin">
+
+```npm
+npx bake symbolicate --target android < crash.txt
+```
+
+</Tab>
+<Tab value="By Debug ID">
+
+```npm
+npx bake symbolicate crash.txt --map dist/symbols/ios --debug-id 550e8400-e29b-41d4-a716-446655440000
+```
+
+</Tab>
+</Tabs>
+
+The CLI resolves Hermes bytecode offsets (`address at app.hbc:1:420`), multi-chunk resumable frames (`chunks/app-main-<hash>.hbc`), and web bundles (`--target web`), then prints the restored stack with a source code frame.
+Exit codes: `0` on success, `1` when `--verify` finds issues, and `2` on invalid arguments or missing files.
+
+| Flag | Purpose |
+| --- | --- |
+| `-t`, `--target` | Load maps from `dist/symbols/<target>` (or `dist/web` for web). |
+| `--map <path>` | Load a single `.hbc.map` / `.js.map` file or an archived symbols directory. |
+| `--stack <trace>` | Symbolicate an inline trace string instead of a file or stdin. |
+| `--debug-id <uuid>` | Prefer the source map matching a specific ECMA-426 Debug ID. |
+| `--verify` | Verify `symbols.json`, Debug IDs, and `.hbc` SHA-256 pairing (native targets). |
+| `--info` | Print each bundle's map path, source count, and `debugId` (add `--json` for `target`, `hbcIdentity`, and `hasHermesOffsets`). |
+| `--root`, `--out` | Override the app directory (`.` default) and build output directory (`dist` default). |
+| `--context <n>`, `--json` | Set source code frame context lines (default `3`, `0` to hide), or emit JSON. |
+
+## Verify and inspect symbols in CI [#verify-symbols]
+
+Run `--verify` and `--info` on native targets before uploading symbols or publishing an [OTA update](/docs/guides/updates).
+
+```npm
+npx bake symbolicate --verify --target ios
+npx bake symbolicate --info --target ios --json
+```
+
+`--verify` checks `symbols.json`, validates every `.hbc.map` and UUID v4 `debugId`, verifies exact SHA-256 pairing against `dist/<target>/*.hbc`, and fails if any `.map` file leaked into `dist/<target>/`.
+`--info` lists each bundle's map path, source count, and `debugId`, plus `target`, `hbcIdentity`, and `hasHermesOffsets` in `--json` output.
+`--verify` applies to native `dist/symbols/<target>/` directories, not `dist/web/`.
+
+## Upload to Sentry or other crash reporters [#crash-reporters]
+
+Each compiled native chunk registers its deterministic `debugId` in `globalThis._debugIds` and carries `//# debugId=<uuid>`, matching the `"debugId"` field inside `dist/symbols/<target>/*.hbc.map`.
+
+<Steps>
+<Step>
+
+### Build and verify the release
+
+```npm
+npx bake build --target ios,android
+npx bake symbolicate --verify --target ios
+npx bake symbolicate --verify --target android
+```
+
+</Step>
+<Step>
+
+### Upload the composed maps
+
+<Tabs items={['Sentry', 'Other reporters']}>
+<Tab value="Sentry">
+
+```sh
+sentry-cli sourcemaps upload --release "$RELEASE" dist/symbols/ios
+sentry-cli sourcemaps upload --release "$RELEASE" dist/symbols/android
+```
+
+Sentry matches incoming Hermes crashes to uploaded maps automatically using the embedded Debug IDs, including lazy and resumable chunk bundles.
+
+</Tab>
+<Tab value="Other reporters">
+
+Upload `dist/symbols/<target>/app.hbc.map` and any `dist/symbols/<target>/chunks/*.hbc.map` files to your crash service (such as Bugsnag or Datadog) using `symbols.json` to map each bundle's `debugId` and `sha256`.
+Because every map is already composed from TS/TSX/TSRX through `hermesc`, no second-stage `compose-source-maps` step is needed.
+
+</Tab>
+</Tabs>
+
+</Step>
+</Steps>
+
+## Disable production source maps [#disable]
+
+Pass `--no-sourcemap` for a one-off build, or set `sourcemap: false` in [bake.config.ts](/docs/reference/config-build#sourcemap).
+This skips `dist/symbols/` (and web `.js.map` files) while keeping inline Hermes debug info.
+
+```npm
+npx bake build --target ios --no-sourcemap
+```
+
+<Cards>
+  <Card title="Bake CLI reference" href="/docs/reference/cli#bake-symbolicate" description="Overview of bake CLI commands including bake symbolicate." />
+  <Card title="Renderer and build options" href="/docs/reference/config-build#sourcemap" description="Configure sourcemap in bake.config.ts." />
+  <Card title="Ship over-the-air updates" href="/docs/guides/updates" description="Check OTA bundle compatibility, switch bundles at launch, and roll back." />
+</Cards>

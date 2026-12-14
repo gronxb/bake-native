@@ -50,3 +50,13 @@ export * from './signal/style-keys.js';
 export * from './swift-ui/index.js';
 export { currentLocale, exposeState, installDevtools, onLocaleChange } from './devtools.js';
 export { runScenarios } from './native-scenarios.js';
+export {
+  createTestHarness,
+  emitHostEvent,
+  fireEvent,
+  flushMicrotasks,
+  mockNativeModule,
+  restoreNativeMocks,
+  waitFor,
+  within,
+} from './test-harness/index.js';

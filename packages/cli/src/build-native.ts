@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { NOTICES, NOTICES_JSON } from './notices.ts';
+import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from './formatjs.ts';
 import { intlSdk } from './formatjs-assets.ts';
@@ -21,7 +22,7 @@ import { packageConfig } from './package.js';
 import { COMPAT, toolchainFor } from './compat.js';
 import { missingPermissions } from './permissions.ts';
 import { rangeAccepts } from './third-party.js';
-import { LAZY_CHUNK_RUNTIME, sha256 } from './native-chunks.ts';
+import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
@@ -307,7 +308,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // The fonts native registers, in <bundle>/fonts (hashed), listed in the manifest.
   // Keep Hermes inline debug info in dev bundles (passing `-output-source-map` strips the
   // bytecode Debug source table, degrading in-app Error.stack frames to opaque bytecode offsets).
-  const hermes = { hermesc: opts.hermesc, hermescFlags: opts.hermescFlags };
+  // Production builds emit composed TS/TSX -> HBC sourcemaps into `dist/symbols/<target>/` by default.
+  const emitSymbols = !dev && opts.sourcemap !== false;
+  const hermes = { hermesc: opts.hermesc, hermescFlags: opts.hermescFlags, sourceMap: emitSymbols };
   const { css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir);
   // bake dev: what the running app lacks, when that is less than a bundle.
   let devState: NativeDevState | undefined;
@@ -377,7 +380,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       code: w.code,
       isWorker: true as const,
     }));
-  const extraChunks = [...splitChunks, ...uniqueWorkerChunks];
+  const extraChunks: NativeExtraChunk[] = [...splitChunks, ...uniqueWorkerChunks];
   const intlPrefix = intlLink ? intlBootstrap(intlLink) : '';
   const js = intlPrefix + shell;
   const intlLineShift = intlPrefix ? intlPrefix.split('\n').length - 1 : 0;
@@ -386,12 +389,52 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const {
     files,
     chunks: emittedChunks,
+    debugIds,
     frameIdentity,
     ...compiled
   } = compileNative(hermes, target, outDir, js, extraChunks);
+  let symbolsDir: string | undefined;
+  if (emitSymbols) {
+    symbolsDir = join(opts.out, 'symbols', target);
+    const defaultMapDir = resolve(opts.root, 'dist');
+    const chunkMapDir = (fileName?: string) => (fileName ? dirname(resolve(opts.root, 'dist', fileName)) : defaultMapDir);
+    const bundleInputs: BundleSourceMapInput[] = [
+      {
+        hbcRel: 'app.hbc',
+        sourceUrl: 'app.js',
+        hbcSha256: files['app.hbc'],
+        debugId: debugIds['app.hbc'],
+        jsMap: inputs.split?.entrySourceMap ?? null,
+        jsMapDir: chunkMapDir(inputs.split?.entryChunkFileName),
+        lineShift: intlLineShift,
+        firstLineColShift: inputs.split?.entryPrefixCols ?? 0,
+      },
+      ...extraChunks.map((c) => ({
+        hbcRel: c.hbcRel,
+        sourceUrl: c.sourceUrl ?? c.jsRel,
+        hbcSha256: files[c.hbcRel],
+        debugId: debugIds[c.hbcRel],
+        jsMap: c.sourceMap ?? null,
+        jsMapDir: chunkMapDir(c.chunkFileName),
+        lineShift: 0,
+        firstLineColShift: c.firstLineColShift ?? 0,
+      })),
+    ];
+    emitProductionSymbols({
+      root: opts.root,
+      target,
+      renderer: opts.renderer ?? (react ? 'react' : 'octane'),
+      bundleDir: outDir,
+      symbolsDir,
+      hbcIdentity: compiled.hbcFnv,
+      hermesBytecode: compiled.hermesBytecode,
+      bundles: bundleInputs,
+    });
+  }
   const res: Record<string, any> = {
     dir: outDir,
     ...compiled,
+    ...(symbolsDir ? { symbols: symbolsDir, debugIds } : {}),
     cssBytes: Buffer.byteLength(appCss),
     hermescWarnings: compiled.warnings.length,
     assets: Object.keys(emitted.manifest).length,

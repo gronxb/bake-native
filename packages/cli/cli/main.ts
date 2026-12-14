@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
-import { multiple, optional, withDefault } from '@optique/core/modifiers';
+import { map, multiple, optional, withDefault } from '@optique/core/modifiers';
 import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { choice, integer, string, type ValueParser } from '@optique/core/valueparser';
@@ -31,6 +31,7 @@ import { release, releaseCommand } from './release.js';
 import { packageCheck, packageCheckCommand, packageHostCheck, packageHostCheckCommand } from './package.js';
 import { inspectParsed } from './client.ts';
 import { inspectParser, inspectRequest } from './inspect.js';
+import { symbolicate, symbolicateCommand } from './symbolicate.js';
 import {
   TARGETS,
   configBuildFields,
@@ -110,6 +111,22 @@ function commonBundleOptions(viewport = '800x600') {
     noAotCheck: withDefault(flag('--no-aot-check', { hidden: true }), false),
     strictAot: strictAotFlag(
       message`Fail the build on AOT fast-path findings (the default; overrides "bakenative": { "strictAot": false }).`,
+    ),
+    sourcemap: optional(
+      or(
+        map(
+          flag('--sourcemap', {
+            description: message`Emit composed production Hermes source maps into dist/symbols/<target>/ (default).`,
+          }),
+          () => true as const,
+        ),
+        map(
+          flag('--no-sourcemap', {
+            description: message`Skip production source map composition and keep inline Hermes debug info.`,
+          }),
+          () => false as const,
+        ),
+      ),
     ),
     viewport: withDefault(
       option('--viewport', viewportParser, {
@@ -406,6 +423,7 @@ async function resolveBuildOptions(input: BuildLikeInput) {
     desktop,
     hermescFlags: input.hermescFlags ?? (input.command === 'run' && !input.release ? '-O0' : '-O'),
     ...configFields,
+    sourcemap: input.sourcemap ?? configFields.sourcemap,
     targets,
     root,
     packageStandalone: packageDesktopRunner,
@@ -484,6 +502,7 @@ const parser = or(
   ),
   dev,
   release,
+  symbolicate,
   modulesParser,
   view,
   native,
@@ -620,6 +639,8 @@ export async function main() {
     case 'release check':
     case 'release fingerprint':
       return releaseCommand(input);
+    case 'symbolicate':
+      return symbolicateCommand(input);
     case 'inspect':
       process.exitCode = await inspectParsed(inspectRequest(input.request));
       return;

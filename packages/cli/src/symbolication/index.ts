@@ -1,0 +1,37 @@
+export {
+  decodeFullMappings,
+  encodeFullMappings,
+  encodeVlq,
+  lookupSegment,
+  shiftSourceMap,
+  normalizeSourceMap,
+  deterministicDebugId,
+  debugIdFooter,
+  type FullSegment,
+  type SourceMapV3,
+} from './vlq.ts';
+export {
+  composeSourceMaps,
+  emitProductionSymbols,
+  type BundleSourceMapInput,
+  type ComposeOptions,
+  type EmitSymbolsOptions,
+  type SymbolBundleEntry,
+  type SymbolsManifest,
+} from './compose.ts';
+export {
+  createSymbolicationContext,
+  formatSymbolicatedText,
+  loadSymbolicationContext,
+  resolveFrame,
+  symbolicateCrash,
+  verifySymbolsDir,
+  type LoadedSourceMap,
+  type ProductionCodeFrame,
+  type ProductionCodeFrameLine,
+  type SymbolicatedCrashFrame,
+  type SymbolicationContext,
+  type SymbolicationResult,
+  type SymbolsVerificationIssue,
+  type SymbolsVerificationReport,
+} from './symbolicate.ts';

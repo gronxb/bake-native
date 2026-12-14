@@ -24,6 +24,9 @@ export function printReport(report: BuildReport, ui: Reporter, json: boolean, ch
       console.log(
         `    web-only CSS left out (css.webOnly): ${r.webOnly.map((w) => `${w.entry}${w.css.length > 1 ? ` ×${w.css.length}` : ''}`).join(', ')}`,
       );
+    if (!check && r.symbols) {
+      console.log(`    symbols: ${relative(process.cwd(), r.symbols)}`);
+    }
     const g = !check && r.registration;
     if (g)
       console.log(

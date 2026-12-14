@@ -258,6 +258,18 @@ export function lazyRouteScreensPlugin(parseAst: (code: string) => any) {
  *   so `frame.baked` pairing stays airtight), leaving `app-main` and all sibling chunks 100%
  *   byte-identical for minimal Delta OTA updates.
  */
+export interface NativeExtraChunk {
+  logicalId: string;
+  jsRel: string;
+  hbcRel: string;
+  code: string;
+  sourceUrl?: string;
+  sourceMap?: any;
+  chunkFileName?: string;
+  firstLineColShift?: number;
+  isWorker?: boolean;
+}
+
 export function splitNativeChunks(
   chunks: any[],
   opts: { resumable?: boolean; wake?: ResumableWake; root?: string } = {},
@@ -266,15 +278,16 @@ export function splitNativeChunks(
   if (!entry) throw new Error('native build produced no entry chunk');
   const resumable = Boolean(opts.resumable);
   if (!resumable && chunks.length === 1) {
-    const js =
-      'var __bnM={exports:{}}; (function(require,module,exports){' +
-      entry.code +
-      '\n})(void 0,__bnM,__bnM.exports);\n//# sourceURL=app.js\n';
+    const prefix = 'var __bnM={exports:{}}; (function(require,module,exports){';
+    const js = prefix + entry.code + '\n})(void 0,__bnM,__bnM.exports);\n//# sourceURL=app.js\n';
     return {
       js,
+      entrySourceMap: entry.map ?? null,
+      entryChunkFileName: entry.fileName as string | undefined,
+      entryPrefixCols: prefix.length,
       chunkMap: undefined as Record<string, string> | undefined,
       rewrittenEntryCode: undefined as string | undefined,
-      extraChunks: [] as { logicalId: string; jsRel: string; hbcRel: string; code: string }[],
+      extraChunks: [] as NativeExtraChunk[],
       lazyChunkCode: undefined as Map<string, string> | undefined,
     };
   }
@@ -320,50 +333,78 @@ export function splitNativeChunks(
       '$1$2',
     );
   };
-  const extraChunks: { logicalId: string; jsRel: string; hbcRel: string; code: string }[] = [];
+  const extraChunks: NativeExtraChunk[] = [];
   const lazyChunkCode = new Map<string, string>();
   const chunkMap: Record<string, string> = {};
   const rewrittenEntryCode = rewriteRequires(entry);
 
   for (const { chunk, logical } of nonEntryInfo) {
-    const code =
-      `__bnChunk.d(${JSON.stringify(logical)},function(require,module,exports){` +
-      rewriteRequires(chunk) +
-      `\n});\n//# sourceURL=chunks/${logical}.js\n`;
+    const prefix = `__bnChunk.d(${JSON.stringify(logical)},function(require,module,exports){`;
+    const sourceUrl = `chunks/${logical}.js`;
+    const code = prefix + rewriteRequires(chunk) + `\n});\n//# sourceURL=${sourceUrl}\n`;
     const contentHash = sha256(code).slice(0, 8);
     const jsRel = `chunks/${logical}-${contentHash}.js`;
     const hbcRel = `chunks/${logical}-${contentHash}.hbc`;
     chunkMap[logical] = hbcRel;
-    extraChunks.push({ logicalId: logical, jsRel, hbcRel, code });
+    extraChunks.push({
+      logicalId: logical,
+      jsRel,
+      hbcRel,
+      code,
+      sourceUrl,
+      sourceMap: chunk.map ?? null,
+      chunkFileName: chunk.fileName,
+      firstLineColShift: prefix.length,
+    });
     lazyChunkCode.set(hbcRel, code);
   }
 
   let js: string;
+  let entrySourceMap: any = null;
+  let entryChunkFileName: string | undefined;
+  let entryPrefixCols = 0;
   if (resumable) {
-    const mainCode =
-      `__bnChunk.d("app-main",function(require,module,exports){` +
-      rewrittenEntryCode +
-      `\n});\n//# sourceURL=chunks/app-main.js\n`;
+    const mainPrefix = `__bnChunk.d("app-main",function(require,module,exports){`;
+    const mainSourceUrl = 'chunks/app-main.js';
+    const mainCode = mainPrefix + rewrittenEntryCode + `\n});\n//# sourceURL=${mainSourceUrl}\n`;
     const mainHash = sha256(mainCode).slice(0, 8);
     const mainJsRel = `chunks/app-main-${mainHash}.js`;
     const mainHbcRel = `chunks/app-main-${mainHash}.hbc`;
     chunkMap['app-main'] = mainHbcRel;
-    extraChunks.push({ logicalId: 'app-main', jsRel: mainJsRel, hbcRel: mainHbcRel, code: mainCode });
+    extraChunks.push({
+      logicalId: 'app-main',
+      jsRel: mainJsRel,
+      hbcRel: mainHbcRel,
+      code: mainCode,
+      sourceUrl: mainSourceUrl,
+      sourceMap: entry.map ?? null,
+      chunkFileName: entry.fileName,
+      firstLineColShift: mainPrefix.length,
+    });
     lazyChunkCode.set(mainHbcRel, mainCode);
     js =
       LAZY_CHUNK_RUNTIME +
       chunkManifest(chunkMap) +
       resumableBootShell('app-main', (opts.wake ?? 'frame') === 'frame');
   } else {
-    js =
-      LAZY_CHUNK_RUNTIME +
-      chunkManifest(chunkMap) +
-      '__bnChunk.d("app.js",function(require,module,exports){' +
-      rewrittenEntryCode +
-      '\n});__bnChunk.r("app.js");\n//# sourceURL=app.js\n';
+    const entryPrefix =
+      LAZY_CHUNK_RUNTIME + chunkManifest(chunkMap) + '__bnChunk.d("app.js",function(require,module,exports){';
+    entrySourceMap = entry.map ?? null;
+    entryChunkFileName = entry.fileName;
+    entryPrefixCols = entryPrefix.length;
+    js = entryPrefix + rewrittenEntryCode + '\n});__bnChunk.r("app.js");\n//# sourceURL=app.js\n';
   }
   extraChunks.sort((a, b) => (a.hbcRel < b.hbcRel ? -1 : a.hbcRel > b.hbcRel ? 1 : 0));
-  return { js, chunkMap, rewrittenEntryCode, extraChunks, lazyChunkCode };
+  return {
+    js,
+    entrySourceMap,
+    entryChunkFileName,
+    entryPrefixCols,
+    chunkMap,
+    rewrittenEntryCode,
+    extraChunks,
+    lazyChunkCode,
+  };
 }
 
 export function sha256(data: string | NodeJS.ArrayBufferView): string {

@@ -20,6 +20,7 @@ Run commands from your app directory. Start with [`bake check`](#bake-check) to 
 | [Build bundles](#options) | `bake build` |
 | [Package an app or feature](#packaging) | `bake package` with a platform or output format |
 | [Check an update](/docs/guides/updates) | `bake release check` or `bake release fingerprint` |
+| [Symbolicate crashes](#bake-symbolicate) | `bake symbolicate` |
 | [Install a module](/docs/modules/registry) | `bake add` |
 | [Create a module or view](/docs/guides/native-modules) | `bake module new` or `bake view new` |
 | [Publish a registry](/docs/modules/create-registry) | `bake registry build` |
@@ -135,6 +136,7 @@ Web produces a site in `dist/web/`. Each native directory contains bytecode, CSS
 | `--style` | Load a stylesheet before `src/styles.css`. Repeat for multiple files. |
 | `--viewport` | Set reference dimensions for the snapshot, such as `390x844`. The device still determines the layout. |
 | `--hermesc`, `--hermesc-flags` | Choose the Hermes compiler and its flags. Builds default to `-O`, development to `-O0`. |
+| `--sourcemap`, `--no-sourcemap` | Emit (default) or skip composed production crash maps in `dist/symbols/<target>/`. |
 
 Keep the compiler's optional toolchain dependency installed. An explicit `--hermesc` takes precedence over `BAKE_HERMESC` and the installed compiler.
 
@@ -149,6 +151,11 @@ Set `BAKE_TOOL_TIMEOUT_HERMESC` in seconds (default 600) or `BAKE_TOOL_TIMEOUT` 
 </Accordion>
 </Accordions>
 For startup options see [snapshot settings](/docs/reference/config#bake).
+
+## Symbolicate crashes [#bake-symbolicate]
+
+Run `npx bake symbolicate crash.txt --target ios` (or `--verify` / `--info` / `--map` / `--stack` / `--debug-id` / `--json`) to restore Hermes stacks from `dist/symbols/<target>/` or web stacks from `dist/web/`.
+See [Symbolicate production crashes](/docs/guides/crash-symbolication).
 
 ## Package an app or feature [#packaging]
 

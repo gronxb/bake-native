@@ -1,7 +1,131 @@
 ---
 title: Test your app
-description: Test one interaction across phones, desktops and browsers using the same screen and data.
+description: Write fast virtual unit and component tests with event simulation and native module mocking, then verify cross-platform behavior.
 ---
+
+<Availability scope="renderer" />
+
+BakeNative ships dedicated component testing packages (`@bake-native/testing-react` and `@bake-native/testing-octane`) that run components against the real Signal Engine in Node.js.
+They require no browser, jsdom, or device, and work with Vitest, Jest, `node:test`, or Bun.
+Use your runner's `.tsx` transform, or `octaneTestPlugin()` in Vitest for `.tsrx`.
+
+## Write unit and component tests [#component-tests]
+
+Install the testing package for your renderer as a dev dependency, then import `render`, `fireEvent`, `mockNativeModule`, `emitHostEvent`, `waitFor`, and `cleanup`.
+
+<FrameworkTabs label="Component test">
+<FrameworkTab value="React">
+
+```npm
+npm install -D vitest @bake-native/testing-react
+```
+
+```tsx title="src/Counter.test.tsx"
+import { afterEach, expect, test } from 'vitest';
+import { cleanup, fireEvent, mockNativeModule, render, screen } from '@bake-native/testing-react';
+import { Counter } from './Counter';
+
+afterEach(cleanup);
+
+test('increments count and triggers haptics', () => {
+  const haptics = mockNativeModule('Haptics', { impact: () => {} });
+  render(<Counter start={0} />, { platform: 'ios' });
+  expect(screen.getByText('Count: 0')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Increment' }));
+  expect(screen.getByText('Count: 1')).toBeTruthy();
+  expect(haptics.calls.impact).toEqual([['light']]);
+});
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```npm
+npm install -D vitest @bake-native/testing-octane
+```
+
+Add `octaneTestPlugin()` in `vitest.config.ts` so Vitest compiles `.tsrx` files (including scoped `<style>` and `@bake-native/octane` components) to `octane/universal/native`.
+
+```ts title="vitest.config.ts"
+import { defineConfig } from 'vitest/config';
+import { octaneTestPlugin } from '@bake-native/testing-octane';
+
+export default defineConfig({ plugins: [octaneTestPlugin()] });
+```
+
+```ts title="src/Counter.test.ts"
+import { afterEach, expect, test } from 'vitest';
+import { cleanup, fireEvent, mockNativeModule, render, screen, waitFor } from '@bake-native/testing-octane';
+import { Counter } from './Counter.tsrx';
+
+afterEach(cleanup);
+
+test('increments count and triggers haptics', async () => {
+  const haptics = mockNativeModule('Haptics', { impact: () => {} });
+  render(Counter, { props: { start: 0 }, platform: 'ios' });
+  expect(screen.getByText('Count: 0')).toBeTruthy();
+  fireEvent.press(screen.getByRole('button', { name: 'Increment' }));
+  await waitFor(() => expect(screen.getByText('Count: 1')).toBeTruthy());
+  expect(haptics.calls.impact).toEqual([['light']]);
+});
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+```npm
+npx vitest run
+```
+
+Always call `cleanup()` after each test to unmount virtual roots, clear host listeners, and restore mocked native modules and platform overrides.
+
+### Query rendered elements [#queries]
+
+Every query supports `getBy*` (throws with a pretty-printed tree), `queryBy*` (returns `null`), `getAllBy*`, `queryAllBy*`, and async `findBy*` / `findAllBy*`.
+Use `within(node)` to scope queries to a subtree.
+
+| Query | Matches |
+| --- | --- |
+| `getByRole(role, opts)` | Explicit `role` / `accessibilityRole` or implicit tag role (`button`, `textbox`, `switch`, `heading`), filterable by `name`, `checked`, `disabled`, `level`, `hidden`. |
+| `getByText(text, opts)` | Visible text content (`string`, `RegExp`, or predicate; supports `{ exact: false }`). |
+| `getByTestId(id)` | Either `testID` or `data-testid`. |
+| `getByLabelText(text)` | Associated `<label htmlFor>`, wrapping `<label>`, `aria-label`, or `accessibilityLabel`. |
+| `getByPlaceholderText(text)` | Input or `TextInput` `placeholder`. |
+| `getByDisplayValue(value)` | Current value of `<input>`, `<textarea>`, `<select>`, or `TextInput`. |
+
+### Simulate events [#events]
+
+`fireEvent` dispatches through BakeNative's real Signal Engine event pipeline, respecting `disabled`, capture/bubble propagation, `<label>` forwarding, and controlled values.
+
+```ts
+fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+fireEvent.changeText(screen.getByPlaceholderText('Email'), 'ada@example.com');
+fireEvent.change(screen.getByRole('switch', { name: 'Notifications' }), true);
+fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' });
+fireEvent.submit(screen.getByPlaceholderText('Email'));
+fireEvent.layout(screen.getByTestId('hero'), { x: 0, y: 0, width: 390, height: 240 });
+```
+
+### Mock native modules and platform state [#mock-native-modules]
+
+`mockNativeModule(name, impl)` intercepts `NativeModuleRegistry.get`, `getEnforcing`, `invoke`, `hasNative`, generated specs, and `Linking` / `Share`.
+Mock required specs (`getEnforcing` without `unsupported: 'noop'`) in a setup file or before dynamic `import()`.
+Specs using `unsupported: 'noop'` (like `Haptics`) and runtime `get` / `invoke` calls can be mocked inside each test.
+
+```ts
+const battery = mockNativeModule('Battery', { onChange: () => () => {} });
+mockNativeModule('Biometrics', null); // hasNative('Biometrics') === false
+
+render(DeviceStatus, {
+  platform: 'android',
+  viewport: { width: 412, height: 915, scale: 3 },
+  locale: 'ko',
+  hostProps: { userId: 7 },
+});
+
+battery.emit('onChange', { level: 0.42 });
+emitHostEvent('deeplink', 'myapp://settings');
+```
 
 ## Check the configured targets
 

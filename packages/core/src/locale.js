@@ -148,3 +148,13 @@ export function setLocale(tag) {
     // Storage blocked: the choice lasts for this page only.
   }
 }
+
+/** Reset cached locale resolution in virtual component tests (`@bake-native/<renderer>/test`). */
+export function __setTestLocale(tag) {
+  resolved = tag ?? undefined;
+  if (tag) {
+    globalThis.__bakeAppLocale = { tag, dir: isRtl(tag) ? 'rtl' : 'ltr' };
+  } else {
+    delete globalThis.__bakeAppLocale;
+  }
+}

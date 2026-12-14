@@ -351,6 +351,14 @@ export interface BakeConfig {
    */
   notices?: readonly BakeNoticeEntry[];
   /**
+   * Production crash symbolication source maps for native targets (`bake build`).
+   * `'hidden'` or `true` (default): compiles Hermes bytecode with `-output-source-map`, composes
+   * TS/TSX/TSRX -> JS -> `.hbc` source maps with deterministic Debug IDs, and writes them to
+   * `dist/symbols/<target>/` (isolated from the shipped bundle directory).
+   * `false`: skips production symbol generation and keeps inline Hermes debug info.
+   */
+  sourcemap?: boolean | 'hidden';
+  /**
    * Development tools configuration for `bake dev` (Chrome DevTools CDP server, auto-open behavior,
    * and Rozenite plugin host integration).
    */

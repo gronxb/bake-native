@@ -1,6 +1,6 @@
 ---
 title: Renderer and build options
-description: Select a renderer, configure Octane, Vite and DevTools/Rozenite, add private registries and ship license notices.
+description: Select a renderer, configure Octane, Vite, source maps and DevTools/Rozenite, add private registries and ship license notices.
 ---
 
 <Availability scope="cli" />
@@ -172,3 +172,13 @@ Set `devtools: false` to disable the server, or `devtools.rozenite: false` to di
 | `rozenite.destroyOnDetachPlugins` | `[]` | Exposed in `/rozenite/app/config` and enforced when `@rozenite/middleware` is installed (the built-in shell keeps panels mounted). |
 
 Run `npx bake dev` and press `j` for Chrome DevTools or `d` for Rozenite. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).
+
+## Crash source maps [#sourcemap]
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+export default defineConfig({ targets: ['web', 'ios', 'android'], sourcemap: 'hidden' }); // [!code ++]
+```
+
+Defaults to `'hidden'` (`true`), writing composed native `.hbc.map` files with Debug IDs to `dist/symbols/<target>/` (and web `.js.map` files to `dist/web/assets/`).
+Set `false` (or `--no-sourcemap`) to skip source maps. See [Symbolicate production crashes](/docs/guides/crash-symbolication).

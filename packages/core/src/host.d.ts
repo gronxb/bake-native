@@ -23,6 +23,39 @@ export {
   type InspectJson,
 } from './devtools.js';
 export { runScenarios, type ScenarioCase } from './native-scenarios.js';
+export type {
+  FireEventFn,
+  NativeModuleMock,
+  RoleQueryOptions,
+  TestHarness,
+  TestNode,
+  TestQueries,
+  TestRenderOptions,
+  TestRenderResult,
+  TextMatch,
+  TextMatchOptions,
+  WaitForOptions,
+} from './test-harness/types.js';
+export declare function createTestHarness<TTarget = unknown, TOptions extends import('./test-harness/types.js').TestRenderOptions = import('./test-harness/types.js').TestRenderOptions>(
+  adapter: { createRoot: (...args: any[]) => any },
+  options?: {
+    wrapAction?: <T>(fn: () => T) => T;
+    resolveRenderTarget?: (target: TTarget, options?: TOptions) => { Component: any; props: Record<string, unknown> };
+  },
+): import('./test-harness/types.js').TestHarness<TTarget, TOptions>;
+export declare function mockNativeModule<T extends Record<string, any>>(
+  name: string,
+  implementation: T | null,
+): import('./test-harness/types.js').NativeModuleMock<T>;
+export declare function restoreNativeMocks(): void;
+export declare function emitHostEvent(name: string, payload?: unknown): void;
+export declare function waitFor<T>(
+  callback: () => T | Promise<T>,
+  options?: import('./test-harness/types.js').WaitForOptions,
+): Promise<T>;
+export declare function flushMicrotasks(turns?: number): Promise<void>;
+export declare function within(node: import('./test-harness/types.js').TestNode): import('./test-harness/types.js').TestQueries;
+export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;

@@ -25,6 +25,9 @@ export { ModuleDefinition, NativeModule } from './module-definition.js';
 // The host installs this data property before the bundle runs. Apps using other root exports can omit the read.
 const installed = /* @__PURE__ */ Reflect.get(globalThis, 'native');
 const webModules = new Map();
+/** Test-only overrides registered by `@bake-native/<renderer>/test` (`mockNativeModule`). */
+const testMocks = new Map();
+const TEST_UNAVAILABLE = Symbol('bake.test.unavailable');
 
 function error(message, code) {
   const err = new Error(message);
@@ -44,6 +47,10 @@ const webSpecs = new Map();
 const checked = new WeakMap();
 
 function lookup(name) {
+  if (testMocks.has(name)) {
+    const mocked = testMocks.get(name);
+    return mocked === TEST_UNAVAILABLE ? undefined : mocked;
+  }
   if (WEB && !installed?.[name] && webSpecs.has(name) && webModules.has(name)) {
     // The web module as its spec's glue wraps it: calls check their arguments (native-args.js).
     const impl = webModules.get(name);
@@ -169,6 +176,12 @@ function eventMember(name, key) {
 
 /** Starts event `path`'s source once; returns what stops it. */
 function startEvent(name, key, path) {
+  if (testMocks.has(name)) {
+    const mocked = testMocks.get(name);
+    if (!mocked || mocked === TEST_UNAVAILABLE) return null;
+    const stop = mocked[key]((value) => dispatchHostEvent(path, value));
+    return typeof stop === 'function' ? stop : null;
+  }
   const mod = installed?.[name];
   if (mod) {
     mod[key](true);
@@ -195,6 +208,33 @@ function dispatchHostEvent(name, payload) {
 /** The number of listeners of each running event (`{ 'M.onX': 2 }`): for tests. */
 export function __eventListenerCounts() {
   return Object.fromEntries([...events].filter(([, s]) => s.count > 0).map(([p, s]) => [p, s.count]));
+}
+
+/** Register or override a native module in the virtual test harness (`null` marks it unavailable). */
+export function __setTestNativeModule(name, impl) {
+  testMocks.set(name, impl === null ? TEST_UNAVAILABLE : impl);
+}
+
+/** Remove one native module test override. */
+export function __deleteTestNativeModule(name) {
+  testMocks.delete(name);
+}
+
+/** Clear all native module test overrides and reset cached event listener states. */
+export function __clearTestNativeModules() {
+  testMocks.clear();
+  for (const [, state] of events) {
+    try {
+      state.stop?.();
+    } catch {}
+  }
+  events.clear();
+  eventMembers.clear();
+}
+
+/** Dispatch a synthetic host/module event to all listeners registered via `host.on` / `Module.onX`. */
+export function __dispatchTestHostEvent(name, payload) {
+  dispatchHostEvent(name, payload);
 }
 
 const noop = () => undefined;

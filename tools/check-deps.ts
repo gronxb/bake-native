@@ -21,7 +21,10 @@ const frameworks = readdirSync(join(repo, 'packages')).filter((dir) => {
 });
 function rendererOf(name) {
   return frameworks.find(
-    (framework) => name === `@bake-native/${framework}` || name.startsWith(`@bake-native/${framework}-`),
+    (framework) =>
+      name === `@bake-native/${framework}` ||
+      name.startsWith(`@bake-native/${framework}-`) ||
+      (name.startsWith('@bake-native/') && name.endsWith(`-${framework}`)),
   );
 }
 const runtimeOwners = new Map([
@@ -92,6 +95,12 @@ export function checkManifest(pkg) {
       issues.push({
         rule: 'renderer-subpath',
         message: `${name}: move ${path} into the renderer package or an independent renderer binding.`,
+      });
+    }
+    if (path.split('/').some((part) => part !== '.' && /test/i.test(part))) {
+      issues.push({
+        rule: 'test-subpath',
+        message: `${name}: export subpath "${path}" must not contain "test". Ship testing utilities in a dedicated package (such as @bake-native/testing-react or @bake-native/testing-octane) instead of a subpath.`,
       });
     }
   }

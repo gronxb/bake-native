@@ -1,0 +1,36 @@
+{
+  "name": "@bake-native/testing-octane",
+  "version": "0.1.0",
+  "description": "Virtual component testing utilities (render, queries, fireEvent, native module mocking, octaneTestPlugin) for BakeNative Octane apps.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "types": "./src/index.d.ts",
+  "files": [
+    "src",
+    "!src/**/*.test.*",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gronxb/bake-native.git",
+    "directory": "packages/testing-octane"
+  },
+  "peerDependencies": {
+    "@bake-native/core": "workspace:>=0.7.0 <1.0.0-0",
+    "@bake-native/octane": "workspace:^",
+    "octane": "catalog:octane"
+  }
+}

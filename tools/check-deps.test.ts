@@ -78,6 +78,38 @@ test('shared features stay usable without a renderer and each binding requires j
   assert.deepEqual(rules(binding), []);
   assert.deepEqual(rules({ ...binding, peerDependenciesMeta: { react: { optional: true } } }), ['react-peer']);
   assert.deepEqual(rules({ ...binding, optionalDependencies: { '@bake-native/octane': '*' } }), ['framework-neutral']);
+
+  // Renderer-bound testing packages (`@bake-native/testing-<renderer>`) follow the same rule.
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/testing-react',
+      peerDependencies: { '@bake-native/core': '*', '@bake-native/react': '*', react: '^19' },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/testing-octane',
+      peerDependencies: { '@bake-native/core': '*', '@bake-native/octane': '*', octane: 'catalog:octane' },
+    }),
+    [],
+  );
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/testing-octane',
+      peerDependencies: { '@bake-native/react': '*', octane: 'catalog:octane' },
+    }),
+    ['framework-neutral'],
+  );
+
+  // Never expose a "test" subpath on any published package.
+  for (const subpath of ['./test', './testing', './test-utils', './internal/test']) {
+    assert.deepEqual(
+      rules({ name: '@bake-native/react', peerDependencies: { react: '^19' }, exports: { '.': './index.js', [subpath]: './test.js' } }),
+      ['test-subpath'],
+      subpath,
+    );
+  }
 });
 
 test('screens works without a router and router bindings share the app’s screens instance', () => {

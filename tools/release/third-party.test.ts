@@ -234,6 +234,8 @@ test('every published package ships its notices', () => {
       '@bake-native/react-router',
       '@bake-native/router-core',
       '@bake-native/screens',
+      '@bake-native/testing-octane',
+      '@bake-native/testing-react',
       'bake-native',
       'create-bake-app',
     ],

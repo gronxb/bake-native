@@ -95,6 +95,7 @@ Check whether **UI FPS** drops when the animation stalls. Compare the same gestu
 ## The app stops responding [#runtime-javascript-errors-or-hangs]
 
 During `bake dev`, check the [source-mapped error modal and Chrome DevTools](/docs/guides/devtools#error-modal) first.
+For crashes from production release builds, run [`bake symbolicate`](/docs/guides/crash-symbolication) against `dist/symbols/<target>/`.
 
 ```npm
 npx bake inspect errors

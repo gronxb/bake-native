@@ -169,6 +169,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     unbaked: config ? !config.bake : false,
     resumable: config?.resumable.enabled ?? true,
     resumableWake: config?.resumable.wake ?? 'frame',
+    sourcemap: config?.sourcemap ?? true,
     devtools: config?.devtools,
   };
 }
@@ -184,7 +185,7 @@ export const IOS_MIN_OS_VERSION = '16.0';
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, devtools';
+  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, sourcemap, devtools';
 const OCTANE_APP_KEYS = {
   adapter: true,
   build: true,
@@ -330,6 +331,8 @@ export interface LoadedConfig {
   fontSettings: ReturnType<typeof configFonts>;
   /** `notices`: the app's own third-party entries, with their license texts ([] when not set). */
   notices: NoticeComponent[];
+  /** `sourcemap`: emit composed production crash source maps into `dist/symbols/<target>/` (default `true`). */
+  sourcemap: boolean;
   /** `devtools`: DevTools CDP + Rozenite settings for `bake dev`. */
   devtools?: ResolvedDevtoolsConfig;
   config: BakeConfig;
@@ -407,6 +410,7 @@ export function validateConfig(
   css: LoadedConfig['css'];
   fontSettings: LoadedConfig['fontSettings'];
   notices: NoticeComponent[];
+  sourcemap: boolean;
   devtools?: ResolvedDevtoolsConfig;
   app?: ReturnType<typeof standaloneApp>;
 } {
@@ -439,6 +443,7 @@ export function validateConfig(
       key === 'fonts' ||
       key === 'css' ||
       key === 'notices' ||
+      key === 'sourcemap' ||
       key === 'devtools'
     )
       continue;
@@ -535,6 +540,7 @@ export function validateConfig(
       (e as Error).message.replace(/^bake\.config\.ts notices:\n\s*/, 'notices: ').replace(/\n\s*/g, '; '),
     );
   }
+  const sourcemap = validateSourcemap(config.sourcemap, text, fail);
   const devtools = validateDevtools(config.devtools, text, fail);
   const app = standaloneApp(config.app, rootDir, (what) => fail(locate(text, 'app'), what));
   const hasDesktopPackaging = Boolean(
@@ -579,6 +585,7 @@ export function validateConfig(
     css,
     fontSettings,
     notices,
+    sourcemap,
     devtools,
     app,
   };
@@ -595,6 +602,16 @@ export interface ResolvedDevtoolsConfig {
     destroyOnDetachPlugins?: string[];
     pluginDisplay?: 'sidebar' | 'tabs';
   };
+}
+
+function validateSourcemap(
+  value: unknown,
+  text: string,
+  fail: (where: string, what: string) => never,
+): boolean {
+  if (value === undefined || value === true || value === 'hidden') return true;
+  if (value === false) return false;
+  fail(locate(text, 'sourcemap'), 'sourcemap must be true, false, or "hidden"');
 }
 
 function validateDevtools(
@@ -2114,6 +2131,7 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     css,
     fontSettings,
     notices,
+    sourcemap,
     devtools,
     app,
   } = validateConfig(loaded.config, file);
@@ -2146,6 +2164,7 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     css,
     fontSettings,
     notices,
+    sourcemap,
     devtools,
     config,
     compiler,

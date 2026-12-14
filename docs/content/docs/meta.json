@@ -48,6 +48,7 @@
     "guides/packaging",
     "guides/binary-distribution",
     "guides/updates",
+    "guides/crash-symbolication",
     "---[Code2]App settings (bake.config.ts)---",
     "reference/config",
     "reference/config-platforms",

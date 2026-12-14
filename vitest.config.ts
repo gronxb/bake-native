@@ -39,6 +39,8 @@ export default defineConfig({
       'packages/react/**/*.test.ts',
       'packages/router-core/**/*.test.ts',
       'packages/testing/**/*.test.ts',
+      'packages/testing-react/**/*.test.ts',
+      'packages/testing-octane/**/*.test.ts',
       'tools/**/*.test.ts',
       'benchmarks/**/*.test.ts',
       'examples/android-brownfield/**/*.test.ts',
