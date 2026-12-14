@@ -97,7 +97,7 @@ const parser = object({
   ),
   bakenative: optional(
     option('--bakenative', string({ metavar: 'PATH' }), {
-      description: message`BakeNative checkout the native hosts build against (default: this checkout, else prebuilt Apple runtime + ../bakenative).`,
+      description: message`BakeNative source checkout for custom native host builds (default: prebuilt runtimes when installed from npm).`,
     }),
   ),
   yes: withDefault(

@@ -471,3 +471,35 @@ test('CLI flags: --yes, --app-id, --dir, non-TTY error, package manager detectio
   const removed = spawnSync(process.execPath, [bake, 'create', 'foo'], { cwd: parent, encoding: 'utf8' });
   assert.equal(removed.status, 2);
 });
+
+test('standalone create-bake-app scaffolds macOS and Windows for prebuilt execution without --bakenative', () => {
+  const parent = tempDir('create-bake-desktop-prebuilt-');
+  const isolated = join(parent, 'package');
+  for (const path of ['dist', 'templates', 'package.json']) {
+    cpSync(join(pkgRoot, path), join(isolated, path), { recursive: true });
+  }
+  const result = spawnSync(
+    process.execPath,
+    [
+      join(isolated, 'dist/bin.js'),
+      'desk-app',
+      '--targets',
+      'mac,windows',
+      '--registry',
+      join(repo, 'registry/r'),
+    ],
+    { cwd: parent, encoding: 'utf8', env: registryEnv(parent) },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout + result.stderr, /Clone BakeNative|does not exist yet/);
+
+  const app = join(parent, 'desk-app');
+  const pkg = JSON.parse(readFileSync(join(app, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.mac, 'bake run mac');
+  assert.equal(pkg.scripts.windows, 'bake run windows');
+  assert.equal(pkg.scripts['build:mac'], 'bake package desktop --target mac --viewport 640x480');
+  assert.equal(pkg.scripts['build:windows'], 'bake package desktop --target windows --viewport 640x480');
+  const readme = readFileSync(join(app, 'README.md'), 'utf8');
+  assert.match(readme, /prebuilt GPUI desktop host/);
+  assert.doesNotMatch(readme, /Clone BakeNative there/);
+});

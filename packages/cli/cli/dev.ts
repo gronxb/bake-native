@@ -58,7 +58,7 @@ export const dev = command(
     open: withDefault(flag('--open', { description: message`Open the web target in the default browser.` }), false),
     host: optional(
       option('--host', nonEmpty('PATH', '--host'), {
-        description: message`Desktop host that runs the bundle from $BAKE_BUNDLE: windows, an exe ($BAKE_WINDOWS_HOST, staged examples/windows, or @bake-native/toolchain-win32-x64); mac, a binary or .app ($BAKE_MAC_HOST or examples/mac debug build).`,
+        description: message`Desktop host that runs the bundle from $BAKE_BUNDLE: windows, an exe ($BAKE_WINDOWS_HOST, staged examples/windows, or @bake-native/toolchain-win32-x64); mac, a binary or .app ($BAKE_MAC_HOST, checkout bakenative-app, or @bake-native/toolchain-darwin-arm64).`,
       }),
     ),
     udid: optional(

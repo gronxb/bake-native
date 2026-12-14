@@ -8,10 +8,10 @@ BakeNative provides compatibility checks and APIs to load a bundle from disk.
 
 ## Check the bundle before publishing
 
-Save the [feature package](/docs/guides/binary-distribution) from the original release outside your build directory.
+Save the [feature package](/docs/guides/binary-distribution) (or [packaged desktop app](/docs/guides/desktop#desktop-standalone)) from the original release outside your build directory.
 These examples use a feature called Checkout in a folder named `shipped/`.
 
-<Tabs items={['iOS', 'Android']}>
+<Tabs items={['iOS', 'Android', 'Desktop']}>
 <Tab value="iOS">
 
 ```npm
@@ -26,6 +26,19 @@ npx bake release check dist/ios --against shipped/Checkout.xcframework
 npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
+
+</Tab>
+<Tab value="Desktop">
+
+```npm
+npx bake build --target mac
+npx bake release check dist/mac --against shipped/MyApp.app
+
+npx bake build --target windows
+npx bake release check dist/windows --against shipped/windows
+```
+
+Packaged desktop apps embed `BakeNativePackage.json` inside `Contents/Resources/` (macOS) or beside the `.exe` (Windows).
 
 </Tab>
 </Tabs>
@@ -57,6 +70,10 @@ Pass the verified directory or clear the override to roll back.
 | --- | --- | --- |
 | iOS (main actor) | `Checkout.use(update: verifiedUpdate)` | `Checkout.use(update: nil)` |
 | Android | `Checkout.useUpdate(verifiedUpdate)` | `Checkout.useUpdate(null)` |
+| Desktop (prebuilt host) | Launch with `BAKE_UPDATE_DIR=<verifiedDir>` | Unset `BAKE_UPDATE_DIR` or remove the staged dir |
+
+Custom Rust desktop hosts do not read `BAKE_UPDATE_DIR` unless you add that lookup to `main.rs`.
+For full native desktop updates when the runtime or native modules change, configure [`updates` in `bake.config.ts`](/docs/reference/config-desktop#desktop-updates). Packaging then emits `latest-mac.json` or `latest-windows.json` with OTA compatibility metadata and SHA-256 hashes for any configured installers (`dmg`, `nsis`, `msix`).
 
 <Accordions type="single">
 <Accordion title="Loading a bundle directly in an existing app">

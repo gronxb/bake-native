@@ -64,7 +64,13 @@ export function printReport(report: BuildReport, ui: Reporter, json: boolean, ch
       );
   }
   if (report.standalone) success(`standalone  ${relative(process.cwd(), report.standalone)}`);
-  if (report.standaloneInstaller) success(`installer   ${relative(process.cwd(), report.standaloneInstaller)}`);
+  if (report.standaloneInstallers?.length) {
+    for (const inst of report.standaloneInstallers) success(`installer   ${relative(process.cwd(), inst)}`);
+  } else if (report.standaloneInstaller) {
+    success(`installer   ${relative(process.cwd(), report.standaloneInstaller)}`);
+  }
+  if (report.standaloneUpdateManifest)
+    success(`updates     ${relative(process.cwd(), report.standaloneUpdateManifest)}`);
   for (const d of report.diagnostics) (report.ok ? console.log : console.error)(d);
   const action = check ? 'Check' : 'Build';
   ui.end(action + (report.ok ? ' complete' : ' failed'), report.ok);

@@ -7,9 +7,9 @@
   "scripts": {
     "build": "bake build --target web",
     "build:web": "bake build --target web",
-    "build:windows": "bake package desktop --target windows --viewport 640x480 --bakenative \"__BAKENATIVE__\"",
+    "build:windows": "bake package desktop --target windows --viewport 640x480",
     "build:ios": "sh ios/build.sh",
-    "build:mac": "sh macos/build.sh",
+    "build:mac": "bake package desktop --target mac --viewport 640x480",
     "build:android": "bake build --target android",
     "package:ios": "bake package ios",
     "package:android": "bake package android"

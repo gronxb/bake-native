@@ -1,0 +1,331 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { onTestFinished, test } from 'vitest';
+import { desktopPackager } from '../cli/desktop-app.ts';
+import { bundleRequires, releaseCheck } from '../src/bundle-compat.ts';
+import { COMPAT } from '../src/compat.js';
+import { renderOutput, writeOutputNotices } from '../src/notices.ts';
+
+function tempDir(prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function writeFakeBundle(dir: string, extraRequires: Record<string, unknown> = {}): Record<string, string> {
+  mkdirSync(dir, { recursive: true });
+  const appHbc = join(dir, 'app.hbc');
+  const appCss = join(dir, 'app.css');
+  const frameBaked = join(dir, 'frame.baked');
+  const manifestJson = join(dir, 'manifest.json');
+  writeFileSync(appHbc, 'fake-hbc');
+  writeFileSync(appCss, 'body { color: #000; }');
+  writeFileSync(frameBaked, 'BN2B');
+  writeFileSync(
+    manifestJson,
+    JSON.stringify({
+      hostProtocol: COMPAT.hostProtocol,
+      batchDigest: COMPAT.batchDigest,
+      hermesBytecode: COMPAT.hermes.bytecode,
+      requires: {
+        ...bundleRequires({ events: ['click'], style: ['color'], modules: ['Clipboard'] }),
+        ...extraRequires,
+      },
+    }),
+  );
+  const { txt, json } = writeOutputNotices(dir, {
+    title: 'Test Bundle',
+    generator: 'test',
+    components: [
+      {
+        name: 'react',
+        version: '19.0.0',
+        license: 'MIT',
+        url: 'https://react.dev',
+        where: ['app.hbc'],
+        texts: [{ title: 'LICENSE', text: 'MIT License' }],
+      },
+    ],
+  });
+  return {
+    'app.hbc': appHbc,
+    'app.css': appCss,
+    'frame.baked': frameBaked,
+    'manifest.json': manifestJson,
+    'THIRD_PARTY_NOTICES.txt': txt,
+    'THIRD_PARTY_NOTICES.json': json,
+  };
+}
+
+function writeFakeToolchain(dir: string, target: 'mac' | 'windows') {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin, { recursive: true });
+  const exe = target === 'windows' ? 'bakenative-app.exe' : 'bakenative-app';
+  writeFileSync(join(bin, exe), 'fake-gpui-binary');
+  if (target === 'windows') {
+    for (const dll of ['hermesvm.dll', 'bakenative_hermes.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
+      writeFileSync(join(bin, dll), `fake-${dll}`);
+    }
+  }
+  const notices = renderOutput({
+    title: `@bake-native/toolchain-${target === 'mac' ? 'darwin-arm64' : 'win32-x64'} ${COMPAT['@bake-native/core']}`,
+    generator: 'test',
+    components: [
+      {
+        name: 'BakeNative',
+        version: COMPAT['@bake-native/core'],
+        license: 'Apache-2.0',
+        url: 'https://github.com/gronxb/bake-native',
+        where: [`bin/${exe}`],
+        texts: [{ title: 'LICENSE', text: 'Apache 2.0' }],
+      },
+      {
+        name: 'Hermes JavaScript engine (with JSI)',
+        version: COMPAT.hermes.commit.slice(0, 12),
+        license: 'MIT',
+        url: 'https://github.com/facebook/hermes',
+        where: [`bin/${exe}`],
+        texts: [{ title: 'LICENSE', text: 'MIT Hermes' }],
+      },
+    ],
+  });
+  writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.txt'), notices);
+}
+
+test('desktopPackager packages a signed & notarized macOS .app + .dmg + update manifest using prebuilt host without Cargo or --bakenative', async () => {
+  const root = tempDir('bake-mac-prebuilt-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-darwin-arm64');
+  writeFakeToolchain(tc, 'mac');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '1.2.3' }));
+  const dataFile = join(root, 'assets/hello.txt');
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(dataFile, 'hello');
+  const artifacts = writeFakeBundle(join(root, 'dist/mac'));
+
+  const calls: { cmd: string; args: string[] }[] = [];
+  const run = desktopPackager(
+    {
+      root,
+      out,
+      target: 'mac',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.receipts',
+        name: 'Receipts',
+        copyright: 'Copyright 2026 Example',
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+      macPackage: {
+        minimumSystemVersion: '14.0',
+        resources: [{ dest: 'data/hello.txt', src: dataFile, isDir: false }],
+        dmg: { styled: false, volumeName: 'Receipts' },
+        signing: {
+          identity: 'Developer ID Application: Example Studio (TEAM123456)',
+          hardenedRuntime: true,
+          timestamp: true,
+        },
+        notarize: { keychainProfile: 'example-notary', passwordEnv: 'BAKE_APPLE_PASSWORD' },
+        updates: {
+          url: 'https://releases.example.com/receipts',
+          channel: 'stable',
+          manifest: 'latest-mac.json',
+        },
+      },
+    },
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      now: () => '2026-12-15T00:00:00.000Z',
+      exec: ((cmd: string, args: string[]) => {
+        calls.push({ cmd, args });
+        if (cmd === 'hdiutil' && args[0] === 'create') {
+          writeFileSync(args.at(-1)!, 'fake-dmg-bytes');
+        }
+        return '';
+      }) as any,
+    },
+  );
+
+  const result = await run(artifacts);
+  assert.equal(result.mode, 'prebuilt');
+  assert.equal(result.output, join(out, 'standalone/ReceiptsApp.app'));
+  assert.equal(result.installer, join(out, 'standalone/ReceiptsApp_1.2.3_aarch64.dmg'));
+  assert.equal(result.updateManifest, join(out, 'standalone/latest-mac.json'));
+
+  // No Cargo invoked!
+  assert.ok(!calls.some((c) => c.cmd === 'cargo'));
+
+  // Bundle layout, Shell.json, Info.plist, resources, notices, and BakeNativePackage.json all present.
+  const resDir = join(result.output, 'Contents/Resources');
+  assert.ok(existsSync(join(result.output, 'Contents/MacOS/ReceiptsApp')));
+  assert.ok(existsSync(join(resDir, 'Bundle/app.hbc')));
+  assert.equal(readFileSync(join(resDir, 'data/hello.txt'), 'utf8'), 'hello');
+  const shell = JSON.parse(readFileSync(join(resDir, 'Shell.json'), 'utf8'));
+  assert.equal(shell.name, 'Receipts');
+  assert.equal(shell.updates.url, 'https://releases.example.com/receipts');
+
+  const pkgManifest = JSON.parse(readFileSync(join(resDir, 'BakeNativePackage.json'), 'utf8'));
+  const bundleManifest = JSON.parse(readFileSync(artifacts['manifest.json'], 'utf8'));
+  assert.equal(releaseCheck(bundleManifest, pkgManifest).ok, true);
+
+  const noticesJson = JSON.parse(readFileSync(join(resDir, 'THIRD_PARTY_NOTICES.json'), 'utf8'));
+  assert.ok(noticesJson.components.some((c: any) => c.name === 'BakeNative'));
+  assert.ok(noticesJson.components.some((c: any) => c.name === 'react'));
+
+  // Codesign (with hardened runtime + timestamp + entitlements), DMG signing, notarytool, and stapler all called in order.
+  const codesigns = calls.filter((c) => c.cmd === 'codesign');
+  assert.equal(codesigns.length, 2, 'app bundle + dmg signed');
+  assert.ok(codesigns[0].args.includes('--options') && codesigns[0].args.includes('runtime'));
+  assert.ok(codesigns[0].args.includes('--entitlements'));
+  assert.ok(codesigns[1].args.at(-1)?.endsWith('.dmg'));
+
+  const xcruns = calls.filter((c) => c.cmd === 'xcrun');
+  assert.deepEqual(
+    xcruns.map((c) => `${c.args[0]} ${c.args[1]}`),
+    ['notarytool submit', 'stapler staple', 'stapler validate'],
+  );
+
+  // Update feed manifest matches produced DMG.
+  const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
+  assert.equal(feed.version, '1.2.3');
+  assert.equal(feed.native.format, 'dmg');
+  assert.equal(feed.native.fileName, 'ReceiptsApp_1.2.3_aarch64.dmg');
+});
+
+test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + update manifest without Cargo or --bakenative', async () => {
+  const root = tempDir('bake-win-prebuilt-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-win32-x64');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '2.0.1' }));
+  const logoPng = join(root, 'assets/logo.png');
+  mkdirSync(join(root, 'assets'), { recursive: true });
+  writeFileSync(logoPng, 'fake-png');
+  const artifacts = writeFakeBundle(join(root, 'dist/windows'));
+
+  const calls: { cmd: string; args: string[] }[] = [];
+  const run = desktopPackager(
+    {
+      root,
+      out,
+      target: 'windows',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.receipts',
+        name: 'Receipts',
+        publisher: 'Example Studio',
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+      windowsPackage: {
+        resources: [],
+        nsis: { mode: 'generated', installMode: 'perUser' },
+        msix: {
+          publisher: 'CN=Example Studio',
+          logo: logoPng,
+          minVersion: '10.0.19041.0',
+          maxVersionTested: '10.0.26100.0',
+        },
+        signing: {
+          certificatePasswordEnv: 'BAKE_WINDOWS_CERT_PASSWORD',
+          digestAlgorithm: 'sha256',
+          signCommand: ['my-signer', 'sign', '--file', '{file}'],
+        },
+        updates: {
+          url: 'https://releases.example.com/receipts',
+          channel: 'stable',
+          manifest: 'latest-windows.json',
+        },
+      },
+    },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      env: {},
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      now: () => '2026-12-15T00:00:00.000Z',
+      exec: ((cmd: string, args: string[]) => {
+        calls.push({ cmd, args });
+        if (cmd === 'makensis' && args[0] === '/VERSION') return 'v3.10';
+        if (cmd === 'makensis') {
+          const nsiPath = args.at(-1)!;
+          const defines = readFileSync(join(nsiPath, '..', 'defines.nsh'), 'utf8');
+          const outFile = /!define OUT_FILE "([^"]+)"/.exec(defines)![1];
+          writeFileSync(outFile, 'fake-nsis-setup');
+        }
+        if (cmd === 'makeappx' && args[0] === 'pack') {
+          const stageDir = args[args.indexOf('/d') + 1];
+          assert.ok(existsSync(join(stageDir, 'AppxManifest.xml')));
+          assert.ok(existsSync(join(stageDir, 'Assets/StoreLogo.png')));
+          const outMsix = args[args.indexOf('/p') + 1];
+          writeFileSync(outMsix, 'fake-msix-package');
+        }
+        return '';
+      }) as any,
+    },
+  );
+
+  const result = await run(artifacts);
+  assert.equal(result.mode, 'prebuilt');
+  assert.equal(result.output, join(out, 'standalone/windows'));
+  assert.equal(result.installers?.length, 2);
+  assert.ok(existsSync(join(result.output, 'ReceiptsApp.exe')));
+  assert.ok(existsSync(join(result.output, 'hermesvm.dll')));
+  assert.ok(existsSync(join(result.output, 'bakenative_hermes.dll')));
+  assert.ok(existsSync(join(result.output, 'vcruntime140.dll')));
+  assert.ok(existsSync(join(result.output, 'Shell.json')));
+  assert.ok(existsSync(join(result.output, 'BakeNativePackage.json')));
+
+  // Signed in exact order: staged .exe -> NSIS setup.exe -> MSIX package.
+  const signCalls = calls.filter((c) => c.cmd === 'my-signer');
+  assert.equal(signCalls.length, 3);
+  assert.ok(signCalls[0].args.at(-1)?.endsWith('ReceiptsApp.exe'));
+  assert.ok(signCalls[1].args.at(-1)?.endsWith('ReceiptsApp_2.0.1_x64-setup.exe'));
+  assert.ok(signCalls[2].args.at(-1)?.endsWith('ReceiptsApp_2.0.1_x64.msix'));
+
+  const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
+  assert.equal(feed.artifacts.length, 2);
+  assert.equal(feed.artifacts[0].format, 'nsis');
+  assert.equal(feed.artifacts[1].format, 'msix');
+});
+
+test('desktopPackager fails closed with clear guidance when a custom native module requires Cargo without --bakenative', async () => {
+  const root = tempDir('bake-mac-custom-fail-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-darwin-arm64');
+  writeFakeToolchain(tc, 'mac');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'custom-app', version: '1.0.0' }));
+  mkdirSync(join(root, 'macos'), { recursive: true });
+  writeFileSync(join(root, 'macos/Cargo.toml'), '[package]\nname = "custom-app"\n');
+  const artifacts = writeFakeBundle(join(root, 'dist/mac'), { nativeModules: ['CustomHardware'] });
+
+  const run = desktopPackager(
+    {
+      root,
+      out,
+      target: 'mac',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.custom',
+        name: 'Custom',
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+    },
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      exec: (() => '') as any,
+    },
+  );
+
+  await assert.rejects(() => run(artifacts), /custom desktop native module\(s\): CustomHardware[\s\S]*--bakenative/);
+});

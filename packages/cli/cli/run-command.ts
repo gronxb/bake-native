@@ -179,12 +179,6 @@ export async function runDesktopCommand(
     });
   }
 
-  const hostDir = join(opts.root, target === 'mac' ? 'macos' : 'windows');
-  if (!existsSync(join(hostDir, 'Cargo.toml'))) {
-    throw new Error(
-      `Missing the standalone GPUI host at ${hostDir}. Generate one with pnpm create bake-app --targets ${target}.`,
-    );
-  }
   if (!opts.desktop?.app) {
     throw new Error('Set app (with a desktop app ID) in bake.config.ts before building a standalone desktop app.');
   }
@@ -201,6 +195,8 @@ export async function runDesktopCommand(
     viewport: opts.viewport,
     release: Boolean(opts.release),
     skipInstaller: true,
+    skipSigning: true,
+    skipNotarize: true,
   });
 
   const runBuild = deps.build ?? buildCommand;

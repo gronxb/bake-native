@@ -77,19 +77,19 @@ npx bake run android --device
 </Tab>
 <Tab value="macOS">
 
-On an Apple silicon Mac, [prepare the desktop build tools](/docs/guides/desktop) first. Use the checkout path recorded when you created the app.
+On an Apple silicon Mac, run the desktop target directly with the prebuilt GPUI host.
 
 ```npm
-npx bake run mac --bakenative ../bakenative
+npx bake run mac
 ```
 
 </Tab>
 <Tab value="Windows">
 
-On Windows x64, [prepare the desktop build tools](/docs/guides/desktop) first. Use the checkout path recorded when you created the app.
+On Windows x64 with DirectX 11, run the desktop target directly with the prebuilt GPUI host.
 
 ```npm
-npx bake run windows --bakenative ../bakenative
+npx bake run windows
 ```
 
 </Tab>

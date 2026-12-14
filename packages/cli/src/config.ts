@@ -27,6 +27,48 @@ export interface BakeDmgInstaller {
   applicationsPosition?: BakePoint;
 }
 
+/** macOS Developer ID code signing settings (`targets: [{ target: 'mac', signing }]`). */
+export interface BakeMacSigningConfig {
+  /** Signing identity name or hash (e.g. `'Developer ID Application: Acme Inc (TEAMID)'`). Can also be set via `BAKE_MAC_SIGN_IDENTITY` / `APPLE_SIGNING_IDENTITY`. */
+  identity?: string;
+  /** Relative path to a custom `.plist` entitlements file. When omitted during non-ad-hoc signing, BakeNative writes a default Hardened Runtime entitlements plist. */
+  entitlements?: string;
+  /** Enable Hardened Runtime (`codesign --options runtime`). Defaults to `true` for Developer ID signing. */
+  hardenedRuntime?: boolean;
+  /** Include an Apple secure timestamp (`codesign --timestamp`). Defaults to `true` for Developer ID signing. */
+  timestamp?: boolean;
+}
+
+/** macOS notarization settings (`xcrun notarytool` + `xcrun stapler`). Secrets are read from keychain or environment variables. */
+export interface BakeMacNotarizeConfig {
+  /** Keychain profile stored via `xcrun notarytool store-credentials` (or `BAKE_NOTARY_PROFILE`). */
+  keychainProfile?: string;
+  /** Apple ID email (paired with `teamId` and app-specific password in `passwordEnv`). */
+  appleId?: string;
+  /** 10-character Apple Developer Team ID (or `BAKE_APPLE_TEAM_ID`). */
+  teamId?: string;
+  /** Environment variable holding the Apple app-specific password (default: `'BAKE_APPLE_PASSWORD'`). */
+  passwordEnv?: string;
+  /** Relative path to an App Store Connect API `.p8` key file (or `BAKE_APPLE_API_KEY`). */
+  apiKey?: string;
+  /** App Store Connect API Key ID (or `BAKE_APPLE_API_KEY_ID`). */
+  apiKeyId?: string;
+  /** App Store Connect API Issuer UUID (or `BAKE_APPLE_API_ISSUER`). */
+  apiIssuer?: string;
+}
+
+/** Desktop update feed settings for OTA bundle updates and native installer releases. */
+export interface BakeDesktopUpdatesConfig {
+  /** HTTPS base URL where release artifacts and update manifests are hosted (e.g. `'https://releases.example.com/my-app'`). */
+  url: string;
+  /** Release channel name (default: `'stable'`). */
+  channel?: string;
+  /** Optional public key or key fingerprint stored in the update manifest for client signature verification. */
+  pubKey?: string;
+  /** Output filename for the emitted update manifest inside `dist/standalone/` (default: `'latest-mac.json'` or `'latest-windows.json'`). */
+  manifest?: string;
+}
+
 /** Configured `mac` entry inside `targets`. */
 export interface BakeMacTarget {
   target: 'mac';
@@ -36,6 +78,12 @@ export interface BakeMacTarget {
   minimumSystemVersion?: string;
   /** Extra files or directories copied to `Contents/Resources/<dest>` before signing. */
   resources?: BakeResources;
+  /** Developer ID code signing settings (`codesign`). Omit for local ad-hoc signing. */
+  signing?: BakeMacSigningConfig;
+  /** Submit the signed `.dmg` (or `.app` zip) to Apple notarization (`xcrun notarytool`) and staple the ticket (`xcrun stapler`). */
+  notarize?: boolean | BakeMacNotarizeConfig;
+  /** Emit a desktop update feed manifest (`latest-mac.json`) alongside the packaged output and embed update metadata in `Shell.json`. */
+  updates?: BakeDesktopUpdatesConfig;
 }
 
 /** Windows NSIS installer settings: either BakeNative's generated template (+ optional hooks) or a custom `.nsi` script. */
@@ -116,13 +164,57 @@ export interface BakeAndroidTarget {
   usesFeatures?: readonly BakeAndroidFeature[];
 }
 
+/** Windows Authenticode code signing settings (`signtool` or custom cloud-HSM signing command). */
+export interface BakeWindowsSigningConfig {
+  /** Relative path to a `.pfx` / `.p12` certificate file (or `BAKE_WINDOWS_CERT_FILE`). */
+  certificateFile?: string;
+  /** Environment variable holding the PFX password (default: `'BAKE_WINDOWS_CERT_PASSWORD'`). */
+  certificatePasswordEnv?: string;
+  /** SHA-1 thumbprint of a certificate in the Windows certificate store (or `BAKE_WINDOWS_CERT_SHA1`). */
+  certificateSha1?: string;
+  /** Certificate subject name in the Windows certificate store (or `BAKE_WINDOWS_CERT_SUBJECT`). */
+  certificateSubjectName?: string;
+  /** Digest algorithm passed to `signtool /fd` and `/td` (default: `'sha256'`). */
+  digestAlgorithm?: 'sha256' | 'sha384' | 'sha512';
+  /** RFC 3161 timestamp server URL passed to `signtool /tr` (default: `'http://timestamp.digicert.com'`). Set to `false` to omit timestamping. */
+  timestampUrl?: string | false;
+  /** Signing description (`/d`). */
+  description?: string;
+  /** Signing description URL (`/du`). */
+  descriptionUrl?: string;
+  /** Custom signing command template for cloud HSMs / Azure Trusted Signing / SignPath. Must include `'{file}'`, e.g. `['azuresigntool', 'sign', '...', '{file}']`. */
+  signCommand?: readonly string[];
+}
+
+/** Windows MSIX package settings (`makeappx pack` + generated `AppxManifest.xml`). */
+export interface BakeMsixInstaller {
+  /** MSIX `Identity/@Name` (3-50 ASCII letters, digits, dots, hyphens). Defaults to `app.windows.appId` or `app.appId`. */
+  identityName?: string;
+  /** Required X.500 publisher distinguished matching the signing certificate subject (e.g. `'CN=Example Studio'`). */
+  publisher: string;
+  /** Human-readable publisher name shown in Windows. Defaults to `app.publisher` or `app.name`. */
+  publisherDisplayName?: string;
+  /** Relative `.png` logo path bundled as `Assets/StoreLogo.png` in the MSIX package. */
+  logo?: string;
+  /** Minimum Windows 10/11 build version (default: `'10.0.19041.0'`). */
+  minVersion?: string;
+  /** Max tested Windows build version (default: `'10.0.26100.0'`). */
+  maxVersionTested?: string;
+}
+
 /** Configured `windows` entry inside `targets`. */
 export interface BakeWindowsTarget {
   target: 'windows';
   /** Also build `<Product>_<version>_x64-setup.exe` during `bake package desktop`. */
   nsis?: boolean | BakeNsisInstaller;
+  /** Also build `<Product>_<version>_x64.msix` during `bake package desktop` (requires `makeappx` from the Windows SDK). */
+  msix?: BakeMsixInstaller;
   /** Extra files or directories copied next to the staged executable (`<dest>`). */
   resources?: BakeResources;
+  /** Authenticode code signing settings applied to the staged `.exe`, NSIS installer, and MSIX package. */
+  signing?: BakeWindowsSigningConfig;
+  /** Emit a desktop update feed manifest (`latest-windows.json`) alongside the packaged output and embed update metadata in `Shell.json`. */
+  updates?: BakeDesktopUpdatesConfig;
 }
 
 /** A `targets` entry: a platform name, or a configured target with platform-specific settings. */

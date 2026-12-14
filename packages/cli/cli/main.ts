@@ -220,13 +220,30 @@ const packageDesktop = command(
       }),
     ),
     ...commonBundleOptions(),
-    bakenative: optional(
-      option('--bakenative', path, {
-        description: message`BakeNative source checkout used by the standalone host project.`,
+    host: optional(
+      option('--host', path, {
+        description: message`Path to a prebuilt bakenative-app host binary (overrides @bake-native/toolchain-*).`,
       }),
     ),
+    bakenative: optional(
+      option('--bakenative', path, {
+        description: message`BakeNative source checkout (only needed for custom Rust desktop modules/views or source builds).`,
+      }),
+    ),
+    noSign: withDefault(
+      flag('--no-sign', {
+        description: message`Skip Developer ID / Authenticode signing configured in bake.config.ts (uses ad-hoc signing on macOS).`,
+      }),
+      false,
+    ),
+    noNotarize: withDefault(
+      flag('--no-notarize', {
+        description: message`Skip Apple notarization configured in bake.config.ts.`,
+      }),
+      false,
+    ),
   }),
-  { brief: message`Package a standalone macOS or Windows desktop app from a create-bake-app host project.` },
+  { brief: message`Package a standalone macOS or Windows desktop app using the prebuilt GPUI host (or Cargo when needed).` },
 );
 
 type BuildLikeInput = InferValue<
@@ -344,6 +361,9 @@ async function resolveBuildOptions(input: BuildLikeInput) {
       macPackage: config?.desktopPackages.mac,
       windowsPackage: config?.desktopPackages.windows,
       bakenative: input.bakenative,
+      host: input.host,
+      skipSigning: input.noSign,
+      skipNotarize: input.noNotarize || input.noSign,
       viewport,
     });
   }

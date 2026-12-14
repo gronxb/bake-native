@@ -3,7 +3,7 @@ title: Build a standalone app
 description: Turn one project into mobile apps, desktop apps and a website. Check shared libraries and include license notices.
 ---
 
-Standalone mobile apps require an [app ID](/docs/reference/config#app). The [icon and splash screen](/docs/guides/run-mobile#app-icon-and-splash-screen) are optional.
+Standalone mobile and desktop apps require an [app ID](/docs/reference/config#app). Mobile [icons and splash screens](/docs/guides/run-mobile#app-icon-and-splash-screen) are optional.
 
 Run the command from your app folder.
 To deliver a screen to an existing app, [export a feature package](/docs/guides/binary-distribution) instead.
@@ -46,8 +46,15 @@ Set `BAKE_ANDROID_ABIS` to the comma-separated list you intend to ship.
 </Tab>
 <Tab value="Desktop">
 
-Follow [Build a standalone desktop app](/docs/guides/desktop#desktop-standalone) on the target operating system.
-Ship the macOS `.app` or the entire Windows output folder.
+```npm
+npx bake package desktop --target mac
+npx bake package desktop --target windows
+```
+
+Run each command on Apple silicon macOS or Windows x64. Standard apps use the prebuilt GPUI host with no Rust or source checkout required.
+
+macOS writes the `.app` to `dist/standalone/` and Windows writes to `dist/standalone/windows/`.
+Ship the `.app` or the entire Windows output folder, or configure [installers, signing, notarization and update feeds](/docs/reference/config-desktop) (see [Run on macOS or Windows](/docs/guides/desktop#desktop-standalone)).
 
 </Tab>
 <Tab value="Web">

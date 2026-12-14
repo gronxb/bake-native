@@ -349,8 +349,8 @@ test('bake run CLI validates desktop and web targets and macos alias before buil
     ['run mac --host /tmp/App.app --release', /--host with --release/],
     ['run windows --device', /--device/],
     ['run macos -t mac', /platform once/],
-    ['run macos', process.platform === 'darwin' ? /Missing the standalone GPUI host/ : /runs on macOS/],
-    ['run windows', process.platform === 'win32' ? /Missing the standalone GPUI host/ : /runs on Windows/],
+    ['run macos', process.platform === 'darwin' ? /Prebuilt macOS desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on macOS/],
+    ['run windows', process.platform === 'win32' ? /Prebuilt Windows desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on Windows/],
   ] as const;
   for (const [args, pattern] of cases) {
     const result = spawnSync(process.execPath, [bake, ...args.split(' '), '--root', root, '--json'], {

@@ -1,26 +1,25 @@
 ---
 title: Run on macOS or Windows
-description: Preview your app in a native window and build a standalone desktop app.
+description: Preview your app in a native window and package signed desktop releases without a local Rust or Hermes build.
 ---
 
 <Availability scope="cli" targets="mac windows" />
 
 Choose **macOS** or **Windows** during [Quick start](/docs/quick-start). The desktop host uses the same components and styles as your mobile and web builds.
 
+Published `bake-native` installs ship a prebuilt GPUI desktop host (`bakenative-app`) inside the platform toolchain package. Standard apps run and package without Rust, Hermes source builds or `--bakenative`.
+
 Run the commands from the project folder on the same operating system as your target.
 
 ## Run the desktop app
 
-Install the [native build tools](/docs/installation#native-tools), including Rust and the Hermes libraries for your host.
-The starter includes a Rust project in `macos/` or `windows/` and an [app ID](/docs/reference/config#app).
-
-The CLI needs the [BakeNative source](/docs/installation#build-from-source) to compile the desktop host. Pass the path recorded in the generated `Cargo.toml`. The default is `../bakenative` relative to your app.
+Keep optional dependencies enabled so `@bake-native/toolchain-darwin-arm64` or `@bake-native/toolchain-win32-x64` is installed. Make sure `bake.config.ts` sets an [app ID](/docs/reference/config#app).
 
 <Tabs items={['macOS', 'Windows']}>
 <Tab value="macOS">
 
 ```npm
-npx bake run mac --bakenative ../bakenative
+npx bake run mac
 ```
 
 Use macOS 14 or newer on Apple silicon. The CLI also accepts `macos` as the platform name.
@@ -29,88 +28,100 @@ Use macOS 14 or newer on Apple silicon. The CLI also accepts `macos` as the plat
 <Tab value="Windows">
 
 ```npm
-npx bake run windows --bakenative ../bakenative
+npx bake run windows
 ```
 
-Use Windows 10 or 11 x64 with DirectX 11. Install MSVC and the Windows SDK.
+Use Windows 10 or 11 x64 with DirectX 11. The toolchain package includes the Hermes and Visual C++ runtime DLLs.
 
 </Tab>
 </Tabs>
 
-The CLI builds the generated host and opens a native window. If you run the CLI from its own source checkout, you can omit `--bakenative`.
+The CLI packages your bundle into the prebuilt host and opens a native window with live reload.
 
-Edit a label in the shared screen and save. The window should show the new label.
+Edit a label in the shared screen and save. The window updates immediately with the new label.
 
 <Accordions type="single">
-<Accordion title="Compare the shadcn desktop and browser builds">
+<Accordion title="Compare the desktop and browser builds">
 
-[Create the shadcn starter](/docs/guides/shadcn), then run the desktop app and `bake run web` in separate terminals.
+In the **blank** starter, run the desktop app and `bake run web` in separate terminals.
 Press **Increment** in each window. Both counters should show **1**.
 
 </Accordion>
-<Accordion title="Launch once or use an existing host">
+<Accordion title="Launch once, find or compile the generic host">
 
 Add `--no-dev` to launch once or `--release` to run a release build.
-For live development with an existing executable, pass its path with `--host`. Omit `--release` and `--no-dev` in this case.
+For live development with an existing executable, pass its path with `--host` and omit `--release` and `--no-dev`.
+Set `BAKE_MAC_HOST` or `BAKE_WINDOWS_HOST` to override the executable path for `bake dev`.
 
-The generic preview host only knows its built-in modules. For app-specific modules, use the generated host above.
-
-</Accordion>
-<Accordion title="Find or compile the generic preview host">
-
-Look for `bin/bakenative-app` in `@bake-native/toolchain-darwin-arm64` or `bin/bakenative-app.exe` in `@bake-native/toolchain-win32-x64`.
-To compile it locally, run the following from your [BakeNative checkout](/docs/installation#build-from-source) after building Hermes.
+Prebuilt binaries live at `bin/bakenative-app` (`@bake-native/toolchain-darwin-arm64`) and `bin/bakenative-app.exe` (`@bake-native/toolchain-win32-x64`).
+To compile `bakenative-app` locally from a [BakeNative checkout](/docs/installation#build-from-source) after building Hermes:
 
 ```sh
 cd native/rust
 cargo build --release -p bake-host-gpui --bin bakenative-app
 ```
 
-The executable is in `native/rust/target/release/` by default.
-On Windows, add the checkout's `native/hermes/artifacts/windows/x64` folder to `PATH` so the host can load its DLLs.
+Cargo writes the binary to `native/rust/target/release/`.
+On Windows, add `native/hermes/artifacts/windows/x64` to `PATH` before running that local binary directly so it can load its DLLs.
 
-For `bake dev`, you can set `BAKE_MAC_HOST` or `BAKE_WINDOWS_HOST` to the executable path.
+</Accordion>
+<Accordion title="When is a source checkout (--bakenative) required?">
+
+The prebuilt host exposes seven built-in modules: `Platform`, `Clipboard`, `Linking`, `Share`, `BakeDialogs`, `HttpStream` and `Storage`.
+
+A local Cargo build is required for custom Rust desktop modules, Rust GPUI views, desktop FormatJS Intl extensions or custom window and tray hosts.
+Install Rust and [prepare a BakeNative checkout](/docs/installation#build-from-source). Then pass the checkout path from `macos/Cargo.toml` or `windows/Cargo.toml` (default `../bakenative`):
+
+```npm
+npx bake run mac --bakenative ../bakenative
+npx bake package desktop --target mac --bakenative ../bakenative
+```
+
+If you run the CLI from a BakeNative source checkout directly, `--bakenative` is detected automatically.
 
 </Accordion>
 </Accordions>
 
-## Build a standalone app [#desktop-standalone]
+## Package a standalone app [#desktop-standalone]
 
-Standalone builds compile the generated Rust project in `macos/` or `windows/`.
-Follow [Build from source](/docs/installation#build-from-source) first.
-These commands assume the BakeNative checkout is next to your app in `../bakenative`.
+Packaging wraps your compiled bundle, `Shell.json`, `BakeNativePackage.json`, icons, resources and third-party notices into a distributable desktop app.
 
 <Tabs items={['macOS', 'Windows']}>
 <Tab value="macOS">
 
 ```npm
-npx bake package desktop --target mac --bakenative ../bakenative
+npx bake package desktop --target mac
 ```
 
-Open the `.app` in `dist/standalone/`. The default minimum macOS version is 14.
-The app includes its bundle under `Contents/Resources/Bundle/`.
+Open the `.app` in `dist/standalone/`. The default minimum macOS version is `14.0`, and the bundle lives under `Contents/Resources/Bundle/`.
+
+Configure [DMG layout, Developer ID signing and Apple notarization](/docs/reference/config-desktop#macos-signing-and-notarization) in `bake.config.ts` to ship outside the Mac App Store.
 
 </Tab>
 <Tab value="Windows">
 
 ```npm
-npx bake package desktop --target windows --bakenative ../bakenative
+npx bake package desktop --target windows
 ```
 
 Run the `.exe` in `dist/standalone/windows/`.
-Distribute that whole folder so the executable can load its DLLs and the files in `bundle/`.
+Distribute that whole folder so the executable can load its sibling DLLs and `bundle/`.
+To ship an installer instead, configure [NSIS, MSIX and Authenticode signing](/docs/reference/config-desktop#windows-signing-and-installers).
 
 </Tab>
 </Tabs>
 
-Close the dev server and reopen the packaged app. It should still show the screen you built.
+Close the dev server and open the packaged app. It launches standalone with your built screen and first-frame snapshot.
+
+Pass `--no-sign` or `--no-notarize` during local dry runs to skip release signing or notarization configured in `bake.config.ts`.
 
 <Callout type="info" title="Using your own Rust window?">
-  Start from the generated `src/main.rs` in the target folder.
+  Start from the generated `src/main.rs` in `macos/` or `windows/` and pass `--bakenative <checkout>` when packaging.
   Pass `bundle_dir` to `DesktopAppConfig` so `run_desktop_window` can resolve the stylesheet, fonts and local images.
 </Callout>
 
 <Cards>
-  <Card title="Test your app" href="/docs/testing" description="Compare interactions in the desktop and web builds." />
+  <Card title="Configure signing and installers" href="/docs/reference/config-desktop" description="Set up macOS Developer ID notarization, Windows Authenticode, NSIS, MSIX and update manifests." />
+  <Card title="Ship updates" href="/docs/guides/updates" description="Verify OTA bundles against shipped desktop apps and publish release feeds." />
   <Card title="Prepare a release" href="/docs/guides/packaging" description="Review output files and include license notices." />
 </Cards>

@@ -143,17 +143,19 @@ const TARGET_TEXT: Record<BakeTarget, TargetText> = {
   },
   mac: {
     name: 'macOS',
-    row: '| macOS | `pnpm mac` (macOS, Apple silicon) | Builds and runs with HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
+    row: '| macOS | `pnpm mac` (macOS, Apple silicon) | Runs with HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
     prebuiltRow:
-      '| macOS | `pnpm mac` (macOS, Apple silicon) | Builds and runs with HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
-    layout: 'macos/             Cargo GPUI app (bake-host-gpui / Metal), one window',
-    script: ['build:mac', 'sh macos/build.sh'],
+      '| macOS | `pnpm mac` (macOS, Apple silicon) | Runs with the prebuilt GPUI host and HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
+    layout: 'macos/             Optional Cargo GPUI host project (only needed for custom Rust desktop modules/views)',
+    script: ['build:mac', 'bake package desktop --target mac --viewport 640x480__LINK_BAKENATIVE__'],
   },
   windows: {
     name: 'Windows',
-    row: '| Windows | `pnpm windows` (Windows x64) | Builds and runs with HMR (`pnpm windows -- --release` runs Release; `pnpm build:windows` packages `dist/standalone/windows/__SWIFT_NAME__.exe`). |',
-    layout: 'windows/           Cargo GPUI app (bake-host-gpui / DirectX 11), one window',
-    script: ['build:windows', 'bake package desktop --target windows --viewport 640x480 --bakenative "__BAKENATIVE__"'],
+    row: '| Windows | `pnpm windows` (Windows x64) | Runs with HMR (`pnpm windows -- --release` runs Release; `pnpm build:windows` packages `dist/standalone/windows/__SWIFT_NAME__.exe`). |',
+    prebuiltRow:
+      '| Windows | `pnpm windows` (Windows x64) | Runs with the prebuilt GPUI host and HMR (`pnpm windows -- --release` runs Release; `pnpm build:windows` packages `dist/standalone/windows/__SWIFT_NAME__.exe`). |',
+    layout: 'windows/           Optional Cargo GPUI host project (only needed for custom Rust desktop modules/views)',
+    script: ['build:windows', 'bake package desktop --target windows --viewport 640x480__LINK_BAKENATIVE__'],
   },
 };
 
@@ -258,10 +260,10 @@ function bakeNativeNote(targets: BakeTarget[], prebuilt: boolean) {
     lines.push(
       'The Android CLI uses the runtime bundled with `bake-native` when there is no checkout at `__BAKENATIVE__`. Set `BAKE_ANDROID_MAVEN` to use a different Maven repository.',
     );
-  const source = targets.filter((t) => t === 'mac' || t === 'windows');
-  if (source.length)
+  const desktop = targets.filter((t) => t === 'mac' || t === 'windows');
+  if (desktop.length)
     lines.push(
-      `The ${prose(source.map((t) => TARGET_TEXT[t].name))} ${source.length === 1 ? 'host builds' : 'hosts build'} against a BakeNative checkout at \`__BAKENATIVE__\`. Clone BakeNative there, or create the app with \`--bakenative <checkout>\`.`,
+      `The ${prose(desktop.map((t) => TARGET_TEXT[t].name))} ${desktop.length === 1 ? 'target runs and packages' : 'targets run and package'} with the prebuilt GPUI desktop host installed by \`bake-native\` (\`@bake-native/toolchain-darwin-arm64\` / \`@bake-native/toolchain-win32-x64\`): no BakeNative checkout, Rust or Hermes build is needed unless you add custom Rust desktop modules or views.`,
     );
   return lines.join('\n\n');
 }
@@ -589,7 +591,9 @@ export async function runCreate(o: CreateOptions, ui: Reporter) {
   const modules = await ui.task('Adding starter modules', () => addDefaultModules(dest, o));
   for (const line of modules) ui.line(line.trimStart().startsWith('note') ? 'warn' : 'step', line.trimStart(), line);
   const bakenative = bakeNativePath(o, dest);
-  const hosts = targets.filter((t) => HOST_DIRS[t] && !(prebuiltApple(o) && (t === 'ios' || t === 'android')));
+  const hosts = targets.filter(
+    (t) => HOST_DIRS[t] && !(prebuiltApple(o) && (t === 'ios' || t === 'android' || t === 'mac' || t === 'windows')),
+  );
   if (hosts.length && !existsSync(join(bakenative, 'Package.swift'))) {
     const names = hosts.map((t) => TARGET_TEXT[t].name);
     ui.line(

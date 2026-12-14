@@ -59,7 +59,7 @@ pnpm bake build
 Each target gets a bundle in `dist/`. Edit one component and try the same interaction on another platform.
 
 - [iOS or Android](docs/content/docs/guides/run-mobile.mdx) — run `pnpm bake run ios` or `pnpm bake run android`. Add `--device` for a connected phone.
-- [macOS or Windows](docs/content/docs/guides/desktop.mdx) — run `pnpm bake run mac --bakenative ../bakenative` or `pnpm bake run windows --bakenative ../bakenative` with your checkout path.
+- [macOS or Windows](docs/content/docs/guides/desktop.mdx) — run `pnpm bake run mac` or `pnpm bake run windows` using the prebuilt GPUI desktop host.
 - [Web](https://bake-native.com/docs/quick-start#run-the-counter) — run `pnpm bake run web` to launch the browser.
 
 For an existing app, [export an XCFramework or AAR](docs/content/docs/guides/binary-distribution.mdx).
@@ -85,8 +85,8 @@ See [Brownfield first paint](https://bake-native.com/docs/concepts/instant-first
 | Web | Browser DOM | npm and Vite |
 | iOS 16+ | Signal UIKit | Prebuilt runtime on Apple silicon or a source build |
 | Android 10+ | Signal Android Views & RecyclerView | Maven runtime AAR or a source build |
-| macOS 14+ | Rust GPUI (Metal) | Rust and Cargo (`bake-host-gpui`) |
-| Windows 10 and 11 x64 | Rust GPUI (DirectX 11) | Rust and Cargo (`bake-host-gpui`) |
+| macOS 14+ | Rust GPUI (Metal) | Prebuilt host (`@bake-native/toolchain-darwin-arm64`) or Cargo for custom Rust modules/views |
+| Windows 10 and 11 x64 | Rust GPUI (DirectX 11) | Prebuilt host (`@bake-native/toolchain-win32-x64`) or Cargo for custom Rust modules/views |
 
 The [installation guide](https://bake-native.com/docs/installation) lists the prerequisites for each target.
 

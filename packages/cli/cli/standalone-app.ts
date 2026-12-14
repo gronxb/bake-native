@@ -203,7 +203,10 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     const key = `app.${target}`;
     const raw = all.get(target);
     if (raw !== undefined && raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
-      const targetKeys = target === 'mac' ? ['dmg', 'minimumSystemVersion', 'resources'] : ['nsis', 'resources'];
+      const targetKeys =
+        target === 'mac'
+          ? ['dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates']
+          : ['nsis', 'msix', 'resources', 'signing', 'updates'];
       for (const wrong of targetKeys) {
         if (Object.hasOwn(raw, wrong)) {
           fail(`${key}.${wrong} belongs in targets: { target: '${target}', ${wrong}: ... }`);

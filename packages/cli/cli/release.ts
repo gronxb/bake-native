@@ -19,7 +19,7 @@ const releaseCheckCmd = command(
       description: message`Built bundle directory (also verifies file hashes and .baked/.hbc pairing) or a manifest.json file.`,
     }),
     against: option('--against', string({ metavar: 'PACKAGE' }), {
-      description: message`Installed app package (.xcframework, .framework, .aar, .apk, directory, or BakeNativePackage.json) to check against.`,
+      description: message`Installed app package (.xcframework, .framework, .app, .aar, .apk, directory, or BakeNativePackage.json) to check against.`,
     }),
     json: withDefault(flag('--json', { description: message`Print the compatibility report as JSON.` }), false),
   }),
@@ -69,6 +69,7 @@ function readPackageManifest(path: string, packageId?: string): Record<string, a
   const candidates = [
     abs,
     join(abs, 'BakeNativePackage.json'),
+    join(abs, 'Contents/Resources/BakeNativePackage.json'),
     join(abs, 'BakeNativeApp/BakeNativePackage.json'),
     join(abs, 'Resources/BakeNativeApp/BakeNativePackage.json'),
     join(abs, 'Versions/Current/Resources/BakeNativeApp/BakeNativePackage.json'),

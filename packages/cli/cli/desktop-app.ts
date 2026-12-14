@@ -1,8 +1,10 @@
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -11,6 +13,39 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { COMPAT, toolchainDir } from '../src/compat.js';
+import {
+  decideDesktopBuildMode,
+  inspectDesktopCustomRequirements,
+  loadPrebuiltDesktopNotices,
+  resolvePrebuiltDesktopHost,
+  WINDOWS_HERMES_DLLS,
+  WINDOWS_VC_DLLS,
+  type DesktopManifestSummary,
+} from '../src/desktop-host-plan.ts';
+import {
+  expandWindowsSignCommand,
+  generateAppxManifestXml,
+  macCodesignArgs,
+  macNestedSignTargets,
+  macNotarytoolSubmitArgs,
+  macStaplerArgs,
+  redactSigningArgs,
+  renderDefaultMacEntitlementsPlist,
+  resolveMacNotarizeAuth,
+  resolveMacSigningPlan,
+  resolveWindowsSigningPlan,
+  windowsMakeAppxArgs,
+  windowsSigntoolArgs,
+  type WindowsSigningPlan,
+} from '../src/desktop-signing.ts';
+import {
+  buildDesktopPackageManifest,
+  buildDesktopUpdateManifest,
+  fileSha256,
+  type DesktopBundleManifestInput,
+  type DesktopNativeArtifactFormat,
+} from '../src/desktop-updates.ts';
 import {
   mergeComponents,
   NOTICES_JSON,
@@ -18,22 +53,40 @@ import {
   writeOutputNotices,
   type NoticeComponent,
 } from '../src/notices.ts';
-import { COMPAT, toolchainDir } from '../src/compat.js';
 import { packageRoot } from '../src/package-root.js';
+import { appModules, appViewModules } from '../src/registry.ts';
 import { execTool } from '../src/tool-run.js';
 import { repo } from '../src/toolchain.js';
 import type { ResolvedDmgInstaller, ResolvedMacPackage, ResolvedResource, ResolvedWindowsPackage } from './config.js';
-import type { standaloneApp } from './standalone-app.js';
 import { nativeLink } from './native.js';
+import type { standaloneApp } from './standalone-app.js';
 
 type Target = 'mac' | 'windows';
 type App = ReturnType<NonNullable<ReturnType<typeof standaloneApp>>['resolveDesktop']>;
-export type DesktopPackageResult = { output: string; installer?: string };
+
+export type DesktopPackageResult = {
+  output: string;
+  installer?: string;
+  installers?: string[];
+  updateManifest?: string;
+  mode?: 'prebuilt' | 'source';
+};
+
+export interface DesktopPackagerDeps {
+  exec?: typeof execTool;
+  platform?: NodeJS.Platform;
+  arch?: string;
+  env?: NodeJS.ProcessEnv;
+  toolchainDir?: () => string | null;
+  repoCheckout?: string | null;
+  now?: () => string;
+}
 
 const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const nsisPath = (text: string) => text.replaceAll('$', '$$');
 
 function cargoBinaryName(cargoTomlPath: string): string | undefined {
+  if (!existsSync(cargoTomlPath)) return undefined;
   const toml = readFileSync(cargoTomlPath, 'utf8');
   const binMatch = /\[\[bin\]\][\s\S]*?^name\s*=\s*"([^"]+)"/m.exec(toml);
   if (binMatch?.[1]) return binMatch[1];
@@ -64,9 +117,9 @@ function stageResources(resources: ResolvedResource[], destRoot: string, forbidd
   }
 }
 
-function findMakeNsis(): string {
+function findMakeNsis(runTool: typeof execTool, env: NodeJS.ProcessEnv): string {
   const candidates = [
-    process.env.MAKENSIS,
+    env.MAKENSIS,
     'makensis',
     'C:\\Program Files (x86)\\NSIS\\makensis.exe',
     'C:\\Program Files\\NSIS\\makensis.exe',
@@ -74,7 +127,7 @@ function findMakeNsis(): string {
   for (const candidate of candidates) {
     try {
       if (candidate !== 'makensis' && !existsSync(candidate)) continue;
-      const out = execTool(candidate, ['/VERSION'], { timeoutSec: 15 });
+      const out = runTool(candidate, ['/VERSION'], { timeoutSec: 15 });
       const major = /^v?(\d+)/i.exec(out.trim())?.[1];
       if (!major || Number(major) < 3) {
         throw new Error(`NSIS 3 or newer is required (found ${out.trim()} at ${candidate}).`);
@@ -87,6 +140,30 @@ function findMakeNsis(): string {
   throw new Error(
     'Windows NSIS installer packaging requires makensis (NSIS 3+). Install NSIS or set MAKENSIS to makensis.exe.',
   );
+}
+
+function findWindowsSdkTool(toolName: string, envVar: string, env: NodeJS.ProcessEnv): string {
+  const explicit = env[envVar]?.trim();
+  if (explicit) {
+    if (!existsSync(explicit)) throw new Error(`${envVar}: ${toolName} not found at ${explicit}`);
+    return explicit;
+  }
+  const kitsRoots = [
+    'C:\\Program Files (x86)\\Windows Kits\\10\\bin',
+    'C:\\Program Files\\Windows Kits\\10\\bin',
+  ];
+  for (const kitsRoot of kitsRoots) {
+    if (!existsSync(kitsRoot)) continue;
+    const versions = readdirSync(kitsRoot)
+      .filter((d) => /^\d+\.\d+\.\d+\.\d+$/.test(d))
+      .sort()
+      .reverse();
+    for (const ver of versions) {
+      const candidate = join(kitsRoot, ver, 'x64', `${toolName}.exe`);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return toolName;
 }
 
 function generateNsisScript({
@@ -133,6 +210,7 @@ function buildMacDmg({
   dmg,
   volumeName,
   outDmgPath,
+  runTool,
 }: {
   appDir: string;
   appLeaf: string;
@@ -140,14 +218,15 @@ function buildMacDmg({
   dmg: ResolvedDmgInstaller;
   volumeName: string;
   outDmgPath: string;
+  runTool: typeof execTool;
 }) {
   const dmgStage = join(work, 'dmg-stage');
   mkdirSync(dmgStage, { recursive: true });
-  execTool('ditto', [appDir, join(dmgStage, appLeaf)]);
+  runTool('ditto', [appDir, join(dmgStage, appLeaf)]);
   symlinkSync('/Applications', join(dmgStage, 'Applications'));
 
   if (!dmg.styled) {
-    execTool(
+    runTool(
       'hdiutil',
       ['create', '-volname', volumeName, '-srcfolder', dmgStage, '-ov', '-format', 'UDZO', outDmgPath],
       { timeoutSec: 300 },
@@ -164,13 +243,13 @@ function buildMacDmg({
   }
 
   const rwDmg = join(work, 'rw.dmg');
-  execTool('hdiutil', ['create', '-volname', volumeName, '-srcfolder', dmgStage, '-ov', '-format', 'UDRW', rwDmg], {
+  runTool('hdiutil', ['create', '-volname', volumeName, '-srcfolder', dmgStage, '-ov', '-format', 'UDRW', rwDmg], {
     timeoutSec: 300,
   });
 
   const mountRoot = join(work, 'dmg-mount');
   mkdirSync(mountRoot, { recursive: true });
-  const attachOut = execTool(
+  const attachOut = runTool(
     'hdiutil',
     ['attach', '-readwrite', '-noverify', '-noautoopen', '-nobrowse', '-mountpoint', mountRoot, rwDmg],
     { timeoutSec: 120 },
@@ -225,7 +304,7 @@ function buildMacDmg({
     ].join('\n');
     const scriptPath = join(work, 'layout.applescript');
     writeFileSync(scriptPath, script);
-    execTool(
+    runTool(
       'osascript',
       [
         scriptPath,
@@ -248,106 +327,260 @@ function buildMacDmg({
   } finally {
     if (device) {
       try {
-        execTool('hdiutil', ['detach', device], { timeoutSec: 60 });
+        runTool('hdiutil', ['detach', device], { timeoutSec: 60 });
       } catch {
-        execTool('hdiutil', ['detach', '-force', device], { timeoutSec: 60 });
+        runTool('hdiutil', ['detach', '-force', device], { timeoutSec: 60 });
       }
     }
   }
 
-  execTool('hdiutil', ['convert', rwDmg, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-ov', '-o', outDmgPath], {
+  runTool('hdiutil', ['convert', rwDmg, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-ov', '-o', outDmgPath], {
     timeoutSec: 300,
   });
 }
 
-export function desktopPackager({
-  root,
-  out,
-  bundleOut = out,
-  target,
-  app,
-  macPackage,
-  windowsPackage,
-  bakenative,
-  viewport,
-  release = true,
-  skipInstaller = false,
-}: {
-  root: string;
-  out: string;
-  bundleOut?: string;
-  target: Target;
-  app: App;
-  macPackage?: ResolvedMacPackage;
-  windowsPackage?: ResolvedWindowsPackage;
-  bakenative?: string;
-  viewport: string;
-  release?: boolean;
-  skipInstaller?: boolean;
-}): (artifacts: Record<string, string>) => Promise<DesktopPackageResult> {
-  if (target === 'mac' ? process.platform !== 'darwin' : process.platform !== 'win32' || process.arch !== 'x64')
+function readBundleManifest(artifacts: Record<string, string>): (DesktopManifestSummary & DesktopBundleManifestInput) | null {
+  const file = artifacts['manifest.json'];
+  if (!file || !existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+function signWindowsFile(
+  filePath: string,
+  plan: WindowsSigningPlan,
+  runTool: typeof execTool,
+  env: NodeJS.ProcessEnv,
+) {
+  if (plan.mode === 'custom') {
+    const { cmd, args } = expandWindowsSignCommand(plan.command, filePath);
+    try {
+      runTool(cmd, args, { env, timeoutSec: 180 });
+    } catch (e: any) {
+      throw new Error(`Windows signing failed (${cmd} ${redactSigningArgs(args).join(' ')}): ${e.message}`);
+    }
+    return;
+  }
+  const signtool = findWindowsSdkTool('signtool', 'SIGNTOOL', env);
+  const args = windowsSigntoolArgs(filePath, plan);
+  try {
+    runTool(signtool, args, { env, timeoutSec: 180 });
+  } catch (e: any) {
+    throw new Error(`Windows signtool failed (${signtool} ${redactSigningArgs(args).join(' ')}): ${e.message}`);
+  }
+}
+
+export function desktopPackager(
+  {
+    root,
+    out,
+    bundleOut = out,
+    target,
+    app,
+    macPackage,
+    windowsPackage,
+    bakenative,
+    host: explicitHost,
+    viewport,
+    release = true,
+    skipInstaller = false,
+    skipSigning = false,
+    skipNotarize = false,
+  }: {
+    root: string;
+    out: string;
+    bundleOut?: string;
+    target: Target;
+    app: App;
+    macPackage?: ResolvedMacPackage;
+    windowsPackage?: ResolvedWindowsPackage;
+    bakenative?: string;
+    host?: string;
+    viewport: string;
+    release?: boolean;
+    skipInstaller?: boolean;
+    skipSigning?: boolean;
+    skipNotarize?: boolean;
+  },
+  deps: DesktopPackagerDeps = {},
+): (artifacts: Record<string, string>) => Promise<DesktopPackageResult> {
+  const runTool = deps.exec ?? execTool;
+  const platform = deps.platform ?? process.platform;
+  const arch = deps.arch ?? process.arch;
+  const env = deps.env ?? process.env;
+  const getToolchainDir = deps.toolchainDir ?? toolchainDir;
+  const repoCheckout =
+    deps.repoCheckout !== undefined
+      ? deps.repoCheckout
+      : existsSync(join(repo, 'native/rust/Cargo.toml'))
+        ? repo
+        : null;
+
+  if (target === 'mac' ? platform !== 'darwin' : platform !== 'win32' || arch !== 'x64') {
     throw new Error(`Run standalone ${target} packaging on ${target === 'mac' ? 'macOS' : 'Windows x64'}.`);
-  const host = join(root, target === 'mac' ? 'macos' : 'windows');
-  if (!existsSync(join(host, 'Cargo.toml')))
-    throw new Error(
-      `Missing the standalone GPUI host at ${host}. Generate one with pnpm create bake-app --targets ${target}.`,
-    );
+  }
+
+  const hostDir = join(root, target === 'mac' ? 'macos' : 'windows');
+  const hostDirHasCargo = existsSync(join(hostDir, 'Cargo.toml'));
+
+  // Validate --bakenative syntax early before bundling.
   if (bakenative !== undefined && !bakenative.trim()) {
     throw new Error('--bakenative must be a path to a BakeNative source checkout.');
   }
-  const checkout = bakenative
-    ? resolve(bakenative)
-    : existsSync(join(repo, 'native/rust/Cargo.toml'))
-      ? repo
-      : undefined;
-  if (!checkout)
-    throw new Error(
-      `${target === 'mac' ? 'macOS' : 'Windows'} standalone GPUI packaging requires --bakenative <checkout>.`,
-    );
-  if (!existsSync(join(checkout, 'native/rust/Cargo.toml'))) {
-    throw new Error(`--bakenative ${checkout}: not a BakeNative checkout (missing native/rust/Cargo.toml).`);
+  if (bakenative) {
+    const abs = resolve(bakenative);
+    if (!existsSync(join(abs, 'native/rust/Cargo.toml'))) {
+      throw new Error(`--bakenative ${abs}: not a BakeNative checkout (missing native/rust/Cargo.toml).`);
+    }
+    if (!hostDirHasCargo) {
+      throw new Error(
+        `Missing the standalone GPUI host at ${hostDir}. Generate one with pnpm create bake-app --targets ${target}.`,
+      );
+    }
   }
 
-  const pkg: { name: string; version?: string } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const pkg: { name: string; version?: string } = existsSync(join(root, 'package.json'))
+    ? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+    : { name: basename(root) };
   const words = (pkg.name?.split('/').at(-1) ?? '').split('-').filter(Boolean);
   const derivedProduct = words.map((word) => word[0].toUpperCase() + word.slice(1)).join('');
-  const cargoBin = cargoBinaryName(join(host, 'Cargo.toml'));
+  const cargoBin = cargoBinaryName(join(hostDir, 'Cargo.toml'));
   const product = cargoBin && /^[A-Za-z][A-Za-z0-9_-]*$/.test(cargoBin) ? cargoBin : derivedProduct;
-  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(product))
+  if (!/^[A-Za-z][A-Za-z0-9_-]*$/.test(product)) {
     throw new Error(
       'Keep the project name generated by create-bake-app in package.json or set [[bin]] name in Cargo.toml.',
     );
+  }
   const name = app.name ?? words.map((word) => word[0].toUpperCase() + word.slice(1)).join(' ');
   const [width, height] = viewport.split('x').map(Number);
-  if (![width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 16384))
+  if (![width, height].every((n) => Number.isSafeInteger(n) && n > 0 && n <= 16384)) {
     throw new Error('Desktop standalone viewport requires a whole-number width and height from 1 to 16384.');
-  const shell = { name, appId: app.appId, width, height, window: app.window, tray: app.tray };
-  const wantsInstaller = !skipInstaller && (target === 'mac' ? Boolean(macPackage?.dmg) : Boolean(windowsPackage?.nsis));
-  const installerVersion = wantsInstaller ? validateInstallerVersion(pkg.version) : undefined;
-  const makensisBin = !skipInstaller && target === 'windows' && windowsPackage?.nsis ? findMakeNsis() : undefined;
+  }
+
+  const activeUpdates = !skipInstaller ? (target === 'mac' ? macPackage?.updates : windowsPackage?.updates) : undefined;
+  const shell = {
+    name,
+    appId: app.appId,
+    width,
+    height,
+    window: app.window,
+    tray: app.tray,
+    ...(activeUpdates
+      ? {
+          updates: {
+            url: activeUpdates.url,
+            channel: activeUpdates.channel,
+            ...(activeUpdates.pubKey ? { pubKey: activeUpdates.pubKey } : {}),
+            manifest: activeUpdates.manifest,
+          },
+        }
+      : {}),
+  };
+
+  const wantsInstaller =
+    !skipInstaller &&
+    (target === 'mac'
+      ? Boolean(macPackage?.dmg)
+      : Boolean(windowsPackage?.nsis || windowsPackage?.msix));
+  const installerVersion = wantsInstaller || activeUpdates ? validateInstallerVersion(pkg.version) : undefined;
+  const makensisBin =
+    !skipInstaller && target === 'windows' && windowsPackage?.nsis ? findMakeNsis(runTool, env) : undefined;
+
+  // Validate signing & notarization plans up front (fail-closed before bundling/compiling).
+  const macSigningPlan =
+    target === 'mac'
+      ? resolveMacSigningPlan({
+          signing: skipSigning ? undefined : macPackage?.signing,
+          notarize: skipNotarize ? undefined : macPackage?.notarize,
+          env,
+        })
+      : undefined;
+  const macNotarizeAuth =
+    target === 'mac' && !skipNotarize && macPackage?.notarize
+      ? resolveMacNotarizeAuth(macPackage.notarize, env)
+      : undefined;
+  const windowsSigningPlan =
+    target === 'windows' && !skipSigning && windowsPackage?.signing
+      ? resolveWindowsSigningPlan(windowsPackage.signing, env)
+      : undefined;
+
+  // Pre-resolve prebuilt host before building so obvious missing-toolchain errors fail fast
+  // when neither --bakenative nor a usable local checkout + host project is available.
+  const prebuiltHost = bakenative
+    ? null
+    : resolvePrebuiltDesktopHost({
+        target,
+        explicitHost,
+        env,
+        toolchainDir: getToolchainDir(),
+        repoCheckout,
+      });
+  if (!bakenative && !prebuiltHost && !(repoCheckout && hostDirHasCargo)) {
+    // Delegate to decideDesktopBuildMode so the exact fail-closed diagnostic is produced up front.
+    decideDesktopBuildMode({
+      target,
+      bakenative,
+      hostDir,
+      hostDirHasCargo,
+      customRequirements: { needsSourceBuild: false, reasons: [], customModules: [], customViews: [], hasIntl: false },
+      prebuiltHost: null,
+      repoCheckout,
+    });
+  }
 
   /**
-   * The runtime's third-party notices: from a BakeNative checkout, made from its sources
-   * (tools/release/third-party.ts runtimeInventory, the same data as the release's); else the
-   * ones the prebuilt framework carries.
+   * Third-party notices for the runtime binary:
+   * - Prebuilt mode: read directly from `@bake-native/toolchain-*`'s `THIRD_PARTY_NOTICES.{json,txt}`.
+   * - Source mode (or checkout fallback): compute via `checkout/tools/release/third-party.ts`.
    */
-  const runtimeNotices = async (
+  const resolveRuntimeNotices = async (
     kind: 'apple' | 'windows',
     opts: Record<string, unknown>,
+    {
+      prebuiltToolchainDir,
+      sourceCheckout,
+      packagedWhere,
+      vcDlls = [],
+    }: {
+      prebuiltToolchainDir?: string;
+      sourceCheckout?: string | null;
+      packagedWhere: string[];
+      vcDlls?: readonly string[];
+    },
   ): Promise<NoticeComponent[]> => {
-    const tool = checkout && join(checkout, 'tools/release/third-party.ts');
-    if (!tool || !existsSync(tool))
-      throw new Error(
-        `the ${kind} runtime's third-party notices need the BakeNative checkout's tools/release/third-party.ts`,
-      );
-    const { runtimeComponents } = await import(pathToFileURL(tool).href);
-    return runtimeComponents(kind, opts);
+    const prebuiltNotices = loadPrebuiltDesktopNotices({
+      toolchainDir: prebuiltToolchainDir ?? getToolchainDir() ?? undefined,
+      target,
+      packagedWhere,
+      vcDlls,
+    });
+    if (prebuiltNotices) return prebuiltNotices;
+
+    const checkoutForNotices = sourceCheckout ?? repoCheckout;
+    const tool = checkoutForNotices && join(checkoutForNotices, 'tools/release/third-party.ts');
+    if (tool && existsSync(tool)) {
+      const { runtimeComponents } = await import(pathToFileURL(tool).href);
+      return runtimeComponents(kind, opts);
+    }
+    if (skipInstaller) {
+      // Local dev preview (`bake run --host <custom binary>`) without toolchain notices: keep going.
+      return [];
+    }
+    throw new Error(
+      `Cannot generate THIRD_PARTY_NOTICES for the ${kind} desktop runtime: ` +
+        `no THIRD_PARTY_NOTICES.txt in the installed @bake-native/toolchain-* package and no BakeNative source checkout.`,
+    );
   };
+
   /** THIRD_PARTY_NOTICES.txt / .json of the output in `dir`: the bundle's (artifacts) and the runtime's. */
   const writeNotices = (dir: string, title: string, artifacts: Record<string, string>, runtime: NoticeComponent[]) => {
     const bundle = artifacts[NOTICES_JSON];
-    if (!bundle || !existsSync(bundle))
+    if (!bundle || !existsSync(bundle)) {
       throw new Error(`the ${target} bundle has no ${NOTICES_JSON}: rebuild it with this bake`);
+    }
     writeOutputNotices(dir, {
       title,
       generator: `bake package desktop (@bake-native/core ${COMPAT['@bake-native/core']})`,
@@ -356,17 +589,49 @@ export function desktopPackager({
   };
 
   return async (artifacts: Record<string, string>) => {
+    const bundleManifest = readBundleManifest(artifacts);
+    const customViewCandidates = appViewModules(root).map((v) => ({
+      name: v.name,
+      viewName: v.module ?? v.name,
+      files: v.files.map((f) => ({ path: f.path, text: readFileSync(join(v.dir, f.path), 'utf8') })),
+    }));
+    const customRequirements = inspectDesktopCustomRequirements({
+      manifest: bundleManifest,
+      appModules: appModules(root),
+      customViews: customViewCandidates,
+    });
+
+    const buildPlan = decideDesktopBuildMode({
+      target,
+      bakenative,
+      hostDir,
+      hostDirHasCargo,
+      customRequirements,
+      prebuiltHost,
+      repoCheckout,
+    });
+
     const dest = join(out, 'standalone');
     mkdirSync(dest, { recursive: true });
     const work = mkdtempSync(join(dest, '.desktop-'));
     try {
-      await nativeLink(
-        { command: 'native link', target, root, bundle: [join(bundleOut, target)], bakenative: checkout, out: undefined },
-        undefined,
-        () => {},
-      );
-      const intlDir = join(root, '.bake/native', target, 'gpui-intl');
-      const intl = existsSync(join(intlDir, 'sources.txt')) ? intlDir : undefined;
+      let intl: string | undefined;
+      if (buildPlan.mode === 'source') {
+        await nativeLink(
+          {
+            command: 'native link',
+            target,
+            root,
+            bundle: [join(bundleOut, target)],
+            bakenative: buildPlan.checkout,
+            out: undefined,
+          },
+          undefined,
+          () => {},
+        );
+        const intlDir = join(root, '.bake/native', target, 'gpui-intl');
+        intl = existsSync(join(intlDir, 'sources.txt')) ? intlDir : undefined;
+      }
       const intlNotices = intl ? ['FormatJS_NOTICES.html'] : [];
       const bundle =
         target === 'mac' ? join(work, `${product}.app/Contents/Resources/Bundle`) : join(work, 'windows/bundle');
@@ -375,28 +640,72 @@ export function desktopPackager({
       if (intl) cpSync(join(intl, 'FormatJS_NOTICES.html'), join(dirname(bundle), 'FormatJS_NOTICES.html'));
       for (const [file, source] of Object.entries(artifacts)) cpSync(source, join(bundle, file), { recursive: true });
 
+      const appVersion = pkg.version ?? '0.0.0';
+      const desktopArch = target === 'mac' ? (arch === 'arm64' ? 'arm64' : arch) : 'x64';
+      const packageManifestObj = buildDesktopPackageManifest({
+        id: app.appId,
+        name,
+        version: appVersion,
+        target,
+        arch: desktopArch,
+        bundleManifest,
+      });
+
+      const bundleFilePath = artifacts['app.hbc'] ?? artifacts['app.js'];
+      const bundleHash = bundleFilePath && existsSync(bundleFilePath) ? fileSha256(bundleFilePath).sha256 : undefined;
+      const manifestFilePath = artifacts['manifest.json'];
+      const manifestHash =
+        manifestFilePath && existsSync(manifestFilePath) ? fileSha256(manifestFilePath).sha256 : undefined;
+
       if (target === 'mac') {
         const minOs = macPackage?.minimumSystemVersion ?? '14.0';
-        const targetDir = join(root, '.bake', 'desktop-cargo');
-        const profileArgs = release ? ['--release'] : [];
-        const profileDir = release ? 'release' : 'debug';
-        execTool('cargo', ['build', ...profileArgs, '--target-dir', targetDir], {
-          cwd: host,
-          env: {
-            ...process.env,
-            BAKE_APP_INTL_DIR: intl,
-            MACOSX_DEPLOYMENT_TARGET: minOs,
-          },
-          timeoutSec: 1800,
-        });
-        const builtExe = join(targetDir, profileDir, product);
         const leaf = `${product}.app`;
-        const contents = join(work, leaf, 'Contents');
+        const appBundlePath = join(work, leaf);
+        const contents = join(appBundlePath, 'Contents');
         const resources = join(contents, 'Resources');
         mkdirSync(join(contents, 'MacOS'), { recursive: true });
         mkdirSync(resources, { recursive: true });
+
+        const exe = join(contents, 'MacOS', product);
+        const where = [`Contents/MacOS/${product}`];
+
+        if (buildPlan.mode === 'prebuilt') {
+          cpSync(buildPlan.host.binary, exe);
+          chmodSync(exe, 0o755);
+        } else {
+          const targetDir = join(root, '.bake', 'desktop-cargo');
+          const profileArgs = release ? ['--release'] : [];
+          const profileDir = release ? 'release' : 'debug';
+          runTool('cargo', ['build', ...profileArgs, '--target-dir', targetDir], {
+            cwd: hostDir,
+            env: {
+              ...env,
+              BAKE_APP_INTL_DIR: intl,
+              MACOSX_DEPLOYMENT_TARGET: minOs,
+            },
+            timeoutSec: 1800,
+          });
+          const builtExe = join(targetDir, profileDir, product);
+          cpSync(builtExe, exe);
+          chmodSync(exe, 0o755);
+
+          const hermesFramework = join(
+            buildPlan.checkout,
+            'native/hermes/artifacts/hermesvm.xcframework/macos-arm64/hermesvm.framework',
+          );
+          if (existsSync(hermesFramework)) {
+            mkdirSync(join(contents, 'Frameworks'), { recursive: true });
+            runTool('ditto', [hermesFramework, join(contents, 'Frameworks', basename(hermesFramework))]);
+            where.push(`Contents/Frameworks/${basename(hermesFramework)}`);
+          }
+          const rpath = '@executable_path/../Frameworks';
+          if (!runTool('otool', ['-l', exe]).includes(`path ${rpath} (`)) {
+            runTool('install_name_tool', ['-add_rpath', rpath, exe]);
+          }
+        }
+
         writeFileSync(join(resources, 'Shell.json'), JSON.stringify(shell));
-        cpSync(builtExe, join(contents, 'MacOS', product));
+        writeFileSync(join(resources, 'BakeNativePackage.json'), JSON.stringify(packageManifestObj, null, 2) + '\n');
         if (app.icon) writeFileSync(join(resources, 'AppIcon.icns'), app.icon);
         const strings = {
           CFBundleIdentifier: app.appId,
@@ -404,7 +713,7 @@ export function desktopPackager({
           CFBundleDisplayName: name,
           CFBundleExecutable: product,
           CFBundlePackageType: 'APPL',
-          CFBundleShortVersionString: pkg.version ?? '0.0.0',
+          CFBundleShortVersionString: appVersion,
           LSMinimumSystemVersion: minOs,
           ...(app.copyright && { NSHumanReadableCopyright: app.copyright }),
           ...(app.icon && { CFBundleIconFile: 'AppIcon.icns' }),
@@ -418,6 +727,7 @@ export function desktopPackager({
             .join('')}${app.window.showInTaskbar ? '' : '<key>LSUIElement</key><true/>'}</dict></plist>
 `,
         );
+
         if (macPackage?.resources.length) {
           stageResources(
             macPackage.resources,
@@ -425,57 +735,157 @@ export function desktopPackager({
             new Set([
               'bundle',
               'shell.json',
+              'bakenativepackage.json',
               'appicon.icns',
               'third_party_notices.txt',
               'third_party_notices.json',
-              ...intlNotices.map((name) => name.toLowerCase()),
+              ...intlNotices.map((n) => n.toLowerCase()),
             ]),
           );
         }
-        const exe = join(contents, 'MacOS', product);
-        const hermesFramework = join(
-          checkout,
-          'native/hermes/artifacts/hermesvm.xcframework/macos-arm64/hermesvm.framework',
+
+        const runtime = await resolveRuntimeNotices(
+          'apple',
+          { triples: ['aarch64-apple-darwin'], where },
+          {
+            prebuiltToolchainDir: buildPlan.mode === 'prebuilt' ? buildPlan.host.toolchainDir : undefined,
+            sourceCheckout: buildPlan.mode === 'source' ? buildPlan.checkout : null,
+            packagedWhere: where,
+          },
         );
-        const where = [`Contents/MacOS/${product}`];
-        if (existsSync(hermesFramework)) {
-          mkdirSync(join(contents, 'Frameworks'), { recursive: true });
-          execTool('ditto', [hermesFramework, join(contents, 'Frameworks', basename(hermesFramework))]);
-          where.push(`Contents/Frameworks/${basename(hermesFramework)}`);
-        }
-        const runtime = await runtimeNotices('apple', { triples: ['aarch64-apple-darwin'], where });
         writeNotices(resources, `${name} ${pkg.version ?? ''}`.trim() + ' (macOS)', artifacts, runtime);
-        const rpath = '@executable_path/../Frameworks';
-        if (!execTool('otool', ['-l', exe]).includes(`path ${rpath} (`)) {
-          execTool('install_name_tool', ['-add_rpath', rpath, exe]);
+
+        // Code sign the `.app` (inside-out for Developer ID + hardened runtime + entitlements; ad-hoc locally).
+        const signPlan = macSigningPlan!;
+        if (signPlan.adHoc) {
+          runTool('codesign', macCodesignArgs({ targetPath: appBundlePath, plan: signPlan, deep: true }));
+        } else {
+          let entitlementsFile = signPlan.entitlementsPath;
+          if (!entitlementsFile) {
+            entitlementsFile = join(work, 'entitlements.plist');
+            writeFileSync(entitlementsFile, renderDefaultMacEntitlementsPlist(), 'utf8');
+          }
+          for (const nested of macNestedSignTargets(appBundlePath)) {
+            runTool('codesign', macCodesignArgs({ targetPath: nested, plan: signPlan }));
+          }
+          runTool(
+            'codesign',
+            macCodesignArgs({
+              targetPath: appBundlePath,
+              plan: signPlan,
+              includeEntitlements: true,
+              entitlementsFile,
+            }),
+          );
         }
-        execTool('codesign', ['--force', '--deep', '--sign', '-', join(work, leaf)]);
+
         let installer: string | undefined;
+        const publishedInstallers: string[] = [];
+        const nativeUpdateArtifacts: {
+          filePath: string;
+          format: DesktopNativeArtifactFormat;
+          sha256: string;
+          size: number;
+        }[] = [];
+
         if (!skipInstaller && macPackage?.dmg) {
-          const arch = process.arch === 'arm64' ? 'aarch64' : process.arch;
-          const dmgLeaf = `${product}_${installerVersion}_${arch}.dmg`;
+          const dmgArch = arch === 'arm64' ? 'aarch64' : arch;
+          const dmgLeaf = `${product}_${installerVersion}_${dmgArch}.dmg`;
           const tmpDmg = join(work, dmgLeaf);
           buildMacDmg({
-            appDir: join(work, leaf),
+            appDir: appBundlePath,
             appLeaf: leaf,
             work,
             dmg: macPackage.dmg,
             volumeName: macPackage.dmg.volumeName ?? name,
             outDmgPath: tmpDmg,
+            runTool,
           });
           if (!existsSync(tmpDmg)) throw new Error(`Failed to produce macOS DMG at ${tmpDmg}.`);
+          if (!signPlan.adHoc) {
+            runTool('codesign', macCodesignArgs({ targetPath: tmpDmg, plan: signPlan }));
+          }
+          if (macNotarizeAuth) {
+            runTool('xcrun', macNotarytoolSubmitArgs(tmpDmg, macNotarizeAuth), { timeoutSec: 1800 });
+            runTool('xcrun', macStaplerArgs(tmpDmg, 'staple'), { timeoutSec: 120 });
+            runTool('xcrun', macStaplerArgs(tmpDmg, 'validate'), { timeoutSec: 60 });
+          }
           installer = publish(work, dest, dmgLeaf);
+          publishedInstallers.push(installer);
+          nativeUpdateArtifacts.push({ filePath: installer, format: 'dmg', ...fileSha256(installer) });
+        } else if (macNotarizeAuth) {
+          // Notarize `.app` directly via temporary zip archive, then staple the `.app` bundle.
+          const zipPath = join(work, `${product}.zip`);
+          runTool('ditto', ['-c', '-k', '--keepParent', appBundlePath, zipPath], { timeoutSec: 300 });
+          runTool('xcrun', macNotarytoolSubmitArgs(zipPath, macNotarizeAuth), { timeoutSec: 1800 });
+          runTool('xcrun', macStaplerArgs(appBundlePath, 'staple'), { timeoutSec: 120 });
+          runTool('xcrun', macStaplerArgs(appBundlePath, 'validate'), { timeoutSec: 60 });
         }
+
         const output = publish(work, dest, leaf);
-        return { output, installer };
+        let updateManifest: string | undefined;
+        if (activeUpdates) {
+          const manifestObj = buildDesktopUpdateManifest({
+            appId: app.appId,
+            name,
+            version: installerVersion ?? appVersion,
+            target: 'mac',
+            arch: desktopArch,
+            updates: activeUpdates,
+            minimumSystemVersion: minOs,
+            bundleManifest,
+            bundleSha256: bundleHash,
+            manifestSha256: manifestHash,
+            nativeArtifacts: nativeUpdateArtifacts,
+            pubDate: deps.now?.(),
+          });
+          const tmpManifest = join(work, activeUpdates.manifest);
+          writeFileSync(tmpManifest, JSON.stringify(manifestObj, null, 2) + '\n', 'utf8');
+          updateManifest = publish(work, dest, activeUpdates.manifest);
+        }
+
+        return {
+          output,
+          installer,
+          ...(publishedInstallers.length ? { installers: publishedInstallers } : {}),
+          ...(updateManifest ? { updateManifest } : {}),
+          mode: buildPlan.mode,
+        };
       }
 
+      // ----------------------------------------------------------------------- Windows packaging
       const stage = join(work, 'windows');
-      writeFileSync(join(work, 'Shell.json'), JSON.stringify(shell));
-      const resource = (file: string) => join(work, file).replaceAll('\\', '/');
-      writeFileSync(
-        resource('app.manifest'),
-        `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+      mkdirSync(stage, { recursive: true });
+      writeFileSync(join(stage, 'Shell.json'), JSON.stringify(shell));
+      writeFileSync(join(stage, 'BakeNativePackage.json'), JSON.stringify(packageManifestObj, null, 2) + '\n');
+      if (app.icon) writeFileSync(join(work, 'app.ico'), app.icon);
+
+      const installed = getToolchainDir();
+      const dlls = [...WINDOWS_HERMES_DLLS];
+      const vc: string[] = [];
+      let dllDir: string;
+
+      if (buildPlan.mode === 'prebuilt') {
+        cpSync(buildPlan.host.binary, join(stage, `${product}.exe`));
+        dllDir = buildPlan.host.dllDir!;
+        for (const file of dlls) cpSync(join(dllDir, file), join(stage, file));
+        for (const file of WINDOWS_VC_DLLS) {
+          const from = [
+            join(dllDir, file),
+            ...(buildPlan.host.toolchainDir ? [join(buildPlan.host.toolchainDir, 'bin', file)] : []),
+            ...(installed ? [join(installed, 'bin', file)] : []),
+          ].find((p) => existsSync(p));
+          if (from) {
+            cpSync(from, join(stage, file));
+            vc.push(file);
+          }
+        }
+      } else {
+        writeFileSync(join(work, 'Shell.json'), JSON.stringify(shell));
+        const resource = (file: string) => join(work, file).replaceAll('\\', '/');
+        writeFileSync(
+          resource('app.manifest'),
+          `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
   <assemblyIdentity type="win32" name="${app.appId}" version="1.0.0.0" processorArchitecture="amd64"/>
   <description>${xml(name)}</description>
@@ -492,63 +902,76 @@ export function desktopPackager({
   </dependency>
 </assembly>
 `,
-      );
-      if (app.icon) writeFileSync(resource('app.ico'), app.icon);
-      writeFileSync(
-        resource('app.rc'),
-        `#pragma code_page(65001)\n1 24 "${resource('app.manifest')}"\n${app.icon ? `1 ICON "${resource('app.ico')}"\n` : ''}`,
-      );
-      const installed = toolchainDir();
-      const sourceArtifacts = process.env.BAKE_HERMES_ARTIFACTS ?? join(checkout ?? repo, 'native/hermes/artifacts');
-      const dlls = ['bakenative_hermes.dll', 'hermesvm.dll'];
-      const dllDir = [
-        join(sourceArtifacts, 'windows/x64'),
-        sourceArtifacts,
-        ...(installed ? [join(installed, 'bin')] : []),
-      ].find((dir) => dlls.every((file) => existsSync(join(dir, file))));
-      if (!dllDir)
-        throw new Error(
-          'Missing the Windows Hermes DLLs. Install the Windows toolchain package or build Hermes with pnpm hermes.',
         );
-      const targetDir = join(root, '.bake', 'desktop-cargo');
-      const profileArgs = release ? ['--release'] : [];
-      const profileDir = release ? 'release' : 'debug';
-      execTool('cargo', ['build', ...profileArgs, '--target', 'x86_64-pc-windows-msvc', '--target-dir', targetDir], {
-        cwd: host,
-        env: {
-          ...process.env,
-          BAKE_APP_INTL_DIR: intl,
-          BAKE_HERMES_ARTIFACTS: dllDir,
-          BAKE_DESKTOP_RC: resource('app.rc'),
-          BAKE_DESKTOP_CONFIG: join(work, 'Shell.json'),
-        },
-        timeoutSec: 1800,
-      });
-      cpSync(join(targetDir, 'x86_64-pc-windows-msvc', profileDir, `${product}.exe`), join(stage, `${product}.exe`));
-      for (const file of dlls) cpSync(join(dllDir, file), join(stage, file));
-      const vc: string[] = [];
-      if (installed) {
-        for (const file of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
-          const dll = join(installed, 'bin', file);
-          if (existsSync(dll)) {
-            cpSync(dll, join(stage, file));
-            vc.push(file);
+        writeFileSync(
+          resource('app.rc'),
+          `#pragma code_page(65001)\n1 24 "${resource('app.manifest')}"\n${app.icon ? `1 ICON "${resource('app.ico')}"\n` : ''}`,
+        );
+        const sourceArtifacts = env.BAKE_HERMES_ARTIFACTS ?? join(buildPlan.checkout, 'native/hermes/artifacts');
+        const foundDllDir = [
+          join(sourceArtifacts, 'windows/x64'),
+          sourceArtifacts,
+          ...(installed ? [join(installed, 'bin')] : []),
+        ].find((dir) => dlls.every((file) => existsSync(join(dir, file))));
+        if (!foundDllDir) {
+          throw new Error(
+            'Missing the Windows Hermes DLLs. Install the Windows toolchain package or build Hermes with pnpm hermes.',
+          );
+        }
+        dllDir = foundDllDir;
+        const targetDir = join(root, '.bake', 'desktop-cargo');
+        const profileArgs = release ? ['--release'] : [];
+        const profileDir = release ? 'release' : 'debug';
+        runTool('cargo', ['build', ...profileArgs, '--target', 'x86_64-pc-windows-msvc', '--target-dir', targetDir], {
+          cwd: hostDir,
+          env: {
+            ...env,
+            BAKE_APP_INTL_DIR: intl,
+            BAKE_HERMES_ARTIFACTS: dllDir,
+            BAKE_DESKTOP_RC: resource('app.rc'),
+            BAKE_DESKTOP_CONFIG: join(work, 'Shell.json'),
+          },
+          timeoutSec: 1800,
+        });
+        cpSync(join(targetDir, 'x86_64-pc-windows-msvc', profileDir, `${product}.exe`), join(stage, `${product}.exe`));
+        for (const file of dlls) cpSync(join(dllDir, file), join(stage, file));
+        if (installed) {
+          for (const file of WINDOWS_VC_DLLS) {
+            const dll = join(installed, 'bin', file);
+            if (existsSync(dll)) {
+              cpSync(dll, join(stage, file));
+              vc.push(file);
+            }
           }
         }
       }
-      // Third-party notices next to the executable: the crates of this host (its Cargo.lock, as
-      // built), the Rust standard library, Hermes in the DLLs and the VC++ runtime.
-      const crate = readFileSync(join(host, 'Cargo.toml'), 'utf8').match(
-        /^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m,
-      )?.[1];
-      if (!crate) throw new Error(`${join(host, 'Cargo.toml')} has no [package] name`);
-      const runtime = await runtimeNotices('windows', {
-        manifest: join(host, 'Cargo.toml'),
-        pkg: crate,
-        roots: [checkout, root],
-        dlls: vc,
-        where: [`${product}.exe`, ...dlls, ...vc],
-      });
+
+      const where = [`${product}.exe`, ...dlls, ...vc];
+      const sourceCrate =
+        buildPlan.mode === 'source'
+          ? readFileSync(join(hostDir, 'Cargo.toml'), 'utf8').match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m)?.[1]
+          : undefined;
+      if (buildPlan.mode === 'source' && !sourceCrate) {
+        throw new Error(`${join(hostDir, 'Cargo.toml')} has no [package] name`);
+      }
+
+      const runtime = await resolveRuntimeNotices(
+        'windows',
+        {
+          manifest: buildPlan.mode === 'source' ? join(hostDir, 'Cargo.toml') : undefined,
+          pkg: sourceCrate,
+          roots: buildPlan.mode === 'source' ? [buildPlan.checkout, root] : [root],
+          dlls: vc,
+          where,
+        },
+        {
+          prebuiltToolchainDir: buildPlan.mode === 'prebuilt' ? buildPlan.host.toolchainDir : undefined,
+          sourceCheckout: buildPlan.mode === 'source' ? buildPlan.checkout : null,
+          packagedWhere: where,
+          vcDlls: vc,
+        },
+      );
+
       if (windowsPackage?.resources.length) {
         stageResources(
           windowsPackage.resources,
@@ -556,6 +979,8 @@ export function desktopPackager({
           new Set([
             `${product.toLowerCase()}.exe`,
             'bundle',
+            'shell.json',
+            'bakenativepackage.json',
             'uninstall.exe',
             'hermesvm.dll',
             'bakenative_hermes.dll',
@@ -564,12 +989,26 @@ export function desktopPackager({
             'vcruntime140_1.dll',
             'third_party_notices.txt',
             'third_party_notices.json',
-            ...intlNotices.map((name) => name.toLowerCase()),
+            ...intlNotices.map((n) => n.toLowerCase()),
           ]),
         );
       }
       writeNotices(stage, `${name} ${pkg.version ?? ''}`.trim() + ' (Windows)', artifacts, runtime);
+
+      // Sign staged main executable BEFORE packaging NSIS or MSIX so installed binaries are signed.
+      if (windowsSigningPlan) {
+        signWindowsFile(join(stage, `${product}.exe`), windowsSigningPlan, runTool, env);
+      }
+
       let installer: string | undefined;
+      const publishedInstallers: string[] = [];
+      const nativeUpdateArtifacts: {
+        filePath: string;
+        format: DesktopNativeArtifactFormat;
+        sha256: string;
+        size: number;
+      }[] = [];
+
       if (!skipInstaller && windowsPackage?.nsis && makensisBin) {
         const setupLeaf = `${product}_${installerVersion}_x64-setup.exe`;
         const tmpSetup = join(work, setupLeaf);
@@ -603,10 +1042,12 @@ export function desktopPackager({
             ...(iconPath ? [`/DICON_PATH=${iconPath}`] : []),
             windowsPackage.nsis.script,
           ];
-          execTool(makensisBin, args, { cwd: dirname(windowsPackage.nsis.script), timeoutSec: 300 });
+          runTool(makensisBin, args, { cwd: dirname(windowsPackage.nsis.script), timeoutSec: 300 });
         } else {
           const stagedFiles = [
             `${product}.exe`,
+            'Shell.json',
+            'BakeNativePackage.json',
             ...dlls,
             ...vc,
             'THIRD_PARTY_NOTICES.txt',
@@ -624,16 +1065,85 @@ export function desktopPackager({
             }),
             'utf8',
           );
-          execTool(makensisBin, ['/INPUTCHARSET', 'UTF8', '/NOCD', scriptPath], {
+          runTool(makensisBin, ['/INPUTCHARSET', 'UTF8', '/NOCD', scriptPath], {
             cwd: nsisDir,
             timeoutSec: 300,
           });
         }
         if (!existsSync(tmpSetup)) throw new Error(`Failed to produce Windows NSIS installer at ${tmpSetup}.`);
+        if (windowsSigningPlan) {
+          signWindowsFile(tmpSetup, windowsSigningPlan, runTool, env);
+        }
         installer = publish(work, dest, setupLeaf);
+        publishedInstallers.push(installer);
+        nativeUpdateArtifacts.push({ filePath: installer, format: 'nsis', ...fileSha256(installer) });
       }
+
+      if (!skipInstaller && windowsPackage?.msix) {
+        const msix = windowsPackage.msix;
+        const msixLeaf = `${product}_${installerVersion}_x64.msix`;
+        const tmpMsix = join(work, msixLeaf);
+        const msixStage = join(work, 'msix-stage');
+        cpSync(stage, msixStage, { recursive: true });
+        const assetsDir = join(msixStage, 'Assets');
+        mkdirSync(assetsDir, { recursive: true });
+        if (msix.logo) {
+          cpSync(msix.logo, join(assetsDir, 'StoreLogo.png'));
+        }
+        writeFileSync(
+          join(msixStage, 'AppxManifest.xml'),
+          generateAppxManifestXml({
+            identityName: msix.identityName ?? app.appId,
+            publisher: msix.publisher,
+            publisherDisplayName: msix.publisherDisplayName ?? app.publisher ?? name,
+            version: installerVersion!,
+            displayName: name,
+            executable: `${product}.exe`,
+            minVersion: msix.minVersion,
+            maxVersionTested: msix.maxVersionTested,
+          }),
+          'utf8',
+        );
+        const makeappx = findWindowsSdkTool('makeappx', 'MAKEAPPX', env);
+        runTool(makeappx, windowsMakeAppxArgs({ stageDir: msixStage, outMsix: tmpMsix }), { env, timeoutSec: 300 });
+        if (!existsSync(tmpMsix)) throw new Error(`Failed to produce Windows MSIX package at ${tmpMsix}.`);
+        if (windowsSigningPlan) {
+          signWindowsFile(tmpMsix, windowsSigningPlan, runTool, env);
+        }
+        const publishedMsix = publish(work, dest, msixLeaf);
+        if (!installer) installer = publishedMsix;
+        publishedInstallers.push(publishedMsix);
+        nativeUpdateArtifacts.push({ filePath: publishedMsix, format: 'msix', ...fileSha256(publishedMsix) });
+      }
+
       const output = publish(work, dest, 'windows');
-      return { output, installer };
+      let updateManifest: string | undefined;
+      if (activeUpdates) {
+        const manifestObj = buildDesktopUpdateManifest({
+          appId: app.appId,
+          name,
+          version: installerVersion ?? appVersion,
+          target: 'windows',
+          arch: desktopArch,
+          updates: activeUpdates,
+          bundleManifest,
+          bundleSha256: bundleHash,
+          manifestSha256: manifestHash,
+          nativeArtifacts: nativeUpdateArtifacts,
+          pubDate: deps.now?.(),
+        });
+        const tmpManifest = join(work, activeUpdates.manifest);
+        writeFileSync(tmpManifest, JSON.stringify(manifestObj, null, 2) + '\n', 'utf8');
+        updateManifest = publish(work, dest, activeUpdates.manifest);
+      }
+
+      return {
+        output,
+        installer,
+        ...(publishedInstallers.length ? { installers: publishedInstallers } : {}),
+        ...(updateManifest ? { updateManifest } : {}),
+        mode: buildPlan.mode,
+      };
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

@@ -2102,7 +2102,7 @@ function eachLine(stream: Readable, fn: (line: string) => void): void {
 
 // mac ------------------------------------------------------------------------------------------
 
-/** The Mac host binary: --host (a binary or a .app), $BAKE_MAC_HOST, or examples/mac's debug build. */
+/** The Mac host binary: --host (a binary or a .app), $BAKE_MAC_HOST, checkout bakenative-app / MacApp, or @bake-native/toolchain-darwin-arm64. */
 export function macHost(opts: { host?: string }): string {
   const binary = (p: string | undefined): string | undefined => {
     if (!p || !p.endsWith('.app')) return p;
@@ -2119,13 +2119,26 @@ export function macHost(opts: { host?: string }): string {
     }
     return resolved;
   }
-  const candidates = [binary(process.env.BAKE_MAC_HOST), join(repo, 'examples/mac/.build/debug/MacApp')].filter(
-    (p): p is string => Boolean(p),
-  );
+  const checkout = existsSync(join(repo, 'native/rust/Cargo.toml'));
+  const packaged = (() => {
+    const bin = packagedTool('bakenative-app');
+    if (!bin) return undefined;
+    const isStaging = checkout && resolve(bin).toLowerCase().startsWith(join(repo, 'packages').toLowerCase());
+    return isStaging ? undefined : bin;
+  })();
+  const candidates = [
+    binary(process.env.BAKE_MAC_HOST),
+    ...(checkout
+      ? [join(repo, 'native/rust/target/release/bakenative-app'), join(repo, 'examples/mac/.build/debug/MacApp')]
+      : []),
+    packaged,
+  ].filter((p): p is string => Boolean(p));
   const exe = candidates.find((p) => existsSync(p));
   if (!exe)
     throw new Error(
-      `no Mac host: pass --host <binary or .app> (or set BAKE_MAC_HOST), or build examples/mac in debug (\`swift build --package-path examples/mac --product MacApp\`). Looked at:\n  ${candidates.join('\n  ')}`,
+      checkout
+        ? `no Mac host: pass --host <binary or .app> (or set BAKE_MAC_HOST), or build bakenative-app (\`cargo build --release --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bakenative-app\`). Looked at:\n  ${candidates.join('\n  ')}`
+        : 'no Mac host: @bake-native/toolchain-darwin-arm64 (an optional dependency of bake-native) is not installed. Reinstall bake-native with optional dependencies, or pass --host <binary or .app> (or set BAKE_MAC_HOST).',
     );
   return exe;
 }

@@ -1,6 +1,6 @@
 ---
-title: Desktop windows and installers
-description: Configure macOS and Windows icons, tray menus, resources, disk images and installers.
+title: Desktop windows, signing and installers
+description: Configure macOS and Windows icons, tray menus, resources, installers, code signing, notarization and update feeds.
 ---
 
 <Availability scope="cli" targets="mac windows" />
@@ -11,7 +11,7 @@ description: Configure macOS and Windows icons, tray menus, resources, disk imag
 
 ## Desktop icons and metadata [#macos-and-windows]
 
-Save your icons as `assets/app.icns` and `assets/app.ico`. Omit the platform override if you have no icon or separate ID for that platform.
+Save your icons as `assets/app.icns` and `assets/app.ico`. Omit platform overrides you do not need.
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
@@ -20,47 +20,33 @@ export default defineConfig({
   targets: ['mac', 'windows'],
   app: {
     name: 'Receipts', appId: 'com.example.receipts',
-    publisher: 'Example Studio', // [!code ++]
-    copyright: 'Copyright 2026 Example Studio', // [!code ++]
+    publisher: 'Example Studio', copyright: 'Copyright 2026 Example Studio', // [!code ++]
     mac: { appId: 'com.example.receipts.mac', icon: './assets/app.icns' }, // [!code ++]
     windows: { appId: 'com.example.receipts.win', icon: './assets/app.ico' }, // [!code ++]
   },
 });
 ```
 
-Both platforms inherit `app.appId` unless you override it. macOS writes `copyright` to the app’s Info.plist.
-The Windows installer receives both `publisher` and `copyright`.
-
-[Package the app](/docs/guides/desktop#desktop-standalone) and check its icon. After installing with the generated Windows installer, find the publisher in the installed apps list.
+Both platforms inherit `app.appId` unless overridden, and macOS writes `copyright` to `Info.plist`.
+On Windows, `app.ico` is used by the NSIS installer and embedded into the `.exe` on Cargo source builds (not prebuilt copies).
+Windows also passes `publisher` and `copyright` to the installer.
 
 ## Window and tray [#desktop-window]
 
-<Callout type="warn" title="Requires a custom desktop host">
-  The CLI validates these settings and packages them with the app. The macOS and Windows starters read only the name and window size.
-  Implement window controls and tray actions in your host before hiding the window.
+<Callout type="warn" title="Tray menus and advanced window flags require a custom host">
+  The prebuilt host applies `titleBar` and `startVisible` from `Shell.json`. Cargo starter templates read only name and size, and neither implements `alwaysOnTop`, Windows `showInTaskbar: false` or `tray`. Implement tray actions in a custom Rust host before setting `startVisible: false`.
 </Callout>
 
-On macOS, packaging with `showInTaskbar: false` also sets `LSUIElement`, which hides the Dock icon even with the starter host.
+On macOS, `showInTaskbar: false` sets `LSUIElement` to hide the Dock icon.
 
 ```ts title="bake.config.ts"
-import { defineConfig } from 'bake-native';
-
 export default defineConfig({
   targets: ['mac', 'windows'],
   app: {
     appId: 'com.example.receipts',
     desktop: { // [!code ++]
-      window: { // [!code ++]
-        startVisible: false, showInTaskbar: false, // [!code ++]
-        titleBar: 'system', alwaysOnTop: false, // [!code ++]
-      }, // [!code ++]
-      tray: { // [!code ++]
-        click: 'menu', // [!code ++]
-        menu: [ // [!code ++]
-          { label: 'Open receipts', action: 'show' }, // [!code ++]
-          { label: 'Quit', action: 'quit' }, // [!code ++]
-        ], // [!code ++]
-      }, // [!code ++]
+      window: { startVisible: false, showInTaskbar: false, titleBar: 'system', alwaysOnTop: false }, // [!code ++]
+      tray: { click: 'menu', menu: [{ label: 'Open', action: 'show' }, { label: 'Quit', action: 'quit' }] }, // [!code ++]
     }, // [!code ++]
   },
 });
@@ -68,71 +54,100 @@ export default defineConfig({
 
 | Field | Value for the host |
 | --- | --- |
-| `startVisible` | Show the window at launch by default. Set to `false` to start hidden. |
-| `showInTaskbar` | Show the app in the Dock or taskbar by default. Either visibility setting requires a tray when disabled. |
-| `titleBar` | Use `'system'` (default) or `'hidden'` for a frameless window. |
-| `alwaysOnTop` | Set to `true` to keep the window above others. Defaults to `false`. |
+| `startVisible`, `showInTaskbar` | Both default to `true`. Disabling either requires a `tray` with a `show` or `toggle` action. |
+| `titleBar` | `'system'` (default) or `'hidden'` for a frameless window. |
+| `alwaysOnTop` | Keep the window above others (defaults to `false`; custom Rust host only). |
+| `tray.click`, `tray.menu` | `click` defaults to `'menu'` (`'toggle'` toggles visibility directly). Omitting `menu` adds Show, Hide and Quit; `{ action: 'app', id }` needs a lowercase `id`. |
 
-`click: 'toggle'` switches visibility directly. The default `'menu'` needs a `show` or `toggle` item.
+## Installers, signing, notarization and updates [#desktop-installers-and-resources-inside-targets]
 
-Omit `menu` for Show, Hide and Quit. For a custom action, use `{ label: 'Sync', action: 'app', id: 'sync' }` and handle that ID in your app.
+Set `app` and a `N.N.N` version in `package.json` (each part `<= 65535`). Create `assets/data/example.txt` with a line of text for `resources` to copy.
 
-Run `npx bake check` to validate the settings. In a host that implements these actions, test that **Open receipts** restores the hidden window.
+Each `resources` key is relative to `Contents/Resources/` inside the macOS `.app` bundle, or beside the `.exe` in `dist/standalone/windows/`. Remove symlinks and empty directories first.
 
-## Desktop installers and resources [#desktop-installers-and-resources-inside-targets]
-
-Set `app` and give `package.json` a version such as `1.0.0`. Each of the three numbers must be between 0 and 65535.
-Create `assets/data/example.txt` with a line of text for the installer to copy.
+<Tabs items={['macOS', 'Windows']}>
+<Tab value="macOS">
 
 ```ts title="bake.config.ts"
-import { defineConfig } from 'bake-native';
-
 export default defineConfig({
   app: { name: 'Receipts', appId: 'com.example.receipts' },
-  targets: [ // [!code ++]
-    { // [!code ++]
-      target: 'mac', minimumSystemVersion: '14.0', // [!code ++]
-      resources: { data: './assets/data' }, // [!code ++]
-      dmg: { // [!code ++]
-        volumeName: 'Receipts', // [!code ++]
-        window: { x: 100, y: 100, width: 600, height: 400 }, // [!code ++]
-        iconSize: 128, textSize: 13, // [!code ++]
-        appPosition: [150, 200], applicationsPosition: [450, 200], // [!code ++]
-      }, // [!code ++]
-    }, // [!code ++]
-    { // [!code ++]
-      target: 'windows', resources: { data: './assets/data' }, // [!code ++]
-      nsis: { installMode: 'perUser' }, // [!code ++]
-    }, // [!code ++]
-  ], // [!code ++]
+  targets: [{
+    target: 'mac', minimumSystemVersion: '14.0', resources: { data: './assets/data' },
+    dmg: {
+      volumeName: 'Receipts', iconSize: 128, textSize: 13,
+      window: { x: 100, y: 100, width: 600, height: 400 },
+      appPosition: [150, 200], applicationsPosition: [450, 200],
+    },
+    signing: { entitlements: './macos/entitlements.plist', hardenedRuntime: true, timestamp: true },
+    notarize: { keychainProfile: 'receipts-notary' },
+    updates: { url: 'https://releases.example.com/receipts', channel: 'stable' },
+  }],
 });
 ```
 
-Each `resources` key is the installed destination. Its value points to a file or directory inside your project.
-Remove symbolic links and empty directories before packaging.
+</Tab>
+<Tab value="Windows">
 
-### macOS disk image
+```ts title="bake.config.ts"
+export default defineConfig({
+  app: { name: 'Receipts', appId: 'com.example.receipts', publisher: 'Example Studio' },
+  targets: [{
+    target: 'windows', resources: { data: './assets/data' },
+    nsis: { installMode: 'perUser' },
+    msix: { publisher: 'CN=Example Studio', logo: './assets/store-logo.png' },
+    signing: {
+      certificatePasswordEnv: 'BAKE_WINDOWS_CERT_PASSWORD',
+      digestAlgorithm: 'sha256', timestampUrl: 'http://timestamp.digicert.com',
+    },
+    updates: { url: 'https://releases.example.com/receipts', channel: 'stable' },
+  }],
+});
+```
 
-`minimumSystemVersion` defaults to `'14.0'` and cannot go lower. Use `dmg: true` for a plain disk image or customize the Finder window as above.
+</Tab>
+</Tabs>
 
-| DMG field | What it controls |
+### macOS DMG, signing and notarization [#macos-signing-and-notarization]
+
+`minimumSystemVersion` defaults to `'14.0'` and cannot go lower. Use `dmg: true` for a plain disk image.
+For a styled DMG, set `volumeName` (app name), `background` (`.png`/`.tiff`), `window` (`width` and `height` in points), `iconSize` (`128`), `textSize` (`13`), `appPosition` and `applicationsPosition`.
+
+macOS uses ad-hoc signing (`codesign --force --deep --sign -`) only when `signing`, `notarize` and `BAKE_MAC_SIGN_IDENTITY` / `APPLE_SIGNING_IDENTITY` are all omitted.
+Setting `signing` or `notarize` fails closed without a Developer ID identity (pass `--no-sign` or `--no-notarize` for local dry runs).
+
+With Developer ID signing, BakeNative signs nested frameworks first, then the `.app` with Hardened Runtime and timestamps, then the `.dmg`.
+Without `dmg`, notarization submits a temporary `.zip` and staples the ticket onto the `.app`.
+
+| Setting or env var | Purpose |
 | --- | --- |
-| `volumeName` | Mounted volume label. Defaults to the app name. |
-| `background` | Optional PNG or TIFF path such as `'./assets/installer.png'`. |
-| `window` | Finder position and size in points. Supply both dimensions when changing the window. |
-| `iconSize`, `textSize` | Icon and label sizes in points. Defaults are 128 and 13. |
-| `appPosition`, `applicationsPosition` | Centers of the app and Applications shortcut inside the window, in points from the top left. |
+| `signing.identity` / `BAKE_MAC_SIGN_IDENTITY` | Developer ID identity (also reads `APPLE_SIGNING_IDENTITY`). |
+| `signing.entitlements` | Relative `.plist` path; omit for default Hardened Runtime entitlements. |
+| `notarize.keychainProfile` / `BAKE_NOTARY_PROFILE` | Keychain profile from `xcrun notarytool store-credentials`. |
+| `notarize.appleId`, `teamId`, `passwordEnv` | Reads `BAKE_APPLE_ID`, `BAKE_APPLE_TEAM_ID`, `$BAKE_APPLE_PASSWORD`. |
+| `notarize.apiKey`, `apiKeyId`, `apiIssuer` | `.p8` key; reads `BAKE_APPLE_API_KEY`, `BAKE_APPLE_API_KEY_ID`, `BAKE_APPLE_API_ISSUER`. |
 
-### Windows installer
+### Windows NSIS, MSIX and Authenticode signing [#windows-signing-and-installers]
 
-Install NSIS 3 or newer. Use `nsis: true` for the default per-user installer or `installMode: 'perMachine'` for all users with administrator access.
+Install NSIS 3+ for `nsis`. `nsis: true` builds a `perUser` installer; `installMode: 'perMachine'` installs for all users with admin access.
+Pass a relative `.nsh` `hooks` file defining a `NSIS_HOOK_{PRE,POST}{INSTALL,UNINSTALL}` macro, or a standalone `.nsi` `script` (incompatible with `installMode` and `hooks`).
 
-Add `hooks: './installer.nsh'` beside `installMode` to customize the generated installer. The file must define a supported macro such as `NSIS_HOOK_POSTINSTALL`.
-For a full replacement, use `nsis: { script: './installer.nsi' }` without `hooks` or `installMode`.
+Install the Windows 10/11 SDK (`makeappx`) for `msix`, and set `msix.publisher` to an X.500 name (`CN=...`).
+MSIX defaults: `identityName` uses `app.windows.appId` or `app.appId`, `publisherDisplayName` uses `app.publisher` or `app.name`, `minVersion` is `'10.0.19041.0'` and `maxVersionTested` is `'10.0.26100.0'`.
 
-### Check the installation
+Windows `signing` requires `signtool` (Windows 10/11 SDK) unless using `signCommand`.
+Pass one certificate source at a time; packaging fails closed if no source is configured or exported. BakeNative signs the `.exe` first, then the NSIS setup `.exe` and `.msix`.
 
-[Package each app](/docs/guides/desktop#desktop-standalone) on its own OS. Open the disk image or run the installer in `dist/standalone/`.
+| Field or env var | Purpose |
+| --- | --- |
+| `certificateFile` / `BAKE_WINDOWS_CERT_FILE` | Relative `.pfx`/`.p12` file; password from `certificatePasswordEnv`. |
+| `certificateSha1` / `BAKE_WINDOWS_CERT_SHA1` | 40-char SHA-1 thumbprint in the Windows certificate store. |
+| `certificateSubjectName` / `BAKE_WINDOWS_CERT_SUBJECT` | Certificate subject name in the Windows certificate store. |
+| `signCommand` | Custom signing argv template with `'{file}'` for Azure Trusted Signing or HSMs. |
 
-- **macOS** — Open the app’s package contents and check `Contents/Resources/data/example.txt`.
-- **Windows** — Find `data/example.txt` beside the installed executable.
+### Desktop update feeds [#desktop-updates]
+
+Setting `updates` requires an `https://` `url` without query or fragment, and supports optional `pubKey`.
+Packaging writes `latest-mac.json` or `latest-windows.json` (or `manifest`) in `dist/standalone/` and embeds feed metadata in `Shell.json`.
+Each manifest records `ota` compatibility (runtime, host protocol, Hermes bytecode, bundle SHA-256) and `native` (plus `artifacts`) SHA-256 hashes for configured installers.
+
+[Package each app](/docs/guides/desktop#desktop-standalone) on its target OS. Check `Contents/Resources/data/example.txt` and `Contents/Resources/BakeNativePackage.json` on macOS, or `data/example.txt` and `BakeNativePackage.json` in `dist/standalone/windows/` on Windows.

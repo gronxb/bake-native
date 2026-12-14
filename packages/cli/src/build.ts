@@ -82,6 +82,8 @@ export interface BuildReport {
   packages?: Record<string, any>;
   standalone?: string;
   standaloneInstaller?: string;
+  standaloneInstallers?: string[];
+  standaloneUpdateManifest?: string;
   config?: string | null;
   [key: string]: any;
 }
@@ -384,6 +386,8 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
       } else {
         report.standalone = product.output;
         if (product.installer) report.standaloneInstaller = product.installer;
+        if (product.installers?.length) report.standaloneInstallers = product.installers;
+        if (product.updateManifest) report.standaloneUpdateManifest = product.updateManifest;
       }
     } catch (e: any) {
       report.ok = false;

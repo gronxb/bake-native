@@ -580,6 +580,85 @@ test('targets accepts configured mac and windows installer entries and validates
   assert.match(badHooks.stderr, /must define at least one of NSIS_HOOK_PREINSTALL/);
 });
 
+test('targets accepts desktop signing, notarize, msix, and updates options and validates fail-closed', (t) => {
+  const valid = app(t, {
+    'macos/entitlements.plist': '<plist version="1.0"><dict/></plist>\n',
+    'assets/logo.png': Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]),
+    'certs/app.pfx': Buffer.from('fake-pfx'),
+    'bake.config.ts': `
+      import type { BakeConfig } from 'bake-native';
+      const config: BakeConfig = {
+        targets: [
+          {
+            target: 'mac',
+            dmg: true,
+            signing: {
+              identity: 'Developer ID Application: Example Studio (TEAM123456)',
+              entitlements: './macos/entitlements.plist',
+              hardenedRuntime: true,
+              timestamp: true,
+            },
+            notarize: { keychainProfile: 'example-notary' },
+            updates: { url: 'https://releases.example.com/demo', channel: 'stable' },
+          },
+          {
+            target: 'windows',
+            nsis: true,
+            msix: {
+              publisher: 'CN=Example Studio',
+              logo: './assets/logo.png',
+            },
+            signing: {
+              certificateFile: './certs/app.pfx',
+              certificatePasswordEnv: 'WIN_CERT_PW',
+              digestAlgorithm: 'sha256',
+              timestampUrl: 'http://timestamp.digicert.com',
+            },
+            updates: { url: 'https://releases.example.com/demo', channel: 'beta', manifest: 'latest-win-beta.json' },
+          },
+        ],
+        app: { name: 'Demo', appId: 'com.example.demo', publisher: 'Example Studio' },
+      };
+      export default config;
+    `,
+  });
+  assert.match(run(['build', '--root', valid, '--target', 'mac']).stderr, NO_ENTRY);
+  assert.match(run(['build', '--root', valid, '--target', 'windows']).stderr, NO_ENTRY);
+
+  const badCases: Array<[string, RegExp]> = [
+    [
+      "export default { targets: [{ target: 'windows', notarize: true }], app: { appId: 'com.example.demo' } };\n",
+      /notarize only applies to the 'mac' target/,
+    ],
+    [
+      "export default { targets: [{ target: 'mac', msix: { publisher: 'CN=Acme' } }], app: { appId: 'com.example.demo' } };\n",
+      /msix only applies to the 'windows' target/,
+    ],
+    [
+      "export default { targets: [{ target: 'windows', msix: { publisher: 'NotAnX500Name' } }], app: { appId: 'com.example.demo' } };\n",
+      /X\.500 distinguished name/,
+    ],
+    [
+      "export default { targets: [{ target: 'mac', updates: { url: 'http://insecure.example.com' } }], app: { appId: 'com.example.demo' } };\n",
+      /updates\.url must be an https:\/\/ base URL/,
+    ],
+    [
+      "export default { targets: [{ target: 'windows', signing: { signCommand: ['azuresigntool', 'sign'] } }], app: { appId: 'com.example.demo' } };\n",
+      /must include the "\{file\}" placeholder/,
+    ],
+    [
+      "export default { targets: ['mac'], app: { appId: 'com.example.demo', mac: { notarize: true } } };\n",
+      /app\.mac\.notarize belongs in targets: \{ target: 'mac', notarize: \.\.\. \}/,
+    ],
+  ];
+  for (const [src, pattern] of badCases) {
+    writeFileSync(join(valid, 'bake.config.ts'), src);
+    const r = run(['build', '--root', valid]);
+    assert.equal(r.status, 2, `expected exit 2 for: ${src}\nstderr: ${r.stderr}`);
+    assert.match(r.stderr, pattern, `for: ${src}`);
+  }
+});
+
 test('targets accepts configured ios and android entries with permissions SSOT and validates fail-closed', async (t) => {
   const { loadBakeConfig } = await import(pathToFileURL(join(pkg, 'dist/internal.js')).href);
   const valid = app(t, {

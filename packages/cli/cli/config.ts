@@ -41,6 +41,17 @@ import type {
   BakeTarget,
 } from '../src/config.js';
 import {
+  DEFAULT_WINDOWS_TIMESTAMP_URL,
+  isValidMsixIdentityName,
+  isValidMsixPublisher,
+  type ResolvedMacNotarize,
+  type ResolvedMacSigning,
+  type ResolvedMsixInstaller,
+  type ResolvedWindowsSigning,
+  type WindowsDigestAlgorithm,
+} from '../src/desktop-signing.ts';
+import type { ResolvedDesktopUpdates } from '../src/desktop-updates.ts';
+import {
   BAKE_PERMISSION_NAMES,
   isBakePermissionName,
   resolvePermissions,
@@ -218,6 +229,9 @@ export interface ResolvedMacPackage {
   minimumSystemVersion: string;
   minimumSystemVersionExplicit: boolean;
   resources: ResolvedResource[];
+  signing?: ResolvedMacSigning;
+  notarize?: ResolvedMacNotarize;
+  updates?: ResolvedDesktopUpdates;
 }
 
 export type ResolvedNsisInstaller =
@@ -233,7 +247,10 @@ export type ResolvedNsisInstaller =
 
 export interface ResolvedWindowsPackage {
   nsis?: ResolvedNsisInstaller;
+  msix?: ResolvedMsixInstaller;
   resources: ResolvedResource[];
+  signing?: ResolvedWindowsSigning;
+  updates?: ResolvedDesktopUpdates;
 }
 
 export interface DesktopTargetPackages {
@@ -524,8 +541,14 @@ export function validateConfig(
     desktopPackages.mac?.dmg ||
     desktopPackages.mac?.resources.length ||
     desktopPackages.mac?.minimumSystemVersionExplicit ||
+    desktopPackages.mac?.signing ||
+    desktopPackages.mac?.notarize ||
+    desktopPackages.mac?.updates ||
     desktopPackages.windows?.nsis ||
-    desktopPackages.windows?.resources.length,
+    desktopPackages.windows?.msix ||
+    desktopPackages.windows?.resources.length ||
+    desktopPackages.windows?.signing ||
+    desktopPackages.windows?.updates,
   );
   if (hasDesktopPackaging && !app) {
     fail(locate(text, 'targets'), 'desktop packaging options in targets require app in bake.config.ts');
@@ -650,12 +673,15 @@ const WIN_RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
 const MAC_RESERVED_RESOURCES = new Set([
   'bundle',
   'shell.json',
+  'bakenativepackage.json',
   'appicon.icns',
   'third_party_notices.txt',
   'third_party_notices.json',
 ]);
 const WIN_RESERVED_RESOURCES = new Set([
   'bundle',
+  'shell.json',
+  'bakenativepackage.json',
   'uninstall.exe',
   'hermesvm.dll',
   'bakenative_hermes.dll',
@@ -1000,6 +1026,365 @@ function validateNsis(
   return { mode: 'generated', installMode, hooks };
 }
 
+function validateMacSigning(
+  raw: unknown,
+  fieldPrefix: string,
+  rootDir: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): ResolvedMacSigning | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(where, `${fieldPrefix}.signing must be an object { identity?, entitlements?, hardenedRuntime?, timestamp? }`);
+  }
+  const allowed = ['identity', 'entitlements', 'hardenedRuntime', 'timestamp'];
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) {
+      fail(where, `unknown key ${fieldPrefix}.signing.${key}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+  let identity: string | undefined;
+  if (obj.identity !== undefined) {
+    if (typeof obj.identity !== 'string' || !obj.identity.trim() || /[\u0000-\u001f]/.test(obj.identity)) {
+      fail(where, `${fieldPrefix}.signing.identity must be a non-empty single-line signing identity`);
+    }
+    identity = obj.identity.trim();
+  }
+  const entitlements =
+    obj.entitlements === undefined
+      ? undefined
+      : resolveContainedRelativePath(
+          obj.entitlements,
+          `${fieldPrefix}.signing.entitlements`,
+          rootDir,
+          where,
+          fail,
+          /\.plist$/i,
+          'a relative .plist entitlements file path',
+        );
+  if (obj.hardenedRuntime !== undefined && typeof obj.hardenedRuntime !== 'boolean') {
+    fail(where, `${fieldPrefix}.signing.hardenedRuntime must be a boolean`);
+  }
+  if (obj.timestamp !== undefined && typeof obj.timestamp !== 'boolean') {
+    fail(where, `${fieldPrefix}.signing.timestamp must be a boolean`);
+  }
+  return {
+    identity,
+    entitlements,
+    hardenedRuntime: obj.hardenedRuntime ?? true,
+    timestamp: obj.timestamp ?? true,
+  };
+}
+
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+function validateMacNotarize(
+  raw: unknown,
+  fieldPrefix: string,
+  rootDir: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): ResolvedMacNotarize | undefined {
+  if (raw === undefined || raw === false) return undefined;
+  if (raw === true) return { passwordEnv: 'BAKE_APPLE_PASSWORD' };
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(where, `${fieldPrefix}.notarize must be true, false, or an options object`);
+  }
+  const allowed = ['keychainProfile', 'appleId', 'teamId', 'passwordEnv', 'apiKey', 'apiKeyId', 'apiIssuer'];
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) {
+      fail(where, `unknown key ${fieldPrefix}.notarize.${key}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+  const strOpt = (key: string): string | undefined => {
+    const v = obj[key];
+    if (v === undefined) return undefined;
+    if (typeof v !== 'string' || !v.trim() || /[\u0000-\u001f]/.test(v)) {
+      fail(where, `${fieldPrefix}.notarize.${key} must be a non-empty single-line string`);
+    }
+    return v.trim();
+  };
+  const keychainProfile = strOpt('keychainProfile');
+  const appleId = strOpt('appleId');
+  const teamId = strOpt('teamId');
+  const passwordEnv = strOpt('passwordEnv') ?? 'BAKE_APPLE_PASSWORD';
+  if (!ENV_NAME_RE.test(passwordEnv)) {
+    fail(where, `${fieldPrefix}.notarize.passwordEnv must be a valid environment variable name`);
+  }
+  const apiKey =
+    obj.apiKey === undefined
+      ? undefined
+      : resolveContainedRelativePath(
+          obj.apiKey,
+          `${fieldPrefix}.notarize.apiKey`,
+          rootDir,
+          where,
+          fail,
+          /\.p8$/i,
+          'a relative .p8 App Store Connect API key path',
+        );
+  const apiKeyId = strOpt('apiKeyId');
+  const apiIssuer = strOpt('apiIssuer');
+  return { keychainProfile, appleId, teamId, passwordEnv, apiKey, apiKeyId, apiIssuer };
+}
+
+function validateWindowsSigning(
+  raw: unknown,
+  fieldPrefix: string,
+  rootDir: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): ResolvedWindowsSigning | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(where, `${fieldPrefix}.signing must be an object`);
+  }
+  const allowed = [
+    'certificateFile',
+    'certificatePasswordEnv',
+    'certificateSha1',
+    'certificateSubjectName',
+    'digestAlgorithm',
+    'timestampUrl',
+    'description',
+    'descriptionUrl',
+    'signCommand',
+  ];
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) {
+      fail(where, `unknown key ${fieldPrefix}.signing.${key}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+  const certificateFile =
+    obj.certificateFile === undefined
+      ? undefined
+      : resolveContainedRelativePath(
+          obj.certificateFile,
+          `${fieldPrefix}.signing.certificateFile`,
+          rootDir,
+          where,
+          fail,
+          /\.(?:pfx|p12)$/i,
+          'a relative .pfx or .p12 certificate path',
+        );
+  const certificatePasswordEnv =
+    obj.certificatePasswordEnv === undefined ? 'BAKE_WINDOWS_CERT_PASSWORD' : obj.certificatePasswordEnv;
+  if (typeof certificatePasswordEnv !== 'string' || !ENV_NAME_RE.test(certificatePasswordEnv)) {
+    fail(where, `${fieldPrefix}.signing.certificatePasswordEnv must be a valid environment variable name`);
+  }
+  let certificateSha1: string | undefined;
+  if (obj.certificateSha1 !== undefined) {
+    if (typeof obj.certificateSha1 !== 'string' || !/^[0-9a-f]{40}$/i.test(obj.certificateSha1.trim())) {
+      fail(where, `${fieldPrefix}.signing.certificateSha1 must be a 40-character hex SHA-1 thumbprint`);
+    }
+    certificateSha1 = obj.certificateSha1.trim();
+  }
+  let certificateSubjectName: string | undefined;
+  if (obj.certificateSubjectName !== undefined) {
+    if (
+      typeof obj.certificateSubjectName !== 'string' ||
+      !obj.certificateSubjectName.trim() ||
+      /[\u0000-\u001f]/.test(obj.certificateSubjectName)
+    ) {
+      fail(where, `${fieldPrefix}.signing.certificateSubjectName must be a non-empty single-line string`);
+    }
+    certificateSubjectName = obj.certificateSubjectName.trim();
+  }
+  const digestAlgorithm = (obj.digestAlgorithm ?? 'sha256') as WindowsDigestAlgorithm;
+  if (digestAlgorithm !== 'sha256' && digestAlgorithm !== 'sha384' && digestAlgorithm !== 'sha512') {
+    fail(where, `${fieldPrefix}.signing.digestAlgorithm must be 'sha256', 'sha384', or 'sha512'`);
+  }
+  let timestampUrl: string | undefined = DEFAULT_WINDOWS_TIMESTAMP_URL;
+  if (obj.timestampUrl === false) {
+    timestampUrl = undefined;
+  } else if (obj.timestampUrl !== undefined) {
+    if (typeof obj.timestampUrl !== 'string' || !/^https?:\/\/\S+$/i.test(obj.timestampUrl.trim())) {
+      fail(where, `${fieldPrefix}.signing.timestampUrl must be an http:// or https:// URL, or false`);
+    }
+    timestampUrl = obj.timestampUrl.trim();
+  }
+  let description: string | undefined;
+  if (obj.description !== undefined) {
+    if (typeof obj.description !== 'string' || !obj.description.trim() || /[\u0000-\u001f]/.test(obj.description)) {
+      fail(where, `${fieldPrefix}.signing.description must be a non-empty single-line string`);
+    }
+    description = obj.description.trim();
+  }
+  let descriptionUrl: string | undefined;
+  if (obj.descriptionUrl !== undefined) {
+    if (typeof obj.descriptionUrl !== 'string' || !/^https?:\/\/\S+$/i.test(obj.descriptionUrl.trim())) {
+      fail(where, `${fieldPrefix}.signing.descriptionUrl must be an http:// or https:// URL`);
+    }
+    descriptionUrl = obj.descriptionUrl.trim();
+  }
+  let signCommand: string[] | undefined;
+  if (obj.signCommand !== undefined) {
+    if (
+      !Array.isArray(obj.signCommand) ||
+      !obj.signCommand.length ||
+      !obj.signCommand.every((part) => typeof part === 'string' && part.length > 0)
+    ) {
+      fail(where, `${fieldPrefix}.signing.signCommand must be a non-empty array of strings containing "{file}"`);
+    }
+    if (!(obj.signCommand as string[]).some((part) => part.includes('{file}'))) {
+      fail(where, `${fieldPrefix}.signing.signCommand must include the "{file}" placeholder`);
+    }
+    signCommand = [...(obj.signCommand as string[])];
+  }
+  const certSources = [certificateFile, certificateSha1, certificateSubjectName].filter(Boolean);
+  if (certSources.length > 1) {
+    fail(
+      where,
+      `${fieldPrefix}.signing accepts only one of certificateFile, certificateSha1, or certificateSubjectName`,
+    );
+  }
+  return {
+    certificateFile,
+    certificatePasswordEnv,
+    certificateSha1,
+    certificateSubjectName,
+    digestAlgorithm,
+    timestampUrl,
+    description,
+    descriptionUrl,
+    signCommand,
+  };
+}
+
+const MSIX_VERSION_RE = /^\d+\.\d+\.\d+\.\d+$/;
+
+function validateMsix(
+  raw: unknown,
+  fieldPrefix: string,
+  rootDir: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): ResolvedMsixInstaller | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(where, `${fieldPrefix}.msix must be an options object with { publisher, ... }`);
+  }
+  const allowed = ['identityName', 'publisher', 'publisherDisplayName', 'logo', 'minVersion', 'maxVersionTested'];
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) {
+      fail(where, `unknown key ${fieldPrefix}.msix.${key}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+  if (typeof obj.publisher !== 'string' || !isValidMsixPublisher(obj.publisher)) {
+    fail(
+      where,
+      `${fieldPrefix}.msix.publisher must be an X.500 distinguished name matching your certificate (e.g. "CN=Example Studio")`,
+    );
+  }
+  let identityName: string | undefined;
+  if (obj.identityName !== undefined) {
+    if (typeof obj.identityName !== 'string' || !isValidMsixIdentityName(obj.identityName)) {
+      fail(
+        where,
+        `${fieldPrefix}.msix.identityName must be 3-50 ASCII letters, digits, dots, or hyphens`,
+      );
+    }
+    identityName = obj.identityName;
+  }
+  let publisherDisplayName: string | undefined;
+  if (obj.publisherDisplayName !== undefined) {
+    if (
+      typeof obj.publisherDisplayName !== 'string' ||
+      !obj.publisherDisplayName.trim() ||
+      /[\u0000-\u001f]/.test(obj.publisherDisplayName)
+    ) {
+      fail(where, `${fieldPrefix}.msix.publisherDisplayName must be a non-empty single-line string`);
+    }
+    publisherDisplayName = obj.publisherDisplayName.trim();
+  }
+  const logo =
+    obj.logo === undefined
+      ? undefined
+      : resolveContainedRelativePath(
+          obj.logo,
+          `${fieldPrefix}.msix.logo`,
+          rootDir,
+          where,
+          fail,
+          /\.png$/i,
+          'a relative .png logo path',
+        );
+  const minVersion = obj.minVersion === undefined ? '10.0.19041.0' : obj.minVersion;
+  if (typeof minVersion !== 'string' || !MSIX_VERSION_RE.test(minVersion)) {
+    fail(where, `${fieldPrefix}.msix.minVersion must be a 4-part Windows version such as '10.0.19041.0'`);
+  }
+  const maxVersionTested = obj.maxVersionTested === undefined ? '10.0.26100.0' : obj.maxVersionTested;
+  if (typeof maxVersionTested !== 'string' || !MSIX_VERSION_RE.test(maxVersionTested)) {
+    fail(where, `${fieldPrefix}.msix.maxVersionTested must be a 4-part Windows version such as '10.0.26100.0'`);
+  }
+  return {
+    identityName,
+    publisher: obj.publisher.trim(),
+    publisherDisplayName,
+    logo,
+    minVersion,
+    maxVersionTested,
+  };
+}
+
+function validateDesktopUpdates(
+  raw: unknown,
+  target: 'mac' | 'windows',
+  fieldPrefix: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): ResolvedDesktopUpdates | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(where, `${fieldPrefix}.updates must be an object { url, channel?, pubKey?, manifest? }`);
+  }
+  const allowed = ['url', 'channel', 'pubKey', 'manifest'];
+  const obj = raw as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (!allowed.includes(key)) {
+      fail(where, `unknown key ${fieldPrefix}.updates.${key}; allowed: ${allowed.join(', ')}`);
+    }
+  }
+  if (typeof obj.url !== 'string' || !obj.url.trim()) {
+    fail(where, `${fieldPrefix}.updates.url must be an https:// URL`);
+  }
+  let parsedUrl: URL;
+  try {
+    parsedUrl = new URL(obj.url.trim());
+  } catch {
+    fail(where, `${fieldPrefix}.updates.url must be a valid https:// URL`);
+  }
+  if (parsedUrl.protocol !== 'https:' || !parsedUrl.hostname || parsedUrl.search || parsedUrl.hash) {
+    fail(where, `${fieldPrefix}.updates.url must be an https:// base URL without query or fragment`);
+  }
+  const channel = obj.channel === undefined ? 'stable' : obj.channel;
+  if (typeof channel !== 'string' || !/^[a-z][a-z0-9._-]{0,31}$/i.test(channel)) {
+    fail(where, `${fieldPrefix}.updates.channel must be a simple channel name such as 'stable' or 'beta'`);
+  }
+  let pubKey: string | undefined;
+  if (obj.pubKey !== undefined) {
+    if (typeof obj.pubKey !== 'string' || !obj.pubKey.trim() || /[\u0000-\u001f]/.test(obj.pubKey)) {
+      fail(where, `${fieldPrefix}.updates.pubKey must be a non-empty single-line string`);
+    }
+    pubKey = obj.pubKey.trim();
+  }
+  const defaultManifest = target === 'mac' ? 'latest-mac.json' : 'latest-windows.json';
+  const manifest = obj.manifest === undefined ? defaultManifest : obj.manifest;
+  if (typeof manifest !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/.test(manifest)) {
+    fail(where, `${fieldPrefix}.updates.manifest must be a plain .json filename such as '${defaultManifest}'`);
+  }
+  return {
+    url: obj.url.trim().replace(/\/+$/, ''),
+    channel,
+    pubKey,
+    manifest,
+  };
+}
+
 const IDENTIFIER_KEY_RE = /^[A-Za-z0-9._-]+$/;
 
 function validatePermissionsConfig(
@@ -1257,8 +1642,8 @@ function validateTargets(
     const ALLOWED_BY_TARGET: Record<Exclude<BakeTarget, 'web'>, string[]> = {
       ios: ['target', 'minimumOSVersion', 'permissions', 'infoPlist'],
       android: ['target', 'minSdk', 'permissions', 'usesPermissions', 'usesFeatures'],
-      mac: ['target', 'dmg', 'minimumSystemVersion', 'resources'],
-      windows: ['target', 'nsis', 'resources'],
+      mac: ['target', 'dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates'],
+      windows: ['target', 'nsis', 'msix', 'resources', 'signing', 'updates'],
     };
     const allowed = ALLOWED_BY_TARGET[target];
     for (const key of Object.keys(obj)) {
@@ -1266,11 +1651,14 @@ function validateTargets(
       if (key in WRONG_HOME_KEYS) {
         fail(where, `targets[${i}].${key} belongs in ${WRONG_HOME_KEYS[key](target)}`);
       }
-      if (key === 'nsis') {
-        fail(where, `targets[${i}].nsis only applies to the 'windows' target`);
+      if (key === 'nsis' || key === 'msix') {
+        fail(where, `targets[${i}].${key} only applies to the 'windows' target`);
       }
-      if (key === 'dmg' || key === 'minimumSystemVersion') {
+      if (key === 'dmg' || key === 'minimumSystemVersion' || key === 'notarize') {
         fail(where, `targets[${i}].${key} only applies to the 'mac' target`);
+      }
+      if (key === 'signing' || key === 'updates') {
+        fail(where, `targets[${i}].${key} only applies to desktop targets ('mac', 'windows')`);
       }
       if (key === 'minimumOSVersion' || key === 'infoPlist') {
         fail(where, `targets[${i}].${key} only applies to the 'ios' target`);
@@ -1349,11 +1737,17 @@ function validateTargets(
         minimumSystemVersion,
         minimumSystemVersionExplicit,
         resources: validateResources(obj.resources, 'mac', prefix, rootDir, where, fail),
+        signing: validateMacSigning(obj.signing, prefix, rootDir, where, fail),
+        notarize: validateMacNotarize(obj.notarize, prefix, rootDir, where, fail),
+        updates: validateDesktopUpdates(obj.updates, 'mac', prefix, where, fail),
       };
     } else {
       desktopPackages.windows = {
         nsis: validateNsis(obj.nsis, prefix, rootDir, where, fail),
+        msix: validateMsix(obj.msix, prefix, rootDir, where, fail),
         resources: validateResources(obj.resources, 'windows', prefix, rootDir, where, fail),
+        signing: validateWindowsSigning(obj.signing, prefix, rootDir, where, fail),
+        updates: validateDesktopUpdates(obj.updates, 'windows', prefix, where, fail),
       };
     }
   });

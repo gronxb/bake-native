@@ -20,20 +20,20 @@ If you already have a native app, start with [embedding a screen](/docs/guides/b
 | --- | --- |
 | iOS | On an Apple silicon Mac, install Xcode with Swift 6, an iOS Simulator runtime and XcodeGen. |
 | Android | Install JDK 17, Android SDK Platform 37, platform tools and an emulator or connect a phone. |
-| macOS | Use macOS 14 or newer on Apple silicon with Xcode and Rust. |
-| Windows | Use Windows 10 or 11 on x64 with DirectX 11, MSVC and Rust. |
+| macOS | Use macOS 14 or newer on Apple silicon. Runs with the prebuilt GPUI host (Xcode and Rust are only needed for custom desktop modules, views, Intl extensions or custom hosts). |
+| Windows | Use Windows 10 or 11 on x64 with DirectX 11. Runs with the prebuilt GPUI host (MSVC and Rust are only needed for custom desktop modules, views, Intl extensions or custom hosts). |
 | Web | Use a browser to open the URL printed by the development server. |
 
-Published `bake-native` bundles the Android runtime automatically.
-Only [configure a Maven repository](/docs/guides/binary-distribution#android-aar) (`BAKE_ANDROID_MAVEN`) or build it locally when overriding it or using a [source checkout](#build-from-source).
-See [desktop setup](/docs/guides/desktop) for the generated host and the checkout required to build it.
+Published `bake-native` bundles the Android runtime and prebuilt desktop GPUI hosts (`@bake-native/toolchain-darwin-arm64` and `@bake-native/toolchain-win32-x64`) automatically.
+Only [configure a Maven repository](/docs/guides/binary-distribution#android-aar) (`BAKE_ANDROID_MAVEN`) or use a [source checkout](#build-from-source) when overriding a runtime or building a custom desktop host.
+See [Run on macOS or Windows](/docs/guides/desktop) for custom desktop host triggers, packaging, signing and installers.
 
 ## Set up native build tools [#native-tools]
 
 Native bundles use the Hermes compiler (`hermesc`) and the CSS checker (`bake-css-lint`).
-Published `bake-native` installs bring both binaries through the matching `@bake-native/toolchain-*` optional package.
+Published `bake-native` installs bring both binaries—and the prebuilt desktop host (`bakenative-app`) on macOS Apple silicon and Windows x64—through the matching `@bake-native/toolchain-*` optional package.
 
-Supported prebuilt hosts are macOS (Apple silicon and Intel), Linux x64 (glibc) and Windows x64.
+Prebuilt CLI toolchains (`hermesc` and `bake-css-lint`) are available for macOS (Apple silicon and Intel), Linux x64 (glibc) and Windows x64.
 Keep optional dependencies enabled when you install packages.
 
 <Accordions type="single">
@@ -172,6 +172,6 @@ npm install
 npx bake check
 ```
 
-This checks every [configured target](/docs/reference/config#targets).
-For native platforms, also copy the corresponding host directories and update the app ID.
-See [Vite options](/docs/guides/vite) for aliases and plugins.
+This checks every [configured target](/docs/reference/config#targets). See [Vite options](/docs/guides/vite) for aliases and plugins.
+
+For mobile platforms, also copy the `ios/` and `android/` host directories and update the app ID. Desktop targets only need `app.appId` in `bake.config.ts` unless building a custom Rust host.
