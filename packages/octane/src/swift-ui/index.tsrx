@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef } from 'octane';
+import { createContext, useContext, useEffect, useRef, useState } from 'octane';
 import { webStyle, find } from '@bake-native/core/host';
 
 export {
@@ -65,12 +65,18 @@ if (WEB && typeof document !== 'undefined' && !document.getElementById('bake-swi
 .sui-tabbar>button{font:inherit;font-size:11px;border:0;background:none;display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.55;cursor:pointer}
 .sui-tabbar>button.on{opacity:1;color:#007aff}
 .sui-navbar{font-size:34px;font-weight:700;padding:8px 16px}
+.sui-contextmenu-overlay{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1001;display:flex;flex-direction:column;gap:10px;max-width:min(360px,90vw)}
+.sui-contextmenu-overlay>:not(.sui-contextmenu-preview):not(.sui-contextmenu-items){display:none}
+.sui-contextmenu-preview{order:0;background:Canvas;border-radius:16px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.22)}
+.sui-contextmenu-items{order:1;display:flex;flex-direction:column;gap:4px;padding:6px;background:Canvas;border-radius:14px;box-shadow:0 12px 36px rgba(0,0,0,.22);min-width:200px}
 `;
   document.head.appendChild(el);
 }
 
 /** Web: the selection of the enclosing Picker / TabView. */
 const Selection = createContext(null);
+/** Web: open state of the enclosing ContextMenu. */
+const ContextMenuWeb = createContext(null);
 
 // ---------------------------------------------------------------- host
 
@@ -361,6 +367,109 @@ export function Menu(props) @{
     <swiftui-menu label={props.label} systemImage={props.systemImage} modifiers={props.modifiers}>{props.children}</swiftui-menu>
   }
 }
+
+/**
+ * SwiftUI `.contextMenu(menuItems:preview:)`: long-press context menu with `ContextMenu.Trigger`,
+ * `ContextMenu.Items`, and an optional `ContextMenu.Preview` (native preview + menu on iOS 16+;
+ * native macOS SwiftUI hosts show the menu without a custom preview, while the macOS GPUI fallback
+ * renders only the trigger inline).
+ */
+export function ContextMenu(props) @{
+  @if (WEB) {
+    const [open, setOpen] = useState(false);
+    const itemGroups = useRef(new Set());
+    useEffect(() => {
+      if (!open || typeof window === 'undefined') return;
+      const onKey = (e) => {
+        if (e.key === 'Escape') setOpen(false);
+      };
+      window.addEventListener('keydown', onKey);
+      return () => window.removeEventListener('keydown', onKey);
+    }, [open]);
+    <div
+      style={webStyle(props.modifiers)}
+      onContextMenu={(e) => {
+        if (itemGroups.current.size === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(true);
+      }}
+    >
+      <ContextMenuWeb value={{ phase: 'trigger', close: () => setOpen(false), itemGroups: itemGroups.current }}>
+        {props.children}
+      </ContextMenuWeb>
+      @if (open) {
+        <>
+          <div class="sui-sheet-backdrop" onClick={() => setOpen(false)}></div>
+          <div class="sui-contextmenu-overlay">
+            <ContextMenuWeb value={{ phase: 'overlay', close: () => setOpen(false), itemGroups: itemGroups.current }}>
+              {props.children}
+            </ContextMenuWeb>
+          </div>
+        </>
+      }
+    </div>
+  } @else {
+    <swiftui-contextmenu modifiers={props.modifiers}>{props.children}</swiftui-contextmenu>
+  }
+}
+
+/** The target view inside a `ContextMenu` that responds to a long press. */
+export function ContextMenuTrigger(props) @{
+  @if (WEB) {
+    const ctx = useContext(ContextMenuWeb);
+    @if (!ctx || ctx.phase === 'trigger') {
+      <div style={webStyle(props.modifiers)}>{props.children}</div>
+    }
+  } @else {
+    <swiftui-contextmenutrigger modifiers={props.modifiers}>{props.children}</swiftui-contextmenutrigger>
+  }
+}
+
+/** Action items (`Button`, `Divider`, nested `Menu`) inside a `ContextMenu`. */
+export function ContextMenuItems(props) @{
+  @if (WEB) {
+    const ctx = useContext(ContextMenuWeb);
+    const token = useRef({});
+    const hasChildren =
+      props.children != null &&
+      props.children !== false &&
+      (!Array.isArray(props.children) || props.children.some((c) => c != null && c !== false));
+    useEffect(() => {
+      if (ctx?.phase !== 'trigger' || !ctx.itemGroups) return;
+      const groups = ctx.itemGroups;
+      const id = token.current;
+      if (hasChildren) groups.add(id);
+      else groups.delete(id);
+      return () => groups.delete(id);
+    }, [ctx?.phase, ctx?.itemGroups, hasChildren]);
+    @if (ctx?.phase === 'overlay' && hasChildren) {
+      <div class="sui-contextmenu-items" onClick={(e) => { if (e.target?.closest?.('button')) ctx.close(); }}>{props.children}</div>
+    }
+  } @else {
+    <swiftui-contextmenuitems>{props.children}</swiftui-contextmenuitems>
+  }
+}
+
+/** Optional custom preview shown above the menu on iOS 16+ when a `ContextMenu` opens. */
+export function ContextMenuPreview(props) @{
+  @if (WEB) {
+    const ctx = useContext(ContextMenuWeb);
+    const hasChildren =
+      props.children != null &&
+      props.children !== false &&
+      (!Array.isArray(props.children) || props.children.some((c) => c != null && c !== false));
+    @if (ctx?.phase === 'overlay' && hasChildren) {
+      <div class="sui-contextmenu-preview" style={webStyle(props.modifiers)}>{props.children}</div>
+    }
+  } @else {
+    <swiftui-contextmenupreview modifiers={props.modifiers}>{props.children}</swiftui-contextmenupreview>
+  }
+}
+
+ContextMenu.Trigger = ContextMenuTrigger;
+ContextMenu.Items = ContextMenuItems;
+ContextMenu.Preview = ContextMenuPreview;
 
 // ---------------------------------------------------------------- containers
 

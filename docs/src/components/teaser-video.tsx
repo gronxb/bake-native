@@ -189,6 +189,13 @@ const videos = {
     label: 'The same BakeNative app on macOS, Windows, the web, iOS and Android',
     portrait: false,
   },
+  swiftUiContextMenuIos: {
+    src: '/videos/swift-ui-context-menu-ios.mp4',
+    poster: '/images/swift-ui-context-menu-ios.jpg',
+    label:
+      'Long-pressing an HTML BakeView card on iOS to lift a custom ContextMenu.Preview and run top-level and submenu actions',
+    portrait: true,
+  },
 } as const;
 
 export function TeaserVideo({ video, caption }: { video: keyof typeof videos; caption?: string }) {

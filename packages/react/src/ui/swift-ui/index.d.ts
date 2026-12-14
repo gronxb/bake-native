@@ -45,11 +45,13 @@ export const HStack: Component<
   Container & { alignment?: 'top' | 'center' | 'bottom' | 'firstTextBaseline' | 'lastTextBaseline'; spacing?: number }
 >;
 export const ZStack: Component<Container & { alignment?: Alignment }>;
-export const ArrangementView: Component<Styled & {
-  children: [ReactNode, ReactNode];
-  arrangement?: 'split' | 'overlay';
-  axes?: 'horizontal' | 'vertical' | 'both';
-}>;
+export const ArrangementView: Component<
+  Styled & {
+    children: [ReactNode, ReactNode];
+    arrangement?: 'split' | 'overlay';
+    axes?: 'horizontal' | 'vertical' | 'both';
+  }
+>;
 export const Spacer: Component<Styled & { minLength?: number }>;
 export const Divider: Component<Styled>;
 export const Group: Component<Container>;
@@ -93,6 +95,14 @@ type FieldProps = Styled &
 export const TextField: Component<FieldProps & { axis?: 'horizontal' | 'vertical' }>;
 export const SecureField: Component<FieldProps>;
 export const Menu: Component<Container & { label?: string; systemImage?: string }>;
+export const ContextMenuTrigger: Component<Container>;
+export const ContextMenuItems: Component<{ children?: ReactNode }>;
+export const ContextMenuPreview: Component<Container>;
+export const ContextMenu: Component<Container> & {
+  Trigger: typeof ContextMenuTrigger;
+  Items: typeof ContextMenuItems;
+  Preview: typeof ContextMenuPreview;
+};
 export const Form: Component<Container>;
 export const List: Component<Container>;
 export const Section: Component<Container & { title?: string; footer?: string }>;

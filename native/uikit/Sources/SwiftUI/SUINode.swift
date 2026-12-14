@@ -90,7 +90,7 @@ package struct SUINode: Codable, Equatable, Identifiable, Sendable {
   // A label on a layout container belongs to the group, not to every control inside it.
   var groupsAccessibilityChildren: Bool {
     switch SUIKind(rawValue: kind) {
-    case .vstack, .hstack, .zstack, .group: return true
+    case .vstack, .hstack, .zstack, .group, .contextmenu, .contextmenutrigger, .contextmenupreview: return true
     default: return false
     }
   }

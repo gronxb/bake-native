@@ -1,4 +1,4 @@
-import { STYLE_KEY, TAG_ID, UNIT_PERCENT, UNIT_POINT, UNIT_UNSET, tryParseColor } from './style-keys.js';
+import { STYLE_KEY, TAG_ID, UNIT_AUTO, UNIT_PERCENT, UNIT_POINT, UNIT_UNSET, tryParseColor } from './style-keys.js';
 import { applyInputPropsPayload } from './input-props.js';
 
 export function swiftUiTag(type, props, native) {
@@ -354,6 +354,9 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
     if (props.selection !== undefined && typeof bn.attr === 'function') {
       bn.attr(rec.handle, 'value', String(props.selection));
     }
+  } else if (type === 'swiftui-contextmenuitems' || type === 'swiftui-contextmenupreview') {
+    // Non-native SwiftUI fallback (e.g. macOS GPUI) renders only the trigger inline.
+    styles.set(STYLE_KEY.display, { value: 3, unit: UNIT_POINT });
   }
 
   // Forward disabled attribute on non-toggle SwiftUI controls
@@ -480,10 +483,21 @@ function serializeSwiftUiProps(props) {
   return out;
 }
 
+function isExplicitFixedDim(entry) {
+  return entry != null && entry.unit !== UNIT_AUTO && entry.unit !== UNIT_PERCENT && entry.unit !== UNIT_UNSET;
+}
+
 function serializeSwiftUiNode(rec) {
   const kind = rec.type.startsWith('swiftui-') ? rec.type.slice(8) : rec.type;
   const props = serializeSwiftUiProps(rec.props);
   if (kind === 'bakeview') {
+    const contentChild = rec.children.length === 1 && rec.children[0].type !== '#text' ? rec.children[0] : null;
+    if (
+      isExplicitFixedDim(rec.styleMap?.get(STYLE_KEY.width)) ||
+      isExplicitFixedDim(contentChild?.styleMap?.get(STYLE_KEY.width))
+    ) {
+      props.hasExplicitWidth = true;
+    }
     return { id: rec.id, kind, props, text: '', children: [] };
   }
   let text = '';
@@ -505,7 +519,8 @@ export function flushDirtySwiftUis(bn, dirtySwiftUis) {
   if (dirtySwiftUis.size === 0) return;
   for (const suiRec of dirtySwiftUis) {
     if (!suiRec.handle || suiRec.destroyed) continue;
-    const json = JSON.stringify(serializeSwiftUiNode(suiRec));
+    const tree = serializeSwiftUiNode(suiRec);
+    const json = JSON.stringify(tree);
     if (json !== suiRec.lastSwiftUiPayload) {
       bn.customPayload(suiRec.handle, json);
       suiRec.lastSwiftUiPayload = json;

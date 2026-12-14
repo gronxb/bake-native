@@ -81,6 +81,7 @@ public final class BakeNativeRootView: UIView {
   private var linkingToken: UUID?
   private var measuredContentHeight: CGFloat = 0
   private var intrinsicCommitScheduled = false
+  private var isSettlingLayoutUpdates = false
 
   // What the last `loadBundle` asked for: a dev reload opens the new build the same way.
   private var bundleScreen: String?
@@ -344,8 +345,9 @@ public final class BakeNativeRootView: UIView {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
     var stats = bake_commit_stats()
     bake_doc_commit_current(doc, &stats)
-    metrics.lastLayoutMs = stats.layout_ms
-    metrics.lastHostCalls = stats.host_calls
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
   }
 
@@ -897,19 +899,25 @@ public final class BakeNativeRootView: UIView {
     host.onCommit = { [weak self] stats in
       guard let self else { return }
       self.screenStack?.detachPendingPage()
-      self.metrics.lastLayoutMs = stats.layout_ms
-      self.metrics.lastHostCalls = stats.host_calls
+      var total = stats
+      if let doc = self.doc {
+        let settled = self.settlePendingLayoutUpdates(doc: doc)
+        total.host_calls += settled.host_calls
+        total.layout_ms += settled.layout_ms
+      }
+      self.metrics.lastLayoutMs = total.layout_ms
+      self.metrics.lastHostCalls = total.host_calls
       if let doc = self.doc, !self.fitsContent {
         if bake_doc_has_modal(doc) == 0 {
           self.syncOpenSheet(doc: doc)
           if bake_doc_top_overlay_view(doc) == nil,
-             (stats.host_calls > 0 || stats.layout_ms > 0 || self.fixedOverlayContainer != nil)
+             (total.host_calls > 0 || total.layout_ms > 0 || self.fixedOverlayContainer != nil)
           {
             self.syncFixedScrimTopBand()
           }
         }
       }
-      if stats.host_calls > 0 || stats.layout_ms > 0 {
+      if total.host_calls > 0 || total.layout_ms > 0 {
         self.schedulePostCommitChromeSync()
         self.updateMotionLink()
       }
@@ -1078,6 +1086,23 @@ public final class BakeNativeRootView: UIView {
     updateMotionLink()
   }
 
+  @discardableResult
+  private func settlePendingLayoutUpdates(doc: OpaquePointer, maxPasses: Int = 3) -> bake_commit_stats {
+    var total = bake_commit_stats()
+    guard !isSettlingLayoutUpdates else { return total }
+    isSettlingLayoutUpdates = true
+    defer { isSettlingLayoutUpdates = false }
+    for _ in 0..<maxPasses {
+      guard host.flushPendingLayoutUpdates() else { break }
+      var pass = bake_commit_stats()
+      bake_doc_commit_current(doc, &pass)
+      total.nodes_visited += pass.nodes_visited
+      total.host_calls += pass.host_calls
+      total.layout_ms += pass.layout_ms
+    }
+    return total
+  }
+
   private func scheduleIntrinsicCommit() {
     guard !intrinsicCommitScheduled else { return }
     intrinsicCommitScheduled = true
@@ -1085,10 +1110,10 @@ public final class BakeNativeRootView: UIView {
       guard let self else { return }
       self.intrinsicCommitScheduled = false
       guard let doc = self.doc, self.viewportSize.width > 0, self.viewportSize.height > 0 else { return }
-      var stats = bake_commit_stats()
-      bake_doc_commit_current(doc, &stats)
-      self.metrics.lastLayoutMs = stats.layout_ms
-      self.metrics.lastHostCalls = stats.host_calls
+      let settled = self.settlePendingLayoutUpdates(doc: doc)
+      guard settled.host_calls > 0 || settled.layout_ms > 0 else { return }
+      self.metrics.lastLayoutMs = settled.layout_ms
+      self.metrics.lastHostCalls = settled.host_calls
       self.syncPostCommitChrome()
     }
   }
@@ -1374,10 +1399,11 @@ public final class BakeNativeRootView: UIView {
       let t0 = CFAbsoluteTimeGetCurrent()
       var stats = bake_commit_stats()
       bake_doc_commit(doc, Float(sz.width), Float(sz.height), &stats)
+      let settled = settlePendingLayoutUpdates(doc: doc)
       metrics.firstCommitMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000.0
       metrics.viewsBeforeHermes = host.viewsCreated
-      metrics.lastLayoutMs = stats.layout_ms
-      metrics.lastHostCalls = stats.host_calls
+      metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+      metrics.lastHostCalls = stats.host_calls + settled.host_calls
       syncPostCommitChrome()
       if holdHydration {
         pendingDeferredHermes = false
@@ -1820,6 +1846,7 @@ public final class BakeNativeRootView: UIView {
     if viewportSize.width > 0 && viewportSize.height > 0 {
       var stats = bake_commit_stats()
       bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
   }
@@ -1882,6 +1909,7 @@ public final class BakeNativeRootView: UIView {
     if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
       var stats = bake_commit_stats()
       bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
   }
@@ -1967,8 +1995,9 @@ public final class BakeNativeRootView: UIView {
     }
     var stats = bake_commit_stats()
     bake_doc_commit(doc, Float(nextViewport.width), Float(nextViewport.height), &stats)
-    metrics.lastLayoutMs = stats.layout_ms
-    metrics.lastHostCalls = stats.host_calls
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
     emitVisualViewportIfChanged()
     if sizeChanged {
@@ -2355,8 +2384,9 @@ public final class BakeNativeRootView: UIView {
       }
       var stats = bake_commit_stats()
       bake_doc_commit_current(doc, &stats)
-      metrics.lastLayoutMs = stats.layout_ms
-      metrics.lastHostCalls = stats.host_calls
+      let settled = settlePendingLayoutUpdates(doc: doc)
+      metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+      metrics.lastHostCalls = stats.host_calls + settled.host_calls
       if !fitsContent && bake_doc_has_modal(doc) == 0 {
         syncOpenSheet(doc: doc)
       }
@@ -2862,8 +2892,9 @@ public final class BakeNativeRootView: UIView {
     )
     var stats = bake_commit_stats()
     bake_doc_commit_current(doc, &stats)
-    metrics.lastLayoutMs = stats.layout_ms
-    metrics.lastHostCalls = stats.host_calls
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
     applyHoistedModalFrame()
   }
 
@@ -4168,8 +4199,9 @@ public final class BakeNativeRootView: UIView {
     guard let doc, viewportSize.width > 0, viewportSize.height > 0 else { return }
     var stats = bake_commit_stats()
     bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
-    metrics.lastLayoutMs = stats.layout_ms
-    metrics.lastHostCalls = stats.host_calls
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
   }
 

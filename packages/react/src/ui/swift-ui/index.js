@@ -85,6 +85,14 @@ export const Link = element('swiftui-link');
 export const Image = element('swiftui-image');
 export const ProgressView = element('swiftui-progressview');
 export const Menu = element('swiftui-menu');
+export const ContextMenuTrigger = element('swiftui-contextmenutrigger');
+export const ContextMenuItems = element('swiftui-contextmenuitems');
+export const ContextMenuPreview = element('swiftui-contextmenupreview');
+export const ContextMenu = Object.assign(element('swiftui-contextmenu'), {
+  Trigger: ContextMenuTrigger,
+  Items: ContextMenuItems,
+  Preview: ContextMenuPreview,
+});
 export const Form = element('swiftui-form');
 export const List = element('swiftui-list');
 export const Section = element('swiftui-section');

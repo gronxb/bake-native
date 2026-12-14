@@ -10,8 +10,11 @@ import SwiftUI
   package var send: @MainActor (_ id: Int, _ type: String, _ payload: [String: Any]) -> Void = { _, _, _ in }
   /// Values set by the user that JS has not echoed yet, by node id and prop.
   var pending: [Int: [String: SUIValue]] = [:]
-  /// The renderer's page content for `BakeView`s (nil where there is none, e.g. measuring).
+  /// The renderer's page content for `BakeView`s (nil where there is none).
   package weak var portals: SUIPortalProvider?
+  /// True during off-screen `SUIMeasure` passes so `SUIBakeView` queries sizes without stealing
+  /// live portal `UIView`s from the mounted `UIHostingController`.
+  package var isMeasuring: Bool = false
   /// Bumped per BakeView when its content size changes, so SwiftUI measures it again.
   @Published package var portalVersions: [Int: Int] = [:]
 
@@ -218,6 +221,10 @@ struct SUIElement: View {
       } label: {
         SUILabel(title: node.string("label") ?? "", systemImage: node.string("systemImage"))
       }
+    case .contextmenu:
+      SUIContextMenu(node: node, model: model)
+    case .contextmenutrigger, .contextmenuitems, .contextmenupreview:
+      EmptyView()  // collected by the enclosing ContextMenu
     case .form:
       Form { SUIListChildren(nodes: node.children, model: model) }
         .scrollDismissesKeyboard(.interactively)
@@ -235,7 +242,12 @@ struct SUIElement: View {
     case .toolbaritem:
       EmptyView()  // collected by the enclosing NavigationStack
     case .bakeview:
-      SUIBakeView(id: node.id, version: model.portalVersions[node.id] ?? 0, provider: model.portals)
+      SUIBakeView(
+        id: node.id,
+        version: model.portalVersions[node.id] ?? 0,
+        measuring: model.isMeasuring,
+        provider: model.portals
+      )
     case .bottomsheet:
       SUIBottomSheet(node: node, model: model)
     case .tabview:

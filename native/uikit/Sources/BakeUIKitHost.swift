@@ -97,6 +97,31 @@ final class BakeUIKitHost {
   private var moduleConstants: [String: [String: Any]] = [:]
   private var pendingSticky: [ObjectIdentifier: bake_sticky_constraint] = [:]
   private var viewToNode: [ObjectIdentifier: OpaquePointer] = [:]
+  private final class WeakViewBox {
+    weak var view: UIView?
+    init(_ view: UIView) { self.view = view }
+  }
+  private final class WeakSwiftUIHost {
+    weak var host: BakeSwiftUIHostView?
+    init(_ host: BakeSwiftUIHostView) { self.host = host }
+  }
+  private var portalHosts: [ObjectIdentifier: WeakSwiftUIHost] = [:]
+  private var portalMetaByView: [ObjectIdentifier: (hostId: Int, portalId: Int)] = [:]
+  private var swiftUiHostsById: [Int: WeakSwiftUIHost] = [:]
+  private var swiftUiHostIdByView: [ObjectIdentifier: Int] = [:]
+  private var pendingPortalsByHostId: [Int: [(id: Int, box: WeakViewBox)]] = [:]
+  private weak var portalRootView: UIView?
+  private var pendingIntrinsicSizes: [ObjectIdentifier: (box: WeakViewBox, size: CGSize)] = [:]
+  private var pendingPortalWidths: [ObjectIdentifier: (box: WeakViewBox, width: CGFloat)] = [:]
+  private static let widthStyleKey: UInt16? = {
+    let count = bake_style_key_count()
+    for k in 0..<count {
+      if let ptr = bake_style_key_name(k), String(cString: ptr) == "width" {
+        return k
+      }
+    }
+    return nil
+  }()
   // Retaining a binding across boot distinguishes a reused address from the original target.
   final class HandlerBinding {
     let node: OpaquePointer
@@ -198,7 +223,22 @@ final class BakeUIKitHost {
             host.handlerBindings.removeValue(forKey: removedNode)
           }
           (v as? BakeScrollView)?.nodePtr = nil
-          host.pendingSticky.removeValue(forKey: ObjectIdentifier(v))
+          let key = ObjectIdentifier(v)
+          host.pendingSticky.removeValue(forKey: key)
+          if let sui = host.portalHosts.removeValue(forKey: key)?.host {
+            sui.removePortalChild(v)
+          }
+          if let meta = host.portalMetaByView.removeValue(forKey: key) {
+            host.pendingPortalsByHostId[meta.hostId]?.removeAll { $0.box.view == nil || $0.box.view === v }
+          }
+          if let hostId = host.swiftUiHostIdByView.removeValue(forKey: key) {
+            if host.swiftUiHostsById[hostId]?.host === v {
+              host.swiftUiHostsById.removeValue(forKey: hostId)
+              host.pendingPortalsByHostId.removeValue(forKey: hostId)
+            }
+          }
+          host.pendingIntrinsicSizes.removeValue(forKey: key)
+          host.pendingPortalWidths.removeValue(forKey: key)
           if v is BakeTabBarView {
             host.tabBarViewCount = max(0, host.tabBarViewCount - 1)
           } else if v is BakeHeaderView {
@@ -233,12 +273,23 @@ final class BakeUIKitHost {
       }
     }
 
-    cb.set_frame = { _, viewPtr, x, y, w, h in
+    cb.set_frame = { ctx, viewPtr, x, y, w, h in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
+        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
         let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
         let rect = CGRect(x: CGFloat(x), y: CGFloat(y), width: max(0, CGFloat(w)), height: max(0, CGFloat(h)))
         v.bakeLayoutFrame = rect
+        if let sui = host?.portalHosts[ObjectIdentifier(v)]?.host {
+          let anchored = CGRect(origin: .zero, size: rect.size)
+          if let framed = v as? BakeFramedView {
+            framed.applyFrame(anchored)
+          } else {
+            bakeApplyFrame(v, anchored)
+          }
+          sui.portalViewDidLayout(v, size: rect.size)
+          return
+        }
         if v.bakeIsPinnedChrome {
           return
         }
@@ -257,6 +308,12 @@ final class BakeUIKitHost {
           framed.applyFrame(rect)
         } else {
           bakeApplyFrame(v, rect)
+        }
+        if let sui = v as? BakeSwiftUIHostView {
+          sui.didApplyLayoutFrame(rect)
+        }
+        if let superview = v.superview, let sui = host?.portalHosts[ObjectIdentifier(superview)]?.host {
+          sui.portalContentDidLayout(superview)
         }
         if let sv = v.superview as? BakeScrollView {
           sv.markContentSizeDirty()
@@ -353,15 +410,30 @@ final class BakeUIKitHost {
       }
     }
 
-    cb.set_custom_payload = { _, viewPtr, arg3, utf8, len in
+    cb.set_custom_payload = { ctx, viewPtr, arg3, utf8, len in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
+        let host = ctx.map { Unmanaged<BakeUIKitHost>.fromOpaque($0).takeUnretainedValue() }
         let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
         let s: String
         if let utf8, len > 0 {
           s = String(decoding: UnsafeRawBufferPointer(start: utf8, count: len), as: UTF8.self)
         } else {
           s = ""
+        }
+        if s == "bake-portal-root" {
+          v.isHidden = true
+          v.isUserInteractionEnabled = false
+          v.accessibilityElementsHidden = true
+          host?.portalRootView = v
+          return
+        }
+        if s.hasPrefix("bake-portal:") {
+          let parts = s.dropFirst("bake-portal:".count).split(separator: ":")
+          if parts.count == 2, let hostId = Int(parts[0]), let portalId = Int(parts[1]) {
+            host?.registerPortalView(v, hostId: hostId, portalId: portalId)
+            return
+          }
         }
         if let svg = v as? BakeSvgView {
           svg.applySvg(s, tintArgb: arg3)
@@ -1247,6 +1319,13 @@ final class BakeUIKitHost {
         guard let self, let sui else { return }
         self.reportIntrinsicSize(for: sui, width: w, height: h)
       }
+      sui.onPortalWidthRequest = { [weak self] portalView, width in
+        self?.requestPortalWidth(for: portalView, width: width)
+      }
+      sui.onHostIdRegistered = { [weak self, weak sui] hostId in
+        guard let self, let sui else { return }
+        self.registerSwiftUIHost(sui, id: hostId)
+      }
       return sui
     }
     if customTypeId == BAKE_CUSTOM_TYPE_CANVAS {
@@ -1355,12 +1434,73 @@ final class BakeUIKitHost {
   }
 
   private func reportIntrinsicSize(for view: UIView, width: CGFloat, height: CGFloat) {
-    guard width > 0, height > 0 else { return }
-    DispatchQueue.main.async { [weak self, weak view] in
-      guard let self, let view, let node = self.findNode(for: view) else { return }
-      bake_node_set_intrinsic_size(node, Float(width), Float(height))
-      self.onRequestCommit?()
+    guard width.isFinite, height.isFinite, width > 0, height > 0 else { return }
+    pendingIntrinsicSizes[ObjectIdentifier(view)] = (WeakViewBox(view), CGSize(width: width, height: height))
+    onRequestCommit?()
+  }
+
+  private func requestPortalWidth(for view: UIView, width: CGFloat) {
+    guard width.isFinite, width > 0, width < 10_000, Self.widthStyleKey != nil else { return }
+    pendingPortalWidths[ObjectIdentifier(view)] = (WeakViewBox(view), width)
+    onRequestCommit?()
+  }
+
+  private func registerSwiftUIHost(_ sui: BakeSwiftUIHostView, id hostId: Int) {
+    let key = ObjectIdentifier(sui)
+    if let oldId = swiftUiHostIdByView[key], oldId != hostId, swiftUiHostsById[oldId]?.host === sui {
+      swiftUiHostsById.removeValue(forKey: oldId)
     }
+    swiftUiHostIdByView[key] = hostId
+    swiftUiHostsById[hostId] = WeakSwiftUIHost(sui)
+    if let pending = pendingPortalsByHostId.removeValue(forKey: hostId) {
+      for entry in pending {
+        guard let view = entry.box.view else { continue }
+        portalHosts[ObjectIdentifier(view)] = WeakSwiftUIHost(sui)
+        sui.insertPortalChild(view, portalId: entry.id)
+      }
+    }
+  }
+
+  private func registerPortalView(_ view: UIView, hostId: Int, portalId: Int) {
+    if view.superview != nil && !(view.superview is SUIPortalSlotView) {
+      view.removeFromSuperview()
+    }
+    let key = ObjectIdentifier(view)
+    portalMetaByView[key] = (hostId, portalId)
+    if let sui = swiftUiHostsById[hostId]?.host {
+      portalHosts[key] = WeakSwiftUIHost(sui)
+      sui.insertPortalChild(view, portalId: portalId)
+    } else {
+      var list = pendingPortalsByHostId[hostId] ?? []
+      list.removeAll { $0.box.view == nil || $0.box.view === view }
+      list.append((portalId, WeakViewBox(view)))
+      pendingPortalsByHostId[hostId] = list
+    }
+  }
+
+  /// Applies queued intrinsic-size and portal-width updates onto their Rust nodes.
+  /// Called synchronously after `bake_doc_commit` returns (outside Rust's mutable borrow) so
+  /// SwiftUI hosts and `<BakeView>` portals settle on frame 1 without an async layout jump.
+  func flushPendingLayoutUpdates() -> Bool {
+    guard !pendingIntrinsicSizes.isEmpty || !pendingPortalWidths.isEmpty else { return false }
+    let intrinsics = pendingIntrinsicSizes
+    let widths = pendingPortalWidths
+    pendingIntrinsicSizes.removeAll()
+    pendingPortalWidths.removeAll()
+    var applied = false
+    for (_, entry) in intrinsics {
+      guard let view = entry.box.view, let node = findNode(for: view) else { continue }
+      bake_node_set_intrinsic_size(node, Float(entry.size.width), Float(entry.size.height))
+      applied = true
+    }
+    if let key = Self.widthStyleKey {
+      for (_, entry) in widths {
+        guard let view = entry.box.view, let node = findNode(for: view) else { continue }
+        bake_node_set_style(node, key, Double(entry.width), UInt8(BAKE_UNIT_POINT))
+        applied = true
+      }
+    }
+    return applied
   }
 
   func applyA11y(view: UIView, props: bake_a11y_props) {
@@ -1503,6 +1643,13 @@ final class BakeUIKitHost {
   }
 
   func insertChild(parent: UIView, child: UIView, index: Int) {
+    if let root = portalRootView, parent === root {
+      let key = ObjectIdentifier(child)
+      if let meta = portalMetaByView[key] {
+        registerPortalView(child, hostId: meta.hostId, portalId: meta.portalId)
+      }
+      return
+    }
     if let container = parent as? BakeNativeChildContainer {
       let slot = container.contentView(forChildAt: index)
       if slot !== parent {
@@ -1546,9 +1693,23 @@ final class BakeUIKitHost {
         sv.applyStickyOffsets()
       }
     }
+    if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
+      sui.portalContentDidLayout(parent)
+    }
   }
 
   func removeChild(parent: UIView, child: UIView) {
+    let key = ObjectIdentifier(child)
+    if let sui = portalHosts.removeValue(forKey: key)?.host {
+      sui.removePortalChild(child)
+      return
+    }
+    if let root = portalRootView, parent === root {
+      if let meta = portalMetaByView[key] {
+        pendingPortalsByHostId[meta.hostId]?.removeAll { $0.box.view == nil || $0.box.view === child }
+      }
+      return
+    }
     if let list = parent as? BakeCollectionList {
       list.unregisterSlot(child)
       return
@@ -1569,6 +1730,9 @@ final class BakeUIKitHost {
     child.bakeStickyOffset = .zero
     pendingSticky.removeValue(forKey: ObjectIdentifier(child))
     child.removeFromSuperview()
+    if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
+      sui.portalContentDidLayout(parent)
+    }
   }
 
   private func findScrollView(for view: UIView, isFixed: Bool) -> BakeScrollView? {

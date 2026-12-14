@@ -318,8 +318,20 @@ function reference(node, scope, seen = new Set()) {
       return { module: owner.module, name: `${owner.name}.${key}` };
     }
     if (owner?.name === '*') return { module: owner.module, name: key === 'default' ? '*' : key };
-    if (owner?.module === '@bake-native/react/ui' && owner.name === 'Picker' && key === 'Item')
+    if (
+      owner?.module === '@bake-native/react/ui' &&
+      owner.name === 'Picker' &&
+      (!node.computed || node.property.type === 'Literal') &&
+      key === 'Item'
+    )
       return { module: owner.module, name: 'Picker.Item' };
+    if (
+      owner?.module === '@bake-native/react/ui/swift-ui' &&
+      owner.name === 'ContextMenu' &&
+      (!node.computed || node.property.type === 'Literal') &&
+      (key === 'Trigger' || key === 'Items' || key === 'Preview')
+    )
+      return { module: owner.module, name: `ContextMenu${key}` };
     if (isReactModule(owner?.module) && owner.name === 'StyleSheet')
       return { module: owner.module, name: `StyleSheet.${key}` };
   }

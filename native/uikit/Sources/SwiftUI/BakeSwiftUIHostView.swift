@@ -5,16 +5,30 @@ import UIKit
 /// Hosts a `@bake-native/react/ui/swift-ui` `<Host>` subtree inside a `UIHostingController`,
 /// parented to the nearest content `UIViewController` so sheets, menus, navigation stacks, and
 /// tab bars present and behave identically to a native SwiftUI app.
+///
+/// Conforms to `SUIPortalProvider` so `<BakeView>` nodes inside the SwiftUI tree (including inside
+/// `ContextMenu.Trigger`, `ContextMenu.Preview`, `BottomSheet`, and `ScrollView`) display live
+/// HTML/CSS/Tailwind UIKit subtrees laid out by Rust Taffy.
 @MainActor
-final class BakeSwiftUIHostView: UIView {
+final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
   let model = SUIModel(root: SUINode(id: 0, kind: "host"))
   var onSwiftUIEvent: (@MainActor (_ targetId: Int, _ event: String, _ envelope: [String: Any]) -> Void)?
   var onIntrinsicSize: (@MainActor (_ width: CGFloat, _ height: CGFloat) -> Void)?
+  var onPortalWidthRequest: (@MainActor (_ portalView: UIView, _ width: CGFloat) -> Void)?
+  var onHostIdRegistered: (@MainActor (_ hostId: Int) -> Void)?
 
   private var lastPayload: String?
   private var lastIntrinsicSize: CGSize = .zero
   private var lastMeasuredWidth: CGFloat?
   private var matchContentsHorizontal: Bool = false
+
+  private var explicitWidthPortalIds: Set<Int> = []
+  private var shrinkWrappedPortalIds: Set<Int> = []
+  private var portalViews: [UIView] = []
+  private var portalById: [Int: UIView] = [:]
+  private var portalIdByView: [ObjectIdentifier: Int] = [:]
+  private var portalSizes: [ObjectIdentifier: CGSize] = [:]
+  private var lastProposedWidths: [Int: CGFloat] = [:]
 
   private lazy var hosting: UIHostingController<SUIHostContent> = {
     let h = UIHostingController(rootView: SUIHostContent(model: model))
@@ -28,6 +42,7 @@ final class BakeSwiftUIHostView: UIView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     backgroundColor = .clear
+    model.portals = self
     model.send = { [weak self] id, type, payload in
       guard let self else { return }
       let envelope: [String: Any] = [
@@ -47,6 +62,7 @@ final class BakeSwiftUIHostView: UIView {
     lastPayload = json
     guard let root = SUINode.from(json: json) else { return }
 
+    let prevExplicitPortals = explicitWidthPortalIds
     let (mcActive, mcHoriz, _) = Self.parseMatchContents(root)
     matchContentsHorizontal = mcHoriz
 
@@ -57,10 +73,236 @@ final class BakeSwiftUIHostView: UIView {
       }
     }
 
+    onHostIdRegistered?(root.id)
+
+    explicitWidthPortalIds = Self.collectExplicitWidthPortals(in: root)
+    if explicitWidthPortalIds != prevExplicitPortals {
+      for (key, id) in portalIdByView {
+        guard let view = portalById[id] else { continue }
+        let (next, shrinkWrapped) = Self.contentSize(
+          of: view,
+          fallback: view.bakeLayoutFrame.size,
+          hasExplicitWidth: explicitWidthPortalIds.contains(id)
+        )
+        if shrinkWrapped { shrinkWrappedPortalIds.insert(id) } else { shrinkWrappedPortalIds.remove(id) }
+        if next.width > 0 && next.height > 0 {
+          portalSizes[key] = next
+          model.portalChanged(id)
+        }
+      }
+    }
+
     model.update(root)
     // A Host with no CSS height is as tall as its content, as the web's Host div is
     // (packages/octane/src/ui/swift-host.tsrx); a CSS height overrides the size reported here.
     measureAndReportIntrinsicSize(for: root)
+  }
+
+  func insertPortalChild(_ view: UIView, portalId: Int?) {
+    if !portalViews.contains(where: { $0 === view }) {
+      portalViews.append(view)
+    }
+    if let portalId {
+      bindPortal(id: portalId, view: view, remeasure: true)
+      return
+    }
+    let key = ObjectIdentifier(view)
+    let id = portalIdByView[key]
+    let hasExplicitW = id.map { explicitWidthPortalIds.contains($0) } ?? false
+    let (measured, shrinkWrapped) = Self.contentSize(
+      of: view,
+      fallback: view.bakeLayoutFrame.size,
+      hasExplicitWidth: hasExplicitW
+    )
+    if let id {
+      if shrinkWrapped { shrinkWrappedPortalIds.insert(id) } else { shrinkWrappedPortalIds.remove(id) }
+    }
+    if measured.width > 0 && measured.height > 0 {
+      let prev = portalSizes[key] ?? .zero
+      let sizeChanged = abs(prev.width - measured.width) > 0.5 || abs(prev.height - measured.height) > 0.5
+      portalSizes[key] = measured
+      if sizeChanged, let id {
+        model.portalChanged(id)
+      }
+    }
+    measureAndReportIntrinsicSize(for: model.root)
+  }
+
+  func registerPortalId(_ id: Int, for view: UIView) {
+    bindPortal(id: id, view: view, remeasure: true)
+  }
+
+  private func bindPortal(id: Int, view: UIView, remeasure: Bool) {
+    let key = ObjectIdentifier(view)
+    if let oldId = portalIdByView[key], oldId != id {
+      if portalById[oldId] === view {
+        portalById.removeValue(forKey: oldId)
+        lastProposedWidths.removeValue(forKey: oldId)
+        shrinkWrappedPortalIds.remove(oldId)
+        model.portalChanged(oldId)
+      }
+    }
+    let bindingChanged = portalById[id] !== view || portalIdByView[key] != id
+    portalById[id] = view
+    portalIdByView[key] = id
+    let (measured, shrinkWrapped) = Self.contentSize(
+      of: view,
+      fallback: view.bakeLayoutFrame.size,
+      hasExplicitWidth: explicitWidthPortalIds.contains(id)
+    )
+    if shrinkWrapped { shrinkWrappedPortalIds.insert(id) } else { shrinkWrappedPortalIds.remove(id) }
+    var sizeChanged = false
+    if measured.width > 0 && measured.height > 0 {
+      let prev = portalSizes[key] ?? .zero
+      sizeChanged = abs(prev.width - measured.width) > 0.5 || abs(prev.height - measured.height) > 0.5
+      portalSizes[key] = measured
+    }
+    if bindingChanged || sizeChanged {
+      model.portalChanged(id)
+      if remeasure {
+        measureAndReportIntrinsicSize(for: model.root)
+      }
+    }
+  }
+
+  func removePortalChild(_ view: UIView) {
+    let key = ObjectIdentifier(view)
+    portalViews.removeAll { $0 === view }
+    portalSizes.removeValue(forKey: key)
+    if let id = portalIdByView.removeValue(forKey: key) {
+      if portalById[id] === view {
+        portalById.removeValue(forKey: id)
+        lastProposedWidths.removeValue(forKey: id)
+        shrinkWrappedPortalIds.remove(id)
+        model.portalChanged(id)
+      }
+    }
+    if view.superview is SUIPortalSlotView {
+      view.removeFromSuperview()
+    }
+    // Skip redundant off-screen SwiftUI measurement while the host itself is tearing down.
+    if window != nil || superview != nil {
+      measureAndReportIntrinsicSize(for: model.root)
+    }
+  }
+
+  func portalViewDidLayout(_ view: UIView, size: CGSize) {
+    updatePortalSize(for: view, fallback: size)
+  }
+
+  func portalContentDidLayout(_ portalView: UIView) {
+    updatePortalSize(for: portalView, fallback: portalView.bakeLayoutFrame.size)
+  }
+
+  var fallbackPortalWidth: CGFloat {
+    if bounds.width >= 1 { return bounds.width }
+    if let winW = window?.bounds.width, winW >= 1 { return winW }
+    return 390
+  }
+
+  func portalView(_ id: Int) -> UIView? {
+    portalById[id]
+  }
+
+  func hasExplicitPortalWidth(_ id: Int) -> Bool {
+    explicitWidthPortalIds.contains(id) || shrinkWrappedPortalIds.contains(id)
+  }
+
+  func portalSize(_ id: Int, width: CGFloat) -> CGSize? {
+    guard let view = portalById[id] else { return nil }
+    let isConcrete = width > 0
+    let targetW = abs(width)
+    if !hasExplicitPortalWidth(id), targetW.isFinite, targetW > 0, targetW < 10_000 {
+      let prev = lastProposedWidths[id]
+      if isConcrete || prev == nil {
+        if prev == nil || abs(targetW - (prev ?? -1)) > 0.5 {
+          lastProposedWidths[id] = targetW
+          onPortalWidthRequest?(view, targetW)
+        }
+      }
+    }
+    let hasExplicitW = explicitWidthPortalIds.contains(id)
+    let cached = portalSizes[ObjectIdentifier(view)]
+      ?? Self.contentSize(of: view, fallback: view.bakeLayoutFrame.size, hasExplicitWidth: hasExplicitW).size
+    guard cached.width > 0, cached.height > 0 else { return nil }
+    return cached
+  }
+
+  private func updatePortalSize(for portalView: UIView, fallback: CGSize) {
+    let key = ObjectIdentifier(portalView)
+    let id = portalIdByView[key]
+    let hasExplicitW = id.map { explicitWidthPortalIds.contains($0) } ?? false
+    let (next, shrinkWrapped) = Self.contentSize(of: portalView, fallback: fallback, hasExplicitWidth: hasExplicitW)
+    if let id {
+      if shrinkWrapped { shrinkWrappedPortalIds.insert(id) } else { shrinkWrappedPortalIds.remove(id) }
+    }
+    guard next.width > 0, next.height > 0 else { return }
+    let prev = portalSizes[key] ?? .zero
+    guard abs(prev.width - next.width) > 0.5 || abs(prev.height - next.height) > 0.5 else { return }
+    portalSizes[key] = next
+    if let id {
+      model.portalChanged(id)
+    }
+    measureAndReportIntrinsicSize(for: model.root)
+  }
+
+  private static func collectExplicitWidthPortals(in node: SUINode) -> Set<Int> {
+    var ids: Set<Int> = []
+    func walk(_ n: SUINode) {
+      if n.kind == SUIKind.bakeview.rawValue, n["hasExplicitWidth"]?.bool == true {
+        ids.insert(n.id)
+      }
+      for child in n.children { walk(child) }
+    }
+    walk(node)
+    return ids
+  }
+
+  private static func contentSize(
+    of portalView: UIView,
+    fallback: CGSize,
+    hasExplicitWidth: Bool
+  ) -> (size: CGSize, shrinkWrapped: Bool) {
+    var maxX: CGFloat = 0
+    var maxY: CGFloat = 0
+    var subCount = 0
+    for sub in portalView.subviews where !(sub is BakeDecorationView) {
+      let r = sub.bakeLayoutFrame
+      if r.width > 0 || r.height > 0 {
+        subCount += 1
+        maxX = max(maxX, r.maxX)
+        maxY = max(maxY, r.maxY)
+      }
+    }
+    if subCount > 0 {
+      // React/Octane `<BakeView>` renders `<swiftui-bakeview><div className={...} style={...}>`.
+      // Because `<swiftui-bakeview>` uses `align-items: stretch`, a single wrapper `<div>` is
+      // strictly narrower than `fallback.width` whenever it carries an authored fixed width (via
+      // either inline `style.width` or a Tailwind class like `w-80` / `w-[320px]`). Shrink-wrap to
+      // `maxX` in that case while keeping `max(maxY, fallback.height)` so outer padding is preserved.
+      let shrinkWrapped = maxX > 0 && (hasExplicitWidth || (subCount == 1 && fallback.width > 0 && maxX < fallback.width - 0.5))
+      let w = shrinkWrapped ? maxX : max(maxX, fallback.width)
+      let h = max(maxY, fallback.height)
+      if w > 0 && h > 0 {
+        return (CGSize(width: ceil(w), height: ceil(h)), shrinkWrapped)
+      }
+    }
+    if fallback.width > 0 && fallback.height > 0 {
+      return (CGSize(width: ceil(fallback.width), height: ceil(fallback.height)), false)
+    }
+    return (.zero, false)
+  }
+
+  func didApplyLayoutFrame(_ rect: CGRect) {
+    if hosting.view.frame != bounds {
+      hosting.view.frame = bounds
+    }
+    if !matchContentsHorizontal && rect.width >= 1 {
+      let prevW = lastMeasuredWidth ?? 0
+      if abs(rect.width - prevW) > 0.5 {
+        measureAndReportIntrinsicSize(for: model.root)
+      }
+    }
   }
 
   override func layoutSubviews() {
@@ -102,11 +344,14 @@ final class BakeSwiftUIHostView: UIView {
     } else {
       nil
     }
-    let measured = SUIMeasure.size(of: root, width: constrainedWidth)
+    let measured = SUIMeasure.size(of: root, width: constrainedWidth, portals: self)
     let reportedWidth = constrainedWidth.map { CGFloat($0) } ?? measured.width
     let size = CGSize(width: reportedWidth, height: measured.height)
     lastMeasuredWidth = constrainedWidth.map { CGFloat($0) }
-    guard size.width > 0, size.height > 0, size != lastIntrinsicSize else { return }
+    guard size.width > 0, size.height > 0 else { return }
+    guard abs(size.width - lastIntrinsicSize.width) > 0.5 || abs(size.height - lastIntrinsicSize.height) > 0.5 else {
+      return
+    }
     lastIntrinsicSize = size
     onIntrinsicSize?(size.width, size.height)
   }

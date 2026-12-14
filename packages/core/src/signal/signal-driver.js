@@ -13,12 +13,19 @@ import {
   HANDLER_POINTER,
   STYLE_KEY,
   TAG_ID,
+  UNIT_PERCENT,
   UNIT_POINT,
   UNIT_UNSET,
   parseColor,
   parseDim,
 } from './style-keys.js';
-import { createPropertyWriter, collectText, resolveImageUrl, SIMPLE_STYLE_TAGS } from './properties.js';
+import {
+  createPropertyWriter,
+  collectText,
+  resetHandleProps,
+  resolveImageUrl,
+  SIMPLE_STYLE_TAGS,
+} from './properties.js';
 import { createNodeStore } from './node-store.js';
 import { createAdoptionSession } from './adoption.js';
 import { createCommitScheduler } from './commit-scheduler.js';
@@ -96,7 +103,102 @@ export function createSignalSession(bn, opts = {}) {
   const rootHandle = bn.root();
   const store = createNodeStore(bn, rootHandle, updateHandlerMask);
   const { nodes, byKey, rootRec, failClosed } = store;
-  const subtrees = createSubtrees(bn, store.clearHandle);
+  const subtrees = createSubtrees(bn, store.clearHandle, handlePortalAttach, handlePortalDetach);
+
+  function applyPortalContainerStyles(rec) {
+    const handle = rec.handle;
+    if (!handle) return;
+    const sm = rec.styleMap;
+    bn.style(handle, STYLE_KEY.position, 1, UNIT_POINT); // absolute: isolated from host box flow
+    bn.style(handle, STYLE_KEY.top, 0, UNIT_POINT);
+    bn.style(handle, STYLE_KEY.left, 0, UNIT_POINT);
+    if (!sm?.has(STYLE_KEY.width)) bn.style(handle, STYLE_KEY.width, 100, UNIT_PERCENT);
+    if (!sm?.has(STYLE_KEY.display)) bn.style(handle, STYLE_KEY.display, 0, UNIT_POINT); // flex
+    if (!sm?.has(STYLE_KEY.flexDirection)) bn.style(handle, STYLE_KEY.flexDirection, 1, UNIT_POINT); // column
+    if (!sm?.has(STYLE_KEY.alignItems)) bn.style(handle, STYLE_KEY.alignItems, 0, UNIT_POINT); // stretch
+  }
+
+  // Off-flow 0x0 hidden portal container on rootRec so `<BakeView>` portals never become Taffy
+  // children of `<Host>` (keeping every `<Host>` a pure leaf node so Taffy applies intrinsic_size
+  // natively alongside any CSS padding, border, min-height, height, width, or flex rules) and
+  // `overflow: hidden` guarantees tall portals never inflate the page's scroll height.
+  let portalRootRec = null;
+
+  function ensurePortalRoot() {
+    if (portalRootRec) return portalRootRec;
+    const h = bn.create(TAG_ID.View);
+    bn.style(h, STYLE_KEY.position, 1, UNIT_POINT); // absolute
+    bn.style(h, STYLE_KEY.top, 0, UNIT_POINT);
+    bn.style(h, STYLE_KEY.left, 0, UNIT_POINT);
+    bn.style(h, STYLE_KEY.width, 100, UNIT_PERCENT);
+    bn.style(h, STYLE_KEY.height, 0, UNIT_POINT);
+    bn.style(h, STYLE_KEY.overflow, 1, UNIT_POINT); // hidden
+    if (typeof bn.customPayload === 'function') bn.customPayload(h, 'bake-portal-root');
+    bn.insert(rootRec.handle, h, null);
+    portalRootRec = { handle: h, children: [] };
+    return portalRootRec;
+  }
+
+  function clearSubtreeHandles(rec) {
+    if (rec.handle) {
+      store.clearHandle(rec);
+      resetHandleProps(rec);
+    }
+    rec.portalMounted = false;
+    rec.renderedText = undefined;
+    rec.wasCollapsedText = false;
+    for (let i = 0; i < rec.children.length; i++) {
+      clearSubtreeHandles(rec.children[i]);
+    }
+  }
+
+  function materializePortal(hostRec, portalRec) {
+    if (!hostRec.handle || portalRec.destroyed || portalRec.portalMounted) return;
+    portalRec.portalMounted = true;
+    materializeSubtree(portalRec, ensurePortalRoot(), null);
+    if (portalRec.handle) {
+      applyPortalContainerStyles(portalRec);
+      if (typeof bn.customPayload === 'function') {
+        bn.customPayload(portalRec.handle, `bake-portal:${hostRec.id}:${portalRec.id}`);
+      }
+    }
+  }
+
+  function handlePortalAttach(hostRec, portalRec) {
+    materializePortal(hostRec, portalRec);
+  }
+
+  function handlePortalDetach(hostRec, portalRec) {
+    unmountPortalsInSubtree(portalRec);
+    if (portalRec.portalMounted && portalRootRec?.handle && portalRec.handle) {
+      bn.remove(portalRootRec.handle, portalRec.handle);
+    }
+    portalRec.portalMounted = false;
+    // Rust `remove_node` permanently marks detached subtrees `removed = true`; clear handles so a
+    // subsequent re-attach or move to another host materializes fresh native views cleanly.
+    if (!portalRec.destroyed) {
+      clearSubtreeHandles(portalRec);
+    }
+  }
+
+  function unmountPortalsInSubtree(rec) {
+    if (!portalRootRec || !rec) return;
+    // Walk bottom-up so nested `<Host>` portals inside an outer `<BakeView>` are removed from
+    // `portalRootRec` before the outer portal's `clearSubtreeHandles` clears their handles.
+    for (let i = 0; i < rec.children.length; i++) {
+      unmountPortalsInSubtree(rec.children[i]);
+    }
+    if (rec.portals?.length) {
+      for (let i = 0; i < rec.portals.length; i++) {
+        const p = rec.portals[i];
+        if (p.portalMounted && p.handle) {
+          bn.remove(portalRootRec.handle, p.handle);
+        }
+        p.portalMounted = false;
+        if (!p.destroyed) clearSubtreeHandles(p);
+      }
+    }
+  }
   const translations = new WeakMap(); // accepted update props -> previously committed props
   const {
     dirtySelects,
@@ -310,7 +412,14 @@ export function createSignalSession(bn, opts = {}) {
       bn.insert(parentRec.handle, rec.handle, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
     }
 
-    if (subtrees.isRoot(rec)) return;
+    if (subtrees.isRoot(rec)) {
+      if (rec.portals?.length) {
+        for (let i = 0; i < rec.portals.length; i++) {
+          materializePortal(rec, rec.portals[i]);
+        }
+      }
+      return;
+    }
     if (rec.type === 'select' || rec.type === 'swiftui-picker') {
       dirtySelects.add(rec);
       return;
@@ -372,7 +481,7 @@ export function createSignalSession(bn, opts = {}) {
     if (oldParent) {
       const oldIdx = oldParent.children.indexOf(childRec);
       if (oldIdx >= 0) oldParent.children.splice(oldIdx, 1);
-      if (childRec.handle && oldParent.handle) {
+      if (childRec.handle && oldParent.handle && !childRec.portalHost) {
         bn.remove(oldParent.handle, childRec.handle);
       }
       if (oldParent !== parentRec) {
@@ -398,7 +507,12 @@ export function createSignalSession(bn, opts = {}) {
 
     // Defer native handle creation/adoption until parent is connected to the live root!
     // This guarantees top-down pre-order adoption with viewsCreatedOnAdopt === 0.
-    if (!parentRec.handle) return;
+    if (!parentRec.handle) {
+      if (oldParent?.handle && childRec.handle && !childRec.portalHost) {
+        unmountPortalsInSubtree(childRec);
+      }
+      return;
+    }
 
     materializeSubtree(childRec, parentRec, beforeRec);
     // Only a live insertion can split existing runs. During the initial tree walk,
@@ -460,8 +574,8 @@ export function createSignalSession(bn, opts = {}) {
   }
 
   function retireNode(rec) {
-    store.destroy(rec);
     subtrees.forget(rec);
+    store.destroy(rec);
     layoutListeners.delete(rec);
     ariaModalNodes.delete(rec);
     removeCloseForNode(rec.id);
@@ -475,13 +589,17 @@ export function createSignalSession(bn, opts = {}) {
         const parent = prev?.parent;
         let nextSibling = null;
         if (prev) {
+          const prevWasPortal = Boolean(prev.portalHost);
           if (parent) {
             const idx = parent.children.indexOf(prev);
             if (idx >= 0) {
               nextSibling = parent.children[idx + 1] || null;
               parent.children.splice(idx, 1);
             }
-            if (prev.handle && parent.handle) bn.remove(parent.handle, prev.handle);
+            if (!prevWasPortal && prev.handle && parent.handle) {
+              bn.remove(parent.handle, prev.handle);
+              unmountPortalsInSubtree(prev);
+            }
           }
           retireNode(prev);
         }
@@ -517,8 +635,9 @@ export function createSignalSession(bn, opts = {}) {
           if (idx >= 0) siblings.splice(idx, 1);
         }
         child.parent = null;
-        if (child.handle && parent.handle) {
+        if (child.handle && parent.handle && !child.portalHost) {
           bn.remove(parent.handle, child.handle);
+          unmountPortalsInSubtree(child);
         }
         if (subtrees.detach(parent, child)) break;
         if (parent.type === 'select' || parent.type === 'swiftui-picker') {
@@ -531,12 +650,16 @@ export function createSignalSession(bn, opts = {}) {
       case 'destroy': {
         const rec = nodes.get(c.id);
         if (!rec) break;
+        const wasPortal = Boolean(rec.portalHost);
         retireNode(rec);
         if (events.activeElementId === c.id) events.activeElementId = null;
         if (rec.parent) {
           const idx = rec.parent.children.indexOf(rec);
           if (idx >= 0) rec.parent.children.splice(idx, 1);
-          if (rec.handle && rec.parent.handle) bn.remove(rec.parent.handle, rec.handle);
+          if (!wasPortal && rec.handle && rec.parent.handle) {
+            bn.remove(rec.parent.handle, rec.handle);
+            unmountPortalsInSubtree(rec);
+          }
           syncParentLeafText(rec.parent);
           rec.parent = null;
         }
@@ -565,6 +688,12 @@ export function createSignalSession(bn, opts = {}) {
           if (nextProps['aria-modal'] === 'true' || nextProps['aria-modal'] === true) ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
+          if (rec.portalHost) {
+            applyPortalContainerStyles(rec);
+            subtrees.invalidate(rec.portalHost);
+          } else if (rec.parent?.portalHost) {
+            subtrees.invalidate(rec.parent.portalHost);
+          }
         }
         break;
       }
@@ -574,6 +703,7 @@ export function createSignalSession(bn, opts = {}) {
         const hidden = c.state === 'hidden';
         rec.hiddenState = hidden;
         if (rec.subtreeRoot) subtrees.invalidate(rec);
+        else if (rec.portalHost) subtrees.invalidate(rec.portalHost);
         if (rec.handle) {
           if (hidden) {
             bn.style(rec.handle, STYLE_KEY.display, 3, UNIT_POINT); // Display::None
@@ -581,6 +711,7 @@ export function createSignalSession(bn, opts = {}) {
             const orig = rec.styleMap?.get(STYLE_KEY.display);
             if (orig) bn.style(rec.handle, STYLE_KEY.display, orig.value, orig.unit);
             else bn.style(rec.handle, STYLE_KEY.display, 0, UNIT_UNSET);
+            if (rec.portalHost) applyPortalContainerStyles(rec);
           }
         }
         break;
@@ -729,6 +860,7 @@ export function createSignalSession(bn, opts = {}) {
         if (!rec || rec.destroyed || rec.id !== id) rec = record.hostState = nodes.get(id) ?? null;
         const h = rec?.handle;
         if (!h || rec.destroyed) return 0;
+        if (rec.portalHost || rec.parent?.portalHost) return 0;
         if (name === 'style') {
           const status = applySimpleStyleDirect(rec, type, value);
           if (status !== 0) rec.props = nextProps;
@@ -899,6 +1031,7 @@ export function createSignalSession(bn, opts = {}) {
     tryUpdateDirect(rec, type, previous, next, onlyStyle, attrs) {
       const h = rec?.handle;
       if (!h || rec.destroyed) return false;
+      if (rec.portalHost || rec.parent?.portalHost) return false;
       if (onlyStyle && SIMPLE_STYLE_TAGS.has(type)) {
         const rawStyle = next.style;
         if (attrs.style === rawStyle) return true;

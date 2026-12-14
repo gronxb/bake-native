@@ -1,6 +1,6 @@
 ---
 title: SwiftUI sheets and controls
-description: Present a sheet on iOS, customize its size and keep other platforms working.
+description: Present native sheets, long-press context menus with previews, and controls on iOS while keeping other platforms working.
 ---
 
 <Availability scope="renderer" targets="ios" />
@@ -16,7 +16,12 @@ Wrap the controls in a SwiftUI `Host`. Keep `BottomSheet` mounted and change `is
 ```tsx title="src/App.tsx"
 import { useState } from 'react';
 import {
-  Host, Button, BottomSheet, Group, Text, presentationDetents,
+  Host,
+  Button,
+  BottomSheet,
+  Group,
+  Text,
+  presentationDetents,
 } from '@bake-native/react/ui/swift-ui';
 
 export default function App() {
@@ -40,8 +45,16 @@ export default function App() {
 ```tsx title="src/App.tsrx"
 import { useState } from 'octane';
 import {
-  Host, VStack, Text, Button, BottomSheet, Group,
-  buttonStyle, font, padding, presentationDetents,
+  Host,
+  VStack,
+  Text,
+  Button,
+  BottomSheet,
+  Group,
+  buttonStyle,
+  font,
+  padding,
+  presentationDetents,
 } from '@bake-native/octane/ui/swift-ui';
 
 export function App() @{
@@ -49,10 +62,17 @@ export function App() @{
   <Host matchContents>
     <VStack spacing={12} modifiers={[padding({ all: 16 })]}>
       <Text modifiers={[font({ textStyle: 'headline' })]}>Hello</Text>
-      <Button label="Open" systemImage="sparkles" onPress={() => setOpen(true)} modifiers={[buttonStyle('glassProminent')]} />
+      <Button
+        label="Open"
+        systemImage="sparkles"
+        onPress={() => setOpen(true)}
+        modifiers={[buttonStyle('glassProminent')]}
+      />
     </VStack>
     <BottomSheet isPresented={open} onIsPresentedChange={setOpen}>
-      <Group modifiers={[presentationDetents(['medium', 'large'])]}><Text>A native sheet</Text></Group>
+      <Group modifiers={[presentationDetents(['medium', 'large'])]}>
+        <Text>A native sheet</Text>
+      </Group>
     </BottomSheet>
   </Host>
 }
@@ -72,6 +92,34 @@ Additional examples from an Octane app on iOS follow.
 </FrameworkTabs>
 
 Tap **Open**, drag the sheet between medium and large, then swipe down to dismiss it. Use `onDismiss` to open another sheet after dismissal.
+
+## Add a context menu with a preview
+
+Import `Host`, `ContextMenu`, `Text`, `Button`, `Divider`, and `Menu` from your renderer's `/ui/swift-ui` entry and wrap a trigger inside `<Host>`.
+
+```tsx
+<ContextMenu>
+  <ContextMenu.Trigger>
+    <Text>Hold to preview</Text>
+  </ContextMenu.Trigger>
+  <ContextMenu.Items>
+    <Button label="Share" systemImage="square.and.arrow.up" onPress={onShare} />
+    <Divider />
+    <Menu label="More">
+      <Button label="Mute" role="destructive" onPress={onMute} />
+    </Menu>
+  </ContextMenu.Items>
+  <ContextMenu.Preview>
+    <Text>Expanded preview</Text>
+  </ContextMenu.Preview>
+</ContextMenu>
+```
+
+Hold the trigger on iOS 16+ to lift the custom preview and open the native menu (omit `ContextMenu.Preview` to lift the trigger).
+Wrap HTML and CSS inside `ContextMenu.Trigger` or `ContextMenu.Preview` with `BakeView` (see below); flat exports `ContextMenuTrigger`, `ContextMenuItems`, and `ContextMenuPreview` match dot notation.
+On macOS, the GPUI host draws only the trigger inline; Octane web opens a right-click overlay.
+
+<TeaserVideo video="swiftUiContextMenuIos" caption="iOS 26 (Octane): long-pressing an HTML BakeView card to lift a custom ContextMenu.Preview with top-level and submenu actions." />
 
 ## Share a screen with other platforms
 
@@ -120,7 +168,7 @@ For explicit `Primary` and `Secondary` slots across platforms, use the [foldable
 | Category | Components / Modifiers |
 |---|---|
 | **Layout & text** | `ArrangementView`, `VStack`, `HStack`, `ZStack`, `Spacer`, `Divider`, `Group`, `ScrollView`, `Text`, `Label`, `Image` (SF Symbols), `ContentUnavailableView`, `LabeledContent`, `Link` |
-| **Inputs & lists** | `Button` (`role`), `Toggle`, `Slider`, `Picker` (`tag`), `TextField`, `SecureField`, `ProgressView`, `Menu`, `Form`, `List`, `Section`, `SwipeActions`/`SwipeActionGroup` |
+| **Inputs & lists** | `Button` (`role`), `Toggle`, `Slider`, `Picker` (`tag`), `TextField`, `SecureField`, `ProgressView`, `Menu`, `ContextMenu` (`Trigger`, `Items`, `Preview`), `Form`, `List`, `Section`, `SwipeActions`/`SwipeActionGroup` |
 | **Navigation & sheets** | `NavigationStack`, `ToolbarItem`, `TabView`/`Tab`, `BottomSheet` (`fitToContents`, `fullScreen`, `onDismiss`), `GlassEffectContainer` |
 | **Style & glass modifiers** | `padding`, `frame`, `ignoresSafeArea`, `contentShape`, `listStyle`, `listRowBackground`, `scrollContentBackground`, `environment`, `background`, `foregroundStyle`, `tint`, `buttonStyle`, `buttonBorderShape`, `controlSize`, `glassEffect`, `cornerRadius`, `clipShape`, `opacity`, `shadow`, `pickerStyle`, `toggleStyle`, `disabled` |
 | **Sheet, bar & text modifiers** | `presentationDetents`, `presentationDragIndicator`, `presentationBackgroundInteraction`, `interactiveDismissDisabled`, `navigationTitle`, `navigationBarTitleDisplayMode`, `toolbarBackground`, `toolbarColorScheme`, `toolbarVisibility`, `font`, `bold`, `italic`, `multilineTextAlignment`, `lineLimit`, `monospacedDigit`, `labelsHidden`, `labelStyle`, `accessibilityLabel`, `tag` |
@@ -128,7 +176,7 @@ For explicit `Primary` and `Secondary` slots across platforms, use the [foldable
 ## Put CSS content in a SwiftUI stack
 
 SwiftUI ignores `toolbarColorScheme('dark')` when `toolbarBackground('hidden')` is set—apply `environment('colorScheme', 'dark')` on `NavigationStack`.
-In React, use `BakeView` inside a SwiftUI host to embed HTML and CSS. In Octane, use `class` instead of `className`.
+In React, use `BakeView` inside a SwiftUI host (including `ScrollView`, `BottomSheet`, `ContextMenu.Trigger`, and `ContextMenu.Preview`) to embed HTML and CSS. In Octane, use `class` instead of `className`.
 
 ```tsx
 <NavigationStack modifiers={[environment('colorScheme', 'dark')]}>

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { createElement as h, useState } from 'react';
+import { reactChecks } from '../../../compiler/compiler.ts';
 import { reactRenderer } from '../../native-reconciler.js';
 import {
   BottomSheet,
@@ -19,16 +23,24 @@ import * as SwiftUI from '@bake-native/react/ui/swift-ui';
 
 test('SwiftUI arrangement forwards the style, axes and both child views', () => {
   function TwoPanes() {
-    return h(Host, null, h(SwiftUI.ArrangementView, { arrangement: 'split', axes: 'vertical' },
-      h(Text, null, 'Editor'), h(Text, null, 'Preview')));
+    return h(
+      Host,
+      null,
+      h(
+        SwiftUI.ArrangementView,
+        { arrangement: 'split', axes: 'vertical' },
+        h(Text, null, 'Editor'),
+        h(Text, null, 'Preview'),
+      ),
+    );
   }
   const root = reactRenderer.createRoot({ id: 'native' });
   onTestFinished(() => root.dispose());
   const { commands } = root.prepare(TwoPanes, {}).batch;
-  const panes = commands.find(c => c.type === 'swiftui-arrangementview');
+  const panes = commands.find((c) => c.type === 'swiftui-arrangementview');
   assert.equal(panes.props.arrangement, 'split');
   assert.equal(panes.props.axes, 'vertical');
-  assert.equal(commands.filter(c => c.type === 'swiftui-text').length, 2);
+  assert.equal(commands.filter((c) => c.type === 'swiftui-text').length, 2);
 });
 
 test('a glass toolbar button keeps its circular border shape and accessible label', (t) => {
@@ -291,4 +303,220 @@ test('a full-screen cover can wait for the settings sheet to finish dismissing',
 
   root.dispatchEvent(listener('dismiss'), {});
   assert.equal(commits.at(-1).find((c) => c.id === billing.id).props.isPresented, true);
+});
+
+test('ContextMenu renders compound Trigger, Items (including nested Menu), and Preview slots and dispatches item actions', () => {
+  const actions = [];
+  function PostCard() {
+    return h(
+      Host,
+      null,
+      h(
+        SwiftUI.ContextMenu,
+        null,
+        h(SwiftUI.ContextMenu.Trigger, null, h(Text, null, 'T3 Code hit 100K stars')),
+        h(
+          SwiftUI.ContextMenu.Items,
+          null,
+          h(SwiftUI.Button, {
+            label: 'Share',
+            systemImage: 'square.and.arrow.up',
+            onPress: () => actions.push('share'),
+          }),
+          h(SwiftUI.Divider, null),
+          h(
+            SwiftUI.Menu,
+            { label: '@maria_rcks' },
+            h(SwiftUI.Button, {
+              label: 'Mute',
+              role: 'destructive',
+              onPress: () => actions.push('mute'),
+            }),
+          ),
+        ),
+        h(SwiftUI.ContextMenu.Preview, null, h(VStack, { spacing: 8 }, h(Text, null, 'Expanded post preview'))),
+      ),
+    );
+  }
+
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: {
+      classify(name) {
+        return { type: name.slice(2).toLowerCase(), priority: 'discrete' };
+      },
+    },
+    updates: { classify: () => 'update' },
+    prepareBatch: () => ({ apply() {} }),
+  });
+  onTestFinished(() => root.dispose());
+  const baked = root.prepare(PostCard, {}).batch.commands;
+  root.render(PostCard, {});
+
+  assert.ok(baked.some((c) => c.op === 'create' && c.type === 'swiftui-contextmenu'));
+  assert.ok(baked.some((c) => c.op === 'create' && c.type === 'swiftui-contextmenutrigger'));
+  assert.ok(baked.some((c) => c.op === 'create' && c.type === 'swiftui-contextmenuitems'));
+  assert.ok(baked.some((c) => c.op === 'create' && c.type === 'swiftui-contextmenupreview'));
+  const mute = baked.find((c) => c.op === 'create' && c.props?.label === 'Mute');
+  assert.equal(mute.props.role, 'destructive');
+  root.dispatchEvent(baked.find((c) => c.id === mute.id && c.type === 'press').listener.id, {});
+  assert.deepEqual(actions, ['mute']);
+});
+
+test('ContextMenu flat aliases match compound properties', () => {
+  assert.equal(SwiftUI.ContextMenu.Trigger, SwiftUI.ContextMenuTrigger);
+  assert.equal(SwiftUI.ContextMenu.Items, SwiftUI.ContextMenuItems);
+  assert.equal(SwiftUI.ContextMenu.Preview, SwiftUI.ContextMenuPreview);
+});
+
+test('reactChecks validates ContextMenu compound members on iOS and rejects unsupported props and non-Apple targets', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-sui-ctx-'));
+  const srcDir = join(dir, 'src');
+  mkdirSync(srcDir, { recursive: true });
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+
+  function vlq(n) {
+    const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let v = n < 0 ? (-n << 1) + 1 : n << 1;
+    let out = '';
+    do {
+      let digit = v & 31;
+      v >>>= 5;
+      if (v > 0) digit |= 32;
+      out += chars[digit];
+    } while (v > 0);
+    return out;
+  }
+
+  async function runCheck(target, filename, code) {
+    const file = join(srcDir, filename);
+    writeFileSync(file, code);
+    const lines = code.split('\n');
+    let prevOrigLine = 0;
+    let prevOrigCol = 0;
+    const mappings = lines
+      .map((line, lineIdx) => {
+        const idx = line.indexOf('<');
+        if (idx < 0) return '';
+        const col = idx + 1;
+        const seg = vlq(0) + vlq(0) + vlq(lineIdx - prevOrigLine) + vlq(col - prevOrigCol);
+        prevOrigLine = lineIdx;
+        prevOrigCol = col;
+        return seg;
+      })
+      .join(';');
+    const checks = reactChecks(dir, target);
+    await checks.plugin.generateBundle.call(
+      { getModuleIds: () => [], getModuleInfo: () => null },
+      { dir },
+      {
+        'app.js': {
+          type: 'chunk',
+          fileName: 'app.js',
+          map: { sources: [`src/${filename}`], sourcesContent: [code], mappings },
+        },
+      },
+    );
+    return checks.errors;
+  }
+
+  const validSource = `import { Host, ContextMenu, Button, Text, padding } from '@bake-native/react/ui/swift-ui';
+export function App() {
+  return (
+    <Host>
+      <ContextMenu modifiers={[padding({ all: 8 })]}>
+        <ContextMenu.Trigger modifiers={[padding({ all: 4 })]}>
+          <Text>Card</Text>
+        </ContextMenu.Trigger>
+        <ContextMenu.Items>
+          <Button label="Copy" systemImage="doc.on.doc" onPress={() => {}} />
+        </ContextMenu.Items>
+        <ContextMenu.Preview modifiers={[padding({ all: 12 })]}>
+          <Text>Full card</Text>
+        </ContextMenu.Preview>
+      </ContextMenu>
+    </Host>
+  );
+}
+`;
+
+  assert.deepEqual(await runCheck('ios', 'App.tsx', validSource), []);
+
+  const androidErrors = await runCheck('android', 'App.tsx', validSource);
+  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenu'));
+  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuTrigger'));
+  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuItems'));
+  assert.ok(androidErrors.some((e) => e.id === 'ui-swift-ui-target' && e.subject === 'ContextMenuPreview'));
+
+  const badSource = `import { Host, ContextMenu } from '@bake-native/react/ui/swift-ui';
+export function Bad() {
+  return (
+    <Host>
+      <ContextMenu>
+        <ContextMenu.Items bogus="nope" />
+      </ContextMenu>
+    </Host>
+  );
+}
+`;
+  const badErrors = await runCheck('ios', 'Bad.tsx', badSource);
+  assert.ok(badErrors.some((e) => e.id === 'ui-prop' && e.subject === 'bogus'));
+
+  const flatAndNamespaceSource = `import * as S from '@bake-native/react/ui/swift-ui';
+import { ContextMenuTrigger, ContextMenuItems, ContextMenuPreview, padding } from '@bake-native/react/ui/swift-ui';
+export function Both() {
+  return (
+    <S.Host>
+      <S.ContextMenu>
+        <S.ContextMenu.Trigger modifiers={[padding({ all: 4 })]}>
+          <S.Text>NS</S.Text>
+        </S.ContextMenu.Trigger>
+        <S.ContextMenu.Items>
+          <S.Button label="Copy" onPress={() => {}} />
+        </S.ContextMenu.Items>
+        <S.ContextMenu.Preview>
+          <S.Text>NS Preview</S.Text>
+        </S.ContextMenu.Preview>
+      </S.ContextMenu>
+      <S.ContextMenu>
+        <ContextMenuTrigger>
+          <S.Text>Flat</S.Text>
+        </ContextMenuTrigger>
+        <ContextMenuItems>
+          <S.Button label="Share" onPress={() => {}} />
+        </ContextMenuItems>
+        <ContextMenuPreview>
+          <S.Text>Flat Preview</S.Text>
+        </ContextMenuPreview>
+      </S.ContextMenu>
+    </S.Host>
+  );
+}
+`;
+  assert.deepEqual(await runCheck('ios', 'Both.tsx', flatAndNamespaceSource), []);
+
+  const computedDynamicSource = `import { Host, ContextMenu } from '@bake-native/react/ui/swift-ui';
+export function Dynamic(props: { Items: any }) {
+  const Items = props.Items;
+  const Comp = ContextMenu[Items];
+  return <Host><Comp bogus="ok" /></Host>;
+}
+`;
+  const computedErrors = await runCheck('ios', 'Dynamic.tsx', computedDynamicSource);
+  assert.ok(!computedErrors.some((e) => e.id === 'ui-prop' && e.subject === 'bogus'));
+});
+
+test('ContextMenu slots throw ui-swift-ui-host when rendered outside a Host', () => {
+  for (const Comp of [
+    SwiftUI.ContextMenu,
+    SwiftUI.ContextMenu.Trigger,
+    SwiftUI.ContextMenu.Items,
+    SwiftUI.ContextMenu.Preview,
+  ]) {
+    function Outside() {
+      return h('div', null, h(Comp, null));
+    }
+    const root = reactRenderer.createRoot({ id: 'native' });
+    assert.throws(() => root.prepare(Outside, {}), /ui-swift-ui-host/);
+  }
 });

@@ -15,6 +15,17 @@ import {
   Header,
   TabBar,
 } from '@bake-native/react/ui';
+import {
+  Host as SwiftHost,
+  BakeView,
+  ContextMenu,
+  VStack,
+  Text as SwiftText,
+  Button as SwiftButton,
+  Divider,
+  Menu,
+  padding,
+} from '@bake-native/react/ui/swift-ui';
 import '../../src/styles.css';
 
 // The React version of examples/ui (src/App.tsrx), on the same stylesheet: one source for every
@@ -34,6 +45,7 @@ export default function App() {
   const [sheet, setSheet] = useState(false);
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
+  const [contextAction, setContextAction] = useState('idle');
 
   return (
     <>
@@ -96,14 +108,118 @@ export default function App() {
           </BottomSheet>
         </Host>
       ) : (
-        <Host style={{ padding: '16px' }}>
-          <Column spacing={8} alignment="center">
-            <Text textStyle={{ fontSize: 20, fontWeight: 'bold' }}>@bake-native/react/ui</Text>
-            <Text textStyle={{ textAlign: 'center' }}>
-              {'Theme ' + theme + ', size ' + size + ', volume ' + Math.round(volume * 100) + '%'}
-            </Text>
-          </Column>
-        </Host>
+        <>
+          <Host style={{ padding: '16px' }}>
+            <Column spacing={8} alignment="center">
+              <Text textStyle={{ fontSize: 20, fontWeight: 'bold' }}>@bake-native/react/ui</Text>
+              <Text textStyle={{ textAlign: 'center' }}>
+                {'Theme ' + theme + ', size ' + size + ', volume ' + Math.round(volume * 100) + '%'}
+              </Text>
+            </Column>
+          </Host>
+          {import.meta.env.BAKE_TARGET === 'ios' ? (
+            <SwiftHost matchContents={{ vertical: true }}>
+              <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
+                <ContextMenu>
+                  <ContextMenu.Trigger>
+                    <BakeView
+                      style={{
+                        padding: '14px 16px',
+                        backgroundColor: '#ffffff',
+                        borderRadius: '14px',
+                        border: '1px solid #d1d1d6',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'center', gap: '8px' }}>
+                        <div
+                          style={{
+                            width: '24px',
+                            height: '24px',
+                            borderRadius: '12px',
+                            backgroundColor: '#007aff',
+                            color: '#ffffff',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          B
+                        </div>
+                        <span style={{ fontSize: '16px', fontWeight: 700, color: '#111827' }}>Hold for preview</span>
+                      </div>
+                      <span style={{ fontSize: '13px', color: '#6e6e73' }}>
+                        HTML/CSS card inside SwiftUI ContextMenu
+                      </span>
+                    </BakeView>
+                  </ContextMenu.Trigger>
+                  <ContextMenu.Items>
+                    <SwiftButton
+                      label="Bookmark"
+                      systemImage="bookmark"
+                      onPress={() => setContextAction('Bookmarked')}
+                    />
+                    <Divider />
+                    <Menu label="More actions" systemImage="ellipsis.circle">
+                      <SwiftButton
+                        label="Mute"
+                        systemImage="speaker.slash"
+                        role="destructive"
+                        onPress={() => setContextAction('Muted')}
+                      />
+                    </Menu>
+                  </ContextMenu.Items>
+                  <ContextMenu.Preview>
+                    <BakeView
+                      style={{
+                        width: '320px',
+                        padding: '18px',
+                        backgroundColor: '#ffffff',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                        }}
+                      >
+                        <span style={{ fontSize: '18px', fontWeight: 700, color: '#111827' }}>
+                          Expanded post preview
+                        </span>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            fontWeight: 600,
+                            color: '#007aff',
+                            backgroundColor: '#e8f2ff',
+                            padding: '3px 8px',
+                            borderRadius: '999px',
+                          }}
+                        >
+                          HTML
+                        </span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
+                        Full HTML and CSS content laid out by Rust Taffy and rendered inside SwiftUI
+                        ContextMenu.Preview.
+                      </p>
+                    </BakeView>
+                  </ContextMenu.Preview>
+                </ContextMenu>
+                <SwiftText>{'Context menu: ' + contextAction}</SwiftText>
+              </VStack>
+            </SwiftHost>
+          ) : null}
+        </>
       )}
       <TabBar
         tabs={[

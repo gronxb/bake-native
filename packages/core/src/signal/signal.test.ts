@@ -144,7 +144,10 @@ test('bold text keeps its HTML tag and updates in place between paragraph runs',
   const runs = bn.root().children[0].children;
   const bold = runs[1];
   assert.equal(TAG_NAMES[bold.kind], 'b');
-  assert.deepEqual(runs.map((run) => run.text), ['The ', 'spring', ' update ', 'badge', '!']);
+  assert.deepEqual(
+    runs.map((run) => run.text),
+    ['The ', 'spring', ' update ', 'badge', '!'],
+  );
   session.applyBatch({ commands: [{ op: 'update', id: 4, props: { value: 'summer' } }] }, null, null);
   assert.equal(runs[1], bold);
   assert.equal(bold.text, 'summer');
@@ -1322,6 +1325,217 @@ test('SwiftUI ignores late events from a previous host or a detached subtree', (
   assert.equal(click(second._key), 0);
   assert.deepEqual(calls, [301, 301]);
   session.dispose();
+});
+
+test('signal-driver serializes SwiftUI ContextMenu slots on iOS and hides items/preview on non-native fallback', () => {
+  const iosHost = createMockHost({ platform: 'ios' });
+  const iosSession = createSignalSession(iosHost);
+  const calls: number[] = [];
+  const root = { dispatchEvent: (id: number) => calls.push(id) };
+  const element = (id: number) => ({ id });
+
+  const commands = [
+    { op: 'create', id: 1, type: 'swiftui-host' },
+    { op: 'create', id: 2, type: 'swiftui-contextmenu' },
+    { op: 'create', id: 3, type: 'swiftui-contextmenutrigger' },
+    { op: 'create', id: 4, type: 'swiftui-text' },
+    { op: 'create', id: 5, type: '#text', props: { value: 'Trigger' } },
+    { op: 'create', id: 6, type: 'swiftui-contextmenuitems' },
+    { op: 'create', id: 7, type: 'swiftui-button', props: { label: 'Copy' } },
+    { op: 'create', id: 8, type: 'swiftui-contextmenupreview' },
+    { op: 'create', id: 9, type: 'swiftui-text' },
+    { op: 'create', id: 10, type: '#text', props: { value: 'Preview' } },
+    { op: 'insert', id: 5, parent: 4 },
+    { op: 'insert', id: 4, parent: 3 },
+    { op: 'insert', id: 7, parent: 6 },
+    { op: 'insert', id: 10, parent: 9 },
+    { op: 'insert', id: 9, parent: 8 },
+    { op: 'insert', id: 3, parent: 2 },
+    { op: 'insert', id: 6, parent: 2 },
+    { op: 'insert', id: 8, parent: 2 },
+    { op: 'insert', id: 2, parent: 1 },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'event', id: 7, type: 'press', listener: { id: 410 } },
+  ];
+
+  iosSession.applyBatch({ commands }, root, element);
+  const hostNode = iosHost._root.children[0];
+  const tree = JSON.parse(hostNode.customPayload);
+  assert.deepEqual(
+    tree.children[0].children.map((c: { kind: string }) => c.kind),
+    ['contextmenutrigger', 'contextmenuitems', 'contextmenupreview'],
+  );
+  assert.equal(iosSession.dispatchFromNative(root, element, null, hostNode._key, 'swiftui', 7, { event: 'click' }), 1);
+  assert.deepEqual(calls, [410]);
+  iosSession.dispose();
+
+  const macHost = createMockHost({ platform: 'mac' });
+  const macSession = createSignalSession(macHost);
+  macSession.applyBatch({ commands }, root, element);
+  const menuNode = macHost._root.children[0].children[0];
+  const [triggerNode, itemsNode, previewNode] = menuNode.children;
+  assert.equal(triggerNode.styles.get(STYLE_KEY.display), undefined);
+  assert.deepEqual(itemsNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
+  assert.deepEqual(previewNode.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
+  macSession.dispose();
+});
+
+test('signal-driver mounts BakeView portals on iOS SwiftUI Host with real HTML handles, explicit portal IDs, events, re-attach, and cleanup', () => {
+  const iosHost = createMockHost({ platform: 'ios' });
+  const iosSession = createSignalSession(iosHost);
+  const clicks: number[] = [];
+  const root = { dispatchEvent: (id: number) => clicks.push(id) };
+  const element = (id: number) => ({ id });
+
+  iosSession.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'swiftui-host' },
+        { op: 'create', id: 2, type: 'swiftui-contextmenu' },
+        { op: 'create', id: 3, type: 'swiftui-contextmenutrigger' },
+        { op: 'create', id: 4, type: 'swiftui-bakeview' },
+        { op: 'create', id: 5, type: 'div', props: { className: 'html-trigger-card' } },
+        { op: 'create', id: 6, type: 'button' },
+        { op: 'create', id: 7, type: '#text', props: { value: 'HTML Trigger' } },
+        { op: 'create', id: 8, type: 'swiftui-contextmenuitems' },
+        { op: 'create', id: 9, type: 'swiftui-button', props: { label: 'Bookmark' } },
+        { op: 'create', id: 10, type: 'swiftui-contextmenupreview' },
+        { op: 'create', id: 11, type: 'swiftui-bakeview' },
+        {
+          op: 'create',
+          id: 12,
+          type: 'div',
+          props: { className: 'html-preview-card', style: { width: '320px', padding: '18px' } },
+        },
+        { op: 'create', id: 13, type: '#text', props: { value: 'HTML Preview' } },
+        { op: 'insert', id: 7, parent: 6 },
+        { op: 'insert', id: 6, parent: 5 },
+        { op: 'insert', id: 5, parent: 4 },
+        { op: 'insert', id: 4, parent: 3 },
+        { op: 'insert', id: 9, parent: 8 },
+        { op: 'insert', id: 13, parent: 12 },
+        { op: 'insert', id: 12, parent: 11 },
+        { op: 'insert', id: 11, parent: 10 },
+        { op: 'insert', id: 3, parent: 2 },
+        { op: 'insert', id: 8, parent: 2 },
+        { op: 'insert', id: 10, parent: 2 },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 6, type: 'click', listener: { id: 501 } },
+      ],
+    },
+    root,
+    element,
+  );
+
+  const hostNode = iosHost._root.children[0];
+  assert.equal(hostNode.kind, TAG_ID.SwiftUi);
+  // swiftui-host stays a pure Taffy leaf (0 children) while portals live in the 0x0 hidden portalRoot.
+  assert.equal(hostNode.children.length, 0);
+  const portalRoot = iosHost._root.children[1];
+  assert.equal(portalRoot.customPayload, 'bake-portal-root');
+  assert.equal(portalRoot.children.length, 2);
+  const [triggerPortal, previewPortal] = portalRoot.children;
+  assert.equal(triggerPortal.customPayload, 'bake-portal:1:4');
+  assert.equal(previewPortal.customPayload, 'bake-portal:1:11');
+  assert.deepEqual(triggerPortal.styles.get(STYLE_KEY.position), { value: 1, unit: UNIT_POINT });
+  assert.deepEqual(triggerPortal.styles.get(STYLE_KEY.width), { value: 100, unit: UNIT_PERCENT });
+  assert.equal(triggerPortal.children[0].className, 'html-trigger-card');
+  const htmlBtn = triggerPortal.children[0].children[0];
+  assert.equal(htmlBtn.children[0].text, 'HTML Trigger');
+  assert.equal(previewPortal.children[0].className, 'html-preview-card');
+  assert.deepEqual(previewPortal.children[0].styles.get(STYLE_KEY.width), { value: 320, unit: UNIT_POINT });
+
+  const tree = JSON.parse(hostNode.customPayload);
+  assert.equal(tree.children[0].children[0].children[0].kind, 'bakeview');
+  assert.equal(tree.children[0].children[0].children[0].props.hasExplicitWidth, undefined);
+  assert.deepEqual(tree.children[0].children[0].children[0].children, []);
+  // React/Octane BakeView puts author style on the single wrapper child <div>; serialized node detects fixed width.
+  assert.equal(tree.children[0].children[2].children[0].kind, 'bakeview');
+  assert.equal(tree.children[0].children[2].children[0].props.hasExplicitWidth, true);
+
+  // Direct style fast paths (`tryUpdateDirect` / `commitPropUpdate`) bail out on portal wrappers so
+  // host payload invalidation always runs, and `width: '100%'` / `'auto'` do not set `hasExplicitWidth`.
+  const wrapperRec = iosSession.nodes.get(12);
+  assert.equal(
+    iosSession.tryUpdateDirect(
+      wrapperRec,
+      'div',
+      wrapperRec.props,
+      { style: { width: '100%' } },
+      true,
+      wrapperRec.props,
+    ),
+    false,
+  );
+  assert.equal(
+    iosSession.hostMutations.commitPropUpdate(12, 'div', 'style', { width: '100%' }, { style: { width: '100%' } }, {}),
+    0,
+  );
+  iosSession.applyBatch(
+    {
+      commands: [
+        { op: 'update', id: 12, props: { className: 'html-preview-card', style: { width: '100%', padding: '18px' } } },
+      ],
+    },
+    root,
+    element,
+  );
+  assert.equal(
+    JSON.parse(hostNode.customPayload).children[0].children[2].children[0].props.hasExplicitWidth,
+    undefined,
+  );
+
+  // Visibility hide + restore preserves portal display: flex.
+  iosSession.applyBatch({ commands: [{ op: 'visibility', id: 4, state: 'hidden' }] }, root, element);
+  assert.deepEqual(triggerPortal.styles.get(STYLE_KEY.display), { value: 3, unit: UNIT_POINT });
+  iosSession.applyBatch({ commands: [{ op: 'visibility', id: 4, state: 'visible' }] }, root, element);
+  assert.deepEqual(triggerPortal.styles.get(STYLE_KEY.display), { value: 0, unit: UNIT_POINT });
+
+  // Native click event inside BakeView routes through standard DOM dispatch.
+  assert.equal(iosSession.dispatchFromNative(root, element, null, htmlBtn._key, 'click', 0, null), 1);
+  assert.deepEqual(clicks, [501]);
+
+  // Removing ContextMenuPreview detaches only previewPortal and clears its handles so re-attaching
+  // creates fresh native views rather than reusing Rust's permanently-removed handle.
+  iosSession.applyBatch({ commands: [{ op: 'remove', id: 10, parent: 2 }] }, root, element);
+  assert.equal(portalRoot.children.length, 1);
+  assert.equal(portalRoot.children[0], triggerPortal);
+  assert.equal(iosSession.getHandle(11), null);
+  assert.equal(iosSession.getHandle(12), null);
+
+  iosSession.applyBatch({ commands: [{ op: 'insert', id: 10, parent: 2 }] }, root, element);
+  assert.equal(portalRoot.children.length, 2);
+  assert.notEqual(portalRoot.children[1], previewPortal, 're-attached portal gets a fresh native handle');
+  assert.equal(portalRoot.children[1].customPayload, 'bake-portal:1:11');
+
+  // Removing the enclosing swiftui-host unmounts its portals from portalRoot too.
+  iosSession.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, element);
+  assert.equal(portalRoot.children.length, 0);
+
+  // Nested <Host 2> + <BakeView 2> inside <BakeView 1> and ancestor destroy clean up all portals bottom-up.
+  iosSession.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 20, type: 'div' },
+        { op: 'create', id: 21, type: 'swiftui-host' },
+        { op: 'create', id: 22, type: 'swiftui-bakeview' },
+        { op: 'create', id: 23, type: 'swiftui-host' },
+        { op: 'create', id: 24, type: 'swiftui-bakeview' },
+        { op: 'insert', id: 24, parent: 23 },
+        { op: 'insert', id: 23, parent: 22 },
+        { op: 'insert', id: 22, parent: 21 },
+        { op: 'insert', id: 21, parent: 20 },
+        { op: 'insert', id: 20, parent: null },
+      ],
+    },
+    root,
+    element,
+  );
+  assert.equal(portalRoot.children.length, 2);
+  iosSession.applyBatch({ commands: [{ op: 'destroy', id: 20 }] }, root, element);
+  assert.equal(portalRoot.children.length, 0, 'destroying ancestor div unmounts both outer and nested portals');
+  iosSession.dispose();
 });
 
 test('signal-driver creates app custom native views (customTypeId >= 100), forwards customPayload, and routes events', () => {
