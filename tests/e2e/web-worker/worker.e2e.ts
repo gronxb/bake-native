@@ -12,7 +12,7 @@ test(
 
     // 2. Off-thread catalog search with Uint32Array payload + transferable Uint32Array reply.
     await screen.getByRole('textbox', 'Catalog query').fill('titanium');
-    if (platform !== 'web' && typeof device?.dismissKeyboard === 'function') {
+    if (platform === 'android' && typeof device?.dismissKeyboard === 'function') {
       await device.dismissKeyboard();
     }
     await screen.getByRole('button', 'Search').tap();
@@ -42,7 +42,7 @@ test(
     await expect(screen.getByText('Ready · 2,400 items (catalog-worker)')).toBeVisible();
 
     await screen.getByRole('textbox', 'Catalog query').fill('studio lens');
-    if (platform !== 'web' && typeof device?.dismissKeyboard === 'function') {
+    if (platform === 'android' && typeof device?.dismissKeyboard === 'function') {
       await device.dismissKeyboard();
     }
     await screen.getByRole('button', 'Search').tap();
