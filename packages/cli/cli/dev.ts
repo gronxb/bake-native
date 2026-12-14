@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { object } from '@optique/core/constructs';
+import { object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
-import { multiple, optional, withDefault } from '@optique/core/modifiers';
+import { map, multiple, optional, withDefault } from '@optique/core/modifiers';
 import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { integer, string } from '@optique/core/valueparser';
@@ -111,6 +111,43 @@ export const dev = command(
     strictAot: strictAotFlag(
       message`Fail rebuilds on AOT fast-path findings (the default; overrides "bakenative": { "strictAot": false }).`,
     ),
+    devtools: optional(
+      or(
+        map(
+          flag('--devtools', {
+            description: message`Enable Chrome DevTools (CDP) and Rozenite server (on by default).`,
+          }),
+          () => true as const,
+        ),
+        map(
+          flag('--no-devtools', {
+            description: message`Disable the Chrome DevTools (CDP) and Rozenite server.`,
+          }),
+          () => false as const,
+        ),
+      ),
+    ),
+    openDevtools: optional(
+      or(
+        map(
+          flag('--open-devtools', {
+            description: message`Open Chrome DevTools automatically on startup (default in interactive dev mode).`,
+          }),
+          () => true as const,
+        ),
+        map(
+          flag('--no-open-devtools', {
+            description: message`Do not auto-open Chrome DevTools on startup (press j in the terminal to open it later).`,
+          }),
+          () => false as const,
+        ),
+      ),
+    ),
+    devtoolsPort: optional(
+      option('--devtools-port', integer({ min: 0, max: 65535, metavar: 'PORT' }), {
+        description: message`Port of the Chrome DevTools (CDP) & Rozenite server (default: 8097; 0: any free port).`,
+      }),
+    ),
   }),
   { brief: message`Rebuild and reload the app on every saved change.` },
 );
@@ -179,6 +216,16 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
   }
 
   const rawHermesc = input.hermesc ?? defaultHermesc();
+  const cfgDevtools = config?.devtools;
+  const envNoDevtools = process.env.BAKE_NO_DEVTOOLS === '1' || process.env.BAKE_NO_DEVTOOLS === 'true';
+  const devtoolsEnabled =
+    input.devtools !== undefined ? input.devtools : envNoDevtools ? false : (cfgDevtools?.enabled ?? true);
+  const openDevtools =
+    input.openDevtools !== undefined
+      ? input.openDevtools
+      : devtoolsEnabled && (cfgDevtools?.open ?? true);
+  const devtoolsPort = input.devtoolsPort ?? cfgDevtools?.port ?? 8097;
+  const devtoolsPortExplicit = input.devtoolsPort !== undefined || cfgDevtools?.port !== undefined;
   return {
     ...input,
     ...configBuildFields(config),
@@ -197,6 +244,11 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
     aotCheck: true,
     host,
     iosHost,
+    devtoolsEnabled,
+    openDevtools,
+    devtoolsPort,
+    devtoolsPortExplicit,
+    rozenite: cfgDevtools?.rozenite ?? { enabled: devtoolsEnabled },
   };
 }
 
@@ -237,6 +289,9 @@ export async function runMobileDev(input: {
     hermescFlags: input.hermescFlags,
     strictAot: input.strictAot,
     styles: [...(input.styles ?? [])],
+    devtools: undefined,
+    openDevtools: undefined,
+    devtoolsPort: undefined,
   });
   const { devCommand } = await import('../src/dev.ts');
   // Each watcher cleans its output on startup. Keep other devices' running bundles alive.
@@ -278,6 +333,9 @@ export async function runWebDev(input: {
     hermescFlags: undefined,
     strictAot: input.strictAot,
     styles: [...(input.styles ?? [])],
+    devtools: undefined,
+    openDevtools: undefined,
+    devtoolsPort: undefined,
   });
   const { devCommand } = await import('../src/dev.ts');
   return devCommand({
@@ -317,6 +375,9 @@ export async function runDesktopDev(input: {
     hermescFlags: input.hermescFlags,
     strictAot: input.strictAot,
     styles: [...(input.styles ?? [])],
+    devtools: undefined,
+    openDevtools: undefined,
+    devtoolsPort: undefined,
   });
   const { devCommand } = await import('../src/dev.ts');
   return devCommand({

@@ -56,6 +56,11 @@ enum BakeDevProtocol {
     error(seq: seq, message: message, needsReload: message.contains(needsReloadMarker))
   }
 
+  static func console(level: Int32, text: String) -> Data {
+    let name = level >= 2 ? "error" : (level == 1 ? "warn" : "log")
+    return encode(["type": "console", "level": name, "text": text])
+  }
+
   /// One frame's bytes. `header.len` is set to the payload's length when there is a payload.
   static func encode(_ header: [String: Any], payload: Data = Data()) -> Data {
     var header = header

@@ -76,6 +76,18 @@ internal object BakeDevProtocol {
     fun jsError(seq: Long, message: String): JSONObject =
         error(seq, message, message.contains(NEEDS_RELOAD_MARKER))
 
+    fun console(level: Int, text: String): JSONObject {
+        val name = when {
+            level >= 2 -> "error"
+            level == 1 -> "warn"
+            else -> "log"
+        }
+        return JSONObject()
+            .put("type", "console")
+            .put("level", name)
+            .put("text", text)
+    }
+
     /** One frame's bytes. `header.len` is set to the payload's length when there is a payload. */
     fun encode(header: JSONObject, payload: ByteArray = ByteArray(0)): ByteArray {
         if (payload.isNotEmpty()) header.put("len", payload.size)

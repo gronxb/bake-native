@@ -18,6 +18,22 @@ export function devReporter(json: boolean) {
       case 'serve':
         ui.line('success', `Web · ${event.url}`, `  web      ${event.url}`);
         break;
+      case 'devtools':
+        ui.line(
+          'success',
+          `DevTools · ${event.rozeniteUrl}${event.plugins?.length ? ` · Rozenite (${event.plugins.join(', ')})` : ''}`,
+          `  devtools ${event.rozeniteUrl} (CDP: ${event.cdpUrl})`,
+        );
+        break;
+      case 'shortcuts':
+        ui.line('info', `Keys · ${event.hint}`, `  keys     ${event.hint}`);
+        break;
+      case 'error':
+        ui.line('error', `${event.target} · ${event.title}`, `✗ ${event.target}  ${event.title}`);
+        if (event.formatted) {
+          for (const line of String(event.formatted).split('\n')) console.log('    ' + line);
+        }
+        break;
       case 'launch':
         if (event.target === 'ios') console.log(`  ios      launched build ${event.build} on ${event.device}`);
         break;

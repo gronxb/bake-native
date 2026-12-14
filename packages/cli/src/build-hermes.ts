@@ -48,6 +48,7 @@ export function bakePrelude(hermesc: string): string {
 interface HermesOptions {
   hermesc: string;
   hermescFlags: string;
+  sourceMap?: boolean;
 }
 
 /** hermesc on `source`, written to `out`. Runs in `cwd` when given so absolute build paths never leak into bytecode. */
@@ -55,6 +56,7 @@ export function hermescCompile(opts: HermesOptions, target: string, source: stri
   const t0 = performance.now();
   const flags = opts.hermescFlags.split(/\s+/).filter(Boolean);
   for (const f of HERMESC_REQUIRED) if (!flags.includes(f)) flags.push(f);
+  if (opts.sourceMap && !flags.includes('-output-source-map')) flags.push('-output-source-map');
   const run = spawnSync(opts.hermesc, [...flags, '-emit-binary', '-out', out, source], {
     ...(cwd ? { cwd } : {}),
     stdio: ['ignore', 'ignore', 'pipe'],

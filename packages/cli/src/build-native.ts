@@ -305,6 +305,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     };
   }
   // The fonts native registers, in <bundle>/fonts (hashed), listed in the manifest.
+  // Keep Hermes inline debug info in dev bundles (passing `-output-source-map` strips the
+  // bytecode Debug source table, degrading in-app Error.stack frames to opaque bytecode offsets).
   const hermes = { hermesc: opts.hermesc, hermescFlags: opts.hermescFlags };
   const { css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir);
   // bake dev: what the running app lacks, when that is less than a bundle.
@@ -342,13 +344,15 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       const source = join(outDir, 'patch.js');
       writeFileSync(source, devPatch(changed, removed, dev.entry));
       // Without hermesc the bundle is app.js, and a patch its source: the runtime evaluates both.
+      const patchHbcPath = join(outDir, 'patch.hbc');
       const compiled = opts.hermesc
-        ? hermescCompile(hermes, target, source, join(outDir, 'patch.hbc'))
+        ? hermescCompile(hermes, target, source, patchHbcPath)
         : { ms: 0, warnings: [] as string[] };
       return {
         kind: 'patch',
-        hbc: readFileSync(join(outDir, opts.hermesc ? 'patch.hbc' : 'patch.js')),
+        hbc: readFileSync(opts.hermesc ? patchHbcPath : source),
         modules: changed.map((m) => m.id),
+        patchModules: changed.map((m) => ({ id: m.id, chunk: m.chunk, code: m.code })),
         ...(prev.css !== appCss ? { css: appCss } : {}),
         state,
         hermescMs: compiled.ms,
@@ -358,7 +362,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   }
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
   const { js: shell, qrlChunkCount, extraChunks } = prepareBootShell(inputs, previews, tools);
-  const js = intlLink ? intlBootstrap(intlLink) + shell : shell;
+  const intlPrefix = intlLink ? intlBootstrap(intlLink) : '';
+  const js = intlPrefix + shell;
+  const intlLineShift = intlPrefix ? intlPrefix.split('\n').length - 1 : 0;
   writeFileSync(join(outDir, 'app.css'), appCss);
   const emitted = images.emit(outDir);
   const {
@@ -541,6 +547,14 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // Android: the APK asset directory the host's BakeNativeBundle.Asset(path) reads (examples/android).
   if (target === 'android') res.assetPath = 'bakenative/app';
   opts.writeNativeApp?.(join(outDir, 'native-app'), target);
-  if (devState) Object.assign(res, { kind: 'full', state: devState });
+  if (devState)
+    Object.assign(res, {
+      kind: 'full',
+      state: devState,
+      devModules:
+        dev && intlLineShift > 0
+          ? dev.modules.map((m) => ({ ...m, line: m.line + intlLineShift }))
+          : dev?.modules,
+    });
   return res;
 }

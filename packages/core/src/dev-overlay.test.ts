@@ -1,0 +1,259 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createContext, runInContext } from 'node:vm';
+import { describe, test } from 'vitest';
+import { createMockHost } from './signal/mock-host.js';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const hmrRuntimeCode = readFileSync(join(here, 'hmr-runtime.js'), 'utf8');
+const devOverlayCode = readFileSync(join(here, 'dev-overlay.js'), 'utf8');
+const devBridgeCode = readFileSync(join(here, 'dev-bridge.js'), 'utf8');
+
+function walkNodes(node: any, out: any[] = []): any[] {
+  out.push(node);
+  for (const child of node.children ?? []) walkNodes(child, out);
+  return out;
+}
+
+function createDevVm() {
+  const bn = createMockHost({ platform: 'windows' });
+  const consoleLines: string[] = [];
+  const devEvents: any[] = [];
+  const log = (...args: unknown[]) => {
+    const text = args.map(String).join(' ');
+    if (text.startsWith('\u0001bake:dev ')) {
+      devEvents.push(JSON.parse(text.slice('\u0001bake:dev '.length)));
+    } else {
+      consoleLines.push(text);
+    }
+  };
+  let appDispatchCalls = 0;
+  const ctx: any = createContext({
+    __bn: bn,
+    __bnDispatch: () => {
+      appDispatchCalls++;
+      return 0;
+    },
+    console: { log, info: log, warn: log, error: log, debug: log },
+    setTimeout,
+    clearTimeout,
+    Promise,
+  });
+  ctx.globalThis = ctx;
+  runInContext(hmrRuntimeCode, ctx, { filename: 'hmr-runtime.js' });
+  runInContext(devOverlayCode, ctx, { filename: 'dev-overlay.js' });
+  runInContext(devBridgeCode, ctx, { filename: 'dev-bridge.js' });
+  return {
+    ctx,
+    bn,
+    consoleLines,
+    devEvents,
+    getAppDispatchCalls: () => appDispatchCalls,
+  };
+}
+
+describe('dev-overlay.js + hmr-runtime.js', () => {
+  test('renders native Signal Engine error modal with code frame, stack trace, Dismiss, and Reload', () => {
+    const { ctx, bn, devEvents, getAppDispatchCalls } = createDevVm();
+    ctx.__bakeDevOverlay.show({
+      kind: 'hmr',
+      title: 'ReferenceError: foo is not defined',
+      message: 'foo is not defined',
+      target: 'windows',
+      build: 4,
+      codeFrame: {
+        file: 'src/App.tsx',
+        line: 12,
+        column: 9,
+        lines: [
+          { line: 11, text: 'export function App() {', highlight: false },
+          { line: 12, text: '  return foo();', highlight: true },
+          { line: 13, text: '}', highlight: false },
+        ],
+      },
+      frames: [
+        { functionName: 'App', file: 'src/App.tsx', line: 12, column: 9, isApp: true, symbolicated: true },
+      ],
+    });
+
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
+    assert.equal(bn._stats.showModalCalls, 1);
+    const all = walkNodes(bn._root);
+    const allText = all.map((n) => n.text).join('\n');
+    assert.match(allText, /HMR ERROR/);
+    assert.match(allText, /ReferenceError: foo is not defined/);
+    assert.match(allText, /src\/App\.tsx:12:9/);
+    assert.match(allText, /> 12 \|   return foo\(\);/);
+
+    // Click Reload button (button wraps a child Text node) -> emits reloadRequest without falling through to app dispatch
+    const reloadText = all.find((n) => n.text === 'Reload');
+    assert.ok(reloadText?.parent);
+    const reloadBtn = reloadText.parent;
+    assert.equal(reloadBtn.text, '');
+    ctx.__bnDispatch(reloadBtn._key, 'click', 0, '{}');
+    assert.equal(getAppDispatchCalls(), 0);
+    assert.ok(devEvents.some((e) => e.type === 'reloadRequest'));
+
+    // Click Dismiss button -> hides modal and removes dialog node
+    const dismissText = all.find((n) => n.text === 'Dismiss');
+    assert.ok(dismissText?.parent);
+    const dismissBtn = dismissText.parent;
+    ctx.__bnDispatch(dismissBtn._key, 'click', 0, '{}');
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), false);
+    assert.equal(bn._stats.hideOverlayCalls, 1);
+
+    // Pre-mount & replaced __bnDispatch resilience: overwrite __bnDispatch, re-show, and click Dismiss
+    ctx.__bnDispatch = () => 99;
+    ctx.__bakeDevOverlay.show({ kind: 'build', title: 'err2', message: 'err2', frames: [], codeFrame: null });
+    const dismiss2 = walkNodes(bn._root).find((n) => n.text === 'Dismiss')!.parent;
+    assert.equal(ctx.__bnDispatch(dismiss2._key, 'click', 0, '{}'), 1);
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), false);
+  });
+
+  test('__bakeReportError shows fallback modal and emits structured dev error event for symbolication', () => {
+    const { ctx, devEvents } = createDevVm();
+    ctx.__bakeReportError({
+      kind: 'unhandledRejection',
+      name: 'TypeError',
+      message: 'Cannot read property x of null',
+      stack: 'TypeError: Cannot read property x of null\n    at onTap (app.js:42:7)',
+    });
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
+    const errEv = devEvents.find((e) => e.type === 'error');
+    assert.ok(errEv);
+    assert.equal(errEv.kind, 'unhandledRejection');
+    assert.match(errEv.stack, /app\.js:42:7/);
+  });
+
+  test('hmr-runtime rollback reports HMR error before rollback and auto-hides modal on next good apply', () => {
+    const { ctx, devEvents } = createDevVm();
+    runInContext(
+      `
+      __bakeHmr.define('src/App.tsx', function(require, module, exports, hot) {
+        hot.accept();
+        exports.label = 'v1';
+      });
+      __bakeHmr.require('src/App.tsx');
+      `,
+      ctx,
+    );
+
+    // Broken patch throws during evaluation
+    assert.throws(() => {
+      runInContext(
+        `
+        __bakeHmr.define('src/App.tsx', function(require, module, exports, hot) {
+          hot.accept();
+          throw new ReferenceError('broken_symbol is not defined');
+        });
+        __bakeHmr.apply(['src/App.tsx'], ['src/App.tsx'], []);
+        `,
+        ctx,
+        { filename: 'patch.js' },
+      );
+    }, /broken_symbol is not defined/);
+
+    const hmrEv = devEvents.find((e) => e.type === 'hmrError');
+    assert.ok(hmrEv);
+    assert.equal(hmrEv.kind, 'hmr');
+    assert.equal(hmrEv.name, 'ReferenceError');
+    assert.deepEqual(hmrEv.modules, ['src/App.tsx']);
+    assert.match(hmrEv.stack, /patch\.js/);
+
+    // Show error modal as CLI would, then apply a fixed patch -> auto-hides modal
+    ctx.__bakeDevOverlay.show({ kind: 'hmr', title: 'broken', message: 'broken', frames: [], codeFrame: null });
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
+
+    runInContext(
+      `
+      __bakeHmr.define('src/App.tsx', function(require, module, exports, hot) {
+        hot.accept();
+        exports.label = 'v2';
+      });
+      __bakeHmr.apply(['src/App.tsx'], ['src/App.tsx'], []);
+      `,
+      ctx,
+    );
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), false);
+  });
+});
+
+describe('dev-bridge.js (CDP + Rozenite)', () => {
+  test('installs FuseboxReactDevToolsDispatcher for Rozenite without polluting globalThis.window by default', () => {
+    const { ctx, devEvents } = createDevVm();
+    assert.equal(ctx.window, undefined);
+    const dispatcher = ctx.__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__;
+    assert.equal(dispatcher.BINDING_NAME, '__CHROME_DEVTOOLS_FRONTEND_BINDING__');
+
+    const receivedFromHost: unknown[] = [];
+    const domain = dispatcher.initializeDomain('rozenite');
+    domain.onMessage.addEventListener((msg: unknown) => receivedFromHost.push(msg));
+
+    // Device -> Host via Runtime.bindingCalled
+    domain.sendMessage({ pluginId: 'network', type: 'ping', payload: { ok: true } });
+    const bindingEv = devEvents.find((e) => e.type === 'cdpBinding');
+    assert.ok(bindingEv);
+    assert.equal(bindingEv.name, '__CHROME_DEVTOOLS_FRONTEND_BINDING__');
+    const parsed = JSON.parse(bindingEv.payload);
+    assert.equal(parsed.domain, 'rozenite');
+    assert.deepEqual(parsed.message, { pluginId: 'network', type: 'ping', payload: { ok: true } });
+
+    // Host -> Device via dispatcher.sendMessage
+    dispatcher.sendMessage('rozenite', JSON.stringify({ type: 'pong', value: 42 }));
+    assert.deepEqual(JSON.parse(JSON.stringify(receivedFromHost)), [{ type: 'pong', value: 42 }]);
+
+    // Opt-in window global only when enableRozeniteGlobals() is called
+    ctx.__bakeDevBridge.enableRozeniteGlobals();
+    assert.equal(runInContext('window === globalThis', ctx), true);
+  });
+
+  test('supports CDP evalForCdp, getProperties, callFunctionOn, console forwarding, and fetch hooking', async () => {
+    const { ctx, devEvents, consoleLines } = createDevVm();
+
+    ctx.__bakeDevBridge.evalForCdp(1, '({ count: 7, nested: { ok: true } })', false);
+    const evalEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 1);
+    assert.ok(evalEv?.result?.objectId);
+
+    ctx.__bakeDevBridge.getProperties(2, evalEv.result.objectId, true);
+    const propsEv = devEvents.find((e) => e.type === 'cdpPropsResult' && e.id === 2);
+    assert.ok(propsEv.result.some((p: any) => p.name === 'count' && p.value.value === 7));
+
+    ctx.__bakeDevBridge.callFunctionOn(3, evalEv.result.objectId, 'function(inc) { return this.count + inc; }', [{ value: 5 }], true);
+    const callEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 3);
+    assert.equal(callEv.result.value, 12);
+
+    // Console forwarding preserves normal console output and emits cdpConsole without recursion
+    ctx.console.warn('careful', 123);
+    assert.ok(consoleLines.some((l) => l.includes('careful 123')));
+    const consoleEv = devEvents.find((e) => e.type === 'cdpConsole' && e.level === 'warn');
+    assert.ok(consoleEv);
+    assert.equal(consoleEv.args[0].value, 'careful');
+    assert.equal(consoleEv.args[1].value, 123);
+
+    // Invalid Date and throwing constructor getters must never crash user console calls
+    assert.doesNotThrow(() => ctx.console.log(new Date(NaN)));
+    const throwingObj = {};
+    Object.defineProperty(throwingObj, 'constructor', {
+      get() {
+        throw new Error('getter boom');
+      },
+    });
+    assert.doesNotThrow(() => ctx.console.log(throwingObj));
+
+    // returnByValue with undefined keeps type 'undefined' (never turns into string "undefined")
+    ctx.__bakeDevBridge.evalForCdp(4, 'undefined', true);
+    const undefEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 4);
+    assert.equal(undefEv.result.type, 'undefined');
+    assert.equal('value' in undefEv.result, false);
+
+    // Fetch hook emits request + response events
+    ctx.fetch = async () => ({ status: 201, statusText: 'Created' });
+    ctx.__bakeDevBridge.hookFetch();
+    const res = await ctx.fetch('https://api.example.test/items', { method: 'post' });
+    assert.equal(res.status, 201);
+    assert.ok(devEvents.some((e) => e.type === 'cdpNetwork' && e.phase === 'request' && e.method === 'POST'));
+    assert.ok(devEvents.some((e) => e.type === 'cdpNetwork' && e.phase === 'response' && e.status === 201));
+  });
+});

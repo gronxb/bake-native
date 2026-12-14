@@ -2322,7 +2322,11 @@ class BakeViewHost(
         return null
     }
 
+    internal var onConsoleLog: ((Int, String) -> Unit)? = null
+
     fun logJs(level: Int, msg: String) {
+        onConsoleLog?.invoke(level, msg)
+        if (msg.startsWith("\u0001bake:dev ")) return
         when {
             level >= 2 -> Log.e(TAG, "[JS] $msg")
             level == 1 -> Log.w(TAG, "[JS] $msg")

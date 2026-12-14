@@ -83,6 +83,26 @@ import { pruneDevBuilds } from './dev-builds.ts';
 import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
 import { androidLauncher, androidTool } from './mobile-android.ts';
 import { type DevControlServer, devControlServer } from './dev-protocol.ts';
+import {
+  buildErrorPayload,
+  type DevErrorPayload,
+  DevSourceMapIndex,
+  formatSymbolicatedError,
+  symbolicateError,
+  type WebFrameResolver,
+} from './dev-symbolicate.ts';
+import { createNativeCdpBridge, DEV_EVENT_PREFIX, type NativeCdpBridge, parseNativeDevEvent } from './dev-native-bridge.ts';
+import { createWebDevClientSource } from './dev-web-client.ts';
+import {
+  formatShortcutsHelp,
+  formatShortcutsHint,
+  type ShortcutController,
+  startDevShortcuts,
+} from './dev-shortcuts.ts';
+import { createDevToolsServer, type DevToolsServer } from './devtools/cdp-server.ts';
+import { launchChromeDevTools, openDefaultBrowser } from './devtools/chrome-launcher.ts';
+import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
+import { decodeMappings, lineStartsOf, originalPosition } from './fail-closed.ts';
 import { packagedTool } from './compat.js';
 import { repo } from './toolchain.js';
 
@@ -198,12 +218,93 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   const sessions: Record<string, NativeSession> = {};
   let web: WebRunner | null = null;
   let control: DevControlServer | null = null;
+  let devtools: DevToolsServer | null = null;
+  let shortcuts: ShortcutController | null = null;
+  let devtoolsAutoOpened = false;
+
+  const shouldAutoOpenDevTools = () =>
+    Boolean(opts.openDevtools && devtools && !opts.once && !opts.json && !process.env.CI);
+
+  const openDevToolsForUser = (kind: 'chrome' | 'rozenite' = 'chrome') => {
+    if (!devtools) {
+      emit({ event: 'notice', message: 'devtools is disabled (--no-devtools)' });
+      return;
+    }
+    if (kind === 'rozenite') {
+      const url = devtools.rozeniteAppUrl();
+      const res = launchChromeDevTools({ url, mode: 'devtools-app' });
+      emit({
+        event: 'notice',
+        message: res.launched
+          ? `rozenite opening ${url}`
+          : `rozenite ${url}${res.reason ? ` (${res.reason})` : ''}`,
+      });
+      return;
+    }
+    // Web-only: open the web app directly in Chrome with DevTools open alongside it.
+    if (web && natives.length === 0) {
+      const res = launchChromeDevTools({ url: web.url, mode: 'web-with-devtools' });
+      emit({
+        event: 'notice',
+        message: res.launched
+          ? `devtools opening Chrome DevTools for ${web.url}`
+          : `devtools ${devtools.devtoolsFrontendUrl()}${res.reason ? ` (${res.reason})` : ''}`,
+      });
+      return;
+    }
+    // Native / multi-target: open Rozenite DevTools UI if Rozenite plugins are installed,
+    // or Chrome DevTools inspector directly (with fallback to Rozenite DevTools hub).
+    if (devtools.rozenite.plugins.length > 0) {
+      const url = devtools.rozeniteAppUrl();
+      const res = launchChromeDevTools({ url, mode: 'devtools-app' });
+      emit({
+        event: 'notice',
+        message: res.launched
+          ? `devtools opening Chrome DevTools + Rozenite (${url})`
+          : `devtools ${url}${res.reason ? ` (${res.reason})` : ''}`,
+      });
+      return;
+    }
+    const cdpUrl = devtools.devtoolsFrontendUrl();
+    const res = launchChromeDevTools({ url: cdpUrl, mode: 'devtools-protocol' });
+    if (res.launched) {
+      emit({ event: 'notice', message: `devtools opening Chrome DevTools (${cdpUrl})` });
+    } else {
+      const hubUrl = devtools.rozeniteAppUrl();
+      const fallback = launchChromeDevTools({ url: hubUrl, mode: 'devtools-app' });
+      emit({
+        event: 'notice',
+        message: fallback.launched
+          ? `devtools opening DevTools hub (${hubUrl})`
+          : `devtools ${hubUrl} · Chrome DevTools: ${cdpUrl}`,
+      });
+    }
+  };
+
+  let triggerManualReload = () => {};
+
   const closeAll = async () => {
-    await Promise.allSettled([web?.close(), ...Object.values(runners).map((runner) => runner.close())]);
+    shortcuts?.dispose();
+    shortcuts = null;
+    for (const s of Object.values(sessions)) s.dispose();
+    await Promise.allSettled([
+      web?.close(),
+      ...Object.values(runners).map((runner) => runner.close()),
+      devtools?.close(),
+    ]);
     await control?.close();
   };
   try {
-    if (targets.includes('web')) web = await webRunner(opts, emit);
+    if (opts.devtoolsEnabled !== false && !opts.once) {
+      devtools = await createDevToolsServer({
+        projectRoot: opts.root,
+        port: opts.devtoolsPort,
+        portExplicit: opts.devtoolsPortExplicit,
+        rozenite: opts.rozenite,
+        onReloadRequest: () => triggerManualReload(),
+      });
+    }
+    if (targets.includes('web')) web = await webRunner(opts, emit, devtools);
     // The control server of the native hosts: one for the session, each host says which it is.
     if (natives.length && !opts.once && !opts.iosDevice)
       control = await devControlServer({
@@ -216,8 +317,13 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         },
         frame(host, header) {
           if (header.type === 'console') {
+            const rawText = String(header.text ?? '');
+            if (sessions[host.platform]?.handleBridgeLine(rawText, 'host')) return;
+            if (header.level === 'error' && rawText.startsWith('Uncaught ')) {
+              sessions[host.platform]?.handleUncaughtConsoleError(rawText);
+            }
             const level = header.level === 'warn' || header.level === 'error' ? `${header.level}: ` : '';
-            sessions[host.platform]?.log(level + String(header.text ?? ''), 'host');
+            sessions[host.platform]?.log(level + rawText, 'host');
           } else if (header.type === 'shown')
             runners[host.platform]?.shown?.(Number(header.build), String(header.phase ?? ''), Number(header.ms ?? 0));
         },
@@ -225,10 +331,30 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     const address = control?.address;
     for (const target of ['windows', 'mac'] as const)
       if (targets.includes(target))
-        runners[target] = desktopRunner(target, opts, emit, address, (l) => sessions[target].log(l));
+        runners[target] = desktopRunner(target, opts, emit, address, (l) => {
+          if (!sessions[target].handleBridgeLine(l, 'output')) sessions[target].log(l);
+        });
     if (targets.includes('ios')) runners.ios = await iosRunner(opts, emit, address);
     if (targets.includes('android')) runners.android = await androidRunner(opts, emit, control?.port);
-    for (const t of natives) sessions[t] = nativeSession(t, runners[t], control, emit);
+    for (const t of natives) {
+      sessions[t] = nativeSession(t, runners[t], control, emit, {
+        root: opts.root,
+        devtools,
+        onReloadRequest: () => triggerManualReload(),
+      });
+    }
+    // Emit after targets are registered so cdpUrl/devtoolsFrontendUrl point to the active target.
+    if (devtools) {
+      emit({
+        event: 'devtools',
+        url: devtools.baseUrl,
+        rozeniteUrl: devtools.rozeniteUrl,
+        cdpUrl: devtools.wsDebuggerUrl(),
+        devtoolsFrontendUrl: devtools.devtoolsFrontendUrl(),
+        port: devtools.port,
+        plugins: devtools.rozenite.plugins.map((p) => p.name),
+      });
+    }
   } catch (error) {
     await closeAll();
     throw error;
@@ -237,6 +363,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let build = 0;
   let pending: PendingChange | null = null;
   let building = false;
+  let reloadRequested = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const settled: Promise<boolean>[] = []; // --once: promises of the first screens
 
@@ -337,12 +464,36 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     const timing: DevTiming = { build: n, saveAt: change.at, reason: change.reason, buildMs: done - change.at };
     const given: Promise<unknown>[] = [];
     for (const t of targets) {
-      if (!show[t]) continue;
-      const update = show[t](timing);
-      if (opts.once) settled.push(update.shown);
-      given.push(update.given);
+      if (show[t]) {
+        const update = show[t](timing);
+        if (opts.once) settled.push(update.shown);
+        given.push(update.given);
+      } else if (t !== 'web' && summary[t] && !summary[t].ok) {
+        const payload = buildErrorPayload({
+          target: t,
+          build: n,
+          diagnostics: [...diagnostics, ...(summary[t].diagnostics ?? [])],
+          errors: summary[t].errors,
+          root: opts.root,
+        });
+        devtools?.emitException(t, payload);
+        given.push(sessions[t].showBuildError(payload));
+      } else if (t === 'web' && summary.web && !summary.web.ok) {
+        const payload = buildErrorPayload({
+          target: 'web',
+          build: n,
+          diagnostics: [...diagnostics, ...(summary.web.diagnostics ?? [])],
+          errors: summary.web.errors,
+          root: opts.root,
+        });
+        devtools?.emitException('web', payload);
+      }
     }
     await Promise.all(given);
+    if (ok && !devtoolsAutoOpened && shouldAutoOpenDevTools()) {
+      devtoolsAutoOpened = true;
+      openDevToolsForUser('chrome');
+    }
     pruneDevBuilds(
       out,
       Object.values(sessions).map((session) => session.dir()),
@@ -355,6 +506,11 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     building = true;
     const change = pending;
     pending = null;
+    if (reloadRequested) {
+      reloadRequested = false;
+      web?.reload();
+      for (const s of Object.values(sessions)) s.invalidateState();
+    }
     let ok = false;
     try {
       ok = await round(change);
@@ -425,13 +581,58 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         changed([file], structural);
       });
 
+  let stopping = false;
   const stop = async () => {
+    if (stopping) return;
+    stopping = true;
     watcher?.close();
     await closeAll();
     process.exit(0);
   };
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
+
+  triggerManualReload = () => {
+    emit({ event: 'notice', message: 'reload   reloading all connected targets…' });
+    reloadRequested = true;
+    const files = pending?.files ?? [];
+    pending = { at: performance.now(), reason: 'reload', files, structural: true };
+    if (!building) void kick();
+  };
+
+  if (!opts.once && !opts.json) {
+    const hint = formatShortcutsHint({
+      hasWeb: Boolean(web),
+      hasDevTools: Boolean(devtools),
+      rozenitePlugins: devtools?.rozenite.plugins.length ?? 0,
+    });
+    shortcuts = startDevShortcuts({
+      reload: () => triggerManualReload(),
+      openDevTools: () => openDevToolsForUser('chrome'),
+      openRozenite: () => openDevToolsForUser('rozenite'),
+      openWeb: web
+        ? () => {
+            openDefaultBrowser(web!.url);
+            emit({ event: 'notice', message: `web      opening ${web!.url}` });
+          }
+        : undefined,
+      help: () => {
+        console.log(
+          formatShortcutsHelp({
+            hasWeb: Boolean(web),
+            hasDevTools: Boolean(devtools),
+            devtoolsUrl: devtools?.devtoolsFrontendUrl(),
+            rozeniteUrl: devtools?.rozeniteAppUrl(),
+            webUrl: web?.url,
+          }),
+        );
+      },
+      quit: () => stop(),
+    });
+    if (shortcuts.active) {
+      emit({ event: 'shortcuts', hint });
+    }
+  }
 
   pending = { at: performance.now(), reason: 'start', files: [], structural: false };
   await kick();
@@ -459,6 +660,15 @@ interface NativeSession {
   hello(build: number): void;
   /** One line of the app's log, from its output or (`from: 'host'`) the control connection. */
   log(line: string, from?: 'host'): void;
+  /** Intercepts `\u0001bake:dev ` structured control lines (CDP, Rozenite, error symbolication). */
+  handleBridgeLine(line: string, from?: 'host' | 'output'): boolean;
+  /** Routes raw `Uncaught ...` JSI console error lines to symbolication + error modal + CDP. */
+  handleUncaughtConsoleError(rawText: string): void;
+  /** Displays a build error modal inside the connected native host. */
+  showBuildError(payload: DevErrorPayload): Promise<void>;
+  /** Forces the next round to perform a full bundle reload (e.g. pressing `r`). */
+  invalidateState(): void;
+  dispose(): void;
 }
 
 /** A reload over the control connection may read a whole bundle from a device's storage. */
@@ -469,15 +679,58 @@ function nativeSession(
   runner: DevRunner,
   control: DevControlServer | null,
   emit: EmitFn,
+  extras: {
+    root: string;
+    devtools: DevToolsServer | null;
+    onReloadRequest: () => void;
+  },
 ): NativeSession {
   let state: NativeDevState | undefined;
   let dir: string | undefined;
   /** The build whose bundle the app was started on or last loaded: what `state` builds on. */
   let base = 0;
+  let overlayShown = false;
+  let applyingPatch = false;
+  let lastHmrError: { name?: string; message: string; stack?: string; modules?: string[] } | null = null;
+  const recentBridge: { line: string; from: string; at: number }[] = [];
+  const sourceMapIndex = new DevSourceMapIndex(extras.root);
   const host = () => {
     const h = control?.host(target);
     return h?.open ? h : undefined;
   };
+  const bridge: NativeCdpBridge = createNativeCdpBridge({
+    target,
+    getHost: host,
+    sourceMapIndex,
+  });
+  extras.devtools?.registerTarget(bridge.adapter);
+
+  const reportSymbolicatedError = async (input: {
+    kind: 'hmr' | 'runtime' | 'unhandledRejection';
+    name?: string;
+    message: string;
+    stack?: string;
+    build?: number;
+    modules?: string[];
+  }) => {
+    const payload = await symbolicateError(
+      { ...input, target },
+      sourceMapIndex,
+      { root: extras.root },
+    );
+    emit({
+      event: 'error',
+      target,
+      kind: payload.kind,
+      title: payload.title,
+      formatted: formatSymbolicatedError(payload),
+      payload,
+    });
+    extras.devtools?.emitException(target, payload);
+    overlayShown = true;
+    await bridge.showErrorOverlay(payload);
+  };
+
   // A host may write a console line to its output and send it over the control connection too:
   // the line is logged once.
   const recent: { line: string; from: string; at: number }[] = [];
@@ -500,6 +753,75 @@ function nativeSession(
       // A host that shows another bundle than the one bake dev gave it last has none of its patches.
       if (shows !== base) state = undefined;
     },
+    invalidateState() {
+      state = undefined;
+    },
+    async showBuildError(payload) {
+      overlayShown = true;
+      await bridge.showErrorOverlay(payload);
+    },
+    handleUncaughtConsoleError(rawText) {
+      if (applyingPatch) return;
+      const body = rawText.replace(/^Uncaught\s+/, '');
+      const firstLine = body.split(/\r?\n/)[0] ?? body;
+      const m = /^([A-Za-z_$][\w$]*Error):\s*(.*)$/.exec(firstLine);
+      void reportSymbolicatedError({
+        kind: 'runtime',
+        name: m?.[1] ?? 'Error',
+        message: m?.[2] ?? firstLine,
+        stack: body,
+        build: base || undefined,
+      });
+    },
+    handleBridgeLine(line, from) {
+      const event = parseNativeDevEvent(line);
+      if (!event) return false;
+      const now = performance.now();
+      while (recentBridge.length && now - recentBridge[0].at > 1000) recentBridge.shift();
+      const source = from ?? 'output';
+      const payloadKey = line.slice(line.indexOf(DEV_EVENT_PREFIX));
+      const twin = recentBridge.findIndex((r) => r.line === payloadKey && r.from !== source);
+      if (twin >= 0) {
+        recentBridge.splice(twin, 1);
+        return true;
+      }
+      recentBridge.push({ line: payloadKey, from: source, at: now });
+      if (bridge.handleEvent(event)) return true;
+      switch (event.type) {
+        case 'cdpConsole':
+          extras.devtools?.emitConsole(target, event.level, event.args, event.timestamp);
+          return true;
+        case 'cdpBinding':
+          extras.devtools?.emitBindingCalled(target, event.name, event.payload);
+          return true;
+        case 'cdpNetwork':
+          extras.devtools?.emitNetworkEvent(target, event);
+          return true;
+        case 'reloadRequest':
+          extras.onReloadRequest();
+          return true;
+        case 'hmrError':
+          lastHmrError = {
+            name: event.name,
+            message: event.message,
+            stack: event.stack,
+            modules: event.modules,
+          };
+          return true;
+        case 'error':
+          if (applyingPatch) return true;
+          void reportSymbolicatedError({
+            kind: event.kind === 'unhandledRejection' ? 'unhandledRejection' : 'runtime',
+            name: event.name,
+            message: event.message,
+            stack: event.stack,
+            build: base || undefined,
+          });
+          return true;
+        default:
+          return true;
+      }
+    },
     log(line, from) {
       const now = performance.now();
       while (recent.length && now - recent[0].at > 1000) recent.shift();
@@ -519,6 +841,12 @@ function nativeSession(
       return runner.load(buildDir, timing);
     },
     async show(result, timing, full) {
+      if (result.kind === 'full' && result.devModules) {
+        sourceMapIndex.setFullBundle(result.devModules, result.hbcMap);
+        extras.devtools?.notifyScriptsUpdated(target);
+      } else if (result.kind === 'patch' && result.patchModules) {
+        sourceMapIndex.addPatch(['patch.js', 'patch.hbc'], result.patchModules, result.hbcMap);
+      }
       let conn = host();
       if (result.kind !== 'full' && conn && state) {
         const had = state;
@@ -534,11 +862,23 @@ function nativeSession(
           }
         }
         if (answer.ok && result.kind === 'patch') {
-          answer = await conn.request({ type: 'js', modules: result.modules }, result.hbc);
+          lastHmrError = null;
+          applyingPatch = true;
+          try {
+            const pendingAnswer = conn.request({ type: 'js', modules: result.modules }, result.hbc);
+            if (conn.lastSeq > 0) sourceMapIndex.aliasLatestPatch(`hmr-${conn.lastSeq}.hbc`);
+            answer = await pendingAnswer;
+          } finally {
+            applyingPatch = false;
+          }
           if (answer.ok) applyMs += answer.ms;
         }
         if (answer.ok) {
           state = result.state;
+          if (overlayShown) {
+            overlayShown = false;
+            await bridge.hideErrorOverlay();
+          }
           shown(timing, {
             level: result.kind === 'patch' ? answer.level : 0,
             applyMs,
@@ -547,7 +887,17 @@ function nativeSession(
           return true;
         }
         if (!answer.needsReload) {
-          // The app rolled the update back and runs what it had: the next save is a patch on that.
+          // The app rolled the update back and runs what it had: symbolicate & show the error modal!
+          const captured = lastHmrError;
+          lastHmrError = null;
+          await reportSymbolicatedError({
+            kind: 'hmr',
+            name: captured?.name,
+            message: captured?.message ?? answer.message,
+            stack: captured?.stack ?? answer.message,
+            build: timing.build,
+            modules: captured?.modules ?? (result.kind === 'patch' ? result.modules : undefined),
+          });
           emit({
             event: 'notice',
             message: `${target}  build ${timing.build} was not applied, the app keeps what it runs: ${answer.message}`,
@@ -560,6 +910,10 @@ function nativeSession(
         });
         try {
           result = await full();
+          if (result.kind === 'full' && result.devModules) {
+            sourceMapIndex.setFullBundle(result.devModules, result.hbcMap);
+            extras.devtools?.notifyScriptsUpdated(target);
+          }
         } catch (e: any) {
           emit({ event: 'notice', message: `${target}  build ${timing.build}: ${errorLines(e).join('\n')}` });
           return false;
@@ -585,6 +939,7 @@ function nativeSession(
           state = result.state;
           dir = result.dir;
           base = timing.build;
+          overlayShown = false;
           shown(timing, { level: 3, applyMs: answer.ms, dir: result.dir, hbc: join(result.dir, 'app.hbc') });
           return true;
         }
@@ -598,7 +953,12 @@ function nativeSession(
       state = result.state;
       dir = result.dir;
       base = timing.build;
+      overlayShown = false;
       return runner.load(result.dir, timing);
+    },
+    dispose() {
+      bridge.dispose();
+      extras.devtools?.unregisterTarget(target);
     },
   };
 }
@@ -613,6 +973,8 @@ interface WebRunner {
   /** Gives the page the round that passed: `given` once the dev server sent it, `shown` (true)
    *  once a page reported it drawn (a page that loads later reports it too). */
   show(timing: DevTiming): { shown: Promise<boolean>; given: Promise<void> };
+  /** Forces a full reload of all connected web pages. */
+  reload(): void;
   close(): Promise<void>;
 }
 
@@ -644,63 +1006,7 @@ const REACT_REFRESH = '/@react-refresh';
  * refreshes on a short timer after the last one) and two frames passed.
  */
 function devClient(react: boolean): string {
-  return `${
-    react
-      ? `import { injectIntoGlobalHook } from ${JSON.stringify(REACT_REFRESH)};
-injectIntoGlobalHook(window);
-window.$RefreshReg$ = () => {};
-window.$RefreshSig$ = () => (type) => type;
-`
-      : ''
-  }const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
-let build = window.__bakeBuild;
-const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
-const report = (hmr) => {
-  const root = document.getElementById('root') || document.body;
-  fetch('/__bake/shown', {
-    method: 'POST',
-    body: JSON.stringify({ build, text: root.textContent.slice(0, 4000), hmr, page }),
-  });
-};
-if (document.readyState === 'complete') frames(() => report(false));
-else addEventListener('load', () => frames(() => report(false)));
-if (import.meta.hot) {
-  let applied = 0; // the updates applied since the round began
-  let released = null; // { build, updates } once the server sent all of the round
-  let timer;
-  const settle = () => {
-    if (!released || applied < released.updates) return;
-    clearTimeout(timer);
-    timer = setTimeout(
-      () =>
-        frames(() => {
-          if (!released) return;
-          released = null;
-          report(true);
-        }),
-      40,
-    );
-  };
-  import.meta.hot.on('bake:build', (data) => {
-    build = data.build;
-    applied = 0;
-    released = null;
-    clearTimeout(timer);
-    for (const overlay of document.querySelectorAll('vite-error-overlay')) overlay.remove();
-  });
-  import.meta.hot.on('vite:afterUpdate', () => {
-    applied++;
-    settle();
-  });
-  import.meta.hot.on('bake:released', (data) => {
-    if (data.reload || data.build !== build) return;
-    released = data;
-    settle();
-  });
-  // A page that loaded while a newer round went out has modules of both: it loads again.
-  import.meta.hot.send('bake:page', { build });
-}
-`;
+  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH });
 }
 
 const waitingPage = (lines: string[]) => `<!doctype html>
@@ -724,7 +1030,11 @@ const real = (path: string): string => {
   }
 };
 
-async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
+async function webRunner(
+  opts: DevOptions,
+  emit: EmitFn,
+  devtools: DevToolsServer | null = null,
+): Promise<WebRunner> {
   let build = 0; // the last round that passed
   let failure: string[] = []; // the last round's errors, when it failed
   let vite: any = null;
@@ -738,10 +1048,67 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
   /** One resolver per file change handed to the dev server, settled when it has sent the update. */
   const handled: (() => void)[] = [];
   const waiting = new Map<number, { timing: DevTiming; resolve: (ok: boolean) => void }>();
+  const pendingWebEval = new Map<number, { resolve: (r: any) => void; timer: ReturnType<typeof setTimeout> }>();
+  let nextWebEvalId = 1;
   let opened = false;
   let noRefreshNotice = false;
   /** The generated entry the page last got. */
   let entry: string | null = null;
+
+  /** Resolve a browser stack frame URL (`src/App.tsx`) through Vite's module transform source map. */
+  const resolveWebFrame: WebFrameResolver = async (urlPath, line, column) => {
+    if (!vite || !urlPath) return null;
+    try {
+      const env = vite.environments.client;
+      const mod = await env.moduleGraph.getModuleByUrl(urlPath);
+      const tr = mod?.transformResult;
+      const map = tr?.map;
+      if (map && typeof map.mappings === 'string' && Array.isArray(map.sources) && typeof tr.code === 'string') {
+        const starts = lineStartsOf(tr.code);
+        if (line >= 1 && line <= starts.length) {
+          const decoded = decodeMappings(map);
+          const pos = originalPosition(map, decoded, starts, starts[line - 1] + Math.max(0, column - 1));
+          if (pos) {
+            const rawSource = pos.source;
+            const abs = isAbsolute(rawSource)
+              ? rawSource
+              : mod.file
+                ? resolve(dirname(mod.file), rawSource)
+                : resolve(opts.root, rawSource);
+            const rel = relative(real(opts.root), real(abs)).replaceAll('\\', '/');
+            const file = rel.startsWith('..') || isAbsolute(rel) ? rawSource : rel;
+            return { file, line: pos.line, column: pos.column + 1, abs };
+          }
+        }
+      }
+      if (mod?.file) {
+        const rel = relative(real(opts.root), real(mod.file)).replaceAll('\\', '/');
+        if (!rel.startsWith('..') && !isAbsolute(rel)) {
+          return { file: rel, line, column, abs: mod.file };
+        }
+      }
+    } catch {}
+    return null;
+  };
+
+  devtools?.registerTarget({
+    id: 'web',
+    title: 'BakeNative (web)',
+    description: 'BakeNative web target',
+    platform: 'web',
+    evaluate(expression) {
+      if (!vite) return Promise.resolve({ exceptionDetails: { text: 'Web dev server is not ready yet' } });
+      const id = nextWebEvalId++;
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          pendingWebEval.delete(id);
+          resolve({ exceptionDetails: { text: 'Evaluation timed out on web page' } });
+        }, 5000);
+        pendingWebEval.set(id, { resolve, timer });
+        vite.environments.client.hot.send('bake:cdp-eval', { id, expression });
+      });
+    },
+  });
 
   const assetOf = (name: string) => {
     for (const e of plugins?.images.assets.values() ?? []) if (e.file === name) return e;
@@ -754,6 +1121,65 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
       res
         .writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
         .end(JSON.stringify({ build }));
+      return;
+    }
+    if (url.pathname === '/__bake/symbolicate' && req.method === 'POST') {
+      if (!isAllowedDevToolsOrigin(req.headers.origin)) {
+        res.writeHead(403).end('Forbidden');
+        return;
+      }
+      const MAX_BODY_BYTES = 256 * 1024;
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let tooLarge = false;
+      req.on('data', (c: Buffer | string) => {
+        if (tooLarge) return;
+        const buf = typeof c === 'string' ? Buffer.from(c, 'utf8') : c;
+        totalBytes += buf.length;
+        if (totalBytes > MAX_BODY_BYTES) {
+          tooLarge = true;
+          res.writeHead(413).end('Payload Too Large');
+          req.destroy();
+          return;
+        }
+        chunks.push(buf);
+      });
+      req.on('end', () => {
+        if (tooLarge) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          res.writeHead(400).end();
+          return;
+        }
+        void symbolicateError(
+          {
+            kind:
+              msg?.kind === 'hmr' || msg?.kind === 'unhandledRejection' || msg?.kind === 'build'
+                ? msg.kind
+                : 'runtime',
+            name: typeof msg?.name === 'string' ? msg.name : undefined,
+            message: String(msg?.message ?? 'Unknown error'),
+            stack: typeof msg?.stack === 'string' ? msg.stack : '',
+            target: 'web',
+            build: typeof msg?.build === 'number' ? msg.build : build || undefined,
+          },
+          null,
+          { root: opts.root, webResolver: resolveWebFrame },
+        )
+          .then((payload) => {
+            devtools?.emitException('web', payload);
+            if (!res.writableEnded) {
+              res
+                .writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+                .end(JSON.stringify(payload));
+            }
+          })
+          .catch(() => {
+            if (!res.writableEnded) res.writeHead(500).end();
+          });
+      });
       return;
     }
     if (url.pathname === '/__bake/shown' && req.method === 'POST') {
@@ -946,6 +1372,22 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
     hot.on('bake:page', (data: any, client: any) => {
       if (Number(data?.build) < build) client.send({ type: 'full-reload', path: '*' });
     });
+    hot.on('bake:cdp-binding', (data: any) => {
+      if (typeof data?.name === 'string' && typeof data?.payload === 'string') {
+        devtools?.emitBindingCalled('web', data.name, data.payload);
+      }
+    });
+    hot.on('bake:cdp-eval-result', (data: any) => {
+      const pending = pendingWebEval.get(Number(data?.id));
+      if (!pending) return;
+      pendingWebEval.delete(Number(data.id));
+      clearTimeout(pending.timer);
+      if (data.ok) {
+        pending.resolve({ result: { type: data.type ?? 'undefined', value: data.value, description: data.description } });
+      } else {
+        pending.resolve({ exceptionDetails: { text: String(data.error ?? 'Error'), stack: data.stack } });
+      }
+    });
   }
 
   /** Transforms every module the page loads, from its entry. Returns the errors and the modules' ids. */
@@ -994,8 +1436,16 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
       if (change.structural) structural = true;
       const fail = (lines: string[], errors?: any[]): RoundResult => {
         failure = lines;
-        // The page keeps what it shows, under the bundler's error overlay.
-        vite?.environments.client.hot.send({ type: 'error', err: { message: lines.join('\n'), stack: '' } });
+        // Send BakeNative's structured source-mapped error payload so <bake-error-overlay>
+        // displays the code frame and stack modal without tearing down the page state.
+        const payload = buildErrorPayload({
+          target: 'web',
+          build: n,
+          diagnostics: lines,
+          errors,
+          root: opts.root,
+        });
+        vite?.environments.client.hot.send('bake:error', payload);
         return { ok: false, ms: performance.now() - t0, diagnostics: lines, ...(errors?.length ? { errors } : {}) };
       };
       const findings = (found: BuildFinding[]): RoundResult => {
@@ -1045,16 +1495,14 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
         const found = failClosed(web.ledger!.of(ids), opts.root);
         // A finding says more than the error the bundler stopped at (an import that did not resolve).
         if (found.length) return findings(found);
-        if (errors.length)
-          return fail(
-            errorLines({
-              errors: errors.map((e) => ({
-                message: String(e?.message ?? e),
-                id: inProject(e?.id ?? e?.loc?.file),
-                loc: e?.loc && { ...e.loc, file: inProject(e.loc.file) },
-              })),
-            }),
-          );
+        if (errors.length) {
+          const normalizedErrors = errors.map((e) => ({
+            message: String(e?.message ?? e),
+            id: inProject(e?.id ?? e?.loc?.file),
+            loc: e?.loc && { ...e.loc, file: inProject(e.loc.file) },
+          }));
+          return fail(errorLines({ errors: normalizedErrors }), normalizedErrors);
+        }
       } catch (e: any) {
         return fail(errorLines(e));
       }
@@ -1070,7 +1518,19 @@ async function webRunner(opts: DevOptions, emit: EmitFn): Promise<WebRunner> {
       const shown = new Promise<boolean>((done) => waiting.set(build, { timing, resolve: done }));
       return { shown, given: release() };
     },
+    reload() {
+      if (!vite) return;
+      const env = vite.environments.client;
+      env.moduleGraph.invalidateAll();
+      env.hot.send({ type: 'full-reload', path: '*' });
+    },
     async close() {
+      for (const [, p] of pendingWebEval) {
+        clearTimeout(p.timer);
+        p.resolve({ exceptionDetails: { text: 'Web dev server closed' } });
+      }
+      pendingWebEval.clear();
+      devtools?.unregisterTarget('web');
       for (const [, w] of waiting) w.resolve(false);
       waiting.clear();
       await vite?.close().catch(() => {});
@@ -1444,6 +1904,7 @@ function shownWatch(
       if (!m) return false;
       const [, kind, rest] = m;
       if (kind === 'console' || kind === 'error') {
+        if (rest.includes(DEV_EVENT_PREFIX)) return true;
         emit({ event: 'log', target, line: kind === 'error' ? `error: ${rest}` : rest });
         return true;
       }

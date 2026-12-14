@@ -911,6 +911,10 @@ public final class BakeNativeRootView: UIView {
     }
     host.onLog = { [weak self] level, msg in
       guard let self else { return }
+      #if DEBUG && canImport(Network)
+      self.devClient?.send(BakeDevProtocol.console(level: level, text: msg))
+      #endif
+      if msg.hasPrefix("\u{0001}bake:dev ") { return }
       self.onJsLog?(level, msg)
       if level >= 2 && msg.hasPrefix("Uncaught ") {
         self.reportUncaughtError(msg)

@@ -83,6 +83,8 @@ export interface DevHost {
   /** The build the host said it shows when it connected. */
   readonly build: number;
   readonly open: boolean;
+  /** Sequence number of the most recently dispatched `request(...)` frame. */
+  readonly lastSeq: number;
   /** Sends a frame the host does not answer. */
   send(header: DevHeader, payload?: Uint8Array): void;
   /** Sends a frame with the next `seq` and waits for its `applied` or `error`. */
@@ -136,15 +138,20 @@ export function devControlServer(handlers: DevControlHandlers = {}): Promise<Dev
           return;
         }
         const platform = String(header.platform);
+        let lastSeq = 0;
         host = {
           platform,
           build: Number(header.build) || 0,
           get open() {
             return !socket.destroyed;
           },
+          get lastSeq() {
+            return lastSeq;
+          },
           send: write,
           request(h, payload, timeoutMs = REQUEST_TIMEOUT_MS) {
             const n = ++seq;
+            lastSeq = n;
             return new Promise<DevAnswer>((settle) => {
               if (socket.destroyed) {
                 settle({ ok: false, message: 'the host is not connected', needsReload: true });

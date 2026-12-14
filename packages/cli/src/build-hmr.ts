@@ -6,13 +6,16 @@ import { coreSource as here } from './toolchain.js';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
 import { type SourcePos, sourcePosition, realpathOr } from './build-checks.ts';
 import { DEV_ENTRY, DEV_REFRESH } from './build-bundle.ts';
+import type { DevModulePlacement, HermesSourceMap } from './dev-symbolicate.ts';
 
 // ---------------------------------------------------------------- bake dev: native modules
 
-/** Modules only a bake dev bundle has (React's development build, the refresh runtime). */
+/** Modules only a bake dev bundle has (React's development build, the refresh runtime, Rozenite plugins). */
 export const DEV_ONLY_MODULE =
-  /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\/|\/refresh-(runtime|native)\.js$/;
+  /\/node_modules\/(react|react-dom|react-reconciler|scheduler|@rozenite\/[^/]+)\/|\/refresh-(runtime|native)\.js$/;
 const hmrRuntimeSource = join(here, 'hmr-runtime.js');
+const devOverlaySource = join(here, 'dev-overlay.js');
+const devBridgeSource = join(here, 'dev-bridge.js');
 
 /** What a running `bake dev` app has: its modules by content, its stylesheet, and all a patch cannot change. */
 export interface NativeDevState {
@@ -30,13 +33,23 @@ export interface NativeDevState {
 
 /** One round of `bake dev` for a native target (buildNativeDev). */
 export type NativeDevResult =
-  | ({ kind: 'full'; dir: string; state: NativeDevState } & Record<string, any>)
+  | ({
+      kind: 'full';
+      dir: string;
+      state: NativeDevState;
+      devModules?: DevModulePlacement[];
+      hbcMap?: HermesSourceMap | null;
+    } & Record<string, any>)
   | { kind: 'css'; css: string; state: NativeDevState; warnings?: string[] }
   | {
       kind: 'patch';
       hbc: Buffer;
       /** The ids of the modules the patch defines again. */
       modules: string[];
+      /** Placed module chunks for source-map symbolication of patch stack frames. */
+      patchModules?: { id: string; chunk: any; code: string }[];
+      /** Optional hermesc bytecode source map for patch.hbc. */
+      hbcMap?: HermesSourceMap | null;
       /** app.css, when it changed too. */
       css?: string;
       state: NativeDevState;
@@ -99,7 +112,12 @@ export function devModules(chunks: any[], root: string) {
     return { id, chunk, code, hash: sha256(code) };
   });
   // The line of the bundle each module's code starts at, for positions in the whole script.
-  const runtime = readFileSync(hmrRuntimeSource, 'utf8');
+  const runtime =
+    readFileSync(hmrRuntimeSource, 'utf8') +
+    '\n' +
+    readFileSync(devOverlaySource, 'utf8') +
+    '\n' +
+    readFileSync(devBridgeSource, 'utf8');
   let line = runtime.split('\n').length;
   const placed = modules.map((m) => {
     const at = { ...m, line: line + 1 };
@@ -107,12 +125,18 @@ export function devModules(chunks: any[], root: string) {
     return at;
   });
   const entryId = idOf.get(entry.fileName)!;
+  const usesRozenite = modules.some(
+    (m) => m.id.includes('@rozenite/plugin-bridge') || m.id.includes('@rozenite/'),
+  );
   const js =
     runtime +
     '\n' +
     modules.map((m) => m.code).join('') +
+    (usesRozenite ? 'if (globalThis.__bakeDevBridge) globalThis.__bakeDevBridge.enableRozeniteGlobals();\n' : '') +
     (refresh ? `__bakeHmr.refresh(__bakeHmr.require(${JSON.stringify(idOf.get(refresh.fileName))}));\n` : '') +
-    `__bakeHmr.require(${JSON.stringify(entryId)});\n//# sourceURL=app.js\n`;
+    `__bakeHmr.require(${JSON.stringify(entryId)});\n` +
+    'if (globalThis.__bakeDevBridge) globalThis.__bakeDevBridge.hookFetch();\n' +
+    '//# sourceURL=app.js\n';
   return { js, modules: placed, idOf, entry: entryId };
 }
 

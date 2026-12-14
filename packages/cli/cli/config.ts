@@ -158,6 +158,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     unbaked: config ? !config.bake : false,
     resumable: config?.resumable.enabled ?? true,
     resumableWake: config?.resumable.wake ?? 'frame',
+    devtools: config?.devtools,
   };
 }
 
@@ -172,7 +173,7 @@ export const IOS_MIN_OS_VERSION = '16.0';
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices';
+  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, devtools';
 const OCTANE_APP_KEYS = {
   adapter: true,
   build: true,
@@ -312,6 +313,8 @@ export interface LoadedConfig {
   fontSettings: ReturnType<typeof configFonts>;
   /** `notices`: the app's own third-party entries, with their license texts ([] when not set). */
   notices: NoticeComponent[];
+  /** `devtools`: DevTools CDP + Rozenite settings for `bake dev`. */
+  devtools?: ResolvedDevtoolsConfig;
   config: BakeConfig;
   app?: ReturnType<typeof standaloneApp>;
   compiler?: CompilerOptions;
@@ -387,6 +390,7 @@ export function validateConfig(
   css: LoadedConfig['css'];
   fontSettings: LoadedConfig['fontSettings'];
   notices: NoticeComponent[];
+  devtools?: ResolvedDevtoolsConfig;
   app?: ReturnType<typeof standaloneApp>;
 } {
   const name = display(file);
@@ -417,7 +421,8 @@ export function validateConfig(
       key === 'compiler' ||
       key === 'fonts' ||
       key === 'css' ||
-      key === 'notices'
+      key === 'notices' ||
+      key === 'devtools'
     )
       continue;
     const where = locate(text, key);
@@ -513,6 +518,7 @@ export function validateConfig(
       (e as Error).message.replace(/^bake\.config\.ts notices:\n\s*/, 'notices: ').replace(/\n\s*/g, '; '),
     );
   }
+  const devtools = validateDevtools(config.devtools, text, fail);
   const app = standaloneApp(config.app, rootDir, (what) => fail(locate(text, 'app'), what));
   const hasDesktopPackaging = Boolean(
     desktopPackages.mac?.dmg ||
@@ -550,8 +556,94 @@ export function validateConfig(
     css,
     fontSettings,
     notices,
+    devtools,
     app,
   };
+}
+
+export interface ResolvedDevtoolsConfig {
+  enabled: boolean;
+  open: boolean;
+  port?: number;
+  rozenite: {
+    enabled: boolean;
+    include?: string[];
+    exclude?: string[];
+    destroyOnDetachPlugins?: string[];
+    pluginDisplay?: 'sidebar' | 'tabs';
+  };
+}
+
+function validateDevtools(
+  raw: unknown,
+  text: string,
+  fail: (where: string, what: string) => never,
+): ResolvedDevtoolsConfig | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw === 'boolean') {
+    return { enabled: raw, open: raw, rozenite: { enabled: raw } };
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    fail(locate(text, 'devtools'), 'devtools must be a boolean or an object { enabled, open, port, rozenite }');
+  }
+  const obj = raw as Record<string, unknown>;
+  for (const k of Object.keys(obj)) {
+    if (k !== 'enabled' && k !== 'open' && k !== 'port' && k !== 'rozenite') {
+      fail(locate(text, k) || locate(text, 'devtools'), `devtools: unknown key "${k}"`);
+    }
+  }
+  const boolField = (val: unknown, name: string, fallback: boolean): boolean => {
+    if (val === undefined) return fallback;
+    if (typeof val !== 'boolean') {
+      fail(locate(text, name) || locate(text, 'devtools'), `devtools.${name} must be a boolean`);
+    }
+    return val;
+  };
+  const enabled = boolField(obj.enabled, 'enabled', true);
+  const open = boolField(obj.open, 'open', enabled);
+  let port: number | undefined;
+  if (obj.port !== undefined) {
+    if (typeof obj.port !== 'number' || !Number.isInteger(obj.port) || obj.port < 0 || obj.port > 65535) {
+      fail(locate(text, 'port') || locate(text, 'devtools'), 'devtools.port must be an integer between 0 and 65535');
+    }
+    port = obj.port;
+  }
+  let rozenite: ResolvedDevtoolsConfig['rozenite'] = { enabled };
+  if (obj.rozenite !== undefined) {
+    if (typeof obj.rozenite === 'boolean') {
+      rozenite = { enabled: obj.rozenite };
+    } else if (obj.rozenite && typeof obj.rozenite === 'object' && !Array.isArray(obj.rozenite)) {
+      const r = obj.rozenite as Record<string, unknown>;
+      for (const k of Object.keys(r)) {
+        if (k !== 'enabled' && k !== 'include' && k !== 'exclude' && k !== 'destroyOnDetachPlugins' && k !== 'pluginDisplay') {
+          fail(locate(text, k) || locate(text, 'rozenite'), `devtools.rozenite: unknown key "${k}"`);
+        }
+      }
+      if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
+        fail(locate(text, 'enabled') || locate(text, 'rozenite'), 'devtools.rozenite.enabled must be a boolean');
+      }
+      const strArray = (field: string): string[] | undefined => {
+        if (r[field] === undefined) return undefined;
+        if (!Array.isArray(r[field]) || !(r[field] as unknown[]).every((v) => typeof v === 'string')) {
+          fail(locate(text, field) || locate(text, 'rozenite'), `devtools.rozenite.${field} must be an array of strings`);
+        }
+        return [...(r[field] as string[])];
+      };
+      if (r.pluginDisplay !== undefined && r.pluginDisplay !== 'sidebar' && r.pluginDisplay !== 'tabs') {
+        fail(locate(text, 'pluginDisplay') || locate(text, 'rozenite'), `devtools.rozenite.pluginDisplay must be 'sidebar' or 'tabs'`);
+      }
+      rozenite = {
+        enabled: r.enabled === undefined ? enabled : r.enabled,
+        include: strArray('include'),
+        exclude: strArray('exclude'),
+        destroyOnDetachPlugins: strArray('destroyOnDetachPlugins'),
+        pluginDisplay: r.pluginDisplay as 'sidebar' | 'tabs' | undefined,
+      };
+    } else {
+      fail(locate(text, 'rozenite') || locate(text, 'devtools'), 'devtools.rozenite must be a boolean or an object');
+    }
+  }
+  return { enabled, open, port, rozenite };
 }
 
 const WIN_RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
@@ -1628,6 +1720,7 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     css,
     fontSettings,
     notices,
+    devtools,
     app,
   } = validateConfig(loaded.config, file);
   const compiler = await validateCompiler(config.compiler, file);
@@ -1659,6 +1752,7 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     css,
     fontSettings,
     notices,
+    devtools,
     config,
     compiler,
     app,

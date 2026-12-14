@@ -258,6 +258,37 @@ export interface BakeConfig {
    * an entry (docs: guides/packaging#third-party-notices).
    */
   notices?: readonly BakeNoticeEntry[];
+  /**
+   * Development tools configuration for `bake dev` (Chrome DevTools CDP server, auto-open behavior,
+   * and Rozenite plugin host integration).
+   */
+  devtools?: boolean | BakeDevtoolsConfig;
+}
+
+/** Rozenite plugin host configuration inside `devtools.rozenite`. */
+export interface BakeRozeniteConfig {
+  /** Enable or disable Rozenite plugin discovery and hosting (default: `true`). */
+  enabled?: boolean;
+  /** Explicit allow-list of Rozenite plugin package names (disables auto-discovery when set). */
+  include?: readonly string[];
+  /** Package names excluded from Rozenite auto-discovery. */
+  exclude?: readonly string[];
+  /** Plugin ids whose UI panels are destroyed when detached instead of kept alive. */
+  destroyOnDetachPlugins?: readonly string[];
+  /** How Rozenite plugins are displayed in the DevTools shell (`'sidebar'` or `'tabs'`). */
+  pluginDisplay?: 'sidebar' | 'tabs';
+}
+
+/** DevTools configuration (`devtools` in `bake.config.ts`). */
+export interface BakeDevtoolsConfig {
+  /** Enable the Chrome DevTools (CDP) & Rozenite server in `bake dev` (default: `true`). */
+  enabled?: boolean;
+  /** Automatically open Chrome DevTools on interactive `bake dev` startup (default: `true`). */
+  open?: boolean;
+  /** Preferred loopback port for the CDP & Rozenite DevTools server (default: `8097`, `0` for any free port). */
+  port?: number;
+  /** Rozenite plugin integration (`true`, `false`, or detailed options; default: `true`). */
+  rozenite?: boolean | BakeRozeniteConfig;
 }
 
 /** One `notices` entry of bake.config.ts. */
