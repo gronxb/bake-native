@@ -23,7 +23,7 @@ npm install @bake-native/screens
 </Accordion>
 </Accordions>
 
-On iOS and Android, the starter connects the router to native back gestures and [native transition templates](/docs/guides/transitions). Built-in templates cover fade, slide, parallax, and zoom, and work with single-transition `replace`. On macOS, Windows and web, the same buttons work without native transitions.
+On iOS and Android, the starter connects the router to native back gestures and [native transitions](/docs/guides/transitions). Built-in presets cover fade, slide, parallax, and zoom, and work with single-transition `replace`. On macOS, Windows and web, the same buttons work without native transitions.
 
 <FrameworkTabs label="Set up navigation">
 <FrameworkTab value="React">
@@ -183,6 +183,7 @@ Later calls to `push`, `replace` and `reset` render through JavaScript. The snap
 Each push creates a new visit with its own state. For separate signed-in and guest routes, use [screen groups](/docs/guides/screens#remember-the-signed-in-screen).
 
 <Cards>
-  <Card title="Native transition templates" href="/docs/guides/transitions" description="Animate pushes and replacements with built-in presets, zoom, or custom Swift and Kotlin templates." />
+  <Card title="Native transitions" href="/docs/guides/transitions" description="Use built-in stack presets, tune timing and easing, and wire shared-element zoom." />
+  <Card title="Custom native transitions" href="/docs/guides/custom-transitions" description="Build custom Swift and Kotlin transitions and shared-element zoom from scratch." />
   <Card title="Launch screens and deep links" href="/docs/guides/screens" description="Bake launch snapshots, pass deep links from native hosts, and switch screen groups." />
 </Cards>

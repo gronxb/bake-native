@@ -29,7 +29,7 @@ When auditing a category, inspect **every page in that category together** (neve
 - **No redundant overlap:** If two pages in the same category teach overlapping workflows (flagged by `topic-overlap` or manual review, e.g. two competing guides for creating native modules), merge or delete redundant pages directly (no legacy 301 redirect bloat needed pre-launch) and update all internal links.
 - **Right category fit:** Verify every page truly belongs in its category:
   - `Building Apps` holds ONLY core, reusable app-building capabilities (styling, UI kits, media, lists, web APIs, hydration) — never app-specific sample walkthroughs.
-  - `Navigation` covers entry routes, first-frame parameters, deep links and in-app history. Keep the launch guide and the router guide linked.
+  - `Navigation` covers entry routes, first-frame parameters, deep links, in-app history, built-in transitions, and custom native transitions. Keep the launch guide, router guide, and transition guides linked.
   - Brownfield host setup belongs in `Existing Apps`, not `Get Started → Installation`.
   - Low-level native module/view/SDK plumbing belongs in `Native Modules & Views`.
 - **Valid `#anchor` links & consistent CLI/APIs:** Every `/docs/foo#bar` link must resolve to a real heading/anchor (`broken-anchor`), and sibling pages must agree on CLI commands and APIs.
@@ -54,7 +54,7 @@ Every category in `docs/content/docs/meta.json` must read like a progressive gui
 1. **Get Started** covers installation, the first working app and native launch steps.
 2. **Core Concepts** keeps its existing structure.
 3. **Building Apps** covers reusable UI, platform APIs and startup. Keep framework-specific examples together in `FrameworkTabs`.
-4. **Navigation** starts with launch screens and deep links, then covers the React and Octane routers.
+4. **Navigation** starts with launch screens and deep links, then covers the React and Octane routers, built-in native transitions (per-preset options, usage, and demos), and custom Swift/Kotlin native transitions.
 5. **Existing Apps** covers embedding, integration cost and migration from React Native.
 6. **Native Modules & Views** covers installation, the catalog, publishing a registry and creating a custom module or view. Keep SDK integration with custom modules.
 7. **Development & Testing** covers preview, agents, app testing and troubleshooting. Keep repository-only test commands out of app guides.
@@ -89,7 +89,9 @@ All components below are wired in `docs/src/components/mdx.tsx`—use them inste
 | Directory / build output trees | `<Files><Folder name="dist" defaultOpen><File name="app.hbc" /></Folder></Files>` |
 | Options, metrics, or API property reference | `<TypeTable type={{ ... }} />` |
 | Tips, prerequisites, warnings | `<Callout type="info\|warn\|error" title="...">` |
-| Optional deep dives / source-checkout commands | `<Accordions type="single"><Accordion title="...">` |
+| Highlighting added/changed lines in guides | Shiki diff annotations `// [!code ++]` and `// [!code --]` inside multi-line fenced code blocks (never minified onto one line) |
+| Per-preset / multi-variant feature demos | One `###` section per preset (or symmetric pair) pairing options (`<TypeTable>`), `// [!code ++]` usage snippet, and focused `<TeaserVideo>` / screenshot |
+| Optional deep dives / source-checkout commands | `<Accordions type="single"><Accordion title="...">` (never hide primary options, setup, or paired-screen wiring inside accordions) |
 | Next-step navigation | `<Cards><Card title="..." href="..." description="..." /></Cards>` |
 | Screenshots & diagrams | Standard Markdown image from `docs/public/images/` (auto-wrapped in `<ImageZoom>`, paired with `<Tabs>` for multi-platform captures) or `<TeaserVideo>` |
 

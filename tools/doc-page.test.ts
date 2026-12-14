@@ -109,6 +109,43 @@ test('public website MDX docs require visuals and reject internal proof tables o
   const proseGuide = '---\ntitle: Guide\ndescription: Short.\n---\n\n## Setup\n\nConfigure it in bake.config.ts.\n';
   assert.deepEqual(rules(proseGuide, { kind: 'public', guide: true }), ['guide-code']);
   assert.deepEqual(lintDoc(`${proseGuide}\n\`\`\`ts\nexport default {};\n\`\`\`\n`, { kind: 'public', guide: true }), []);
+
+  // Multi-line readable code blocks and JSX tabs/demos do not trigger one-page in public guide mode.
+  const codeRichGuide = [
+    '---',
+    'title: Transitions',
+    'description: Animate pushes.',
+    '---',
+    '',
+    '## Fade',
+    '',
+    'Cross-fade between screens.',
+    '',
+    ...Array.from({ length: 12 }, (_, k) => [
+      `### Preset ${k}`,
+      '',
+      '```ts',
+      'router.push(\'/detail/$id\', {',
+      '  params: { id },',
+      '  transition: { // [!code ++]',
+      `    template: 'preset${k}', // [!code ++]`,
+      '    context: { duration: 300 }, // [!code ++]',
+      '  }, // [!code ++]',
+      '});',
+      '```',
+      '',
+      '<Tabs items={[\'iOS\', \'Android\']}>',
+      '<Tab value="iOS">',
+      '<TeaserVideo video="gallery" />',
+      '</Tab>',
+      '<Tab value="Android">',
+      '<TeaserVideo video="galleryAndroid" />',
+      '</Tab>',
+      '</Tabs>',
+      '',
+    ]).flat(),
+  ].join('\n');
+  assert.deepEqual(lintDoc(codeRichGuide, { kind: 'public', guide: true }), []);
 });
 
 test('every doc in docs/design passes, except the living state file a skill reads by section', () => {

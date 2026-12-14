@@ -1,69 +1,694 @@
 ---
-title: Native transition templates
-description: Animate pushes and replacements with built-in stack presets, zoom between photos, or register custom transitions in Swift and Kotlin.
+title: Native transitions
+description: Pick built-in stack animations, tune duration and easing, wire shared-element zoom from start to end, and animate router.replace.
 ---
 
 <Availability scope="router" targets="ios android" />
 
-Every native transition uses `{ template, context }` in `router.push` and `router.replace`. TypeScript checks each template's `context` fields at compile time.
+Start with a [router app](/docs/guides/router#add-the-router) (or install a native stack in an [iOS](/docs/guides/ios#native-stack) or [Android](/docs/guides/android#native-stack) host). Pass `transition: { template, context }` to `router.push` or `router.replace` to play native stack motion. TypeScript checks every template's `context` fields at compile time.
 
 ```ts
 router.push('/detail/$id', {
   params: { id },
-  transition: { template: 'fadeFromBottom', context: { duration: 400, easing: 'emphasizedDecelerate', distance: '12%' } },
+  transition: { // [!code ++]
+    template: 'fadeFromBottom', // [!code ++]
+    context: { // [!code ++]
+      duration: 400, // [!code ++]
+      easing: 'emphasizedDecelerate', // [!code ++]
+      distance: '12%', // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
 });
 ```
 
-On iOS and Android, built-in presets run natively in `UINavigationController` and AndroidX `FragmentManager`. On macOS, Windows and web, the same calls switch screens without native motion.
+Built-in templates run natively in `UINavigationController` on iOS and AndroidX `FragmentManager` on Android across both React and Octane. On macOS, Windows, and web, the same calls switch screens without native motion.
 
-## Built-in transition presets [#built-in-presets]
+On iOS, the nine animated presets (`fade`, `fadeFrom*`, `slideFrom*`, and `iosFrom*`) support interactive left-edge swipe back while respecting `touch-action` and horizontal controls. On Android, timeline presets support predictive-back seeking. Unknown template names fall back to `default`.
 
-All 12 built-in templates work across React and Octane. Unknown names or invalid options fall back to `default`.
+## Transition options [#options]
 
-| Template | Allowed `context` | Motion |
-| --- | --- | --- |
-| `default`, `none` | `postpone` | Platform push (iOS UIKit; Android 13+ slide+fade, API 29–32 cross-zoom) or instant swap |
-| `fade` | `duration`, `easing`, `postpone` | Cross-fade (150 ms) |
-| `fadeFromBottom`, `fadeFromTop` | `duration`, `easing`, `distance`, `postpone` | Short rise or drop with fade (default `8%`, 350 ms push / 250 ms pop) |
-| `slideFromRight`, `slideFromLeft` | `duration`, `easing`, `postpone` | Full-width conveyor slide (400 ms) |
-| `slideFromBottom`, `slideFromTop` | `duration`, `easing`, `postpone` | One-sided vertical slide over a static screen (400 ms) |
-| `iosFromRight`, `iosFromLeft` | `duration`, `easing`, `postpone` | Foreground slide over 30% parallax background + 10% dim scrim (200 ms) |
-| `zoom` | `sourceId` (required), `destinationId`, `postpone` | Shared-element zoom on **iOS 18+** and **Android API 29+** |
+Each template accepts only the `context` fields listed in its section below. Disallowed options fail TypeScript checks; invalid `duration`, `easing`, or `distance` values on stack presets fall back to `default`.
+
+<TypeTable id="transition-options" type={{
+  template: {
+    type: 'BuiltInScreenTemplateName | string',
+    default: "'default'",
+    description: 'Built-in preset name or a custom template registered in Swift or Kotlin.',
+  },
+  replaceAnimation: {
+    type: "'pop' | 'push'",
+    default: "'pop'",
+    description: 'Direction used by router.replace when swapping the top screen.',
+  },
+  'context.duration': {
+    type: 'number',
+    description: 'Positive duration in milliseconds (max 600_000). Rescales push and pop timelines proportionally.',
+  },
+  'context.easing': {
+    type: 'ScreenTransitionEasing',
+    description: 'Named curve (linear, easeIn, easeOut, easeInOut, standard, standardAccelerate, standardDecelerate, emphasized, emphasizedAccelerate, emphasizedDecelerate) or [x1, y1, x2, y2] bezier with x1 and x2 in [0, 1].',
+  },
+  'context.distance': {
+    type: "number | `${number}%`",
+    default: "'8%'",
+    description: 'Positive travel distance in dp/pt (48) or container percentage (\'16%\'). Allowed on fadeFromBottom and fadeFromTop only.',
+  },
+  'context.postpone': {
+    type: 'boolean',
+    default: 'false',
+    description: 'Hold the enter transition until startPostponedEnterTransition() runs, up to a 3-second timeout.',
+  },
+  'context.sourceId': {
+    type: 'string',
+    description: 'Required on zoom. Matches the id attribute of the starting element on the source screen.',
+  },
+  'context.destinationId': {
+    type: 'string',
+    description: 'Optional on zoom. Matches the id attribute of the target element on the destination screen (defaults to sourceId).',
+  },
+}} />
+
+## Built-in animations [#built-in-animations]
+
+### `default` [#default]
+
+Platform-native push and pop. Uses UIKit's standard slide on iOS, Android 13+ horizontal slide with fade on API 33+, and cross-zoom on API 29–32.
+
+**Allowed `context`:** `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'default', // [!code ++]
+  }, // [!code ++]
+});
+```
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="transitionsPresetsIos" caption="iPhone 17 Pro simulator playing all built-in stack presets: default, fade, fadeFromBottom/Top, slideFromRight/Left/Bottom/Top, iosFromRight/Left, and none." />
+<TeaserVideo video="transitionDefaultIos" caption="default on iOS: native UIKit push and pop." />
 
 </Tab>
 <Tab value="Android">
 
-<TeaserVideo video="transitionsPresetsAndroid" caption="Android emulator playing the same built-in stack presets through AndroidX FragmentManager." />
+<TeaserVideo video="transitionDefaultAndroid" caption="default on Android: Android 13+ slide with fade (API 29–32 cross-zoom)." />
 
 </Tab>
 </Tabs>
 
-On iOS, all nine animated presets support interactive left-edge swipe back while respecting `touch-action` and horizontal controls. On Android, timeline presets support predictive-back seeking.
+### `none` [#none]
 
-<Accordions type="single">
-<Accordion title="Timing, easing curves, distance, and postpone options">
+Instant screen swap with no animation on push or pop. Useful for tab-like jumps or rapid wizards.
 
-- **`duration`**: Positive ms (max `600_000`); rescales push and pop proportionally.
-- **`easing`**: `linear`, `easeIn`, `easeOut`, `easeInOut`, `standard`, `standardAccelerate`, `standardDecelerate`, `emphasized`, `emphasizedAccelerate`, `emphasizedDecelerate`, or `[x1, y1, x2, y2]` bezier (`x1`, `x2` in `[0, 1]`).
-- **`distance`**: Positive dp/pt number (`48`) or percentage (`'16%'`), on `fadeFromBottom` / `fadeFromTop` only.
-- **`postpone`**: Set `true` to hold the enter transition until `startPostponedEnterTransition()` from `@bake-native/screens` runs (3 s timeout).
+**Allowed `context`:** `postpone`.
 
-</Accordion>
-</Accordions>
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'none', // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionNoneIos" caption="none on iOS: instant swap with animated: false." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionNoneAndroid" caption="none on Android: instant swap without motion." />
+
+</Tab>
+</Tabs>
+
+### `fade` [#fade]
+
+Symmetric cross-fade between the outgoing and incoming screens. Default duration is `150` ms.
+
+**Allowed `context`:** `duration` (default `150` ms), `easing`, `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'fade', // [!code ++]
+    context: { // [!code ++]
+      duration: 240, // [!code ++]
+      easing: 'easeInOut', // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionFadeIos" caption="fade on iOS: cross-fade push and pop." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionFadeAndroid" caption="fade on Android: cross-fade push and pop." />
+
+</Tab>
+</Tabs>
+
+### `fadeFromBottom` [#fade-from-bottom]
+
+Rises smoothly from below while fading in, and drops back down on pop. Defaults to `distance: '8%'`, `350` ms push, and `250` ms pop.
+
+**Allowed `context`:** `duration` (default `350` ms push / `250` ms pop), `easing`, `distance` (default `'8%'`), `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'fadeFromBottom', // [!code ++]
+    context: { // [!code ++]
+      duration: 400, // [!code ++]
+      easing: 'emphasizedDecelerate', // [!code ++]
+      distance: '16%', // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionFadeFromBottomIos" caption="fadeFromBottom on iOS: upward rise with fade." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionFadeFromBottomAndroid" caption="fadeFromBottom on Android: upward rise with fade." />
+
+</Tab>
+</Tabs>
+
+### `fadeFromTop` [#fade-from-top]
+
+Drops gently from above while fading in, and lifts back up on pop. Defaults to `distance: '8%'`, `350` ms push, and `250` ms pop.
+
+**Allowed `context`:** `duration` (default `350` ms push / `250` ms pop), `easing`, `distance` (default `'8%'`), `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'fadeFromTop', // [!code ++]
+    context: { // [!code ++]
+      duration: 400, // [!code ++]
+      distance: 56, // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionFadeFromTopIos" caption="fadeFromTop on iOS: downward drop with fade." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionFadeFromTopAndroid" caption="fadeFromTop on Android: downward drop with fade." />
+
+</Tab>
+</Tabs>
+
+### `slideFromRight` [#slide-from-right]
+
+Full-width conveyor slide where the incoming screen pushes the previous screen off to the left. Default duration is `400` ms.
+
+**Allowed `context`:** `duration` (default `400` ms), `easing`, `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'slideFromRight', // [!code ++]
+    context: { // [!code ++]
+      duration: 350, // [!code ++]
+      easing: 'standard', // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionSlideFromRightIos" caption="slideFromRight on iOS: full-width horizontal conveyor slide." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionSlideFromRightAndroid" caption="slideFromRight on Android: full-width horizontal conveyor slide." />
+
+</Tab>
+</Tabs>
+
+### `slideFromLeft` [#slide-from-left]
+
+Full-width conveyor slide entering from the left edge and pushing the previous screen off to the right. Default duration is `400` ms.
+
+**Allowed `context`:** `duration` (default `400` ms), `easing`, `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'slideFromLeft', // [!code ++]
+    context: { // [!code ++]
+      duration: 350, // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionSlideFromLeftIos" caption="slideFromLeft on iOS: conveyor slide from the left edge." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionSlideFromLeftAndroid" caption="slideFromLeft on Android: conveyor slide from the left edge." />
+
+</Tab>
+</Tabs>
+
+### `slideFromBottom` [#slide-from-bottom]
+
+One-sided vertical sheet slide entering from the bottom over a stationary background screen. Default duration is `400` ms.
+
+**Allowed `context`:** `duration` (default `400` ms), `easing`, `postpone`.
+
+```ts
+router.push('/composer', {
+  transition: { // [!code ++]
+    template: 'slideFromBottom', // [!code ++]
+    context: { // [!code ++]
+      duration: 350, // [!code ++]
+      easing: 'emphasizedDecelerate', // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionSlideFromBottomIos" caption="slideFromBottom on iOS: vertical slide over a static background." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionSlideFromBottomAndroid" caption="slideFromBottom on Android: vertical slide over a static background." />
+
+</Tab>
+</Tabs>
+
+### `slideFromTop` [#slide-from-top]
+
+One-sided vertical slide dropping from the top edge over a stationary background screen. Default duration is `400` ms.
+
+**Allowed `context`:** `duration` (default `400` ms), `easing`, `postpone`.
+
+```ts
+router.push('/filters', {
+  transition: { // [!code ++]
+    template: 'slideFromTop', // [!code ++]
+    context: { // [!code ++]
+      duration: 350, // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionSlideFromTopIos" caption="slideFromTop on iOS: top-down vertical slide over a static screen." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionSlideFromTopAndroid" caption="slideFromTop on Android: top-down vertical slide over a static screen." />
+
+</Tab>
+</Tabs>
+
+### `iosFromRight` [#ios-from-right]
+
+Foreground slide from the right over a 30% parallax background with a 10% black dim scrim. Default duration is `200` ms.
+
+**Allowed `context`:** `duration` (default `200` ms), `easing`, `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'iosFromRight', // [!code ++]
+    context: { // [!code ++]
+      duration: 300, // [!code ++]
+      easing: [0.2, 0, 0, 1], // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionIosFromRightIos" caption="iosFromRight on iOS: 30% parallax slide with 10% dim scrim." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionIosFromRightAndroid" caption="iosFromRight on Android: matching iOS parallax slide and scrim." />
+
+</Tab>
+</Tabs>
+
+### `iosFromLeft` [#ios-from-left]
+
+Foreground slide from the left over a 30% parallax background with a 10% black dim scrim. Default duration is `200` ms.
+
+**Allowed `context`:** `duration` (default `200` ms), `easing`, `postpone`.
+
+```ts
+router.push('/detail/$id', {
+  params: { id },
+  transition: { // [!code ++]
+    template: 'iosFromLeft', // [!code ++]
+    context: { // [!code ++]
+      duration: 300, // [!code ++]
+    }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionIosFromLeftIos" caption="iosFromLeft on iOS: 30% parallax slide from the left." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionIosFromLeftAndroid" caption="iosFromLeft on Android: 30% parallax slide from the left." />
+
+</Tab>
+</Tabs>
+
+## Shared-element `zoom` [#zoom]
+
+`zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 29+**.
+
+<TypeTable id="zoom-options" type={{
+  sourceId: {
+    type: 'string',
+    required: true,
+    description: 'The id attribute on the starting element in the source screen.',
+  },
+  destinationId: {
+    type: 'string',
+    description: 'The id attribute on the ending element in the destination screen. Defaults to sourceId when omitted.',
+  },
+  postpone: {
+    type: 'boolean',
+    default: 'false',
+    description: 'Hold the zoom until startPostponedEnterTransition() runs (3 s timeout).',
+  },
+}} />
+
+### Wire the start and end screens [#zoom-start-end]
+
+Connect the two screens in three places:
+
+1. Give the starting element on the source screen a unique `id` (for example, `id={photo.id}`).
+2. Pass that `id` as `context.sourceId` and the target element's `id` as `context.destinationId` in `router.push`.
+3. Put the matching `id` (for example, `id="expanded-photo"`) on the destination element. If both screens use `id={photo.id}`, omit `destinationId`.
+
+<FrameworkTabs label="Zoom start and end">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { Header } from '@bake-native/react/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
+import { photos } from './photos';
+
+// 1. Start screen: tag each thumbnail with a unique id and pass sourceId + destinationId.
+function Library() {
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: { // [!code ++]
+        template: 'zoom', // [!code ++]
+        context: { // [!code ++]
+          sourceId: id, // [!code ++]
+          destinationId: 'expanded-photo', // [!code ++]
+        }, // [!code ++]
+      }, // [!code ++]
+    });
+  }
+
+  return (
+    <main>
+      <Header title="Library" transparent />
+      <div className="library">
+        {photos.map((photo) => (
+          <button key={photo.id} onClick={() => open(photo.id)}>
+            <img
+              id={photo.id} // [!code ++]
+              src={photo.src}
+              alt=""
+            />
+          </button>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+// 2. End screen: give the target view the matching destinationId.
+function Photo({ route }: RouteProps<'/photo/$id'>) {
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  return (
+    <main>
+      <Header title={photo.id} />
+      <img
+        id="expanded-photo" // [!code ++]
+        className="full-photo"
+        src={photo.src}
+        alt={photo.id}
+      />
+    </main>
+  );
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { Header } from '@bake-native/octane/ui';
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
+import { photos } from './photos';
+
+// 1. Start screen: tag each thumbnail with a unique id and pass sourceId + destinationId.
+function Library() @{
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: { // [!code ++]
+        template: 'zoom', // [!code ++]
+        context: { // [!code ++]
+          sourceId: id, // [!code ++]
+          destinationId: 'expanded-photo', // [!code ++]
+        }, // [!code ++]
+      }, // [!code ++]
+    });
+  }
+
+  <main>
+    <Header title="Library" transparent />
+    <div class="library">
+      @for (const photo of photos; key photo.id) {
+        <button onClick={() => open(photo.id)}>
+          <img
+            id={photo.id} // [!code ++]
+            src={photo.src}
+            alt=""
+          />
+        </button>
+      }
+    </div>
+  </main>
+}
+
+// 2. End screen: give the target view the matching destinationId.
+function Photo({ route }: RouteProps<'/photo/$id'>) @{
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  <main>
+    <Header title={photo.id} />
+    <img
+      id="expanded-photo" // [!code ++]
+      class="full-photo"
+      src={photo.src}
+      alt={photo.id}
+    />
+  </main>
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)). For the full 9-photo gallery, copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos/`. Then save [photos.ts](/gallery/photos.ts), [gallery.d.ts](/gallery/gallery.d.ts), [styles.css](/gallery/styles.css), and [App.tsx](/gallery/App.tsx) (or [App.tsrx](/gallery/App.tsrx)) in `src/`.
+
+![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
+
+</Tab>
+</Tabs>
+
+### Wait for async images with `postpone` [#postpone]
+
+When a destination screen loads a remote image, set `postpone: true` on `push`. Call `startPostponedEnterTransition()` from `@bake-native/screens` once it settles. Native hosts enforce a 3-second timeout so a failed load never freezes navigation.
+
+<FrameworkTabs label="Postpone async zoom">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+
+function open(id: string) {
+  router.push('/photo/$id', {
+    params: { id },
+    transition: {
+      template: 'zoom',
+      context: {
+        sourceId: id,
+        destinationId: 'expanded-photo',
+        postpone: true, // [!code ++]
+      },
+    },
+  });
+}
+
+function Photo({ route }: RouteProps<'/photo/$id'>) {
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  return (
+    <main>
+      <Header title={photo.id} />
+      <img
+        id="expanded-photo"
+        className="full-photo"
+        src={photo.remoteUrl}
+        alt={photo.id}
+        onLoad={() => startPostponedEnterTransition()} // [!code ++]
+        onError={() => startPostponedEnterTransition()} // [!code ++]
+      />
+    </main>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { startPostponedEnterTransition } from '@bake-native/screens'; // [!code ++]
+
+function open(id: string) {
+  router.push('/photo/$id', {
+    params: { id },
+    transition: {
+      template: 'zoom',
+      context: {
+        sourceId: id,
+        destinationId: 'expanded-photo',
+        postpone: true, // [!code ++]
+      },
+    },
+  });
+}
+
+function Photo({ route }: RouteProps<'/photo/$id'>) @{
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  <main>
+    <Header title={photo.id} />
+    <img
+      id="expanded-photo"
+      class="full-photo"
+      src={photo.remoteUrl}
+      alt={photo.id}
+      onLoad={() => startPostponedEnterTransition()} // [!code ++]
+      onError={() => startPostponedEnterTransition()} // [!code ++]
+    />
+  </main>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
 
 ## Replace the top screen [#replace-animation]
 
-`router.replace` swaps the current visit in one native transition. Set `replaceAnimation` to `'pop'` (default, outgoing pop) or `'push'` (incoming push).
+`router.replace` swaps the current visit in a single native transition. Set `replaceAnimation` to `'pop'` (default, plays the outgoing screen's pop motion) or `'push'` (plays the incoming screen's push motion).
 
 ```ts
 router.replace('/checkout/$step', {
   params: { step: 'confirm' },
-  transition: { template: 'slideFromRight', replaceAnimation: 'push', context: { duration: 350, easing: [0.2, 0, 0, 1] } },
+  transition: {
+    template: 'slideFromRight',
+    replaceAnimation: 'push', // [!code ++]
+    context: {
+      duration: 350,
+      easing: [0.2, 0, 0, 1],
+    },
+  },
 });
 ```
 
@@ -80,131 +705,8 @@ router.replace('/checkout/$step', {
 </Tab>
 </Tabs>
 
-## Zoom from a photo grid [#zoom]
-
-```ts
-router.push('/photo/$id', { params: { id }, transition: { template: 'zoom', context: { sourceId: id, destinationId: 'expanded-photo' } } });
-```
-
-`zoom` uses UIKit on **iOS 18+** and AndroidX shared elements on **Android API 29+**. On iOS 16–17 it falls back to `default`. [Register more templates](#custom-templates).
-
-<Tabs items={['iOS', 'Android']}>
-<Tab value="iOS">
-
-<TeaserVideo video="gallery" caption="Octane in the iPhone simulator. Swipe left to open a photo and drag from the left edge to return." />
-
-</Tab>
-<Tab value="Android">
-
-<TeaserVideo video="galleryAndroid" caption="Octane on Android emulator. Tap a photo to expand with shared-element zoom and press back to return." />
-
-</Tab>
-</Tabs>
-
-<Accordions type="single">
-<Accordion title="Inspect the first screen & build the 9-photo gallery">
-
-![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
-
-These recordings use the [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx). Build it in a standalone app with these steps:
-
-<Steps>
-<Step>
-
-### Start with a router app
-
-```npm
-npm create bake-app my-app
-```
-
-Choose **router** and your mobile platforms ([Quick start](/docs/quick-start)), or [add the router](/docs/guides/router#add-the-router) to a blank starter. Existing hosts use a [full-screen iOS controller](/docs/guides/ios#native-stack) or [Android activity](/docs/guides/android#native-stack).
-
-</Step>
-<Step>
-
-### Add nine photos and grid styles
-
-Copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos`, save [photos.ts](/gallery/photos.ts) and [gallery.d.ts](/gallery/gallery.d.ts) in `src`, and append [styles.css](/gallery/styles.css) (`grid-template-columns: repeat(3, minmax(0, 1fr))`).
-
-</Step>
-<Step>
-
-### Wire tap and swipe to one push
-
-<FrameworkTabs label="Photo routes">
-<FrameworkTab value="React">
-
-[Get src/App.tsx](/gallery/App.tsx)
-
-</FrameworkTab>
-<FrameworkTab value="Octane">
-
-[Get src/App.tsrx](/gallery/App.tsrx)
-
-</FrameworkTab>
-</FrameworkTabs>
-
-Use `<Header title="Library" transparent />`, `<img id={photo.id} />` on each tile, and `id="expanded-photo"` on the detail view. Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)).
-
-</Step>
-</Steps>
-
-</Accordion>
-</Accordions>
-
-## Define more templates in Swift or Kotlin [#custom-templates]
-
-Pass a `templates` map to override a built-in or register a new name. In embedded hosts, use `root` instead of `rootView`.
-
-<Tabs items={['iOS', 'Android']}>
-<Tab value="iOS">
-
-Update `rootView.installScreenStack(in: self)` in `ios/App/App.swift` with `.configure` or `.animator` entries:
-
-```swift title="ios/App/App.swift"
-rootView.installScreenStack(in: self, templates: [
-  "wholePage": .configure { root, _, destination, context in
-    guard #available(iOS 18.0, *),
-          let id = context["sourceId"] as? String,
-          root.transitionSource(id: id)?.window != nil else { return }
-    destination.preferredTransition = .zoom { [weak root] _ in root?.transitionSource(id: id) }
-  }
-])
-```
-
-<Callout title="Already have a navigation delegate?">
-  Forward `navigationController(_:animationControllerFor:from:to:)` to the root for animated push, pop, and replace transitions. BakeNative installs the root as delegate only when none is set; interactive edge-swipe back requires the root to be the delegate.
-</Callout>
-
-</Tab>
-<Tab value="Android">
-
-Replace `BakeNativeScreen.installStack(this, rootView)` in `android/app/src/main/kotlin/MainActivity.kt` before loading the bundle:
-
-```kotlin title="android/app/src/main/kotlin/MainActivity.kt"
-rootView.installScreenStack(this, templates = mapOf(
-    "wholePage" to { _ ->
-        com.bakenative.BakeScreenTransition(
-            enter = androidx.transition.Slide(android.view.Gravity.BOTTOM)
-        )
-    }
-))
-```
-
-Set `popExit`, `sharedElement`, and `sharedElementReturn` on `BakeScreenTransition` to customize return and matched-view animations.
-
-</Tab>
-</Tabs>
-
-Call `transition: { template: 'wholePage', context: { sourceId: id } }` (the iOS example reads `sourceId`; the Android lambda ignores `context`). Optionally augment `CustomScreenTransitionContextMap`:
-
-```ts
-declare module '@bake-native/screens' {
-  interface CustomScreenTransitionContextMap { wholePage: { readonly sourceId: string }; }
-}
-```
-
 <Cards>
+  <Card title="Custom native transitions" href="/docs/guides/custom-transitions" description="Build your own transitions and shared-element zoom from scratch in Swift and Kotlin." />
   <Card title="Navigate with the router" href="/docs/guides/router" description="Push, replace, reset, and track screen focus across React and Octane." />
   <Card title="Launch screens and deep links" href="/docs/guides/screens" description="Bake launch snapshots, handle deep links, and group signed-in routes." />
 </Cards>

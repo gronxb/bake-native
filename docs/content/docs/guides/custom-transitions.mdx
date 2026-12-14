@@ -1,0 +1,441 @@
+---
+title: Custom native transitions
+description: Build custom transitions and shared-element zoom from scratch in Swift and Kotlin, then type them in TypeScript.
+---
+
+<Availability scope="router" targets="ios android" />
+
+Start with a [router app](/docs/guides/router#add-the-router) (or install a native stack in an [iOS](/docs/guides/ios#native-stack) or [Android](/docs/guides/android#native-stack) host). Register custom transitions by passing a `templates` map to `installScreenStack` before loading your bundle.
+
+Custom templates run natively in Swift on **iOS 16+** (`.zoom` requires **iOS 18+**) and Kotlin on **Android API 29+**. Each entry adds a new name or overrides a built-in preset. On macOS, Windows, and web, the same `router.push` and `router.replace` calls switch screens without native motion.
+
+## How custom templates connect JS and native [#how-it-works]
+
+Every custom transition follows three steps:
+
+<Steps>
+<Step>
+
+### Register the template in your native host
+
+Pass a `templates` dictionary to `rootView.installScreenStack(...)` in `ios/App/App.swift` and `android/app/src/main/kotlin/MainActivity.kt` before loading the bundle. In embedded brownfield hosts, call `installScreenStack` on your `root` view instead of `rootView`.
+
+</Step>
+<Step>
+
+### Read `context` and resolve views by `id`
+
+Your native template receives the `context` object sent from JavaScript. Call `root.transitionSource(id:)` on iOS—or return a `sharedElement` transition on Android—to bind any rendered JSX element by its `id` attribute.
+
+</Step>
+<Step>
+
+### Augment TypeScript types and call `router.push`
+
+Add your template's `context` shape to `CustomScreenTransitionContextMap` in `@bake-native/screens` so `router.push` and `router.replace` autocomplete and typecheck every option.
+
+</Step>
+</Steps>
+
+## Build a custom zoom transition on iOS [#ios]
+
+On iOS, `BakeScreenTemplate` supports two strategies:
+
+- **`.configure { root, fromVC, destination, context in ... }`** — configures UIKit before push (ideal for customizing iOS 18+ interactive `.zoom` options).
+- **`.animator { operation, fromVC, toVC, context in ... }`** — returns a `UIViewControllerAnimatedTransitioning` for full control over frames, springs, and iOS 16–17 support.
+
+### Option A: Customize UIKit's interactive zoom (`.configure`) [#ios-configure]
+
+This mirrors how BakeNative's built-in `zoom` works while letting you customize dimming, blur, alignment geometry, or interactive dismiss rules on **iOS 18+**.
+
+```swift title="ios/App/App.swift"
+import BakeNativeKit
+import UIKit
+
+final class RootViewController: UIViewController {
+  private let rootView = BakeNativeRootView()
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    rootView.installScreenStack(in: self) // [!code --]
+    rootView.installScreenStack(in: self, templates: [ // [!code ++]
+      "heroZoom": .configure { root, _, destination, context in // [!code ++]
+        guard #available(iOS 18.0, *), // [!code ++]
+              let sourceId = context["sourceId"] as? String, // [!code ++]
+              root.transitionSource(id: sourceId)?.window != nil else { return } // [!code ++]
+        let targetId = context["destinationId"] as? String ?? sourceId // [!code ++]
+        let options = UIViewController.Transition.ZoomOptions() // [!code ++]
+        options.dimmingColor = UIColor.black.withAlphaComponent(0.35) // [!code ++]
+        options.alignmentRectProvider = { [weak root, weak page = destination.view] _ in // [!code ++]
+          guard let page, // [!code ++]
+                let target = root?.transitionSource(id: targetId), // [!code ++]
+                target.isDescendant(of: page) else { return nil } // [!code ++]
+          return target.convert(target.bounds, to: page) // [!code ++]
+        } // [!code ++]
+        destination.preferredTransition = .zoom(options: options) { [weak root] _ in // [!code ++]
+          root?.transitionSource(id: sourceId) // [!code ++]
+        } // [!code ++]
+      } // [!code ++]
+    ]) // [!code ++]
+    // ...loadBundle(...)
+  }
+}
+```
+
+### Option B: Build a custom zoom animator from scratch (`.animator`) [#ios-animator]
+
+Use `.animator` when you want custom spring physics, custom backdrop motion, or zoom behavior on iOS 16 and 17. Return `nil` from the closure to fall back to UIKit's default transition. This animator expands the full destination screen from `sourceId` (it does not read `destinationId`).
+
+If you embed BakeNative in an existing iOS app, add `HeroZoomAnimator.swift` to your Xcode target. Starter apps include files in `ios/App/` automatically on rebuild.
+
+```swift title="ios/App/HeroZoomAnimator.swift"
+import BakeNativeKit
+import UIKit
+
+@MainActor
+final class HeroZoomAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+  private let operation: UINavigationController.Operation
+  private let sourceFrame: CGRect
+  private let duration: TimeInterval
+
+  init(operation: UINavigationController.Operation, sourceFrame: CGRect, duration: TimeInterval) {
+    self.operation = operation
+    self.sourceFrame = sourceFrame
+    self.duration = duration
+  }
+
+  func transitionDuration(using ctx: (any UIViewControllerContextTransitioning)?) -> TimeInterval {
+    duration
+  }
+
+  func animateTransition(using ctx: any UIViewControllerContextTransitioning) {
+    guard let fromView = ctx.view(forKey: .from),
+          let toView = ctx.view(forKey: .to),
+          let toVC = ctx.viewController(forKey: .to) else {
+      ctx.completeTransition(false)
+      return
+    }
+    let container = ctx.containerView
+    let finalFrame = ctx.finalFrame(for: toVC)
+    let sx = max(sourceFrame.width / max(finalFrame.width, 1), 0.1)
+    let sy = max(sourceFrame.height / max(finalFrame.height, 1), 0.1)
+    let dx = sourceFrame.midX - finalFrame.midX
+    let dy = sourceFrame.midY - finalFrame.midY
+    let collapsed = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: sx, y: sy)
+
+    if operation == .push {
+      toView.frame = finalFrame
+      toView.transform = collapsed // [!code ++]
+      toView.alpha = 0 // [!code ++]
+      container.addSubview(toView)
+      UIView.animate(withDuration: duration, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.4) {
+        toView.transform = .identity // [!code ++]
+        toView.alpha = 1 // [!code ++]
+      } completion: { _ in
+        if ctx.transitionWasCancelled { toView.removeFromSuperview() }
+        ctx.completeTransition(!ctx.transitionWasCancelled)
+      }
+    } else {
+      toView.frame = finalFrame
+      container.insertSubview(toView, belowSubview: fromView)
+      UIView.animate(withDuration: duration, delay: 0, options: .curveEaseIn) {
+        fromView.transform = collapsed // [!code ++]
+        fromView.alpha = 0 // [!code ++]
+      } completion: { _ in
+        fromView.transform = .identity
+        fromView.alpha = 1
+        if ctx.transitionWasCancelled { toView.removeFromSuperview() }
+        ctx.completeTransition(!ctx.transitionWasCancelled)
+      }
+    }
+  }
+}
+```
+
+Wire the animator in `ios/App/App.swift` by converting `rootView.transitionSource(id:)` into the owning controller's view coordinates. Those coordinates stay valid on both `.push` and `.pop`, even after UIKit detaches the underlying controller from the window:
+
+```swift title="ios/App/App.swift"
+rootView.installScreenStack(in: self, templates: [
+  "heroZoom": .animator { [weak rootView] operation, fromVC, toVC, context in // [!code ++]
+    guard let rootView, // [!code ++]
+          let sourceId = context["sourceId"] as? String, // [!code ++]
+          let source = rootView.transitionSource(id: sourceId), // [!code ++]
+          let hostView = (operation == .push ? fromVC : toVC).view, // [!code ++]
+          source.isDescendant(of: hostView) else { return nil } // [!code ++]
+    let ms = (context["duration"] as? NSNumber)?.doubleValue ?? 360 // [!code ++]
+    let rect = source.convert(source.bounds, to: hostView) // [!code ++]
+    return HeroZoomAnimator(operation: operation, sourceFrame: rect, duration: ms / 1000) // [!code ++]
+  } // [!code ++]
+])
+```
+
+<Callout title="Already have a navigation delegate?">
+  Forward both `navigationController(_:animationControllerFor:from:to:)` and `navigationController(_:interactionControllerFor:)` to `rootView`. BakeNative installs `rootView` as delegate only when none is set, and interactive edge-swipe back requires `rootView` to be the delegate.
+</Callout>
+
+## Build a custom zoom transition on Android [#android]
+
+On **Android API 29+**, each entry in `templates` receives the JavaScript `context` map. Return a `BakeScreenTransition` configuring AndroidX `Transition` objects for push, pop, and shared elements.
+
+<TypeTable id="android-transition-fields" type={{
+  enter: {
+    type: 'Transition?',
+    default: 'Fade()',
+    description: 'Animation for the incoming fragment on push.',
+  },
+  exit: {
+    type: 'Transition?',
+    default: 'Fade()',
+    description: 'Animation for the outgoing fragment on push. Set null to keep the source screen visible behind a zoom.',
+  },
+  popEnter: {
+    type: 'Transition?',
+    default: 'exit',
+    description: 'Animation for the underlying fragment re-entering on back.',
+  },
+  popExit: {
+    type: 'Transition?',
+    default: 'enter',
+    description: 'Animation for the top fragment leaving on back.',
+  },
+  sharedElement: {
+    type: 'Transition?',
+    default: 'null',
+    description: 'Morphs the sourceId view on the start screen into the destinationId (or sourceId) view on the end screen.',
+  },
+  sharedElementReturn: {
+    type: 'Transition?',
+    default: 'sharedElement',
+    description: 'Shared-element transition played when popping back to the start screen.',
+  },
+}} />
+
+When `sharedElement` is non-null, `BakeScreenStack` reads `context["sourceId"]` and `context["destinationId"]` (defaulting to `sourceId`) automatically. It assigns matching Android `transitionName` values and postpones entry until the destination view lays out.
+
+### Custom shared-element zoom (`heroZoom`) [#android-zoom]
+
+Replace `BakeNativeScreen.installStack(this, rootView)` in `android/app/src/main/kotlin/MainActivity.kt` before loading the bundle. Keep `exit = null` and `popEnter = null` so the start screen stays visible behind the zooming element.
+
+```kotlin title="android/app/src/main/kotlin/MainActivity.kt"
+import android.view.animation.PathInterpolator // [!code ++]
+import androidx.transition.ChangeBounds // [!code ++]
+import androidx.transition.ChangeClipBounds // [!code ++]
+import androidx.transition.ChangeImageTransform // [!code ++]
+import androidx.transition.ChangeTransform // [!code ++]
+import androidx.transition.Fade // [!code ++]
+import androidx.transition.TransitionSet // [!code ++]
+import com.bakenative.BakeScreenTransition // [!code ++]
+
+BakeNativeScreen.installStack(this, rootView) // [!code --]
+rootView.installScreenStack( // [!code ++]
+    this, // [!code ++]
+    templates = mapOf( // [!code ++]
+        "heroZoom" to { context -> // [!code ++]
+            val duration = (context["duration"] as? Number)?.toLong()?.coerceIn(1L, 600_000L) ?: 360L // [!code ++]
+            val curve = PathInterpolator(0.2f, 0f, 0f, 1f) // [!code ++]
+            val morph = TransitionSet() // [!code ++]
+                .addTransition(ChangeBounds()) // [!code ++]
+                .addTransition(ChangeClipBounds()) // [!code ++]
+                .addTransition(ChangeTransform()) // [!code ++]
+                .addTransition(ChangeImageTransform()) // [!code ++]
+                .setDuration(duration) // [!code ++]
+                .setInterpolator(curve) // [!code ++]
+            BakeScreenTransition( // [!code ++]
+                enter = Fade().setDuration(duration).setInterpolator(curve), // [!code ++]
+                exit = null, // [!code ++]
+                popEnter = null, // [!code ++]
+                popExit = Fade().setDuration(duration).setInterpolator(curve), // [!code ++]
+                sharedElement = morph, // [!code ++]
+            ) // [!code ++]
+        }, // [!code ++]
+    ), // [!code ++]
+) // [!code ++]
+```
+
+### Custom full-screen motion (`sheetRise`) [#android-motion]
+
+For non-shared-element transitions, supply any `androidx.transition.Transition` on `enter`, `exit`, `popEnter`, and `popExit`:
+
+```kotlin title="android/app/src/main/kotlin/MainActivity.kt"
+import android.view.Gravity
+import androidx.transition.Slide
+import com.bakenative.BakeScreenTransition
+
+rootView.installScreenStack(
+    this,
+    templates = mapOf(
+        "sheetRise" to { _ ->
+            BakeScreenTransition( // [!code ++]
+                enter = Slide(Gravity.BOTTOM).setDuration(320), // [!code ++]
+                exit = null, // [!code ++]
+                popEnter = null, // [!code ++]
+                popExit = Slide(Gravity.BOTTOM).setDuration(240), // [!code ++]
+            ) // [!code ++]
+        },
+    ),
+)
+```
+
+## Type and call your template from JavaScript [#typescript]
+
+Augment `CustomScreenTransitionContextMap` in a `.d.ts` file (or beside your router) so TypeScript checks every custom `context` field at compile time.
+
+```ts title="src/transitions.d.ts"
+import '@bake-native/screens';
+
+declare module '@bake-native/screens' {
+  interface CustomScreenTransitionContextMap {
+    heroZoom: { // [!code ++]
+      readonly sourceId: string; // [!code ++]
+      readonly destinationId?: string; // [!code ++]
+      readonly duration?: number; // [!code ++]
+      readonly postpone?: boolean; // [!code ++]
+    }; // [!code ++]
+    sheetRise: { readonly postpone?: boolean }; // [!code ++]
+  }
+}
+```
+
+Then wire both the start and end elements with matching `id` attributes (just like the [built-in `zoom` gallery](/docs/guides/transitions#zoom-start-end)) and pass `'heroZoom'` to `router.push`:
+
+<FrameworkTabs label="Call a custom template">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/react-router';
+import { photos } from './photos';
+
+function Library() {
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: { // [!code ++]
+        template: 'heroZoom', // [!code ++]
+        context: { // [!code ++]
+          sourceId: id, // [!code ++]
+          destinationId: 'hero-photo', // [!code ++]
+          duration: 360, // [!code ++]
+        }, // [!code ++]
+      }, // [!code ++]
+    });
+  }
+
+  return (
+    <div className="library">
+      {photos.map((photo) => (
+        <button key={photo.id} onClick={() => open(photo.id)}>
+          <img
+            id={photo.id} // [!code ++]
+            src={photo.src}
+            alt=""
+          />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Photo({ route }: RouteProps<'/photo/$id'>) {
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  return (
+    <img
+      id="hero-photo" // [!code ++]
+      className="full-photo"
+      src={photo.src}
+      alt={photo.id}
+    />
+  );
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export default function App() {
+  return <RouterProvider router={appRouter} />;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { createRouter, route, RouterProvider, useRouter, type RouteProps } from '@bake-native/octane-router';
+import { photos } from './photos';
+
+function Library() @{
+  const router = useRouter<typeof appRouter>();
+
+  function open(id: string) {
+    router.push('/photo/$id', {
+      params: { id },
+      transition: { // [!code ++]
+        template: 'heroZoom', // [!code ++]
+        context: { // [!code ++]
+          sourceId: id, // [!code ++]
+          destinationId: 'hero-photo', // [!code ++]
+          duration: 360, // [!code ++]
+        }, // [!code ++]
+      }, // [!code ++]
+    });
+  }
+
+  <div class="library">
+    @for (const photo of photos; key photo.id) {
+      <button onClick={() => open(photo.id)}>
+        <img
+          id={photo.id} // [!code ++]
+          src={photo.src}
+          alt=""
+        />
+      </button>
+    }
+  </div>
+}
+
+function Photo({ route }: RouteProps<'/photo/$id'>) @{
+  const photo = photos.find((item) => item.id === route.params.id) ?? photos[0];
+  <img
+    id="hero-photo" // [!code ++]
+    class="full-photo"
+    src={photo.src}
+    alt={photo.id}
+  />
+}
+
+const appRouter = createRouter([
+  route('/', { component: Library }),
+  route('/photo/$id', { component: Photo, defaultParams: { id: 'coast' } }),
+]);
+
+export function App() @{
+  <RouterProvider router={appRouter} />
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Rebuild the native host with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)) after changing Swift or Kotlin code.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+![Octane on the iPhone simulator showing the nine-photo Library grid wired for shared-element zoom](/images/gallery-zoom-ios.jpg)
+
+</Tab>
+<Tab value="Android">
+
+![Octane on the Android emulator showing the nine-photo Library grid wired for shared-element zoom](/images/gallery-zoom-android.jpg)
+
+</Tab>
+</Tabs>
+
+<Cards>
+  <Card title="Native transitions" href="/docs/guides/transitions" description="Use all 12 built-in stack presets, tune timing and easing, and wire shared-element zoom." />
+  <Card title="Embed in an iOS app" href="/docs/guides/ios#native-stack" description="Connect BakeNativeRootView to an existing UINavigationController." />
+  <Card title="Embed in an Android app" href="/docs/guides/android#native-stack" description="Install the FragmentManager screen stack inside an existing FragmentActivity." />
+</Cards>

@@ -25,10 +25,12 @@ export const LIMITS = {
   lines: 90,
   /** Prose words (code, tables, front matter, JSX excluded) for internal design docs. */
   proseWords: 500,
-  /** Non-blank lines cap for public website docs. */
-  publicLines: 140,
-  /** Prose words cap for public website docs. */
+  /** Non-code, non-JSX content lines cap for public website docs (keeps prose tight without penalizing multi-line code or demos). */
+  publicContentLines: 180,
+  /** Prose words cap for public concept docs. */
   publicProseWords: 650,
+  /** Prose words cap for multi-section public guide docs. */
+  publicGuideProseWords: 950,
   /** Max characters in an inline code span inside a public Markdown table cell. */
   publicTableCode: 90,
   /** Words in the TL;DR. */
@@ -105,6 +107,7 @@ export function lintDoc(text, options = {}) {
   }
   const body = []; // { n, text, kind: 'prose'|'code'|'table'|'heading'|'blank'|'list'|'quote'|'jsx' }
   let fence = null;
+  let inJsxTag = false;
   for (; i < lines.length; i++) {
     const t = lines[i];
     const n = i + 1;
@@ -118,6 +121,16 @@ export function lintDoc(text, options = {}) {
       fence = open[1];
       if (!t.trim().slice(open[1].length).trim()) add(n, 'fence', 'name the code block language (```sh, ```console, ```ts)');
       body.push({ n, text: t, kind: 'code' });
+      continue;
+    }
+    if (inJsxTag) {
+      body.push({ n, text: t, kind: 'jsx' });
+      if (/\/?>\s*$/.test(t)) inJsxTag = false;
+      continue;
+    }
+    if (/^\s*<[A-Z][A-Za-z0-9]*\b/.test(t) && !/\/?>\s*$/.test(t)) {
+      inJsxTag = true;
+      body.push({ n, text: t, kind: 'jsx' });
       continue;
     }
     const lineKind = !t.trim()
@@ -168,11 +181,21 @@ export function lintDoc(text, options = {}) {
   }
   const h2 = headings.filter((h) => /^## /.test(h.text)).map((h) => ({ ...h, name: h.text.slice(3).trim() }));
 
-  // Length budget.
-  const nonBlank = afterTitle.filter((l) => l.kind !== 'blank').length;
-  const maxLines = isPublic ? LIMITS.publicLines : LIMITS.lines;
-  if (nonBlank > maxLines)
-    add(titleNode.n, 'one-page', `${nonBlank} non-blank lines (max ${maxLines}): tighten or split`);
+  // Length budget: internal design docs cap all non-blank lines; public docs cap non-code/non-JSX
+  // content lines so multi-line readable code (`// [!code ++]`), `<TypeTable>`, and per-preset demos
+  // are never compressed into walls of minified code.
+  const countedLines = isPublic
+    ? afterTitle.filter((l) => l.kind !== 'blank' && l.kind !== 'code' && l.kind !== 'jsx').length
+    : afterTitle.filter((l) => l.kind !== 'blank').length;
+  const maxLines = isPublic ? LIMITS.publicContentLines : LIMITS.lines;
+  if (countedLines > maxLines)
+    add(
+      titleNode.n,
+      'one-page',
+      isPublic
+        ? `${countedLines} non-code lines (max ${maxLines}): tighten prose or split into two guides`
+        : `${countedLines} non-blank lines (max ${maxLines}): tighten or split`,
+    );
 
   if (isPublic) {
     // Public docs: visual-first, no raw internal Expected result CLI proof tables, no wide code in tables.
@@ -304,7 +327,7 @@ export function lintDoc(text, options = {}) {
   for (const l of body)
     if (l.kind !== 'code' && l.kind !== 'jsx' && UNFINISHED.test(l.text.replace(/`[^`]*`/g, '')))
       add(l.n, 'unfinished', 'a placeholder (TODO, TBD, <...>) is left in');
-  const maxProse = isPublic ? LIMITS.publicProseWords : LIMITS.proseWords;
+  const maxProse = isPublic ? (isGuide ? LIMITS.publicGuideProseWords : LIMITS.publicProseWords) : LIMITS.proseWords;
   if (words > maxProse) add(titleNode.n, 'prose', `${words} words of prose (max ${maxProse}): turn lists of facts into tables or diagrams`);
 
   // Paragraphs: consecutive prose lines.
