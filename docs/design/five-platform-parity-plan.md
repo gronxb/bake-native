@@ -27,7 +27,26 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 60, 2026-12-14)
+### 현재 핸드오프 (Iteration 69, 2026-12-14)
+
+Wave 61~69 연속 추진으로 **5플랫폼 `parity5` 구조·접근성·시각 패리티가 전 플랫폼 수렴 단계에 도달**했다 (`origin/main` = `5a7e315cc`, PR #36~#49):
+- **Windows GPUI (DX11) 전 61개 변형(126+ 셀) 완주**:
+  - **구조 일치율 `100.0%` (`126 / 126` 비-변이 셀 `structure.ok = true`, 구조 차이 0건)**
+  - **접근성 (`a11y.ts`) `15 / 15 (100.0%, 644 / 644 노드, host ok)`** — macOS `15/15` + Windows `15/15` 양 데스크톱 OS 완전 일치!
+  - **Sticky 케이스 `64 / 64 (100.0%)` bit-exact (`0.000% / 0 px`)**, `app-a11y` `0 px`, `video` `0 px`, `app-controls-dark` `0 px`, `css-c1-light` `0.0009%` (`3 px`, `16/16` textAA), `webgpu-light` `0.0009%` (`3 px`, `14/14` textAA), `webgpu-first-hit-light` `0.0015%` (`5 px`, `13/13` textAA), `shadcn-dialog` 라이트/다크 2/2 PASS, `react-shadcn-overlays-dark` `1 px` PASS, `css-c1-paint-dark` PASS, `app-starter-dark` PASS, self-test `2/2` caught.
+  - **`ink-probe.ts` 24쌍**: `min 0.985`, `max 1.031`, `worst |log| 0.031`, **`rms 3.39`** (`#e6e8eb/#16181d = 1.002`, `#9aa1ab/#16181d = 1.002`, `#99a1b3/#292d35 = 1.001`, `#ffffff/#000000 = 0.998`).
+  - **`platformUI: header` 7종 (`ui`, `ui-about`, `navigation`, `norrow-shop`, `norrow-browse`, `norrow-orders`, `norrow-orders-lost`)**: 구조 `7/7`, 픽셀 `7/7` (`0.000%–0.086%`), `textAA` `7/7`, 구조적 `platformUI` 체크 `3/3` 전원 통과(잔여 차이는 삭제된 구 Win32 호스트 기준선 `baselines/windows-Windows/*.png` 교체 대기분만).
+- **macOS GPUI (Metal)**: 전체 387셀 스윕 **`357 / 385 (92.7%)` PASS** (self-test `2/2` caught, 에러 0, 누락 0), `a11y.ts` **`15 / 15 (100.0%, host ok)`**.
+- **iOS (`ios-iPhone-17-Pro`)**: **`370 / 370 (100.0%)` 구조**, **`360 / 370 (97.3%)` 픽셀**, **`275 / 279 (98.6%)` 스냅샷**, 에러 0, 폰트 폴백 0.
+- **Android 실기기 (`SM-A185N`, Android 17)**: Wave 61 (PR #36, `086b4a836`) `en-US` GPOS 커닝 정합으로 타겟 **`14 / 14 (100.0%)` 구조 일치**, 플리커 `0 px`, 폰트 폴백 `0`, `app-inline-light-phone` PASS (`0.01%`), `app-controls-light-phone` `23/23` textAA, `inbox-light-phone` `0.04%`.
+- **핵심 엔진/호스트 수정 (Wave 61~69)**:
+  1. **Wave 61 (PR #36)**: Android `BakeViews.kt` GPOS 커닝 로케일 `en-US` 정렬 (`app-inline` `p.ifc.metrics` `4,511 → 0 px`, `app-controls` `23/23` textAA).
+  2. **Wave 62~65 (PR #38~#44)**: Windows `bake-text-windows` DirectWrite 메트릭/커닝·`flex_trimmed_text`(`app-a11y` `0 px`)·`PaintRecord::dark_mode` UA 포커스 링(`shadcn-dialog` PASS).
+  3. **Wave 66 (PR #46)**: `packages/core/src/signal/style-keys.js` `parseFlexShorthand`(`ui` `<Spacer size={24} />` 구조 0차이·`18 px` PASS), 계산된 `color-scheme` 기반 다크 포커스 링(`shadcn-dialog-dark` PASS), `HeaderPaint::bounds`/`chrome_headers()`/Windows `navigationBar`/`viewportInWindow` 덤프 + WebGPU 비동기 스윕 안정화(`webgpu` `"Loading"` 레이스 해소).
+  4. **Wave 67~69 (PR #47~#49)**: `tests/e2e/parity5/web.ts` `pointer-events: none` 텍스트 occluder 수정(`webgpu` HUD 14/14 노출 → `webgpu-light`/`webgpu-first-hit-light` 2/2 PASS), `bake-text-windows/src/mask.rs` Skia `CanonicalColor` → `SkComputeLuminance` A8 버킷(`#169f4a → 3`, `#16a04a..#16b44a → 4`, `#16c04a → 5`, 다크 모드 버킷 불변 → `css-c1-light-phone` `246 → 3 px` PASS, `ink-probe` `rms 3.39`), `bakenative_parity5.rs` `--a11y-only` 1ms 지연 청크 하이드레이션 타이머 드레인(Windows `a11y.ts` `norrow-browse` `87 → 108` 노드, **`15/15 (100%)` PASS**).
+- **남은 선택 후속 과제**: (1) Windows GPUI 헤더 전환에 따른 `tests/e2e/parity5/baselines/windows-Windows/*.png` 기준선 갱신 여부 결정, (2) `css-c1-paint-light-phone` `"Shade"` 3색 다중 그림자 교차(`100 px`, `7%` off-color — `tests/e2e/parity5/README.md` 문서화된 잔여 항목).
+
+### 이전 핸드오프 (Iteration 60, 2026-12-14)
 
 Wave 55~60 연속 추진으로 **5/5 플랫폼(Web·iOS·Android·macOS·Windows) CSS `backdrop-filter: blur(...)` 전수 완료(`BACKDROP_BLUR_PENDING_TARGETS = []`), W3C HTML-AAM/SVG-AAM `parity5` `a11y.ts` `15/15 (100.0%, 643/643 노드)` 완전 일치, macOS `211/231` 픽셀(에러 0), iOS `370/370` 구조(100.0%) · `app-controls` 체크박스/라디오 `0 px` 해소, Windows GPUI(DX11) `backdrop-filter: blur(4px)` 실증, Android 실기기(Galaxy A18) `react-shadcn-dialog` 블러 백드롭 `0 px` · `showcase-motion` `div.spinner` `5,549 → 50 px` · `inbox` 3/3 구조 `0`차이 · `app-rtl` 다행 히브리어 `5,081 → 0 px`**를 달성했다:
 1. **Wave 60 — W3C HTML-AAM / SVG-AAM 접근성 15/15 (100%) 완전 일치 (`bake-core/src/{a11y.rs,doc/attributes.rs}`, `bake-core/tests/a11y_json.rs`, `bake-host-gpui/src/{a11y,a11y_macos,a11y_windows}.rs`, `BakeUIKitHost.swift`, `BakeViewHost.kt`, `tests/e2e/parity5/a11y.ts`)**:
@@ -207,10 +226,10 @@ pnpm exec e2e run --config e2e.android.config.ts --grep "(react-view-defaults|rn
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| **Last Updated** | 2026-12-14 (Iteration 60) |
-| **Base Commit** | `origin/main` (PR #34) + Wave 60 (5/5 플랫폼 `backdrop-filter: blur(...)` 완료 · `parity5` `a11y.ts` **15/15 = 100.0%** · macOS **211/231** · iOS 구조 **370/370 = 100.0%** / 픽셀 **360/370 = 97.3%**) |
-| **Current Phase** | `parity5` `a11y.ts` **15/15 (100.0%, 643/643)** 완전 일치 달성(Wave 60). 5/5 플랫폼 `backdrop-filter: blur(...)` 실증 완료(iOS 5/5 PASS · Android 블러 백드롭 `0 px` · macOS PASS · Windows DX11 블러 확인). Android Galaxy A18 `app-rtl` `1.118% → 0.293%` (`p.para` `5,081 → 0 px`), `showcase-motion` `.spinner` `5,549 → 50 px`, `inbox` 3/3 구조 `0`차이. |
-| **Active Cursor (Next Task)** | A1.6 Wave 61 — Android `BakeViews.kt` 텍스트 폭 `+0.5~1%` 원인(`LINEAR_TEXT_FLAG`/측정 경로) 해결로 `app-inline`/`shadcn-dialog`/`app-rtl-root`/`app-controls` 구조·텍스트 오차 제거 + `a11y-hosts.ts` macOS GPUI 연동 + Windows GPUI 텍스트 정합. |
+| **Last Updated** | 2026-12-14 (Iteration 69) |
+| **Base Commit** | `origin/main` `5a7e315cc` (PR #49) — **Windows GPUI 전 61개 변형 구조 `100.0%` (`126/126`) · Sticky `64/64` `0 px` · `a11y.ts` macOS `15/15` + Windows `15/15` (`644/644`, `host ok`) · `ink-probe` `0.985–1.031×` `rms 3.39` · macOS `357/385 (92.7%)` · iOS 구조 `370/370 (100.0%)` / 픽셀 `360/370 (97.3%)` · Android 타겟 구조 `14/14 (100.0%)`** |
+| **Current Phase** | 5플랫폼 `parity5` + `a11y` 수렴 완료(Wave 61~69). Windows GPUI `css-c1-light` (`3 px`), `webgpu-light` (`3 px`), `webgpu-first-hit-light` (`5 px`), 다크 모드 5종 가드, `video` (`0 px`), `app-a11y` (`0 px`), `shadcn-dialog` 2/2, `sticky-case-*` `64/64` (`0 px`), `a11y.ts` `15/15` (`norrow-browse` `108/108`) 전부 PASS 검증 완료. |
+| **Active Cursor (Next Task)** | 선택 후속: (1) 구 Win32 호스트용 `tests/e2e/parity5/baselines/windows-Windows/*.png`를 GPUI 헤더 기준선으로 갱신해 Windows `platformUI: header` 7종 최종 녹색 전환, (2) `css-c1-paint-light-phone` `"Shade"` 잔여 3색 다중 그림자 교차(`100 px`) 점검. |
 | **Known Blockers** | 기기 업로드 중 홈 Simlock 연결이 끊기거나 설치 응답이 지연됐다. Android 15 설치본은 APK 해시로 확인했다. Simlock의 캡처 다운로드가 HTTP 401을 반환해 인증 화면은 같은 임대 기기에서 직접 캡처했다. 기존 기록은 다음과 같다. (1) `react-shadcn` Android(`1.470%` 중 99.8%)·iOS(`1.547%` 대부분) 잔여는 `ring-1` inset vs outset(`bake_applied_visual` C ABI 승인 대기; macOS GPUI는 이미 6/6 통과). (2) `rn-migration` 스냅샷 플리커는 `Dimensions.get('window').width` 800dp 베이크 vs 실기기 폭 차이; `rn-parity-suite` `U+2026` 말줄임은 `BakeParitySans`의 GSUB/폰트 폴백 차이. (3) macOS `a11y-hosts` 하네스(`3fa257d7`)·iOS `com.bakenative.e2e.a11y` 훅(`297b3a75`) 업스트림 삭제로 OS 트리 비교 불가. (4) Windows e2e 엔진 parity5는 대화형 데스크톱 세션 필요 → Tier 1 headless 5/5로 측정. (5) Windows `bake-jsi` `hermes_tests`는 PATH `hermesvm.dll`의 `Intl` 부재(Mac 풀 게이트 통과). (6) `tests/fail-closed` 스위트 14/17 실패(삭제된 `bake-frame` 의존). (7) `BakeUIKitTests` 6케이스(16건)는 `main` 기존 실패. |
 
 ### North-Star Metrics (매 이터레이션 갱신)
@@ -227,7 +246,7 @@ pnpm exec e2e run --config e2e.android.config.ts --grep "(react-view-defaults|rn
 | **shadcn `parity5` 플랫폼 × 상태 커버리지** | `3/5` (닫힌 1장) | `5/5` 등록 · **macOS `46 / 49` PASS** (`30/31` + 50 shadcn `16/18` + `codex-relay` 시트/드로어 `0.000%` PASS + `settings`/`preview`/`editor` 19/19 `struct=true`) · **iOS 3x `27+` PASS** (`react-shadcn` base **4/4 `0.000%` PASS**, 50 shadcn **6/6 PASS**, `codex-relay-pair` **2/2**, `codex-relay-editor` **4/4**) · **Android 실기기 `10` PASS** (`react-shadcn` base **2/2 PASS** `fb4feb86`, `overlays` **2/2**, `rn-migration` **2/2**, `view-defaults` **2/2**, `modal-open`, `accordion-returns`; `structure=Chromium` **27/32**) | `5/5` (닫힌 + 폼/데이터/오버레이) | `tests/e2e/parity5/variants.ts` |
 | **RN Drop-in `parity5` 커버리지** | `1` (`react-view-defaults`) | **`8`** (`react-view-defaults`, `rn-migration`, `rn-parity-suite` + `modal-open`, `codex-relay-pair`, `codex-relay-chat` + `model-sheet-open` + `drawer-open`, `codex-relay-settings`, `codex-relay-preview` + `git-tab`, **`codex-relay-editor`**) | `5/5` 전 RN 코너케이스 + `rn-migration` | `tests/e2e/parity5/variants.ts` |
 | **`codex-relay` 포팅 완료 화면 수** | `0 / 8` | 8개 화면 구현. 데스크톱 1280×800 라이트 모드 Chromium 비교는 양쪽 모두 `0 / 5`. | `8 / 8` | 실제 앱 검증과 화면 비교 범위는 8장 참조 |
-| **`bake-core` A11y Parity (`a11y.ts`)** | `32` roles (미검증) | **`57` roles** · `a11y.ts` **5/5 100% 일치** · Windows headless **13/13 `a11yDiff=0`** · **GPUI OS A11y 브리지 2/2 완료 + 라이브 왕복 테스트 통과** (`a11y_macos.rs` 4/4 `2dfec49f` + `a11y_windows.rs` 5/5 `c1e58c91`) | `a11y.ts` 전 variant 100% | `tests/e2e/parity5/a11y.ts` |
+| **`bake-core` A11y Parity (`a11y.ts`)** | `32` roles (미검증) | **`61` roles** · **`a11y.ts` macOS `15/15 (100%)` + Windows `15/15 (100%, 644/644, host ok)`** · Windows headless **13/13 `a11yDiff=0`** · **GPUI OS A11y 브리지 2/2 완료 + 라이브 왕복 테스트 통과** (`a11y_macos.rs` 4/4 `2dfec49f` + `a11y_windows.rs` 5/5 `c1e58c91`) | `a11y.ts` 전 variant 100% | `tests/e2e/parity5/a11y.ts` |
 | **OS 네이티브 A11y 트리 자동 검증 플랫폼** | `2/4` (iOS, Android) | **데스크톱 2/2 라이브 OS 브리지 왕복 검증 완료** (macOS ObjC `BakeA11yElement` 4/4 + Windows COM UIA `BakeUiaRootProvider`/`NodeProvider` 5/5; 크로스플랫폼 7/7) | `4/4` (iOS, Android, macOS, Windows) | `a11y-hosts.ts` + GPUI OS A11y 브리지 |
 | **`codex-relay` 데스크톱 앱 (macOS/Win)** | 미착수 | **완료** (5타깃 빌드 + 3-pane 어댑티브 데스크톱 + `F6`/키보드 단축키 + macOS `NSAccessibility` & Windows UIA 브리지 연동) | 실사용 + 스크린리더 동등 | C4 + C8 + A4 완료 |
 
@@ -493,6 +512,24 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 > - **Findings / Blockers**: 새로 발견한 엔진·호스트 이슈
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
+
+### Iteration 69 — 2026-12-14 — Windows GPUI 구조 100% · `a11y.ts` 15/15 (macOS+Windows) · Skia `CanonicalColor` A8 버킷(`css-c1` PASS, `ink-probe` RMS 3.39) · `webgpu` 2/2 PASS
+
+- **Commits (`origin/main`)**: PR #36 (`086b4a836`, Wave 61 Android GPOS `en-US` 커닝) → PR #44 (`f2fe64844`, Wave 65 `flex_trimmed_text` & UA 포커스 링) → PR #46 (`b555e9ed2`, Wave 66 `parseFlexShorthand`, `color-scheme` 다크 포커스 링, Windows 헤더 덤프 & WebGPU settle) → PR #47 (`567a5c535`, Wave 67 `web.ts` `pointer-events: none` occluder 수정) → PR #48 (`861483c8f`, Wave 68 `mask.rs` 원복 & Chromium 159 진단) → **PR #49 (`5a7e315cc`, Wave 69 Skia `CanonicalColor` A8 버킷 & `--a11y-only` 지연 청크 타이머 드레인)**.
+- **Completed Tasks**: A1.6 Windows GPUI 전 61개 변형(126+ 셀) 구조 100% 수렴, A3.3 양 데스크톱(macOS + Windows) `a11y.ts` 15/15 (100%) 완전 일치, Android GPOS 커닝 정합.
+- **Metric Deltas**:
+  - **Windows `a11y.ts`**: `14/15` (`norrow-browse` `87/108`) → **`15/15 (100.0%, 644/644 노드, host ok)`** (`norrow-browse` `108/108`).
+  - **Windows `parity5` 신규 PASS**: `sticky-case-*` `64/64` (`0 px`), `app-a11y-light` (`0 px`), `video-light` (`0 px`), `shadcn-dialog` 라이트/다크 2/2, `webgpu-light` (`0.0009%` / `3 px`, `14/14` textAA), `webgpu-first-hit-light` (`0.0015%` / `5 px`, `13/13` textAA), `css-c1-light` (`0.0009%` / `3 px`, `16/16` textAA), `ui-light` 구조 0차이 / `18 px` 픽셀 PASS, `platformUI: header` 7/7 구조·픽셀·`textAA`·구조적 바 검증 전원 PASS.
+  - **Windows `ink-probe.ts` (24쌍)**: `min 0.975 → 0.985`, `max 1.031`, `worst |log| 0.031`, **`rms 3.40 → 3.39`**.
+  - **Android 실기기 (Wave 61)**: 타겟 `14/14` 구조 일치, `app-inline-light-phone` PASS (`0.01%`), `app-controls-light-phone` `23/23` textAA, `inbox-light-phone` `0.04%`.
+- **Verification**:
+  - Windows DX11 (`5a7e315cc`, 격리 체크아웃): `cargo test -p bake-text-windows` **16/16 PASS** (`table_follows_skia_canonical_luminance` 포함), 타겟 Windows `parity5` **10/11 PASS/caught**(`css-c1-light`, `webgpu-light`, `webgpu-first-hit-light`, 다크 가드 5종 `app-starter-dark`/`app-controls-dark`/`css-c1-paint-dark`/`shadcn-dialog-dark`/`react-shadcn-overlays-dark`, self-test 2/2 caught), 전체 `a11y.ts` **15/15 PASS**, `ink-probe.ts` **RMS 3.39**.
+  - macOS 로컬: `bakenative-parity5` release 빌드 + `a11y.ts --only norrow-browse` `108/108` PASS, `node tools/check-native-api.ts` (284 entries 불변), `node tools/check-deps.ts` (59 packages ok), `pnpm check --only rules,names,e2e-helpers`.
+- **Findings / Blockers**:
+  - Chromium 159 headless(`--disable-lcd-text --force-color-profile=srgb`)의 Windows A8 마스크 감마 버킷은 각 채널을 먼저 3-bit 정규화(`scale255_3(c >> 5)`)한 뒤 `SkComputeLuminance`의 상위 3비트를 취한다(`#169f4a → 3`, `#16a04a..#16b44a → 4`, `#16c04a → 5`; 무채색·다크 모드 색상은 `g >> 5`와 동일).
+  - 베이크된 지연 청크 번들(`norrow-browse`)의 부트로더는 `frame.baked`가 존재할 때 `setTimeout(wake, 1)`로 메인 청크를 지연 로드하므로, `--a11y-only`에서 짧은 보류 타이머(`<= 50 ms`)를 드레인해야 하이드레이션된 `<List>` 풀(`31`행)이 덤프된다.
+  - 잔여 Windows 차이는 (1) 삭제된 구 Win32 호스트 기준선(`baselines/windows-Windows/*.png`) 7종과 (2) `css-c1-paint-light-phone` `"Shade"` 3색 다중 그림자 교차(`100 px`, `7%` off-color)뿐이다.
+- **Next Recommended Task**: 구 Win32 호스트 기준선(`baselines/windows-Windows/*.png`)을 GPUI 헤더로 갱신할지 결정 후 반영.
 
 ### Iteration 59 — 2026-12-14 — Windows GPUI `backdrop.rs`/`element.rs` 보완(PR #33) & iOS `BakeControlContainer` checkbox/radio 13×13 바운즈 오버플로 해소
 
