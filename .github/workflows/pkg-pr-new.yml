@@ -22,9 +22,9 @@ jobs:
         with:
           node-version: '24'
       - run: corepack enable && pnpm install --frozen-lockfile
-      - run: pnpm --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
+      - run: pnpm --filter @bake-native/compiler --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
       - run: |
           pnpm exec pkg-pr-new publish --pnpm \
-            ./packages/bundler-vite ./packages/debugger-frontend ./packages/plugin-rozenite ./packages/cli ./packages/create-bake-app ./packages/core ./packages/screens \
+            ./packages/bundler-vite ./packages/compiler ./packages/debugger-frontend ./packages/plugin-rozenite ./packages/cli ./packages/create-bake-app ./packages/core ./packages/screens \
             ./packages/react ./packages/octane ./packages/router-core \
             ./packages/react-router ./packages/octane-router

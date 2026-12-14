@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
-import { BASELINE_LAYER, markSource, settleBaselineLayer, usesCascadeLayers } from './css-lower.ts';
+import { BASELINE_LAYER, markSource, settleBaselineLayer, usesCascadeLayers } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
 

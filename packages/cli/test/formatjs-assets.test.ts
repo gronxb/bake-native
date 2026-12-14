@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, test, vi } from 'vitest';
-import { intlSdk } from '../src/formatjs-assets.ts';
-import { sdkVersion, version } from '../src/formatjs.ts';
-import { intlInstaller } from '../src/formatjs-registration.ts';
-import { webPackages } from '../src/formatjs-web-assets.ts';
+import { intlSdk } from '@bake-native/compiler';
+import { sdkVersion, version } from '@bake-native/compiler';
+import { intlInstaller } from '@bake-native/compiler';
+import { webPackages } from '@bake-native/compiler';
 
 const plan = { version, apis: ['PluralRules'], locales: ['ko', 'en-US', 'en'] };
 let root: string;

@@ -4,7 +4,7 @@ import { HANDLER_PRESS, TAG_ID } from '@bake-native/core/host';
 import { parseAst } from 'vite';
 import { test } from 'vitest';
 import { LAZY_CHUNK_RUNTIME, splitNativeChunks } from '../src/native-chunks.ts';
-import { buildResumableQrlBootShell, extractOctaneResumablePlan, extractRouteChunkMap } from '../src/resumable.ts';
+import { buildResumableQrlBootShell, extractOctaneResumablePlan, extractRouteChunkMap } from '@bake-native/compiler';
 
 const label = { kind: TAG_ID.p, text: '0', children: [] };
 const button = { kind: TAG_ID.button, text: 'Add', handlers: HANDLER_PRESS, children: [] };

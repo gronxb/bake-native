@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { availability } from '../docs/src/lib/availability.ts';
 import { platformDocs } from '../docs/src/lib/platform-docs.ts';
-import { UI_COMPONENTS } from '../packages/cli/src/ui-scope.js';
+import { UI_COMPONENTS } from '../packages/compiler/src/ui-scope.ts';
 import registry from '../registry/r/index.json' with { type: 'json' };
 
 test('catalog labels track the current registry release and Bake range', () => {

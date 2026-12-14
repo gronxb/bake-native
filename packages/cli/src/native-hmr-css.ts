@@ -19,7 +19,7 @@ import {
   throwErrors,
 } from './build-checks.ts';
 import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
-import { lowerCss, withoutSourceMarks } from './css-lower.ts';
+import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
 import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
 import { ANDROID_MIN_SDK } from './native-link.ts';

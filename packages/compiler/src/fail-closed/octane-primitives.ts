@@ -1,0 +1,162 @@
+// Octane primitive syntax checks (View, Text, Image, SafeAreaView) and shared syntax validators.
+import { imageFit, imageSource, isSafeAreaEdge, issue, safeAreaEdgesGuide } from '@bake-native/core/host';
+import { isPropsCall, lit, walkAst } from './ast-utils.ts';
+import { walkLive } from './dead-branches.ts';
+
+const OCTANE_PRIMITIVE_PROPS = new Set([
+  'children',
+  'class',
+  'className',
+  'style',
+  'nativeID',
+  'testID',
+  'accessibilityLabel',
+  'accessibilityHint',
+  'accessibilityRole',
+  'accessibilityState',
+  'key',
+]);
+const OCTANE_TEXT_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'numberOfLines']);
+const OCTANE_IMAGE_PROPS = new Set(
+  [...OCTANE_PRIMITIVE_PROPS]
+    .filter((name) => name !== 'children')
+    .concat('alt', 'source', 'resizeMode', 'onLoad', 'onError'),
+);
+// A View's ref is its ViewRef (setTransform, setOpacity: view-ref.js).
+const OCTANE_VIEW_PROPS = new Set([...OCTANE_PRIMITIVE_PROPS, 'ref', 'onLayout', 'aria-hidden']);
+const OCTANE_SAFE_AREA_VIEW_PROPS = new Set([...OCTANE_VIEW_PROPS, 'edges']);
+
+export function checkImageSourceSyntax(node: any): void {
+  if (node?.type === 'ArrayExpression') imageSource([]);
+  if (node?.type === 'ObjectExpression') {
+    const [uri] = node.properties;
+    if (
+      node.properties.length !== 1 ||
+      uri?.type !== 'Property' ||
+      uri.kind !== 'init' ||
+      (uri.computed ? lit(uri.key) : (uri.key.name ?? lit(uri.key))) !== 'uri'
+    )
+      imageSource({});
+    const value = lit(uri.value);
+    if (value !== undefined) imageSource({ uri: value });
+  } else {
+    imageSource(lit(node));
+  }
+}
+
+const safeAreaEdgesDiagnostic = `[safe-area-edges] ${safeAreaEdgesGuide}`;
+
+export function checkSafeAreaEdgesSyntax(node: any, isEdge = false): void {
+  if (!node) {
+    if (isEdge) throw new Error(safeAreaEdgesDiagnostic);
+    return;
+  }
+  if (node.type === 'ArrayExpression' && !isEdge) {
+    for (const item of node.elements) {
+      if (item?.type === 'SpreadElement') checkSafeAreaEdgesSyntax(item.argument);
+      else checkSafeAreaEdgesSyntax(item, true);
+    }
+    return;
+  }
+  if (node.type === 'ConditionalExpression') {
+    checkSafeAreaEdgesSyntax(node.consequent, isEdge);
+    checkSafeAreaEdgesSyntax(node.alternate, isEdge);
+    return;
+  }
+  const value = lit(node);
+  if (
+    value !== undefined
+      ? !isEdge || !isSafeAreaEdge(value)
+      : ['ObjectExpression', 'ArrayExpression', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node.type)
+  ) {
+    throw new Error(safeAreaEdgesDiagnostic);
+  }
+}
+
+export function octanePrimitiveIssues(program: any, dead: Set<any>, addStyle: (slot: any) => void): any[] {
+  const components = new Map<string, string>();
+  walkAst(program, (node) => {
+    if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || node.init?.type !== 'CallExpression')
+      return;
+    const [target, component] = node.init.arguments;
+    if (lit(target) !== 'native' || component?.type !== 'FunctionExpression') return;
+    if (component.id?.name === 'BakeNativeContainer') components.set(node.id.name, 'View');
+    if (component.id?.name === 'BakeNativeSafeAreaView') components.set(node.id.name, 'SafeAreaView');
+    if (component.id?.name === 'BakeNativeText') components.set(node.id.name, 'Text');
+    if (component.id?.name === 'BakeNativeImage') components.set(node.id.name, 'Image');
+  });
+  const out: any[] = [];
+  if (components.size === 0) return out;
+  walkLive(
+    program,
+    (node) => {
+      if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
+      const [target, component, props] = node.arguments;
+      if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      const tag = components.get(component.name);
+      if (!tag) return;
+      const allowed =
+        tag === 'Image'
+          ? OCTANE_IMAGE_PROPS
+          : tag === 'SafeAreaView'
+            ? OCTANE_SAFE_AREA_VIEW_PROPS
+            : tag === 'View'
+              ? OCTANE_VIEW_PROPS
+              : OCTANE_TEXT_PROPS;
+      for (const entry of props.arguments[0].elements) {
+        const [op, key, value] = entry.elements;
+        const name = lit(key);
+        if (lit(op) === 'spread') {
+          out.push({
+            ...issue(
+              'markup-spread',
+              'spread',
+              `a spread of props onto <${tag}>`,
+              null,
+              'its keys are not known at build time',
+              'pass the props one by one',
+            ),
+            start: entry.start,
+            tag,
+            nth: 0,
+          });
+        } else if (typeof name === 'string' && !allowed.has(name)) {
+          out.push({
+            ...issue(
+              `${tag.toLowerCase()}-prop-unknown`,
+              name,
+              `the prop \`${name}\` on <${tag}>`,
+              null,
+              `Octane ${tag} does not use it`,
+              name === 'ref'
+                ? `wrap the <${tag}> in a <View> and put the ref on that View`
+                : `use ${[...allowed].join(', ')}`,
+            ),
+            start: entry.start,
+            tag,
+            nth: 0,
+          });
+        } else if (tag === 'SafeAreaView' && name === 'edges') {
+          try {
+            checkSafeAreaEdgesSyntax(value);
+          } catch (e: any) {
+            out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
+          }
+        } else if (tag === 'SafeAreaView' && name === 'style') {
+          addStyle(value);
+        } else if (tag === 'Image') {
+          try {
+            const v = lit(value);
+            if (name === 'resizeMode' && v != null) imageFit(v);
+            if (name === 'source') checkImageSourceSyntax(value);
+            if (name === 'alt' && v != null && typeof v !== 'string') throw new Error('Pass text to alt.');
+          } catch (e: any) {
+            out.push({ id: 'image-prop-value', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
+          }
+        }
+      }
+    },
+    dead,
+  );
+  return out;
+}

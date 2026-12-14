@@ -24,7 +24,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { frameworkBundleVersions } from './bundle-compat.ts';
+import { frameworkBundleVersions } from '@bake-native/compiler';
 import { coreSource, packageRoot } from './package-root.ts';
 import { moduleUnits } from './native-link.ts';
 import { swiftSpec } from './native-specs.ts';

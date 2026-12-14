@@ -1,7 +1,7 @@
 // bake aot --direct: which inline transform / opacity values can take the direct path.
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { directSites } from '../src/direct-report.ts';
+import { directSites } from '@bake-native/compiler';
 
 const app = (body) => `import { signal$ } from 'octane/signals';\nexport function App() @{\n${body}\n}\n`;
 

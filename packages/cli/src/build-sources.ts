@@ -5,7 +5,7 @@ import { implementationIssues } from './native-impl-check.ts';
 import { parseModuleSpec } from './native-specs.ts';
 import { usedViews, viewIssues } from './native-views.ts';
 import { appModules, LOCK_FILE, readLock, verifyModules } from './registry.ts';
-import { lowerCss, withoutSourceMarks } from './css-lower.ts';
+import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {

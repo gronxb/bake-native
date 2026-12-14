@@ -32,7 +32,7 @@ One `app.hbc` makes Hermes evaluate every screen and every `import()` target bef
 - A Rolldown `vendor` group isolates `react`, `react-dom`, `react-reconciler`, `scheduler`, `octane` and the repo's `packages/{react,octane,core}` into `chunks/vendor-<hash8>.hbc`. It forms in React resumable builds always, else when 2+ chunks share it.
 - Unvisited screens are never read or evaluated; editing one screen leaves `vendor`, `app-main` and sibling screens unchanged.
 
-**Phase 2 Octane QRL** (`packages/cli/src/resumable.ts`, Octane only, single-screen and `createRouter` apps):
+**Phase 2 Octane QRL** (`packages/compiler/src/resumable/`, Octane only, single-screen and `createRouter` apps):
 
 | Step | Rule |
 |---|---|

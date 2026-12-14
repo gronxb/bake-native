@@ -18,7 +18,7 @@
 // the box, the DOM or the element already owns).
 
 import { viewSpecJson } from './native-view-ts.ts';
-import { fnv1a64 } from './bundle-compat.ts';
+import { fnv1a64 } from '@bake-native/compiler';
 import { swiftBakeNativeImports } from './native-specs.ts';
 
 export const VIEW_SPEC_FORMAT = 1;

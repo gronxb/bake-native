@@ -213,6 +213,7 @@ export function runtimeKey() {
       ...[catalog()].filter((f) => existsSync(f)),
       fileURLToPath(import.meta.url),
       join(repo, 'packages/cli/src/xcframework.ts'),
+      join(repo, 'packages/compiler/src/bundle-compat.ts'),
       // The notices in each framework (stageRuntime).
       join(repo, 'packages/cli/src/notices.ts'),
       join(repo, 'tools/release/third-party.ts'),

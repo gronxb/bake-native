@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { RUNTIME_PROVIDES, defaultRuntimeRange, memberSignatures, satisfies } from './bundle-compat.ts';
+import { RUNTIME_PROVIDES, defaultRuntimeRange, memberSignatures, satisfies } from '@bake-native/compiler';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
 import type { NativeSchema } from './native-declarations.js';

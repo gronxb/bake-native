@@ -1,8 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { firstScreenErrors, rootPropErrors, stackFrames } from './first-screen-report.ts';
-import { pageListIssues } from './list-layout.ts';
-import { rootPropParams } from './fail-closed.ts';
+import { pageListIssues } from '@bake-native/compiler';
+import { rootPropParams } from '@bake-native/compiler';
 import type { BuildTools } from './build-bundle.ts';
 import { devOnlyRead, sourceLookups } from './build-hmr.ts';
 import type { NativeSources } from './build-sources.ts';

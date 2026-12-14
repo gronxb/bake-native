@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { checkUses } from './bundle-compat.ts';
+import { checkUses } from '@bake-native/compiler';
 import { greenfieldHost, greenfieldModuleFiles } from './greenfield-modules.ts';
 import { materializeAppleRuntime } from './apple-runtime.ts';
-import type { IntlLink } from './formatjs.ts';
+import type { IntlLink } from '@bake-native/compiler';
 import {
   ANDROID_MIN_SDK,
   appModuleSources,

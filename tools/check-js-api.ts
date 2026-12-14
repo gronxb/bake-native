@@ -9,6 +9,7 @@ const packages = [
   'packages/core',
   'packages/cli',
   'packages/bundler-vite',
+  'packages/compiler',
   'packages/debugger-frontend',
   'packages/plugin-rozenite',
   'packages/react',
@@ -24,8 +25,10 @@ const packages = [
   const manifest = new URL(`../${dir}/package.json`, import.meta.url);
   return { manifest, root: dirname(fileURLToPath(manifest)), pkg: JSON.parse(readFileSync(manifest, 'utf8')) };
 });
-const [core, cli] = packages;
-const { parseSync } = await import(pathToFileURL(createRequire(cli.manifest).resolve('@tsrx/oxc/parser')).href);
+const core = packages.find(({ pkg }) => pkg.name === '@bake-native/core')!;
+const cli = packages.find(({ pkg }) => pkg.name === 'bake-native')!;
+const compiler = packages.find(({ pkg }) => pkg.name === '@bake-native/compiler')!;
+const { parseSync } = await import(pathToFileURL(createRequire(compiler.manifest).resolve('@tsrx/oxc/parser')).href);
 const inventory = new URL('public-api.txt', core.manifest);
 
 function reexportFile(file, source, types) {
@@ -233,7 +236,7 @@ assertAdapterRootParity();
 
 const actual = [
   '# BakeNative package exports and bake help',
-  '# Regenerate after review: pnpm --filter @bake-native/bundler-vite --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
+  '# Regenerate after review: pnpm --filter @bake-native/compiler --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
   ...packages.flatMap(packageLines),
   ...Object.keys(cli.pkg.bin)
     .sort()

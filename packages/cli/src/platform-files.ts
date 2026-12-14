@@ -13,7 +13,7 @@
 // an import that has files for other targets only is `platform-file-missing`.
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
-import { importLine } from './fail-closed.ts';
+import { importLine } from '@bake-native/compiler';
 
 /** The platform suffixes each target tries, most specific first; the plain file comes after them. */
 export const PLATFORM_SUFFIXES: Record<string, string[]> = {

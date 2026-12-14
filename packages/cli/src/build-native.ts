@@ -3,20 +3,20 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { NOTICES, NOTICES_JSON } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
-import { intlBootstrap } from './formatjs.ts';
-import { intlSdk } from './formatjs-assets.ts';
+import { intlBootstrap } from '@bake-native/compiler';
+import { intlSdk } from '@bake-native/compiler';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
   extractOctaneResumablePlan,
   extractRouteChunkMap,
-} from './resumable.ts';
-import { FIRST_PARTY_MODULES, RUNTIME_MODULES, bundleRequires, cssProperties } from './bundle-compat.ts';
+} from '@bake-native/compiler';
+import { FIRST_PARTY_MODULES, RUNTIME_MODULES, bundleRequires, cssProperties } from '@bake-native/compiler';
 import { FAMILY } from './native-link.ts';
 import { NativeDepsError, nativeDepComponents, packageDepIssues, unpinnedPackages } from './native-deps.ts';
 import { appModuleSpecs, calledSpecs } from './native-specs.ts';
 import { viewRequires } from './native-views.ts';
-import { hostEmitIssues } from './fail-closed.ts';
+import { hostEmitIssues } from '@bake-native/compiler';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { packageConfig } from './package.js';
 import { COMPAT, toolchainFor } from './compat.js';
@@ -28,7 +28,7 @@ import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
-import { hasInteractiveNode, interactionWakeError } from './interaction-wake.ts';
+import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';

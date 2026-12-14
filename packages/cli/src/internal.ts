@@ -2,7 +2,7 @@
 export { loadBakeConfig } from '../cli/config.js';
 export { defaultHermesc, nativeTool } from './toolchain.js';
 export { ToolError, execTool, toolTimeout } from './tool-run.js';
-export { HERMES_INTL, HERMES_TARGETS, intlMessage, intlUses } from './intl.ts';
+export { HERMES_INTL, HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
 export { packageManifest } from './package.js';
 export { COMPAT, compatIssues } from './compat.js';
 export {

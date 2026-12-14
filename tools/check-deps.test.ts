@@ -183,9 +183,9 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
     name: 'bake-native',
     dependencies: {
       '@bake-native/bundler-vite': 'workspace:*',
+      '@bake-native/compiler': 'workspace:*',
       '@bake-native/core': 'workspace:*',
       '@bake-native/debugger-frontend': 'workspace:*',
-      '@tsrx/oxc': '0.24.0',
     },
   };
   assert.deepEqual(rules({ ...cli, peerDependencies: { vite: '8' } }), ['bundler']);
@@ -200,8 +200,22 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   const missing = checkManifest({ name: 'bake-native', dependencies: { '@bake-native/core': 'workspace:*' } });
   assert.ok(missing.every((m) => m.rule === 'bundled-deps'));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/bundler-vite')));
-  assert.ok(missing.some((m) => m.message.includes('@tsrx/oxc')));
+  assert.ok(missing.some((m) => m.message.includes('@bake-native/compiler')));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/debugger-frontend')));
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/compiler',
+      dependencies: { '@bake-native/core': 'workspace:*', '@tsrx/oxc': '0.24.0', 'magic-string': '0.30.21' },
+    }),
+    [],
+  );
+  const missingCompiler = checkManifest({
+    name: '@bake-native/compiler',
+    dependencies: { '@bake-native/core': 'workspace:*' },
+  });
+  assert.ok(missingCompiler.every((m) => m.rule === 'bundled-deps'));
+  assert.ok(missingCompiler.some((m) => m.message.includes('@tsrx/oxc')));
+  assert.ok(missingCompiler.some((m) => m.message.includes('magic-string')));
   // @bake-native/bundler-vite ships only Vite as its runtime dependency.
   assert.deepEqual(rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools' } }), []);
   assert.deepEqual(rules({ name: '@bake-native/bundler-vite' }), ['bundled-deps']);
@@ -264,6 +278,7 @@ test('the repository packages follow the rules', () => {
   const dirs = workspaceDirs();
   for (const pkg of [
     '@bake-native/bundler-vite',
+    '@bake-native/compiler',
     '@bake-native/core',
     'bake-native',
     '@bake-native/octane',

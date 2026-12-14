@@ -38,24 +38,12 @@
   },
   "dependencies": {
     "@bake-native/bundler-vite": "workspace:*",
+    "@bake-native/compiler": "workspace:*",
     "@bake-native/core": "workspace:*",
-    "@bake-native/debugger-frontend": "workspace:*",
-    "@tsrx/oxc": "0.24.0"
+    "@bake-native/debugger-frontend": "workspace:*"
   },
   "devDependencies": {
     "@clack/prompts": "1.9.0",
-    "@formatjs/intl-collator": "0.3.5",
-    "@formatjs/intl-datetimeformat": "8.2.3",
-    "@formatjs/intl-displaynames": "8.0.6",
-    "@formatjs/intl-durationformat": "0.13.3",
-    "@formatjs/intl-getcanonicallocales": "4.0.1",
-    "@formatjs/intl-listformat": "9.1.3",
-    "@formatjs/intl-locale": "5.6.0",
-    "@formatjs/intl-numberformat": "10.2.1",
-    "@formatjs/intl-pluralrules": "7.2.1",
-    "@formatjs/intl-relativetimeformat": "13.0.6",
-    "@formatjs/intl-segmenter": "12.3.5",
-    "@formatjs/intl-supportedvaluesof": "3.2.0",
     "@optique/core": "1.4.0",
     "@optique/run": "1.4.0",
     "@types/node": "catalog:devtools",

@@ -16,7 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
-import { RUNTIME_PROVIDES, check } from '../src/bundle-compat.ts';
+import { RUNTIME_PROVIDES, check } from '@bake-native/compiler';
 import { copyBundleFiles } from '../src/xcframework.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');

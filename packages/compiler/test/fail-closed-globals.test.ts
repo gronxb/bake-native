@@ -1,0 +1,80 @@
+import assert from 'node:assert/strict';
+import { parseAst } from 'vite';
+import { describe, test } from 'vitest';
+import { dialogWarnings, usesCustomProperties, usesVisibility } from '../src/fail-closed/globals-rules.ts';
+import {
+  globalAllowed,
+  globalIssues,
+  globalUsage,
+  usesElementApi,
+  usesPageElements,
+  usesPopover,
+  usesViewRef,
+} from '../src/fail-closed/globals.ts';
+import { nativeGlobalsDts } from '../src/fail-closed/native-globals-dts.ts';
+import { importLine, moduleIssue, SUPPORT, svgCssIssues, SYSTEM_MODULES } from '../src/fail-closed/support.ts';
+
+describe('fail-closed/globals and support', () => {
+  test('detects global usage, element/view/popover/page/visibility/custom-property APIs', () => {
+    assert.equal(globalAllowed('fetch'), true);
+    assert.equal(globalAllowed('window'), false);
+    assert.equal(usesPopover(parseAst('el.showPopover()')), true);
+    assert.equal(usesPopover(parseAst('el.click()')), false);
+    assert.equal(usesViewRef(parseAst('ref.current.setTransform(t)')), true);
+    assert.equal(usesViewRef(parseAst('ref.current.focus()')), false);
+    assert.equal(usesElementApi(parseAst('ref.current.getBoundingClientRect()')), true);
+    assert.equal(usesElementApi(parseAst('getComputedStyle(el)')), true);
+    assert.equal(usesPageElements(parseAst('__bakePageHtml.className = "dark"')), true);
+    assert.equal(usesVisibility(parseAst('__bakeDocument.visibilityState')), true);
+    assert.equal(usesCustomProperties(parseAst('getComputedStyle(el).getPropertyValue("--bg")')), true);
+    assert.equal(usesCustomProperties(parseAst('getComputedStyle(el).color')), false);
+
+    const usage = globalUsage([parseAst('crypto.randomUUID(); alert("hi");')]);
+    assert.equal(usage.bundles.has('webCrypto'), true);
+    assert.equal(usage.bundles.has('dialogs'), true);
+  });
+
+  test('reports unsupported globals, console, crypto, events, computedStyle, and dialog issues/warnings', () => {
+    const ast = parseAst(`
+      window.open();
+      console.table([]);
+      crypto.subtle.digest();
+      visualViewport.addEventListener('click', fn);
+      globalThis.__bakeDocument.addEventListener('keydown', fn);
+      getComputedStyle(el).boxShadow;
+      getComputedStyle(globalThis.__bakePageBody).color;
+      if (confirm('ok?')) {}
+      alert('hi').then(() => {});
+    `);
+    const ids = new Set(globalIssues(ast, 'react').map((i) => i.id));
+    assert.ok(ids.has('global-window'));
+    assert.ok(ids.has('global-console'));
+    assert.ok(ids.has('global-crypto-subtle'));
+    assert.ok(ids.has('visual-viewport-event'));
+    assert.ok(ids.has('document-event'));
+    assert.ok(ids.has('element-computed-style'));
+    assert.ok(ids.has('global-confirm-sync'));
+    assert.ok(ids.has('global-dialog-then'));
+
+    const warns = dialogWarnings(parseAst('function f() { alert("a"); doNext(); }'));
+    assert.equal(warns.length, 1);
+    assert.equal(warns[0].id, 'global-alert-unawaited');
+    assert.deepEqual(dialogWarnings(parseAst('function f() { alert("a"); }')), []);
+  });
+
+  test('generates native-globals.d.ts and checks system module / svg CSS helpers', () => {
+    const dts = nativeGlobalsDts();
+    assert.match(dts, /declare function fetch/);
+    assert.match(dts, /interface Console/);
+    assert.equal(importLine('import a from "x";\nimport b from "foo/bar";', 'foo/bar'), 2);
+    assert.equal(importLine('const x = 1;', 'missing'), 1);
+
+    const firstMod = Object.keys(SYSTEM_MODULES)[0];
+    if (firstMod) {
+      assert.equal(moduleIssue(firstMod, 'nonexistent-target')?.id, SYSTEM_MODULES[firstMod].id);
+    }
+    const unsupportedSvgProp = SUPPORT.svg.unsupportedCss[0];
+    assert.equal(svgCssIssues(`${unsupportedSvgProp}: 10px`, 'rect')[0]?.id, 'svg-css');
+    assert.deepEqual(svgCssIssues(`${unsupportedSvgProp}: none`, 'rect'), []);
+  });
+});

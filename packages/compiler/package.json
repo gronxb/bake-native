@@ -1,0 +1,58 @@
+{
+  "name": "@bake-native/compiler",
+  "version": "0.7.2",
+  "description": "Static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation for BakeNative.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gronxb/bake-native.git",
+    "directory": "packages/compiler"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "dependencies": {
+    "@bake-native/core": "workspace:*",
+    "@tsrx/oxc": "0.24.0",
+    "magic-string": "0.30.21"
+  },
+  "devDependencies": {
+    "@formatjs/intl-collator": "0.3.5",
+    "@formatjs/intl-datetimeformat": "8.2.3",
+    "@formatjs/intl-displaynames": "8.0.6",
+    "@formatjs/intl-durationformat": "0.13.3",
+    "@formatjs/intl-getcanonicallocales": "4.0.1",
+    "@formatjs/intl-listformat": "9.1.3",
+    "@formatjs/intl-locale": "5.6.0",
+    "@formatjs/intl-numberformat": "10.2.1",
+    "@formatjs/intl-pluralrules": "7.2.1",
+    "@formatjs/intl-relativetimeformat": "13.0.6",
+    "@formatjs/intl-segmenter": "12.3.5",
+    "@formatjs/intl-supportedvaluesof": "3.2.0",
+    "@types/node": "catalog:devtools",
+    "tsdown": "catalog:devtools",
+    "tsrs": "catalog:devtools",
+    "typescript": "catalog:devtools",
+    "vite": "catalog:devtools"
+  },
+  "scripts": {
+    "build": "pnpm run typecheck && tsdown",
+    "typecheck": "tsrs --noEmit",
+    "prepare": "pnpm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -15,8 +15,8 @@
 // Errors are fail-closed and carry a code: `module-spec` (malformed or unsupported), with the
 // file and line.
 
-import { parseSync } from '@tsrx/oxc/parser';
-import { appModuleNames } from './bundle-compat.ts';
+import { parseSync } from '@bake-native/compiler';
+import { appModuleNames } from '@bake-native/compiler';
 import { appModules } from './registry.ts';
 
 export interface ModuleDoc {

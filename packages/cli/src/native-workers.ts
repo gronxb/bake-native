@@ -1,7 +1,7 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { buildWorkerBundle } from '@bake-native/bundler-vite';
-import { freeReferences, SUPPORT } from './fail-closed.ts';
+import { freeReferences, SUPPORT } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import type { BuildFinding } from './build-checks.ts';
 

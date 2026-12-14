@@ -1,5 +1,4 @@
 // Host capabilities shared by authoring adapters. This entry is loaded by build tools only.
-export { parseSync } from '@tsrx/oxc/parser';
 export {
   checkElement,
   checkImageSourceSyntax,
@@ -7,10 +6,12 @@ export {
   constNumber,
   decodeMappings,
   lineStartsOf,
+  parseSync,
   patternNames,
   styleCss,
   SUPPORT,
+  UI_COMPONENTS,
+  UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
-} from './fail-closed.ts';
-export { UI_COMPONENTS, UI_SWIFT_STYLE_KEYS } from './ui-scope.js';
+} from '@bake-native/compiler';
 export { viewClientParts, viewDeclarations } from './native-views.ts';

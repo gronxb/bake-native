@@ -40,6 +40,7 @@ export interface ScaffoldOptions {
 export const WORKSPACE_PACK_DIRS = [
   'packages/core',
   'packages/bundler-vite',
+  'packages/compiler',
   'packages/debugger-frontend',
   'packages/screens',
   'packages/router-core',
@@ -236,6 +237,8 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
     runCmd(
       'pnpm',
       [
+        '--filter',
+        '@bake-native/compiler',
         '--filter',
         '@bake-native/debugger-frontend',
         '--filter',

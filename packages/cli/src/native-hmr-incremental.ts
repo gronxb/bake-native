@@ -8,7 +8,7 @@
 // to the full build path.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { parseSync as parseOxc } from '@tsrx/oxc/parser';
+import { parseSync as parseOxc } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
 import {
   type BuildTools,
@@ -43,7 +43,7 @@ import {
 import { DEV_ONLY_MODULE, type NativeDevResult, type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { hermescCompile } from './build-hermes.ts';
 import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
-import { SOURCE_MARK } from './css-lower.ts';
+import { SOURCE_MARK } from '@bake-native/compiler';
 import { extractClassTokens, hasNewClassToken } from './dev-cache.ts';
 import {
   globalUsage,
@@ -54,7 +54,7 @@ import {
   usesPopover,
   usesViewRef,
   usesVisibility,
-} from './fail-closed.ts';
+} from '@bake-native/compiler';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
 import { ANDROID_MIN_SDK } from './native-link.ts';
 import { usedViews, viewIssues } from './native-views.ts';

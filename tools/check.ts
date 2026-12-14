@@ -445,7 +445,9 @@ const STEPS = {
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
-    step('build @bake-native/bundler-vite, @bake-native/debugger-frontend, and bake-native', 'pnpm', [
+    step('build @bake-native/compiler, @bake-native/bundler-vite, @bake-native/debugger-frontend, and bake-native', 'pnpm', [
+      '--filter',
+      '@bake-native/compiler',
       '--filter',
       '@bake-native/bundler-vite',
       '--filter',
@@ -536,9 +538,11 @@ const STEPS = {
       'tools/check-versions.test.ts',
       'packages/cli/test/compat.test.ts',
     ]),
-    // bake build's fail-closed checks (packages/cli/src/fail-closed.ts) on their own: markup, globals,
+    // bake build's fail-closed checks (@bake-native/compiler) on their own: markup, globals,
     // SwiftUI, element API and dialog rules, and the support data they read.
     step('fail-closed rules (packages/cli/test/fail-closed.test.ts)', vitest, ['run', 'packages/cli/test/fail-closed.test.ts']),
+    // Compiler unit tests (packages/compiler/test/).
+    step('Compiler unit tests (packages/compiler/test/)', vitest, ['run', 'packages/compiler/test']),
     // Vite bundler adapter & DevTools / plugin unit tests.
     step('Vite bundler adapter (packages/bundler-vite/test/)', vitest, ['run', 'packages/bundler-vite/test']),
     step('DevTools frontend, Rozenite plugin, and CDP CLI', vitest, [

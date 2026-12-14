@@ -20,7 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { FIRST_PARTY_MODULES } from '../src/bundle-compat.ts';
+import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import {
   bundleAppModules,
   bundleModules,

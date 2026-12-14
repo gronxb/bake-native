@@ -37,7 +37,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { frameworkBundleVersions } from '../../packages/cli/src/bundle-compat.ts';
+import { frameworkBundleVersions } from '../../packages/compiler/src/bundle-compat.ts';
 import { inputsDigest, NOTICES, noticesDigest, writeNotices } from './third-party.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');

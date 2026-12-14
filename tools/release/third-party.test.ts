@@ -228,6 +228,7 @@ test('every published package ships its notices', () => {
       .sort(),
     [
       '@bake-native/bundler-vite',
+      '@bake-native/compiler',
       '@bake-native/core',
       '@bake-native/debugger-frontend',
       '@bake-native/octane',

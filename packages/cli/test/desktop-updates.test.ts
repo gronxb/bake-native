@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { bundleRequires, releaseCheck } from '../src/bundle-compat.ts';
+import { bundleRequires, releaseCheck } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
 import { buildDesktopPackageManifest, buildDesktopUpdateManifest } from '../src/desktop-updates.ts';
 

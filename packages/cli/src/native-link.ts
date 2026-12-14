@@ -44,9 +44,9 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { customViewTypeId } from '@bake-native/core';
-import { SYSTEM_MODULES } from './fail-closed.ts';
-import { iosIntlArchive, intlSources, type IntlLink } from './formatjs.ts';
-import { intlInstaller } from './formatjs-registration.ts';
+import { SYSTEM_MODULES } from '@bake-native/compiler';
+import { iosIntlArchive, intlSources, type IntlLink } from '@bake-native/compiler';
+import { intlInstaller } from '@bake-native/compiler';
 import { greenfieldDesktopFiles } from './greenfield-desktop.ts';
 import { greenfieldDesktopViewFiles } from './greenfield-desktop-views.ts';
 import { appModuleFiles, calledSpecs, specSnake, swiftBakeNativeImports, type ModuleSpec } from './native-specs.ts';

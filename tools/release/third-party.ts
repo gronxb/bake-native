@@ -216,6 +216,7 @@ const run = (cmd, args, opts = {}) => {
 
 const JS_PACKAGES = {
   '@bake-native/bundler-vite': 'bundler-vite',
+  '@bake-native/compiler': 'compiler',
   '@bake-native/core': 'core',
   '@bake-native/debugger-frontend': 'debugger-frontend',
   '@bake-native/plugin-rozenite': 'plugin-rozenite',

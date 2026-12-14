@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
-import { FIRST_PARTY_MODULES } from './bundle-compat.ts';
+import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
 import { parseModuleSpec, type ModuleSpec } from './native-specs.ts';
 import { appModules, readLock } from './registry.ts';
@@ -17,12 +17,12 @@ import {
   originalPosition,
   refineLine,
   swiftUiTargetMessage,
-} from './fail-closed.ts';
-import * as UI_SCOPE from './ui-scope.js';
+} from '@bake-native/compiler';
+import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
-import { HERMES_TARGETS, intlMessage, intlUses } from './intl.ts';
-import { isExtension } from './formatjs.ts';
+import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
+import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 

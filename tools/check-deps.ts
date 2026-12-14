@@ -204,22 +204,27 @@ export const CORE_EXPORTS = new Set([
 /** The runtime dependencies of bundled CLI packages: everything else they use is bundled. */
 export const RUNTIME_DEPENDENCIES = {
   '@bake-native/bundler-vite': ['vite'],
+  '@bake-native/compiler': ['@bake-native/core', '@tsrx/oxc', 'magic-string'],
   '@bake-native/core': [],
   '@bake-native/debugger-frontend': [],
   '@bake-native/plugin-rozenite': [],
-  'bake-native': ['@bake-native/bundler-vite', '@bake-native/core', '@bake-native/debugger-frontend', '@tsrx/oxc'],
+  'bake-native': ['@bake-native/bundler-vite', '@bake-native/compiler', '@bake-native/core', '@bake-native/debugger-frontend'],
   'create-bake-app': [],
 };
 const RUNTIME_WHY = {
   vite: '@bake-native/bundler-vite supplies the tested Vite build and dev server, including its native Rolldown binaries.',
   '@bake-native/bundler-vite':
     'The CLI delegates web, native, worker, and dev server bundling to the @bake-native/bundler-vite adapter.',
-  '@bake-native/core': 'The CLI reads core runtime files, contracts, and host helpers from @bake-native/core.',
+  '@bake-native/compiler':
+    'The CLI delegates static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation to @bake-native/compiler.',
+  '@bake-native/core': 'The CLI and compiler read core runtime files, contracts, and host helpers from @bake-native/core.',
   '@bake-native/debugger-frontend':
     'The CLI serves the zero-dependency Chromium DevTools frontend static assets from @bake-native/debugger-frontend over HTTP.',
   '@tsrx/oxc':
     'The compiler loads its platform binary (@tsrx/oxc-<platform>) at run time, which a bundle cannot ' +
     'carry: keep @tsrx/oxc a direct dependency.',
+  'magic-string':
+    '@bake-native/compiler rewrites source code with source maps (canvas dependency guards) using magic-string.',
 };
 
 /** The private test-helper package's own rule: it is never published. */

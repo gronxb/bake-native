@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { RUNTIME_PROVIDES, defaultRuntimeRange } from './bundle-compat.ts';
+import { RUNTIME_PROVIDES, defaultRuntimeRange } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import type { DesktopTarget } from './desktop-host-plan.ts';
 import { RUNTIME_VERSION } from './package.js';

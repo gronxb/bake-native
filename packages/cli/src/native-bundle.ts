@@ -1,7 +1,7 @@
 // Classify actual call sites after target branches have been tree-shaken. The renderer bundles
 // imports into local declarations; use their original source to distinguish them from shadows.
 import { posix } from 'node:path';
-import { deadBranches, freeReferences } from './fail-closed.ts';
+import { deadBranches, freeReferences } from '@bake-native/compiler';
 
 const children = (node: any): any[] =>
   Object.values(node)

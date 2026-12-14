@@ -48,6 +48,11 @@ export function versionIssues({ tag }: { tag?: any } = {}) {
   expect('bundler-vite package name', bundlerVite.name, '@bake-native/bundler-vite');
   expect('bundler-vite package version', bundlerVite.version, v);
   expect('bake-native bundler-vite dependency', cli.dependencies?.[bundlerVite.name], 'workspace:*');
+  const compiler = json('packages/compiler/package.json');
+  expect('compiler package name', compiler.name, '@bake-native/compiler');
+  expect('compiler package version', compiler.version, v);
+  expect('compiler core dependency', compiler.dependencies?.[js.name], 'workspace:*');
+  expect('bake-native compiler dependency', cli.dependencies?.[compiler.name], 'workspace:*');
   for (const framework of ['react', 'octane']) {
     const adapter = json(`packages/${framework}/package.json`);
     expect(`${framework} adapter name`, adapter.name, `@bake-native/${framework}`);

@@ -17,7 +17,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/cli/src/fail-closed.ts';
+import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
 

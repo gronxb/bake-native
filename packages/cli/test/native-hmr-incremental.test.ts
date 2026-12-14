@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createContext, runInContext } from 'node:vm';
 import { onTestFinished, test } from 'vitest';
 import { createMockHost, HANDLER_PRESS } from '@bake-native/core/host';
-import { parseSync } from '@tsrx/oxc/parser';
+import { parseSync } from '@bake-native/compiler';
 import { preflight } from '../src/build.ts';
 import { buildNativeSources } from '../src/build-sources.ts';
 import { type NativeDevState, devAppModule } from '../src/build-hmr.ts';

@@ -117,7 +117,7 @@ import { launchChromeDevTools, openDefaultBrowser } from './devtools/chrome-laun
 import { copyTextToClipboard } from './devtools/clipboard.ts';
 import { openFileInEditor } from './devtools/open-editor.ts';
 import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
-import { decodeMappings, lineStartsOf, originalPosition } from './fail-closed.ts';
+import { decodeMappings, lineStartsOf, originalPosition } from '@bake-native/compiler';
 import { packagedTool } from './compat.js';
 import { repo } from './toolchain.js';
 

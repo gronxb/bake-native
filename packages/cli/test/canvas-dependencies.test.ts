@@ -1,8 +1,8 @@
 import { runInNewContext } from 'node:vm';
 import { expect, test } from 'vitest';
 import { parseAst } from 'vite';
-import { canvasDependencies } from '../src/canvas-dependencies.ts';
-import { globalIssues } from '../src/fail-closed.ts';
+import { canvasDependencies } from '@bake-native/compiler';
+import { globalIssues } from '@bake-native/compiler';
 
 function transform(code: string, file = '/project/node_modules/graphics/index.js') {
   return canvasDependencies().transform.call({ parse: parseAst }, code, file)?.code ?? code;

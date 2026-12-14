@@ -24,7 +24,7 @@
 //
 // It is read into the JSON spec's shape and checked by parseViewSpec, so both formats give the
 // same view, the same validation and the same signature.
-import { parseSync } from '@tsrx/oxc/parser';
+import { parseSync } from '@bake-native/compiler';
 import { readDoc, specImportProblem, type ModuleDoc } from './native-specs.ts';
 import { ViewSpecError, VIEW_SPEC_FORMAT, parseViewSpec, type ViewSpec } from './native-views.ts';
 

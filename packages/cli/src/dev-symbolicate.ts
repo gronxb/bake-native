@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { type SourcePos, realpathOr, sourcePosition } from './build-checks.ts';
-import { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './fail-closed.ts';
+import { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from '@bake-native/compiler';
 import { DEV_FACTORY_HEAD } from './native-chunks.ts';
 import { highlightCodeLines, type SyntaxToken } from './devtools/syntax-highlight.ts';
 

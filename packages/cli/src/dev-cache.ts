@@ -2,7 +2,7 @@
 // Keeps repeated CSS lowering/linting, probe calls, and pure per-chunk static checks
 // fast across rebuild rounds without risking stale results.
 import { sha256 } from './native-chunks.ts';
-import type { CssLintFinding } from './css-lower.ts';
+import type { CssLintFinding } from '@bake-native/compiler';
 import type { BuildFinding, CssSource } from './build-checks.ts';
 
 /** Small bounded Map cache with LRU promotion on get(). */

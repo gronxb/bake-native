@@ -1,0 +1,390 @@
+// Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
+
+/** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
+function blankComments(text: string): string {
+  let out = '',
+    i = 0;
+  while (i < text.length) {
+    const c = text[i],
+      d = text[i + 1];
+    if (c === '/' && d === '/') {
+      const e = text.indexOf('\n', i);
+      const j = e < 0 ? text.length : e;
+      out += ' '.repeat(j - i);
+      i = j;
+      continue;
+    }
+    if (c === '/' && d === '*') {
+      const e = text.indexOf('*/', i + 2);
+      const j = e < 0 ? text.length : e + 2;
+      out += text.slice(i, j).replace(/[^\n]/g, ' ');
+      i = j;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') {
+      const j = stringEnd(text, i);
+      out += text.slice(i, j);
+      i = j;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** Index just past the string literal (or template) that starts at `i`. */
+function stringEnd(text: string, i: number): number {
+  const q = text[i];
+  for (let j = i + 1; j < text.length; j++) {
+    if (text[j] === '\\') {
+      j++;
+      continue;
+    }
+    if (text[j] === q) return j + 1;
+    if (q !== '`' && text[j] === '\n') return j;
+  }
+  return text.length;
+}
+
+/** Index just past the `{ … }` that starts at `i` (strings skipped, nesting counted). */
+function braceEnd(text: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < text.length; j++) {
+    const c = text[j];
+    if (c === '"' || c === "'" || c === '`') {
+      j = stringEnd(text, j) - 1;
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return j + 1;
+  }
+  return text.length;
+}
+
+/**
+ * The `style` of an @bake-native/octane/ui component on iOS / macOS (a Host's tree is SwiftUI there): an
+ * object literal whose keys SwiftUI draws (`scope.UI_SWIFT_STYLE_KEYS`), lengths in px. `raw` is
+ * the attribute's `{…}` source. Returns [{ key, what, instead }].
+ */
+function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: string; instead: string }[] {
+  const out: { key: string; what: string; instead: string }[] = [];
+  const obj = raw && /^\{\s*\{([\s\S]*)\}\s*\}$/.exec(raw);
+  if (!obj) {
+    out.push({
+      key: 'style',
+      what: 'that is not an object literal',
+      instead: 'write the style object in place (`style={{ padding: 16 }}`) so its keys can be checked',
+    });
+    return out;
+  }
+  const parts: string[] = [];
+  let depth = 0,
+    from = 0,
+    quote: string | null = null;
+  const body = obj[1];
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quote = c;
+    else if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) depth--;
+    else if (c === ',' && depth === 0) {
+      parts.push(body.slice(from, i));
+      from = i + 1;
+    }
+  }
+  parts.push(body.slice(from));
+  const LENGTHS = new Set<string>(
+    scope.UI_SWIFT_STYLE_KEYS.filter((k: string) => /padding|width|height|radius/i.test(k)),
+  );
+  for (const part of parts.map((p) => p.trim()).filter(Boolean)) {
+    if (part.startsWith('...')) {
+      out.push({ key: 'spread', what: 'with a spread', instead: 'list the keys one by one' });
+      continue;
+    }
+    const kv = /^(?:([A-Za-z_$][\w$]*)|(['"])([^'"]*)\2)\s*:\s*([\s\S]*)$/.exec(part);
+    const key = kv ? (kv[1] ?? kv[3]) : part.split(/[\s:(]/)[0];
+    if (!kv || !scope.UI_SWIFT_STYLE_KEYS.includes(key)) {
+      out.push({
+        key,
+        what: `key \`${key}\``,
+        instead: 'a prop of the component (`textStyle`, `spacing`, `alignment`), or plain elements outside the Host',
+      });
+      continue;
+    }
+    const v = kv[4].trim();
+    const str = /^(['"])([^'"]*)\1$/.exec(v);
+    if (LENGTHS.has(key) && str) {
+      const ok =
+        str[2]
+          .trim()
+          .split(/\s+/)
+          .every((x) => /^-?\d+(\.\d+)?(px)?$/.test(x)) &&
+        (key === 'padding' ? str[2].trim().split(/\s+/).length <= 4 : !/\s/.test(str[2].trim()));
+      if (!ok) out.push({ key, what: `\`${key}: '${str[2]}'\``, instead: "a length in px (a number, or '16px')" });
+    }
+  }
+  return out;
+}
+
+/**
+ * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
+ * have, and on its components a prop it does not take, a literal value it does not know, or a
+ * spread (its keys cannot be checked). Reads the module source: `scope` is ui-scope.
+ * Returns [{ id, subject, message, index }] (`index`: offset in `text`).
+ */
+export function uiIssues(
+  text: string,
+  scope: any,
+  target = 'web',
+): { id: string; subject: string; index: number; message: string }[] {
+  const code = blankComments(text);
+  const out: { id: string; subject: string; index: number; message: string }[] = [];
+  const add = (id: string, subject: string, index: number, message: string): void => {
+    out.push({ id, subject, index, message: `${message} (${id}).` });
+  };
+  const later = (name: string | undefined, table: Record<string, string>): string =>
+    name && table[name] ? `. Instead: ${table[name]}` : '';
+  const named = new Map<string, string>();
+  const spaces = new Set<string>();
+  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\/ui\2/g)) {
+    const clause = m[1];
+    const base = m.index + m[0].indexOf(clause);
+    const star = /\*\s*as\s+([\w$]+)/.exec(clause);
+    if (star) spaces.add(star[1]);
+    const def = /^([\w$]+)\s*(,|$)/.exec(clause);
+    if (def)
+      add(
+        'ui-component',
+        'default',
+        base,
+        '@bake-native/octane/ui has no default export: import its components by name',
+      );
+    const braces = /\{([^}]*)\}/.exec(clause);
+    if (!braces) continue;
+    let at = base + braces.index + 1;
+    for (const part of braces[1].split(',')) {
+      const spec = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
+      const index = at + (part.length - part.trimStart().length);
+      at += part.length + 1;
+      if (!spec || /^\s*type\s/.test(part)) continue;
+      const [, name, local] = spec;
+      named.set(local ?? name, name);
+      const known = scope.UI_COMPONENTS[name] || scope.UI_EXPORTS.includes(name) || name === 'PickerItem';
+      if (!known)
+        add(
+          'ui-component',
+          name,
+          index,
+          `\`${name}\` is not in @bake-native/octane/ui yet${later(name, scope.UI_LATER)}`,
+        );
+    }
+  }
+  out.push(...swiftUiIssues(text, scope, code).issues);
+  if (!named.size && !spaces.size) return out;
+  for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>])/g)) {
+    const parts = m[1].split('.');
+    let comp: string;
+    if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
+    else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
+    else continue;
+    if (comp === 'PickerItem') comp = 'Picker.Item';
+    const entry = scope.UI_COMPONENTS[comp];
+    if (!entry) {
+      if (!scope.UI_EXPORTS.includes(comp))
+        add(
+          'ui-component',
+          comp,
+          m.index,
+          `\`<${comp}>\` is not in @bake-native/octane/ui yet${later(comp.split('.').pop(), scope.UI_LATER)}`,
+        );
+      continue;
+    }
+    let i = m.index + m[0].length;
+    for (;;) {
+      while (/\s/.test(code[i] ?? '')) i++;
+      if (i >= code.length || code[i] === '>' || code.startsWith('/>', i)) break;
+      if (code[i] === '{') {
+        const end = braceEnd(code, i);
+        if (/^\{\s*\.\.\./.test(code.slice(i, end))) {
+          add(
+            'ui-spread',
+            'spread',
+            i,
+            `a spread of props onto \`<${comp}>\`: its keys are not known at build time, so they cannot be checked. Instead: pass the props one by one`,
+          );
+        }
+        i = end;
+        continue;
+      }
+      const a = /^[A-Za-z_$][\w$:.-]*/.exec(code.slice(i, i + 200));
+      if (!a) break;
+      const name = a[0],
+        at = i;
+      i += name.length;
+      while (/\s/.test(code[i] ?? '')) i++;
+      let value: string | null = null,
+        raw: string | null = null;
+      if (code[i] === '=') {
+        i++;
+        while (/\s/.test(code[i] ?? '')) i++;
+        if (code[i] === '"' || code[i] === "'") {
+          const end = stringEnd(code, i);
+          value = code.slice(i + 1, end - 1);
+          i = end;
+        } else if (code[i] === '{') {
+          const end = braceEnd(code, i);
+          raw = code.slice(i, end);
+          const lit = /^\{\s*(['"])([^'"\\]*)\1\s*\}$/.exec(raw);
+          if (lit) value = lit[2];
+          i = end;
+        } else break;
+      }
+      if (name === 'key' || name === 'ref') continue;
+      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+        for (const f of swiftStyleIssues(raw, scope))
+          add(
+            'ui-style',
+            f.key,
+            at,
+            `\`style\` ${f.what} on \`<${comp}>\` is not drawn on ${target}: inside a Host, SwiftUI draws @bake-native/octane/ui and takes ${scope.UI_SWIFT_STYLE_KEYS.join(', ')} (lengths in px). Instead: ${f.instead}`,
+          );
+      }
+      if (!entry.props.includes(name)) {
+        add(
+          'ui-prop',
+          name,
+          at,
+          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER)}`,
+        );
+        continue;
+      }
+      const values = entry.values?.[name];
+      if (values && value !== null && !values.includes(value)) {
+        add(
+          'ui-prop-value',
+          name,
+          at,
+          `\`${name}="${value}"\` on \`<${comp}>\` is not supported: @bake-native/octane/ui takes ${values.map((v: string) => `'${v}'`).join(', ')}`,
+        );
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * @bake-native/octane/ui/swift-ui in one module source: the import sites and unsupported props.
+ */
+export function swiftUiIssues(
+  text: string,
+  scope: any,
+  code = blankComments(text),
+): {
+  imports: { index: number; module: string }[];
+  issues: { id: string; subject: string; message: string; index: number }[];
+} {
+  const imports: { index: number; module: string }[] = [],
+    issues: { id: string; subject: string; message: string; index: number }[] = [];
+  const named = new Map<string, string>();
+  const spaces = new Set<string>();
+  const mods = scope.SWIFT_UI_MODULES.map((m: string) => m.replace(/[/.]/g, '\\$&')).join('|');
+  for (const m of code.matchAll(
+    new RegExp(String.raw`\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])(${mods})\2`, 'g'),
+  )) {
+    imports.push({ index: m.index, module: m[3] });
+    const star = /\*\s*as\s+([\w$]+)/.exec(m[1]);
+    if (star) spaces.add(star[1]);
+    const braces = /\{([^}]*)\}/.exec(m[1]);
+    for (const part of braces ? braces[1].split(',') : []) {
+      const spec = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
+      if (spec) named.set(spec[2] ?? spec[1], spec[1]);
+    }
+  }
+  const later = scope.SWIFT_UI_PROPS_LATER ?? {};
+  if (!imports.length || !Object.keys(later).length) return { imports, issues };
+  for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=[\s/>])/g)) {
+    const parts = m[1].split('.');
+    const comp =
+      spaces.has(parts[0]) && parts.length > 1 ? parts[1] : parts.length === 1 ? named.get(parts[0]) : undefined;
+    const props = comp && later[comp];
+    if (!props) continue;
+    let end = m.index + m[0].length;
+    for (; end < code.length && code[end] !== '>'; end++) {
+      if (code[end] === '{') end = braceEnd(code, end) - 1;
+      else if (code[end] === '"' || code[end] === "'") end = stringEnd(code, end) - 1;
+    }
+    const opening = code.slice(m.index, end);
+    for (const [name, instead] of Object.entries(props)) {
+      const a = new RegExp(String.raw`(^|\s)${name}(?=[\s=/>]|$)`).exec(opening);
+      if (!a) continue;
+      const id = 'ui-swift-ui-prop';
+      issues.push({
+        id,
+        subject: name,
+        index: m.index + a.index + a[1].length,
+        message: `the prop \`${name}\` of \`<${comp}>\` (@bake-native/octane/ui/swift-ui) is not drawn on iOS or macOS. Instead: ${instead} (${id}).`,
+      });
+    }
+  }
+  return { imports, issues };
+}
+
+/** The ui-swift-ui-target message: a component of @bake-native/octane/ui/swift-ui rendered on `target`. */
+export function swiftUiTargetMessage(module: string, target: string, scope: any, component?: string): string {
+  const id = 'ui-swift-ui-target';
+  const what = component ? `\`<${component}>\` of \`${module}\`` : `\`${module}\``;
+  return `${what} is not supported on ${target}: SwiftUI components are drawn only on ${scope.SWIFT_UI_TARGETS.join(' and ')} (the web gets HTML approximations), so on ${target} they would draw nothing. Instead: ${scope.SWIFT_UI_INSTEAD} (${id}).`;
+}
+
+/**
+ * `host.emit(...)` in app source text: removed (JS -> native goes through a native module the
+ * screen registers, docs/design/native-module-registry.md). [{ id: 'host-emit', message, line, column }].
+ */
+export function hostEmitIssues(text: string): { id: string; line: number; column: number; message: string }[] {
+  if (!text.includes('emit')) return [];
+  const out: { id: string; line: number; column: number; message: string }[] = [];
+  const src = blankComments(text);
+  let code = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '"' || c === "'") {
+      const j = stringEnd(src, i);
+      const seg = src.slice(i, j);
+      code += seg.includes('\n') ? seg.replace(/[^\n]/g, ' ') : ' '.repeat(j - i);
+      i = j;
+      continue;
+    }
+    const nextQuote = (() => {
+      const dq = src.indexOf('"', i);
+      const sq = src.indexOf("'", i);
+      if (dq < 0) return sq;
+      if (sq < 0) return dq;
+      return dq < sq ? dq : sq;
+    })();
+    if (nextQuote < 0) {
+      code += src.slice(i);
+      break;
+    }
+    code += src.slice(i, nextQuote);
+    i = nextQuote;
+  }
+  code.split('\n').forEach((line, lineIdx) => {
+    for (const m of line.matchAll(/(?<![\w$.])host\??\.emit\b/g)) {
+      out.push({
+        id: 'host-emit',
+        line: lineIdx + 1,
+        column: m.index + 1,
+        message:
+          'host.emit was removed: call a native module the screen registers instead (native.<Module>.<function>(...), registered with BakeNativeView(modules: [...]) / bakeNativeView.modules.register(...)); see guides/native-modules',
+      });
+    }
+  });
+  return out;
+}

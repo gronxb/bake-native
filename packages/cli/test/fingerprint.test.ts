@@ -17,7 +17,7 @@ import {
   check,
   checkUses,
   memberSignatures,
-} from '../src/bundle-compat.ts';
+} from '@bake-native/compiler';
 import { moduleStatus, versionLabel } from '../src/bake-add.ts';
 import {
   FINGERPRINT_ENGINE,

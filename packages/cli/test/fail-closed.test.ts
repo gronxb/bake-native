@@ -29,9 +29,9 @@ import {
   usesElementApi,
   usesVisibility,
   usesPopover,
-} from '../src/fail-closed.ts';
+} from '@bake-native/compiler';
 import { installWebFetch } from '../../core/src/web-fetch.js';
-import * as UI_SCOPE from '../src/ui-scope.js';
+import { UI_SCOPE } from '@bake-native/compiler';
 
 const usesDialogs = (p: any) => globalUsage([p]).bundles.has('dialogs');
 const usesVisualViewport = (p: any) => globalUsage([p]).bundles.has('visualViewport');

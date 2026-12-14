@@ -7,8 +7,8 @@ import {
   stripJsonc,
   tsconfigPathsPlugin,
 } from '@bake-native/bundler-vite';
-import { directReport } from './direct-report.ts';
-import { canvasDependencies } from './canvas-dependencies.ts';
+import { directReport } from '@bake-native/compiler';
+import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
 import {
   globalUsage,
@@ -19,9 +19,9 @@ import {
   usesPopover,
   usesViewRef,
   usesVisibility,
-} from './fail-closed.ts';
+} from '@bake-native/compiler';
 import { NATIVE_RENDERER } from './toolchain.js';
-import { formatjsEnabled, intlPlan } from './formatjs.ts';
+import { formatjsEnabled, intlPlan } from '@bake-native/compiler';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
 import {

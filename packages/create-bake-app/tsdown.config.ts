@@ -91,6 +91,7 @@ function writeMetadata() {
   const catalogs = readWorkspaceCatalogs(repoRoot);
   const readJson = (rel: string) => JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
   const corePkg = readJson('packages/core/package.json');
+  const compilerPkg = readJson('packages/compiler/package.json');
   const cliPkg = readJson('packages/cli/package.json');
   const reactPkg = readJson('packages/react/package.json');
   const octanePkg = readJson('packages/octane/package.json');
@@ -118,7 +119,7 @@ function writeMetadata() {
       name: String(octanePkg.name),
       version: String(octanePkg.version),
       octane: String(compat.octane),
-      oxc: String(cliPkg.dependencies['@tsrx/oxc']),
+      oxc: String(compilerPkg.dependencies['@tsrx/oxc']),
     },
     tools: {
       typescript: resolveCatalog('typescript', cliPkg.devDependencies.typescript, catalogs),

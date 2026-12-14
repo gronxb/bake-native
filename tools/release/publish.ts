@@ -135,6 +135,11 @@ for (const { dir, pkg } of packages) {
       if (!existsSync(join(dir, f)))
         problems.push(`@bake-native/bundler-vite: ${f} missing (pnpm --filter @bake-native/bundler-vite build)`);
   }
+  if (pkg.name === '@bake-native/compiler') {
+    for (const f of ['dist/index.js', 'dist/index.d.ts', 'dist/formatjs-web.json'])
+      if (!existsSync(join(dir, f)))
+        problems.push(`@bake-native/compiler: ${f} missing (pnpm --filter @bake-native/compiler build)`);
+  }
   if (pkg.name === 'bake-native') {
     for (const f of ['dist/bake.js', 'dist/config.js', 'dist/config.d.ts', 'dist/compiler.js', 'dist/fingerprint.js', 'dist/fingerprint.d.ts'])
       if (!existsSync(join(dir, f)))
@@ -227,10 +232,15 @@ for (const { dir, pkg } of packages) {
     }
   }
   if (
-    ['bake-native', '@bake-native/react', '@bake-native/octane'].includes(pkg.name) &&
+    ['bake-native', '@bake-native/compiler', '@bake-native/react', '@bake-native/octane'].includes(pkg.name) &&
     published.dependencies?.['@bake-native/core'] !== version
   )
     tarIssues.push(`${pkg.name} must depend on @bake-native/core@${version}`);
+  if (pkg.name === 'bake-native') {
+    for (const dep of ['@bake-native/bundler-vite', '@bake-native/compiler']) {
+      if (published.dependencies?.[dep] !== version) tarIssues.push(`bake-native must depend on ${dep}@${version}`);
+    }
+  }
   if (keyOf[pkg.name]) {
     const bin = entries
       .map((e) => e.path)

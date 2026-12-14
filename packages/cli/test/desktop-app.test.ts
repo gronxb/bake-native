@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { desktopPackager } from '../cli/desktop-app.ts';
-import { bundleRequires, releaseCheck } from '../src/bundle-compat.ts';
+import { bundleRequires, releaseCheck } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
 import { renderOutput, writeOutputNotices } from '../src/notices.ts';
 

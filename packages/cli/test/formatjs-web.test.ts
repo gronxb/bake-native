@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build, createServer, parseAst } from 'vite';
 import { test } from 'vitest';
-import { webIntl } from '../src/formatjs-web.ts';
+import { webIntl } from '@bake-native/compiler';
 
 const locales = ['en', 'ko', 'zh-TW'];
 function fixture() {

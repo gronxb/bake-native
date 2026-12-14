@@ -10,10 +10,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseAst } from 'vite';
 import { resolveTag } from '../../../packages/core/src/signal/style-keys.js';
-import { intlBootstrap, sdkVersion, version } from '../../../packages/cli/src/formatjs.ts';
-import { intlInstaller } from '../../../packages/cli/src/formatjs-registration.ts';
+import {
+  buildResumableQrlBootShell,
+  extractOctaneResumablePlan,
+  intlBootstrap,
+  intlInstaller,
+  sdkVersion,
+  version,
+} from '../../../packages/compiler/src/index.ts';
 import { LAZY_CHUNK_RUNTIME } from '../../../packages/cli/src/native-chunks.ts';
-import { buildResumableQrlBootShell, extractOctaneResumablePlan } from '../../../packages/cli/src/resumable.ts';
 
 if (process.argv.length !== 4) throw new Error('Expected the FormatJS checkout and extracted SDK paths');
 const source = resolve(process.argv[2]);

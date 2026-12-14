@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import type { IntlLink } from '../src/formatjs.ts';
-import { intlInstaller, packKinds } from '../src/formatjs-registration.ts';
+import type { IntlLink } from '@bake-native/compiler';
+import { intlInstaller, packKinds } from '@bake-native/compiler';
 
 function link(apis: string[]): IntlLink {
   return {

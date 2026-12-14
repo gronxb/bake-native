@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
-import { webIntl } from './formatjs-web.ts';
+import { webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from './registry.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';

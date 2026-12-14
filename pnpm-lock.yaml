@@ -685,55 +685,19 @@ importers:
       '@bake-native/bundler-vite':
         specifier: workspace:*
         version: link:../bundler-vite
+      '@bake-native/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@bake-native/core':
         specifier: workspace:*
         version: link:../core
       '@bake-native/debugger-frontend':
         specifier: workspace:*
         version: link:../debugger-frontend
-      '@tsrx/oxc':
-        specifier: 0.24.0
-        version: 0.24.0
     devDependencies:
       '@clack/prompts':
         specifier: 1.9.0
         version: 1.9.0
-      '@formatjs/intl-collator':
-        specifier: 0.3.5
-        version: 0.3.5
-      '@formatjs/intl-datetimeformat':
-        specifier: 8.2.3
-        version: 8.2.3
-      '@formatjs/intl-displaynames':
-        specifier: 8.0.6
-        version: 8.0.6
-      '@formatjs/intl-durationformat':
-        specifier: 0.13.3
-        version: 0.13.3
-      '@formatjs/intl-getcanonicallocales':
-        specifier: 4.0.1
-        version: 4.0.1
-      '@formatjs/intl-listformat':
-        specifier: 9.1.3
-        version: 9.1.3
-      '@formatjs/intl-locale':
-        specifier: 5.6.0
-        version: 5.6.0
-      '@formatjs/intl-numberformat':
-        specifier: 10.2.1
-        version: 10.2.1
-      '@formatjs/intl-pluralrules':
-        specifier: 7.2.1
-        version: 7.2.1
-      '@formatjs/intl-relativetimeformat':
-        specifier: 13.0.6
-        version: 13.0.6
-      '@formatjs/intl-segmenter':
-        specifier: 12.3.5
-        version: 12.3.5
-      '@formatjs/intl-supportedvaluesof':
-        specifier: 3.2.0
-        version: 3.2.0
       '@optique/core':
         specifier: 1.4.0
         version: 1.4.0
@@ -778,10 +742,77 @@ importers:
         specifier: workspace:*
         version: link:../toolchain-win32-x64
 
+  packages/compiler:
+    dependencies:
+      '@bake-native/core':
+        specifier: workspace:*
+        version: link:../core
+      '@tsrx/oxc':
+        specifier: 0.24.0
+        version: 0.24.0
+      magic-string:
+        specifier: 0.30.21
+        version: 0.30.21
+    devDependencies:
+      '@formatjs/intl-collator':
+        specifier: 0.3.5
+        version: 0.3.5
+      '@formatjs/intl-datetimeformat':
+        specifier: 8.2.3
+        version: 8.2.3
+      '@formatjs/intl-displaynames':
+        specifier: 8.0.6
+        version: 8.0.6
+      '@formatjs/intl-durationformat':
+        specifier: 0.13.3
+        version: 0.13.3
+      '@formatjs/intl-getcanonicallocales':
+        specifier: 4.0.1
+        version: 4.0.1
+      '@formatjs/intl-listformat':
+        specifier: 9.1.3
+        version: 9.1.3
+      '@formatjs/intl-locale':
+        specifier: 5.6.0
+        version: 5.6.0
+      '@formatjs/intl-numberformat':
+        specifier: 10.2.1
+        version: 10.2.1
+      '@formatjs/intl-pluralrules':
+        specifier: 7.2.1
+        version: 7.2.1
+      '@formatjs/intl-relativetimeformat':
+        specifier: 13.0.6
+        version: 13.0.6
+      '@formatjs/intl-segmenter':
+        specifier: 12.3.5
+        version: 12.3.5
+      '@formatjs/intl-supportedvaluesof':
+        specifier: 3.2.0
+        version: 3.2.0
+      '@types/node':
+        specifier: catalog:devtools
+        version: 24.19.4
+      tsdown:
+        specifier: catalog:devtools
+        version: 0.23.7(@volar/typescript@2.4.28)(tsrs@7.1.0-rc.2)(typescript@7.0.2)
+      tsrs:
+        specifier: catalog:devtools
+        version: 7.1.0-rc.2
+      typescript:
+        specifier: catalog:devtools
+        version: 7.0.2
+      vite:
+        specifier: catalog:devtools
+        version: 8.3.8(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
   packages/core: {}
 
   packages/create-bake-app:
     devDependencies:
+      '@bake-native/compiler':
+        specifier: workspace:*
+        version: link:../compiler
       '@clack/prompts':
         specifier: 1.9.0
         version: 1.9.0

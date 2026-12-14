@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUNTIME_PROVIDES } from './bundle-compat.ts';
+import { RUNTIME_PROVIDES } from '@bake-native/compiler';
 import type { ModuleSpec, ModuleSpecField, ModuleSpecType } from './native-specs.ts';
 import { readCoreJson } from './package-root.ts';
 
@@ -82,7 +82,7 @@ export interface OtaFingerprintsOptions extends FingerprintOptions {
  * `bake check` computes it without writing a bundle).
  */
 export interface NativeSurface {
-  intl?: import('./formatjs.ts').IntlPlan;
+  intl?: import('@bake-native/compiler').IntlPlan;
   modules?: string[];
   nativeModules?: string[];
   optionalNativeModules?: string[];

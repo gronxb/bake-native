@@ -3,9 +3,9 @@ import { createContext, runInContext } from 'node:vm';
 import { parseAst } from 'vite';
 import { test } from 'vitest';
 import { resolveTag } from '@bake-native/core/host';
-import { intlBootstrap, intlPlan } from '../src/formatjs.ts';
+import { intlBootstrap, intlPlan } from '@bake-native/compiler';
 import { LAZY_CHUNK_RUNTIME, splitNativeChunks } from '../src/native-chunks.ts';
-import { buildResumableQrlBootShell, extractOctaneResumablePlan } from '../src/resumable.ts';
+import { buildResumableQrlBootShell, extractOctaneResumablePlan } from '@bake-native/compiler';
 
 // A compiled Octane button and its corresponding baked node. The lazy feature
 // uses a different API so loading every registry on first access would fail.

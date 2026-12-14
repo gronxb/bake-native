@@ -1,11 +1,11 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
-import { parseSync as parseTsrx } from '@tsrx/oxc/parser';
-import { hostElementTest } from './direct-report.ts';
+import { parseSync as parseTsrx } from '@bake-native/compiler';
+import { hostElementTest } from '@bake-native/compiler';
 import { parseModuleSpec } from './native-specs.ts';
 import { viewCatalog } from './native-views.ts';
-import { importLine, swiftUiIssues, uiIssues } from './fail-closed.ts';
-import * as UI_SCOPE from './ui-scope.js';
+import { importLine, swiftUiIssues, uiIssues } from '@bake-native/compiler';
+import { UI_SCOPE } from '@bake-native/compiler';
 import { coreSource as here } from './toolchain.js';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 

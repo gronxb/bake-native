@@ -851,7 +851,7 @@ export async function aotCommand({
     if (mode.strict) process.exitCode = 1;
     return;
   }
-  const report = direct ? (await import('./direct-report.ts')).directReport(root) : null;
+  const report = direct ? (await import('@bake-native/compiler')).directReport(root) : null;
   const failed = result.strict && result.findings.length > 0;
   if (json)
     process.stdout.write(
@@ -860,7 +860,7 @@ export async function aotCommand({
   else {
     const say = failed ? console.error : console.log;
     say(compiler.formatReport(result, root, { color: terminalColor(failed ? process.stderr : process.stdout) }));
-    if (report) console.log('\n' + (await import('./direct-report.ts')).formatDirectReport(report));
+    if (report) console.log('\n' + (await import('@bake-native/compiler')).formatDirectReport(report));
   }
   if (failed) process.exitCode = 1;
 }

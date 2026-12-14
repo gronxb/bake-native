@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { build, parseAst } from 'vite';
 import { afterEach, test, vi } from 'vitest';
 import { intlLint } from '../src/build-checks.ts';
-import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '../src/formatjs.ts';
+import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '@bake-native/compiler';
 import { registrationFiles, writeRegistration } from '../src/native-link.ts';
 import { interfaceFingerprint } from '../src/fingerprint.ts';
 

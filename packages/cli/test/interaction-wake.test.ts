@@ -11,7 +11,7 @@ import {
   HANDLER_TRANSITION,
   HANDLER_WHEEL,
 } from '@bake-native/core/host';
-import { hasInteractiveNode, interactionWakeError, INTERACTIVE_HANDLERS } from '../src/interaction-wake.ts';
+import { hasInteractiveNode, interactionWakeError, INTERACTIVE_HANDLERS } from '@bake-native/compiler';
 
 const tree = (...children: object[]) => ({ children });
 

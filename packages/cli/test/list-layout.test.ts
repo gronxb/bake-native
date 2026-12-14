@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createMockHost, encodePropsStyles, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { test } from 'vitest';
-import { pageListIssues } from '../src/list-layout.ts';
+import { pageListIssues } from '@bake-native/compiler';
 
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 

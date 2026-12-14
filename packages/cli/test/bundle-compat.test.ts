@@ -24,7 +24,7 @@ import {
   memberSignatures,
   releaseCheck,
   satisfies,
-} from '../src/bundle-compat.ts';
+} from '@bake-native/compiler';
 import { BATCH_DIGEST, createBatchWriter } from '@bake-native/core/host';
 import { bakedHbcHash, bundleFilesCheck, hbcIdentity } from '../src/bundle-files.ts';
 import { packageManifest } from '../dist/internal.js';
@@ -510,7 +510,7 @@ test('bake release check CLI: exit 0 when it fits, 1 with the reasons when not',
 });
 
 // The module registry's boot check (docs/design/native-module-registry.md).
-import { missingNativeModules, missingNativeModulesMessage } from '../src/bundle-compat.ts';
+import { missingNativeModules, missingNativeModulesMessage } from '@bake-native/compiler';
 
 test('required modules in the manifest are sorted and omitted when empty', () => {
   assert.deepEqual(bundleRequires({ nativeModules: ['OrderScreen', 'Haptics'] }).nativeModules, [

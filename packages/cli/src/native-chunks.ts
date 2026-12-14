@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, posix, relative } from 'node:path';
+import { chunkManifest } from '@bake-native/compiler';
+
+export { chunkManifest };
 
 /** `import.meta.hot` in a bake dev native module: the hot object its factory is given. */
 export const DEV_HOT = '__bakeHot';
@@ -44,15 +47,6 @@ function stableLogicalChunkId(chunk: any, root: string, nameCounts: Map<string, 
     .sort();
   const suffix = sha256(relMods.join('\n')).slice(0, 6);
   return `${base}-${suffix}`;
-}
-
-// Every emitted chunk is chunks/<logicalId>-<hash8>.hbc. Keep only the hashes
-// in the shell and construct a path when that module is actually requested.
-export function chunkManifest(chunkMap: Record<string, string>): string {
-  const hashes = Object.keys(chunkMap)
-    .sort()
-    .map((id) => [id, chunkMap[id].slice(-12, -4)]);
-  return `__bnChunk.m=${JSON.stringify(Object.fromEntries(hashes))};`;
 }
 
 /**

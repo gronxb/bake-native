@@ -27,7 +27,7 @@ import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import './renderers.ts';
 import './platform-files.ts';
-import { SUPPORT, allowed, globalAllowed } from '../../packages/cli/src/fail-closed.ts';
+import { SUPPORT, allowed, globalAllowed } from '../../packages/compiler/src/index.ts';
 import * as bakeCore from '../../packages/cli/dist/internal.js';
 const { defaultHermesc, nativeTool } = bakeCore as any;
 import { copyBundleFiles } from '../../packages/cli/src/xcframework.ts';

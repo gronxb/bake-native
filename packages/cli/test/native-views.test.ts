@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { fnv1a64 } from '../src/bundle-compat.ts';
+import { fnv1a64 } from '@bake-native/compiler';
 import {
   kebab,
   parseViewSpec,

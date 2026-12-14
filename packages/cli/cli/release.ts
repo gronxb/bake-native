@@ -7,7 +7,7 @@ import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
-import { releaseCheck } from '../src/bundle-compat.ts';
+import { releaseCheck } from '@bake-native/compiler';
 import { aarPackageManifest } from '../src/aar-check.js';
 import { releaseFingerprint, releaseFingerprintCommand } from './fingerprint.ts';
 

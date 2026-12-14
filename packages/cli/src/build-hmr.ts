@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { stackFrames } from './first-screen-report.ts';
-import { lineStartsOf } from './fail-closed.ts';
+import { lineStartsOf } from '@bake-native/compiler';
 import { coreSource as here } from './toolchain.js';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
 import { type SourcePos, sourcePosition, realpathOr } from './build-checks.ts';
