@@ -91,13 +91,17 @@ fn correcting_lut(src_i: u8, contrast: f32, gamma: f32) -> [u8; 256] {
     table
 }
 
-/// The table for a text colour: the top 3 bits of its green channel. Skia keeps the luminance
-/// colour per channel (`SkMaskGamma::CanonicalColor`) and an A8 mask takes the green channel's
-/// table (`SkTMaskPreBlend::fG`). Measured: `ink_probe` #d81f38 on #fbe9eb draws Chromium's ink
-/// with the green channel's table (×1.00) and 1.04× with the colour's luminance; #ff5d72 on
-/// #472f3a 1.00 vs 1.09; #2563eb, greys and white, where both agree, 1.00.
+/// The table for a text colour: Skia's A8 mask-gamma bucket (`src/text/gpu/TextBlob.cpp`
+/// `compute_canonical_color`). Each channel is first quantized to its 3-bit canonical level
+/// (`scale255_3(c >> 5)`, i.e. `SkMaskGamma::CanonicalColor`), then collapsed to perceived
+/// luminance via `SkComputeLuminance` (`6966 R + 23436 G + 2366 B >> 15`), and the top 3 bits
+/// pick the LUT. Neutral greys and slate/dark-mode colours keep `g >> 5` unchanged (`#9aa1ab` ->
+/// 5, `#e6e8eb` -> 7), while saturated greens match Chromium 159's exact `G=159->160` and
+/// `G=191->192` step boundaries (`#169f4a` -> 3, `#16a04a..#16b44a` -> 4, `#16c04a` -> 5).
 fn luminance_bucket(c: &D2D1_COLOR_F) -> usize {
-    ((c.g.clamp(0.0, 1.0) * 255.0).round() as u32 >> 5) as usize
+    let ch = |v: f32| scale255_3(((v.clamp(0.0, 1.0) * 255.0).round() as u8) >> 5) as u32;
+    let lum = (ch(c.r) * 6966 + ch(c.g) * 23436 + ch(c.b) * 2366) >> 15;
+    (lum >> 5) as usize
 }
 
 /// The whole device px a glyph run's baseline `y` (device px) goes to, as Skia rounds it
@@ -209,13 +213,32 @@ mod tests {
     }
 
     #[test]
-    fn table_follows_the_green_channel() {
-        let c = |r: f32, g: f32, b: f32| D2D1_COLOR_F { r, g, b, a: 1.0 };
-        assert_eq!(luminance_bucket(&c(0.0, 0.0, 0.0)), 0);
-        assert_eq!(luminance_bucket(&c(1.0, 1.0, 1.0)), 7);
-        // #d81f38: green 31, black's table (its luminance would pick table 2).
-        assert_eq!(luminance_bucket(&c(216.0 / 255.0, 31.0 / 255.0, 56.0 / 255.0)), 0);
-        assert_eq!(luminance_bucket(&c(37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0)), 3);
+    fn table_follows_skia_canonical_luminance() {
+        let rgb = |r: u8, g: u8, b: u8| D2D1_COLOR_F {
+            r: r as f32 / 255.0,
+            g: g as f32 / 255.0,
+            b: b as f32 / 255.0,
+            a: 1.0,
+        };
+        assert_eq!(luminance_bucket(&rgb(0, 0, 0)), 0);
+        assert_eq!(luminance_bucket(&rgb(255, 255, 255)), 7);
+        // Dark-mode & slate colours preserve their exact G>>5 buckets.
+        assert_eq!(luminance_bucket(&rgb(154, 161, 171)), 5); // #9aa1ab
+        assert_eq!(luminance_bucket(&rgb(153, 161, 179)), 5); // #99a1b3
+        assert_eq!(luminance_bucket(&rgb(230, 232, 235)), 7); // #e6e8eb
+        assert_eq!(luminance_bucket(&rgb(255, 195, 150)), 6); // #ffc396
+        assert_eq!(luminance_bucket(&rgb(220, 235, 244)), 7); // #dcebf4
+        // Saturated greens step at G=159->160 and G=191->192, one bucket below G>>5.
+        assert_eq!(luminance_bucket(&rgb(22, 159, 74)), 3); // #169f4a
+        assert_eq!(luminance_bucket(&rgb(22, 160, 74)), 4); // #16a04a
+        assert_eq!(luminance_bucket(&rgb(22, 163, 74)), 4); // #16a34a
+        assert_eq!(luminance_bucket(&rgb(22, 180, 74)), 4); // #16b44a
+        assert_eq!(luminance_bucket(&rgb(22, 192, 74)), 5); // #16c04a
+        assert_eq!(luminance_bucket(&rgb(0, 163, 0)), 4); // #00a300
+        // Accent colours measured against Chromium 159.
+        assert_eq!(luminance_bucket(&rgb(245, 158, 11)), 4); // #f59e0b
+        assert_eq!(luminance_bucket(&rgb(37, 99, 235)), 3); // #2563eb
+        assert_eq!(luminance_bucket(&rgb(99, 102, 241)), 3); // #6366f1
     }
 
     #[test]

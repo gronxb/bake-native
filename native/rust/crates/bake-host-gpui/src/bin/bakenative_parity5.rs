@@ -986,13 +986,24 @@ fn main() {
             eprintln!("bakenative-parity5 --a11y-only: boot_hermes failed: {e}");
             std::process::exit(1);
         }
-        // Pump two commit/flush passes so virtualized `<List>` receives both its initial
-        // `visualViewport` event and post-layout `onLayout` rect before dumping the a11y tree.
-        for _ in 0..3 {
+        // Drain deferred lazy-chunk hydration timers (baked-tree bootloaders schedule
+        // `setTimeout(wake, 1)` so the main chunk loads on the next tick) and post-hydration
+        // RAF/layout passes before dumping the a11y tree.
+        for _ in 0..8 {
             host.drain_host_commands();
-            host.flush_due_timers();
-            host.flush_rafs();
+            let timers = host.flush_due_timers();
+            let rafs = host.flush_rafs();
             host.commit_current();
+            if timers > 0 || rafs > 0 || host.has_pending_rafs() {
+                continue;
+            }
+            if let Some(ms) = host.ms_until_next_timer() {
+                if ms <= 50.0 {
+                    std::thread::sleep(Duration::from_millis((ms.ceil() as u64).max(1) + 1));
+                    continue;
+                }
+            }
+            break;
         }
         for act in &args.actions {
             let res = if let Some(t) = act.get("tap").and_then(|v| v.as_str()) {
