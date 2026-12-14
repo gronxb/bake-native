@@ -1,5 +1,13 @@
 # @bake-native/octane
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [db5babe]
+  - bake-native@0.7.2
+  - @bake-native/core@0.7.2
+
 ## 0.7.1
 
 ### Patch Changes
