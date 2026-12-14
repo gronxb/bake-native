@@ -11,9 +11,9 @@ A notification links to `/thread/42?tab=files`. Open directly on **Thread 42 · 
 
 <LaunchFrameDiagram />
 
-At build time, BakeNative saves a `.baked` snapshot for each eligible route on each native target. One snapshot covers every thread ID because it stores placeholders for `id` and `tab`.
+At build time, BakeNative saves one `.baked` snapshot per eligible route on each native target. The snapshot stores placeholders for path segments (`$id`) and query keys (`defaultSearch`).
 
-At launch, the host fills those placeholders with `42` and `files` **before Hermes runs your app**. JavaScript then [takes over the matching views](/docs/guides/hydration).
+At launch, the native host fills those placeholders in text, image URLs (`src`), classes, and attributes **before Hermes runs your app**. Without query values, each slot falls back to its `defaultSearch` placeholder, such as a skeleton. With query values, even the first frame renders that item’s image and text, and JavaScript then [takes over the matching views](/docs/guides/hydration).
 
 | Platform | When the user sees the destination |
 | --- | --- |
@@ -101,8 +101,7 @@ The thread route uses `frames/thread__param_id.baked`. The default route also su
 Only keys declared in `defaultSearch` reach `route.search`.
 
 <Callout title="Keep the first frame predictable">
-  Render these strings directly. The native host can fill in text without running a JavaScript condition or fetching data.
-  If the initial layout needs that logic, set `bake: false` on the route to wait for JavaScript.
+  Render these values directly in text, image URLs, classes, or attributes without `if (route.search.img)` checks. Put skeleton placeholders in `defaultSearch`, such as an inline SVG data URI for `src`, placeholder text, or skeleton classes. If the initial layout needs runtime branching or fetching, set `bake: false` on the route.
 </Callout>
 
 ## Try the same link
