@@ -1683,7 +1683,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     for sub in ordered.reversed() {
       if let hit = sub.hitTest(sub.convert(point, from: self), with: event) {
         // An accessible leaf control (e.g. checkbox/radio with an expanded ::after
-        // hit box, or an icon button wrapping decorative subviews) owns hits on its
+        // hit box, or an icon button wrapping non-accessible subviews) owns hits on its
         // non-interactive descendants so UIKit and AX hit-testing resolve the control
         // itself rather than reporting a covering child view.
         if isAccessibilityElement && !Self.hasInteractiveDescendant(from: hit, upTo: self) {
@@ -1702,6 +1702,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         || v is UIControl
         || v is UIScrollView
         || v is UITextInput
+        || v is BakeNativeCustomView
+        || v.bakeTouchActionMask != 0
         || !(v.gestureRecognizers?.isEmpty ?? true)
       {
         return true

@@ -36,37 +36,36 @@ function DrawerLayoutContent({ children }: { children?: ReactNode }) {
     hapticMediumImpact();
   }
 
+  const compactDrawerOpen = !usesExpandedDrawer && drawerOpen;
   const compactDrawerWidth = Math.min(COMPACT_DRAWER_WIDTH + insets.left, width);
 
   return (
     <View style={styles.root}>
-      {usesExpandedDrawer ? (
-        <View
-          className="codex-permanent-sidebar"
-          style={[
-            styles.permanentSidebar,
-            {
-              width: isSidebarVisible ? sidebarWidth : COLLAPSED_DRAWER_WIDTH + insets.left,
-            },
-          ]}
-        >
-          {isSidebarVisible ? (
-            <ThreadDrawerContent
-              isPermanent
-              showResizeHandle
-              onSidebarResize={resizeSidebar}
-              onSidebarResizeStart={beginSidebarResize}
-              navigation={{ closeDrawer }}
-            />
-          ) : (
-            <CollapsedThreadSidebarRail onExpand={expandSidebar} />
-          )}
-        </View>
-      ) : null}
+      <View
+        className="codex-permanent-sidebar"
+        style={[
+          styles.permanentSidebar,
+          {
+            width: isSidebarVisible ? sidebarWidth : COLLAPSED_DRAWER_WIDTH + insets.left,
+          },
+        ]}
+      >
+        {compactDrawerOpen ? null : isSidebarVisible ? (
+          <ThreadDrawerContent
+            isPermanent
+            showResizeHandle
+            onSidebarResize={resizeSidebar}
+            onSidebarResizeStart={beginSidebarResize}
+            navigation={{ closeDrawer }}
+          />
+        ) : (
+          <CollapsedThreadSidebarRail onExpand={expandSidebar} />
+        )}
+      </View>
 
       <View style={styles.scene}>{children}</View>
 
-      <Modal transparent visible={!usesExpandedDrawer && drawerOpen} onRequestClose={closeDrawer}>
+      <Modal transparent visible={compactDrawerOpen} onRequestClose={closeDrawer}>
         <View style={styles.compactOverlay}>
           <SafeAreaView
             edges={["top", "left", "bottom"]}

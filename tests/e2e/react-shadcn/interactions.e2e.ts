@@ -284,6 +284,8 @@ test(
     await expect(saved).toBeHidden();
     await expect(created).toBeHidden();
 
+    // Open the persistent Success toast before the 4s Show Toast so slow cloud taps do not outlast
+    // auto-dismiss (both stacking orders are covered in gallery.headless.test.ts).
     await success.tap();
     await expect(saved).toBeVisible();
     await show.tap();
