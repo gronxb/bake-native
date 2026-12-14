@@ -12,16 +12,16 @@ If the check passes, choose the symptom below.
 
 ## The build fails
 
-### The compiler cannot find hermesc [#hermesc-not-found]
+### The build cannot find hermesc or bake-css-lint [#hermesc-not-found]
 
 Reinstall dependencies with optional packages enabled on the machine doing the build.
-The platform toolchain supplies the Hermes compiler. A lockfile created on another platform can omit it.
+The platform toolchain supplies both `hermesc` and `bake-css-lint`. A lockfile created on another platform can omit it.
 
 ```npm
 npm install
 ```
 
-If you built Hermes yourself, set `BAKE_HERMESC` to the compiler path or pass `--hermesc` to `bake build`.
+If you built the tools yourself, set `BAKE_HERMESC` (or pass `--hermesc` to `bake build`) and `BAKE_CSS_LINT`.
 
 ### The entry file must export a component [#root-component-export]
 

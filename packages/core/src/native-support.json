@@ -68,7 +68,7 @@
                "note": "Bundle assets (relative paths, copied and hashed by bake build), data: URLs and http(s) URLs (loaded through the host's fetch transport into the shared memory + disk cache; on Android cleartext http:// follows the app's Network Security Config, HTTPS only by default); PNG, JPEG, WebP, GIF (first frame), SVG." },
       "video": { "attributes": ["src", "poster", "width", "height", "autoplay", "autoPlay", "muted", "loop", "playsinline", "playsInline", "preload"],
                  "values": { "preload": ["auto", "metadata", "none", ""] },
-                 "note": "Played by the platform player (Media Foundation, MediaPlayer, AVPlayer: hardware decoding); size, poster, object-fit / object-position and border-radius clip are the core's, as Chromium lays them out. src: a bundle asset (relative path) or https:. The first screen shows the poster (or the empty box); playback starts after hydration. Ref: play(), pause(), currentTime. No system controls." },
+                 "note": "Played by the platform player on iOS (AVPlayer) and Android (MediaPlayer); desktop hosts lay out the box and show the poster without playback. Size, poster, object-fit / object-position and border-radius clip are the core's, as Chromium lays them out. src: a bundle asset (relative path) or https:. The first screen shows the poster (or the empty box); playback starts after hydration. Ref: play(), pause(), currentTime. No system controls." },
       "defs": { "svg": true }, "symbol": { "svg": true }, "use": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] },
       "linearGradient": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] },
       "radialGradient": { "svg": true, "attributes": ["href", "xlinkHref", "xlink:href"] }, "stop": { "svg": true },
@@ -96,7 +96,7 @@
                                   "instead": "a component exported by your adapter's ui/swift-ui entry" } }
     },
     "unsupported": {
-      "picture": { "why": "images are not drawn on native targets yet", "instead": "an inline <svg>" },
+      "picture": { "why": "native targets do not select between <picture> sources by media query or format", "instead": "<img src>" },
       "source": { "why": "<video> on native targets plays its src attribute only: there is no source selection by type or media query", "instead": "<video src> with one MP4 (H.264 / AAC) every platform player decodes" },
       "track": { "why": "text tracks (captions, subtitles) are not rendered on native targets", "instead": "draw captions yourself from timeupdate (event.target.currentTime)" },
       "bake-video": { "why": "the Video native view (@bake-native/octane/video) became the built-in <video> element", "instead": "<video src poster autoplay muted loop> with onLoadedMetadata / onTimeUpdate / onEnded and ref.play() / pause() / currentTime" },
@@ -112,7 +112,7 @@
       "ins": { "why": "kept for symmetry with <del>; use <u> or a styled <span>", "instead": "<u>" },
       "sub": { "why": "the native user-agent styles give it no vertical-align", "instead": "a <span> with a smaller font-size and vertical-align: sub" },
       "sup": { "why": "the native user-agent styles give it no vertical-align", "instead": "a <span> with a smaller font-size and vertical-align: super" },
-      "q": { "why": "quotation marks come from ::before / ::after, which native does not draw", "instead": "write the quotation marks in the text" },
+      "q": { "why": "native user-agent styles do not generate automatic quotation marks for <q>", "instead": "write the quotation marks in the text" },
       "datalist": { "why": "input suggestions are not shown on native targets", "instead": "a <select>" },
       "output": { "why": "form association is not implemented", "instead": "a <span>" },
       "slot": { "why": "there is no shadow DOM", "instead": "children props" },
@@ -121,7 +121,7 @@
       "filter": { "svg": true, "why": "SVG filters are not drawn", "instead": "plain shapes, gradients or opacity" },
       "marker": { "svg": true, "why": "SVG markers are not drawn", "instead": "draw the arrowheads as shapes" },
       "textPath": { "svg": true, "why": "SVG text on a path is not drawn", "instead": "<text> with x / y positions" },
-      "image": { "svg": true, "why": "SVG <image> waits for the image asset pipeline of <img>", "instead": "vector shapes, or an <img> next to the <svg>" },
+      "image": { "svg": true, "why": "embedded raster images inside <svg> are not drawn on native targets", "instead": "vector shapes, or an <img> next to the <svg>" },
       "foreignObject": { "svg": true, "why": "SVG foreignObject is not drawn", "instead": "an HTML element over the <svg>" }
     }
   },
@@ -181,7 +181,7 @@
       "rel": { "why": "links do not navigate on native targets", "instead": "onClick with a native module" },
       "lang": { "why": "the document language does not change shaping or :lang() on native targets", "instead": "remove it" },
       "title": { "why": "there are no tooltips on native targets", "instead": "visible text or aria-label" },
-      "srcset": { "why": "images are not loaded on native targets", "instead": "an inline <svg>" },
+      "srcset": { "why": "responsive image candidate selection (srcset) is not implemented on native targets", "instead": "src on <img>" },
       "readonly": { "why": "read-only text fields are not implemented", "instead": "disabled, or render the value as text" },
       "readOnly": { "why": "read-only text fields are not implemented", "instead": "disabled, or render the value as text" },
       "required": { "why": "there is no form validation on native targets", "instead": "validate in JS" },
@@ -293,8 +293,8 @@
       "onPaste": { "why": "clipboard events are not delivered", "instead": "a native module" },
       "onSelect": { "why": "text selection events are not delivered", "instead": "nothing yet" },
       "onBefore": { "why": "beforetoggle is not delivered", "instead": "onToggle" },
-      "onGot": { "why": "pointer capture is not implemented", "instead": "onClick" },
-      "onLost": { "why": "pointer capture is not implemented", "instead": "onClick" }
+      "onGot": { "why": "this event is not delivered on native targets", "instead": "onGotPointerCapture" },
+      "onLost": { "why": "this event is not delivered on native targets", "instead": "onLostPointerCapture" }
     }
   },
   "element": {
@@ -342,7 +342,7 @@
       "ResizeObserver": { "why": "there are no DOM observers on native targets", "instead": "onLayout" },
       "IntersectionObserver": { "why": "there are no DOM observers on native targets", "instead": { "react": "List from @bake-native/react", "octane": "List from @bake-native/octane" } },
       "MutationObserver": { "why": "there are no DOM observers on native targets", "instead": "update component state when the underlying data changes" },
-      "Image": { "why": "images are not loaded on native targets", "instead": "nothing yet" },
+      "Image": { "why": "there is no DOM Image constructor on native targets", "instead": "<img src> with onLoad / onError" },
       "Event": { "why": "there are no DOM events on native targets", "instead": "plain callbacks" },
       "CustomEvent": { "why": "there are no DOM events on native targets", "instead": "plain callbacks" },
       "EventTarget": { "why": "there are no DOM events on native targets", "instead": "plain callbacks" },
@@ -355,7 +355,7 @@
       "innerWidth": { "why": "there is no DOM window on native targets", "instead": "onLayout, or CSS @media" },
       "innerHeight": { "why": "there is no DOM window on native targets", "instead": "onLayout, or CSS @media" },
       "scrollTo": { "why": "there is no DOM window on native targets", "instead": "nothing yet" },
-      "open": { "why": "there is no DOM window on native targets", "instead": "<a href>" },
+      "open": { "why": "there is no DOM window on native targets", "instead": "a native module (Linking.openURL), or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "print": { "why": "Hermes's print is not a web API", "instead": "console.log" },
       "HermesInternal": { "why": "Hermes internals are not a web API", "instead": "nothing" }
     }

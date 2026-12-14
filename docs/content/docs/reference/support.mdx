@@ -44,7 +44,7 @@ Inside `<svg>`: `<svg>`, `<g>`, `<path>`, `<rect>`, `<circle>`, `<ellipse>`, `<l
 | `<td>` | vertical-align: top, middle (the user-agent default) or bottom; padding 1px by default. colSpan spans columns that other rows give widths; no rowSpan |
 | `<th>` | A column header; vertical-align: top, middle (the user-agent default) or bottom. colSpan as on &lt;td>; no rowSpan or scope |
 | `<img>` | Bundle assets (relative paths, copied and hashed by bake build), data: URLs and http(s) URLs (loaded through the host's fetch transport into the shared memory + disk cache; on Android cleartext http:// follows the app's Network Security Config, HTTPS only by default); PNG, JPEG, WebP, GIF (first frame), SVG |
-| `<video>` | Played by the platform player (Media Foundation, MediaPlayer, AVPlayer: hardware decoding); size, poster, object-fit / object-position and border-radius clip are the core's, as Chromium lays them out. src: a bundle asset (relative path) or https:. The first screen shows the poster (or the empty box); playback starts after hydration. Ref: play(), pause(), currentTime. No system controls |
+| `<video>` | Played by the platform player on iOS (AVPlayer) and Android (MediaPlayer); desktop hosts lay out the box and show the poster without playback. Size, poster, object-fit / object-position and border-radius clip are the core's, as Chromium lays them out. src: a bundle asset (relative path) or https:. The first screen shows the poster (or the empty box); playback starts after hydration. Ref: play(), pause(), currentTime. No system controls |
 | `<title>` | Not drawn, as in browsers |
 | `<desc>` | Not drawn, as in browsers |
 | `<bake-tabbar>` | only on iOS, macOS, Android |
@@ -54,7 +54,7 @@ Not supported (a build error):
 
 | Element | Why | Instead |
 | --- | --- | --- |
-| `<picture>` | images are not drawn on native targets yet | an inline &lt;svg> |
+| `<picture>` | native targets do not select between &lt;picture> sources by media query or format | &lt;img src> |
 | `<source>` | &lt;video> on native targets plays its src attribute only: there is no source selection by type or media query | &lt;video src> with one MP4 (H.264 / AAC) every platform player decodes |
 | `<track>` | text tracks (captions, subtitles) are not rendered on native targets | draw captions yourself from timeupdate (event.target.currentTime) |
 | `<bake-video>` | the Video native view (@bake-native/octane/video) became the built-in &lt;video> element | &lt;video src poster autoplay muted loop> with onLoadedMetadata / onTimeUpdate / onEnded and ref.play() / pause() / currentTime |
@@ -70,7 +70,7 @@ Not supported (a build error):
 | `<ins>` | kept for symmetry with &lt;del>; use &lt;u> or a styled &lt;span> | &lt;u> |
 | `<sub>` | the native user-agent styles give it no vertical-align | a &lt;span> with a smaller font-size and vertical-align: sub |
 | `<sup>` | the native user-agent styles give it no vertical-align | a &lt;span> with a smaller font-size and vertical-align: super |
-| `<q>` | quotation marks come from ::before / ::after, which native does not draw | write the quotation marks in the text |
+| `<q>` | native user-agent styles do not generate automatic quotation marks for &lt;q> | write the quotation marks in the text |
 | `<datalist>` | input suggestions are not shown on native targets | a &lt;select> |
 | `<output>` | form association is not implemented | a &lt;span> |
 | `<slot>` | there is no shadow DOM | children props |
@@ -79,7 +79,7 @@ Not supported (a build error):
 | `<filter>` | SVG filters are not drawn | plain shapes, gradients or opacity |
 | `<marker>` | SVG markers are not drawn | draw the arrowheads as shapes |
 | `<textPath>` | SVG text on a path is not drawn | &lt;text> with x / y positions |
-| `<image>` | SVG &lt;image> waits for the image asset pipeline of &lt;img> | vector shapes, or an &lt;img> next to the &lt;svg> |
+| `<image>` | embedded raster images inside &lt;svg> are not drawn on native targets | vector shapes, or an &lt;img> next to the &lt;svg> |
 | `<foreignObject>` | SVG foreignObject is not drawn | an HTML element over the &lt;svg> |
 
 Any other tag is an error too (`element-unknown`).
@@ -131,7 +131,7 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
 | `rel` | links do not navigate on native targets | onClick with a native module |
 | `lang` | the document language does not change shaping or :lang() on native targets | remove it |
 | `title` | there are no tooltips on native targets | visible text or aria-label |
-| `srcset` | images are not loaded on native targets | an inline &lt;svg> |
+| `srcset` | responsive image candidate selection (srcset) is not implemented on native targets | src on &lt;img> |
 | `readonly` | read-only text fields are not implemented | disabled, or render the value as text |
 | `readOnly` | read-only text fields are not implemented | disabled, or render the value as text |
 | `required` | there is no form validation on native targets | validate in JS |
@@ -239,8 +239,8 @@ Not supported (a build error; any other handler is `event-unknown`):
 | `onPaste*` | clipboard events are not delivered | a native module |
 | `onSelect*` | text selection events are not delivered | nothing yet |
 | `onBefore*` | beforetoggle is not delivered | onToggle |
-| `onGot*` | pointer capture is not implemented | onClick |
-| `onLost*` | pointer capture is not implemented | onClick |
+| `onGot*` | this event is not delivered on native targets | onGotPointerCapture |
+| `onLost*` | this event is not delivered on native targets | onLostPointerCapture |
 
 ## JavaScript globals
 
@@ -269,7 +269,7 @@ Anything else is an error, unless it is read as `typeof X` or tested as `globalT
 | `ResizeObserver` | there are no DOM observers on native targets | onLayout |
 | `IntersectionObserver` | there are no DOM observers on native targets | List from @bake-native/react or List from @bake-native/octane |
 | `MutationObserver` | there are no DOM observers on native targets | update component state when the underlying data changes |
-| `Image` | images are not loaded on native targets | nothing yet |
+| `Image` | there is no DOM Image constructor on native targets | &lt;img src> with onLoad / onError |
 | `Event` | there are no DOM events on native targets | plain callbacks |
 | `CustomEvent` | there are no DOM events on native targets | plain callbacks |
 | `EventTarget` | there are no DOM events on native targets | plain callbacks |
@@ -282,7 +282,7 @@ Anything else is an error, unless it is read as `typeof X` or tested as `globalT
 | `innerWidth` | there is no DOM window on native targets | onLayout, or CSS @media |
 | `innerHeight` | there is no DOM window on native targets | onLayout, or CSS @media |
 | `scrollTo` | there is no DOM window on native targets | nothing yet |
-| `open` | there is no DOM window on native targets | &lt;a href> |
+| `open` | there is no DOM window on native targets | a native module (Linking.openURL), or branch on import.meta.env.BAKE_TARGET === 'web' |
 | `print` | Hermes's print is not a web API | console.log |
 | `HermesInternal` | Hermes internals are not a web API | nothing |
 
@@ -406,7 +406,7 @@ Not supported (a build error, with this id):
 | `css-display-flow-root` | display: flow-root | it would lay out as a plain block (margins can collapse through it) | display: flex; flex-direction: column | every native target |
 | `css-display-legacy-box` | display: -webkit-box / -webkit-inline-box outside the line clamp idiom | the 2009 flexbox would be approximated by flex | display: flex, or display: -webkit-box with -webkit-box-orient: vertical and -webkit-line-clamp in the same rule | every native target |
 | `css-overflow-alias` | overflow: overlay / -webkit-paged-x / -webkit-paged-y | they would be approximated by auto | overflow: auto | every native target |
-| `css-backdrop-filter` | backdrop-filter / -webkit-backdrop-filter other than none | no native host can draw Chromium's backdrop blur through a public API on every target: the blur needs the pixels behind the element every frame, which iOS gives only through UIVisualEffectView (a different blur) or the private CABackdropLayer | an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true) | every native target |
+| `css-backdrop-filter` | backdrop-filter / -webkit-backdrop-filter functions other than none and blur() | native hosts draw only blur() for backdrop-filter: other filter functions would be dropped | backdrop-filter: blur(...), an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true) | every native target |
 | `css-align-value` | space-* in align-items / align-self / justify-items / justify-self, last baseline in align-content, baseline in justify-content | the layout would approximate or ignore them (Chrome treats align-content: last baseline as normal, and justify-content takes no baseline) | start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content) | every native target |
 | `css-border-style` | border styles other than none / hidden / solid | native draws every border solid | border-style: solid | every native target |
 | `css-border-radius-elliptical` | elliptical border radii (`/` or two different radii) | the vertical radius is ignored | one radius per corner | every native target |

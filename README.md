@@ -42,7 +42,7 @@ Recorded on a physical **iPhone 12** (iOS 26.6.1, Release) running the same Norr
 
 ## Run the same screen on five platforms
 
-Use Node.js 22.22.2 or newer. Follow [native setup](https://bake-native.com/docs/installation#native-tools) for the CSS checker and Hermes compiler.
+Use Node.js 22.22.2 or newer. The platform toolchain includes `hermesc` and `bake-css-lint`; see [native setup](https://bake-native.com/docs/installation#native-tools) for overrides and platform prerequisites.
 
 Choose React or Octane and a starter (`blank`, `tabs` or `shadcn`). Keep all five platforms selected.
 

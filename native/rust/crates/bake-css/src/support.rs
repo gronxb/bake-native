@@ -111,9 +111,9 @@ rules! {
         "the 2009 flexbox would be approximated by flex",
         "display: flex, or display: -webkit-box with -webkit-box-orient: vertical and -webkit-line-clamp in the same rule";
     "css-overflow-alias" => "overflow: overlay / -webkit-paged-x / -webkit-paged-y", "they would be approximated by auto", "overflow: auto";
-    "css-backdrop-filter" => "backdrop-filter / -webkit-backdrop-filter other than none",
-        "no native host can draw Chromium's backdrop blur through a public API on every target: the blur needs the pixels behind the element every frame, which iOS gives only through UIVisualEffectView (a different blur) or the private CABackdropLayer",
-        "an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true)";
+    "css-backdrop-filter" => "backdrop-filter / -webkit-backdrop-filter functions other than none and blur()",
+        "native hosts draw only blur() for backdrop-filter: other filter functions would be dropped",
+        "backdrop-filter: blur(...), an opaque or translucent background-color, or wrap the rule in @supports not (-bake-native: true)";
     "css-align-value" => "space-* in align-items / align-self / justify-items / justify-self, last baseline in align-content, baseline in justify-content",
         "the layout would approximate or ignore them (Chrome treats align-content: last baseline as normal, and justify-content takes no baseline)",
         "start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content)";

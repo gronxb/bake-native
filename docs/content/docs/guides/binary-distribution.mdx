@@ -110,7 +110,8 @@ Keep the shipped package for [update compatibility checks](/docs/guides/updates)
 Use a Maven repository containing `com.bakenative:bakenative` at the version matching your BakeNative packages.
 Ask the host team for its URL or [build a local repository](/docs/installation#build-from-source).
 
-For a generated app, set the repository before running or packaging Android.
+Published `bake-native` bundles the Android runtime automatically.
+Set `BAKE_ANDROID_MAVEN` only to point a generated app at another Maven repository before running or packaging Android.
 Replace the example directory with the absolute path to your local `build/maven` folder or the repository URL.
 
 <Tabs items={['macOS or Linux', 'PowerShell']}>

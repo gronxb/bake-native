@@ -751,8 +751,8 @@ impl<'a> Linter<'a> {
         }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
-            // Targets with native backdrop blur (iOS) accept `blur(...)` and `@supports`
-            // `var(...)` feature probes; other functions and other targets fail closed.
+            // Targets with native backdrop blur (currently all four native targets) accept
+            // `blur(...)` and `@supports` `var(...)` feature probes; other functions fail closed.
             let v = text::lower(text::trim(&value));
             if matches!(v.as_str(), "none" | "inherit" | "initial" | "unset" | "revert" | "revert-layer") {
                 return;

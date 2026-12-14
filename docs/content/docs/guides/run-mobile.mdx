@@ -44,10 +44,9 @@ npx bake run ios --device
 npx bake doctor android
 ```
 
-Install the [Android prerequisites](/docs/installation). The generated Gradle project needs the BakeNative runtime.
-
-Set `BAKE_ANDROID_MAVEN` to your [runtime repository](/docs/guides/binary-distribution#android-aar) before launching.
-Without it, Gradle expects a [source checkout](/docs/installation#build-from-source) at the path recorded when you created the app.
+Install the [Android prerequisites](/docs/installation).
+Published `bake-native` bundles the Android runtime automatically.
+Set `BAKE_ANDROID_MAVEN` to another [runtime repository](/docs/guides/binary-distribution#android-aar) only to override it, or use a [source checkout](/docs/installation#build-from-source).
 
 ```npm
 npx bake run android

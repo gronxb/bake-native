@@ -24,30 +24,36 @@ If you already have a native app, start with [embedding a screen](/docs/guides/b
 | Windows | Use Windows 10 or 11 on x64 with DirectX 11, MSVC and Rust. |
 | Web | Use a browser to open the URL printed by the development server. |
 
-For Android, [configure a Maven repository](/docs/guides/binary-distribution#android-aar) or build the runtime locally.
+Published `bake-native` bundles the Android runtime automatically.
+Only [configure a Maven repository](/docs/guides/binary-distribution#android-aar) (`BAKE_ANDROID_MAVEN`) or build it locally when overriding it or using a [source checkout](#build-from-source).
 See [desktop setup](/docs/guides/desktop) for the generated host and the checkout required to build it.
 
 ## Set up native build tools [#native-tools]
 
-Native builds use `bake-css-lint` to check CSS. Install [Rust and Cargo](https://rustup.rs/) if you need to compile it.
-In a [source checkout](#build-from-source), the CLI builds it automatically.
+Native bundles use the Hermes compiler (`hermesc`) and the CSS checker (`bake-css-lint`).
+Published `bake-native` installs bring both binaries through the matching `@bake-native/toolchain-*` optional package.
 
-Native bundles also need the Hermes compiler (`hermesc`). For source builds, follow the local build instructions below for your host.
-If you already have a compatible compiler, set `BAKE_HERMESC` to its path.
+Supported prebuilt hosts are macOS (Apple silicon and Intel), Linux x64 (glibc) and Windows x64.
+Keep optional dependencies enabled when you install packages.
 
 <Accordions type="single">
-<Accordion title="Using registry packages for a native build">
+<Accordion title="Override or compile the native tools">
 
-The current toolchain packages include `hermesc` but omit the CSS checker.
-Build it in a matching BakeNative checkout, then set `BAKE_CSS_LINT` to the absolute path of the executable.
+Set `BAKE_HERMESC` or `BAKE_CSS_LINT` to point the CLI at compatible binaries from the same release.
+You can also pass `--hermesc` to `bake build`.
+
+In a [source checkout](#build-from-source), the CLI compiles `bake-css-lint` automatically with [Rust and Cargo](https://rustup.rs/).
+For `hermesc` in a source checkout or on an unsupported host, follow the local build instructions below.
+
+To compile `bake-css-lint` manually (for example, on an unsupported host), run Cargo from a matching BakeNative checkout:
 
 ```sh
 cd native/rust
 cargo build --release -p bake-css-lint
 ```
 
-By default, look in `native/rust/target/release/` for `bake-css-lint` or `bake-css-lint.exe` on Windows.
-Return to the app directory before running the CLI.
+Cargo writes `bake-css-lint` (or `bake-css-lint.exe` on Windows) to `native/rust/target/release/`.
+Set `BAKE_CSS_LINT` to that absolute path, then return to your app directory before running the CLI.
 
 </Accordion>
 </Accordions>
