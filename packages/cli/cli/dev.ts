@@ -115,13 +115,13 @@ export const dev = command(
       or(
         map(
           flag('--devtools', {
-            description: message`Enable Chrome DevTools (CDP) and Rozenite server (on by default).`,
+            description: message`Enable Chrome DevTools (CDP) server (on by default).`,
           }),
           () => true as const,
         ),
         map(
           flag('--no-devtools', {
-            description: message`Disable the Chrome DevTools (CDP) and Rozenite server.`,
+            description: message`Disable the Chrome DevTools (CDP) server.`,
           }),
           () => false as const,
         ),
@@ -145,7 +145,7 @@ export const dev = command(
     ),
     devtoolsPort: optional(
       option('--devtools-port', integer({ min: 0, max: 65535, metavar: 'PORT' }), {
-        description: message`Port of the Chrome DevTools (CDP) & Rozenite server (default: 8097; 0: any free port).`,
+        description: message`Port of the Chrome DevTools (CDP) server (default: 8097; 0: any free port).`,
       }),
     ),
   }),
@@ -159,7 +159,7 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
   }
   // One target by default even when the config declares several: each one runs a device or a
   // host window. web when declared, else the first declared target.
-  const config = await loadBakeConfig(root);
+  const config = await loadBakeConfig(root, { command: 'dev' });
   const targets = resolveTargets<BakeTarget>(input.targets, config, ['web'], (declared) => [
     declared.includes('web') ? 'web' : declared[0],
   ]);
@@ -246,7 +246,6 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
     openDevtools,
     devtoolsPort,
     devtoolsPortExplicit,
-    rozenite: cfgDevtools?.rozenite ?? { enabled: devtoolsEnabled },
   };
 }
 

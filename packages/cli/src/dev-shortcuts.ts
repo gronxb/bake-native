@@ -5,7 +5,6 @@
 export interface DevShortcutActions {
   reload(): void | Promise<void>;
   openDevTools(): void | Promise<void>;
-  openRozenite(): void | Promise<void>;
   copyErrorForAgent?(): void | Promise<void>;
   openWeb?(): void | Promise<void>;
   clear?(): void;
@@ -34,16 +33,10 @@ export interface ShortcutController {
 export function formatShortcutsHint(opts: {
   hasWeb?: boolean;
   hasDevTools?: boolean;
-  rozenitePlugins?: number;
 }): string {
   const parts: string[] = ['[r] reload'];
   if (opts.hasDevTools !== false) {
     parts.push('[j] Chrome DevTools');
-    parts.push(
-      opts.rozenitePlugins && opts.rozenitePlugins > 0
-        ? `[d] Rozenite (${opts.rozenitePlugins})`
-        : '[d] Rozenite',
-    );
   }
   if (opts.hasWeb) parts.push('[o] open web');
   parts.push('[a] copy error for AI', '[c] clear', '[h] help', '[q] quit');
@@ -54,7 +47,6 @@ export function formatShortcutsHelp(opts: {
   hasWeb?: boolean;
   hasDevTools?: boolean;
   devtoolsUrl?: string;
-  rozeniteUrl?: string;
   webUrl?: string;
 }): string {
   const lines = [
@@ -64,7 +56,6 @@ export function formatShortcutsHelp(opts: {
   ];
   if (opts.hasDevTools !== false) {
     lines.push(`  j   Open Chrome DevTools${opts.devtoolsUrl ? ` (${opts.devtoolsUrl})` : ''}`);
-    lines.push(`  d   Open Rozenite DevTools${opts.rozeniteUrl ? ` (${opts.rozeniteUrl})` : ''}`);
   }
   if (opts.hasWeb) {
     lines.push(`  o   Open web app${opts.webUrl ? ` (${opts.webUrl})` : ''}`);
@@ -96,9 +87,6 @@ export function startDevShortcuts(
         return true;
       case 'j':
         void actions.openDevTools();
-        return true;
-      case 'd':
-        void actions.openRozenite();
         return true;
       case 'a':
         if (actions.copyErrorForAgent) {

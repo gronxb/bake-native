@@ -32,6 +32,8 @@ import type { ResumableWake } from '../src/native-chunks.ts';
 import { configFonts } from './fonts.js';
 import { appEntries, type NoticeComponent } from '../src/notices.ts';
 import { standaloneApp } from './standalone-app.js';
+import { COMPAT } from '../src/compat.js';
+import { type BakePlugin, type BakePluginLogger, type BakePluginOption, resolvePlugins } from '../src/plugin.ts';
 import type {
   BakeAndroidTarget,
   BakeConfig,
@@ -171,6 +173,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     resumableWake: config?.resumable.wake ?? 'frame',
     sourcemap: config?.sourcemap ?? true,
     devtools: config?.devtools,
+    plugins: config?.plugins ?? [],
   };
 }
 
@@ -185,7 +188,7 @@ export const IOS_MIN_OS_VERSION = '16.0';
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, sourcemap, devtools';
+  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 const OCTANE_APP_KEYS = {
   adapter: true,
   build: true,
@@ -333,8 +336,10 @@ export interface LoadedConfig {
   notices: NoticeComponent[];
   /** `sourcemap`: emit composed production crash source maps into `dist/symbols/<target>/` (default `true`). */
   sourcemap: boolean;
-  /** `devtools`: DevTools CDP + Rozenite settings for `bake dev`. */
+  /** `devtools`: DevTools CDP settings for `bake dev`. */
   devtools?: ResolvedDevtoolsConfig;
+  /** `plugins`: Flattened and ordered `BakePlugin` instances from `bake.config.ts`. */
+  plugins: readonly BakePlugin[];
   config: BakeConfig;
   app?: ReturnType<typeof standaloneApp>;
   compiler?: CompilerOptions;
@@ -412,6 +417,7 @@ export function validateConfig(
   notices: NoticeComponent[];
   sourcemap: boolean;
   devtools?: ResolvedDevtoolsConfig;
+  plugins: readonly BakePlugin[];
   app?: ReturnType<typeof standaloneApp>;
 } {
   const name = display(file);
@@ -444,7 +450,8 @@ export function validateConfig(
       key === 'css' ||
       key === 'notices' ||
       key === 'sourcemap' ||
-      key === 'devtools'
+      key === 'devtools' ||
+      key === 'plugins'
     )
       continue;
     const where = locate(text, key);
@@ -542,6 +549,17 @@ export function validateConfig(
   }
   const sourcemap = validateSourcemap(config.sourcemap, text, fail);
   const devtools = validateDevtools(config.devtools, text, fail);
+  let plugins: BakePlugin[] = [];
+  if (config.plugins !== undefined) {
+    if (!Array.isArray(config.plugins)) {
+      fail(locate(text, 'plugins'), 'plugins must be an array of BakePlugin objects');
+    }
+    try {
+      plugins = resolvePlugins(config.plugins as readonly BakePluginOption[]);
+    } catch (e) {
+      fail(locate(text, 'plugins'), (e as Error).message);
+    }
+  }
   const app = standaloneApp(config.app, rootDir, (what) => fail(locate(text, 'app'), what));
   const hasDesktopPackaging = Boolean(
     desktopPackages.mac?.dmg ||
@@ -587,6 +605,7 @@ export function validateConfig(
     notices,
     sourcemap,
     devtools,
+    plugins,
     app,
   };
 }
@@ -595,13 +614,6 @@ export interface ResolvedDevtoolsConfig {
   enabled: boolean;
   open: boolean;
   port?: number;
-  rozenite: {
-    enabled: boolean;
-    include?: string[];
-    exclude?: string[];
-    destroyOnDetachPlugins?: string[];
-    pluginDisplay?: 'sidebar' | 'tabs';
-  };
 }
 
 function validateSourcemap(
@@ -621,14 +633,14 @@ function validateDevtools(
 ): ResolvedDevtoolsConfig | undefined {
   if (raw === undefined) return undefined;
   if (typeof raw === 'boolean') {
-    return { enabled: raw, open: raw, rozenite: { enabled: raw } };
+    return { enabled: raw, open: raw };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    fail(locate(text, 'devtools'), 'devtools must be a boolean or an object { enabled, open, port, rozenite }');
+    fail(locate(text, 'devtools'), 'devtools must be a boolean or an object { enabled, open, port }');
   }
   const obj = raw as Record<string, unknown>;
   for (const k of Object.keys(obj)) {
-    if (k !== 'enabled' && k !== 'open' && k !== 'port' && k !== 'rozenite') {
+    if (k !== 'enabled' && k !== 'open' && k !== 'port') {
       fail(locate(text, k) || locate(text, 'devtools'), `devtools: unknown key "${k}"`);
     }
   }
@@ -648,42 +660,7 @@ function validateDevtools(
     }
     port = obj.port;
   }
-  let rozenite: ResolvedDevtoolsConfig['rozenite'] = { enabled };
-  if (obj.rozenite !== undefined) {
-    if (typeof obj.rozenite === 'boolean') {
-      rozenite = { enabled: obj.rozenite };
-    } else if (obj.rozenite && typeof obj.rozenite === 'object' && !Array.isArray(obj.rozenite)) {
-      const r = obj.rozenite as Record<string, unknown>;
-      for (const k of Object.keys(r)) {
-        if (k !== 'enabled' && k !== 'include' && k !== 'exclude' && k !== 'destroyOnDetachPlugins' && k !== 'pluginDisplay') {
-          fail(locate(text, k) || locate(text, 'rozenite'), `devtools.rozenite: unknown key "${k}"`);
-        }
-      }
-      if (r.enabled !== undefined && typeof r.enabled !== 'boolean') {
-        fail(locate(text, 'enabled') || locate(text, 'rozenite'), 'devtools.rozenite.enabled must be a boolean');
-      }
-      const strArray = (field: string): string[] | undefined => {
-        if (r[field] === undefined) return undefined;
-        if (!Array.isArray(r[field]) || !(r[field] as unknown[]).every((v) => typeof v === 'string')) {
-          fail(locate(text, field) || locate(text, 'rozenite'), `devtools.rozenite.${field} must be an array of strings`);
-        }
-        return [...(r[field] as string[])];
-      };
-      if (r.pluginDisplay !== undefined && r.pluginDisplay !== 'sidebar' && r.pluginDisplay !== 'tabs') {
-        fail(locate(text, 'pluginDisplay') || locate(text, 'rozenite'), `devtools.rozenite.pluginDisplay must be 'sidebar' or 'tabs'`);
-      }
-      rozenite = {
-        enabled: r.enabled === undefined ? enabled : r.enabled,
-        include: strArray('include'),
-        exclude: strArray('exclude'),
-        destroyOnDetachPlugins: strArray('destroyOnDetachPlugins'),
-        pluginDisplay: r.pluginDisplay as 'sidebar' | 'tabs' | undefined,
-      };
-    } else {
-      fail(locate(text, 'rozenite') || locate(text, 'devtools'), 'devtools.rozenite must be a boolean or an object');
-    }
-  }
-  return { enabled, open, port, rozenite };
+  return { enabled, open, port };
 }
 
 const WIN_RESERVED_NAMES = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i;
@@ -2084,7 +2061,11 @@ async function validateCompiler(compiler: BakeConfig['compiler'], file: string):
 }
 
 /** The app's bake.config.* at `root` (only there), validated; null when it has none. */
-export async function loadBakeConfig(root: string): Promise<LoadedConfig | null> {
+export async function loadBakeConfig(
+  root: string,
+  options?: { command?: 'dev' | 'build' },
+): Promise<LoadedConfig | null> {
+  const command = options?.command ?? 'build';
   const dir = resolve(root);
   const present = CONFIG_FILES.filter((f) => existsSync(join(dir, f)));
   if (present.length > 1)
@@ -2117,6 +2098,36 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
   const value = loaded.config as Record<symbol, unknown> | undefined;
   if (value && typeof value === 'object' && value[Symbol.for('bake.missing')])
     throw new ConfigError(`${display(file)}: no default export; write export default defineConfig({ targets: [...] })`);
+  // Run BakePlugin.config() hooks before schema validation so plugins can contribute declarative settings.
+  let rawConfig: unknown = loaded.config;
+  if (rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)) {
+    const rawObj = rawConfig as Record<string, unknown>;
+    if (Array.isArray(rawObj.plugins) && rawObj.plugins.length > 0) {
+      let prePlugins: BakePlugin[];
+      try {
+        prePlugins = resolvePlugins(rawObj.plugins as BakePluginOption[]);
+      } catch (e) {
+        throw new ConfigError(`${display(file)}: plugins: ${(e as Error).message}`, { cause: e });
+      }
+      const { plugins: rawPlugins, ...rest } = rawObj;
+      let draft: Record<string, unknown> = { ...rest };
+      for (const plugin of prePlugins) {
+        if (typeof plugin.apply === 'string' && plugin.apply !== command) continue;
+        if (typeof plugin.config !== 'function') continue;
+        try {
+          const patch = await plugin.config(draft as Omit<BakeConfig, 'plugins'>, { root: dir, command });
+          if (patch && typeof patch === 'object') {
+            draft = { ...draft, ...(patch as Record<string, unknown>) };
+          }
+        } catch (e) {
+          throw new ConfigError(`${display(file)}: plugin "${plugin.name}" config() failed: ${(e as Error).message}`, {
+            cause: e,
+          });
+        }
+      }
+      rawConfig = { ...draft, plugins: rawPlugins };
+    }
+  }
   const {
     config,
     targets,
@@ -2133,8 +2144,38 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     notices,
     sourcemap,
     devtools,
+    plugins: allPlugins,
     app,
-  } = validateConfig(loaded.config, file);
+  } = validateConfig(rawConfig, file);
+  const plugins = resolvePlugins(allPlugins, { command, targets });
+  if (plugins.length > 0) {
+    const logger: BakePluginLogger = {
+      debug: () => {},
+      info: (msg) => console.log(msg),
+      warn: (msg) => console.warn(msg),
+      error: (msg) => console.error(msg),
+    };
+    const { plugins: _ignoredPlugins, ...resolvedBase } = config;
+    const frozenConfig = Object.freeze({ ...resolvedBase });
+    const ctx = {
+      root: dir,
+      command,
+      targets: [...targets] as readonly BakeTarget[],
+      runtimeVersion: COMPAT.runtime.version,
+      logger,
+    };
+    for (const plugin of plugins) {
+      if (typeof plugin.configResolved !== 'function') continue;
+      try {
+        await plugin.configResolved(frozenConfig, ctx);
+      } catch (e) {
+        throw new ConfigError(
+          `${display(file)}: plugin "${plugin.name}" configResolved() failed: ${(e as Error).message}`,
+          { cause: e },
+        );
+      }
+    }
+  }
   const compiler = await validateCompiler(config.compiler, file);
   if (!basename(file).startsWith('bake.config.'))
     console.error(`${display(file)}: rename to ${basename(file).replace(/^(?:octane|oct)\./, 'bake.')}`); // bake-legacy-name
@@ -2166,6 +2207,7 @@ export async function loadBakeConfig(root: string): Promise<LoadedConfig | null>
     notices,
     sourcemap,
     devtools,
+    plugins,
     config,
     compiler,
     app,

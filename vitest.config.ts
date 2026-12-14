@@ -36,6 +36,8 @@ export default defineConfig({
       'packages/cli/**/*.test.ts',
       'packages/core/**/*.test.ts',
       'packages/create-bake-app/**/*.test.ts',
+      'packages/debugger-frontend/**/*.test.ts',
+      'packages/plugin-rozenite/**/*.test.ts',
       'packages/octane/**/*.test.ts',
       'packages/react/**/*.test.ts',
       'packages/router-core/**/*.test.ts',

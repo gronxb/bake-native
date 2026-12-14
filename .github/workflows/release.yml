@@ -55,7 +55,7 @@ jobs:
       - name: Version table, package rules, @bake-native/core
         run: |
           node tools/check-versions.ts
-          pnpm --filter @bake-native/bundler-vite --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
+          pnpm --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
           node tools/check-js-api.ts
           pnpm exec vitest run tools/check-deps.test.ts tools/check-versions.test.ts \
             packages/cli/test/compat.test.ts packages/cli/test/cli.test.ts packages/cli/test/bundle-compat.test.ts
@@ -331,7 +331,7 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: npm 12 (OIDC trusted publishing)
         run: npm install -g npm@12 && npm --version
-      - run: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @bake-native/bundler-vite --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
+      - run: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
       - uses: actions/download-artifact@v4
         with:
           pattern: toolchain-*

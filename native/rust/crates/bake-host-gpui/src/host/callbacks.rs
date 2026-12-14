@@ -79,7 +79,9 @@ pub(super) unsafe extern "C" fn gpui_console_log(
     if let Some(dev) = &st.dev_console {
         let _ = dev.send(HostFrame::Console { level: console_level_name(level), text: s.clone() });
     }
-    st.logs.push((level, s));
+    if !s.starts_with("\u{0001}bake:dev ") {
+        st.logs.push((level, s));
+    }
 }
 
 /// This host's platform in the dev protocol's `hello`.

@@ -83,6 +83,8 @@ const independent = [
   'router-core',
   'react-router',
   'octane-router',
+  'debugger-frontend',
+  'plugin-rozenite',
   'testing-react',
   'testing-octane',
 ].map((name) => `@bake-native/${name}`);
@@ -168,6 +170,13 @@ for (const { dir, pkg } of packages) {
   if (pkg.name === '@bake-native/octane') {
     if (!existsSync(join(dir, 'dist/compiler.js')))
       problems.push('@bake-native/octane: dist/compiler.js missing (pnpm --filter @bake-native/octane build)');
+  }
+  if (pkg.name === '@bake-native/debugger-frontend') {
+    for (const f of ['dist/front_end/inspector.html', 'dist/front_end/js_app.html'])
+      if (!existsSync(join(dir, f)))
+        problems.push(
+          `@bake-native/debugger-frontend: ${f} missing (pnpm --filter @bake-native/debugger-frontend build)`,
+        );
   }
 }
 if (problems.length) {

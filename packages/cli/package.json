@@ -39,6 +39,7 @@
   "dependencies": {
     "@bake-native/bundler-vite": "workspace:*",
     "@bake-native/core": "workspace:*",
+    "@bake-native/debugger-frontend": "workspace:*",
     "@tsrx/oxc": "0.24.0"
   },
   "devDependencies": {

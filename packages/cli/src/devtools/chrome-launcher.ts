@@ -110,13 +110,16 @@ export function openDefaultBrowser(url: string, deps: BrowserLauncherDeps = {}):
  * Launch Chrome DevTools:
  *  - For web targets (`mode: 'web-with-devtools'`): opens the web URL in Chrome with
  *    `--auto-open-devtools-for-tabs` so Chrome DevTools opens automatically alongside the app.
- *  - For native targets / Rozenite (`mode: 'devtools-app'`): opens the DevTools / Rozenite UI
- *    in Chrome app mode (`--app=<url>`), or opens a Chrome DevTools frontend URL directly.
+ *  - For HTTP DevTools frontend (`mode: 'browser-tab'`): opens the HTTP URL in a normal
+ *    browser tab (Chrome/Chromium when installed, otherwise OS default browser).
+ *  - For standalone DevTools windows (`mode: 'devtools-app'`): opens the URL in Chrome app
+ *    mode (`--app=<url>`).
+ *  - For raw `devtools://` URLs (`mode: 'devtools-protocol'`): opens the URL in Chrome.
  */
 export function launchChromeDevTools(
   options: {
     url: string;
-    mode: 'web-with-devtools' | 'devtools-app' | 'devtools-protocol';
+    mode: 'web-with-devtools' | 'devtools-app' | 'devtools-protocol' | 'browser-tab';
   },
   deps: BrowserLauncherDeps = {},
 ): LaunchResult {

@@ -13,7 +13,7 @@
 types -> ./src/index.d.ts: Alert, AlertButton, AlertStatic, AppState, AppStateStatic, AppStateStatus, BakeExtractPathParams, BakeGroupDescriptor, BakeGroupOptions, BakeNativeViewBoxProps, BakeNativeViewRef, BakeRouteDescriptor, BakeRouteOptions, BakeRouteParams, BakeRouterScreenProps, BakeScreenDefaultParams, BakeScreenDefinition, BakeScreenEntry, BakeScreenHandle, BakeScreenOptions, BakeScreenRenderProps, BakeScreenRoute, Dimensions, DimensionsStatic, EventSubscription, FocusDirection, FocusedInput, FocusedInputStatic, FocusedTextField, HostEvents, Int, Keyboard, KeyboardAvoidanceMode, KeyboardController, KeyboardControllerStatic, KeyboardCoordinates, KeyboardEvent, KeyboardEventName, KeyboardPhaseEvent, KeyboardPhaseHandlers, KeyboardState, KeyboardStatic, Linking, LinkingStatic, MeasureContext, ModuleDefinition, NativeError, NativeModule, NativeModuleOptions, NativeModuleRegistry, NativeModules, NativeView, PixelRatio, PixelRatioStatic, Platform, PlatformOS, PlatformStatic, SafeAreaEdge, ScaledSize, Share, ShareAction, ShareContent, ShareStatic, StyleProp, StyleSheetStatic, TextStyle, Transform, Unsubscribe, ViewRef, ViewStyle, bakedParam, createMeasureContext, customViewTypeId, dir, group, hasNative, host, installMeasureOnlyCanvas, invoke, locale, measureText, registerScreen, registerWebModule, route, screen, screenGroup, screenGroups, screens, setLocale, setScreenGroup, subscribeScreenGroup, transform, viewCommand, webSpec
 
 bake-native
-. (types) -> ./dist/config.d.ts: BakeAndroidConfig, BakeAndroidFeature, BakeAndroidTarget, BakeConfig, BakeDesktopUpdatesConfig, BakeDevtoolsConfig, BakeDmgInstaller, BakeIosInfoPlistValue, BakeIosTarget, BakeMacNotarizeConfig, BakeMacSigningConfig, BakeMacTarget, BakeMsixInstaller, BakeNoticeEntry, BakeNsisInstaller, BakePermissionName, BakePermissionValue, BakePermissionsConfig, BakePoint, BakeRegistry, BakeResources, BakeRozeniteConfig, BakeScreenConfig, BakeScreensConfig, BakeTarget, BakeTargetEntry, BakeWindowsSigningConfig, BakeWindowsTarget, bundledFonts, defineConfig
+. (types) -> ./dist/config.d.ts: BakeAndroidConfig, BakeAndroidFeature, BakeAndroidTarget, BakeConfig, BakeDesktopUpdatesConfig, BakeDevToolsApi, BakeDevToolsMiddleware, BakeDevtoolsConfig, BakeDmgInstaller, BakeHookResult, BakeIosInfoPlistValue, BakeIosTarget, BakeMacNotarizeConfig, BakeMacSigningConfig, BakeMacTarget, BakeMsixInstaller, BakeNoticeEntry, BakeNsisInstaller, BakePermissionName, BakePermissionValue, BakePermissionsConfig, BakePlugin, BakePluginApply, BakePluginContext, BakePluginLogger, BakePluginOption, BakePluginOrder, BakePoint, BakeRegistry, BakeResources, BakeScreenConfig, BakeScreensConfig, BakeTarget, BakeTargetEntry, BakeWindowsSigningConfig, BakeWindowsTarget, bundledFonts, defineConfig
 . (default) -> ./dist/config.js: bundledFonts, defineConfig
 ./compiler -> ./dist/compiler.js: SUPPORT, UI_COMPONENTS, UI_SWIFT_STYLE_KEYS, VIEW_ELEMENTS, checkElement, checkImageSourceSyntax, checkSafeAreaEdgesSyntax, constNumber, decodeMappings, lineStartsOf, parseSync, patternNames, styleCss, viewClientParts, viewDeclarations
 ./fingerprint (types) -> ./dist/fingerprint.d.ts: FINGERPRINT_ENGINE, FingerprintOptions, FingerprintSource, NativeSurface, NativeTarget, OtaFingerprint, OtaFingerprintOptions, OtaFingerprintsOptions, fingerprintCliArgs, fingerprintDiff, globFiles, globRegExp, interfaceFingerprint, moduleInterface, otaFingerprint, otaFingerprints, runtimeContract, stableStringify
@@ -24,6 +24,16 @@ bin bake -> ./dist/bake.js
 @bake-native/bundler-vite
 . (types) -> ./dist/index.d.ts: BakeViteOptions, BundlerAssetOutput, BundlerChunkOutput, BundlerOutput, DEV_ENTRY, DEV_REFRESH, DevModuleWalkResult, FindingCollector, FindingLedger, HotSendStats, MANAGED_VITE_BUILD_KEYS, ManagedViteBuildKey, NativeBuildParams, OCTANE_PURE_FUNCTIONS, PostcssModule, TsconfigPathRule, VENDOR_CHUNK_PATTERN, ViteBundlerTools, WebBuildParams, WebDevServerParams, WebDevServerSession, WorkerBuildParams, buildNativeBundle, buildWebBundle, buildWorkerBundle, createFindingLedger, createNativeBuildConfig, createViteTools, createWebBuildConfig, createWebDevServerConfig, createWebDevSession, createWorkerBuildConfig, devAppSources, loadReactRefreshWrapper, matchTsconfigPath, mergeViteConfig, normalizeBuildOutputs, normalizeDevModuleUrl, parseTsconfigPathRules, stripJsonc, tsconfigPathsPlugin, validateViteConfig, vitePostcss
 . (default) -> ./dist/index.js: DEV_ENTRY, DEV_REFRESH, MANAGED_VITE_BUILD_KEYS, OCTANE_PURE_FUNCTIONS, VENDOR_CHUNK_PATTERN, buildNativeBundle, buildWebBundle, buildWorkerBundle, createFindingLedger, createNativeBuildConfig, createViteTools, createWebBuildConfig, createWebDevServerConfig, createWebDevSession, createWorkerBuildConfig, devAppSources, loadReactRefreshWrapper, matchTsconfigPath, mergeViteConfig, normalizeBuildOutputs, normalizeDevModuleUrl, parseTsconfigPathRules, stripJsonc, tsconfigPathsPlugin, validateViteConfig, vitePostcss
+./package.json -> ./package.json
+
+@bake-native/debugger-frontend
+. (types) -> ./src/index.d.ts: BuildDevToolsHttpUrlOptions, CACHE_MARKER, DebuggerFrontendHandlerOptions, DebuggerFrontendRequestHandler, EnsureFrontendDirOptions, ExtractTarGzOptions, ExtractedEntry, HydrateFrontendOptions, HydrateFrontendResult, ResolveFrontendDirOptions, TarEntry, UPSTREAM_SOURCE, UpstreamSourceSpec, buildDevToolsHttpUrl, createDebuggerFrontendHandler, ensureFrontendDir, extractTarGzEntries, getPackageFrontendDir, getUserCacheFrontendDir, hasMatchingMarker, hydrateFrontend, isValidFrontendDir, mimeTypeForPath, parseTar, resolveFrontendAsset, resolveFrontendDir, sanitizeArchiveEntryPath, verifySha512Integrity
+. (default) -> ./src/index.js: CACHE_MARKER, UPSTREAM_SOURCE, buildDevToolsHttpUrl, createDebuggerFrontendHandler, ensureFrontendDir, extractTarGzEntries, getPackageFrontendDir, getUserCacheFrontendDir, hasMatchingMarker, hydrateFrontend, isValidFrontendDir, mimeTypeForPath, parseTar, resolveFrontendAsset, resolveFrontendDir, sanitizeArchiveEntryPath, verifySha512Integrity
+./package.json -> ./package.json
+
+@bake-native/plugin-rozenite
+. (types) -> ./src/index.d.ts: DiscoveredRozenitePlugin, EmbedderRozenitePanel, RozeniteHost, RozenitePanelManifest, RozenitePluginManifest, RozenitePluginOptions, createRozeniteHost, discoverRozenitePlugins, pluginRozenite, renderNativeRozenitePreamble, renderRozeniteEmbedderScript, renderWebRozenitePreamble, resolvePluginAssetPath, toDevToolsViewId
+. (default) -> ./src/index.js: createRozeniteHost, discoverRozenitePlugins, pluginRozenite, renderNativeRozenitePreamble, renderRozeniteEmbedderScript, renderWebRozenitePreamble, resolvePluginAssetPath, toDevToolsViewId
 ./package.json -> ./package.json
 
 @bake-native/react
@@ -103,6 +113,19 @@ bin create-bake-app -> ./dist/bin.js
 
 bake add: --dry-run --json --overwrite --registry --root
 bake build: --hermesc --hermesc-flags --json --no-sourcemap --no-strict-aot --out --root --sourcemap --strict-aot --style --target --viewport -t
+bake cdp
+bake cdp console: --level --limit --port --root --target --timeout --url -t
+bake cdp errors: --port --root --target --timeout --url -t
+bake cdp eval: --object --port --root --target --timeout --url -t
+bake cdp memory: --gc --out --port --root --sample --snapshot --target --timeout --url -t
+bake cdp network: --body --failed --id --limit --match --port --root --target --timeout --url -t
+bake cdp profile: --duration --out --port --root --target --timeout --url -t
+bake cdp props: --all --port --root --target --timeout --url -t
+bake cdp reload: --port --root --target --timeout --url -t
+bake cdp scripts: --port --root --target --timeout --url -t
+bake cdp send: --params --port --root --target --timeout --url -t
+bake cdp status: --port --root --target --timeout --url -t
+bake cdp targets: --port --root --target --timeout --url -t
 bake check: --aot --json --no-strict-aot --root --strict-aot --style --target -t
 bake dev: --bundle-id --devtools --devtools-port --hermesc --hermesc-flags --host --ios-host --json --no-devtools --no-open-devtools --no-strict-aot --once --open --open-devtools --package --port --root --serial --strict-aot --style --target --udid -t
 bake devices: --json --target -t
@@ -177,6 +200,18 @@ bake view new: --root
 bake: --help --version -h
 usage bake add [--root PATH] [--registry URL] [--overwrite] [--dry-run] [--json] MODULE...
 usage bake build [-t/--target TARGETS] [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT]
+usage bake cdp console [--level TYPE] [--limit N] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp errors [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp eval [--object] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS] EXPR
+usage bake cdp memory [--gc] [--snapshot] [--sample MS] [--out PATH] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp network [--id REQUEST_ID] [--body] [--failed] [--match SUBSTR] [--limit N] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp profile [--duration MS] [--out PATH] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp props [--all] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS] OBJECT_ID
+usage bake cdp reload [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp scripts [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS] [SCRIPT_ID]
+usage bake cdp send [--params JSON] [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS] METHOD
+usage bake cdp status [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
+usage bake cdp targets [-t/--target TARGET] [--port PORT] [--url URL] [--root DIR] [--timeout MS]
 usage bake check [-t/--target TARGETS] [--root PATH] [--style STYLESHEET...] [--aot] [--json] [(--strict-aot | --no-strict-aot)]
 usage bake dev [-t/--target TARGETS] [--root PATH] [--port PORT] [--open] [--host PATH] [--udid UDID] [--bundle-id ID] [--ios-host PATH] [--serial SERIAL] [--package NAME] [--hermesc PATH] [--hermesc-flags FLAGS] [--style STYLESHEET...] [--json] [--once] [(--strict-aot | --no-strict-aot)] [(--devtools | --no-devtools)] [(--open-devtools | --no-open-devtools)] [--devtools-port PORT]
 usage bake devices [-t/--target PLATFORM] [--json] [PLATFORM]

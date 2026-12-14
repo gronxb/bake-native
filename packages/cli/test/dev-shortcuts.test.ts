@@ -32,14 +32,13 @@ class FakeTtyStream extends EventEmitter implements ShortcutStream {
 }
 
 describe('dev-shortcuts', () => {
-  test('activates raw mode on TTY, dispatches r/j/d/o/c/h/q/Ctrl+C, ignores ANSI escapes, and restores raw mode', () => {
+  test('activates raw mode on TTY, dispatches r/j/a/o/c/h/q/Ctrl+C, ignores ANSI escapes, and restores raw mode', () => {
     const stream = new FakeTtyStream(true);
     const events: string[] = [];
     const ctrl = startDevShortcuts(
       {
         reload: () => events.push('reload'),
         openDevTools: () => events.push('devtools'),
-        openRozenite: () => events.push('rozenite'),
         copyErrorForAgent: () => events.push('copy-ai'),
         openWeb: () => events.push('web'),
         clear: () => events.push('clear'),
@@ -54,7 +53,6 @@ describe('dev-shortcuts', () => {
 
     stream.emit('data', 'r');
     stream.emit('data', 'J');
-    stream.emit('data', 'd');
     stream.emit('data', 'a');
     stream.emit('data', 'o');
     stream.emit('data', 'c');
@@ -64,7 +62,7 @@ describe('dev-shortcuts', () => {
     stream.emit('data', '\u0003'); // Ctrl+C -> quit
     stream.emit('data', '\u0004'); // Ctrl+D -> quit
 
-    assert.deepEqual(events, ['reload', 'devtools', 'rozenite', 'copy-ai', 'web', 'clear', 'help', 'quit', 'quit']);
+    assert.deepEqual(events, ['reload', 'devtools', 'copy-ai', 'web', 'clear', 'help', 'quit', 'quit']);
 
     ctrl.dispose();
     assert.equal(ctrl.active, false);
@@ -73,7 +71,7 @@ describe('dev-shortcuts', () => {
 
     // Subsequent keys after dispose are ignored
     stream.emit('data', 'r');
-    assert.equal(events.length, 9);
+    assert.equal(events.length, 8);
   });
 
   test('stays inactive on non-TTY streams without calling setRawMode', () => {
@@ -82,7 +80,6 @@ describe('dev-shortcuts', () => {
       {
         reload: () => {},
         openDevTools: () => {},
-        openRozenite: () => {},
         quit: () => {},
       },
       stream,
@@ -93,21 +90,18 @@ describe('dev-shortcuts', () => {
   });
 
   test('formats startup hint and help text cleanly', () => {
-    const hint = formatShortcutsHint({ hasWeb: true, hasDevTools: true, rozenitePlugins: 2 });
+    const hint = formatShortcutsHint({ hasWeb: true, hasDevTools: true });
     assert.match(hint, /\[r\] reload/);
     assert.match(hint, /\[j\] Chrome DevTools/);
-    assert.match(hint, /\[d\] Rozenite \(2\)/);
     assert.match(hint, /\[o\] open web/);
 
     const help = formatShortcutsHelp({
       hasWeb: true,
       hasDevTools: true,
-      devtoolsUrl: 'devtools://devtools/bundled/inspector.html?ws=127.0.0.1:8097/inspector/debug',
-      rozeniteUrl: 'http://127.0.0.1:8097/rozenite/app',
+      devtoolsUrl: 'http://127.0.0.1:8097/devtools/js_app.html?ws=127.0.0.1:8097/inspector/debug/ios',
       webUrl: 'http://localhost:5180/',
     });
     assert.match(help, /r\s+Reload all connected targets/);
     assert.match(help, /j\s+Open Chrome DevTools/);
-    assert.match(help, /d\s+Open Rozenite DevTools/);
   });
 });

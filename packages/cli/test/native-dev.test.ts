@@ -327,7 +327,6 @@ test('DEV_ONLY_MODULE matches standalone (~node_modules/...) and monorepo (/node
     '~node_modules/react-dom/cjs/react-dom.development.js',
     '~node_modules/react-reconciler/cjs/react-reconciler.development.js',
     '~node_modules/scheduler/cjs/scheduler.development.js',
-    '~node_modules/@rozenite/devtools/dist/index.js',
     '~node_modules/.pnpm/react@19.1.0/node_modules/react/cjs/react.development.js',
     '~refresh-runtime.js',
     '~refresh-native.js',

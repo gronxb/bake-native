@@ -1,5 +1,5 @@
 // Zero-dependency RFC-6455 WebSocket server over Node's `http.Server`.
-// Used by BakeNative's built-in Chrome DevTools (CDP) & Rozenite bridge so `bake-native`
+// Used by BakeNative's built-in Chrome DevTools (CDP) server so `bake-native`
 // stays free of extra runtime dependencies.
 import { createHash } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';

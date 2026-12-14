@@ -114,6 +114,16 @@ export const ASSETS: Record<string, any[]> = {
       ],
     },
   ],
+  '@bake-native/debugger-frontend': [
+    {
+      name: 'Chromium DevTools Frontend',
+      version: { file: 'src/manifest.js', pattern: "version:\\s*'([^']+)'" },
+      license: 'BSD-3-Clause',
+      url: 'https://chromium.googlesource.com/devtools/devtools-frontend',
+      files: ['src/manifest.js', 'CHROMIUM_DEVTOOLS_LICENSE.txt'],
+      texts: [{ file: 'CHROMIUM_DEVTOOLS_LICENSE.txt', title: 'Chromium DevTools Frontend (BSD-3-Clause)' }],
+    },
+  ],
   '@bake-native/react': [
     {
       // The modules a native build resolves Radix's DOM modules to: written after the published

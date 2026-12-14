@@ -181,7 +181,12 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   );
   const cli = {
     name: 'bake-native',
-    dependencies: { '@bake-native/bundler-vite': 'workspace:*', '@bake-native/core': 'workspace:*', '@tsrx/oxc': '0.24.0' },
+    dependencies: {
+      '@bake-native/bundler-vite': 'workspace:*',
+      '@bake-native/core': 'workspace:*',
+      '@bake-native/debugger-frontend': 'workspace:*',
+      '@tsrx/oxc': '0.24.0',
+    },
   };
   assert.deepEqual(rules({ ...cli, peerDependencies: { vite: '8' } }), ['bundler']);
   assert.deepEqual(rules({ ...cli, dependencies: { ...cli.dependencies, vite: 'catalog:devtools' } }), [
@@ -196,12 +201,19 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   assert.ok(missing.every((m) => m.rule === 'bundled-deps'));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/bundler-vite')));
   assert.ok(missing.some((m) => m.message.includes('@tsrx/oxc')));
+  assert.ok(missing.some((m) => m.message.includes('@bake-native/debugger-frontend')));
+  // @bake-native/bundler-vite ships only Vite as its runtime dependency.
   assert.deepEqual(rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools' } }), []);
   assert.deepEqual(rules({ name: '@bake-native/bundler-vite' }), ['bundled-deps']);
   assert.deepEqual(
     rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools', tar: '1' } }),
     ['bundled-deps'],
   );
+  // @bake-native/debugger-frontend and @bake-native/plugin-rozenite keep zero runtime dependencies.
+  assert.deepEqual(rules({ name: '@bake-native/debugger-frontend' }), []);
+  assert.deepEqual(rules({ name: '@bake-native/debugger-frontend', dependencies: { tar: '1' } }), ['bundled-deps']);
+  assert.deepEqual(rules({ name: '@bake-native/plugin-rozenite' }), []);
+  assert.deepEqual(rules({ name: '@bake-native/plugin-rozenite', dependencies: { tar: '1' } }), ['bundled-deps']);
   // Adapters are not limited: React needs its reconciler at run time.
   assert.deepEqual(
     rules({

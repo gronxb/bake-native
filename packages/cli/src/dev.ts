@@ -279,18 +279,9 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   const shouldAutoOpenDevTools = () =>
     Boolean(opts.openDevtools && devtools && !opts.once && !opts.json && !process.env.CI);
 
-  const openDevToolsForUser = (kind: 'chrome' | 'rozenite' = 'chrome') => {
+  const openDevToolsForUser = async () => {
     if (!devtools) {
       emit({ event: 'notice', message: 'devtools is disabled (--no-devtools)' });
-      return;
-    }
-    if (kind === 'rozenite') {
-      const url = devtools.rozeniteAppUrl();
-      const res = launchChromeDevTools({ url, mode: 'devtools-app' });
-      emit({
-        event: 'notice',
-        message: res.launched ? `rozenite opening ${url}` : `rozenite ${url}${res.reason ? ` (${res.reason})` : ''}`,
-      });
       return;
     }
     // Web-only: open the web app directly in Chrome with DevTools open alongside it.
@@ -304,33 +295,30 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       });
       return;
     }
-    // Native / multi-target: open Rozenite DevTools UI if Rozenite plugins are installed,
-    // or Chrome DevTools inspector directly (with fallback to Rozenite DevTools hub).
-    if (devtools.rozenite.plugins.length > 0) {
-      const url = devtools.rozeniteAppUrl();
-      const res = launchChromeDevTools({ url, mode: 'devtools-app' });
+    // Native / multi-target: serve the Chromium DevTools frontend over HTTP and open it
+    // in a normal browser tab (`j` opens Chrome DevTools).
+    if (!devtools.hasFrontend()) {
+      await devtools.ensureFrontend();
+    }
+    const frontendUrl = devtools.devtoolsFrontendUrl();
+    if (frontendUrl.startsWith('http://')) {
+      const res = launchChromeDevTools({ url: frontendUrl, mode: 'browser-tab' });
       emit({
         event: 'notice',
         message: res.launched
-          ? `devtools opening Chrome DevTools + Rozenite (${url})`
-          : `devtools ${url}${res.reason ? ` (${res.reason})` : ''}`,
+          ? `devtools opening Chrome DevTools (${frontendUrl})`
+          : `devtools ${frontendUrl}${res.reason ? ` (${res.reason})` : ''}`,
       });
       return;
     }
-    const cdpUrl = devtools.devtoolsFrontendUrl();
-    const res = launchChromeDevTools({ url: cdpUrl, mode: 'devtools-protocol' });
-    if (res.launched) {
-      emit({ event: 'notice', message: `devtools opening Chrome DevTools (${cdpUrl})` });
-    } else {
-      const hubUrl = devtools.rozeniteAppUrl();
-      const fallback = launchChromeDevTools({ url: hubUrl, mode: 'devtools-app' });
-      emit({
-        event: 'notice',
-        message: fallback.launched
-          ? `devtools opening DevTools hub (${hubUrl})`
-          : `devtools ${hubUrl} · Chrome DevTools: ${cdpUrl}`,
-      });
-    }
+    // Fallback when frontend assets are unavailable (e.g. offline without staged dist/front_end).
+    const res = launchChromeDevTools({ url: frontendUrl, mode: 'devtools-protocol' });
+    emit({
+      event: 'notice',
+      message: res.launched
+        ? `devtools opening Chrome DevTools (${frontendUrl})`
+        : `devtools ${frontendUrl}${res.reason ? ` (${res.reason})` : ''}`,
+    });
   };
 
   let triggerManualReload = () => {};
@@ -352,7 +340,8 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         projectRoot: opts.root,
         port: opts.devtoolsPort,
         portExplicit: opts.devtoolsPortExplicit,
-        rozenite: opts.rozenite,
+        targets: opts.targets,
+        plugins: opts.plugins,
         onReloadRequest: () => triggerManualReload(),
       });
     }
@@ -403,11 +392,10 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       emit({
         event: 'devtools',
         url: devtools.baseUrl,
-        rozeniteUrl: devtools.rozeniteUrl,
         cdpUrl: devtools.wsDebuggerUrl(),
         devtoolsFrontendUrl: devtools.devtoolsFrontendUrl(),
         port: devtools.port,
-        plugins: devtools.rozenite.plugins.map((p) => p.name),
+        plugins: [...devtools.pluginNames],
       });
     }
   } catch (error) {
@@ -435,6 +423,12 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       json: true,
       changedFiles: change.files,
       structural: change.structural,
+      ...(devtools
+        ? {
+            devPreamble: devtools.nativeDevPreamble(),
+            devOnlyModulePatterns: devtools.devOnlyModulePatterns(),
+          }
+        : {}),
     };
     const summary: Record<string, RoundResult> = {};
     const diagnostics: string[] = [];
@@ -562,7 +556,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     }
     if (ok && !devtoolsAutoOpened && shouldAutoOpenDevTools()) {
       devtoolsAutoOpened = true;
-      openDevToolsForUser('chrome');
+      void openDevToolsForUser();
     }
     pruneDevBuilds(
       out,
@@ -675,12 +669,10 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     const hint = formatShortcutsHint({
       hasWeb: Boolean(web),
       hasDevTools: Boolean(devtools),
-      rozenitePlugins: devtools?.rozenite.plugins.length ?? 0,
     });
     shortcuts = startDevShortcuts({
       reload: () => triggerManualReload(),
-      openDevTools: () => openDevToolsForUser('chrome'),
-      openRozenite: () => openDevToolsForUser('rozenite'),
+      openDevTools: () => openDevToolsForUser(),
       copyErrorForAgent: () => copyErrorPromptForAgent(),
       openWeb: web
         ? () => {
@@ -694,7 +686,6 @@ export async function devCommand(opts: DevOptions): Promise<void> {
             hasWeb: Boolean(web),
             hasDevTools: Boolean(devtools),
             devtoolsUrl: devtools?.devtoolsFrontendUrl(),
-            rozeniteUrl: devtools?.rozeniteAppUrl(),
             webUrl: web?.url,
           }),
         );
@@ -732,7 +723,7 @@ interface NativeSession {
   hello(build: number): void;
   /** One line of the app's log, from its output or (`from: 'host'`) the control connection. */
   log(line: string, from?: 'host'): void;
-  /** Intercepts `\u0001bake:dev ` structured control lines (CDP, Rozenite, error symbolication). */
+  /** Intercepts `\u0001bake:dev ` structured control lines (CDP, plugin bindings, error symbolication). */
   handleBridgeLine(line: string, from?: 'host' | 'output'): boolean;
   /** Routes raw `Uncaught ...` JSI console error lines to symbolication + error modal + CDP. */
   handleUncaughtConsoleError(rawText: string): void;
@@ -825,6 +816,7 @@ function nativeSession(
     hello(shows) {
       // A host that shows another bundle than the one bake dev gave it last has none of its patches.
       if (shows !== base) state = undefined;
+      extras.devtools?.notifyTargetReloaded(target);
     },
     invalidateState() {
       state = undefined;
@@ -947,6 +939,7 @@ function nativeSession(
         extras.devtools?.notifyScriptsUpdated(target);
       } else if (result.kind === 'patch' && result.patchModules) {
         sourceMapIndex.addPatch(['patch.js', 'patch.hbc'], result.patchModules, result.hbcMap);
+        extras.devtools?.notifyScriptsUpdated(target, true);
       }
       let conn = host();
       if (result.kind !== 'full' && conn && state) {
@@ -1057,6 +1050,7 @@ function nativeSession(
           dir = result.dir;
           base = timing.build;
           overlayShown = false;
+          extras.devtools?.notifyTargetReloaded(target);
           shown(timing, { level: 3, applyMs: answer.ms, dir: result.dir, hbc: join(result.dir, 'app.hbc') });
           return true;
         }
@@ -1122,8 +1116,8 @@ const REACT_REFRESH = '/@react-refresh';
  * A hot update is drawn once the bundler's client applied every update of the round (React
  * refreshes on a short timer after the last one) and two frames passed.
  */
-function devClient(react: boolean): string {
-  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH });
+function devClient(react: boolean, webDevPreamble?: string): string {
+  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble });
 }
 
 const real = (path: string): string => {
@@ -1470,7 +1464,7 @@ async function webRunner(
               id === DEV_CLIENT || id === DEV_CLIENT_ID ? DEV_CLIENT_ID : react && id === REACT_REFRESH ? id : undefined,
             load: (id: string) =>
               id === DEV_CLIENT_ID
-                ? devClient(react)
+                ? devClient(react, devtools?.webDevPreamble())
                 : react && id === REACT_REFRESH
                   ? readFileSync(tools.refreshRuntime!, 'utf8')
                   : undefined,

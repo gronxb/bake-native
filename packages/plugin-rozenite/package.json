@@ -1,0 +1,30 @@
+{
+  "name": "@bake-native/plugin-rozenite",
+  "version": "0.1.0",
+  "description": "Zero-dependency Rozenite DevTools plugin integration for BakeNative (`pluginRozenite()` in bake.config.ts)",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.*",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gronxb/bake-native.git",
+    "directory": "packages/plugin-rozenite"
+  }
+}

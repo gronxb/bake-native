@@ -688,6 +688,9 @@ importers:
       '@bake-native/core':
         specifier: workspace:*
         version: link:../core
+      '@bake-native/debugger-frontend':
+        specifier: workspace:*
+        version: link:../debugger-frontend
       '@tsrx/oxc':
         specifier: 0.24.0
         version: 0.24.0
@@ -801,6 +804,8 @@ importers:
         specifier: catalog:devtools
         version: 7.0.2
 
+  packages/debugger-frontend: {}
+
   packages/octane:
     dependencies:
       '@bake-native/core':
@@ -840,6 +845,8 @@ importers:
       octane:
         specifier: catalog:octane
         version: 0.34.0(@tsrx/oxc@0.24.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@6.0.3)(vite@8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1))
+
+  packages/plugin-rozenite: {}
 
   packages/react:
     dependencies:

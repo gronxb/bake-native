@@ -229,8 +229,10 @@ test('every published package ships its notices', () => {
     [
       '@bake-native/bundler-vite',
       '@bake-native/core',
+      '@bake-native/debugger-frontend',
       '@bake-native/octane',
       '@bake-native/octane-router',
+      '@bake-native/plugin-rozenite',
       '@bake-native/react',
       '@bake-native/react-router',
       '@bake-native/router-core',

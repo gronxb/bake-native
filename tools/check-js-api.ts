@@ -9,6 +9,8 @@ const packages = [
   'packages/core',
   'packages/cli',
   'packages/bundler-vite',
+  'packages/debugger-frontend',
+  'packages/plugin-rozenite',
   'packages/react',
   'packages/octane',
   'packages/screens',

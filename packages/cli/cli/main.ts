@@ -32,6 +32,7 @@ import { packageCheck, packageCheckCommand, packageHostCheck, packageHostCheckCo
 import { inspectParsed } from './client.ts';
 import { inspectParser, inspectRequest } from './inspect.js';
 import { symbolicate, symbolicateCommand } from './symbolicate.js';
+import { cdpCommand, cdpParser } from './cdp.ts';
 import {
   TARGETS,
   configBuildFields,
@@ -509,6 +510,9 @@ const parser = or(
   command('inspect', object({ command: constant('inspect'), request: inspectParser }), {
     brief: message`Query a running debug app.`,
   }),
+  command('cdp', object({ command: constant('cdp'), request: cdpParser }), {
+    brief: message`Inspect live app state (network, console, eval, sources, memory, profile, raw CDP) via Chrome DevTools Protocol.`,
+  }),
 );
 
 export async function main() {
@@ -643,6 +647,9 @@ export async function main() {
       return symbolicateCommand(input);
     case 'inspect':
       process.exitCode = await inspectParsed(inspectRequest(input.request));
+      return;
+    case 'cdp':
+      process.exitCode = await cdpCommand(input.request);
       return;
   }
 }

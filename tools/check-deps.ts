@@ -205,7 +205,9 @@ export const CORE_EXPORTS = new Set([
 export const RUNTIME_DEPENDENCIES = {
   '@bake-native/bundler-vite': ['vite'],
   '@bake-native/core': [],
-  'bake-native': ['@bake-native/bundler-vite', '@bake-native/core', '@tsrx/oxc'],
+  '@bake-native/debugger-frontend': [],
+  '@bake-native/plugin-rozenite': [],
+  'bake-native': ['@bake-native/bundler-vite', '@bake-native/core', '@bake-native/debugger-frontend', '@tsrx/oxc'],
   'create-bake-app': [],
 };
 const RUNTIME_WHY = {
@@ -213,6 +215,8 @@ const RUNTIME_WHY = {
   '@bake-native/bundler-vite':
     'The CLI delegates web, native, worker, and dev server bundling to the @bake-native/bundler-vite adapter.',
   '@bake-native/core': 'The CLI reads core runtime files, contracts, and host helpers from @bake-native/core.',
+  '@bake-native/debugger-frontend':
+    'The CLI serves the zero-dependency Chromium DevTools frontend static assets from @bake-native/debugger-frontend over HTTP.',
   '@tsrx/oxc':
     'The compiler loads its platform binary (@tsrx/oxc-<platform>) at run time, which a bundle cannot ' +
     'carry: keep @tsrx/oxc a direct dependency.',

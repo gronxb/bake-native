@@ -8,7 +8,9 @@
 //     intercepted before user logs are printed so terminal output stays clean.
 import type { DevHost } from './dev-protocol.ts';
 import type { DevErrorPayload, DevSourceMapIndex } from './dev-symbolicate.ts';
-import type { CdpEvalReply, CdpNetworkEvent, CdpRemoteObject, DevToolsTargetAdapter } from './devtools/cdp-server.ts';
+import type { RawCpuRecording } from './devtools/cpu-profile.ts';
+import type { RawHeapGraph, RawHeapSample } from './devtools/heap-snapshot.ts';
+import type { CdpEvalReply, CdpRemoteObject, DevToolsTargetAdapter } from './devtools/cdp-server.ts';
 
 export const DEV_EVENT_PREFIX = '\u0001bake:dev ';
 
@@ -26,8 +28,14 @@ export type NativeDevBridgeEvent =
       requestId: string;
       url: string;
       method?: string;
+      requestHeaders?: Record<string, string>;
+      postData?: string;
       status?: number;
       statusText?: string;
+      responseHeaders?: Record<string, string>;
+      mimeType?: string;
+      encodedDataLength?: number;
+      responseBody?: string;
       durationMs?: number;
       errorText?: string;
       timestamp?: number;
@@ -38,7 +46,12 @@ export type NativeDevBridgeEvent =
       result?: CdpRemoteObject;
       exceptionDetails?: { text: string; name?: string; stack?: string };
     }
-  | { type: 'cdpPropsResult'; id: number; result: unknown[] };
+  | { type: 'cdpPropsResult'; id: number; result: unknown[] }
+  | { type: 'cdpHeapUsage'; id: number; usedSize: number; totalSize: number }
+  | { type: 'cdpGcDone'; id: number }
+  | { type: 'cdpHeapGraph'; id: number; graph: RawHeapGraph }
+  | { type: 'cdpHeapSample'; id: number; samples: RawHeapSample[] }
+  | { type: 'cdpCpuProfile'; id: number; recording: RawCpuRecording };
 
 /** Parse a `\u0001bake:dev <json>` control line emitted by `dev-overlay.js` / `dev-bridge.js`, or null for ordinary logs. */
 export function parseNativeDevEvent(line: string): NativeDevBridgeEvent | null {
@@ -101,6 +114,10 @@ export function createNativeCdpBridge(options: {
     { resolve: (reply: CdpEvalReply) => void; timer: ReturnType<typeof setTimeout> }
   >();
   const pendingProps = new Map<number, { resolve: (props: unknown[]) => void; timer: ReturnType<typeof setTimeout> }>();
+  const pendingRpc = new Map<
+    number,
+    { resolve: (value: any) => void; fallback: any; timer: ReturnType<typeof setTimeout> }
+  >();
 
   const evalSnippet = async (js: string): Promise<boolean> => {
     const host = getHost();
@@ -111,6 +128,27 @@ export function createNativeCdpBridge(options: {
     } catch {
       return false;
     }
+  };
+
+  const dispatchBridgeRpc = <T>(buildJs: (id: number) => string, fallback: T, timeoutMs = CDP_RPC_TIMEOUT_MS): Promise<T> => {
+    const host = getHost();
+    if (!host?.open) return Promise.resolve(fallback);
+    const id = nextReqId++;
+    return new Promise<T>((resolve) => {
+      const timer = setTimeout(() => {
+        pendingRpc.delete(id);
+        resolve(fallback);
+      }, timeoutMs);
+      pendingRpc.set(id, { resolve, fallback, timer });
+      void evalSnippet(buildJs(id)).then((ok) => {
+        if (!ok && pendingRpc.has(id)) {
+          const p = pendingRpc.get(id)!;
+          clearTimeout(p.timer);
+          pendingRpc.delete(id);
+          p.resolve(p.fallback);
+        }
+      });
+    });
   };
 
   const adapter: DevToolsTargetAdapter = {
@@ -195,10 +233,81 @@ export function createNativeCdpBridge(options: {
       const js = `if (globalThis.__bakeDevBridge) { globalThis.__bakeDevBridge.addBinding(${JSON.stringify(name)}); } globalThis.__bakeHmrLastLevel = 0;\n`;
       void evalSnippet(js);
     },
+    getHeapUsage() {
+      return dispatchBridgeRpc(
+        (id) => `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.getHeapUsage) { globalThis.__bakeDevBridge.getHeapUsage(${id}); } globalThis.__bakeHmrLastLevel = 0;\n`,
+        { usedSize: 0, totalSize: 0 },
+      );
+    },
+    collectGarbage() {
+      return dispatchBridgeRpc(
+        (id) => `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.collectGarbage) { globalThis.__bakeDevBridge.collectGarbage(${id}); } globalThis.__bakeHmrLastLevel = 0;\n`,
+        undefined,
+      );
+    },
+    takeHeapSnapshot() {
+      return dispatchBridgeRpc<RawHeapGraph>(
+        (id) => `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.takeHeapSnapshot) { globalThis.__bakeDevBridge.takeHeapSnapshot(${id}); } globalThis.__bakeHmrLastLevel = 0;\n`,
+        { nodes: [], edges: [] },
+        15000,
+      );
+    },
+    startHeapSampling() {
+      const js = `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.startHeapSampling) { globalThis.__bakeDevBridge.startHeapSampling(); } globalThis.__bakeHmrLastLevel = 0;\n`;
+      void evalSnippet(js);
+    },
+    stopHeapSampling() {
+      return dispatchBridgeRpc<RawHeapSample[]>(
+        (id) => `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.stopHeapSampling) { globalThis.__bakeDevBridge.stopHeapSampling(${id}); } globalThis.__bakeHmrLastLevel = 0;\n`,
+        [],
+        10000,
+      );
+    },
+    startProfiler(intervalUs = 16000) {
+      const js = `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.startProfiler) { globalThis.__bakeDevBridge.startProfiler(${Math.round(intervalUs)}); } globalThis.__bakeHmrLastLevel = 0;\n`;
+      void evalSnippet(js);
+    },
+    async stopProfiler() {
+      const nowUs = Math.round(performance.now() * 1000);
+      const recording = await dispatchBridgeRpc<RawCpuRecording>(
+        (id) => `if (globalThis.__bakeDevBridge && globalThis.__bakeDevBridge.stopProfiler) { globalThis.__bakeDevBridge.stopProfiler(${id}); } globalThis.__bakeHmrLastLevel = 0;\n`,
+        { startTimeUs: Math.max(0, nowUs - 1000), endTimeUs: nowUs, samples: [] },
+        10000,
+      );
+      if (!recording || !Array.isArray(recording.samples)) {
+        return { startTimeUs: Math.max(0, nowUs - 1000), endTimeUs: nowUs, samples: [] };
+      }
+      // Symbolicate bundled Hermes / app.js stack frames back to original app source files.
+      const symbolicatedSamples = recording.samples.map((sample) => ({
+        ...sample,
+        frames: (sample.frames ?? []).map((frame) => {
+          if (frame.url && typeof frame.lineNumber === 'number' && frame.lineNumber >= 0) {
+            const isBytecode = frame.url.endsWith('.hbc');
+            const resolved = sourceMapIndex.lookup(
+              frame.url,
+              frame.lineNumber + 1,
+              Math.max(1, (frame.columnNumber ?? 0) + 1),
+              isBytecode,
+            );
+            if (resolved) {
+              return {
+                functionName: frame.functionName,
+                scriptId: resolved.file,
+                url: `bakenative://app/${resolved.file}`,
+                lineNumber: Math.max(0, resolved.line - 1),
+                columnNumber: Math.max(0, resolved.column - 1),
+              };
+            }
+          }
+          return frame;
+        }),
+      }));
+      return { ...recording, samples: symbolicatedSamples };
+    },
     listScripts() {
       return sourceMapIndex.listAppSources().map((s) => ({
         scriptId: s.file,
-        url: s.file,
+        url: `bakenative://app/${s.file}`,
         absPath: s.abs,
       }));
     },
@@ -225,6 +334,51 @@ export function createNativeCdpBridge(options: {
           pendingProps.delete(event.id);
           clearTimeout(p.timer);
           p.resolve(event.result ?? []);
+        }
+        return true;
+      }
+      if (event.type === 'cdpHeapUsage') {
+        const p = pendingRpc.get(event.id);
+        if (p) {
+          pendingRpc.delete(event.id);
+          clearTimeout(p.timer);
+          p.resolve({ usedSize: event.usedSize, totalSize: event.totalSize });
+        }
+        return true;
+      }
+      if (event.type === 'cdpGcDone') {
+        const p = pendingRpc.get(event.id);
+        if (p) {
+          pendingRpc.delete(event.id);
+          clearTimeout(p.timer);
+          p.resolve(undefined);
+        }
+        return true;
+      }
+      if (event.type === 'cdpHeapGraph') {
+        const p = pendingRpc.get(event.id);
+        if (p) {
+          pendingRpc.delete(event.id);
+          clearTimeout(p.timer);
+          p.resolve(event.graph ?? { nodes: [], edges: [] });
+        }
+        return true;
+      }
+      if (event.type === 'cdpHeapSample') {
+        const p = pendingRpc.get(event.id);
+        if (p) {
+          pendingRpc.delete(event.id);
+          clearTimeout(p.timer);
+          p.resolve(event.samples ?? []);
+        }
+        return true;
+      }
+      if (event.type === 'cdpCpuProfile') {
+        const p = pendingRpc.get(event.id);
+        if (p) {
+          pendingRpc.delete(event.id);
+          clearTimeout(p.timer);
+          p.resolve(event.recording);
         }
         return true;
       }
@@ -255,6 +409,11 @@ export function createNativeCdpBridge(options: {
         p.resolve([]);
       }
       pendingProps.clear();
+      for (const p of pendingRpc.values()) {
+        clearTimeout(p.timer);
+        p.resolve(p.fallback);
+      }
+      pendingRpc.clear();
     },
   };
 }

@@ -1,17 +1,38 @@
-// Chrome DevTools Protocol (CDP) + Rozenite HTTP/WebSocket server for `bake dev`.
+// Chrome DevTools Protocol (CDP) HTTP/WebSocket server for `bake dev`.
 //
 // Exposes:
 //   - GET  /json, /json/list      Standard Chrome DevTools target descriptors
 //   - GET  /json/version          Protocol version metadata
-//   - GET  /rozenite/*            Rozenite plugin host & DevTools shell (official middleware or built-in)
+//   - GET  /devtools/*            Zero-dependency Chromium DevTools frontend (@bake-native/debugger-frontend)
 //   - POST /__bake/reload         Triggers a full reload across active targets
-//   - WS   /inspector/debug       CDP JSON-RPC 2.0 session (Runtime, Debugger, Network, Log, Rozenite bindings)
+//   - WS   /inspector/debug/<id>  CDP JSON-RPC 2.0 session (Runtime, Debugger, Network, Log, Profiler, HeapProfiler)
+//   - BakePlugin.configureDevTools() extensions (vendor-neutral middleware, embedder scripts, dev preambles)
+import {
+  buildDevToolsHttpUrl,
+  createDebuggerFrontendHandler,
+  ensureFrontendDir,
+  resolveFrontendDir,
+} from '@bake-native/debugger-frontend';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { COMPAT } from '../compat.js';
+import { COMPAT } from '../compat.ts';
+import type { BakeTarget } from '../config.ts';
 import type { DevErrorPayload } from '../dev-symbolicate.ts';
-import { createRozeniteHost, type RozeniteHost, type RozeniteOptions } from './rozenite.ts';
+import {
+  type BakePlugin,
+  type BakePluginLogger,
+  createDevToolsPluginRegistry,
+  resolvePlugins,
+} from '../plugin.ts';
+import { buildCpuProfile, type RawCpuRecording } from './cpu-profile.ts';
+import { removeDevToolsDiscovery, writeDevToolsDiscovery } from './discovery.ts';
+import {
+  buildSamplingHeapProfile,
+  buildV8HeapSnapshot,
+  type RawHeapGraph,
+  type RawHeapSample,
+} from './heap-snapshot.ts';
 import { acceptWebSocketUpgrade, isAllowedDevToolsOrigin, type WsConnection } from './ws-server.ts';
 
 export interface CdpRemoteObject {
@@ -39,8 +60,14 @@ export interface CdpNetworkEvent {
   requestId: string;
   url: string;
   method?: string;
+  requestHeaders?: Record<string, string>;
+  postData?: string;
   status?: number;
   statusText?: string;
+  responseHeaders?: Record<string, string>;
+  mimeType?: string;
+  encodedDataLength?: number;
+  responseBody?: string;
   durationMs?: number;
   errorText?: string;
   timestamp?: number;
@@ -76,6 +103,20 @@ export interface DevToolsTargetAdapter {
   addBinding?(name: string): void;
   /** Enumerate app source files for Debugger.scriptParsed / getScriptSource. */
   listScripts?(): DevToolsScriptInfo[];
+  /** Query live JS heap usage (Runtime.getHeapUsage). */
+  getHeapUsage?(): Promise<{ usedSize: number; totalSize: number }>;
+  /** Trigger garbage collection (HeapProfiler.collectGarbage). */
+  collectGarbage?(): Promise<void>;
+  /** Capture a live object graph for V8 .heapsnapshot generation (HeapProfiler.takeHeapSnapshot). */
+  takeHeapSnapshot?(): Promise<RawHeapGraph>;
+  /** Start allocation sampling (HeapProfiler.startSampling). */
+  startHeapSampling?(): void;
+  /** Stop allocation sampling and return constructor allocation samples. */
+  stopHeapSampling?(): Promise<RawHeapSample[]>;
+  /** Start CPU profiling (Profiler.start). */
+  startProfiler?(intervalUs?: number): void;
+  /** Stop CPU profiling and return raw timestamped samples (Profiler.stop). */
+  stopProfiler?(): Promise<RawCpuRecording>;
 }
 
 interface ClientSession {
@@ -85,6 +126,10 @@ interface ClientSession {
   debuggerEnabled: boolean;
   networkEnabled: boolean;
   logEnabled: boolean;
+  profilerEnabled: boolean;
+  heapProfilerEnabled: boolean;
+  samplingIntervalUs: number;
+  profilerFallbackStartUs: number;
   announcedScripts: Set<string>;
 }
 
@@ -92,7 +137,11 @@ export interface DevToolsServerOptions {
   projectRoot: string;
   port?: number;
   portExplicit?: boolean;
-  rozenite?: RozeniteOptions;
+  targets?: readonly BakeTarget[];
+  /** Optional `BakePlugin` instances from `bake.config.ts` (`plugins: [...]`). */
+  plugins?: readonly BakePlugin[];
+  /** Override the Chromium DevTools frontend static asset directory (tests / custom builds). */
+  debuggerFrontendDir?: string | null;
   onReloadRequest?: () => void | Promise<void>;
 }
 
@@ -100,14 +149,23 @@ export interface DevToolsServer {
   readonly port: number;
   readonly host: string;
   readonly baseUrl: string;
-  readonly rozeniteUrl: string;
-  readonly rozenite: RozeniteHost;
-  /** Build the Chrome `devtools://` URL for `targetId` (or the first registered target). */
+  readonly pluginNames: readonly string[];
+  /** Whether the local HTTP Chromium DevTools frontend assets are currently ready to serve. */
+  hasFrontend(): boolean;
+  /** Ensure Chromium DevTools frontend assets exist locally (hydrating on demand if needed). */
+  ensureFrontend(): Promise<string | null>;
+  /** Build the HTTP Chrome DevTools URL (or `devtools://` fallback) for `targetId`. */
   devtoolsFrontendUrl(targetId?: string): string;
-  /** Build the Rozenite UI URL for `targetId` (or the first registered target). */
-  rozeniteAppUrl(targetId?: string): string;
+  /** Build the raw Chrome `devtools://` protocol URL for `targetId`. */
+  chromeDevtoolsProtocolUrl(targetId?: string): string;
   /** Build the CDP WebSocket URL for `targetId`. */
   wsDebuggerUrl(targetId?: string): string;
+  /** Combined dev-only native runtime preamble contributed by active `BakePlugin`s. */
+  nativeDevPreamble(): string;
+  /** Combined dev-only web runtime preamble contributed by active `BakePlugin`s. */
+  webDevPreamble(): string;
+  /** Dev-only module ID patterns contributed by active `BakePlugin`s. */
+  devOnlyModulePatterns(): readonly RegExp[];
   registerTarget(adapter: DevToolsTargetAdapter): void;
   unregisterTarget(targetId: string): void;
   listTargetDescriptors(): CdpTargetDescriptor[];
@@ -118,7 +176,9 @@ export interface DevToolsServer {
   emitBindingCalled(targetId: string, name: string, payload: string): void;
   emitNetworkEvent(targetId: string, event: CdpNetworkEvent): void;
   emitLogEntry(targetId: string, level: 'verbose' | 'info' | 'warning' | 'error', text: string): void;
-  notifyScriptsUpdated(targetId: string): void;
+  notifyScriptsUpdated(targetId: string, force?: boolean): void;
+  /** Emit executionContextCleared + executionContextCreated when a target reloads its JS VM. */
+  notifyTargetReloaded(targetId: string): void;
   close(): Promise<void>;
 }
 
@@ -131,45 +191,115 @@ export interface CdpTargetDescriptor {
   webSocketDebuggerUrl: string;
   devtoolsFrontendUrl: string;
   devtoolsFrontendUrlCompat: string;
-  rozeniteUrl: string;
   metadata: {
     platform: string;
     runtime: string;
-    rozenitePlugins: string[];
+    plugins: string[];
   };
 }
 
 const DEFAULT_DEVTOOLS_PORT = 8097;
 const MAX_BUFFERED_EVENTS = 50;
+const MAX_BUFFERED_NETWORK_EVENTS = 200;
+const MAX_STORED_BODIES_PER_TARGET = 100;
+const SNAPSHOT_CHUNK_SIZE = 65536;
+
+/** Reject DNS-rebinding Host headers; only loopback hosts are allowed to access the DevTools server. */
+export function isAllowedLoopbackHost(hostHeader: string | undefined): boolean {
+  if (!hostHeader) return true;
+  const trimmed = hostHeader.trim().toLowerCase();
+  if (/^(?:127\.0\.0\.1|localhost)(?::\d{1,5})?$/.test(trimmed)) return true;
+  if (/^\[::1\](?::\d{1,5})?$/.test(trimmed)) return true;
+  return false;
+}
 
 export async function createDevToolsServer(options: DevToolsServerOptions): Promise<DevToolsServer> {
-  const rozenite = await createRozeniteHost(options.projectRoot, options.rozenite);
-  const targets = new Map<string, DevToolsTargetAdapter>();
-  const clients = new Set<ClientSession>();
-  const bufferedEvents = new Map<string, string[]>();
-  let nextExceptionId = 1;
-  let lastError: DevErrorPayload | null = null;
-
   const host = '127.0.0.1';
   let port = options.port ?? DEFAULT_DEVTOOLS_PORT;
 
+  const activePlugins = resolvePlugins(options.plugins, {
+    command: 'dev',
+    targets: options.targets ?? [],
+  });
+  const pluginRegistry = createDevToolsPluginRegistry({
+    getBaseUrl: () => `http://${host}:${port}`,
+    mountPath: '/devtools',
+  });
+  const activePluginNames: string[] = [];
+  const defaultLogger: BakePluginLogger = {
+    debug: () => {},
+    info: (msg) => console.log(msg),
+    warn: (msg) => console.warn(msg),
+    error: (msg) => console.error(msg),
+  };
+
+  let frontendDir: string | null =
+    options.debuggerFrontendDir !== undefined ? options.debuggerFrontendDir : resolveFrontendDir();
+  const handleDebuggerFrontend = createDebuggerFrontendHandler({
+    mountPath: '/devtools',
+    defaultEntrypoint: 'js_app.html',
+    getFrontendDir: () => frontendDir,
+    embedderScript: () => pluginRegistry.renderEmbedderScript(),
+  });
+  const targets = new Map<string, DevToolsTargetAdapter>();
+  const clients = new Set<ClientSession>();
+  const bufferedEvents = new Map<string, string[]>();
+  const bufferedNetworkEvents = new Map<string, string[]>();
+  const responseBodiesByTarget = new Map<
+    string,
+    { map: Map<string, { body: string; base64Encoded: boolean }>; order: string[] }
+  >();
+  const breakpoints = new Map<string, { url?: string; lineNumber: number; columnNumber: number }>();
+  let nextBreakpointId = 1;
+  let nextExceptionId = 1;
+  let lastError: DevErrorPayload | null = null;
+  let nextExecutionContextId = 1;
+  const executionContextByTarget = new Map<string, number>();
+  const getExecutionContextId = (targetId: string) => {
+    let ctxId = executionContextByTarget.get(targetId);
+    if (ctxId === undefined) {
+      ctxId = nextExecutionContextId++;
+      executionContextByTarget.set(targetId, ctxId);
+    }
+    return ctxId;
+  };
+
   const firstTargetId = () => targets.keys().next().value ?? 'default';
 
-  const wsPathFor = (targetId: string) => `/inspector/debug?target=${encodeURIComponent(targetId)}`;
+  const wsPathFor = (targetId: string) => `/inspector/debug/${encodeURIComponent(targetId)}`;
 
   const wsDebuggerUrl = (targetId?: string) => {
     const id = targetId ?? firstTargetId();
     return `ws://${host}:${port}${wsPathFor(id)}`;
   };
 
-  const devtoolsFrontendUrl = (targetId?: string) => {
+  const chromeDevtoolsProtocolUrl = (targetId?: string) => {
     const id = targetId ?? firstTargetId();
     return `devtools://devtools/bundled/inspector.html?experiments=true&v8only=true&ws=${host}:${port}${wsPathFor(id)}`;
   };
 
-  const rozeniteAppUrl = (targetId?: string) => {
+  const devtoolsFrontendUrl = (targetId?: string) => {
     const id = targetId ?? firstTargetId();
-    return `http://${host}:${port}/rozenite/app?ws=${encodeURIComponent(wsDebuggerUrl(id))}&appId=${encodeURIComponent(id)}`;
+    if (frontendDir) {
+      return buildDevToolsHttpUrl({
+        baseUrl: `http://${host}:${port}`,
+        wsUrl: wsDebuggerUrl(id),
+        entrypoint: 'js_app.html',
+        mountPath: '/devtools',
+      });
+    }
+    return chromeDevtoolsProtocolUrl(id);
+  };
+
+  const ensureFrontend = async (): Promise<string | null> => {
+    if (frontendDir) return frontendDir;
+    if (options.debuggerFrontendDir === null) return null;
+    try {
+      frontendDir = await ensureFrontendDir();
+    } catch {
+      frontendDir = null;
+    }
+    return frontendDir;
   };
 
   const listTargetDescriptors = (): CdpTargetDescriptor[] => {
@@ -177,6 +307,7 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
     for (const target of targets.values()) {
       const wsUrl = wsDebuggerUrl(target.id);
       const frontendUrl = devtoolsFrontendUrl(target.id);
+      const protocolUrl = chromeDevtoolsProtocolUrl(target.id);
       out.push({
         id: target.id,
         title: target.title,
@@ -185,12 +316,11 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         url: `bakenative://${target.platform}/${target.id}`,
         webSocketDebuggerUrl: wsUrl,
         devtoolsFrontendUrl: frontendUrl,
-        devtoolsFrontendUrlCompat: frontendUrl,
-        rozeniteUrl: rozeniteAppUrl(target.id),
+        devtoolsFrontendUrlCompat: protocolUrl,
         metadata: {
           platform: target.platform,
           runtime: target.platform === 'web' ? 'browser' : 'hermes',
-          rozenitePlugins: rozenite.plugins.map((p) => p.name),
+          plugins: [...activePluginNames],
         },
       });
     }
@@ -208,14 +338,19 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
     method: string,
     params: Record<string, unknown>,
     predicate: (client: ClientSession) => boolean,
-    buffer = true,
+    buffer: boolean | 'network' = true,
   ) => {
     const frame = JSON.stringify({ method, params });
-    if (buffer) {
+    if (buffer === true) {
       const list = bufferedEvents.get(targetId) ?? [];
       list.push(frame);
       if (list.length > MAX_BUFFERED_EVENTS) list.shift();
       bufferedEvents.set(targetId, list);
+    } else if (buffer === 'network') {
+      const list = bufferedNetworkEvents.get(targetId) ?? [];
+      list.push(frame);
+      if (list.length > MAX_BUFFERED_NETWORK_EVENTS) list.shift();
+      bufferedNetworkEvents.set(targetId, list);
     }
     for (const c of clients) {
       if (c.targetId === targetId && c.ws.open && predicate(c)) {
@@ -224,9 +359,27 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
     }
   };
 
-  const announceScripts = (client: ClientSession) => {
+  const storeResponseBody = (targetId: string, requestId: string, body: string, base64Encoded = false) => {
+    let bucket = responseBodiesByTarget.get(targetId);
+    if (!bucket) {
+      bucket = { map: new Map(), order: [] };
+      responseBodiesByTarget.set(targetId, bucket);
+    }
+    if (!bucket.map.has(requestId)) {
+      bucket.order.push(requestId);
+    }
+    bucket.map.set(requestId, { body, base64Encoded });
+    while (bucket.order.length > MAX_STORED_BODIES_PER_TARGET) {
+      const oldest = bucket.order.shift();
+      if (oldest) bucket.map.delete(oldest);
+    }
+  };
+
+  const announceScripts = (client: ClientSession, force = false) => {
     const target = targets.get(client.targetId);
     if (!target?.listScripts) return;
+    if (force) client.announcedScripts.clear();
+    const ctxId = getExecutionContextId(client.targetId);
     for (const s of target.listScripts()) {
       if (client.announcedScripts.has(s.scriptId)) continue;
       client.announcedScripts.add(s.scriptId);
@@ -237,8 +390,8 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         startColumn: 0,
         endLine: 10000,
         endColumn: 0,
-        executionContextId: 1,
-        hash: s.scriptId,
+        executionContextId: ctxId,
+        hash: `${s.scriptId}:${Date.now()}`,
       });
     }
   };
@@ -265,12 +418,13 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       case 'Runtime.enable': {
         client.runtimeEnabled = true;
         reply({});
+        const ctxId = getExecutionContextId(client.targetId);
         sendEvent(client, 'Runtime.executionContextCreated', {
           context: {
-            id: 1,
+            id: ctxId,
             origin: `bakenative://${target?.platform ?? 'app'}`,
             name: target?.title ?? client.targetId,
-            uniqueId: `bake-ctx-${client.targetId}`,
+            uniqueId: `bake-ctx-${client.targetId}-${ctxId}`,
             auxData: { isDefault: true, type: 'default' },
           },
         });
@@ -378,6 +532,24 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         if (typeof params.objectId === 'string') target?.releaseObject?.(params.objectId);
         reply({});
         return;
+      case 'Runtime.compileScript':
+        reply({});
+        return;
+      case 'Runtime.globalLexicalScopeNames':
+        reply({ names: [] });
+        return;
+      case 'Runtime.getHeapUsage': {
+        if (target?.getHeapUsage) {
+          try {
+            const usage = await target.getHeapUsage();
+            reply({ usedSize: usage.usedSize, totalSize: usage.totalSize });
+            return;
+          } catch {}
+        }
+        const mem = process.memoryUsage();
+        reply({ usedSize: mem.heapUsed, totalSize: mem.heapTotal });
+        return;
+      }
       case 'Debugger.enable': {
         client.debuggerEnabled = true;
         reply({ debuggerId: `bake-dbg-${client.targetId}` });
@@ -404,10 +576,40 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         reply({ scriptSource });
         return;
       }
+      case 'Debugger.getPossibleBreakpoints': {
+        const scriptId = String(params.start?.scriptId ?? '');
+        const startLine = Number(params.start?.lineNumber ?? 0);
+        const endLine = Number(params.end?.lineNumber ?? startLine + 1);
+        const locations = [];
+        for (let line = startLine; line <= Math.min(endLine, startLine + 200); line++) {
+          locations.push({ scriptId, lineNumber: line, columnNumber: 0 });
+        }
+        reply({ locations });
+        return;
+      }
+      case 'Debugger.setBreakpointByUrl': {
+        const bpId = `bake-bp-${nextBreakpointId++}`;
+        const lineNumber = Number(params.lineNumber ?? 0);
+        const columnNumber = Number(params.columnNumber ?? 0);
+        const url = typeof params.url === 'string' ? params.url : undefined;
+        breakpoints.set(bpId, { url, lineNumber, columnNumber });
+        const matched = url ? target?.listScripts?.().find((s) => s.url === url) : undefined;
+        reply({
+          breakpointId: bpId,
+          locations: matched ? [{ scriptId: matched.scriptId, lineNumber, columnNumber }] : [],
+        });
+        return;
+      }
+      case 'Debugger.removeBreakpoint': {
+        if (typeof params.breakpointId === 'string') breakpoints.delete(params.breakpointId);
+        reply({});
+        return;
+      }
       case 'Debugger.setAsyncCallStackDepth':
       case 'Debugger.setPauseOnExceptions':
       case 'Debugger.setBlackboxPatterns':
       case 'Debugger.setSkipAllPauses':
+      case 'Debugger.setBreakpointsActive':
         reply({});
         return;
       case 'Log.enable':
@@ -422,20 +624,164 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       case 'Network.enable':
         client.networkEnabled = true;
         reply({});
+        for (const cached of bufferedNetworkEvents.get(client.targetId) ?? []) {
+          if (client.ws.open) client.ws.sendText(cached);
+        }
         return;
       case 'Network.disable':
         client.networkEnabled = false;
         reply({});
         return;
-      case 'Page.enable':
-      case 'Page.getResourceTree':
+      case 'Network.getResponseBody': {
+        const requestId = String(params.requestId ?? '');
+        const stored = responseBodiesByTarget.get(client.targetId)?.map.get(requestId);
+        if (!stored) {
+          replyError(-32000, `No resource body stored for request ${requestId}`);
+          return;
+        }
+        reply({ body: stored.body, base64Encoded: stored.base64Encoded });
+        return;
+      }
       case 'Profiler.enable':
+        client.profilerEnabled = true;
+        reply({});
+        return;
+      case 'Profiler.disable':
+        client.profilerEnabled = false;
+        reply({});
+        return;
+      case 'Profiler.setSamplingInterval':
+        if (typeof params.interval === 'number' && params.interval > 0) {
+          client.samplingIntervalUs = params.interval;
+        }
+        reply({});
+        return;
+      case 'Profiler.start':
+        client.profilerFallbackStartUs = Math.round(performance.now() * 1000);
+        target?.startProfiler?.(client.samplingIntervalUs);
+        reply({});
+        return;
+      case 'Profiler.stop': {
+        const nowUs = Math.round(performance.now() * 1000);
+        let recording: RawCpuRecording = {
+          startTimeUs: client.profilerFallbackStartUs || Math.max(0, nowUs - 1000),
+          endTimeUs: nowUs,
+          samples: [],
+        };
+        if (target?.stopProfiler) {
+          try {
+            const live = await target.stopProfiler();
+            if (live && typeof live === 'object') recording = live;
+          } catch {}
+        }
+        reply({ profile: buildCpuProfile(recording) });
+        return;
+      }
       case 'HeapProfiler.enable':
+        client.heapProfilerEnabled = true;
+        reply({});
+        return;
+      case 'HeapProfiler.disable':
+        client.heapProfilerEnabled = false;
+        reply({});
+        return;
+      case 'HeapProfiler.collectGarbage':
+        if (target?.collectGarbage) {
+          try {
+            await target.collectGarbage();
+          } catch {}
+        }
+        reply({});
+        return;
+      case 'HeapProfiler.takeHeapSnapshot': {
+        let graph: RawHeapGraph = {
+          nodes: [
+            { id: 1, type: 'object', name: 'globalThis', selfSize: 256 },
+            { id: 2, type: 'native', name: target?.title ?? 'BakeNative Runtime', selfSize: 4096 },
+          ],
+          edges: [{ from: 1, to: 2, type: 'property', nameOrIndex: 'runtime' }],
+        };
+        if (target?.takeHeapSnapshot) {
+          try {
+            const live = await target.takeHeapSnapshot();
+            if (live && Array.isArray(live.nodes) && live.nodes.length > 0) {
+              graph = live;
+            }
+          } catch {}
+        }
+        const json = buildV8HeapSnapshot(graph);
+        const total = json.length;
+        // V8/Chromium DevTools initializes HeapSnapshotLoader only when `finished: true` arrives,
+        // BEFORE streaming `addHeapSnapshotChunk` frames.
+        if (params.reportProgress) {
+          sendEvent(client, 'HeapProfiler.reportHeapSnapshotProgress', {
+            done: total,
+            total,
+            finished: true,
+          });
+        }
+        for (let offset = 0; offset < total; offset += SNAPSHOT_CHUNK_SIZE) {
+          const chunk = json.slice(offset, offset + SNAPSHOT_CHUNK_SIZE);
+          sendEvent(client, 'HeapProfiler.addHeapSnapshotChunk', { chunk });
+        }
+        reply({});
+        return;
+      }
+      case 'HeapProfiler.startSampling':
+        target?.startHeapSampling?.();
+        reply({});
+        return;
+      case 'HeapProfiler.stopSampling': {
+        let samples: RawHeapSample[] = [];
+        if (target?.stopHeapSampling) {
+          try {
+            const live = await target.stopHeapSampling();
+            if (Array.isArray(live)) samples = live;
+          } catch {}
+        }
+        reply({ profile: buildSamplingHeapProfile(samples) });
+        return;
+      }
+      case 'Page.enable':
       case 'Target.setAutoAttach':
       case 'DOM.enable':
       case 'CSS.enable':
-        reply(method === 'Page.getResourceTree' ? { frameTree: { frame: { id: 'bake-root', url: `bakenative://${target?.platform ?? 'app'}` }, resources: [] } } : {});
+        reply({});
         return;
+      case 'Page.getResourceTree':
+      case 'Page.getFrameTree': {
+        const frameUrl = `bakenative://${target?.platform ?? 'app'}/${client.targetId}`;
+        reply({
+          frameTree: {
+            frame: {
+              id: 'bake-root',
+              loaderId: 'bake-loader-1',
+              url: frameUrl,
+              domainAndRegistry: 'bakenative',
+              securityOrigin: `bakenative://${target?.platform ?? 'app'}`,
+              mimeType: 'text/html',
+            },
+            resources: [],
+          },
+        });
+        return;
+      }
+      case 'Page.getNavigationHistory': {
+        const frameUrl = `bakenative://${target?.platform ?? 'app'}/${client.targetId}`;
+        reply({
+          currentIndex: 0,
+          entries: [
+            {
+              id: 1,
+              url: frameUrl,
+              userTypedURL: frameUrl,
+              title: target?.title ?? client.targetId,
+              transitionType: 'typed',
+            },
+          ],
+        });
+        return;
+      }
       default:
         // Return an empty result for harmless DevTools capability probes so Chrome DevTools
         // connects cleanly without spamming unsupported-method alerts.
@@ -444,7 +790,19 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
   };
 
   const handleHttp = (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    if (!isAllowedLoopbackHost(req.headers.host)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Forbidden');
+      return;
+    }
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    } catch {
+      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Bad Request');
+      return;
+    }
     const pathname = url.pathname;
 
     if (pathname === '/json' || pathname === '/json/list') {
@@ -505,12 +863,16 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
     }
 
     if (pathname === '/' || pathname === '/index.html') {
-      res.writeHead(302, { Location: `/rozenite/app${url.search}` });
+      res.writeHead(302, { Location: `/devtools/js_app.html${url.search}` });
       res.end();
       return;
     }
 
-    if (rozenite.handleRequest(req, res, pathname)) {
+    if (handleDebuggerFrontend(req, res, pathname, url.search)) {
+      return;
+    }
+
+    if (pluginRegistry.handleRequest(req, res, pathname, url.search)) {
       return;
     }
 
@@ -521,10 +883,28 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
   const server: Server = createServer(handleHttp);
 
   server.on('upgrade', (req, socket, head) => {
-    const url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    if (!isAllowedLoopbackHost(req.headers.host)) {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', `http://${host}:${port}`);
+    } catch {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const pathname = url.pathname;
     let targetId: string | null = null;
-    if (pathname === '/inspector/debug' || pathname === '/inspector/device') {
+    if (pathname.startsWith('/inspector/debug/') && pathname.length > '/inspector/debug/'.length) {
+      try {
+        targetId = decodeURIComponent(pathname.slice('/inspector/debug/'.length));
+      } catch {
+        targetId = pathname.slice('/inspector/debug/'.length);
+      }
+    } else if (pathname === '/inspector/debug' || pathname === '/inspector/device') {
       targetId = url.searchParams.get('target') ?? firstTargetId();
     } else if (pathname.length > 1 && targets.has(pathname.slice(1))) {
       targetId = pathname.slice(1);
@@ -544,11 +924,15 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       debuggerEnabled: false,
       networkEnabled: false,
       logEnabled: false,
+      profilerEnabled: false,
+      heapProfilerEnabled: false,
+      samplingIntervalUs: 16000,
+      profilerFallbackStartUs: 0,
       announcedScripts: new Set(),
     };
     clients.add(session);
     ws.onMessage((text) => {
-      void handleCdpRequest(session, text);
+      void handleCdpRequest(session, text).catch(() => {});
     });
     ws.onClose(() => {
       clients.delete(session);
@@ -565,21 +949,50 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
     server.listen(port, host, () => done((server.address() as AddressInfo).port));
   });
 
+  writeDevToolsDiscovery({
+    pid: process.pid,
+    host,
+    port,
+    baseUrl: `http://${host}:${port}`,
+    root: options.projectRoot,
+    startedAt: Date.now(),
+  });
+
+  // Run BakePlugin.configureDevTools() after the port is bound so `api.baseUrl` is final.
+  for (const plugin of activePlugins) {
+    if (!plugin.configureDevTools) continue;
+    await plugin.configureDevTools(pluginRegistry.api, {
+      root: options.projectRoot,
+      command: 'dev',
+      targets: options.targets ?? [],
+      runtimeVersion: COMPAT.runtime.version,
+      logger: defaultLogger,
+    });
+    activePluginNames.push(plugin.name);
+  }
+
   return {
     port,
     host,
     baseUrl: `http://${host}:${port}`,
-    rozeniteUrl: `http://${host}:${port}/rozenite/app`,
-    rozenite,
+    pluginNames: activePluginNames,
+    hasFrontend: () => frontendDir !== null,
+    ensureFrontend,
     devtoolsFrontendUrl,
-    rozeniteAppUrl,
+    chromeDevtoolsProtocolUrl,
     wsDebuggerUrl,
+    nativeDevPreamble: () => pluginRegistry.renderNativeDevPreamble(),
+    webDevPreamble: () => pluginRegistry.renderWebDevPreamble(),
+    devOnlyModulePatterns: () => pluginRegistry.devOnlyModulePatterns(),
     registerTarget(adapter) {
       targets.set(adapter.id, adapter);
     },
     unregisterTarget(targetId) {
       targets.delete(targetId);
       bufferedEvents.delete(targetId);
+      bufferedNetworkEvents.delete(targetId);
+      responseBodiesByTarget.delete(targetId);
+      executionContextByTarget.delete(targetId);
     },
     listTargetDescriptors,
     emitConsole(targetId, level, args, timestamp = Date.now()) {
@@ -590,7 +1003,7 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         {
           type: cdpType,
           args,
-          executionContextId: 1,
+          executionContextId: getExecutionContextId(targetId),
           timestamp,
         },
         (c) => c.runtimeEnabled,
@@ -601,7 +1014,7 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       const callFrames = payload.frames.map((f) => ({
         functionName: f.functionName === '<anonymous>' ? '' : f.functionName,
         scriptId: f.file,
-        url: f.file,
+        url: f.file.includes('://') ? f.file : `bakenative://app/${f.file}`,
         lineNumber: Math.max(0, f.line - 1),
         columnNumber: Math.max(0, f.column - 1),
       }));
@@ -644,7 +1057,8 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       );
     },
     emitNetworkEvent(targetId, event) {
-      const ts = (event.timestamp ?? Date.now()) / 1000;
+      const wallTime = (event.timestamp ?? Date.now()) / 1000;
+      const monoTs = performance.now() / 1000;
       if (event.phase === 'request') {
         recordAndBroadcast(
           targetId,
@@ -656,42 +1070,62 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
             request: {
               url: event.url,
               method: event.method ?? 'GET',
-              headers: {},
+              headers: event.requestHeaders ?? {},
+              ...(event.postData !== undefined ? { postData: event.postData, hasPostData: true } : {}),
             },
-            timestamp: ts,
-            wallTime: ts,
+            timestamp: monoTs,
+            wallTime,
             initiator: { type: 'script' },
             type: 'Fetch',
           },
           (c) => c.networkEnabled,
-          false,
+          'network',
         );
       } else if (event.phase === 'response') {
+        const bodyLen = event.encodedDataLength ?? (event.responseBody ? Buffer.byteLength(event.responseBody, 'utf8') : 0);
+        if (event.responseBody !== undefined) {
+          storeResponseBody(targetId, event.requestId, event.responseBody, false);
+        }
         recordAndBroadcast(
           targetId,
           'Network.responseReceived',
           {
             requestId: event.requestId,
             loaderId: targetId,
-            timestamp: ts,
+            timestamp: monoTs,
             type: 'Fetch',
             response: {
               url: event.url,
               status: event.status ?? 200,
               statusText: event.statusText ?? 'OK',
-              headers: {},
-              mimeType: 'application/json',
+              headers: event.responseHeaders ?? {},
+              mimeType: event.mimeType ?? 'application/json',
+              encodedDataLength: bodyLen,
             },
           },
           (c) => c.networkEnabled,
-          false,
+          'network',
         );
+        if (bodyLen > 0) {
+          recordAndBroadcast(
+            targetId,
+            'Network.dataReceived',
+            {
+              requestId: event.requestId,
+              timestamp: monoTs,
+              dataLength: bodyLen,
+              encodedDataLength: bodyLen,
+            },
+            (c) => c.networkEnabled,
+            'network',
+          );
+        }
         recordAndBroadcast(
           targetId,
           'Network.loadingFinished',
-          { requestId: event.requestId, timestamp: ts, encodedDataLength: 0 },
+          { requestId: event.requestId, timestamp: monoTs, encodedDataLength: bodyLen },
           (c) => c.networkEnabled,
-          false,
+          'network',
         );
       } else {
         recordAndBroadcast(
@@ -699,12 +1133,12 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
           'Network.loadingFailed',
           {
             requestId: event.requestId,
-            timestamp: ts,
+            timestamp: monoTs,
             type: 'Fetch',
             errorText: event.errorText ?? 'Network request failed',
           },
           (c) => c.networkEnabled,
-          false,
+          'network',
         );
       }
     },
@@ -724,19 +1158,43 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         false,
       );
     },
-    notifyScriptsUpdated(targetId) {
+    notifyScriptsUpdated(targetId, force = false) {
       for (const c of clients) {
         if (c.targetId === targetId && c.debuggerEnabled) {
-          announceScripts(c);
+          announceScripts(c, force);
+        }
+      }
+    },
+    notifyTargetReloaded(targetId) {
+      const target = targets.get(targetId);
+      const nextCtxId = nextExecutionContextId++;
+      executionContextByTarget.set(targetId, nextCtxId);
+      for (const c of clients) {
+        if (c.targetId !== targetId || !c.ws.open) continue;
+        if (c.runtimeEnabled) {
+          sendEvent(c, 'Runtime.executionContextsCleared', {});
+          sendEvent(c, 'Runtime.executionContextCreated', {
+            context: {
+              id: nextCtxId,
+              origin: `bakenative://${target?.platform ?? 'app'}`,
+              name: target?.title ?? targetId,
+              uniqueId: `bake-ctx-${targetId}-${nextCtxId}`,
+              auxData: { isDefault: true, type: 'default' },
+            },
+          });
+        }
+        if (c.debuggerEnabled) {
+          announceScripts(c, true);
         }
       }
     },
     async close() {
+      removeDevToolsDiscovery(options.projectRoot, process.pid, port);
       for (const c of [...clients]) {
         c.ws.close(1001, 'Dev server shutting down');
       }
       clients.clear();
-      await rozenite.dispose();
+      await pluginRegistry.dispose();
       server.closeAllConnections?.();
       await new Promise<void>((done) => server.close(() => done()));
     },

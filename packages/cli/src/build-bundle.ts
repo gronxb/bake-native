@@ -33,6 +33,7 @@ import {
   type CompiledWorkerChunk,
 } from './native-workers.ts';
 import { failClosed, throwErrors, type BuildFinding, sourcePosition, realpathOr } from './build-checks.ts';
+import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
   builtInViews,
@@ -278,6 +279,7 @@ export async function bundleNative(
                 : []),
               ...(!isHmr ? [lazyRouteScreensPlugin(parseAst)] : []),
               ...(hostCalls ? [hostCalls()] : []),
+              ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
             ],
             define: nativeDefines(target, opts, caps, direct, isHmr),
           }),

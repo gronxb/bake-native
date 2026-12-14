@@ -1,0 +1,35 @@
+{
+  "name": "@bake-native/debugger-frontend",
+  "version": "0.1.0",
+  "description": "Zero-dependency Chromium DevTools frontend static bundle and HTTP handler for BakeNative",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "!src/**/*.test.*",
+    "dist",
+    "CHROMIUM_DEVTOOLS_LICENSE.txt",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gronxb/bake-native.git",
+    "directory": "packages/debugger-frontend"
+  }
+}

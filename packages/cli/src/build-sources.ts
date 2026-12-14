@@ -53,7 +53,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const bundle = await bundleNative(opts, gen, target, tools, styles.plugins, fonts);
   const { outputs, errors, jsx, viewList, swiftImports } = bundle;
   const chunks = outputs.filter((o: any) => o.type === 'chunk');
-  const dev = opts.hmr ? devModules(chunks, opts.root) : null;
+  const dev = opts.hmr ? devModules(chunks, opts.root, { devPreamble: opts.devPreamble }) : null;
   const resumable = !dev && Boolean(opts.resumable) && Boolean(opts.bake && !bakeExcluded(opts));
   const resumableWake: ResumableWake = opts.resumableWake ?? 'frame';
   const split = dev ? null : splitNativeChunks(chunks, { resumable, wake: resumableWake, root: opts.root });
@@ -103,7 +103,12 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const registryChunks = nativeRegistryChunks(chunks);
   const sourceWarnings: string[] = [];
   const moduleNames = appCatalog.map((m: any) => m.module);
-  const checkableChunks = chunks.filter((chunk: any) => !(dev && DEV_ONLY_MODULE.test(dev.idOf.get(chunk.fileName)!)));
+  const extraDevOnlyPatterns: readonly RegExp[] = Array.isArray(opts.devOnlyModulePatterns)
+    ? opts.devOnlyModulePatterns
+    : [];
+  const isDevOnlyModule = (id: string) =>
+    DEV_ONLY_MODULE.test(id) || extraDevOnlyPatterns.some((pattern) => pattern.test(id));
+  const checkableChunks = chunks.filter((chunk: any) => !(dev && isDevOnlyModule(dev.idOf.get(chunk.fileName)!)));
   const isPureVendorChunk = (chunk: any): boolean => {
     const facade = typeof chunk.facadeModuleId === 'string' ? chunk.facadeModuleId.replaceAll('\\', '/') : '';
     if (!facade.includes('/node_modules/') || facade.includes('/@bake-native/') || facade.includes('/octane/'))

@@ -469,45 +469,53 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
   });
 });
 
-describe('dev-bridge.js (CDP + Rozenite)', () => {
-  test('installs FuseboxReactDevToolsDispatcher for Rozenite without polluting globalThis.window by default', () => {
+describe('dev-bridge.js (vendor-neutral CDP bridge)', () => {
+  test('installs generic CDP bindings without Rozenite/Fusebox or globalThis.window pollution', () => {
     const { ctx, devEvents } = createDevVm();
     assert.equal(ctx.window, undefined);
-    const dispatcher = ctx.__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__;
-    assert.equal(dispatcher.BINDING_NAME, '__CHROME_DEVTOOLS_FRONTEND_BINDING__');
+    assert.equal(ctx.__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__, undefined);
+    assert.equal(ctx.__CHROME_DEVTOOLS_FRONTEND_BINDING__, undefined);
 
-    const receivedFromHost: unknown[] = [];
-    const domain = dispatcher.initializeDomain('rozenite');
-    domain.onMessage.addEventListener((msg: unknown) => receivedFromHost.push(msg));
-
-    // Device -> Host via Runtime.bindingCalled
-    domain.sendMessage({ pluginId: 'network', type: 'ping', payload: { ok: true } });
-    const bindingEv = devEvents.find((e) => e.type === 'cdpBinding');
+    // Generic emitBinding + addBinding
+    ctx.__bakeDevBridge.addBinding('__MY_CUSTOM_BINDING__');
+    ctx.__MY_CUSTOM_BINDING__('{"hello":1}');
+    const bindingEv = devEvents.find((e) => e.type === 'cdpBinding' && e.name === '__MY_CUSTOM_BINDING__');
     assert.ok(bindingEv);
-    assert.equal(bindingEv.name, '__CHROME_DEVTOOLS_FRONTEND_BINDING__');
-    const parsed = JSON.parse(bindingEv.payload);
-    assert.equal(parsed.domain, 'rozenite');
-    assert.deepEqual(parsed.message, { pluginId: 'network', type: 'ping', payload: { ok: true } });
+    assert.equal(bindingEv.payload, '{"hello":1}');
 
-    // Host -> Device via dispatcher.sendMessage
-    dispatcher.sendMessage('rozenite', JSON.stringify({ type: 'pong', value: 42 }));
-    assert.deepEqual(JSON.parse(JSON.stringify(receivedFromHost)), [{ type: 'pong', value: 42 }]);
-
-    // Opt-in window global only when enableRozeniteGlobals() is called
-    ctx.__bakeDevBridge.enableRozeniteGlobals();
-    assert.equal(runInContext('window === globalThis', ctx), true);
+    ctx.__bakeDevBridge.emitBinding('__DIRECT_BINDING__', 'payload-2');
+    const directEv = devEvents.find((e) => e.type === 'cdpBinding' && e.name === '__DIRECT_BINDING__');
+    assert.ok(directEv);
+    assert.equal(directEv.payload, 'payload-2');
   });
 
-  test('supports CDP evalForCdp, getProperties, callFunctionOn, console forwarding, and fetch hooking', async () => {
+  test('supports CDP evalForCdp, nested getProperties without invoking getters, callFunctionOn, console safety, and fetch hooking', async () => {
     const { ctx, devEvents, consoleLines } = createDevVm();
 
     ctx.__bakeDevBridge.evalForCdp(1, '({ count: 7, nested: { ok: true } })', false);
     const evalEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 1);
     assert.ok(evalEv?.result?.objectId);
 
+    // Nested object properties must receive an objectId for recursive expansion
     ctx.__bakeDevBridge.getProperties(2, evalEv.result.objectId, true);
     const propsEv = devEvents.find((e) => e.type === 'cdpPropsResult' && e.id === 2);
     assert.ok(propsEv.result.some((p: any) => p.name === 'count' && p.value.value === 7));
+    const nestedProp = propsEv.result.find((p: any) => p.name === 'nested');
+    assert.ok(nestedProp?.value?.objectId, 'nested object must keep an objectId');
+
+    // Getters must never be eagerly invoked during getProperties
+    ctx.__bakeDevBridge.evalForCdp(
+      10,
+      '(() => { globalThis.__getterCalls = 0; const o = {}; Object.defineProperty(o, "boom", { enumerable: true, get() { globalThis.__getterCalls++; return 99; } }); return o; })()',
+      false,
+    );
+    const getterEval = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 10);
+    ctx.__bakeDevBridge.getProperties(11, getterEval.result.objectId, true);
+    assert.equal(ctx.__getterCalls, 0);
+    const getterProps = devEvents.find((e) => e.type === 'cdpPropsResult' && e.id === 11);
+    const boomDesc = getterProps.result.find((p: any) => p.name === 'boom');
+    assert.ok(boomDesc?.get?.type === 'function');
+    assert.equal('value' in boomDesc, false);
 
     ctx.__bakeDevBridge.callFunctionOn(
       3,
@@ -519,7 +527,7 @@ describe('dev-bridge.js (CDP + Rozenite)', () => {
     const callEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 3);
     assert.equal(callEv.result.value, 12);
 
-    // Console forwarding preserves normal console output and emits cdpConsole without recursion
+    // Console forwarding preserves normal console output and guards against getter re-entrancy
     ctx.console.warn('careful', 123);
     assert.ok(consoleLines.some((l) => l.includes('careful 123')));
     const consoleEv = devEvents.find((e) => e.type === 'cdpConsole' && e.level === 'warn');
@@ -527,28 +535,74 @@ describe('dev-bridge.js (CDP + Rozenite)', () => {
     assert.equal(consoleEv.args[0].value, 'careful');
     assert.equal(consoleEv.args[1].value, 123);
 
-    // Invalid Date and throwing constructor getters must never crash user console calls
+    // Invalid Date, throwing getters, and re-entrant console-logging getters must never crash or recurse
     assert.doesNotThrow(() => ctx.console.log(new Date(NaN)));
-    const throwingObj = {};
-    Object.defineProperty(throwingObj, 'constructor', {
+    const reentrantObj: Record<string, unknown> = {};
+    Object.defineProperty(reentrantObj, 'x', {
+      enumerable: true,
       get() {
-        throw new Error('getter boom');
+        ctx.console.log('nested inside getter');
+        return 1;
       },
     });
-    assert.doesNotThrow(() => ctx.console.log(throwingObj));
+    assert.doesNotThrow(() => ctx.console.log(reentrantObj));
 
-    // returnByValue with undefined keeps type 'undefined' (never turns into string "undefined")
+    // returnByValue with undefined keeps type 'undefined'
     ctx.__bakeDevBridge.evalForCdp(4, 'undefined', true);
     const undefEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 4);
     assert.equal(undefEv.result.type, 'undefined');
     assert.equal('value' in undefEv.result, false);
 
-    // Fetch hook emits request + response events
-    ctx.fetch = async () => ({ status: 201, statusText: 'Created' });
+    // Fetch hook emits request + response events and skips cloning text/event-stream SSE responses
+    let sseCloned = false;
+    ctx.fetch = async (url: string) => {
+      if (url.includes('stream')) {
+        return {
+          status: 200,
+          statusText: 'OK',
+          headers: { 'content-type': 'text/event-stream' },
+          clone() {
+            sseCloned = true;
+            return { text: async () => '' };
+          },
+        };
+      }
+      return {
+        status: 201,
+        statusText: 'Created',
+        headers: { 'content-type': 'application/json' },
+        clone() {
+          return { text: async () => '{"created":true}' };
+        },
+      };
+    };
     ctx.__bakeDevBridge.hookFetch();
     const res = await ctx.fetch('https://api.example.test/items', { method: 'post' });
     assert.equal(res.status, 201);
+    await new Promise((r) => setTimeout(r, 10));
     assert.ok(devEvents.some((e) => e.type === 'cdpNetwork' && e.phase === 'request' && e.method === 'POST'));
-    assert.ok(devEvents.some((e) => e.type === 'cdpNetwork' && e.phase === 'response' && e.status === 201));
+    assert.ok(
+      devEvents.some(
+        (e) => e.type === 'cdpNetwork' && e.phase === 'response' && e.status === 201 && e.responseBody === '{"created":true}',
+      ),
+    );
+    await ctx.fetch('https://api.example.test/stream');
+    assert.equal(sseCloned, false, 'SSE responses must not be cloned/buffered to EOF');
+  });
+
+  test('handles Object.create(null) Map keys in heap snapshots and enforces emit size cap', () => {
+    const { ctx, devEvents } = createDevVm();
+    const m = new Map();
+    m.set(Object.create(null), { payload: 'ok' });
+    ctx.__testNullKeyMap = m;
+    assert.doesNotThrow(() => ctx.__bakeDevBridge.takeHeapSnapshot(99));
+    const snapEv = devEvents.find((e) => e.type === 'cdpHeapGraph' && e.id === 99);
+    assert.ok(snapEv?.graph?.nodes?.length > 0);
+
+    // Huge returnByValue payload must be bounded below MAX_EMIT_CHARS rather than overflowing socket
+    ctx.__bakeDevBridge.evalForCdp(100, '"x".repeat(500000)', true);
+    const hugeEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 100);
+    assert.ok(hugeEv);
+    assert.match(String(hugeEv.result?.value ?? ''), /truncated/i);
   });
 });

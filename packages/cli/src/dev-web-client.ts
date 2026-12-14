@@ -3,14 +3,14 @@
 //   2. HMR settle & `/__bake/shown` reporting
 //   3. Shadow-DOM StyleSeed Swiss Diagnostic Ledger (`<bake-error-overlay>`) for syntax, fail-closed,
 //      build, HMR, runtime, and unhandled rejection errors (all dynamic text via textContent — no HTML injection)
-//   4. Web Rozenite dispatcher (`__ROZENITE_WEB__` + `__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__`)
-//      and CDP bridge channel when `devtoolsUrl` is enabled.
+//   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
 export interface WebDevClientOptions {
   react: boolean;
   reactRefreshUrl: string;
   devtoolsWsPath?: string;
+  webDevPreamble?: string;
 }
 
 function syntaxCssVars(palette: Record<string, string>): string {
@@ -1081,54 +1081,7 @@ addEventListener('unhandledrejection', (event) => {
   void symbolicateAndShow('unhandledRejection', event.reason);
 });
 
-// ---- Rozenite Web Integration (__ROZENITE_WEB__ + Fusebox dispatcher) ----
-(function installWebRozenite() {
-  if (window.__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__) return;
-  window.__ROZENITE_WEB__ = true;
-  const BINDING_NAME = '__CHROME_DEVTOOLS_FRONTEND_BINDING__';
-  class EventScope {
-    constructor() { this._l = new Set(); }
-    addEventListener(fn) { this._l.add(fn); }
-    removeEventListener(fn) { this._l.delete(fn); }
-    emit(v) { for (const fn of [...this._l]) try { fn(v); } catch {} }
-  }
-  class Domain {
-    constructor(name) {
-      this.name = name;
-      this.onMessage = new EventScope();
-    }
-    sendMessage(message) {
-      const serialized = JSON.stringify({ domain: this.name, message });
-      const binding = window[BINDING_NAME];
-      if (typeof binding === 'function') binding(serialized);
-    }
-  }
-  const domains = new Map();
-  const onDomainInitialization = new EventScope();
-  window.__FUSEBOX_REACT_DEVTOOLS_DISPATCHER__ = {
-    BINDING_NAME,
-    onDomainInitialization,
-    initializeDomain(name) {
-      let domain = domains.get(name);
-      if (!domain) {
-        domain = new Domain(name);
-        domains.set(name, domain);
-      }
-      onDomainInitialization.emit(domain);
-      return domain;
-    },
-    sendMessage(name, serialized) {
-      const domain = domains.get(name);
-      if (!domain) return;
-      let parsed = serialized;
-      if (typeof serialized === 'string') {
-        try { parsed = JSON.parse(serialized); } catch {}
-      }
-      domain.onMessage.emit(parsed);
-    },
-  };
-})();
-
+${opts.webDevPreamble?.trim() ? `// ---- BakePlugin dev preambles ----\n${opts.webDevPreamble}\n` : ''}
 // ---- BakeNative Web HMR + Shown Reporting ----
 const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
 const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
@@ -1184,9 +1137,9 @@ if (import.meta.hot) {
     released = data;
     settle();
   });
-  // Rozenite / DevTools bridge over Vite HMR custom events
-  window.__CHROME_DEVTOOLS_FRONTEND_BINDING__ = (payload) => {
-    import.meta.hot.send('bake:cdp-binding', { name: '__CHROME_DEVTOOLS_FRONTEND_BINDING__', payload });
+  // Generic CDP binding bridge over Vite HMR custom events
+  window.__bakeDevEmitBinding = (name, payload) => {
+    import.meta.hot.send('bake:cdp-binding', { name: String(name), payload: String(payload) });
   };
   import.meta.hot.on('bake:cdp-eval', (req) => {
     try {

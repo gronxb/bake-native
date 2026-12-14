@@ -21,8 +21,8 @@ export function devReporter(json: boolean) {
       case 'devtools':
         ui.line(
           'success',
-          `DevTools · ${event.rozeniteUrl}${event.plugins?.length ? ` · Rozenite (${event.plugins.join(', ')})` : ''}`,
-          `  devtools ${event.rozeniteUrl} (CDP: ${event.cdpUrl})`,
+          `DevTools · ${event.devtoolsFrontendUrl}${event.plugins?.length ? ` · Plugins (${event.plugins.join(', ')})` : ''}`,
+          `  devtools ${event.devtoolsFrontendUrl} (CDP: ${event.cdpUrl})`,
         );
         break;
       case 'shortcuts':

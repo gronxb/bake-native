@@ -20,6 +20,7 @@ import {
 } from './build-bundle.ts';
 import { baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
+import { toBundlerPlugins } from './plugin.ts';
 
 /**
  * The web target's plugins and what they collect, for `bake build` (`mode: 'build'`) and for the
@@ -73,6 +74,7 @@ export function webPlugins(
     jsx?.plugin,
     checks?.plugin,
     ...(dev ? [] : [sources.plugin]),
+    ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
   ];
   return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger };
 }

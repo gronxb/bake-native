@@ -11,9 +11,9 @@ import type { NativeHmrGraph } from './native-hmr-incremental.ts';
 
 // ---------------------------------------------------------------- bake dev: native modules
 
-/** Modules only a bake dev bundle has (React's development build, the refresh runtime, Rozenite plugins). */
+/** Modules only a bake dev bundle has (React's development build, the refresh runtime). */
 export const DEV_ONLY_MODULE =
-  /(?:^~?|\/)node_modules\/(react|react-dom|react-reconciler|scheduler|@rozenite\/[^/]+)\/|(?:^~?|\/)refresh-(runtime|native)\.js$/;
+  /(?:^~?|\/)node_modules\/(react|react-dom|react-reconciler|scheduler)\/|(?:^~?|\/)refresh-(runtime|native)\.js$/;
 const hmrRuntimeSource = join(here, 'hmr-runtime.js');
 const devOverlaySource = join(here, 'dev-overlay.js');
 const devBridgeSource = join(here, 'dev-bridge.js');
@@ -74,7 +74,7 @@ export const devAppModule = (id: string) => !id.startsWith(DEV_OUTSIDE);
  * its path or chunk name. `require('./x.js')` of a chunk names the id of that chunk's module. `js` is the whole bundle: the runtime, every
  * definition, React's refresh runtime started before any React module runs, then the entry.
  */
-export function devModules(chunks: any[], root: string) {
+export function devModules(chunks: any[], root: string, options?: { devPreamble?: string }) {
   const realRoot = realpathOr(root);
   const idOf = new Map<string, string>();
   const taken = new Set<string>();
@@ -130,12 +130,13 @@ export function devModules(chunks: any[], root: string) {
     return at;
   });
   const entryId = idOf.get(entry.fileName)!;
-  const usesRozenite = modules.some((m) => m.id.includes('@rozenite/plugin-bridge') || m.id.includes('@rozenite/'));
+  const pluginPreamble = options?.devPreamble?.trim() ? `${options.devPreamble}\n` : '';
   const js =
     runtime +
     '\n' +
     modules.map((m) => m.code).join('') +
-    (usesRozenite ? 'if (globalThis.__bakeDevBridge) globalThis.__bakeDevBridge.enableRozeniteGlobals();\n' : '') +
+    'if (globalThis.__bakeDevBridge) globalThis.__bakeDevBridge.hookFetch();\n' +
+    pluginPreamble +
     (refresh ? `__bakeHmr.refresh(__bakeHmr.require(${JSON.stringify(idOf.get(refresh.fileName))}));\n` : '') +
     `__bakeHmr.require(${JSON.stringify(entryId)});\n` +
     'if (globalThis.__bakeDevBridge) globalThis.__bakeDevBridge.hookFetch();\n' +
