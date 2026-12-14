@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/octane-router",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Octane bindings for the BakeNative memory router",
   "type": "module",
   "exports": {
@@ -27,7 +27,7 @@
     "@bake-native/router-core": "workspace:^"
   },
   "peerDependencies": {
-    "@bake-native/core": "workspace:>=0.7.0 <1.0.0-0",
+    "@bake-native/core": "workspace:>=0.8.0 <1.0.0-0",
     "@bake-native/octane": "workspace:^",
     "@bake-native/screens": "workspace:^",
     "octane": "catalog:octane"

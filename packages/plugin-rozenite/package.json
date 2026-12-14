@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/plugin-rozenite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Zero-dependency Rozenite DevTools plugin integration for BakeNative (`pluginRozenite()` in bake.config.ts)",
   "type": "module",
   "exports": {

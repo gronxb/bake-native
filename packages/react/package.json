@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/react",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "React renderer and React Native components for BakeNative.",
   "type": "module",
   "sideEffects": [

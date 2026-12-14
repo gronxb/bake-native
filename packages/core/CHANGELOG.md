@@ -1,5 +1,21 @@
 # @bake-native/core
 
+## 0.8.0
+
+### Minor Changes
+
+- 36203be: Add a production crash symbolication pipeline (`bake build` now composes TS/TSX/TSRX → JS → Hermes `.hbc` source maps with deterministic ECMA-426 Debug IDs into isolated `dist/symbols/<target>/`, and `bake symbolicate` resolves Hermes/web stacks, verifies symbol integrity, and integrates with Sentry/crash reporters) and introduce dedicated virtual component testing packages (`@bake-native/testing-react` and `@bake-native/testing-octane`) with `render`, Testing Library-style queries, `fireEvent`, `mockNativeModule`, `emitHostEvent`, `waitFor`, `cleanup`, and `octaneTestPlugin`.
+- b84fb87: Redesign `bake dev` syntax, fail-closed, and runtime error overlays across web and native hosts with a Swiss Diagnostic Ledger layout, upgraded Shiki-style syntax highlighting (including template interpolations, regex literals, and light/dark palettes), multi-diagnostic index rail / top tabs, optional compiler/fail-closed hints, collapsible internal stack frames, and click-to-open-in-editor support.
+- 15ce4e6: Serve the real Chromium DevTools frontend (`js_app.html`) over HTTP via the zero-dependency `@bake-native/debugger-frontend` package with full 5-panel CDP support (Console, Sources, Network, Memory, Performance), introduce the vendor-neutral `BakePlugin` interface in `bake.config.ts`, extract Rozenite support into the optional zero-dependency `@bake-native/plugin-rozenite` package (`pluginRozenite()`), harden native CDP/bridge/tar security boundaries, and add the `bake cdp` CLI for full JSON inspection of live app state by coding agents.
+- 9cb670a: Migrate all react-native-screens v5 stack animations (`default`, `none`, `fade`, `fadeFromBottom`, `fadeFromTop`, `slideFromRight`, `slideFromLeft`, `slideFromBottom`, `slideFromTop`, `iosFromRight`, `iosFromLeft`) onto BakeNative's unified `{ template, context }` transition interface alongside `zoom`, with strict discriminated-union TypeScript types (`duration`, `easing`, `distance`, `replaceAnimation`), atomic single-transition `replace()`, Android predictive-back seeking (`isSeekingSupported()`), and iOS interactive edge-swipe back for custom transitions.
+- 6ff2607: Add native SwiftUI `ContextMenu` (`ContextMenu.Trigger`, `ContextMenu.Items`, and optional `ContextMenu.Preview` on iOS 16+, plus flat aliases) to `@bake-native/react/ui/swift-ui` and `@bake-native/octane/ui/swift-ui`, wire `<BakeView>` HTML/CSS portals on iOS SwiftUI hosts, and settle SwiftUI host intrinsic sizing synchronously on the first commit.
+- f07c673: Add Web Standard Dedicated `Worker` (`new Worker(new URL('./...', import.meta.url), { type: 'module' })`) support on iOS, Android, macOS, and Windows via slim off-thread Hermes runtimes over JSI with structured cloning, `ArrayBuffer` transfers, worker-local timers/crypto/URL APIs, and `worker.terminate()` interruption.
+
+### Patch Changes
+
+- 2e155fd: Update stale native support diagnostics (`<picture>`, `<q>`, `<svg> <image>`, `srcset`, `onGot*`/`onLost*`, `Image`, `open`, `<video>`) so fail-closed build messages and generated support docs match current native capabilities.
+- 3e07edf: Harden production crash symbolication (3-number Hermes frames, worker chunks, `--debug-id` scoping, path traversal checks, `sourceRoot`, multi-line dynamic-import lowering, and `--no-sourcemap` cleanup) and component test harness (`fireEvent.scroll`/`layout`/`focus`/`changeText`, `cleanup()` isolation, `octaneTestPlugin()` bare `'octane'` aliasing, native module mock event refcounting, and `@bake-native/core` `workspace:^` peer range).
+
 ## 0.7.2
 
 ### Patch Changes

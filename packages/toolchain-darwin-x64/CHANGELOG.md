@@ -1,5 +1,9 @@
 # @bake-native/toolchain-darwin-x64
 
+## 0.8.0
+
+No changes in this release.
+
 ## 0.7.2
 
 No changes in this release.

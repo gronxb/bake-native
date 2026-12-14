@@ -1,5 +1,32 @@
 # @bake-native/react
 
+## 0.8.0
+
+### Minor Changes
+
+- 36203be: Add a production crash symbolication pipeline (`bake build` now composes TS/TSX/TSRX → JS → Hermes `.hbc` source maps with deterministic ECMA-426 Debug IDs into isolated `dist/symbols/<target>/`, and `bake symbolicate` resolves Hermes/web stacks, verifies symbol integrity, and integrates with Sentry/crash reporters) and introduce dedicated virtual component testing packages (`@bake-native/testing-react` and `@bake-native/testing-octane`) with `render`, Testing Library-style queries, `fireEvent`, `mockNativeModule`, `emitHostEvent`, `waitFor`, `cleanup`, and `octaneTestPlugin`.
+- 6ff2607: Add native SwiftUI `ContextMenu` (`ContextMenu.Trigger`, `ContextMenu.Items`, and optional `ContextMenu.Preview` on iOS 16+, plus flat aliases) to `@bake-native/react/ui/swift-ui` and `@bake-native/octane/ui/swift-ui`, wire `<BakeView>` HTML/CSS portals on iOS SwiftUI hosts, and settle SwiftUI host intrinsic sizing synchronously on the first commit.
+
+### Patch Changes
+
+- d9959f2: Accelerate native (`ios`, `android`, `mac`, `windows`) `bake dev` HMR latency with an incremental single-module Rolldown patch compiler, parallel CSS-only incremental rebuilds for stylesheet and new Tailwind utility edits, Rust-side Rolldown hook filters, large re-export barrel pruning, preflight and CSS lowering/lint caching, and elimination of redundant Pass-2 dev rebuilds.
+- Updated dependencies [d2ef979]
+- Updated dependencies [e55878b]
+- Updated dependencies [f3a2ff6]
+- Updated dependencies [36203be]
+- Updated dependencies [54c9878]
+- Updated dependencies [b84fb87]
+- Updated dependencies [15ce4e6]
+- Updated dependencies [2e155fd]
+- Updated dependencies [d9959f2]
+- Updated dependencies [3e07edf]
+- Updated dependencies [9cb670a]
+- Updated dependencies [6ff2607]
+- Updated dependencies [f07c673]
+  - bake-native@0.8.0
+  - @bake-native/core@0.8.0
+  - @bake-native/screens@0.3.0
+
 ## 0.7.2
 
 ### Patch Changes

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "runtime": "0.7.2",
+  "runtime": "0.8.0",
   "hostProtocol": 4,
   "minHostProtocol": 4,
   "batch": {

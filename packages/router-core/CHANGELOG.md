@@ -1,5 +1,24 @@
 # @bake-native/router-core
 
+## 0.3.0
+
+### Minor Changes
+
+- 9cb670a: Migrate all react-native-screens v5 stack animations (`default`, `none`, `fade`, `fadeFromBottom`, `fadeFromTop`, `slideFromRight`, `slideFromLeft`, `slideFromBottom`, `slideFromTop`, `iosFromRight`, `iosFromLeft`) onto BakeNative's unified `{ template, context }` transition interface alongside `zoom`, with strict discriminated-union TypeScript types (`duration`, `easing`, `distance`, `replaceAnimation`), atomic single-transition `replace()`, Android predictive-back seeking (`isSeekingSupported()`), and iOS interactive edge-swipe back for custom transitions.
+
+### Patch Changes
+
+- Updated dependencies [36203be]
+- Updated dependencies [b84fb87]
+- Updated dependencies [15ce4e6]
+- Updated dependencies [2e155fd]
+- Updated dependencies [3e07edf]
+- Updated dependencies [9cb670a]
+- Updated dependencies [6ff2607]
+- Updated dependencies [f07c673]
+  - @bake-native/core@0.8.0
+  - @bake-native/screens@0.3.0
+
 ## 0.2.1
 
 ### Patch Changes

@@ -1,5 +1,40 @@
 # bake-native
 
+## 0.8.0
+
+### Minor Changes
+
+- 36203be: Add a production crash symbolication pipeline (`bake build` now composes TS/TSX/TSRX → JS → Hermes `.hbc` source maps with deterministic ECMA-426 Debug IDs into isolated `dist/symbols/<target>/`, and `bake symbolicate` resolves Hermes/web stacks, verifies symbol integrity, and integrates with Sentry/crash reporters) and introduce dedicated virtual component testing packages (`@bake-native/testing-react` and `@bake-native/testing-octane`) with `render`, Testing Library-style queries, `fireEvent`, `mockNativeModule`, `emitHostEvent`, `waitFor`, `cleanup`, and `octaneTestPlugin`.
+- 54c9878: Enable first-class prebuilt desktop execution and packaging on macOS and Windows without requiring `--bakenative`, local Rust, or Hermes source builds for standard apps, and complete the desktop distribution pipeline with macOS Developer ID code signing, Hardened Runtime entitlements, and notarization (`xcrun notarytool` + `stapler`), Windows Authenticode signing (`signtool` / custom `signCommand`) and MSIX packaging (`makeappx`), desktop `BakeNativePackage.json` OTA compatibility checks (`bake release check --against`), and versioned desktop update feed manifests (`latest-mac.json` / `latest-windows.json`).
+- b84fb87: Redesign `bake dev` syntax, fail-closed, and runtime error overlays across web and native hosts with a Swiss Diagnostic Ledger layout, upgraded Shiki-style syntax highlighting (including template interpolations, regex literals, and light/dark palettes), multi-diagnostic index rail / top tabs, optional compiler/fail-closed hints, collapsible internal stack frames, and click-to-open-in-editor support.
+- 15ce4e6: Serve the real Chromium DevTools frontend (`js_app.html`) over HTTP via the zero-dependency `@bake-native/debugger-frontend` package with full 5-panel CDP support (Console, Sources, Network, Memory, Performance), introduce the vendor-neutral `BakePlugin` interface in `bake.config.ts`, extract Rozenite support into the optional zero-dependency `@bake-native/plugin-rozenite` package (`pluginRozenite()`), harden native CDP/bridge/tar security boundaries, and add the `bake cdp` CLI for full JSON inspection of live app state by coding agents.
+- d9959f2: Accelerate native (`ios`, `android`, `mac`, `windows`) `bake dev` HMR latency with an incremental single-module Rolldown patch compiler, parallel CSS-only incremental rebuilds for stylesheet and new Tailwind utility edits, Rust-side Rolldown hook filters, large re-export barrel pruning, preflight and CSS lowering/lint caching, and elimination of redundant Pass-2 dev rebuilds.
+- 9cb670a: Migrate all react-native-screens v5 stack animations (`default`, `none`, `fade`, `fadeFromBottom`, `fadeFromTop`, `slideFromRight`, `slideFromLeft`, `slideFromBottom`, `slideFromTop`, `iosFromRight`, `iosFromLeft`) onto BakeNative's unified `{ template, context }` transition interface alongside `zoom`, with strict discriminated-union TypeScript types (`duration`, `easing`, `distance`, `replaceAnimation`), atomic single-transition `replace()`, Android predictive-back seeking (`isSeekingSupported()`), and iOS interactive edge-swipe back for custom transitions.
+- f07c673: Add Web Standard Dedicated `Worker` (`new Worker(new URL('./...', import.meta.url), { type: 'module' })`) support on iOS, Android, macOS, and Windows via slim off-thread Hermes runtimes over JSI with structured cloning, `ArrayBuffer` transfers, worker-local timers/crypto/URL APIs, and `worker.terminate()` interruption.
+
+### Patch Changes
+
+- d2ef979: Extract the Vite bundler adapter (`@bake-native/bundler-vite`) out of `bake-native` into its own modular workspace package so web, native, worker, and dev server bundling live behind a dedicated bundler dependency ready for future bundler adapters.
+- e55878b: Extract native module/view spec parsing, cross-platform codegen, linking, dependency and implementation checks, permissions, and registry operations into `@bake-native/codegen`.
+- f3a2ff6: Extract static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, Intl compilation, and `@tsrx/oxc` runtime dependency out of `bake-native` into `@bake-native/compiler`.
+- 3e07edf: Harden production crash symbolication (3-number Hermes frames, worker chunks, `--debug-id` scoping, path traversal checks, `sourceRoot`, multi-line dynamic-import lowering, and `--no-sourcemap` cleanup) and component test harness (`fireEvent.scroll`/`layout`/`focus`/`changeText`, `cleanup()` isolation, `octaneTestPlugin()` bare `'octane'` aliasing, native module mock event refcounting, and `@bake-native/core` `workspace:^` peer range).
+- Updated dependencies [d2ef979]
+- Updated dependencies [e55878b]
+- Updated dependencies [f3a2ff6]
+- Updated dependencies [36203be]
+- Updated dependencies [b84fb87]
+- Updated dependencies [15ce4e6]
+- Updated dependencies [2e155fd]
+- Updated dependencies [3e07edf]
+- Updated dependencies [9cb670a]
+- Updated dependencies [6ff2607]
+- Updated dependencies [f07c673]
+  - @bake-native/bundler-vite@0.8.0
+  - @bake-native/codegen@0.8.0
+  - @bake-native/compiler@0.8.0
+  - @bake-native/core@0.8.0
+  - @bake-native/debugger-frontend@0.2.0
+
 ## 0.7.2
 
 ### Patch Changes
