@@ -7,9 +7,8 @@ export { checkElement };
 export const SUPPORT: any = /* @__PURE__ */ readCoreJson('src/native-support.json');
 
 /** The framework units of the system modules (keyed by their old subpath, @bake-native/octane/clipboard, ...) in native-support.json. */
-export const SYSTEM_MODULES: Record<string, any> = Object.fromEntries(
-  Object.entries(SUPPORT.modules ?? {}).filter(([k]) => !k.startsWith('$')),
-);
+export const SYSTEM_MODULES: Record<string, any> = /* @__PURE__ */ (() =>
+  Object.fromEntries(Object.entries(SUPPORT.modules ?? {}).filter(([k]) => !k.startsWith('$'))))();
 
 /** The finding for a native bundle that keeps system module `spec` on `target`, or null when that target's host implements it. */
 export function moduleIssue(spec: string, target: string): any {
@@ -26,11 +25,12 @@ export function importLine(text: string | null | undefined, spec: string): numbe
 
 /** Built-in elements a native view renders (`<video>`: the Video player, native-support.json
  *  views.<Name>.element): rendering one links the view (requires.views), as `<bake-name>` does. */
-export const VIEW_ELEMENTS: Set<string> = new Set(
-  Object.values(SUPPORT.views ?? {})
-    .map((v: any) => v?.element)
-    .filter((e: any): e is string => typeof e === 'string'),
-).add('canvas');
+export const VIEW_ELEMENTS: Set<string> = /* @__PURE__ */ (() =>
+  new Set(
+    Object.values(SUPPORT.views ?? {})
+      .map((v: any) => v?.element)
+      .filter((e: any): e is string => typeof e === 'string'),
+  ).add('canvas'))();
 
 /** CSS properties in `css` (a rule or a style value) that inline SVG does not draw, on
  *  an SVG element `tag` (same message as bake_document::native_support::check_svg). */

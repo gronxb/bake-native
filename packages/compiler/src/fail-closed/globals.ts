@@ -13,12 +13,16 @@ import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
 // One index drives native global checks, conditional runtime imports and the support list.
-const bundleByGlobal = new Map(
-  Object.entries<string[]>(SUPPORT.globals.bundles).flatMap(([bundle, names]) =>
-    names.map((name) => [name, bundle] as const),
-  ),
-);
-export const runtimeGlobals: string[] = [...SUPPORT.globals.runtime, ...bundleByGlobal.keys()];
+const bundleByGlobal = /* @__PURE__ */ (() =>
+  new Map(
+    Object.entries<string[]>(SUPPORT.globals.bundles).flatMap(([bundle, names]) =>
+      names.map((name) => [name, bundle] as const),
+    ),
+  ))();
+export const runtimeGlobals: string[] = /* @__PURE__ */ (() => [
+  ...SUPPORT.globals.runtime,
+  ...bundleByGlobal.keys(),
+])();
 
 export function globalUsage(programs: any[], include?: (ref: FreeReference, chunk: number) => boolean) {
   const bundles = new Set<string>();

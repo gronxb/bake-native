@@ -30,8 +30,11 @@ export interface ListLayoutFinding {
 
 export type PostcssLoader = () => { parse(css: string): any };
 
-const grid = encodePropsStyles({ style: { display: 'grid' } }).get(STYLE_KEY.display).value;
-const scroll = encodePropsStyles({ style: { overflowY: 'auto' } }).get(STYLE_KEY.overflowY).value;
+let cachedGrid: number | undefined;
+let cachedScroll: number | undefined;
+const gridValue = () => (cachedGrid ??= encodePropsStyles({ style: { display: 'grid' } }).get(STYLE_KEY.display).value);
+const scrollValue = () =>
+  (cachedScroll ??= encodePropsStyles({ style: { overflowY: 'auto' } }).get(STYLE_KEY.overflowY).value);
 
 // Only reason about unconditional class rules, including Octane's scoped .name.tsrx-… selectors.
 // Leave contextual selectors and conditional styles to the host.
@@ -64,7 +67,7 @@ function classStyles(stylesheets: string[], postcss: PostcssLoader) {
       if (rule.classes.every((name) => names.has(name))) value = rule.value;
     }
     if (value) return prop === 'display' ? value === 'grid' : value === 'auto' || value === 'scroll';
-    return !!inline && inline.value === (prop === 'display' ? grid : scroll);
+    return !!inline && inline.value === (prop === 'display' ? gridValue() : scrollValue());
   };
 }
 

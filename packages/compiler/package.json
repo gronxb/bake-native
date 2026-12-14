@@ -3,6 +3,7 @@
   "version": "0.7.2",
   "description": "Static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation for BakeNative.",
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

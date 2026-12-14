@@ -6,7 +6,8 @@ import { compilerRoot, readCompilerJson } from '../package-root.ts';
 import { isExtension, localeCandidates } from './plan.ts';
 import { webPackages } from './web-assets.ts';
 
-const requireFromCompiler = createRequire(join(compilerRoot, 'package.json'));
+let cachedRequire: ReturnType<typeof createRequire> | undefined;
+const requireFromCompiler = () => (cachedRequire ??= createRequire(join(compilerRoot, 'package.json')));
 const prefix = 'virtual:bake-intl/';
 const data = new Set([
   'PluralRules',
@@ -43,12 +44,12 @@ function installer(
 ) {
   const pkg = '@formatjs/intl-' + api.toLowerCase();
   const has = (file: string) =>
-    packages ? packages.has(pkg, file) : existsSync(join(dirname(requireFromCompiler.resolve(pkg)), file));
+    packages ? packages.has(pkg, file) : existsSync(join(dirname(requireFromCompiler().resolve(pkg)), file));
   const asset = (file?: string) => {
     const spec = file ? pkg + '/' + file : pkg;
     const id = prefix + 'asset/' + spec;
     assets.set(id, async () =>
-      packages ? packages.prepare(pkg, file ?? 'index.js') : requireFromCompiler.resolve(spec).replaceAll('\\', '/'),
+      packages ? packages.prepare(pkg, file ?? 'index.js') : requireFromCompiler().resolve(spec).replaceAll('\\', '/'),
     );
     return JSON.stringify(id);
   };

@@ -5,7 +5,7 @@ import { deadBranches } from './dead-branches.ts';
 import { patternNames } from './scope.ts';
 
 /** The SF Symbol names a Header item may use: name -> { path, segoe } (header-icons.json). */
-export const HEADER_ICONS: Record<string, any> = /* @__PURE__ */ readCoreJson('src/header-icons.json').icons;
+export const HEADER_ICONS: Record<string, any> = /* @__PURE__ */ (() => readCoreJson('src/header-icons.json').icons)();
 
 /** Targets that draw any SF Symbol themselves. */
 const SF_TARGETS = new Set(['ios', 'mac']);
