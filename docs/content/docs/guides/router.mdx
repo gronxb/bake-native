@@ -23,7 +23,7 @@ npm install @bake-native/screens
 </Accordion>
 </Accordions>
 
-On iOS and Android, the starter connects the router to native back gestures and [native transition templates](/docs/guides/transitions). On macOS, Windows and web, the same buttons work without native transitions.
+On iOS and Android, the starter connects the router to native back gestures and [native transition templates](/docs/guides/transitions). Built-in templates cover fade, slide, parallax, and zoom, and work with single-transition `replace`. On macOS, Windows and web, the same buttons work without native transitions.
 
 <FrameworkTabs label="Set up navigation">
 <FrameworkTab value="React">
@@ -32,7 +32,7 @@ On iOS and Android, the starter connects the router to native back gestures and 
 npm install @bake-native/react-router
 ```
 
-Replace `src/App.tsx` and keep the starter stylesheet.
+Replace `src/App.tsx` and append the styles below to `src/styles.css`.
 
 ```tsx title="src/App.tsx"
 import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouterState, type RouteProps } from '@bake-native/react-router';
@@ -40,9 +40,7 @@ import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouter
 function Home() {
   const router = useRouter<typeof appRouter>();
   const focused = useIsFocused();
-  function open() {
-    router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
-  }
+  const open = () => router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
   return (
     <main className="page">
       <div className="card">
@@ -70,14 +68,10 @@ function Thread({ route }: RouteProps<'/thread/$id', { tab: string }>) {
 
 const appRouter = createRouter([
   route('/', { component: Home }),
-  route('/thread/$id', {
-    component: Thread, defaultParams: { id: 'demo' }, defaultSearch: { tab: 'messages' },
-  }),
+  route('/thread/$id', { component: Thread, defaultParams: { id: 'demo' }, defaultSearch: { tab: 'messages' } }),
 ]);
 
-export default function App() {
-  return <RouterProvider router={appRouter} />;
-}
+export default function App() { return <RouterProvider router={appRouter} />; }
 ```
 
 </FrameworkTab>
@@ -87,7 +81,7 @@ export default function App() {
 npm install @bake-native/octane-router
 ```
 
-Replace `src/App.tsrx` and keep the starter stylesheet.
+Replace `src/App.tsrx` and append the styles below to `src/styles.css`.
 
 ```tsx title="src/App.tsrx"
 import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouterState, type RouteProps } from '@bake-native/octane-router';
@@ -95,9 +89,7 @@ import { createRouter, route, RouterProvider, useIsFocused, useRouter, useRouter
 function Home() @{
   const router = useRouter<typeof appRouter>();
   const focused = useIsFocused();
-  function open() {
-    router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
-  }
+  const open = () => router.push('/thread/$id', { params: { id: '42' }, search: { tab: 'files' } });
   <main class="page">
     <div class="card">
       <h1 class="title">Home</h1>
@@ -121,9 +113,7 @@ function Thread({ route }: RouteProps<'/thread/$id', { tab: string }>) @{
 
 const appRouter = createRouter([
   route('/', { component: Home }),
-  route('/thread/$id', {
-    component: Thread, defaultParams: { id: 'demo' }, defaultSearch: { tab: 'messages' },
-  }),
+  route('/thread/$id', { component: Thread, defaultParams: { id: 'demo' }, defaultSearch: { tab: 'messages' } }),
 ]);
 
 export function App() @{ <RouterProvider router={appRouter} /> }
@@ -131,6 +121,13 @@ export function App() @{ <RouterProvider router={appRouter} /> }
 
 </FrameworkTab>
 </FrameworkTabs>
+
+```css title="src/styles.css"
+.page { padding: 20px; }
+.card { background: #fff; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.title { margin: 0; font-size: 20px; }
+.btn.primary { background: #115e59; color: #fff; border: 0; border-radius: 8px; padding: 10px 14px; font-weight: 600; }
+```
 
 ## Read the router with useRouter [#use-router]
 
@@ -184,3 +181,8 @@ The native build saves a [first frame](/docs/guides/screens#first-frame) for Hom
 Later calls to `push`, `replace` and `reset` render through JavaScript. The snapshots contain no navigation history.
 
 Each push creates a new visit with its own state. For separate signed-in and guest routes, use [screen groups](/docs/guides/screens#remember-the-signed-in-screen).
+
+<Cards>
+  <Card title="Native transition templates" href="/docs/guides/transitions" description="Animate pushes and replacements with built-in presets, zoom, or custom Swift and Kotlin templates." />
+  <Card title="Launch screens and deep links" href="/docs/guides/screens" description="Bake launch snapshots, pass deep links from native hosts, and switch screen groups." />
+</Cards>

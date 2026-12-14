@@ -137,20 +137,20 @@ In a starter, add `screen` and `params` to both bundle loads, including the deve
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-Edit both `rootView.loadBundle` calls in `ios/App/App.swift`. In an [existing iOS app](/docs/guides/ios), use the directory and size from the mount callback.
+Edit both `rootView.loadBundle` calls in `ios/App/App.swift`. In an [existing iOS app](/docs/guides/ios), pass `initialSize: size` from the mount callback.
 
 ```swift
-root.loadBundle(at: dir, screen: "/thread/42", params: ["tab": "files"], initialSize: size)
+rootView.loadBundle(at: dir, screen: "/thread/42", params: ["tab": "files"])
 ```
 
 </Tab>
 <Tab value="Android">
 
-Edit `loadBundleFromAssets` and `loadBundle` in `android/app/src/main/kotlin/MainActivity.kt`. In an [existing Android app](/docs/guides/android), use the asset directory and display metrics.
+Edit `loadBundleFromAssets` and `loadBundle` in `android/app/src/main/kotlin/MainActivity.kt`. In an [existing Android app](/docs/guides/android), pass your asset directory and display metrics.
 
 ```kotlin
-root.loadBundleFromAssets(
-    "bakenative/my-app", dm.widthPixels / dm.density, dm.heightPixels / dm.density,
+rootView.loadBundleFromAssets(
+    "bakenative/app", width, height,
     screen = "/thread/42", params = mapOf("tab" to "files")
 )
 ```

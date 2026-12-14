@@ -241,41 +241,41 @@ for (const id of ['router', 'router-react'] as const) {
   );
 
   test(
-    `${id} RNS v5 presets and atomic replace run cleanly across repeated cycles`,
+    `${id} transition presets and atomic replace run cleanly across repeated cycles`,
     { ...options, timeout: 180000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       await screen.getByRole('button', 'Transitions').tap();
-      await expect(screen.getByText('RNS v5 Presets')).toBeVisible();
+      await expect(screen.getByText('Transition templates')).toBeVisible();
 
-      const presets = [
-        'default',
-        'none',
-        'fade',
-        'fadeFromBottom',
-        'fadeFromTop',
-        'slideFromRight',
-        'slideFromLeft',
-        'slideFromBottom',
-        'slideFromTop',
-        'iosFromRight',
-        'iosFromLeft',
-      ] as const;
+      const presets: ReadonlyArray<readonly [string, string]> = [
+        ['default', 'Platform default push'],
+        ['none', 'Instant swap without motion'],
+        ['fade', 'Cross-fade · 360ms easeInOut'],
+        ['fadeFromBottom', '16% rise + fade · 500ms'],
+        ['fadeFromTop', '56dp drop + fade · 500ms'],
+        ['slideFromRight', 'Conveyor slide right · 450ms'],
+        ['slideFromLeft', 'Conveyor slide left · 450ms'],
+        ['slideFromBottom', 'Bottom sheet slide · 450ms'],
+        ['slideFromTop', 'Top drop slide · 450ms'],
+        ['iosFromRight', '30% parallax right · 450ms'],
+        ['iosFromLeft', '30% parallax left · 450ms'],
+      ];
 
       for (let cycle = 1; cycle <= 2; cycle++) {
-        for (const preset of presets) {
+        for (const [preset, detail] of presets) {
           await screen.getByRole('button', { name: preset, exact: true }).tap();
-          await expect(screen.getByText(`Stage ${preset}`, { exact: true })).toBeVisible();
+          await expect(screen.getByText(detail, { exact: true })).toBeVisible();
           if (preset === 'slideFromRight') {
             await screen.getByRole('button', 'Replace push').tap();
-            await expect(screen.getByText('Stage replaced-push', { exact: true })).toBeVisible();
+            await expect(screen.getByText('Replaced with push motion', { exact: true })).toBeVisible();
             await screen.getByRole('button', 'Replace pop').tap();
-            await expect(screen.getByText('Stage replaced-pop', { exact: true })).toBeVisible();
+            await expect(screen.getByText('Replaced with pop motion', { exact: true })).toBeVisible();
           }
           await screen.getByRole('button', 'Done').tap();
-          await expect(screen.getByText('RNS v5 Presets')).toBeVisible();
+          await expect(screen.getByText('Transition templates')).toBeVisible();
         }
-        await expect(screen.getByText(`Transitions launched ${cycle * presets.length}`)).toBeVisible();
+        await expect(screen.getByText(`Built-in stack motion · ${cycle * presets.length} played`)).toBeVisible();
       }
     },
   );

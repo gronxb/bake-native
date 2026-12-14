@@ -1,90 +1,127 @@
 ---
 title: Native transition templates
-description: Zoom from a photo grid into a detail screen and register your own transitions in a new or existing iOS or Android app.
+description: Animate pushes and replacements with built-in stack presets, zoom between photos, or register custom transitions in Swift and Kotlin.
 ---
 
 <Availability scope="router" targets="ios android" />
 
-Tap a thumbnail or swipe left to zoom into a photo. New apps and embedded screens use the same router call.
+Every native transition uses `{ template, context }` in `router.push` and `router.replace`. TypeScript checks each template's `context` fields at compile time.
 
 ```ts
-router.push('/photo/$id', {
+router.push('/detail/$id', {
   params: { id },
-  transition: {
-    template: 'zoom',
-    context: { sourceId: id, destinationId: 'expanded-photo' },
-  },
+  transition: { template: 'fadeFromBottom', context: { duration: 400, easing: 'emphasizedDecelerate', distance: '12%' } },
 });
 ```
 
-The built-in `zoom` uses UIKit on **iOS 18+** and AndroidX shared elements on **Android API 29+**.
-On iOS 16 and 17, the same push uses the standard transition. [Register more templates in Swift or Kotlin](#custom-templates).
+On iOS and Android, built-in presets run natively in `UINavigationController` and AndroidX `FragmentManager`. On macOS, Windows and web, the same calls switch screens without native motion.
 
-## Watch the zoom transition
+## Built-in transition presets [#built-in-presets]
 
-<TeaserVideo video="gallery" caption="Octane in the iPhone simulator. Swipe left to open a photo and drag from the left edge to return." />
+All 12 built-in templates work across React and Octane. Unknown names or invalid options fall back to `default`.
+
+| Template | Allowed `context` | Motion |
+| --- | --- | --- |
+| `default`, `none` | `postpone` | Platform push (iOS UIKit; Android 13+ slide+fade, API 29–32 cross-zoom) or instant swap |
+| `fade` | `duration`, `easing`, `postpone` | Cross-fade (150 ms) |
+| `fadeFromBottom`, `fadeFromTop` | `duration`, `easing`, `distance`, `postpone` | Short rise or drop with fade (default `8%`, 350 ms push / 250 ms pop) |
+| `slideFromRight`, `slideFromLeft` | `duration`, `easing`, `postpone` | Full-width conveyor slide (400 ms) |
+| `slideFromBottom`, `slideFromTop` | `duration`, `easing`, `postpone` | One-sided vertical slide over a static screen (400 ms) |
+| `iosFromRight`, `iosFromLeft` | `duration`, `easing`, `postpone` | Foreground slide over 30% parallax background + 10% dim scrim (200 ms) |
+| `zoom` | `sourceId` (required), `destinationId`, `postpone` | Shared-element zoom on **iOS 18+** and **Android API 29+** |
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionsPresetsIos" caption="iPhone 17 Pro simulator playing all built-in stack presets: default, fade, fadeFromBottom/Top, slideFromRight/Left/Bottom/Top, iosFromRight/Left, and none." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionsPresetsAndroid" caption="Android emulator playing the same built-in stack presets through AndroidX FragmentManager." />
+
+</Tab>
+</Tabs>
+
+On iOS, all nine animated presets support interactive left-edge swipe back while respecting `touch-action` and horizontal controls. On Android, timeline presets support predictive-back seeking.
 
 <Accordions type="single">
-<Accordion title="Inspect the first screen">
+<Accordion title="Timing, easing curves, distance, and postpone options">
 
-![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
+- **`duration`**: Positive ms (max `600_000`); rescales push and pop proportionally.
+- **`easing`**: `linear`, `easeIn`, `easeOut`, `easeInOut`, `standard`, `standardAccelerate`, `standardDecelerate`, `emphasized`, `emphasizedAccelerate`, `emphasizedDecelerate`, or `[x1, y1, x2, y2]` bezier (`x1`, `x2` in `[0, 1]`).
+- **`distance`**: Positive dp/pt number (`48`) or percentage (`'16%'`), on `fadeFromBottom` / `fadeFromTop` only.
+- **`postpone`**: Set `true` to hold the enter transition until `startPostponedEnterTransition()` from `@bake-native/screens` runs (3 s timeout).
 
 </Accordion>
 </Accordions>
 
-The recording shows the [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx) in the Brownfield app. The following example runs in a standalone app too.
+## Replace the top screen [#replace-animation]
 
-## Build a photo gallery
+`router.replace` swaps the current visit in one native transition. Set `replaceAnimation` to `'pop'` (default, outgoing pop) or `'push'` (incoming push).
+
+```ts
+router.replace('/checkout/$step', {
+  params: { step: 'confirm' },
+  transition: { template: 'slideFromRight', replaceAnimation: 'push', context: { duration: 350, easing: [0.2, 0, 0, 1] } },
+});
+```
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="transitionsReplaceIos" caption="iOS single-transition router.replace alternating push and pop directions, then returning in one back step." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="transitionsReplaceAndroid" caption="Android single-transition router.replace alternating push and pop directions, then returning in one back step." />
+
+</Tab>
+</Tabs>
+
+## Zoom from a photo grid [#zoom]
+
+```ts
+router.push('/photo/$id', {
+  params: { id },
+  transition: { template: 'zoom', context: { sourceId: id, destinationId: 'expanded-photo' } },
+});
+```
+
+`zoom` uses UIKit on **iOS 18+** and AndroidX shared elements on **Android API 29+**. On iOS 16–17 it falls back to `default`. [Register more templates](#custom-templates).
+
+<TeaserVideo video="gallery" caption="Octane in the iPhone simulator. Swipe left to open a photo and drag from the left edge to return." />
+
+<Accordions type="single">
+<Accordion title="Inspect the first screen & build the 9-photo gallery">
+
+![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
+
+This recording uses the [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx). Build it in a standalone app with these steps:
 
 <Steps>
 <Step>
 
-### Start with a mobile app
+### Start with a router app
 
 ```npm
 npm create bake-app my-app
 ```
 
-Follow [Quick start](/docs/quick-start), choosing **router** and your mobile platforms. Both starters install the native stack and include the router.
-For a blank starter, [add the router](/docs/guides/router#add-the-router).
-
-In an existing app, use a [full-screen iOS controller](/docs/guides/ios#native-stack) or [Android activity](/docs/guides/android#native-stack) and add the router.
+Choose **router** and your mobile platforms ([Quick start](/docs/quick-start)), or [add the router](/docs/guides/router#add-the-router) to a blank starter. Existing hosts use a [full-screen iOS controller](/docs/guides/ios#native-stack) or [Android activity](/docs/guides/android#native-stack).
 
 </Step>
 <Step>
 
-### Prepare nine photos
+### Add nine photos and grid styles
 
-Save nine JPEGs in `src/photos` using the names below, or use the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos).
-
-Save [photos.ts](/gallery/photos.ts) and [gallery.d.ts](/gallery/gallery.d.ts) in `src` for stable IDs and native TypeScript declarations.
-
-```text
-coast.jpg       forest.jpg       lighthouse.jpg
-tangerines.jpg  mountains.jpg    harbor.jpg
-daisies.jpg     snow.jpg         waves.jpg
-```
+Copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos`, save [photos.ts](/gallery/photos.ts) and [gallery.d.ts](/gallery/gallery.d.ts) in `src`, and append [styles.css](/gallery/styles.css) (`grid-template-columns: repeat(3, minmax(0, 1fr))`).
 
 </Step>
 <Step>
 
-### Lay out the grid
-
-Append [these styles](/gallery/styles.css) to `src/styles.css`. The grid uses three equal columns.
-
-```css
-.library { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
-.library img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; }
-```
-
-Square crops keep the rows even while the detail shows the entire image.
-
-</Step>
-<Step>
-
-### Connect both gestures to one push
-
-Replace your app entry with the complete file for your framework. Both versions use the same header and image IDs.
+### Wire tap and swipe to one push
 
 <FrameworkTabs label="Photo routes">
 <FrameworkTab value="React">
@@ -99,88 +136,46 @@ Replace your app entry with the complete file for your framework. Both versions 
 </FrameworkTab>
 </FrameworkTabs>
 
-Place the header above the grid and give each thumbnail a unique ID.
-
-```tsx
-<Header title="Library" transparent />
-```
-
-Each button supplies the accessible name for `<img id={photo.id} src={photo.src} alt="" />`. The detail image uses `id="expanded-photo"`.
-
-A leftward drag and a tap both call `open`. Ignore the click Android can send after a drag ends inside the button.
-
-```ts
-const dx = p.x - e.clientX;
-const dy = Math.abs(e.clientY - p.y);
-if (Math.max(Math.abs(dx), dy) > 48) ignoreClickUntil.current = Date.now() + 500;
-if (dx > 48 && dx > dy) open(photo.id);
-```
-
-iOS uses a [transparent header](/docs/guides/ui#header-tabbar). Android shows the active screen’s toolbar. Pointer capture keeps the gesture on the original tile when your finger crosses another photo.
-
-</Step>
-<Step>
-
-### Run the gallery
-
-```npm
-npm run ios
-```
-
-```npm
-npm run android
-```
-
-[Run the command for your platform](/docs/guides/run-mobile) from the starter directory. For an embedded screen, rebuild and refresh the [Xcode bundle](/docs/guides/ios) or [Android assets](/docs/guides/android).
-
-Swipe left on the center tile to open the mountains. Use system Back on Android or drag from the left edge on iOS.
+Use `<Header title="Library" transparent />`, `<img id={photo.id} />` on each tile, and `id="expanded-photo"` on the detail view. Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)).
 
 </Step>
 </Steps>
 
+</Accordion>
+</Accordions>
+
 ## Define more templates in Swift or Kotlin [#custom-templates]
 
-Replace the existing installation call. Both platforms receive the same `wholePage` name and choose their own animation.
-In the linked embedding examples, substitute `root` for `rootView`.
+Pass a `templates` map to override a built-in or register a new name. In embedded hosts, use `root` instead of `rootView`.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-Edit `ios/App/App.swift` to zoom to the entire controller on iOS 18+. UIKit looks up the source again on return, so keep the IDs stable.
+Update `rootView.installScreenStack(in: self)` in `ios/App/App.swift` with `.configure` or `.animator` entries:
 
-```swift
+```swift title="ios/App/App.swift"
 rootView.installScreenStack(in: self, templates: [
   "wholePage": .configure { root, _, destination, context in
     guard #available(iOS 18.0, *),
           let id = context["sourceId"] as? String,
           root.transitionSource(id: id)?.window != nil else { return }
-
-    destination.preferredTransition = .zoom { [weak root] _ in
-      root?.transitionSource(id: id)
-    }
+    destination.preferredTransition = .zoom { [weak root] _ in root?.transitionSource(id: id) }
   }
 ])
 ```
 
-| When you want to… | Use |
-| --- | --- |
-| Align two images | Built-in `zoom` with the thumbnail’s `sourceId` and the detail’s `destinationId` |
-| Configure UIKit before a push | `.configure` with the root, current controller, destination and context |
-| Draw your own push and pop | `.animator` returning a `UIViewControllerAnimatedTransitioning` for each operation |
-
 <Callout title="Already have a navigation delegate?">
-  For `.animator`, forward `navigationController(_:animationControllerFor:from:to:)` to the root for BakeNative transitions.
-  BakeNative installs the root as delegate only when the navigation controller has none.
+  Forward `navigationController(_:animationControllerFor:from:to:)` to the root for animated push, pop, and replace transitions. BakeNative installs the root as delegate only when none is set; interactive edge-swipe back requires the root to be the delegate.
 </Callout>
 
 </Tab>
 <Tab value="Android">
 
-In `android/app/src/main/kotlin/MainActivity.kt`, replace `BakeNativeScreen.installStack(this, rootView)` with a factory that creates an AndroidX slide per push. The detail slides up on entry and down on Back.
+Replace `BakeNativeScreen.installStack(this, rootView)` in `android/app/src/main/kotlin/MainActivity.kt` before loading the bundle:
 
-```kotlin
+```kotlin title="android/app/src/main/kotlin/MainActivity.kt"
 rootView.installScreenStack(this, templates = mapOf(
-    "wholePage" to {
+    "wholePage" to { _ ->
         com.bakenative.BakeScreenTransition(
             enter = androidx.transition.Slide(android.view.Gravity.BOTTOM)
         )
@@ -188,15 +183,20 @@ rootView.installScreenStack(this, templates = mapOf(
 ))
 ```
 
-Set `popExit` to change how the detail leaves. Use `sharedElement` and `sharedElementReturn` to animate matched views.
+Set `popExit`, `sharedElement`, and `sharedElementReturn` on `BakeScreenTransition` to customize return and matched-view animations.
 
 </Tab>
 </Tabs>
 
-In `open`, replace the `transition` field, rebuild the bundle and rerun the host.
+Call `transition: { template: 'wholePage', context: { sourceId: id } }` (the iOS example reads `sourceId`; the Android lambda ignores `context`). Optionally augment `CustomScreenTransitionContextMap`:
 
 ```ts
-transition: { template: 'wholePage', context: { sourceId: id } },
+declare module '@bake-native/screens' {
+  interface CustomScreenTransitionContextMap { wholePage: { readonly sourceId: string }; }
+}
 ```
 
-Add more names to the same registration. A matching name overrides a built-in. Unknown names fall back to `default`.
+<Cards>
+  <Card title="Navigate with the router" href="/docs/guides/router" description="Push, replace, reset, and track screen focus across React and Octane." />
+  <Card title="Launch screens and deep links" href="/docs/guides/screens" description="Bake launch snapshots, handle deep links, and group signed-in routes." />
+</Cards>

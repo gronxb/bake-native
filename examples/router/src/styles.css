@@ -2,6 +2,7 @@ body {
   margin: 0;
   background: #f3f7f7;
   color: #133638;
+  font-family: system-ui, -apple-system, sans-serif;
 }
 main {
   display: flex;
@@ -17,32 +18,81 @@ button {
   color: white;
   padding: 12px;
   border-radius: 10px;
+  border: 0;
+  font-weight: 600;
 }
 .lab {
   min-height: 100%;
-  background: #f7f4ec;
-  color: #16232b;
+  background: #f8fafc;
+  color: #0f172a;
+  gap: 14px;
+}
+.lab-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lab-header h1 {
+  font-size: 24px;
+  font-weight: 700;
+}
+.lab-subtitle {
+  color: #475569;
+  font-size: 14px;
 }
 .lab-grid {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
 }
 .lab-grid button {
-  flex: 1 1 44%;
-  background: #1d3557;
-  padding: 11px 10px;
+  flex: 1 1 45%;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 13px 12px;
   font-size: 14px;
+  font-weight: 600;
+}
+.lab-back {
+  background: #0f172a;
+  color: #f8fafc;
+  margin-top: 4px;
 }
 .stage {
   min-height: 100%;
   color: #ffffff;
+  gap: 14px;
 }
 .stage-card {
   background: rgba(255, 255, 255, 0.16);
-  border-radius: 14px;
-  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stage-eyebrow {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.8);
+}
+.stage-card h1 {
+  font-size: 26px;
+  font-weight: 700;
+}
+.stage-detail {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.92);
 }
 .stage button {
   background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 12px;
+  padding: 13px 14px;
+  font-size: 15px;
 }

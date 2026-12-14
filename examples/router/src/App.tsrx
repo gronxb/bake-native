@@ -23,24 +23,29 @@ interface TransitionPresetItem {
   readonly transition: ScreenTransition;
 }
 
-const RNS_V5_PRESETS: readonly TransitionPresetItem[] = [
-  { id: 'default', label: 'default', bg: '#0d5c63', detail: 'Platform default motion', transition: { template: 'default' } },
-  { id: 'none', label: 'none', bg: '#334155', detail: 'Instant swap (no animation)', transition: { template: 'none' } },
-  { id: 'fade', label: 'fade', bg: '#4f46e5', detail: 'Cross-fade (360ms easeInOut)', transition: { template: 'fade', context: { duration: 360, easing: 'easeInOut' } } },
-  { id: 'fadeFromBottom', label: 'fadeFromBottom', bg: '#c84b31', detail: '16% rise + fade (500ms emphasizedDecelerate)', transition: { template: 'fadeFromBottom', context: { duration: 500, easing: 'emphasizedDecelerate', distance: '16%' } } },
-  { id: 'fadeFromTop', label: 'fadeFromTop', bg: '#b45309', detail: '56dp drop + fade (500ms)', transition: { template: 'fadeFromTop', context: { duration: 500, distance: 56 } } },
-  { id: 'slideFromRight', label: 'slideFromRight', bg: '#1d6f42', detail: '100% conveyor right (450ms standard)', transition: { template: 'slideFromRight', context: { duration: 450, easing: 'standard' } } },
-  { id: 'slideFromLeft', label: 'slideFromLeft', bg: '#0f766e', detail: '100% conveyor left (450ms bezier)', transition: { template: 'slideFromLeft', context: { duration: 450, easing: [0.2, 0, 0, 1] } } },
-  { id: 'slideFromBottom', label: 'slideFromBottom', bg: '#7c2d12', detail: 'One-sided bottom sheet slide (450ms)', transition: { template: 'slideFromBottom', context: { duration: 450 } } },
-  { id: 'slideFromTop', label: 'slideFromTop', bg: '#6b21a8', detail: 'One-sided top drop slide (450ms)', transition: { template: 'slideFromTop', context: { duration: 450 } } },
-  { id: 'iosFromRight', label: 'iosFromRight', bg: '#1e3a8a', detail: '30% parallax + 0.1 dim scrim (450ms)', transition: { template: 'iosFromRight', context: { duration: 450 } } },
-  { id: 'iosFromLeft', label: 'iosFromLeft', bg: '#9d174d', detail: 'Left 30% parallax + 0.1 dim scrim (450ms)', transition: { template: 'iosFromLeft', context: { duration: 450 } } },
+const TRANSITION_PRESETS: readonly TransitionPresetItem[] = [
+  { id: 'default', label: 'default', bg: '#0d5c63', detail: 'Platform default push', transition: { template: 'default' } },
+  { id: 'none', label: 'none', bg: '#334155', detail: 'Instant swap without motion', transition: { template: 'none' } },
+  { id: 'fade', label: 'fade', bg: '#4f46e5', detail: 'Cross-fade · 360ms easeInOut', transition: { template: 'fade', context: { duration: 360, easing: 'easeInOut' } } },
+  { id: 'fadeFromBottom', label: 'fadeFromBottom', bg: '#c84b31', detail: '16% rise + fade · 500ms', transition: { template: 'fadeFromBottom', context: { duration: 500, easing: 'emphasizedDecelerate', distance: '16%' } } },
+  { id: 'fadeFromTop', label: 'fadeFromTop', bg: '#b45309', detail: '56dp drop + fade · 500ms', transition: { template: 'fadeFromTop', context: { duration: 500, distance: 56 } } },
+  { id: 'slideFromRight', label: 'slideFromRight', bg: '#1d6f42', detail: 'Conveyor slide right · 450ms', transition: { template: 'slideFromRight', context: { duration: 450, easing: 'standard' } } },
+  { id: 'slideFromLeft', label: 'slideFromLeft', bg: '#0f766e', detail: 'Conveyor slide left · 450ms', transition: { template: 'slideFromLeft', context: { duration: 450, easing: [0.2, 0, 0, 1] } } },
+  { id: 'slideFromBottom', label: 'slideFromBottom', bg: '#7c2d12', detail: 'Bottom sheet slide · 450ms', transition: { template: 'slideFromBottom', context: { duration: 450 } } },
+  { id: 'slideFromTop', label: 'slideFromTop', bg: '#6b21a8', detail: 'Top drop slide · 450ms', transition: { template: 'slideFromTop', context: { duration: 450 } } },
+  { id: 'iosFromRight', label: 'iosFromRight', bg: '#1e3a8a', detail: '30% parallax right · 450ms', transition: { template: 'iosFromRight', context: { duration: 450 } } },
+  { id: 'iosFromLeft', label: 'iosFromLeft', bg: '#9d174d', detail: '30% parallax left · 450ms', transition: { template: 'iosFromLeft', context: { duration: 450 } } },
 ];
 
 const STAGE_BG: Record<string, string> = {
-  ...Object.fromEntries(RNS_V5_PRESETS.map((p) => [p.id, p.bg])),
+  ...Object.fromEntries(TRANSITION_PRESETS.map((p) => [p.id, p.bg])),
   'replaced-push': '#047857',
   'replaced-pop': '#be123c',
+};
+
+const REPLACE_DETAIL: Record<string, string> = {
+  'replaced-push': 'Replaced with push motion',
+  'replaced-pop': 'Replaced with pop motion',
 };
 
 function Trips() @{
@@ -78,28 +83,32 @@ function TransitionsLab() @{
     });
   }
   <main class="lab">
-    <Header title="RNS v5 Transitions" />
-    <h1>RNS v5 Presets</h1>
-    <p>{'Transitions launched ' + runs}</p>
+    <Header title="Transitions" />
+    <div class="lab-header">
+      <h1>Transition templates</h1>
+      <p class="lab-subtitle">{'Built-in stack motion · ' + runs + ' played'}</p>
+    </div>
     <div class="lab-grid">
-      @for (const item of RNS_V5_PRESETS; key item.id) {
+      @for (const item of TRANSITION_PRESETS; key item.id) {
         <button onClick={() => openPreset(item)}>{item.label}</button>
       }
     </div>
-    <button onClick={() => router.back()}>Back to trips</button>
+    <button class="lab-back" onClick={() => router.back()}>Back to trips</button>
   </main>
 }
 
 function TransitionStage({ route }: RouteProps<'/transition/$preset'>) @{
   const router = useRouter<typeof appRouter>();
   const preset = route.params.preset;
-  const info = RNS_V5_PRESETS.find((item) => item.id === preset);
+  const info = TRANSITION_PRESETS.find((item) => item.id === preset);
   const bg = STAGE_BG[preset] ?? '#0d5c63';
+  const detail = info ? info.detail : (REPLACE_DETAIL[preset] ?? 'Atomic replace target');
   <main class="stage" style={{ background: bg }}>
     <Header title={preset} />
     <div class="stage-card">
-      <h1>{'Stage ' + preset}</h1>
-      <p>{info ? info.detail : 'Atomic replace target'}</p>
+      <p class="stage-eyebrow">{info ? 'Built-in template' : 'Atomic replace'}</p>
+      <h1>{preset}</h1>
+      <p class="stage-detail">{detail}</p>
     </div>
     <button
       onClick={() =>
