@@ -1,0 +1,161 @@
+---
+title: Web Workers
+description: Run heavy JavaScript off the main thread with standard Dedicated Workers on iOS, Android, macOS, Windows and the web.
+---
+
+<Availability scope="core" />
+
+Move indexing, parsing or hashing off the main thread so taps and scrolling stay responsive. Native targets run each `Worker` in its own Hermes thread, and browsers use standard Web Workers.
+
+## Create a worker [#create-a-worker]
+
+Write the worker module with `onmessage` and `postMessage`. Typing `globalThis` locally works with the starter `tsconfig.json`; larger worker folders can use a separate `tsconfig` with `"lib": ["ES2022", "WebWorker"]` to use `self` directly.
+
+```ts title="src/hash.worker.ts"
+interface WorkerScope {
+  onmessage: ((event: { data: { seed: string; rounds: number } }) => void) | null;
+  postMessage(message: unknown, transfer?: ArrayBuffer[]): void;
+}
+const scope = globalThis as unknown as WorkerScope;
+
+scope.onmessage = (event) => {
+  const start = performance.now();
+  let acc = 0x811c9dc5;
+  for (let i = 0; i < event.data.seed.length; i++) {
+    acc = Math.imul(acc ^ event.data.seed.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  for (let i = 0; i < event.data.rounds; i++) {
+    acc = Math.imul(acc ^ (i + 1), 0x01000193) >>> 0;
+  }
+  const counts = new Uint32Array([event.data.rounds, acc]);
+  scope.postMessage({ digest: acc.toString(16).padStart(8, '0'), ms: Math.round(performance.now() - start), counts }, [counts.buffer]);
+};
+```
+
+Spawn the worker with `new URL(..., import.meta.url)` inside an effect and terminate it on unmount.
+
+<FrameworkTabs label="Worker screen">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useEffect, useRef, useState } from 'react';
+
+export default function App() {
+  const workerRef = useRef<Worker | null>(null);
+  const [status, setStatus] = useState('Idle');
+  const [taps, setTaps] = useState(0);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('./hash.worker.ts', import.meta.url), { type: 'module', name: 'hash-worker' });
+    worker.onmessage = (e) => {
+      const { digest, ms, counts } = e.data;
+      setStatus(`Digest ${digest} (${counts[0]} rounds, ${ms} ms)`);
+    };
+    workerRef.current = worker;
+    return () => worker.terminate();
+  }, []);
+
+  function terminate() {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setStatus('Terminated');
+  }
+
+  return (
+    <main>
+      <h1>Off-thread hash</h1>
+      <p>{status}</p>
+      <button onClick={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>Run hash</button>
+      <button onClick={() => setTaps((n) => n + 1)}>Main taps: {taps}</button>
+      <button onClick={terminate}>Terminate</button>
+    </main>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useEffect, useRef, useState } from 'octane';
+
+export function App() @{
+  const workerRef = useRef(null);
+  const [status, setStatus] = useState('Idle');
+  const [taps, setTaps] = useState(0);
+
+  useEffect(() => {
+    const worker = new Worker(new URL('./hash.worker.ts', import.meta.url), { type: 'module', name: 'hash-worker' });
+    worker.onmessage = (e) => {
+      const { digest, ms, counts } = e.data;
+      setStatus(`Digest ${digest} (${counts[0]} rounds, ${ms} ms)`);
+    };
+    workerRef.current = worker;
+    return () => worker.terminate();
+  }, []);
+
+  function terminate() {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setStatus('Terminated');
+  }
+
+  <main>
+    <h1>{'Off-thread hash'}</h1>
+    <p>{status}</p>
+    <button onClick={() => workerRef.current?.postMessage({ seed: 'bake', rounds: 2_000_000 })}>{'Run hash'}</button>
+    <button onClick={() => setTaps((n) => n + 1)}>{'Main taps: ' + taps}</button>
+    <button onClick={terminate}>{'Terminate'}</button>
+  </main>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+[Run the screen](/docs/quick-start#run-the-counter) on mobile, desktop or web. Press **Run hash**, then tap **Main taps** while it runs; the counter updates without blocking and the status prints the transferred `counts[0]` round count.
+
+![Off-thread hash screen in Chromium showing the digest, 2000000 rounds from the transferred Uint32Array, and Main taps: 2](/images/web-worker-web.jpg)
+
+<Callout type="info" title="Spawn workers after the first render">
+  Create workers inside `useEffect` or event handlers, not during the [initial render](/docs/concepts/instant-first-frame#runtime-values). First-screen baking rejects `new Worker()` on the render pass.
+</Callout>
+
+## Pass data and transfer buffers [#structured-clone]
+
+| Kind | Behavior |
+|---|---|
+| **Primitives & graphs** | `undefined`, `null`, booleans, numbers (`NaN`, `±Infinity`, `-0`), strings, `BigInt`, plain objects, arrays and cycles |
+| **Built-in types** | `Date`, `RegExp`, `Map`, `Set`, standard `Error`, `DOMException`, `ArrayBuffer`, `DataView` and standard typed arrays |
+| **Transferables** | Pass `[buffer]` or `{ transfer: [buffer] }` to detach the sender `ArrayBuffer` and hand its bytes to the receiver |
+| **Limits** | Functions and symbols throw `DOMException` (`DataCloneError`). Native graphs cap at depth `128` and `500,000` nodes. |
+
+## Cancel work with terminate [#terminate]
+
+Calling `worker.terminate()` interrupts tight loops on native Hermes runtimes and releases the worker thread cleanly. Terminate workers in effect cleanup and spawn a new `Worker` to restart after cancellation.
+
+## Allowed APIs and build rules [#rules]
+
+| Rule | Details |
+|---|---|
+| **Inside a worker** | ECMAScript globals plus `self`, `name`, `postMessage`, `close`, event listeners, timers, `queueMicrotask`, `performance.now()`, `crypto.{getRandomValues, randomUUID}`, `URL`, `URLSearchParams`, `DOMException`, `Intl` and `console` |
+| **Main thread only** | UI elements, `fetch`, `WebSocket`, native modules and nested `Worker` calls stay on the main thread; calling them inside a worker fails the native build (`worker-global`) |
+| **Static relative URL** | Pass `new URL('./file.worker.ts', import.meta.url)` with a relative path; dynamic or missing entries fail (`worker-specifier`, `worker-missing`) |
+| **Bundle output** | Native builds emit `chunks/worker-<stem>-<hash>.hbc` (from the worker filename) and add `"worker"` and `"lazy-chunks"` to [`manifest.json`](/docs/reference/manifest#requires); copy `chunks/` with `app.hbc` and rebuild native hosts |
+
+<Accordions type="single">
+<Accordion title="How native workers stay lightweight">
+
+Each native worker runs an isolated Hermes runtime with a 1 MiB initial heap, a 32K register stack and no UI or DOM bindings.
+The compiler emits async break checks in worker bytecode so `worker.terminate()` interrupts tight loops without waiting for JavaScript to yield.
+
+</Accordion>
+</Accordions>
+
+## Next steps
+
+<Cards>
+  <Card title="Web APIs and platform checks" href="/docs/guides/web-apis" description="Use fetch, WebSocket, crypto, dialogs and platform branches" />
+  <Card title="Native bundle manifest" href="/docs/reference/manifest" description="Inspect chunks/ and requires.globals in manifest.json" />
+  <Card title="Support list" href="/docs/reference/support" description="Generated list of supported globals, elements and CSS properties" />
+</Cards>

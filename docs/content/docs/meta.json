@@ -21,6 +21,7 @@
     "guides/media",
     "guides/lists",
     "guides/web-apis",
+    "guides/web-workers",
     "guides/hydration",
     "---[Route]Navigation---",
     "guides/screens",

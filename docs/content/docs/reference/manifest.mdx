@@ -29,7 +29,7 @@ For a project with iOS enabled, look in `dist/ios/`. Substitute `android`, `mac`
 | `hermesBytecode` | Hermes bytecode version of `app.hbc` from the bytecode header |
 | `react` or `octane` | Framework version used to compile the bundle |
 | `files` | SHA-256 digests by relative path for code, styles, snapshots, assets and fonts |
-| `chunks` | Sorted list of lazy bytecode chunks, omitted for single-chunk builds |
+| `chunks` | Sorted list of lazy and [worker bytecode chunks](/docs/guides/web-workers#rules) (`chunks/worker-*.hbc`), omitted for single-chunk builds |
 | `resumable` | `true` (starts right after the baked frame) or `"interaction"` (starts on the first input); omitted without a boot shell |
 | `resumableQrl` | Number of extracted Octane QRL handlers |
 | `assets` | Source paths mapped to hashed media filenames |
@@ -74,7 +74,7 @@ The native package must supply the capabilities used by this bundle. Adding unre
 | `permissions` | Required [permissions](/docs/reference/config#permissions) | Native package |
 | `runtimeCalls` | Members called on modules without a spec | App host |
 | `modules` | Modules linked by the host ([System modules](/docs/modules/system)) | Package `provides.modules` |
-| `globals` | Runtime features such as `lazy-chunks` or `resumable-qrl` | Runtime |
+| `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl` or [`worker`](/docs/guides/web-workers#rules) | Runtime |
 
 BakeNative omits optional modules that don’t support the build target. If none remain, the manifest omits `optionalNativeModules` entirely.
 
