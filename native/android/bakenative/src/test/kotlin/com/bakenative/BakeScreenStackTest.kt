@@ -1,9 +1,11 @@
 package com.bakenative
 
 import android.animation.AnimatorSet
+import android.graphics.Insets
 import android.os.Bundle
 import android.os.Looper
 import android.view.View
+import android.view.WindowInsets
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -133,18 +135,24 @@ class BakeScreenStackTest {
             ),
         )
         main.idleFor(500, TimeUnit.MILLISECONDS)
-        assertSame(homeRoot, bar.parent)
+        val homeContainer = homeRoot.parent as BakePageContainer
+        assertFalse(homeContainer.clipChildren)
+        assertFalse(homeContainer.clipToPadding)
+        assertSame(homeContainer, bar.parent)
+        assertSame(bar, homeContainer.hostedTabBar)
         assertEquals(View.VISIBLE, bar.visibility)
         assertFalse(bar.interactive)
         assertTrue(root.height > 0)
         assertEquals(root.height, bar.bottom)
 
-        // Switching to Inbox re-pins the tab bar to root; switching back to Home parks it on Home's first stack page.
+        // Switching to Inbox re-pins the tab bar to root; switching back to Home parks it on Home's unclipped page container.
         tabStack.call("stack", listOf("inbox", "activate"))
         assertSame(root, bar.parent)
+        assertEquals(null, homeContainer.hostedTabBar)
         assertTrue(bar.interactive)
         tabStack.call("stack", listOf("home", "activate"))
-        assertSame(homeRoot, bar.parent)
+        assertSame(homeContainer, bar.parent)
+        assertSame(bar, homeContainer.hostedTabBar)
         assertFalse(bar.interactive)
 
         // System back pops About and re-pins the tab bar back onto root.
@@ -152,6 +160,7 @@ class BakeScreenStackTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("about"), tabPopped)
         assertSame(root, bar.parent)
+        assertEquals(null, homeContainer.hostedTabBar)
         assertEquals(View.VISIBLE, bar.visibility)
         assertTrue(bar.interactive)
         tabStack.reset()
@@ -196,7 +205,7 @@ class BakeScreenStackTest {
         assertEquals(1f, about.alpha, 0f)
         assertTrue(about.willNotDraw())
 
-        // Verify pinned header shows Back arrow only on pushed screen, and tapping it pops the stack.
+        // Verify per-page headers show Back arrow only on pushed screen, and tapping it pops the stack.
         val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
         val poppedList = mutableListOf<String>()
         val navStack = BakeScreenStack(
@@ -206,6 +215,7 @@ class BakeScreenStackTest {
             poppedList::add,
             onPageChanged = root::showScreenHeader,
             onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
         )
         root.screenStack = navStack
         root.showScreenHeader(home)
@@ -268,9 +278,11 @@ class BakeScreenStackTest {
     fun defaultPushAndReturnMoveTheWholePageInOppositeDirections() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)
-        val detail = requireNotNull(manager.findFragmentByTag("detail"))
-        assertTrue(first.isTransitionGroup)
-        val view = requireNotNull(detail.view) as FrameLayout
+        val base = requireNotNull(manager.findFragmentByTag("bn-screen-0")) as BakePageFragment
+        val detail = requireNotNull(manager.findFragmentByTag("detail")) as BakePageFragment
+        assertTrue(requireNotNull(base.pageContainer).isTransitionGroup)
+        val view = requireNotNull(detail.view) as BakePageContainer
+        assertSame(views["detail"], detail.page)
         assertTrue(view.isTransitionGroup)
         val enter = detail.enterTransition as Fade
         view.layout(0, 0, 400, 800)
@@ -329,21 +341,23 @@ class BakeScreenStackTest {
     fun mixedTransitionsRestoreEachPagesTransitionGroupOnResume() {
         push(held = false)
         main.idleFor(1, TimeUnit.SECONDS)
-        val detail = views["detail"] as FrameLayout
-        assertTrue(detail.isTransitionGroup)
+        val detailFrag = requireNotNull(manager.findFragmentByTag("detail")) as BakePageFragment
+        val detailHost = requireNotNull(detailFrag.pageContainer)
+        assertTrue(detailHost.isTransitionGroup)
 
         // Pushing a non-PageFade screen clears transitionGroup so shared elements can resolve.
         val zoom = FrameLayout(activity).also { container.addView(it) }
         views["photo"] = zoom
         assertEquals(true, stack.call("push", listOf("photo", "zoom", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        assertFalse(detail.isTransitionGroup)
-        assertFalse(zoom.isTransitionGroup)
+        val photoHost = requireNotNull((manager.findFragmentByTag("photo") as BakePageFragment).pageContainer)
+        assertFalse(detailHost.isTransitionGroup)
+        assertFalse(photoHost.isTransitionGroup)
 
         // Popping back to detail restores transitionGroup for detail's own PageFade return.
         stack.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
-        assertTrue(detail.isTransitionGroup)
+        assertTrue(detailHost.isTransitionGroup)
 
         // Reverse order: pushing default on top of a zoom screen sets transitionGroup,
         // and popping restores false when returning to the zoom screen.
@@ -353,18 +367,20 @@ class BakeScreenStackTest {
         views["zoom-base"] = zoomBase
         assertEquals(true, stack.call("push", listOf("zoom-base", "zoom", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        assertFalse(zoomBase.isTransitionGroup)
+        val zoomBaseHost = requireNotNull((manager.findFragmentByTag("zoom-base") as BakePageFragment).pageContainer)
+        assertFalse(zoomBaseHost.isTransitionGroup)
 
         val leaf = FrameLayout(activity).also { container.addView(it) }
         views["leaf"] = leaf
         assertEquals(true, stack.call("push", listOf("leaf", "default", emptyMap<String, Any>())))
         main.idleFor(1, TimeUnit.SECONDS)
-        assertTrue(zoomBase.isTransitionGroup)
-        assertTrue(leaf.isTransitionGroup)
+        val leafHost = requireNotNull((manager.findFragmentByTag("leaf") as BakePageFragment).pageContainer)
+        assertTrue(zoomBaseHost.isTransitionGroup)
+        assertTrue(leafHost.isTransitionGroup)
 
         stack.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
-        assertFalse(zoomBase.isTransitionGroup)
+        assertFalse(zoomBaseHost.isTransitionGroup)
     }
 
     @Test
@@ -413,11 +429,11 @@ class BakeScreenStackTest {
         main.idleFor(1, TimeUnit.SECONDS)
         assertEquals(Lifecycle.State.RESUMED, detail.lifecycle.currentState)
         assertEquals(listOf("detail"), entered)
-        assertSame(views["detail"], detail.view)
-        assertSame(detail.view, headerPage)
+        assertSame(views["detail"], (detail as BakePageFragment).page)
+        assertSame(views["detail"], headerPage)
         activity.onBackPressedDispatcher.onBackPressed()
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(first, manager.findFragmentByTag("bn-screen-0")?.view)
+        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("detail"), popped)
         assertFalse(activity.isFinishing)
@@ -461,12 +477,12 @@ class BakeScreenStackTest {
         assertTrue(popped.isEmpty())
         stack.call("pop", emptyList())
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(detail, manager.findFragmentByTag("detail")?.view)
+        assertSame(detail, (manager.findFragmentByTag("detail") as BakePageFragment).page)
         assertSame(detail, headerPage)
         assertEquals(listOf("editor"), popped)
         activity.onBackPressedDispatcher.onBackPressed()
         main.idleFor(1, TimeUnit.SECONDS)
-        assertSame(first, manager.findFragmentByTag("bn-screen-0")?.view)
+        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("editor", "detail"), popped)
     }
@@ -546,7 +562,7 @@ class BakeScreenStackTest {
         stack.call("pop", emptyList())
         stack.call("startPostponedEnterTransition", emptyList())
         main.idleFor(4, TimeUnit.SECONDS)
-        assertSame(first, manager.findFragmentByTag("bn-screen-0")?.view)
+        assertSame(first, (manager.findFragmentByTag("bn-screen-0") as BakePageFragment).page)
         assertSame(first, headerPage)
         assertEquals(listOf("detail"), popped)
         assertEquals(0, manager.backStackEntryCount)
@@ -605,5 +621,595 @@ class BakeScreenStackTest {
 
         // System back at the initial tab ("home") root is not intercepted by tabRootBackCallback.
         tabStack.dispose()
+    }
+
+    @Test
+    fun perFragmentHeadersSyncBeforeTransitionCompletesAndUpdateIndependently() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        root.host.setVisual(home, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
+        root.pageScrollView.addView(home)
+
+        val about = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        root.host.setVisual(about, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+        val aboutHeader = root.host.createView(10) as BakeHeaderView
+        about.addView(aboutHeader)
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About","rightItems":[{"id":"share","title":"Share"}]}""")
+
+        val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
+        val poppedList = mutableListOf<String>()
+        val navStack = BakeScreenStack(
+            activity,
+            root,
+            viewsMap::get,
+            poppedList::add,
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = navStack
+        root.showScreenHeader(home)
+
+        root.pageScrollView.addView(about)
+        assertEquals(
+            true,
+            navStack.call("push", listOf("about", "default", mapOf("context" to mapOf("postpone" to true)))),
+        )
+        main.idleFor(150, TimeUnit.MILLISECONDS)
+
+        // Before the postponed transition even finishes, both fragments own their own rendered headers.
+        val homeContainer = home.parent as BakePageContainer
+        val aboutContainer = about.parent as BakePageContainer
+        val homeInline = requireNotNull(homeContainer.headerView)
+        val aboutInline = requireNotNull(aboutContainer.headerView)
+        assertEquals("Home", homeInline.headerTitleText)
+        assertEquals("About", aboutInline.headerTitleText)
+        assertEquals(View.VISIBLE, homeInline.visibility)
+        assertEquals(View.VISIBLE, aboutInline.visibility)
+        assertTrue(homeInline.height > 0)
+        assertTrue(aboutInline.height > 0)
+        assertTrue(homeInline.z > home.z)
+        assertTrue(aboutInline.z > about.z)
+
+        val homeBack = ArrayList<View>()
+        homeInline.findViewsWithText(homeBack, "Navigate up", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        assertTrue(homeBack.isEmpty())
+
+        val aboutBack = ArrayList<View>()
+        aboutInline.findViewsWithText(aboutBack, "Navigate up", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+        assertEquals(1, aboutBack.size)
+
+        // Root overlay header is removed so only the per-fragment headers animate.
+        var rootDirectHeaders = 0
+        for (i in 0 until root.childCount) {
+            if (root.getChildAt(i) is BakeHeaderView) rootDirectHeaders++
+        }
+        assertEquals(0, rootDirectHeaders)
+
+        // Release transition and verify independent live updates on off-screen and on-screen headers.
+        navStack.call("startPostponedEnterTransition", emptyList())
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home Updated"}""")
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About Updated"}""")
+        assertEquals("Home Updated", homeContainer.headerView?.headerTitleText)
+        assertEquals("About Updated", aboutContainer.headerView?.headerTitleText)
+
+        navStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun hostedTabBarInBakeScrollTabIsUnclippedAndLaidOutInsidePageContainer() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val bar = root.host.createView(11) as BakeTabBarView
+        root.pageScrollView.addView(bar)
+        root.host.setCustomPayload(
+            bar,
+            0,
+            """{"selected":"home","items":[{"id":"home","title":"Home"},{"id":"inbox","title":"Inbox"}]}""",
+        )
+
+        val tabViews = mutableMapOf<String, View>()
+        val tabPopped = mutableListOf<String>()
+        val tabStack = BakeScreenStack(
+            activity,
+            root,
+            tabViews::get,
+            tabPopped::add,
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = tabStack
+        root.setTabBarHostView(null)
+
+        val slot = BakeView(activity).also {
+            root.pageScrollView.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        val homeScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+            root.host.setVisual(it, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+        }
+        tabViews["bn-tab-home"] = slot
+        tabViews["bn-root-home"] = homeScroll
+        tabStack.call("stack", listOf("home", "activate"))
+
+        val aboutScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        tabViews["about"] = aboutScroll
+
+        assertEquals(
+            true,
+            tabStack.call(
+                "stack",
+                listOf("home", "push", mapOf("key" to "about", "template" to "default", "context" to mapOf("hideTabBar" to true))),
+            ),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+
+        val homeContainer = homeScroll.parent as BakePageContainer
+        assertFalse(bar.parent is BakeScroll)
+        assertSame(homeContainer, bar.parent)
+        assertFalse(homeContainer.clipChildren)
+        assertFalse(bar.isLayoutRequested)
+        assertTrue(root.width > 0)
+        assertEquals(root.width, bar.width)
+        assertTrue(bar.height > 0)
+        assertEquals(root.height, bar.bottom)
+        assertEquals(View.VISIBLE, bar.visibility)
+        assertTrue(bar.z > homeScroll.z)
+
+        activity.onBackPressedDispatcher.onBackPressed()
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(listOf("about"), tabPopped)
+        assertSame(root, bar.parent)
+        assertFalse(bar.isLayoutRequested)
+        assertEquals(0f, bar.translationZ, 0f)
+        assertTrue(bar.interactive)
+
+        tabStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun nonEdgeToEdgePerFragmentHeaderInsetsPageBelowHeaderWithoutClippingTabBar() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = false
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        root.host.setVisual(home, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
+        root.pageScrollView.addView(home)
+
+        val about = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        root.host.setVisual(about, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+        val aboutHeader = root.host.createView(10) as BakeHeaderView
+        about.addView(aboutHeader)
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
+
+        val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
+        val navStack = BakeScreenStack(
+            activity,
+            root,
+            viewsMap::get,
+            {},
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = navStack
+        root.showScreenHeader(home)
+        root.pageScrollView.addView(about)
+        assertEquals(true, navStack.call("push", listOf("about", "default", emptyMap<String, Any>())))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+
+        val aboutContainer = about.parent as BakePageContainer
+        val aboutInline = requireNotNull(aboutContainer.headerView)
+        assertTrue(aboutInline.height > 0)
+        assertEquals(0, root.pageScrollView.top)
+        assertEquals(aboutInline.height, about.top)
+        assertEquals(aboutInline.height, root.chromeInsetsPx()[0])
+        assertTrue(about.bottom <= aboutContainer.height)
+
+        // Subsequent BakeView.applyFrame() must preserve the top header inset and clamp bottom inside container.
+        about.applyFrame(0, 0, 1080, 2400)
+        assertEquals(aboutInline.height, about.top)
+        assertEquals(aboutContainer.height, about.bottom)
+
+        // Late WindowInsets arriving after push must update inline header top padding and content inset.
+        val beforeH = aboutInline.height
+        val insets = WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 80, 0, 0))
+            .build()
+        root.onApplyWindowInsets(insets)
+        assertEquals(80, aboutInline.paddingTop)
+        assertEquals(beforeH + 80, aboutInline.height)
+        assertEquals(aboutInline.height, about.top)
+        assertEquals(aboutInline.height, root.chromeInsetsPx()[0])
+        assertEquals(aboutContainer.height, about.bottom)
+
+        // Toggling ignoresSafeArea updates inline header insets without leaving stale contentTop.
+        root.ignoresSafeArea = true
+        assertEquals(0, about.top)
+        assertEquals(0, root.chromeInsetsPx()[0])
+        root.fitsContent = true
+        assertEquals(null, aboutContainer.headerView)
+
+        navStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun firstPushWithoutPreShownHeaderAndWithWindowInsetsAvoidsDoubleHeaderAndDoubleInset() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = false
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+        root.onApplyWindowInsets(
+            WindowInsets.Builder()
+                .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 64, 0, 0))
+                .build(),
+        )
+
+        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
+        root.pageScrollView.addView(home)
+
+        val about = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val aboutHeader = root.host.createView(10) as BakeHeaderView
+        about.addView(aboutHeader)
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
+
+        // Deliberately do NOT call root.showScreenHeader(home) before pushing (headerPage == null).
+        val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
+        val navStack = BakeScreenStack(
+            activity,
+            root,
+            viewsMap::get,
+            {},
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = navStack
+
+        root.pageScrollView.addView(about)
+        assertEquals(
+            true,
+            navStack.call("push", listOf("about", "default", mapOf("context" to mapOf("postpone" to true)))),
+        )
+        main.idleFor(150, TimeUnit.MILLISECONDS)
+
+        // Trigger a header chrome sync while still postponed and headerPage == null.
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home Fresh"}""")
+
+        // No root overlay header should be created on top of BakePageContainer's inline header.
+        var rootDirectHeaders = 0
+        for (i in 0 until root.childCount) {
+            if (root.getChildAt(i) is BakeHeaderView) rootDirectHeaders++
+        }
+        assertEquals(0, rootDirectHeaders)
+        // pageScrollView must stay at top=0 (status bar inset is on the inline header, not doubled).
+        assertEquals(0, root.pageScrollView.top)
+        val homeContainer = home.parent as BakePageContainer
+        assertEquals("Home Fresh", homeContainer.headerView?.headerTitleText)
+        assertEquals(64, homeContainer.headerView?.paddingTop)
+
+        navStack.call("startPostponedEnterTransition", emptyList())
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        navStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun brownfieldHostToolbarAvoidsDoubleHeaderForOpaqueAndUsesInlineForTransparent() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        val toolbar = Toolbar(activity).apply { title = "Host" }
+        root.hostToolbar = toolbar
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Trips"}""")
+        root.pageScrollView.addView(home)
+
+        val opaque = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val opaqueHeader = root.host.createView(10) as BakeHeaderView
+        opaque.addView(opaqueHeader)
+        root.host.setCustomPayload(opaqueHeader, 0, """{"title":"City"}""")
+
+        val transparent = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+        val transparentHeader = root.host.createView(10) as BakeHeaderView
+        transparent.addView(transparentHeader)
+        root.host.setCustomPayload(transparentHeader, 0, """{"title":"Hero","transparent":true}""")
+
+        val viewsMap = mutableMapOf<String, View>(
+            "bn-screen-0" to home,
+            "opaque" to opaque,
+            "transparent" to transparent,
+        )
+        val navStack = BakeScreenStack(
+            activity,
+            root,
+            viewsMap::get,
+            {},
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = navStack
+        root.showScreenHeader(home)
+
+        root.pageScrollView.addView(opaque)
+        assertEquals(true, navStack.call("push", listOf("opaque", "default", emptyMap<String, Any>())))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals("City", toolbar.title)
+        assertEquals(null, (home.parent as BakePageContainer).headerView)
+        assertEquals(null, (opaque.parent as BakePageContainer).headerView)
+
+        root.pageScrollView.addView(transparent)
+        assertEquals(true, navStack.call("push", listOf("transparent", "default", emptyMap<String, Any>())))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        val transparentContainer = transparent.parent as BakePageContainer
+        assertEquals("Hero", transparentContainer.headerView?.headerTitleText)
+        assertEquals(View.GONE, toolbar.visibility)
+
+        navStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun multiLevelStackAndTabDeactivateKeepTabBarCleanlyOwnedAndRestored() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val bar = root.host.createView(11) as BakeTabBarView
+        root.pageScrollView.addView(bar)
+        root.host.setCustomPayload(
+            bar,
+            0,
+            """{"selected":"home","items":[{"id":"home","title":"Home"},{"id":"inbox","title":"Inbox"}]}""",
+        )
+
+        val tabViews = mutableMapOf<String, View>()
+        val tabPopped = mutableListOf<String>()
+        val tabStack = BakeScreenStack(
+            activity,
+            root,
+            tabViews::get,
+            tabPopped::add,
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = tabStack
+        root.setTabBarHostView(null)
+
+        val slot = BakeView(activity).also {
+            root.pageScrollView.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        val homeScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        tabViews["bn-tab-home"] = slot
+        tabViews["bn-root-home"] = homeScroll
+        tabStack.call("stack", listOf("home", "activate"))
+
+        val aboutScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        tabViews["about"] = aboutScroll
+        assertEquals(
+            true,
+            tabStack.call(
+                "stack",
+                listOf("home", "push", mapOf("key" to "about", "template" to "default", "context" to mapOf("hideTabBar" to true))),
+            ),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        val homeContainer = homeScroll.parent as BakePageContainer
+        assertSame(homeContainer, bar.parent)
+        assertFalse(bar.interactive)
+
+        // Push a third screen that shows the tab bar again (hideTabBar=false): tab bar re-pins on settle.
+        val detailScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        tabViews["detail"] = detailScroll
+        assertEquals(
+            true,
+            tabStack.call(
+                "stack",
+                listOf("home", "push", mapOf("key" to "detail", "template" to "default", "context" to mapOf("hideTabBar" to false))),
+            ),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertSame(root, bar.parent)
+        assertTrue(bar.interactive)
+        assertEquals(0f, bar.translationZ, 0f)
+
+        // Pop detail -> back on about (hideTabBar=true): tab bar parks on homeContainer again.
+        activity.onBackPressedDispatcher.onBackPressed()
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertSame(homeContainer, bar.parent)
+        assertFalse(bar.interactive)
+
+        // Deactivating the tab while hideTabBar=true is active cleanly restores the tab bar to root.
+        tabStack.call("stack", listOf("home", "deactivate"))
+        assertSame(root, bar.parent)
+        assertEquals(null, homeContainer.hostedTabBar)
+        assertTrue(bar.interactive)
+        assertEquals(0f, bar.translationZ, 0f)
+
+        tabStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun steadyStateHeaderSyncWithHostedTabBarDoesNotThrashLayoutAndCleanupRestoresTabBar() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val bar = root.host.createView(11) as BakeTabBarView
+        root.pageScrollView.addView(bar)
+        root.host.setCustomPayload(
+            bar,
+            0,
+            """{"selected":"home","items":[{"id":"home","title":"Home"},{"id":"inbox","title":"Inbox"}]}""",
+        )
+
+        val tabViews = mutableMapOf<String, View>()
+        val tabStack = BakeScreenStack(
+            activity,
+            root,
+            tabViews::get,
+            {},
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = tabStack
+        root.setTabBarHostView(null)
+
+        val slot = BakeView(activity).also {
+            root.pageScrollView.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        val homeScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        homeScroll.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
+        tabViews["bn-tab-home"] = slot
+        tabViews["bn-root-home"] = homeScroll
+        tabStack.call("stack", listOf("home", "activate"))
+
+        val aboutScroll = BakeScroll(activity).also {
+            slot.addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        val aboutHeader = root.host.createView(10) as BakeHeaderView
+        aboutScroll.addView(aboutHeader)
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
+        tabViews["about"] = aboutScroll
+
+        assertEquals(
+            true,
+            tabStack.call(
+                "stack",
+                listOf("home", "push", mapOf("key" to "about", "template" to "default", "context" to mapOf("hideTabBar" to true))),
+            ),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+
+        val homeContainer = homeScroll.parent as BakePageContainer
+        assertSame(bar, homeContainer.hostedTabBar)
+        assertTrue(homeContainer.headerView != null)
+        homeContainer.fitToParent()
+        assertFalse(homeContainer.isLayoutRequested)
+
+        // Steady-state header sync with both headerView and hostedTabBar must not ping-pong bringToFront/requestLayout.
+        tabStack.syncPageHeaders()
+        assertFalse(homeContainer.isLayoutRequested)
+
+        // Flipping fitsContent=true immediately detaches and cleans up the hosted tab bar.
+        root.fitsContent = true
+        assertEquals(null, homeContainer.hostedTabBar)
+        assertEquals(null, bar.parent)
+        assertTrue(bar.interactive)
+        assertFalse(bar.pinnedToRoot)
+        assertEquals(0f, bar.translationZ, 0f)
+        assertSame(android.view.ViewOutlineProvider.BACKGROUND, bar.outlineProvider)
+
+        // Re-enable chrome, re-host bar, then unmount bar via host.removeChild and verify zero dangling ref.
+        root.fitsContent = false
+        root.pageScrollView.addView(bar)
+        tabStack.syncTabBarOwnership()
+        assertSame(homeContainer, bar.parent)
+        assertSame(bar, homeContainer.hostedTabBar)
+        root.host.removeChild(root.pageScrollView, bar)
+        assertEquals(null, homeContainer.hostedTabBar)
+        tabStack.syncTabBarOwnership()
+        assertEquals(null, homeContainer.hostedTabBar)
+        assertEquals(0f, bar.translationZ, 0f)
+        assertSame(android.view.ViewOutlineProvider.BACKGROUND, bar.outlineProvider)
+
+        tabStack.reset()
+        root.destroy()
     }
 }

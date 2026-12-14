@@ -48,6 +48,7 @@ internal class BakeTabStacks(
     private val show: (View?) -> Unit,
     private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
     private val onBackToFirstTab: (() -> Boolean)? = null,
+    private val onSyncPageHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null,
 ) {
     private val manager = activity.supportFragmentManager
     private class Tab(val host: BakeTabFragment) {
@@ -87,6 +88,24 @@ internal class BakeTabStacks(
         if (tab.stack.canPop()) tab.stack.call("pop", emptyList())
     }
 
+    fun syncPageHeaders() {
+        for (tab in tabs.values) tab.stack.syncPageHeaders()
+    }
+
+    fun syncActiveTabBarOwnership() {
+        active?.let { tabs[it]?.stack?.syncTabBarOwnership() }
+    }
+
+    fun pageContainerFor(page: View?): BakePageContainer? {
+        if (page == null) return null
+        for (tab in tabs.values) {
+            tab.stack.pageContainerFor(page)?.let { return it }
+        }
+        return null
+    }
+
+    fun activePageContainer(): BakePageContainer? = active?.let { tabs[it]?.stack?.activePageContainer() }
+
     init {
         activity.onBackPressedDispatcher.addCallback(firstTabBackCallback)
         if (!manager.isStateSaved && !manager.isDestroyed) {
@@ -115,7 +134,7 @@ internal class BakeTabStacks(
             syncBackCallback()
         }, host.childFragmentManager, host, onTabBarHostChanged = { hostView ->
             if (active == id) onTabBarHostChanged(hostView)
-        }, isActive = { active == id }, onStackChanged = ::syncBackCallback)
+        }, isActive = { active == id }, onStackChanged = ::syncBackCallback, onSyncPageHeader = onSyncPageHeader)
         tabs[id] = tab
         return tab
     }
@@ -140,7 +159,10 @@ internal class BakeTabStacks(
             return Unit
         }
         if (action == "deactivate") {
-            if (active == id) active = null
+            if (active == id) {
+                active = null
+                onTabBarHostChanged(null)
+            }
             syncBackCallback()
             return Unit
         }

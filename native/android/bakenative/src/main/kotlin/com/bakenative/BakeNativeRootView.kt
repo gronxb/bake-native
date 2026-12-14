@@ -648,6 +648,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 if (!value) {
                     syncAutoSafeAreaInsets()
                 }
+                screenStack?.syncPageHeaders()
+                syncHeaderChrome()
+                syncPinnedTabBar()
                 requestLayout()
                 if (width > 0 && height > 0) {
                     layoutRootChildren(width, height)
@@ -670,6 +673,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 if (!fitsContent) {
                     syncAutoSafeAreaInsets()
                 }
+                screenStack?.syncPageHeaders()
                 requestLayout()
                 if (width > 0 && height > 0) {
                     layoutRootChildren(width, height)
@@ -900,7 +904,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Returns `[topChromePx, bottomChromePx]` taken by pinned native header and tab bar. */
     fun chromeInsetsPx(): IntArray = intArrayOf(
-        pageScrollView.top,
+        max(pageScrollView.top, activeInlineHeaderInsetTopPx()),
         (height - pageScrollView.bottom).coerceAtLeast(0),
     )
 
@@ -1065,12 +1069,32 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onAfterNativeMutation()
     }
 
+    private fun resolveActivePageContainer(): BakePageContainer? {
+        val page = headerPage
+        return if (page != null) {
+            screenStack?.pageContainerFor(page)
+        } else {
+            screenStack?.activePageContainer()
+        }
+    }
+
+    private fun hasActiveInlineHeader(): Boolean {
+        if (fitsContent) return false
+        return resolveActivePageContainer()?.headerView != null
+    }
+
+    private fun activeInlineHeaderInsetTopPx(): Int {
+        if (fitsContent) return 0
+        return resolveActivePageContainer()?.contentInsetTopPx ?: 0
+    }
+
     private fun effectiveSafeInsetsPx(): IntArray {
         if (fitsContent || ignoresSafeArea) return intArrayOf(0, 0, 0, 0)
         val hdr = pinnedHeader
-        val headerVisible = hdr != null && hdr.parent === this && hdr.visibility == VISIBLE
+        val headerVisible = (hdr != null && hdr.parent === this && hdr.visibility == VISIBLE) || hasActiveInlineHeader()
         val bar = pinnedTabBar
-        val tabVisible = bar != null && bar.parent === this && bar.visibility == VISIBLE
+        val tabVisible = bar != null && bar.visibility == VISIBLE &&
+            (bar.parent === this || (tabBarHostView != null && bar.parent === tabBarHostView))
         val top = if (headerVisible) 0 else windowSafeTopPx
         val bottom = if (tabVisible) 0 else windowSafeBottomPx
         return intArrayOf(top, windowSafeRightPx, bottom, windowSafeLeftPx)
@@ -1407,7 +1431,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         insetRightDp = rightDp
         insetBottomDp = bottomDp
         insetLeftDp = leftDp
-        if (width > 0 && height > 0 && (pinnedHeader != null || pinnedTabBar != null)) {
+        if (width > 0 && height > 0 && (pinnedHeader != null || pinnedTabBar != null || screenStack != null)) {
+            screenStack?.syncPageHeaders()
             layoutRootChildren(width, height)
         }
         val h = nativeHandle
@@ -2578,7 +2603,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (depth > 4) return null
         for (i in 0 until group.childCount) {
             val c = group.getChildAt(i)
-            if (c is BakeHeaderView) return c
+            if (c is BakeHeaderView && !c.pinnedToRoot) return c
             if (c is ViewGroup) {
                 val found = findHeaderView(c, depth + 1)
                 if (found != null) return found
@@ -2608,8 +2633,47 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return hostHeaderBar
     }
 
+    internal fun syncPageHeader(container: BakePageContainer, page: View, canPop: Boolean) {
+        container.onLayoutHostedTabBar = {
+            if (width > 0 && height > 0) layoutHostedTabBar(width, height)
+        }
+        val hdr = if (!fitsContent && page is ViewGroup) findHeaderView(page) else null
+        val bar = if (hdr == null) null else hostBar()
+        if (hdr != null && !hdr.isHiddenHeader && (bar == null || hdr.isTransparentHeader)) {
+            val protectSafeArea = !fitsContent && !ignoresSafeArea
+            val effLeftPx = if (protectSafeArea) windowSafeLeftPx else 0
+            val effRightPx = if (protectSafeArea) windowSafeRightPx else 0
+            val topInsetPx = (insetTopDp * density).roundToInt().coerceAtLeast(0)
+            val headerTopPadPx = if (protectSafeArea) max(topInsetPx, windowSafeTopPx) else topInsetPx
+            container.applyHeader(
+                source = hdr,
+                canPop = canPop,
+                headerTopPadPx = headerTopPadPx,
+                effLeftPx = effLeftPx,
+                effRightPx = effRightPx,
+                insetContentBelowHeader = !ignoresSafeArea,
+                onItemPress = { itemId -> host.dispatchHeaderItemPress(hdr, itemId) },
+                onBackPress = { screenStack?.popActive() },
+            )
+            val isActivePage = if (headerPage != null) {
+                page === headerPage
+            } else {
+                screenStack?.activePageContainer() === container
+            }
+            if (pinnedHeader != null && isActivePage) {
+                pinnedHeader?.let { removeView(it) }
+                pinnedHeader = null
+                activeHeader = hdr
+                layoutRootChildren(width, height)
+            }
+        } else {
+            container.clearHeader()
+        }
+    }
+
     private fun syncHeaderChrome() {
         if (host.headerViewCount <= 0 && activeHeader == null) return
+        screenStack?.syncPageHeaders()
         val page = headerPage ?: pageScrollView
         val hdr = if (!fitsContent && page is ViewGroup) findHeaderView(page) else null
         activeHeader = hdr
@@ -2628,8 +2692,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 rightItems = hdr.headerRightItems,
             )
         }
-        // Keep each declaration in its Fragment. Only the fallback bar lives above the scroll view.
-        if (hdr != null && !hdr.isHiddenHeader && (bar == null || hdr.isTransparentHeader)) {
+        val hostedInFragment = resolveActivePageContainer()?.headerView != null
+        // When a Fragment owns a BakePageContainer, its inline header animates with the page.
+        // Fall back to the root overlay only for pages outside a Fragment container.
+        if (!hostedInFragment && hdr != null && !hdr.isHiddenHeader && (bar == null || hdr.isTransparentHeader)) {
             val overlay = pinnedHeader ?: BakeHeaderView(context).also {
                 it.pinnedToRoot = true
                 it.setHeaderItemHandler(::dispatchHeaderAction)
@@ -2638,7 +2704,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             }
             overlay.applyHeaderPayload(hdr.lastPayload)
             overlay.setBackButton(screenStack?.canPop() == true) { screenStack?.popActive() }
-            overlay.elevation = if (hdr.isTransparentHeader) 0f else 4f * density
+            overlay.elevation = 0f
         } else {
             pinnedHeader?.let { removeView(it) }
             pinnedHeader = null
@@ -2668,7 +2734,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     internal fun setTabBarHostView(hostView: ViewGroup?) {
         val target = hostView?.takeIf { it !== this }
-        if (tabBarHostView === target && (pinnedTabBar != null || host.tabBarViewCount <= 0)) {
+        val bar = pinnedTabBar
+        val needsCleanup = bar != null && (host.tabBarViewCount <= 0 || bar.parent == null)
+        if (!needsCleanup && tabBarHostView === target && (bar != null || host.tabBarViewCount <= 0)) {
             if (target != null && width > 0 && height > 0) {
                 layoutHostedTabBar(width, height)
             }
@@ -2678,7 +2746,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         syncPinnedTabBar()
     }
 
-    private fun layoutHostedTabBar(w: Int, h: Int) {
+    private fun layoutHostedTabBar(w: Int, h: Int, forceLayout: Boolean = false) {
         val hostView = tabBarHostView ?: return
         val bar = pinnedTabBar ?: return
         if (fitsContent || w <= 0 || h <= 0 || bar.parent !== hostView || bar.visibility != VISIBLE) return
@@ -2712,16 +2780,24 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val localT = (h - tabH) - dy + hostView.scrollY
         val localR = localL + w
         val localB = localT + tabH
-        bar.applyPinnedFrame(localL, localT, localR, localB, tabBottomPadPx, effLeftPx, effRightPx)
+        bar.applyPinnedFrame(localL, localT, localR, localB, tabBottomPadPx, effLeftPx, effRightPx, forceLayout = forceLayout)
+    }
+
+    private fun restoreUnpinnedTabBarAppearance(bar: BakeTabBarView) {
+        bar.translationZ = 0f
+        bar.outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
     }
 
     private fun syncPinnedTabBar() {
         if (host.tabBarViewCount <= 0 && pinnedTabBar == null) return
         if (fitsContent) {
+            (tabBarHostView as? BakePageContainer)?.hostedTabBar = null
             tabBarHostView = null
             pinnedTabBar?.let { bar ->
                 bar.interactive = true
                 bar.pinnedToRoot = false
+                restoreUnpinnedTabBarAppearance(bar)
+                (bar.parent as? BakePageContainer)?.hostedTabBar = null
                 (bar.parent as? ViewGroup)?.removeView(bar)
                 pinnedTabBar = null
             }
@@ -2731,8 +2807,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val current = pinnedTabBar
         val hostView = tabBarHostView
         if (current != null && (host.tabBarViewCount <= 0 || current.parent == null)) {
+            (current.parent as? BakePageContainer)?.let { if (it.hostedTabBar === current) it.hostedTabBar = null }
+            (hostView as? BakePageContainer)?.let { if (it.hostedTabBar === current) it.hostedTabBar = null }
+            if (host.tabBarViewCount <= 0) {
+                (current.parent as? ViewGroup)?.removeView(current)
+            }
             current.interactive = true
             current.pinnedToRoot = false
+            restoreUnpinnedTabBarAppearance(current)
             pinnedTabBar = null
         }
         if (pinnedTabBar == null) {
@@ -2742,19 +2824,35 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 pinnedTabBar = found
             }
         }
+        var hostedReparented = false
         pinnedTabBar?.let { bar ->
             bar.pinnedToRoot = true
             if (hostView != null) {
                 bar.interactive = false
                 if (bar.parent !== hostView) {
+                    (bar.parent as? BakePageContainer)?.hostedTabBar = null
                     (bar.parent as? ViewGroup)?.removeView(bar)
                     hostView.addView(bar)
+                    hostedReparented = true
                 }
-                bar.bringToFront()
+                if (hostView is BakePageContainer) {
+                    hostView.hostedTabBar = bar
+                    hostView.onLayoutHostedTabBar = {
+                        if (width > 0 && height > 0) layoutHostedTabBar(width, height)
+                    }
+                    if (bar.outlineProvider != null) bar.outlineProvider = null
+                    val targetZ = max(hostView.page.z, BakeStickyHelper.stickyMinZPx(hostView)) + 32f * density
+                    if (bar.translationZ != targetZ) bar.translationZ = targetZ
+                }
+                if (hostView.indexOfChild(bar) != hostView.childCount - 1) {
+                    bar.bringToFront()
+                }
             } else {
                 bar.interactive = true
                 if (bar.parent !== this) {
+                    (bar.parent as? BakePageContainer)?.hostedTabBar = null
                     (bar.parent as? ViewGroup)?.removeView(bar)
+                    restoreUnpinnedTabBarAppearance(bar)
                     val insertIdx = indexOfChild(scrimView).let { if (it >= 0) it else childCount }
                     addView(bar, insertIdx)
                 }
@@ -2764,7 +2862,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (width > 0 && height > 0) {
             syncViewportForSize(width, height)
             if (tabBarHostView != null) {
-                layoutHostedTabBar(width, height)
+                layoutHostedTabBar(width, height, forceLayout = hostedReparented)
             }
         }
     }
@@ -2778,7 +2876,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val hdr = pinnedHeader
         val topInsetPx = (insetTopDp * density).roundToInt().coerceAtLeast(0)
         val headerVisible = !fitsContent && hdr != null && hdr.parent === this && hdr.visibility == VISIBLE
-        val effTopPx = if (protectSafeArea && !headerVisible) windowSafeTopPx else 0
+        val inlineHeaderVisible = !headerVisible && hasActiveInlineHeader()
+        val effTopPx = if (protectSafeArea && !headerVisible && !inlineHeaderVisible) windowSafeTopPx else 0
         val headerTopPadPx = if (protectSafeArea) max(topInsetPx, windowSafeTopPx) else topInsetPx
         val headerTotalH = if (headerVisible) {
             val baseH = if (hdr.desiredHeightPx > 0) hdr.desiredHeightPx else (56f * density).roundToInt()
@@ -2792,7 +2891,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val bar = pinnedTabBar
         val bottomInsetPx = (insetBottomDp * density).roundToInt().coerceAtLeast(0)
         val tabVisible = !fitsContent && bar != null && bar.parent === this && bar.visibility == VISIBLE
-        val effBottomPx = if (protectSafeArea && !tabVisible) windowSafeBottomPx else 0
+        val hostedTabVisible = !fitsContent && bar != null && tabBarHostView != null && bar.parent === tabBarHostView && bar.visibility == VISIBLE
+        val effBottomPx = if (protectSafeArea && !tabVisible && !hostedTabVisible) windowSafeBottomPx else 0
         val tabBottomPadPx = if (protectSafeArea) max(bottomInsetPx, windowSafeBottomPx) else bottomInsetPx
         val tabH = if (tabVisible) {
             val baseH = if (bar.desiredHeightPx > 0) bar.desiredHeightPx else (80f * density).roundToInt()
@@ -3043,7 +3143,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = r - l
         val h = b - t
-        mountedInsets?.let { updateWindowSafeArea(it) }
+        if (mountedInsets?.let { updateWindowSafeArea(it) } == true) {
+            screenStack?.syncPageHeaders()
+        }
         layoutRootChildren(w, h)
         if (w > 0 && h > 0) {
             syncViewportForSize(w, h)
@@ -3181,6 +3283,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         applyImeWindowInsets(insets)
         if (isContainerMounted) mountedInsets = insets
         if (updateWindowSafeArea(insets) && !fitsContent && !ignoresSafeArea) {
+            screenStack?.syncPageHeaders()
             requestLayout()
             if (width > 0 && height > 0) {
                 layoutRootChildren(width, height)
@@ -3473,9 +3576,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         activeHeader = null
         pinnedHeader?.let { removeView(it) }
         pinnedHeader = null
+        (tabBarHostView as? BakePageContainer)?.hostedTabBar = null
         tabBarHostView = null
-        pinnedTabBar?.interactive = true
-        pinnedTabBar?.pinnedToRoot = false
+        pinnedTabBar?.let { bar ->
+            (bar.parent as? BakePageContainer)?.hostedTabBar = null
+            bar.interactive = true
+            bar.pinnedToRoot = false
+            restoreUnpinnedTabBarAppearance(bar)
+        }
         pinnedTabBar = null
         moduleSubscriptions.values.forEach { it.cancel() }
         moduleSubscriptions.clear()

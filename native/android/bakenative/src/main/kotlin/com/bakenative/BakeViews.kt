@@ -1576,7 +1576,8 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
-        if (frameL == l && frameT == t && frameR == r && frameB == b && width == (r - l) && height == (b - t)) {
+        val pageContainer = parent as? BakePageContainer
+        if (pageContainer == null && frameL == l && frameT == t && frameR == r && frameB == b && width == (r - l) && height == (b - t)) {
             return
         }
         val moved = frameL != l || frameT != t
@@ -1585,7 +1586,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         frameT = t
         frameR = r
         frameB = b
-        layout(l, t, r, b)
+        if (pageContainer != null) {
+            pageContainer.layoutPageView(this, l, t, r, b)
+        } else {
+            layout(l, t, r, b)
+        }
         if (resized) {
             BakeStickyHelper.reapplyPivot(this)
             if (box.gradStopCount >= 2) {
@@ -1731,7 +1736,12 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     internal fun frameHeightPx(): Int = max(0, frameB - frameT)
 
     internal fun reapplyLastFrame() {
-        layout(frameL, frameT, frameR, frameB)
+        val pageContainer = parent as? BakePageContainer
+        if (pageContainer != null) {
+            pageContainer.layoutPageView(this, frameL, frameT, frameR, frameB)
+        } else {
+            layout(frameL, frameT, frameR, frameB)
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -4955,12 +4965,13 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
         bottomInsetPx: Int,
         leftInsetPx: Int = 0,
         rightInsetPx: Int = 0,
+        forceLayout: Boolean = false,
     ) {
         val padChanged = paddingLeft != leftInsetPx || paddingRight != rightInsetPx || paddingBottom != bottomInsetPx
         if (padChanged) {
             setPadding(leftInsetPx, 0, rightInsetPx, bottomInsetPx)
         }
-        val changed = padChanged || frameL != l || frameT != t || frameR != r || frameB != b ||
+        val changed = forceLayout || isLayoutRequested || padChanged || frameL != l || frameT != t || frameR != r || frameB != b ||
             width != (r - l) || height != (b - t) || left != l || top != t || right != r || bottom != b
         frameL = l; frameT = t; frameR = r; frameB = b
         if (changed) layoutSelfNow()
