@@ -1,5 +1,12 @@
 # @bake-native/react
 
+## 0.7.1
+
+### Patch Changes
+
+- bake-native@0.7.1
+  - @bake-native/core@0.7.1
+
 ## 0.7.0
 
 ### Patch Changes
