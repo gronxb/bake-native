@@ -1,8 +1,12 @@
 // Read by Waku's Cloudflare adapter at build time (name, compatibility date and
 // flags), which writes the deployable config to dist/server/wrangler.json.
+// scripts/sync-wrangler-config.ts merges workers_dev and preview_urls into the
+// generated config so production deploys and PR previews both expose Preview URLs.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "bake-native-docs",
   "compatibility_date": "2025-11-17",
   "compatibility_flags": ["nodejs_als", "nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": true,
 }
