@@ -1527,7 +1527,11 @@ public final class BakeNativeRootView: UIView {
       }
       if evaluated != 0 {
         let thrown = String(cString: errBuf)
-        reportUncaughtError("Uncaught " + (thrown.isEmpty ? "error while the bundle ran" : thrown))
+        let msg = "Uncaught " + (thrown.isEmpty ? "error while the bundle ran" : thrown)
+        #if DEBUG && canImport(Network)
+        self.devClient?.send(BakeDevProtocol.console(level: 2, text: msg))
+        #endif
+        reportUncaughtError(msg)
       }
     }
     let t2 = CFAbsoluteTimeGetCurrent()
@@ -1761,6 +1765,11 @@ public final class BakeNativeRootView: UIView {
   private func reportUncaughtError(_ message: String) {
     NSLog("[BakeNative] %@", message)
     onUncaughtError?(message)
+    #if DEBUG && canImport(Network)
+    // When connected to `bake dev`, `dev-overlay.js` renders the interactive source-mapped modal;
+    // keep the legacy red UILabel hidden so it does not linger beneath a dismissed modal.
+    if devClient != nil { return }
+    #endif
     guard showsUncaughtErrors else { return }
     uncaughtErrors.append(message)
     let panel = uncaughtErrorPanel ?? {
@@ -4151,6 +4160,9 @@ public final class BakeNativeRootView: UIView {
   private func resetDocument() {
     screenStack?.removeTabs()
     endEditing(true)
+    uncaughtErrors.removeAll()
+    uncaughtErrorPanel?.removeFromSuperview()
+    uncaughtErrorPanel = nil
     releaseDocument()
     hermesStarted = false
     cssAutoLoaded = false

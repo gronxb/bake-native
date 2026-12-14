@@ -22,18 +22,22 @@
   var OVERLAY_CSS = [
     '.bake-err-dialog {',
     '  position: fixed; inset: 0; width: 100%; height: 100%;',
-    '  margin: 0; padding: 20px 14px; border: none;',
+    '  box-sizing: border-box; margin: 0; border: none;',
+    '  padding-top: calc(env(safe-area-inset-top, 0px) + 12px);',
+    '  padding-right: calc(env(safe-area-inset-right, 0px) + 12px);',
+    '  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);',
+    '  padding-left: calc(env(safe-area-inset-left, 0px) + 12px);',
     '  background-color: rgba(10, 10, 14, 0.94);',
     '  display: flex; flex-direction: column;',
     '}',
     '.bake-err-card {',
-    '  display: flex; flex-direction: column; flex: 1;',
+    '  display: flex; flex-direction: column; flex: 1; min-height: 0;',
     '  background-color: #16161b; border: 1px solid #4c1d24;',
     '  border-top-width: 4px; border-top-color: #ef4444;',
     '  border-radius: 10px; overflow: hidden;',
     '}',
     '.bake-err-head {',
-    '  display: flex; flex-direction: row; align-items: center;',
+    '  display: flex; flex-direction: row; align-items: center; flex-shrink: 0;',
     '  justify-content: space-between; padding: 12px 14px;',
     '  background-color: #211317; border-bottom: 1px solid #3b1d24;',
     '}',
@@ -43,22 +47,26 @@
     '  font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 5px;',
     '}',
     '.bake-err-meta { color: #a1a1aa; font-size: 12px; }',
-    '.bake-err-actions { display: flex; flex-direction: row; gap: 8px; }',
+    '.bake-err-actions { display: flex; flex-direction: row; gap: 8px; flex-shrink: 0; }',
     '.bake-err-btn {',
+    '  display: flex; align-items: center; justify-content: center;',
     '  background-color: #27272a; color: #f4f4f5; border: 1px solid #3f3f46;',
     '  border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600;',
     '}',
     '.bake-err-btn-reload {',
+    '  display: flex; align-items: center; justify-content: center;',
     '  background-color: #dc2626; color: #ffffff; border: 1px solid #ef4444;',
     '  border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600;',
     '}',
     '.bake-err-scroll {',
-    '  display: flex; flex-direction: column; flex: 1;',
-    '  padding: 14px; gap: 12px; overflow-y: auto;',
+    '  display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto;',
     '}',
-    '.bake-err-title { color: #fca5a5; font-size: 15px; font-weight: 700; }',
+    '.bake-err-body {',
+    '  display: flex; flex-direction: column; padding: 14px; gap: 12px;',
+    '}',
+    '.bake-err-title { color: #fca5a5; font-size: 15px; font-weight: 700; overflow-wrap: break-word; }',
     '.bake-err-msg {',
-    '  color: #e4e4e7; font-size: 12px; padding: 10px;',
+    '  color: #e4e4e7; font-size: 12px; padding: 10px; overflow-wrap: break-word;',
     '  background-color: #111115; border: 1px solid #27272a; border-radius: 6px;',
     '}',
     '.bake-err-section { color: #a1a1aa; font-size: 11px; font-weight: 700; }',
@@ -67,11 +75,11 @@
     '  background-color: #0c0c10; border: 1px solid #27272a; border-radius: 6px;',
     '  padding: 8px 10px; gap: 2px;',
     '}',
-    '.bake-err-codefile { color: #f87171; font-size: 12px; font-weight: 600; margin-bottom: 4px; }',
-    '.bake-err-codeline { color: #d4d4d8; font-size: 11px; }',
+    '.bake-err-codefile { color: #f87171; font-size: 12px; font-weight: 600; margin-bottom: 4px; overflow-wrap: break-word; }',
+    '.bake-err-codeline { color: #d4d4d8; font-size: 11px; overflow-wrap: break-word; }',
     '.bake-err-codeline-hl {',
     '  color: #ffffff; background-color: rgba(239, 68, 68, 0.22);',
-    '  font-size: 11px; font-weight: 700;',
+    '  font-size: 11px; font-weight: 700; overflow-wrap: break-word;',
     '}',
     '.bake-err-frame {',
     '  display: flex; flex-direction: column; gap: 2px;',
@@ -84,10 +92,10 @@
     '  border: 1px solid #3f2228; border-left-width: 3px; border-left-color: #ef4444;',
     '  border-radius: 6px;',
     '}',
-    '.bake-err-fn { color: #f4f4f5; font-size: 12px; font-weight: 600; }',
-    '.bake-err-loc { color: #93c5fd; font-size: 11px; }',
+    '.bake-err-fn { color: #f4f4f5; font-size: 12px; font-weight: 600; overflow-wrap: break-word; }',
+    '.bake-err-loc { color: #93c5fd; font-size: 11px; overflow-wrap: break-word; }',
     '.bake-err-foot {',
-    '  padding: 10px 14px; background-color: #111115;',
+    '  flex-shrink: 0; padding: 10px 14px; background-color: #111115;',
     '  border-top: 1px solid #27272a; color: #71717a; font-size: 11px;',
     '}',
   ].join('\n');
@@ -232,18 +240,19 @@
 
     // Body (scrollable)
     var scroll = append(bn, card, createEl(bn, 'ScrollView', 3, 'bake-err-scroll'));
+    var body = append(bn, scroll, createEl(bn, 'div', 11, 'bake-err-body'));
     var titleText = payload.title || payload.message || 'Unexpected Error';
-    append(bn, scroll, createTextBlock(bn, 'bake-err-title', titleText));
+    append(bn, body, createTextBlock(bn, 'bake-err-title', titleText));
 
     if (payload.message && payload.message !== titleText) {
-      append(bn, scroll, createTextBlock(bn, 'bake-err-msg', payload.message));
+      append(bn, body, createTextBlock(bn, 'bake-err-msg', payload.message));
     }
 
     // Code frame
     var cf = payload.codeFrame;
     if (cf && Array.isArray(cf.lines) && cf.lines.length) {
-      append(bn, scroll, createTextBlock(bn, 'bake-err-section', 'SOURCE CODE'));
-      var box = append(bn, scroll, createEl(bn, 'div', 11, 'bake-err-codebox'));
+      append(bn, body, createTextBlock(bn, 'bake-err-section', 'SOURCE CODE'));
+      var box = append(bn, body, createEl(bn, 'div', 11, 'bake-err-codebox'));
       append(bn, box, createTextBlock(bn, 'bake-err-codefile', cf.file + ':' + cf.line + ':' + cf.column));
       for (var i = 0; i < cf.lines.length; i++) {
         var row = cf.lines[i];
@@ -259,17 +268,17 @@
     // Stack frames
     var frames = Array.isArray(payload.frames) ? payload.frames : [];
     if (frames.length) {
-      append(bn, scroll, createTextBlock(bn, 'bake-err-section', 'STACK TRACE (SOURCE-MAPPED)'));
+      append(bn, body, createTextBlock(bn, 'bake-err-section', 'STACK TRACE (SOURCE-MAPPED)'));
       var limit = Math.min(frames.length, 14);
       for (var j = 0; j < limit; j++) {
         var f = frames[j];
-        var fBox = append(bn, scroll, createEl(bn, 'div', 11, f.isApp ? 'bake-err-frame-app' : 'bake-err-frame'));
+        var fBox = append(bn, body, createEl(bn, 'div', 11, f.isApp ? 'bake-err-frame-app' : 'bake-err-frame'));
         append(bn, fBox, createTextBlock(bn, 'bake-err-fn', f.functionName || '<anonymous>'));
         append(bn, fBox, createTextBlock(bn, 'bake-err-loc', f.file + ':' + f.line + ':' + f.column));
       }
     } else if (payload.rawStack) {
-      append(bn, scroll, createTextBlock(bn, 'bake-err-section', 'STACK TRACE'));
-      append(bn, scroll, createTextBlock(bn, 'bake-err-msg', String(payload.rawStack).slice(0, 2000)));
+      append(bn, body, createTextBlock(bn, 'bake-err-section', 'STACK TRACE'));
+      append(bn, body, createTextBlock(bn, 'bake-err-msg', String(payload.rawStack).slice(0, 2000)));
     }
 
     // Footer
