@@ -4874,6 +4874,7 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
     private var frameR = 0
     private var frameB = 0
     private var lastPayload = ""
+    private var firstTabId: String? = null
     private var onTabSelect: ((Int, String) -> Unit)? = null
     internal var pinnedToRoot: Boolean = false
     internal var interactive: Boolean = true
@@ -4887,6 +4888,14 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
 
     fun setTabSelectHandler(listener: ((Int, String) -> Unit)?) {
         onTabSelect = listener
+    }
+
+    internal fun selectFirstTab(): Boolean {
+        val id = firstTabId ?: return false
+        val listener = onTabSelect ?: return false
+        if (!interactive || visibility != VISIBLE || childCount == 0 || !getChildAt(0).isEnabled) return false
+        listener.invoke(0, id)
+        return true
     }
 
     fun applyTabBarPayload(json: String) {
@@ -4908,6 +4917,7 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
                 ?: if (dark) 0xff211f26.toInt() else 0xfff3edf7.toInt())
             while (childCount > items.length()) removeViewAt(childCount - 1)
             while (childCount < items.length()) addView(BakeTabItem(context), LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            firstTabId = if (items.length() > 0) items.getJSONObject(0).optString("id", "0") else null
             for (i in 0 until items.length()) {
                 val item = items.getJSONObject(i)
                 val id = item.optString("id", "$i")

@@ -50,10 +50,12 @@ internal class BakeScreenStack(
     private val tab: BakeTabFragment? = null,
     private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
     private val isActive: () -> Boolean = { true },
+    private val onBackToFirstTab: (() -> Boolean)? = null,
+    private val onStackChanged: () -> Unit = {},
 ) {
     private val transitions = BakeScreenTransition.builtIns + templates
     private val tabs = if (tab == null) {
-        BakeTabStacks(activity, root, find, popped, entered, templates, onPageChanged, onTabBarHostChanged)
+        BakeTabStacks(activity, root, find, popped, entered, templates, onPageChanged, onTabBarHostChanged, onBackToFirstTab)
     } else null
     private val entries = mutableListOf<BakePageFragment>()
     private var pending: Enter? = null
@@ -131,11 +133,12 @@ internal class BakeScreenStack(
 
     fun dispose() {
         pending?.finish()
-        tabs?.reset()
+        tabs?.dispose()
     }
 
     fun reset() {
-        dispose()
+        pending?.finish()
+        tabs?.reset()
         entries.clear()
         if (isActive()) onTabBarHostChanged(null)
         if (manager.isDestroyed || manager.isStateSaved) return
@@ -147,6 +150,7 @@ internal class BakeScreenStack(
             onPageChanged(null)
         }
         popping = false
+        onStackChanged()
     }
 
     private fun fragment(page: View) = BakePageFragment().apply {
@@ -204,6 +208,7 @@ internal class BakeScreenStack(
                 next.returnTransition = transition.popExit
                 next.entered = {
                     if (!hidesTabBar && isActive()) syncTabBarOwnership()
+                    onStackChanged()
                     root.post { entered(key) }
                 }
                 destination = next
@@ -212,6 +217,7 @@ internal class BakeScreenStack(
                     popping = false
                     entries.remove(next)
                     if (isActive()) syncTabBarOwnership()
+                    onStackChanged()
                     root.post { popped(key) }
                 }
                 next.postponeEnterTransition()
@@ -224,6 +230,7 @@ internal class BakeScreenStack(
                     transaction.addSharedElement(source, key)
                 }
                 transaction.replace(container.id, next, key).addToBackStack(STACK).commit()
+                onStackChanged()
                 return true
             }
             startIfReady()

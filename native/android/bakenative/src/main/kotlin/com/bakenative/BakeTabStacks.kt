@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.activity.OnBackPressedCallback
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 
@@ -46,6 +47,7 @@ internal class BakeTabStacks(
     private val templates: Map<String, (Map<*, *>) -> BakeScreenTransition>,
     private val show: (View?) -> Unit,
     private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
+    private val onBackToFirstTab: (() -> Boolean)? = null,
 ) {
     private val manager = activity.supportFragmentManager
     private class Tab(val host: BakeTabFragment) {
@@ -53,12 +55,31 @@ internal class BakeTabStacks(
         var page: View? = null
     }
     private val tabs = mutableMapOf<String, Tab>()
+    private var initialTab: String? = null
     private var active: String? = null
     private var previous: Fragment? = null
+    private val firstTabBackCallback = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() {
+            if (canPopActive() || onBackToFirstTab?.invoke() != true) {
+                isEnabled = false
+                activity.onBackPressedDispatcher.onBackPressed()
+                syncBackCallback()
+            }
+        }
+    }
 
     val hasActiveTab: Boolean get() = active != null
 
     fun canPopActive(): Boolean = active?.let { tabs[it]?.stack?.canPop() } == true
+
+    private fun syncBackCallback() {
+        firstTabBackCallback.isEnabled =
+            onBackToFirstTab != null &&
+            active != null &&
+            initialTab != null &&
+            active != initialTab &&
+            !canPopActive()
+    }
 
     fun popActive() {
         val id = active ?: return
@@ -67,6 +88,7 @@ internal class BakeTabStacks(
     }
 
     init {
+        activity.onBackPressedDispatcher.addCallback(firstTabBackCallback)
         if (!manager.isStateSaved && !manager.isDestroyed) {
             manager.fragments.filterIsInstance<BakeTabFragment>().filterNot { it.attachedToRuntime }.forEach {
                 manager.beginTransaction().remove(it).commitNow()
@@ -81,15 +103,19 @@ internal class BakeTabStacks(
             attachedToRuntime = true
             arguments = Bundle().apply { putString("tab", id) }
         }
-        if (tabs.isEmpty()) previous = manager.primaryNavigationFragment
+        if (tabs.isEmpty()) {
+            previous = manager.primaryNavigationFragment
+            initialTab = id
+        }
         manager.beginTransaction().add(container.id, host, "bn-tab-" + id).commitNow()
         val tab = Tab(host)
         tab.stack = BakeScreenStack(activity, root, find, popped, entered, templates, { page ->
             tab.page = page
             if (active == id) show(page ?: find(host.rootKey))
+            syncBackCallback()
         }, host.childFragmentManager, host, onTabBarHostChanged = { hostView ->
             if (active == id) onTabBarHostChanged(hostView)
-        }, isActive = { active == id })
+        }, isActive = { active == id }, onStackChanged = ::syncBackCallback)
         tabs[id] = tab
         return tab
     }
@@ -100,6 +126,7 @@ internal class BakeTabStacks(
         if (manager.isDestroyed) return false
         if (action == "reset") {
             val tab = tabs.remove(id) ?: return Unit
+            if (tabs.isEmpty()) initialTab = null
             if (active == id) {
                 active = null
                 show(null)
@@ -109,10 +136,12 @@ internal class BakeTabStacks(
             val tx = manager.beginTransaction().remove(tab.host)
             if (manager.primaryNavigationFragment === tab.host) tx.setPrimaryNavigationFragment(previous?.takeIf { it.isAdded })
             tx.commitNowAllowingStateLoss()
+            syncBackCallback()
             return Unit
         }
         if (action == "deactivate") {
             if (active == id) active = null
+            syncBackCallback()
             return Unit
         }
         if (manager.isStateSaved) return false
@@ -122,13 +151,23 @@ internal class BakeTabStacks(
             manager.beginTransaction().setPrimaryNavigationFragment(tab.host).commitNow()
             show(tab.page ?: find(tab.host.rootKey))
             tab.stack.syncTabBarOwnership()
+            syncBackCallback()
             return Unit
         }
         val payload = args.getOrNull(2) as? Map<*, *> ?: emptyMap<String, Any>()
-        return tab.stack.call(action, listOf(payload["key"], payload["template"], payload))
+        val result = tab.stack.call(action, listOf(payload["key"], payload["template"], payload))
+        syncBackCallback()
+        return result
     }
 
     fun reset() {
         tabs.keys.toList().forEach { call(listOf(it, "reset")) }
+        initialTab = null
+        syncBackCallback()
+    }
+
+    fun dispose() {
+        reset()
+        firstTabBackCallback.remove()
     }
 }

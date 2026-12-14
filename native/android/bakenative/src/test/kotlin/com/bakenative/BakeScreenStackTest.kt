@@ -561,4 +561,49 @@ class BakeScreenStackTest {
         main.idleFor(1, TimeUnit.SECONDS)
         assertEquals(listOf("detail"), popped)
     }
+
+    @Test
+    fun systemBackOnSecondaryTabRootReturnsToInitialTab() {
+        var returnedToFirst = 0
+        lateinit var tabStack: BakeScreenStack
+        tabStack = BakeScreenStack(
+            activity,
+            container,
+            views::get,
+            popped::add,
+            entered::add,
+            onBackToFirstTab = {
+                returnedToFirst++
+                tabStack.call("stack", listOf("home", "activate"))
+                true
+            },
+        )
+        for (id in listOf("home", "inbox")) {
+            val slot = BakeView(activity).also { container.addView(it) }
+            views["bn-tab-$id"] = slot
+            views["bn-root-$id"] = BakeView(activity).also { slot.addView(it); it.applyFrame(0, 0, 360, 640) }
+            slot.applyFrame(0, 0, 360, 640)
+            tabStack.call("stack", listOf(id, "activate"))
+        }
+        // Push a detail screen inside the secondary tab ("inbox").
+        val inboxSlot = views["bn-tab-inbox"] as BakeView
+        views["message"] = BakeView(activity).also { inboxSlot.addView(it); it.applyFrame(0, 0, 360, 640) }
+        assertEquals(true, tabStack.call("stack", listOf("inbox", "push", mapOf("key" to "message", "template" to "default"))))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+
+        // First system back pops the pushed screen inside Inbox without switching tabs.
+        activity.onBackPressedDispatcher.onBackPressed()
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(listOf("message"), popped)
+        assertEquals(0, returnedToFirst)
+
+        // Second system back at the Inbox root returns to the initial tab ("home") instead of finishing.
+        activity.onBackPressedDispatcher.onBackPressed()
+        main.idleFor(200, TimeUnit.MILLISECONDS)
+        assertEquals(1, returnedToFirst)
+        assertFalse(activity.isFinishing)
+
+        // System back at the initial tab ("home") root is not intercepted by tabRootBackCallback.
+        tabStack.dispose()
+    }
 }

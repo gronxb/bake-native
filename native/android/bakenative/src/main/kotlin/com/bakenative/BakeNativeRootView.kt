@@ -2664,6 +2664,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return null
     }
 
+    internal fun selectFirstTab(): Boolean = pinnedTabBar?.selectFirstTab() == true
+
     internal fun setTabBarHostView(hostView: ViewGroup?) {
         val target = hostView?.takeIf { it !== this }
         if (tabBarHostView === target && (pinnedTabBar != null || host.tabBarViewCount <= 0)) {

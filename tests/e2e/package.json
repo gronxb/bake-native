@@ -25,6 +25,7 @@
     "e2e:scenarios:ios": "e2e run --config e2e.scenarios.config.ts --target ios",
     "e2e:scenarios:android": "e2e run --config e2e.scenarios.config.ts --target android",
     "e2e:duo-swiftui": "node duo-swiftui/ios.ts",
+    "e2e:router:scaffold": "node router/scaffold.ts",
     "update": "e2e run --update-snapshots",
     "cross": "node cross-compare.ts",
     "cross:selftest": "node cross-compare.ts --selftest",
