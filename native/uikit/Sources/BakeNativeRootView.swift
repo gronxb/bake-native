@@ -87,7 +87,7 @@ public final class BakeNativeRootView: UIView {
   private var bundleParams: [String: String]?
   private var bundleInitialSize: CGSize?
 
-  #if DEBUG
+  #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
   // `bake dev` (BakeDevClient): the build on screen, and the `shown` frame that says so.
   private var devClient: BakeDevClient?
   private var devBuild: UInt32 = 0
@@ -912,7 +912,7 @@ public final class BakeNativeRootView: UIView {
     }
     host.onLog = { [weak self] level, msg in
       guard let self else { return }
-      #if DEBUG && canImport(Network)
+      #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
       self.devClient?.send(BakeDevProtocol.console(level: level, text: msg))
       #endif
       if msg.hasPrefix("\u{0001}bake:dev ") { return }
@@ -1307,7 +1307,7 @@ public final class BakeNativeRootView: UIView {
     guard let doc else { return }
     pendingPreHermesEvents.removeAll()
     bundleInitialSize = initialSize
-    #if DEBUG
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     connectDevServerFromEnvironmentIfNeeded()
     #endif
     let extHeader: UInt8 = (!fitsContent && !isContainerMounted && nearestViewController()?.navigationController != nil) ? 1 : 0
@@ -1337,7 +1337,7 @@ public final class BakeNativeRootView: UIView {
     bake_doc_set_viewport(doc, Float(sz.width), Float(sz.height))
     pendingBundle = bundle
 
-    #if DEBUG
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     // With a dev server, app.css is the sheet a `css` frame replaces: it goes in first, and a
     // baked frame's own copy of it then adds nothing.
     if devClient != nil { loadBundleStylesheetIfNeeded() }
@@ -1374,7 +1374,7 @@ public final class BakeNativeRootView: UIView {
       syncPostCommitChrome()
       if holdHydration {
         pendingDeferredHermes = false
-        #if DEBUG
+        #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
         noteDevShown(phase: "baked")
         #endif
       } else if deferHermes {
@@ -1529,7 +1529,7 @@ public final class BakeNativeRootView: UIView {
       if evaluated != 0 {
         let thrown = String(cString: errBuf)
         let msg = "Uncaught " + (thrown.isEmpty ? "error while the bundle ran" : thrown)
-        #if DEBUG && canImport(Network)
+        #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
         self.devClient?.send(BakeDevProtocol.console(level: 2, text: msg))
         #endif
         reportUncaughtError(msg)
@@ -1580,7 +1580,7 @@ public final class BakeNativeRootView: UIView {
 
     syncPostCommitChrome()
     notifyJsViewportChange()
-    #if DEBUG
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     noteDevShown(phase: "hydrated")
     #endif
     onHydrated?(metrics)
@@ -1766,7 +1766,7 @@ public final class BakeNativeRootView: UIView {
   private func reportUncaughtError(_ message: String) {
     NSLog("[BakeNative] %@", message)
     onUncaughtError?(message)
-    #if DEBUG && canImport(Network)
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     // When connected to `bake dev`, `dev-overlay.js` renders the interactive source-mapped modal;
     // keep the legacy red UILabel hidden so it does not linger beneath a dismissed modal.
     if devClient != nil { return }
@@ -4118,7 +4118,7 @@ public final class BakeNativeRootView: UIView {
     }
   }
 
-  #if DEBUG
+  #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
   /// Connects this root to `bake dev` at `address` (`host:port`), which then sends it stylesheet
   /// and JS updates and full reloads (`BakeDevClient`). `build` is the number of the build this
   /// root loads. Returns false when `address` is not an address.
@@ -4280,7 +4280,7 @@ public final class BakeNativeRootView: UIView {
   public func destroy() {
     screenStack?.removeTabs()
     pendingMount = nil
-    #if DEBUG
+    #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
     devClient?.close()
     devClient = nil
     #endif

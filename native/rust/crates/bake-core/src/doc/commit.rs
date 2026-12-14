@@ -665,6 +665,9 @@ impl Doc {
                     }
                 }
             }
+            if let Some(c) = self.motion.initial_color(node) {
+                new_computed.inherited.color = c;
+            }
 
             new_computed.border_width_top = snap_border_width(new_computed.border_width_top, self.dpr);
             new_computed.border_width_right = snap_border_width(new_computed.border_width_right, self.dpr);
@@ -732,19 +735,33 @@ impl Doc {
 
         let my_inherited = (*node).computed.inherited;
         let my_css = match (*node).css_computed.as_deref() {
-            Some(css) if !(*node).style.is_empty() => {
-                crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited)
-                    .map(Arc::new)
-                    .or_else(|| (*node).css_computed.clone())
+            Some(css) => {
+                let with_inline = if !(*node).style.is_empty() {
+                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited)
+                } else {
+                    None
+                };
+                let effective = with_inline.as_ref().unwrap_or(css);
+                if let Some(with_motion) =
+                    crate::css_bridge::inherit_motion_color(effective, my_inherited.color)
+                {
+                    Some(Arc::new(with_motion))
+                } else if let Some(with_inline) = with_inline {
+                    Some(Arc::new(with_inline))
+                } else {
+                    (*node).css_computed.clone()
+                }
             }
-            _ => (*node).css_computed.clone(),
+            None => None,
         };
         if let Some(ref base_css) = my_css {
             if self.sync_pseudos(node, base_css, use_modal_css) {
                 dirty_children = true;
             }
         }
-        if (*node).kind == Tag::Svg && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT) != 0) {
+        if (*node).kind == Tag::Svg
+            && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
+        {
             if let Some(custom) = (*node).custom.as_mut() {
                 let styled = custom.payload.as_deref().zip(my_css.as_ref())
                     .and_then(|(xml, root)| self.css.svg_colors(xml, root, use_modal_css));

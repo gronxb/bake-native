@@ -1,6 +1,6 @@
-#if DEBUG && canImport(Network)
+#if (DEBUG || targetEnvironment(simulator)) && canImport(Network)
 import Foundation
-import Network
+internal import Network
 
 /// A frame from the dev server (`bake dev`).
 enum BakeDevFrame: Sendable, Equatable {

@@ -2343,6 +2343,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       updateDecorationLayers()
       refreshLineHeightModeIfNeeded()
       refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
     }
   }
 
@@ -3626,7 +3627,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if let prev = lastMeta {
       if bakeTextMetaEqual(prev, meta) {
         if lastWasPlainText && !(lastMaxLines > 0 && lastEllipsis) {
-          if rawChanged { text = str }
+          if rawChanged {
+            text = str
+            updateOverflowTextLayer()
+          }
           return
         }
         if rawChanged || (lastMaxLines > 0 && lastEllipsis && abs((bounds.width - contentInsets.left - contentInsets.right) - lastClampedWidth) > 0.25) {
@@ -3644,6 +3648,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
               attributedText = NSAttributedString(string: displayed, attributes: attrs)
             }
           }
+          updateOverflowTextLayer()
         }
         return
       }
@@ -3681,6 +3686,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
             setNeedsDisplay()
           }
           if text != displayed { text = displayed }
+          updateOverflowTextLayer()
           return
         }
       }

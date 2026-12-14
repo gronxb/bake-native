@@ -564,5 +564,76 @@ final class TextParityTests: XCTestCase {
       "Multi-line streaming BakeText must upgrade from plain text to attributed lineHeight once frame grows past 1 line"
     )
   }
+
+  /// Regression test for the `blank` template counter on iOS: when `BakeOverflowTextView` owns
+  /// rendering (`super.textColor == .clear`) and `applyText` updates the string with an identical
+  /// `bake_text_meta`, the overflow overlay must be invalidated so pixels repaint instead of
+  /// staying frozen on the old glyph while `UILabel.text` / VoiceOver updates.
+  func testOverflowTextOverlayRedrawsWhenPlainTextChangesWithSameMeta() throws {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 40, height: 28))
+    var meta = bake_text_meta()
+    meta.argb = 0xFF27_211D
+    meta.font_size = 24
+    meta.weight = 600
+    meta.text_align = 1
+
+    label.applyFrame(CGRect(x: 0, y: 0, width: 40, height: 28))
+    label.applyText("0", meta: meta)
+
+    let overlay = try XCTUnwrap(
+      label.subviews.first { String(describing: type(of: $0)).contains("BakeOverflowTextView") },
+      "24pt counter in 28pt box should allocate BakeOverflowTextView"
+    )
+    overlay.layer.displayIfNeeded()
+    XCTAssertFalse(overlay.layer.needsDisplay())
+
+    // Update counter text with identical style meta (0 -> 3)
+    label.applyText("3", meta: meta)
+    XCTAssertEqual(label.text, "3")
+    XCTAssertTrue(
+      overlay.layer.needsDisplay(),
+      "BakeOverflowTextView must be marked needsDisplay when plain text changes with identical meta"
+    )
+  }
+
+  func testOverflowTextOverlayRedrawsWhenClampedTextChangesWithSameMeta() throws {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 200, height: 28))
+    var meta = bake_text_meta()
+    meta.argb = 0xFF27_211D
+    meta.font_size = 24
+    meta.weight = 600
+    meta.max_lines = 1
+    meta.text_overflow = 1
+
+    label.applyFrame(CGRect(x: 0, y: 0, width: 200, height: 28))
+    label.applyText("0", meta: meta)
+
+    let overlay = try XCTUnwrap(
+      label.subviews.first { String(describing: type(of: $0)).contains("BakeOverflowTextView") },
+      "24pt unclamped single-line label in 28pt box should allocate BakeOverflowTextView"
+    )
+    overlay.layer.displayIfNeeded()
+    XCTAssertFalse(overlay.layer.needsDisplay())
+
+    // Same-meta update along the `lastMaxLines > 0 && lastEllipsis` fast path while still unclamped
+    label.applyText("3", meta: meta)
+    XCTAssertEqual(label.text, "3")
+    XCTAssertTrue(
+      overlay.layer.needsDisplay(),
+      "BakeOverflowTextView must be marked needsDisplay when unclamped text changes along the ellipsis fast path"
+    )
+
+    // Transitioning from unclamped to clamped must tear down the overlay and restore UILabel textColor
+    label.applyText("A very long label that definitely overflows 200pt width", meta: meta)
+    XCTAssertNil(
+      overlay.superview,
+      "BakeOverflowTextView must be removed once clampedPrefix becomes non-nil"
+    )
+    XCTAssertNotEqual(
+      label.textColor,
+      .clear,
+      "UILabel.textColor must be restored when BakeOverflowTextView is torn down"
+    )
+  }
 }
 #endif

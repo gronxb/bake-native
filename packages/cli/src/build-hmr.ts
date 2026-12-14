@@ -12,7 +12,7 @@ import type { DevModulePlacement, HermesSourceMap } from './dev-symbolicate.ts';
 
 /** Modules only a bake dev bundle has (React's development build, the refresh runtime, Rozenite plugins). */
 export const DEV_ONLY_MODULE =
-  /\/node_modules\/(react|react-dom|react-reconciler|scheduler|@rozenite\/[^/]+)\/|\/refresh-(runtime|native)\.js$/;
+  /(?:^~?|\/)node_modules\/(react|react-dom|react-reconciler|scheduler|@rozenite\/[^/]+)\/|(?:^~?|\/)refresh-(runtime|native)\.js$/;
 const hmrRuntimeSource = join(here, 'hmr-runtime.js');
 const devOverlaySource = join(here, 'dev-overlay.js');
 const devBridgeSource = join(here, 'dev-bridge.js');

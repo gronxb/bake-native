@@ -658,6 +658,18 @@ pub(crate) fn inherit_inline_style(
     out
 }
 
+/// Clones `css` with `color` synced to `color_argb` when a motion transition or animation
+/// overrode `computed.inherited.color` on a CSS-styled element, so descendant SVGs (`currentColor`)
+/// and nested CSS elements inherit the interpolated color instead of the un-transitioned CSS target.
+pub(crate) fn inherit_motion_color(css: &CssComputed, color_argb: u32) -> Option<CssComputed> {
+    if rgba_to_argb(css.color) == color_argb {
+        return None;
+    }
+    let mut out = css.clone();
+    out.color = argb_to_rgba(color_argb);
+    Some(out)
+}
+
 fn argb_to_rgba(c: u32) -> Rgba {
     let ch = |shift: u32| f64::from((c >> shift) & 0xff) / 255.0;
     Rgba { r: ch(16), g: ch(8), b: ch(0), a: ch(24) }

@@ -17,6 +17,7 @@ import { createContext, runInContext } from 'node:vm';
 import { onTestFinished, test } from 'vitest';
 import { createMockHost, HANDLER_PRESS } from '@bake-native/core/host';
 import { buildNativeDev, type NativeDevResult, type NativeDevState } from '../src/build.ts';
+import { DEV_ONLY_MODULE, devOnlyRead } from '../src/build-hmr.ts';
 import { defaultHermesc } from '../src/toolchain.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -318,4 +319,49 @@ export function App() @{
   );
   assert.equal(result.kind, 'full');
   assert.ok(existsSync(join(result.dir, 'app.hbc')));
+});
+
+test('DEV_ONLY_MODULE matches standalone (~node_modules/...) and monorepo (/node_modules/...) dev modules', () => {
+  const shouldMatch = [
+    '~node_modules/react/cjs/react.development.js',
+    '~node_modules/react-dom/cjs/react-dom.development.js',
+    '~node_modules/react-reconciler/cjs/react-reconciler.development.js',
+    '~node_modules/scheduler/cjs/scheduler.development.js',
+    '~node_modules/@rozenite/devtools/dist/index.js',
+    '~node_modules/.pnpm/react@19.1.0/node_modules/react/cjs/react.development.js',
+    '~refresh-runtime.js',
+    '~refresh-native.js',
+    '~../../node_modules/react/cjs/react.development.js',
+    '/abs/path/node_modules/react-reconciler/cjs/react-reconciler.development.js',
+    '~../../packages/react/src/refresh-runtime.js',
+  ];
+  for (const id of shouldMatch) {
+    assert.equal(DEV_ONLY_MODULE.test(id), true, `expected DEV_ONLY_MODULE to match ${id}`);
+  }
+
+  const shouldNotMatch = [
+    '~src/App.tsx',
+    '~src/my_node_modules/react/index.js',
+    '~src/a~node_modules/react/index.js',
+    '~src/foo~refresh-runtime.js',
+    '~node_modules/lodash/index.js',
+    '~node_modules/@bake-native/react/src/index.js',
+    '~src/custom-refresh-runtime.js',
+  ];
+  for (const id of shouldNotMatch) {
+    assert.equal(DEV_ONLY_MODULE.test(id), false, `expected DEV_ONLY_MODULE not to match ${id}`);
+  }
+
+  assert.equal(
+    devOnlyRead('Error\n    at foo (app.js:42:1)', {
+      module: (line) => (line === 42 ? '~node_modules/react/cjs/react.development.js' : undefined),
+    }),
+    true,
+  );
+  assert.equal(
+    devOnlyRead('Error\n    at foo (app.js:42:1)', {
+      module: (line) => (line === 42 ? '~src/App.tsx' : undefined),
+    }),
+    false,
+  );
 });

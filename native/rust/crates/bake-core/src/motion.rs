@@ -287,6 +287,31 @@ impl MotionEngine {
         }
     }
 
+    /// Returns the initial `@keyframes` color that `apply_initial_paint` would paint on frame 0
+    /// before the first display-link tick, so `restyle_and_sync_layout` propagates it to
+    /// descendants on the initial commit and keeps `sample_paint`'s no-op guard accurate.
+    pub(crate) fn initial_color(&self, node: *const Node) -> Option<u32> {
+        let mut color = None;
+        for anim in &self.animations {
+            if !std::ptr::eq(anim.node, node) || !anim.start_ms.is_nan() {
+                continue;
+            }
+            if anim.delay_ms != 0.0
+                && !(anim.delay_ms > 0.0 && matches!(anim.fill.as_str(), "backwards" | "both"))
+            {
+                continue;
+            }
+            let frame = match anim.direction.as_str() {
+                "reverse" | "alternate-reverse" => anim.frames.last(),
+                _ => anim.frames.first(),
+            };
+            if let Some(c) = frame.and_then(|f| f.color) {
+                color = Some(rgba_to_argb(c));
+            }
+        }
+        color
+    }
+
     /// Returns `true` if `node` currently has an active transform transition or an active
     /// `@keyframes` animation that animates `transform`.
     pub fn is_transform_animated(&self, node: *mut Node) -> bool {
@@ -315,6 +340,16 @@ impl MotionEngine {
                 .animations
                 .iter()
                 .any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
+    }
+
+    fn is_color_animated(&self, node: *mut Node) -> bool {
+        self.active
+            .iter()
+            .any(|t| t.node == node && t.prop == MotionProp::Color)
+            || self
+                .animations
+                .iter()
+                .any(|a| a.node == node && a.frames.iter().any(|f| f.color.is_some()))
     }
 
     /// Collect all node pointers currently driven by active transitions/animations.
@@ -371,8 +406,14 @@ impl MotionEngine {
                     node.dirty |= crate::node::DIRTY_VISUAL;
                 }
                 MotionProp::Color => {
-                    node.computed.inherited.color = lerp_argb(tr.from_color, tr.to_color, eased);
-                    node.dirty |= crate::node::DIRTY_TEXT;
+                    let next = lerp_argb(tr.from_color, tr.to_color, eased);
+                    if next != node.computed.inherited.color {
+                        node.computed.inherited.color = next;
+                        node.dirty |= crate::node::DIRTY_TEXT;
+                        if !node.children.is_empty() {
+                            node.dirty |= crate::node::DIRTY_RESTYLE_SUBTREE;
+                        }
+                    }
                 }
                 MotionProp::TranslateX => {
                     node.computed.transform.tx = tr.from + (tr.to - tr.from) * eased;
@@ -475,9 +516,10 @@ impl MotionEngine {
 
         // 3. CSS `@keyframes` animations (including repeating / infinite)
         let mut remaining_anims = Vec::with_capacity(self.animations.len());
-        let mut finished_non_fill: Vec<(*mut Node, bool, bool)> = Vec::new();
+        let mut finished_non_fill: Vec<(*mut Node, bool, bool, bool)> = Vec::new();
         let mut forwards_transform_nodes: Vec<*mut Node> = Vec::new();
         let mut forwards_opacity_nodes: Vec<*mut Node> = Vec::new();
+        let mut forwards_color_nodes: Vec<*mut Node> = Vec::new();
 
         for mut anim in self.animations.drain(..) {
             if anim.node.is_null() || (*anim.node).removed || anim.frames.is_empty() {
@@ -544,6 +586,7 @@ impl MotionEngine {
                     || anim.fill.eq_ignore_ascii_case("both");
                 let animates_transform = anim.frames.iter().any(|f| f.transform.is_some());
                 let animates_opacity = anim.frames.iter().any(|f| f.opacity.is_some());
+                let animates_color = anim.frames.iter().any(|f| f.color.is_some());
                 if retain_fill {
                     sample_keyframes(&mut *anim.node, &anim.frames, p, anim.easing);
                     if animates_transform {
@@ -552,8 +595,11 @@ impl MotionEngine {
                     if animates_opacity {
                         forwards_opacity_nodes.push(anim.node);
                     }
-                } else if animates_transform || animates_opacity {
-                    finished_non_fill.push((anim.node, animates_transform, animates_opacity));
+                    if animates_color {
+                        forwards_color_nodes.push(anim.node);
+                    }
+                } else if animates_transform || animates_opacity || animates_color {
+                    finished_non_fill.push((anim.node, animates_transform, animates_opacity, animates_color));
                 }
                 self.completed_animations.push((anim.node, anim.name.clone()));
                 completions.push(MotionCompletion {
@@ -569,9 +615,9 @@ impl MotionEngine {
         }
         self.animations = remaining_anims;
 
-        // Restore non-animated CSS transform / opacity for finite animations that ended without
-        // `forwards` / `both` fill mode so enter animations never leave stale values behind.
-        for (node_ptr, restore_transform, restore_opacity) in finished_non_fill {
+        // Restore non-animated CSS transform / opacity / color for finite animations that ended
+        // without `forwards` / `both` fill mode so enter animations never leave stale values behind.
+        for (node_ptr, restore_transform, restore_opacity, restore_color) in finished_non_fill {
             if node_ptr.is_null() || (*node_ptr).removed {
                 continue;
             }
@@ -600,6 +646,27 @@ impl MotionEngine {
                 } else if let Some(css) = node.css_computed.as_deref() {
                     node.computed.opacity = css.opacity as f32;
                     node.dirty |= crate::node::DIRTY_VISUAL;
+                }
+            }
+            if restore_color
+                && !self.is_color_animated(node_ptr)
+                && !forwards_color_nodes.contains(&node_ptr)
+            {
+                let restored = node
+                    .style
+                    .get(crate::style_keys::StyleKey::Color)
+                    .map(|v| v.value as u32)
+                    .or_else(|| node.css_computed.as_deref().map(|css| rgba_to_argb(css.color)));
+                if let Some(c) = restored {
+                    if c != node.computed.inherited.color {
+                        node.computed.inherited.color = c;
+                        node.dirty |= crate::node::DIRTY_TEXT;
+                        if !node.children.is_empty() {
+                            node.dirty |= crate::node::DIRTY_RESTYLE_SUBTREE;
+                        }
+                    }
+                } else {
+                    node.dirty |= crate::node::DIRTY_INHERIT;
                 }
             }
         }
@@ -753,8 +820,14 @@ fn sample_paint(node: &mut Node, k0: &KeyframeValues, k1: &KeyframeValues, t: f3
         let base = node.computed.inherited.color;
         let a = k0.color.map(rgba_to_argb).unwrap_or(base);
         let b = k1.color.map(rgba_to_argb).unwrap_or(base);
-        node.computed.inherited.color = lerp_argb(a, b, t);
-        node.dirty |= crate::node::DIRTY_TEXT;
+        let next = lerp_argb(a, b, t);
+        if next != node.computed.inherited.color {
+            node.computed.inherited.color = next;
+            node.dirty |= crate::node::DIRTY_TEXT;
+            if !node.children.is_empty() {
+                node.dirty |= crate::node::DIRTY_RESTYLE_SUBTREE;
+            }
+        }
     }
 
     // Transform
