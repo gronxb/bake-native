@@ -303,7 +303,7 @@ function buildSwiftUiSample(): Uint8Array {
   const hostTree = {
     id: 1,
     kind: 'host',
-    props: { colorScheme: 'dark', matchContents: false },
+    props: { matchContents: false },
     text: '',
     children: [
       {
@@ -316,10 +316,7 @@ function buildSwiftUiSample(): Uint8Array {
             id: 3,
             kind: 'form',
             props: {
-              modifiers: [
-                { $type: 'navigationTitle', title: 'Devices' },
-                { $type: 'tint', color: '#ff8956' },
-              ],
+              modifiers: [{ $type: 'navigationTitle', title: 'BakeNative' }],
             },
             text: '',
             children: [
@@ -333,10 +330,10 @@ function buildSwiftUiSample(): Uint8Array {
                     id: 5,
                     kind: 'contentunavailableview',
                     props: {
-                      title: 'Connect Your Computer',
-                      systemImage: 'laptopcomputer.and.iphone',
+                      title: 'Native SwiftUI',
+                      systemImage: 'sparkles',
                       description:
-                        'Install the desktop companion, click Connect a Device, and scan the QR code over local Wi-Fi.',
+                        'Rendered directly by UIKit and SwiftUI from a compiled .baked first-screen snapshot.',
                     },
                     text: '',
                     children: [],
@@ -344,7 +341,7 @@ function buildSwiftUiSample(): Uint8Array {
                   {
                     id: 6,
                     kind: 'button',
-                    props: { label: 'Send Download Link', systemImage: 'square.and.arrow.up' },
+                    props: { label: 'Open Sheet', systemImage: 'square.and.arrow.up' },
                     text: '',
                     children: [],
                   },
@@ -353,20 +350,71 @@ function buildSwiftUiSample(): Uint8Array {
               {
                 id: 7,
                 kind: 'section',
-                props: { title: 'Pair Now' },
+                props: {
+                  title: 'Controls',
+                  footer: 'Every control maps to a native SwiftUI view on iOS and macOS.',
+                },
                 text: '',
                 children: [
                   {
                     id: 8,
-                    kind: 'button',
-                    props: { label: 'Scan QR Code', systemImage: 'qrcode.viewfinder' },
+                    kind: 'toggle',
+                    props: { label: 'Wi-Fi', isOn: true },
                     text: '',
                     children: [],
                   },
                   {
                     id: 9,
+                    kind: 'picker',
+                    props: { label: 'Theme', selection: 'system' },
+                    text: '',
+                    children: [
+                      {
+                        id: 10,
+                        kind: 'text',
+                        props: { modifiers: [{ $type: 'tag', value: 'light' }] },
+                        text: 'Light',
+                        children: [],
+                      },
+                      {
+                        id: 11,
+                        kind: 'text',
+                        props: { modifiers: [{ $type: 'tag', value: 'dark' }] },
+                        text: 'Dark',
+                        children: [],
+                      },
+                      {
+                        id: 12,
+                        kind: 'text',
+                        props: { modifiers: [{ $type: 'tag', value: 'system' }] },
+                        text: 'System',
+                        children: [],
+                      },
+                    ],
+                  },
+                  {
+                    id: 13,
                     kind: 'textfield',
-                    props: { placeholder: 'Or paste a pairing link', text: '' },
+                    props: { placeholder: 'Your name', text: '' },
+                    text: '',
+                    children: [],
+                  },
+                ],
+              },
+              {
+                id: 14,
+                kind: 'section',
+                props: { title: 'Resources' },
+                text: '',
+                children: [
+                  {
+                    id: 15,
+                    kind: 'link',
+                    props: {
+                      label: 'SwiftUI Guide',
+                      systemImage: 'globe',
+                      destination: 'https://bake-native.com/docs/guides/swift-ui',
+                    },
                     text: '',
                     children: [],
                   },
@@ -379,10 +427,10 @@ function buildSwiftUiSample(): Uint8Array {
     ],
   };
 
-  const settingsSheet = {
+  const preferencesSheet = {
     id: 20,
     kind: 'host',
-    props: { colorScheme: 'dark', matchContents: false },
+    props: { matchContents: false },
     text: '',
     children: [
       {
@@ -400,43 +448,72 @@ function buildSwiftUiSample(): Uint8Array {
               {
                 id: 23,
                 kind: 'form',
-                props: { modifiers: [{ $type: 'navigationTitle', title: 'Settings' }] },
+                props: { modifiers: [{ $type: 'navigationTitle', title: 'Preferences' }] },
                 text: '',
                 children: [
                   {
                     id: 24,
                     kind: 'section',
-                    props: { title: 'Session' },
+                    props: { title: 'Appearance' },
                     text: '',
                     children: [
                       {
                         id: 25,
                         kind: 'toggle',
-                        props: { label: 'Haptic Feedback', isOn: true },
+                        props: { label: 'Reduce Motion', isOn: false },
                         text: '',
                         children: [],
                       },
                       {
                         id: 26,
+                        kind: 'toggle',
+                        props: { label: 'Live Reload', isOn: true },
+                        text: '',
+                        children: [],
+                      },
+                      {
+                        id: 27,
                         kind: 'picker',
-                        props: { label: 'Top Row Keys', selection: 'media' },
+                        props: { label: 'Renderer', selection: 'octane' },
                         text: '',
                         children: [
                           {
-                            id: 27,
+                            id: 28,
                             kind: 'text',
-                            props: { modifiers: [{ $type: 'tag', value: 'media' }] },
-                            text: 'Media Keys',
+                            props: { modifiers: [{ $type: 'tag', value: 'octane' }] },
+                            text: 'Octane',
                             children: [],
                           },
                           {
-                            id: 28,
+                            id: 29,
                             kind: 'text',
-                            props: { modifiers: [{ $type: 'tag', value: 'function' }] },
-                            text: 'F1–F12',
+                            props: { modifiers: [{ $type: 'tag', value: 'react' }] },
+                            text: 'React',
                             children: [],
                           },
                         ],
+                      },
+                    ],
+                  },
+                  {
+                    id: 30,
+                    kind: 'section',
+                    props: { title: 'Diagnostics' },
+                    text: '',
+                    children: [
+                      {
+                        id: 31,
+                        kind: 'label',
+                        props: { title: 'Zero-JS First Frame', systemImage: 'bolt.fill' },
+                        text: '',
+                        children: [],
+                      },
+                      {
+                        id: 32,
+                        kind: 'label',
+                        props: { title: 'Strict Schema v2', systemImage: 'shield.fill' },
+                        text: '',
+                        children: [],
                       },
                     ],
                   },
@@ -461,7 +538,7 @@ function buildSwiftUiSample(): Uint8Array {
       }),
       toMockNode({
         tag: 'SwiftUi',
-        customPayload: JSON.stringify(settingsSheet),
+        customPayload: JSON.stringify(preferencesSheet),
         styles: [
           [keyId('width'), 0, 0],
           [keyId('height'), 0, 0],
@@ -693,11 +770,19 @@ async function verifySamplesWithWasm(manifest: Array<{ id: string; url: string; 
 }
 
 function writeSamples() {
-  // Remove obsolete synthetic norrow-shop sample if present
+  // Remove obsolete synthetic samples if present
   rmSync(join(samplesDir, 'norrow-shop.baked'), { force: true });
+  rmSync(join(samplesDir, 'ios-swiftui-connect.baked'), { force: true });
 
   const norrow = copyRealNorrowSample();
-  const generated = [
+  const generated: Array<{
+    id: string;
+    name: string;
+    subtitle: string;
+    file: string;
+    defaultPreset?: string;
+    data: Uint8Array;
+  }> = [
     {
       id: 'market-ticker',
       name: 'Market Ticker',
@@ -706,10 +791,11 @@ function writeSamples() {
       data: buildMarketTickerSample(),
     },
     {
-      id: 'ios-swiftui-connect',
+      id: 'ios-swiftui',
       name: 'iOS SwiftUI Screen',
       subtitle: 'Baked SwiftUi tree + hidden BottomSheet',
-      file: 'ios-swiftui-connect.baked',
+      file: 'ios-swiftui.baked',
+      defaultPreset: 'iphone-16',
       data: buildSwiftUiSample(),
     },
   ];
@@ -728,11 +814,12 @@ function writeSamples() {
       defaultPreset: 'iphone-16',
       bytes: norrow.bytes,
     },
-    ...generated.map(({ id, name, subtitle, file, data }) => ({
+    ...generated.map(({ id, name, subtitle, file, defaultPreset, data }) => ({
       id,
       name,
       subtitle,
       url: `/studio/samples/${file}`,
+      ...(defaultPreset ? { defaultPreset } : {}),
       bytes: data.byteLength,
     })),
   ];

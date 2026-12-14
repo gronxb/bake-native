@@ -16,10 +16,11 @@
     "bytes": 6516
   },
   {
-    "id": "ios-swiftui-connect",
+    "id": "ios-swiftui",
     "name": "iOS SwiftUI Screen",
     "subtitle": "Baked SwiftUi tree + hidden BottomSheet",
-    "url": "/studio/samples/ios-swiftui-connect.baked",
-    "bytes": 2192
+    "url": "/studio/samples/ios-swiftui.baked",
+    "defaultPreset": "iphone-16",
+    "bytes": 3172
   }
 ]

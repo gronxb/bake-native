@@ -338,7 +338,7 @@ mod tests {
         for rel in [
             "norrow/frame.baked",
             "market-ticker.baked",
-            "ios-swiftui-connect.baked",
+            "ios-swiftui.baked",
         ] {
             let path = samples_dir.join(rel);
             let bytes = std::fs::read(&path)

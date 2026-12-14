@@ -268,9 +268,17 @@ async function main() {
     console.log('ok   Market Ticker nested <List> wheel scroll (180px)');
 
     // 7. iOS SwiftUI Screen sample
-    await sampleSelect.selectOption('ios-swiftui-connect');
-    await page.waitForFunction(() => document.body.innerText.includes('2 nodes'), undefined, { timeout: 10_000 });
-    console.log('ok   iOS SwiftUI Screen sample loaded');
+    await sampleSelect.selectOption('ios-swiftui');
+    await page.waitForFunction(
+      () => document.body.innerText.includes('2 nodes') && document.body.innerText.includes('Native SwiftUI'),
+      undefined,
+      { timeout: 10_000 },
+    );
+    await page.locator('button', { hasText: 'Sheet: Preferences' }).click();
+    await page.waitForFunction(() => document.body.innerText.includes('Zero-JS First Frame'), undefined, {
+      timeout: 5_000,
+    });
+    console.log('ok   iOS SwiftUI Screen sample and Preferences sheet loaded');
 
     // 8. Legacy /studio alias still resolves cleanly
     const studioRes = await page.goto(`${url}/studio`, { waitUntil: 'networkidle' });

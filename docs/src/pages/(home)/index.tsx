@@ -481,7 +481,7 @@ export default async function HomePage() {
             {[
               { id: 'norrow', title: 'Norrow Shop', desc: '108 nodes, CSS Grid, dark mode.' },
               { id: 'market-ticker', title: 'Market Ticker', desc: 'Virtualized list + sparklines.' },
-              { id: 'ios-swiftui-connect', title: 'SwiftUI + Sheets', desc: 'NavigationStack, Forms, sheets.' },
+              { id: 'ios-swiftui', title: 'SwiftUI + Sheets', desc: 'NavigationStack, Forms, sheets.' },
             ].map((item) => (
               <Link
                 key={item.id}
