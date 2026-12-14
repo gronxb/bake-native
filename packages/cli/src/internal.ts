@@ -16,4 +16,5 @@ export {
   thirdPartyDeclarations,
 } from './third-party.js';
 export { checkAar, ndkVersion, readElf, valuesResources } from './aar-check.js';
+export { buildNativeDev } from './build.ts';
 export { runVerify } from '../internal/verify.js';

@@ -29,6 +29,7 @@
     "test:e2e": "pnpm test:verify && pnpm --filter @bake-native/e2e-tests build && pnpm --filter @bake-native/e2e-tests test && pnpm --filter @bake-native/e2e-tests cross",
     "check": "node tools/check.ts",
     "check:quick": "node tools/check.ts --quick",
+    "check:scaffold": "node tools/check-scaffold.ts",
     "check:targets": "node tools/check-targets.ts",
     "check:support": "node tools/native-support.ts --check",
     "support-list": "node tools/native-support.ts",
