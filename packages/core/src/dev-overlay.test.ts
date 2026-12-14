@@ -68,11 +68,12 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
         line: 12,
         column: 9,
         lines: [
-          { line: 11, text: 'export function App() {', highlight: false },
-          { line: 12, text: '  return foo();', highlight: true },
-          { line: 13, text: '}', highlight: false },
+          { line: 11, text: 'export function App() {', highlight: false, tokens: [{ t: 'kw', v: 'export' }, { t: 'pl', v: ' ' }, { t: 'kw', v: 'function' }, { t: 'pl', v: ' ' }, { t: 'ty', v: 'App' }, { t: 'punc', v: '() {' }] },
+          { line: 12, text: '  return foo();', highlight: true, tokens: [{ t: 'pl', v: '  ' }, { t: 'kw', v: 'return' }, { t: 'pl', v: ' ' }, { t: 'fn', v: 'foo' }, { t: 'punc', v: '();' }] },
+          { line: 13, text: '}', highlight: false, tokens: [{ t: 'punc', v: '}' }] },
         ],
       },
+      agentPrompt: 'Fix this BakeNative HMR error: ReferenceError: foo is not defined',
       frames: [
         { functionName: 'App', file: 'src/App.tsx', line: 12, column: 9, isApp: true, symbolicated: true },
       ],
@@ -81,11 +82,28 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
     assert.equal(bn._stats.showModalCalls, 1);
     const all = walkNodes(bn._root);
+    // Regression: bake-core skips CSS selector matching on `data-bake-text` nodes (`is_text_run()`),
+    // so every styled text block must put its class on a wrapper element instead of the text leaf.
+    const styledTextLeaves = all.filter((n) => n.attrs['data-bake-text'] === '1' && n.className !== '');
+    assert.equal(styledTextLeaves.length, 0);
+    assert.match(devOverlayCode, /max-width:\s*none;\s*max-height:\s*none;/);
+    assert.match(devOverlayCode, /env\(safe-area-inset-top/);
     const allText = all.map((n) => n.text).join('\n');
     assert.match(allText, /HMR ERROR/);
     assert.match(allText, /ReferenceError: foo is not defined/);
     assert.match(allText, /src\/App\.tsx:12:9/);
-    assert.match(allText, /> 12 \|   return foo\(\);/);
+    assert.match(allText, /return/);
+    assert.match(allText, /foo/);
+    // Syntax token spans carry bake-tok-* classes on wrapper <span> nodes, never on data-bake-text leaves
+    assert.ok(all.some((n) => n.className === 'bake-tok-kw'));
+    assert.ok(all.some((n) => n.className === 'bake-tok-fn'));
+
+    // Click Copy for AI button -> emits copyForAgent with full agentPrompt and updates label
+    const copyAiText = all.find((n) => n.text === 'Copy for AI');
+    assert.ok(copyAiText?.parent);
+    ctx.__bnDispatch(copyAiText.parent._key, 'click', 0, '{}');
+    assert.ok(devEvents.some((e) => e.type === 'copyForAgent' && /ReferenceError: foo is not defined/.test(e.text)));
+    assert.equal(copyAiText.text, 'Copied for AI \u2713');
 
     // Click Reload button (button wraps a child Text node) -> emits reloadRequest without falling through to app dispatch
     const reloadText = all.find((n) => n.text === 'Reload');
@@ -177,6 +195,39 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       ctx,
     );
     assert.equal(ctx.__bakeDevOverlay.isOpen(), false);
+  });
+
+  test('hmr-runtime preserves error overlay opened inside performReactRefresh render error', () => {
+    const { ctx } = createDevVm();
+    runInContext(
+      `
+      __bakeHmr.refresh({
+        injectIntoGlobalHook: function () {},
+        registerExportsForReactRefresh: function () {},
+        validateRefreshBoundaryAndEnqueueUpdate: function () { return undefined; },
+        performReactRefresh: function () {
+          // Simulate React catching a render error and invoking onUncaughtError -> __bakeReportError
+          globalThis.__bakeReportError({
+            kind: 'render',
+            name: 'Error',
+            message: 'Boom during Fast Refresh render!',
+            stack: 'Error: Boom during Fast Refresh render!\\n    at App (patch.js:11:15)',
+          });
+        },
+      });
+      __bakeHmr.define('src/App.tsx', function(require, module, exports) {
+        exports.default = function App() {};
+      });
+      __bakeHmr.require('src/App.tsx');
+      __bakeHmr.define('src/App.tsx', function(require, module, exports) {
+        exports.default = function App() { throw new Error('Boom during Fast Refresh render!'); };
+      });
+      __bakeHmr.apply(['src/App.tsx'], ['src/App.tsx'], []);
+      `,
+      ctx,
+    );
+    assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
+    assert.match(ctx.__bakeDevOverlay.current()?.message ?? '', /Boom during Fast Refresh render/);
   });
 });
 

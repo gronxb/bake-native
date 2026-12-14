@@ -1,0 +1,106 @@
+---
+title: Error modal, DevTools and Rozenite
+description: Inspect source-mapped HMR and runtime errors, copy AI-ready diagnostics, open Chrome DevTools automatically, use terminal shortcuts and load Rozenite plugins during bake dev.
+---
+
+`bake dev` provides a source-mapped error modal with syntax-highlighted code frames, a local Chrome DevTools Protocol (CDP) server, terminal shortcuts and [Rozenite](https://www.rozenite.dev) plugin hosting.
+Live DevTools, Rozenite and server-side symbolication work on web, iOS Simulator, Android, macOS and Windows.
+Production `bake build` bundles omit them completely.
+
+<Callout title="Physical iPhone limit">
+  `bake run ios --device` copies bundles without a loopback dev control server, so live CDP, Rozenite and server-side symbolication on iOS require the iOS Simulator.
+</Callout>
+
+## Read source-mapped error modals [#error-modal]
+
+When a build, HMR patch, render, unhandled promise rejection or uncaught runtime error occurs during `bake dev`, the dev server symbolicates the stack trace.
+It maps frames back to your original `.tsx`, `.tsrx` or `.ts` source files and renders a syntax-highlighted code frame with your app frames highlighted first.
+
+| Action | Result |
+| --- | --- |
+| **Copy for AI** (or terminal `a`) | Copies a Markdown prompt with error, location, code frame and stack to your host clipboard. |
+| Save a fix | Rebuilds, auto-dismisses the modal and clears `.bake/last-error.md`. |
+| **Reload** | Reloads the active target from the latest bundle. |
+| **Dismiss** | Closes the modal so you can inspect the last rendered frame. |
+
+| Android (Galaxy A18, HMR render error) | Web (Chrome on Windows, runtime error) |
+| --- | --- |
+| ![Source-mapped HMR error modal with syntax highlighting and Copy for AI button on Android](/images/dev-error-modal-android.png) | ![Source-mapped runtime error modal showing src/App.tsx and highlighted code frame in Chrome on Windows](/images/dev-error-modal-web.png) |
+
+Active errors are also written to `.bake/last-error.md` and served at `GET /__bake/last-error.md` and `GET /__bake/last-error.json` on the DevTools server.
+Coding agents can read either endpoint directly without copy-paste.
+
+Native targets render the modal as a Signal Engine top-layer dialog with safe-area padding; web renders `<bake-error-overlay>` in Shadow DOM.
+Production `bake build` and `bake run --release` omit the error modal, dev bridge and Rozenite globals completely.
+
+## Open Chrome DevTools and use shortcuts [#devtools]
+
+Start `bake dev` (or `bake run`, which reads the same `bake.config.ts` and env settings) from your app directory on one or more [configured targets](/docs/reference/config#targets).
+
+```npm
+npx bake dev
+```
+
+Every watching `bake dev` run starts the CDP and Rozenite server on port `8097` (falling back to a free port when busy).
+Disable it with `bake dev` flags (`--once`, `--no-devtools`), `BAKE_NO_DEVTOOLS=1` or `devtools: false`.
+
+Chrome DevTools opens automatically unless `CI` is set, `--json`/`--once`/`--no-open-devtools` is passed to `bake dev`, or `devtools.open` is `false`.
+On `bake dev`, pass `--devtools` or `--open-devtools` to re-enable them, or `--devtools-port <port>` to pick a port; set `BAKE_DEVTOOLS_BROWSER` for a custom Chromium executable.
+
+| Key | Action |
+| --- | --- |
+| `r` | Reload all connected targets |
+| `a` | Copy the latest error prompt for an AI agent to your clipboard |
+| `j` | Open Chrome DevTools for the active target |
+| `d` | Open the Rozenite DevTools shell (`/rozenite/app`) |
+| `o` | Open the web target in your browser |
+| `c` | Clear the terminal |
+| `h` or `?` | Print the shortcut list and URLs |
+| `q` or `Ctrl+C` | Stop `bake dev` |
+
+Raw-mode terminal shortcuts activate only in an interactive TTY and are skipped in `--json` and `--once` runs.
+
+## Connect Rozenite plugins [#rozenite]
+
+`bake dev` automatically discovers installed [Rozenite](https://www.rozenite.dev) plugins with a `dist/rozenite.json` manifest and hosts their panels at `/rozenite/app`.
+No `react-native` runtime is required, and if your app also installs `@rozenite/middleware`, BakeNative delegates plugin routing to it automatically.
+
+Install a plugin such as `@rozenite/controls-plugin` as a dev dependency.
+
+```npm
+npm install -D @rozenite/controls-plugin
+```
+
+Register a panel section inside your React app (Octane and non-React apps can use plugins built directly on `@rozenite/plugin-bridge`).
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { useRozeniteControlsPlugin } from '@rozenite/controls-plugin';
+
+export default function App() {
+  const [count, setCount] = useState(0);
+
+  useRozeniteControlsPlugin({
+    sections: [{
+      id: 'demo',
+      title: 'Live Controls',
+      items: [{
+        id: 'bump',
+        type: 'button',
+        title: 'Increment',
+        text: '+1 now',
+        onPress: () => setCount((c) => c + 1),
+      }],
+    }],
+  });
+
+  return <button onClick={() => setCount((c) => c + 1)}>Count: {count}</button>;
+}
+```
+
+Start the app with `npx bake run web`, [iOS Simulator or Android](/docs/guides/run-mobile), or [macOS or Windows](/docs/guides/desktop), then press `d` to open Rozenite.
+
+![Rozenite Controls plugin running alongside a BakeNative React app in Chrome on Windows](/images/dev-rozenite-controls.png)
+
+Configure auto-open, port and plugin filtering (`include`, `exclude`, `pluginDisplay`, `destroyOnDetachPlugins`) under [`devtools` in bake.config.ts](/docs/reference/config-build#devtools).
+For the built-in mobile FPS overlay and CLI tree queries, see [Debug your app and monitor performance](/docs/guides/dev-tool).

@@ -6,6 +6,7 @@ export interface DevShortcutActions {
   reload(): void | Promise<void>;
   openDevTools(): void | Promise<void>;
   openRozenite(): void | Promise<void>;
+  copyErrorForAgent?(): void | Promise<void>;
   openWeb?(): void | Promise<void>;
   clear?(): void;
   help?(): void;
@@ -45,7 +46,7 @@ export function formatShortcutsHint(opts: {
     );
   }
   if (opts.hasWeb) parts.push('[o] open web');
-  parts.push('[c] clear', '[h] help', '[q] quit');
+  parts.push('[a] copy error for AI', '[c] clear', '[h] help', '[q] quit');
   return parts.join(' · ');
 }
 
@@ -59,6 +60,7 @@ export function formatShortcutsHelp(opts: {
   const lines = [
     'Interactive shortcuts:',
     '  r   Reload all connected targets',
+    '  a   Copy latest error prompt for AI agent to clipboard',
   ];
   if (opts.hasDevTools !== false) {
     lines.push(`  j   Open Chrome DevTools${opts.devtoolsUrl ? ` (${opts.devtoolsUrl})` : ''}`);
@@ -98,6 +100,12 @@ export function startDevShortcuts(
       case 'd':
         void actions.openRozenite();
         return true;
+      case 'a':
+        if (actions.copyErrorForAgent) {
+          void actions.copyErrorForAgent();
+          return true;
+        }
+        return false;
       case 'o':
         if (actions.openWeb) {
           void actions.openWeb();

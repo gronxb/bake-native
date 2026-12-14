@@ -113,6 +113,8 @@ export interface DevToolsServer {
   listTargetDescriptors(): CdpTargetDescriptor[];
   emitConsole(targetId: string, level: string, args: CdpRemoteObject[], timestamp?: number): void;
   emitException(targetId: string, payload: DevErrorPayload): void;
+  getLastError(): DevErrorPayload | null;
+  clearLastError(): void;
   emitBindingCalled(targetId: string, name: string, payload: string): void;
   emitNetworkEvent(targetId: string, event: CdpNetworkEvent): void;
   emitLogEntry(targetId: string, level: 'verbose' | 'info' | 'warning' | 'error', text: string): void;
@@ -146,6 +148,7 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
   const clients = new Set<ClientSession>();
   const bufferedEvents = new Map<string, string[]>();
   let nextExceptionId = 1;
+  let lastError: DevErrorPayload | null = null;
 
   const host = '127.0.0.1';
   let port = options.port ?? DEFAULT_DEVTOOLS_PORT;
@@ -469,6 +472,28 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       return;
     }
 
+    if (pathname === '/__bake/last-error.md' && req.method === 'GET') {
+      if (!lastError) {
+        res.writeHead(204, { 'cache-control': 'no-store' }).end();
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'text/markdown; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(lastError.agentPrompt ?? `${lastError.title}\n\n${lastError.message}`);
+      return;
+    }
+
+    if (pathname === '/__bake/last-error.json' && req.method === 'GET') {
+      res.writeHead(200, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+      });
+      res.end(JSON.stringify(lastError, null, 2));
+      return;
+    }
+
     if (pathname === '/__bake/reload' && req.method === 'POST') {
       if (!isAllowedDevToolsOrigin(req.headers.origin)) {
         res.writeHead(403).end('Forbidden');
@@ -572,6 +597,7 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
       );
     },
     emitException(targetId, payload) {
+      lastError = payload;
       const callFrames = payload.frames.map((f) => ({
         functionName: f.functionName === '<anonymous>' ? '' : f.functionName,
         scriptId: f.file,
@@ -601,6 +627,12 @@ export async function createDevToolsServer(options: DevToolsServerOptions): Prom
         },
         (c) => c.runtimeEnabled,
       );
+    },
+    getLastError() {
+      return lastError;
+    },
+    clearLastError() {
+      lastError = null;
     },
     emitBindingCalled(targetId, name, payload) {
       recordAndBroadcast(

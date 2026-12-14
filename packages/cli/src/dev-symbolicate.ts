@@ -8,6 +8,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { type SourcePos, realpathOr, sourcePosition } from './build-checks.ts';
 import { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './fail-closed.ts';
 import { DEV_FACTORY_HEAD } from './native-chunks.ts';
+import { highlightCodeLines, type SyntaxToken } from './devtools/syntax-highlight.ts';
 
 export type DevErrorKind = 'build' | 'hmr' | 'runtime' | 'unhandledRejection';
 
@@ -24,6 +25,7 @@ export interface CodeFrameLine {
   line: number;
   text: string;
   highlight: boolean;
+  tokens?: SyntaxToken[];
 }
 
 export interface CodeFrame {
@@ -56,6 +58,8 @@ export interface DevErrorPayload {
   codeFrame: CodeFrame | null;
   rawStack?: string;
   modules?: string[];
+  /** Ready-to-paste Markdown diagnostic prompt for coding agents. */
+  agentPrompt?: string;
 }
 
 export interface HermesSourceMap {
@@ -435,12 +439,16 @@ export function extractCodeFrame(
   if (line > allLines.length) return null;
   const start = Math.max(1, line - contextLines);
   const end = Math.min(allLines.length, line + contextLines);
+  const rawTexts: string[] = [];
+  for (let l = start; l <= end; l++) rawTexts.push(allLines[l - 1] ?? '');
+  const highlighted = highlightCodeLines(file, rawTexts);
   const lines: CodeFrameLine[] = [];
   for (let l = start; l <= end; l++) {
     lines.push({
       line: l,
-      text: allLines[l - 1] ?? '',
+      text: rawTexts[l - start],
       highlight: l === line,
+      tokens: highlighted[l - start],
     });
   }
   const rel = toProjectRelative(safeAbs, root);
@@ -540,7 +548,7 @@ export async function symbolicateError(
       ? `${input.name}: ${input.message.split('\n')[0]}`
       : input.message.split('\n')[0] || defaultTitle(input.kind);
 
-  return {
+  const payload: DevErrorPayload = {
     kind: input.kind,
     title,
     message: input.message,
@@ -552,6 +560,8 @@ export async function symbolicateError(
     rawStack: input.stack,
     ...(input.modules?.length ? { modules: input.modules } : {}),
   };
+  payload.agentPrompt = formatErrorForAgent(payload);
+  return payload;
 }
 
 /** Build a structured `DevErrorPayload` from build / fail-closed / transform diagnostics. */
@@ -603,7 +613,7 @@ export function buildErrorPayload(options: {
     ? extractCodeFrame(primary.file, primary.line, primary.column, options.root, 3, readSource)
     : null;
   const message = options.diagnostics.join('\n') || 'Build failed';
-  return {
+  const payload: DevErrorPayload = {
     kind: 'build',
     title: message.split('\n')[0] || 'Build failed',
     message,
@@ -613,6 +623,94 @@ export function buildErrorPayload(options: {
     frames,
     codeFrame,
   };
+  payload.agentPrompt = formatErrorForAgent(payload);
+  return payload;
+}
+
+function codeFenceLang(file: string): string {
+  const lower = file.toLowerCase();
+  if (lower.endsWith('.tsx') || lower.endsWith('.tsrx')) return 'tsx';
+  if (lower.endsWith('.ts') || lower.endsWith('.mts') || lower.endsWith('.cts')) return 'ts';
+  if (lower.endsWith('.jsx')) return 'jsx';
+  if (lower.endsWith('.js') || lower.endsWith('.mjs') || lower.endsWith('.cjs')) return 'js';
+  if (lower.endsWith('.css')) return 'css';
+  if (lower.endsWith('.json')) return 'json';
+  return '';
+}
+
+/**
+ * Format a symbolicated `DevErrorPayload` as a concise, self-contained Markdown prompt
+ * ready to paste directly into a coding agent (Claude Code, Codex, Cursor, Antigravity, etc.).
+ */
+export function formatErrorForAgent(payload: DevErrorPayload): string {
+  const lines: string[] = [];
+  const kindWord =
+    payload.kind === 'hmr'
+      ? 'HMR'
+      : payload.kind === 'build'
+        ? 'build'
+        : payload.kind === 'unhandledRejection'
+          ? 'unhandled promise rejection'
+          : 'runtime';
+  const targetMeta = [payload.target, payload.build ? `build #${payload.build}` : ''].filter(Boolean).join(', ');
+  lines.push(`Fix this BakeNative ${kindWord} error${targetMeta ? ` (${targetMeta})` : ''}:`);
+  lines.push('');
+  lines.push(`**Error:** \`${payload.title || payload.message}\``);
+  if (payload.message && payload.message !== payload.title && !payload.title.endsWith(`: ${payload.message}`)) {
+    lines.push('');
+    lines.push('```text');
+    lines.push(payload.message.trim().slice(0, 1500));
+    lines.push('```');
+  }
+
+  const primary = payload.codeFrame
+    ? `${payload.codeFrame.file}:${payload.codeFrame.line}:${payload.codeFrame.column}`
+    : payload.frames[0]
+      ? `${payload.frames[0].file}:${payload.frames[0].line}:${payload.frames[0].column}`
+      : null;
+  if (primary) {
+    lines.push(`**Location:** \`${primary}\``);
+  }
+  if (payload.modules?.length) {
+    lines.push(`**Changed modules:** ${payload.modules.map((m) => `\`${m}\``).join(', ')}`);
+  }
+
+  if (payload.codeFrame?.lines?.length) {
+    const cf = payload.codeFrame;
+    const lang = codeFenceLang(cf.file);
+    const pad = String(cf.lines[cf.lines.length - 1]?.line ?? cf.line).length;
+    lines.push('');
+    lines.push(`\`\`\`${lang}`);
+    lines.push(`// ${cf.file}:${cf.line}:${cf.column}`);
+    for (const row of cf.lines) {
+      const marker = row.highlight ? '>' : ' ';
+      lines.push(`${marker} ${String(row.line).padStart(pad)} | ${row.text}`);
+      if (row.highlight && cf.column > 0) {
+        lines.push(`  ${' '.repeat(pad)} | ${' '.repeat(Math.max(0, cf.column - 1))}^`);
+      }
+    }
+    lines.push('```');
+  }
+
+  if (payload.frames.length) {
+    lines.push('');
+    lines.push('**Stack trace (source-mapped):**');
+    for (const f of payload.frames.slice(0, 12)) {
+      const fn = f.functionName && f.functionName !== '<anonymous>' ? `\`${f.functionName}\`` : '`<anonymous>`';
+      const tag = f.isApp ? ' *(app)*' : '';
+      lines.push(`- ${fn} at \`${f.file}:${f.line}:${f.column}\`${tag}`);
+    }
+  } else if (payload.rawStack) {
+    lines.push('');
+    lines.push('**Stack trace:**');
+    lines.push('```text');
+    lines.push(payload.rawStack.trim().slice(0, 1500));
+    lines.push('```');
+  }
+
+  lines.push('');
+  lines.push('Please identify the root cause in the app source file above and fix it.');
+  return lines.join('\n');
 }
 
 /** Format a symbolicated `DevErrorPayload` as clean plain-text lines for the terminal. */

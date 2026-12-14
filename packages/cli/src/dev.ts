@@ -52,6 +52,7 @@ import {
   rmSync,
   statSync,
   watch,
+  writeFileSync,
 } from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -87,6 +88,7 @@ import {
   buildErrorPayload,
   type DevErrorPayload,
   DevSourceMapIndex,
+  formatErrorForAgent,
   formatSymbolicatedError,
   symbolicateError,
   type WebFrameResolver,
@@ -101,6 +103,7 @@ import {
 } from './dev-shortcuts.ts';
 import { createDevToolsServer, type DevToolsServer } from './devtools/cdp-server.ts';
 import { launchChromeDevTools, openDefaultBrowser } from './devtools/chrome-launcher.ts';
+import { copyTextToClipboard } from './devtools/clipboard.ts';
 import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
 import { decodeMappings, lineStartsOf, originalPosition } from './fail-closed.ts';
 import { packagedTool } from './compat.js';
@@ -221,6 +224,47 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let devtools: DevToolsServer | null = null;
   let shortcuts: ShortcutController | null = null;
   let devtoolsAutoOpened = false;
+  let lastErrorPayload: DevErrorPayload | null = null;
+  const lastErrorFile = join(opts.root, '.bake', 'last-error.md');
+
+  const recordLastError = (payload: DevErrorPayload) => {
+    lastErrorPayload = payload;
+    try {
+      mkdirSync(dirname(lastErrorFile), { recursive: true });
+      writeFileSync(lastErrorFile, (payload.agentPrompt ?? formatErrorForAgent(payload)) + '\n', 'utf8');
+    } catch {}
+  };
+
+  const clearLastError = () => {
+    lastErrorPayload = null;
+    devtools?.clearLastError();
+    try {
+      rmSync(lastErrorFile, { force: true });
+    } catch {}
+  };
+
+  const copyErrorPromptForAgent = (explicitText?: string) => {
+    const text =
+      explicitText ||
+      lastErrorPayload?.agentPrompt ||
+      (lastErrorPayload ? formatErrorForAgent(lastErrorPayload) : '');
+    if (!text) {
+      emit({ event: 'notice', message: 'ai       no active error to copy' });
+      return;
+    }
+    const res = copyTextToClipboard(text);
+    if (res.ok) {
+      emit({
+        event: 'notice',
+        message: 'ai       copied error prompt to clipboard (also saved at .bake/last-error.md)',
+      });
+    } else {
+      emit({
+        event: 'notice',
+        message: `ai       clipboard unavailable (${res.reason ?? 'unknown'}); prompt saved at .bake/last-error.md`,
+      });
+    }
+  };
 
   const shouldAutoOpenDevTools = () =>
     Boolean(opts.openDevtools && devtools && !opts.once && !opts.json && !process.env.CI);
@@ -304,7 +348,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         onReloadRequest: () => triggerManualReload(),
       });
     }
-    if (targets.includes('web')) web = await webRunner(opts, emit, devtools);
+    if (targets.includes('web')) web = await webRunner(opts, emit, devtools, (payload) => recordLastError(payload));
     // The control server of the native hosts: one for the session, each host says which it is.
     if (natives.length && !opts.once && !opts.iosDevice)
       control = await devControlServer({
@@ -341,6 +385,9 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         root: opts.root,
         devtools,
         onReloadRequest: () => triggerManualReload(),
+        onError: (payload) => recordLastError(payload),
+        onClearError: () => clearLastError(),
+        onCopyForAgent: (text) => copyErrorPromptForAgent(text),
       });
     }
     // Emit after targets are registered so cdpUrl/devtoolsFrontendUrl point to the active target.
@@ -477,6 +524,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
           root: opts.root,
         });
         devtools?.emitException(t, payload);
+        recordLastError(payload);
         given.push(sessions[t].showBuildError(payload));
       } else if (t === 'web' && summary.web && !summary.web.ok) {
         const payload = buildErrorPayload({
@@ -487,9 +535,13 @@ export async function devCommand(opts: DevOptions): Promise<void> {
           root: opts.root,
         });
         devtools?.emitException('web', payload);
+        recordLastError(payload);
       }
     }
     await Promise.all(given);
+    if (ok && lastErrorPayload && (lastErrorPayload.kind === 'build' || lastErrorPayload.target === 'web')) {
+      clearLastError();
+    }
     if (ok && !devtoolsAutoOpened && shouldAutoOpenDevTools()) {
       devtoolsAutoOpened = true;
       openDevToolsForUser('chrome');
@@ -610,6 +662,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       reload: () => triggerManualReload(),
       openDevTools: () => openDevToolsForUser('chrome'),
       openRozenite: () => openDevToolsForUser('rozenite'),
+      copyErrorForAgent: () => copyErrorPromptForAgent(),
       openWeb: web
         ? () => {
             openDefaultBrowser(web!.url);
@@ -683,6 +736,9 @@ function nativeSession(
     root: string;
     devtools: DevToolsServer | null;
     onReloadRequest: () => void;
+    onError?: (payload: DevErrorPayload) => void;
+    onClearError?: () => void;
+    onCopyForAgent?: (text: string) => void;
   },
 ): NativeSession {
   let state: NativeDevState | undefined;
@@ -692,6 +748,7 @@ function nativeSession(
   let overlayShown = false;
   let applyingPatch = false;
   let lastHmrError: { name?: string; message: string; stack?: string; modules?: string[] } | null = null;
+  let pendingPatchRenderError: { name?: string; message: string; stack?: string } | null = null;
   const recentBridge: { line: string; from: string; at: number }[] = [];
   const sourceMapIndex = new DevSourceMapIndex(extras.root);
   const host = () => {
@@ -727,6 +784,7 @@ function nativeSession(
       payload,
     });
     extras.devtools?.emitException(target, payload);
+    extras.onError?.(payload);
     overlayShown = true;
     await bridge.showErrorOverlay(payload);
   };
@@ -800,6 +858,9 @@ function nativeSession(
         case 'reloadRequest':
           extras.onReloadRequest();
           return true;
+        case 'copyForAgent':
+          extras.onCopyForAgent?.(event.text);
+          return true;
         case 'hmrError':
           lastHmrError = {
             name: event.name,
@@ -809,7 +870,19 @@ function nativeSession(
           };
           return true;
         case 'error':
-          if (applyingPatch) return true;
+          if (applyingPatch) {
+            // React Fast Refresh catches render errors inside `performReactRefresh` and reports
+            // them via `onUncaughtError` without throwing out of `__bakeHmr.apply()`. Buffer the
+            // first render error so `show()` symbolicates and presents it once the patch returns.
+            if (!pendingPatchRenderError) {
+              pendingPatchRenderError = {
+                name: event.name,
+                message: event.message,
+                stack: event.stack,
+              };
+            }
+            return true;
+          }
           void reportSymbolicatedError({
             kind: event.kind === 'unhandledRejection' ? 'unhandledRejection' : 'runtime',
             name: event.name,
@@ -863,6 +936,7 @@ function nativeSession(
         }
         if (answer.ok && result.kind === 'patch') {
           lastHmrError = null;
+          pendingPatchRenderError = null;
           applyingPatch = true;
           try {
             const pendingAnswer = conn.request({ type: 'js', modules: result.modules }, result.hbc);
@@ -875,9 +949,23 @@ function nativeSession(
         }
         if (answer.ok) {
           state = result.state;
+          if (pendingPatchRenderError) {
+            const renderErr = pendingPatchRenderError;
+            pendingPatchRenderError = null;
+            await reportSymbolicatedError({
+              kind: 'hmr',
+              name: renderErr.name,
+              message: renderErr.message,
+              stack: renderErr.stack,
+              build: timing.build,
+              modules: result.kind === 'patch' ? result.modules : undefined,
+            });
+            return false;
+          }
           if (overlayShown) {
             overlayShown = false;
             await bridge.hideErrorOverlay();
+            extras.onClearError?.();
           }
           shown(timing, {
             level: result.kind === 'patch' ? answer.level : 0,
@@ -886,6 +974,7 @@ function nativeSession(
           });
           return true;
         }
+        pendingPatchRenderError = null;
         if (!answer.needsReload) {
           // The app rolled the update back and runs what it had: symbolicate & show the error modal!
           const captured = lastHmrError;
@@ -1034,6 +1123,7 @@ async function webRunner(
   opts: DevOptions,
   emit: EmitFn,
   devtools: DevToolsServer | null = null,
+  onError?: (payload: DevErrorPayload) => void,
 ): Promise<WebRunner> {
   let build = 0; // the last round that passed
   let failure: string[] = []; // the last round's errors, when it failed
@@ -1170,6 +1260,7 @@ async function webRunner(
         )
           .then((payload) => {
             devtools?.emitException('web', payload);
+            onError?.(payload);
             if (!res.writableEnded) {
               res
                 .writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })

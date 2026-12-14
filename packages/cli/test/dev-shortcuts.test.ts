@@ -40,6 +40,7 @@ describe('dev-shortcuts', () => {
         reload: () => events.push('reload'),
         openDevTools: () => events.push('devtools'),
         openRozenite: () => events.push('rozenite'),
+        copyErrorForAgent: () => events.push('copy-ai'),
         openWeb: () => events.push('web'),
         clear: () => events.push('clear'),
         help: () => events.push('help'),
@@ -54,6 +55,7 @@ describe('dev-shortcuts', () => {
     stream.emit('data', 'r');
     stream.emit('data', 'J');
     stream.emit('data', 'd');
+    stream.emit('data', 'a');
     stream.emit('data', 'o');
     stream.emit('data', 'c');
     stream.emit('data', '?');
@@ -62,7 +64,7 @@ describe('dev-shortcuts', () => {
     stream.emit('data', '\u0003'); // Ctrl+C -> quit
     stream.emit('data', '\u0004'); // Ctrl+D -> quit
 
-    assert.deepEqual(events, ['reload', 'devtools', 'rozenite', 'web', 'clear', 'help', 'quit', 'quit']);
+    assert.deepEqual(events, ['reload', 'devtools', 'rozenite', 'copy-ai', 'web', 'clear', 'help', 'quit', 'quit']);
 
     ctrl.dispose();
     assert.equal(ctrl.active, false);
@@ -71,7 +73,7 @@ describe('dev-shortcuts', () => {
 
     // Subsequent keys after dispose are ignored
     stream.emit('data', 'r');
-    assert.equal(events.length, 8);
+    assert.equal(events.length, 9);
   });
 
   test('stays inactive on non-TTY streams without calling setRawMode', () => {

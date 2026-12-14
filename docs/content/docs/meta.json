@@ -37,6 +37,7 @@
     "modules/create-registry",
     "guides/native-modules",
     "---[Wrench]Development & Testing---",
+    "guides/devtools",
     "guides/dev-tool",
     "guides/vite",
     "guides/agents",

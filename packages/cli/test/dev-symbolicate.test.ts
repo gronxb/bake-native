@@ -8,11 +8,14 @@ import {
   buildErrorPayload,
   DevSourceMapIndex,
   extractCodeFrame,
+  formatErrorForAgent,
   formatSymbolicatedError,
   isAppSourceFile,
   parseStackTrace,
   symbolicateError,
 } from '../src/dev-symbolicate.ts';
+import { copyTextToClipboard } from '../src/devtools/clipboard.ts';
+import { highlightCodeLines } from '../src/devtools/syntax-highlight.ts';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from '../src/native-chunks.ts';
 
 function makeTempProject(files: Record<string, string>) {
@@ -157,6 +160,36 @@ describe('DevSourceMapIndex & symbolicateError', () => {
     assert.equal(payload.codeFrame?.line, 2);
     assert.ok(payload.codeFrame?.lines.some((l) => l.highlight && l.text.includes('<div bad />')));
     assert.equal(extractCodeFrame('missing.tsx', 1, 1, root), null);
+    // Syntax tokens & agent prompt are generated cleanly
+    const hlLine = payload.codeFrame?.lines.find((l) => l.highlight);
+    assert.ok(hlLine?.tokens && hlLine.tokens.length > 0);
+    assert.ok(hlLine.tokens.some((t) => t.t === 'kw' && t.v === 'const'));
+    assert.ok(hlLine.tokens.some((t) => t.t === 'tag' && t.v === 'div'));
+    assert.ok(payload.agentPrompt);
+    assert.match(payload.agentPrompt, /Fix this BakeNative build error/);
+    assert.match(payload.agentPrompt, /```tsx/);
+    assert.match(payload.agentPrompt, /src\/Broken\.tsx:2:11/);
+    assert.equal(formatErrorForAgent(payload), payload.agentPrompt);
+
+    // Tokenizer handles TSX/TSRX/CSS/JSON cleanly
+    const jsTokens = highlightCodeLines('src/App.tsx', ["  throw new Error('boom'); // note"]);
+    assert.ok(jsTokens[0].some((t) => t.t === 'kw' && t.v === 'throw'));
+    assert.ok(jsTokens[0].some((t) => t.t === 'ty' && t.v === 'Error'));
+    assert.ok(jsTokens[0].some((t) => t.t === 'str' && t.v === "'boom'"));
+    assert.ok(jsTokens[0].some((t) => t.t === 'cmt' && t.v === '// note'));
+
+    // Cross-platform clipboard DI test
+    let copiedInput = '';
+    const clipRes = copyTextToClipboard('Fix this error', {
+      platform: 'darwin',
+      exec: (cmd, _args, input) => {
+        assert.equal(cmd, 'pbcopy');
+        copiedInput = input;
+        return { status: 0 };
+      },
+    });
+    assert.equal(clipRes.ok, true);
+    assert.equal(copiedInput, 'Fix this error');
     // Path containment: arbitrary host files outside project root must never be read
     assert.equal(extractCodeFrame('../outside-secret.txt', 1, 1, root), null);
     assert.equal(extractCodeFrame('/etc/passwd', 1, 1, root), null);

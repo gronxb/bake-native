@@ -320,6 +320,10 @@
 
   function apply(changed, entries, removed) {
     if (txn) throw new Error('bake dev: an update is already being applied');
+    var errSeqBefore =
+      global.__bakeDevOverlay && typeof global.__bakeDevOverlay.errorSeq === 'function'
+        ? global.__bakeDevOverlay.errorSeq()
+        : 0;
     var t = (txn = {
       dirty: new Set(),
       done: new Set(),
@@ -380,7 +384,12 @@
       throw error;
     }
     txn = null;
-    if (global.__bakeDevOverlay && typeof global.__bakeDevOverlay.hide === 'function') {
+    var errSeqAfter =
+      global.__bakeDevOverlay && typeof global.__bakeDevOverlay.errorSeq === 'function'
+        ? global.__bakeDevOverlay.errorSeq()
+        : 0;
+    // Keep any error modal opened during React Fast Refresh (`onUncaughtError` inside `performReactRefresh`).
+    if (errSeqAfter === errSeqBefore && global.__bakeDevOverlay && typeof global.__bakeDevOverlay.hide === 'function') {
       try {
         global.__bakeDevOverlay.hide();
       } catch (_e) {}

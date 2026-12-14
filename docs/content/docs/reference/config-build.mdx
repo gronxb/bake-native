@@ -1,6 +1,6 @@
 ---
 title: Renderer and build options
-description: Select a renderer, configure Octane and Vite, add private registries and ship license notices.
+description: Select a renderer, configure Octane, Vite and DevTools/Rozenite, add private registries and ship license notices.
 ---
 
 <Availability scope="cli" />
@@ -142,3 +142,33 @@ export default defineConfig({
 
 Use the actual name, SPDX expression and relative license file. `version` and `url` are optional.
 Run `npx bake build` and find the library in [THIRD_PARTY_NOTICES.txt](/docs/guides/packaging#third-party-notices) and its JSON counterpart.
+
+## DevTools and Rozenite [#devtools]
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  targets: ['web', 'ios', 'android'],
+  devtools: { // [!code ++]
+    open: true, // [!code ++]
+    port: 8097, // [!code ++]
+    rozenite: { pluginDisplay: 'sidebar' }, // [!code ++]
+  }, // [!code ++]
+});
+```
+
+Set `devtools: false` to disable the server, or `devtools.rozenite: false` to disable plugin hosting.
+
+| Field | Default | Effect |
+| --- | --- | --- |
+| `enabled` | `true` | Starts the Chrome DevTools (CDP) and Rozenite server during watching `bake dev` runs. |
+| `open` | `true` | Opens Chrome DevTools automatically on startup (skipped when `CI` is set, or with `--json` or `--once`). |
+| `port` | `8097` | Preferred loopback port for CDP and Rozenite (falls back to a free port when unset; `0` for any free port). |
+| `rozenite.enabled` | `true` | Auto-discovers installed Rozenite plugins with `dist/rozenite.json`. |
+| `rozenite.include` | — | Allow-lists specific plugin package names and disables auto-discovery. |
+| `rozenite.exclude` | — | Excludes named packages from auto-discovery. |
+| `rozenite.pluginDisplay` | `'sidebar'` | Renders plugin panels in a `'sidebar'` or `'tabs'` layout. |
+| `rozenite.destroyOnDetachPlugins` | `[]` | Exposed in `/rozenite/app/config` and enforced when `@rozenite/middleware` is installed (the built-in shell keeps panels mounted). |
+
+Run `npx bake dev` and press `j` for Chrome DevTools or `d` for Rozenite. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).

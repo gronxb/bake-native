@@ -16,6 +16,7 @@ export type NativeDevBridgeEvent =
   | { type: 'error'; kind?: string; name?: string; message: string; stack?: string }
   | { type: 'hmrError'; kind?: string; name?: string; message: string; stack?: string; modules?: string[] }
   | { type: 'reloadRequest' }
+  | { type: 'copyForAgent'; text: string }
   | { type: 'cdpConsole'; level: string; args: CdpRemoteObject[]; timestamp?: number }
   | { type: 'cdpBinding'; name: string; payload: string }
   | { type: 'cdpNetwork'; phase: 'request' | 'response' | 'failed'; requestId: string; url: string; method?: string; status?: number; statusText?: string; durationMs?: number; errorText?: string; timestamp?: number }

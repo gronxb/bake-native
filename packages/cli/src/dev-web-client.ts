@@ -45,34 +45,39 @@ function buildOverlayElement(payload) {
       position: fixed;
       inset: 0;
       z-index: 2147483647;
-      background: rgba(9, 9, 11, 0.84);
-      backdrop-filter: blur(6px);
+      background: rgba(12, 10, 9, 0.88);
+      backdrop-filter: blur(8px);
       display: flex;
       align-items: flex-start;
       justify-content: center;
       padding: 32px 16px;
       overflow-y: auto;
       box-sizing: border-box;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      color: #f4f4f5;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: #fffbf9;
     }
     .modal {
       width: min(880px, 100%);
-      background: #141417;
-      border: 1px solid #3f1d24;
-      border-top: 4px solid #ef4444;
-      border-radius: 12px;
+      background: #141210;
+      border: 1px solid #2c2623;
+      border-radius: 10px;
       box-shadow: 0 24px 72px rgba(0, 0, 0, 0.65);
       overflow: hidden;
     }
     .header {
       display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 16px 20px;
+      background: #1b1715;
+      border-bottom: 1px solid #2c2623;
+    }
+    .header-top {
+      display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      padding: 16px 20px;
-      background: #1c1316;
-      border-bottom: 1px solid #2e1d22;
+      flex-wrap: wrap;
     }
     .badge-row {
       display: flex;
@@ -83,64 +88,82 @@ function buildOverlayElement(payload) {
     .badge {
       display: inline-block;
       padding: 3px 8px;
-      border-radius: 6px;
+      border-radius: 5px;
       font-size: 11px;
       font-weight: 700;
       letter-spacing: 0.06em;
       text-transform: uppercase;
-      background: #ef4444;
-      color: #ffffff;
+      background: rgba(239, 76, 22, 0.16);
+      color: #ffa288;
+      border: 1px solid rgba(239, 76, 22, 0.42);
     }
     .meta {
       font-size: 12px;
-      color: #a1a1aa;
+      color: #a69b95;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .actions {
       display: flex;
       gap: 8px;
       flex-shrink: 0;
+      flex-wrap: wrap;
     }
     .btn {
       appearance: none;
-      border: 1px solid #3f3f46;
-      background: #27272a;
-      color: #f4f4f5;
+      border: 1px solid #3a322e;
+      background: #25201d;
+      color: #f7f3f0;
       border-radius: 6px;
-      padding: 6px 11px;
-      font-size: 12px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
       font-family: inherit;
       cursor: pointer;
     }
-    .btn:hover { background: #3f3f46; }
-    .btn-primary {
-      border-color: #ef4444;
-      background: #dc2626;
-      color: #ffffff;
+    .btn:hover { background: #312a26; }
+    .btn-ai {
+      border-color: #ef4c16;
+      background: #bd3400;
+      color: #fffbf9;
+      font-weight: 700;
     }
-    .btn-primary:hover { background: #b91c1c; }
+    .btn-ai:hover { background: #d63d06; }
+    .btn-ai.copied {
+      border-color: #16a34a;
+      background: #006425;
+      color: #fffbf9;
+    }
+    .btn-ghost {
+      border-color: #2c2623;
+      background: #141210;
+      color: #b9ada7;
+      font-weight: 500;
+    }
+    .btn-ghost:hover { background: #1f1b18; color: #fffbf9; }
     .body {
-      padding: 20px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
+      gap: 16px;
     }
     .title {
-      font-size: 16px;
+      font-size: 17px;
       font-weight: 700;
-      color: #fca5a5;
-      line-height: 1.45;
+      color: #fffbf9;
+      line-height: 1.4;
       white-space: pre-wrap;
       word-break: break-word;
     }
     .message {
-      font-size: 13px;
-      color: #e4e4e7;
+      font-size: 12.5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      color: #e7ded9;
       line-height: 1.5;
       white-space: pre-wrap;
       word-break: break-word;
-      background: #18181b;
-      border: 1px solid #27272a;
-      border-radius: 8px;
+      background: #1a1614;
+      border: 1px solid #2c2623;
+      border-radius: 6px;
       padding: 12px 14px;
       margin: 0;
     }
@@ -149,26 +172,28 @@ function buildOverlayElement(payload) {
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.08em;
-      color: #a1a1aa;
+      color: #9b8f89;
       margin-bottom: 8px;
     }
     .codeframe {
-      background: #0d0d10;
-      border: 1px solid #27272a;
-      border-radius: 8px;
+      background: #0d0b0a;
+      border: 1px solid #27221f;
+      border-radius: 6px;
       overflow-x: auto;
+      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .codeframe-file {
       padding: 8px 12px;
       font-size: 12px;
-      color: #f87171;
-      border-bottom: 1px solid #27272a;
-      background: #18181b;
+      font-weight: 600;
+      color: #ffa288;
+      border-bottom: 1px solid #27221f;
+      background: #191513;
     }
     .codeframe-lines {
       padding: 8px 0;
       font-size: 12.5px;
-      line-height: 1.55;
+      line-height: 1.6;
     }
     .code-line {
       display: flex;
@@ -176,29 +201,44 @@ function buildOverlayElement(payload) {
       white-space: pre;
     }
     .code-line.hl {
-      background: rgba(239, 68, 68, 0.18);
-      color: #ffffff;
+      background: rgba(239, 76, 22, 0.18);
+      border-left: 3px solid #ef4c16;
+      padding-left: 9px;
+      color: #fffbf9;
     }
     .line-num {
       width: 44px;
       flex-shrink: 0;
-      color: #71717a;
+      color: #7a6f69;
       user-select: none;
       text-align: right;
       padding-right: 12px;
+      font-variant-numeric: tabular-nums;
     }
     .code-line.hl .line-num {
-      color: #f87171;
+      color: #ff8a65;
       font-weight: 700;
     }
     .caret-line {
-      color: #ef4444;
+      color: #ef4c16;
       font-weight: 700;
     }
+    .tok-kw { color: #ff8a65; font-weight: 600; }
+    .tok-str { color: #98d89e; }
+    .tok-num { color: #f5b971; }
+    .tok-cmt { color: #8c807a; font-style: italic; }
+    .tok-fn { color: #82c6ff; }
+    .tok-ty { color: #f2c97d; }
+    .tok-tag { color: #ffa288; }
+    .tok-attr { color: #d2a8ff; }
+    .tok-op { color: #d6c7bf; }
+    .tok-punc { color: #9a8d86; }
+    .tok-pl { color: #f3ece8; }
     .frames {
       display: flex;
       flex-direction: column;
       gap: 6px;
+      font-family: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
     .frame {
       display: flex;
@@ -207,30 +247,33 @@ function buildOverlayElement(payload) {
       gap: 8px;
       padding: 8px 12px;
       border-radius: 6px;
-      background: #18181b;
-      border: 1px solid #27272a;
-      font-size: 12.5px;
+      background: #171412;
+      border: 1px solid #25201d;
+      font-size: 12px;
     }
     .frame.app {
-      border-left: 3px solid #ef4444;
-      background: #1c191b;
+      border: 1px solid #3d2820;
+      border-left: 3px solid #ef4c16;
+      background: #1f1815;
     }
-    .frame-fn { color: #f4f4f5; font-weight: 600; }
-    .frame-loc { color: #93c5fd; }
-    .frame-gen { color: #71717a; font-size: 11px; width: 100%; }
+    .frame-fn { color: #b9ada7; font-weight: 600; }
+    .frame.app .frame-fn { color: #fffbf9; font-weight: 700; }
+    .frame-loc { color: #8c807a; }
+    .frame.app .frame-loc { color: #ffa288; }
+    .frame-gen { color: #7a6f69; font-size: 11px; width: 100%; }
     details.vendor summary {
       cursor: pointer;
       font-size: 12px;
-      color: #a1a1aa;
+      color: #a69b95;
       padding: 6px 2px;
       user-select: none;
     }
     .footer {
-      padding: 12px 20px;
-      border-top: 1px solid #27272a;
-      background: #111114;
-      font-size: 12px;
-      color: #71717a;
+      padding: 11px 20px;
+      border-top: 1px solid #241f1c;
+      background: #100e0d;
+      font-size: 11.5px;
+      color: #8c807a;
       display: flex;
       justify-content: space-between;
       flex-wrap: wrap;
@@ -247,6 +290,8 @@ function buildOverlayElement(payload) {
   // Header
   const header = document.createElement('div');
   header.className = 'header';
+  const headerTop = document.createElement('div');
+  headerTop.className = 'header-top';
   const badgeRow = document.createElement('div');
   badgeRow.className = 'badge-row';
   const badge = document.createElement('span');
@@ -263,47 +308,89 @@ function buildOverlayElement(payload) {
   meta.className = 'meta';
   meta.textContent = [payload.target || 'web', payload.build ? 'build #' + payload.build : ''].filter(Boolean).join(' · ');
   badgeRow.appendChild(meta);
-  header.appendChild(badgeRow);
+  headerTop.appendChild(badgeRow);
 
   const actions = document.createElement('div');
   actions.className = 'actions';
   const copyBtn = document.createElement('button');
-  copyBtn.className = 'btn';
-  copyBtn.textContent = 'Copy';
-  copyBtn.onclick = () => {
-    const lines = [payload.title || payload.message];
-    for (const f of payload.frames || []) {
-      lines.push('  at ' + (f.functionName || '<anonymous>') + ' (' + f.file + ':' + f.line + ':' + f.column + ')');
+  copyBtn.className = 'btn btn-ai';
+  copyBtn.textContent = 'Copy for AI';
+  const buildClientAgentPrompt = () => {
+    if (payload.agentPrompt && typeof payload.agentPrompt === 'string') return payload.agentPrompt;
+    const out = [
+      'Fix this BakeNative ' + (payload.kind || 'runtime') + ' error (' + (payload.target || 'web') + '):',
+      '',
+      '**Error:** \`' + (payload.title || payload.message || 'Error') + '\`',
+    ];
+    if (payload.codeFrame && Array.isArray(payload.codeFrame.lines) && payload.codeFrame.lines.length) {
+      const cf = payload.codeFrame;
+      out.push('**Location:** \`' + cf.file + ':' + cf.line + ':' + cf.column + '\`', '', '\`\`\`tsx', '// ' + cf.file + ':' + cf.line + ':' + cf.column);
+      for (const row of cf.lines) out.push((row.highlight ? '> ' : '  ') + row.line + ' | ' + row.text);
+      out.push('\`\`\`');
     }
-    navigator.clipboard?.writeText(lines.join('\\n')).then(() => {
-      copyBtn.textContent = 'Copied';
-      setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1200);
-    }).catch(() => {});
+    if ((payload.frames || []).length) {
+      out.push('', '**Stack trace (source-mapped):**');
+      for (const f of payload.frames.slice(0, 12)) {
+        out.push('- \`' + (f.functionName || '<anonymous>') + '\` at \`' + f.file + ':' + f.line + ':' + f.column + '\`' + (f.isApp ? ' *(app)*' : ''));
+      }
+    }
+    out.push('', 'Please identify the root cause in the app source file above and fix it.');
+    return out.join('\\n');
+  };
+  copyBtn.onclick = () => {
+    const text = buildClientAgentPrompt();
+    const markCopied = () => {
+      copyBtn.textContent = 'Copied for AI ✓';
+      copyBtn.classList.add('copied');
+      setTimeout(() => {
+        copyBtn.textContent = 'Copy for AI';
+        copyBtn.classList.remove('copied');
+      }, 2000);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(markCopied).catch(() => {});
+    } else {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        markCopied();
+      } catch {}
+    }
   };
   const reloadBtn = document.createElement('button');
-  reloadBtn.className = 'btn btn-primary';
+  reloadBtn.className = 'btn';
   reloadBtn.textContent = 'Reload';
   reloadBtn.onclick = () => location.reload();
   const dismissBtn = document.createElement('button');
-  dismissBtn.className = 'btn';
+  dismissBtn.className = 'btn btn-ghost';
   dismissBtn.textContent = 'Dismiss (Esc)';
   dismissBtn.onclick = () => hideErrorOverlay();
   actions.append(copyBtn, reloadBtn, dismissBtn);
-  header.appendChild(actions);
+  headerTop.appendChild(actions);
+  header.appendChild(headerTop);
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'title';
+  titleEl.textContent = payload.title || 'Unexpected error';
+  header.appendChild(titleEl);
   modal.appendChild(header);
 
   // Body
   const body = document.createElement('div');
   body.className = 'body';
-  const titleEl = document.createElement('div');
-  titleEl.className = 'title';
-  titleEl.textContent = payload.title || 'Unexpected error';
-  body.appendChild(titleEl);
 
-  if (payload.message && payload.message !== payload.title) {
+  const msgText = payload.message ? String(payload.message) : '';
+  const redundantMsg = msgText && (msgText === titleEl.textContent || titleEl.textContent.endsWith(': ' + msgText));
+  if (msgText && !redundantMsg) {
     const msgEl = document.createElement('pre');
     msgEl.className = 'message';
-    msgEl.textContent = payload.message;
+    msgEl.textContent = msgText;
     body.appendChild(msgEl);
   }
 
@@ -312,7 +399,7 @@ function buildOverlayElement(payload) {
     const cfWrap = document.createElement('div');
     const cfLabel = document.createElement('div');
     cfLabel.className = 'section-label';
-    cfLabel.textContent = 'Source Code';
+    cfLabel.textContent = 'Source';
     cfWrap.appendChild(cfLabel);
     const cfBox = document.createElement('div');
     cfBox.className = 'codeframe';
@@ -328,9 +415,20 @@ function buildOverlayElement(payload) {
       const numSpan = document.createElement('span');
       numSpan.className = 'line-num';
       numSpan.textContent = (row.highlight ? '> ' : '  ') + String(row.line);
-      const textSpan = document.createElement('span');
-      textSpan.textContent = row.text;
-      lineDiv.append(numSpan, textSpan);
+      lineDiv.appendChild(numSpan);
+      const codeSpan = document.createElement('span');
+      if (Array.isArray(row.tokens) && row.tokens.length) {
+        for (const tok of row.tokens) {
+          if (!tok || !tok.v) continue;
+          const s = document.createElement('span');
+          s.className = 'tok-' + (tok.t || 'pl');
+          s.textContent = tok.v;
+          codeSpan.appendChild(s);
+        }
+      } else {
+        codeSpan.textContent = row.text;
+      }
+      lineDiv.appendChild(codeSpan);
       cfLines.appendChild(lineDiv);
       if (row.highlight && payload.codeFrame.column > 0) {
         const caretDiv = document.createElement('div');
