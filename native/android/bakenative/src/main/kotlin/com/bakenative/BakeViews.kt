@@ -1702,6 +1702,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun draw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         if (groupAlpha == 255) {
             super.draw(canvas)
             return
@@ -1802,6 +1803,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -2341,6 +2343,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -2610,6 +2613,7 @@ class BakeChart(context: Context) : View(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         if (!hasPoints || width <= 0 || height <= 0) return
         val drawing = canvas.save()
         canvas.scale(density, density)
@@ -3010,6 +3014,7 @@ class BakeSvgView(context: Context) : View(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         if (hasVectorFastPath) {
             if (width <= 0 || height <= 0 || vectorVbW <= 0f || vectorVbH <= 0f) return
             val s = min(viewportWidth / vectorVbW, viewportHeight / vectorVbH)
@@ -3180,6 +3185,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
@@ -4214,6 +4220,7 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
         if (width <= 0 || height <= 0) return
         if (layout == null) {
             measure(

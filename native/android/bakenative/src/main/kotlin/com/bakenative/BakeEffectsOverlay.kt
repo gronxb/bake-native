@@ -9,6 +9,8 @@ import android.text.TextPaint
 import android.view.View
 import android.view.ViewGroup
 import java.nio.ByteBuffer
+import java.util.Collections
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
@@ -231,15 +233,48 @@ internal fun computeBackdropCaptureBounds(
 }
 
 /**
- * Temporarily hides [target] and any sibling/ancestor branch painting above it inside
- * [snapshotRoot] (higher `z`, or equal `z` with greater child index) so snapshot rendering
- * captures only layers behind [target].
+ * Draw-time suppression set used while [refreshBackdropBlur] snapshots [snapshotRoot].
+ *
+ * Skipping foreground views in `draw` / `drawChild` avoids mutating `View.visibility` during
+ * `dispatchDraw`, which would otherwise trigger synchronous `clearFocus()`, JS `blur` dispatch,
+ * touch cancellation, or mid-traversal `DecorView` mutations.
  */
-internal fun hideForegroundViewsForBackdrop(
+internal object BackdropCaptureSuppression {
+    private var hidden: Set<View>? = null
+
+    fun isHidden(view: View): Boolean = hidden?.contains(view) == true
+
+    fun <T> withHidden(views: Set<View>, block: () -> T): T {
+        val prev = hidden
+        hidden = if (views.isEmpty()) null else views
+        return try {
+            block()
+        } finally {
+            hidden = prev
+        }
+    }
+}
+
+private fun isDescendantOf(view: View, ancestor: ViewGroup): Boolean {
+    var cur: View? = view
+    while (cur != null) {
+        if (cur === ancestor) return true
+        cur = cur.parent as? View
+    }
+    return false
+}
+
+/**
+ * Collects [target] and any sibling/ancestor branch painting above it strictly inside
+ * [snapshotRoot] (higher `z`, or equal `z` with greater child index) so snapshot rendering
+ * captures only layers behind [target] without mutating `View.visibility`.
+ */
+internal fun collectForegroundViewsForBackdrop(
     target: View,
     snapshotRoot: ViewGroup,
-): List<Pair<View, Int>> {
-    val saved = ArrayList<Pair<View, Int>>()
+): Set<View> {
+    if (!isDescendantOf(target, snapshotRoot)) return emptySet()
+    val hidden = Collections.newSetFromMap(IdentityHashMap<View, Boolean>())
     var cur: View? = target
     while (cur != null && cur !== snapshotRoot) {
         val parent = cur.parent as? ViewGroup ?: break
@@ -252,23 +287,15 @@ internal fun hideForegroundViewsForBackdrop(
                 val isForeground = (sib === target) ||
                     (sib !== cur && (sibZ > nodeZ || (sibZ == nodeZ && sibIdx > idx)))
                 if (isForeground && sib.visibility == View.VISIBLE) {
-                    saved.add(sib to sib.visibility)
-                    sib.visibility = View.INVISIBLE
+                    hidden.add(sib)
                 }
             }
         } else if (cur === target && cur.visibility == View.VISIBLE) {
-            saved.add(cur to cur.visibility)
-            cur.visibility = View.INVISIBLE
+            hidden.add(cur)
         }
         cur = parent
     }
-    return saved
-}
-
-internal fun restoreForegroundViews(saved: List<Pair<View, Int>>) {
-    for ((v, vis) in saved) {
-        v.visibility = vis
-    }
+    return hidden
 }
 
 private fun rectInSnapshotRoot(target: View, snapshotRoot: ViewGroup): Rect? {
@@ -339,13 +366,11 @@ internal fun refreshBackdropBlur(
     }
     bmp.eraseColor(if (((fallbackBgArgb ushr 24) and 0xFF) > 0) fallbackBgArgb else 0xFFFFFFFF.toInt())
 
-    val saved = hideForegroundViewsForBackdrop(target, snapshotRoot)
-    try {
+    val hidden = collectForegroundViewsForBackdrop(target, snapshotRoot)
+    BackdropCaptureSuppression.withHidden(hidden) {
         val canvas = Canvas(bmp)
         canvas.translate(-cap.left.toFloat(), -cap.top.toFloat())
         snapshotRoot.draw(canvas)
-    } finally {
-        restoreForegroundViews(saved)
     }
 
     val buf = ByteBuffer.allocateDirect(cw * ch * 4)

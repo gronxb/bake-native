@@ -596,6 +596,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private var hoistedSheetOrigTy: Float = 0f
     private var programmaticSheetDismiss: Boolean = false
     private var decorOuterScrimView: BakeDecorOuterScrimView? = null
+    private var decorOuterScrimSyncPosted: Boolean = false
+    private var isDispatchingDraw: Boolean = false
     private var lastOverlayBackdropArgb: Int = 0
 
     private val motionFrameCallback = Choreographer.FrameCallback { frameTimeNanos ->
@@ -2150,11 +2152,30 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
+    private fun scheduleDecorOuterScrimSync() {
+        if (decorOuterScrimSyncPosted) return
+        decorOuterScrimSyncPosted = true
+        post {
+            decorOuterScrimSyncPosted = false
+            syncDecorOuterScrim(lastOverlayBackdropArgb)
+        }
+    }
+
     private fun removeDecorOuterScrim() {
         val outer = decorOuterScrimView ?: return
         decorOuterScrimView = null
         outer.onOuterBandTap = null
-        (outer.parent as? ViewGroup)?.removeView(outer)
+        outer.update(0, 0, 0, 0, 0, null)
+        val parent = outer.parent as? ViewGroup ?: return
+        if (parent.isInLayout || isDispatchingDraw || capturingBackdropBlur) {
+            parent.post {
+                if (outer !== decorOuterScrimView && outer.parent === parent) {
+                    parent.removeView(outer)
+                }
+            }
+        } else {
+            parent.removeView(outer)
+        }
     }
 
     private fun synthesizeTapOnFixedScrim(target: View) {
@@ -2238,18 +2259,26 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             decorOuterScrimView = v
         }
         outer.update(scrimArgb, rl, rt, rr, rb, onTap)
-        if (outer.parent !== decor) {
-            (outer.parent as? ViewGroup)?.removeView(outer)
-            decor.addView(
-                outer,
-                ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
-        if (decor.getChildAt(decor.childCount - 1) !== outer) {
-            outer.bringToFront()
+        val needsAttach = outer.parent !== decor
+        val needsReorder = !needsAttach && decor.getChildAt(decor.childCount - 1) !== outer
+        if (needsAttach || needsReorder) {
+            if (decor.isInLayout || isDispatchingDraw || capturingBackdropBlur) {
+                scheduleDecorOuterScrimSync()
+                return
+            }
+            if (needsAttach) {
+                (outer.parent as? ViewGroup)?.removeView(outer)
+                decor.addView(
+                    outer,
+                    ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+            if (decor.getChildAt(decor.childCount - 1) !== outer) {
+                outer.bringToFront()
+            }
         }
     }
 
@@ -3118,14 +3147,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        if (backdropBlurDirty && !capturingBackdropBlur && host.backdropBlurViews.isNotEmpty()) {
-            backdropBlurDirty = false
-            refreshActiveBackdropBlurs()
-        }
-        super.dispatchDraw(canvas)
-        if (!firstDrawLogged) {
-            firstDrawLogged = true
-            Log.i(TAG, "firstDraw=${SystemClock.uptimeMillis()}")
+        isDispatchingDraw = true
+        try {
+            if (backdropBlurDirty && !capturingBackdropBlur && host.backdropBlurViews.isNotEmpty()) {
+                backdropBlurDirty = false
+                refreshActiveBackdropBlurs()
+            }
+            super.dispatchDraw(canvas)
+            if (!firstDrawLogged) {
+                firstDrawLogged = true
+                Log.i(TAG, "firstDraw=${SystemClock.uptimeMillis()}")
+            }
+        } finally {
+            isDispatchingDraw = false
         }
     }
 

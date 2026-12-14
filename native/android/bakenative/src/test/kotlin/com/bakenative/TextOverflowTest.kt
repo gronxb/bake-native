@@ -338,6 +338,60 @@ class TextOverflowTest {
     }
 
     @Test
+    fun backdropBlurDoesNotMutateVisibilityOrClearFocusOnForegroundSibling() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val root = BakeView(ctx)
+        val under = BakeView(ctx)
+        under.applyVisual(
+            bgArgb = Color.rgb(30, 90, 200),
+            rTL = 0f, rTR = 0f, rBR = 0f, rBL = 0f,
+            borderWidthPx = 0f, borderArgb = 0, borderStyle = 0,
+            elevationPx = 0f, opacity = 1f, overflowClip = false,
+        )
+        val overlay = BakeView(ctx)
+        overlay.setBackdropBlurRadius(4f)
+        var visibilityChangedCalls = 0
+        val modal = object : BakeView(ctx) {
+            override fun setVisibility(visibility: Int) {
+                visibilityChangedCalls++
+                super.setVisibility(visibility)
+            }
+        }
+        val input = android.widget.EditText(ctx)
+        var blurEvents = 0
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (!hasFocus) blurEvents++
+        }
+        modal.addView(input)
+
+        root.addView(under)
+        root.addView(overlay)
+        root.addView(modal)
+        root.applyFrame(0, 0, 60, 40)
+        under.applyFrame(0, 0, 60, 40)
+        overlay.applyFrame(0, 0, 60, 40)
+        modal.applyFrame(10, 10, 40, 30)
+        input.layout(0, 0, 40, 30)
+
+        assertTrue(input.requestFocus())
+        assertTrue(input.isFocused)
+        visibilityChangedCalls = 0
+        blurEvents = 0
+
+        refreshBackdropBlur(
+            target = overlay,
+            snapshotRoot = root,
+            fallbackBgArgb = Color.WHITE,
+            density = 1f,
+        ) { _, _, _, _ -> }
+
+        assertEquals(0, visibilityChangedCalls)
+        assertEquals(0, blurEvents)
+        assertTrue(input.isFocused)
+        assertEquals(emptySet<android.view.View>(), collectForegroundViewsForBackdrop(BakeView(ctx), root))
+    }
+
+    @Test
     fun squareBoxWithSubHalfRadiusDrawsRoundedRectNotCenteredCircle() {
         val ctx = RuntimeEnvironment.getApplication()
         val v = BakeView(ctx)
