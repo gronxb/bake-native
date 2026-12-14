@@ -7,7 +7,8 @@ name: release
 # 2. Once that pull request is merged:
 #    - Any unpublished independent package (@bake-native/screens, @bake-native/router-core,
 #      @bake-native/react-router, @bake-native/octane-router, @bake-native/testing-react,
-#      @bake-native/testing-octane) is published directly to npm via
+#      @bake-native/testing-octane, @bake-native/debugger-frontend, @bake-native/plugin-rozenite)
+#      is published directly to npm via
 #      OIDC trusted publishing (`npm publish` with provenance, no manual stage approval).
 #    - If @bake-native/core's version is not on npm yet, every host's toolchain (hermesc, the GPUI
 #      desktop host bakenative-app, and on macOS arm64 BakeNative.xcframework) is built on its own
@@ -80,7 +81,7 @@ jobs:
           version=$(node -p "require('./packages/core/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
           has_unpublished_independent=false
-          for pkg in screens router-core react-router octane-router testing-react testing-octane; do
+          for pkg in screens router-core react-router octane-router testing-react testing-octane debugger-frontend plugin-rozenite; do
             pkg_ver=$(node -p "require('./packages/$pkg/package.json').version")
             if ! npm view "@bake-native/$pkg@$pkg_ver" version --fetch-retries=0 >/dev/null 2>&1; then
               echo "@bake-native/$pkg@$pkg_ver is not on npm"
@@ -126,13 +127,15 @@ jobs:
       - run: corepack enable && pnpm install --frozen-lockfile --ignore-scripts
       - name: npm 12 (OIDC trusted publishing)
         run: npm install -g npm@12 && npm --version
-      - name: Publish independent packages (screens, router, testing)
+      - name: Build @bake-native/debugger-frontend (stages the Chromium DevTools frontend into dist)
+        run: pnpm --filter @bake-native/debugger-frontend build
+      - name: Publish independent packages (screens, router, testing, devtools)
         env:
           NPM_CONFIG_PROVENANCE: ${{ !github.event.repository.private }}
         run: |
           mode="--publish"
           if [ "$DRY_RUN" = true ]; then mode="--dry-run"; fi
-          for pkg in screens router-core react-router octane-router testing-react testing-octane; do
+          for pkg in screens router-core react-router octane-router testing-react testing-octane debugger-frontend plugin-rozenite; do
             node tools/release/publish.ts --independent "$pkg" "$mode"
           done
       - name: Wait for @bake-native/screens registry visibility
