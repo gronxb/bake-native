@@ -660,9 +660,9 @@ test('on the web a List with a style is its own scrollport with that style, as o
     }),
   );
   assert.match(html, /^<div[^>]*class="bake-view box"/, html);
-  assert.match(html, /^<div[^>]*style="[^"]*overflow-y:auto[^"]*height:108px/, html);
-  assert.doesNotMatch(html.split('>')[0], /height:360000px/, html);
-  assert.match(html, /<div aria-hidden="true" style="height:360000px;width:1px/, html);
+  assert.match(html, /^<div[^>]*style="[^"]*overflow-y:auto[^"]*--bake-virtual-height:360000px[^"]*height:108px/, html);
+  assert.doesNotMatch(html.split('>')[0], /(?<!-)height:360000px/, html);
+  assert.doesNotMatch(html, /aria-hidden="true"/, html);
   assert.match(html, /top:72px;height:36px/, html);
 
   // Without a style it is still the page-scrolling list, as tall as its rows.

@@ -517,6 +517,7 @@ impl AppFontRegistry {
 }
 
 /// Build an ordered CSS `font-family` stack with `default_font` appended as fallback.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn resolve_bake_text_families(
     families: &[String],
     default_font: Option<&str>,
@@ -538,6 +539,7 @@ pub(crate) fn resolve_bake_text_families(
     std::sync::Arc::new(out)
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 fn bake_text_style(
     families: &[String],
@@ -566,6 +568,7 @@ fn bake_text_style(
 }
 
 /// Blink-rounded `(ascent, descent, normal_line_height)` from any [`bake_text::TextBackend`].
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn line_metrics_with_backend(
     backend: &dyn bake_text::TextBackend,
     families: &[String],
@@ -596,6 +599,7 @@ pub(crate) fn line_metrics_with_backend(
 
 /// Exact single-line advance width from any [`bake_text::TextBackend`] (without extra tracking;
 /// callers apply `letter_spacing` consistently with macOS CoreText).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_line_width_with_backend(
     backend: &dyn bake_text::TextBackend,
@@ -628,6 +632,7 @@ pub(crate) fn measure_line_width_with_backend(
 /// Measure `text` wrapped to `max_w` and `max_lines` using [`bake_text::TextBackend`] advances
 /// and `wrap_paragraph_pub` (exact match with `element.rs` paint-time line breaking, including
 /// `word-break: break-all` / `keep-all` and unbreakable token splitting).
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn measure_wrapped_with_backend(
     backend: &dyn bake_text::TextBackend,
@@ -690,6 +695,7 @@ pub(crate) fn measure_wrapped_with_backend(
 /// On Windows, `bake-text-windows` produces `DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC` ClearType
 /// coverage already passed through Skia's `SkTMaskGamma<3, 3, 3>` LUT, matching Chromium's ink
 /// density, advances, `@font-face` WOFF2/variable weight, and `font-synthesis` across all colours.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn raster_line_with_backend(
     backend: &dyn bake_text::TextBackend,

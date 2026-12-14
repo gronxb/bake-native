@@ -21,3 +21,6 @@
 :where(.bake-textinput) {
   box-sizing: border-box; margin: 0; padding: 0; border-width: 0; border-style: solid;
 }
+:where(.bake-view[data-bake-virtual])::after {
+  content: ""; display: block; width: 1px; height: var(--bake-virtual-height, 0px); flex-shrink: 0;
+}

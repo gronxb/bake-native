@@ -64,8 +64,18 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
       ':where(bake-container, .bake-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(.bake-textinput)',
+      ':where(.bake-view[data-bake-virtual])::after',
     ],
   );
+  // A web scrollport List reserves its full virtual scroll range via ::after rather than a
+  // spacer child <div>, keeping child indices 1:1 with native <bake-list>.
+  assert.deepEqual(rules.get(':where(.bake-view[data-bake-virtual])::after'), [
+    'content:""',
+    'display:block',
+    'flex-shrink:0',
+    'height:var(--bake-virtual-height, 0px)',
+    'width:1px',
+  ]);
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
   assert.deepEqual(rules.get(':where(.bake-textinput)'), [

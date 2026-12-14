@@ -283,12 +283,15 @@ function VirtualDivList({
       onLayout: web ? undefined : onLayout,
       className: port ? (className ? 'bake-view ' + className : 'bake-view') : className,
       style: port
-        ? { position: 'relative', overflowY: 'auto', ...hostStyle(listKind, style) }
+        ? {
+            position: 'relative',
+            overflowY: 'auto',
+            '--bake-virtual-height': count * itemHeight + 'px',
+            ...hostStyle(listKind, style),
+          }
         : { position: 'relative', height: count * itemHeight + 'px' },
       'data-bake-virtual': `${itemHeight} ${count} ${pool} ${overscan}`,
     },
-    // Absolute rows only cover the current window. Reserve the full scroll range from the first paint.
-    port && h('div', { 'aria-hidden': true, style: { height: count * itemHeight, width: 1, flexShrink: 0 } }),
     slots,
   );
 }
