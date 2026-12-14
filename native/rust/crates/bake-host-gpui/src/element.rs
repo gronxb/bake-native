@@ -1451,63 +1451,61 @@ fn paint_record(
                             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
                             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
                             if !rec.css_effects.text_shadow.is_empty() {
-                                for shadow in rec.css_effects.text_shadow.iter().rev() {
-                                    let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-                                    let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-                                    let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-                                    let shadow_mask_argb = 0xFF00_0000 | (sr << 16) | (sg << 8) | sb;
-                                    if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                                        line.as_str(),
-                                        *has_ell,
-                                        font_family,
-                                        default_font,
-                                        *font_size,
-                                        *font_weight,
-                                        *italic,
-                                        *font_synthesis_weight,
-                                        *font_synthesis_style,
-                                        0xFFFF_FFFF,
-                                        shadow_mask_argb,
-                                        *smoothing,
+                                // Blink (`TextPainterBase::PaintTextWithShadows` / `SkDropShadowImageFilter`)
+                                // rasterizes the foreground text mask once using the foreground text's own
+                                // `SkTMaskGamma` bucket (`*color_argb`) and feeds that shared alpha mask to
+                                // every shadow in the list.
+                                if let Some(rl) = app_fonts.borrow_mut().raster_line(
+                                    line.as_str(),
+                                    *has_ell,
+                                    font_family,
+                                    default_font,
+                                    *font_size,
+                                    *font_weight,
+                                    *italic,
+                                    *font_synthesis_weight,
+                                    *font_synthesis_style,
+                                    0xFFFF_FFFF,
+                                    *color_argb,
+                                    *smoothing,
+                                    scale,
+                                    quarter_x,
+                                    ls,
+                                    *rtl,
+                                ) {
+                                    let cw = rl.image.width();
+                                    let ch = rl.image.height();
+                                    let combined: Vec<u8> = rl.image.pixels().map(|p| p[3]).collect();
+                                    if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
+                                        &combined,
+                                        cw,
+                                        ch,
+                                        &rec.css_effects.text_shadow,
                                         scale,
-                                        quarter_x,
-                                        ls,
-                                        *rtl,
                                     ) {
-                                        let cw = rl.image.width();
-                                        let ch = rl.image.height();
-                                        let combined: Vec<u8> = rl.image.pixels().map(|p| p[3]).collect();
-                                        if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
-                                            &combined,
-                                            cw,
-                                            ch,
-                                            std::slice::from_ref(shadow),
-                                            scale,
-                                        ) {
-                                            let sw = simg.width() as f32 / scale;
-                                            let sh = simg.height() as f32 / scale;
-                                            let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                                                smallvec::smallvec![image::Frame::new(simg)],
-                                            ));
-                                            let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
-                                            let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
-                                            let s_bounds = Bounds {
-                                                origin: point(
-                                                    px((min_x + ox) as f32 / scale),
-                                                    px((min_y + oy) as f32 / scale),
-                                                ),
-                                                size: size(px(sw), px(sh)),
-                                            };
-                                            paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
-                                                let _ = window.paint_image(
-                                                    s_bounds,
-                                                    Corners::all(px(0.0)),
-                                                    render_img,
-                                                    0,
-                                                    false,
-                                                );
-                                            });
-                                        }
+                                        let sw = simg.width() as f32 / scale;
+                                        let sh = simg.height() as f32 / scale;
+                                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
+                                            smallvec::smallvec![image::Frame::new(simg)],
+                                        ));
+                                        let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
+                                        let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
+                                        let s_bounds = Bounds {
+                                            origin: point(
+                                                px((min_x + ox) as f32 / scale),
+                                                px((min_y + oy) as f32 / scale),
+                                            ),
+                                            size: size(px(sw), px(sh)),
+                                        };
+                                        paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
+                                            let _ = window.paint_image(
+                                                s_bounds,
+                                                Corners::all(px(0.0)),
+                                                render_img,
+                                                0,
+                                                false,
+                                            );
+                                        });
                                     }
                                 }
                             }
@@ -3051,10 +3049,11 @@ fn paint_record(
             && !rec.border_is_ring
             && !matches!(rec.content, PaintContent::Control { .. })
         {
-            // Chromium's auto outline straddles the snapped border edge. The outer
-            // white stroke keeps the indicator visible against dark backgrounds.
+            // Chromium's auto outline straddles the snapped border edge. On Windows Blink
+            // (`LayoutThemeDefault::SystemFocusRingColor`) draws `#101010` + `#FFFFFF` halo in
+            // light mode (inverted in dark mode), whereas macOS draws `#005FCC` + `#FFFFFF` halo.
             let snapped = snapped_box(bounds, window.scale_factor());
-            for (spread, width, color) in [(2.0, 1.0, 0xFFFFFFFF), (1.0, 2.0, 0xFF005FCC)] {
+            for (spread, width, color) in ua_focus_ring_strokes(cfg!(target_os = "windows"), rec.dark_mode) {
                 let (outer, radii) = ring_quad_bounds_and_corners(snapped, clamped_r, [spread; 4]);
                 let stroke = argb_to_hsla(color, rec.opacity);
                 window.paint_quad(quad(
@@ -3079,6 +3078,21 @@ fn paint_record(
         });
     } else {
         draw_inner(window, cx);
+    }
+}
+
+/// Chromium UA `:focus-visible` auto-outline stroke layers `(spread, width, argb)` ordered
+/// back-to-front: outer 1px halo `[+1..+2]` plus 2px primary ring straddling `[-1..+1]`.
+#[inline]
+fn ua_focus_ring_strokes(is_windows: bool, dark_mode: bool) -> [(f32, f32, u32); 2] {
+    if is_windows {
+        if dark_mode {
+            [(2.0, 1.0, 0xFF10_1010), (1.0, 2.0, 0xFFFF_FFFF)]
+        } else {
+            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF10_1010)]
+        }
+    } else {
+        [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]
     }
 }
 
@@ -3692,5 +3706,25 @@ mod tests {
         assert!(modal > 0.35 && modal <= 0.55, "unexpected Open Modal boost: {modal}");
         assert!(fixed > 0.25 && fixed <= 0.55, "unexpected Fixed boost: {fixed}");
         assert!(modal > fixed, "darker background should have larger gamma-2.0 boost");
+    }
+
+    #[test]
+    fn ua_focus_ring_strokes_match_platform_and_color_scheme() {
+        assert_eq!(
+            ua_focus_ring_strokes(false, false),
+            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]
+        );
+        assert_eq!(
+            ua_focus_ring_strokes(false, true),
+            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF00_5FCC)]
+        );
+        assert_eq!(
+            ua_focus_ring_strokes(true, false),
+            [(2.0, 1.0, 0xFFFF_FFFF), (1.0, 2.0, 0xFF10_1010)]
+        );
+        assert_eq!(
+            ua_focus_ring_strokes(true, true),
+            [(2.0, 1.0, 0xFF10_1010), (1.0, 2.0, 0xFFFF_FFFF)]
+        );
     }
 }

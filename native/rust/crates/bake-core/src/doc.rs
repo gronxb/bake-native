@@ -517,7 +517,7 @@ unsafe fn taffy_frame_relative_to_parent(
 /// CSS Flexbox §4 / CSS Text §4.1.2: an anonymous text run inside a flex or grid container is
 /// its own inline formatting context, so collapsible leading/trailing whitespace is removed (and
 /// a whitespace-only run is not rendered as a flex/grid item).
-unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
+pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     if !is_text_run(node) || node.parent.is_null() {
         return text;
     }

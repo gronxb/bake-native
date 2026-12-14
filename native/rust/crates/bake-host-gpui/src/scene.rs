@@ -223,6 +223,7 @@ pub struct PaintRecord {
     pub shadow: ShadowSpec,
     pub handlers: u32,
     pub focus_visible: bool,
+    pub dark_mode: bool,
     /// True when this node or an ancestor applies a fractional CSS `transform: translate(...)`
     /// (such as `-translate-y-1/2` on an odd-height modal) that Chromium composites at subpixel
     /// coordinates instead of pixel-snapping.
@@ -766,6 +767,7 @@ fn make_backdrop_record(vp: Frame, bg_argb: u32) -> PaintRecord {
         shadow: ShadowSpec::default(),
         handlers: 0,
         focus_visible: false,
+        dark_mode: false,
         subpixel_transform: false,
         content: PaintContent::Box,
     }
@@ -1239,6 +1241,7 @@ unsafe fn visit_node(
                 shadow: ShadowSpec::default(),
                 handlers: n.handlers,
                 focus_visible: false,
+                dark_mode: doc.dark_mode,
                 subpixel_transform: false,
                 content: PaintContent::Header(hp),
             });
@@ -1292,6 +1295,7 @@ unsafe fn visit_node(
                 shadow: ShadowSpec::default(),
                 handlers: n.handlers,
                 focus_visible: false,
+                dark_mode: doc.dark_mode,
                 subpixel_transform: false,
                 content: PaintContent::TabBar(tp),
             });
@@ -1420,7 +1424,8 @@ unsafe fn visit_node(
             } else {
                 let raw_text = n.text.as_deref().unwrap_or("");
                 let tt_mode = meta.map_or(n.computed.inherited.text_transform, |m| m.text_transform);
-                apply_text_transform(raw_text, tt_mode).into_owned()
+                let tt = apply_text_transform(raw_text, tt_mode);
+                bake_core::doc::flex_trimmed_text(n, tt.as_ref()).to_owned()
             };
             let font_size = meta.map_or(n.computed.inherited.font_size, |m| m.font_size) * font_scale;
             let line_height = meta.map_or(n.computed.inherited.line_height, |m| m.line_height) * scale_y;
@@ -1744,6 +1749,7 @@ unsafe fn visit_node(
         shadow: n.computed.shadow,
         handlers: n.applied.handlers.unwrap_or(n.handlers),
         focus_visible,
+        dark_mode: doc.dark_mode,
         subpixel_transform,
         content,
     };
@@ -2018,6 +2024,7 @@ mod tests {
             shadow: ShadowSpec::default(),
             handlers: 0,
             focus_visible: false,
+            dark_mode: false,
             subpixel_transform: false,
             content: PaintContent::Box,
         }
@@ -2065,5 +2072,30 @@ mod tests {
         // Inline style override (`raw_align == 1`) must win over inherited CSS `Start`.
         assert_eq!(resolve_physical_text_align(1, Some(CssTextAlign::Start), false), 1);
         assert_eq!(resolve_physical_text_align(1, Some(CssTextAlign::Start), true), 1);
+    }
+
+    #[test]
+    fn anonymous_flex_text_child_trims_leading_and_trailing_collapsible_whitespace() {
+        use bake_core::doc::Doc;
+        use bake_core::tags::{Tag, DISPLAY_FLEX};
+        let mut doc = Doc::new(bake_core::doc::HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            let label = doc.create_baked_node(Tag::Label);
+            (*label).computed.display = DISPLAY_FLEX;
+            let text_node = doc.create_baked_node(Tag::Text);
+            (*text_node).parent = label;
+            (*text_node).text = Some(" Remember me ".into());
+            // Explicit `<Text>` without `data-bake-text` is not an anonymous text run.
+            assert_eq!(
+                bake_core::doc::flex_trimmed_text(&*text_node, " Remember me "),
+                " Remember me "
+            );
+            // Anonymous text run (`data-bake-text`) inside a flex container trims edge whitespace.
+            doc.set_attr(text_node, "data-bake-text", Some("1"));
+            assert_eq!(
+                bake_core::doc::flex_trimmed_text(&*text_node, " Remember me "),
+                "Remember me"
+            );
+        }
     }
 }
