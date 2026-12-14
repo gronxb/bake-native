@@ -1,0 +1,132 @@
+//! Zero-copy `CssElement` adapter wrapping a raw `*const Node` pointer.
+
+use std::borrow::Cow;
+
+use bake_css::{CssElement, ElementState};
+
+use crate::node::Node;
+use crate::tags::Tag;
+
+/// Cheap, zero-copy `CssElement` handle wrapping a `*const Node` pointer.
+#[derive(Clone, Copy)]
+pub struct NodeCssHandle(pub *const Node);
+
+impl CssElement for NodeCssHandle {
+    fn tag(&self) -> &str {
+        unsafe {
+            let n = &*self.0;
+            if n.kind == Tag::Text && n.get_attr("data-bake-text").is_some() {
+                "#text"
+            } else {
+                n.kind.css_tag_name()
+            }
+        }
+    }
+
+    fn id(&self) -> Option<&str> {
+        unsafe { (*self.0).id.as_deref() }
+    }
+
+    fn classes(&self) -> &[String] {
+        unsafe { &(*self.0).classes }
+    }
+
+    fn attribute(&self, name: &str) -> Option<Cow<'_, str>> {
+        unsafe {
+            let n = &*self.0;
+            if name.eq_ignore_ascii_case("id") {
+                return n.id.as_deref().map(Cow::Borrowed);
+            }
+            if name.eq_ignore_ascii_case("class") {
+                if n.classes.is_empty() {
+                    return None;
+                }
+                return Some(Cow::Owned(n.classes.join(" ")));
+            }
+            n.get_attr(name).map(Cow::Borrowed)
+        }
+    }
+
+    fn parent(&self) -> Option<Self> {
+        unsafe {
+            let p = (*self.0).parent;
+            if p.is_null() || (*p).is_root {
+                None
+            } else {
+                Some(NodeCssHandle(p))
+            }
+        }
+    }
+
+    fn first_child(&self) -> Option<Self> {
+        unsafe {
+            (*self.0)
+                .children
+                .iter()
+                .copied()
+                .find(|&c| !(*c).is_generated())
+                .map(|c| NodeCssHandle(c))
+        }
+    }
+
+    fn previous_sibling(&self) -> Option<Self> {
+        unsafe {
+            let p = (*self.0).parent;
+            if p.is_null() {
+                return None;
+            }
+            let kids = &(*p).children;
+            let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
+            kids[..pos]
+                .iter()
+                .rev()
+                .copied()
+                .find(|&c| !(*c).is_generated())
+                .map(|c| NodeCssHandle(c))
+        }
+    }
+
+    fn next_sibling(&self) -> Option<Self> {
+        unsafe {
+            let p = (*self.0).parent;
+            if p.is_null() {
+                return None;
+            }
+            let kids = &(*p).children;
+            let pos = kids.iter().position(|&c| c as *const Node == self.0)?;
+            kids[pos + 1..]
+                .iter()
+                .copied()
+                .find(|&c| !(*c).is_generated())
+                .map(|c| NodeCssHandle(c))
+        }
+    }
+
+    fn state(&self) -> ElementState {
+        unsafe { (*self.0).element_state }
+    }
+
+    fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
+        unsafe {
+            let mut cur = (*self.0).parent;
+            while !cur.is_null() {
+                if let Some(css) = (*cur).css_computed.as_deref() {
+                    let ct = css.c1.container_type;
+                    if ct != bake_css::CssContainerType::Normal {
+                        let name_ok = match name {
+                            None => true,
+                            Some(want) => css.c1.container_name.iter().any(|n| n == want),
+                        };
+                        if name_ok {
+                            return (*cur).container_size.map(|(w, h)| {
+                                (w as f64, h as f64, ct == bake_css::CssContainerType::Size)
+                            });
+                        }
+                    }
+                }
+                cur = (*cur).parent;
+            }
+            None
+        }
+    }
+}
