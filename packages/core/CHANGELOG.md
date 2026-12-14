@@ -1,5 +1,21 @@
 # @bake-native/core
 
+## 0.5.0
+
+### Minor Changes
+
+- dc5082b: Add source-mapped HMR/runtime error modal overlays for web and native targets, a built-in Chrome DevTools (CDP) server that opens automatically in interactive `bake dev`, interactive terminal keyboard shortcuts (`r` reload, `j` Chrome DevTools, `d` Rozenite, `o` open web, `c` clear, `h` help, `q` quit), and Rozenite DevTools plugin integration.
+- b45a739: Fix cross-platform UIKit/Android/Web E2E reliability and host bugs for 0.5.0:
+  
+  - **iOS UIKit (`BakeView.hitTest`)**: resolve hits on non-interactive descendants (such as expanded `::after` hit-target boxes on checkboxes/radio items and decorative icons) back to the owning accessible leaf control so UIKit and AX hit-testing target the control itself while preserving interactive descendants.
+  - **Android Linking registry module (`linking@2.1.6`)**: launch Android app/notification Settings intents with `Intent.FLAG_ACTIVITY_NEW_TASK` so Settings opens in its own task instead of stacking over the app's Activity task.
+  - **Codex Relay (`examples/codex-relay`)**: only mount the permanent desktop sidebar when the viewport meets the expanded drawer breakpoint so narrow viewports do not duplicate drawer controls in the DOM.
+  - **E2E & headless desktop suite**: harden mobile assertion/action timeouts, Sonner/intl-format/registry-modules/stress-views/native-dialogs stability, DPR=2 `1/128px` Tooltip center tolerance in headless desktop tests, and Android `--no-test-ime` documentation.
+
+### Patch Changes
+
+- 3074a27: Keep the native bottom tab bar attached to the first stack page during `hideTabBarOn` push, pop, and interactive swipe-back transitions on iOS and Android instead of snapping it hidden. Fix Android `PageFade` transitions leaving `BakeView` / `BakeScroll` screens blank white, add the Material back button ("Navigate up") to Android native headers on pushed screens, and skip dead web-only `universalIf` branches in Octane CJS HMR dev builds (`Header` `attribute-title`).
+
 ## 0.4.0
 
 ### Minor Changes

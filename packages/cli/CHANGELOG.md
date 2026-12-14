@@ -1,5 +1,19 @@
 # bake-native
 
+## 0.5.0
+
+### Minor Changes
+
+- dc5082b: Add source-mapped HMR/runtime error modal overlays for web and native targets, a built-in Chrome DevTools (CDP) server that opens automatically in interactive `bake dev`, interactive terminal keyboard shortcuts (`r` reload, `j` Chrome DevTools, `d` Rozenite, `o` open web, `c` clear, `h` help, `q` quit), and Rozenite DevTools plugin integration.
+
+### Patch Changes
+
+- 3074a27: Keep the native bottom tab bar attached to the first stack page during `hideTabBarOn` push, pop, and interactive swipe-back transitions on iOS and Android instead of snapping it hidden. Fix Android `PageFade` transitions leaving `BakeView` / `BakeScroll` screens blank white, add the Material back button ("Navigate up") to Android native headers on pushed screens, and skip dead web-only `universalIf` branches in Octane CJS HMR dev builds (`Header` `attribute-title`).
+- Updated dependencies [dc5082b]
+- Updated dependencies [3074a27]
+- Updated dependencies [b45a739]
+  - @bake-native/core@0.5.0
+
 ## 0.4.0
 
 ### Minor Changes

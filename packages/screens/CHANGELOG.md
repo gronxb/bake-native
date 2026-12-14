@@ -1,5 +1,15 @@
 # @bake-native/screens
 
+## 0.2.1
+
+### Patch Changes
+
+- 3074a27: Keep the native bottom tab bar attached to the first stack page during `hideTabBarOn` push, pop, and interactive swipe-back transitions on iOS and Android instead of snapping it hidden. Fix Android `PageFade` transitions leaving `BakeView` / `BakeScroll` screens blank white, add the Material back button ("Navigate up") to Android native headers on pushed screens, and skip dead web-only `universalIf` branches in Octane CJS HMR dev builds (`Header` `attribute-title`).
+- Updated dependencies [dc5082b]
+- Updated dependencies [3074a27]
+- Updated dependencies [b45a739]
+  - @bake-native/core@0.5.0
+
 ## 0.2.0
 
 ### Minor Changes

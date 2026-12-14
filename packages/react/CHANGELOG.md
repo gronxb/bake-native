@@ -1,5 +1,16 @@
 # @bake-native/react
 
+## 0.5.0
+
+### Patch Changes
+
+- Updated dependencies [dc5082b]
+- Updated dependencies [3074a27]
+- Updated dependencies [b45a739]
+  - bake-native@0.5.0
+  - @bake-native/core@0.5.0
+  - @bake-native/screens@0.2.1
+
 ## 0.4.0
 
 ### Patch Changes
