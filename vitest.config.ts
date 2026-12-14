@@ -45,6 +45,7 @@ export default defineConfig({
       'examples/codex-relay/**/*.test.ts',
       'examples/holo-cards/react/**/*.test.ts',
       'examples/react-coin-list/**/*.test.ts',
+      'examples/web-worker/**/*.test.ts',
       'examples/webgpu/**/*.test.ts',
       'tests/**/*.test.ts',
     ],

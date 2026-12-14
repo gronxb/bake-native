@@ -1010,11 +1010,25 @@
       }
     },
     {
+      "id": "web-worker",
+      "renderer": "react",
+      "category": "apps",
+      "section": "screen",
+      "order": 75,
+      "title": "Web Worker",
+      "description": "Standard new Worker() off-thread catalog search, Uint32Array transfers, heavy loop cancellation via terminate(), and restart",
+      "example": "examples/web-worker",
+      "bundle": "web-worker",
+      "ios": {
+        "icon": "cpu"
+      }
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 75,
+      "order": 76,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

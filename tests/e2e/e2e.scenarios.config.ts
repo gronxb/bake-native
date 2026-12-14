@@ -160,6 +160,7 @@ export default {
     'a11y-overlays/*.e2e.ts',
     'native-dialogs/*.e2e.ts',
     'websocket/*.e2e.ts',
+    'web-worker/*.e2e.ts',
     'page-visibility/*.e2e.ts',
     'modal-dialog/*.e2e.ts',
     'visual-viewport/*.e2e.ts',
