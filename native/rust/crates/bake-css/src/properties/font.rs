@@ -1,0 +1,126 @@
+//! Font property parsers (`font-family`, `font-size`, `font-weight`) and keyword scaling.
+
+use crate::lengths::{self, NON_NEG, parse_number};
+use crate::text;
+
+use super::spec::{FontSizeSpec, WeightSpec};
+
+/// The keyword factors of [`font_size_keyword`] (sizes at a 16px default), xx-small to
+/// xxx-large.
+const KEYWORD_FACTORS: [f64; 8] = [9.0 / 16.0, 10.0 / 16.0, 13.0 / 16.0, 1.0, 18.0 / 16.0, 24.0 / 16.0, 2.0, 3.0];
+
+/// Chromium's keyword factors for a default font size outside its 9 to 16px table, xx-small to
+/// xxx-large (`FontSizeFunctions::FontSizeForKeyword`).
+const KEYWORD_SCALE: [f64; 8] = [0.60, 0.75, 0.89, 1.0, 1.2, 1.5, 2.0, 3.0];
+
+/// The used size of a font-size keyword (`factor` from [`font_size_keyword`]) when `medium` is
+/// the default font size (16px, or 13px for monospace, times the system text size). At 9 to 16px
+/// the keyword's factor at 16px (Chromium's table row for 16px; the table's other rows are not
+/// modeled). Above or below it, as Chromium: the keyword's scale factor of the default size, at
+/// least 6px (its minimum logical font size). A factor derived from a keyword (`larger`, `em` of
+/// a keyword size) is not a keyword: `factor * medium`.
+pub(crate) fn keyword_font_size(factor: f64, medium: f64) -> f64 {
+    match KEYWORD_FACTORS.iter().position(|&f| f == factor) {
+        Some(k) if !(9.0..=16.0).contains(&medium) => (KEYWORD_SCALE[k] * medium).max(6.0),
+        _ => factor * medium,
+    }
+}
+
+fn font_size_keyword(t: &str) -> Option<f64> {
+    Some(match t {
+        "xx-small" => 9.0 / 16.0,
+        "x-small" => 10.0 / 16.0,
+        "small" => 13.0 / 16.0,
+        "medium" => 1.0,
+        "large" => 18.0 / 16.0,
+        "x-large" => 24.0 / 16.0,
+        "xx-large" => 2.0,
+        "xxx-large" => 3.0,
+        "-webkit-xxx-large" => 3.0,
+        _ => return None,
+    })
+}
+
+pub(crate) fn font_family(value: &str) -> Option<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for part in text::split_top_level(value, b',') {
+        if part.is_empty() {
+            return None;
+        }
+        if part.starts_with('"') || part.starts_with('\'') {
+            out.push(text::unquote(&part));
+        } else {
+            let words: Vec<String> = text::components_ex(&part, false).iter().map(|w| text::unescape(w)).collect();
+            if words.is_empty()
+                || !words.iter().all(|w| !w.contains('(') && !w.chars().next().map(|c| c.is_numeric()).unwrap_or(true))
+            {
+                return None;
+            }
+            out.push(words.join(" "));
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+pub(crate) fn font_size(value: &str) -> Option<FontSizeSpec> {
+    let t = text::lower(value);
+    if let Some(k) = font_size_keyword(&t) {
+        return Some(FontSizeSpec::Keyword(k));
+    }
+    if t == "larger" {
+        return Some(FontSizeSpec::Larger);
+    }
+    if t == "smaller" {
+        return Some(FontSizeSpec::Smaller);
+    }
+    lengths::spec(value, NON_NEG).map(FontSizeSpec::Len)
+}
+
+pub(super) fn font_weight(t: &str) -> Option<WeightSpec> {
+    match t {
+        "normal" => Some(WeightSpec::Value(400)),
+        "bold" => Some(WeightSpec::Value(700)),
+        "bolder" => Some(WeightSpec::Bolder),
+        "lighter" => Some(WeightSpec::Lighter),
+        _ => {
+            let n = parse_number(t)?;
+            if !(1.0..=1000.0).contains(&n) {
+                return None;
+            }
+            Some(WeightSpec::Value(n.round() as i64))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keyword_font_size_switches_table_outside_9_to_16() {
+        assert_eq!(keyword_font_size(9.0 / 16.0, 16.0), 9.0);
+        // Outside 9..=16 uses Chromium scale factors with 6px floor.
+        assert!((keyword_font_size(9.0 / 16.0, 20.0) - 12.0).abs() < 1e-9);
+        assert_eq!(keyword_font_size(9.0 / 16.0, 8.0), 6.0);
+        // Derived non-keyword factor multiplies directly.
+        assert!((keyword_font_size(1.35, 20.0) - 27.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn font_family_and_weight_parsing_edges() {
+        assert_eq!(
+            font_family(r#""Helvetica Neue", Times New Roman, sans-serif"#),
+            Some(vec!["Helvetica Neue".into(), "Times New Roman".into(), "sans-serif".into()])
+        );
+        assert_eq!(font_family("123font"), None);
+        assert_eq!(font_family("Arial, "), None);
+
+        assert_eq!(font_weight("normal"), Some(WeightSpec::Value(400)));
+        assert_eq!(font_weight("bold"), Some(WeightSpec::Value(700)));
+        assert_eq!(font_weight("bolder"), Some(WeightSpec::Bolder));
+        assert_eq!(font_weight("lighter"), Some(WeightSpec::Lighter));
+        assert_eq!(font_weight("550.6"), Some(WeightSpec::Value(551)));
+        assert_eq!(font_weight("0.5"), None);
+        assert_eq!(font_weight("1001"), None);
+    }
+}
