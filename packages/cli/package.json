@@ -37,9 +37,9 @@
     "node": ">=22.22.2"
   },
   "dependencies": {
+    "@bake-native/bundler-vite": "workspace:*",
     "@bake-native/core": "workspace:*",
-    "@tsrx/oxc": "0.24.0",
-    "vite": "catalog:devtools"
+    "@tsrx/oxc": "0.24.0"
   },
   "devDependencies": {
     "@clack/prompts": "1.9.0",
@@ -63,7 +63,8 @@
     "tsdown": "catalog:devtools",
     "tsrs": "catalog:devtools",
     "typescript": "catalog:devtools",
-    "unconfig": "7.5.0"
+    "unconfig": "7.5.0",
+    "vite": "catalog:devtools"
   },
   "scripts": {
     "build": "pnpm run typecheck && tsdown",

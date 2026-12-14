@@ -1,0 +1,170 @@
+import type { InlineConfig } from 'vite';
+import type { DevModuleWalkResult, HotSendStats, WebDevServerParams, WebDevServerSession } from './types.ts';
+
+const REACT_PREBUNDLE_DEPS = [
+  'react',
+  'react-dom',
+  'react-dom/client',
+  'react/jsx-runtime',
+  'react/jsx-dev-runtime',
+];
+
+/** Normalizes a Vite dev server module URL (unwrapping `/@id/` virtual prefixes). */
+export function normalizeDevModuleUrl(requested: string): string {
+  return requested.startsWith('/@id/') ? requested.slice('/@id/'.length).replace('__x00__', '\0') : requested;
+}
+
+/** Pure Vite configuration builder for BakeNative's middleware-mode web dev server. */
+export function createWebDevServerConfig(params: WebDevServerParams): InlineConfig {
+  const hasRefresh = Boolean(params.isReact && params.refreshPluginFactory);
+  const refreshPlugins =
+    params.isReact && params.refreshPluginFactory
+      ? [
+          params.refreshPluginFactory({
+            cwd: params.projectRoot,
+            include: [/\.[tj]sx?(?:$|\?)/],
+            exclude: [/\/node_modules\//],
+            jsxImportSource: 'react',
+            reactRefreshHost: '',
+          }),
+        ]
+      : [];
+
+  return {
+    root: params.root,
+    base: '/',
+    configFile: false,
+    envDir: false,
+    appType: 'custom',
+    mode: 'development',
+    cacheDir: params.cacheDir,
+    logLevel: 'silent',
+    clearScreen: false,
+    resolve: { dedupe: params.isReact ? ['react', 'react-dom'] : ['octane'] },
+    define: { ...params.define, 'process.env.NODE_ENV': '"development"' },
+    ...(params.isReact && {
+      oxc: {
+        jsx: { runtime: 'automatic', development: true, refresh: hasRefresh },
+        jsxRefreshInclude: [/\.[tj]sx?$/],
+        jsxRefreshExclude: [/\/node_modules\//],
+      },
+    }),
+    plugins: [...params.plugins, ...refreshPlugins],
+    optimizeDeps: {
+      entries: ['.bake/web-entry.js'],
+      include: params.isReact ? [...REACT_PREBUNDLE_DEPS] : [],
+      rolldownOptions: { transform: { define: { 'process.env.NODE_ENV': '"development"' } } },
+    },
+    server: {
+      middlewareMode: true,
+      // `bake dev` watches the project itself and hands the dev server only rounds that pass.
+      watch: null,
+      hmr: { server: params.httpServer },
+      fs: {
+        allow: params.fsAllow,
+      },
+      hotUpdateEnvironments: async (devServer: any, hmr: (environment: any) => Promise<void>) => {
+        try {
+          await hmr(devServer.environments.client);
+        } finally {
+          params.onHotUpdateHandled();
+        }
+      },
+    },
+  };
+}
+
+/**
+ * Wraps a raw Vite dev server instance in a bundler-oriented session API so the CLI
+ * does not reach into `vite.environments.client` or `vite.watcher` internals directly.
+ */
+export function createWebDevSession(server: any): WebDevServerSession {
+  let stats: HotSendStats = { updates: 0, reload: false };
+  const clientEnv = () => server.environments.client;
+  const hot = clientEnv().hot;
+  const rawSend = hot.send.bind(hot);
+
+  hot.send = (...args: any[]) => {
+    const payload = args[0];
+    if (payload?.type === 'update') stats.updates++;
+    else if (payload?.type === 'full-reload') stats.reload = true;
+    return rawSend(...args);
+  };
+
+  return {
+    transformIndexHtml(url, html) {
+      return server.transformIndexHtml(url, html);
+    },
+    handleMiddleware(req, res, next) {
+      server.middlewares(req, res, next);
+    },
+    transformModule(url) {
+      return clientEnv().transformRequest(url);
+    },
+    getModuleByUrl(url) {
+      return clientEnv().moduleGraph.getModuleByUrl(url);
+    },
+    async walkModules(entryUrls): Promise<DevModuleWalkResult> {
+      const env = clientEnv();
+      const seen = new Set<string>();
+      const ids = new Set<string>();
+      const errors: any[] = [];
+      const visit = async (requested: string): Promise<void> => {
+        const moduleUrl = normalizeDevModuleUrl(requested);
+        if (seen.has(moduleUrl)) return;
+        seen.add(moduleUrl);
+        try {
+          await env.transformRequest(moduleUrl);
+        } catch (e) {
+          errors.push(e);
+          return;
+        }
+        const mod = await env.moduleGraph.getModuleByUrl(moduleUrl);
+        if (!mod) return;
+        if (mod.id) ids.add(mod.id);
+        await Promise.all([...mod.importedModules].map((m: any) => visit(m.url)));
+      };
+      for (const entryUrl of entryUrls) {
+        await visit(entryUrl);
+      }
+      return { errors, ids };
+    },
+    onFileChange(file) {
+      clientEnv().moduleGraph.onFileChange(file);
+    },
+    invalidateAll() {
+      clientEnv().moduleGraph.invalidateAll();
+    },
+    invalidateModuleById(id) {
+      const env = clientEnv();
+      const mod = env.moduleGraph.getModuleById(id);
+      if (!mod) return { invalidated: false };
+      env.moduleGraph.invalidateModule(mod);
+      return { invalidated: true, ...(mod.file ? { file: mod.file } : {}) };
+    },
+    sendHot(eventOrPayload, data) {
+      if (data === undefined) clientEnv().hot.send(eventOrPayload);
+      else clientEnv().hot.send(eventOrPayload, data);
+    },
+    onHot(event, listener) {
+      clientEnv().hot.on(event, listener);
+    },
+    resetHotStats() {
+      stats = { updates: 0, reload: false };
+    },
+    getHotStats() {
+      return { ...stats };
+    },
+    emitFileChange(file) {
+      server.watcher.emit('change', file);
+    },
+    reload() {
+      const env = clientEnv();
+      env.moduleGraph.invalidateAll();
+      env.hot.send({ type: 'full-reload', path: '*' });
+    },
+    async close() {
+      await server.close();
+    },
+  };
+}

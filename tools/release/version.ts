@@ -35,7 +35,7 @@ editJSON('packages/core/compat.json', (c) => {
   c.runtime.series = major === 0 ? `0.${minor}` : `${major}`;
 });
 const toolchains = readdirSync(join(repo, 'packages')).filter((d) => d.startsWith('toolchain-'));
-for (const dir of ['cli', 'react', 'octane', 'create-bake-app', ...toolchains])
+for (const dir of ['cli', 'bundler-vite', 'react', 'octane', 'create-bake-app', ...toolchains])
   editJSON(`packages/${dir}/package.json`, (p) => (p.version = version));
 editJSON('packages/core/src/runtime-provides.json', (p) => (p.runtime = version));
 

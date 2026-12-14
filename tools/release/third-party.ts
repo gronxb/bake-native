@@ -215,6 +215,7 @@ const run = (cmd, args, opts = {}) => {
 // ------------------------------------------------------------------------------------------ the npm packages
 
 const JS_PACKAGES = {
+  '@bake-native/bundler-vite': 'bundler-vite',
   '@bake-native/core': 'core',
   'bake-native': 'cli',
   '@bake-native/react': 'react',

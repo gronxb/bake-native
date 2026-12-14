@@ -1,0 +1,150 @@
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import type { InlineConfig, UserConfig } from 'vite';
+
+/** Vite build keys managed exclusively by BakeNative. */
+export const MANAGED_VITE_BUILD_KEYS = [
+  'lib',
+  'outDir',
+  'write',
+  'watch',
+  'ssr',
+  'rollupOptions',
+  'rolldownOptions',
+] as const;
+
+export type ManagedViteBuildKey = (typeof MANAGED_VITE_BUILD_KEYS)[number];
+
+/** User-facing `vite` options accepted in `bake.config.ts`. */
+export type BakeViteOptions = Omit<UserConfig, 'root' | 'build'> & {
+  build?: Omit<NonNullable<UserConfig['build']>, ManagedViteBuildKey>;
+};
+
+/** Minimal PostCSS interface shared with CSS lowering. */
+export type PostcssModule = Record<'parse' | 'stringify' | 'rule' | 'decl' | 'comment', (...args: any[]) => any>;
+
+/** Generic bundler build/dev invocation contract exposed by `@bake-native/bundler-vite`. */
+export interface ViteBundlerTools {
+  parseAst: (code: string) => any;
+  build: (base?: InlineConfig) => Promise<any>;
+  createServer: (base?: InlineConfig) => Promise<any>;
+}
+
+/** A compiled JS chunk emitted by a bundler build. */
+export interface BundlerChunkOutput {
+  type: 'chunk';
+  fileName: string;
+  code: string;
+  [key: string]: any;
+}
+
+/** A non-JS asset (e.g. CSS) emitted by a bundler build. */
+export interface BundlerAssetOutput {
+  type: 'asset';
+  fileName: string;
+  source: string | Uint8Array;
+  [key: string]: any;
+}
+
+/** A single chunk or asset emitted by a bundler build. */
+export type BundlerOutput = BundlerChunkOutput | BundlerAssetOutput;
+
+/** Parameters for building the web production bundle. */
+export interface WebBuildParams {
+  root: string;
+  outDir: string;
+  isReact: boolean;
+  sourcemap?: boolean | 'hidden';
+  plugins: any[];
+  define: Record<string, string>;
+}
+
+/** Parameters for building a native (Hermes) production or dev-HMR bundle. */
+export interface NativeBuildParams {
+  root: string;
+  entryFile: string;
+  isReact: boolean;
+  hmr: boolean;
+  refreshEntryFile?: string;
+  resumableVendorSplit?: boolean;
+  plugins: any[];
+  define: Record<string, string>;
+  realpath?: (path: string) => string;
+}
+
+/** Parameters for building an independent native Web Worker IIFE bundle. */
+export interface WorkerBuildParams {
+  root: string;
+  entryPath: string;
+  stem: string;
+  define: Record<string, string>;
+  plugins?: any[];
+}
+
+/** Parameters for configuring the web dev server. */
+export interface WebDevServerParams {
+  root: string;
+  projectRoot: string;
+  cacheDir: string;
+  isReact: boolean;
+  define: Record<string, string>;
+  plugins: any[];
+  refreshPluginFactory?: ((options: Record<string, any>) => any) | undefined;
+  httpServer: Server;
+  fsAllow: string[];
+  onHotUpdateHandled: () => void;
+}
+
+/** Tracked HMR broadcast counters during a single dev release round. */
+export interface HotSendStats {
+  updates: number;
+  reload: boolean;
+}
+
+/** Result of walking the dev server module graph from entry URLs. */
+export interface DevModuleWalkResult {
+  errors: any[];
+  ids: Set<string>;
+}
+
+/** High-level wrapper over the Vite client dev server used by `bake dev`. */
+export interface WebDevServerSession {
+  transformIndexHtml(url: string, html: string): Promise<string>;
+  handleMiddleware(req: IncomingMessage, res: ServerResponse, next: () => void): void;
+  transformModule(url: string): Promise<any>;
+  getModuleByUrl(url: string): Promise<any>;
+  walkModules(entryUrls: readonly string[]): Promise<DevModuleWalkResult>;
+  onFileChange(file: string): void;
+  invalidateAll(): void;
+  invalidateModuleById(id: string): { invalidated: boolean; file?: string };
+  sendHot(eventOrPayload: any, data?: any): void;
+  onHot(event: string, listener: (data: any, client: any) => void): void;
+  resetHotStats(): void;
+  getHotStats(): HotSendStats;
+  emitFileChange(file: string): void;
+  reload(): void;
+  close(): Promise<void>;
+}
+
+/** Rule parsed from `tsconfig.json#compilerOptions.paths`. */
+export interface TsconfigPathRule {
+  prefix: string;
+  suffix: string;
+  exact: boolean;
+  targets: string[];
+}
+
+/** Collector holding diagnostic findings accumulated by a bundler plugin. */
+export interface FindingCollector<T> {
+  errors: T[];
+}
+
+/** Per-module finding ledger for incremental dev server checks. */
+export interface FindingLedger<T> {
+  of(ids: Iterable<string>): T[];
+  reset: {
+    name: string;
+    enforce: 'pre';
+    load(id: string): null;
+  };
+  wrap<P extends Record<string, any> | null | undefined | false>(plugin: P): P;
+}

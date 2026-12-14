@@ -32,6 +32,7 @@ export default defineConfig({
     // timeouts per run; 4 workers: none). --maxWorkers overrides it.
     maxWorkers: 4,
     include: [
+      'packages/bundler-vite/**/*.test.ts',
       'packages/cli/**/*.test.ts',
       'packages/core/**/*.test.ts',
       'packages/create-bake-app/**/*.test.ts',

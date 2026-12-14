@@ -44,14 +44,19 @@ test('test tools are not dependencies or peers outside @bake-native/testing', ()
   assert.match(issue.message, /@bake-native\/testing/);
 });
 
-test('only the CLI may ship Vite as a dependency', () => {
+test('only @bake-native/bundler-vite may ship Vite as a dependency', () => {
   assert.deepEqual(rules({ ...ok, peerDependencies: { ...ok.peerDependencies, vite: '^8.3.8' } }), ['bundler']);
   assert.deepEqual(rules({ ...ok, dependencies: { rollup: '4', '@vitejs/plugin-react': '5' } }), [
     'bundler',
     'bundler',
   ]);
   assert.deepEqual(rules({ name: '@bake-native/testing', dependencies: { esbuild: '0.28' } }), ['bundler']);
-  assert.match(checkManifest({ ...ok, dependencies: { vite: '8' } })[0].message, /Only bake-native ships Vite/);
+  assert.match(checkManifest({ ...ok, dependencies: { vite: '8' } })[0].message, /Only @bake-native\/bundler-vite ships Vite/);
+  assert.deepEqual(rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools' } }), []);
+  assert.deepEqual(rules({ name: '@bake-native/bundler-vite', peerDependencies: { vite: '8' } }), [
+    'bundler',
+    'bundled-deps',
+  ]);
 });
 
 test('octane is a required peer', () => {
@@ -176,16 +181,27 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   );
   const cli = {
     name: 'bake-native',
-    dependencies: { '@bake-native/core': 'workspace:*', '@tsrx/oxc': '0.24.0', vite: 'catalog:devtools' },
+    dependencies: { '@bake-native/bundler-vite': 'workspace:*', '@bake-native/core': 'workspace:*', '@tsrx/oxc': '0.24.0' },
   };
   assert.deepEqual(rules({ ...cli, peerDependencies: { vite: '8' } }), ['bundler']);
+  assert.deepEqual(rules({ ...cli, dependencies: { ...cli.dependencies, vite: 'catalog:devtools' } }), [
+    'bundler',
+    'bundled-deps',
+  ]);
   assert.deepEqual(rules(cli), []);
   const [extra] = checkManifest({ ...cli, dependencies: { ...cli.dependencies, picocolors: '1' } });
   assert.equal(extra.rule, 'bundled-deps');
   assert.match(extra.message, /devDependencies/);
-  const [missing] = checkManifest({ name: 'bake-native', dependencies: { '@bake-native/core': 'workspace:*' } });
-  assert.equal(missing.rule, 'bundled-deps');
-  assert.ok(missing.message.includes('@tsrx/oxc'), missing.message);
+  const missing = checkManifest({ name: 'bake-native', dependencies: { '@bake-native/core': 'workspace:*' } });
+  assert.ok(missing.every((m) => m.rule === 'bundled-deps'));
+  assert.ok(missing.some((m) => m.message.includes('@bake-native/bundler-vite')));
+  assert.ok(missing.some((m) => m.message.includes('@tsrx/oxc')));
+  assert.deepEqual(rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools' } }), []);
+  assert.deepEqual(rules({ name: '@bake-native/bundler-vite' }), ['bundled-deps']);
+  assert.deepEqual(
+    rules({ name: '@bake-native/bundler-vite', dependencies: { vite: 'catalog:devtools', tar: '1' } }),
+    ['bundled-deps'],
+  );
   // Adapters are not limited: React needs its reconciler at run time.
   assert.deepEqual(
     rules({
@@ -235,6 +251,7 @@ test('the CLI fails on a violating fixture package and names the reason', () => 
 test('the repository packages follow the rules', () => {
   const dirs = workspaceDirs();
   for (const pkg of [
+    '@bake-native/bundler-vite',
     '@bake-native/core',
     'bake-native',
     '@bake-native/octane',

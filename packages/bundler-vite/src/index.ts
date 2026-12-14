@@ -1,0 +1,42 @@
+export { mergeViteConfig, validateViteConfig } from './config.ts';
+export { createWebDevServerConfig, createWebDevSession, normalizeDevModuleUrl } from './dev-server.ts';
+export {
+  buildNativeBundle,
+  createNativeBuildConfig,
+  DEV_ENTRY,
+  DEV_REFRESH,
+  devAppSources,
+  normalizeBuildOutputs,
+  OCTANE_PURE_FUNCTIONS,
+  VENDOR_CHUNK_PATTERN,
+} from './native-build.ts';
+export { createFindingLedger } from './plugins/finding-ledger.ts';
+export {
+  matchTsconfigPath,
+  parseTsconfigPathRules,
+  stripJsonc,
+  tsconfigPathsPlugin,
+} from './plugins/tsconfig-paths.ts';
+export { createViteTools, loadReactRefreshWrapper, vitePostcss } from './runtime.ts';
+export {
+  MANAGED_VITE_BUILD_KEYS,
+  type BakeViteOptions,
+  type BundlerAssetOutput,
+  type BundlerChunkOutput,
+  type BundlerOutput,
+  type DevModuleWalkResult,
+  type FindingCollector,
+  type FindingLedger,
+  type HotSendStats,
+  type ManagedViteBuildKey,
+  type NativeBuildParams,
+  type PostcssModule,
+  type TsconfigPathRule,
+  type ViteBundlerTools,
+  type WebBuildParams,
+  type WebDevServerParams,
+  type WebDevServerSession,
+  type WorkerBuildParams,
+} from './types.ts';
+export { buildWebBundle, createWebBuildConfig } from './web-build.ts';
+export { buildWorkerBundle, createWorkerBuildConfig } from './worker-build.ts';

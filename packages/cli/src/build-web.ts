@@ -1,5 +1,6 @@
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { buildWebBundle, createFindingLedger } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { webIntl } from './formatjs-web.ts';
 import { LOCK_FILE, verifyModules } from './registry.ts';
@@ -19,80 +20,6 @@ import {
 } from './build-bundle.ts';
 import { baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
-
-/**
- * `bake dev` on the web: the findings of the fail-closed plugins, by the module they were found
- * in. A build collects them once; a dev server transforms a module again each time it is saved,
- * so a module's findings are dropped when it loads again (and with them the ones a fixed or
- * deleted file had). `of(ids)` is what the modules the page loads have now.
- */
-function findingLedger(collectors: { errors: BuildFinding[] }[]) {
-  const found = new Map<string, BuildFinding[]>();
-  const clean = (id: string) => id.split('?')[0];
-  const settle = (key: string) => {
-    for (const c of collectors) {
-      if (!c.errors.length) continue;
-      const list = found.get(key) ?? [];
-      list.push(...c.errors.splice(0));
-      found.set(key, list);
-    }
-  };
-  /** Runs `hook`; what the collectors gained belongs to the module `key`. */
-  const during = (key: string, hook: () => any) => {
-    let result;
-    try {
-      result = hook();
-    } catch (e) {
-      settle(key);
-      throw e;
-    }
-    if (typeof result?.then !== 'function') {
-      settle(key);
-      return result;
-    }
-    return result.finally(() => settle(key));
-  };
-  return {
-    of(ids: Iterable<string>): BuildFinding[] {
-      const out: BuildFinding[] = [];
-      for (const id of ids) out.push(...(found.get(clean(id)) ?? []));
-      return out;
-    },
-    /** First in the plugin list: a module that loads again starts with no findings. */
-    reset: {
-      name: 'bake-finding-ledger',
-      enforce: 'pre',
-      load(id: string) {
-        found.delete(clean(id));
-        return null;
-      },
-    },
-    /** `plugin` with its resolveId, load and transform hooks attributed (an import's finding to its importer). */
-    wrap<T extends Record<string, any> | null | undefined | false>(plugin: T): T {
-      if (!plugin) return plugin;
-      const out: Record<string, any> = { ...plugin };
-      for (const name of ['resolveId', 'load', 'transform'] as const) {
-        const hook = plugin[name];
-        if (typeof hook === 'function') {
-          out[name] = function (this: any, ...args: any[]) {
-            const key = clean(name === 'resolveId' ? (args[1] ?? args[0]) : name === 'load' ? args[0] : args[1]);
-            return during(key, () => hook.apply(this, args));
-          };
-        } else if (hook && typeof hook === 'object' && typeof hook.handler === 'function') {
-          const fn = hook.handler;
-          out[name] = {
-            ...hook,
-            handler(this: any, ...args: any[]) {
-              const key = clean(name === 'resolveId' ? (args[1] ?? args[0]) : name === 'load' ? args[0] : args[1]);
-              return during(key, () => fn.apply(this, args));
-            },
-          };
-        }
-      }
-      return out as T;
-    },
-  };
-}
 
 /**
  * The web target's plugins and what they collect, for `bake build` (`mode: 'build'`) and for the
@@ -125,7 +52,7 @@ export function webPlugins(
   // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
   const platform = platformFiles(opts.root, 'web', { cache: !dev });
   const baseline = dev ? devBaselineLayer(postcss) : null;
-  const ledger = dev ? findingLedger([platform, removed, moved, ui, images]) : null;
+  const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
     ledger ? ledger.wrap(plugin) : plugin;
   const plugins = [
@@ -173,23 +100,13 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
     () =>
       ui.guard('web', () =>
-        build({
+        buildWebBundle(build, {
           root: gen,
-          base: './',
-          configFile: false,
-          resolve: { dedupe: react ? ['react', 'react-dom'] : ['octane'] },
-          ...(react && { oxc: { jsx: { runtime: 'automatic', development: false } } }),
-          logLevel: 'silent',
+          outDir,
+          isReact: Boolean(react),
+          sourcemap: opts.sourcemap === false ? false : 'hidden',
           plugins,
           define: defines('web', opts),
-          build: {
-            outDir,
-            emptyOutDir: true,
-            target: 'es2022',
-            reportCompressedSize: false,
-            sourcemap: opts.sourcemap === false ? false : 'hidden',
-            assetsInlineLimit: (file: string) => (/\.(ttf|otf|woff2?)$/i.test(file) ? false : undefined),
-          },
         }),
       ),
   );

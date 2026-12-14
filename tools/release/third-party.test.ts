@@ -227,6 +227,7 @@ test('every published package ships its notices', () => {
       .filter((n) => !n.startsWith('@bake-native/toolchain-'))
       .sort(),
     [
+      '@bake-native/bundler-vite',
       '@bake-native/core',
       '@bake-native/octane',
       '@bake-native/octane-router',

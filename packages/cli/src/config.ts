@@ -1,4 +1,4 @@
-import type { BakeViteOptions } from './vite-config.ts';
+import type { BakeViteOptions } from '@bake-native/bundler-vite';
 
 /** A platform a BakeNative app builds for. */
 export type BakeTarget = 'web' | 'ios' | 'android' | 'mac' | 'windows';

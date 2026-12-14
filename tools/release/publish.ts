@@ -128,6 +128,11 @@ for (const { dir, pkg } of packages) {
     problems.push(...inv.problems);
     if (!inv.problems.length) writeFileSync(join(dir, NOTICES), render(inv));
   }
+  if (pkg.name === '@bake-native/bundler-vite') {
+    for (const f of ['dist/index.js', 'dist/index.d.ts'])
+      if (!existsSync(join(dir, f)))
+        problems.push(`@bake-native/bundler-vite: ${f} missing (pnpm --filter @bake-native/bundler-vite build)`);
+  }
   if (pkg.name === 'bake-native') {
     for (const f of ['dist/bake.js', 'dist/config.js', 'dist/config.d.ts', 'dist/compiler.js', 'dist/fingerprint.js', 'dist/fingerprint.d.ts'])
       if (!existsSync(join(dir, f)))

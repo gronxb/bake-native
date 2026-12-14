@@ -1,5 +1,6 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
+import { buildWorkerBundle } from '@bake-native/bundler-vite';
 import { freeReferences, SUPPORT } from './fail-closed.ts';
 import { sha256 } from './native-chunks.ts';
 import type { BuildFinding } from './build-checks.ts';
@@ -403,35 +404,15 @@ export async function bundleNativeWorkers(
 ): Promise<CompiledWorkerChunk[]> {
   const compiled: CompiledWorkerChunk[] = [];
   for (const w of workers) {
-    const result = await opts.build({
+    const outputs = await buildWorkerBundle(opts.build, {
       root: opts.root,
-      configFile: false,
-      logLevel: 'silent',
+      entryPath: w.entryPath,
+      stem: w.stem,
       define: opts.define,
       plugins: opts.plugins ?? [],
-      build: {
-        write: false,
-        minify: false,
-        target: 'es2020',
-        cssCodeSplit: false,
-        reportCompressedSize: false,
-        sourcemap: 'hidden',
-        lib: {
-          entry: w.entryPath,
-          name: '__bakeWorker',
-          formats: ['iife'],
-          fileName: () => `${w.stem}.js`,
-        },
-        rolldownOptions: {
-          output: {
-            codeSplitting: false,
-          },
-        },
-      },
     });
-    const outputs: any[] = (Array.isArray(result) ? result : [result]).flatMap((r: any) => r.output);
-    const chunk = outputs.find((o: any) => o.type === 'chunk');
-    if (!chunk) {
+    const chunk = outputs.find((o) => o.type === 'chunk' && typeof o.code === 'string');
+    if (!chunk || typeof chunk.code !== 'string') {
       throw new Error(`Worker bundle produced no JS output for ${w.entryPath}`);
     }
     const contentHash = sha256(chunk.code).slice(0, 8);

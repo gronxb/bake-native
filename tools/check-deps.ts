@@ -5,7 +5,7 @@
 // 1. Test tools (e2e.com, Playwright, Vitest, ...) are never a dependency or peer of a published
 //    package. Test helpers live in @bake-native/testing (private, repository-internal), which may
 //    depend on them.
-// 2. Only the CLI ships a bundler. It owns Vite for both web and native targets.
+// 2. Only bundler adapter packages (@bake-native/bundler-*) ship a bundler. @bake-native/bundler-vite owns Vite for both web and native targets.
 // 3. Only renderer packages depend on their framework. Shared features expose no renderer subpaths.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -122,11 +122,11 @@ export function checkManifest(pkg) {
             `and keep ${dep} in devDependencies here if this package's own tests need it.`,
         });
       }
-      const cliVite = name === 'bake-native' && field === 'dependencies' && dep === 'vite';
-      if (matches(BUNDLERS, dep) && !cliVite) {
+      const bundlerAdapter = name === '@bake-native/bundler-vite' && field === 'dependencies' && dep === 'vite';
+      if (matches(BUNDLERS, dep) && !bundlerAdapter) {
         issues.push({
           rule: 'bundler',
-          message: `${name}: ${field} has the bundler ${dep}. Only bake-native ships Vite. Keep build tools in devDependencies.`,
+          message: `${name}: ${field} has the bundler ${dep}. Only @bake-native/bundler-vite ships Vite. Keep build tools in devDependencies.`,
         });
       }
     }
@@ -203,12 +203,15 @@ export const CORE_EXPORTS = new Set([
 
 /** The runtime dependencies of bundled CLI packages: everything else they use is bundled. */
 export const RUNTIME_DEPENDENCIES = {
+  '@bake-native/bundler-vite': ['vite'],
   '@bake-native/core': [],
-  'bake-native': ['@bake-native/core', '@tsrx/oxc', 'vite'],
+  'bake-native': ['@bake-native/bundler-vite', '@bake-native/core', '@tsrx/oxc'],
   'create-bake-app': [],
 };
 const RUNTIME_WHY = {
-  vite: 'The CLI supplies the tested Vite build and dev server, including its native Rolldown binaries.',
+  vite: '@bake-native/bundler-vite supplies the tested Vite build and dev server, including its native Rolldown binaries.',
+  '@bake-native/bundler-vite':
+    'The CLI delegates web, native, worker, and dev server bundling to the @bake-native/bundler-vite adapter.',
   '@bake-native/core': 'The CLI reads core runtime files, contracts, and host helpers from @bake-native/core.',
   '@tsrx/oxc':
     'The compiler loads its platform binary (@tsrx/oxc-<platform>) at run time, which a bundle cannot ' +

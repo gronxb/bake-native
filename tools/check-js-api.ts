@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const packages = [
   'packages/core',
   'packages/cli',
+  'packages/bundler-vite',
   'packages/react',
   'packages/octane',
   'packages/screens',
@@ -230,7 +231,7 @@ assertAdapterRootParity();
 
 const actual = [
   '# BakeNative package exports and bake help',
-  '# Regenerate after review: pnpm --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
+  '# Regenerate after review: pnpm --filter @bake-native/bundler-vite --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
   ...packages.flatMap(packageLines),
   ...Object.keys(cli.pkg.bin)
     .sort()

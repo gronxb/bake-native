@@ -3,7 +3,12 @@ import { createRequire, findPackageJSON } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { viteTools } from './vite-config.ts';
+import {
+  createViteTools,
+  loadReactRefreshWrapper,
+  vitePostcss,
+  type BakeViteOptions,
+} from '@bake-native/bundler-vite';
 import { repo } from './toolchain.js';
 
 export function selectRenderer(
@@ -47,14 +52,6 @@ function resolveAppTool(root: string, renderer: string, specifier: string) {
   }
 }
 
-/** What css-lower.ts calls on PostCSS. */
-type Postcss = Record<'parse' | 'stringify' | 'rule' | 'decl' | 'comment', (...args: any[]) => any>;
-
-/** Use the same PostCSS instance as the CLI's Vite installation. */
-function vitePostcss(): Postcss {
-  return createRequire(import.meta.resolve('vite'))('postcss');
-}
-
 export function loadRendererCompiler(root: string, renderer: string) {
   const pkg = `@bake-native/${renderer}/compiler`;
   try {
@@ -70,15 +67,15 @@ export function loadReactCompiler(root: string) {
   return loadRendererCompiler(root, 'react');
 }
 
-/** The CLI supplies Vite. Each app supplies its renderer and compiler. */
-export async function loadBuildTools(root: string, renderer = 'octane', options?: import('vite').UserConfig): Promise<any> {
+/** The bundler package supplies Vite. Each app supplies its renderer and compiler. */
+export async function loadBuildTools(root: string, renderer = 'octane', options?: BakeViteOptions): Promise<any> {
   const manifest = pathToFileURL(join(root, 'package.json'));
   const resolve = (specifier: string) => resolveAppTool(root, renderer, specifier);
-  const vite = await viteTools(options);
+  const vite = await createViteTools(options);
   if (renderer === 'react') {
     const contract = await loadReactCompiler(root);
     const adapter = dirname(fileURLToPath(resolve('@bake-native/react/renderer')));
-    const { reactRefreshWrapperPlugin } = await import('vite/internal');
+    const reactRefreshWrapperPlugin = await loadReactRefreshWrapper();
     return {
       ...vite,
       postcss: vitePostcss,

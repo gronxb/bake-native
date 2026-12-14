@@ -445,7 +445,9 @@ const STEPS = {
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
-    step('build bake-native', 'pnpm', [
+    step('build @bake-native/bundler-vite and bake-native', 'pnpm', [
+      '--filter',
+      '@bake-native/bundler-vite',
       '--filter',
       'bake-native',
       '--fail-if-no-match',
@@ -535,6 +537,8 @@ const STEPS = {
     // bake build's fail-closed checks (packages/cli/src/fail-closed.ts) on their own: markup, globals,
     // SwiftUI, element API and dialog rules, and the support data they read.
     step('fail-closed rules (packages/cli/test/fail-closed.test.ts)', vitest, ['run', 'packages/cli/test/fail-closed.test.ts']),
+    // Vite bundler adapter unit tests (packages/bundler-vite/test/).
+    step('Vite bundler adapter (packages/bundler-vite/test/)', vitest, ['run', 'packages/bundler-vite/test']),
   ],
   // The iOS and Android Brownfield apps list one Signal Engine catalog (examples/brownfield-catalog.json):
   // no list of their own, the same rows on both, their generated catalogs (when built) == it.

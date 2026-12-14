@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'vitest';
+import { mergeViteConfig, validateViteConfig } from '../src/config.ts';
+import { MANAGED_VITE_BUILD_KEYS } from '../src/types.ts';
+
+describe('validateViteConfig', () => {
+  test('accepts undefined and plain user options', () => {
+    assert.equal(validateViteConfig(undefined), undefined);
+    assert.equal(validateViteConfig({}), undefined);
+    assert.equal(validateViteConfig({ plugins: [], define: { __A__: '1' }, build: { sourcemap: true } }), undefined);
+  });
+
+  test('rejects non-object values', () => {
+    for (const value of [null, [], 'vite.config.ts', 42, () => ({})]) {
+      assert.match(validateViteConfig(value) ?? '', /vite must be an object/);
+    }
+  });
+
+  test('rejects invalid plugins or managed top-level keys', () => {
+    assert.match(validateViteConfig({ plugins: {} }) ?? '', /vite\.plugins must be an array/);
+    assert.match(validateViteConfig({ configFile: 'vite.config.ts' }) ?? '', /vite\.configFile/);
+    assert.match(validateViteConfig({ root: '/tmp/app' }) ?? '', /vite\.root/);
+  });
+
+  test('rejects non-object build and every Bake-managed build key', () => {
+    for (const bad of [null, true, [], 'dist']) {
+      assert.match(validateViteConfig({ build: bad }) ?? '', /vite\.build must be an object/);
+    }
+    for (const key of MANAGED_VITE_BUILD_KEYS) {
+      assert.match(validateViteConfig({ build: { [key]: {} } }) ?? '', new RegExp(`vite\\.build\\.${key}`));
+    }
+  });
+});
+
+describe('mergeViteConfig', () => {
+  test('forces configFile: false and appends user plugins after base plugins', () => {
+    const basePlugin = { name: 'base' };
+    const userPlugin = { name: 'user' };
+    const calls: any[] = [];
+    const merged = mergeViteConfig(
+      { define: { __USER__: '1', __SHARED__: '"user"' }, plugins: [userPlugin] },
+      { root: '/app', define: { __SHARED__: '"base"' }, plugins: [basePlugin] },
+      (defaults, overrides) => {
+        calls.push({ defaults, overrides });
+        return {
+          ...defaults,
+          ...overrides,
+          define: { ...(defaults.define ?? {}), ...(overrides.define ?? {}) },
+        };
+      },
+    );
+    assert.equal(calls.length, 1);
+    assert.equal('plugins' in calls[0].defaults, false);
+    assert.equal(merged.configFile, false);
+    assert.deepEqual(merged.define, { __USER__: '1', __SHARED__: '"base"' });
+    assert.deepEqual(merged.plugins, [basePlugin, userPlugin]);
+  });
+});

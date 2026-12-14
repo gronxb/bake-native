@@ -62,6 +62,11 @@ import type { Readable } from 'node:stream';
 import { devReporter } from './dev-report.ts';
 import { cliRoot, coreRoot } from './package-root.ts';
 import { promisify } from 'node:util';
+import {
+  createWebDevServerConfig,
+  createWebDevSession,
+  type WebDevServerSession,
+} from '@bake-native/bundler-vite';
 import type { DevOptions } from '../cli/dev.js';
 import {
   type BuildFinding,
@@ -1139,14 +1144,12 @@ async function webRunner(
   let failure: string[] = []; // the last round's errors, when it failed
   let failurePayload: DevErrorPayload | null = null;
   let failureSeq = 0;
-  let vite: any = null;
+  let devSession: WebDevServerSession | null = null;
   let renderer: string | undefined;
   let plugins: ReturnType<typeof webPlugins> | null = null;
   /** The files saved since the page last got a round (a failed round keeps them). */
   const held = new Set<string>();
   let structural = false;
-  /** What the dev server sent the page while a round was released. */
-  let sent = { updates: 0, reload: false };
   /** One resolver per file change handed to the dev server, settled when it has sent the update. */
   const handled: (() => void)[] = [];
   const waiting = new Map<number, { timing: DevTiming; resolve: (ok: boolean) => void }>();
@@ -1157,12 +1160,11 @@ async function webRunner(
   /** The generated entry the page last got. */
   let entry: string | null = null;
 
-  /** Resolve a browser stack frame URL (`src/App.tsx`) through Vite's module transform source map. */
+  /** Resolve a browser stack frame URL (`src/App.tsx`) through the bundler's module transform source map. */
   const resolveWebFrame: WebFrameResolver = async (urlPath, line, column) => {
-    if (!vite || !urlPath) return null;
+    if (!devSession || !urlPath) return null;
     try {
-      const env = vite.environments.client;
-      const mod = await env.moduleGraph.getModuleByUrl(urlPath);
+      const mod = await devSession.getModuleByUrl(urlPath);
       const tr = mod?.transformResult;
       const map = tr?.map;
       if (map && typeof map.mappings === 'string' && Array.isArray(map.sources) && typeof tr.code === 'string') {
@@ -1199,7 +1201,7 @@ async function webRunner(
     description: 'BakeNative web target',
     platform: 'web',
     evaluate(expression) {
-      if (!vite) return Promise.resolve({ exceptionDetails: { text: 'Web dev server is not ready yet' } });
+      if (!devSession) return Promise.resolve({ exceptionDetails: { text: 'Web dev server is not ready yet' } });
       const id = nextWebEvalId++;
       return new Promise((resolve) => {
         const timer = setTimeout(() => {
@@ -1207,7 +1209,7 @@ async function webRunner(
           resolve({ exceptionDetails: { text: 'Evaluation timed out on web page' } });
         }, 5000);
         pendingWebEval.set(id, { resolve, timer });
-        vite.environments.client.hot.send('bake:cdp-eval', { id, expression });
+        devSession!.sendHot('bake:cdp-eval', { id, expression });
       });
     },
   });
@@ -1387,7 +1389,7 @@ async function webRunner(
     if (path === '/' || path === '/index.html') {
       const headers = { 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
       // Before the first round that passes: a page that loads again once there is one.
-      if (!vite || !build) {
+      if (!devSession || !build) {
         res.writeHead(200, headers).end(renderWebWaitingPage(failurePayload, failure, failureSeq));
         return;
       }
@@ -1395,17 +1397,17 @@ async function webRunner(
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
 <body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
 `;
-      vite.transformIndexHtml('/', html).then(
+      devSession.transformIndexHtml('/', html).then(
         (page: string) => res.writeHead(200, headers).end(page),
         (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),
       );
       return;
     }
-    if (!vite) {
+    if (!devSession) {
       res.writeHead(503).end();
       return;
     }
-    vite.middlewares(req, res, () => res.writeHead(404).end());
+    devSession.handleMiddleware(req, res, () => res.writeHead(404).end());
   };
 
   const server = createServer(handle);
@@ -1426,9 +1428,9 @@ async function webRunner(
 
   /** The dev server of the app's bundler for `pre`'s renderer (made on the first round). */
   async function devServer(pre: Preflight) {
-    if (vite && renderer === pre.opts.renderer) return;
-    if (vite) await vite.close();
-    vite = null;
+    if (devSession && renderer === pre.opts.renderer) return;
+    if (devSession) await devSession.close();
+    devSession = null;
     renderer = pre.opts.renderer;
     const tools = pre.tools;
     const react = Boolean(tools.react);
@@ -1444,100 +1446,55 @@ async function webRunner(
       });
     }
     const packages = [coreRoot, cliRoot, tools.adapter].filter((p): p is string => Boolean(p));
-    const viteRoot = real(opts.root);
-    vite = await tools.createServer({
-      root: viteRoot,
-      base: '/',
-      configFile: false,
-      envDir: false,
-      appType: 'custom',
-      mode: 'development',
-      cacheDir: join(opts.root, '.bake/vite'),
-      logLevel: 'silent',
-      clearScreen: false,
-      resolve: { dedupe: react ? ['react', 'react-dom'] : ['octane'] },
-      define: { ...defines('web', { ...opts, renderer }), 'process.env.NODE_ENV': '"development"' },
-      ...(react && {
-        oxc: {
-          jsx: { runtime: 'automatic', development: true, refresh: Boolean(refresh) },
-          jsxRefreshInclude: [/\.[tj]sx?$/],
-          jsxRefreshExclude: [/\/node_modules\//],
+    const fsAllow = [
+      ...new Set(
+        [
+          opts.root,
+          join(opts.root, 'node_modules'),
+          ...packages,
+          ...(opts.styles ?? []).filter((s) => isAbsolute(s)).map((s) => dirname(s)),
+        ].flatMap((p) => [p, real(p)]),
+      ),
+    ];
+    const rawServer = await tools.createServer(
+      createWebDevServerConfig({
+        root: real(opts.root),
+        projectRoot: opts.root,
+        cacheDir: join(opts.root, '.bake/vite'),
+        isReact: react,
+        define: defines('web', { ...opts, renderer }),
+        plugins: [
+          {
+            name: 'bake-dev-client',
+            resolveId: (id: string) =>
+              id === DEV_CLIENT || id === DEV_CLIENT_ID ? DEV_CLIENT_ID : react && id === REACT_REFRESH ? id : undefined,
+            load: (id: string) =>
+              id === DEV_CLIENT_ID
+                ? devClient(react)
+                : react && id === REACT_REFRESH
+                  ? readFileSync(tools.refreshRuntime!, 'utf8')
+                  : undefined,
+          },
+          ...web.plugins,
+        ],
+        refreshPluginFactory: refresh,
+        httpServer: server,
+        fsAllow,
+        onHotUpdateHandled: () => {
+          handled.shift()?.();
         },
       }),
-      plugins: [
-        {
-          name: 'bake-dev-client',
-          resolveId: (id: string) =>
-            id === DEV_CLIENT || id === DEV_CLIENT_ID ? DEV_CLIENT_ID : react && id === REACT_REFRESH ? id : undefined,
-          load: (id: string) =>
-            id === DEV_CLIENT_ID
-              ? devClient(react)
-              : react && id === REACT_REFRESH
-                ? readFileSync(tools.refreshRuntime!, 'utf8')
-                : undefined,
-        },
-        ...web.plugins,
-        ...(refresh
-          ? [
-              refresh({
-                cwd: opts.root,
-                include: [/\.[tj]sx?(?:$|\?)/],
-                exclude: [/\/node_modules\//],
-                jsxImportSource: 'react',
-                reactRefreshHost: '',
-              }),
-            ]
-          : []),
-      ],
-      optimizeDeps: {
-        entries: ['.bake/web-entry.js'],
-        include: react ? ['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime'] : [],
-        rolldownOptions: { transform: { define: { 'process.env.NODE_ENV': '"development"' } } },
-      },
-      server: {
-        middlewareMode: true,
-        // bake dev watches the project itself, and hands the dev server only the rounds that pass.
-        watch: null,
-        hmr: { server },
-        // The app's packages may be linked from outside the project (a workspace, a store).
-        fs: {
-          allow: [
-            ...new Set(
-              [
-                opts.root,
-                join(opts.root, 'node_modules'),
-                ...packages,
-                ...(opts.styles ?? []).filter((s) => isAbsolute(s)).map((s) => dirname(s)),
-              ].flatMap((p) => [p, real(p)]),
-            ),
-          ],
-        },
-        hotUpdateEnvironments: async (devServer: any, hmr: (environment: any) => Promise<void>) => {
-          try {
-            await hmr(devServer.environments.client);
-          } finally {
-            handled.shift()?.();
-          }
-        },
-      },
-    });
-    const hot = vite.environments.client.hot;
-    const send = hot.send.bind(hot);
-    hot.send = (...args: any[]) => {
-      const payload = args[0];
-      if (payload?.type === 'update') sent.updates++;
-      else if (payload?.type === 'full-reload') sent.reload = true;
-      return send(...args);
-    };
-    hot.on('bake:page', (data: any, client: any) => {
+    );
+    devSession = createWebDevSession(rawServer);
+    devSession.onHot('bake:page', (data: any, client: any) => {
       if (Number(data?.build) < build) client.send({ type: 'full-reload', path: '*' });
     });
-    hot.on('bake:cdp-binding', (data: any) => {
+    devSession.onHot('bake:cdp-binding', (data: any) => {
       if (typeof data?.name === 'string' && typeof data?.payload === 'string') {
         devtools?.emitBindingCalled('web', data.name, data.payload);
       }
     });
-    hot.on('bake:cdp-eval-result', (data: any) => {
+    devSession.onHot('bake:cdp-eval-result', (data: any) => {
       const pending = pendingWebEval.get(Number(data?.id));
       if (!pending) return;
       pendingWebEval.delete(Number(data.id));
@@ -1554,31 +1511,7 @@ async function webRunner(
 
   /** Transforms every module the page loads, from its entry. Returns the errors and the modules' ids. */
   async function walk() {
-    const env = vite.environments.client;
-    const seen = new Set<string>();
-    const ids = new Set<string>();
-    const errors: any[] = [];
-    const visit = async (requested: string): Promise<void> => {
-      // As the dev server's own middleware reads a virtual module's URL.
-      const moduleUrl = requested.startsWith('/@id/')
-        ? requested.slice('/@id/'.length).replace('__x00__', '\0')
-        : requested;
-      if (seen.has(moduleUrl)) return;
-      seen.add(moduleUrl);
-      try {
-        await env.transformRequest(moduleUrl);
-      } catch (e) {
-        errors.push(e);
-        return;
-      }
-      const mod = await env.moduleGraph.getModuleByUrl(moduleUrl);
-      if (!mod) return;
-      if (mod.id) ids.add(mod.id);
-      await Promise.all([...mod.importedModules].map((m: any) => visit(m.url)));
-    };
-    await visit(DEV_CLIENT_URL);
-    await visit(WEB_ENTRY);
-    return { errors, ids };
+    return devSession!.walkModules([DEV_CLIENT_URL, WEB_ENTRY]);
   }
 
   const inProject = (file: unknown): string | undefined => {
@@ -1609,7 +1542,7 @@ async function webRunner(
         });
         failurePayload = payload;
         failureSeq++;
-        vite?.environments.client.hot.send('bake:error', payload);
+        devSession?.sendHot('bake:error', payload);
         return { ok: false, ms: performance.now() - t0, diagnostics: lines, ...(errors?.length ? { errors } : {}) };
       };
       const findings = (found: BuildFinding[]): RoundResult => {
@@ -1626,7 +1559,6 @@ async function webRunner(
         if (locked.length) return findings(locked);
         await devServer(pre);
         const web = plugins!;
-        const env = vite.environments.client;
         // The generated entry is no watched file: a round that wrote another one (the app gained
         // src/styles.css, a native module's web side) is one the page loads again for.
         const generated = readFileSync(join(pre.gen, 'web-entry.js'), 'utf8');
@@ -1641,18 +1573,17 @@ async function webRunner(
             web.images.assets.delete(abs);
             structural = true;
           }
-          env.moduleGraph.onFileChange(file);
+          devSession!.onFileChange(file);
         }
-        if (structural) env.moduleGraph.invalidateAll();
+        if (structural) devSession!.invalidateAll();
         let { errors, ids } = await walk();
         // The control baseline is in its layer while a stylesheet of the app has a layer of its own.
         const baseline = web.baseline!;
         baseline.keep(ids);
         if (!errors.length && baseline.stale() && baseline.controls) {
-          const controls = env.moduleGraph.getModuleById(baseline.controls);
-          if (controls) {
-            env.moduleGraph.invalidateModule(controls);
-            if (controls.file) held.add(controls.file);
+          const inv = devSession!.invalidateModuleById(baseline.controls);
+          if (inv.invalidated) {
+            if (inv.file) held.add(inv.file);
             ({ errors, ids } = await walk());
           }
         }
@@ -1689,10 +1620,7 @@ async function webRunner(
       return { shown, given: release() };
     },
     reload() {
-      if (!vite) return;
-      const env = vite.environments.client;
-      env.moduleGraph.invalidateAll();
-      env.hot.send({ type: 'full-reload', path: '*' });
+      devSession?.reload();
     },
     async close() {
       for (const [, p] of pendingWebEval) {
@@ -1703,7 +1631,7 @@ async function webRunner(
       devtools?.unregisterTarget('web');
       for (const [, w] of waiting) w.resolve(false);
       waiting.clear();
-      await vite?.close().catch(() => {});
+      await devSession?.close().catch(() => {});
       server.closeAllConnections?.();
       await new Promise<unknown>((done) => server.close(done));
     },
@@ -1711,15 +1639,14 @@ async function webRunner(
 
   /** Hands the files saved since the last round that passed to the dev server, and so to the page. */
   async function release() {
-    const env = vite.environments.client;
-    env.hot.send('bake:build', { build });
-    sent = { updates: 0, reload: false };
+    const session = devSession!;
+    session.sendHot('bake:build', { build });
+    session.resetHotStats();
     const files = [...held];
     held.clear();
     if (structural) {
       structural = false;
-      env.moduleGraph.invalidateAll();
-      env.hot.send({ type: 'full-reload', path: '*' });
+      session.reload();
     } else if (files.length) {
       // The dev server takes each file as its own watcher would have reported it.
       const updates = files.map(
@@ -1730,13 +1657,14 @@ async function webRunner(
               clearTimeout(timer);
               done();
             });
-            vite.watcher.emit('change', file);
+            session.emitFileChange(file);
           }),
       );
       await Promise.all(updates);
       handled.length = 0;
     }
-    env.hot.send('bake:released', { build, updates: sent.updates, reload: sent.reload });
+    const sent = session.getHotStats();
+    session.sendHot('bake:released', { build, updates: sent.updates, reload: sent.reload });
     if (opts.open && !opened) {
       opened = true;
       openBrowser(url);
