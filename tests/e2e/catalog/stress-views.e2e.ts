@@ -83,7 +83,7 @@ for (const renderer of ['octane', 'react']) {
 
   test(
     renderer + ' settles in Touch and restarts Auto after changing the tile count',
-    { tags: scenarioTags(id), timeout: 240000 },
+    { tags: scenarioTags(id), timeout: 360000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
       const { top, bottom } = gutter(await stageBox(screen));

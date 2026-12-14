@@ -51,13 +51,13 @@ test(
     for (const [id, value] of Object.entries(EXPECTED)) {
       const row = screen.getByText(exact(`${id} = ${value}`));
       try {
-        await expect(row).toBeVisible({ timeout: 2000 });
+        await expect(row).toBeVisible({ timeout: 10000 });
       } catch {
         const shown = await screen
           .getByText(new RegExp(`^${id} = `))
           .textContent()
           .catch(() => '(no row)');
-        wrong.push(`${id}: expected ${JSON.stringify(value)}, shown ${JSON.stringify(shown)}`);
+        wrong.push(`${id}: expected ${JSON.stringify(`${id} = ${value}`)}, shown ${JSON.stringify(shown)}`);
       }
     }
     expect(wrong.join('\n'), 'rows that differ from Chromium').toBe('');

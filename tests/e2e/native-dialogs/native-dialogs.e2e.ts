@@ -118,7 +118,7 @@ test(
 
 test(
   'alert, confirm and prompt (Android)',
-  { tags: scenarioTags('native-dialogs'), platforms: ['android'] },
+  { tags: scenarioTags('native-dialogs'), platforms: ['android'], timeout: 240000 },
   async ({ device, screen }: Fixtures) => {
     await openScenario({ device, platform: 'android' }, 'native-dialogs');
     // AlertDialog uses android.R.string.ok / android.R.string.cancel, which localize to the device

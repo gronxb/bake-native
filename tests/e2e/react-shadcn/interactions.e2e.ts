@@ -284,13 +284,14 @@ test(
     await expect(saved).toBeHidden();
     await expect(created).toBeHidden();
 
-    await show.tap();
     await success.tap();
-    await expect(created).toBeVisible();
     await expect(saved).toBeVisible();
+    await show.tap();
+    await expect(created).toBeVisible();
     if (native) expect(await width()).toEqual(single);
     await dismiss.tap();
     await expect(saved).toBeHidden();
+    await expect(created).toBeHidden({ timeout: 10000 });
     await backToIndex(screen, native);
 
     await openComponent(screen, native, 'Switch');

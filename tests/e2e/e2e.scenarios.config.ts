@@ -202,6 +202,8 @@ export default {
       maxModelCalls: 20,
     },
   },
+  assertionTimeout: 15000,
+  actionTimeout: 45000,
   workers,
   fullyParallel: process.env.E2E_FULLY_PARALLEL === '1',
   retries: 0,

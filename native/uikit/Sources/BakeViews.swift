@@ -1681,9 +1681,34 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       ? children.sorted { $0.layer.zPosition < $1.layer.zPosition }
       : children
     for sub in ordered.reversed() {
-      if let hit = sub.hitTest(sub.convert(point, from: self), with: event) { return hit }
+      if let hit = sub.hitTest(sub.convert(point, from: self), with: event) {
+        // An accessible leaf control (e.g. checkbox/radio with an expanded ::after
+        // hit box, or an icon button wrapping decorative subviews) owns hits on its
+        // non-interactive descendants so UIKit and AX hit-testing resolve the control
+        // itself rather than reporting a covering child view.
+        if isAccessibilityElement && !Self.hasInteractiveDescendant(from: hit, upTo: self) {
+          return self
+        }
+        return hit
+      }
     }
     return inside ? self : nil
+  }
+
+  private static func hasInteractiveDescendant(from leaf: UIView, upTo ancestor: UIView) -> Bool {
+    var cur: UIView? = leaf
+    while let v = cur, v !== ancestor {
+      if v.isAccessibilityElement
+        || v is UIControl
+        || v is UIScrollView
+        || v is UITextInput
+        || !(v.gestureRecognizers?.isEmpty ?? true)
+      {
+        return true
+      }
+      cur = v.superview
+    }
+    return false
   }
 
   // Reading UIView.subviews builds a snapshot. Track its length until a decoration

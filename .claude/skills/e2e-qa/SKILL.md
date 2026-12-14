@@ -118,7 +118,7 @@ If the `e2e` MCP server is available in your tool list, drive the app live:
    close and disconnect in cleanup so both are attempted even if setup or testing fails.
    ```sh
    agent-device connect --remote-config ~/.simlock/agent-device-farm.json --session <session>
-   agent-device open --platform android --session <session> --json
+   agent-device open --platform android --no-test-ime --session <session> --json
    # Build, install and test here with E2E_ANDROID_CLOUD_SESSIONS=<session>.
    agent-device close --session <session>
    agent-device disconnect --session <session>
@@ -155,7 +155,10 @@ If the `e2e` MCP server is available in your tool list, drive the app live:
 ### Step D — Run on iOS
 
 Use the same Simlock session lifecycle with `--platform ios`, the installed iOS Brownfield
-app and `E2E_IOS_CLOUD_SESSIONS=<session>`. Run the scenario command with `--target ios-cloud`.
+app and `E2E_IOS_CLOUD_SESSIONS=<session>`. When the leased simulator lives on the local host
+(verify `data.device_udid` is listed by `xcrun simctl --set <data.ios_simulator_device_set> list devices`),
+also set `E2E_IOS_DEVICE` and `E2E_IOS_DEVICE_SET` so screenshots use local `simctl` without
+proxy artifact downloads. Run the scenario command with `--target ios-cloud`.
 
 ---
 

@@ -17,17 +17,17 @@
       }
     },
     "linking": {
-      "registry": "bakenative",
+      "registry": "/private/tmp/bn-fix-050/registry/r",
       "module": "Linking",
-      "version": "2.1.5",
-      "sha256": "5db0d8b1b29676b05b09666c9000f7757fa8d87d3fc8a5ba68f6ce02eeb98cad",
+      "version": "2.1.6",
+      "sha256": "77b636d2f9b95c3cbe224b3fd3ffb38bf70151488786696f351676edbd17c372",
       "files": {
         "Linking.ios.swift": "5bb13631174d81772f7cd2cb57e278e929c476bc97c0f968623cfe837f662d89",
-        "Linking.kt": "27761b8de55d8011d357722930ef2ae9aec39dc7cf7c3ba84afc9a2be0ea6ac3",
+        "Linking.kt": "293820478ecb2fb8e390590aa35cd886172b4364099c3496258df5de6bcc205a",
         "Linking.mac.swift": "406a60d3f85242f0825fde96aa34caf354d76dd8cb08ec3628a97436d7b1ed9b",
         "Linking.native.ts": "83470be55b1524449912bd4d23f86d6439cb3d9d82d40ca3f117ad8c4c1f3239",
         "Linking.web.ts": "609bfdcd6fe9c068b7e8637ddbcf1e5e9f41692e6acfa3699a35994d74bb0654",
-        "LinkingTest.kt": "e1bd7d5d6046c427a9477ec42ea66a2651c20e1ebecdaf3f1480a987e4137af1",
+        "LinkingTest.kt": "5afabbc0f6899612a746a3ef9b9acd0675bb793ad1be049ccd61495fca8e52ac",
         "linking.rs": "7a221c704002ebd7ef93f48e55c2b67e703a817999fb59ffd165c72da48b96ec"
       }
     },

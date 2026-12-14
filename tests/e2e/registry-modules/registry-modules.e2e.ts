@@ -1,13 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, scenarioTags } from '../scenarios.ts';
-import {
-  APP,
-  MODULE_PATTERNS,
-  openNativeModulesTab,
-  openVerifier,
-  scrollToTestId,
-  verifyModule,
-} from './helpers.ts';
+import { APP, MODULE_PATTERNS, openNativeModulesTab, openVerifier, scrollToTestId, verifyModule } from './helpers.ts';
 
 // Core system modules (app-info, store-review, secure-storage, linking, clipboard, haptics, share),
 // the global 20/20 Run All verifier, and Brownfield's Native Modules tab navigation. On iOS and
@@ -129,9 +122,20 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     ] as const) {
       await screen.getByTestId(id).tap();
       if (platform === 'android') {
-        // Settings may share the activity stack. Relaunching can leave it in front.
-        await expect(screen.getByTestId(id)).toBeHidden();
-        await device.back();
+        try {
+          await expect(screen.getByTestId(id)).toBeHidden({ timeout: 15000 });
+          await device.back();
+        } catch (err) {
+          if (
+            !(await screen
+              .getByTestId(id)
+              .isVisible()
+              .catch(() => false))
+          ) {
+            await device.back().catch(() => {});
+          }
+          throw err;
+        }
       } else await device.openApp(APP);
       await result.filter({ hasText: want }).waitFor();
     }
@@ -159,12 +163,7 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     await verifyModule({ app, device, platform, screen }, 'share', MODULE_PATTERNS.share);
   });
 
-  test('all 20 first-party modules pass together via Run All', async ({
-    app,
-    device,
-    platform,
-    screen,
-  }: Fixtures) => {
+  test('all 20 first-party modules pass together via Run All', async ({ app, device, platform, screen }: Fixtures) => {
     await openVerifier({ app, device, platform, screen });
     await screen.getByTestId('run-all').tap();
     await screen
@@ -182,7 +181,10 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     const f = { app, device, platform, screen };
     if (platform === 'web') {
       await openVerifier(f, 'crypto');
-      await screen.getByTestId('active-filter').filter({ hasText: /^Focused: crypto$/ }).waitFor();
+      await screen
+        .getByTestId('active-filter')
+        .filter({ hasText: /^Focused: crypto$/ })
+        .waitFor();
       await screen.getByTestId('card-crypto').waitFor();
       await screen.getByTestId('test-crypto').tap();
       await screen.getByTestId('result-crypto').filter({ hasText: MODULE_PATTERNS.crypto }).waitFor({ timeout: 15000 });
@@ -196,7 +198,10 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     await screen.getByTestId('nm-app-info').waitFor();
     const cryptoRow = await scrollToTestId(screen, platform, 'nm-crypto');
     await cryptoRow.tap();
-    await screen.getByTestId('active-filter').filter({ hasText: /^Focused: crypto$/ }).waitFor();
+    await screen
+      .getByTestId('active-filter')
+      .filter({ hasText: /^Focused: crypto$/ })
+      .waitFor();
     await screen.getByTestId('card-crypto').waitFor();
     await screen.getByTestId('test-crypto').tap();
     await screen.getByTestId('result-crypto').filter({ hasText: MODULE_PATTERNS.crypto }).waitFor({ timeout: 15000 });

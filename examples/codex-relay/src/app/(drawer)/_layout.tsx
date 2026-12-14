@@ -40,27 +40,29 @@ function DrawerLayoutContent({ children }: { children?: ReactNode }) {
 
   return (
     <View style={styles.root}>
-      <View
-        className="codex-permanent-sidebar"
-        style={[
-          styles.permanentSidebar,
-          {
-            width: isSidebarVisible ? sidebarWidth : COLLAPSED_DRAWER_WIDTH + insets.left,
-          },
-        ]}
-      >
-        {isSidebarVisible ? (
-          <ThreadDrawerContent
-            isPermanent
-            showResizeHandle
-            onSidebarResize={resizeSidebar}
-            onSidebarResizeStart={beginSidebarResize}
-            navigation={{ closeDrawer }}
-          />
-        ) : (
-          <CollapsedThreadSidebarRail onExpand={expandSidebar} />
-        )}
-      </View>
+      {usesExpandedDrawer ? (
+        <View
+          className="codex-permanent-sidebar"
+          style={[
+            styles.permanentSidebar,
+            {
+              width: isSidebarVisible ? sidebarWidth : COLLAPSED_DRAWER_WIDTH + insets.left,
+            },
+          ]}
+        >
+          {isSidebarVisible ? (
+            <ThreadDrawerContent
+              isPermanent
+              showResizeHandle
+              onSidebarResize={resizeSidebar}
+              onSidebarResizeStart={beginSidebarResize}
+              navigation={{ closeDrawer }}
+            />
+          ) : (
+            <CollapsedThreadSidebarRail onExpand={expandSidebar} />
+          )}
+        </View>
+      ) : null}
 
       <View style={styles.scene}>{children}</View>
 

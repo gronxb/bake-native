@@ -1,6 +1,6 @@
 {
   "name": "linking",
-  "version": "2.1.5",
+  "version": "2.1.6",
   "description": "Open URLs with the app that handles them, and read the URL the app was opened with, and open the app's settings.",
   "bake": ">=0.0.1"
 }

@@ -56,5 +56,25 @@ final class A11yRoleTests: XCTestCase {
     XCTAssertTrue(view.accessibilityTraits.contains(.button))
     XCTAssertNil(view.accessibilityValue)
   }
+
+  /// An accessible leaf control (checkbox/radio with an expanded ::after hit box) must return
+  /// itself from `hitTest` rather than a decorative descendant, both inside its box and across
+  /// the expanded hit area, while still routing to genuinely interactive descendants.
+  func testLeafControlOwnsHitsOverExpandedPseudoDescendant() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 120, height: 80))
+    let radio = apply(role: 9, flags: UInt32(BAKE_A11Y_CLICKABLE | BAKE_A11Y_CHECKABLE), label: "Compact")
+    radio.frame = CGRect(x: 24, y: 32, width: 16, height: 16)
+    let afterPseudo = BakeView(frame: CGRect(x: -11, y: -7, width: 38, height: 30))
+    radio.addSubview(afterPseudo)
+    container.addSubview(radio)
+
+    XCTAssertTrue(container.hitTest(CGPoint(x: 32, y: 40), with: nil) === radio, "center hit resolves to the radio control")
+    XCTAssertTrue(container.hitTest(CGPoint(x: 16, y: 40), with: nil) === radio, "expanded ::after ring still hits the radio control")
+
+    // Interactive descendants inside an accessible view still receive their own hits.
+    let nestedButton = UIButton(frame: CGRect(x: 0, y: 0, width: 16, height: 16))
+    radio.addSubview(nestedButton)
+    XCTAssertTrue(container.hitTest(CGPoint(x: 32, y: 40), with: nil) === nestedButton)
+  }
 }
 #endif

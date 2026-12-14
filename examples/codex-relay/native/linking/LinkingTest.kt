@@ -1,5 +1,6 @@
 package bakenative.app.linking
 
+import android.content.Intent
 import android.provider.Settings
 import com.bakenative.modules.BakeNativeModuleError
 import org.junit.Assert.assertEquals
@@ -14,6 +15,10 @@ class LinkingTest {
         assertEquals(Settings.ACTION_APP_NOTIFICATION_SETTINGS, LinkingModule.settingsAction(notifications = true))
         assertEquals("android.settings.APPLICATION_DETAILS_SETTINGS", LinkingModule.settingsAction(notifications = false))
         assertEquals("android.settings.APP_NOTIFICATION_SETTINGS", LinkingModule.settingsAction(notifications = true))
+    }
+
+    @Test fun settingsIntentStartsNewTask() {
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, LinkingModule.settingsIntentFlags())
     }
 
     @Test fun refusedAndRelativeURLs() {

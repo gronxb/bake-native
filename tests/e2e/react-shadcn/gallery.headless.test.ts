@@ -112,7 +112,11 @@ describe.skipIf(!desktopTarget)('shadcn components on the headless desktop host'
     assert.equal(get(open, 'button', 'Hover or focus').focused, true);
     const [x, y, width] = get(open, 'button', 'Hover or focus').rect;
     const [left, top, w, h] = get(open, 'tooltip', 'Add to library').rect;
-    assert.equal(left + w / 2, x + width / 2);
+    // Allow subpixel DPR=2 LayoutUnit rounding (1/128 px width -> 1/256 px center delta).
+    assert.ok(
+      Math.abs(left + w / 2 - (x + width / 2)) <= 0.02,
+      `tooltip center (${left + w / 2}) should align with trigger center (${x + width / 2})`,
+    );
     assert.equal(top + h, y - 10, 'the tooltip arrow bridges the gap above the trigger');
 
     const dismissed = run(bin, dist, [...focused, key('Escape'), wait(800)]);

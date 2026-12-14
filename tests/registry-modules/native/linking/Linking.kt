@@ -85,11 +85,15 @@ class LinkingModule(private val context: Context) : LinkingSpec() {
         fun settingsAction(notifications: Boolean): String =
             if (notifications) Settings.ACTION_APP_NOTIFICATION_SETTINGS else Settings.ACTION_APPLICATION_DETAILS_SETTINGS
 
+        /** Flags for `settingsIntent`: start Settings in its own task so it never stacks over the app's Activity task. */
+        fun settingsIntentFlags(): Int = Intent.FLAG_ACTIVITY_NEW_TASK
+
         /** The intent that opens `packageName`'s settings (or its notification settings). */
         fun settingsIntent(packageName: String, notifications: Boolean): Intent {
             val intent = Intent(settingsAction(notifications))
             if (notifications) intent.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
             else intent.data = Uri.fromParts("package", packageName, null)
+            intent.addFlags(settingsIntentFlags())
             return intent
         }
 
