@@ -14,6 +14,7 @@
 
 #include "bake_core.h"
 #include "bake_jsi_c.h"
+#include "bake_worker.h"
 
 struct bake_jsi_value {
   bake_jsi_value_kind kind = BAKE_JSI_UNDEFINED;
@@ -68,6 +69,9 @@ struct JsiEnv {
   int (*load_chunk)(void *ctx, const char *chunk_id,
                     std::shared_ptr<const facebook::jsi::Buffer> *out_buf,
                     std::string *out_error) = nullptr;
+  // Called from a background Worker thread (coalesced) to ask the host to schedule
+  // `drainWorkerEvents()` on the main (UI) thread.
+  void (*wake_main)(void *ctx) = nullptr;
 };
 
 class JsiBridge {
@@ -110,6 +114,9 @@ public:
                    const char *body_utf8, const char *error_utf8);
   void settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *value, const char *error_utf8);
 
+  // Drain queued Dedicated Worker -> main thread events (messages, errors, console logs).
+  size_t drainWorkerEvents();
+
   std::shared_ptr<JsiFinalizerStats> finalizerStats() const { return finalizer_stats_; }
 
 private:
@@ -145,6 +152,7 @@ private:
   std::unordered_map<uint32_t, PendingPromise> pending_promises_;
   std::unordered_set<std::string> evaluated_chunks_;
   std::shared_ptr<JsiFinalizerStats> finalizer_stats_;
+  std::unique_ptr<WorkerManager> worker_manager_;
 };
 
 } // namespace bake

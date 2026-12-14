@@ -95,6 +95,7 @@ pub(super) enum HostCommand {
         stream_id: u32,
         bytes: Vec<u8>,
     },
+    DrainWorkerEvents,
     SetVisibility(bool),
     A11yAction {
         node_key: u64,
@@ -292,6 +293,15 @@ impl DesktopHostHandle {
             let _ = tx.send(HostCommand::Quit);
             self.pending.store(true, Ordering::Release);
         }
+    }
+
+    /// Wake the UI thread to drain queued Dedicated Worker events for the active runtime.
+    pub(crate) fn wake_worker_events(&self) {
+        if let Ok(tx) = self.tx.lock() {
+            let _ = tx.send(HostCommand::DrainWorkerEvents);
+            self.pending.store(true, Ordering::Release);
+        }
+        self.wake.notify();
     }
 
     /// Hand a dev server frame to the UI thread and wake its window now.

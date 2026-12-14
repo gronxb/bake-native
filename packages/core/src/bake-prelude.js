@@ -161,6 +161,23 @@
       'prompt',
       standIn('prompt()', () => Promise.resolve(null)),
     );
+    function BakeWorker() {
+      recordRead('new Worker()');
+      this.onmessage = null;
+      this.onmessageerror = null;
+      this.onerror = null;
+      this.postMessage = () => {};
+      this.terminate = () => {};
+      this.addEventListener = () => {};
+      this.removeEventListener = () => {};
+      this.dispatchEvent = () => true;
+    }
+    if ('Worker' in g) {
+      swap(g, 'Worker', BakeWorker);
+    } else {
+      Object.defineProperty(g, 'Worker', { value: BakeWorker, writable: true, configurable: true });
+      undo.push(() => delete g.Worker);
+    }
     if (g.crypto) {
       swap(
         g.crypto,

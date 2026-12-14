@@ -35,6 +35,7 @@ pub(super) fn build_jsi_env(
         set_screen_group: Some(jsi_set_screen_group),
         platform_os,
         load_chunk: Some(jsi_load_chunk),
+        wake_main: Some(jsi_wake_main),
         ..Default::default()
     }
 }
@@ -129,6 +130,21 @@ unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char
         m.set_screen_group,
         ReturnType::Primitive(Primitive::Void),
         &[JValue::Object(&jstr).as_jni()],
+    );
+}
+
+unsafe extern "C" fn jsi_wake_main(ctx: *mut c_void) {
+    if ctx.is_null() {
+        return;
+    }
+    let inst = &*(ctx as *const AndroidDirectInstance);
+    let Some(mut env) = inst.env() else { return };
+    let Some(m) = METHODS.get() else { return };
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.wake_main,
+        ReturnType::Primitive(Primitive::Void),
+        &[],
     );
 }
 

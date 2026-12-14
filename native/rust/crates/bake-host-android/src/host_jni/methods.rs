@@ -54,6 +54,7 @@ pub(crate) struct HostMethodIds {
     pub(super) log_js: JMethodID,
     pub(super) set_screen_group: JMethodID,
     pub(super) load_chunk: JMethodID,
+    pub(super) wake_main: JMethodID,
 }
 
 // SAFETY: JMethodIDs are immutable process-wide identifiers valid across JNIEnv calls on the same JVM.
@@ -247,6 +248,9 @@ pub(super) fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
             load_chunk: env
                 .get_method_id(&cls, "loadChunk", "(Ljava/lang/String;)[B")
                 .expect("loadChunk"),
+            wake_main: env
+                .get_method_id(&cls, "wakeMain", "()V")
+                .expect("wakeMain"),
         }
     })
 }

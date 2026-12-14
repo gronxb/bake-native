@@ -193,6 +193,11 @@ int c_load_chunk(void *ctx, const char *chunk_id,
   return 1;
 }
 
+void c_wake_main(void *ctx) {
+  auto *r = static_cast<bake_jsi_runtime *>(ctx);
+  if (r->env_c.wake_main) r->env_c.wake_main(r->env_c.ctx);
+}
+
 } // namespace
 
 extern "C" {
@@ -368,6 +373,7 @@ bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
   jsi_env.set_screen_group = rt->env_c.set_screen_group ? c_set_screen_group : nullptr;
   jsi_env.platform_os = rt->env_c.platform_os ? rt->env_c.platform_os : "macos";
   jsi_env.load_chunk = rt->env_c.load_chunk ? c_load_chunk : nullptr;
+  jsi_env.wake_main = rt->env_c.wake_main ? c_wake_main : nullptr;
 
   rt->bridge = std::make_unique<bake::JsiBridge>(*rt->hermes, doc, jsi_env);
   rt->bridge->install(viewport_w, viewport_h, dpr);
@@ -508,6 +514,19 @@ void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
     reportUncaught(rt, e.what());
   } catch (...) {
     reportUncaught(rt, nullptr);
+  }
+}
+
+size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {
+  if (!rt || !rt->bridge) return 0;
+  try {
+    return rt->bridge->drainWorkerEvents();
+  } catch (const std::exception &e) {
+    reportUncaught(rt, e.what());
+    return 0;
+  } catch (...) {
+    reportUncaught(rt, nullptr);
+    return 0;
   }
 }
 

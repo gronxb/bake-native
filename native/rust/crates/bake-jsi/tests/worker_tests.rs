@@ -1,0 +1,402 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+
+use std::collections::HashMap;
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+use bake_core::doc::{Doc, HostCallbacks};
+use bake_jsi::{BakeRuntime, JsiEnvC};
+
+struct WakeBox {
+    mu: Mutex<u64>,
+    cv: Condvar,
+}
+
+impl WakeBox {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            mu: Mutex::new(0),
+            cv: Condvar::new(),
+        })
+    }
+
+    fn notify(&self) {
+        let mut count = self.mu.lock().unwrap();
+        *count += 1;
+        self.cv.notify_all();
+    }
+
+    fn wait_bump(&self, prev: u64, timeout: Duration) -> u64 {
+        let guard = self.mu.lock().unwrap();
+        let (guard, _) = self
+            .cv
+            .wait_timeout_while(guard, timeout, |c| *c == prev)
+            .unwrap();
+        *guard
+    }
+}
+
+struct WorkerTestEnv {
+    chunks: HashMap<String, Vec<u8>>,
+    logs: Vec<(i32, String)>,
+    wake: Arc<WakeBox>,
+}
+
+impl WorkerTestEnv {
+    fn new() -> Self {
+        Self {
+            chunks: HashMap::new(),
+            logs: Vec::new(),
+            wake: WakeBox::new(),
+        }
+    }
+}
+
+unsafe extern "C" fn h_create_view(_ctx: *mut c_void, _vk: u32) -> *mut c_void {
+    1 as *mut c_void
+}
+
+unsafe extern "C" fn j_console_log(ctx: *mut c_void, lvl: c_int, msg: *const c_char) {
+    let e = &mut *(ctx as *mut WorkerTestEnv);
+    e.logs
+        .push((lvl, CStr::from_ptr(msg).to_string_lossy().into_owned()));
+}
+
+unsafe extern "C" fn j_wake_main(ctx: *mut c_void) {
+    let e = &*(ctx as *const WorkerTestEnv);
+    e.wake.notify();
+}
+
+unsafe extern "C" fn j_release_chunk(_release_ctx: *mut c_void, ptr: *const u8, len: usize) {
+    if !ptr.is_null() && len > 0 {
+        let _ = Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr as *mut u8, len));
+    }
+}
+
+unsafe extern "C" fn j_load_chunk(
+    ctx: *mut c_void,
+    chunk_id: *const c_char,
+    out_ptr: *mut *const u8,
+    out_len: *mut usize,
+    out_release: *mut Option<unsafe extern "C" fn(release_ctx: *mut c_void, ptr: *const u8, len: usize)>,
+    out_release_ctx: *mut *mut c_void,
+    err_buf: *mut c_char,
+    err_cap: usize,
+) -> c_int {
+    let e = &*(ctx as *const WorkerTestEnv);
+    let id = CStr::from_ptr(chunk_id).to_string_lossy();
+    let Some(bytes) = e.chunks.get(id.as_ref()) else {
+        let msg = format!("chunk not found: {id}");
+        if !err_buf.is_null() && err_cap > 1 {
+            let n = msg.len().min(err_cap - 1);
+            std::ptr::copy_nonoverlapping(msg.as_ptr(), err_buf as *mut u8, n);
+            *err_buf.add(n) = 0;
+        }
+        return -1;
+    };
+    let boxed = bytes.clone().into_boxed_slice();
+    let len = boxed.len();
+    let raw = Box::into_raw(boxed) as *mut u8;
+    *out_ptr = raw as *const u8;
+    *out_len = len;
+    *out_release = Some(j_release_chunk);
+    *out_release_ctx = std::ptr::null_mut();
+    1
+}
+
+fn drain_until<F>(rt: &BakeRuntime, env: &WorkerTestEnv, timeout: Duration, mut pred: F)
+where
+    F: FnMut(&WorkerTestEnv) -> bool,
+{
+    let deadline = Instant::now() + timeout;
+    let mut seen = *env.wake.mu.lock().unwrap();
+    loop {
+        rt.drain_worker_events();
+        if pred(env) {
+            return;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return;
+        }
+        seen = env.wake.wait_bump(seen, (deadline - now).min(Duration::from_millis(50)));
+    }
+}
+
+fn setup(chunks: &[(&str, &str)]) -> (Box<WorkerTestEnv>, Box<Doc>, BakeRuntime) {
+    let mut env = Box::new(WorkerTestEnv::new());
+    for (id, src) in chunks {
+        env.chunks.insert((*id).to_owned(), src.as_bytes().to_vec());
+    }
+    let env_ptr = &mut *env as *mut WorkerTestEnv as *mut c_void;
+    let host = HostCallbacks {
+        ctx: env_ptr,
+        create_view: Some(h_create_view),
+        ..Default::default()
+    };
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let jsi_env = JsiEnvC {
+        ctx: env_ptr,
+        console_log: Some(j_console_log),
+        load_chunk: Some(j_load_chunk),
+        wake_main: Some(j_wake_main),
+        ..Default::default()
+    };
+    let rt = unsafe { BakeRuntime::new(&mut *doc as *mut Doc, &jsi_env, 390.0, 844.0, 2.0) };
+    (env, doc, rt)
+}
+
+#[test]
+fn worker_structured_clone_round_trip_and_cycles() {
+    let worker_src = r#"
+        self.onmessage = function(e) {
+            const d = e.data;
+            // Verify cycle, shared ArrayBuffer, TypedArray, Map, Set, Date, RegExp, BigInt, special numbers
+            const ok =
+                d.selfRef === d &&
+                d.u8 instanceof Uint8Array &&
+                d.u8.length === 4 &&
+                d.u8[0] === 10 && d.u8[3] === 40 &&
+                d.f32 instanceof Float32Array &&
+                Math.abs(d.f32[0] - 1.5) < 1e-6 &&
+                d.viewA.buffer === d.viewB.buffer &&
+                d.map instanceof Map && d.map.get('k') === 42 &&
+                d.set instanceof Set && d.set.has('alpha') &&
+                d.date instanceof Date && d.date.getTime() === 1700000000000 &&
+                d.re instanceof RegExp && d.re.source === 'abc' && d.re.flags === 'gi' &&
+                d.big === 9007199254740993n &&
+                Number.isNaN(d.nan) &&
+                d.inf === Infinity &&
+                Object.is(d.negZero, -0);
+            self.postMessage({ ok, echoedBytes: new Uint8Array([d.u8[3], d.u8[0]]), cycle: d });
+        };
+    "#;
+
+    let (env, _doc, rt) = setup(&[("chunks/worker-clone.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-clone.hbc", { type: "module", name: "clone-test" });
+        const shared = new ArrayBuffer(8);
+        const viewA = new Uint8Array(shared, 0, 4);
+        const viewB = new Uint8Array(shared, 4, 4);
+        viewA.set([1, 2, 3, 4]);
+        viewB.set([5, 6, 7, 8]);
+        const payload = {
+            u8: new Uint8Array([10, 20, 30, 40]),
+            f32: new Float32Array([1.5, -2.25]),
+            viewA,
+            viewB,
+            map: new Map([['k', 42]]),
+            set: new Set(['alpha', 'beta']),
+            date: new Date(1700000000000),
+            re: /abc/gi,
+            big: 9007199254740993n,
+            nan: NaN,
+            inf: Infinity,
+            negZero: -0,
+        };
+        payload.selfRef = payload;
+        w.onmessage = function(ev) {
+            const r = ev.data;
+            const pass = r.ok && r.echoedBytes[0] === 40 && r.echoedBytes[1] === 10 && r.cycle.selfRef === r.cycle;
+            console.log(pass ? "CLONE_OK" : "CLONE_FAIL");
+            w.terminate();
+        };
+        w.onerror = function(err) {
+            console.error("WORKER_ERR:" + err.message);
+        };
+        w.postMessage(payload);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "CLONE_OK" || m.starts_with("CLONE_FAIL") || m.starts_with("WORKER_ERR:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "CLONE_OK"),
+        "expected CLONE_OK, got logs: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_data_clone_error_and_transfer_list() {
+    let worker_src = r#"
+        self.onmessage = function(e) {
+            const view = new Uint8Array(e.data);
+            self.postMessage(view[0] + view[1] + view[2]);
+        };
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-transfer.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-transfer.hbc");
+        let fnErr = "";
+        try { w.postMessage(() => {}); } catch (e) { fnErr = e.name; }
+        let symErr = "";
+        try { w.postMessage(Symbol("x")); } catch (e) { symErr = e.name; }
+        let dupErr = "";
+        const dupBuf = new ArrayBuffer(4);
+        try { w.postMessage(dupBuf, [dupBuf, dupBuf]); } catch (e) { dupErr = e.name; }
+
+        const ab = new ArrayBuffer(3);
+        new Uint8Array(ab).set([7, 8, 9]);
+        w.onmessage = function(ev) {
+            console.log(`RES:${fnErr}|${symErr}|${dupErr}|${ev.data}`);
+            w.terminate();
+        };
+        w.postMessage(ab, [ab]);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("RES:"))
+    });
+    assert!(
+        env.logs
+            .iter()
+            .any(|(_, m)| m == "RES:DataCloneError|DataCloneError|DataCloneError|24"),
+        "unexpected logs: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_timers_crypto_url_console_events_and_self_close() {
+    let worker_src = r#"
+        console.log("FROM_WORKER:" + self.name);
+        const u = new URL("https://bake.dev/items?sort=asc");
+        const id = crypto.randomUUID();
+        setTimeout(() => {
+            self.postMessage({ host: u.hostname, sort: u.searchParams.get("sort"), uuidLen: id.length });
+            self.close();
+        }, 15);
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-web.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-web.hbc", { name: "web-apis" });
+        let onceCount = 0;
+        w.addEventListener("message", (ev) => {
+            onceCount++;
+            const d = ev.data;
+            console.log(`WEB_OK:${d.host}|${d.sort}|${d.uuidLen}|${onceCount}`);
+        }, { once: true });
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("WEB_OK:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "FROM_WORKER:web-apis"),
+        "expected worker console forwarding, got: {:?}",
+        env.logs
+    );
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "WEB_OK:bake.dev|asc|36|1"),
+        "unexpected logs: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_terminate_interrupts_infinite_loop_fast() {
+    let worker_src = r#"
+        self.postMessage("RUNNING");
+        while (true) {}
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-loop.hbc", worker_src)]);
+    let main_js = r#"
+        globalThis.__w = new Worker("chunks/worker-loop.hbc");
+        globalThis.__w.onmessage = function(ev) {
+            console.log("STATE:" + ev.data);
+        };
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "STATE:RUNNING")
+    });
+
+    let t0 = Instant::now();
+    rt.eval_bundle(b"globalThis.__w.terminate();", "terminate.js")
+        .unwrap();
+    let elapsed = t0.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(2),
+        "terminate() took too long to interrupt infinite loop: {:?}",
+        elapsed
+    );
+}
+
+#[test]
+fn worker_onerror_reports_uncaught_exceptions_and_missing_scripts() {
+    let worker_src = r#"
+        throw new Error("boom-from-worker");
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-boom.hbc", worker_src)]);
+    let main_js = r#"
+        const w1 = new Worker("chunks/worker-boom.hbc");
+        w1.onerror = (e) => console.log("ERR1:" + e.message);
+        const w2 = new Worker("chunks/worker-does-not-exist.hbc");
+        w2.onerror = (e) => console.log("ERR2:" + e.message);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("ERR1:"))
+            && e.logs.iter().any(|(_, m)| m.starts_with("ERR2:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m.contains("boom-from-worker")),
+        "expected uncaught error in worker.onerror, got: {:?}",
+        env.logs
+    );
+    assert!(
+        env.logs.iter().any(|(_, m)| m.starts_with("ERR2:") && m.contains("chunk not found")),
+        "expected missing script error in worker.onerror, got: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_parallel_cpu_work_does_not_block_main_thread_and_drops_cleanly() {
+    let worker_src = r#"
+        self.onmessage = function(e) {
+            let sum = 0;
+            for (let i = 0; i < e.data.n; i++) sum += (i * 31) % 97;
+            self.postMessage({ id: e.data.id, sum });
+        };
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-cpu.hbc", worker_src)]);
+    let t_boot = Instant::now();
+    let main_js = r#"
+        const w1 = new Worker("chunks/worker-cpu.hbc");
+        const w2 = new Worker("chunks/worker-cpu.hbc");
+        let done = 0;
+        const onMsg = (ev) => {
+            done++;
+            console.log(`DONE:${ev.data.id}:${ev.data.sum}`);
+            if (done === 2) console.log("ALL_DONE");
+        };
+        w1.onmessage = onMsg;
+        w2.onmessage = onMsg;
+        w1.postMessage({ id: 1, n: 200000 });
+        w2.postMessage({ id: 2, n: 200000 });
+        // Main thread immediately finishes evaluation without waiting for workers.
+        console.log("MAIN_UNBLOCKED");
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    // Main thread must complete before workers finish.
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "MAIN_UNBLOCKED"),
+        "main thread should finish immediately"
+    );
+
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "ALL_DONE")
+    });
+    let round_trip_ms = t_boot.elapsed().as_secs_f64() * 1000.0;
+    eprintln!("2 concurrent slim Hermes workers boot + 200k loop round-trip: {round_trip_ms:.2} ms");
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "ALL_DONE"),
+        "expected ALL_DONE, got: {:?}",
+        env.logs
+    );
+    // Dropping `rt` while w1 & w2 are still alive must cleanly terminate & join both threads.
+    drop(rt);
+}

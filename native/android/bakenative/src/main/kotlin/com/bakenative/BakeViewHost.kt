@@ -236,6 +236,7 @@ class BakeViewHost(
     internal var onHeaderUpdated: ((BakeHeaderView) -> Unit)? = null
     internal var onSetIntrinsicSize: ((nodePtr: Long, view: View, wDp: Float, hDp: Float) -> Unit)? = null
     internal var onSettlePromise: ((promiseId: Long, ok: Boolean, value: Any?) -> Unit)? = null
+    internal var onDrainWorkerEvents: (() -> Unit)? = null
     internal var onDispatchEventFlags: ((nodePtr: Long, type: String, payload: Double, extra: Any?) -> Int)? = null
     internal var onKeyboardCommand: ((method: String, args: List<Any?>) -> Any?)? = null
 
@@ -2332,6 +2333,11 @@ class BakeViewHost(
             level == 1 -> Log.w(TAG, "[JS] $msg")
             else -> Log.i(TAG, "[JS] $msg")
         }
+    }
+
+    @Suppress("unused")
+    private fun wakeMain() {
+        mainHandler.post { onDrainWorkerEvents?.invoke() }
     }
 
     fun cancelAllTimers() {

@@ -855,6 +855,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         host.onSettlePromise = { promiseId, ok, value ->
             settlePromise(promiseId, ok, value)
         }
+        host.onDrainWorkerEvents = {
+            val h = nativeHandle
+            if (h != 0L && hermesStarted) {
+                if (nativeDrainWorkerEvents(h) > 0) {
+                    onAfterNativeMutation()
+                }
+            }
+        }
         host.onKeyboardCommand = { method, args ->
             handleKeyboardModuleCallTyped(method, args)
         }
@@ -3639,6 +3647,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeSetViewIntrinsicSize(handle: Long, view: View, wDp: Float, hDp: Float)
     private external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)
     private external fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?)
+    private external fun nativeDrainWorkerEvents(handle: Long): Int
     private external fun nativeSetGlobal(handle: Long, name: String, value: Any?)
     private external fun nativeEvalScript(handle: Long, code: String, url: String)
     private external fun nativeRootBgArgb(handle: Long): Int

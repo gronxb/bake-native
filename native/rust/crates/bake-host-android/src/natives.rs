@@ -26,6 +26,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags();
     fn Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent();
+    fn Java_com_bakenative_BakeNativeRootView_nativeDrainWorkerEvents();
     fn Java_com_bakenative_BakeNativeRootView_nativeEvalPatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeEvalScript();
     fn Java_com_bakenative_BakeNativeRootView_nativeFireRaf();
@@ -86,6 +87,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeDispatchEvent", c"(JJLjava/lang/String;DLjava/lang/Object;)Z", Java_com_bakenative_BakeNativeRootView_nativeDispatchEvent),
             (c"nativeDispatchEventFlags", c"(JJLjava/lang/String;DLjava/lang/Object;)I", Java_com_bakenative_BakeNativeRootView_nativeDispatchEventFlags),
             (c"nativeDispatchHostEvent", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeDispatchHostEvent),
+            (c"nativeDrainWorkerEvents", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeDrainWorkerEvents),
             (c"nativeEvalPatch", c"(J[BLjava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeEvalPatch),
             (c"nativeEvalScript", c"(JLjava/lang/String;Ljava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeEvalScript),
             (c"nativeFireRaf", c"(JID)V", Java_com_bakenative_BakeNativeRootView_nativeFireRaf),

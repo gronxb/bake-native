@@ -524,6 +524,7 @@ JsiBridge::JsiBridge(jsi::Runtime &rt, bake_doc *doc, JsiEnv env)
 }
 
 JsiBridge::~JsiBridge() {
+  worker_manager_.reset();
   timers_.clear();
   rafs_.clear();
   pending_fetches_.clear();
@@ -2457,6 +2458,30 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
   )JS";
   rt_.evaluateJavaScript(std::make_shared<jsi::StringBuffer>(std::move(bootstrap_js)), "bake_bootstrap.js");
   rt_.drainMicrotasks();
+
+  WorkerManagerConfig wcfg;
+  wcfg.load_chunk = [this](const char *chunk_id,
+                           std::shared_ptr<const jsi::Buffer> *out_buf,
+                           std::string *out_error) -> int {
+    if (!env_.load_chunk) {
+      if (out_error) *out_error = "worker script loader unavailable";
+      return -1;
+    }
+    return env_.load_chunk(env_.ctx, chunk_id, out_buf, out_error);
+  };
+  wcfg.wake_main = [this]() {
+    if (env_.wake_main) {
+      env_.wake_main(env_.ctx);
+    }
+  };
+  wcfg.console_log = [this](int level, const char *msg) {
+    if (env_.console_log) {
+      env_.console_log(env_.ctx, level, msg);
+    }
+  };
+  worker_manager_ = std::make_unique<WorkerManager>(std::move(wcfg));
+  worker_manager_->install(rt_);
+  rt_.drainMicrotasks();
 }
 
 void JsiBridge::evalBundle(const uint8_t *bytes, size_t len, const std::string &source_url) {
@@ -2608,6 +2633,11 @@ void JsiBridge::settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *va
     p.reject->call(rt_, hostError(rt_, msg, p.module ? ErrorSource::AsyncModule : ErrorSource::ViewCommand));
   }
   rt_.drainMicrotasks();
+}
+
+size_t JsiBridge::drainWorkerEvents() {
+  if (!worker_manager_) return 0;
+  return worker_manager_->drainEvents(rt_);
 }
 
 } // namespace bake

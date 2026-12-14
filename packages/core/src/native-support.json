@@ -313,7 +313,7 @@
                "console"],
     "hermesInternal": ["HermesInternal", "print", "eval", "gc", "$SHBuiltin", "HermesAsyncIteratorsInternal", "TimeoutError", "QuitError", "Float16Array"],
     "console": ["log", "debug", "info", "warn", "error"],
-    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance", "native", "getComputedStyle", "CloseWatcher"],
+    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "performance", "native", "getComputedStyle", "CloseWatcher", "Worker"],
     "bundles": {
       "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
@@ -348,7 +348,6 @@
       "EventTarget": { "why": "there are no DOM events on native targets", "instead": "plain callbacks" },
       "MessageChannel": { "why": "there are no message channels on native targets", "instead": "queueMicrotask / setTimeout" },
       "setImmediate": { "why": "there is no setImmediate on native targets", "instead": "setTimeout(fn, 0)" },
-      "Worker": { "why": "there are no workers on native targets", "instead": "a native module" },
       "process": { "why": "there is no Node.js process on native targets", "instead": "import.meta.env" },
       "Buffer": { "why": "there is no Node.js Buffer on native targets", "instead": "Uint8Array / TextEncoder" },
       "require": { "why": "there is no CommonJS require at run time", "instead": "import" },

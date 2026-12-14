@@ -144,6 +144,15 @@ test('host.props and native members record only while baking', () => {
   assert.throws(throwIfRead, (e) => e.reads[0].what === 'host.props');
 });
 
+test('new Worker() is recorded during a first-screen bake and returns a no-op stand-in', () => {
+  baking(() => {
+    const w = new (globalThis as any).Worker('chunks/worker-test.hbc');
+    w.postMessage({ ping: 1 });
+    w.terminate();
+  });
+  assert.throws(throwIfRead, (e) => e instanceof FirstScreenReads && e.reads[0].what === 'new Worker()');
+});
+
 test('a bake without the prelude fails closed; outside a bake nothing is recorded', () => {
   const prelude = globalThis.__bakeBake;
   delete globalThis.__bakeBake;

@@ -371,6 +371,7 @@ pub struct JsiEnvC {
             err_cap: usize,
         ) -> c_int,
     >,
+    pub wake_main: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
 }
 
 impl Default for JsiEnvC {
@@ -391,6 +392,7 @@ impl Default for JsiEnvC {
             set_screen_group: None,
             platform_os: std::ptr::null(),
             load_chunk: None,
+            wake_main: None,
         }
     }
 }
@@ -483,6 +485,7 @@ unsafe extern "C" {
         value: *const BakeJsiValueRaw,
         error_utf8: *const c_char,
     );
+    pub fn bake_jsi_drain_worker_events(rt: *mut BakeJsiRuntimeRaw) -> usize;
     pub fn bake_jsi_take_global_number(rt: *mut BakeJsiRuntimeRaw, name: *const c_char, fallback: f64) -> f64;
     pub fn bake_jsi_collect_garbage(rt: *mut BakeJsiRuntimeRaw);
     pub fn bake_jsi_get_finalizer_stats(rt: *const BakeJsiRuntimeRaw, out: *mut FinalizerStats);
@@ -660,6 +663,12 @@ impl BakeRuntime {
                 unsafe { bake_jsi_settle_promise(self.raw, req_id, 0, std::ptr::null(), e.as_ptr()) }
             }
         }
+    }
+
+    /// Drains all queued Dedicated Worker -> main thread events (messages, errors, console logs)
+    /// and returns the number of events processed.
+    pub fn drain_worker_events(&self) -> usize {
+        unsafe { bake_jsi_drain_worker_events(self.raw) }
     }
 
     /// The global `name` when it holds a number, which is then cleared: what a script this

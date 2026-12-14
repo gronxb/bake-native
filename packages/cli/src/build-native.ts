@@ -361,7 +361,16 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     }
   }
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
-  const { js: shell, qrlChunkCount, extraChunks } = prepareBootShell(inputs, previews, tools);
+  const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
+  const extraChunks = [
+    ...splitChunks,
+    ...(inputs.bundle.workerChunks ?? []).map((w) => ({
+      logicalId: w.hbcRel.slice('chunks/'.length, -'.hbc'.length),
+      jsRel: w.jsRel,
+      hbcRel: w.hbcRel,
+      code: w.code,
+    })),
+  ];
   const intlPrefix = intlLink ? intlBootstrap(intlLink) : '';
   const js = intlPrefix + shell;
   const intlLineShift = intlPrefix ? intlPrefix.split('\n').length - 1 : 0;

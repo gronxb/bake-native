@@ -3298,3 +3298,82 @@ fn gpui_resumable_qrl_zero_hydration_click_without_app_main() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_dedicated_worker_round_trip_updates_ui() {
+    let dir = std::env::temp_dir().join(format!(
+        "bake_gpui_worker_test_{}_{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let chunks_dir = dir.join("chunks");
+    std::fs::create_dir_all(&chunks_dir).unwrap();
+    std::fs::write(
+        chunks_dir.join("worker-sum-00000001.js"),
+        r#"
+            self.onmessage = function(e) {
+                let total = 0;
+                for (let i = 0; i < e.data.values.length; i++) total += e.data.values[i];
+                self.postMessage({ total });
+            };
+        "#,
+    )
+    .unwrap();
+
+    let app_js = format!(
+        r#"
+        const root = __bn.root();
+        const txt = __bn.create({tag_text});
+        __bn.style(txt, {w_key}, 200, {unit_pt});
+        __bn.style(txt, {h_key}, 24, {unit_pt});
+        __bn.text(txt, "Pending");
+        __bn.insert(root, txt, null);
+        __bn.commit();
+
+        const w = new Worker("chunks/worker-sum-00000001.hbc", {{ type: "module" }});
+        w.onmessage = function(ev) {{
+            __bn.text(txt, "Worker Total " + ev.data.total);
+            __bn.commit();
+            console.log("GPUI_WORKER_OK:" + ev.data.total);
+            w.terminate();
+        }};
+        w.postMessage({{ values: new Uint32Array([10, 20, 30, 40]) }});
+    "#,
+        tag_text = Tag::Text as u32,
+        w_key = StyleKey::Width as u32,
+        h_key = StyleKey::Height as u32,
+        unit_pt = UNIT_POINT,
+    );
+
+    let mut host = BakeDesktopHost::new(400.0, 300.0, 2.0);
+    host.set_bundle_dir(Some(dir.clone()));
+    host.boot_hermes_and_eval(app_js.as_bytes(), "app.js")
+        .expect("boot worker app");
+
+    for _ in 0..200 {
+        let _ = host.drain_host_commands();
+        if host.logs().iter().any(|(_, m)| m == "GPUI_WORKER_OK:100") {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+
+    assert!(
+        host.logs().iter().any(|(_, m)| m == "GPUI_WORKER_OK:100"),
+        "expected GPUI_WORKER_OK:100, logs={:?}",
+        host.logs()
+    );
+    let scene = host.build_scene(400.0, 300.0, 2.0);
+    assert!(
+        scene.records.iter().any(|r| matches!(
+            &r.content,
+            PaintContent::Text { text, .. } if text == "Worker Total 100"
+        )),
+        "expected updated UI text from worker onmessage"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

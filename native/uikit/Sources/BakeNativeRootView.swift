@@ -861,6 +861,13 @@ public final class BakeNativeRootView: UIView {
       }
       self.updateMotionLink()
     }
+    host.onDrainWorkerEvents = { [weak self] in
+      guard let self, let rt = self.runtime else { return }
+      if bake_jsi_drain_worker_events(rt) > 0 {
+        self.updateMotionLink()
+        self.schedulePostCommitChromeSync()
+      }
+    }
     host.onKeyboardCommand = { [weak self] method, args in
       guard let self else { return nil }
       switch method {

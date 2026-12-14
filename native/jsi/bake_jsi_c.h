@@ -85,6 +85,9 @@ typedef struct bake_jsi_env_c {
                     void (**out_release)(void *release_ctx, const uint8_t *ptr, size_t len),
                     void **out_release_ctx,
                     char *err_buf, size_t err_cap);
+  // Called from a background Worker thread (coalesced) to ask the host to schedule
+  // `bake_jsi_drain_worker_events(rt)` on the main (UI) thread.
+  void (*wake_main)(void *ctx);
 } bake_jsi_env_c;
 
 bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
@@ -110,6 +113,9 @@ void bake_jsi_settle_fetch(bake_jsi_runtime *rt, uint32_t req_id, int status,
                          const bake_jsi_value *headers, const char *body_utf8, const char *error_utf8);
 void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
                              const bake_jsi_value *value, const char *error_utf8);
+// Drain all queued Dedicated Worker -> main thread events (messages, errors, console logs).
+// Returns the number of events processed.
+size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt);
 // The global `name` when it holds a number, which is then cleared (set to undefined); `fallback`
 // otherwise. A host reads what a script it evaluated left for it (HMR: __bakeHmrLastLevel).
 double bake_jsi_take_global_number(bake_jsi_runtime *rt, const char *name, double fallback);

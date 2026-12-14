@@ -93,6 +93,7 @@ final class BakeUIKitHost {
   private weak var pendingBlur: UIView?
   var onKeyboardCommand: ((String, [Any]) -> Any?)?
   var onLoadChunk: ((String) -> Data?)?
+  var onDrainWorkerEvents: (() -> Void)?
   private var moduleConstants: [String: [String: Any]] = [:]
   private var pendingSticky: [ObjectIdentifier: bake_sticky_constraint] = [:]
   private var viewToNode: [ObjectIdentifier: OpaquePointer] = [:]
@@ -1037,6 +1038,18 @@ final class BakeUIKitHost {
           Unmanaged<NSData>.fromOpaque(releaseCtx).release()
         }
         return 1
+      }
+    }
+
+    env.wake_main = { ctx in
+      guard let ctx else { return }
+      let addr = UInt(bitPattern: Unmanaged<BakeUIKitHost>.fromOpaque(ctx).retain().toOpaque())
+      DispatchQueue.main.async {
+        MainActor.assumeIsolated {
+          guard let ptr = UnsafeMutableRawPointer(bitPattern: addr) else { return }
+          let host = Unmanaged<BakeUIKitHost>.fromOpaque(ptr).takeRetainedValue()
+          host.onDrainWorkerEvents?()
+        }
       }
     }
 

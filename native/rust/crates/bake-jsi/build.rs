@@ -83,7 +83,17 @@ fn main() {
     let jsi_dir = native_dir.join("jsi");
     let bake_core_inc = strip_win_verbatim(manifest_dir.join("../bake-core/include").canonicalize().unwrap());
 
-    for f in ["bake_jsi.h", "bake_jsi.cpp", "bake_jsi_c.h", "bake_jsi_c.cpp", "bake_intl.h"] {
+    for f in [
+        "bake_jsi.h",
+        "bake_jsi.cpp",
+        "bake_jsi_c.h",
+        "bake_jsi_c.cpp",
+        "bake_clone.h",
+        "bake_clone.cpp",
+        "bake_worker.h",
+        "bake_worker.cpp",
+        "bake_intl.h",
+    ] {
         println!("cargo:rerun-if-changed={}", jsi_dir.join(f).display());
     }
     println!("cargo:rerun-if-changed={}", bake_core_inc.join("bake_core.h").display());
@@ -98,7 +108,12 @@ fn main() {
     } else {
         None
     };
-    let mut sources = vec![jsi_dir.join("bake_jsi.cpp"), jsi_dir.join("bake_jsi_c.cpp")];
+    let mut sources = vec![
+        jsi_dir.join("bake_jsi.cpp"),
+        jsi_dir.join("bake_jsi_c.cpp"),
+        jsi_dir.join("bake_clone.cpp"),
+        jsi_dir.join("bake_worker.cpp"),
+    ];
     if let Some(plan) = &intl {
         sources.extend_from_slice(&plan.sources);
     } else if os == "macos" {
@@ -254,7 +269,12 @@ fn main() {
         }
 
         let mut objs = Vec::new();
-        for (src, obj) in [("bake_jsi.cpp", "bake_jsi.o"), ("bake_jsi_c.cpp", "bake_jsi_c.o")] {
+        for (src, obj) in [
+            ("bake_jsi.cpp", "bake_jsi.o"),
+            ("bake_jsi_c.cpp", "bake_jsi_c.o"),
+            ("bake_clone.cpp", "bake_clone.o"),
+            ("bake_worker.cpp", "bake_worker.o"),
+        ] {
             let obj_path = out.join(obj);
             let mut cmd = Command::new(&cxx);
             cmd.args(&extra_cxxflags);

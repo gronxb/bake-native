@@ -223,6 +223,12 @@ impl BakeDesktopHost {
                         }
                         pass_processed += 1;
                     }
+                    HostCommand::DrainWorkerEvents => {
+                        if let Some(rt) = self.runtime.as_ref() {
+                            rt.drain_worker_events();
+                        }
+                        pass_processed += 1;
+                    }
                     HostCommand::ImageDecoded { src, result } => {
                         self.apply_decoded_image_result(&src, &result);
                         pass_processed += 1;

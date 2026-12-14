@@ -2553,8 +2553,38 @@ interface BakePageElement {
 }
 declare var document: BakeDocument & { readonly activeElement: BakeElement | null; readonly documentElement: BakePageElement; readonly body: BakePageElement };
 
+interface WorkerOptions { type?: 'classic' | 'module'; name?: string }
+interface WorkerMessageEvent<T = any> {
+  readonly type: 'message';
+  readonly data: T;
+  readonly origin: string;
+  readonly lastEventId: string;
+  readonly target: Worker;
+  readonly currentTarget: Worker;
+}
+interface WorkerErrorEvent {
+  readonly type: 'error';
+  readonly message: string;
+  readonly filename: string;
+  readonly lineno: number;
+  readonly colno: number;
+  readonly defaultPrevented: boolean;
+  preventDefault(): void;
+}
+interface Worker {
+  onmessage: ((event: WorkerMessageEvent) => void) | null;
+  onmessageerror: ((event: WorkerMessageEvent) => void) | null;
+  onerror: ((event: WorkerErrorEvent) => void) | null;
+  postMessage(message: unknown, transfer?: ArrayBuffer[] | { transfer?: ArrayBuffer[] }): void;
+  terminate(): void;
+  addEventListener(type: 'message' | 'messageerror', listener: (event: WorkerMessageEvent) => void, options?: { once?: boolean }): void;
+  addEventListener(type: 'error', listener: (event: WorkerErrorEvent) => void, options?: { once?: boolean }): void;
+  removeEventListener(type: 'message' | 'messageerror' | 'error', listener: (event: any) => void): void;
+}
+declare var Worker: { new (scriptURL: string | URL, options?: WorkerOptions): Worker; prototype: Worker };
+
 interface ImportMetaEnv { readonly BAKE_TARGET: 'web' | 'ios' | 'android' | 'mac' | 'windows' }
-interface ImportMeta { readonly env: ImportMetaEnv }
+interface ImportMeta { readonly env: ImportMetaEnv; readonly url: string }
 `;
 }
 

@@ -266,6 +266,27 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSettl
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDrainWorkerEvents<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+) -> jint {
+    if handle == 0 {
+        return 0;
+    }
+    #[cfg(feature = "hermes")]
+    {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        let Some(rt) = &inst.runtime else { return 0 };
+        rt.drain_worker_events() as jint
+    }
+    #[cfg(not(feature = "hermes"))]
+    {
+        0
+    }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickMotion<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,

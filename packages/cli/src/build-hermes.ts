@@ -118,8 +118,11 @@ export function compileNative(
   });
   const warnings: string[] = [];
   let hermescMs = 0;
-  function compile(source: string, file: string) {
-    const compiled = hermescCompile(opts, target, source, file, outDir);
+  function compile(source: string, file: string, extraFlags: string[] = []) {
+    const compileOpts = extraFlags.length
+      ? { ...opts, hermescFlags: [opts.hermescFlags, ...extraFlags].filter(Boolean).join(' ') }
+      : opts;
+    const compiled = hermescCompile(compileOpts, target, source, file, outDir);
     hermescMs += compiled.ms;
     warnings.push(...compiled.warnings);
     const bytes = readFileSync(join(outDir, file));
@@ -132,7 +135,10 @@ export function compileNative(
     return bytes;
   }
   const hbc = compile('app.js', 'app.hbc');
-  for (const [i, c] of extraChunks.entries()) chunks[i].hbcBytes = compile(c.jsRel, c.hbcRel).length;
+  for (const [i, c] of extraChunks.entries()) {
+    const workerFlags = c.hbcRel.startsWith('chunks/worker-') ? ['-emit-async-break-check'] : [];
+    chunks[i].hbcBytes = compile(c.jsRel, c.hbcRel, workerFlags).length;
+  }
   return {
     files,
     chunks,

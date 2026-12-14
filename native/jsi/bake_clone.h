@@ -1,0 +1,102 @@
+#ifndef BAKE_CLONE_H
+#define BAKE_CLONE_H
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <jsi/jsi.h>
+
+namespace bake {
+
+/// Mutable byte buffer owned across threads and handed to target Hermes runtimes
+/// via `jsi::Runtime::createArrayBuffer` without an extra copy on receipt.
+class VecMutableBuffer final : public facebook::jsi::MutableBuffer {
+public:
+  explicit VecMutableBuffer(std::vector<uint8_t> data) : data_(std::move(data)) {}
+  VecMutableBuffer(const uint8_t *ptr, size_t len) : data_(ptr, ptr + len) {}
+
+  size_t size() const override { return data_.size(); }
+  uint8_t *data() override { return data_.empty() ? nullptr : data_.data(); }
+
+private:
+  std::vector<uint8_t> data_;
+};
+
+enum class CloneKind : uint8_t {
+  Undefined = 0,
+  Null,
+  Bool,
+  Number,
+  String,
+  BigInt,
+  Date,
+  RegExp,
+  ArrayBuffer,
+  TypedArray,
+  Array,
+  Object,
+  Map,
+  Set,
+  Error,
+};
+
+enum class TypedArrayKind : uint8_t {
+  Int8 = 0,
+  Uint8,
+  Uint8Clamped,
+  Int16,
+  Uint16,
+  Int32,
+  Uint32,
+  Float32,
+  Float64,
+  BigInt64,
+  BigUint64,
+  DataView,
+};
+
+struct CloneNode {
+  CloneKind kind = CloneKind::Undefined;
+  bool boolean = false;
+  double number = 0.0;
+  std::string str;
+  std::string str2; // RegExp flags or Error name
+  std::string str3; // Error stack
+  uint32_t buffer_idx = 0;
+  TypedArrayKind typed_kind = TypedArrayKind::Uint8;
+  size_t byte_offset = 0;
+  size_t byte_length = 0;
+  std::vector<uint32_t> children;
+  std::vector<std::pair<std::string, uint32_t>> props;
+  std::vector<std::pair<uint32_t, uint32_t>> entries;
+};
+
+/// Runtime-independent structured-clone graph safe to move between OS threads.
+struct CloneGraph {
+  std::vector<CloneNode> nodes;
+  std::vector<std::shared_ptr<facebook::jsi::MutableBuffer>> buffers;
+
+  bool empty() const { return nodes.empty(); }
+};
+
+/// Serialize a JS value into a runtime-independent structured-clone graph.
+/// Optional `transfer_list` (JS Array of ArrayBuffers) validates uniqueness,
+/// transfers backing buffers when possible, and detaches sender buffers.
+/// Throws a JS `DOMException(..., "DataCloneError")` on non-cloneable values.
+CloneGraph structuredCloneSerialize(
+    facebook::jsi::Runtime &rt,
+    const facebook::jsi::Value &value,
+    const facebook::jsi::Value *transfer_list = nullptr);
+
+/// Materialize a previously serialized structured-clone graph into `rt`.
+facebook::jsi::Value structuredCloneDeserialize(
+    facebook::jsi::Runtime &rt,
+    const CloneGraph &graph);
+
+} // namespace bake
+
+#endif // BAKE_CLONE_H

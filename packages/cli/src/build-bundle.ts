@@ -25,6 +25,12 @@ import { formatjsEnabled, intlPlan } from './formatjs.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
 import {
+  applyWorkerPlaceholders,
+  bundleNativeWorkers,
+  nativeWorkersPlugin,
+  type CompiledWorkerChunk,
+} from './native-workers.ts';
+import {
   failClosed,
   throwErrors,
   type BuildFinding,
@@ -645,6 +651,7 @@ export async function bundleNative(
   let modules: ReturnType<typeof movedModules> | null = null;
   // Screen.<platform>.tsx before Screen.tsx (platform-files.ts); fresh for each bundle pass.
   let platform: ReturnType<typeof platformFiles> | null = null;
+  let workers = nativeWorkersPlugin(opts.root, parseAst);
   // Direct style bindings (direct-style.js) go into the bundle only when the app binds a signal to
   // an inline transform / opacity (direct-report.ts, the same check `bake aot --direct` prints);
   // bake.config.ts `direct: false` or BAKE_DIRECT=0 leave them out.
@@ -678,6 +685,7 @@ export async function bundleNative(
   ) => (
     (modules = movedModules(opts.root)),
     (platform = platformFiles(opts.root, target)),
+    (workers = nativeWorkersPlugin(opts.root, parseAst)),
     withPlatformFindings(
       platform,
       (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
@@ -701,6 +709,7 @@ export async function bundleNative(
             plugins: [
               tsconfigPathsPlugin(opts.root),
               platform!.plugin,
+              workers.plugin,
               nativeSpecModules(opts.root),
               removed.plugin,
               modules!.plugin,
@@ -911,9 +920,25 @@ export async function bundleNative(
     ...fonts.errors,
     ...modules!.errors,
     ...platform!.errors,
+    ...workers.errors,
   ];
+  let workerChunks: CompiledWorkerChunk[] = [];
+  if (workers.registry.size > 0 && workers.errors.length === 0) {
+    workerChunks = await bundleNativeWorkers([...workers.registry.values()], {
+      root: opts.root,
+      build,
+      define: defines(target, opts),
+      plugins: [tsconfigPathsPlugin(opts.root)],
+    });
+    for (const o of outputs) {
+      if (o.type === 'chunk' && typeof o.code === 'string') {
+        o.code = applyWorkerPlaceholders(o.code, workerChunks);
+      }
+    }
+  }
   return {
     outputs,
+    workerChunks,
     intl: extensions
       ? intlPlan(
           outputs === initialOutputs

@@ -25,7 +25,7 @@ use super::callbacks::{
     default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
     gpui_console_log, gpui_create_custom_view, gpui_create_view, gpui_fetch_cancel,
     gpui_fetch_start, gpui_invoke_module, gpui_load_chunk, gpui_now_ms, gpui_on_commit,
-    gpui_request_raf, gpui_schedule_timeout, gpui_set_screen_group, read_persisted_screen_group,
+    gpui_request_raf, gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main, read_persisted_screen_group,
 };
 use super::handle::{BundleSource, SharedHostState, WakeSignal};
 use super::text::{
@@ -429,6 +429,7 @@ impl BakeDesktopHost {
             set_screen_group: Some(gpui_set_screen_group),
             platform_os: self._platform_cstr.as_ptr(),
             load_chunk: Some(gpui_load_chunk),
+            wake_main: Some(gpui_wake_main),
             ..Default::default()
         };
         let doc_ptr: *mut Doc = &mut *self.doc;
