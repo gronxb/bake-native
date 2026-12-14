@@ -37,6 +37,10 @@ class BakeScreenTransition(
             }
             put("zoom") {
                 BakeScreenTransition(
+                    enter = Fade().setDuration(300),
+                    exit = null,
+                    popEnter = null,
+                    popExit = Fade().setDuration(300),
                     sharedElement = TransitionSet()
                         .addTransition(ChangeBounds())
                         .addTransition(ChangeClipBounds())

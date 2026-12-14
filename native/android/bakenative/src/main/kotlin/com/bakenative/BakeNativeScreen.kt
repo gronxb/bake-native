@@ -75,8 +75,8 @@ object BakeNativeScreen {
         window.sharedElementReturnTransition = zoom()
         window.enterTransition = fade()
         window.returnTransition = fade()
-        window.exitTransition = fade()
-        window.reenterTransition = fade()
+        window.exitTransition = null
+        window.reenterTransition = null
         window.allowEnterTransitionOverlap = true
         window.allowReturnTransitionOverlap = true
         window.transitionBackgroundFadeDuration = ZOOM_DURATION_MS

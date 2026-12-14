@@ -2079,7 +2079,21 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val g = Color.green(bg)
         val b = Color.blue(bg)
         val isDark = (0.2126 * r + 0.7152 * g + 0.0722 * b) < 128.0
-        win.decorView.background = ColorDrawable(bg)
+        // Preserve the existing DecorView background alpha (and drawable instance when possible):
+        // Android's Activity Transition framework sets decorView.background.alpha = 0 while an
+        // enter/shared-element transition is postponed and fades it 0 -> 255 on start. Replacing
+        // it with an opaque alpha=255 ColorDrawable snaps the window opaque before the zoom begins.
+        val existingDecorBg = win.decorView.background
+        val preservedAlpha = existingDecorBg?.alpha ?: 255
+        if (existingDecorBg is ColorDrawable) {
+            existingDecorBg.mutate()
+            existingDecorBg.color = bg
+            if (preservedAlpha != 255) existingDecorBg.alpha = preservedAlpha
+        } else {
+            win.decorView.background = ColorDrawable(bg).apply {
+                if (preservedAlpha != 255) alpha = preservedAlpha
+            }
+        }
         @Suppress("DEPRECATION")
         if (Build.VERSION.SDK_INT < 35) {
             win.statusBarColor = bg

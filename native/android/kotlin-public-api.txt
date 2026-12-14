@@ -304,12 +304,15 @@ override fun com.bakenative.BakeView.applyFrame(l: Int, t: Int, r: Int, b: Int):
 override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeView.draw(canvas: Canvas): Unit
+override fun com.bakenative.BakeView.isTransitionGroup(): Boolean
+override fun com.bakenative.BakeView.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeView.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeView.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeView.onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeView.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeView.onSetAlpha(alpha: Int): Boolean
 override fun com.bakenative.BakeView.onTouchEvent(event: MotionEvent): Boolean
+override fun com.bakenative.BakeView.setTransitionGroup(isTransitionGroup: Boolean): Unit
 override fun com.bakenative.modules.BakeNativeModuleError.toString(): <inferred>
 override val com.bakenative.modules.BakeNativeModuleError.message: String
 typealias com.bakenative.ViewEventEmitter = (String, Map<String, Any?>) -> Unit

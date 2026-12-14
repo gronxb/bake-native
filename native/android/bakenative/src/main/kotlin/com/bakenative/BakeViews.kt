@@ -1732,6 +1732,29 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         canvas.restoreToCount(save)
     }
 
+    private var transitionGroupOverride: Boolean? = null
+
+    override fun setTransitionGroup(isTransitionGroup: Boolean) {
+        transitionGroupOverride = isTransitionGroup
+        super.setTransitionGroup(isTransitionGroup)
+    }
+
+    /**
+     * Android's [ViewGroup.isTransitionGroup] only treats a container as a visual unit when
+     * [getBackground] is non-null (or an explicit override is set). Because [BakeView] paints CSS
+     * backgrounds, gradients, borders, shadows, and effects directly in [onDraw], report `true`
+     * whenever this view draws visual content so [android.transition.Fade] and AndroidX transitions
+     * fade container backgrounds instead of skipping them and snapping them opaque on frame 0.
+     */
+    override fun isTransitionGroup(): Boolean {
+        transitionGroupOverride?.let { return it }
+        return super.isTransitionGroup() ||
+            box.hasDrawableContent ||
+            bgImgDrawer?.hasBitmap == true ||
+            effectsOverlay?.isActive == true ||
+            backdropBlur != null
+    }
+
     private fun updateWillNotDraw() {
         val needsDraw = groupAlpha != 255 ||
             box.hasDrawableContent ||
