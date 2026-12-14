@@ -439,7 +439,7 @@ export function builtInViews(
  * so its signal bindings stay on the batch path (direct-style.js). Octane sees the same object
  * (`Image` copies its style and the mark with it).
  */
-function directExclude(root: string, direct: any) {
+export function directExclude(root: string, direct: any) {
   const globs: string[] = direct?.on === false ? [] : (direct?.exclude ?? []);
   if (!globs.length) return [];
   return [

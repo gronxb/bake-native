@@ -419,11 +419,14 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
     opts.command === 'dev' &&
     cached &&
     cached.report.ok &&
+    cached.opts.root === opts.root &&
     !opts.structural &&
     changedFiles &&
     changedFiles.length > 0 &&
     changedFiles.every(
-      (f) => !/^(?:package\.json|bake\.config\.|bake-modules\.json|native\/)/.test(f.replaceAll('\\', '/')),
+      (f) =>
+        !/^(?:package\.json|bake\.config\.|bake-modules\.json|native\/)/.test(f.replaceAll('\\', '/')) &&
+        !/\.(?:ttf|otf|woff2?)$/i.test(f),
     ),
   );
   if (canReuseTools && cached) {

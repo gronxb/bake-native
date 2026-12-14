@@ -95,42 +95,60 @@ test('pruneBarrelSource drops unreachable re-export lines while preserving non-r
   assert.equal(pruned.includes('Icon0'), false);
   assert.equal(pruned.includes('Icon59'), false);
 
-  // Small barrels (< 40 lines) are left untouched.
+  // Small barrels (< 40 lines) and non-node_modules barrels are left untouched.
   assert.equal(pruneBarrelSource(barrel, "export { a } from './a.mjs';\n", idByAbsPath, new Set()), null);
+  assert.equal(pruneBarrelSource('/repo/src/components/index.ts', source, idByAbsPath, new Set()), null);
+
+  // `export *` lines are preserved verbatim (never dropped).
+  const withStar = source + "export * from './icons/star-extra.mjs';\n";
+  const prunedWithStar = pruneBarrelSource(barrel, withStar, idByAbsPath, new Set());
+  assert.ok(prunedWithStar && prunedWithStar.includes("export * from './icons/star-extra.mjs';"));
 });
 
-test('rewriteIncrementalChunkBody unwraps CJS externals, strips ESM __toESM, and rewrites local chunks', () => {
+test('rewriteIncrementalChunkBody unwraps CJS externals, preserves line counts, skips local CJS, and handles comma decls', () => {
   const code = [
     'const require_runtime = require("./_virtual/_rolldown/runtime.js");',
     'let _react = require("~node_modules/react/index.js");',
     '_react = require_runtime.__toESM(_react);',
-    'let dep = require("src/dep.ts");',
+    'let dep = require("src/dep.ts"), dep2 = require("src/dep2.ts");',
     'dep = require_runtime.__toESM(dep);',
+    'dep2 = require_runtime.__toESM(dep2);',
+    'const localCjs = require("./local.js").default;',
     'const more = require("./more.js");',
-    'console.log(_react.default, _react.useState, dep.default, dep.x, more.y);',
+    'console.log(_react.default, dep.default, dep2.x, localCjs, more.y);',
   ].join('\n');
 
   const res = rewriteIncrementalChunkBody(code, {
     chunkDir: 'src',
-    localIdByFileName: new Map([['src/more.js', 'src/more.ts']]),
+    localIdByFileName: new Map([
+      ['src/more.js', 'src/more.ts'],
+      ['src/local.js', 'src/local.cjs'],
+    ]),
     moduleKind: new Map([
       ['~node_modules/react/index.js', 'cjs-wrapped'],
+      ['src/local.cjs', 'cjs-wrapped'],
       ['src/dep.ts', 'esm'],
+      ['src/dep2.ts', 'esm'],
     ]),
     runtimeFileName: 'src/_virtual/_rolldown/runtime.js',
     runtimeTargetId: '~_virtual/_rolldown/runtime.js',
   });
 
   assert.equal(res.ok, true);
+  // Line count must stay identical so dev source-map line numbers remain 1:1 aligned!
+  assert.equal(res.body.split('\n').length, code.split('\n').length);
   assert.ok(res.body.includes('require("~_virtual/_rolldown/runtime.js")'));
   assert.ok(res.body.includes('let _react = require("~node_modules/react/index.js").default;'));
   assert.ok(res.body.includes('_react = require_runtime.__toESM(_react);'));
-  assert.ok(res.body.includes('let dep = require("src/dep.ts");'));
   assert.equal(res.body.includes('dep = require_runtime.__toESM(dep)'), false);
+  assert.equal(res.body.includes('dep2 = require_runtime.__toESM(dep2)'), false);
+  // Local CJS chunk must NOT get a double `.default.default` unwrap.
+  assert.ok(res.body.includes('const localCjs = require("src/local.cjs").default;'));
+  assert.equal(res.body.includes('.default.default'), false);
   assert.ok(res.body.includes('const more = require("src/more.ts");'));
 });
 
-test('hasUnexportedNamedImport detects tree-shaken barrel imports while ignoring type-only and CJS', () => {
+test('hasUnexportedNamedImport detects tree-shaken barrel imports, namespace imports, and export * while ignoring type-only and CJS', () => {
   const src = `
     import type { Ghost } from './barrel';
     import React, { useState } from 'react';
@@ -163,6 +181,18 @@ test('hasUnexportedNamedImport detects tree-shaken barrel imports while ignoring
       moduleKind,
     ),
     false,
+  );
+
+  // Namespace import and `export *` on an externalized ESM module trigger fallback.
+  const nsProg = parseSync('src/App.tsx', `import * as ns from './barrel'; console.log(ns);`, { lang: 'tsx' }).program;
+  assert.equal(
+    hasUnexportedNamedImport(nsProg, extMap, new Map([['src/barrel.ts', new Set(['present'])]]), moduleKind),
+    true,
+  );
+  const starProg = parseSync('src/App.tsx', `export * from './barrel';`, { lang: 'tsx' }).program;
+  assert.equal(
+    hasUnexportedNamedImport(starProg, extMap, new Map([['src/barrel.ts', new Set(['present'])]]), moduleKind),
+    true,
   );
 });
 
@@ -442,6 +472,38 @@ for (const [renderer, file, app] of [
           ),
         (e: any) => Array.isArray(e.errors) && e.errors.length > 0,
       );
+
+      // 10. `host?.emit(...)` fail-closed violation throws immediately on the incremental path!
+      project.write('src/styles.css', `.box { width: 20px; }\n`);
+      project.write(file, app('v7', `const host: any = null; host?.emit('ping');`));
+      await assert.rejects(
+        () =>
+          tryIncrementalNativeHmr(
+            { ...round1Opts, out: join(outBase, '11'), changedFiles: [file] },
+            'ios',
+            pre1.tools,
+            state,
+          ),
+        (e: any) => Array.isArray(e.errors) && e.errors.length > 0,
+      );
+
+      // 11. Structural edits and unindexed changed scripts fall back cleanly (`null`) instead of no-oping!
+      project.write(file, app('v3', `import { more } from './more';\nconsole.log('more ' + more);`));
+      const fallbackStructural = await tryIncrementalNativeHmr(
+        { ...round1Opts, out: join(outBase, '12'), structural: true, changedFiles: [file] },
+        'ios',
+        pre1.tools,
+        state,
+      );
+      assert.equal(fallbackStructural, null, 'structural edits must fall back to full build');
+
+      const fallbackUnindexed = await tryIncrementalNativeHmr(
+        { ...round1Opts, out: join(outBase, '13'), changedFiles: ['src/other.worker.ts'] },
+        'ios',
+        pre1.tools,
+        state,
+      );
+      assert.equal(fallbackUnindexed, null, 'unindexed changed scripts must fall back instead of no-oping');
     },
   );
 }

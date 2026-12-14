@@ -124,6 +124,7 @@ export const chunkCheckCache = new BoundedCache<string, CachedChunkStaticCheck>(
 export function chunkCheckCacheKey(input: {
   code: string;
   mappings: string;
+  sources?: readonly string[];
   fileName: string;
   root: string;
   target: string;
@@ -141,29 +142,123 @@ export function chunkCheckCacheKey(input: {
       input.isRegistryChunk ? '1' : '0',
       input.root,
       input.fileName,
+      (input.sources ?? []).join('\u0001'),
       sha256(input.code),
       sha256(input.mappings),
     ].join('\0'),
   );
 }
 
+const TAILWIND_TOKEN_RE = /^[!@*a-zA-Z0-9_.:/\[\]()%#,&>*+~=-]+$/;
+
+function addCandidateTokens(body: string, tokens: Set<string>): void {
+  const len = body.length;
+  let i = 0;
+  while (i < len) {
+    let bracketDepth = 0;
+    const start = i;
+    while (i < len) {
+      const ch = body.charCodeAt(i);
+      if (ch === 91 /* [ */) {
+        bracketDepth++;
+        i++;
+        continue;
+      }
+      if (ch === 93 /* ] */ && bracketDepth > 0) {
+        bracketDepth--;
+        i++;
+        continue;
+      }
+      // Outside `[...]`, split on whitespace, nested quotes, template/ternary punctuation.
+      if (
+        bracketDepth === 0 &&
+        (ch <= 32 ||
+          ch === 34 /* " */ ||
+          ch === 39 /* ' */ ||
+          ch === 96 /* ` */ ||
+          ch === 123 /* { */ ||
+          ch === 125 /* } */ ||
+          ch === 59 /* ; */ ||
+          ch === 44 /* , */ ||
+          ch === 63) /* ? */
+      ) {
+        break;
+      }
+      i++;
+    }
+    if (i > start) {
+      let tok = body.slice(start, i);
+      while (tok.length > 1 && tok.startsWith('(') && !tok.includes('[')) tok = tok.slice(1);
+      while (tok.length > 1 && tok.endsWith(')') && !tok.includes('(')) tok = tok.slice(0, -1);
+      if (tok.length >= 1 && tok.length <= 128 && TAILWIND_TOKEN_RE.test(tok)) {
+        tokens.add(tok);
+      }
+    }
+    i++;
+  }
+}
+
 /**
- * Extracts candidate CSS/Tailwind utility class tokens from source text.
- * Intentionally over-approximates (any non-whitespace token inside quoted/template text
- * or JSX attribute values) so incremental HMR never misses a newly added Tailwind class.
+ * Extracts candidate CSS/Tailwind utility class tokens from quoted strings and template literals.
+ * Skips line/block comments and ignores apostrophes inside prose/JSX contractions (`It's`),
+ * splits nested template expressions (`${ok ? "bg-emerald-500" : "bg-rose-500"}`), and preserves
+ * Tailwind v4 variant & arbitrary syntax (`data-[state=open]:...`, `[&>svg]:size-4`, `*:p-2`, `w-[calc(50%+1rem)]`).
  */
 export function extractClassTokens(source: string): Set<string> {
   const tokens = new Set<string>();
-  const re = /(["'`])((?:\\.|(?!\1)[^\\])*)\1/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(source))) {
-    const body = m[2];
-    if (!body || body.length > 4096) continue;
-    for (const part of body.split(/\s+/)) {
-      if (part && part.length <= 128 && /^[!@a-zA-Z0-9_.:/\[\]()%#,-]+$/.test(part)) {
-        tokens.add(part);
+  const len = source.length;
+  let i = 0;
+  while (i < len) {
+    const ch = source.charCodeAt(i);
+    // Skip `//` line comments and `/* ... */` block comments.
+    if (ch === 47 /* / */ && i + 1 < len) {
+      const next = source.charCodeAt(i + 1);
+      if (next === 47 /* / */) {
+        const nl = source.indexOf('\n', i + 2);
+        i = nl < 0 ? len : nl + 1;
+        continue;
+      }
+      if (next === 42 /* * */) {
+        const end = source.indexOf('*/', i + 2);
+        i = end < 0 ? len : end + 2;
+        continue;
       }
     }
+    if (ch === 34 /* " */ || ch === 39 /* ' */ || ch === 96 /* ` */) {
+      // Ignore apostrophes inside contractions (`It's`, `user's`, `2000's`) in JSX text so quotes never desync.
+      if (ch === 39 && i > 0) {
+        const prev = source.charCodeAt(i - 1);
+        const isWord =
+          (prev >= 48 && prev <= 57) || (prev >= 65 && prev <= 90) || (prev >= 97 && prev <= 122) || prev === 95;
+        if (isWord) {
+          i++;
+          continue;
+        }
+      }
+      const quote = ch;
+      const start = i + 1;
+      i++;
+      while (i < len) {
+        const c = source.charCodeAt(i);
+        if (c === 92 /* \ */) {
+          i += 2;
+          continue;
+        }
+        // In single/double-quoted strings, an unescaped newline terminates a runaway quote (e.g. prose apostrophe).
+        if (quote !== 96 && (c === 10 || c === 13)) break;
+        if (c === quote) break;
+        i++;
+      }
+      if (i < len && source.charCodeAt(i) === quote) {
+        const body = source.slice(start, i);
+        if (body.length > 0 && body.length <= 4096) {
+          addCandidateTokens(body, tokens);
+        }
+      }
+      i++;
+      continue;
+    }
+    i++;
   }
   return tokens;
 }

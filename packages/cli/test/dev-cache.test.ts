@@ -85,6 +85,28 @@ test('extractClassTokens and hasNewClassToken detect added Tailwind utilities', 
     }
   `);
   assert.equal(hasNewClassToken(newClass, baseline), true);
+
+  // Apostrophes in JSX prose/comments must never desync quote scanning, template ternaries must split cleanly,
+  // and Tailwind v4 arbitrary/variant syntax must stay intact.
+  const tw4 = extractClassTokens(`
+    // don't break on apostrophes in comments
+    export function Card({ ok }: { ok: boolean }) {
+      return (
+        <div>
+          <span>It's ready</span>
+          <div className="data-[state=open]:bg-red-500 [&>svg]:size-4 *:p-2 w-[calc(50%+1rem)]" />
+          <div className={\`px-2 \${ok ? "bg-emerald-500" : "bg-rose-500"}\`} />
+          <span>That's all</span>
+        </div>
+      );
+    }
+  `);
+  assert.equal(tw4.has('data-[state=open]:bg-red-500'), true);
+  assert.equal(tw4.has('[&>svg]:size-4'), true);
+  assert.equal(tw4.has('*:p-2'), true);
+  assert.equal(tw4.has('w-[calc(50%+1rem)]'), true);
+  assert.equal(tw4.has('bg-emerald-500'), true);
+  assert.equal(tw4.has('bg-rose-500'), true);
 });
 
 test('cache keys reflect every input dimension', () => {

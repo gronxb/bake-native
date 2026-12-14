@@ -102,10 +102,12 @@ export function resolvePlatform(
  * The bundler plugin for `target` and the findings it collected: { plugin, errors }. Each finding
  * is { file, line, column, id, message } at the import, relative to `root`.
  */
-export function platformFiles(root: string, target: string) {
+export function platformFiles(root: string, target: string, options?: { cache?: boolean }) {
+  const useCache = options?.cache !== false;
   const errors: PlatformFinding[] = [];
   const realCache = new Map<string, string>();
   const cachedReal = (p: string): string => {
+    if (!useCache) return realpathOr(p);
     let r = realCache.get(p);
     if (r === undefined) {
       r = realpathOr(p);
@@ -115,6 +117,7 @@ export function platformFiles(root: string, target: string) {
   };
   const fileCache = new Map<string, boolean>();
   const cachedIsFile = (p: string): boolean => {
+    if (!useCache) return isFile(p);
     let ok = fileCache.get(p);
     if (ok === undefined) {
       ok = isFile(p);
@@ -127,6 +130,13 @@ export function platformFiles(root: string, target: string) {
   const rel = (p: string): string => relative(realRoot, cachedReal(p)).replaceAll('\\', '/');
   const texts = new Map<string, string>();
   const text = (file: string): string => {
+    if (!useCache) {
+      try {
+        return readFileSync(file, 'utf8');
+      } catch {
+        return '';
+      }
+    }
     if (!texts.has(file)) {
       let t = '';
       try {
@@ -148,7 +158,7 @@ export function platformFiles(root: string, target: string) {
     resolveId: {
       order: 'pre' as const,
       // Rolldown hook filter: skip all bare package specifiers in Rust without crossing into JS.
-      filter: { id: /^(?:\.{1,2}(?:\/|\\|$)|\/|[A-Za-z]:[\\/])/ },
+      filter: { id: /^(?:\.{1,2}(?:\/|\\|\?|$)|\/|\\\\|[A-Za-z]:[\\/])/ },
       handler(source: string, importer?: string): string | null {
         if (!importer || importer.startsWith('\0') || source.startsWith('\0')) return null;
         const from = importer.split('?')[0];
@@ -162,10 +172,10 @@ export function platformFiles(root: string, target: string) {
         // An explicit extension or platform (`./Screen.tsx`, `./Screen.ios`) means that file.
         if (SCRIPT.test(last) || ALL_SUFFIXES.some((s) => last.endsWith(`.${s}`))) return null;
         const base = resolve(dirname(realFrom), bare);
-        let r = resolvedCache.get(base);
+        let r = useCache ? resolvedCache.get(base) : undefined;
         if (!r) {
           r = resolvePlatform(base, target, cachedIsFile);
-          resolvedCache.set(base, r);
+          if (useCache) resolvedCache.set(base, r);
         }
         if (r.error === 'platform-file-ambiguous') {
           const names = r.files.map(rel);

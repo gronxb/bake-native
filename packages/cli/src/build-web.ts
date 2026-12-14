@@ -122,7 +122,8 @@ export function webPlugins(
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
-  const platform = platformFiles(opts.root, 'web');
+  // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
+  const platform = platformFiles(opts.root, 'web', { cache: !dev });
   const baseline = dev ? devBaselineLayer(postcss) : null;
   const ledger = dev ? findingLedger([platform, removed, moved, ui, images]) : null;
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>

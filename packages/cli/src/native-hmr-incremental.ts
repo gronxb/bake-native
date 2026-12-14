@@ -6,7 +6,7 @@
 // directly to its `__bakeHmr` module ID, then runs full fail-closed checks on the emitted patch chunk(s).
 // Any structural/dependency/capability/CSS change returns `null` so `buildNative` falls back cleanly
 // to the full build path.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { parseSync as parseOxc } from '@tsrx/oxc/parser';
 import { imageAssets } from './assets.ts';
@@ -16,6 +16,7 @@ import {
   appViews,
   builtInViews,
   devAppSources,
+  directExclude,
   movedModules,
   nativeDefines,
   nativeSpecModules,
@@ -26,6 +27,7 @@ import {
   uiScope,
 } from './build-bundle.ts';
 import {
+  LOWERED_CSS,
   type BuildFinding,
   type CssSource,
   failClosed,
@@ -40,12 +42,13 @@ import {
 } from './build-checks.ts';
 import { DEV_ONLY_MODULE, type NativeDevResult, type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { hermescCompile } from './build-hermes.ts';
-import { cssSources } from './build-css.ts';
+import { cssSources, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
+import { SOURCE_MARK } from './css-lower.ts';
 import { extractClassTokens, hasNewClassToken } from './dev-cache.ts';
 import {
   globalUsage,
+  hostEmitIssues,
   markupIssues,
-  usesCustomProperties,
   usesElementApi,
   usesPageElements,
   usesPopover,
@@ -105,6 +108,8 @@ export interface NativeHmrGraph {
   define: Record<string, string>;
   nativeModuleNames: Set<string>;
   viewTags: Set<string>;
+  /** Real absolute paths of React custom native view wrappers discovered in the full build. */
+  customViewWrappers: Set<string>;
   hasIntl: boolean;
   hasWorkers: boolean;
   /** Existing image asset realpaths so unchanged image imports aren't treated as new assets. */
@@ -113,7 +118,7 @@ export interface NativeHmrGraph {
   prunedBarrelCache: Map<string, string | null>;
 }
 
-const SCRIPT_RE = /\.(?:tsx?|jsx?|tsrx|mjs|cjs)$/i;
+const SCRIPT_RE = /\.(?:[cm]?[jt]sx?|tsrx)$/i;
 const CONFIG_BASENAMES = new Set([
   'package.json',
   'tsconfig.json',
@@ -121,6 +126,7 @@ const CONFIG_BASENAMES = new Set([
   'bake.config.ts',
   'bake.config.js',
   'bake.config.mjs',
+  'bake.config.cjs',
   'postcss.config.js',
   'postcss.config.cjs',
   'postcss.config.mjs',
@@ -176,10 +182,18 @@ export function computeOptsFingerprint(opts: Record<string, any>): string {
   );
 }
 
-function detectTailwind(root: string, cssSourcesList: CssSource[]): boolean {
+function detectTailwind(
+  root: string,
+  cssSourcesList: CssSource[],
+  opts?: Record<string, any>,
+  hasCascadeLayers?: boolean,
+): boolean {
+  if (hasCascadeLayers) return true;
   for (const name of ['postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'postcss.config.ts']) {
     if (existsSync(join(root, name))) return true;
   }
+  const vitePlugins = Array.isArray(opts?.vite?.plugins) ? opts.vite.plugins.flat(Infinity) : [];
+  if (vitePlugins.some((p: any) => typeof p?.name === 'string' && /tailwind/i.test(p.name))) return true;
   try {
     const pkgPath = join(root, 'package.json');
     if (existsSync(pkgPath)) {
@@ -188,7 +202,29 @@ function detectTailwind(root: string, cssSourcesList: CssSource[]): boolean {
       if (allDeps.tailwindcss || allDeps['@tailwindcss/postcss'] || allDeps['@tailwindcss/vite']) return true;
     }
   } catch {}
-  return cssSourcesList.some((s) => /@tailwind\b|@import\s+["']tailwindcss["']/.test(s.css));
+  return cssSourcesList.some((s) => /@tailwind\b|@import\s+["']tailwindcss(?:\/[^"']*)?["']/.test(s.css));
+}
+
+/** Extracts ordered `.css` source file paths from Vite's final concatenated `markedCss`. */
+function extractOrderedCssFiles(root: string, markedCss: string | undefined, stylesSources: CssSource[]): string[] {
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const add = (relFile: string) => {
+    if (!/\.css$/i.test(relFile)) return;
+    const abs = realpathOr(resolve(root, relFile)).replaceAll('\\', '/');
+    if (!seen.has(abs) && existsSync(abs)) {
+      seen.add(abs);
+      ordered.push(abs);
+    }
+  };
+  if (markedCss) {
+    const re = new RegExp(`\\/\\*!\\s*${SOURCE_MARK}\\s*([^*]+?)\\s*\\*\\/`, 'g');
+    for (let m = re.exec(markedCss); m; m = re.exec(markedCss)) {
+      add(m[1].trim());
+    }
+  }
+  for (const s of stylesSources) add(s.file);
+  return ordered;
 }
 
 /** Captures an incremental HMR graph snapshot from a completed full dev build. */
@@ -197,10 +233,13 @@ export function createNativeHmrGraph(params: {
   target: string;
   dev: { modules: { id: string; chunk: any; code: string; hash: string }[]; entry: string };
   stylesSources: CssSource[];
+  markedCss?: string;
+  hasCascadeLayers?: boolean;
   capabilities: NativeCapabilities;
   direct: boolean;
   nativeModuleNames: Iterable<string>;
   viewTags: Iterable<string>;
+  customViewWrappers?: Iterable<string>;
   hasIntl: boolean;
   hasWorkers: boolean;
   assetEntries: Map<string, { file: string }>;
@@ -251,17 +290,12 @@ export function createNativeHmrGraph(params: {
     }
   }
 
+  const cssEntryFiles = extractOrderedCssFiles(opts.root, params.markedCss, stylesSources);
   const cssFiles = new Map<string, string>();
-  const cssEntryFiles: string[] = [];
-  for (const s of stylesSources) {
-    if (!/\.css$/i.test(s.file)) continue;
-    const abs = realpathOr(resolve(opts.root, s.file)).replaceAll('\\', '/');
-    if (!cssFiles.has(abs) && existsSync(abs)) {
-      try {
-        cssFiles.set(abs, sha256(readFileSync(abs, 'utf8')));
-        cssEntryFiles.push(abs);
-      } catch {}
-    }
+  for (const abs of cssEntryFiles) {
+    try {
+      cssFiles.set(abs, sha256(readFileSync(abs, 'utf8')));
+    } catch {}
   }
   const defaultCss = resolve(opts.root, 'src/styles.css');
   const defaultCssReal = realpathOr(defaultCss).replaceAll('\\', '/');
@@ -269,7 +303,7 @@ export function createNativeHmrGraph(params: {
     cssFiles.set(defaultCssReal, existsSync(defaultCss) ? sha256(readFileSync(defaultCss, 'utf8')) : '');
   }
 
-  const usesTailwind = detectTailwind(opts.root, stylesSources);
+  const usesTailwind = detectTailwind(opts.root, stylesSources, opts, params.hasCascadeLayers);
   const seenClassTokens = new Set<string>();
   if (usesTailwind) {
     for (const f of appFiles.values()) {
@@ -319,6 +353,9 @@ export function createNativeHmrGraph(params: {
     define: nativeDefines(target, opts, capabilities, direct, true),
     nativeModuleNames: new Set(params.nativeModuleNames),
     viewTags: new Set(params.viewTags),
+    customViewWrappers: new Set(
+      [...(params.customViewWrappers ?? [])].map((p) => realpathOr(p.split('?')[0]).replaceAll('\\', '/')),
+    ),
     hasIntl: params.hasIntl,
     hasWorkers: params.hasWorkers,
     assetPaths,
@@ -326,13 +363,21 @@ export function createNativeHmrGraph(params: {
   };
 }
 
+const BARREL_EXTS = ['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.mts', '.cts'];
+
+function barrelCandidates(dir: string, spec: string): string[] {
+  const base = resolve(dir, spec).replaceAll('\\', '/');
+  if (/\.[cm]?[jt]sx?$/i.test(base)) return [base];
+  return [base, ...BARREL_EXTS.map((ext) => `${base}${ext}`), ...BARREL_EXTS.map((ext) => `${base}/index${ext}`)];
+}
+
 /**
- * For large re-export barrels (e.g. `lucide-react` with 2,100+ `export { ... } from './icons/*.mjs'`
- * lines), drops single-line relative re-export statements whose target is NOT in the running bundle
- * while preserving all other statements verbatim. Because `export { ... } from '...'` and
- * `export * from '...'` never create local bindings in ESM, dropping unreachable re-export lines
- * cannot break local references; if an edited module newly imports a dropped symbol, Rolldown's
- * `MISSING_EXPORT` check triggers a clean fallback to a full build.
+ * For large `node_modules` re-export barrels (e.g. `lucide-react` with 2,100+ `export { ... } from './icons/*.mjs'`
+ * lines), drops single-line named relative re-export statements whose target is NOT in the running bundle
+ * while preserving all other statements (including `export *`) verbatim. Because `export { ... } from '...'`
+ * never creates local bindings in ESM, dropping unreachable re-export lines cannot break local references;
+ * if an edited module newly imports a dropped symbol, Rolldown's `MISSING_EXPORT` check triggers a clean
+ * fallback to a full build.
  */
 export function pruneBarrelSource(
   barrelAbs: string,
@@ -340,23 +385,24 @@ export function pruneBarrelSource(
   idByAbsPath: ReadonlyMap<string, string>,
   elidedBarrelPaths: ReadonlySet<string>,
 ): string | null {
+  if (!/(^|\/)node_modules\//.test(barrelAbs.replaceAll('\\', '/'))) return null;
   const lines = source.split(/\r?\n/);
   if (lines.length < 40) return null; // small barrels don't need pruning
   const dir = dirname(barrelAbs);
   const kept: string[] = [];
   let reexportCount = 0;
   let dropped = 0;
-  const reexportLine = /^\s*export\s+(?:\*(?:\s+as\s+[\w$]+)?|\{[^}]*\})\s+from\s*(["'])(\.{1,2}\/[^"']+)\1\s*;?\s*$/;
+  // Only prune named re-exports (`export { ... } from './rel'`), never `export * from '...'`
+  // which could silently drop symbols from namespace consumers without triggering MISSING_EXPORT.
+  const namedReexportLine = /^\s*export\s+\{[^}]*\}\s+from\s*(["'])(\.{1,2}\/[^"']+)\1\s*;?\s*$/;
   for (const line of lines) {
-    const m = reexportLine.exec(line);
+    const m = namedReexportLine.exec(line);
     if (!m) {
       kept.push(line);
       continue;
     }
     reexportCount++;
-    const base = resolve(dir, m[2]).replaceAll('\\', '/');
-    const hasExt = /\.[cm]?[jt]sx?$/i.test(base);
-    const cands = hasExt ? [base] : [base, `${base}.js`, `${base}.mjs`, `${base}/index.js`];
+    const cands = barrelCandidates(dir, m[2]);
     const hit = cands.some((c) => idByAbsPath.has(c) || elidedBarrelPaths.has(c));
     if (hit) {
       // Rewrite directly to the exact HMR module ID when it's a leaf chunk!
@@ -392,6 +438,7 @@ export function rewriteIncrementalChunkBody(
 
   let body = code;
   const esmRequireVars = new Set<string>();
+  const localIds = new Set(localIdByFileName.values());
   let runtimeVarName: string | null = null;
   let needsInlineRuntime = false;
 
@@ -420,13 +467,16 @@ export function rewriteIncrementalChunkBody(
     if (rtVarMatch) runtimeVarName = rtVarMatch[1];
   }
 
-  // 2. Track variables bound to externalized ESM modules and unwrap CJS-wrapped externals (`.default`).
+  // 2. Track variables bound to externalized ESM modules (including comma-separated declarations)
+  //    and unwrap externalized CJS-wrapped modules (`.default`). Never alter local chunks bundled
+  //    in this same incremental build (Rolldown already emitted matching interop for them).
   body = body.replace(
-    /\b(const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*require\((["'])([^"'\n]+)\3\)/g,
-    (all: string, decl: string, varName: string, _q: string, id: string) => {
+    /(\b(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*=\s*require\((["'])([^"'\n]+)\3\)(?!\.default\b)/g,
+    (all: string, prefix: string, varName: string, _q: string, id: string) => {
+      if (localIds.has(id)) return all;
       const kind = moduleKind.get(id);
       if (kind === 'cjs-wrapped') {
-        return `${decl} ${varName} = require(${JSON.stringify(id)}).default`;
+        return `${prefix}${varName} = require(${JSON.stringify(id)}).default`;
       }
       if (kind === 'esm') {
         esmRequireVars.add(varName);
@@ -437,7 +487,7 @@ export function rewriteIncrementalChunkBody(
 
   // Also unwrap any standalone / expression-position `require("<cjs-wrapped-id>")` not already suffixed with `.default`.
   body = body.replace(/\brequire\((["'])([^"'\n]+)\1\)(?!\.default\b)/g, (all: string, _q: string, id: string) => {
-    if (moduleKind.get(id) === 'cjs-wrapped') {
+    if (!localIds.has(id) && moduleKind.get(id) === 'cjs-wrapped') {
       return `require(${JSON.stringify(id)}).default`;
     }
     return all;
@@ -445,12 +495,13 @@ export function rewriteIncrementalChunkBody(
 
   // 3. For externalized ESM modules, strip Rolldown's spurious `v = require_runtime.__toESM(v)` wrap
   //    because `require(id)` ALREADY returns the live ESM exports object (`{ default, named, ... }`).
+  //    Preserve line breaks so source-map line numbers stay 1:1 aligned for dev error symbolication!
   if (runtimeVarName && esmRequireVars.size > 0) {
     const escapedRt = runtimeVarName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const varName of esmRequireVars) {
       const escapedVar = varName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const re = new RegExp(
-        `^\\s*${escapedVar}\\s*=\\s*(?:\\/\\*\\s*@__PURE__\\s*\\*\\/\\s*)?${escapedRt}\\.__toESM\\(\\s*${escapedVar}(?:\\s*,\\s*1)?\\s*\\)\\s*;?[ \\t]*\\r?\\n?`,
+        `^[ \\t]*${escapedVar}\\s*=\\s*(?:\\/\\*\\s*@__PURE__\\s*\\*\\/\\s*)?${escapedRt}\\.__toESM\\(\\s*${escapedVar}(?:\\s*,\\s*1)?\\s*\\)\\s*;?[ \\t]*$`,
         'gm',
       );
       body = body.replace(re, '');
@@ -463,16 +514,18 @@ export function rewriteIncrementalChunkBody(
       'g',
     );
     body = body.replace(inlineToEsmRe, (all: string, _q: string, id: string) => {
-      if (moduleKind.get(id) === 'esm') return `require(${JSON.stringify(id)})`;
+      if (!localIds.has(id) && moduleKind.get(id) === 'esm') return `require(${JSON.stringify(id)})`;
       return all;
     });
   }
 
-  // 4. If the incremental chunk needed a Rolldown runtime helper not present in the running bundle, inline it.
+  // 4. If the incremental chunk needed a Rolldown runtime helper not present in the running bundle, inline it
+  //    with its own shadowed `module` and `exports` bindings.
   if (needsInlineRuntime) {
     if (!inlineRuntimeCode) return { body, ok: false };
     body =
-      `var __bakeIncRuntime = (function(){ var exports = {};\n${inlineRuntimeCode}\nreturn exports; })();\n` + body;
+      `var __bakeIncRuntime = (function(){ var module = { exports: {} }, exports = module.exports;\n${inlineRuntimeCode}\nreturn module.exports; })();\n` +
+      body;
   }
 
   return { body, ok: true };
@@ -489,18 +542,27 @@ export function hasUnexportedNamedImport(
   moduleKind: ReadonlyMap<string, ModuleExportKind>,
 ): boolean {
   for (const stmt of program?.body ?? []) {
-    if (stmt.type !== 'ImportDeclaration' && stmt.type !== 'ExportNamedDeclaration') continue;
+    if (
+      stmt.type !== 'ImportDeclaration' &&
+      stmt.type !== 'ExportNamedDeclaration' &&
+      stmt.type !== 'ExportAllDeclaration'
+    )
+      continue;
     if (stmt.importKind === 'type' || stmt.exportKind === 'type') continue;
     const spec = stmt.source?.value;
     if (typeof spec !== 'string') continue;
     const hmrId = externalIdBySpecifier.get(spec);
     if (!hmrId) continue;
     if (moduleKind.get(hmrId) !== 'esm') continue;
+    // Namespace imports (`import * as ns`) and `export *` may access exports tree-shaken away in the full build.
+    if (stmt.type === 'ExportAllDeclaration') return true;
     const exported = exportsById.get(hmrId);
     if (!exported) return true;
     for (const s of stmt.specifiers ?? []) {
       if (s.importKind === 'type' || s.exportKind === 'type') continue;
-      if (s.type === 'ImportDefaultSpecifier') {
+      if (s.type === 'ImportNamespaceSpecifier') {
+        return true;
+      } else if (s.type === 'ImportDefaultSpecifier') {
         if (!exported.has('default')) return true;
       } else if (s.type === 'ImportSpecifier') {
         const imported = s.imported?.name ?? s.imported?.value;
@@ -536,18 +598,23 @@ export async function tryIncrementalNativeHmr(
   const graph = prev.incremental;
   if (!graph) return fallback('no-graph');
   if (opts.checkOnly) return fallback('check-only');
+  if (opts.structural) return fallback('structural-change');
   if (prev.target !== target || graph.target !== target) return fallback('target-mismatch');
   if (graph.renderer !== (opts.renderer ?? 'octane')) return fallback('renderer-mismatch');
   if (graph.optsFingerprint !== computeOptsFingerprint(opts)) return fallback('opts-fingerprint');
 
   // 1. Check explicit changedFiles hint from `bake dev` (if present).
   const changedHint: string[] | undefined = Array.isArray(opts.changedFiles) ? opts.changedFiles : undefined;
+  const hintScriptRels: string[] = [];
   let hintHasCss = false;
   if (changedHint?.length) {
     for (const rel of changedHint) {
-      if (isIncrementalEligibleCssFile(rel)) {
+      const cleanRel = rel.replaceAll('\\', '/').replace(/^\.\//, '');
+      if (isIncrementalEligibleCssFile(cleanRel)) {
         hintHasCss = true;
-      } else if (!isIncrementalEligibleFile(rel)) {
+      } else if (isIncrementalEligibleFile(cleanRel)) {
+        hintScriptRels.push(cleanRel);
+      } else {
         return fallback(`ineligible-file:${rel}`);
       }
     }
@@ -605,9 +672,16 @@ export async function tryIncrementalNativeHmr(
     }
   }
   const needsCssRebuild = cssChanged || hasNewTailwindTokens;
+  const appFilePaths = [...graph.appFiles.values()].map((f) => f.abs);
+  const outDir = join(opts.out, target);
 
   // Fast CSS-only path: zero JS compilation!
   if (changedEntries.length === 0) {
+    // Never silently no-op if the watcher reported an edit to a script outside `graph.appFiles`
+    // (e.g. a worker script, an elided app barrel, or a newly created platform override).
+    if (hintScriptRels.some((rel) => !graph.appFiles.has(rel))) {
+      return fallback('unindexed-changed-file');
+    }
     if (!needsCssRebuild) {
       return { kind: 'css', css: prev.css, state: prev, warnings: [] };
     }
@@ -617,9 +691,12 @@ export async function tryIncrementalNativeHmr(
       tools,
       cssEntryFiles: graph.cssEntryFiles,
       prevFontFilesHash: graph.fontFilesHash,
-      outDir: join(opts.out, target),
+      prevAssetPaths: graph.assetPaths,
+      appFilePaths,
+      outDir,
     });
-    if (!rebuiltCss) return fallback('css-fonts-changed');
+    if (!rebuiltCss) return fallback('css-assets-or-fonts-changed');
+    rmSync(outDir, { recursive: true, force: true });
     const nextState: NativeDevState = {
       ...prev,
       css: rebuiltCss.css,
@@ -639,7 +716,9 @@ export async function tryIncrementalNativeHmr(
       tools,
       cssEntryFiles: graph.cssEntryFiles,
       prevFontFilesHash: graph.fontFilesHash,
-      outDir: join(opts.out, target),
+      prevAssetPaths: graph.assetPaths,
+      appFilePaths,
+      outDir,
     }).then(
       (value) => ({ ok: true as const, value }),
       (error) => ({ ok: false as const, error }),
@@ -669,90 +748,112 @@ export async function tryIncrementalNativeHmr(
   const externalizePlugin = {
     name: 'bake-hmr-externalize',
     enforce: 'pre' as const,
-    async resolveId(this: any, source: string, importer: string | undefined, options: any) {
-      if (!importer || source === NOOP_CSS_ID || source.startsWith('\0')) return null;
-      if (knownHmrIds.has(source)) return { id: source, external: true };
-      const impClean = importer.split('?')[0];
-      const impReal = impClean.startsWith('\0') ? impClean : realpathOr(impClean).replaceAll('\\', '/');
-      const fromElidedBarrel = impClean === '\0bake:renderer' || graph.elidedBarrelPaths.has(impReal);
-      if (source === 'bake:renderer') {
-        const existing = graph.virtualIds.get('\0bake:renderer');
-        if (existing) {
+    resolveId: {
+      order: 'pre' as const,
+      async handler(this: any, source: string, importer: string | undefined, options: any) {
+        if (!importer || source === NOOP_CSS_ID || source.startsWith('\0')) return null;
+        if (knownHmrIds.has(source)) return { id: source, external: true };
+        const impClean = importer.split('?')[0];
+        const impReal = impClean.startsWith('\0') ? impClean : realpathOr(impClean).replaceAll('\\', '/');
+        const fromElidedBarrel = impClean === '\0bake:renderer' || graph.elidedBarrelPaths.has(impReal);
+        if (source === 'bake:renderer') {
+          const existing = graph.virtualIds.get('\0bake:renderer');
+          if (existing) {
+            let map = externalSpecsByImporter.get(impReal);
+            if (!map) externalSpecsByImporter.set(impReal, (map = new Map()));
+            map.set(source, existing);
+            return { id: existing, external: true };
+          }
+          return null;
+        }
+        // Fast O(1) in-memory resolution for re-exports inside elided barrels (e.g. `lucide-react`
+        // with 2,100+ `./icons/*.mjs` entries): avoids thousands of async `this.resolve` + `realpathSync` calls.
+        if (fromElidedBarrel && (source.startsWith('./') || source.startsWith('../')) && !source.includes('?')) {
+          const base = resolve(dirname(impReal), source).replaceAll('\\', '/');
+          const hasExt = /\.[cm]?[jt]sx?$/i.test(base);
+          const candidates = hasExt ? [base] : [base, `${base}.js`, `${base}.mjs`, `${base}/index.js`];
+          for (const cand of candidates) {
+            const existing = graph.idByAbsPath.get(cand);
+            if (existing) {
+              let map = externalSpecsByImporter.get(impReal);
+              if (!map) externalSpecsByImporter.set(impReal, (map = new Map()));
+              map.set(source, existing);
+              return { id: existing, external: true, moduleSideEffects: false };
+            }
+            if (graph.elidedBarrelPaths.has(cand)) {
+              return { id: cand, moduleSideEffects: false };
+            }
+          }
+          if (hasExt) {
+            return { id: `${UNLOADED_EXTERNAL_PREFIX}${base}`, external: true, moduleSideEffects: false };
+          }
+        }
+        const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
+        if (!resolved) return null;
+        if (resolved.external) return resolved;
+        const cleanId = resolved.id.split('?')[0];
+        if (cleanId.startsWith('\0')) {
+          // Virtual native module spec (`\0bake:spec:...`) requires full native-module / permission linking.
+          if (cleanId.startsWith('\0bake:spec') || cleanId.includes('native')) {
+            needsFullBuildReason = `native-virtual:${source}`;
+          }
+          return resolved;
+        }
+        const realId = realpathOr(cleanId).replaceAll('\\', '/');
+        if (changedAbsSet.has(realId)) return resolved;
+
+        // Native module `.native.ts` spec imports require full `linkNativeImports` + `moduleSupport` + permission checks.
+        if (/\.native\.[jt]sx?$/i.test(realId)) {
+          needsFullBuildReason = `native-spec:${source}`;
+        }
+
+        // React custom native view wrappers require full `reactChecks` `viewImports` prop/value validation.
+        if (graph.customViewWrappers.has(realId)) {
+          needsFullBuildReason = `custom-view-wrapper:${source}`;
+        }
+
+        // Existing CSS side-effect import (`import './index.css'`): already in app.css!
+        if (/\.css$/i.test(realId)) {
+          if (graph.cssFiles.has(realId)) return NOOP_CSS_ID;
+          needsFullBuildReason = `new-css:${source}`;
+          return NOOP_CSS_ID;
+        }
+
+        // Existing bundled image/media asset: let imageAssets load its asset:// URL if unchanged, else full build.
+        if (graph.assetPaths.has(realId)) {
+          return resolved;
+        }
+
+        const existingHmrId = graph.idByAbsPath.get(realId);
+        if (existingHmrId) {
           let map = externalSpecsByImporter.get(impReal);
           if (!map) externalSpecsByImporter.set(impReal, (map = new Map()));
-          map.set(source, existing);
-          return { id: existing, external: true };
+          map.set(source, existingHmrId);
+          return { id: existingHmrId, external: true, ...(fromElidedBarrel ? { moduleSideEffects: false } : {}) };
         }
-        return null;
-      }
-      // Fast O(1) in-memory resolution for re-exports inside elided barrels (e.g. `lucide-react`
-      // with 1,500+ `./icons/*.js` entries): avoids thousands of async `this.resolve` + `realpathSync` calls.
-      if (fromElidedBarrel && (source.startsWith('./') || source.startsWith('../')) && !source.includes('?')) {
-        const base = resolve(dirname(impReal), source).replaceAll('\\', '/');
-        const hasExt = /\.[cm]?[jt]sx?$/i.test(base);
-        const candidates = hasExt ? [base] : [base, `${base}.js`, `${base}.mjs`, `${base}/index.js`];
-        for (const cand of candidates) {
-          const existing = graph.idByAbsPath.get(cand);
-          if (existing) {
-            return { id: existing, external: true, moduleSideEffects: false };
-          }
-          if (graph.elidedBarrelPaths.has(cand)) {
-            return { id: cand, moduleSideEffects: false };
-          }
+
+        // Pure re-export barrel that was elided in the full build (e.g. `@bake-native/react/src/index.js`,
+        // `lucide-react`, `octane/dist/universal-native.js`): let Rolldown resolve through it to the real chunk!
+        if (graph.elidedBarrelPaths.has(realId)) {
+          return { ...resolved, moduleSideEffects: false };
         }
-        if (hasExt) {
-          return { id: `${UNLOADED_EXTERNAL_PREFIX}${base}`, external: true, moduleSideEffects: false };
+
+        // Newly created app source file inside project root -> bundle directly into this patch!
+        const rel = relative(graph.root, realId).replaceAll('\\', '/');
+        if (!fromElidedBarrel && isIncrementalEligibleFile(rel)) {
+          newlyIncludedAppFiles.set(rel, realId);
+          return resolved;
         }
-      }
-      const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
-      if (!resolved) return null;
-      if (resolved.external) return resolved;
-      const cleanId = resolved.id.split('?')[0];
-      if (cleanId.startsWith('\0')) return resolved; // virtual module handled by bake plugins
-      const realId = realpathOr(cleanId).replaceAll('\\', '/');
-      if (changedAbsSet.has(realId)) return resolved;
 
-      // Existing CSS side-effect import (`import './index.css'`): already in app.css!
-      if (/\.css$/i.test(realId)) {
-        if (graph.cssFiles.has(realId)) return NOOP_CSS_ID;
-        needsFullBuildReason = `new-css:${source}`;
-        return NOOP_CSS_ID;
-      }
-
-      // Existing bundled image/media asset: let imageAssets load its asset:// URL if unchanged, else full build.
-      if (graph.assetPaths.has(realId)) {
-        return resolved;
-      }
-
-      const existingHmrId = graph.idByAbsPath.get(realId);
-      if (existingHmrId) {
-        let map = externalSpecsByImporter.get(impReal);
-        if (!map) externalSpecsByImporter.set(impReal, (map = new Map()));
-        map.set(source, existingHmrId);
-        return { id: existingHmrId, external: true, ...(fromElidedBarrel ? { moduleSideEffects: false } : {}) };
-      }
-
-      // Pure re-export barrel that was elided in the full build (e.g. `@bake-native/react/src/index.js`,
-      // `lucide-react`, `octane/dist/universal-native.js`): let Rolldown resolve through it to the real chunk!
-      if (graph.elidedBarrelPaths.has(realId)) {
-        return { ...resolved, moduleSideEffects: false };
-      }
-
-      // Newly created app source file inside project root -> bundle directly into this patch!
-      const rel = relative(graph.root, realId).replaceAll('\\', '/');
-      if (!fromElidedBarrel && isIncrementalEligibleFile(rel)) {
-        newlyIncludedAppFiles.set(rel, realId);
-        return resolved;
-      }
-
-      // Unloaded external (e.g. unused sibling icon inside `lucide-react` barrel, dead target branch,
-      // or a brand-new `node_modules` dependency). Externalize with a sentinel prefix: if tree-shaking
-      // eliminates it, the fast patch succeeds; if any live `require` survives, step 8 falls back to full build.
-      return {
-        id: `${UNLOADED_EXTERNAL_PREFIX}${realId}`,
-        external: true,
-        ...(fromElidedBarrel ? { moduleSideEffects: false } : {}),
-      };
+        // Unloaded external (e.g. unused sibling icon inside `lucide-react` barrel, dead target branch,
+        // or a brand-new `node_modules` dependency). Externalize with a sentinel prefix: if tree-shaking
+        // eliminates it, the fast patch succeeds; if any live `require` survives, step 8 falls back to full build.
+        return {
+          id: `${UNLOADED_EXTERNAL_PREFIX}${realId}`,
+          external: true,
+          ...(fromElidedBarrel ? { moduleSideEffects: false } : {}),
+        };
+      },
     },
     load(id: string) {
       if (id === NOOP_CSS_ID) return 'export {};\n';
@@ -838,6 +939,10 @@ export async function tryIncrementalNativeHmr(
             }),
             logLevel: 'silent',
             plugins: [
+              // Run `externalizePlugin` first so its `this.resolve({ skipSelf: true })` delegates to
+              // `tsconfigPathsPlugin`, `platform.plugin`, `jsx.plugin`, `removed.plugin`, `modules.plugin`
+              // and then externalizes already-bundled stand-ins (`@radix-ui/*`) and platform files.
+              externalizePlugin,
               tsconfigPathsPlugin(opts.root),
               platform.plugin,
               nativeSpecModules(opts.root),
@@ -849,6 +954,7 @@ export async function tryIncrementalNativeHmr(
               pureModules(adapter),
               ...styles.plugins,
               ...(octane && compiler?.lowerViews ? [builtInViews(target, compiler.lowerViews)] : []),
+              ...(graph.direct ? directExclude(opts.root, opts.direct) : []),
               octane?.({
                 ...opts.compiler,
                 hmr: 'vite',
@@ -857,7 +963,6 @@ export async function tryIncrementalNativeHmr(
               jsx?.plugin,
               workers.plugin,
               ...(hostCalls ? [hostCalls()] : []),
-              externalizePlugin,
             ],
             define: graph.define,
             build: {
@@ -877,17 +982,24 @@ export async function tryIncrementalNativeHmr(
                 optimization: { inlineConst: false },
                 onwarn(warning: any) {
                   if (
-                    prunedBarrelPaths.size > 0 &&
-                    (warning?.code === 'MISSING_EXPORT' || /is not exported by/i.test(String(warning?.message ?? '')))
+                    warning?.code === 'MISSING_EXPORT' ||
+                    /is not exported by/i.test(String(warning?.message ?? ''))
                   ) {
-                    const exporter =
-                      typeof warning?.exporter === 'string' ? realpathOr(warning.exporter).replaceAll('\\', '/') : '';
+                    const rawExporter = typeof warning?.exporter === 'string' ? warning.exporter : '';
                     const msg = String(warning?.message ?? '').replaceAll('\\', '/');
-                    if (
-                      (exporter && prunedBarrelPaths.has(exporter)) ||
-                      [...prunedBarrelPaths].some((p) => msg.includes(p))
-                    ) {
-                      needsFullBuildReason = 'pruned-barrel-missing-export';
+                    // Octane's `\0bake:renderer` only re-exports helpers kept in the initial full build.
+                    if (rawExporter === '\0bake:renderer' || msg.includes('bake:renderer')) {
+                      needsFullBuildReason = 'renderer-missing-export';
+                      return;
+                    }
+                    if (prunedBarrelPaths.size > 0) {
+                      const exporter = rawExporter ? realpathOr(rawExporter).replaceAll('\\', '/') : '';
+                      if (
+                        (exporter && prunedBarrelPaths.has(exporter)) ||
+                        [...prunedBarrelPaths].some((p) => msg.includes(p))
+                      ) {
+                        needsFullBuildReason = 'pruned-barrel-missing-export';
+                      }
                     }
                   }
                 },
@@ -897,9 +1009,10 @@ export async function tryIncrementalNativeHmr(
         ),
     );
   } catch (e: any) {
-    // If a pruned barrel lacked a newly imported export (e.g. a new Lucide icon), fall back to full build!
-    if (prunedBarrelPaths.size > 0 && /is not exported by|MISSING_EXPORT/i.test(String(e?.message ?? ''))) {
-      return fallback('pruned-barrel-missing-export');
+    const msg = String(e?.message ?? '');
+    if (/is not exported by|MISSING_EXPORT/i.test(msg)) {
+      if (msg.includes('bake:renderer')) return fallback('renderer-missing-export');
+      if (prunedBarrelPaths.size > 0) return fallback('pruned-barrel-missing-export');
     }
     throw e;
   }
@@ -920,12 +1033,18 @@ export async function tryIncrementalNativeHmr(
 
   if (needsFullBuildReason) return fallback(needsFullBuildReason);
 
-  // Any newly discovered image assets or workers need a full build (manifest + asset copy + worker HBC).
-  for (const abs of images.assets.keys()) {
+  // Any newly discovered or content-changed image assets or workers need a full build.
+  for (const [abs, entry] of images.assets) {
     const realAbs = realpathOr(abs).replaceAll('\\', '/');
-    if (!graph.assetPaths.has(realAbs)) return fallback(`new-image:${realAbs}`);
+    if (graph.assetPaths.get(realAbs) !== `asset://${entry.file}`) return fallback(`new-image:${realAbs}`);
   }
   if (workers.registry.size > 0) return fallback('has-workers');
+
+  // If the watcher reported a changed script that was neither an indexed appFile nor bundled into this patch,
+  // fall back so edits to worker scripts, elided app barrels, or new platform overrides are never ignored.
+  if (hintScriptRels.some((rel) => !graph.appFiles.has(rel) && !newlyIncludedAppFiles.has(rel))) {
+    return fallback('unindexed-changed-file');
+  }
 
   const outputs: any[] = (Array.isArray(buildResult) ? buildResult : [buildResult]).flatMap((r: any) => r.output);
   if (outputs.some((o: any) => o.type === 'asset' && o.fileName?.endsWith('.css'))) return fallback('emitted-css');
@@ -935,7 +1054,7 @@ export async function tryIncrementalNativeHmr(
 
   // Separate Rolldown virtual runtime chunk from app chunks.
   let runtimeChunk: any = null;
-  const virtualHelperChunks: { chunk: any; id: string }[] = [];
+  const virtualHelperChunks: { chunk: any; id: string; abs?: string }[] = [];
   const appChunks: { chunk: any; id: string; abs: string }[] = [];
   const localIdByFileName = new Map<string, string>();
 
@@ -973,7 +1092,7 @@ export async function tryIncrementalNativeHmr(
     if (graph.elidedBarrelPaths.has(realAbs)) {
       const helperId = `~_barrel/${sha256(realAbs).slice(0, 12)}.js`;
       localIdByFileName.set(chunk.fileName, helperId);
-      virtualHelperChunks.push({ chunk, id: helperId });
+      virtualHelperChunks.push({ chunk, id: helperId, abs: realAbs });
       continue;
     }
     const existingId = graph.idByAbsPath.get(realAbs);
@@ -987,8 +1106,13 @@ export async function tryIncrementalNativeHmr(
 
   if (!appChunks.length) return fallback('no-app-chunks');
 
-  // Check for newly imported names from previously tree-shaken ESM barrels using OXC's TS/TSX/TSRX parser.
-  for (const { abs } of appChunks) {
+  // Check for newly imported names from previously tree-shaken ESM barrels using OXC's TS/TSX/TSRX parser
+  // across BOTH edited app chunks and any emitted elided-barrel helper chunks.
+  const barrelCheckTargets: string[] = [
+    ...appChunks.map((a) => a.abs),
+    ...virtualHelperChunks.flatMap((v) => (v.abs ? [v.abs] : [])),
+  ];
+  for (const abs of barrelCheckTargets) {
     const extMap = externalSpecsByImporter.get(abs);
     if (!extMap?.size) continue;
     let src: string;
@@ -999,11 +1123,61 @@ export async function tryIncrementalNativeHmr(
     }
     const ext = extname(abs).toLowerCase();
     const lang =
-      ext === '.tsrx' ? 'tsrx' : ext === '.tsx' ? 'tsx' : ext === '.ts' ? 'ts' : ext === '.jsx' ? 'jsx' : 'js';
+      ext === '.tsrx'
+        ? 'tsrx'
+        : ext === '.tsx'
+          ? 'tsx'
+          : ext === '.ts' || ext === '.mts' || ext === '.cts'
+            ? 'ts'
+            : ext === '.jsx'
+              ? 'jsx'
+              : 'js';
     const parsed = parseOxc(abs, src, { lang: lang as any });
     if (parsed.errors?.length || !parsed.program) return fallback(`parse-barrel:${abs}`);
     if (hasUnexportedNamedImport(parsed.program, extMap, graph.exportsById, graph.moduleKind)) {
       return fallback(`unexported-barrel-import:${abs}`);
+    }
+  }
+
+  // Native module API calls (`NativeModuleRegistry`, `hasNative`, `invoke`, `native.*`) and custom view
+  // wrappers require full cross-chunk `linkNativeImports` + `moduleSupport` + `appNative` + permission checks.
+  for (const { abs, chunk } of appChunks) {
+    if (
+      /\b(?:NativeModuleRegistry|hasNative|invoke)\b/.test(chunk.code) ||
+      (react && viewList.length > 0 && /\b(?:defineCustomView|CustomView|viewCommand)\b/.test(chunk.code))
+    ) {
+      return fallback(`native-api-ref:${abs}`);
+    }
+  }
+
+  // If newly created/imported app files introduced unseen Tailwind tokens, ensure CSS is rebuilt too!
+  if (graph.usesTailwind && newlyIncludedAppFiles.size > 0) {
+    let newFileHasNewTokens = false;
+    for (const realAbs of newlyIncludedAppFiles.values()) {
+      try {
+        const tokens = extractClassTokens(readFileSync(realAbs, 'utf8'));
+        if (hasNewClassToken(tokens, graph.seenClassTokens)) {
+          newFileHasNewTokens = true;
+          for (const t of tokens) {
+            if (!graph.seenClassTokens.has(t)) newlySeenTokens.push(t);
+          }
+        }
+      } catch {}
+    }
+    if (newFileHasNewTokens && !cssRebuildPromise) {
+      cssRebuildPromise = rebuildNativeCssIncremental({
+        opts,
+        target,
+        tools,
+        cssEntryFiles: graph.cssEntryFiles,
+        prevFontFilesHash: graph.fontFilesHash,
+        prevAssetPaths: graph.assetPaths,
+        appFilePaths: [...appFilePaths, ...newlyIncludedAppFiles.values()],
+        outDir,
+      }).then(
+        (value) => ({ ok: true as const, value }),
+        (error) => ({ ok: false as const, error }),
+      );
     }
   }
 
@@ -1040,12 +1214,20 @@ export async function tryIncrementalNativeHmr(
   ) {
     return fallback(`new-global-capability:${[...usage.bundles].join(',')}`);
   }
-  if (!graph.hasWorkers) {
-    const workerErrors = validateNativeWorkerCalls(patchRawChunks, parseAst, (idx, offset) => {
-      const ch = patchRawChunks[idx];
-      return sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName)))(offset);
-    });
-    if (workerErrors.length) throwErrors(failClosed(workerErrors, opts.root), target);
+  // Always validate `new Worker(...)` calls on patch chunks (even if the app already has workers).
+  const workerErrors = validateNativeWorkerCalls(patchRawChunks, parseAst, (idx, offset) => {
+    const ch = patchRawChunks[idx];
+    return sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName)))(offset);
+  });
+  if (workerErrors.length) throwErrors(failClosed(workerErrors, opts.root), target);
+
+  // Await parallel CSS rebuild (if started) so cross-source `var(--...)` linting sees the latest CSS.
+  let nextCss = prev.css;
+  if (cssRebuildPromise) {
+    const settled = await cssRebuildPromise;
+    if (!settled.ok) throw settled.error;
+    if (!settled.value) return fallback('css-assets-or-fonts-changed');
+    nextCss = settled.value.css;
   }
 
   // 7. Run full fail-closed bundle checks on the patch chunks (~1-2 ms).
@@ -1061,6 +1243,20 @@ export async function tryIncrementalNativeHmr(
   const sourceWarnings: string[] = [];
   const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => !/\.css$/.test(s.file))];
   const patchViews = new Set<string>(jsx?.views);
+
+  // css-font-face-scoped: @font-face inside component <style> is rejected on native targets.
+  for (const s of styles.sources) {
+    if (/\.tsrx$/.test(s.file) && fontFaceBlocks(s.css).length > 0) {
+      checkErrors.push({
+        file: s.file,
+        line: s.line,
+        column: 1,
+        id: 'css-font-face-scoped',
+        message:
+          "@font-face in a component <style> is not supported on native targets: hosts register fonts from the app's .css files before the first frame. Instead: declare it in a .css file the app imports (css-font-face-scoped).",
+      });
+    }
+  }
 
   for (const p of prepared) {
     const r = finishBundleCheck(p, moduleNames);
@@ -1082,34 +1278,61 @@ export async function tryIncrementalNativeHmr(
   for (const v of patchViews) {
     if (!graph.viewTags.has(v)) return fallback(`new-view-tag:${v}`);
   }
-  // Lint any inline/scoped styles in the patch chunks.
+  // Lint any inline/scoped styles in the patch chunks together with `nextCss` so cross-source `var(--...)` works.
   if (inlineStyles.length) {
     const lintTarget =
       target === 'android' ? { target, androidMinSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK } : { target };
-    checkErrors.push(...lintCSS({ sources: inlineStyles, ...lintTarget }));
+    const baseCss = nextCss ? fontsAsWritten(nextCss).css : '';
+    const lintSources = baseCss ? [{ file: LOWERED_CSS, line: 1, css: baseCss }, ...inlineStyles] : inlineStyles;
+    checkErrors.push(...lintCSS({ sources: lintSources, ...lintTarget }).filter((d: any) => d.file !== LOWERED_CSS));
+  }
+  // `host.emit` / `host?.emit` removal check on changed sources (exact same check as `buildNative`).
+  for (const { id, abs } of appChunks) {
+    try {
+      const text = readFileSync(abs, 'utf8');
+      for (const issue of hostEmitIssues(text)) {
+        checkErrors.push({ ...issue, file: id });
+      }
+    } catch {}
   }
   if (checkErrors.length) {
     throwErrors(failClosed(checkErrors, opts.root), target);
   }
 
-  // Also check `host.emit` removal on changed sources.
-  // (Kept identical to buildNative: if someone calls host.emit, full build catches it; check quick string first.)
-  for (const { abs } of appChunks) {
-    try {
-      if (readFileSync(abs, 'utf8').includes('host.emit')) return fallback('host-emit');
-    } catch {}
+  // 8. Rewrite each patch chunk into a `__bakeHmr.define` factory and verify all requires resolve.
+  let runtimeTargetId = graph.rolldownRuntimeId;
+  let nextRolldownRuntimeId = graph.rolldownRuntimeId;
+  let nextRolldownRuntimeExports = graph.rolldownRuntimeExports;
+  const helperDefines: { id: string; chunk: any; code: string }[] = [];
+  const nextModules = new Map(prev.modules);
+
+  if (runtimeChunk) {
+    const canReuseExisting =
+      Boolean(graph.rolldownRuntimeId && graph.rolldownRuntimeExports) &&
+      (runtimeChunk.exports ?? []).every((e: string) => graph.rolldownRuntimeExports!.has(e));
+    if (!canReuseExisting) {
+      // Pure-ESM apps (e.g. Octane) may lack `__toESM` in the full build's Rolldown runtime chunk.
+      // Emit a content-addressed helper module so app chunks keep exact 1:1 symbolication line numbers
+      // and `hmr-runtime.js` never serves stale exports for an already-evaluated runtime ID.
+      const rtHash = sha256(runtimeChunk.code);
+      const rtId = `~_virtual/_rolldown/runtime_inc_${rtHash.slice(0, 12)}.js`;
+      const rtCode = `__bakeHmr.define(${JSON.stringify(rtId)}, ${DEV_FACTORY_HEAD.slice(1)}${runtimeChunk.code}${DEV_FACTORY_TAIL.slice(0, -1)});\n`;
+      if (!prev.modules.has(rtId)) {
+        helperDefines.push({ id: rtId, chunk: runtimeChunk, code: rtCode });
+        nextModules.set(rtId, sha256(rtCode));
+      }
+      runtimeTargetId = rtId;
+      if (!graph.rolldownRuntimeId) {
+        nextRolldownRuntimeId = rtId;
+        nextRolldownRuntimeExports = new Set<string>(runtimeChunk.exports ?? []);
+      }
+    }
   }
 
-  // 8. Rewrite each patch chunk into a `__bakeHmr.define` factory and verify all requires resolve.
-  const canReuseRuntime =
-    Boolean(runtimeChunk && graph.rolldownRuntimeId && graph.rolldownRuntimeExports) &&
-    (runtimeChunk.exports ?? []).every((e: string) => graph.rolldownRuntimeExports!.has(e));
-
-  const nextModules = new Map(prev.modules);
   const patchModules: { id: string; chunk: any; code: string; hash: string }[] = [];
-  const helperDefines: { id: string; code: string }[] = [];
   const nextAllowedIds = new Set([
     ...prev.modules.keys(),
+    ...(runtimeTargetId ? [runtimeTargetId] : []),
     ...appChunks.map((a) => a.id),
     ...virtualHelperChunks.map((v) => v.id),
   ]);
@@ -1120,8 +1343,7 @@ export async function tryIncrementalNativeHmr(
       localIdByFileName,
       moduleKind: graph.moduleKind,
       runtimeFileName: runtimeChunk?.fileName,
-      runtimeTargetId: canReuseRuntime ? graph.rolldownRuntimeId : undefined,
-      inlineRuntimeCode: runtimeChunk && !canReuseRuntime ? runtimeChunk.code : undefined,
+      runtimeTargetId,
     });
     if (!rewritten.ok) return fallback(`rewrite-helper-failed:${id}`);
     const reqRe = /\brequire\((["'])([^"'\n]+)\1\)/g;
@@ -1129,9 +1351,16 @@ export async function tryIncrementalNativeHmr(
       if (!nextAllowedIds.has(m[2])) return fallback(`unknown-helper-require:${id}->${m[2]}`);
     }
     const code = `__bakeHmr.define(${JSON.stringify(id)}, ${DEV_FACTORY_HEAD.slice(1)}${rewritten.body}${DEV_FACTORY_TAIL.slice(0, -1)});\n`;
-    if (prev.modules.get(id) !== sha256(code)) {
-      helperDefines.push({ id, code });
-      nextModules.set(id, sha256(code));
+    const hash = sha256(code);
+    if (prev.modules.has(id) && prev.modules.get(id) !== hash) {
+      // `hmr-runtime.js` caches evaluated `~_barrel/*` helper modules without re-evaluating them via `apply`,
+      // so if an already-defined helper's exports changed (e.g. a newly imported icon from an elided barrel),
+      // fall back cleanly to a full build instead of serving stale cached exports!
+      return fallback(`helper-changed:${id}`);
+    }
+    if (!prev.modules.has(id)) {
+      helperDefines.push({ id, chunk, code });
+      nextModules.set(id, hash);
     }
   }
 
@@ -1141,8 +1370,7 @@ export async function tryIncrementalNativeHmr(
       localIdByFileName,
       moduleKind: graph.moduleKind,
       runtimeFileName: runtimeChunk?.fileName,
-      runtimeTargetId: canReuseRuntime ? graph.rolldownRuntimeId : undefined,
-      inlineRuntimeCode: runtimeChunk && !canReuseRuntime ? runtimeChunk.code : undefined,
+      runtimeTargetId,
     });
     if (!rewritten.ok) return fallback(`rewrite-failed:${id}`);
     // Verify every require() points at a module known to the running app or this patch.
@@ -1182,21 +1410,14 @@ export async function tryIncrementalNativeHmr(
     nextModules.set(pm.id, pm.hash);
   }
 
-  // Await parallel CSS rebuild (if started) before finalizing the patch.
-  let nextCss = prev.css;
-  if (cssRebuildPromise) {
-    const settled = await cssRebuildPromise;
-    if (!settled.ok) throw settled.error;
-    if (!settled.value) return fallback('css-fonts-changed');
-    nextCss = settled.value.css;
-  }
-
   const nextSeenClassTokens = newlySeenTokens.length
     ? new Set([...graph.seenClassTokens, ...newlySeenTokens])
     : graph.seenClassTokens;
 
   const nextGraph: NativeHmrGraph = {
     ...graph,
+    rolldownRuntimeId: nextRolldownRuntimeId,
+    rolldownRuntimeExports: nextRolldownRuntimeExports,
     appFiles: nextAppFiles,
     cssFiles: nextCssFiles,
     seenClassTokens: nextSeenClassTokens,
@@ -1213,11 +1434,11 @@ export async function tryIncrementalNativeHmr(
 
   const warnings = [...new Set(sourceWarnings)];
   if (!changed.length) {
+    rmSync(outDir, { recursive: true, force: true });
     return { kind: 'css', css: nextCss, state: nextState, warnings };
   }
 
   // 10. Emit `patch.js` and compile with `hermesc -O0` (if configured).
-  const outDir = join(opts.out, target);
   mkdirSync(outDir, { recursive: true });
   const sourcePath = join(outDir, 'patch.js');
   const helperPrefix = helperDefines.map((h) => h.code).join('');
@@ -1228,11 +1449,18 @@ export async function tryIncrementalNativeHmr(
     ? hermescCompile(hermes, target, sourcePath, patchHbcPath)
     : { ms: 0, warnings: [] as string[] };
 
+  // Include `helperDefines` before `changed` in `patchModules` so `DevSourceMapIndex.addPatch`
+  // computes exact 1:1 line offsets for dev crash/error overlay symbolication.
+  const emittedPatchModules = [
+    ...helperDefines.map((h) => ({ id: h.id, chunk: h.chunk, code: h.code })),
+    ...changed.map((m) => ({ id: m.id, chunk: m.chunk, code: m.code })),
+  ];
+
   return {
     kind: 'patch',
     hbc: readFileSync(opts.hermesc ? patchHbcPath : sourcePath),
     modules: changed.map((m) => m.id),
-    patchModules: changed.map((m) => ({ id: m.id, chunk: m.chunk, code: m.code })),
+    patchModules: emittedPatchModules,
     ...(nextCss !== prev.css ? { css: nextCss } : {}),
     state: nextState,
     hermescMs: compiled.ms,

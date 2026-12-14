@@ -108,13 +108,16 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const facade = typeof chunk.facadeModuleId === 'string' ? chunk.facadeModuleId.replaceAll('\\', '/') : '';
     if (!facade.includes('/node_modules/') || facade.includes('/@bake-native/') || facade.includes('/octane/'))
       return false;
+    // Only cache leaf vendor chunks so transitive native-module re-export linking is never skipped.
+    if ((chunk.imports?.length ?? 0) > 0) return false;
     if (
       chunk.code.includes('NativeModuleRegistry') ||
       chunk.code.includes('hasNative') ||
+      chunk.code.includes('invoke') ||
+      chunk.code.includes('universalFor') ||
       /\bnative\b/.test(chunk.code)
     )
       return false;
-    if ((chunk.imports ?? []).some((imp: string) => /@bake-native|native|octane/.test(imp))) return false;
     return true;
   };
   const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
@@ -124,6 +127,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       const cacheKey = chunkCheckCacheKey({
         code: chunk.code,
         mappings: chunk.map?.mappings ?? '',
+        sources: chunk.map?.sources ?? [],
         fileName: chunk.fileName,
         root: opts.root,
         target,
@@ -263,16 +267,28 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   if (lowering.lowered) {
     css = lowering.css;
     const where = loweredLocations(styles, chunks, opts.root);
+    let loweredFindings = lowering.findings;
     let outsideErrors: any[] = [];
     if (outside.length) {
-      const outKey = sha256(JSON.stringify([lintTarget, outside]));
-      outsideErrors = cssLintCache.get(outKey) ?? [];
-      if (!cssLintCache.has(outKey)) {
-        outsideErrors = lintCSS({ sources: outside, ...lintTarget });
-        cssLintCache.set(outKey, outsideErrors);
+      // Lint `LOWERED_CSS` and `outside` together so `bake-css-lint` collects CSS custom properties
+      // (`--*`) across both sources before validating `var(--...)` references in either direction.
+      const read = fontsAsWritten(css);
+      const outsideHasVarDefs = outside.some((s) => /--[a-zA-Z0-9_-]+\s*:/.test(s.css));
+      const outKey = sha256(JSON.stringify([lintTarget, sha256(read.css), outside]));
+      let combined = cssLintCache.get(outKey);
+      if (!combined) {
+        combined = lintCSS({
+          sources: [{ file: LOWERED_CSS, line: 1, css: read.css }, ...outside],
+          ...lintTarget,
+        }).map((d: any) => (d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d));
+        cssLintCache.set(outKey, combined);
       }
+      if (outsideHasVarDefs) {
+        loweredFindings = combined.filter((d: any) => d.file === LOWERED_CSS);
+      }
+      outsideErrors = combined.filter((d: any) => d.file !== LOWERED_CSS);
     }
-    errors.push(...lowering.findings.map(where), ...outsideErrors);
+    errors.push(...loweredFindings.map(where), ...outsideErrors);
   } else {
     const plainKey = sha256(JSON.stringify([lintTarget, unique]));
     let plainErrors = cssLintCache.get(plainKey);
@@ -316,6 +332,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     resumable,
     resumableWake,
     css,
+    markedCss: marked,
     stylesSources: styles.sources,
     fonts,
     inline,

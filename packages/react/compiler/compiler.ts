@@ -124,7 +124,7 @@ function cachedReactTransform(key: string, compute: () => { code: string; map: a
     const hit = reactTransformCache.get(key)!;
     reactTransformCache.delete(key);
     reactTransformCache.set(key, hit);
-    return hit;
+    return hit ? { code: hit.code, map: hit.map ? { ...hit.map } : hit.map } : hit;
   }
   const value = compute();
   reactTransformCache.set(key, value);
@@ -132,7 +132,7 @@ function cachedReactTransform(key: string, compute: () => { code: string; map: a
     const oldest = reactTransformCache.keys().next().value;
     if (oldest !== undefined) reactTransformCache.delete(oldest);
   }
-  return value;
+  return value ? { code: value.code, map: value.map ? { ...value.map } : value.map } : value;
 }
 
 // The synchronous bake has no elapsed scheduling time. Scope a clock to Scheduler itself so
@@ -1059,7 +1059,7 @@ export function reactChecks(root, target, catalog = []) {
       }
     },
   };
-  return { ...result, plugin };
+  return { ...result, wrappers, plugin };
 }
 
 // Reconciler probes an optional AbortController and supplies its own cache cancellation fallback.

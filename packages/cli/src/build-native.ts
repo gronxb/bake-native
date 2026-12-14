@@ -266,6 +266,15 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   }
   const nativeSigs = () => (pkg ? packageNative(pkg, activeCalls, target) : appNative(specs, activeCalls, target));
   const sources = appSources(chunks, opts.root);
+  const sourceTexts = sources.map((abs) => ({ abs, text: readFileSync(abs, 'utf8') }));
+  // `host.emit` is gone: JS -> native goes through a module the screen registers.
+  // Run BEFORE any dev early-patch return so neither incremental nor fallback patches can bypass it.
+  throwErrors(
+    sourceTexts.flatMap(({ abs, text }) =>
+      hostEmitIssues(text).map((i: any) => ({ ...i, file: relative(opts.root, abs) })),
+    ),
+    target,
+  );
   // Production builds emit composed TS/TSX -> HBC sourcemaps into `dist/symbols/<target>/` by default.
   const emitSymbols = !dev && opts.sourcemap !== false;
   const hermes = { hermesc: opts.hermesc, hermescFlags: opts.hermescFlags, sourceMap: emitSymbols };
@@ -273,79 +282,82 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   let fontFaces: any[] = [];
   let fontFiles: Record<string, string> = {};
   let fontSources: string[] = [];
+  let fontsFinished = false;
   let devState: NativeDevState | undefined;
-  if (!opts.checkOnly) {
+  if (!opts.checkOnly && dev) {
     // The fonts native registers, in <bundle>/fonts (hashed), listed in the manifest.
     // Keep Hermes inline debug info in dev bundles (passing `-output-source-map` strips the
     // bytecode Debug source table, degrading in-app Error.stack frames to opaque bytecode offsets).
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
+    fontsFinished = true;
     // bake dev: check whether a hot CSS/JS patch suffices BEFORE spinning up the Node VM preview.
-    if (dev) {
-      const incremental = createNativeHmrGraph({
-        opts,
-        target,
-        dev,
-        stylesSources,
-        capabilities: bundle.capabilities,
-        direct: bundle.direct,
-        nativeModuleNames: support.linked,
-        viewTags,
-        hasIntl: Boolean(intl),
-        hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
-        assetEntries: images.assets,
-        loadedModules: bundle.loadedModules,
-        fontFilesHash: sha256(JSON.stringify(fontFiles)),
-      });
-      devState = {
-        target,
-        modules: new Map(dev.modules.map((m) => [m.id, m.hash])),
-        css: appCss,
-        base: sha256(
-          JSON.stringify({
-            entry: dev.entry,
-            intl,
-            modules: dev.modules.filter((m) => !devAppModule(m.id)).map((m) => [m.id, m.hash]),
-            assets: [...images.assets.values()].map((e: any) => [e.file, e.sha256]).sort(),
-            fonts: fontFiles,
-            native: nativeSigs() ?? null,
-            modulesUsed: [runtimeModules, moduleRequirements],
-            views: viewRequires(views, viewList),
-            permissions: requiredPermissions,
-            workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
-          }),
-        ),
-        dir: outDir,
-        capabilities: bundle.capabilities,
-        incremental,
-      };
-      const prev = hmr!.prev;
-      if (prev && prev.target === target && prev.base === devState.base) {
-        const changed = dev.modules.filter((m) => devAppModule(m.id) && prev.modules.get(m.id) !== m.hash);
-        const removed = [...prev.modules.keys()].filter((id) => !devState!.modules.has(id));
-        const state = { ...devState, dir: prev.dir };
-        const warnings = [...moduleCheck.warnings, ...new Set(sourceWarnings)];
-        if (!changed.length && !removed.length) {
-          rmSync(outDir, { recursive: true, force: true });
-          return { kind: 'css', css: appCss, state, warnings };
-        }
-        const source = join(outDir, 'patch.js');
-        writeFileSync(source, devPatch(changed, removed, dev.entry));
-        // Without hermesc the bundle is app.js, and a patch its source: the runtime evaluates both.
-        const patchHbcPath = join(outDir, 'patch.hbc');
-        const compiled = opts.hermesc
-          ? hermescCompile(hermes, target, source, patchHbcPath)
-          : { ms: 0, warnings: [] as string[] };
-        return {
-          kind: 'patch',
-          hbc: readFileSync(opts.hermesc ? patchHbcPath : source),
-          modules: changed.map((m) => m.id),
-          patchModules: changed.map((m) => ({ id: m.id, chunk: m.chunk, code: m.code })),
-          ...(prev.css !== appCss ? { css: appCss } : {}),
-          state,
-          hermescMs: compiled.ms,
-          warnings: [...warnings, ...compiled.warnings],
-        };
+    const incremental = createNativeHmrGraph({
+      opts,
+      target,
+      dev,
+      stylesSources,
+      markedCss: inputs.markedCss,
+      hasCascadeLayers: Boolean(lowering.lowered),
+      capabilities: bundle.capabilities,
+      direct: bundle.direct,
+      nativeModuleNames: support.linked,
+      viewTags,
+      customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
+      hasIntl: Boolean(intl),
+      hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
+      assetEntries: images.assets,
+      loadedModules: bundle.loadedModules,
+      fontFilesHash: sha256(JSON.stringify(fontFiles)),
+    });
+    devState = {
+      target,
+      modules: new Map(dev.modules.map((m) => [m.id, m.hash])),
+      css: appCss,
+      base: sha256(
+        JSON.stringify({
+          entry: dev.entry,
+          intl,
+          modules: dev.modules.filter((m) => !devAppModule(m.id)).map((m) => [m.id, m.hash]),
+          assets: [...images.assets.values()].map((e: any) => [e.file, e.sha256]).sort(),
+          fonts: fontFiles,
+          native: nativeSigs() ?? null,
+          modulesUsed: [runtimeModules, moduleRequirements],
+          views: viewRequires(views, viewList),
+          permissions: requiredPermissions,
+          workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
+        }),
+      ),
+      dir: outDir,
+      capabilities: bundle.capabilities,
+      incremental,
+    };
+    const prev = hmr!.prev;
+    if (prev && prev.target === target && prev.base === devState.base) {
+      const changed = dev.modules.filter((m) => devAppModule(m.id) && prev.modules.get(m.id) !== m.hash);
+      const removed = [...prev.modules.keys()].filter((id) => !devState!.modules.has(id));
+      const state = { ...devState, dir: prev.dir };
+      const warnings = [...moduleCheck.warnings, ...new Set(sourceWarnings)];
+      if (!changed.length && !removed.length) {
+        rmSync(outDir, { recursive: true, force: true });
+        return { kind: 'css', css: appCss, state, warnings };
       }
+      const source = join(outDir, 'patch.js');
+      writeFileSync(source, devPatch(changed, removed, dev.entry));
+      // Without hermesc the bundle is app.js, and a patch its source: the runtime evaluates both.
+      const patchHbcPath = join(outDir, 'patch.hbc');
+      const compiled = opts.hermesc
+        ? hermescCompile(hermes, target, source, patchHbcPath)
+        : { ms: 0, warnings: [] as string[] };
+      return {
+        kind: 'patch',
+        hbc: readFileSync(opts.hermesc ? patchHbcPath : source),
+        modules: changed.map((m) => m.id),
+        patchModules: changed.map((m) => ({ id: m.id, chunk: m.chunk, code: m.code })),
+        ...(prev.css !== appCss ? { css: appCss } : {}),
+        state,
+        hermescMs: compiled.ms,
+        warnings: [...warnings, ...compiled.warnings],
+      };
     }
   }
   const excluded = bakeExcluded(opts);
@@ -397,6 +409,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(warnings.length ? { warnings } : {}),
       ...(lowering.dropped?.length && { webOnly: webOnlyReport(lowering.dropped) }),
     };
+  }
+  if (!fontsFinished) {
+    ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
@@ -493,14 +508,6 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // its writer sends, the events it listens to, the CSS properties it declares and, in a packaged
   // app, each native.<Module>.<member> it calls (checked here against the package's modules).
   const style = new Set([...cssProperties(css), ...inline.flatMap((s) => [...cssProperties(s.css)])]);
-  const sourceTexts = sources.map((abs) => ({ abs, text: readFileSync(abs, 'utf8') }));
-  // `host.emit` is gone: JS -> native goes through a module the screen registers.
-  throwErrors(
-    sourceTexts.flatMap(({ abs, text }) =>
-      hostEmitIssues(text).map((i: any) => ({ ...i, file: relative(opts.root, abs) })),
-    ),
-    target,
-  );
   const native = nativeSigs();
   const requires = bundleRequires({
     events: [...events],
