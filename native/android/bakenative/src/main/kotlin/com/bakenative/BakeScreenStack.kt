@@ -250,6 +250,9 @@ internal class BakeScreenStack(
                 val first = find(tab?.rootKey ?: FIRST) ?: return true
                 parent.removeView(page)
                 if (container.id == View.NO_ID) container.id = View.generateViewId()
+                if (!container.isLaidOut && container.width > 0 && container.height > 0) {
+                    container.layout(container.left, container.top, container.right, container.bottom)
+                }
                 if (manager.findFragmentByTag(FIRST) == null) {
                     (first.parent as? ViewGroup)?.removeView(first)
                     val base = fragment(first, canPop = false)

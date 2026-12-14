@@ -98,7 +98,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
             (c"nativePreHermesInput", c"(Ljava/lang/String;IZZZ)I", Java_com_bakenative_BakeNativeRootView_nativePreHermesInput),
-            (c"nativeRasterizeSvgViewport", c"(Ljava/lang/String;IIFFF)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport),
+            (c"nativeRasterizeSvgViewport", c"(Ljava/lang/String;IIFFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport),
             (c"nativeReset", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeReset),
             (c"nativeResolveFetch", c"(JIILjava/lang/Object;[BLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeResolveFetch),
             (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),

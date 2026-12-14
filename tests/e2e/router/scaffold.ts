@@ -9,16 +9,18 @@
 //   E2E_IOS_DEVICE=<udid> node tests/e2e/router/scaffold.ts --targets ios --renderers react
 //   ROUTER_SCAFFOLD_SKIP_BUILD=1 ... (reuse already scaffolded/built apps in tests/e2e/.out/)
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { agentDeviceCommand } from '../agent-device-runner.ts';
 import {
+  assertAnimatedTransition,
+  assertBrandLogoColored,
   assertNonBlankBody,
   findAndroidClickableNode,
   findAndroidTextNode,
@@ -249,6 +251,66 @@ function adbScreencap(serial: string): PNG {
   return PNG.sync.read(buf);
 }
 
+/**
+ * Records a short Android `screenrecord` window around `trigger()` and extracts raw PNG frames via
+ * `ffmpeg` so `assertAnimatedTransition` can verify intermediate animation frames exist (catching
+ * 0ms Fragment transition snaps after tab detach/re-attach).
+ */
+async function recordAndroidTransitionFrames(
+  serial: string,
+  tag: string,
+  trigger: () => void,
+): Promise<PNG[]> {
+  const remotePath = `/sdcard/bake-e2e-${tag}.mp4`;
+  const workDir = join(tmpdir(), `bake-e2e-frames-${tag}-${process.pid}-${Date.now()}`);
+  mkdirSync(workDir, { recursive: true });
+  const localMp4 = join(workDir, 'clip.mp4');
+  const rec = spawn('adb', ['-s', serial, 'shell', 'screenrecord', '--time-limit', '3', remotePath], {
+    stdio: 'ignore',
+  });
+  try {
+    await new Promise((r) => setTimeout(r, 400));
+    trigger();
+    await new Promise<void>((done) => {
+      const timer = setTimeout(() => {
+        rec.kill();
+        done();
+      }, 5500);
+      rec.once('close', () => {
+        clearTimeout(timer);
+        done();
+      });
+    });
+    await new Promise((r) => setTimeout(r, 200));
+    adb(serial, ['pull', remotePath, localMp4]);
+    const ff = spawnSync(
+      'ffmpeg',
+      ['-y', '-i', localMp4, '-vf', 'fps=30,scale=270:-1', join(workDir, 'f-%03d.png')],
+      { stdio: 'pipe' },
+    );
+    if (ff.error || ff.status !== 0) {
+      const detail = ff.error
+        ? `${ff.error.message} (ensure ffmpeg is installed on PATH)`
+        : ff.stderr?.toString('utf8') ?? '';
+      throw new Error(`ffmpeg frame extraction failed for ${tag}: ${detail}`);
+    }
+    return readdirSync(workDir)
+      .filter((f) => f.endsWith('.png'))
+      .sort()
+      .map((f) => PNG.sync.read(readFileSync(join(workDir, f))));
+  } finally {
+    if (rec.exitCode === null && !rec.killed) {
+      rec.kill();
+    }
+    rmSync(workDir, { recursive: true, force: true });
+    try {
+      adb(serial, ['shell', 'rm', '-f', remotePath]);
+    } catch {
+      // Best-effort cleanup on device.
+    }
+  }
+}
+
 function dumpAndroid(serial: string): AndroidUiNode[] {
   adb(serial, ['shell', 'uiautomator', 'dump', '/sdcard/bake-scaffold-ui.xml']);
   const xml = adb(serial, ['shell', 'cat', '/sdcard/bake-scaffold-ui.xml']);
@@ -310,11 +372,44 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
     ['Home', 'Inbox', 'Settings'],
   );
   assertNonBlankBody(homeShot, `android/${renderer} Home`);
+  const brandLabel = findAndroidTextNode(homeNodes, 'BakeNative');
+  assert.ok(brandLabel?.bounds, 'Android Home must expose BakeNative brand label');
+  assertBrandLogoColored(homeShot, brandLabel.bounds, `android/${renderer} Home`);
 
-  // 2. Tap "Go About": second screen visible + non-blank + Header ("About") WITH back button + TabBar HIDDEN.
-  const goAbout = findAndroidClickableNode(homeNodes, 'Go About')!;
+  // 1b. Switch away from Home tab (`display: none` detaches the tab slot) and back BEFORE the
+  // first push so any regression where `isLaidOut` stays false and skips Fragment transitions is caught.
+  const preInboxTab = homeState.tabs.find((t) => t.contentDesc === 'Inbox')!;
+  const preHomeTab = homeState.tabs.find((t) => t.contentDesc === 'Home')!;
+  const preInboxCenter = rectCenter(preInboxTab.bounds!);
+  const preHomeCenter = rectCenter(preHomeTab.bounds!);
+  adb(serial, ['shell', 'input', 'tap', String(preInboxCenter.x), String(preInboxCenter.y)]);
+  await waitForAndroid(
+    serial,
+    (nodes) => Boolean(findAndroidClickableNode(nodes, 'Read')),
+    `android/${renderer} pre-push Inbox tab switch`,
+  );
+  adb(serial, ['shell', 'input', 'tap', String(preHomeCenter.x), String(preHomeCenter.y)]);
+  const homeAfterTabReturn = await waitForAndroid(
+    serial,
+    (nodes) =>
+      Boolean(findAndroidTextNode(nodes, 'Hello World')) && Boolean(findAndroidClickableNode(nodes, 'Go About')),
+    `android/${renderer} Home after Inbox round-trip`,
+  );
+
+  // 2. Tap "Go About": verify animated transition frames + second screen visible + non-blank +
+  // Header ("About") WITH back button + TabBar HIDDEN.
+  const goAbout = findAndroidClickableNode(homeAfterTabReturn, 'Go About')!;
   const goCenter = rectCenter(goAbout.bounds!);
-  adb(serial, ['shell', 'input', 'tap', String(goCenter.x), String(goCenter.y)]);
+  const pushFrames = await recordAndroidTransitionFrames(serial, `push-${renderer}`, () => {
+    adb(serial, ['shell', 'input', 'tap', String(goCenter.x), String(goCenter.y)]);
+  });
+  assert.ok(pushFrames.length >= 2, 'Android push recording must capture before/after frames');
+  assertAnimatedTransition(
+    pushFrames[0],
+    pushFrames[pushFrames.length - 1],
+    pushFrames,
+    `android/${renderer} Home->About push after tab switch`,
+  );
 
   await waitForAndroid(
     serial,
@@ -323,7 +418,7 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
       !findAndroidTextNode(nodes, 'Hello World'),
     `android/${renderer} About`,
   );
-  await new Promise((r) => setTimeout(r, 500));
+  await new Promise((r) => setTimeout(r, 200));
   const aboutNodes = dumpAndroid(serial);
   const aboutShot = adbScreencap(serial);
   const aboutState = inspectAndroidRouterState(aboutNodes, aboutShot.height);
@@ -333,9 +428,18 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
   assert.ok(findAndroidTextNode(aboutNodes, appTitle(renderer)), 'Android About must display route param title');
   assertNonBlankBody(aboutShot, `android/${renderer} About`);
 
-  // 3. Tap native header back button -> returns to Home with TabBar restored and non-blank body.
+  // 3. Tap native header back button -> verify animated pop transition + returns to Home with TabBar restored.
   const backCenter = rectCenter(aboutState.backButton!.bounds!);
-  adb(serial, ['shell', 'input', 'tap', String(backCenter.x), String(backCenter.y)]);
+  const popFrames = await recordAndroidTransitionFrames(serial, `pop-${renderer}`, () => {
+    adb(serial, ['shell', 'input', 'tap', String(backCenter.x), String(backCenter.y)]);
+  });
+  assert.ok(popFrames.length >= 2, 'Android pop recording must capture before/after frames');
+  assertAnimatedTransition(
+    popFrames[0],
+    popFrames[popFrames.length - 1],
+    popFrames,
+    `android/${renderer} About->Home pop after tab switch`,
+  );
   await waitForAndroid(
     serial,
     (nodes) =>
@@ -343,7 +447,7 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
       !findAndroidTextNode(nodes, 'This app was built with BakeNative.'),
     `android/${renderer} Home after native header back`,
   );
-  await new Promise((r) => setTimeout(r, 500));
+  await new Promise((r) => setTimeout(r, 200));
   const backHomeNodes = dumpAndroid(serial);
   const backHomeShot = adbScreencap(serial);
   const backHomeState = inspectAndroidRouterState(backHomeNodes, backHomeShot.height);

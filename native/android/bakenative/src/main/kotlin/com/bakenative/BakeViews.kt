@@ -1575,9 +1575,21 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         clipChildren = false
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!isLaidOut && frameR > frameL && frameB > frameT) {
+            val pageContainer = parent as? BakePageContainer
+            if (pageContainer != null) {
+                pageContainer.layoutPageView(this, frameL, frameT, frameR, frameB)
+            } else {
+                layout(frameL, frameT, frameR, frameB)
+            }
+        }
+    }
+
     override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
         val pageContainer = parent as? BakePageContainer
-        if (pageContainer == null && frameL == l && frameT == t && frameR == r && frameB == b && width == (r - l) && height == (b - t)) {
+        if (pageContainer == null && isLaidOut && frameL == l && frameT == t && frameR == r && frameB == b && width == (r - l) && height == (b - t)) {
             return
         }
         val moved = frameL != l || frameT != t
@@ -2956,14 +2968,9 @@ class BakeSvgView(context: Context) : View(context), BakeFramedView {
             bitmap = cached
             return
         }
-        val effectiveXml = if (hasCurrentColor) {
-            BakeImageLoader.substituteCurrentColor(svgXml, currentColorArgb)
-        } else {
-            svgXml
-        }
         val bytes = try {
             BakeNativeRootView.rasterizeSvgViewport(
-                effectiveXml, w, h, viewportWidth / dpr, viewportHeight / dpr, dpr,
+                svgXml, w, h, viewportWidth / dpr, viewportHeight / dpr, dpr, colorKey,
             )
         } catch (_: Throwable) {
             null

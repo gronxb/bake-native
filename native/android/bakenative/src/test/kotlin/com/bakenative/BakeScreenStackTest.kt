@@ -1212,4 +1212,131 @@ class BakeScreenStackTest {
         tabStack.reset()
         root.destroy()
     }
+
+    @Test
+    fun tabDetachAndReattachRestoresIsLaidOutSoTransitionsContinueRunning() {
+        val tabViews = mutableMapOf<String, View>()
+        val tabStack = BakeScreenStack(
+            activity,
+            container,
+            tabViews::get,
+            {},
+        )
+        val homeSlot = BakeView(activity).also {
+            container.addView(it)
+            it.applyFrame(0, 0, 360, 640)
+        }
+        val homeRoot = BakeView(activity).also {
+            homeSlot.addView(it)
+            it.applyFrame(0, 0, 360, 640)
+        }
+        tabViews["bn-tab-home"] = homeSlot
+        tabViews["bn-root-home"] = homeRoot
+        tabStack.call("stack", listOf("home", "activate"))
+
+        val tabHostView = manager.findFragmentByTag("bn-tab-home")!!.requireView()
+        assertTrue("initial tab host view must be laid out", tabHostView.isLaidOut)
+
+        // Simulate switching away (`display: none` detaches the tab slot from the window) and back.
+        container.removeView(homeSlot)
+        assertFalse("detach clears Android isLaidOut flag", tabHostView.isLaidOut)
+
+        container.addView(homeSlot)
+        // Re-applying identical bounds must still re-layout so `isLaidOut` returns to true.
+        homeSlot.applyFrame(0, 0, 360, 640)
+        assertTrue("re-attached tab slot must restore isLaidOut", homeSlot.isLaidOut)
+        assertTrue("re-attached BakeTabFragment view must restore isLaidOut", tabHostView.isLaidOut)
+
+        val about = BakeView(activity).also {
+            homeSlot.addView(it)
+            it.applyFrame(0, 0, 360, 640)
+        }
+        tabViews["about"] = about
+        assertEquals(
+            true,
+            tabStack.call("stack", listOf("home", "push", mapOf("key" to "about", "template" to "default"))),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+
+        val tabChildManager = manager.findFragmentByTag("bn-tab-home")!!.childFragmentManager
+        val pushed = tabChildManager.findFragmentByTag("about") as BakePageFragment
+        assertTrue("push must attach BakePageContainer", pushed.view is BakePageContainer)
+        assertTrue("tab host view must stay laid out through push", tabHostView.isLaidOut)
+        assertTrue("default enterTransition must be PageFade", pushed.enterTransition is PageFade)
+
+        // Detach and re-attach again while a pushed screen is mounted, then verify BakePageContainer
+        // and BakeTabFragment both restore `isLaidOut` for subsequent pop transitions.
+        val pushedContainer = about.parent as BakePageContainer
+        assertTrue(pushedContainer.isLaidOut)
+        container.removeView(homeSlot)
+        assertFalse(pushedContainer.isLaidOut)
+        assertFalse(tabHostView.isLaidOut)
+        container.addView(homeSlot)
+        homeSlot.applyFrame(0, 0, 360, 640)
+        assertTrue("re-attached BakeTabFragment view must restore isLaidOut", tabHostView.isLaidOut)
+        assertTrue("re-attached BakePageContainer must restore isLaidOut", pushedContainer.isLaidOut)
+        assertTrue("re-attached page child must restore isLaidOut", about.isLaidOut)
+
+        // Also verify activating the tab re-syncs layout even without a subsequent applyFrame call.
+        container.removeView(homeSlot)
+        assertFalse(tabHostView.isLaidOut)
+        assertFalse(about.isLaidOut)
+        container.addView(homeSlot)
+        tabStack.call("stack", listOf("home", "activate"))
+        assertTrue("activate must restore tabHostView.isLaidOut after re-attach", tabHostView.isLaidOut)
+        assertTrue("re-attached BakePageContainer must restore isLaidOut on attach", pushedContainer.isLaidOut)
+        assertTrue("re-attached page child must restore isLaidOut on attach", about.isLaidOut)
+
+        tabStack.call("stack", listOf("home", "pop"))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(0, tabChildManager.backStackEntryCount)
+
+        tabStack.reset()
+    }
+
+    @Test
+    fun pageFadeMatchesAndroid13RnsDefaultTimings() {
+        val view = FrameLayout(activity)
+        container.layout(0, 0, 400, 800)
+        view.layout(0, 0, 400, 800)
+
+        // Push enter (`direction > 0`, appearing): 450ms slide, 0->1 alpha over 0..50ms.
+        val pushEnter = PageFade(1f).onAppear(container, view, null, null) as AnimatorSet
+        assertEquals(450L, pushEnter.totalDuration)
+        pushEnter.start()
+        assertEquals(0f, view.alpha, 0.01f)
+        pushEnter.end()
+        assertEquals(1f, view.alpha, 0f)
+
+        // Push exit (`direction < 0`, disappearing on top): 450ms slide, 1->0 alpha after 50ms over 83ms.
+        val pushExit = PageFade(-1f).onDisappear(container, view, null, null) as AnimatorSet
+        assertEquals(450L, pushExit.totalDuration)
+        pushExit.start()
+        pushExit.currentPlayTime = 25L
+        assertEquals(1f, view.alpha, 0.01f)
+        pushExit.currentPlayTime = 140L
+        assertEquals(0f, view.alpha, 0.01f)
+        pushExit.end()
+        assertEquals(1f, view.alpha, 0f)
+
+        // Pop enter (`direction < 0`, appearing underneath): stays solid alpha=1 across 450ms slide.
+        val popEnter = PageFade(-1f).onAppear(container, view, null, null) as AnimatorSet
+        assertEquals(450L, popEnter.totalDuration)
+        popEnter.start()
+        popEnter.currentPlayTime = 50L
+        assertEquals(1f, view.alpha, 0.01f)
+        popEnter.end()
+        assertEquals(1f, view.alpha, 0f)
+
+        // Pop exit (`direction > 0`, disappearing on top): 450ms slide, 1->0 alpha after 35ms over 83ms.
+        val popExit = PageFade(1f).onDisappear(container, view, null, null) as AnimatorSet
+        assertEquals(450L, popExit.totalDuration)
+        popExit.start()
+        popExit.currentPlayTime = 20L
+        assertEquals(1f, view.alpha, 0.01f)
+        popExit.currentPlayTime = 130L
+        assertEquals(0f, view.alpha, 0.01f)
+        popExit.end()
+        assertEquals(1f, view.alpha, 0f)
+    }
 }

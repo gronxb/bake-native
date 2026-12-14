@@ -46,6 +46,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
     viewport_width: jfloat,
     viewport_height: jfloat,
     scale: jfloat,
+    current_color_argb: jint,
 ) -> jni::sys::jbyteArray {
     if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
         return std::ptr::null_mut();
@@ -54,9 +55,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         Ok(s) => s.into(),
         Err(_) => return std::ptr::null_mut(),
     };
-    let Some(data) =
-        rasterize_svg_viewport(&xml, width_px, height_px, viewport_width, viewport_height, scale)
-    else {
+    let Some(data) = rasterize_svg_viewport(
+        &xml,
+        width_px,
+        height_px,
+        viewport_width,
+        viewport_height,
+        scale,
+        current_color_argb as u32,
+    ) else {
         return std::ptr::null_mut();
     };
     match env.byte_array_from_slice(&data) {

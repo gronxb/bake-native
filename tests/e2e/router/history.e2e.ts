@@ -26,6 +26,13 @@ for (const id of ['router', 'router-react'] as const) {
       expect(before).not.toBeNull();
       expect(tabsBefore).not.toBeNull();
 
+      // Round-trip away from and back to the initial tab before the first push so Android tab
+      // detach/re-attach (`display: none` -> visible) cannot silently disable Fragment transitions.
+      await select('Notes');
+      await expect(screen.getByText('Read note')).toBeVisible();
+      await select('Places');
+      await expect(open).toBeVisible();
+
       // Programmatic back from a hideTabBarOn screen restores both layout and the pinned tab bar.
       await open.tap();
       const back = screen.getByRole('button', 'Back to places');

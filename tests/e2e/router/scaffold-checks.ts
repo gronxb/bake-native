@@ -176,6 +176,151 @@ export function assertNonBlankBody(png: PNG, label: string, region?: Partial<Rec
   return stats;
 }
 
+export type BrandLogoColorResult = {
+  sampled: number;
+  warmColoredPixels: number;
+  darkNeutralPixels: number;
+  region: Rect;
+};
+
+/**
+ * Verifies that the BakeNative inline `<svg>` logo rendered to the left of the `"BakeNative"` label
+ * carries its inherited `light-dark(#c64d21, #ff8956)` terracotta tint instead of falling back to
+ * solid black `#000000` (e.g. Android `currentColor` JNI regression).
+ */
+export function analyzeBrandLogoColor(png: PNG, brandLabelBounds: Rect): BrandLogoColorResult {
+  // The 32dp logo sits immediately to the left of the `"BakeNative"` text with a 6dp gap.
+  const logoSpan = Math.max(16, Math.round(brandLabelBounds.height * 1.6));
+  const x0 = Math.max(0, brandLabelBounds.x - logoSpan - Math.round(brandLabelBounds.height * 0.4));
+  const x1 = Math.max(x0 + 1, Math.min(png.width - 1, brandLabelBounds.x - 1));
+  const padY = Math.round(brandLabelBounds.height * 0.35);
+  const y0 = Math.max(0, brandLabelBounds.y - padY);
+  const y1 = Math.min(png.height - 1, brandLabelBounds.y + brandLabelBounds.height + padY);
+
+  let sampled = 0;
+  let warmColoredPixels = 0;
+  let darkNeutralPixels = 0;
+
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const idx = (y * png.width + x) * 4;
+      const r = png.data[idx] ?? 0;
+      const g = png.data[idx + 1] ?? 0;
+      const b = png.data[idx + 2] ?? 0;
+      sampled++;
+      // Terracotta orange (#c64d21 light / #ff8956 dark) has strong red-over-blue chroma.
+      if (r >= 135 && r - b >= 60 && r - g >= 35) {
+        warmColoredPixels++;
+      } else if (r < 60 && g < 60 && b < 60 && Math.max(r, g, b) - Math.min(r, g, b) < 20) {
+        darkNeutralPixels++;
+      }
+    }
+  }
+
+  return {
+    sampled,
+    warmColoredPixels,
+    darkNeutralPixels,
+    region: { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 },
+  };
+}
+
+export function assertBrandLogoColored(png: PNG, brandLabelBounds: Rect, label: string): BrandLogoColorResult {
+  const stats = analyzeBrandLogoColor(png, brandLabelBounds);
+  if (stats.warmColoredPixels < 20) {
+    throw new Error(
+      `${label}: BakeNative SVG logo appears uncolored/black (warmPixels=${stats.warmColoredPixels}, darkNeutralPixels=${stats.darkNeutralPixels}, sampled=${stats.sampled}, region=${JSON.stringify(stats.region)})`,
+    );
+  }
+  return stats;
+}
+
+export type TransitionMotionResult = {
+  framesChecked: number;
+  intermediateFrames: number;
+  bestFrameIndex: number;
+  bestMinEndpointDiffRatio: number;
+};
+
+function frameDiffRatio(a: PNG, b: PNG): number {
+  const width = Math.min(a.width, b.width);
+  const height = Math.min(a.height, b.height);
+  if (width <= 0 || height <= 0) return 0;
+  // Exclude the top status bar (~6%) so clock/signal changes cannot spoof a screen transition.
+  const y0 = Math.round(height * 0.06);
+  const y1 = Math.round(height * 0.96);
+  const step = Math.max(1, Math.floor(Math.min(width, y1 - y0) / 80));
+  let sampled = 0;
+  let changed = 0;
+  for (let y = y0; y < y1; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const ia = (y * a.width + x) * 4;
+      const ib = (y * b.width + x) * 4;
+      const delta =
+        Math.abs((a.data[ia] ?? 0) - (b.data[ib] ?? 0)) +
+        Math.abs((a.data[ia + 1] ?? 0) - (b.data[ib + 1] ?? 0)) +
+        Math.abs((a.data[ia + 2] ?? 0) - (b.data[ib + 2] ?? 0));
+      sampled++;
+      if (delta > 36) changed++;
+    }
+  }
+  return sampled > 0 ? changed / sampled : 0;
+}
+
+/**
+ * Checks that a recorded transition sequence contains at least one genuine intermediate animation
+ * frame that differs visibly from both the settled `before` screen and the settled `after` screen.
+ * Catches 0ms snap regressions where Android FragmentManager skips transitions (e.g. `isLaidOut=false`).
+ */
+export function analyzeTransitionMotion(
+  before: PNG,
+  after: PNG,
+  frames: readonly PNG[],
+  minEndpointDiffRatio = 0.012,
+): TransitionMotionResult {
+  let intermediateFrames = 0;
+  let bestFrameIndex = -1;
+  let bestMinEndpointDiffRatio = 0;
+
+  for (let i = 0; i < frames.length; i++) {
+    const frame = frames[i];
+    const diffBefore = frameDiffRatio(frame, before);
+    const diffAfter = frameDiffRatio(frame, after);
+    const minDiff = Math.min(diffBefore, diffAfter);
+    if (minDiff > bestMinEndpointDiffRatio) {
+      bestMinEndpointDiffRatio = minDiff;
+      bestFrameIndex = i;
+    }
+    if (minDiff >= minEndpointDiffRatio) {
+      intermediateFrames++;
+    }
+  }
+
+  return {
+    framesChecked: frames.length,
+    intermediateFrames,
+    bestFrameIndex,
+    bestMinEndpointDiffRatio,
+  };
+}
+
+export function assertAnimatedTransition(
+  before: PNG,
+  after: PNG,
+  frames: readonly PNG[],
+  label: string,
+  minEndpointDiffRatio = 0.012,
+  minIntermediateFrames = 2,
+): TransitionMotionResult {
+  const stats = analyzeTransitionMotion(before, after, frames, minEndpointDiffRatio);
+  if (stats.intermediateFrames < minIntermediateFrames) {
+    throw new Error(
+      `${label}: transition snapped without sufficient intermediate animation frames (intermediate=${stats.intermediateFrames}/${minIntermediateFrames}, checked=${stats.framesChecked}, bestMinEndpointDiff=${stats.bestMinEndpointDiffRatio.toFixed(4)}, threshold=${minEndpointDiffRatio})`,
+    );
+  }
+  return stats;
+}
+
 const ANDROID_HEADER_MAX_Y_RATIO = 0.18;
 const ANDROID_TABBAR_MIN_Y_RATIO = 0.8;
 

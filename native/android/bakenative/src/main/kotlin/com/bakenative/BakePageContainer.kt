@@ -179,12 +179,14 @@ internal class BakePageContainer(
             ?: page.height.takeIf { it > 0 }
             ?: height
         if (targetW <= 0 || targetH <= 0) return
-        if (width != targetW || height != targetH || left != 0 || top != 0 || isLayoutRequested) {
+        if (width != targetW || height != targetH || left != 0 || top != 0 || isLayoutRequested || !isLaidOut) {
+            val wasLaidOut = isLaidOut
             measure(
                 MeasureSpec.makeMeasureSpec(targetW, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(targetH, MeasureSpec.EXACTLY),
             )
             layout(0, 0, targetW, targetH)
+            if (!wasLaidOut) layoutManagedChildren(targetW, targetH)
         } else {
             layoutManagedChildren(targetW, targetH)
         }
@@ -210,7 +212,7 @@ internal class BakePageContainer(
         } else {
             t + rawHeight
         }
-        if (target.left != l || target.top != t || target.right != r || target.bottom != clampedBottom) {
+        if (target.left != l || target.top != t || target.right != r || target.bottom != clampedBottom || !target.isLaidOut) {
             target.layout(l, t, r, clampedBottom)
         }
     }
@@ -311,7 +313,7 @@ internal class BakePageContainer(
                 val targetZ = chromeTranslationZ()
                 if (hdr.translationZ < targetZ) hdr.translationZ = targetZ
                 val hdrH = headerHeightPx.coerceIn(0, h)
-                if (hdrH > 0 && (hdr.left != 0 || hdr.top != 0 || hdr.right != w || hdr.bottom != hdrH || hdr.isLayoutRequested)) {
+                if (hdrH > 0 && (hdr.left != 0 || hdr.top != 0 || hdr.right != w || hdr.bottom != hdrH || hdr.isLayoutRequested || !hdr.isLaidOut)) {
                     hdr.applyPinnedFrame(0, 0, w, hdrH)
                 }
             }

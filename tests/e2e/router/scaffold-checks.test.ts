@@ -3,6 +3,10 @@ import { PNG } from 'pngjs';
 import { describe, test } from 'vitest';
 import {
   analyzeBodyContrast,
+  analyzeBrandLogoColor,
+  analyzeTransitionMotion,
+  assertAnimatedTransition,
+  assertBrandLogoColored,
   assertNonBlankBody,
   findAndroidClickableNode,
   inspectAndroidRouterState,
@@ -168,5 +172,83 @@ describe('iOS snapshot router state inspection', () => {
     assert.equal(state.tabBarVisible, true);
     assert.equal(state.selectedTab, 'Home');
     assert.equal(state.tabs[1]?.ref, 'e16');
+  });
+});
+
+describe('assertBrandLogoColored', () => {
+  test('rejects solid black SVG logo pixels (Android currentColor regression)', () => {
+    const img = solidPng(400, 800, 255, 252, 248);
+    // Paint a solid black 32x32 icon immediately to the left of the BakeNative label at x=160..280, y=300..324.
+    for (let y = 296; y < 328; y++) {
+      for (let x = 120; x < 152; x++) {
+        const idx = (y * img.width + x) * 4;
+        img.data[idx] = 0;
+        img.data[idx + 1] = 0;
+        img.data[idx + 2] = 0;
+      }
+    }
+    const bounds = { x: 160, y: 300, width: 120, height: 24 };
+    const stats = analyzeBrandLogoColor(img, bounds);
+    assert.equal(stats.warmColoredPixels, 0);
+    assert.ok(stats.darkNeutralPixels > 500);
+    assert.throws(() => assertBrandLogoColored(img, bounds, 'android/react Home'), /uncolored\/black/);
+  });
+
+  test('passes when the SVG logo carries the terracotta light-dark tint', () => {
+    const img = solidPng(400, 800, 255, 252, 248);
+    for (let y = 296; y < 328; y++) {
+      for (let x = 120; x < 152; x++) {
+        const idx = (y * img.width + x) * 4;
+        img.data[idx] = 0xc6;
+        img.data[idx + 1] = 0x4d;
+        img.data[idx + 2] = 0x21;
+      }
+    }
+    const bounds = { x: 160, y: 300, width: 120, height: 24 };
+    const stats = assertBrandLogoColored(img, bounds, 'android/react Home');
+    assert.ok(stats.warmColoredPixels > 500);
+  });
+});
+
+describe('assertAnimatedTransition', () => {
+  function drawBlock(img: PNG, x0: number, y0: number, w: number, h: number, rgb: [number, number, number]) {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        const idx = (y * img.width + x) * 4;
+        img.data[idx] = rgb[0];
+        img.data[idx + 1] = rgb[1];
+        img.data[idx + 2] = rgb[2];
+      }
+    }
+  }
+
+  test('rejects a 0ms snap or single-frame tap ripple before a snap', () => {
+    const before = solidPng(200, 400, 255, 252, 248);
+    drawBlock(before, 40, 140, 120, 60, [182, 64, 24]);
+    const after = solidPng(200, 400, 255, 252, 248);
+    drawBlock(after, 40, 220, 120, 60, [39, 33, 29]);
+    const ripple = solidPng(200, 400, 255, 252, 248);
+    drawBlock(ripple, 30, 140, 120, 60, [210, 130, 100]);
+
+    const stats = analyzeTransitionMotion(before, after, [before, before, after, after]);
+    assert.equal(stats.intermediateFrames, 0);
+    assert.throws(() => assertAnimatedTransition(before, after, [before, after], 'android push'), /snapped/);
+    assert.throws(() => assertAnimatedTransition(before, after, [before, ripple, after], 'android ripple snap'), /snapped/);
+  });
+
+  test('passes when multiple mid-transition frames differ from both endpoints', () => {
+    const before = solidPng(200, 400, 255, 252, 248);
+    drawBlock(before, 40, 140, 120, 60, [182, 64, 24]);
+    const after = solidPng(200, 400, 255, 252, 248);
+    drawBlock(after, 40, 220, 120, 60, [39, 33, 29]);
+    const mid1 = solidPng(200, 400, 255, 252, 248);
+    drawBlock(mid1, 28, 140, 120, 60, [205, 115, 85]);
+    drawBlock(mid1, 52, 220, 120, 60, [150, 140, 135]);
+    const mid2 = solidPng(200, 400, 255, 252, 248);
+    drawBlock(mid2, 20, 140, 120, 60, [225, 175, 160]);
+    drawBlock(mid2, 46, 220, 120, 60, [80, 74, 70]);
+
+    const stats = assertAnimatedTransition(before, after, [before, mid1, mid2, after], 'android push');
+    assert.equal(stats.intermediateFrames, 2);
   });
 });

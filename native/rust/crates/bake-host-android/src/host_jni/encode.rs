@@ -250,7 +250,21 @@ pub(super) fn resolve_screen_quad(
     ]
 }
 
-/// Rasterizes an SVG document into an RGBA byte buffer for a given viewport and scale.
+/// Decodes an Android ARGB integer into `SvgRgba`, defaulting `0` (unset) to opaque black
+/// to match iOS `bakeRasterizeSvgXml`.
+pub(super) fn svg_current_color_from_argb(argb: u32) -> bake_svg::SvgRgba {
+    if argb == 0 {
+        return bake_svg::SvgRgba::new(0.0, 0.0, 0.0, 1.0);
+    }
+    bake_svg::SvgRgba::new(
+        f64::from((argb >> 16) & 0xFF) / 255.0,
+        f64::from((argb >> 8) & 0xFF) / 255.0,
+        f64::from(argb & 0xFF) / 255.0,
+        f64::from((argb >> 24) & 0xFF) / 255.0,
+    )
+}
+
+/// Rasterizes an SVG document into an RGBA byte buffer for a given viewport, scale, and inherited `currentColor`.
 pub(super) fn rasterize_svg_viewport(
     xml: &str,
     width_px: i32,
@@ -258,6 +272,7 @@ pub(super) fn rasterize_svg_viewport(
     viewport_width: f32,
     viewport_height: f32,
     scale: f32,
+    current_color_argb: u32,
 ) -> Option<Vec<u8>> {
     if width_px <= 0 || height_px <= 0 {
         return None;
@@ -276,7 +291,7 @@ pub(super) fn rasterize_svg_viewport(
         w,
         h,
         bake_svg::Transform::scale(s, s),
-        bake_svg::SvgRgba::new(0.0, 0.0, 0.0, 1.0),
+        svg_current_color_from_argb(current_color_argb),
     )?;
     Some(raster.data)
 }
@@ -562,16 +577,38 @@ mod tests {
     #[test]
     fn rasterize_svg_viewport_validates_and_renders_rgba() {
         let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="red"/></svg>"#;
-        assert!(rasterize_svg_viewport(svg, 0, 10, 10.0, 10.0, 1.0).is_none());
-        assert!(rasterize_svg_viewport(svg, 10, -1, 10.0, 10.0, 1.0).is_none());
-        assert!(rasterize_svg_viewport("not xml", 10, 10, 10.0, 10.0, 1.0).is_none());
+        assert!(rasterize_svg_viewport(svg, 0, 10, 10.0, 10.0, 1.0, 0).is_none());
+        assert!(rasterize_svg_viewport(svg, 10, -1, 10.0, 10.0, 1.0, 0).is_none());
+        assert!(rasterize_svg_viewport("not xml", 10, 10, 10.0, 10.0, 1.0, 0).is_none());
 
-        let rgba = rasterize_svg_viewport(svg, 8, 8, 10.0, 10.0, f32::NAN)
+        let rgba = rasterize_svg_viewport(svg, 8, 8, 10.0, 10.0, f32::NAN, 0)
             .expect("valid SVG should rasterize with fallback scale 1.0");
         assert_eq!(rgba.len(), 8 * 8 * 4);
         // Red pixel at center (premultiplied or straight RGBA has R=255, A=255).
         assert_eq!(rgba[0], 255);
         assert_eq!(rgba[3], 255);
+    }
+
+    #[test]
+    fn rasterize_svg_viewport_applies_inherited_current_color_even_with_light_dark_inline_style() {
+        // Inline `style="color:light-dark(...)"` cannot be parsed by bake-svg directly, so the
+        // inherited ARGB color resolved by bake-core must seed `Style::initial(current_color)`.
+        let svg = r##"<svg viewBox="0 0 10 10" style="color:light-dark(#c64d21, #ff8956)"><rect width="10" height="10" fill="currentColor"/></svg>"##;
+        let rgba = rasterize_svg_viewport(svg, 4, 4, 10.0, 10.0, 1.0, 0xFFC6_4D21)
+            .expect("SVG with light-dark inline style should rasterize using inherited color");
+        assert_eq!(&rgba[0..4], &[0xC6, 0x4D, 0x21, 0xFF]);
+
+        // Descendant elements with their own explicit `color` still override root `currentColor`.
+        let nested = r##"<svg viewBox="0 0 10 10"><g color="#00ff00"><rect width="10" height="10" fill="currentColor"/></g></svg>"##;
+        let nested_rgba = rasterize_svg_viewport(nested, 4, 4, 10.0, 10.0, 1.0, 0xFFC6_4D21)
+            .expect("nested color override should rasterize");
+        assert_eq!(&nested_rgba[0..4], &[0x00, 0xFF, 0x00, 0xFF]);
+
+        // Zero ARGB falls back to opaque black.
+        let fallback = r##"<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="currentColor"/></svg>"##;
+        let black_rgba = rasterize_svg_viewport(fallback, 4, 4, 10.0, 10.0, 1.0, 0)
+            .expect("zero current_color_argb should fall back to opaque black");
+        assert_eq!(&black_rgba[0..4], &[0x00, 0x00, 0x00, 0xFF]);
     }
 
     #[test]

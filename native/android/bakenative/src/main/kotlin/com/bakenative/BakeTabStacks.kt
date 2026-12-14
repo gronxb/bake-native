@@ -16,8 +16,15 @@ internal class BakeTabFragment : Fragment() {
     val rootKey get() = "bn-root-" + requireArguments().getString("tab")
     private var parentView: ViewGroup? = null
     private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fit() }
+    private val reattach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) {
+            fit()
+        }
 
-    private fun fit() {
+        override fun onViewDetachedFromWindow(v: View) = Unit
+    }
+
+    internal fun fit() {
         val parent = parentView ?: return
         (view as? BakeView)?.applyFrame(0, 0, parent.width, parent.height)
     }
@@ -25,10 +32,12 @@ internal class BakeTabFragment : Fragment() {
     override fun onViewCreated(view: View, state: Bundle?) {
         parentView = view.parent as? ViewGroup
         parentView?.addOnLayoutChangeListener(resize)
+        view.addOnAttachStateChangeListener(reattach)
         fit()
     }
 
     override fun onDestroyView() {
+        view?.removeOnAttachStateChangeListener(reattach)
         parentView?.removeOnLayoutChangeListener(resize)
         parentView = null
         super.onDestroyView()
@@ -171,6 +180,7 @@ internal class BakeTabStacks(
         if (action == "activate") {
             active = id
             manager.beginTransaction().setPrimaryNavigationFragment(tab.host).commitNow()
+            tab.host.fit()
             show(tab.page ?: find(tab.host.rootKey))
             tab.stack.syncTabBarOwnership()
             syncBackCallback()
