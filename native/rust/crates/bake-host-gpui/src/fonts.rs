@@ -14,10 +14,10 @@ use std::path::Path;
 use bake_css::CssFontSmoothing;
 use bake_text::{ChainEntry, FontFace, FontFaceSet};
 
-#[cfg_attr(target_os = "macos", allow(unused_imports))]
-pub(crate) use backend::{
+#[cfg(not(target_os = "macos"))]
+use backend::{
     ellipsis_spec_with_backend, line_metrics_with_backend, measure_line_width_with_backend,
-    measure_wrapped_with_backend, raster_line_with_backend, resolve_bake_text_families,
+    measure_wrapped_with_backend, raster_line_with_backend,
 };
 pub(crate) use types::{FaceRun, FontLineKey, RasterizedLine};
 

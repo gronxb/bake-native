@@ -795,4 +795,13 @@ mod tests {
         assert!(!dst.border_is_ring);
         assert_eq!(dst.border_width_top, 2.0);
     }
+
+    #[test]
+    fn inherit_motion_color_short_circuits_same_color_and_overrides_different_color() {
+        let mut css = CssComputed::default();
+        css.color = argb_to_rgba(0xFF11_2233);
+        assert!(inherit_motion_color(&css, 0xFF11_2233).is_none());
+        let updated = inherit_motion_color(&css, 0x80AA_BBCC).expect("should clone with updated color");
+        assert_eq!(rgba_to_argb(updated.color), 0x80AA_BBCC);
+    }
 }

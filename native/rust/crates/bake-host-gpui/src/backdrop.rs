@@ -23,8 +23,6 @@ use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
 
 pub(crate) use canvas::{BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px};
-#[cfg_attr(target_os = "macos", allow(unused_imports))]
-pub(crate) use text_composite::composite_text_with_bake_text;
 
 use box_composite::{composite_record_box, fingerprint_backdrop};
 use text_composite::composite_record_text;

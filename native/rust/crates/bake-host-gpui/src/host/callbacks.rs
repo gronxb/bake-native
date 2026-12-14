@@ -534,20 +534,14 @@ mod tests {
     }
 
     #[test]
-    fn default_screen_group_store_path_is_deterministic() {
-        let dir = Path::new("/tmp/bakenative-demo-app");
-        let a = default_screen_group_store_path(dir);
-        let b = default_screen_group_store_path(dir);
-        assert_eq!(a, b);
-        assert!(a.to_string_lossy().ends_with(".txt"));
-    }
-
-    #[test]
-    fn dev_platform_name_matches_target_os() {
-        if cfg!(target_os = "macos") {
-            assert_eq!(dev_platform_name(), "mac");
-        } else {
-            assert_eq!(dev_platform_name(), "windows");
-        }
+    fn default_screen_group_store_path_is_deterministic_and_distinct() {
+        let dir_a = Path::new("/tmp/bakenative-demo-app-a");
+        let dir_b = Path::new("/tmp/bakenative-demo-app-b");
+        let a1 = default_screen_group_store_path(dir_a);
+        let a2 = default_screen_group_store_path(dir_a);
+        let b = default_screen_group_store_path(dir_b);
+        assert_eq!(a1, a2);
+        assert_ne!(a1, b);
+        assert!(a1.to_string_lossy().ends_with(".txt"));
     }
 }

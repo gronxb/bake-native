@@ -37,8 +37,6 @@ pub use mapping::{
     uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_supported_patterns,
     uia_supports_pattern, uia_toggle_state,
 };
-#[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
-pub(crate) use tree::{FlatUiaNode, FlattenedUiaTree};
 
 #[cfg(target_os = "windows")]
 pub use bridge::WinA11yBridge;

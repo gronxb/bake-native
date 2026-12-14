@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn inline_opacity_fast_path_guards() {
         let env = MediaEnvironment::new(ColorScheme::Light, 800.0, 600.0);
-        let plain = StyleResolver::new(&[], env.clone());
+        let plain = StyleResolver::new(&[], env);
         let base = ComputedStyle::default();
         let patched = plain.with_inline_opacity(&base, 0.5).unwrap();
         assert_eq!(patched.opacity, 0.5);
@@ -124,7 +124,7 @@ mod tests {
         assert!(plain.with_inline_opacity(&base, 1.1).is_none());
 
         let imp_sheet = StyleSheet::new(".a { opacity: 1 !important; }");
-        let imp = StyleResolver::new(&[&imp_sheet], env.clone());
+        let imp = StyleResolver::new(&[&imp_sheet], env);
         assert!(imp.with_inline_opacity(&base, 0.5).is_none());
 
         let attr_sheet = StyleSheet::new("[style] { color: red; }");

@@ -541,7 +541,7 @@ pub(super) fn composite_record_text(
 /// unit-tested across all platforms).
 #[allow(clippy::too_many_arguments)]
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn composite_text_with_bake_text(
+fn composite_text_with_bake_text(
     canvas: &mut BackdropCanvas,
     backend: &dyn bake_text::TextBackend,
     text: &str,

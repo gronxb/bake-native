@@ -99,7 +99,7 @@ fn resolve_active_group(
     if let Some(dg) = default_group.filter(|d| groups.iter().any(|(name, _)| name == d)) {
         return Some(dg.to_string());
     }
-    Some(groups[0].0.clone())
+    groups.first().map(|(name, _)| name.clone())
 }
 
 /// Resolve launch screen/route, active group, extracted `$param`s, and safe relative `.baked` path fail-closed.

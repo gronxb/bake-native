@@ -1,6 +1,8 @@
 //! Platform-independent W3C Core-AAM macOS `NSAccessibility` role, subrole, attribute, value,
 //! range, action, and coordinate-mapping logic.
 
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
 use bake_core::a11y::TriState;
 use bake_core::style::Frame;
 

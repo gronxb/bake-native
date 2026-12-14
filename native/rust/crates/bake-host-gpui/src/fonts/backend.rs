@@ -6,7 +6,7 @@ use super::types::RasterizedLine;
 
 /// Build an ordered CSS `font-family` stack with `default_font` appended as fallback.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
-pub(crate) fn resolve_bake_text_families(
+fn resolve_bake_text_families(
     families: &[String],
     default_font: Option<&str>,
 ) -> std::sync::Arc<Vec<String>> {
