@@ -231,11 +231,16 @@ export interface CssLintFinding {
 export interface LowerCssOptions {
   baseline?: string;
   lint?: (css: string) => CssLintFinding[];
+  probe?: (lines: string[]) => boolean[];
   webOnly?: string[];
   supports?: (declarations: string[]) => boolean[];
 }
 
-export function lowerCss(postcss: any, css: string, { baseline, lint, webOnly = [], supports }: LowerCssOptions = {}) {
+export function lowerCss(
+  postcss: any,
+  css: string,
+  { baseline, lint, probe: customProbe, webOnly = [], supports }: LowerCssOptions = {},
+) {
   if (!mayNeedLowering(css)) return { css: withoutSourceMarks(css), lowered: false as const };
   const root = (typeof postcss === 'function' && !postcss.parse ? (postcss = postcss()) : postcss).parse(css);
   // `@supports not (-bake-native: true)` holds web-only rules the engine skips: left as written.
@@ -279,6 +284,7 @@ export function lowerCss(postcss: any, css: string, { baseline, lint, webOnly = 
 
   const probe = (lines: string[]): boolean[] => {
     if (!lines.length) return [];
+    if (customProbe) return customProbe(lines);
     const bad = new Set(lint!(lines.join('\n')).map((f) => f.line));
     return lines.map((_, i) => !bad.has(i + 1));
   };

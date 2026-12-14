@@ -149,9 +149,7 @@ export function hostCallEdits(program) {
         const k = name(p);
         if (k === 'style') {
           return (
-            p.value.type !== 'ObjectExpression' &&
-            p.value.type !== 'ArrayExpression' &&
-            p.value.type !== 'Literal'
+            p.value.type !== 'ObjectExpression' && p.value.type !== 'ArrayExpression' && p.value.type !== 'Literal'
           );
         }
         if (k === 'children') {
@@ -246,17 +244,21 @@ export function hostCalls() {
   return {
     name: 'bake-react-host-calls',
     enforce: 'post',
-    transform(code, id) {
-      if ((!code.includes('@bake-native/react') && !code.includes('react-native')) || !code.includes(RUNTIME))
-        return null;
-      let program;
-      try {
-        program = this.parse(code);
-      } catch {
-        return null;
-      }
-      const edits = hostCallEdits(program);
-      return edits && applyEdits(code, edits, id);
+    transform: {
+      order: 'post' as const,
+      filter: { code: /@bake-native\/react|react-native/ },
+      handler(code, id) {
+        if ((!code.includes('@bake-native/react') && !code.includes('react-native')) || !code.includes(RUNTIME))
+          return null;
+        let program;
+        try {
+          program = this.parse(code);
+        } catch {
+          return null;
+        }
+        const edits = hostCallEdits(program);
+        return edits && applyEdits(code, edits, id);
+      },
     },
   };
 }

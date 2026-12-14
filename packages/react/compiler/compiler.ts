@@ -1,6 +1,7 @@
 // React's JSX transform keeps source maps through tree shaking. Validate authored JSX at the
 // live source positions, so an unsupported host hidden behind a later update is checked, while
 // a host compiled out for this target is not. Both adapters use the same native support table.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +74,18 @@ const NATIVE_MODULES = {
     file: 'compat/vaul.js',
     major: 1,
     members: {
-      Drawer: ['Root', 'NestedRoot', 'Trigger', 'Portal', 'Close', 'Overlay', 'Content', 'Title', 'Description', 'Handle'],
+      Drawer: [
+        'Root',
+        'NestedRoot',
+        'Trigger',
+        'Portal',
+        'Close',
+        'Overlay',
+        'Content',
+        'Title',
+        'Description',
+        'Handle',
+      ],
     },
   },
   'react-resizable-panels': { file: 'compat/react-resizable-panels.js', major: 4 },
@@ -104,20 +116,43 @@ function packageVersion(file, name) {
   }
 }
 
+const REACT_TRANSFORM_CACHE_MAX = 1024;
+const reactTransformCache = new Map<string, { code: string; map: any } | null>();
+
+function cachedReactTransform(key: string, compute: () => { code: string; map: any } | null) {
+  if (reactTransformCache.has(key)) {
+    const hit = reactTransformCache.get(key)!;
+    reactTransformCache.delete(key);
+    reactTransformCache.set(key, hit);
+    return hit;
+  }
+  const value = compute();
+  reactTransformCache.set(key, value);
+  if (reactTransformCache.size > REACT_TRANSFORM_CACHE_MAX) {
+    const oldest = reactTransformCache.keys().next().value;
+    if (oldest !== undefined) reactTransformCache.delete(oldest);
+  }
+  return value;
+}
+
 // The synchronous bake has no elapsed scheduling time. Scope a clock to Scheduler itself so
 // component reads of Date.now()/performance.now() still trip the first-screen probes.
 export const schedulerClock = {
   name: 'bake-react-scheduler-clock',
   enforce: 'pre',
-  transform(code, id) {
-    if (/\/scheduler\/cjs\/scheduler\.(production|development)\.js$/.test(id.replaceAll('\\', '/'))) {
-      return {
-        code:
-          'const performance = globalThis.__bakeBaking || globalThis.__bakeBakePreview ? { now: () => 0 } : globalThis.performance;\n' +
-          code,
-        map: null,
-      };
-    }
+  transform: {
+    order: 'pre' as const,
+    filter: { id: /[\\/]scheduler[\\/]cjs[\\/]scheduler\.(?:production|development)\.js$/ },
+    handler(code, id) {
+      if (/\/scheduler\/cjs\/scheduler\.(production|development)\.js$/.test(id.replaceAll('\\', '/'))) {
+        return {
+          code:
+            'const performance = globalThis.__bakeBaking || globalThis.__bakeBakePreview ? { now: () => 0 } : globalThis.performance;\n' +
+            code,
+          map: null,
+        };
+      }
+    },
   },
 };
 
@@ -564,7 +599,10 @@ function checkSource(
             contract.validatePrimitiveProp(name, key, literal(branch));
             if (imageSource) checkImageSourceSyntax(branch);
             if (key === 'accessibilityState') {
-              if ((branch?.type === 'Literal' && !branch.value) || (branch?.type === 'Identifier' && branch.name === 'undefined'))
+              if (
+                (branch?.type === 'Literal' && !branch.value) ||
+                (branch?.type === 'Identifier' && branch.name === 'undefined')
+              )
                 continue;
               if (branch?.type !== 'ObjectExpression')
                 throw new Error('Use an accessibilityState object with explicit supported state keys.');
@@ -869,53 +907,65 @@ export function reactChecks(root, target, catalog = []) {
       standsInFor.set(file, published.id);
       return file;
     },
-    transform(code, id) {
-      const view = recognizeView(id, code);
-      if (view) wrappers.set(id, view);
-      const path = id.replaceAll('\\', '/');
-      if (
-        target === 'web' ||
-        view ||
-        !/\.[cm]?[jt]sx?$/.test(path) ||
-        !/\.\.\.|cloneElement|createElement|jsx/.test(code)
-      )
-        return;
-      if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
-      const file = relative(root, id).replaceAll('\\', '/');
-      const edits = new Map();
-      checkSource(
-        code,
-        file,
-        target,
-        () => true,
-        { errors: [], styles: [], views: new Set(), events: new Set(), viewLocations: new Map() },
-        false,
-        undefined,
-        (method, node, tag) => edits.set(`${method}:${node.start}`, { method, node, tag }),
-      );
-      if (!edits.size) return;
-      let checker = '__bakeCheckedHost';
-      while (code.includes(checker)) checker += '_';
-      const output = new MagicString(code);
-      output.prepend(`import * as ${checker} from ${JSON.stringify(checkedHost)};\n`);
-      const text = (node) => code.slice(node.start, node.end);
-      for (const { method, node, tag } of edits.values()) {
-        const at = loc(file.replace(/^.*\/node_modules\//, ''), code, node.start);
-        const check = `${checker}.${method === 'clone' ? 'clone' : 'host'}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
-        if (method === 'spread') {
-          // {...props} -> {...host(at, target, tag, props)}
-          output.appendLeft(node.start, `${check}${tag}, `).prependRight(node.end, ')');
-        } else if (method === 'clone') {
-          // cloneElement(element, props) -> clone(at, target, cloneElement, element, props)
-          output.appendLeft(node.callee.start, check).overwrite(node.callee.end, node.arguments[0].start, ', ');
-        } else {
-          // jsx(Type, props) -> jsx(Type, host(at, target, Type, props))
-          const [type, props] = node.arguments;
-          if (props) output.appendLeft(props.start, `${check}${text(type)}, `).prependRight(props.end, ')');
-          else output.appendRight(type.end, `, ${check}${text(type)})`);
-        }
-      }
-      return { code: output.toString(), map: output.generateMap({ hires: true }) };
+    transform: {
+      order: 'pre' as const,
+      filter: {
+        id: {
+          include: /\.[cm]?[jt]sx?(?:\?|$)/,
+          exclude: /[\\/]node_modules[\\/](?:react|react-dom|react-reconciler|scheduler)[\\/]/,
+        },
+      },
+      handler(code, id) {
+        const view = recognizeView(id, code);
+        if (view) wrappers.set(id, view);
+        const path = id.replaceAll('\\', '/');
+        if (
+          target === 'web' ||
+          view ||
+          !/\.[cm]?[jt]sx?$/.test(path) ||
+          !/\.\.\.|cloneElement|createElement|jsx/.test(code)
+        )
+          return;
+        if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
+        const file = relative(root, id).replaceAll('\\', '/');
+        const cacheKey = createHash('sha256').update(`${target}\0${file}\0${code}`).digest('hex');
+        return cachedReactTransform(cacheKey, () => {
+          const edits = new Map();
+          checkSource(
+            code,
+            file,
+            target,
+            () => true,
+            { errors: [], styles: [], views: new Set(), events: new Set(), viewLocations: new Map() },
+            false,
+            undefined,
+            (method, node, tag) => edits.set(`${method}:${node.start}`, { method, node, tag }),
+          );
+          if (!edits.size) return null;
+          let checker = '__bakeCheckedHost';
+          while (code.includes(checker)) checker += '_';
+          const output = new MagicString(code);
+          output.prepend(`import * as ${checker} from ${JSON.stringify(checkedHost)};\n`);
+          const text = (node) => code.slice(node.start, node.end);
+          for (const { method, node, tag } of edits.values()) {
+            const at = loc(file.replace(/^.*\/node_modules\//, ''), code, node.start);
+            const check = `${checker}.${method === 'clone' ? 'clone' : 'host'}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
+            if (method === 'spread') {
+              // {...props} -> {...host(at, target, tag, props)}
+              output.appendLeft(node.start, `${check}${tag}, `).prependRight(node.end, ')');
+            } else if (method === 'clone') {
+              // cloneElement(element, props) -> clone(at, target, cloneElement, element, props)
+              output.appendLeft(node.callee.start, check).overwrite(node.callee.end, node.arguments[0].start, ', ');
+            } else {
+              // jsx(Type, props) -> jsx(Type, host(at, target, Type, props))
+              const [type, props] = node.arguments;
+              if (props) output.appendLeft(props.start, `${check}${text(type)}, `).prependRight(props.end, ')');
+              else output.appendRight(type.end, `, ${check}${text(type)})`);
+            }
+          }
+          return { code: output.toString(), map: output.generateMap({ hires: true }) };
+        });
+      },
     },
     async generateBundle(options, bundle) {
       result.errors.length = result.styles.length = 0;

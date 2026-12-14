@@ -26,6 +26,15 @@ import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
 import { DEV_ONLY_MODULE, devModules } from './build-hmr.ts';
 import { withDepsFindings, viewUnits } from './build-modules.ts';
+import {
+  cachedProbeLines,
+  chunkCheckCache,
+  chunkCheckCacheKey,
+  cssLintCache,
+  cssLoweringCache,
+  cssLoweringCacheKey,
+} from './dev-cache.ts';
+import { sha256 } from './native-chunks.ts';
 
 export type NativeSources = Awaited<ReturnType<typeof buildNativeSources>>;
 
@@ -94,21 +103,86 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const registryChunks = nativeRegistryChunks(chunks);
   const sourceWarnings: string[] = [];
   const moduleNames = appCatalog.map((m: any) => m.module);
-  const prepared = chunks
-    .filter((chunk: any) => !(dev && DEV_ONLY_MODULE.test(dev.idOf.get(chunk.fileName)!)))
-    .map((chunk: any) =>
-      prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, dev ? true : 'cjs', registryChunks),
-    );
+  const checkableChunks = chunks.filter((chunk: any) => !(dev && DEV_ONLY_MODULE.test(dev.idOf.get(chunk.fileName)!)));
+  const isPureVendorChunk = (chunk: any): boolean => {
+    const facade = typeof chunk.facadeModuleId === 'string' ? chunk.facadeModuleId.replaceAll('\\', '/') : '';
+    if (!facade.includes('/node_modules/') || facade.includes('/@bake-native/') || facade.includes('/octane/'))
+      return false;
+    if (
+      chunk.code.includes('NativeModuleRegistry') ||
+      chunk.code.includes('hasNative') ||
+      /\bnative\b/.test(chunk.code)
+    )
+      return false;
+    if ((chunk.imports ?? []).some((imp: string) => /@bake-native|native|octane/.test(imp))) return false;
+    return true;
+  };
+  const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
+  for (const chunk of checkableChunks) {
+    const pureVendor = isPureVendorChunk(chunk);
+    if (pureVendor) {
+      const cacheKey = chunkCheckCacheKey({
+        code: chunk.code,
+        mappings: chunk.map?.mappings ?? '',
+        fileName: chunk.fileName,
+        root: opts.root,
+        target,
+        renderer: opts.renderer,
+        factory: dev ? true : 'cjs',
+        intl: Boolean(bundle.intl),
+        isRegistryChunk: registryChunks.has(chunk.fileName),
+      });
+      const hit = chunkCheckCache.get(cacheKey);
+      if (hit && hit.noNativeRefs) {
+        errors.push(...hit.errors, ...hit.intlErrors);
+        sourceWarnings.push(...hit.warnings);
+        inline.push(...hit.styles);
+        for (const e of hit.events) events.add(e);
+        for (const t of hit.views) viewTags.add(t);
+        continue;
+      }
+      uncachedChunks.push({ chunk, cacheKey, pureVendor });
+    } else {
+      uncachedChunks.push({ chunk, pureVendor: false });
+    }
+  }
+  const prepared = uncachedChunks.map(({ chunk }) =>
+    prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, dev ? true : 'cjs', registryChunks),
+  );
   linkNativeImports(prepared);
-  for (const p of prepared) {
+  for (let i = 0; i < prepared.length; i++) {
+    const p = prepared[i];
+    const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
-    errors.push(...intlLint(p, target, !!bundle.intl));
+    const intlErrors = intlLint(p, target, !!bundle.intl);
+    const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
+    errors.push(...intlErrors, ...swiftErrors);
     calls.push(...r.nativeUses);
     sourceWarnings.push(...r.warnings);
-    errors.push(...swiftUiTarget(r.errors, r.swiftUses, swiftImports, target));
     inline.push(...r.styles);
     for (const e of r.events as Iterable<string>) events.add(e);
     for (const t of r.views as Iterable<string>) viewTags.add(t);
+    if (
+      meta.pureVendor &&
+      meta.cacheKey &&
+      r.nativeUses.length === 0 &&
+      r.swiftUses.length === 0 &&
+      p.bindings.size === 0 &&
+      !p.bindings.namespaces?.size &&
+      !p.bindings.requireExports?.size &&
+      !p.bindings.specCandidates?.length
+    ) {
+      chunkCheckCache.set(meta.cacheKey, {
+        errors: swiftErrors,
+        warnings: r.warnings,
+        events: [...(r.events as Iterable<string>)],
+        views: [...(r.views as Iterable<string>)],
+        swiftUses: [],
+        styles: r.styles,
+        intlErrors,
+        noNativeRefs: true,
+      });
+    }
   }
   // The app's modules the bundle calls: each needs an implementation on this target (module-<name>).
   const support = moduleSupport(appCatalog, calls, target, readLock(opts.root).modules);
@@ -162,21 +236,51 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   // what it reports is moved back to its place in `text`.
   const lintLowered = (text: string) => {
     const read = fontsAsWritten(text);
-    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }, ...outside], ...lintTarget }).map(
-      (d: any) => (d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d),
+    return lintCSS({ sources: [{ file: LOWERED_CSS, line: 1, css: read.css }], ...lintTarget }).map((d: any) =>
+      d.file === LOWERED_CSS ? { ...d, column: read.column(d.line, d.column) } : d,
     );
   };
-  const lowering = lowerCss(postcss, marked, {
+  const probeTargetKey = `${target}:${lintTarget.androidMinSdk ?? ''}`;
+  const lowerKey = cssLoweringCacheKey({
+    marked,
     baseline: styles.baseline,
     webOnly: opts.css?.webOnly,
-    lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
+    target,
+    androidMinSdk: lintTarget.androidMinSdk,
   });
+  let lowering: any = cssLoweringCache.get(lowerKey);
+  if (!lowering) {
+    const computed = lowerCss(postcss, marked, {
+      baseline: styles.baseline,
+      webOnly: opts.css?.webOnly,
+      lint: (text: string) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS),
+      probe: (lines: string[]) =>
+        cachedProbeLines(probeTargetKey, lines, (text) => lintLowered(text).filter((d: any) => d.file === LOWERED_CSS)),
+    });
+    lowering = computed.lowered ? computed : { css: computed.css, lowered: false as const, findings: [] };
+    cssLoweringCache.set(lowerKey, lowering);
+  }
   if (lowering.lowered) {
     css = lowering.css;
     const where = loweredLocations(styles, chunks, opts.root);
-    errors.push(...lowering.findings.map(where), ...lintLowered(css).filter((d: any) => d.file !== LOWERED_CSS));
+    let outsideErrors: any[] = [];
+    if (outside.length) {
+      const outKey = sha256(JSON.stringify([lintTarget, outside]));
+      outsideErrors = cssLintCache.get(outKey) ?? [];
+      if (!cssLintCache.has(outKey)) {
+        outsideErrors = lintCSS({ sources: outside, ...lintTarget });
+        cssLintCache.set(outKey, outsideErrors);
+      }
+    }
+    errors.push(...lowering.findings.map(where), ...outsideErrors);
   } else {
-    errors.push(...lintCSS({ sources: unique, ...lintTarget }));
+    const plainKey = sha256(JSON.stringify([lintTarget, unique]));
+    let plainErrors = cssLintCache.get(plainKey);
+    if (!plainErrors) {
+      plainErrors = lintCSS({ sources: unique, ...lintTarget });
+      cssLintCache.set(plainKey, plainErrors);
+    }
+    errors.push(...plainErrors);
   }
   throwErrors([...support.errors, ...failClosed(errors, opts.root)], target);
   // The native dependencies of the app modules and views the bundle uses (<Name>.native.json): a
@@ -185,10 +289,21 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const linked = viewUnits(opts.root, viewList, views, target);
     return {
       linkedViews: linked,
-      nativeDeps: targetNativeDeps(target, [
-        ...appModuleSources(ownModules, opts.root, target),
-        ...appCustomViewUnits(target, appModuleSources(installed.filter(m => m.kind === 'view'), opts.root, target)),
-      ], linked as any),
+      nativeDeps: targetNativeDeps(
+        target,
+        [
+          ...appModuleSources(ownModules, opts.root, target),
+          ...appCustomViewUnits(
+            target,
+            appModuleSources(
+              installed.filter((m) => m.kind === 'view'),
+              opts.root,
+              target,
+            ),
+          ),
+        ],
+        linked as any,
+      ),
     };
   });
 
@@ -201,6 +316,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     resumable,
     resumableWake,
     css,
+    stylesSources: styles.sources,
     fonts,
     inline,
     lowering,
@@ -210,6 +326,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     calls,
     linkedViews,
     views,
+    viewTags,
     nativeDeps,
     moduleCheck,
     sourceWarnings,

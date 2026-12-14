@@ -356,26 +356,32 @@ export function nativeWorkersPlugin(root: string, parseAst: (code: string) => an
 
   const plugin = {
     name: 'bake-native-workers',
-    transform(code: string, id: string) {
-      const file = id.split('?')[0];
-      if (
-        id.startsWith('\0') ||
-        file.includes('/node_modules/') ||
-        file.includes('\\node_modules\\') ||
-        !/\.(?:[jt]sx?|mjs|mts|tsrx)$/.test(file) ||
-        !code.includes('Worker')
-      ) {
-        return null;
-      }
-      const res = rewriteWorkerConstructors(code, file, root, parseAst, registry);
-      for (const err of res.errors) {
-        const key = `${err.file}:${err.line}:${err.column}:${err.id}`;
-        if (!seenErrorKeys.has(key)) {
-          seenErrorKeys.add(key);
-          errors.push(err);
+    transform: {
+      filter: {
+        id: { include: /\.(?:[jt]sx?|mjs|mts|tsrx)(?:\?|$)/, exclude: /[\\/]node_modules[\\/]/ },
+        code: 'Worker',
+      },
+      handler(code: string, id: string) {
+        const file = id.split('?')[0];
+        if (
+          id.startsWith('\0') ||
+          file.includes('/node_modules/') ||
+          file.includes('\\node_modules\\') ||
+          !/\.(?:[jt]sx?|mjs|mts|tsrx)$/.test(file) ||
+          !code.includes('Worker')
+        ) {
+          return null;
         }
-      }
-      return res.changed ? { code: res.code, map: null } : null;
+        const res = rewriteWorkerConstructors(code, file, root, parseAst, registry);
+        for (const err of res.errors) {
+          const key = `${err.file}:${err.line}:${err.column}:${err.id}`;
+          if (!seenErrorKeys.has(key)) {
+            seenErrorKeys.add(key);
+            errors.push(err);
+          }
+        }
+        return res.changed ? { code: res.code, map: null } : null;
+      },
     },
   };
 

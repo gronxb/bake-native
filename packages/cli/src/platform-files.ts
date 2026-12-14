@@ -51,11 +51,11 @@ const realpathOr = (p: string): string => {
  * The files `base` (an import's absolute path without extension) can mean at one platform
  * level: `<base>.<suffix><ext>` and `<base>/index.<suffix><ext>` (suffix '' is the plain file).
  */
-export function candidates(base: string, suffix: string): string[] {
+export function candidates(base: string, suffix: string, isFileFn: (p: string) => boolean = isFile): string[] {
   const dot = suffix ? `.${suffix}` : '';
   const out: string[] = [];
-  for (const ext of SCRIPT_EXTENSIONS) if (isFile(`${base}${dot}${ext}`)) out.push(`${base}${dot}${ext}`);
-  for (const ext of SCRIPT_EXTENSIONS) if (isFile(`${base}/index${dot}${ext}`)) out.push(`${base}/index${dot}${ext}`);
+  for (const ext of SCRIPT_EXTENSIONS) if (isFileFn(`${base}${dot}${ext}`)) out.push(`${base}${dot}${ext}`);
+  for (const ext of SCRIPT_EXTENSIONS) if (isFileFn(`${base}/index${dot}${ext}`)) out.push(`${base}/index${dot}${ext}`);
   return out;
 }
 
@@ -79,16 +79,20 @@ export interface PlatformFinding {
   message: string;
 }
 
-export function resolvePlatform(base: string, target: string): PlatformResolution {
+export function resolvePlatform(
+  base: string,
+  target: string,
+  isFileFn: (p: string) => boolean = isFile,
+): PlatformResolution {
   for (const suffix of PLATFORM_SUFFIXES[target] ?? []) {
-    const found = candidates(base, suffix);
+    const found = candidates(base, suffix, isFileFn);
     if (found.length > 1) return { error: 'platform-file-ambiguous', files: found, suffix, file: found[0] };
     if (found.length === 1) return { file: found[0] };
   }
-  const plain = candidates(base, '');
+  const plain = candidates(base, '', isFileFn);
   if (plain.length) return { plain: true };
   const others = ALL_SUFFIXES.filter((s) => !(PLATFORM_SUFFIXES[target] ?? []).includes(s)).flatMap((s) =>
-    candidates(base, s),
+    candidates(base, s, isFileFn),
   );
   if (others.length) return { error: 'platform-file-missing', files: others };
   return { plain: true };
@@ -100,8 +104,27 @@ export function resolvePlatform(base: string, target: string): PlatformResolutio
  */
 export function platformFiles(root: string, target: string) {
   const errors: PlatformFinding[] = [];
-  const realRoot = realpathOr(root);
-  const rel = (p: string): string => relative(realRoot, realpathOr(p)).replaceAll('\\', '/');
+  const realCache = new Map<string, string>();
+  const cachedReal = (p: string): string => {
+    let r = realCache.get(p);
+    if (r === undefined) {
+      r = realpathOr(p);
+      realCache.set(p, r);
+    }
+    return r;
+  };
+  const fileCache = new Map<string, boolean>();
+  const cachedIsFile = (p: string): boolean => {
+    let ok = fileCache.get(p);
+    if (ok === undefined) {
+      ok = isFile(p);
+      fileCache.set(p, ok);
+    }
+    return ok;
+  };
+  const resolvedCache = new Map<string, PlatformResolution>();
+  const realRoot = cachedReal(root);
+  const rel = (p: string): string => relative(realRoot, cachedReal(p)).replaceAll('\\', '/');
   const texts = new Map<string, string>();
   const text = (file: string): string => {
     if (!texts.has(file)) {
@@ -122,41 +145,50 @@ export function platformFiles(root: string, target: string) {
   const plugin = {
     name: 'bake-platform-files',
     enforce: 'pre' as const,
-    resolveId(source: string, importer?: string): string | null {
-      if (!importer || importer.startsWith('\0') || source.startsWith('\0')) return null;
-      const from = importer.split('?')[0];
-      if (!isAbsolute(from) || from.includes('/node_modules/') || from.includes('\\node_modules\\')) return null;
-      const realFrom = realpathOr(from);
-      if (relative(realRoot, realFrom).startsWith('..')) return null;
-      const bare = source.split(/[?#]/)[0];
-      if (!(bare.startsWith('./') || bare.startsWith('../') || bare === '.' || bare === '..' || isAbsolute(bare)))
-        return null;
-      const last = bare.split('/').pop()!;
-      // An explicit extension or platform (`./Screen.tsx`, `./Screen.ios`) means that file.
-      if (SCRIPT.test(last) || ALL_SUFFIXES.some((s) => last.endsWith(`.${s}`))) return null;
-      const base = resolve(dirname(realFrom), bare);
-      const r = resolvePlatform(base, target);
-      if (r.error === 'platform-file-ambiguous') {
-        const names = r.files.map(rel);
-        report(
-          from,
-          source,
-          r.error,
-          `\`${source}\` is ambiguous on ${target}: ${names.join(' and ')} both match the .${r.suffix} platform files, and the build does not pick one. Instead: keep one of them, or import one file with its extension (platform-file-ambiguous).`,
-        );
-      } else if (r.error === 'platform-file-missing') {
-        const names = r.files.map(rel);
-        const stem = rel(base);
-        const want = PLATFORM_SUFFIXES[target].map((s) => `${stem}.${s}.tsx`);
-        report(
-          from,
-          source,
-          r.error,
-          `\`${source}\` has no file for ${target}: only ${names.join(', ')} ${names.length === 1 ? 'exists' : 'exist'}, which other targets use. Instead: add ${[...want, `${stem}.tsx`].join(', ')}, or import it only in a branch on import.meta.env.BAKE_TARGET (platform-file-missing).`,
-        );
-        return null;
-      }
-      return r.file ?? null;
+    resolveId: {
+      order: 'pre' as const,
+      // Rolldown hook filter: skip all bare package specifiers in Rust without crossing into JS.
+      filter: { id: /^(?:\.{1,2}(?:\/|\\|$)|\/|[A-Za-z]:[\\/])/ },
+      handler(source: string, importer?: string): string | null {
+        if (!importer || importer.startsWith('\0') || source.startsWith('\0')) return null;
+        const from = importer.split('?')[0];
+        if (!isAbsolute(from) || from.includes('/node_modules/') || from.includes('\\node_modules\\')) return null;
+        const realFrom = cachedReal(from);
+        if (relative(realRoot, realFrom).startsWith('..')) return null;
+        const bare = source.split(/[?#]/)[0];
+        if (!(bare.startsWith('./') || bare.startsWith('../') || bare === '.' || bare === '..' || isAbsolute(bare)))
+          return null;
+        const last = bare.split('/').pop()!;
+        // An explicit extension or platform (`./Screen.tsx`, `./Screen.ios`) means that file.
+        if (SCRIPT.test(last) || ALL_SUFFIXES.some((s) => last.endsWith(`.${s}`))) return null;
+        const base = resolve(dirname(realFrom), bare);
+        let r = resolvedCache.get(base);
+        if (!r) {
+          r = resolvePlatform(base, target, cachedIsFile);
+          resolvedCache.set(base, r);
+        }
+        if (r.error === 'platform-file-ambiguous') {
+          const names = r.files.map(rel);
+          report(
+            from,
+            source,
+            r.error,
+            `\`${source}\` is ambiguous on ${target}: ${names.join(' and ')} both match the .${r.suffix} platform files, and the build does not pick one. Instead: keep one of them, or import one file with its extension (platform-file-ambiguous).`,
+          );
+        } else if (r.error === 'platform-file-missing') {
+          const names = r.files.map(rel);
+          const stem = rel(base);
+          const want = PLATFORM_SUFFIXES[target].map((s) => `${stem}.${s}.tsx`);
+          report(
+            from,
+            source,
+            r.error,
+            `\`${source}\` has no file for ${target}: only ${names.join(', ')} ${names.length === 1 ? 'exists' : 'exist'}, which other targets use. Instead: add ${[...want, `${stem}.tsx`].join(', ')}, or import it only in a branch on import.meta.env.BAKE_TARGET (platform-file-missing).`,
+          );
+          return null;
+        }
+        return r.file ?? null;
+      },
     },
   };
   return { plugin, errors };

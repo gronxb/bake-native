@@ -73,11 +73,21 @@ function findingLedger(collectors: { errors: BuildFinding[] }[]) {
       const out: Record<string, any> = { ...plugin };
       for (const name of ['resolveId', 'load', 'transform'] as const) {
         const hook = plugin[name];
-        if (typeof hook !== 'function') continue;
-        out[name] = function (this: any, ...args: any[]) {
-          const key = clean(name === 'resolveId' ? (args[1] ?? args[0]) : name === 'load' ? args[0] : args[1]);
-          return during(key, () => hook.apply(this, args));
-        };
+        if (typeof hook === 'function') {
+          out[name] = function (this: any, ...args: any[]) {
+            const key = clean(name === 'resolveId' ? (args[1] ?? args[0]) : name === 'load' ? args[0] : args[1]);
+            return during(key, () => hook.apply(this, args));
+          };
+        } else if (hook && typeof hook === 'object' && typeof hook.handler === 'function') {
+          const fn = hook.handler;
+          out[name] = {
+            ...hook,
+            handler(this: any, ...args: any[]) {
+              const key = clean(name === 'resolveId' ? (args[1] ?? args[0]) : name === 'load' ? args[0] : args[1]);
+              return during(key, () => fn.apply(this, args));
+            },
+          };
+        }
       }
       return out as T;
     },

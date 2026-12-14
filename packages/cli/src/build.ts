@@ -413,7 +413,37 @@ export interface Preflight {
  * the generated entries (.bake), the version table, and the AOT fast-path check. A failure is in
  * `report` (ok: false, one result per target); `bake dev` runs it before each round.
  */
-export async function preflight(opts: Record<string, any>): Promise<Preflight> {
+export async function preflight(opts: Record<string, any>, cached?: Preflight | null): Promise<Preflight> {
+  const changedFiles: string[] | undefined = Array.isArray(opts.changedFiles) ? opts.changedFiles : undefined;
+  const canReuseTools = Boolean(
+    opts.command === 'dev' &&
+    cached &&
+    cached.report.ok &&
+    !opts.structural &&
+    changedFiles &&
+    changedFiles.length > 0 &&
+    changedFiles.every(
+      (f) => !/^(?:package\.json|bake\.config\.|bake-modules\.json|native\/)/.test(f.replaceAll('\\', '/')),
+    ),
+  );
+  if (canReuseTools && cached) {
+    const renderer = cached.opts.renderer;
+    const hasTsrxChange = renderer === 'octane' && changedFiles!.some((f) => f.endsWith('.tsrx'));
+    if (!hasTsrxChange) {
+      return {
+        report: { ok: true, targets: {}, diagnostics: [], compiled: '', compileMs: 0 },
+        opts: {
+          ...opts,
+          renderer,
+          bake: cached.opts.bake,
+          strictPreview: cached.opts.strictPreview,
+          verifyAdoption: cached.opts.verifyAdoption,
+        },
+        tools: cached.tools,
+        gen: cached.gen,
+      };
+    }
+  }
   let tools!: BuildTools, gen!: string;
   const report: BuildReport = { ok: true, targets: {}, diagnostics: [], compiled: '', compileMs: 0 };
   const failed = (): Preflight => ({ report, opts, tools, gen });
@@ -421,44 +451,64 @@ export async function preflight(opts: Record<string, any>): Promise<Preflight> {
   // The version table (compat.json): refuse a toolchain this release does not build for (an
   // hermesc of another Hermes, another octane, a mixed install) before writing any bundle.
   try {
-    const renderer = selectRenderer(opts.root, opts.renderer, opts.screens);
-    opts = { ...opts, renderer };
-    tools = await loadBuildTools(opts.root, renderer, opts.vite);
-    gen = prepare(opts.root, opts.styles, opts.locales, renderer, opts.fontSettings, tools.adapterStyles, opts.screens);
-    const nativeTargets = opts.targets.some((t: string) => t !== 'web');
-    if (renderer === 'react' && nativeTargets) {
-      if (opts.unbaked)
-        throw new Error(
-          'bake: false is unsupported for a native React screen. Render a deterministic default or pending screen, then load the runtime value in an effect.',
-        );
-      opts = { ...opts, bake: true, strictPreview: true, verifyAdoption: !opts.checkOnly };
+    if (canReuseTools && cached) {
+      opts = {
+        ...opts,
+        renderer: cached.opts.renderer,
+        bake: cached.opts.bake,
+        strictPreview: cached.opts.strictPreview,
+        verifyAdoption: cached.opts.verifyAdoption,
+      };
+      tools = cached.tools;
+      gen = cached.gen;
+    } else {
+      const renderer = selectRenderer(opts.root, opts.renderer, opts.screens);
+      opts = { ...opts, renderer };
+      tools = await loadBuildTools(opts.root, renderer, opts.vite);
+      gen = prepare(
+        opts.root,
+        opts.styles,
+        opts.locales,
+        renderer,
+        opts.fontSettings,
+        tools.adapterStyles,
+        opts.screens,
+      );
+      const nativeTargets = opts.targets.some((t: string) => t !== 'web');
+      if (renderer === 'react' && nativeTargets) {
+        if (opts.unbaked)
+          throw new Error(
+            'bake: false is unsupported for a native React screen. Render a deterministic default or pending screen, then load the runtime value in an effect.',
+          );
+        opts = { ...opts, bake: true, strictPreview: true, verifyAdoption: !opts.checkOnly };
+      }
+      if (nativeTargets && opts.command !== 'dev') {
+        const pkg = join(opts.root, 'package.json');
+        const strong =
+          opts.compiler?.strong === true ||
+          (existsSync(pkg) && JSON.parse(readFileSync(pkg, 'utf8')).octane?.strong === true);
+        if (strong && opts.unbaked)
+          throw new Error(
+            'bake: false conflicts with app-wide Octane Strong mode: a native Strong build requires a verified first screen. Give the root an initial value or a pending screen.',
+          );
+        if (strong) opts = { ...opts, bake: true, strictPreview: true, verifyAdoption: !opts.checkOnly };
+      }
+      const native = opts.hermesc && nativeTargets;
+      assertCompatible({
+        packageVersion: RUNTIME_VERSION,
+        ...(opts.renderer === 'octane' && { octane: tools.version }),
+        hostProtocol: COMPAT.hostProtocol,
+        ...(native
+          ? {
+              hermesc: {
+                path: opts.hermesc,
+                bytecode: hermescBytecode(opts.hermesc),
+                package: hermescPackage(opts.hermesc),
+              },
+            }
+          : {}),
+      });
     }
-    if (nativeTargets && opts.command !== 'dev') {
-      const pkg = join(opts.root, 'package.json');
-      const strong =
-        opts.compiler?.strong === true ||
-        (existsSync(pkg) && JSON.parse(readFileSync(pkg, 'utf8')).octane?.strong === true);
-      if (strong && opts.unbaked)
-        throw new Error(
-          'bake: false conflicts with app-wide Octane Strong mode: a native Strong build requires a verified first screen. Give the root an initial value or a pending screen.',
-        );
-      if (strong) opts = { ...opts, bake: true, strictPreview: true, verifyAdoption: !opts.checkOnly };
-    }
-    const native = opts.hermesc && nativeTargets;
-    assertCompatible({
-      packageVersion: RUNTIME_VERSION,
-      ...(opts.renderer === 'octane' && { octane: tools.version }),
-      hostProtocol: COMPAT.hostProtocol,
-      ...(native
-        ? {
-            hermesc: {
-              path: opts.hermesc,
-              bytecode: hermescBytecode(opts.hermesc),
-              package: hermescPackage(opts.hermesc),
-            },
-          }
-        : {}),
-    });
     // Signal Engine bakes BN2B `frame.baked` in-process.
   } catch (e: any) {
     report.ok = false;

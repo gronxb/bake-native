@@ -46,34 +46,45 @@ export function cssSources(root: string) {
       {
         name: 'bake-css-sources:css',
         enforce: 'pre',
-        transform(code: string, id: string) {
-          if (/\.css$/.test(id) && !id.includes('?')) sources.push({ file: rel(id), line: 1, css: code });
+        transform: {
+          order: 'pre' as const,
+          filter: { id: /\.css$/ },
+          handler(code: string, id: string) {
+            if (/\.css$/.test(id) && !id.includes('?')) sources.push({ file: rel(id), line: 1, css: code });
+          },
         },
       },
       {
         // After the bundler's CSS plugin ran the app's PostCSS, before it collects the stylesheet.
         name: 'bake-css-sources:bundled',
-        transform(code: string, id: string) {
-          if (!/\.css$/.test(id) || id.includes('?')) return;
-          bundled.set(rel(id), code);
-          return { code: markSource(rel(id), code), map: null };
+        transform: {
+          filter: { id: /\.css$/ },
+          handler(code: string, id: string) {
+            if (!/\.css$/.test(id) || id.includes('?')) return;
+            bundled.set(rel(id), code);
+            return { code: markSource(rel(id), code), map: null };
+          },
         },
       },
       {
         name: 'bake-css-sources:scoped',
         enforce: 'post',
-        transform(this: { parse: (code: string) => any }, code: string, id: string) {
-          if (!/\.tsrx$/.test(id.split('?')[0]) || !code.includes('__octaneRegisterStyles(')) return;
-          const sheets: string[] = [];
-          walk(this.parse(code), (n: any) => {
-            if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
-            for (const el of n.arguments[1]?.elements ?? []) {
-              const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
-              if (typeof css === 'string') sheets.push(css);
-            }
-          });
-          const lines = styleTagLines(readFileSync(id.split('?')[0], 'utf8'));
-          sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+        transform: {
+          order: 'post' as const,
+          filter: { id: /\.tsrx(?:\?|$)/, code: '__octaneRegisterStyles(' },
+          handler(this: { parse: (code: string) => any }, code: string, id: string) {
+            if (!/\.tsrx$/.test(id.split('?')[0]) || !code.includes('__octaneRegisterStyles(')) return;
+            const sheets: string[] = [];
+            walk(this.parse(code), (n: any) => {
+              if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
+              for (const el of n.arguments[1]?.elements ?? []) {
+                const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
+                if (typeof css === 'string') sheets.push(css);
+              }
+            });
+            const lines = styleTagLines(readFileSync(id.split('?')[0], 'utf8'));
+            sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+          },
         },
       },
     ],
@@ -130,38 +141,42 @@ export function fontAssets(root: string) {
   const plugin = {
     name: 'bake-font-face',
     enforce: 'pre',
-    transform(code: string, id: string) {
-      if (!/\.css$/.test(id) || id.includes('?') || !/@font-face/i.test(code)) return;
-      const file = relative(root, id).replaceAll('\\', '/');
-      let out = '',
-        at = 0;
-      for (const block of fontFaceBlocks(code)) {
-        out += code.slice(at, block.start);
-        out += block.text.replace(
-          /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi,
-          (m: string, q: string, url: string, off: number) => {
-            if (/^([a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(url) || !url) return m; // remote, data:, absolute: the lint's
-            const before = code.slice(0, block.start + off);
-            const line = before.split('\n').length,
-              column = before.length - before.lastIndexOf('\n');
-            const abs = resolve(dirname(id), url.split(/[?#]/)[0]);
-            if (!existsSync(abs)) {
-              errors.push({
-                file,
-                line,
-                column,
-                id: 'css-font-face-missing',
-                message: `the font file \`${url}\` (${relative(root, abs).replaceAll('\\', '/')}) does not exist: @font-face src must name a .ttf, .otf or .woff2 file in the app (css-font-face-missing).`,
-              });
-              return m;
-            }
-            refs.push({ abs, url, file, line, column });
-            return `url("${FONT_PLACEHOLDER}${refs.length - 1}/${basename(abs)}")`;
-          },
-        );
-        at = block.end;
-      }
-      return { code: out + code.slice(at), map: null };
+    transform: {
+      order: 'pre' as const,
+      filter: { id: /\.css$/, code: /@font-face/i },
+      handler(code: string, id: string) {
+        if (!/\.css$/.test(id) || id.includes('?') || !/@font-face/i.test(code)) return;
+        const file = relative(root, id).replaceAll('\\', '/');
+        let out = '',
+          at = 0;
+        for (const block of fontFaceBlocks(code)) {
+          out += code.slice(at, block.start);
+          out += block.text.replace(
+            /url\(\s*(['"]?)([^'")]*)\1\s*\)/gi,
+            (m: string, q: string, url: string, off: number) => {
+              if (/^([a-z][a-z0-9+.-]*:|\/\/|\/|#)/i.test(url) || !url) return m; // remote, data:, absolute: the lint's
+              const before = code.slice(0, block.start + off);
+              const line = before.split('\n').length,
+                column = before.length - before.lastIndexOf('\n');
+              const abs = resolve(dirname(id), url.split(/[?#]/)[0]);
+              if (!existsSync(abs)) {
+                errors.push({
+                  file,
+                  line,
+                  column,
+                  id: 'css-font-face-missing',
+                  message: `the font file \`${url}\` (${relative(root, abs).replaceAll('\\', '/')}) does not exist: @font-face src must name a .ttf, .otf or .woff2 file in the app (css-font-face-missing).`,
+                });
+                return m;
+              }
+              refs.push({ abs, url, file, line, column });
+              return `url("${FONT_PLACEHOLDER}${refs.length - 1}/${basename(abs)}")`;
+            },
+          );
+          at = block.end;
+        }
+        return { code: out + code.slice(at), map: null };
+      },
     },
   };
   /** Rewrites `css` for the bundle, copies the fonts into `outDir/fonts`; returns { css, fonts, files }. */

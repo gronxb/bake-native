@@ -5,8 +5,9 @@ import { lineStartsOf } from './fail-closed.ts';
 import { coreSource as here } from './toolchain.js';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
 import { type SourcePos, sourcePosition, realpathOr } from './build-checks.ts';
-import { DEV_ENTRY, DEV_REFRESH } from './build-bundle.ts';
+import { DEV_ENTRY, DEV_REFRESH, type NativeCapabilities } from './build-bundle.ts';
 import type { DevModulePlacement, HermesSourceMap } from './dev-symbolicate.ts';
+import type { NativeHmrGraph } from './native-hmr-incremental.ts';
 
 // ---------------------------------------------------------------- bake dev: native modules
 
@@ -29,6 +30,10 @@ export interface NativeDevState {
   base: string;
   /** The directory of the last full bundle. */
   dir: string;
+  /** Runtime capabilities detected in the full build (avoids 2-pass rebuilds in `bake dev`). */
+  capabilities?: NativeCapabilities;
+  /** Module-graph snapshot for single-module incremental HMR patches. */
+  incremental?: NativeHmrGraph;
 }
 
 /** One round of `bake dev` for a native target (buildNativeDev). */
@@ -125,9 +130,7 @@ export function devModules(chunks: any[], root: string) {
     return at;
   });
   const entryId = idOf.get(entry.fileName)!;
-  const usesRozenite = modules.some(
-    (m) => m.id.includes('@rozenite/plugin-bridge') || m.id.includes('@rozenite/'),
-  );
+  const usesRozenite = modules.some((m) => m.id.includes('@rozenite/plugin-bridge') || m.id.includes('@rozenite/'));
   const js =
     runtime +
     '\n' +

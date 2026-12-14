@@ -86,7 +86,7 @@ export const dev = command(
         description: message`Android: the host app's package name (default: app.android.appId / app.appId in bake.config.ts, else ${DEFAULT_ANDROID_PACKAGE}).`,
       }),
     ),
-    debounce: withDefault(option('--debounce', integer({ min: 0, max: 5000 }), { hidden: true }), 40),
+    debounce: withDefault(option('--debounce', integer({ min: 0, max: 5000 }), { hidden: true }), 20),
     hermesc: optional(
       option('--hermesc', nonEmpty('PATH', '--hermesc'), { description: message`Path to the Hermes compiler.` }),
     ),
@@ -221,9 +221,7 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
   const devtoolsEnabled =
     input.devtools !== undefined ? input.devtools : envNoDevtools ? false : (cfgDevtools?.enabled ?? true);
   const openDevtools =
-    input.openDevtools !== undefined
-      ? input.openDevtools
-      : devtoolsEnabled && (cfgDevtools?.open ?? true);
+    input.openDevtools !== undefined ? input.openDevtools : devtoolsEnabled && (cfgDevtools?.open ?? true);
   const devtoolsPort = input.devtoolsPort ?? cfgDevtools?.port ?? 8097;
   const devtoolsPortExplicit = input.devtoolsPort !== undefined || cfgDevtools?.port !== undefined;
   return {
@@ -284,7 +282,7 @@ export async function runMobileDev(input: {
     host: undefined,
     iosHost: undefined,
     open: false,
-    debounce: 40,
+    debounce: 20,
     hermesc: input.hermesc,
     hermescFlags: input.hermescFlags,
     strictAot: input.strictAot,
@@ -328,7 +326,7 @@ export async function runWebDev(input: {
     host: undefined,
     iosHost: undefined,
     open: input.open,
-    debounce: 40,
+    debounce: 20,
     hermesc: undefined,
     hermescFlags: undefined,
     strictAot: input.strictAot,
@@ -370,7 +368,7 @@ export async function runDesktopDev(input: {
     host: input.host,
     iosHost: undefined,
     open: false,
-    debounce: 40,
+    debounce: 20,
     hermesc: input.hermesc,
     hermescFlags: input.hermescFlags,
     strictAot: input.strictAot,

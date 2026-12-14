@@ -79,26 +79,33 @@ export function movedModules(root: string) {
   const plugin = {
     name: 'bake-moved-modules',
     enforce: 'pre',
-    resolveId(source: string, importer?: string) {
-      const moved = MOVED_MODULES[source];
-      if (!moved) return null;
-      let text = '';
-      try {
-        text = readFileSync(importer!, 'utf8');
-      } catch {}
-      errors.push({
-        file: importer ? relative(realRoot, realpathOr(importer.split('?')[0])).replaceAll('\\', '/') : source,
-        line: importLine(text, source),
-        column: 1,
-        id: `module-${moved.name}`,
-        message: `\`${source}\` is no longer part of @bake-native/octane: ${moved.module} is a registry module. Instead: \`bake add ${moved.name}\` copies it into native/${moved.name}/, then import { ${moved.module} } from '../native/${moved.name}/${moved.module}.native' (docs: guides/bake-add) (module-${moved.name}).`,
-      });
-      return `\0bake-moved:${source}`;
+    resolveId: {
+      order: 'pre' as const,
+      filter: { id: /^@bake-native\/octane\/(?:clipboard|linking|share)$/ },
+      handler(source: string, importer?: string) {
+        const moved = MOVED_MODULES[source];
+        if (!moved) return null;
+        let text = '';
+        try {
+          text = readFileSync(importer!, 'utf8');
+        } catch {}
+        errors.push({
+          file: importer ? relative(realRoot, realpathOr(importer.split('?')[0])).replaceAll('\\', '/') : source,
+          line: importLine(text, source),
+          column: 1,
+          id: `module-${moved.name}`,
+          message: `\`${source}\` is no longer part of @bake-native/octane: ${moved.module} is a registry module. Instead: \`bake add ${moved.name}\` copies it into native/${moved.name}/, then import { ${moved.module} } from '../native/${moved.name}/${moved.module}.native' (docs: guides/bake-add) (module-${moved.name}).`,
+        });
+        return `\0bake-moved:${source}`;
+      },
     },
-    load(id: string) {
-      if (!id.startsWith('\0bake-moved:')) return null;
-      const moved = MOVED_MODULES[id.slice('\0bake-moved:'.length)];
-      return moved.exports.map((e) => `export const ${e} = undefined;`).join('\n') + '\n';
+    load: {
+      filter: { id: /^\0bake-moved:/ },
+      handler(id: string) {
+        if (!id.startsWith('\0bake-moved:')) return null;
+        const moved = MOVED_MODULES[id.slice('\0bake-moved:'.length)];
+        return moved.exports.map((e) => `export const ${e} = undefined;`).join('\n') + '\n';
+      },
     },
   };
   return { plugin, errors };
@@ -134,8 +141,14 @@ export function pureModules(adapter: string | null | undefined) {
   return {
     name: 'bake-pure-modules',
     enforce: 'post',
-    transform(code: string, id: string) {
-      if (files.has(normalize(id.split('?')[0]))) return { moduleSideEffects: false };
+    transform: {
+      order: 'post' as const,
+      filter: {
+        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
+      },
+      handler(code: string, id: string) {
+        if (files.has(normalize(id.split('?')[0]))) return { moduleSideEffects: false };
+      },
     },
   };
 }
@@ -162,48 +175,55 @@ export function uiScope(root: string, target = 'web') {
     plugin: {
       name: 'bake-ui-scope',
       enforce: 'pre',
-      transform(code: string, id: string) {
-        const file = id.split('?')[0];
-        if (
-          id.startsWith('\0') ||
-          file.includes('/node_modules/') ||
-          !/\.(tsrx|[jt]sx?|mjs)$/.test(file) ||
-          !/@bake-native\/octane\/(ui|swift-ui)\b/.test(code)
-        )
-          return;
-        let text = code;
-        try {
-          text = readFileSync(file, 'utf8');
-        } catch {}
-        // Through symlinks on both sides (macOS: /var is /private/var), so the path is the app's.
-        const real = (p: string) => {
+      transform: {
+        order: 'pre' as const,
+        filter: {
+          id: { include: /\.(?:tsrx|[jt]sx?|mjs)(?:\?|$)/, exclude: /[\\/]node_modules[\\/]/ },
+          code: /@bake-native\/octane\/(?:ui|swift-ui)\b/,
+        },
+        handler(code: string, id: string) {
+          const file = id.split('?')[0];
+          if (
+            id.startsWith('\0') ||
+            file.includes('/node_modules/') ||
+            !/\.(tsrx|[jt]sx?|mjs)$/.test(file) ||
+            !/@bake-native\/octane\/(ui|swift-ui)\b/.test(code)
+          )
+            return;
+          let text = code;
           try {
-            return realpathSync(p);
-          } catch {
-            return p;
+            text = readFileSync(file, 'utf8');
+          } catch {}
+          // Through symlinks on both sides (macOS: /var is /private/var), so the path is the app's.
+          const real = (p: string) => {
+            try {
+              return realpathSync(p);
+            } catch {
+              return p;
+            }
+          };
+          const rel = relative(real(root), real(file)).replaceAll('\\', '/');
+          for (const i of swiftUiIssues(text, UI_SCOPE).imports) {
+            const before = text.slice(0, i.index);
+            swiftImports.push({
+              file: rel,
+              line: before.split('\n').length,
+              column: i.index - before.lastIndexOf('\n'),
+              module: i.module,
+            });
           }
-        };
-        const rel = relative(real(root), real(file)).replaceAll('\\', '/');
-        for (const i of swiftUiIssues(text, UI_SCOPE).imports) {
-          const before = text.slice(0, i.index);
-          swiftImports.push({
-            file: rel,
-            line: before.split('\n').length,
-            column: i.index - before.lastIndexOf('\n'),
-            module: i.module,
-          });
-        }
-        for (const i of uiIssues(text, UI_SCOPE, target)) {
-          const before = text.slice(0, i.index);
-          errors.push({
-            file: rel,
-            line: before.split('\n').length,
-            column: i.index - before.lastIndexOf('\n'),
-            id: i.id,
-            subject: i.subject,
-            message: i.message,
-          });
-        }
+          for (const i of uiIssues(text, UI_SCOPE, target)) {
+            const before = text.slice(0, i.index);
+            errors.push({
+              file: rel,
+              line: before.split('\n').length,
+              column: i.index - before.lastIndexOf('\n'),
+              id: i.id,
+              subject: i.subject,
+              message: i.message,
+            });
+          }
+        },
       },
     },
   };
@@ -243,26 +263,33 @@ export function removedModules(root: string) {
   const plugin = {
     name: 'bake-removed-modules',
     enforce: 'pre',
-    resolveId(id: string, importer?: string) {
-      const removed = REMOVED_MODULES[id];
-      if (!removed) return null;
-      let file = importer ? relative(real(root), real(importer.split('?')[0])).replaceAll('\\', '/') : '.';
-      let line = 1,
-        column = 1;
-      try {
-        const text = readFileSync(importer!.split('?')[0], 'utf8');
-        const at = text.search(new RegExp(`from\\s*['"]${id.replace(/[/.]/g, (c) => '\\' + c)}['"]`));
-        if (at >= 0) {
-          const before = text.slice(0, at);
-          line = before.split('\n').length;
-          column = at - before.lastIndexOf('\n');
-        }
-      } catch {}
-      errors.push({ file, line, column, id: removed.id, subject: id, message: removed.message });
-      return `\0bake-removed:${id}`;
+    resolveId: {
+      order: 'pre' as const,
+      filter: { id: /^@bake-native\/(?:octane\/video|react\/rn)$/ },
+      handler(id: string, importer?: string) {
+        const removed = REMOVED_MODULES[id];
+        if (!removed) return null;
+        let file = importer ? relative(real(root), real(importer.split('?')[0])).replaceAll('\\', '/') : '.';
+        let line = 1,
+          column = 1;
+        try {
+          const text = readFileSync(importer!.split('?')[0], 'utf8');
+          const at = text.search(new RegExp(`from\\s*['"]${id.replace(/[/.]/g, (c) => '\\' + c)}['"]`));
+          if (at >= 0) {
+            const before = text.slice(0, at);
+            line = before.split('\n').length;
+            column = at - before.lastIndexOf('\n');
+          }
+        } catch {}
+        errors.push({ file, line, column, id: removed.id, subject: id, message: removed.message });
+        return `\0bake-removed:${id}`;
+      },
     },
-    load(id: string) {
-      if (id.startsWith('\0bake-removed:')) return REMOVED_MODULES[id.slice('\0bake-removed:'.length)].stub;
+    load: {
+      filter: { id: /^\0bake-removed:/ },
+      handler(id: string) {
+        if (id.startsWith('\0bake-removed:')) return REMOVED_MODULES[id.slice('\0bake-removed:'.length)].stub;
+      },
     },
   };
   return { plugin, errors };
@@ -309,14 +336,13 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
     name: 'bake-native-spec-modules',
     load: {
       order: 'pre' as const,
+      filter: { id: /\.native\.ts(?:\?|$)/ },
       handler(id: string) {
         if (!dev) return null;
         const parsed = readModuleSpec(id.split('?')[0]);
         if (!parsed) return null;
         const name = JSON.stringify(parsed.spec.name);
-        const opts = parsed.spec.unsupported
-          ? `, { unsupported: ${JSON.stringify(parsed.spec.unsupported)} }`
-          : '';
+        const opts = parsed.spec.unsupported ? `, { unsupported: ${JSON.stringify(parsed.spec.unsupported)} }` : '';
         return {
           code: [
             `import { NativeModuleRegistry } from ${JSON.stringify(parsed.specPkg)};`,
@@ -338,6 +364,7 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
     },
     transform: {
       order: 'post' as const,
+      filter: { id: /\.native\.ts(?:\?|$)/ },
       handler(code: string, id: string) {
         if (dev) return null;
         const parsed = readModuleSpec(id.split('?')[0]);
@@ -362,15 +389,22 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
   };
 }
 
-const rendererModule = {
+export const rendererModule = {
   name: 'bake-renderer',
   enforce: 'pre',
-  resolveId(id: string) {
-    if (id === 'bake:renderer') return '\0bake:renderer';
+  resolveId: {
+    order: 'pre' as const,
+    filter: { id: /^bake:renderer$/ },
+    handler(id: string) {
+      if (id === 'bake:renderer') return '\0bake:renderer';
+    },
   },
-  load(id: string) {
-    if (id === '\0bake:renderer')
-      return `export * from 'octane/universal/native';\nexport { registerUniversalStyles } from ${JSON.stringify(octaneRenderer)};`;
+  load: {
+    filter: { id: /^\0bake:renderer$/ },
+    handler(id: string) {
+      if (id === '\0bake:renderer')
+        return `export * from 'octane/universal/native';\nexport { registerUniversalStyles } from ${JSON.stringify(octaneRenderer)};`;
+    },
   },
 };
 
@@ -385,12 +419,16 @@ export function builtInViews(
   return {
     name: 'bake-built-in-views',
     enforce: 'pre',
-    transform(code: string, id: string) {
-      if (!lowerViews) return null;
-      const file = id.split('?')[0];
-      if (!file.endsWith('.tsrx')) return null;
-      const lowered = lowerViews(code, file, target);
-      return lowered ? { code: lowered.code, map: null } : null;
+    transform: {
+      order: 'pre' as const,
+      filter: { id: /\.tsrx(?:\?|$)/ },
+      handler(code: string, id: string) {
+        if (!lowerViews) return null;
+        const file = id.split('?')[0];
+        if (!file.endsWith('.tsrx')) return null;
+        const lowered = lowerViews(code, file, target);
+        return lowered ? { code: lowered.code, map: null } : null;
+      },
     },
   };
 }
@@ -613,11 +651,74 @@ export function tsconfigPathsPlugin(root: string) {
 export const DEV_ENTRY = 'bake-entry';
 export const DEV_REFRESH = 'bake-refresh';
 /** The app's own source files (TypeScript, JSX), as the bundler names them: what React's refresh transform runs on. */
-function devAppSources(root: string): RegExp {
+export function devAppSources(root: string): RegExp {
   const base = realpathOr(root)
     .replaceAll('\\', '/')
     .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^${base}/(?!node_modules/|\\.bake/)(?:(?!/node_modules/).)*\\.[tj]sx?$`, 'i');
+}
+
+export interface NativeCapabilities {
+  webFetch: boolean;
+  elementApi: boolean;
+  canvas: boolean;
+  media: boolean;
+  pageElements: boolean;
+  popover: boolean;
+  viewRef: boolean;
+  webCrypto: boolean;
+  webSocket: boolean;
+  dialogs: boolean;
+  visibility: boolean;
+  visualViewport: boolean;
+}
+
+export function nativeDefines(
+  target: string,
+  opts: Record<string, any>,
+  caps: NativeCapabilities,
+  direct: boolean,
+  hmr: boolean,
+): Record<string, string> {
+  return {
+    ...defines(target, opts),
+    __BAKE_WEB_FETCH__: JSON.stringify(caps.webFetch),
+    __BAKE_WEB_SOCKET__: JSON.stringify(caps.webSocket),
+    __BAKE_ELEMENT_API__: JSON.stringify(caps.elementApi),
+    __BAKE_DIRECT__: JSON.stringify(direct),
+    __BAKE_CANVAS__: JSON.stringify(caps.canvas),
+    ...(caps.canvas && {
+      'navigator.gpu': 'globalThis.__bakeGPU',
+      GPUBufferUsage: 'globalThis.__bakeBufferUsage',
+      GPUTextureUsage: 'globalThis.__bakeTextureUsage',
+      GPUShaderStage: 'globalThis.__bakeShaderStage',
+      GPUMapMode: 'globalThis.__bakeMapMode',
+    }),
+    __BAKE_MEDIA__: JSON.stringify(caps.media),
+    __BAKE_PAGE_ELEMENTS__: JSON.stringify(caps.pageElements),
+    __BAKE_POPOVER__: JSON.stringify(caps.popover),
+    __BAKE_VIEW_REF__: JSON.stringify(caps.viewRef),
+    __BAKE_WEB_CRYPTO__: JSON.stringify(caps.webCrypto),
+    __BAKE_DIALOGS__: JSON.stringify(caps.dialogs),
+    __BAKE_VISIBILITY__: JSON.stringify(caps.visibility),
+    __BAKE_VISUAL_VIEWPORT__: JSON.stringify(caps.visualViewport),
+    'document.activeElement': 'globalThis.__bakeActiveElement()',
+    'document.documentElement': 'globalThis.__bakePageHtml',
+    'document.body': 'globalThis.__bakePageBody',
+    'window.alert': 'globalThis.alert',
+    'window.confirm': 'globalThis.confirm',
+    'window.prompt': 'globalThis.prompt',
+    'window.visualViewport': 'globalThis.visualViewport',
+    'document.visibilityState': 'globalThis.__bakeDocument.visibilityState',
+    'document.hidden': 'globalThis.__bakeDocument.hidden',
+    'document.addEventListener': 'globalThis.__bakeDocument.addEventListener',
+    'document.removeEventListener': 'globalThis.__bakeDocument.removeEventListener',
+    ...(hmr && {
+      'import.meta.hot': DEV_HOT,
+      __BAKE_DEV__: 'true',
+      'process.env.NODE_ENV': '"development"',
+    }),
+  };
 }
 
 /** The views an app can use: @bake-native/octane's and its own (src/native-views.ts). */
@@ -651,6 +752,7 @@ export async function bundleNative(
   // includes it, =0 never).
   let images = imageAssets(opts.root, target);
   let modules: ReturnType<typeof movedModules> | null = null;
+  let loadedModules = new Set<string>();
   // Screen.<platform>.tsx before Screen.tsx (platform-files.ts); fresh for each bundle pass.
   let platform: ReturnType<typeof platformFiles> | null = null;
   let workers = nativeWorkersPlugin(opts.root, parseAst);
@@ -688,6 +790,7 @@ export async function bundleNative(
     (modules = movedModules(opts.root)),
     (platform = platformFiles(opts.root, target)),
     (workers = nativeWorkersPlugin(opts.root, parseAst)),
+    (loadedModules = new Set<string>()),
     withPlatformFindings(
       platform,
       (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
@@ -731,54 +834,43 @@ export async function bundleNative(
               jsx?.plugin,
               react?.schedulerClock,
               workers.plugin,
+              ...(hmr
+                ? [
+                    {
+                      name: 'bake-hmr-loaded-modules',
+                      moduleParsed(info: { id?: string }) {
+                        if (info.id && !info.id.startsWith('\0')) {
+                          loadedModules.add(realpathOr(info.id.split('?')[0]).replaceAll('\\', '/'));
+                        }
+                      },
+                    },
+                  ]
+                : []),
               ...(!hmr ? [lazyRouteScreensPlugin(parseAst)] : []),
               ...(hostCalls ? [hostCalls()] : []),
             ],
             // The `document` members native targets have: the core's focused element, and the document's
             // own html and body elements (class, attributes, inline style: host-runtime.js).
-            define: {
-              ...defines(target, opts),
-              __BAKE_WEB_FETCH__: JSON.stringify(webFetch),
-              __BAKE_WEB_SOCKET__: JSON.stringify(webSocket),
-              __BAKE_ELEMENT_API__: JSON.stringify(elementApi),
-              __BAKE_DIRECT__: JSON.stringify(direct),
-              __BAKE_CANVAS__: JSON.stringify(canvas),
-              ...(canvas && {
-                'navigator.gpu': 'globalThis.__bakeGPU',
-                GPUBufferUsage: 'globalThis.__bakeBufferUsage',
-                GPUTextureUsage: 'globalThis.__bakeTextureUsage',
-                GPUShaderStage: 'globalThis.__bakeShaderStage',
-                GPUMapMode: 'globalThis.__bakeMapMode',
-              }),
-              __BAKE_MEDIA__: JSON.stringify(media),
-              __BAKE_PAGE_ELEMENTS__: JSON.stringify(pageElements),
-              __BAKE_POPOVER__: JSON.stringify(popover),
-              __BAKE_VIEW_REF__: JSON.stringify(viewRef),
-              __BAKE_WEB_CRYPTO__: JSON.stringify(webCrypto),
-              __BAKE_DIALOGS__: JSON.stringify(dialogs),
-              __BAKE_VISIBILITY__: JSON.stringify(visibility),
-              __BAKE_VISUAL_VIEWPORT__: JSON.stringify(visualViewport),
-              'document.activeElement': 'globalThis.__bakeActiveElement()',
-              'document.documentElement': 'globalThis.__bakePageHtml',
-              'document.body': 'globalThis.__bakePageBody',
-              // window's simple dialogs are the globals (dialogs.js).
-              'window.alert': 'globalThis.alert',
-              'window.confirm': 'globalThis.confirm',
-              'window.prompt': 'globalThis.prompt',
-              // visualViewport (visual-viewport.js).
-              'window.visualViewport': 'globalThis.visualViewport',
-              // Page Visibility (visibility.js): the document's visibility and its visibilitychange event.
-              'document.visibilityState': 'globalThis.__bakeDocument.visibilityState',
-              'document.hidden': 'globalThis.__bakeDocument.hidden',
-              'document.addEventListener': 'globalThis.__bakeDocument.addEventListener',
-              'document.removeEventListener': 'globalThis.__bakeDocument.removeEventListener',
-              // bake dev: each module's `import.meta.hot` is the hot object its factory is given.
-              ...(hmr && {
-                'import.meta.hot': DEV_HOT,
-                __BAKE_DEV__: 'true',
-                'process.env.NODE_ENV': '"development"',
-              }),
-            },
+            define: nativeDefines(
+              target,
+              opts,
+              {
+                webFetch,
+                elementApi,
+                canvas,
+                media,
+                pageElements,
+                popover,
+                viewRef,
+                webCrypto,
+                webSocket,
+                dialogs,
+                visibility,
+                visualViewport,
+              },
+              direct,
+              Boolean(hmr),
+            ),
             build: {
               write: false,
               minify: false,
@@ -843,8 +935,24 @@ export async function bundleNative(
   );
   const outputsOf = (result: any): any[] => (Array.isArray(result) ? result : [result]).flatMap((r: any) => r.output);
   const forced = process.env.BAKE_WEB_FETCH;
-  let outputs = outputsOf(await bundle(forced === '1'));
-  let webFetch = forced === '1';
+  // In bake dev, start pass 1 with the previous round's capabilities so rebuilds don't pay for a 2nd Rolldown pass.
+  const prevCaps: NativeCapabilities | undefined = hmr?.prev?.capabilities;
+  const startWebFetch = forced === '1' || (forced !== '0' && Boolean(prevCaps?.webFetch));
+  const startCaps = {
+    elementApi: Boolean(prevCaps?.elementApi),
+    canvas: Boolean(prevCaps?.canvas),
+    media: Boolean(prevCaps?.media),
+    pageElements: Boolean(prevCaps?.pageElements),
+    popover: Boolean(prevCaps?.popover),
+    viewRef: Boolean(prevCaps?.viewRef),
+    webCrypto: Boolean(prevCaps?.webCrypto),
+    webSocket: Boolean(prevCaps?.webSocket),
+    dialogs: Boolean(prevCaps?.dialogs),
+    visibility: Boolean(prevCaps?.visibility),
+    visualViewport: Boolean(prevCaps?.visualViewport),
+  };
+  let outputs = outputsOf(await bundle(startWebFetch, startCaps));
+  let webFetch = startWebFetch;
   // Element handles' APIs (element-api.js, ~8 KB of bytecode) likewise: only when the bundle names
   // one (a handle member such as focus / getBoundingClientRect, getComputedStyle,
   // document.activeElement). Decided on the bundle built without either.
@@ -857,62 +965,67 @@ export async function bundleNative(
     if (renderedViews.has('canvas') && renderedViews.has('video')) break;
     for (const view of markupIssues(program, target).views) renderedViews.add(view);
   }
-  const canvas = renderedViews.has('canvas');
-  const media = renderedViews.has('video');
-  const elementApi = canvas || programs.some(usesElementApi);
+  const canvas = startCaps.canvas || renderedViews.has('canvas');
+  const media = startCaps.media || renderedViews.has('video');
+  const elementApi = startCaps.elementApi || canvas || programs.some(usesElementApi);
   // document.documentElement / document.body (page-elements.js) only when the bundle names one.
-  const pageElements = programs.some(usesPageElements);
+  const pageElements = startCaps.pageElements || programs.some(usesPageElements);
   // The Popover API's handle members (showPopover, ...) only when the bundle names one.
-  const popover = programs.some(usesPopover);
+  const popover = startCaps.popover || programs.some(usesPopover);
   // Include native View refs only when the bundle calls setTransform or setOpacity.
-  const viewRef = programs.some(usesViewRef);
+  const viewRef = startCaps.viewRef || programs.some(usesViewRef);
   // Decode a source map only when the renderer asks where a global came from.
   const positions: ReturnType<typeof sourcePosition>[] = [];
   const usage = globalUsage(programs, (ref, i) => {
     if (!react) return true;
     const chunk = initialChunks[i];
     return react.needsWebGlobal(ref, (offset: number) => {
-      const locate = positions[i] ??= sourcePosition(chunk, opts.root, dirname(resolve(opts.root, 'dist', chunk.fileName)));
+      const locate = (positions[i] ??= sourcePosition(
+        chunk,
+        opts.root,
+        dirname(resolve(opts.root, 'dist', chunk.fileName)),
+      ));
       return locate(offset);
     });
   });
-  const webSocket = usage.bundles.has('webSocket');
+  const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
   if (webSocket) webFetch = true; // WebSocket shares URL, DOMException and Blob with fetch.
-  else if (forced !== '1' && forced !== '0') webFetch = usage.bundles.has('webFetch');
-  const webCrypto = usage.bundles.has('webCrypto');
-  const dialogs = usage.bundles.has('dialogs');
-  const visualViewport = usage.bundles.has('visualViewport');
-  const visibility = programs.some(usesVisibility);
+  else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
+  const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
+  const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
+  const visualViewport = startCaps.visualViewport || usage.bundles.has('visualViewport');
+  const visibility = startCaps.visibility || programs.some(usesVisibility);
   const customProperties = programs.some(usesCustomProperties);
+  const finalCaps: NativeCapabilities = {
+    webFetch,
+    elementApi,
+    canvas,
+    media,
+    pageElements,
+    popover,
+    viewRef,
+    webCrypto,
+    webSocket,
+    dialogs,
+    visibility,
+    visualViewport,
+  };
   if (
-    webFetch !== (forced === '1') ||
-    elementApi ||
-    media ||
-    pageElements ||
-    popover ||
-    viewRef ||
-    webCrypto ||
-    webSocket ||
-    dialogs ||
-    visibility ||
-    visualViewport
+    webFetch !== startWebFetch ||
+    elementApi !== startCaps.elementApi ||
+    canvas !== startCaps.canvas ||
+    media !== startCaps.media ||
+    pageElements !== startCaps.pageElements ||
+    popover !== startCaps.popover ||
+    viewRef !== startCaps.viewRef ||
+    webCrypto !== startCaps.webCrypto ||
+    webSocket !== startCaps.webSocket ||
+    dialogs !== startCaps.dialogs ||
+    visibility !== startCaps.visibility ||
+    visualViewport !== startCaps.visualViewport
   ) {
     images = imageAssets(opts.root, target);
-    outputs = outputsOf(
-      await bundle(webFetch, {
-        elementApi,
-        canvas,
-        media,
-        pageElements,
-        popover,
-        viewRef,
-        webCrypto,
-        webSocket,
-        dialogs,
-        visibility,
-        visualViewport,
-      }),
-    );
+    outputs = outputsOf(await bundle(webFetch, finalCaps));
   }
   const errors: BuildFinding[] = [
     ...removed.errors,
@@ -930,8 +1043,11 @@ export async function bundleNative(
   errors.push(
     ...validateNativeWorkerCalls(finalChunks, parseAst, (idx, offset) => {
       const ch = finalChunks[idx];
-      const locate =
-        workerLocators[idx] ??= sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName)));
+      const locate = (workerLocators[idx] ??= sourcePosition(
+        ch,
+        opts.root,
+        dirname(resolve(opts.root, 'dist', ch.fileName)),
+      ));
       return locate(offset);
     }),
   );
@@ -975,6 +1091,9 @@ export async function bundleNative(
     jsx,
     viewList,
     swiftImports: ui.swiftImports,
+    capabilities: finalCaps,
+    direct,
+    loadedModules,
     webFetch,
     binaryFetch: webFetch && usage.names.has('fetch'),
     elementApi,

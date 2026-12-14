@@ -415,13 +415,22 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let building = false;
   let reloadRequested = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cachedPreflight: Preflight | null = null;
   const settled: Promise<boolean>[] = []; // --once: promises of the first screens
 
   async function round(change: PendingChange): Promise<boolean> {
     const n = ++build;
     const out = join(opts.out, String(n));
     const t0 = performance.now();
-    const roundOpts = { ...opts, out, bake: false, viewport: opts.viewport ?? '800x600', json: true };
+    const roundOpts = {
+      ...opts,
+      out,
+      bake: false,
+      viewport: opts.viewport ?? '800x600',
+      json: true,
+      changedFiles: change.files,
+      structural: change.structural,
+    };
     const summary: Record<string, RoundResult> = {};
     const diagnostics: string[] = [];
     /** What shows each target's good result, once the round's `build` event is out: `shown`
@@ -433,7 +442,8 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     let aot: any;
     let aotText: string | undefined;
     if (stepped.length) {
-      const pre = await preflight({ ...roundOpts, targets: stepped });
+      const pre = await preflight({ ...roundOpts, targets: stepped }, cachedPreflight);
+      if (pre.report.ok) cachedPreflight = pre;
       diagnostics.push(...pre.report.diagnostics);
       if (pre.report.aot?.warnings) {
         aot = pre.report.aot;
@@ -563,6 +573,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     pending = null;
     if (reloadRequested) {
       reloadRequested = false;
+      cachedPreflight = null;
       web?.reload();
       for (const s of Object.values(sessions)) s.invalidateState();
     }
