@@ -12,6 +12,20 @@ import { highlightCodeLines, type SyntaxToken } from './devtools/syntax-highligh
 
 export type DevErrorKind = 'build' | 'hmr' | 'runtime' | 'unhandledRejection';
 
+export type DevErrorCategory = 'syntax' | 'failClosed' | 'build' | 'hmr' | 'runtime' | 'unhandledRejection';
+
+export interface DevDiagnosticItem {
+  category: DevErrorCategory;
+  ruleId?: string;
+  title: string;
+  message: string;
+  hint?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  codeFrame: CodeFrame | null;
+}
+
 export interface RawStackFrame {
   functionName: string;
   file: string;
@@ -49,6 +63,12 @@ export interface SymbolicatedFrame {
 
 export interface DevErrorPayload {
   kind: DevErrorKind;
+  /** Semantic category for diagnostic presentation (`syntax`, `failClosed`, `build`, `hmr`, `runtime`, `unhandledRejection`). */
+  category?: DevErrorCategory;
+  /** Compiler or fail-closed rule identifier when supplied by the error source (e.g. `PARSE_ERROR`, `global-document`). */
+  ruleId?: string;
+  /** Optional guidance text extracted strictly from parser `help`/`hint` or fail-closed `Instead:` messages. */
+  hint?: string;
   title: string;
   message: string;
   target: string;
@@ -56,6 +76,8 @@ export interface DevErrorPayload {
   timestamp: number;
   frames: SymbolicatedFrame[];
   codeFrame: CodeFrame | null;
+  /** Multiple diagnostics from a single build round for index-rail / tab navigation. */
+  items?: DevDiagnosticItem[];
   rawStack?: string;
   modules?: string[];
   /** Ready-to-paste Markdown diagnostic prompt for coding agents. */
@@ -97,8 +119,7 @@ export type WebFrameResolver = (
   column: number,
 ) => Promise<SourcePos | null> | SourcePos | null;
 
-const NON_APP_PATTERN =
-  /(^|\/)(node_modules|\.bake|@vite|@react-refresh|@id|packages\/(?:core|octane|react))\//;
+const NON_APP_PATTERN = /(^|\/)(node_modules|\.bake|@vite|@react-refresh|@id|packages\/(?:core|octane|react))\//;
 const INTERNAL_FILE_NAMES = new Set([
   'app.js',
   'app.hbc',
@@ -139,8 +160,7 @@ export function parseStackTrace(stack: unknown): RawStackFrame[] {
     if (!line) continue;
 
     // 1. Hermes bytecode offset format: `at fn (address at file:line:col)` or `at address at file:line:col`
-    const hermesAddr =
-      /^at\s+(?:(.+?)\s+\()?address at\s+(.+?):(\d+):(\d+)\)?$/.exec(line);
+    const hermesAddr = /^at\s+(?:(.+?)\s+\()?address at\s+(.+?):(\d+):(\d+)\)?$/.exec(line);
     if (hermesAddr) {
       frames.push({
         functionName: cleanFnName(hermesAddr[1]),
@@ -244,10 +264,7 @@ export class DevSourceMapIndex {
   }
 
   /** Record source maps from a full dev build (`devModules()`). */
-  setFullBundle(
-    modules: DevModulePlacement[],
-    hbcMap?: HermesSourceMap | null,
-  ): void {
+  setFullBundle(modules: DevModulePlacement[], hbcMap?: HermesSourceMap | null): void {
     this.full = {
       modules,
       root: this.root,
@@ -298,12 +315,7 @@ export class DevSourceMapIndex {
   }
 
   /** Lookup an original source location for a generated Hermes frame. */
-  lookup(
-    file: string,
-    line: number,
-    column: number,
-    isBytecodeAddress = false,
-  ): SourcePos | null {
+  lookup(file: string, line: number, column: number, isBytecodeAddress = false): SourcePos | null {
     const key = normalizeScriptKey(file);
     let entry: PlacedScriptEntry | null = null;
     if (key === 'app.js' || key === 'app.hbc') {
@@ -412,7 +424,7 @@ const defaultReadSource: SourceReader = (absPath) => {
 
 /** Returns canonical path inside `root`, or null if `candidate` escapes `root` (prevents arbitrary local file reads). */
 export function resolveInsideRoot(file: string, root: string): string | null {
-  if (!file || file.includes('\0')) return null;
+  if (typeof file !== 'string' || !file || file.includes('\0')) return null;
   const canonicalRoot = realpathOr(root);
   const abs = isAbsolute(file) ? file : resolve(canonicalRoot, file);
   const canonicalFile = realpathOr(abs);
@@ -550,6 +562,7 @@ export async function symbolicateError(
 
   const payload: DevErrorPayload = {
     kind: input.kind,
+    category: input.kind,
     title,
     message: input.message,
     target: input.target,
@@ -564,6 +577,80 @@ export async function symbolicateError(
   return payload;
 }
 
+const SYNTAX_ERROR_PATTERN =
+  /\b(?:SyntaxError|ParseError|PARSE_ERROR)\b|Unexpected\s+(?:token|end\s+of|identifier|EOF|character|closing\s+tag|keyword)|Expected\s+(?:corresponding\s+closing\s+tag|identifier|expression|['"`)\]}:;>])|Expression\s+expected|Unterminated\s+(?:string|template|comment|JSX|regular\s+expression)/i;
+const RULE_SUFFIX_PATTERN = /\(([a-z][a-z0-9]*(?:-[a-z0-9]+)+)\)\.?$/;
+const KNOWN_FAIL_CLOSED_PREFIX =
+  /^(?:global|intl|ui|safe-area|image|markup|native|subpath|signals|host|header|dialog|css|style|font|asset|router|screen|worker|wasm)-/;
+
+/**
+ * Extract an optional actionable hint ONLY when the compiler or fail-closed checker already
+ * provides one (`help`, `hint`, or a fail-closed `Instead: ...` clause). Never synthesizes fixes.
+ */
+export function extractDiagnosticHint(
+  err: any,
+  rawMessage: string,
+): { message: string; hint?: string; ruleId?: string; isStructuredRule?: boolean } {
+  const clean = rawMessage.replace(/\u001b\[[0-9;]*m/g, '').trim();
+  const firstLine = clean.split('\n')[0] ?? clean;
+  const isPathLikeId =
+    typeof err?.id === 'string' && (err.id.includes('/') || err.id.includes('\\') || err.id.includes('.'));
+  const explicitRule =
+    typeof err?.rule === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)+$/.test(err.rule)
+      ? err.rule
+      : typeof err?.id === 'string' && !isPathLikeId && KNOWN_FAIL_CLOSED_PREFIX.test(err.id)
+        ? err.id
+        : undefined;
+  const suffixRaw = RULE_SUFFIX_PATTERN.exec(clean)?.[1] ?? RULE_SUFFIX_PATTERN.exec(firstLine)?.[1];
+  const hasInstead = /\s+Instead:\s+/.test(clean);
+  const suffixRule = suffixRaw && (hasInstead || KNOWN_FAIL_CLOSED_PREFIX.test(suffixRaw)) ? suffixRaw : undefined;
+  const ruleId = explicitRule ?? suffixRule;
+  const isStructuredRule = Boolean(explicitRule || suffixRule);
+
+  const explicitHint =
+    (typeof err?.help === 'string' && err.help.trim()) ||
+    (typeof err?.hint === 'string' && err.hint.trim()) ||
+    undefined;
+  if (explicitHint) {
+    return { message: clean, hint: explicitHint, ruleId, isStructuredRule };
+  }
+
+  const insteadMatch = /\s+Instead:\s+([\s\S]+)$/.exec(clean);
+  if (insteadMatch) {
+    const body = clean.slice(0, insteadMatch.index).trim();
+    const hintFirst = insteadMatch[1].split('\n')[0] ?? insteadMatch[1];
+    const hintText = hintFirst.replace(RULE_SUFFIX_PATTERN, '').trim().replace(/\.$/, '');
+    if (body && hintText) {
+      return { message: body, hint: hintText, ruleId, isStructuredRule };
+    }
+  }
+
+  return { message: clean, ruleId, isStructuredRule };
+}
+
+/** Classify a build-time error into `syntax`, `failClosed`, or `build` from structured metadata. */
+export function classifyBuildDiagnostic(
+  err: any,
+  message: string,
+  extractedRuleId?: string,
+  isStructuredRule = Boolean(extractedRuleId),
+): { category: 'syntax' | 'failClosed' | 'build'; ruleId?: string } {
+  const code =
+    typeof err?.code === 'string' ? err.code : typeof err?.pluginCode === 'string' ? err.pluginCode : undefined;
+  if (code === 'PARSE_ERROR' || err?.pluginCode === 'PARSE_ERROR' || err?.name === 'SyntaxError') {
+    return { category: 'syntax', ruleId: code || 'PARSE_ERROR' };
+  }
+  // Structured fail-closed rule takes precedence over substring syntax matching
+  // (e.g. `native-deps-invalid` whose JSON error text mentions `Unexpected token`).
+  if (isStructuredRule && extractedRuleId) {
+    return { category: 'failClosed', ruleId: extractedRuleId };
+  }
+  if (SYNTAX_ERROR_PATTERN.test(message)) {
+    return { category: 'syntax', ruleId: code || 'PARSE_ERROR' };
+  }
+  return { category: 'build', ruleId: code };
+}
+
 /** Build a structured `DevErrorPayload` from build / fail-closed / transform diagnostics. */
 export function buildErrorPayload(options: {
   target: string;
@@ -575,53 +662,131 @@ export function buildErrorPayload(options: {
 }): DevErrorPayload {
   const readSource = options.readSource ?? defaultReadSource;
   const frames: SymbolicatedFrame[] = [];
+  const items: DevDiagnosticItem[] = [];
+
   for (const err of options.errors ?? []) {
-    const file = err?.file ?? err?.loc?.file ?? err?.id;
+    const file =
+      err?.file ??
+      err?.loc?.file ??
+      (typeof err?.id === 'string' && (err.id.includes('/') || err.id.includes('\\') || err.id.includes('.'))
+        ? err.id
+        : undefined);
     const line = Number(err?.line ?? err?.loc?.line ?? 0);
     const column = Number(err?.column ?? (err?.loc?.column != null ? err.loc.column + 1 : 1));
-    if (typeof file === 'string' && file && line > 0) {
-      const rel = isAbsolute(file) ? toProjectRelative(file, options.root) : file.replaceAll('\\', '/');
+    const rel =
+      typeof file === 'string' && file
+        ? isAbsolute(file)
+          ? toProjectRelative(file, options.root)
+          : file.replaceAll('\\', '/')
+        : undefined;
+    const rawMsg = String(err?.message ?? err?.text ?? '').trim() || 'Build failed';
+    const { message: cleanMsg, hint, ruleId: extractedRule, isStructuredRule } = extractDiagnosticHint(err, rawMsg);
+    const { category, ruleId } = classifyBuildDiagnostic(err, rawMsg, extractedRule, isStructuredRule);
+    const safeCol = Math.max(1, Number.isFinite(column) ? column : 1);
+    const cf = rel && line > 0 ? extractCodeFrame(rel, line, safeCol, options.root, 3, readSource) : null;
+    if (rel && line > 0) {
       frames.push({
-        functionName: err?.id ? `[${err.id}]` : '<build>',
+        functionName: ruleId ? `[${ruleId}]` : '<build>',
         file: rel,
         line,
-        column: Math.max(1, column),
+        column: safeCol,
         isApp: isAppSourceFile(rel),
         symbolicated: true,
       });
     }
+    items.push({
+      category,
+      ...(ruleId ? { ruleId } : {}),
+      title: cleanMsg.split('\n')[0] || 'Build failed',
+      message: cleanMsg,
+      ...(hint ? { hint } : {}),
+      ...(rel ? { file: rel } : {}),
+      ...(line > 0 ? { line, column: safeCol } : {}),
+      codeFrame: cf,
+    });
   }
-  // Fall back to parsing `<file>:<line>:<col>: error: ...` from diagnostic lines.
-  if (!frames.length) {
+
+  // Fall back to parsing `<file>:<line>:<col>: error: ...` (including Windows drive prefixes)
+  // only when structured `options.errors` produced no items (avoids duplicate tabs).
+  if (!items.length) {
     for (const diag of options.diagnostics) {
-      const m = /^([^\s:][^:\n]*?):(\d+):(\d+):\s*(?:error:\s*)?(.*)$/.exec(diag.trim());
+      const trimmed = diag.trim();
+      if (!trimmed) continue;
+      const m = /^((?:[A-Za-z]:)?[^\s:][^:\n]*?):(\d+):(\d+):\s*(?:error:\s*)?([\s\S]*)$/.exec(trimmed);
       if (m) {
-        const file = m[1].replaceAll('\\', '/');
+        const rawFile = m[1];
+        const file = isAbsolute(rawFile) ? toProjectRelative(rawFile, options.root) : rawFile.replaceAll('\\', '/');
+        const line = Number(m[2]);
+        const column = Math.max(1, Number(m[3]));
+        const rawMsg = m[4].trim() || trimmed;
+        const {
+          message: cleanMsg,
+          hint,
+          ruleId: extractedRule,
+          isStructuredRule,
+        } = extractDiagnosticHint(null, rawMsg);
+        const { category, ruleId } = classifyBuildDiagnostic(null, rawMsg, extractedRule, isStructuredRule);
         frames.push({
-          functionName: '<build>',
+          functionName: ruleId ? `[${ruleId}]` : '<build>',
           file,
-          line: Number(m[2]),
-          column: Number(m[3]),
+          line,
+          column,
           isApp: isAppSourceFile(file),
           symbolicated: true,
+        });
+        items.push({
+          category,
+          ...(ruleId ? { ruleId } : {}),
+          title: cleanMsg.split('\n')[0] || 'Build failed',
+          message: cleanMsg,
+          ...(hint ? { hint } : {}),
+          file,
+          line,
+          column,
+          codeFrame: extractCodeFrame(file, line, column, options.root, 3, readSource),
         });
       }
     }
   }
+
+  // Ensure the primary app item sits at index 0 so `selectedIndex = 0` matches top-level payload fields.
+  const primaryItemIndex = items.findIndex((it) => it.file && isAppSourceFile(it.file));
+  if (primaryItemIndex > 0) {
+    const [picked] = items.splice(primaryItemIndex, 1);
+    items.unshift(picked);
+  }
+
   const primary = frames.find((f) => f.isApp) ?? frames[0] ?? null;
-  const codeFrame = primary
-    ? extractCodeFrame(primary.file, primary.line, primary.column, options.root, 3, readSource)
-    : null;
-  const message = options.diagnostics.join('\n') || 'Build failed';
+  const primaryItem = items[0] ?? null;
+  const codeFrame =
+    primaryItem?.codeFrame ??
+    (primary ? extractCodeFrame(primary.file, primary.line, primary.column, options.root, 3, readSource) : null);
+  const rawJoined = options.diagnostics.join('\n') || primaryItem?.message || 'Build failed';
+  const fallbackParsed = primaryItem
+    ? {
+        message: primaryItem.message,
+        hint: primaryItem.hint,
+        ruleId: primaryItem.ruleId,
+        isStructuredRule: primaryItem.category === 'failClosed',
+      }
+    : extractDiagnosticHint(null, rawJoined);
+  const { category, ruleId } = primaryItem
+    ? { category: primaryItem.category, ruleId: primaryItem.ruleId }
+    : classifyBuildDiagnostic(null, rawJoined, fallbackParsed.ruleId, fallbackParsed.isStructuredRule);
+
   const payload: DevErrorPayload = {
     kind: 'build',
-    title: message.split('\n')[0] || 'Build failed',
-    message,
+    category,
+    ...(ruleId ? { ruleId } : {}),
+    ...(fallbackParsed.hint ? { hint: fallbackParsed.hint } : {}),
+    title: primaryItem?.title ?? (rawJoined.split('\n')[0] || 'Build failed'),
+    message: rawJoined,
     target: options.target,
     build: options.build,
     timestamp: Date.now(),
     frames,
     codeFrame,
+    ...(items.length ? { items: items.slice(0, 12) } : {}),
   };
   payload.agentPrompt = formatErrorForAgent(payload);
   return payload;
@@ -670,6 +835,9 @@ export function formatErrorForAgent(payload: DevErrorPayload): string {
       : null;
   if (primary) {
     lines.push(`**Location:** \`${primary}\``);
+  }
+  if (payload.hint) {
+    lines.push(`**Hint:** ${payload.hint}`);
   }
   if (payload.modules?.length) {
     lines.push(`**Changed modules:** ${payload.modules.map((m) => `\`${m}\``).join(', ')}`);

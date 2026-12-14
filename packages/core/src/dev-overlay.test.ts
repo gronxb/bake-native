@@ -68,15 +68,36 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
         line: 12,
         column: 9,
         lines: [
-          { line: 11, text: 'export function App() {', highlight: false, tokens: [{ t: 'kw', v: 'export' }, { t: 'pl', v: ' ' }, { t: 'kw', v: 'function' }, { t: 'pl', v: ' ' }, { t: 'ty', v: 'App' }, { t: 'punc', v: '() {' }] },
-          { line: 12, text: '  return foo();', highlight: true, tokens: [{ t: 'pl', v: '  ' }, { t: 'kw', v: 'return' }, { t: 'pl', v: ' ' }, { t: 'fn', v: 'foo' }, { t: 'punc', v: '();' }] },
+          {
+            line: 11,
+            text: 'export function App() {',
+            highlight: false,
+            tokens: [
+              { t: 'kw', v: 'export' },
+              { t: 'pl', v: ' ' },
+              { t: 'kw', v: 'function' },
+              { t: 'pl', v: ' ' },
+              { t: 'ty', v: 'App' },
+              { t: 'punc', v: '() {' },
+            ],
+          },
+          {
+            line: 12,
+            text: '  return foo();',
+            highlight: true,
+            tokens: [
+              { t: 'pl', v: '  ' },
+              { t: 'kw', v: 'return' },
+              { t: 'pl', v: ' ' },
+              { t: 'fn', v: 'foo' },
+              { t: 'punc', v: '();' },
+            ],
+          },
           { line: 13, text: '}', highlight: false, tokens: [{ t: 'punc', v: '}' }] },
         ],
       },
       agentPrompt: 'Fix this BakeNative HMR error: ReferenceError: foo is not defined',
-      frames: [
-        { functionName: 'App', file: 'src/App.tsx', line: 12, column: 9, isApp: true, symbolicated: true },
-      ],
+      frames: [{ functionName: 'App', file: 'src/App.tsx', line: 12, column: 9, isApp: true, symbolicated: true }],
     });
 
     assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
@@ -229,6 +250,223 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
     assert.match(ctx.__bakeDevOverlay.current()?.message ?? '', /Boom during Fast Refresh render/);
   });
+
+  test('supports multi-diagnostic top tabs, openEditor action, optional Hint, and collapsible internal stack frames', () => {
+    const { ctx, bn, devEvents } = createDevVm();
+    ctx.__bakeDevOverlay.show({
+      kind: 'build',
+      category: 'syntax',
+      ruleId: 'PARSE_ERROR',
+      title: 'Expected </Card>, found </View>',
+      message: 'Expected </Card>, found </View>',
+      target: 'ios',
+      build: 12,
+      codeFrame: {
+        file: 'src/Checkout.tsx',
+        line: 24,
+        column: 7,
+        lines: [
+          {
+            line: 23,
+            text: '    <Card>',
+            highlight: false,
+            tokens: [
+              { t: 'pl', v: '    ' },
+              { t: 'punc', v: '<' },
+              { t: 'ty', v: 'Card' },
+              { t: 'punc', v: '>' },
+            ],
+          },
+          {
+            line: 24,
+            text: '    </View>',
+            highlight: true,
+            tokens: [
+              { t: 'pl', v: '    ' },
+              { t: 'punc', v: '</' },
+              { t: 'ty', v: 'View' },
+              { t: 'punc', v: '>' },
+            ],
+          },
+        ],
+      },
+      items: [
+        {
+          category: 'syntax',
+          ruleId: 'PARSE_ERROR',
+          title: 'Expected </Card>, found </View>',
+          message: 'Expected </Card>, found </View>',
+          file: 'src/Checkout.tsx',
+          line: 24,
+          column: 7,
+          codeFrame: {
+            file: 'src/Checkout.tsx',
+            line: 24,
+            column: 7,
+            lines: [
+              {
+                line: 24,
+                text: '    </View>',
+                highlight: true,
+                tokens: [
+                  { t: 'pl', v: '    ' },
+                  { t: 'punc', v: '</' },
+                  { t: 'ty', v: 'View' },
+                  { t: 'punc', v: '>' },
+                ],
+              },
+            ],
+          },
+        },
+        {
+          category: 'failClosed',
+          ruleId: 'global-document',
+          title: 'Browser global document is unavailable on native',
+          message: 'Browser global document is unavailable on native',
+          hint: 'Use useRef instead of document.querySelector',
+          file: 'src/Search.tsx',
+          line: 9,
+          column: 3,
+          codeFrame: {
+            file: 'src/Search.tsx',
+            line: 9,
+            column: 3,
+            lines: [{ line: 9, text: '  document.querySelector("#q");', highlight: true }],
+          },
+        },
+      ],
+      frames: [],
+    });
+
+    let all = walkNodes(bn._root);
+    let allText = all.map((n) => n.text).join('\n');
+    assert.match(allText, /SYNTAX ERROR/);
+    assert.match(allText, /PARSE_ERROR/);
+    assert.match(allText, /01 Checkout\.tsx/);
+    assert.match(allText, /02 Search\.tsx/);
+    assert.ok(!allText.includes('HINT'), 'plain syntax error without hint renders no empty Hint block');
+    assert.ok(
+      all.some((n) => n.className === 'bake-err-caret'),
+      'renders exact column caret line',
+    );
+
+    // Click source file header -> emits openEditor for Checkout.tsx:24:7
+    const fileLabel = all.find((n) => n.text === 'src/Checkout.tsx:24:7');
+    assert.ok(fileLabel?.parent?.parent);
+    ctx.__bnDispatch(fileLabel.parent.parent._key, 'click', 0, '{}');
+    assert.ok(
+      devEvents.some(
+        (e) => e.type === 'openEditor' && e.file === 'src/Checkout.tsx' && e.line === 24 && e.column === 7,
+      ),
+    );
+
+    // Switch to tab 02 -> renders Fail-Closed rule + optional Hint
+    const tab2Text = all.find((n) => n.text === '02 Search.tsx');
+    assert.ok(tab2Text?.parent);
+    ctx.__bnDispatch(tab2Text.parent._key, 'click', 0, '{}');
+    all = walkNodes(bn._root);
+    allText = all.map((n) => n.text).join('\n');
+    assert.match(allText, /FAIL-CLOSED/);
+    assert.match(allText, /global-document/);
+    assert.match(allText, /HINT/);
+    assert.match(allText, /Use useRef instead of document\.querySelector/);
+
+    // Runtime error with app + internal frames -> internal frames collapsed by default, toggleable
+    ctx.__bakeDevOverlay.show({
+      kind: 'runtime',
+      category: 'runtime',
+      title: 'TypeError: boom',
+      message: 'boom',
+      target: 'android',
+      frames: [
+        {
+          functionName: 'CheckoutScreen',
+          file: 'src/Checkout.tsx',
+          line: 10,
+          column: 2,
+          isApp: true,
+          symbolicated: true,
+        },
+        {
+          functionName: 'renderWithHooks',
+          file: 'node_modules/react-reconciler/index.js',
+          line: 100,
+          column: 1,
+          isApp: false,
+          symbolicated: true,
+        },
+        {
+          functionName: 'flushWork',
+          file: 'node_modules/scheduler/index.js',
+          line: 42,
+          column: 1,
+          isApp: false,
+          symbolicated: true,
+        },
+      ],
+      codeFrame: null,
+    });
+    all = walkNodes(bn._root);
+    allText = all.map((n) => n.text).join('\n');
+    assert.match(allText, /CheckoutScreen/);
+    assert.ok(!allText.includes('renderWithHooks'), 'internal frames are collapsed initially');
+    const toggleText = all.find((n) => n.text === 'Show 2 internal frames');
+    assert.ok(toggleText?.parent);
+    ctx.__bnDispatch(toggleText.parent._key, 'click', 0, '{}');
+    all = walkNodes(bn._root);
+    allText = all.map((n) => n.text).join('\n');
+    assert.match(allText, /renderWithHooks/);
+    assert.match(allText, /Hide internal frames/);
+
+    // H2 regression: switching to an item with no codeFrame/ruleId must NOT leak Item 0's codeFrame/ruleId
+    ctx.__bakeDevOverlay.show({
+      kind: 'build',
+      category: 'syntax',
+      ruleId: 'PARSE_ERROR',
+      title: 'Item 0',
+      message: 'Item 0',
+      target: 'ios',
+      codeFrame: {
+        file: 'src/A.tsx',
+        line: 1,
+        column: 1,
+        lines: [{ line: 1, text: 'const a = <;', highlight: true }],
+      },
+      items: [
+        {
+          category: 'syntax',
+          ruleId: 'PARSE_ERROR',
+          title: 'Item 0',
+          message: 'Item 0',
+          file: 'src/A.tsx',
+          line: 1,
+          column: 1,
+          codeFrame: {
+            file: 'src/A.tsx',
+            line: 1,
+            column: 1,
+            lines: [{ line: 1, text: 'const a = <;', highlight: true }],
+          },
+        },
+        {
+          category: 'build',
+          title: 'Bundler failed on B',
+          message: 'Bundler failed on B\nDetail line 2',
+          file: 'src/B.tsx',
+          codeFrame: null,
+        },
+      ],
+      frames: [],
+    });
+    const tabB = walkNodes(bn._root).find((n) => n.text === '02 B.tsx');
+    assert.ok(tabB?.parent);
+    ctx.__bnDispatch(tabB.parent._key, 'click', 0, '{}');
+    all = walkNodes(bn._root);
+    allText = all.map((n) => n.text).join('\n');
+    assert.ok(!allText.includes('src/A.tsx'), 'Item 0 codeFrame must not leak onto Item 1');
+    assert.ok(!allText.includes('PARSE_ERROR'), 'Item 0 ruleId must not leak onto Item 1');
+    assert.match(allText, /Detail line 2/, 'multi-line message of Item 1 must remain visible');
+  });
 });
 
 describe('dev-bridge.js (CDP + Rozenite)', () => {
@@ -271,7 +509,13 @@ describe('dev-bridge.js (CDP + Rozenite)', () => {
     const propsEv = devEvents.find((e) => e.type === 'cdpPropsResult' && e.id === 2);
     assert.ok(propsEv.result.some((p: any) => p.name === 'count' && p.value.value === 7));
 
-    ctx.__bakeDevBridge.callFunctionOn(3, evalEv.result.objectId, 'function(inc) { return this.count + inc; }', [{ value: 5 }], true);
+    ctx.__bakeDevBridge.callFunctionOn(
+      3,
+      evalEv.result.objectId,
+      'function(inc) { return this.count + inc; }',
+      [{ value: 5 }],
+      true,
+    );
     const callEv = devEvents.find((e) => e.type === 'cdpEvalResult' && e.id === 3);
     assert.equal(callEv.result.value, 12);
 

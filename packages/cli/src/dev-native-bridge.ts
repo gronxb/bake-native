@@ -17,10 +17,27 @@ export type NativeDevBridgeEvent =
   | { type: 'hmrError'; kind?: string; name?: string; message: string; stack?: string; modules?: string[] }
   | { type: 'reloadRequest' }
   | { type: 'copyForAgent'; text: string }
+  | { type: 'openEditor'; file: string; line?: number; column?: number }
   | { type: 'cdpConsole'; level: string; args: CdpRemoteObject[]; timestamp?: number }
   | { type: 'cdpBinding'; name: string; payload: string }
-  | { type: 'cdpNetwork'; phase: 'request' | 'response' | 'failed'; requestId: string; url: string; method?: string; status?: number; statusText?: string; durationMs?: number; errorText?: string; timestamp?: number }
-  | { type: 'cdpEvalResult'; id: number; result?: CdpRemoteObject; exceptionDetails?: { text: string; name?: string; stack?: string } }
+  | {
+      type: 'cdpNetwork';
+      phase: 'request' | 'response' | 'failed';
+      requestId: string;
+      url: string;
+      method?: string;
+      status?: number;
+      statusText?: string;
+      durationMs?: number;
+      errorText?: string;
+      timestamp?: number;
+    }
+  | {
+      type: 'cdpEvalResult';
+      id: number;
+      result?: CdpRemoteObject;
+      exceptionDetails?: { text: string; name?: string; stack?: string };
+    }
   | { type: 'cdpPropsResult'; id: number; result: unknown[] };
 
 /** Parse a `\u0001bake:dev <json>` control line emitted by `dev-overlay.js` / `dev-bridge.js`, or null for ordinary logs. */
@@ -40,11 +57,13 @@ export function parseNativeDevEvent(line: string): NativeDevBridgeEvent | null {
 
 /** Build a small JS snippet to show the native error modal in-app. */
 export function buildShowOverlayScript(payload: DevErrorPayload): Buffer {
-  // Trim rawStack / long messages so the frame stays compact while keeping full frames & codeFrame.
+  // Trim rawStack / long messages / excessive diagnostic items so the frame stays compact
+  // while keeping full source-mapped frames, highlighted code frames, and multi-error tabs.
   const compact: DevErrorPayload = {
     ...payload,
     rawStack: payload.rawStack ? payload.rawStack.slice(0, 3000) : undefined,
     frames: payload.frames.slice(0, 20),
+    ...(payload.items?.length ? { items: payload.items.slice(0, 8) } : {}),
   };
   return Buffer.from(
     `if (globalThis.__bakeDevOverlay) { globalThis.__bakeDevOverlay.show(${JSON.stringify(compact)}); } globalThis.__bakeHmrLastLevel = 0;\n`,
@@ -81,10 +100,7 @@ export function createNativeCdpBridge(options: {
     number,
     { resolve: (reply: CdpEvalReply) => void; timer: ReturnType<typeof setTimeout> }
   >();
-  const pendingProps = new Map<
-    number,
-    { resolve: (props: unknown[]) => void; timer: ReturnType<typeof setTimeout> }
-  >();
+  const pendingProps = new Map<number, { resolve: (props: unknown[]) => void; timer: ReturnType<typeof setTimeout> }>();
 
   const evalSnippet = async (js: string): Promise<boolean> => {
     const host = getHost();

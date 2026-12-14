@@ -93,8 +93,14 @@ import {
   symbolicateError,
   type WebFrameResolver,
 } from './dev-symbolicate.ts';
-import { createNativeCdpBridge, DEV_EVENT_PREFIX, type NativeCdpBridge, parseNativeDevEvent } from './dev-native-bridge.ts';
+import {
+  createNativeCdpBridge,
+  DEV_EVENT_PREFIX,
+  type NativeCdpBridge,
+  parseNativeDevEvent,
+} from './dev-native-bridge.ts';
 import { createWebDevClientSource } from './dev-web-client.ts';
+import { renderWebWaitingPage } from './dev-web-waiting.ts';
 import {
   formatShortcutsHelp,
   formatShortcutsHint,
@@ -104,6 +110,7 @@ import {
 import { createDevToolsServer, type DevToolsServer } from './devtools/cdp-server.ts';
 import { launchChromeDevTools, openDefaultBrowser } from './devtools/chrome-launcher.ts';
 import { copyTextToClipboard } from './devtools/clipboard.ts';
+import { openFileInEditor } from './devtools/open-editor.ts';
 import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
 import { decodeMappings, lineStartsOf, originalPosition } from './fail-closed.ts';
 import { packagedTool } from './compat.js';
@@ -245,9 +252,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
 
   const copyErrorPromptForAgent = (explicitText?: string) => {
     const text =
-      explicitText ||
-      lastErrorPayload?.agentPrompt ||
-      (lastErrorPayload ? formatErrorForAgent(lastErrorPayload) : '');
+      explicitText || lastErrorPayload?.agentPrompt || (lastErrorPayload ? formatErrorForAgent(lastErrorPayload) : '');
     if (!text) {
       emit({ event: 'notice', message: 'ai       no active error to copy' });
       return;
@@ -279,9 +284,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
       const res = launchChromeDevTools({ url, mode: 'devtools-app' });
       emit({
         event: 'notice',
-        message: res.launched
-          ? `rozenite opening ${url}`
-          : `rozenite ${url}${res.reason ? ` (${res.reason})` : ''}`,
+        message: res.launched ? `rozenite opening ${url}` : `rozenite ${url}${res.reason ? ` (${res.reason})` : ''}`,
       });
       return;
     }
@@ -770,11 +773,7 @@ function nativeSession(
     build?: number;
     modules?: string[];
   }) => {
-    const payload = await symbolicateError(
-      { ...input, target },
-      sourceMapIndex,
-      { root: extras.root },
-    );
+    const payload = await symbolicateError({ ...input, target }, sourceMapIndex, { root: extras.root });
     emit({
       event: 'error',
       target,
@@ -861,6 +860,19 @@ function nativeSession(
         case 'copyForAgent':
           extras.onCopyForAgent?.(event.text);
           return true;
+        case 'openEditor': {
+          if (typeof event.file !== 'string' || !event.file.trim()) return true;
+          const opened = openFileInEditor(
+            event.file,
+            typeof event.line === 'number' ? event.line : 1,
+            typeof event.column === 'number' ? event.column : 1,
+            extras.root,
+          );
+          if (!opened.ok && opened.error) {
+            emit({ event: 'notice', message: `${target}  open in editor: ${opened.error}` });
+          }
+          return true;
+        }
         case 'hmrError':
           lastHmrError = {
             name: event.name,
@@ -1098,19 +1110,6 @@ function devClient(react: boolean): string {
   return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH });
 }
 
-const waitingPage = (lines: string[]) => `<!doctype html>
-<html><head><meta charset="utf-8"><title>bake dev</title><script>
-setInterval(async () => {
-  try {
-    if ((await (await fetch('/__bake/build')).json()).build > 0) location.reload();
-  } catch {}
-}, 300);
-</script></head><body>${
-  lines.length
-    ? `<pre>bake dev: the build failed, save a fix to load the app\n\n${lines.join('\n').replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</pre>`
-    : 'Building…'
-}</body></html>`;
-
 const real = (path: string): string => {
   try {
     return realpathSync.native(path);
@@ -1127,6 +1126,8 @@ async function webRunner(
 ): Promise<WebRunner> {
   let build = 0; // the last round that passed
   let failure: string[] = []; // the last round's errors, when it failed
+  let failurePayload: DevErrorPayload | null = null;
+  let failureSeq = 0;
   let vite: any = null;
   let renderer: string | undefined;
   let plugins: ReturnType<typeof webPlugins> | null = null;
@@ -1210,7 +1211,66 @@ async function webRunner(
     if (url.pathname === '/__bake/build') {
       res
         .writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ build }));
+        .end(JSON.stringify({ build, failureSeq }));
+      return;
+    }
+    if (url.pathname === '/__bake/open-editor' && req.method === 'POST') {
+      // Require application/json (forces CORS preflight; blocks simple no-cors form/text CSRF)
+      // and restrict Origin strictly to this dev server's own port (prevents cross-port localhost CSRF).
+      const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
+      const fetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
+      const origin = req.headers.origin;
+      const ownOrigins = new Set([`http://localhost:${port}`, `http://127.0.0.1:${port}`, `http://[::1]:${port}`]);
+      if (
+        !contentType.startsWith('application/json') ||
+        fetchSite === 'cross-site' ||
+        (origin !== undefined && !ownOrigins.has(origin))
+      ) {
+        res.writeHead(403).end('Forbidden');
+        return;
+      }
+      const MAX_BODY_BYTES = 16 * 1024;
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      let tooLarge = false;
+      req.on('data', (c: Buffer | string) => {
+        if (tooLarge) return;
+        const buf = typeof c === 'string' ? Buffer.from(c, 'utf8') : c;
+        totalBytes += buf.length;
+        if (totalBytes > MAX_BODY_BYTES) {
+          tooLarge = true;
+          res.writeHead(413).end('Payload Too Large');
+          req.destroy();
+          return;
+        }
+        chunks.push(buf);
+      });
+      req.on('end', () => {
+        if (tooLarge) return;
+        let msg: any;
+        try {
+          msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          res.writeHead(400).end();
+          return;
+        }
+        if (typeof msg?.file !== 'string' || !msg.file) {
+          res.writeHead(400).end();
+          return;
+        }
+        const opened = openFileInEditor(
+          msg.file,
+          typeof msg.line === 'number' ? msg.line : 1,
+          typeof msg.column === 'number' ? msg.column : 1,
+          opts.root,
+        );
+        res
+          .writeHead(opened.ok ? 200 : 400, {
+            'content-type': 'application/json; charset=utf-8',
+            'cache-control': 'no-store',
+          })
+          .end(JSON.stringify(opened));
+      });
       return;
     }
     if (url.pathname === '/__bake/symbolicate' && req.method === 'POST') {
@@ -1246,9 +1306,7 @@ async function webRunner(
         void symbolicateError(
           {
             kind:
-              msg?.kind === 'hmr' || msg?.kind === 'unhandledRejection' || msg?.kind === 'build'
-                ? msg.kind
-                : 'runtime',
+              msg?.kind === 'hmr' || msg?.kind === 'unhandledRejection' || msg?.kind === 'build' ? msg.kind : 'runtime',
             name: typeof msg?.name === 'string' ? msg.name : undefined,
             message: String(msg?.message ?? 'Unknown error'),
             stack: typeof msg?.stack === 'string' ? msg.stack : '',
@@ -1319,7 +1377,7 @@ async function webRunner(
       const headers = { 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
       // Before the first round that passes: a page that loads again once there is one.
       if (!vite || !build) {
-        res.writeHead(200, headers).end(waitingPage(failure));
+        res.writeHead(200, headers).end(renderWebWaitingPage(failurePayload, failure, failureSeq));
         return;
       }
       const html = `<!doctype html>
@@ -1474,7 +1532,9 @@ async function webRunner(
       pendingWebEval.delete(Number(data.id));
       clearTimeout(pending.timer);
       if (data.ok) {
-        pending.resolve({ result: { type: data.type ?? 'undefined', value: data.value, description: data.description } });
+        pending.resolve({
+          result: { type: data.type ?? 'undefined', value: data.value, description: data.description },
+        });
       } else {
         pending.resolve({ exceptionDetails: { text: String(data.error ?? 'Error'), stack: data.stack } });
       }
@@ -1536,6 +1596,8 @@ async function webRunner(
           errors,
           root: opts.root,
         });
+        failurePayload = payload;
+        failureSeq++;
         vite?.environments.client.hot.send('bake:error', payload);
         return { ok: false, ms: performance.now() - t0, diagnostics: lines, ...(errors?.length ? { errors } : {}) };
       };
@@ -1589,6 +1651,11 @@ async function webRunner(
         if (errors.length) {
           const normalizedErrors = errors.map((e) => ({
             message: String(e?.message ?? e),
+            name: typeof e?.name === 'string' ? e.name : undefined,
+            code: typeof e?.code === 'string' ? e.code : undefined,
+            pluginCode: typeof e?.pluginCode === 'string' ? e.pluginCode : undefined,
+            help: typeof e?.help === 'string' ? e.help : undefined,
+            hint: typeof e?.hint === 'string' ? e.hint : undefined,
             id: inProject(e?.id ?? e?.loc?.file),
             loc: e?.loc && { ...e.loc, file: inProject(e.loc.file) },
           }));
@@ -1598,6 +1665,7 @@ async function webRunner(
         return fail(errorLines(e));
       }
       failure = [];
+      failurePayload = null;
       return { ok: true, ms: performance.now() - t0 };
     },
     show(timing) {

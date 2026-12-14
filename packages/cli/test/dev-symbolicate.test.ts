@@ -6,8 +6,10 @@ import MagicString from 'magic-string';
 import { describe, onTestFinished, test } from 'vitest';
 import {
   buildErrorPayload,
+  classifyBuildDiagnostic,
   DevSourceMapIndex,
   extractCodeFrame,
+  extractDiagnosticHint,
   formatErrorForAgent,
   formatSymbolicatedError,
   isAppSourceFile,
@@ -15,7 +17,15 @@ import {
   symbolicateError,
 } from '../src/dev-symbolicate.ts';
 import { copyTextToClipboard } from '../src/devtools/clipboard.ts';
-import { highlightCodeLines } from '../src/devtools/syntax-highlight.ts';
+import {
+  buildEditorArgs,
+  openFileInEditor,
+  parseEditorCommand,
+  resolveWindowsBatchLaunch,
+} from '../src/devtools/open-editor.ts';
+import { highlightCodeLines, SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from '../src/devtools/syntax-highlight.ts';
+import { renderWebWaitingPage } from '../src/dev-web-waiting.ts';
+import { createWebDevClientSource } from '../src/dev-web-client.ts';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from '../src/native-chunks.ts';
 
 function makeTempProject(files: Record<string, string>) {
@@ -214,5 +224,219 @@ describe('DevSourceMapIndex & symbolicateError', () => {
       { root },
     );
     assert.equal(payload.codeFrame, null);
+  });
+
+  test('classifies syntax vs failClosed vs plain build diagnostics, extracts only real hints, and builds multi-error items', () => {
+    const root = makeTempProject({
+      'src/Checkout.tsx': 'export function Checkout() {\n  return (\n    <Card>\n    </View>\n  );\n}\n',
+      'src/Search.tsx': 'export function focus() {\n  document.querySelector("#q");\n}\n',
+    });
+
+    // 1. Multi-error syntax + fail-closed payload
+    const syntaxPayload = buildErrorPayload({
+      target: 'ios',
+      build: 7,
+      diagnostics: [
+        'src/Checkout.tsx:4:5: error: Expected corresponding closing tag for <Card>, found </View>',
+        'src/Search.tsx:2:3: error: Browser global `document` is not available on native. Instead: Use `useRef` (global-document).',
+      ],
+      errors: [
+        {
+          code: 'PARSE_ERROR',
+          loc: { file: 'src/Checkout.tsx', line: 4, column: 4 },
+          message: 'Expected corresponding closing tag for <Card>, found </View>',
+        },
+        {
+          id: 'global-document',
+          file: 'src/Search.tsx',
+          line: 2,
+          column: 3,
+          message: 'Browser global `document` is not available on native. Instead: Use `useRef` (global-document).',
+        },
+      ],
+      root,
+    });
+    assert.equal(syntaxPayload.kind, 'build');
+    assert.equal(syntaxPayload.category, 'syntax');
+    assert.equal(syntaxPayload.ruleId, 'PARSE_ERROR');
+    assert.equal(syntaxPayload.hint, undefined, 'never fabricates a hint for plain syntax errors');
+    assert.equal(syntaxPayload.items?.length, 2);
+    assert.equal(syntaxPayload.items?.[0].category, 'syntax');
+    assert.equal(syntaxPayload.items?.[0].codeFrame?.line, 4);
+    assert.equal(syntaxPayload.items?.[1].category, 'failClosed');
+    assert.equal(syntaxPayload.items?.[1].ruleId, 'global-document');
+    assert.equal(syntaxPayload.items?.[1].hint, 'Use `useRef`');
+    assert.equal(syntaxPayload.items?.[1].message, 'Browser global `document` is not available on native.');
+
+    // 2. Explicit parser `help` field is preserved cleanly
+    const withHelp = extractDiagnosticHint({ help: 'Close the tag with </Card>' }, 'Unexpected closing tag');
+    assert.equal(withHelp.hint, 'Close the tag with </Card>');
+    assert.equal(classifyBuildDiagnostic({ pluginCode: 'PARSE_ERROR' }, 'bad syntax').category, 'syntax');
+  });
+
+  test('Shiki-style tokenizer highlights template interpolations, regex literals, JSX self-closing, and dual palettes', () => {
+    const lines = highlightCodeLines('src/App.tsx', [
+      'const msg = `total: ${format(sum + 1)} KRW`;',
+      'const re = /foo\\/bar/gi;',
+      'return <Card className="p-4" />;',
+    ]);
+    // Template literal highlights `${` punctuation and inner function call + numeric literal
+    assert.ok(lines[0].some((t) => t.t === 'str' && t.v.includes('total: ')));
+    assert.ok(lines[0].some((t) => t.t === 'punc' && t.v === '${'));
+    assert.ok(lines[0].some((t) => t.t === 'fn' && t.v === 'format'));
+    assert.ok(lines[0].some((t) => t.t === 'num' && t.v === '1'));
+    // Regex literal stays intact as one token
+    assert.ok(lines[1].some((t) => t.t === 'str' && t.v === '/foo\\/bar/gi'));
+    // JSX self-closing `/>` is punctuation (coalesced with trailing `;`), never an operator
+    assert.ok(lines[2].some((t) => t.t === 'punc' && t.v.includes('/>')));
+    assert.ok(!lines[2].some((t) => t.t === 'op' && t.v.includes('/')));
+    assert.ok(lines[2].some((t) => t.t === 'attr' && t.v === 'className'));
+    // Both Light and Dark palettes define all token keys
+    for (const k of Object.keys(SYNTAX_COLORS_DARK)) {
+      assert.ok((SYNTAX_COLORS_LIGHT as Record<string, string>)[k]?.startsWith('#'));
+    }
+  });
+
+  test('openFileInEditor confines paths inside root, formats editor args, and falls back across PATH', () => {
+    const root = makeTempProject({ 'src/App.tsx': 'export const a = 1;\n' });
+    assert.deepEqual(parseEditorCommand('code --reuse-window'), { cmd: 'code', baseArgs: ['--reuse-window'] });
+    assert.deepEqual(buildEditorArgs('cursor', [], '/app/src/App.tsx', 12, 4), ['--goto', '/app/src/App.tsx:12:4']);
+    assert.deepEqual(buildEditorArgs('zed', [], '/app/src/App.tsx', 12, 4), ['/app/src/App.tsx:12:4']);
+    assert.deepEqual(buildEditorArgs('nvim', [], '/app/src/App.tsx', 12, 4), ['+12', '/app/src/App.tsx']);
+
+    // Security: blocks escaping project root
+    assert.equal(openFileInEditor('../secret.ts', 1, 1, root).ok, false);
+    assert.equal(openFileInEditor('/etc/passwd', 1, 1, root).ok, false);
+
+    // Fallback: cursor missing -> falls back to code on PATH
+    const launched: { cmd: string; args: string[] }[] = [];
+    const res = openFileInEditor('src/App.tsx', 9, 3, root, {
+      env: { PATH: '/usr/local/bin' },
+      platform: 'darwin',
+      resolveCommand: (cmd) => (cmd === 'code' ? '/usr/local/bin/code' : null),
+      launch: (cmd, args) => {
+        launched.push({ cmd, args });
+        return true;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.editor, 'code');
+    assert.equal(launched.length, 1);
+    assert.equal(launched[0].cmd, '/usr/local/bin/code');
+    assert.equal(launched[0].args[0], '--goto');
+    assert.match(launched[0].args[1], /src\/App\.tsx:9:3$/);
+  });
+
+  test('renderWebWaitingPage and createWebDevClientSource safely escape payloads and wire open-editor', () => {
+    const buildingHtml = renderWebWaitingPage(null, [], 0);
+    assert.match(buildingHtml, /Building BakeNative app/);
+    assert.match(buildingHtml, /\/__bake\/build/);
+
+    const root = makeTempProject({ 'src/App.tsx': 'const x = <div;\n' });
+    const payload = buildErrorPayload({
+      target: 'web',
+      build: 1,
+      diagnostics: ['src/App.tsx:1:11: error: Unexpected token </script><script>alert(1)</script>'],
+      root,
+    });
+    const errHtml = renderWebWaitingPage(payload, [payload.message], 2);
+    assert.match(errHtml, /SYNTAX ERROR/);
+    assert.match(errHtml, /\/__bake\/open-editor/);
+    assert.equal(errHtml.includes('</script><script>alert(1)'), false, 'escapes script tags in JSON payload');
+
+    const clientSrc = createWebDevClientSource({ react: false, reactRefreshUrl: '/@react-refresh' });
+    assert.match(clientSrc, /\/__bake\/open-editor/);
+    assert.match(clientSrc, /BakeNative Dev Diagnostics/);
+    assert.match(clientSrc, /SYNTAX ERROR/);
+  });
+
+  test('regression: adversarial review fixes for classification precedence, Windows paths, CSS #hex, division vs regex, and Windows .cmd editors', () => {
+    const root = makeTempProject({
+      'src/App.tsx': 'export const ok = 1;\n',
+    });
+
+    // M5: structured fail-closed rule wins over substring `Unexpected token`; generic `(utf-8)` is not failClosed
+    const nativeDeps = extractDiagnosticHint(
+      { id: 'native-deps-invalid' },
+      'bake.lock is not valid JSON: Unexpected token } in JSON (native-deps-invalid).',
+    );
+    assert.equal(
+      classifyBuildDiagnostic(
+        { id: 'native-deps-invalid' },
+        nativeDeps.message,
+        nativeDeps.ruleId,
+        nativeDeps.isStructuredRule,
+      ).category,
+      'failClosed',
+    );
+    const genericPlugin = extractDiagnosticHint(null, 'Failed to decode file (utf-8)');
+    assert.equal(genericPlugin.ruleId, undefined);
+    assert.equal(
+      classifyBuildDiagnostic(null, genericPlugin.message, genericPlugin.ruleId, genericPlugin.isStructuredRule)
+        .category,
+      'build',
+    );
+    // M5: Oxc phrasing `Unexpected closing tag` / `Expression expected` classifies as syntax
+    assert.equal(classifyBuildDiagnostic(null, 'Unexpected closing tag </View>').category, 'syntax');
+    assert.equal(classifyBuildDiagnostic(null, 'Expression expected').category, 'syntax');
+
+    // M1: locationless entry in `errors` does not duplicate from `diagnostics`
+    const noDup = buildErrorPayload({
+      target: 'ios',
+      diagnostics: ['src/App.tsx:1:1: error: bundle error'],
+      errors: [{ message: 'bundle error' }],
+      root,
+    });
+    assert.equal(noDup.items?.length, 1);
+
+    // L3: hint is included in agentPrompt when present
+    const withHint = buildErrorPayload({
+      target: 'ios',
+      diagnostics: [],
+      errors: [
+        {
+          id: 'global-document',
+          file: 'src/App.tsx',
+          line: 1,
+          column: 1,
+          message: 'No document on native. Instead: Use useRef (global-document).',
+        },
+      ],
+      root,
+    });
+    assert.match(withHint.agentPrompt ?? '', /\*\*Hint:\*\* Use useRef/);
+
+    // H3: non-string file path does not throw in openFileInEditor
+    assert.equal(openFileInEditor(123 as unknown as string, 1, 1, root).ok, false);
+    // H1: directory path cannot be opened as a source file
+    assert.equal(openFileInEditor('src', 1, 1, root).ok, false);
+    // L2: Helix expects file:line:col, not +line
+    assert.deepEqual(buildEditorArgs('hx', [], '/app/src/App.tsx', 12, 4), ['/app/src/App.tsx:12:4']);
+    // H1: Windows `.cmd` wrapper resolves sibling `.exe` when present, else rejects cmd metacharacters
+    const sibling = resolveWindowsBatchLaunch(
+      'C:\\Users\\dev\\AppData\\Local\\Programs\\Microsoft VS Code\\bin\\code.cmd',
+      ['--goto', 'C:\\app\\src\\App.tsx:1:1'],
+      {},
+      (p) => p.endsWith('Code.exe'),
+    );
+    assert.ok(sibling?.cmd.endsWith('Code.exe'));
+    assert.equal(sibling?.verbatim, undefined);
+    const unsafeWin = resolveWindowsBatchLaunch(
+      'C:\\bin\\code.cmd',
+      ['--goto', 'C:\\app\\a&calc.exe:1:1'],
+      { ComSpec: 'cmd.exe' },
+      () => false,
+    );
+    assert.equal(unsafeWin, null, 'blocks cmd.exe metacharacters in batch fallback');
+
+    // M4: CSS `#header` selector is NOT mis-tokenized as hex `#` num; JS `a++ / b` is division, not regex
+    const cssToks = highlightCodeLines('src/app.css', ['#header { color: #ff00aa; }']);
+    assert.ok(!cssToks[0].some((t) => t.t === 'num' && t.v === '#'), '#header must not emit bare # num');
+    assert.ok(
+      cssToks[0].some((t) => t.t === 'num' && t.v === '#ff00aa'),
+      'valid hex color still highlighted',
+    );
+    const divToks = highlightCodeLines('src/calc.ts', ['const q = a++ / b + c / d;']);
+    assert.ok(!divToks[0].some((t) => t.t === 'str'), 'a++ / b + c / d must not be tokenized as a regex');
   });
 });

@@ -3,46 +3,128 @@
 // and native Signal Engine IFC (`<span>` runs) with zero extra runtime dependencies.
 
 export type SyntaxTokenType =
-  | 'kw'   // keywords (function, const, return, throw, new, import, @if, ...)
-  | 'str'  // strings & template literals
-  | 'num'  // numeric literals
-  | 'cmt'  // comments
-  | 'fn'   // function names & calls
-  | 'ty'   // PascalCase types / constructors / components
-  | 'tag'  // JSX / HTML tag names
+  | 'kw' // keywords (function, const, return, throw, new, import, @if, ...)
+  | 'str' // strings, regex literals & template text
+  | 'num' // numeric literals
+  | 'cmt' // comments
+  | 'fn' // function names & calls
+  | 'ty' // PascalCase types / constructors / components
+  | 'tag' // JSX / HTML tag names
   | 'attr' // JSX attributes / CSS properties / JSON keys
-  | 'op'   // operators
+  | 'op' // operators
   | 'punc' // punctuation & delimiters
-  | 'pl';  // plain identifiers & whitespace
+  | 'pl'; // plain identifiers & whitespace
 
 export interface SyntaxToken {
   t: SyntaxTokenType;
   v: string;
 }
 
-/** StyleSeed warm-dark syntax palette (all colors >= 5:1 contrast on #0d0b0a). */
-export const SYNTAX_COLORS: Record<SyntaxTokenType, string> = {
-  kw: '#ff8a65',
-  str: '#98d89e',
-  num: '#f5b971',
-  cmt: '#8c807a',
-  fn: '#82c6ff',
-  ty: '#f2c97d',
-  tag: '#ffa288',
-  attr: '#d2a8ff',
-  op: '#d6c7bf',
-  punc: '#9a8d86',
-  pl: '#f3ece8',
+/** StyleSeed Swiss dark syntax palette (Catppuccin Mocha / Signal Coral, >= 5:1 on #11100f). */
+export const SYNTAX_COLORS_DARK: Record<SyntaxTokenType, string> = {
+  kw: '#cba6f7',
+  str: '#a6e3a1',
+  num: '#fab387',
+  cmt: '#7f849c',
+  fn: '#89b4fa',
+  ty: '#f9e2af',
+  tag: '#ff7b54',
+  attr: '#94e2d5',
+  op: '#d8dee9',
+  punc: '#9399b2',
+  pl: '#e5e9f0',
 };
 
+/** StyleSeed Swiss light syntax palette (Catppuccin Latte / Signal Coral, >= 4.5:1 on #ffffff). */
+export const SYNTAX_COLORS_LIGHT: Record<SyntaxTokenType, string> = {
+  kw: '#8839ef',
+  str: '#1f7a3e',
+  num: '#c84b00',
+  cmt: '#7c7571',
+  fn: '#1e66f5',
+  ty: '#9e5700',
+  tag: '#bd3400',
+  attr: '#0f767e',
+  op: '#4c4f69',
+  punc: '#6c6f85',
+  pl: '#2e3244',
+};
+
+/** Default syntax color table (dark instrument theme, backward compatible). */
+export const SYNTAX_COLORS: Record<SyntaxTokenType, string> = SYNTAX_COLORS_DARK;
+
 const JS_KEYWORDS = new Set([
-  'as', 'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
-  'debugger', 'declare', 'default', 'delete', 'do', 'else', 'enum', 'export',
-  'extends', 'false', 'finally', 'for', 'from', 'function', 'if', 'implements',
-  'import', 'in', 'instanceof', 'interface', 'keyof', 'let', 'new', 'null', 'of',
-  'private', 'protected', 'public', 'readonly', 'return', 'static', 'super',
-  'switch', 'this', 'throw', 'true', 'try', 'type', 'typeof', 'undefined', 'var',
-  'void', 'while', 'with', 'yield', 'track', 'component',
+  'as',
+  'async',
+  'await',
+  'break',
+  'case',
+  'catch',
+  'class',
+  'const',
+  'continue',
+  'debugger',
+  'declare',
+  'default',
+  'delete',
+  'do',
+  'else',
+  'enum',
+  'export',
+  'extends',
+  'false',
+  'finally',
+  'for',
+  'from',
+  'function',
+  'if',
+  'implements',
+  'import',
+  'in',
+  'instanceof',
+  'interface',
+  'keyof',
+  'let',
+  'new',
+  'null',
+  'of',
+  'private',
+  'protected',
+  'public',
+  'readonly',
+  'return',
+  'static',
+  'super',
+  'switch',
+  'this',
+  'throw',
+  'true',
+  'try',
+  'type',
+  'typeof',
+  'undefined',
+  'var',
+  'void',
+  'while',
+  'with',
+  'yield',
+  'track',
+  'component',
+]);
+
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  'return',
+  'throw',
+  'case',
+  'in',
+  'of',
+  'typeof',
+  'void',
+  'delete',
+  'new',
+  'yield',
+  'await',
+  'else',
 ]);
 
 function pushToken(out: SyntaxToken[], t: SyntaxTokenType, v: string): void {
@@ -63,21 +145,80 @@ function detectLanguage(file: string): 'js' | 'css' | 'json' | 'plain' {
   return 'plain';
 }
 
-function tokenizeJsLine(line: string, inBlockComment: boolean): { tokens: SyntaxToken[]; inBlockComment: boolean } {
+interface JsLexState {
+  inBlockComment: boolean;
+  /** Depth stack of active template literals; each entry tracks nested `{` inside `${...}` (0 = inside template text). */
+  templateBraces: number[];
+}
+
+function canStartRegex(tokens: readonly SyntaxToken[]): boolean {
+  for (let k = tokens.length - 1; k >= 0; k--) {
+    const tok = tokens[k];
+    if (tok.t === 'cmt') continue;
+    if (tok.t === 'pl' && /^\s+$/.test(tok.v)) continue;
+    if (tok.t === 'op') {
+      if (tok.v === '++' || tok.v === '--' || tok.v === '>') return false;
+      return true;
+    }
+    if (tok.t === 'kw') return REGEX_PRECEDING_KEYWORDS.has(tok.v);
+    if (tok.t === 'punc') {
+      const last = tok.v[tok.v.length - 1];
+      return (
+        last === '(' || last === '[' || last === '{' || last === ',' || last === ';' || last === ':' || last === '?'
+      );
+    }
+    return false;
+  }
+  return true;
+}
+
+function tokenizeJsLine(line: string, state: JsLexState): SyntaxToken[] {
   const out: SyntaxToken[] = [];
   const n = line.length;
   let i = 0;
+  let noMoreRegexClose = false;
 
   while (i < n) {
-    if (inBlockComment) {
+    if (state.inBlockComment) {
       const end = line.indexOf('*/', i);
       if (end < 0) {
         pushToken(out, 'cmt', line.slice(i));
-        return { tokens: out, inBlockComment: true };
+        return out;
       }
       pushToken(out, 'cmt', line.slice(i, end + 2));
       i = end + 2;
-      inBlockComment = false;
+      state.inBlockComment = false;
+      continue;
+    }
+
+    // Inside template literal text (top of stack === 0)
+    if (state.templateBraces.length > 0 && state.templateBraces[state.templateBraces.length - 1] === 0) {
+      let j = i;
+      while (j < n) {
+        if (line[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (line[j] === '`') {
+          j++;
+          pushToken(out, 'str', line.slice(i, j));
+          state.templateBraces.pop();
+          i = j;
+          break;
+        }
+        if (line[j] === '$' && line[j + 1] === '{') {
+          if (j > i) pushToken(out, 'str', line.slice(i, j));
+          pushToken(out, 'punc', '${');
+          state.templateBraces[state.templateBraces.length - 1] = 1;
+          i = j + 2;
+          break;
+        }
+        j++;
+      }
+      if (j >= n) {
+        pushToken(out, 'str', line.slice(i));
+        return out;
+      }
       continue;
     }
 
@@ -92,6 +233,25 @@ function tokenizeJsLine(line: string, inBlockComment: boolean): { tokens: Syntax
       continue;
     }
 
+    // Track braces when inside a template literal `${ ... }` expression
+    if (state.templateBraces.length > 0) {
+      const top = state.templateBraces[state.templateBraces.length - 1];
+      if (top > 0) {
+        if (ch === '{') {
+          state.templateBraces[state.templateBraces.length - 1] = top + 1;
+          pushToken(out, 'punc', '{');
+          i++;
+          continue;
+        }
+        if (ch === '}') {
+          state.templateBraces[state.templateBraces.length - 1] = top - 1;
+          pushToken(out, 'punc', '}');
+          i++;
+          continue;
+        }
+      }
+    }
+
     // Line comment
     if (ch === '/' && line[i + 1] === '/') {
       pushToken(out, 'cmt', line.slice(i));
@@ -103,15 +263,59 @@ function tokenizeJsLine(line: string, inBlockComment: boolean): { tokens: Syntax
       const end = line.indexOf('*/', i + 2);
       if (end < 0) {
         pushToken(out, 'cmt', line.slice(i));
-        return { tokens: out, inBlockComment: true };
+        state.inBlockComment = true;
+        return out;
       }
       pushToken(out, 'cmt', line.slice(i, end + 2));
       i = end + 2;
       continue;
     }
 
-    // String / template literal
-    if (ch === "'" || ch === '"' || ch === '`') {
+    // JSX self-closing `/>`
+    if (ch === '/' && line[i + 1] === '>') {
+      pushToken(out, 'punc', '/>');
+      i += 2;
+      continue;
+    }
+
+    // Regex literal `/pattern/flags` (linear-time guarded against repeated unclosed `[`)
+    if (ch === '/' && !noMoreRegexClose && canStartRegex(out)) {
+      let j = i + 1;
+      let inClass = false;
+      let closed = false;
+      while (j < n) {
+        if (line[j] === '\\' && j + 1 < n) {
+          j += 2;
+          continue;
+        }
+        if (line[j] === '[') inClass = true;
+        else if (line[j] === ']') inClass = false;
+        else if (line[j] === '/' && !inClass) {
+          j++;
+          while (j < n && /[a-z]/i.test(line[j])) j++;
+          closed = true;
+          break;
+        }
+        j++;
+      }
+      if (closed) {
+        pushToken(out, 'str', line.slice(i, j));
+        i = j;
+        continue;
+      }
+      noMoreRegexClose = true;
+    }
+
+    // Template literal start (with `${...}` expression support)
+    if (ch === '`') {
+      pushToken(out, 'str', '`');
+      state.templateBraces.push(0);
+      i++;
+      continue;
+    }
+
+    // Single / double quoted string literal
+    if (ch === "'" || ch === '"') {
       const quote = ch;
       let j = i + 1;
       while (j < n) {
@@ -184,14 +388,26 @@ function tokenizeJsLine(line: string, inBlockComment: boolean): { tokens: Syntax
     }
 
     // Multi-char operators
+    if (ch === '=') {
+      if (line[i + 1] === '>' || line[i + 1] === '=') {
+        const len = line[i + 2] === '=' && line[i + 1] === '=' ? 3 : 2;
+        pushToken(out, 'op', line.slice(i, i + len));
+        i += len;
+        continue;
+      }
+    }
+    if ((ch === '+' && line[i + 1] === '+') || (ch === '-' && line[i + 1] === '-')) {
+      pushToken(out, 'op', line.slice(i, i + 2));
+      i += 2;
+      continue;
+    }
     if (
-      (ch === '=' && (line[i + 1] === '>' || line[i + 1] === '=')) ||
       (ch === '!' && line[i + 1] === '=') ||
       (ch === '&' && line[i + 1] === '&') ||
       (ch === '|' && line[i + 1] === '|') ||
       (ch === '?' && (line[i + 1] === '?' || line[i + 1] === '.'))
     ) {
-      const len = (line[i + 2] === '=' && (ch === '=' || ch === '!')) ? 3 : 2;
+      const len = line[i + 2] === '=' && ch === '!' ? 3 : 2;
       pushToken(out, 'op', line.slice(i, i + len));
       i += len;
       continue;
@@ -213,7 +429,7 @@ function tokenizeJsLine(line: string, inBlockComment: boolean): { tokens: Syntax
     i++;
   }
 
-  return { tokens: out, inBlockComment };
+  return out;
 }
 
 function tokenizeCssLine(line: string, inBlockComment: boolean): { tokens: SyntaxToken[]; inBlockComment: boolean } {
@@ -259,7 +475,7 @@ function tokenizeCssLine(line: string, inBlockComment: boolean): { tokens: Synta
       i = j;
       continue;
     }
-    if (ch === '#' && /[0-9a-fA-F]{3,8}/.test(line.slice(i + 1))) {
+    if (ch === '#' && /^[0-9a-fA-F]{3,8}(?![0-9a-zA-Z_-])/.test(line.slice(i + 1, i + 10))) {
       let j = i + 1;
       while (j < n && /[0-9a-fA-F]/.test(line[j])) j++;
       pushToken(out, 'num', line.slice(i, j));
@@ -345,10 +561,14 @@ export function highlightCodeLines(file: string, lines: readonly string[]): Synt
   if (lang === 'json') {
     return lines.map(tokenizeJsonLine);
   }
-  let inBlockComment = false;
-  return lines.map((line) => {
-    const res = lang === 'css' ? tokenizeCssLine(line, inBlockComment) : tokenizeJsLine(line, inBlockComment);
-    inBlockComment = res.inBlockComment;
-    return res.tokens;
-  });
+  if (lang === 'css') {
+    let inBlockComment = false;
+    return lines.map((line) => {
+      const res = tokenizeCssLine(line, inBlockComment);
+      inBlockComment = res.inBlockComment;
+      return res.tokens;
+    });
+  }
+  const state: JsLexState = { inBlockComment: false, templateBraces: [] };
+  return lines.map((line) => tokenizeJsLine(line, state));
 }
