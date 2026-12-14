@@ -1318,29 +1318,59 @@ fn paint_record(
                         let lh = px(lh_f);
                         let ls = *letter_spacing;
                         let has_ls = ls.abs() > 0.01;
-                        let wrapped = wrap_text_lines_styled(
-                            text,
-                            content_w,
-                            *max_lines,
-                            *ellipsis,
-                            *preserve_spaces,
-                            *nowrap,
-                            *word_break,
-                            |seg| {
-                                if seg.is_empty() {
-                                    return 0.0;
-                                }
-                                let base = app_fonts
-                                    .borrow_mut()
-                                    .measure_line_width(seg, font_family, default_font, *font_size, *font_weight, *italic)
-                                    .unwrap_or(0.0);
-                                if has_ls && seg != "…" {
-                                    (base + ls * (seg.chars().count() as f32)).max(0.0)
-                                } else {
-                                    base
-                                }
-                            },
-                        );
+                        let single_w = if !text.contains('\n') {
+                            let base = app_fonts
+                                .borrow_mut()
+                                .measure_line_width(text, font_family, default_font, *font_size, *font_weight, *italic)
+                                .unwrap_or(0.0);
+                            if has_ls {
+                                (base + ls * (text.chars().count() as f32)).max(0.0)
+                            } else {
+                                base
+                            }
+                        } else {
+                            f32::INFINITY
+                        };
+                        let fits_single = !text.contains('\n')
+                            && !*ellipsis
+                            && (content_w <= 0.0
+                                || single_w <= content_w
+                                || (*max_lines != 1
+                                    && content_h <= lh_f * 1.65
+                                    && single_w <= content_w + 8.0));
+                        let wrapped = if fits_single {
+                            vec![(text.to_owned(), false)]
+                        } else {
+                            wrap_text_lines_styled(
+                                text,
+                                content_w,
+                                *max_lines,
+                                *ellipsis,
+                                *preserve_spaces,
+                                *nowrap,
+                                *word_break,
+                                |seg| {
+                                    if seg.is_empty() {
+                                        return 0.0;
+                                    }
+                                    if *ellipsis && seg == "…" {
+                                        return app_fonts
+                                            .borrow_mut()
+                                            .ellipsis_width(font_family, default_font, *font_size, *font_weight, *italic)
+                                            .unwrap_or(0.0);
+                                    }
+                                    let base = app_fonts
+                                        .borrow_mut()
+                                        .measure_line_width(seg, font_family, default_font, *font_size, *font_weight, *italic)
+                                        .unwrap_or(0.0);
+                                    if has_ls {
+                                        (base + ls * (seg.chars().count() as f32)).max(0.0)
+                                    } else {
+                                        base
+                                    }
+                                },
+                            )
+                        };
                         let center_y = matches!(
                             rec.tag,
                             bake_core::tags::Tag::Button
@@ -1380,28 +1410,35 @@ fn paint_record(
                             rec.opacity
                         };
                         for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
-                            let full_line: std::borrow::Cow<'_, str> = if *has_ell {
-                                std::borrow::Cow::Owned(format!("{line}…"))
-                            } else {
-                                std::borrow::Cow::Borrowed(line.as_str())
-                            };
-                            if full_line.is_empty() {
+                            if line.is_empty() && !*has_ell {
                                 continue;
                             }
-                            let align_str = if matches!(*text_align, 1 | 2) {
-                                full_line.trim_end_matches(' ')
+                            let align_str = if matches!(*text_align, 1 | 2) && !*has_ell {
+                                line.trim_end_matches(' ')
                             } else {
-                                full_line.as_ref()
+                                line.as_str()
                             };
-                            let base_line_w = app_fonts
-                                .borrow_mut()
-                                .measure_line_width(align_str, font_family, default_font, *font_size, *font_weight, *italic)
-                                .unwrap_or(0.0);
-                            let line_w = if has_ls {
+                            let base_line_w = if align_str.is_empty() {
+                                0.0
+                            } else {
+                                app_fonts
+                                    .borrow_mut()
+                                    .measure_line_width(align_str, font_family, default_font, *font_size, *font_weight, *italic)
+                                    .unwrap_or(0.0)
+                            };
+                            let ell_w = if *has_ell {
+                                app_fonts
+                                    .borrow_mut()
+                                    .ellipsis_width(font_family, default_font, *font_size, *font_weight, *italic)
+                                    .unwrap_or(0.0)
+                            } else {
+                                0.0
+                            };
+                            let line_w = (if has_ls {
                                 (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
                             } else {
                                 base_line_w
-                            };
+                            }) + ell_w;
                             let x_off = match *text_align {
                                 1 => ((content_w - line_w) * 0.5).max(0.0),
                                 2 => (content_w - line_w).max(0.0),
@@ -1414,60 +1451,69 @@ fn paint_record(
                             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
                             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
                             if !rec.css_effects.text_shadow.is_empty() {
-                                if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                                    full_line.as_ref(),
-                                    font_family,
-                                    default_font,
-                                    *font_size,
-                                    *font_weight,
-                                    *italic,
-                                    *font_synthesis_weight,
-                                    *font_synthesis_style,
-                                    0xFFFF_FFFF,
-                                    *smoothing,
-                                    scale,
-                                    quarter_x,
-                                    ls,
-                                    *rtl,
-                                ) {
-                                    let cw = rl.image.width();
-                                    let ch = rl.image.height();
-                                    let combined: Vec<u8> = rl.image.pixels().map(|p| p[3]).collect();
-                                    if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
-                                        &combined,
-                                        cw,
-                                        ch,
-                                        &rec.css_effects.text_shadow,
+                                for shadow in rec.css_effects.text_shadow.iter().rev() {
+                                    let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
+                                    let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+                                    let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
+                                    let shadow_mask_argb = 0xFF00_0000 | (sr << 16) | (sg << 8) | sb;
+                                    if let Some(rl) = app_fonts.borrow_mut().raster_line(
+                                        line.as_str(),
+                                        *has_ell,
+                                        font_family,
+                                        default_font,
+                                        *font_size,
+                                        *font_weight,
+                                        *italic,
+                                        *font_synthesis_weight,
+                                        *font_synthesis_style,
+                                        0xFFFF_FFFF,
+                                        shadow_mask_argb,
+                                        *smoothing,
                                         scale,
+                                        quarter_x,
+                                        ls,
+                                        *rtl,
                                     ) {
-                                        let sw = simg.width() as f32 / scale;
-                                        let sh = simg.height() as f32 / scale;
-                                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                                            smallvec::smallvec![image::Frame::new(simg)],
-                                        ));
-                                        let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
-                                        let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
-                                        let s_bounds = Bounds {
-                                            origin: point(
-                                                px((min_x + ox) as f32 / scale),
-                                                px((min_y + oy) as f32 / scale),
-                                            ),
-                                            size: size(px(sw), px(sh)),
-                                        };
-                                        paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
-                                            let _ = window.paint_image(
-                                                s_bounds,
-                                                Corners::all(px(0.0)),
-                                                render_img,
-                                                0,
-                                                false,
-                                            );
-                                        });
+                                        let cw = rl.image.width();
+                                        let ch = rl.image.height();
+                                        let combined: Vec<u8> = rl.image.pixels().map(|p| p[3]).collect();
+                                        if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
+                                            &combined,
+                                            cw,
+                                            ch,
+                                            std::slice::from_ref(shadow),
+                                            scale,
+                                        ) {
+                                            let sw = simg.width() as f32 / scale;
+                                            let sh = simg.height() as f32 / scale;
+                                            let render_img = std::sync::Arc::new(gpui::RenderImage::new(
+                                                smallvec::smallvec![image::Frame::new(simg)],
+                                            ));
+                                            let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
+                                            let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
+                                            let s_bounds = Bounds {
+                                                origin: point(
+                                                    px((min_x + ox) as f32 / scale),
+                                                    px((min_y + oy) as f32 / scale),
+                                                ),
+                                                size: size(px(sw), px(sh)),
+                                            };
+                                            paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
+                                                let _ = window.paint_image(
+                                                    s_bounds,
+                                                    Corners::all(px(0.0)),
+                                                    render_img,
+                                                    0,
+                                                    false,
+                                                );
+                                            });
+                                        }
                                     }
                                 }
                             }
                             let key = crate::fonts::FontLineKey {
-                                text: full_line.as_ref().to_owned(),
+                                text: line.clone(),
+                                has_ell: *has_ell,
                                 families: font_family.as_ref().clone(),
                                 font_size_bits: font_size.to_bits(),
                                 weight: *font_weight,
@@ -1475,6 +1521,7 @@ fn paint_record(
                                 font_synthesis_weight: *font_synthesis_weight,
                                 font_synthesis_style: *font_synthesis_style,
                                 argb: eff_argb,
+                                mask_argb: *color_argb,
                                 smoothing: smooth_u8,
                                 scale_bits: scale.to_bits(),
                                 quarter_x,
@@ -1484,7 +1531,8 @@ fn paint_record(
                             if let Some((img, ox, oy, iw, ih, _, _, _)) =
                                 svg_cache.borrow_mut().get_or_raster_font_line(key, || {
                                     app_fonts.borrow_mut().raster_line(
-                                        full_line.as_ref(),
+                                        line.as_str(),
+                                        *has_ell,
                                         font_family,
                                         default_font,
                                         *font_size,
@@ -1493,6 +1541,7 @@ fn paint_record(
                                         *font_synthesis_weight,
                                         *font_synthesis_style,
                                         eff_argb,
+                                        *color_argb,
                                         *smoothing,
                                         scale,
                                         quarter_x,

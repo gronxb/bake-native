@@ -753,7 +753,8 @@ fn composite_record_text(
             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
             if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                full_line.as_ref(),
+                line.as_str(),
+                *has_ell,
                 font_family,
                 default_font,
                 *font_size,
@@ -762,6 +763,7 @@ fn composite_record_text(
                 *font_synthesis_weight,
                 *font_synthesis_style,
                 eff_argb,
+                *color_argb,
                 *smoothing,
                 scale,
                 quarter_x,
