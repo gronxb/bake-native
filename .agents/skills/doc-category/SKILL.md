@@ -98,7 +98,7 @@ All components below are wired in `docs/src/components/mdx.tsx`—use them inste
 ### Screenshot & visual evidence policy
 
 - Save real platform captures under `docs/public/images/<topic>-<platform>.jpg` (or `.webp`) and embed with descriptive alt text (`![macOS GPUI window](/images/shadcn-mac-dark.jpg)`).
-- Every Building Apps or Navigation page needs a real screenshot with descriptive alt text. Check the file exists, the result matches the example, and both framework selections show a relevant image. Place a framework-specific capture in its own tab. Use shared captures only for visually identical examples or clearly labeled platform controls. Charts and videos are supplementary.
+- Every Building Apps or Navigation page needs real visual evidence: a screenshot with descriptive alt text or a recorded `<TeaserVideo>` demo (whose video and poster files both exist in `docs/public/`). Never stack a duplicate static poster image right above its own `<TeaserVideo>`. Check that the result matches the example and both framework selections show relevant visuals. Place framework-specific captures in their own tabs.
 - Prefer showing real Web / iOS / Android / macOS / Windows captures on onboarding (`quick-start`), UI (`ui`, `shadcn`, `swift-ui`), and platform (`desktop`, `ios`, `android`) guides so newcomers immediately see what working output looks like.
 - Never commit fabricated or placeholder screenshots; capture from a real run (`bake inspect capture`, Simulator/Emulator, or browser) or reuse verified captures in `docs/public/images/`.
 

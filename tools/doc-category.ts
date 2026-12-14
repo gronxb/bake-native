@@ -115,6 +115,28 @@ function listAllMdxSlugs(dir = DOCS_DIR, prefix = ''): string[] {
 
 const anchorCache = new Map<string, Set<string>>();
 
+interface VideoAsset {
+  src: string;
+  poster: string;
+}
+
+let videoRegistryCache: Map<string, VideoAsset> | null = null;
+
+function getVideoRegistry(): Map<string, VideoAsset> {
+  if (videoRegistryCache) return videoRegistryCache;
+  const map = new Map<string, VideoAsset>();
+  const filePath = join(ROOT, 'docs/src/components/teaser-video.tsx');
+  if (existsSync(filePath)) {
+    const raw = readFileSync(filePath, 'utf8');
+    const entryRe = /\b([A-Za-z0-9_]+):\s*\{\s*src:\s*'([^']+)',\s*poster:\s*'([^']+)'/g;
+    for (const m of raw.matchAll(entryRe)) {
+      map.set(m[1], { src: m[2], poster: m[3] });
+    }
+  }
+  videoRegistryCache = map;
+  return map;
+}
+
 function slugifyHeading(text: string): string {
   return text
     .toLowerCase()
@@ -334,10 +356,24 @@ function auditPage(category: string, slug: string, allSlugs: Set<string>): { fin
       });
     }
   }
-  if ((category === 'Building Apps' || category === 'Navigation') && screenshots.length === 0) {
+  const videos = [...prose.matchAll(/<TeaserVideo\b[^>]*\bvideo="([^"]+)"/g)];
+  const videoRegistry = getVideoRegistry();
+  let verifiedVideos = 0;
+  for (const [, key] of videos) {
+    const asset = videoRegistry.get(key);
+    if (!asset || !existsSync(join(ROOT, 'docs/public', asset.src)) || !existsSync(join(ROOT, 'docs/public', asset.poster))) {
+      findings.push({
+        severity: 'error', category, page: slug, rule: 'invalid-video',
+        message: `check TeaserVideo "${key}" and its video/poster files in docs/public/`,
+      });
+    } else {
+      verifiedVideos++;
+    }
+  }
+  if ((category === 'Building Apps' || category === 'Navigation') && screenshots.length === 0 && verifiedVideos === 0) {
     findings.push({
       severity: 'error', category, page: slug, rule: 'missing-screenshot',
-      message: 'Include a real screenshot of this guide’s example. Charts and videos can supplement it.',
+      message: 'Include a real screenshot or recorded <TeaserVideo> demo of this guide’s example.',
     });
   }
 

@@ -414,6 +414,19 @@ router.push('/detail/$id', {
 
 `zoom` morphs a specific view on the start screen into its matching view on the end screen. It uses UIKit's `.zoom` on **iOS 18+** (falling back to `default` on iOS 16–17) and AndroidX shared elements on **Android API 29+**.
 
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
+
+</Tab>
+</Tabs>
+
 <TypeTable id="zoom-options" type={{
   sourceId: {
     type: 'string',
@@ -577,21 +590,6 @@ export function App() @{
 </FrameworkTabs>
 
 Launch with `npm run ios` or `npm run android` ([mobile launch guide](/docs/guides/run-mobile)). For the full 9-photo gallery, copy the [sample photos](https://github.com/gronxb/bake-native/tree/main/examples/brownfield-embed/src/gallery-photos) into `src/photos/`. Then save [photos.ts](/gallery/photos.ts), [gallery.d.ts](/gallery/gallery.d.ts), [styles.css](/gallery/styles.css), and [App.tsx](/gallery/App.tsx) (or [App.tsrx](/gallery/App.tsrx)) in `src/`.
-
-![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
-
-<Tabs items={['iOS', 'Android']}>
-<Tab value="iOS">
-
-<TeaserVideo video="gallery" caption="zoom on iOS 18+: expand from a grid tile and drag from the left edge to return." />
-
-</Tab>
-<Tab value="Android">
-
-<TeaserVideo video="galleryAndroid" caption="zoom on Android API 29+: shared-element expand and back return over the grid." />
-
-</Tab>
-</Tabs>
 
 ### Wait for async images with `postpone` [#postpone]
 
