@@ -1,5 +1,11 @@
 # @bake-native/core
 
+## 0.6.0
+
+### Minor Changes
+
+- ca4bbf2: Android native navigation transitions now render per-Fragment headers and host the bottom tab bar inside an unclipped `BakePageContainer` layered above `position: absolute` pages so Push/Pop header and tab bar animations stay in frame sync with the screen body.
+
 ## 0.5.0
 
 ### Minor Changes

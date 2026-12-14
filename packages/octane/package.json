@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/octane",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Octane TSRX renderer for BakeNative.",
   "type": "module",
   "sideEffects": [

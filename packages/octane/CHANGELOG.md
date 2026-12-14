@@ -1,5 +1,13 @@
 # @bake-native/octane
 
+## 0.6.0
+
+### Patch Changes
+
+- Updated dependencies [ca4bbf2]
+  - @bake-native/core@0.6.0
+  - bake-native@0.6.0
+
 ## 0.5.0
 
 ### Patch Changes
