@@ -45,6 +45,7 @@ pub struct HeaderItemPaint {
 #[derive(Debug, Clone)]
 pub struct HeaderPaint {
     pub node_ptr: usize,
+    pub bounds: Frame,
     pub title: String,
     pub subtitle: Option<String>,
     pub large_title: bool,
@@ -523,6 +524,7 @@ pub fn parse_header_paint(
 
     Some(HeaderPaint {
         node_ptr,
+        bounds,
         title,
         subtitle,
         large_title,
@@ -1749,7 +1751,10 @@ unsafe fn visit_node(
         shadow: n.computed.shadow,
         handlers: n.applied.handlers.unwrap_or(n.handlers),
         focus_visible,
-        dark_mode: doc.dark_mode,
+        dark_mode: n
+            .css_computed
+            .as_ref()
+            .is_some_and(|c| c.color_scheme == bake_css::ColorScheme::Dark),
         subpixel_transform,
         content,
     };

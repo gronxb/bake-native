@@ -774,17 +774,34 @@ impl Parity5View {
                 }
             }
 
-            cx.background_executor().timer(Duration::from_millis(550)).await;
-            let _ = this.update(cx, |view, cx| {
-                let mut h = view.host.borrow_mut();
-                h.wait_for_pending_images(Duration::from_secs(5));
-                h.drain_host_commands();
-                h.flush_due_timers();
-                h.flush_rafs();
-                h.commit_current();
-                cx.notify();
-            });
-            cx.background_executor().timer(Duration::from_millis(120)).await;
+            // Settle async dynamic imports, WebGPU device/pipeline init + first GPU readback,
+            // timers, and bundled images before capturing. Static screens finish after 2 idle ticks.
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            let mut idle_ticks = 0u32;
+            for tick in 0..10u32 {
+                let mut still_busy = false;
+                let _ = this.update(cx, |view, cx| {
+                    let mut h = view.host.borrow_mut();
+                    if tick == 0 {
+                        h.wait_for_pending_images(Duration::from_secs(5));
+                    }
+                    h.drain_host_commands();
+                    let timers = h.flush_due_timers();
+                    let rafs = h.flush_rafs();
+                    h.commit_current();
+                    still_busy = timers > 0 || rafs > 0 || h.has_pending_rafs();
+                    cx.notify();
+                });
+                if still_busy {
+                    idle_ticks = 0;
+                } else {
+                    idle_ticks += 1;
+                    if idle_ticks >= 2 && tick >= 2 {
+                        break;
+                    }
+                }
+                cx.background_executor().timer(Duration::from_millis(120)).await;
+            }
 
             if let Err(e) = capture_window_png(&args.out, "hydrated", args.external_capture) {
                 errors.borrow_mut().push(e);
@@ -822,6 +839,26 @@ impl Parity5View {
                 });
                 if !inner_scrolled.is_empty() {
                     obj["innerScrolled"] = Value::Object(inner_scrolled.clone());
+                }
+                #[cfg(target_os = "windows")]
+                if let Some(hdr) = h.chrome_headers().first() {
+                    if hdr.bounds.h > 0.0 {
+                        let bh = r3(hdr.bounds.h as f64);
+                        obj["header"] = json!({
+                            "title": hdr.title,
+                            "subtitle": hdr.subtitle,
+                            "largeTitle": hdr.large_title,
+                        });
+                        obj["navigationBar"] = json!({
+                            "frame": [0.0, 0.0, r3(hdr.bounds.w as f64), bh],
+                        });
+                        obj["viewportInWindow"] = json!([
+                            0.0,
+                            bh,
+                            r3(args.width as f64),
+                            r3((args.height as f64 - bh).max(0.0)),
+                        ]);
+                    }
                 }
                 if let Some(tb) = h.chrome_tab_bars().first() {
                     let ids: Vec<String> = tb.items.iter().map(|it| it.id.clone()).collect();
@@ -938,6 +975,7 @@ fn main() {
         host.set_bundle_dir(Some(args.bundle.clone()));
         host.set_default_font_family(Some(args.font.clone()), true);
         host.set_environment(args.scheme == "dark", 1.0, false, "en-US");
+        host.set_external_chrome(true, true);
         host.try_load_sibling_css(&args.bundle);
         if let Some(baked) = &baked_bytes {
             let _ = host.load_baked_first_frame(baked, Some(&hbc_bytes));

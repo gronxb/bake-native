@@ -579,6 +579,7 @@ function getFrozenStyleMap(style) {
 function encodeSingleStyleProp(k, v) {
   if (v === undefined || v === null) return null;
   if (k === 'transform' || k === 'background' || k === 'shadowOffset' || k === 'textDecorationLine') return null;
+  if (k === 'flex' && typeof v === 'string') return null;
   if (k === 'fontWeight') {
     const w = typeof v === 'number' ? v : (FONT_WEIGHT_MAP[String(v).toLowerCase()] ?? parseInt(String(v), 10));
     return !Number.isNaN(w) ? { keyId: STYLE_KEY.fontWeight, value: w, unit: UNIT_POINT } : null;
@@ -732,6 +733,68 @@ function parseBoxShorthand(val) {
   return [dims[0], dims[1], dims[2], dims[3]];
 }
 
+function parseFlexShorthand(val, map) {
+  if (typeof val !== 'string' || val.includes('(')) return false;
+  const trimmed = val.trim().toLowerCase();
+  if (!trimmed) return false;
+  if (trimmed === 'none') {
+    map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: 0, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
+    return true;
+  }
+  if (trimmed === 'auto') {
+    map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
+    return true;
+  }
+  if (trimmed === 'initial') {
+    map.set(STYLE_KEY.flexGrow, { value: 0, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_AUTO });
+    return true;
+  }
+  const parts = trimmed.split(/\s+/);
+  const isBareNumber = (s) => /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s);
+  if (parts.length === 1) {
+    if (isBareNumber(parts[0])) {
+      map.set(STYLE_KEY.flex, { value: Number(parts[0]), unit: UNIT_POINT });
+      return true;
+    }
+    const basis = parseDim(parts[0]);
+    if (!basis) return false;
+    map.set(STYLE_KEY.flexGrow, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, basis);
+    return true;
+  }
+  if (parts.length === 2 && isBareNumber(parts[0])) {
+    const grow = Number(parts[0]);
+    if (isBareNumber(parts[1])) {
+      map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
+      map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
+      map.set(STYLE_KEY.flexBasis, { value: 0, unit: UNIT_POINT });
+      return true;
+    }
+    const basis = parseDim(parts[1]);
+    if (!basis) return false;
+    map.set(STYLE_KEY.flexGrow, { value: grow, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: 1, unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, basis);
+    return true;
+  }
+  if (parts.length === 3 && isBareNumber(parts[0]) && isBareNumber(parts[1])) {
+    const basis = parseDim(parts[2]);
+    if (!basis) return false;
+    map.set(STYLE_KEY.flexGrow, { value: Number(parts[0]), unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexShrink, { value: Number(parts[1]), unit: UNIT_POINT });
+    map.set(STYLE_KEY.flexBasis, basis);
+    return true;
+  }
+  return false;
+}
+
 function encodePlainStyleObject(obj, map) {
   const keys = Object.keys(obj);
   for (let i = 0; i < keys.length; i++) {
@@ -800,6 +863,10 @@ function encodePlainStyleObject(obj, map) {
         map.set(STYLE_KEY.bottom, box[2]);
         map.set(STYLE_KEY.left, box[3]);
       }
+      continue;
+    }
+    if (k === 'flex' && typeof v === 'string') {
+      parseFlexShorthand(v, map);
       continue;
     }
     if (k === 'shadowOffset' && typeof v === 'object') {

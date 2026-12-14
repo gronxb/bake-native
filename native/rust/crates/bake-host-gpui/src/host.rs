@@ -3081,6 +3081,10 @@ impl BakeDesktopHost {
         }
     }
 
+    pub fn chrome_headers(&self) -> Vec<crate::scene::HeaderPaint> {
+        unsafe { collect_chrome_from_doc(&self.doc) }.0
+    }
+
     pub fn chrome_tab_bars(&self) -> Vec<crate::scene::TabBarPaint> {
         unsafe { collect_chrome_from_doc(&self.doc) }.1
     }

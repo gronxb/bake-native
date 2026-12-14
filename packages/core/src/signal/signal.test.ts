@@ -206,6 +206,21 @@ test('RN style arrays, nested arrays, falsy entries, shorthands, shadows, and tr
   assert.deepEqual(cssT.get(STYLE_KEY.translateY), { value: -6, unit: UNIT_POINT });
   assert.deepEqual(cssT.get(STYLE_KEY.rotate), { value: 90, unit: UNIT_DEG });
 
+  // CSS string flex shorthands (e.g. Universal <Spacer size={24} /> -> '0 0 24px')
+  const fixedFlex = encodePropsStyles({ style: { flex: '0 0 24px' } });
+  assert.deepEqual(fixedFlex.get(STYLE_KEY.flexGrow), { value: 0, unit: UNIT_POINT });
+  assert.deepEqual(fixedFlex.get(STYLE_KEY.flexShrink), { value: 0, unit: UNIT_POINT });
+  assert.deepEqual(fixedFlex.get(STYLE_KEY.flexBasis), { value: 24, unit: UNIT_POINT });
+  const growFlex = encodePropsStyles({ style: { flex: '1 1 0px' } });
+  assert.deepEqual(growFlex.get(STYLE_KEY.flexGrow), { value: 1, unit: UNIT_POINT });
+  assert.deepEqual(growFlex.get(STYLE_KEY.flexShrink), { value: 1, unit: UNIT_POINT });
+  assert.deepEqual(growFlex.get(STYLE_KEY.flexBasis), { value: 0, unit: UNIT_POINT });
+  const noneFlex = encodePropsStyles({ style: { flex: 'none' } });
+  assert.deepEqual(noneFlex.get(STYLE_KEY.flexGrow), { value: 0, unit: UNIT_POINT });
+  assert.deepEqual(noneFlex.get(STYLE_KEY.flexShrink), { value: 0, unit: UNIT_POINT });
+  assert.deepEqual(noneFlex.get(STYLE_KEY.flexBasis), { value: 0, unit: UNIT_AUTO });
+  assert.deepEqual(map.get(STYLE_KEY.flex), { value: 1, unit: UNIT_POINT });
+
   assert.equal(parseColor('#ff0000'), 0xffff0000);
   assert.equal(parseColor('rgba(0, 128, 255, 0.5)'), 0x800080ff);
   assert.deepEqual(flattenStyle([{ a: 1 }, false, [{ b: 2 }, { a: 3 }]]), { a: 3, b: 2 });
