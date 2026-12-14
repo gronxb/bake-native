@@ -91,6 +91,8 @@ pub enum PaintContent {
         font_size: f32,
         font_family: std::sync::Arc<Vec<String>>,
         font_weight: u16,
+        font_synthesis_weight: bool,
+        font_synthesis_style: bool,
         smoothing: bake_css::CssFontSmoothing,
         italic: bool,
         line_height: f32,
@@ -1457,6 +1459,8 @@ unsafe fn visit_node(
                 font_family,
                 smoothing: text_css.map_or(bake_css::CssFontSmoothing::Auto, |s| s.font_smoothing),
                 font_weight: meta.map_or(n.computed.inherited.font_weight, |m| m.weight),
+                font_synthesis_weight: text_css.map_or(true, |s| s.font_synthesis_weight),
+                font_synthesis_style: text_css.map_or(true, |s| s.font_synthesis_style),
                 italic: meta.map_or(n.computed.inherited.font_style != 0, |m| m.italic != 0),
                 line_height,
                 text_align: resolve_physical_text_align(

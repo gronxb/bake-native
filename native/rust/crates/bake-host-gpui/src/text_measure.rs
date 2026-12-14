@@ -24,16 +24,22 @@ pub fn bundle_font_files(bundle: &Path) -> Vec<PathBuf> {
 /// Installs the DirectWrite backend with the bundle's fonts searched before the system's
 /// (replacing an earlier one). Not Windows: nothing.
 pub fn install(bundle: Option<&Path>) {
+    install_with_faces(bundle, bake_text::FontFaceSet::default());
+}
+
+/// Installs the DirectWrite backend with both the bundle's font files and its `@font-face`
+/// rules from `manifest.json` (`WOFF2`, variable `wght`, `unicode-range`, `local()`).
+pub fn install_with_faces(bundle: Option<&Path>, faces: bake_text::FontFaceSet) {
     #[cfg(windows)]
     {
         let files = bundle.map(bundle_font_files).unwrap_or_default();
-        match bake_text_windows::DirectWriteBackend::with_font_files(&files) {
+        match bake_text_windows::DirectWriteBackend::with_fonts(&files, faces) {
             Ok(backend) => bake_text::TextSystem::install(std::sync::Arc::new(backend)),
             Err(e) => eprintln!("bake-host-gpui: DirectWrite text backend unavailable: {e:?}"),
         }
     }
     #[cfg(not(windows))]
-    let _ = bundle;
+    let _ = (bundle, faces);
 }
 
 /// `text` in `family` (default `system-ui`) at `font_size` / `weight`, wrapped at `max_w` (not

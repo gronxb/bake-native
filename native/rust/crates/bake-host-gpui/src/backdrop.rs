@@ -629,6 +629,8 @@ fn composite_record_text(
         font_size,
         font_family,
         font_weight,
+        font_synthesis_weight,
+        font_synthesis_style,
         smoothing,
         italic,
         line_height,
@@ -672,14 +674,15 @@ fn composite_record_text(
         rec.opacity
     };
 
-    let use_custom = app_fonts
-        .borrow()
-        .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
+    let use_custom = cfg!(target_os = "macos")
+        && app_fonts
+            .borrow()
+            .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
     if use_custom {
         let s = f64::from(scale).max(1.0);
         let (font_asc, font_desc, natural_lh) = app_fonts
             .borrow_mut()
-            .line_metrics(font_family, *font_size, *font_weight, *italic)
+            .line_metrics(font_family, default_font, *font_size, *font_weight, *italic)
             .unwrap_or((*font_size * 0.8, *font_size * 0.2, (*font_size * 1.2).ceil()));
         let lh_f = if *line_height > 0.0 { *line_height } else { natural_lh };
         let ls = *letter_spacing;
@@ -695,7 +698,7 @@ fn composite_record_text(
             |seg| {
                 let base = app_fonts
                     .borrow_mut()
-                    .measure_line_width(seg, font_family, *font_size, *font_weight, *italic)
+                    .measure_line_width(seg, font_family, default_font, *font_size, *font_weight, *italic)
                     .unwrap_or(0.0);
                 if has_ls && seg != "…" {
                     (base + ls * (seg.chars().count() as f32)).max(0.0)
@@ -732,7 +735,7 @@ fn composite_record_text(
             };
             let base_line_w = app_fonts
                 .borrow_mut()
-                .measure_line_width(align_str, font_family, *font_size, *font_weight, *italic)
+                .measure_line_width(align_str, font_family, default_font, *font_size, *font_weight, *italic)
                 .unwrap_or(0.0);
             let line_w = if has_ls {
                 (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
@@ -752,9 +755,12 @@ fn composite_record_text(
             if let Some(rl) = app_fonts.borrow_mut().raster_line(
                 full_line.as_ref(),
                 font_family,
+                default_font,
                 *font_size,
                 *font_weight,
                 *italic,
+                *font_synthesis_weight,
+                *font_synthesis_style,
                 eff_argb,
                 *smoothing,
                 scale,
@@ -1033,6 +1039,8 @@ fn composite_record_text(
                 *font_size,
                 *font_weight,
                 *italic,
+                *font_synthesis_weight,
+                *font_synthesis_style,
                 *line_height,
                 *text_align,
                 *max_lines,
@@ -1072,6 +1080,8 @@ pub(crate) fn composite_text_with_bake_text(
     font_size: f32,
     font_weight: u16,
     italic: bool,
+    font_synthesis_weight: bool,
+    font_synthesis_style: bool,
     line_height: f32,
     text_align: u8,
     max_lines: u8,
@@ -1104,6 +1114,8 @@ pub(crate) fn composite_text_with_bake_text(
         font_size: f64::from(font_size),
         font_weight: i64::from(font_weight),
         italic,
+        font_synthesis_weight,
+        font_synthesis_style,
         letter_spacing: f64::from(letter_spacing),
         color: bake_css::Rgba { r, g, b, a },
         scale: s,
@@ -1383,6 +1395,8 @@ mod tests {
             &["system-ui".to_owned()],
             10.0,
             400,
+            false,
+            false,
             false,
             10.0,
             0,

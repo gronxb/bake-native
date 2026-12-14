@@ -31,7 +31,7 @@ pub(crate) struct RasterizedLine {
     pub descent: f32,
 }
 
-/// Key uniquely identifying a rasterized `@font-face` line in `DecorationCache` / line cache.
+/// Key uniquely identifying a rasterized `@font-face` / `bake-text` line in `SvgImageCache`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct FontLineKey {
     pub text: String,
@@ -39,6 +39,8 @@ pub(crate) struct FontLineKey {
     pub font_size_bits: u32,
     pub weight: u16,
     pub italic: bool,
+    pub font_synthesis_weight: bool,
+    pub font_synthesis_style: bool,
     pub argb: u32,
     pub smoothing: u8,
     pub scale_bits: u32,
@@ -82,6 +84,10 @@ impl AppFontRegistry {
             #[cfg(target_os = "macos")]
             mac: mac_ct::CtFaceCache::default(),
         }
+    }
+
+    pub fn font_face_set(&self) -> &FontFaceSet {
+        &self.set
     }
 
     #[cfg(test)]
@@ -196,6 +202,7 @@ impl AppFontRegistry {
     pub fn line_metrics(
         &mut self,
         families: &[String],
+        _default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -224,12 +231,23 @@ impl AppFontRegistry {
     #[cfg(not(target_os = "macos"))]
     pub fn line_metrics(
         &mut self,
-        _families: &[String],
-        _font_size: f32,
-        _weight: u16,
-        _italic: bool,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
     ) -> Option<(f32, f32, f32)> {
-        None
+        let backend = bake_text::TextSystem::installed()?;
+        let scale = bake_text::TextSystem::device_scale();
+        Some(line_metrics_with_backend(
+            &*backend,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            scale,
+        ))
     }
 
     /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs
@@ -290,6 +308,7 @@ impl AppFontRegistry {
         &mut self,
         line: &str,
         families: &[String],
+        _default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -307,13 +326,25 @@ impl AppFontRegistry {
     #[cfg(not(target_os = "macos"))]
     pub fn measure_line_width(
         &mut self,
-        _line: &str,
-        _families: &[String],
-        _font_size: f32,
-        _weight: u16,
-        _italic: bool,
+        line: &str,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
     ) -> Option<f32> {
-        None
+        let backend = bake_text::TextSystem::installed()?;
+        let scale = bake_text::TextSystem::device_scale();
+        Some(measure_line_width_with_backend(
+            &*backend,
+            line,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            scale,
+        ))
     }
 
     /// Measure `text` wrapped to `max_w` and `max_lines` using `@font-face` faces.
@@ -323,6 +354,7 @@ impl AppFontRegistry {
         &mut self,
         text: &str,
         families: &[String],
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -330,7 +362,7 @@ impl AppFontRegistry {
         max_w: f32,
         word_break: u8,
     ) -> Option<(f32, f32)> {
-        let (_, _, line_h) = self.line_metrics(families, font_size, weight, italic)?;
+        let (_, _, line_h) = self.line_metrics(families, default_font, font_size, weight, italic)?;
         if text.is_empty() {
             return Some((0.0, line_h));
         }
@@ -352,7 +384,7 @@ impl AppFontRegistry {
                 continue;
             }
             let mut measure = |s: &str| -> f32 {
-                self.measure_line_width(s, families, font_size, weight, italic)
+                self.measure_line_width(s, families, default_font, font_size, weight, italic)
                     .unwrap_or(0.0)
             };
             crate::host::wrap_paragraph_pub(para, clamp_w, false, word_break, &mut measure, &mut lines);
@@ -362,7 +394,7 @@ impl AppFontRegistry {
         }
         for l in &lines {
             let w = self
-                .measure_line_width(l, families, font_size, weight, italic)
+                .measure_line_width(l, families, default_font, font_size, weight, italic)
                 .unwrap_or(0.0);
             if w > max_line_w {
                 max_line_w = w;
@@ -381,28 +413,46 @@ impl AppFontRegistry {
     #[allow(clippy::too_many_arguments)]
     pub fn measure_wrapped(
         &mut self,
-        _text: &str,
-        _families: &[String],
-        _font_size: f32,
-        _weight: u16,
-        _italic: bool,
-        _max_lines: u8,
-        _max_w: f32,
-        _word_break: u8,
+        text: &str,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
+        max_lines: u8,
+        max_w: f32,
+        word_break: u8,
     ) -> Option<(f32, f32)> {
-        None
+        let backend = bake_text::TextSystem::installed()?;
+        let scale = bake_text::TextSystem::device_scale();
+        Some(measure_wrapped_with_backend(
+            &*backend,
+            text,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            max_lines,
+            max_w,
+            word_break,
+            scale,
+        ))
     }
 
-    /// Rasterize a single line of text with `@font-face` runs into a straight-BGRA8 `RgbaImage`.
+    /// Rasterize a single line of text with `@font-face` / `bake-text` runs into a straight-BGRA8 `RgbaImage`.
     #[cfg(target_os = "macos")]
     #[allow(clippy::too_many_arguments)]
     pub fn raster_line(
         &mut self,
         line: &str,
         families: &[String],
+        _default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
+        _font_synthesis_weight: bool,
+        _font_synthesis_style: bool,
         argb: u32,
         smoothing: CssFontSmoothing,
         scale: f32,
@@ -431,20 +481,349 @@ impl AppFontRegistry {
     #[allow(clippy::too_many_arguments)]
     pub fn raster_line(
         &mut self,
-        _line: &str,
-        _families: &[String],
-        _font_size: f32,
-        _weight: u16,
-        _italic: bool,
-        _argb: u32,
+        line: &str,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
+        font_synthesis_weight: bool,
+        font_synthesis_style: bool,
+        argb: u32,
         _smoothing: CssFontSmoothing,
-        _scale: f32,
-        _quarter_x: u8,
-        _letter_spacing: f32,
-        _rtl: bool,
+        scale: f32,
+        quarter_x: u8,
+        letter_spacing: f32,
+        rtl: bool,
     ) -> Option<RasterizedLine> {
-        None
+        let backend = bake_text::TextSystem::installed()?;
+        raster_line_with_backend(
+            &*backend,
+            line,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            font_synthesis_weight,
+            font_synthesis_style,
+            argb,
+            scale,
+            quarter_x,
+            letter_spacing,
+            rtl,
+        )
     }
+}
+
+/// Build an ordered CSS `font-family` stack with `default_font` appended as fallback.
+pub(crate) fn resolve_bake_text_families(
+    families: &[String],
+    default_font: Option<&str>,
+) -> std::sync::Arc<Vec<String>> {
+    let mut out = Vec::with_capacity(families.len() + 1);
+    for f in families {
+        if !f.is_empty() {
+            out.push(f.clone());
+        }
+    }
+    if let Some(def) = default_font.filter(|d| !d.is_empty()) {
+        if !out.iter().any(|f| f.eq_ignore_ascii_case(def)) {
+            out.push(def.to_owned());
+        }
+    }
+    if out.is_empty() {
+        out.push("system-ui".to_owned());
+    }
+    std::sync::Arc::new(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bake_text_style(
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    font_synthesis_weight: bool,
+    font_synthesis_style: bool,
+    letter_spacing: f32,
+    color: bake_css::Rgba,
+    scale: f64,
+) -> bake_text::TextStyle {
+    bake_text::TextStyle {
+        font_family: resolve_bake_text_families(families, default_font),
+        font_size: f64::from(font_size),
+        font_weight: i64::from(weight),
+        italic,
+        font_synthesis_weight,
+        font_synthesis_style,
+        letter_spacing: f64::from(letter_spacing),
+        color,
+        scale: scale.max(1.0),
+        ..bake_text::TextStyle::default()
+    }
+}
+
+/// Blink-rounded `(ascent, descent, normal_line_height)` from any [`bake_text::TextBackend`].
+pub(crate) fn line_metrics_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    scale: f64,
+) -> (f32, f32, f32) {
+    let s = scale.max(1.0);
+    let style = bake_text_style(
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        true,
+        true,
+        0.0,
+        bake_css::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        s,
+    );
+    let fm = backend.device_font_metrics(&style);
+    let asc = bake_text::round_device(fm.ascent.abs(), s) as f32;
+    let desc = bake_text::round_device(fm.descent.abs(), s) as f32;
+    (asc, desc, (asc + desc).max(1.0))
+}
+
+/// Exact single-line advance width from any [`bake_text::TextBackend`] (without extra tracking;
+/// callers apply `letter_spacing` consistently with macOS CoreText).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measure_line_width_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    line: &str,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    scale: f64,
+) -> f32 {
+    if line.is_empty() {
+        return 0.0;
+    }
+    let style = bake_text_style(
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        true,
+        true,
+        0.0,
+        bake_css::Rgba { r: 0.0, g: 0.0, b: 0.0, a: 1.0 },
+        scale,
+    );
+    bake_text::single_line_width(backend, line, &style) as f32
+}
+
+/// Measure `text` wrapped to `max_w` and `max_lines` using [`bake_text::TextBackend`] advances
+/// and `wrap_paragraph_pub` (exact match with `element.rs` paint-time line breaking, including
+/// `word-break: break-all` / `keep-all` and unbreakable token splitting).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measure_wrapped_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    text: &str,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    max_lines: u8,
+    max_w: f32,
+    word_break: u8,
+    scale: f64,
+) -> (f32, f32) {
+    let (_, _, line_h) = line_metrics_with_backend(backend, families, default_font, font_size, weight, italic, scale);
+    if text.is_empty() {
+        return (0.0, line_h);
+    }
+    let clamp_w = if max_w.is_finite() && max_w > 0.0 {
+        max_w
+    } else {
+        f32::INFINITY
+    };
+    let mut lines: Vec<String> = Vec::new();
+    for para in text.split('\n') {
+        if para.is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        if !clamp_w.is_finite() {
+            lines.push(para.to_owned());
+            continue;
+        }
+        let mut measure = |s: &str| -> f32 {
+            measure_line_width_with_backend(backend, s, families, default_font, font_size, weight, italic, scale)
+        };
+        crate::host::wrap_paragraph_pub(para, clamp_w, false, word_break, &mut measure, &mut lines);
+    }
+    if max_lines > 0 && lines.len() > max_lines as usize {
+        lines.truncate(max_lines as usize);
+    }
+    let mut max_line_w = 0.0f32;
+    for l in &lines {
+        let w = measure_line_width_with_backend(backend, l, families, default_font, font_size, weight, italic, scale);
+        if w > max_line_w {
+            max_line_w = w;
+        }
+    }
+    let out_w = if clamp_w.is_finite() {
+        if lines.len() > 1 { clamp_w } else { max_line_w.min(clamp_w) }
+    } else {
+        max_line_w
+    };
+    (out_w, (lines.len().max(1) as f32) * line_h)
+}
+
+/// Rasterize one line of text through [`bake_text::TextBackend::glyph_mask`] into a straight-BGRA8
+/// [`RasterizedLine`] ready for GPUI `window.paint_image`.
+///
+/// On Windows, `bake-text-windows` produces `DWRITE_RENDERING_MODE1_NATURAL_SYMMETRIC` ClearType
+/// coverage already passed through Skia's `SkTMaskGamma<3, 3, 3>` LUT, matching Chromium's ink
+/// density, advances, `@font-face` WOFF2/variable weight, and `font-synthesis` across all colours.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn raster_line_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    line: &str,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    font_synthesis_weight: bool,
+    font_synthesis_style: bool,
+    argb: u32,
+    scale: f32,
+    quarter_x: u8,
+    letter_spacing: f32,
+    rtl: bool,
+) -> Option<RasterizedLine> {
+    if line.is_empty() {
+        return None;
+    }
+    let utf16: Vec<u16> = line.encode_utf16().collect();
+    if utf16.is_empty() {
+        return None;
+    }
+    let s = f64::from(scale).max(1.0);
+    let a_c = ((argb >> 24) & 0xFF) as u8;
+    let r_c = ((argb >> 16) & 0xFF) as u8;
+    let g_c = ((argb >> 8) & 0xFF) as u8;
+    let b_c = (argb & 0xFF) as u8;
+    let color = bake_css::Rgba {
+        r: f64::from(r_c) / 255.0,
+        g: f64::from(g_c) / 255.0,
+        b: f64::from(b_c) / 255.0,
+        a: f64::from(a_c) / 255.0,
+    };
+    let style = bake_text_style(
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        font_synthesis_weight,
+        font_synthesis_style,
+        letter_spacing,
+        color,
+        s,
+    );
+    let fm = backend.device_font_metrics(&style);
+    let asc = bake_text::round_device(fm.ascent.abs(), s) as f32;
+    let desc = bake_text::round_device(fm.descent.abs(), s) as f32;
+    let shaped = backend.shape_directed(
+        &utf16,
+        &[bake_text::ShapeRun {
+            range: 0..utf16.len(),
+            style: &style,
+        }],
+        rtl,
+    );
+    let advance: f32 = shaped.advances.iter().sum::<f64>() as f32;
+    let sub_x = f64::from(quarter_x.min(3)) * 0.25;
+    let masks = backend.glyph_mask(
+        &shaped.paragraph,
+        (sub_x, 0.0),
+        s,
+        [color.r, color.g, color.b, color.a],
+    )?;
+    let mut min_x = i32::MAX;
+    let mut min_y = i32::MAX;
+    let mut max_x = i32::MIN;
+    let mut max_y = i32::MIN;
+    for m in &masks {
+        if m.width == 0 || m.height == 0 || m.coverage.len() < (m.width as usize) * (m.height as usize) {
+            continue;
+        }
+        min_x = min_x.min(m.left);
+        min_y = min_y.min(m.top);
+        max_x = max_x.max(m.left.saturating_add(m.width as i32));
+        max_y = max_y.max(m.top.saturating_add(m.height as i32));
+    }
+    if min_x >= max_x || min_y >= max_y {
+        return None;
+    }
+    let w = (max_x - min_x) as u32;
+    let h = (max_y - min_y) as u32;
+    if w > 8192 || h > 1024 {
+        return None;
+    }
+    let mut alpha = vec![0u8; (w as usize) * (h as usize)];
+    for m in &masks {
+        if m.width == 0 || m.height == 0 || m.coverage.len() < (m.width as usize) * (m.height as usize) {
+            continue;
+        }
+        let ox = (m.left - min_x) as u32;
+        let oy = (m.top - min_y) as u32;
+        for row in 0..m.height {
+            let dst_row = ((oy + row) * w + ox) as usize;
+            let src_row = (row * m.width) as usize;
+            for col in 0..m.width as usize {
+                let cov = m.coverage[src_row + col];
+                if cov == 0 {
+                    continue;
+                }
+                let d = &mut alpha[dst_row + col];
+                if *d == 0 {
+                    *d = cov;
+                } else {
+                    // Porter-Duff source-over for overlapping run masks.
+                    let inv = 255u16 - u16::from(cov);
+                    let blended = u16::from(cov) + ((u16::from(*d) * inv + 127) / 255);
+                    *d = blended.min(255) as u8;
+                }
+            }
+        }
+    }
+    let mut pixels = image::RgbaImage::new(w, h);
+    for (p, cov) in pixels.pixels_mut().zip(alpha) {
+        *p = image::Rgba([
+            b_c,
+            g_c,
+            r_c,
+            ((u16::from(a_c) * u16::from(cov) + 127) / 255) as u8,
+        ]);
+    }
+    let sf = s as f32;
+    Some(RasterizedLine {
+        image: pixels,
+        offset_x: (min_x as f32) / sf,
+        offset_y: (min_y as f32) / sf,
+        width: (w as f32) / sf,
+        height: (h as f32) / sf,
+        advance,
+        ascent: asc,
+        descent: desc,
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -1104,5 +1483,130 @@ mod tests {
         let r600 = reg.segment_runs_pure("A", &["Bake Face".into()], 600, false);
         assert!(matches!(&r500[0].face.sources[0], FaceSource::File { path, .. } if path.ends_with("Regular.ttf")));
         assert!(matches!(&r600[0].face.sources[0], FaceSource::File { path, .. } if path.ends_with("Bold.ttf")));
+    }
+
+    #[test]
+    fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_flags() {
+        use std::sync::Mutex;
+
+        struct RecordingBackend {
+            seen_synth: Mutex<Vec<(bool, bool)>>,
+            seen_origins: Mutex<Vec<(f64, f64)>>,
+        }
+
+        impl bake_text::TextBackend for RecordingBackend {
+            fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+                bake_text::FontMetrics {
+                    ascent: style.font_size * 0.8,
+                    descent: style.font_size * 0.2,
+                    leading: 0.0,
+                    normal_line_height: style.font_size,
+                    space_advance: 6.0,
+                }
+            }
+
+            fn shape(&self, text: &[u16], runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+                if let Some(r) = runs.first() {
+                    self.seen_synth
+                        .lock()
+                        .unwrap()
+                        .push((r.style.font_synthesis_weight, r.style.font_synthesis_style));
+                }
+                bake_text::Shaped {
+                    advances: vec![10.0; text.len()],
+                    paragraph: bake_text::Paragraph::none(),
+                }
+            }
+
+            fn line_breaks(&self, _text: &[u16]) -> Vec<usize> {
+                Vec::new()
+            }
+
+            fn draw(
+                &self,
+                _paragraph: &bake_text::Paragraph,
+                _lines: &[bake_text::LineBox],
+                _origin: (f64, f64),
+                _target: bake_text::PaintTarget,
+            ) {
+            }
+
+            fn glyph_mask(
+                &self,
+                _paragraph: &bake_text::Paragraph,
+                origin: (f64, f64),
+                _scale: f64,
+                _color: [f64; 4],
+            ) -> Option<Vec<bake_text::GlyphMask>> {
+                self.seen_origins.lock().unwrap().push(origin);
+                Some(vec![bake_text::GlyphMask {
+                    left: 2,
+                    top: -12,
+                    width: 6,
+                    height: 8,
+                    coverage: vec![200u8; 48],
+                }])
+            }
+        }
+
+        let backend = RecordingBackend {
+            seen_synth: Mutex::new(Vec::new()),
+            seen_origins: Mutex::new(Vec::new()),
+        };
+
+        // Family fallback appends default_font once without duplicating.
+        let fams = resolve_bake_text_families(&["Bake Face".into()], Some("Bake Parity Sans"));
+        assert_eq!(fams.as_slice(), &["Bake Face", "Bake Parity Sans"]);
+
+        // Line metrics rounded to device px.
+        let (asc, desc, lh) =
+            line_metrics_with_backend(&backend, &["Bake Face".into()], Some("Bake Parity Sans"), 20.0, 600, false, 1.0);
+        assert_eq!((asc, desc, lh), (16.0, 4.0, 20.0));
+
+        // word-break: break-all wraps a 10-char unbreakable token (100px) across 3 lines inside 40px.
+        let (w, h) = measure_wrapped_with_backend(
+            &backend,
+            "abcdefghij",
+            &["Bake Face".into()],
+            Some("Bake Parity Sans"),
+            20.0,
+            400,
+            false,
+            0,
+            40.0,
+            1,
+            1.0,
+        );
+        assert_eq!(w, 40.0);
+        assert_eq!(h, 60.0);
+
+        // Rasterization forwards font_synthesis flags, quarter_x, and packs straight BGRA8.
+        let rl = raster_line_with_backend(
+            &backend,
+            "Hi",
+            &["Bake Face".into()],
+            Some("Bake Parity Sans"),
+            20.0,
+            600,
+            true,
+            false,
+            false,
+            0xFF11_2233,
+            2.0,
+            3,
+            0.0,
+            false,
+        )
+        .expect("expected rasterized line");
+        assert_eq!(rl.image.width(), 6);
+        assert_eq!(rl.image.height(), 8);
+        assert_eq!(rl.offset_x, 1.0);
+        assert_eq!(rl.offset_y, -6.0);
+        assert_eq!(rl.width, 3.0);
+        assert_eq!(rl.height, 4.0);
+        // Straight BGRA8: [B=0x33, G=0x22, R=0x11, A=200]
+        assert_eq!(rl.image.get_pixel(0, 0).0, [0x33, 0x22, 0x11, 200]);
+        assert_eq!(*backend.seen_synth.lock().unwrap().last().unwrap(), (false, false));
+        assert_eq!(*backend.seen_origins.lock().unwrap().last().unwrap(), (0.75, 0.0));
     }
 }

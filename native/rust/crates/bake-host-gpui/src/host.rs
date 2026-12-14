@@ -452,10 +452,12 @@ unsafe fn gpui_styled_font_metrics(
     let st = &*(ctx as *const SharedHostState);
     let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
     let mut reg = st.app_fonts.borrow_mut();
-    if !reg.should_use_custom_faces(families, default_font, None, false) {
+    let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
+    if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, None, false) {
         return None;
     }
-    let (ascent, descent, normal_line_height) = reg.line_metrics(families, font_size, weight, italic)?;
+    let (ascent, descent, normal_line_height) =
+        reg.line_metrics(families, default_font, font_size, weight, italic)?;
     Some(bake_core::doc::HostFontMetrics {
         ascent,
         descent,
@@ -481,10 +483,11 @@ unsafe fn gpui_styled_measure_text(
     let st = &*(ctx as *const SharedHostState);
     let default_font = st.default_font_family.as_ref().map(|s| s.as_ref());
     let mut reg = st.app_fonts.borrow_mut();
-    if !reg.should_use_custom_faces(families, default_font, Some(text), false) {
+    let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
+    if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, Some(text), false) {
         return None;
     }
-    reg.measure_wrapped(text, families, font_size, weight, italic, max_lines, max_w, word_break)
+    reg.measure_wrapped(text, families, default_font, font_size, weight, italic, max_lines, max_w, word_break)
 }
 
 /// The font `gpui_measure_text` shapes with where GPUI's text system measures: the host's default
@@ -1858,11 +1861,16 @@ impl BakeDesktopHost {
         if dir != self.bundle_dir {
             self.bundle_image_sizes = None;
         }
-        // The bundle's fonts join the text measure (Windows), as the page's fonts do in Chromium.
+        // The bundle's fonts and `@font-face` manifest rules join the text measure (Windows),
+        // matching Chromium's `@font-face` (WOFF2, variable `wght`, `unicode-range`, `local()`).
         if dir.as_deref() != self.bundle_dir.as_deref() && dir.is_some() {
-            crate::text_measure::install(dir.as_deref());
             if let Some(d) = dir.as_deref() {
-                *self.state.app_fonts.borrow_mut() = crate::fonts::AppFontRegistry::from_bundle_dir(d);
+                let reg = crate::fonts::AppFontRegistry::from_bundle_dir(d);
+                let faces = reg.font_face_set().clone();
+                *self.state.app_fonts.borrow_mut() = reg;
+                crate::text_measure::install_with_faces(Some(d), faces);
+            } else {
+                crate::text_measure::install(dir.as_deref());
             }
             unsafe {
                 if !self.doc.root.is_null() {

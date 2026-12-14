@@ -1276,6 +1276,8 @@ fn paint_record(
                 font_size,
                 font_family,
                 font_weight,
+                font_synthesis_weight,
+                font_synthesis_style,
                 smoothing,
                 italic,
                 line_height,
@@ -1296,18 +1298,21 @@ fn paint_record(
                     let text_bounds = inset_bounds(bounds, *insets);
                     let content_w: f32 = text_bounds.size.width.into();
                     let content_h: f32 = text_bounds.size.height.into();
+                    let use_bake_text_win = cfg!(target_os = "windows")
+                        && bake_text::TextSystem::installed().is_some();
                     let use_custom_faces = content_w > 0.5
                         && content_h > 0.5
-                        && cfg!(target_os = "macos")
-                        && app_fonts
-                            .borrow()
-                            .should_use_custom_faces(font_family, default_font, Some(text), *rtl);
+                        && (use_bake_text_win
+                            || (cfg!(target_os = "macos")
+                                && app_fonts
+                                    .borrow()
+                                    .should_use_custom_faces(font_family, default_font, Some(text), *rtl)));
                     if use_custom_faces {
                         let scale = window.scale_factor();
                         let s = f64::from(scale).max(1.0);
                         let (font_asc, font_desc, natural_lh) = app_fonts
                             .borrow_mut()
-                            .line_metrics(font_family, *font_size, *font_weight, *italic)
+                            .line_metrics(font_family, default_font, *font_size, *font_weight, *italic)
                             .unwrap_or((*font_size * 0.8, *font_size * 0.2, *font_size * 1.2));
                         let lh_f = if *line_height > 0.0 { *line_height } else { natural_lh };
                         let lh = px(lh_f);
@@ -1327,7 +1332,7 @@ fn paint_record(
                                 }
                                 let base = app_fonts
                                     .borrow_mut()
-                                    .measure_line_width(seg, font_family, *font_size, *font_weight, *italic)
+                                    .measure_line_width(seg, font_family, default_font, *font_size, *font_weight, *italic)
                                     .unwrap_or(0.0);
                                 if has_ls && seg != "…" {
                                     (base + ls * (seg.chars().count() as f32)).max(0.0)
@@ -1390,7 +1395,7 @@ fn paint_record(
                             };
                             let base_line_w = app_fonts
                                 .borrow_mut()
-                                .measure_line_width(align_str, font_family, *font_size, *font_weight, *italic)
+                                .measure_line_width(align_str, font_family, default_font, *font_size, *font_weight, *italic)
                                 .unwrap_or(0.0);
                             let line_w = if has_ls {
                                 (base_line_w + ls * (align_str.chars().count() as f32)).max(0.0)
@@ -1408,12 +1413,67 @@ fn paint_record(
                                 bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
                             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
                             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
+                            if !rec.css_effects.text_shadow.is_empty() {
+                                if let Some(rl) = app_fonts.borrow_mut().raster_line(
+                                    full_line.as_ref(),
+                                    font_family,
+                                    default_font,
+                                    *font_size,
+                                    *font_weight,
+                                    *italic,
+                                    *font_synthesis_weight,
+                                    *font_synthesis_style,
+                                    0xFFFF_FFFF,
+                                    *smoothing,
+                                    scale,
+                                    quarter_x,
+                                    ls,
+                                    *rtl,
+                                ) {
+                                    let cw = rl.image.width();
+                                    let ch = rl.image.height();
+                                    let combined: Vec<u8> = rl.image.pixels().map(|p| p[3]).collect();
+                                    if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
+                                        &combined,
+                                        cw,
+                                        ch,
+                                        &rec.css_effects.text_shadow,
+                                        scale,
+                                    ) {
+                                        let sw = simg.width() as f32 / scale;
+                                        let sh = simg.height() as f32 / scale;
+                                        let render_img = std::sync::Arc::new(gpui::RenderImage::new(
+                                            smallvec::smallvec![image::Frame::new(simg)],
+                                        ));
+                                        let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
+                                        let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
+                                        let s_bounds = Bounds {
+                                            origin: point(
+                                                px((min_x + ox) as f32 / scale),
+                                                px((min_y + oy) as f32 / scale),
+                                            ),
+                                            size: size(px(sw), px(sh)),
+                                        };
+                                        paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
+                                            let _ = window.paint_image(
+                                                s_bounds,
+                                                Corners::all(px(0.0)),
+                                                render_img,
+                                                0,
+                                                false,
+                                            );
+                                        });
+                                    }
+                                }
+                            }
                             let key = crate::fonts::FontLineKey {
                                 text: full_line.as_ref().to_owned(),
                                 families: font_family.as_ref().clone(),
                                 font_size_bits: font_size.to_bits(),
                                 weight: *font_weight,
                                 italic: *italic,
+                                font_synthesis_weight: *font_synthesis_weight,
+                                font_synthesis_style: *font_synthesis_style,
                                 argb: eff_argb,
                                 smoothing: smooth_u8,
                                 scale_bits: scale.to_bits(),
@@ -1426,9 +1486,12 @@ fn paint_record(
                                     app_fonts.borrow_mut().raster_line(
                                         full_line.as_ref(),
                                         font_family,
+                                        default_font,
                                         *font_size,
                                         *font_weight,
                                         *italic,
+                                        *font_synthesis_weight,
+                                        *font_synthesis_style,
                                         eff_argb,
                                         *smoothing,
                                         scale,
@@ -1454,6 +1517,32 @@ fn paint_record(
                                         false,
                                     );
                                 });
+                            }
+                            if (*text_decoration & 3) != 0 && line_w > 0.5 {
+                                let deco_color = argb_to_hsla(eff_argb, eff_opacity);
+                                let thickness = (1.0 / scale).max(1.0);
+                                if (*text_decoration & 1) != 0 {
+                                    let uy = target_baseline + (desc_r * 0.35).max(1.0);
+                                    window.paint_quad(quad(
+                                        Bounds::new(point(px(x_pos), px(uy)), size(px(line_w), px(thickness))),
+                                        Corners::all(px(0.0)),
+                                        deco_color,
+                                        Edges::all(px(0.0)),
+                                        gpui::transparent_black(),
+                                        BorderStyle::Solid,
+                                    ));
+                                }
+                                if (*text_decoration & 2) != 0 {
+                                    let sy = target_baseline - asc_r * 0.35;
+                                    window.paint_quad(quad(
+                                        Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
+                                        Corners::all(px(0.0)),
+                                        deco_color,
+                                        Edges::all(px(0.0)),
+                                        gpui::transparent_black(),
+                                        BorderStyle::Solid,
+                                    ));
+                                }
                             }
                         }
                     } else if content_w > 0.5 && content_h > 0.5 {
