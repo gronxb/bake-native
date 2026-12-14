@@ -45,6 +45,7 @@ internal class BakeTabStacks(
     private val entered: (String) -> Unit,
     private val templates: Map<String, (Map<*, *>) -> BakeScreenTransition>,
     private val show: (View?) -> Unit,
+    private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
 ) {
     private val manager = activity.supportFragmentManager
     private class Tab(val host: BakeTabFragment) {
@@ -54,6 +55,16 @@ internal class BakeTabStacks(
     private val tabs = mutableMapOf<String, Tab>()
     private var active: String? = null
     private var previous: Fragment? = null
+
+    val hasActiveTab: Boolean get() = active != null
+
+    fun canPopActive(): Boolean = active?.let { tabs[it]?.stack?.canPop() } == true
+
+    fun popActive() {
+        val id = active ?: return
+        val tab = tabs[id] ?: return
+        if (tab.stack.canPop()) tab.stack.call("pop", emptyList())
+    }
 
     init {
         if (!manager.isStateSaved && !manager.isDestroyed) {
@@ -76,7 +87,9 @@ internal class BakeTabStacks(
         tab.stack = BakeScreenStack(activity, root, find, popped, entered, templates, { page ->
             tab.page = page
             if (active == id) show(page ?: find(host.rootKey))
-        }, host.childFragmentManager, host)
+        }, host.childFragmentManager, host, onTabBarHostChanged = { hostView ->
+            if (active == id) onTabBarHostChanged(hostView)
+        }, isActive = { active == id })
         tabs[id] = tab
         return tab
     }
@@ -90,6 +103,7 @@ internal class BakeTabStacks(
             if (active == id) {
                 active = null
                 show(null)
+                onTabBarHostChanged(null)
             }
             tab.stack.dispose()
             val tx = manager.beginTransaction().remove(tab.host)
@@ -107,6 +121,7 @@ internal class BakeTabStacks(
             active = id
             manager.beginTransaction().setPrimaryNavigationFragment(tab.host).commitNow()
             show(tab.page ?: find(tab.host.rootKey))
+            tab.stack.syncTabBarOwnership()
             return Unit
         }
         val payload = args.getOrNull(2) as? Map<*, *> ?: emptyMap<String, Any>()

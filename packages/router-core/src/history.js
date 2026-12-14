@@ -14,7 +14,7 @@ export { group, tab, tabs } from './tabs.js';
 export { route, setScreenGroup } from '@bake-native/core';
 
 // Only the launch visit reads host parameters. Each push owns its own params and search.
-function visit(key, entry, params, search, transition) {
+function visit(key, entry, params, search, transition, hideTabBar = false) {
   const { path, group } = entry;
   return {
     key,
@@ -22,12 +22,15 @@ function visit(key, entry, params, search, transition) {
     route: Object.freeze({ key, path, name: path, group, params, search }),
     template: transition?.template,
     context: transition?.context,
+    ...(hideTabBar ? { hideTabBar: true } : {}),
   };
 }
 
 export function createRouter(entries, options = {}) {
   const { routes, groups } = tabConfiguration(entries);
   const config = normalizeScreensConfig(routes, options);
+  const hidesTabBar = (entry) =>
+    groups.get(entry.group ?? null)?.some((item) => item.hideTabBarOn.includes(entry.path)) ?? false;
   let tabs;
   let sequence = 0;
   let screens;
@@ -48,6 +51,8 @@ export function createRouter(entries, options = {}) {
       entry,
       buildRouteParams(entry.defaultParams, current.allowParams, current.pathParams),
       buildRouteSearch(entry.defaultSearch, current.allowParams),
+      undefined,
+      hidesTabBar(entry),
     );
   }
 
@@ -61,6 +66,8 @@ export function createRouter(entries, options = {}) {
             entry,
             buildRouteParams(entry.defaultParams, false),
             buildRouteSearch(entry.defaultSearch, false),
+            undefined,
+            hidesTabBar(entry),
           );
         })
       : null;
@@ -115,6 +122,7 @@ export function createRouter(entries, options = {}) {
       Object.freeze({ ...params }),
       Object.freeze({ ...entry.defaultSearch, ...search }),
       transition,
+      hidesTabBar(entry),
     );
     if (!tabs && groups.has(activeGroup) && screens[0].entry.path === NOT_FOUND_SCREEN) {
       commit(initialize(screen));

@@ -97,10 +97,12 @@ export function tabHistory(items, initial, createRoot) {
       return false;
     },
     layout() {
+      const current = this.screens;
       return {
         bar,
         active: selected.id,
-        hidden: selected.hideTabBarOn.includes(this.screens[this.screens.length - 1].route.path),
+        hidden: selected.hideTabBarOn.includes(current[current.length - 1].route.path),
+        stackHidden: current.every((screen) => selected.hideTabBarOn.includes(screen.route.path)),
         stacks: Array.from(stacks, ([id, screens]) => ({ id, stackId: initial.key + '-' + id, screens })),
       };
     },

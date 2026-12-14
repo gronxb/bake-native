@@ -54,9 +54,7 @@ test('native global syntax selects the same runtime bundle without matching shad
         assert.deepEqual(globalIssues(program), [], source);
       }
       const local = parseAst(`function f(globalThis, ${name}) { return [${name}, globalThis['${name}']] }`);
-      const imported = parseAst(
-        `import globalThis, { client as ${name} } from 'local'; [${name}, globalThis.${name}]`,
-      );
+      const imported = parseAst(`import globalThis, { client as ${name} } from 'local'; [${name}, globalThis.${name}]`);
       for (const program of [local, imported]) {
         assert.equal(globalUsage([program]).bundles.size, 0, name);
         assert.deepEqual(globalIssues(program), [], name);
@@ -68,7 +66,9 @@ test('native global syntax selects the same runtime bundle without matching shad
 test('the web fetch bundle installs exactly the declared globals beyond Hermes built-ins', () => {
   const g: any = {};
   installWebFetch(g, null);
-  const actual = Object.getOwnPropertyNames(g).filter((name) => !name.startsWith('__') && !SUPPORT.globals.hermes.includes(name));
+  const actual = Object.getOwnPropertyNames(g).filter(
+    (name) => !name.startsWith('__') && !SUPPORT.globals.hermes.includes(name),
+  );
   assert.deepEqual(actual.sort(), [...SUPPORT.globals.bundles.webFetch].sort());
   const types = nativeGlobalsDts();
   for (const name of actual) assert.match(types, new RegExp(`declare (?:var|function) ${name}\\b`));
@@ -76,7 +76,9 @@ test('the web fetch bundle installs exactly the declared globals beyond Hermes b
 
 // Shared with the Rust engine (bake_document::native_support tests): both checkers must agree.
 test('markup cases shared with the engine', () => {
-  const cases = JSON.parse(readFileSync(new URL('../../../tests/fail-closed/markup-cases.json', import.meta.url), 'utf8'));
+  const cases = JSON.parse(
+    readFileSync(new URL('../../../tests/fail-closed/markup-cases.json', import.meta.url), 'utf8'),
+  );
   for (const c of cases) {
     const ids = checkElement(c.tag, Object.entries(c.props ?? {}), c.handlers ?? [], c.target ?? 'windows').map(
       (i) => i.id,
@@ -334,8 +336,9 @@ test('document events: visibilitychange and pointerdown; other document events f
   // Every other type, the other pointer events and the ones published Radix also listens for.
   assert.deepEqual(
     ids(
-      ['click', 'keydown', 'pointerup', 'pointermove', 'focusin', 'mousedown', 'touchstart', 'pointerDown'].map((t) => `${doc}.addEventListener('${t}', () => {});`).join('') +
-        `${doc}.removeEventListener(\`keydown\`, () => {});`,
+      ['click', 'keydown', 'pointerup', 'pointermove', 'focusin', 'mousedown', 'touchstart', 'pointerDown']
+        .map((t) => `${doc}.addEventListener('${t}', () => {});`)
+        .join('') + `${doc}.removeEventListener(\`keydown\`, () => {});`,
     ),
     Array(9).fill('document-event'),
   );
@@ -388,6 +391,12 @@ test('dead template branches are skipped', () => {
     ['global-navigator'],
   );
   assert.deepEqual(deadBranches(parseAst(`var W = false; W = true; universalIf(W, () => 1)`)).size, 0);
+  // CJS HMR chunks invoke imported helpers through member and sequence expressions.
+  const cjs = parseAst(`const octane = { universalIf() {} }; const WEB = "ios" === "web";
+    octane.universalIf(WEB, () => document.title, () => 1);
+    (0, octane.universalIf)(WEB, () => window.x, () => 2);`);
+  assert.equal(deadBranches(cjs).size, 2);
+  assert.deepEqual(globalIssues(cjs), []);
 });
 
 test('markup in host plans, with dead plans and component props skipped', () => {

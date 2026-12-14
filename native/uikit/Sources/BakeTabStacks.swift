@@ -18,11 +18,21 @@ final class BakeTabStacks {
   private var wasHidden = false
   var isMounted: Bool { !tabs.isEmpty }
   var activeStack: BakeScreenStack? { active.flatMap { tabs[$0]?.stack } }
+  var activeNavigation: UINavigationController? { active.flatMap { tabs[$0]?.navigation } }
 
   init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate]) {
     self.root = root
     self.owner = owner
     self.templates = templates
+  }
+
+  private func syncTabBarForActiveTab() {
+    guard let root else { return }
+    guard let nav = activeNavigation, let top = nav.topViewController as? BakePageController else {
+      root.setTabBarHostView(nil)
+      return
+    }
+    top.syncTabBarOwnership()
   }
 
   func call(_ args: [Any]) -> Any? {
@@ -31,6 +41,7 @@ final class BakeTabStacks {
     case "activate":
       active = id
       mount()
+      syncTabBarForActiveTab()
       return tabs[id] != nil
     case "deactivate":
       if active == id { active = nil }
@@ -84,6 +95,7 @@ final class BakeTabStacks {
     nav.view.removeFromSuperview()
     nav.removeFromParent()
     if tabs.isEmpty { owner?.navigationController?.setNavigationBarHidden(wasHidden, animated: false) }
+    syncTabBarForActiveTab()
   }
 }
 #endif

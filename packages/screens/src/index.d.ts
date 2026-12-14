@@ -24,6 +24,8 @@ export interface ScreenEntry {
   readonly key: string;
   readonly template?: string;
   readonly context?: ScreenArguments;
+  /** Keep the native tab bar attached to the underlying stack screen when pushed. */
+  readonly hideTabBar?: boolean;
 }
 
 export interface ScreenStackProps<T extends ScreenEntry, Content> {

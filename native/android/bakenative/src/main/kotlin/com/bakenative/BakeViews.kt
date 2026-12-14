@@ -1612,11 +1612,17 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         zIndex: Int,
         borderStyle: Int,
     ) {
+        val prevOverflowClip = box.overflowClip
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
         // dispatchDraw clips overflowClip views once at the container level; keeping clipChildren=false
         // avoids Android HWUI forcing a per-child RenderNode clipToBounds scissor that breaks Skia batching.
         clipChildren = false
-        if (alpha != opacity) alpha = opacity
+        if (prevOverflowClip != overflowClip && groupAlpha != 255) {
+            groupAlpha = 255
+            alpha = opacity
+        } else if (alpha != opacity) {
+            alpha = opacity
+        }
         if (elevation != elevationPx) elevation = elevationPx
         val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
             BakeStickyHelper.stickyMinZPx(this)
@@ -1666,6 +1672,13 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     private var groupAlpha = 255
 
     override fun onSetAlpha(alpha: Int): Boolean {
+        if (box.overflowClip && effectsOverlay?.isActive != true) {
+            if (groupAlpha != 255) {
+                groupAlpha = 255
+                updateWillNotDraw()
+            }
+            return false
+        }
         groupAlpha = alpha
         updateWillNotDraw()
         return true
@@ -4671,6 +4684,8 @@ class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
         private set
     internal var headerRightItems: JSONArray? = null
         private set
+    private var showBackButton: Boolean = false
+    private var onBackPress: (() -> Unit)? = null
 
     init {
         orientation = VERTICAL
@@ -4679,6 +4694,15 @@ class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
 
     fun setHeaderItemHandler(listener: ((String) -> Unit)?) {
         onItemPress = listener
+    }
+
+    internal fun setBackButton(visible: Boolean, listener: (() -> Unit)?) {
+        val changed = showBackButton != visible
+        showBackButton = visible
+        onBackPress = listener
+        if (changed && lastPayload.startsWith("{")) {
+            renderHeaderPayload(lastPayload)
+        }
     }
 
     internal fun applyPinnedFrame(l: Int, t: Int, r: Int, b: Int) {
@@ -4692,6 +4716,10 @@ class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
     fun applyHeaderPayload(json: String) {
         if (json == lastPayload || !json.startsWith("{")) return
         lastPayload = json
+        renderHeaderPayload(json)
+    }
+
+    private fun renderHeaderPayload(json: String) {
         try {
             val obj = JSONObject(json)
             val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -4722,20 +4750,29 @@ class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
             headerTintColorStr = tintStr
             headerLeftItems = leftItems
             headerRightItems = rightItems
-            desiredHeightPx = if (hidden) 0 else ((if (largeTitle) 64 else 52) * density).roundToInt()
+            desiredHeightPx = if (hidden) 0 else ((if (largeTitle) 64 else 56) * density).roundToInt()
 
             visibility = if (!pinnedToRoot || hidden) GONE else VISIBLE
 
             setBackgroundColor(bg)
             removeAllViews()
 
-            val padH = (12 * density).roundToInt()
+            val padStart = (if (showBackButton) 4 else 8) * density
+            val padEnd = 12 * density
             val topRow = LinearLayout(context).apply {
                 orientation = HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(padH, 0, padH, 0)
+                setPaddingRelative(padStart.roundToInt(), 0, padEnd.roundToInt(), 0)
             }
 
+            if (showBackButton) {
+                val arrow = if (layoutDirection == LAYOUT_DIRECTION_RTL) "arrow.right" else "arrow.left"
+                val backItem = JSONObject()
+                    .put("id", "__bake_back")
+                    .put("systemImage", arrow)
+                    .put("title", "Navigate up")
+                topRow.addView(buildHeaderActionView(context, backItem, tintColor, density) { onBackPress?.invoke() })
+            }
             if (leftItems != null && leftItems.length() > 0) {
                 for (i in 0 until leftItems.length()) {
                     val item = leftItems.optJSONObject(i) ?: continue
@@ -4746,14 +4783,14 @@ class BakeHeaderView(context: Context) : LinearLayout(context), BakeFramedView {
             val titleCol = LinearLayout(context).apply {
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding((8 * density).roundToInt(), 0, (8 * density).roundToInt(), 0)
+                setPaddingRelative((if (showBackButton) 12 else 8).let { (it * density).roundToInt() }, 0, (8 * density).roundToInt(), 0)
             }
             if (titleText.isNotEmpty()) {
                 titleCol.addView(TextView(context).apply {
                     text = titleText
                     setTextColor(titleColor)
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (largeTitle) 22f else 18f)
-                    typeface = BakeTypefaceCache.get(if (largeTitle) 700 else 600)
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, if (largeTitle) 22f else 20f)
+                    typeface = BakeTypefaceCache.get(if (largeTitle) 700 else 500)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 })
@@ -4839,6 +4876,7 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
     private var lastPayload = ""
     private var onTabSelect: ((Int, String) -> Unit)? = null
     internal var pinnedToRoot: Boolean = false
+    internal var interactive: Boolean = true
     internal var desiredHeightPx: Int = 0
 
     init {
@@ -4881,7 +4919,7 @@ class BakeTabBarView(context: Context) : LinearLayout(context), BakeFramedView {
                     if (!active) idle else tint ?: if (dark) 0xffe6e0e9.toInt() else 0xff1d1b20.toInt(),
                     indicator,
                 )
-                tab.setOnClickListener { if (it.isEnabled) onTabSelect?.invoke(i, id) }
+                tab.setOnClickListener { if (interactive && it.isEnabled) onTabSelect?.invoke(i, id) }
             }
             layoutSelfNow()
         } catch (_: Throwable) {

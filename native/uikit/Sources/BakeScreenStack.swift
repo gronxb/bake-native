@@ -5,6 +5,7 @@ import UIKit
 final class BakePageController: UIViewController {
   private let viewport = UIView()
   private weak var root: BakeNativeRootView?
+  var hidesTabBar = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
   var animator: ((UINavigationController.Operation, UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
@@ -78,12 +79,24 @@ final class BakePageController: UIViewController {
     // UIKit sizes the transition surface. The renderer still owns the page's CSS box.
     let insets = root?.ignoresSafeArea == true ? .zero : view.safeAreaInsets
     viewport.frame = view.bounds.inset(by: UIEdgeInsets(top: insets.top, left: insets.left, bottom: 0, right: insets.right))
+    root?.layoutHostedTabBar(in: view)
   }
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    syncTabBarOwnership()
     entered?()
     entered = nil
+  }
+
+  func syncTabBarOwnership() {
+    guard let root, let nav = navigationController, nav.topViewController === self, root.isActiveTabNavigation(nav) else { return }
+    if hidesTabBar {
+      let host = nav.viewControllers.reversed().first { ($0 as? BakePageController)?.hidesTabBar == false }
+      root.setTabBarHostView(host?.view)
+    } else {
+      root.setTabBarHostView(nil)
+    }
   }
 
   override func didMove(toParent parent: UIViewController?) {
@@ -164,9 +177,16 @@ final class BakeScreenStack {
     case "reset":
       pending = nil
       nav.popToViewController(owner, animated: false)
+      (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
     default: break
     }
     return nil
+  }
+
+  func isActiveTabNavigation(_ nav: UINavigationController?) -> Bool {
+    guard let nav else { return false }
+    if let tabs, tabs.isMounted { return tabs.activeNavigation === nav }
+    return owner?.navigationController === nav
   }
 
   func removeTabs() { tabs?.removeAll() }
@@ -194,11 +214,15 @@ final class BakeScreenStack {
     guard !enter.held, !page.bounds.isEmpty else { return }
     pending = nil
     let destination = BakePageController()
+    destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
     destination.install(page, from: root, in: nav)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
     }
-    destination.popped = { [weak root] in
+    destination.popped = { [weak nav, weak root] in
+      if let nav, nav.transitionCoordinator == nil {
+        (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
+      }
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.popped", payload: enter.key) }
     }
     switch enter.template {
@@ -207,6 +231,16 @@ final class BakeScreenStack {
     case .animator(let make):
       destination.animator = { operation, from, to in make(operation, from, to, enter.context) }
       if nav.delegate == nil { nav.delegate = root }
+    }
+    if root.isActiveTabNavigation(nav) {
+      let from = nav.topViewController as? BakePageController
+      if destination.hidesTabBar {
+        if from?.hidesTabBar != true, let hostView = from?.view {
+          root.setTabBarHostView(hostView)
+        }
+      } else if from?.hidesTabBar == true {
+        root.setTabBarHostView(destination.view)
+      }
     }
     nav.pushViewController(destination, animated: true)
   }

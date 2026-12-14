@@ -56,8 +56,8 @@ export function createScreenHost(initial, stackId) {
     const screen = desired[pages.length];
     if (!screen || screen.key === dismissedKey) return;
     const id = 'bn-screen-' + ++sequence;
-    if (driver.push(id, screen.template ?? 'default', { context: screen.context ?? {}, params: {} }) === false)
-      return retryTransition();
+    const context = screen.hideTabBar ? { ...(screen.context ?? {}), hideTabBar: true } : (screen.context ?? {});
+    if (driver.push(id, screen.template ?? 'default', { context, params: {} }) === false) return retryTransition();
     pending = 'push';
     pages = [...pages, { id, screen }];
     publish(pages);

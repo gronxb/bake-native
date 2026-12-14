@@ -72,6 +72,169 @@ class BakeScreenStackTest {
         assertTrue(manager.fragments.none { it is BakeTabFragment })
     }
 
+    @Test
+    fun hideTabBarPushKeepsTabBarAttachedToFirstStackAndRepinsOnBack() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+        val bar = root.host.createView(11) as BakeTabBarView
+        root.pageScrollView.addView(bar)
+        root.host.setCustomPayload(
+            bar,
+            0,
+            """{"selected":"home","items":[{"id":"home","title":"Home"},{"id":"inbox","title":"Inbox"}]}""",
+        )
+        val tabViews = mutableMapOf<String, View>()
+        val tabPopped = mutableListOf<String>()
+        val tabStack = BakeScreenStack(
+            activity,
+            root,
+            tabViews::get,
+            tabPopped::add,
+            onTabBarHostChanged = root::setTabBarHostView,
+        )
+        root.setTabBarHostView(null)
+        assertSame(root, bar.parent)
+        assertEquals(View.VISIBLE, bar.visibility)
+        assertTrue(bar.interactive)
+
+        for (id in listOf("home", "inbox")) {
+            val slot = BakeView(activity).also {
+                root.pageScrollView.addView(it)
+                it.applyFrame(0, 0, 1080, 2400)
+            }
+            val base = BakeView(activity).also {
+                slot.addView(it)
+                it.applyFrame(0, 0, 1080, 2400)
+            }
+            tabViews["bn-tab-$id"] = slot
+            tabViews["bn-root-$id"] = base
+            tabStack.call("stack", listOf(id, "activate"))
+        }
+        tabStack.call("stack", listOf("home", "activate"))
+        val homeRoot = tabViews["bn-root-home"] as BakeView
+
+        val about = BakeView(activity).also {
+            (tabViews["bn-tab-home"] as BakeView).addView(it)
+            it.applyFrame(0, 0, 1080, 2400)
+        }
+        tabViews["about"] = about
+        assertEquals(
+            true,
+            tabStack.call(
+                "stack",
+                listOf("home", "push", mapOf("key" to "about", "template" to "default", "context" to mapOf("hideTabBar" to true))),
+            ),
+        )
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertSame(homeRoot, bar.parent)
+        assertEquals(View.VISIBLE, bar.visibility)
+        assertFalse(bar.interactive)
+        assertTrue(root.height > 0)
+        assertEquals(root.height, bar.bottom)
+
+        // Switching to Inbox re-pins the tab bar to root; switching back to Home parks it on Home's first stack page.
+        tabStack.call("stack", listOf("inbox", "activate"))
+        assertSame(root, bar.parent)
+        assertTrue(bar.interactive)
+        tabStack.call("stack", listOf("home", "activate"))
+        assertSame(homeRoot, bar.parent)
+        assertFalse(bar.interactive)
+
+        // System back pops About and re-pins the tab bar back onto root.
+        activity.onBackPressedDispatcher.onBackPressed()
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(listOf("about"), tabPopped)
+        assertSame(root, bar.parent)
+        assertEquals(View.VISIBLE, bar.visibility)
+        assertTrue(bar.interactive)
+        tabStack.reset()
+        root.destroy()
+    }
+
+    @Test
+    fun pageFadeRestoresAlphaOnBakeViewAndHeaderBackButtonPopsStack() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = true
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val home = BakeView(activity).apply {
+            applyFrame(0, 0, 1080, 2400)
+            applyVisual(0, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f, 0, 0)
+        }
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Home"}""")
+        root.pageScrollView.addView(home)
+
+        val about = BakeView(activity).apply {
+            applyFrame(0, 0, 1080, 2400)
+            applyVisual(0, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f, 0, 0)
+        }
+        val aboutHeader = root.host.createView(10) as BakeHeaderView
+        about.addView(aboutHeader)
+        root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
+
+        // Verify PageFade animates alpha 0 -> 1 -> 0 and always restores alpha=1 and willNotDraw=true.
+        val appear = PageFade(1f).onAppear(root, about, null, null) as AnimatorSet
+        appear.start()
+        assertEquals(0f, about.alpha, 0.01f)
+        appear.end()
+        assertEquals(1f, about.alpha, 0f)
+        assertTrue(about.willNotDraw())
+
+        // Verify pinned header shows Back arrow only on pushed screen, and tapping it pops the stack.
+        val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, "about" to about)
+        val poppedList = mutableListOf<String>()
+        val navStack = BakeScreenStack(
+            activity,
+            root,
+            viewsMap::get,
+            poppedList::add,
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+        )
+        root.screenStack = navStack
+        root.showScreenHeader(home)
+
+        fun findBackButton(): View? {
+            val found = ArrayList<View>()
+            root.findViewsWithText(found, "Navigate up", View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION)
+            return found.firstOrNull()
+        }
+        assertEquals(null, findBackButton())
+
+        root.pageScrollView.addView(about)
+        assertEquals(true, navStack.call("push", listOf("about", "default", emptyMap<String, Any>())))
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(1f, about.alpha, 0f)
+        assertTrue(about.willNotDraw())
+
+        val backButton = requireNotNull(findBackButton())
+        backButton.performClick()
+        main.idleFor(500, TimeUnit.MILLISECONDS)
+        assertEquals(listOf("about"), poppedList)
+        assertEquals(1f, home.alpha, 0f)
+        assertTrue(home.willNotDraw())
+        assertEquals(null, findBackButton())
+
+        navStack.reset()
+        root.destroy()
+    }
+
     private fun push(held: Boolean = true) {
         val args = listOf("detail", "default", mapOf("context" to mapOf("postpone" to held)))
         assertEquals(true, stack.call("push", args))

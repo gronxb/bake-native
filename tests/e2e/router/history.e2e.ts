@@ -10,12 +10,23 @@ for (const id of ['router', 'router-react'] as const) {
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       await screen.getByText('Browse tabs').tap();
+      const select = async (name: string) => {
+        const tab = screen.getByRole(platform === 'android' ? 'group' : 'tab', { name, exact: true });
+        if (platform !== 'ios') return tab.tap();
+        // UIKit exposes the selected tab's icon over its tap target on iOS 18+.
+        const { x, y, width, height } = (await tab.boundingBox())!;
+        await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+      };
       const tabs = screen.getByRole(platform === 'android' ? 'group' : 'tab', { name: 'Notes', exact: true });
       const open = screen.getByRole('button', 'Go About');
       await expect(tabs).toBeVisible();
       await expect(open).toBeVisible();
       const before = await open.boundingBox();
+      const tabsBefore = await tabs.boundingBox();
       expect(before).not.toBeNull();
+      expect(tabsBefore).not.toBeNull();
+
+      // Programmatic back from a hideTabBarOn screen restores both layout and the pinned tab bar.
       await open.tap();
       const back = screen.getByRole('button', 'Back to places');
       await expect(back).toBeVisible();
@@ -25,6 +36,24 @@ for (const id of ['router', 'router-react'] as const) {
       await expect(tabs).toBeVisible();
       await expect(open).toBeVisible();
       await expect.poll(() => open.boundingBox()).toEqual(before);
+      await expect.poll(() => tabs.boundingBox()).toEqual(tabsBefore);
+
+      // Native back from the same hideTabBarOn screen re-pins the tab bar and keeps tabs interactive.
+      await open.tap();
+      await expect(back).toBeVisible();
+      await expect(tabs).toBeHidden();
+      if (platform === 'android') await device!.back();
+      else if (platform === 'ios') await screen.getByRole('navigation').getByRole('button').tap();
+      else await back.tap();
+      await expect(back).toBeHidden();
+      await expect(tabs).toBeVisible();
+      await expect(open).toBeVisible();
+      await expect.poll(() => open.boundingBox()).toEqual(before);
+      await expect.poll(() => tabs.boundingBox()).toEqual(tabsBefore);
+      await select('Notes');
+      await expect(screen.getByText('Read note')).toBeVisible();
+      await select('Places');
+      await expect(open).toBeVisible();
     },
   );
 

@@ -284,3 +284,38 @@ for (const [renderer, file, app] of [
       assert.ok(reloaded.logs.includes('rect 6'));
     },
   );
+
+test('octane dev build skips dead web branches in @bake-native/octane/ui Header', { skip }, async () => {
+  const project = tempApp({
+    'package.json': JSON.stringify({
+      name: 'octane-header-dev',
+      dependencies: { '@bake-native/core': '0.0.0', '@bake-native/octane': '0.0.0', octane: '0.0.0' },
+    }),
+    'src/App.tsrx': `import { Header } from '@bake-native/octane/ui';
+export function App() @{
+  <>
+    <Header title="Home" />
+    <div>Hello</div>
+  </>
+}`,
+  });
+  const out = join(project.root, '.bake/dev/1');
+  const result = await buildNativeDev(
+    {
+      command: 'dev',
+      root: project.root,
+      out,
+      targets: ['ios'],
+      hermesc,
+      hermescFlags: '-O0',
+      aotCheck: true,
+      bake: false,
+      viewport: '390x844',
+      json: true,
+      locales: [],
+    },
+    'ios',
+  );
+  assert.equal(result.kind, 'full');
+  assert.ok(existsSync(join(result.dir, 'app.hbc')));
+});

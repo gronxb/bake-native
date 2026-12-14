@@ -284,6 +284,89 @@ final class BakeUIKitTests: XCTestCase {
   }
 
   @MainActor
+  func testHideTabBarPushKeepsTabBarAttachedToFirstStackAndRepinsOnPop() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    root.ignoresSafeArea = true
+    defer { root.destroy() }
+    let owner = UIViewController()
+    owner.view = root
+    let outerNav = UINavigationController(rootViewController: owner)
+    _ = outerNav
+    root.installScreenStack(in: owner)
+    let js = """
+      const bar = __bn.create(67);
+      __bn.customPayload(bar, JSON.stringify({ selected: "home", items: [{ id: "home", title: "Home" }, { id: "inbox", title: "Inbox" }] }));
+      __bn.insert(__bn.root(), bar, null);
+      for (const id of ["home", "inbox"]) {
+        const container = __bn.create(0);
+        __bn.attr(container, "id", "bn-tab-" + id);
+        __bn.style(container, 3, 390, 0);
+        __bn.style(container, 4, 844, 0);
+        const page = __bn.create(0);
+        __bn.attr(page, "id", "bn-root-" + id);
+        __bn.style(page, 3, 390, 0);
+        __bn.style(page, 4, 844, 0);
+        __bn.insert(container, page, null);
+        __bn.insert(__bn.root(), container, null);
+        __bn.commit();
+        native.BakeNativeScreen.stack(id, "activate", {});
+      }
+      native.BakeNativeScreen.stack("home", "activate", {});
+      __bn.commit();
+      globalThis.__bakeHostEvent = (name, payload) => {
+        if (name === "pushAbout") {
+          native.BakeNativeScreen.stack("home", "push", { key: "about", template: "default", context: { hideTabBar: true } });
+          const container = __bn.create(0);
+          const about = __bn.create(0);
+          __bn.attr(about, "id", "about");
+          __bn.style(about, 3, 390, 0);
+          __bn.style(about, 4, 844, 0);
+          __bn.insert(container, about, null);
+          __bn.insert(__bn.root(), container, null);
+          __bn.commit();
+        } else if (name === "selectTab") {
+          native.BakeNativeScreen.stack(payload, "activate", {});
+        }
+      };
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    root.layoutIfNeeded()
+    let bar = try XCTUnwrap(root.subviews.first { $0 is BakeTabBarView })
+    XCTAssertTrue(bar.superview === root)
+    XCTAssertFalse(bar.isHidden)
+    XCTAssertTrue(bar.isUserInteractionEnabled)
+
+    let homeNav = try XCTUnwrap(owner.children.compactMap { $0 as? UINavigationController }.first)
+    let firstVC = try XCTUnwrap(homeNav.viewControllers.first)
+
+    // Push About with hideTabBar: true -> tabBar stays visible inside the first stack's view controller.
+    root.sendEvent("pushAbout")
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+    XCTAssertEqual(homeNav.viewControllers.count, 2)
+    XCTAssertTrue(bar.superview === firstVC.view, "Tab bar should remain attached to the first stack page during hideTabBar push")
+    XCTAssertFalse(bar.isHidden)
+    XCTAssertFalse(bar.isUserInteractionEnabled)
+    XCTAssertEqual(bar.frame.maxY, firstVC.view.bounds.maxY, accuracy: 0.5)
+
+    // Switching to Inbox (whose top does not hide the tab bar) re-pins the tab bar to root.
+    root.sendEvent("selectTab", payload: "inbox")
+    XCTAssertTrue(bar.superview === root)
+    XCTAssertTrue(bar.isUserInteractionEnabled)
+
+    // Switching back to Home (still on About) parks the tab bar back onto Home's first stack page.
+    root.sendEvent("selectTab", payload: "home")
+    XCTAssertTrue(bar.superview === firstVC.view)
+    XCTAssertFalse(bar.isUserInteractionEnabled)
+
+    // Popping About back to Home re-pins the tab bar back to root.
+    _ = homeNav.popViewController(animated: false)
+    XCTAssertEqual(homeNav.viewControllers.count, 1)
+    XCTAssertTrue(bar.superview === root)
+    XCTAssertFalse(bar.isHidden)
+    XCTAssertTrue(bar.isUserInteractionEnabled)
+  }
+
+  @MainActor
   func testPushedScreenOwnsItsNavigationItem() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     defer { root.destroy() }

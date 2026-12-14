@@ -793,6 +793,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private var hostHeaderBar: BakeHostHeaderBar? = null
     private var hostHeaderLooked = false
     private var pinnedTabBar: BakeTabBarView? = null
+    private var tabBarHostView: ViewGroup? = null
     private val scrimView = BakeOverlayScrimView(context)
 
     init {
@@ -2636,6 +2637,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 pinnedHeader = it
             }
             overlay.applyHeaderPayload(hdr.lastPayload)
+            overlay.setBackButton(screenStack?.canPop() == true) { screenStack?.popActive() }
             overlay.elevation = if (hdr.isTransparentHeader) 0f else 4f * density
         } else {
             pinnedHeader?.let { removeView(it) }
@@ -2662,35 +2664,106 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return null
     }
 
+    internal fun setTabBarHostView(hostView: ViewGroup?) {
+        val target = hostView?.takeIf { it !== this }
+        if (tabBarHostView === target && (pinnedTabBar != null || host.tabBarViewCount <= 0)) {
+            if (target != null && width > 0 && height > 0) {
+                layoutHostedTabBar(width, height)
+            }
+            return
+        }
+        tabBarHostView = target
+        syncPinnedTabBar()
+    }
+
+    private fun layoutHostedTabBar(w: Int, h: Int) {
+        val hostView = tabBarHostView ?: return
+        val bar = pinnedTabBar ?: return
+        if (fitsContent || w <= 0 || h <= 0 || bar.parent !== hostView || bar.visibility != VISIBLE) return
+        val protectSafeArea = !ignoresSafeArea
+        val effLeftPx = if (protectSafeArea) windowSafeLeftPx else 0
+        val effRightPx = if (protectSafeArea) windowSafeRightPx else 0
+        val bottomInsetPx = (insetBottomDp * density).roundToInt().coerceAtLeast(0)
+        val tabBottomPadPx = if (protectSafeArea) max(bottomInsetPx, windowSafeBottomPx) else bottomInsetPx
+        val baseH = if (bar.desiredHeightPx > 0) bar.desiredHeightPx else (80f * density).roundToInt()
+        val tabH = (baseH + tabBottomPadPx).coerceAtMost(h)
+        if (tabH <= 0) return
+
+        var dx = 0
+        var dy = 0
+        var cursor: View? = hostView
+        var reachedRoot = false
+        while (cursor != null && cursor !== this) {
+            dx += cursor.left
+            dy += cursor.top
+            val parentView = cursor.parent as? View ?: break
+            if (parentView !== this) {
+                dx -= parentView.scrollX
+                dy -= parentView.scrollY
+            }
+            cursor = parentView
+            if (cursor === this) reachedRoot = true
+        }
+        if (!reachedRoot) return
+
+        val localL = -dx + hostView.scrollX
+        val localT = (h - tabH) - dy + hostView.scrollY
+        val localR = localL + w
+        val localB = localT + tabH
+        bar.applyPinnedFrame(localL, localT, localR, localB, tabBottomPadPx, effLeftPx, effRightPx)
+    }
+
     private fun syncPinnedTabBar() {
         if (host.tabBarViewCount <= 0 && pinnedTabBar == null) return
         if (fitsContent) {
+            tabBarHostView = null
             pinnedTabBar?.let { bar ->
+                bar.interactive = true
                 bar.pinnedToRoot = false
-                if (bar.parent === this) removeView(bar)
+                (bar.parent as? ViewGroup)?.removeView(bar)
                 pinnedTabBar = null
             }
             layoutRootChildren(width, height)
             return
         }
         val current = pinnedTabBar
-        if (current != null && current.parent !== this) {
+        val hostView = tabBarHostView
+        if (current != null && (host.tabBarViewCount <= 0 || current.parent == null)) {
+            current.interactive = true
             current.pinnedToRoot = false
             pinnedTabBar = null
         }
         if (pinnedTabBar == null) {
             val found = findVisibleTabBar(pageScrollView)
             if (found != null) {
-                (found.parent as? ViewGroup)?.removeView(found)
                 found.pinnedToRoot = true
-                val insertIdx = indexOfChild(scrimView).let { if (it >= 0) it else childCount }
-                addView(found, insertIdx)
                 pinnedTabBar = found
+            }
+        }
+        pinnedTabBar?.let { bar ->
+            bar.pinnedToRoot = true
+            if (hostView != null) {
+                bar.interactive = false
+                if (bar.parent !== hostView) {
+                    (bar.parent as? ViewGroup)?.removeView(bar)
+                    hostView.addView(bar)
+                }
+                bar.bringToFront()
+            } else {
+                bar.interactive = true
+                if (bar.parent !== this) {
+                    (bar.parent as? ViewGroup)?.removeView(bar)
+                    val insertIdx = indexOfChild(scrimView).let { if (it >= 0) it else childCount }
+                    addView(bar, insertIdx)
+                }
             }
         }
         layoutRootChildren(width, height)
         if (width > 0 && height > 0) {
             syncViewportForSize(width, height)
+            if (tabBarHostView != null) {
+                layoutHostedTabBar(width, height)
+            }
         }
     }
 
@@ -2706,7 +2779,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val effTopPx = if (protectSafeArea && !headerVisible) windowSafeTopPx else 0
         val headerTopPadPx = if (protectSafeArea) max(topInsetPx, windowSafeTopPx) else topInsetPx
         val headerTotalH = if (headerVisible) {
-            val baseH = if (hdr.desiredHeightPx > 0) hdr.desiredHeightPx else (52f * density).roundToInt()
+            val baseH = if (hdr.desiredHeightPx > 0) hdr.desiredHeightPx else (56f * density).roundToInt()
             hdr.setPadding(effLeftPx, headerTopPadPx, effRightPx, 0)
             (baseH + headerTopPadPx).coerceAtMost(h)
         } else {
@@ -2741,6 +2814,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         if (tabVisible && tabH > 0) {
             bar.applyPinnedFrame(0, h - tabH, w, h, tabBottomPadPx, effLeftPx, effRightPx)
+        } else if (tabBarHostView != null) {
+            layoutHostedTabBar(w, h)
         }
         if (scrimView.left != 0 || scrimView.top != 0 ||
             scrimView.right != w || scrimView.bottom != h
@@ -3392,6 +3467,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         activeHeader = null
         pinnedHeader?.let { removeView(it) }
         pinnedHeader = null
+        tabBarHostView = null
+        pinnedTabBar?.interactive = true
         pinnedTabBar?.pinnedToRoot = false
         pinnedTabBar = null
         moduleSubscriptions.values.forEach { it.cancel() }

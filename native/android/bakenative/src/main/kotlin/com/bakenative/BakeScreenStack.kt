@@ -13,6 +13,7 @@ import androidx.fragment.app.FragmentManager
 // A restored Fragment has no page until the app starts a new runtime.
 internal class BakePageFragment : Fragment() {
     var page: View? = null
+    var hidesTabBar: Boolean = false
     var onPageChanged: ((View?) -> Unit)? = null
     var entered: (() -> Unit)? = null
     var removed: (() -> Unit)? = null
@@ -47,9 +48,14 @@ internal class BakeScreenStack(
     private val onPageChanged: (View?) -> Unit = {},
     private val manager: FragmentManager = activity.supportFragmentManager,
     private val tab: BakeTabFragment? = null,
+    private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
+    private val isActive: () -> Boolean = { true },
 ) {
     private val transitions = BakeScreenTransition.builtIns + templates
-    private val tabs = if (tab == null) BakeTabStacks(activity, root, find, popped, entered, templates, onPageChanged) else null
+    private val tabs = if (tab == null) {
+        BakeTabStacks(activity, root, find, popped, entered, templates, onPageChanged, onTabBarHostChanged)
+    } else null
+    private val entries = mutableListOf<BakePageFragment>()
     private var pending: Enter? = null
     private var popping = false
 
@@ -101,6 +107,28 @@ internal class BakeScreenStack(
     private fun ownsTop(): Boolean = manager.backStackEntryCount > 0 &&
         manager.getBackStackEntryAt(manager.backStackEntryCount - 1).name == STACK
 
+    fun canPop(): Boolean = tabs?.let { if (it.hasActiveTab) it.canPopActive() else ownsTop() } ?: ownsTop()
+
+    fun popActive() {
+        val tabStacks = tabs
+        if (tabStacks != null && tabStacks.hasActiveTab) {
+            tabStacks.popActive()
+        } else if (ownsTop()) {
+            call("pop", emptyList())
+        }
+    }
+
+    fun syncTabBarOwnership() {
+        if (!isActive()) return
+        val top = entries.lastOrNull()
+        if (top != null && top.hidesTabBar) {
+            val host = entries.lastOrNull { !it.hidesTabBar }
+            onTabBarHostChanged(host?.page as? ViewGroup)
+        } else {
+            onTabBarHostChanged(null)
+        }
+    }
+
     fun dispose() {
         pending?.finish()
         tabs?.reset()
@@ -108,6 +136,8 @@ internal class BakeScreenStack(
 
     fun reset() {
         dispose()
+        entries.clear()
+        if (isActive()) onTabBarHostChanged(null)
         if (manager.isDestroyed || manager.isStateSaved) return
         manager.fragments.filterIsInstance<BakePageFragment>().forEach { it.removed = null }
         if (ownsTop()) manager.popBackStackImmediate(STACK, FragmentManager.POP_BACK_STACK_INCLUSIVE)
@@ -133,6 +163,7 @@ internal class BakeScreenStack(
     ) : ViewTreeObserver.OnPreDrawListener, Runnable {
         private val sourceId = context["sourceId"] as? String
         private val targetId = context["destinationId"] as? String ?: sourceId
+        private val hidesTabBar = context["hideTabBar"] == true
         var held = context["postpone"] == true
         private var destination: BakePageFragment? = null
 
@@ -147,10 +178,23 @@ internal class BakeScreenStack(
                 if (container.id == View.NO_ID) container.id = View.generateViewId()
                 if (manager.findFragmentByTag(FIRST) == null) {
                     (first.parent as? ViewGroup)?.removeView(first)
-                    manager.beginTransaction().add(container.id, fragment(first), FIRST).commitNow()
+                    val base = fragment(first)
+                    manager.beginTransaction().add(container.id, base, FIRST).commitNow()
+                    if (entries.isEmpty()) entries.add(base)
                 }
                 val from = requireNotNull(manager.findFragmentById(container.id))
-                val next = fragment(page)
+                val fromPage = from as? BakePageFragment
+                val next = fragment(page).apply { this.hidesTabBar = this@Enter.hidesTabBar }
+                entries.add(next)
+                if (isActive()) {
+                    if (hidesTabBar) {
+                        if (fromPage?.hidesTabBar != true) {
+                            onTabBarHostChanged(fromPage?.page as? ViewGroup)
+                        }
+                    } else if (fromPage?.hidesTabBar == true) {
+                        onTabBarHostChanged(page as? ViewGroup)
+                    }
+                }
                 // FragmentManager otherwise animates each text and icon by its own width.
                 (from.view as? ViewGroup)?.isTransitionGroup = transition.exit is PageFade
                 (page as? ViewGroup)?.isTransitionGroup = transition.enter is PageFade
@@ -158,11 +202,16 @@ internal class BakeScreenStack(
                 from.reenterTransition = transition.popEnter
                 next.enterTransition = transition.enter
                 next.returnTransition = transition.popExit
-                next.entered = { root.post { entered(key) } }
+                next.entered = {
+                    if (!hidesTabBar && isActive()) syncTabBarOwnership()
+                    root.post { entered(key) }
+                }
                 destination = next
                 next.removed = {
                     if (pending === this) finish()
                     popping = false
+                    entries.remove(next)
+                    if (isActive()) syncTabBarOwnership()
                     root.post { popped(key) }
                 }
                 next.postponeEnterTransition()

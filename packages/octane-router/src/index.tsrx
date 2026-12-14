@@ -1,6 +1,7 @@
 import { createContext, memo, useContext, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'octane';
 import { TabBar } from '@bake-native/octane/ui';
 import { ScreenStack } from '@bake-native/octane/screens';
+import { hasNativeScreens } from '@bake-native/screens';
 import { resolveRouteComponent } from '@bake-native/core/host';
 
 export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
@@ -38,7 +39,11 @@ const Page = memo(RoutePage);
 
 export function RouterProvider({ router }) @{
   const [screens, setScreens] = useState(router.read);
-  useLayoutEffect(() => router.connect(setScreens), [router]);
+  const [nativeScreens, setNativeScreens] = useState(false);
+  useLayoutEffect(() => {
+    if (hasNativeScreens()) setNativeScreens(true);
+    return router.connect(setScreens);
+  }, [router]);
   const layout = router.layout();
   <RouterContext value={router}>
     @if (layout) {
@@ -46,7 +51,12 @@ export function RouterProvider({ router }) @{
       @for (const stack of layout.stacks; key stack.stackId) {
         <ScreenStack stackId={stack.stackId} active={layout.active === stack.id} screens={stack.screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />
       }
-      <TabBar tabs={layout.bar} selected={layout.active} hidden={layout.hidden} onSelect={router.switchTab} />
+      <TabBar
+        tabs={layout.bar}
+        selected={layout.active}
+        hidden={nativeScreens ? layout.stackHidden : layout.hidden}
+        onSelect={router.switchTab}
+      />
       </>
     } @else {
       <ScreenStack screens={screens} renderScreen={(screen) => <Page screen={screen} />} onDismiss={router.dismiss} />

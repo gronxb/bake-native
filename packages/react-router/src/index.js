@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ScreenStack, TabBar } from '@bake-native/react/screens';
+import { hasNativeScreens } from '@bake-native/screens';
 import { resolveRouteComponent } from '@bake-native/core/host';
 
 export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
@@ -55,7 +56,11 @@ function renderScreen(screen) {
 
 export function RouterProvider({ router }) {
   const [screens, setScreens] = useState(router.read);
-  useLayoutEffect(() => router.connect(setScreens), [router]);
+  const [nativeScreens, setNativeScreens] = useState(false);
+  useLayoutEffect(() => {
+    if (hasNativeScreens()) setNativeScreens(true);
+    return router.connect(setScreens);
+  }, [router]);
   const layout = router.layout();
   if (layout) {
     return createElement(
@@ -74,7 +79,7 @@ export function RouterProvider({ router }) {
       createElement(TabBar, {
         tabs: layout.bar,
         selected: layout.active,
-        hidden: layout.hidden,
+        hidden: nativeScreens ? layout.stackHidden : layout.hidden,
         onSelect: router.switchTab,
       }),
     );

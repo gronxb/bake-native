@@ -169,3 +169,42 @@ test('a transient refusal of a native push or pop retries while the stack is act
     vi.unstubAllGlobals();
   }
 });
+
+test('hideTabBarOn marks pushed screens and keeps stackHidden false while the root shows the tab bar', () => {
+  const pushed: Array<{ context?: Record<string, unknown> }> = [];
+  registerWebModule('BakeNativeScreen', {
+    stack(_id: string, action: string, payload: { context?: Record<string, unknown> }) {
+      if (action === 'push') pushed.push(payload);
+      return true;
+    },
+  });
+  const router = createRouter([
+    tabs([
+      tab('home', { title: 'Home', icon: 'home', hideTabBarOn: ['/detail/$id'], routes: [home, detail] }),
+      tab('inbox', { title: 'Inbox', icon: 'inbox', routes: [inbox, mail] }),
+    ]),
+  ]);
+  const initial = router.read();
+  assert.equal(router.layout().hidden, false);
+  assert.equal(router.layout().stackHidden, false);
+  const host = createScreenHost(initial, 'home');
+  const stop = host.connect(() => {});
+  try {
+    host.activate(true);
+    router.push('/detail/$id', { params: { id: '42' } });
+    assert.equal(router.layout().hidden, true);
+    assert.equal(router.layout().stackHidden, false);
+    assert.equal(router.read()[1].hideTabBar, true);
+    host.update(router.read(), router.dismiss);
+    assert.deepEqual(pushed[0]?.context, { hideTabBar: true });
+    // Deep link or reset directly to a hidden route sets stackHidden true.
+    router.reset('/detail/$id', { params: { id: '99' } });
+    assert.equal(router.layout().hidden, true);
+    assert.equal(router.layout().stackHidden, true);
+    router.replace('/');
+    assert.equal(router.layout().hidden, false);
+    assert.equal(router.layout().stackHidden, false);
+  } finally {
+    stop?.();
+  }
+});

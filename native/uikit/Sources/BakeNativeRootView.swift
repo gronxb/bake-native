@@ -142,6 +142,7 @@ public final class BakeNativeRootView: UIView {
   private weak var pinnedTabBar: BakeTabBarView?
   private weak var pinnedTabBarOriginalParent: UIView?
   private var pinnedTabBarOriginalIndex: Int = 0
+  private weak var tabBarHostView: UIView?
   private var tabBarBottomInset: CGFloat = 0
 
   private var overlayContainerView: UIView?
@@ -388,7 +389,7 @@ public final class BakeNativeRootView: UIView {
   /// insets (`effectiveLayoutSafeInsets()`) are 0; a pinned tab bar covers the bottom itself.
   private func cssSafeInsets() -> UIEdgeInsets {
     if ignoresSafeArea { return safeAreaInsets }
-    let hasVisibleTabBar = pinnedTabBar?.isHidden == false
+    let hasVisibleTabBar = tabBarHostView == nil && pinnedTabBar?.isHidden == false
     return UIEdgeInsets(top: 0, left: 0, bottom: hasVisibleTabBar ? 0 : safeAreaInsets.bottom, right: 0)
   }
 
@@ -1920,7 +1921,7 @@ public final class BakeNativeRootView: UIView {
 
     let effectiveHeight: CGFloat = if fitsContent {
       max(safeFrame.height, max(UIScreen.main.bounds.height, 844))
-    } else if pinnedTabBar != nil {
+    } else if pinnedTabBar != nil, tabBarHostView == nil {
       max(0, safeFrame.height - tabBarBottomInset)
     } else {
       safeFrame.height
@@ -2056,6 +2057,78 @@ public final class BakeNativeRootView: UIView {
     return nil
   }
 
+  private func resolveActiveTabBar() -> BakeTabBarView? {
+    if let existing = pinnedTabBar,
+       host.tabBarViewCount > 0,
+       existing.superview != nil {
+      return existing
+    }
+    pinnedTabBar = nil
+    pinnedTabBarOriginalParent = nil
+    return findTabBar(in: pageContentView)
+  }
+
+  func isActiveTabNavigation(_ nav: UINavigationController?) -> Bool {
+    screenStack?.isActiveTabNavigation(nav) ?? false
+  }
+
+  func setTabBarHostView(_ hostView: UIView?) {
+    let target = (hostView !== self) ? hostView : nil
+    if tabBarHostView === target {
+      if let target { layoutHostedTabBar(in: target) }
+      return
+    }
+    tabBarHostView = target
+    if let target {
+      if tabBarBottomInset != 0 {
+        tabBarBottomInset = 0
+        syncPageScrollBottomInset()
+      }
+      let cssChanged = syncEffectiveCssSafeInsets()
+      commitViewportIfNeeded(forceCommit: cssChanged)
+      target.superview?.layoutIfNeeded()
+      target.layoutIfNeeded()
+      layoutHostedTabBar(in: target)
+    } else {
+      if let tabBar = resolveActiveTabBar() {
+        tabBar.autoresizingMask = []
+        tabBar.isUserInteractionEnabled = true
+      }
+      layoutPinnedTabBarIfNeeded()
+      let cssChanged = syncEffectiveCssSafeInsets()
+      commitViewportIfNeeded(forceCommit: cssChanged)
+    }
+  }
+
+  func layoutHostedTabBar(in hostView: UIView) {
+    guard !fitsContent, tabBarHostView === hostView else { return }
+    guard let tabBar = resolveActiveTabBar(), !tabBar.isHidden else { return }
+    pinnedTabBar = tabBar
+    tabBar.bakeIsPinnedChrome = true
+    tabBar.isUserInteractionEnabled = false
+    tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
+    if tabBar.superview !== hostView {
+      if pinnedTabBarOriginalParent == nil {
+        pinnedTabBarOriginalParent = tabBar.superview
+        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
+      }
+      tabBar.removeFromSuperview()
+      hostView.addSubview(tabBar)
+    }
+    hostView.bringSubviewToFront(tabBar)
+    guard hostView.bounds.width > 0, hostView.bounds.height > 0 else { return }
+    let barH: CGFloat = 50.0 + safeAreaInsets.bottom
+    let targetFrame = CGRect(
+      x: 0,
+      y: max(0, hostView.bounds.height - barH),
+      width: hostView.bounds.width,
+      height: barH
+    )
+    if tabBar.frame != targetFrame {
+      tabBar.applyFrame(targetFrame)
+    }
+  }
+
   private func layoutPinnedTabBarIfNeeded() {
     guard !fitsContent else { return }
     let prevTabBar = pinnedTabBar
@@ -2068,13 +2141,21 @@ public final class BakeNativeRootView: UIView {
       }
       return
     }
-    var activeTabBar: BakeTabBarView?
-    if let existing = pinnedTabBar, existing.superview === self || existing.isDescendant(of: pageContentView) {
-      activeTabBar = existing
-    } else {
-      pinnedTabBar = nil
-      pinnedTabBarOriginalParent = nil
-      activeTabBar = findTabBar(in: pageContentView)
+    let activeTabBar = resolveActiveTabBar()
+
+    if let hostView = tabBarHostView {
+      pinnedTabBar = activeTabBar
+      if tabBarBottomInset != 0 {
+        tabBarBottomInset = 0
+        syncPageScrollBottomInset()
+      }
+      if activeTabBar?.isHidden == false {
+        layoutHostedTabBar(in: hostView)
+      }
+      if pinnedTabBar !== prevTabBar || prevInset != 0 {
+        setNeedsLayout()
+      }
+      return
     }
 
     guard let tabBar = activeTabBar, !tabBar.isHidden else {
@@ -2088,9 +2169,13 @@ public final class BakeNativeRootView: UIView {
       return
     }
 
+    tabBar.autoresizingMask = []
+    tabBar.isUserInteractionEnabled = true
     if tabBar.superview !== self {
-      pinnedTabBarOriginalParent = tabBar.superview
-      pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
+      if pinnedTabBarOriginalParent == nil {
+        pinnedTabBarOriginalParent = tabBar.superview
+        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
+      }
       tabBar.bakeIsPinnedChrome = true
       tabBar.removeFromSuperview()
       addSubview(tabBar)
@@ -4229,6 +4314,7 @@ public final class BakeNativeRootView: UIView {
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
     pinnedTabBarOriginalParent = nil
+    tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil
     for subscription in moduleSubscriptions.values { subscription.cancel() }

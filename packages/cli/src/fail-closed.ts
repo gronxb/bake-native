@@ -11,14 +11,7 @@
 // map back to the sources through the bundle's source map. `// bake-allow <id>` (or
 // `/* bake-allow <id> */` in CSS) on the reported line, or alone on the line above, allows one
 // finding; the build prints nothing for it.
-import {
-  checkElement,
-  imageFit,
-  imageSource,
-  isSafeAreaEdge,
-  issue,
-  safeAreaEdgesGuide,
-} from '@bake-native/core/host';
+import { checkElement, imageFit, imageSource, isSafeAreaEdge, issue, safeAreaEdgesGuide } from '@bake-native/core/host';
 export { checkElement };
 
 import { readCoreJson } from './package-root.ts';
@@ -357,7 +350,13 @@ export function freeReferences(
               for (const prop of pattern.properties) {
                 if (prop.type === 'RestElement') continue;
                 const name = staticName(prop.key, prop.computed);
-                if (name) found.push({ name, node: prop.key, member: true, guarded: isTested(name) || prop.value.type === 'AssignmentPattern' });
+                if (name)
+                  found.push({
+                    name,
+                    node: prop.key,
+                    member: true,
+                    guarded: isTested(name) || prop.value.type === 'AssignmentPattern',
+                  });
               }
             } else if (parent?.operator === 'in' && key === 'right') {
               const name = staticName(parent.left, true);
@@ -596,8 +595,18 @@ export function deadBranches(program: any): Set<any> {
   });
   const dead = new Set<any>();
   const isFn = (n: any): boolean => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression';
+  const calleeName = (callee: any): string | null => {
+    while (callee && (callee.type === 'ParenthesizedExpression' || callee.type === 'SequenceExpression'))
+      callee = callee.type === 'SequenceExpression' ? callee.expressions.at(-1) : callee.expression;
+    if (callee?.type === 'Identifier') return callee.name;
+    if (callee?.type === 'MemberExpression' && !callee.computed && callee.property?.type === 'Identifier')
+      return callee.property.name;
+    return null;
+  };
   walkAst(program, (n) => {
-    if (n.type !== 'CallExpression' || n.callee.type !== 'Identifier' || !/universalIf/i.test(n.callee.name)) return;
+    if (n.type !== 'CallExpression') return;
+    const name = calleeName(n.callee);
+    if (!name || !/universalIf/i.test(name)) return;
     const [cond, then, otherwise] = n.arguments;
     const v = evaluate(cond);
     if (typeof v !== 'boolean') return;
@@ -1182,7 +1191,9 @@ export function dialogWarnings(program: any): { id: string; start: number; messa
 export function globalAllowed(name: string): boolean {
   const g = SUPPORT.globals;
   return (
-    g.hermes.includes(name) || runtimeGlobals.includes(name) || g.runtimePrefixes.some((p: string) => name.startsWith(p))
+    g.hermes.includes(name) ||
+    runtimeGlobals.includes(name) ||
+    g.runtimePrefixes.some((p: string) => name.startsWith(p))
   );
 }
 
@@ -2141,8 +2152,7 @@ export function listIssues(program: any): any[] {
           height = val;
           continue;
         }
-        if (LIST_LIMIT_PROPS[key])
-          out.push(listIssue(LIST_LIMIT_PROPS[key], `\`${key}\` on <List>`, key, e.start));
+        if (LIST_LIMIT_PROPS[key]) out.push(listIssue(LIST_LIMIT_PROPS[key], `\`${key}\` on <List>`, key, e.start));
         else if (!LIST_PROPS.has(key))
           out.push(listIssue('list-prop-unknown', `the prop \`${key}\` on <List>`, key, e.start));
       }
@@ -2169,9 +2179,7 @@ export function listIssues(program: any): any[] {
             ),
           );
         else if (!(Number.isFinite(v) && v > 0))
-          out.push(
-            listIssue('list-variable-height', `\`itemHeight={${v}}\` on <List>`, 'itemHeight', height.start),
-          );
+          out.push(listIssue('list-variable-height', `\`itemHeight={${v}}\` on <List>`, 'itemHeight', height.start));
       }
     },
     deadBranches(program),
