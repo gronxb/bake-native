@@ -83,22 +83,30 @@ router.replace('/checkout/$step', {
 ## Zoom from a photo grid [#zoom]
 
 ```ts
-router.push('/photo/$id', {
-  params: { id },
-  transition: { template: 'zoom', context: { sourceId: id, destinationId: 'expanded-photo' } },
-});
+router.push('/photo/$id', { params: { id }, transition: { template: 'zoom', context: { sourceId: id, destinationId: 'expanded-photo' } } });
 ```
 
 `zoom` uses UIKit on **iOS 18+** and AndroidX shared elements on **Android API 29+**. On iOS 16–17 it falls back to `default`. [Register more templates](#custom-templates).
 
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
 <TeaserVideo video="gallery" caption="Octane in the iPhone simulator. Swipe left to open a photo and drag from the left edge to return." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="galleryAndroid" caption="Octane on Android emulator. Tap a photo to expand with shared-element zoom and press back to return." />
+
+</Tab>
+</Tabs>
 
 <Accordions type="single">
 <Accordion title="Inspect the first screen & build the 9-photo gallery">
 
 ![Octane on the iPhone simulator showing a transparent native Library header above nine photos in three rows](/images/gallery-zoom-ios.jpg)
 
-This recording uses the [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx). Build it in a standalone app with these steps:
+These recordings use the [sample gallery](https://github.com/gronxb/bake-native/blob/main/examples/brownfield-embed/src/Gallery.tsrx). Build it in a standalone app with these steps:
 
 <Steps>
 <Step>

@@ -7,6 +7,12 @@ const videos = {
     label: 'Opening photos from a three-by-three grid and returning with the iOS zoom transition',
     portrait: true,
   },
+  galleryAndroid: {
+    src: '/videos/gallery-zoom-android.mp4',
+    poster: '/images/gallery-zoom-android.jpg',
+    label: 'Opening photos from a three-by-three grid and returning with the Android shared-element zoom transition',
+    portrait: true,
+  },
   transitionsPresetsIos: {
     src: '/videos/transitions-presets-ios.mp4',
     poster: '/images/transitions-ios-presets.jpg',
