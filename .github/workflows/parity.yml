@@ -79,6 +79,29 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
+      # The xcode-27 image ships with little free disk: restoring the cargo cache (~1.4 GB compressed)
+      # plus Playwright and Gradle fill it up. Drop what this job never uses: the other Xcodes and
+      # every simulator runtime but iOS 27.2 (Xcode 27.2 is selected above; the Apple host tests boot
+      # an iPhone on it), the NDKs, SDK platforms and build tools the Android host build does not use
+      # (it compiles against android-37.0 with build-tools 37.0.0; NDK 28.2 is kept for build-hermes),
+      # and the .NET SDKs.
+      - name: Free disk space
+        shell: bash
+        run: |
+          echo "::group::df -h before"; df -h /; echo "::endgroup::"
+          sudo rm -rf /Applications/Xcode_27.app /Applications/Xcode_27.0.app /Applications/Xcode_27.0.0.app \
+                      /Applications/Xcode_27.1.app /Applications/Xcode_27.1.0.app /Applications/Xcode.app
+          xcrun simctl runtime list -j | jq -r '.[]
+            | select((((.platformIdentifier // "") | endswith("iphonesimulator")) and ((.version // "") | startswith("27.2"))) | not)
+            | .identifier // empty' |
+            while read -r id; do sudo xcrun simctl runtime delete "$id" || true; done
+          sdk="$ANDROID_HOME"
+          sudo rm -rf "$sdk/ndk/27.3.13750724" "$sdk/ndk/29.0.14206865" \
+                      "$sdk"/platforms/android-35* "$sdk"/platforms/android-36* "$sdk"/platforms/android-37.1 \
+                      "$sdk"/platforms/android-37.2* "$sdk"/build-tools/35.* "$sdk"/build-tools/36.*
+          sudo rm -rf ~/.dotnet /usr/local/share/dotnet
+          xcrun simctl runtime list
+          echo "::group::df -h after"; df -h /; echo "::endgroup::"
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -128,6 +151,9 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
       - name: pnpm check
         run: pnpm check
+      - name: Disk usage after pnpm check
+        if: always()
+        run: df -h /
 
       - name: Apple host tests (iOS Simulator)
         shell: bash
