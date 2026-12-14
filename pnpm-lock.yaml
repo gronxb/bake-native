@@ -905,7 +905,7 @@ importers:
   packages/testing-octane:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.7.0 <1.0.0-0
+        specifier: workspace:^
         version: link:../core
       '@bake-native/octane':
         specifier: workspace:^
@@ -917,7 +917,7 @@ importers:
   packages/testing-react:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.7.0 <1.0.0-0
+        specifier: workspace:^
         version: link:../core
       '@bake-native/react':
         specifier: workspace:^
