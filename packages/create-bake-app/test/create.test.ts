@@ -411,6 +411,7 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     const registration = source.indexOf('rootView.registerModule(module)');
     assert.ok(registration >= 0 && registration < source.indexOf('rootView.loadBundle'), host);
   }
+  assert.match(readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8'), /isNavigationBarHidden\s*=\s*true/);
   const mobilePkg = JSON.parse(readFileSync(join(mobileApp, 'package.json'), 'utf8'));
   for (const target of ['ios', 'android']) {
     assert.equal(mobilePkg.scripts[target], `bake run ${target}`);

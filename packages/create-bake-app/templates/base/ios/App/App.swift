@@ -70,7 +70,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     #else
     let window = UIWindow(windowScene: scene)
     #endif
-    window.rootViewController = UINavigationController(rootViewController: RootViewController())
+    let nav = UINavigationController(rootViewController: RootViewController())
+    // Hide the empty navigation bar by default so headerless screens do not get a 44pt phantom top
+    // inset; screens that mount `<Header>` reveal the bar via `BakeNativeRootView` / `BakeScreenStack`.
+    nav.isNavigationBarHidden = true
+    window.rootViewController = nav
     window.makeKeyAndVisible()
     self.window = window
   }
