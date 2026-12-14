@@ -87,7 +87,9 @@ typedef struct bake_jsi_env_c {
                     char *err_buf, size_t err_cap);
   // Called from a background Worker thread (coalesced) to ask the host to schedule
   // `bake_jsi_drain_worker_events(rt)` on the main (UI) thread.
+  // If `wake_ctx` is non-null, `wake_main` receives `wake_ctx`; otherwise it receives `ctx`.
   void (*wake_main)(void *ctx);
+  void *wake_ctx;
 } bake_jsi_env_c;
 
 bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,

@@ -25,12 +25,23 @@ pub(super) struct AndroidViewHandle {
     pub(super) id: i32,
 }
 
+/// Separate immutable heap allocation passed as `wake_ctx` to background Worker threads so
+/// off-thread wakeups never alias `&mut AndroidDirectInstance`.
+#[cfg(feature = "hermes")]
+pub(super) struct AndroidWakeTarget {
+    pub(super) vm: JavaVM,
+    pub(super) host_ref: GlobalRef,
+}
+
 #[allow(dead_code)]
 pub(crate) struct AndroidDirectInstance {
-    /// Drop order: `runtime` drops first (JS finalizers push into `doc.release_queue`),
-    /// then `doc` drops while `root_view_ref`, `host_ref`, and `vm` are still alive.
+    /// Drop order: `runtime` drops first (joining all worker threads and running JS finalizers
+    /// into `doc.release_queue`), then `worker_wake_target`, then `doc` while `root_view_ref`,
+    /// `host_ref`, and `vm` are still alive.
     #[cfg(feature = "hermes")]
     pub(super) runtime: Option<BakeRuntime>,
+    #[cfg(feature = "hermes")]
+    pub(super) worker_wake_target: Option<Box<AndroidWakeTarget>>,
     pub(crate) doc: Box<Doc>,
     pub(super) root_view_ref: GlobalRef,
     pub(crate) host_ref: GlobalRef,

@@ -327,6 +327,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
           modulesUsed: [runtimeModules, moduleRequirements],
           views: viewRequires(views, viewList),
           permissions: requiredPermissions,
+          workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
         }),
       ),
       dir: outDir,
@@ -362,15 +363,21 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   }
   const intlLink = intl && (await intlSdk(opts.root, target, intl));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
-  const extraChunks = [
-    ...splitChunks,
-    ...(inputs.bundle.workerChunks ?? []).map((w) => ({
+  const seenWorkerHbc = new Set<string>();
+  const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])
+    .filter((w) => {
+      if (seenWorkerHbc.has(w.hbcRel)) return false;
+      seenWorkerHbc.add(w.hbcRel);
+      return true;
+    })
+    .map((w) => ({
       logicalId: w.hbcRel.slice('chunks/'.length, -'.hbc'.length),
       jsRel: w.jsRel,
       hbcRel: w.hbcRel,
       code: w.code,
-    })),
-  ];
+      isWorker: true as const,
+    }));
+  const extraChunks = [...splitChunks, ...uniqueWorkerChunks];
   const intlPrefix = intlLink ? intlBootstrap(intlLink) : '';
   const js = intlPrefix + shell;
   const intlLineShift = intlPrefix ? intlPrefix.split('\n').length - 1 : 0;
@@ -424,6 +431,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(visualViewport ? ['visual-viewport'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
+      ...(uniqueWorkerChunks.length ? ['worker'] : []),
       ...(qrlChunkCount > 0 ? ['resumable-qrl'] : []),
     ],
     modules: runtimeModules,

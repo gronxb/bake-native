@@ -2,23 +2,26 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseAst } from 'vite';
 import { test } from 'vitest';
-import { parseSync } from '@tsrx/oxc/parser';
-import { applyWorkerPlaceholders, rewriteWorkerConstructors, type DiscoveredWorker } from './native-workers.ts';
+import {
+  applyWorkerPlaceholders,
+  checkWorkerChunkGlobals,
+  rewriteWorkerConstructors,
+  validateNativeWorkerCalls,
+  type DiscoveredWorker,
+} from './native-workers.ts';
 
-function parseAst(code: string) {
-  return parseSync('test.ts', code, { sourceType: 'module' }).program;
-}
-
-test('rewriteWorkerConstructors lowers standard new Worker(new URL(..., import.meta.url)) and deduplicates', () => {
+test('rewriteWorkerConstructors lowers Worker & globalThis.Worker with vite.parseAst and deduplicates', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-workers-'));
   try {
     mkdirSync(join(dir, 'src'), { recursive: true });
     writeFileSync(join(dir, 'src/search.worker.ts'), 'self.onmessage = (e) => self.postMessage(e.data);\n');
     const appFile = join(dir, 'src/App.tsx');
+    // Post-oxc plain JS matching what Vite hands normal-phase plugins
     const source = [
       "const w1 = new Worker(new URL('./search.worker.ts', import.meta.url), { type: 'module' });",
-      "const w2 = new Worker(new URL('./search.worker.js', import.meta.url));",
+      "const w2 = new globalThis.Worker(new URL('./search.worker.js', import.meta.url));",
     ].join('\n');
     const registry = new Map<string, DiscoveredWorker>();
     const res = rewriteWorkerConstructors(source, appFile, dir, parseAst, registry);
@@ -29,7 +32,7 @@ test('rewriteWorkerConstructors lowers standard new Worker(new URL(..., import.m
     assert.equal(entry.placeholder, '__BAKE_WORKER_0__');
     assert.equal(entry.stem, 'search_worker');
     assert.ok(res.code.includes('new Worker("__BAKE_WORKER_0__", { type: \'module\' })'));
-    assert.ok(res.code.includes('new Worker("__BAKE_WORKER_0__")'));
+    assert.ok(res.code.includes('new globalThis.Worker("__BAKE_WORKER_0__")'));
 
     const finalCode = applyWorkerPlaceholders(res.code, [
       {
@@ -37,32 +40,68 @@ test('rewriteWorkerConstructors lowers standard new Worker(new URL(..., import.m
         code: '',
         jsRel: 'chunks/worker-search_worker-deadbeef.js',
         hbcRel: 'chunks/worker-search_worker-deadbeef.hbc',
+        entryPath: entry.entryPath,
+        isWorker: true,
       },
     ]);
     assert.ok(finalCode.includes('new Worker("chunks/worker-search_worker-deadbeef.hbc"'));
+    assert.equal(validateNativeWorkerCalls([{ code: finalCode, fileName: 'app.js' }], parseAst).length, 0);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('rewriteWorkerConstructors fails closed on dynamic or missing worker specifiers', () => {
+test('shadowed Worker classes are ignored and surviving dynamic new Worker calls fail closed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-workers-fail-'));
   try {
     mkdirSync(join(dir, 'src'), { recursive: true });
     const appFile = join(dir, 'src/App.tsx');
-    const source = [
+    const shadowed = 'class Worker { constructor(id) { this.id = id; } }\nconst local = new Worker("custom");';
+    const registry = new Map<string, DiscoveredWorker>();
+    const shadowedRes = rewriteWorkerConstructors(shadowed, appFile, dir, parseAst, registry);
+    assert.equal(shadowedRes.changed, false);
+    assert.equal(shadowedRes.errors.length, 0);
+    assert.equal(validateNativeWorkerCalls([{ code: shadowed, fileName: 'app.js' }], parseAst).length, 0);
+
+    const missingSrc = "const c = new Worker(new URL('./missing.worker.ts', import.meta.url));";
+    const missingRes = rewriteWorkerConstructors(missingSrc, appFile, dir, parseAst, registry);
+    assert.deepEqual(missingRes.errors.map((e) => e.id), ['worker-missing']);
+
+    const dynamicChunk = [
       'const u = "./dyn.ts";',
       'const a = new Worker(u);',
-      'const b = new Worker("https://example.com/w.js");',
-      "const c = new Worker(new URL('./missing.worker.ts', import.meta.url));",
+      'const b = new globalThis.Worker("https://example.com/w.js");',
     ].join('\n');
-    const registry = new Map<string, DiscoveredWorker>();
-    const res = rewriteWorkerConstructors(source, appFile, dir, parseAst, registry);
-    assert.equal(registry.size, 0);
-    assert.equal(res.changed, false);
+    const findings = validateNativeWorkerCalls([{ code: dynamicChunk, fileName: 'app.js' }], parseAst);
+    assert.deepEqual(findings.map((e) => e.id), ['worker-specifier', 'worker-specifier']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-workers-globals-'));
+  try {
+    const entryPath = join(dir, 'src/calc.worker.ts');
+    const okWorker = {
+      placeholder: '__BAKE_WORKER_0__',
+      code: 'self.onmessage = (e) => { const id = crypto.randomUUID(); const u = new URL("https://a.test"); if (typeof window !== "undefined") console.log(window); self.postMessage({ id, h: u.host }); };',
+      jsRel: 'chunks/worker-calc-12345678.js',
+      hbcRel: 'chunks/worker-calc-12345678.hbc',
+      entryPath,
+      isWorker: true as const,
+    };
+    assert.equal(checkWorkerChunkGlobals(okWorker, parseAst, dir).length, 0);
+
+    const badWorker = {
+      ...okWorker,
+      code: 'self.onmessage = () => { document.title = "x"; fetch("https://a.test"); native.Storage.get("k"); new Worker("nested.js"); };',
+    };
+    const errs = checkWorkerChunkGlobals(badWorker, parseAst, dir);
+    assert.equal(errs.every((e) => e.id === 'worker-global'), true);
     assert.deepEqual(
-      res.errors.map((e) => e.id),
-      ['worker-specifier', 'worker-specifier', 'worker-missing'],
+      errs.map((e) => e.message.match(/`([^`]+)`/)?.[1]).sort(),
+      ['Worker', 'document', 'fetch', 'native'],
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });

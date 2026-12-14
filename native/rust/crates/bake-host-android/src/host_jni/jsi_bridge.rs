@@ -13,11 +13,12 @@ use super::encode::{
     MAX_JSI_CONVERSION_DEPTH, find_node_by_key, format_jsi_call_error, node_key_from_f64,
     write_c_err_buf,
 };
-use super::instance::{AndroidDirectInstance, view_obj};
+use super::instance::{AndroidDirectInstance, AndroidWakeTarget, view_obj};
 use super::methods::METHODS;
 
 pub(super) fn build_jsi_env(
     inst_ptr: *mut AndroidDirectInstance,
+    wake_ctx: *mut c_void,
     platform_os: *const c_char,
 ) -> JsiEnvC {
     JsiEnvC {
@@ -36,6 +37,7 @@ pub(super) fn build_jsi_env(
         platform_os,
         load_chunk: Some(jsi_load_chunk),
         wake_main: Some(jsi_wake_main),
+        wake_ctx,
         ..Default::default()
     }
 }
@@ -133,19 +135,29 @@ unsafe extern "C" fn jsi_set_screen_group(ctx: *mut c_void, group: *const c_char
     );
 }
 
-unsafe extern "C" fn jsi_wake_main(ctx: *mut c_void) {
-    if ctx.is_null() {
+unsafe extern "C" fn jsi_wake_main(wake_ctx: *mut c_void) {
+    if wake_ctx.is_null() {
         return;
     }
-    let inst = &*(ctx as *const AndroidDirectInstance);
-    let Some(mut env) = inst.env() else { return };
+    let target = &*(wake_ctx as *const AndroidWakeTarget);
+    // Scoped attach automatically detaches the worker thread from ART on drop so worker threads
+    // neither stall GC checkpoints nor risk pthread TLS destructor ordering aborts.
+    let Ok(mut env) = target.vm.attach_current_thread() else {
+        return;
+    };
     let Some(m) = METHODS.get() else { return };
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.wake_main,
-        ReturnType::Primitive(Primitive::Void),
-        &[],
-    );
+    if env
+        .call_method_unchecked(
+            target.host_ref.as_obj(),
+            m.wake_main,
+            ReturnType::Primitive(Primitive::Void),
+            &[],
+        )
+        .is_err()
+        || env.exception_check().unwrap_or(false)
+    {
+        let _ = env.exception_clear();
+    }
 }
 
 unsafe extern "C" fn jsi_release_chunk_box(_release_ctx: *mut c_void, ptr: *const u8, len: usize) {

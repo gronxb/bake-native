@@ -420,6 +420,7 @@
     "visual-viewport",
     "custom-properties",
     "lazy-chunks",
+    "worker",
     "resumable-qrl"
   ]
 }

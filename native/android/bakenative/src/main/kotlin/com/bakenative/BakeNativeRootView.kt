@@ -857,8 +857,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         host.onDrainWorkerEvents = {
             val h = nativeHandle
-            if (h != 0L && hermesStarted) {
-                if (nativeDrainWorkerEvents(h) > 0) {
+            if (h != 0L) {
+                if (nativeDrainWorkerEvents(h) > 0 && hermesStarted) {
                     onAfterNativeMutation()
                 }
             }
@@ -1870,6 +1870,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val res = nativeStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
         hermesStarted = true
         hermesStarting = false
+        // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
+        nativeDrainWorkerEvents(h)
         // Seed visualViewport dedupe baseline from the exact initial viewport passed to Hermes so
         // hydration does not emit a redundant initial resize event.
         lastVvWidthDp = viewportWDp

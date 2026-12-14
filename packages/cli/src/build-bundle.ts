@@ -27,7 +27,9 @@ import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
 import {
   applyWorkerPlaceholders,
   bundleNativeWorkers,
+  checkWorkerChunkGlobals,
   nativeWorkersPlugin,
+  validateNativeWorkerCalls,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
 import {
@@ -709,7 +711,6 @@ export async function bundleNative(
             plugins: [
               tsconfigPathsPlugin(opts.root),
               platform!.plugin,
-              workers.plugin,
               nativeSpecModules(opts.root),
               removed.plugin,
               modules!.plugin,
@@ -729,6 +730,7 @@ export async function bundleNative(
               }),
               jsx?.plugin,
               react?.schedulerClock,
+              workers.plugin,
               ...(!hmr ? [lazyRouteScreensPlugin(parseAst)] : []),
               ...(hostCalls ? [hostCalls()] : []),
             ],
@@ -922,19 +924,40 @@ export async function bundleNative(
     ...platform!.errors,
     ...workers.errors,
   ];
+  const finalChunks = outputs.filter((o: any) => o.type === 'chunk' && typeof o.code === 'string');
+  // Post-tree-shaking fail-closed validation for surviving invalid `new Worker(...)` calls.
+  const workerLocators: (ReturnType<typeof sourcePosition> | undefined)[] = [];
+  errors.push(
+    ...validateNativeWorkerCalls(finalChunks, parseAst, (idx, offset) => {
+      const ch = finalChunks[idx];
+      const locate =
+        workerLocators[idx] ??= sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName)));
+      return locate(offset);
+    }),
+  );
+  // Only bundle workers whose placeholders survived dead-code elimination (e.g. skip dead web branches).
+  const activeWorkers = [...workers.registry.values()].filter((w) =>
+    finalChunks.some((ch: any) => ch.code.includes(w.placeholder)),
+  );
   let workerChunks: CompiledWorkerChunk[] = [];
-  if (workers.registry.size > 0 && workers.errors.length === 0) {
-    workerChunks = await bundleNativeWorkers([...workers.registry.values()], {
+  if (activeWorkers.length > 0 && workers.errors.length === 0) {
+    workerChunks = await bundleNativeWorkers(activeWorkers, {
       root: opts.root,
       build,
       define: defines(target, opts),
-      plugins: [tsconfigPathsPlugin(opts.root)],
+      plugins: [tsconfigPathsPlugin(opts.root), platform!.plugin, removed.plugin],
     });
-    for (const o of outputs) {
-      if (o.type === 'chunk' && typeof o.code === 'string') {
-        o.code = applyWorkerPlaceholders(o.code, workerChunks);
-      }
+    for (const w of workerChunks) {
+      errors.push(...checkWorkerChunkGlobals(w, parseAst, opts.root));
     }
+    outputs = outputs.map((o: any) => {
+      if (o.type !== 'chunk' || typeof o.code !== 'string') return o;
+      const rewritten = applyWorkerPlaceholders(o.code, workerChunks);
+      if (rewritten === o.code) return o;
+      return Object.create(o, {
+        code: { value: rewritten, writable: true, enumerable: true, configurable: true },
+      });
+    });
   }
   return {
     outputs,

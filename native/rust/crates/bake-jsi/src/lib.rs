@@ -372,6 +372,7 @@ pub struct JsiEnvC {
         ) -> c_int,
     >,
     pub wake_main: Option<unsafe extern "C" fn(ctx: *mut c_void)>,
+    pub wake_ctx: *mut c_void,
 }
 
 impl Default for JsiEnvC {
@@ -393,6 +394,7 @@ impl Default for JsiEnvC {
             platform_os: std::ptr::null(),
             load_chunk: None,
             wake_main: None,
+            wake_ctx: std::ptr::null_mut(),
         }
     }
 }

@@ -195,7 +195,9 @@ int c_load_chunk(void *ctx, const char *chunk_id,
 
 void c_wake_main(void *ctx) {
   auto *r = static_cast<bake_jsi_runtime *>(ctx);
-  if (r->env_c.wake_main) r->env_c.wake_main(r->env_c.ctx);
+  if (r->env_c.wake_main) {
+    r->env_c.wake_main(r->env_c.wake_ctx ? r->env_c.wake_ctx : r->env_c.ctx);
+  }
 }
 
 } // namespace

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -412,15 +413,35 @@ void installWorkerCrypto(jsi::Runtime &rt) {
             if (!isIntegerTypedArrayTag(tag)) {
               throw makeWorkerDOMException(r, "ArrayBufferView is not an integer array type.", "TypeMismatchError");
             }
-            size_t byte_len = static_cast<size_t>(view.getProperty(r, "byteLength").getNumber());
-            if (byte_len > 65536) {
+            jsi::Value byteLenVal = view.getProperty(r, "byteLength");
+            jsi::Value byteOffVal = view.getProperty(r, "byteOffset");
+            jsi::Value bufVal = view.getProperty(r, "buffer");
+            if (!byteLenVal.isNumber() || !byteOffVal.isNumber() ||
+                !bufVal.isObject() || !bufVal.getObject(r).isArrayBuffer(r)) {
+              throw makeWorkerTypeError(r, "Invalid ArrayBufferView.");
+            }
+            double byte_len_d = byteLenVal.getNumber();
+            double byte_off_d = byteOffVal.getNumber();
+            if (!std::isfinite(byte_len_d) || byte_len_d < 0.0 ||
+                !std::isfinite(byte_off_d) || byte_off_d < 0.0) {
+              throw makeWorkerDOMException(r, "ArrayBufferView has invalid bounds.", "InvalidStateError");
+            }
+            if (byte_len_d > 65536.0) {
               throw makeWorkerDOMException(r, "ArrayBufferView exceeds 65536 bytes.", "QuotaExceededError");
             }
+            size_t byte_len = static_cast<size_t>(byte_len_d);
             if (byte_len > 0) {
-              jsi::ArrayBuffer ab = view.getProperty(r, "buffer").getObject(r).getArrayBuffer(r);
-              size_t byte_off = static_cast<size_t>(view.getProperty(r, "byteOffset").getNumber());
-              if (byte_off + byte_len <= ab.size(r)) {
-                workerFillRandomBytes(ab.data(r) + byte_off, byte_len);
+              jsi::ArrayBuffer ab = bufVal.getObject(r).getArrayBuffer(r);
+              if (ab.detached(r)) {
+                throw makeWorkerDOMException(r, "ArrayBuffer is detached.", "InvalidStateError");
+              }
+              size_t ab_size = ab.size(r);
+              uint8_t *ab_data = ab.data(r);
+              if (ab_data != nullptr && byte_off_d <= static_cast<double>(ab_size)) {
+                size_t byte_off = static_cast<size_t>(byte_off_d);
+                if (byte_len <= ab_size - byte_off) {
+                  workerFillRandomBytes(ab_data + byte_off, byte_len);
+                }
               }
             }
             return jsi::Value(r, view);
@@ -496,34 +517,63 @@ std::string workerBootstrapSource() {
         if (fn == null) return;
         var t = String(type);
         var list = listeners[t] || (listeners[t] = []);
-        for (var i = 0; i < list.length; i++) if (list[i].fn === fn) return;
+        for (var i = 0; i < list.length; i++) if (!list[i].removed && list[i].fn === fn) return;
         var once = typeof opts === 'object' && opts !== null && !!opts.once;
-        list.push({ fn: fn, once: once });
+        list.push({ fn: fn, once: once, removed: false });
       };
       g.removeEventListener = function(type, fn) {
         var t = String(type);
         var list = listeners[t];
         if (!list) return;
-        listeners[t] = list.filter(function(entry) { return entry.fn !== fn; });
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].fn === fn) list[i].removed = true;
+        }
+        listeners[t] = list.filter(function(entry) { return !entry.removed; });
       };
       g.dispatchEvent = function(event) {
         if (!event || !event.type) return true;
         var t = String(event.type);
+        var reportErr = function(e) {
+          if (typeof g.__bnWorkerReportError === 'function') {
+            g.__bnWorkerReportError(e && e.message ? String(e.message) : String(e));
+          }
+        };
         var prop = g['on' + t];
         if (typeof prop === 'function') {
-          prop.call(g, event);
+          try { prop.call(g, event); } catch (e) { if (t !== 'error') reportErr(e); }
         }
         var list = listeners[t];
         if (list && list.length > 0) {
           var snap = list.slice();
           for (var i = 0; i < snap.length; i++) {
             var item = snap[i];
+            if (item.removed) continue;
             if (item.once) g.removeEventListener(t, item.fn);
-            if (typeof item.fn === 'function') item.fn.call(g, event);
-            else if (item.fn && typeof item.fn.handleEvent === 'function') item.fn.handleEvent(event);
+            try {
+              if (typeof item.fn === 'function') item.fn.call(g, event);
+              else if (item.fn && typeof item.fn.handleEvent === 'function') item.fn.handleEvent(event);
+            } catch (e) {
+              if (t !== 'error') reportErr(e);
+            }
           }
         }
         return !event.defaultPrevented;
+      };
+      g.__bnWorkerDispatchError = function(message, filename) {
+        var ev = {
+          type: 'error',
+          message: String(message),
+          filename: String(filename || ''),
+          lineno: 0,
+          colno: 0,
+          target: g,
+          currentTarget: g,
+          isTrusted: true,
+          defaultPrevented: false,
+          preventDefault: function() { ev.defaultPrevented = true; },
+        };
+        g.dispatchEvent(ev);
+        return !!ev.defaultPrevented;
       };
       g.__bnWorkerDispatchMessage = function(data) {
         var ev = {
@@ -554,6 +604,12 @@ std::string workerBootstrapSource() {
             this[US] = { list: [], update: noUpdate };
             if (init instanceof URLSearchParams) {
               this[US].list = init[US].list.map(function(p) { return [p[0], p[1]]; });
+            } else if (init !== null && typeof init === 'object' && typeof init[Symbol.iterator] === 'function') {
+              for (var pair of init) {
+                var p = Array.from(pair);
+                if (p.length !== 2) throw new TypeError("URLSearchParams sequence initializer must contain pairs");
+                this[US].list.push([String(p[0]), String(p[1])]);
+              }
             } else if (init !== null && typeof init === 'object') {
               var keys = Object.keys(init);
               for (var i = 0; i < keys.length; i++) this[US].list.push([String(keys[i]), String(init[keys[i]])]);
@@ -563,10 +619,17 @@ std::string workerBootstrapSource() {
               this[US].list = s.length > 0 ? api.formParse(s) : [];
             }
           }
+          get size() { return this[US].list.length; }
           get(name) {
             name = String(name);
             for (var i = 0; i < this[US].list.length; i++) if (this[US].list[i][0] === name) return this[US].list[i][1];
             return null;
+          }
+          getAll(name) {
+            name = String(name);
+            var out = [];
+            for (var i = 0; i < this[US].list.length; i++) if (this[US].list[i][0] === name) out.push(this[US].list[i][1]);
+            return out;
           }
           set(name, value) {
             name = String(name); value = String(value);
@@ -580,8 +643,34 @@ std::string workerBootstrapSource() {
             this[US].update();
           }
           append(name, value) { this[US].list.push([String(name), String(value)]); this[US].update(); }
-          has(name) { name = String(name); return this[US].list.some(function(p) { return p[0] === name; }); }
-          delete(name) { name = String(name); this[US].list = this[US].list.filter(function(p) { return p[0] !== name; }); this[US].update(); }
+          has(name, value) {
+            name = String(name);
+            var hasVal = value !== undefined;
+            var val = hasVal ? String(value) : '';
+            return this[US].list.some(function(p) { return p[0] === name && (!hasVal || p[1] === val); });
+          }
+          delete(name, value) {
+            name = String(name);
+            var hasVal = value !== undefined;
+            var val = hasVal ? String(value) : '';
+            this[US].list = this[US].list.filter(function(p) { return p[0] !== name || (hasVal && p[1] !== val); });
+            this[US].update();
+          }
+          sort() {
+            this[US].list = this[US].list
+              .map(function(p, i) { return [p, i]; })
+              .sort(function(a, b) { return a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]; })
+              .map(function(x) { return x[0]; });
+            this[US].update();
+          }
+          forEach(fn, thisArg) {
+            var snap = this[US].list.slice();
+            for (var i = 0; i < snap.length; i++) fn.call(thisArg, snap[i][1], snap[i][0], this);
+          }
+          *entries() { for (var i = 0; i < this[US].list.length; i++) yield [this[US].list[i][0], this[US].list[i][1]]; }
+          *keys() { for (var i = 0; i < this[US].list.length; i++) yield this[US].list[i][0]; }
+          *values() { for (var i = 0; i < this[US].list.length; i++) yield this[US].list[i][1]; }
+          [Symbol.iterator]() { return this.entries(); }
           toString() { return api.formEncode(this[US].list); }
         }
         class URL {
@@ -593,16 +682,40 @@ std::string workerBootstrapSource() {
             params[US].update = function() { api.urlSet(h, 9, params.toString()); };
             this[US] = { h: h, params: params };
           }
+          static canParse(url, base) { try { new URL(url, base); return true; } catch (_) { return false; } }
+          static parse(url, base) { try { return new URL(url, base); } catch (_) { return null; } }
           get href() { return api.urlGet(this[US].h, 0); }
+          set href(v) {
+            var s = String(v);
+            if (!api.urlSet(this[US].h, 0, s)) throw new TypeError("Invalid URL '" + s + "'");
+            var q = api.urlGet(this[US].h, 9);
+            this[US].params[US].list = q.length > 1 ? api.formParse(q.slice(1)) : [];
+          }
           get origin() { return api.urlGet(this[US].h, 1); }
           get protocol() { return api.urlGet(this[US].h, 2); }
+          set protocol(v) { api.urlSet(this[US].h, 2, String(v)); }
+          get username() { return api.urlGet(this[US].h, 3); }
+          set username(v) { api.urlSet(this[US].h, 3, String(v)); }
+          get password() { return api.urlGet(this[US].h, 4); }
+          set password(v) { api.urlSet(this[US].h, 4, String(v)); }
           get host() { return api.urlGet(this[US].h, 5); }
+          set host(v) { api.urlSet(this[US].h, 5, String(v)); }
           get hostname() { return api.urlGet(this[US].h, 6); }
+          set hostname(v) { api.urlSet(this[US].h, 6, String(v)); }
           get port() { return api.urlGet(this[US].h, 7); }
+          set port(v) { api.urlSet(this[US].h, 7, String(v)); }
           get pathname() { return api.urlGet(this[US].h, 8); }
+          set pathname(v) { api.urlSet(this[US].h, 8, String(v)); }
           get search() { return api.urlGet(this[US].h, 9); }
+          set search(v) {
+            var s = String(v);
+            api.urlSet(this[US].h, 9, s);
+            var trimmed = s.length > 0 && s[0] === '?' ? s.slice(1) : s;
+            this[US].params[US].list = trimmed.length > 0 ? api.formParse(trimmed) : [];
+          }
           get searchParams() { return this[US].params; }
           get hash() { return api.urlGet(this[US].h, 10); }
+          set hash(v) { api.urlSet(this[US].h, 10, String(v)); }
           toString() { return this.href; }
           toJSON() { return this.href; }
         }
@@ -693,14 +806,49 @@ private:
     double delay_ms = 0.0;
   };
 
-  void emitError(const std::string &msg) {
+  void emitError(facebook::hermes::HermesRuntime *rt, const std::string &msg) {
     if (isTerminated()) return;
+    if (rt) {
+      try {
+        jsi::Value fnVal = rt->global().getProperty(*rt, "__bnWorkerDispatchError");
+        if (fnVal.isObject() && fnVal.getObject(*rt).isFunction(*rt)) {
+          jsi::Value prevented = fnVal.getObject(*rt).getFunction(*rt).call(
+              *rt, jsi::String::createFromUtf8(*rt, msg), jsi::String::createFromUtf8(*rt, source_url_));
+          if (prevented.isBool() && prevented.getBool()) {
+            return;
+          }
+        }
+      } catch (...) {
+        // Fall through to report error to main thread.
+      }
+    }
     MainEvent ev;
     ev.kind = MainEventKind::Error;
     ev.worker_id = id_;
     ev.message = msg;
     ev.filename = source_url_;
     inbox_->push(std::move(ev));
+  }
+
+  static double clampTimerDelayMs(jsi::Runtime &r, const jsi::Value *args, size_t count) {
+    if (count < 2 || args[1].isUndefined()) return 0.0;
+    double delay = 0.0;
+    if (args[1].isNumber()) {
+      delay = args[1].getNumber();
+    } else {
+      try {
+        jsi::Function numFn = r.global().getPropertyAsFunction(r, "Number");
+        jsi::Value coerced = numFn.call(r, args[1]);
+        if (coerced.isNumber()) delay = coerced.getNumber();
+      } catch (...) {
+        delay = 0.0;
+      }
+    }
+    // WebIDL 32-bit signed integer timer limit (2147483647 ms); NaN/Infinity/negative clamp to 0.
+    constexpr double kMaxTimerDelayMs = 2147483647.0;
+    if (!std::isfinite(delay) || delay <= 0.0) return 0.0;
+    if (delay > kMaxTimerDelayMs) return kMaxTimerDelayMs;
+    return delay;
   }
 
   void installWorkerGlobals(facebook::hermes::HermesRuntime &rt) {
@@ -791,6 +939,20 @@ private:
             }));
     global.setProperty(rt, "performance", std::move(perf));
 
+    // Internal error reporter used by worker dispatchEvent on uncaught listener errors.
+    global.setProperty(
+        rt,
+        "__bnWorkerReportError",
+        jsi::Function::createFromHostFunction(
+            rt,
+            jsi::PropNameID::forAscii(rt, "__bnWorkerReportError"),
+            1,
+            [this, &rt](jsi::Runtime &r, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+              std::string msg = (count >= 1) ? workerValueToLogString(r, args[0]) : "Worker error";
+              emitError(&rt, msg);
+              return jsi::Value::undefined();
+            }));
+
     // Timers (worker-local min-heap)
     auto makeTimer = [this, &rt](const char *name, bool repeat) {
       return jsi::Function::createFromHostFunction(
@@ -801,7 +963,7 @@ private:
             if (count < 1 || !args[0].isObject() || !args[0].getObject(r).isFunction(r)) {
               return jsi::Value(0);
             }
-            double delay = (count >= 2 && args[1].isNumber()) ? std::max(0.0, args[1].getNumber()) : 0.0;
+            double delay = clampTimerDelayMs(r, args, count);
             uint32_t tid = next_timer_id_++;
             TimerCallback cb;
             cb.fn = std::make_shared<jsi::Function>(args[0].getObject(r).getFunction(r));
@@ -829,7 +991,10 @@ private:
         1,
         [this](jsi::Runtime &, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
           if (count >= 1 && args[0].isNumber()) {
-            timer_callbacks_.erase(static_cast<uint32_t>(args[0].getNumber()));
+            double n = args[0].getNumber();
+            if (std::isfinite(n) && n >= 0.0 && n <= 4294967295.0) {
+              timer_callbacks_.erase(static_cast<uint32_t>(n));
+            }
           }
           return jsi::Value::undefined();
         });
@@ -880,9 +1045,9 @@ private:
         rt->drainMicrotasks();
       }
     } catch (const std::exception &e) {
-      emitError(e.what());
+      emitError(rt.get(), e.what());
     } catch (...) {
-      emitError("Unknown worker startup exception");
+      emitError(rt.get(), "Unknown worker startup exception");
     }
 
     // Event loop
@@ -922,19 +1087,22 @@ private:
           }
           rt->drainMicrotasks();
         } catch (const std::exception &e) {
-          emitError(e.what());
+          emitError(rt.get(), e.what());
         } catch (...) {
-          emitError("Unknown worker message exception");
+          emitError(rt.get(), "Unknown worker message exception");
         }
       }
 
-      // 2. Fire due timers.
+      // 2. Snapshot due timers before executing so 0ms setInterval reschedules run on the next turn
+      //    and never starve incoming messages.
       auto now = Clock::now();
-      while (!isTerminated() && !timer_heap_.empty()) {
-        TimerTask top = timer_heap_.top();
-        if (top.fire_at > now) break;
+      std::vector<TimerTask> due_timers;
+      while (!timer_heap_.empty() && timer_heap_.top().fire_at <= now) {
+        due_timers.push_back(timer_heap_.top());
         timer_heap_.pop();
-
+      }
+      for (const auto &top : due_timers) {
+        if (isTerminated()) break;
         auto it = timer_callbacks_.find(top.id);
         if (it == timer_callbacks_.end()) continue;
 
@@ -948,13 +1116,6 @@ private:
         }
         if (!repeat) {
           timer_callbacks_.erase(it);
-        } else {
-          TimerTask next;
-          next.id = top.id;
-          next.repeat = true;
-          next.delay_ms = delay_ms;
-          next.fire_at = Clock::now() + std::chrono::microseconds(static_cast<int64_t>(delay_ms * 1000.0));
-          timer_heap_.push(next);
         }
 
         try {
@@ -965,9 +1126,19 @@ private:
           }
           rt->drainMicrotasks();
         } catch (const std::exception &e) {
-          emitError(e.what());
+          emitError(rt.get(), e.what());
         } catch (...) {
-          emitError("Unknown worker timer exception");
+          emitError(rt.get(), "Unknown worker timer exception");
+        }
+
+        // Re-arm repeating timer only if callback did not cancel it.
+        if (repeat && !isTerminated() && timer_callbacks_.find(top.id) != timer_callbacks_.end()) {
+          TimerTask next;
+          next.id = top.id;
+          next.repeat = true;
+          next.delay_ms = delay_ms;
+          next.fire_at = Clock::now() + std::chrono::microseconds(static_cast<int64_t>(delay_ms * 1000.0));
+          timer_heap_.push(next);
         }
       }
     }
@@ -1083,6 +1254,12 @@ uint32_t WorkerManager::spawnWorker(
     ev.filename = norm;
     ev.message = err.empty() ? ("Failed to load worker script: " + norm) : err;
     inbox_->push(std::move(ev));
+
+    // Queue Closed right behind Error so workers_[id] and its JS root are released after onerror fires.
+    MainEvent close_ev;
+    close_ev.kind = MainEventKind::Closed;
+    close_ev.worker_id = id;
+    inbox_->push(std::move(close_ev));
     return id;
   }
 
@@ -1219,15 +1396,18 @@ void WorkerManager::install(jsi::Runtime &rt) {
           if (listener == null) return;
           var t = String(type);
           var list = this[W].listeners[t] || (this[W].listeners[t] = []);
-          for (var i = 0; i < list.length; i++) if (list[i].fn === listener) return;
+          for (var i = 0; i < list.length; i++) if (!list[i].removed && list[i].fn === listener) return;
           var once = typeof options === 'object' && options !== null && !!options.once;
-          list.push({ fn: listener, once: once });
+          list.push({ fn: listener, once: once, removed: false });
         }
         removeEventListener(type, listener) {
           var t = String(type);
           var list = this[W].listeners[t];
           if (!list) return;
-          this[W].listeners[t] = list.filter(function(entry) { return entry.fn !== listener; });
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].fn === listener) list[i].removed = true;
+          }
+          this[W].listeners[t] = list.filter(function(entry) { return !entry.removed; });
         }
         dispatchEvent(event) {
           if (!event || !event.type) return true;
@@ -1243,6 +1423,7 @@ void WorkerManager::install(jsi::Runtime &rt) {
             var snap = list.slice();
             for (var i = 0; i < snap.length; i++) {
               var item = snap[i];
+              if (item.removed) continue;
               if (item.once) this.removeEventListener(t, item.fn);
               try {
                 if (typeof item.fn === 'function') item.fn.call(this, event);
@@ -1267,75 +1448,112 @@ size_t WorkerManager::drainEvents(jsi::Runtime &rt) {
   auto batch = inbox_->takeAll();
   if (batch.empty()) return 0;
 
+  auto dispatchSafe = [&](const std::shared_ptr<jsi::Object> &js_worker, jsi::Object event) {
+    jsi::Value fnVal = js_worker->getProperty(rt, "dispatchEvent");
+    if (fnVal.isObject() && fnVal.getObject(rt).isFunction(rt)) {
+      fnVal.getObject(rt).getFunction(rt).callWithThis(rt, *js_worker, std::move(event));
+    }
+  };
+
+  auto makePreventDefault = [&]() {
+    return jsi::Function::createFromHostFunction(
+        rt,
+        jsi::PropNameID::forAscii(rt, "preventDefault"),
+        0,
+        [](jsi::Runtime &r, const jsi::Value &thisVal, const jsi::Value *, size_t) -> jsi::Value {
+          if (thisVal.isObject()) {
+            thisVal.getObject(r).setProperty(r, "defaultPrevented", true);
+          }
+          return jsi::Value::undefined();
+        });
+  };
+
   size_t processed = 0;
   for (const auto &ev : batch) {
     ++processed;
-    switch (ev.kind) {
-      case MainEventKind::Console: {
-        if (cfg_.console_log) {
-          cfg_.console_log(ev.console_level, ev.message.c_str());
-        }
-        break;
-      }
-      case MainEventKind::Message: {
-        auto it = workers_.find(ev.worker_id);
-        if (it == workers_.end() || !it->second.js_worker) break;
-        auto js_worker = it->second.js_worker;
-        jsi::Value data = structuredCloneDeserialize(rt, ev.payload);
-        jsi::Object event(rt);
-        event.setProperty(rt, "type", jsi::String::createFromAscii(rt, "message"));
-        event.setProperty(rt, "data", std::move(data));
-        event.setProperty(rt, "origin", jsi::String::createFromAscii(rt, ""));
-        event.setProperty(rt, "lastEventId", jsi::String::createFromAscii(rt, ""));
-        event.setProperty(rt, "source", jsi::Value::null());
-        event.setProperty(rt, "ports", jsi::Array(rt, 0));
-        event.setProperty(rt, "target", jsi::Value(rt, *js_worker));
-        event.setProperty(rt, "currentTarget", jsi::Value(rt, *js_worker));
-        event.setProperty(rt, "isTrusted", true);
-        event.setProperty(rt, "defaultPrevented", false);
-        js_worker->getPropertyAsFunction(rt, "dispatchEvent").callWithThis(rt, *js_worker, std::move(event));
-        break;
-      }
-      case MainEventKind::Error: {
-        auto it = workers_.find(ev.worker_id);
-        if (it == workers_.end() || !it->second.js_worker) break;
-        auto js_worker = it->second.js_worker;
-        jsi::Object event(rt);
-        event.setProperty(rt, "type", jsi::String::createFromAscii(rt, "error"));
-        event.setProperty(rt, "message", jsi::String::createFromUtf8(rt, ev.message));
-        event.setProperty(rt, "filename", jsi::String::createFromUtf8(rt, ev.filename));
-        event.setProperty(rt, "lineno", 0);
-        event.setProperty(rt, "colno", 0);
-        event.setProperty(rt, "target", jsi::Value(rt, *js_worker));
-        event.setProperty(rt, "currentTarget", jsi::Value(rt, *js_worker));
-        event.setProperty(rt, "isTrusted", true);
-        event.setProperty(rt, "defaultPrevented", false);
-        event.setProperty(
-            rt,
-            "preventDefault",
-            jsi::Function::createFromHostFunction(
-                rt,
-                jsi::PropNameID::forAscii(rt, "preventDefault"),
-                0,
-                [](jsi::Runtime &r, const jsi::Value &thisVal, const jsi::Value *, size_t) -> jsi::Value {
-                  if (thisVal.isObject()) {
-                    thisVal.getObject(r).setProperty(r, "defaultPrevented", true);
-                  }
-                  return jsi::Value::undefined();
-                }));
-        js_worker->getPropertyAsFunction(rt, "dispatchEvent").callWithThis(rt, *js_worker, std::move(event));
-        break;
-      }
-      case MainEventKind::Closed: {
-        auto it = workers_.find(ev.worker_id);
-        if (it != workers_.end()) {
-          auto inst = std::move(it->second.instance);
-          workers_.erase(it);
-          if (inst) {
-            inst->terminateAndJoin();
+    try {
+      switch (ev.kind) {
+        case MainEventKind::Console: {
+          if (cfg_.console_log) {
+            cfg_.console_log(ev.console_level, ev.message.c_str());
           }
+          break;
         }
-        break;
+        case MainEventKind::Message: {
+          auto it = workers_.find(ev.worker_id);
+          if (it == workers_.end() || !it->second.js_worker) break;
+          auto js_worker = it->second.js_worker;
+          try {
+            jsi::Value data = structuredCloneDeserialize(rt, ev.payload);
+            jsi::Object event(rt);
+            event.setProperty(rt, "type", jsi::String::createFromAscii(rt, "message"));
+            event.setProperty(rt, "data", std::move(data));
+            event.setProperty(rt, "origin", jsi::String::createFromAscii(rt, ""));
+            event.setProperty(rt, "lastEventId", jsi::String::createFromAscii(rt, ""));
+            event.setProperty(rt, "source", jsi::Value::null());
+            event.setProperty(rt, "ports", jsi::Array(rt, 0));
+            event.setProperty(rt, "target", jsi::Value(rt, *js_worker));
+            event.setProperty(rt, "currentTarget", jsi::Value(rt, *js_worker));
+            event.setProperty(rt, "isTrusted", true);
+            event.setProperty(rt, "defaultPrevented", false);
+            event.setProperty(rt, "preventDefault", makePreventDefault());
+            dispatchSafe(js_worker, std::move(event));
+          } catch (const std::exception &) {
+            jsi::Object event(rt);
+            event.setProperty(rt, "type", jsi::String::createFromAscii(rt, "messageerror"));
+            event.setProperty(rt, "data", jsi::Value::null());
+            event.setProperty(rt, "origin", jsi::String::createFromAscii(rt, ""));
+            event.setProperty(rt, "lastEventId", jsi::String::createFromAscii(rt, ""));
+            event.setProperty(rt, "source", jsi::Value::null());
+            event.setProperty(rt, "ports", jsi::Array(rt, 0));
+            event.setProperty(rt, "target", jsi::Value(rt, *js_worker));
+            event.setProperty(rt, "currentTarget", jsi::Value(rt, *js_worker));
+            event.setProperty(rt, "isTrusted", true);
+            event.setProperty(rt, "defaultPrevented", false);
+            event.setProperty(rt, "preventDefault", makePreventDefault());
+            dispatchSafe(js_worker, std::move(event));
+          }
+          break;
+        }
+        case MainEventKind::Error: {
+          auto it = workers_.find(ev.worker_id);
+          if (it == workers_.end() || !it->second.js_worker) break;
+          auto js_worker = it->second.js_worker;
+          jsi::Object event(rt);
+          event.setProperty(rt, "type", jsi::String::createFromAscii(rt, "error"));
+          event.setProperty(rt, "message", jsi::String::createFromUtf8(rt, ev.message));
+          event.setProperty(rt, "filename", jsi::String::createFromUtf8(rt, ev.filename));
+          event.setProperty(rt, "lineno", 0);
+          event.setProperty(rt, "colno", 0);
+          event.setProperty(rt, "target", jsi::Value(rt, *js_worker));
+          event.setProperty(rt, "currentTarget", jsi::Value(rt, *js_worker));
+          event.setProperty(rt, "isTrusted", true);
+          event.setProperty(rt, "defaultPrevented", false);
+          event.setProperty(rt, "preventDefault", makePreventDefault());
+          dispatchSafe(js_worker, std::move(event));
+          break;
+        }
+        case MainEventKind::Closed: {
+          auto it = workers_.find(ev.worker_id);
+          if (it != workers_.end()) {
+            auto inst = std::move(it->second.instance);
+            workers_.erase(it);
+            if (inst) {
+              inst->terminateAndJoin();
+            }
+          }
+          break;
+        }
+      }
+    } catch (const std::exception &e) {
+      if (cfg_.console_log) {
+        std::string msg = "Uncaught Worker event error: ";
+        msg += e.what();
+        cfg_.console_log(2, msg.c_str());
+      }
+    } catch (...) {
+      if (cfg_.console_log) {
+        cfg_.console_log(2, "Uncaught Worker event error");
       }
     }
   }

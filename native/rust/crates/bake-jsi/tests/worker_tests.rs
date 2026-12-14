@@ -400,3 +400,173 @@ fn worker_parallel_cpu_work_does_not_block_main_thread_and_drops_cleanly() {
     // Dropping `rt` while w1 & w2 are still alive must cleanly terminate & join both threads.
     drop(rt);
 }
+
+#[test]
+fn worker_clone_security_error_allowlist_dom_exception_proto_and_own_keys() {
+    let worker_src = r#"
+        self.onmessage = function(e) {
+            const d = e.data;
+            const errOk = d.maliciousErr instanceof Error && d.maliciousErr.name === "Function" && d.maliciousErr.message === "globalThis.__pwned = true";
+            const domOk = d.domEx instanceof DOMException && d.domEx.name === "DataCloneError" && d.domEx.code === 25;
+            const protoOk = Object.getPrototypeOf(d.protoObj) === Object.prototype && d.protoObj.polluted === undefined && Object.prototype.hasOwnProperty.call(d.protoObj, "__proto__") && d.protoObj.ok === 2;
+            const ownOk = d.ownObj.own === 7 && d.ownObj.inherited === undefined && d.ownObj.protoMethod === undefined;
+            self.postMessage({ ok: errOk && domOk && protoOk && ownOk && !globalThis.__pwned });
+        };
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-sec.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-sec.hbc");
+        const maliciousErr = new Error("globalThis.__pwned = true");
+        maliciousErr.name = "Function";
+        const domEx = new DOMException("cannot clone", "DataCloneError");
+        const protoObj = JSON.parse('{"__proto__":{"polluted":1},"ok":2}');
+        const proto = { inherited: 99, protoMethod() { return 1; } };
+        const ownObj = Object.create(proto);
+        ownObj.own = 7;
+
+        w.onmessage = (ev) => {
+            console.log(ev.data.ok ? "SEC_OK" : "SEC_FAIL");
+            w.terminate();
+        };
+        w.onerror = (err) => console.error("SEC_ERR:" + err.message);
+        w.postMessage({ maliciousErr, domEx, protoObj, ownObj });
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "SEC_OK" || m == "SEC_FAIL" || m.starts_with("SEC_ERR:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "SEC_OK"),
+        "expected SEC_OK, got: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_timers_extreme_delays_and_zero_interval_do_not_starve_messages() {
+    let worker_src = r#"
+        let ticks = 0;
+        const iv = setInterval(() => {
+            ticks++;
+            if (ticks >= 5) clearInterval(iv);
+        }, 0);
+        clearTimeout(-1);
+        clearTimeout(NaN);
+        clearTimeout(Infinity);
+        setTimeout(() => { self.postMessage({ kind: "strDelay" }); }, "10");
+        self.onmessage = (e) => {
+            if (e.data === "ping") self.postMessage({ kind: "pong" });
+        };
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-timers.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-timers.hbc");
+        let gotPong = false, gotStr = false;
+        w.onmessage = (ev) => {
+            if (ev.data.kind === "pong") gotPong = true;
+            if (ev.data.kind === "strDelay") gotStr = true;
+            if (gotPong && gotStr) {
+                console.log("TIMERS_OK");
+                w.terminate();
+            }
+        };
+        w.postMessage("ping");
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "TIMERS_OK")
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "TIMERS_OK"),
+        "expected TIMERS_OK, got: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_event_target_live_removal_self_onerror_and_url_pairs() {
+    let worker_src = r#"
+        self.onerror = (e) => {
+            e.preventDefault();
+            self.postMessage({ caughtInside: e.message });
+        };
+        const p = new URLSearchParams([['a', '1'], ['b', '2']]);
+        const u = new URL("https://bake.dev/x");
+        u.pathname = "/y";
+        u.search = "?k=v";
+        self.postMessage({ qs: p.toString(), href: u.href, size: p.size });
+        throw new Error("handled-in-worker");
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-ev.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-ev.hbc");
+        let bCalled = false;
+        let mainErr = false;
+        const listenerB = () => { bCalled = true; };
+        const listenerA = (ev) => {
+            w.removeEventListener("message", listenerB);
+            if (ev.data.qs) {
+                console.log(`URL:${ev.data.qs}|${ev.data.href}|${ev.data.size}`);
+            }
+            if (ev.data.caughtInside) {
+                console.log(`CAUGHT:${ev.data.caughtInside}|b=${bCalled}|mainErr=${mainErr}`);
+                w.terminate();
+            }
+        };
+        w.addEventListener("message", listenerA);
+        w.addEventListener("message", listenerB);
+        w.onerror = () => { mainErr = true; };
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("CAUGHT:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "URL:a=1&b=2|https://bake.dev/y?k=v|2"),
+        "expected URL pairs/setters ok, got: {:?}",
+        env.logs
+    );
+    assert!(
+        env.logs
+            .iter()
+            .any(|(_, m)| m.starts_with("CAUGHT:handled-in-worker") && m.ends_with("|b=false|mainErr=false")),
+        "expected live removeEventListener & self.onerror preventDefault, got: {:?}",
+        env.logs
+    );
+}
+
+#[test]
+fn worker_transfer_isolates_backing_memory_between_threads() {
+    let worker_src = r#"
+        self.onmessage = (e) => {
+            const view = new Uint8Array(e.data);
+            setTimeout(() => {
+                // Must still see original [11, 22, 33, 44], never main thread mutations.
+                self.postMessage([view[0], view[1], view[2], view[3]]);
+            }, 15);
+        };
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-iso.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-iso.hbc");
+        const ab = new ArrayBuffer(4);
+        const u8 = new Uint8Array(ab);
+        u8.set([11, 22, 33, 44]);
+        w.onmessage = (ev) => {
+            console.log("ISO:" + ev.data.join(","));
+            w.terminate();
+        };
+        w.postMessage(ab, [ab]);
+        // Even if Hermes didn't detach `ab`, mutating sender buffer must never race worker memory.
+        if (ab.byteLength === 4) u8.set([99, 99, 99, 99]);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("ISO:"))
+    });
+    assert!(
+        env.logs.iter().any(|(_, m)| m == "ISO:11,22,33,44"),
+        "expected isolated buffer bytes, got: {:?}",
+        env.logs
+    );
+}

@@ -45,8 +45,11 @@ pub(crate) use text::wrap_paragraph_pub;
 use handle::SharedHostState;
 
 pub struct BakeDesktopHost {
-    /// Drop order matters: `runtime` MUST drop before `doc` and `state`!
+    /// Drop order matters: `runtime` MUST drop before `worker_wake_target`, `doc`, and `state`!
     runtime: Option<BakeRuntime>,
+    /// Separate immutable heap allocation passed as `wake_ctx` to worker threads so background
+    /// wakeups never alias `&mut SharedHostState`.
+    worker_wake_target: Option<std::sync::Arc<DesktopHostHandle>>,
     pub doc: Box<Doc>,
     state: Box<SharedHostState>,
     _platform_cstr: CString,

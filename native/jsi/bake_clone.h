@@ -42,6 +42,7 @@ enum class CloneKind : uint8_t {
   Map,
   Set,
   Error,
+  DOMException,
 };
 
 enum class TypedArrayKind : uint8_t {
@@ -52,6 +53,7 @@ enum class TypedArrayKind : uint8_t {
   Uint16,
   Int32,
   Uint32,
+  Float16,
   Float32,
   Float64,
   BigInt64,
@@ -64,7 +66,7 @@ struct CloneNode {
   bool boolean = false;
   double number = 0.0;
   std::string str;
-  std::string str2; // RegExp flags or Error name
+  std::string str2; // RegExp flags, Error name, or DOMException name
   std::string str3; // Error stack
   uint32_t buffer_idx = 0;
   TypedArrayKind typed_kind = TypedArrayKind::Uint8;
@@ -84,8 +86,8 @@ struct CloneGraph {
 };
 
 /// Serialize a JS value into a runtime-independent structured-clone graph.
-/// Optional `transfer_list` (JS Array of ArrayBuffers) validates uniqueness,
-/// transfers backing buffers when possible, and detaches sender buffers.
+/// Optional `transfer_list` (JS Array of ArrayBuffers or `{ transfer: [...] }`)
+/// validates uniqueness and detaches sender buffers via intrinsic ArrayBuffer.prototype.transfer.
 /// Throws a JS `DOMException(..., "DataCloneError")` on non-cloneable values.
 CloneGraph structuredCloneSerialize(
     facebook::jsi::Runtime &rt,

@@ -22,6 +22,8 @@ use super::encode::{
 };
 use super::instance::{AndroidDirectInstance, AndroidViewHandle};
 #[cfg(feature = "hermes")]
+use super::instance::AndroidWakeTarget;
+#[cfg(feature = "hermes")]
 use super::jsi_bridge::{build_jsi_env, jobject_to_jsi_value, jsi_console_log};
 use super::methods::ensure_methods;
 
@@ -47,6 +49,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         root_view_ref,
         #[cfg(feature = "hermes")]
         runtime: None,
+        #[cfg(feature = "hermes")]
+        worker_wake_target: None,
         doc: Doc::new(HostCallbacks::default(), root_box),
         start_time: Instant::now(),
         _platform_cstr: CString::new("android").unwrap(),
@@ -158,8 +162,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
     #[cfg(feature = "hermes")]
     let (create_us, eval_us) = {
         let t0 = Instant::now();
+        let wake_vm = env.get_java_vm().expect("get_java_vm");
+        let wake_box = Box::new(AndroidWakeTarget {
+            vm: wake_vm,
+            host_ref: inst.host_ref.clone(),
+        });
+        let wake_ctx = (&*wake_box as *const AndroidWakeTarget) as *mut c_void;
+        inst.worker_wake_target = Some(wake_box);
         let inst_ptr: *mut AndroidDirectInstance = inst;
-        let jsi_env = build_jsi_env(inst_ptr, inst._platform_cstr.as_ptr());
+        let jsi_env = build_jsi_env(inst_ptr, wake_ctx, inst._platform_cstr.as_ptr());
         let doc_ptr: *mut Doc = &mut *inst.doc;
         let rt = BakeRuntime::new(doc_ptr, &jsi_env, w_dp, h_dp, dpr);
         if let Some(ref screen) = inst.screen {
@@ -240,12 +251,15 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDestr
     if handle == 0 {
         return;
     }
-    let mut inst = Box::from_raw(handle as usize as *mut AndroidDirectInstance);
-    // Drop Hermes runtime BEFORE doc so finalizers push into live release_queue!
+    let raw = handle as usize as *mut AndroidDirectInstance;
+    // Drop Hermes runtime BEFORE Box::from_raw so all worker threads are joined before
+    // AndroidDirectInstance or worker_wake_target is reclaimed.
     #[cfg(feature = "hermes")]
     {
-        inst.runtime = None;
+        *std::ptr::addr_of_mut!((*raw).runtime) = None;
+        *std::ptr::addr_of_mut!((*raw).worker_wake_target) = None;
     }
+    let mut inst = Box::from_raw(raw);
     inst.doc.drain_release_queue();
     inst.doc.host.remove_child = None;
     drop(inst);

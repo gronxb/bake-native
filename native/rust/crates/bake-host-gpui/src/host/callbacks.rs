@@ -152,12 +152,12 @@ unsafe extern "C" fn gpui_release_chunk_box(_release_ctx: *mut c_void, ptr: *con
     }
 }
 
-pub(super) unsafe extern "C" fn gpui_wake_main(ctx: *mut c_void) {
-    if ctx.is_null() {
+pub(super) unsafe extern "C" fn gpui_wake_main(wake_ctx: *mut c_void) {
+    if wake_ctx.is_null() {
         return;
     }
-    let st = &*(ctx as *const SharedHostState);
-    st.host_handle.wake_worker_events();
+    let handle = &*(wake_ctx as *const super::handle::DesktopHostHandle);
+    handle.wake_worker_events();
 }
 
 pub(super) unsafe extern "C" fn gpui_load_chunk(

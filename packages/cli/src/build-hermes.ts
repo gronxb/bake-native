@@ -136,7 +136,7 @@ export function compileNative(
   }
   const hbc = compile('app.js', 'app.hbc');
   for (const [i, c] of extraChunks.entries()) {
-    const workerFlags = c.hbcRel.startsWith('chunks/worker-') ? ['-emit-async-break-check'] : [];
+    const workerFlags = (c as { isWorker?: boolean }).isWorker ? ['-emit-async-break-check'] : [];
     chunks[i].hbcBytes = compile(c.jsRel, c.hbcRel, workerFlags).length;
   }
   return {
