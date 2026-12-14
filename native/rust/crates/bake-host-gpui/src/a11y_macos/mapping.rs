@@ -1,0 +1,469 @@
+//! Platform-independent W3C Core-AAM macOS `NSAccessibility` role, subrole, attribute, value,
+//! range, action, and coordinate-mapping logic.
+
+use bake_core::a11y::TriState;
+use bake_core::style::Frame;
+
+use crate::a11y::DesktopA11yNode;
+
+/// Map a WAI-ARIA role string to its W3C Core-AAM macOS `NSAccessibilityRole`.
+pub fn mac_ax_role(role: &str) -> &'static str {
+    match role {
+        "button" => "AXButton",
+        "link" => "AXLink",
+        "text" | "option" => "AXStaticText",
+        "heading" => "AXHeading",
+        "img" => "AXImage",
+        "textbox" | "searchbox" => "AXTextField",
+        "checkbox" | "switch" => "AXCheckBox",
+        "radio" | "tab" => "AXRadioButton",
+        "radiogroup" => "AXRadioGroup",
+        "slider" => "AXSlider",
+        "spinbutton" => "AXIncrementor",
+        "combobox" => "AXPopUpButton",
+        "date" | "time" | "datetime" => "AXDateField",
+        "color" => "AXColorWell",
+        "progressbar" => "AXProgressIndicator",
+        "meter" => "AXLevelIndicator",
+        "list" | "listbox" => "AXList",
+        "listitem" => "AXGroup",
+        "dialog" | "alertdialog" => "AXGroup",
+        "tablist" => "AXTabGroup",
+        "menu" => "AXMenu",
+        "menubar" => "AXMenuBar",
+        "menuitem" | "menuitemcheckbox" | "menuitemradio" => "AXMenuItem",
+        "toolbar" => "AXToolbar",
+        "table" | "grid" => "AXTable",
+        "row" => "AXRow",
+        "cell" | "gridcell" | "columnheader" => "AXCell",
+        "separator" => "AXSplitter",
+        _ => "AXGroup",
+    }
+}
+
+/// Map a WAI-ARIA role string to its W3C Core-AAM macOS `NSAccessibilitySubrole`.
+pub fn mac_ax_subrole(role: &str) -> Option<&'static str> {
+    match role {
+        "switch" => Some("AXSwitch"),
+        "searchbox" => Some("AXSearchField"),
+        "dialog" | "alertdialog" => Some("AXDialog"),
+        "tab" => Some("AXTabButton"),
+        "tabpanel" => Some("AXTabPanel"),
+        "navigation" => Some("AXLandmarkNavigation"),
+        "main" => Some("AXLandmarkMain"),
+        "banner" => Some("AXLandmarkBanner"),
+        "contentinfo" => Some("AXLandmarkContentInfo"),
+        "region" => Some("AXLandmarkRegion"),
+        "complementary" => Some("AXLandmarkComplementary"),
+        "search" => Some("AXLandmarkSearch"),
+        "form" => Some("AXLandmarkForm"),
+        "article" => Some("AXDocumentArticle"),
+        "note" => Some("AXDocumentNote"),
+        "status" => Some("AXApplicationStatus"),
+        "alert" => Some("AXApplicationAlert"),
+        "log" => Some("AXApplicationLog"),
+        "tooltip" => Some("AXUserInterfaceTooltip"),
+        _ => None,
+    }
+}
+
+/// Whether a node should be materialized in the macOS `NSAccessibility` tree (eliding transparent
+/// anonymous `generic` wrappers while preserving their meaningful children).
+pub fn is_meaningful_mac_node(node: &DesktopA11yNode) -> bool {
+    node.role != "generic"
+        || !node.label.is_empty()
+        || !node.value.is_empty()
+        || !node.test_id.is_empty()
+        || node.focused
+        || node.modal
+        || node.live_region.is_some()
+        || node.expanded.is_some()
+        || node.pressed.is_some()
+        || node.checked.is_some()
+}
+
+pub(super) fn effective_mac_subrole(role: &str, pressed: Option<TriState>) -> Option<&'static str> {
+    mac_ax_subrole(role).or_else(|| {
+        if role == "button" && pressed.is_some() {
+            Some("AXToggle")
+        } else {
+            None
+        }
+    })
+}
+
+pub(super) fn exposes_ax_title(role: &str) -> bool {
+    matches!(
+        role,
+        "button"
+            | "link"
+            | "heading"
+            | "checkbox"
+            | "switch"
+            | "radio"
+            | "tab"
+            | "menuitem"
+            | "menuitemcheckbox"
+            | "menuitemradio"
+            | "combobox"
+            | "option"
+    )
+}
+
+/// Leaf controls own their accessible name directly; avoid exposing redundant AXStaticText
+/// children inside them.
+pub(super) fn is_leaf_control_role(role: &str) -> bool {
+    matches!(
+        role,
+        "button"
+            | "textbox"
+            | "searchbox"
+            | "checkbox"
+            | "switch"
+            | "radio"
+            | "tab"
+            | "slider"
+            | "spinbutton"
+            | "heading"
+    )
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum AxValueKind<'a> {
+    None,
+    Str(&'a str),
+    Int(i64),
+    Float(f64),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn resolve_ax_value<'a>(
+    role: &str,
+    label: &'a str,
+    value: &'a str,
+    heading_level: u8,
+    checked: Option<bool>,
+    checked_mixed: bool,
+    pressed: Option<TriState>,
+    range_now: Option<f64>,
+) -> AxValueKind<'a> {
+    match role {
+        "textbox" | "searchbox" => AxValueKind::Str(value),
+        "text" | "option" => {
+            if !value.is_empty() {
+                AxValueKind::Str(value)
+            } else {
+                AxValueKind::Str(label)
+            }
+        }
+        "heading" => {
+            if heading_level > 0 {
+                AxValueKind::Int(heading_level as i64)
+            } else if !value.is_empty() {
+                AxValueKind::Str(value)
+            } else {
+                AxValueKind::Str(label)
+            }
+        }
+        "checkbox" | "switch" | "radio" | "menuitemcheckbox" | "menuitemradio" => {
+            let v = if checked_mixed {
+                2
+            } else if checked.unwrap_or(false) {
+                1
+            } else {
+                0
+            };
+            AxValueKind::Int(v)
+        }
+        "button" if pressed.is_some() => {
+            let v = match pressed {
+                Some(TriState::True) => 1,
+                Some(TriState::Mixed) => 2,
+                _ => 0,
+            };
+            AxValueKind::Int(v)
+        }
+        "slider" | "spinbutton" | "progressbar" | "meter" => {
+            if let Some(now) = range_now.or_else(|| value.trim().parse::<f64>().ok()) {
+                AxValueKind::Float(now)
+            } else if !value.is_empty() {
+                AxValueKind::Str(value)
+            } else {
+                AxValueKind::None
+            }
+        }
+        _ => {
+            if !value.is_empty() {
+                AxValueKind::Str(value)
+            } else {
+                AxValueKind::None
+            }
+        }
+    }
+}
+
+pub(super) fn press_action_for(role: &str, pressed: Option<TriState>) -> &'static str {
+    match role {
+        "checkbox" | "switch" | "radio" | "menuitemcheckbox" | "menuitemradio" => "toggle",
+        "button" if pressed.is_some() => "toggle",
+        _ => "invoke",
+    }
+}
+
+pub(super) fn supports_show_menu(
+    role: &str,
+    has_popup: Option<&str>,
+    expanded: Option<bool>,
+) -> bool {
+    role == "combobox" || has_popup.is_some() || expanded.is_some()
+}
+
+pub(super) fn format_range_value(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+pub(super) fn step_range_value(
+    range_now: Option<f64>,
+    value: &str,
+    range_min: Option<f64>,
+    range_max: Option<f64>,
+    delta: f64,
+) -> String {
+    let now = range_now
+        .or_else(|| value.trim().parse::<f64>().ok())
+        .unwrap_or(0.0);
+    let min = range_min.unwrap_or(0.0);
+    let max = range_max.unwrap_or(100.0);
+    format_range_value((now + delta).clamp(min, max))
+}
+
+pub(super) fn find_focused_key(node: &DesktopA11yNode) -> Option<u64> {
+    if node.focused {
+        return Some(node.node_key);
+    }
+    for c in &node.children {
+        if let Some(k) = find_focused_key(c) {
+            return Some(k);
+        }
+    }
+    None
+}
+
+pub(super) fn announcement_priority(politeness: &str) -> i64 {
+    if politeness == "assertive" { 90 } else { 50 }
+}
+
+pub(super) fn point_in_frame(vx: f32, vy: f32, frame: Frame) -> bool {
+    vx >= frame.x && vy >= frame.y && vx <= frame.x + frame.w && vy <= frame.y + frame.h
+}
+
+pub(super) fn view_local_y(frame_y: f32, frame_h: f32, bounds_h: f64, flipped: bool) -> f64 {
+    if flipped {
+        frame_y as f64
+    } else {
+        bounds_h - (frame_y as f64) - (frame_h as f64)
+    }
+}
+
+pub(super) fn view_point_y_top_left(local_y: f64, bounds_h: f64, flipped: bool) -> f32 {
+    if flipped {
+        local_y as f32
+    } else {
+        (bounds_h - local_y) as f32
+    }
+}
+
+#[cfg(test)]
+pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
+    DesktopA11yNode {
+        node_key: key,
+        role,
+        label: String::new(),
+        value: String::new(),
+        value_text: String::new(),
+        hint: String::new(),
+        test_id: String::new(),
+        frame: Frame {
+            x: 0.0,
+            y: 0.0,
+            w: 100.0,
+            h: 32.0,
+        },
+        disabled: false,
+        focused: false,
+        selected: false,
+        modal: false,
+        busy: false,
+        invalid: false,
+        required: false,
+        has_popup: None,
+        checked: None,
+        checked_mixed: false,
+        pressed: None,
+        expanded: None,
+        heading_level: 0,
+        live_region: None,
+        range_min: None,
+        range_max: None,
+        range_now: None,
+        actions: Vec::new(),
+        children: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mac_ax_roles_and_subroles_match_core_aam_and_e2e_contract() {
+        assert_eq!(mac_ax_role("button"), "AXButton");
+        assert_eq!(mac_ax_subrole("button"), None);
+        assert_eq!(mac_ax_role("link"), "AXLink");
+        assert_eq!(mac_ax_role("text"), "AXStaticText");
+        assert_eq!(mac_ax_role("heading"), "AXHeading");
+        assert_eq!(mac_ax_role("img"), "AXImage");
+
+        assert_eq!(mac_ax_role("textbox"), "AXTextField");
+        assert_eq!(mac_ax_subrole("textbox"), None);
+        assert_eq!(mac_ax_role("searchbox"), "AXTextField");
+        assert_eq!(mac_ax_subrole("searchbox"), Some("AXSearchField"));
+
+        assert_eq!(mac_ax_role("checkbox"), "AXCheckBox");
+        assert_eq!(mac_ax_subrole("checkbox"), None);
+        assert_eq!(mac_ax_role("switch"), "AXCheckBox");
+        assert_eq!(mac_ax_subrole("switch"), Some("AXSwitch"));
+        assert_eq!(mac_ax_role("radio"), "AXRadioButton");
+        assert_eq!(mac_ax_role("radiogroup"), "AXRadioGroup");
+        assert_eq!(mac_ax_role("tab"), "AXRadioButton");
+        assert_eq!(mac_ax_subrole("tab"), Some("AXTabButton"));
+        assert_eq!(mac_ax_role("tablist"), "AXTabGroup");
+        assert_eq!(mac_ax_role("tabpanel"), "AXGroup");
+        assert_eq!(mac_ax_subrole("tabpanel"), Some("AXTabPanel"));
+
+        assert_eq!(mac_ax_role("slider"), "AXSlider");
+        assert_eq!(mac_ax_role("spinbutton"), "AXIncrementor");
+        assert_eq!(mac_ax_role("combobox"), "AXPopUpButton");
+        assert_eq!(mac_ax_role("progressbar"), "AXProgressIndicator");
+        assert_eq!(mac_ax_role("meter"), "AXLevelIndicator");
+        assert_eq!(mac_ax_role("list"), "AXList");
+        assert_eq!(mac_ax_role("listbox"), "AXList");
+        assert_eq!(mac_ax_role("option"), "AXStaticText");
+        assert_eq!(mac_ax_role("menu"), "AXMenu");
+        assert_eq!(mac_ax_role("menubar"), "AXMenuBar");
+        assert_eq!(mac_ax_role("menuitem"), "AXMenuItem");
+        assert_eq!(mac_ax_role("menuitemcheckbox"), "AXMenuItem");
+        assert_eq!(mac_ax_role("menuitemradio"), "AXMenuItem");
+        assert_eq!(mac_ax_role("toolbar"), "AXToolbar");
+        assert_eq!(mac_ax_role("table"), "AXTable");
+        assert_eq!(mac_ax_role("grid"), "AXTable");
+        assert_eq!(mac_ax_role("row"), "AXRow");
+        assert_eq!(mac_ax_role("cell"), "AXCell");
+        assert_eq!(mac_ax_role("gridcell"), "AXCell");
+        assert_eq!(mac_ax_role("columnheader"), "AXCell");
+        assert_eq!(mac_ax_role("separator"), "AXSplitter");
+
+        assert_eq!(mac_ax_role("dialog"), "AXGroup");
+        assert_eq!(mac_ax_subrole("dialog"), Some("AXDialog"));
+        assert_eq!(mac_ax_role("alertdialog"), "AXGroup");
+        assert_eq!(mac_ax_subrole("alertdialog"), Some("AXDialog"));
+
+        assert_eq!(mac_ax_role("navigation"), "AXGroup");
+        assert_eq!(mac_ax_subrole("navigation"), Some("AXLandmarkNavigation"));
+        assert_eq!(mac_ax_role("main"), "AXGroup");
+        assert_eq!(mac_ax_subrole("main"), Some("AXLandmarkMain"));
+        assert_eq!(mac_ax_role("banner"), "AXGroup");
+        assert_eq!(mac_ax_subrole("banner"), Some("AXLandmarkBanner"));
+        assert_eq!(mac_ax_role("contentinfo"), "AXGroup");
+        assert_eq!(mac_ax_subrole("contentinfo"), Some("AXLandmarkContentInfo"));
+        assert_eq!(mac_ax_role("region"), "AXGroup");
+        assert_eq!(mac_ax_subrole("region"), Some("AXLandmarkRegion"));
+        assert_eq!(mac_ax_role("complementary"), "AXGroup");
+        assert_eq!(
+            mac_ax_subrole("complementary"),
+            Some("AXLandmarkComplementary")
+        );
+        assert_eq!(mac_ax_role("search"), "AXGroup");
+        assert_eq!(mac_ax_subrole("search"), Some("AXLandmarkSearch"));
+        assert_eq!(mac_ax_role("form"), "AXGroup");
+        assert_eq!(mac_ax_subrole("form"), Some("AXLandmarkForm"));
+
+        assert_eq!(mac_ax_role("status"), "AXGroup");
+        assert_eq!(mac_ax_subrole("status"), Some("AXApplicationStatus"));
+        assert_eq!(mac_ax_role("alert"), "AXGroup");
+        assert_eq!(mac_ax_subrole("alert"), Some("AXApplicationAlert"));
+        assert_eq!(mac_ax_role("log"), "AXGroup");
+        assert_eq!(mac_ax_subrole("log"), Some("AXApplicationLog"));
+        assert_eq!(mac_ax_subrole("tooltip"), Some("AXUserInterfaceTooltip"));
+        assert_eq!(mac_ax_subrole("article"), Some("AXDocumentArticle"));
+        assert_eq!(mac_ax_subrole("note"), Some("AXDocumentNote"));
+    }
+
+    #[test]
+    fn is_meaningful_mac_node_elides_anonymous_generics_and_keeps_attributed_nodes() {
+        let plain_generic = test_node(1, "generic");
+        assert!(!is_meaningful_mac_node(&plain_generic));
+
+        let mut with_test_id = test_node(2, "generic");
+        with_test_id.test_id = "chat-shell".into();
+        assert!(is_meaningful_mac_node(&with_test_id));
+
+        let mut with_live = test_node(3, "generic");
+        with_live.live_region = Some("polite");
+        assert!(is_meaningful_mac_node(&with_live));
+
+        let mut with_expanded = test_node(4, "generic");
+        with_expanded.expanded = Some(false);
+        assert!(is_meaningful_mac_node(&with_expanded));
+
+        let mut with_pressed = test_node(5, "generic");
+        with_pressed.pressed = Some(TriState::False);
+        assert!(is_meaningful_mac_node(&with_pressed));
+
+        let mut with_checked = test_node(6, "generic");
+        with_checked.checked = Some(false);
+        assert!(is_meaningful_mac_node(&with_checked));
+
+        assert!(is_meaningful_mac_node(&test_node(7, "main")));
+        assert!(is_meaningful_mac_node(&test_node(8, "status")));
+    }
+
+    #[test]
+    fn pure_value_action_range_and_coordinate_helpers_behave_consistently() {
+        assert_eq!(
+            effective_mac_subrole("button", Some(TriState::False)),
+            Some("AXToggle")
+        );
+        assert_eq!(effective_mac_subrole("button", None), None);
+        assert_eq!(
+            resolve_ax_value("checkbox", "Agree", "", 0, Some(true), false, None, None),
+            AxValueKind::Int(1)
+        );
+        assert_eq!(
+            resolve_ax_value("checkbox", "Agree", "", 0, Some(false), true, None, None),
+            AxValueKind::Int(2)
+        );
+        assert_eq!(
+            resolve_ax_value("button", "Bold", "", 0, None, false, Some(TriState::Mixed), None),
+            AxValueKind::Int(2)
+        );
+        assert_eq!(
+            resolve_ax_value("slider", "Vol", "5.5", 0, None, false, None, None),
+            AxValueKind::Float(5.5)
+        );
+        assert_eq!(step_range_value(Some(9.5), "", Some(0.0), Some(10.0), 1.0), "10");
+        assert_eq!(step_range_value(Some(0.5), "", Some(0.0), Some(10.0), -1.0), "0");
+        assert_eq!(press_action_for("button", Some(TriState::False)), "toggle");
+        assert_eq!(press_action_for("button", None), "invoke");
+        assert_eq!(announcement_priority("assertive"), 90);
+        assert_eq!(announcement_priority("polite"), 50);
+        assert_eq!(view_local_y(10.0, 20.0, 100.0, false), 70.0);
+        assert_eq!(view_local_y(10.0, 20.0, 100.0, true), 10.0);
+        assert_eq!(view_point_y_top_left(30.0, 100.0, false), 70.0);
+        assert!(point_in_frame(10.0, 15.0, Frame { x: 5.0, y: 10.0, w: 20.0, h: 10.0 }));
+    }
+}

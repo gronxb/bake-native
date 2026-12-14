@@ -1,0 +1,754 @@
+//! `GPUIView` `NSAccessibility` container installation, `MacA11yBridge` lifecycle/notifications,
+//! and macOS live `BakeA11yElement` integration tests.
+
+use std::ffi::c_void;
+use std::sync::{Arc, Mutex, Once};
+
+use gpui::Window;
+use objc::runtime::{BOOL, NO, Object, Sel};
+use objc::{class, msg_send, sel, sel_impl};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use super::element::build_ax_elements;
+use super::mapping::{announcement_priority, find_focused_key, point_in_frame};
+use super::objc_ffi::{
+    AxElementData, NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
+    NSPoint, ViewA11yState, class_addMethod, ns_string, object_getClass, registry,
+    screen_point_to_view_top_left,
+};
+use crate::a11y::{A11yAnnouncement, DesktopA11yNode};
+use crate::host::DesktopHostHandle;
+
+unsafe fn ensure_cached_elements(st: &mut ViewA11yState) {
+    if !st.dirty {
+        return;
+    }
+    st.clear_cached();
+    st.dirty = false;
+    if let Some(tree) = &st.tree {
+        let mut focused = 0usize;
+        st.cached_roots = build_ax_elements(
+            tree,
+            st.ns_view,
+            st.ns_view,
+            st.content_y_offset,
+            &st.host_handle,
+            &mut focused,
+        );
+        st.focused_element = focused;
+    }
+}
+
+extern "C" fn view_is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
+    NO
+}
+
+extern "C" fn view_ax_role(_this: &Object, _sel: Sel) -> *mut Object {
+    unsafe { ns_string("AXGroup") }
+}
+
+extern "C" fn view_ax_children(this: &Object, _sel: Sel) -> *mut Object {
+    unsafe {
+        let key = this as *const Object as usize;
+        let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
+        let Some(state) = state else {
+            return msg_send![class!(NSArray), array];
+        };
+        let Ok(mut st) = state.lock() else {
+            return msg_send![class!(NSArray), array];
+        };
+        ensure_cached_elements(&mut st);
+        if st.cached_roots.is_empty() {
+            return msg_send![class!(NSArray), array];
+        }
+        let ptrs: Vec<*mut Object> = st.cached_roots.iter().map(|&p| p as *mut Object).collect();
+        msg_send![class!(NSArray), arrayWithObjects: ptrs.as_ptr() count: ptrs.len()]
+    }
+}
+
+extern "C" fn view_ax_focused_element(this: &Object, _sel: Sel) -> *mut Object {
+    unsafe {
+        let key = this as *const Object as usize;
+        let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
+        if let Some(state) = state {
+            if let Ok(mut st) = state.lock() {
+                ensure_cached_elements(&mut st);
+                if st.focused_element != 0 {
+                    return st.focused_element as *mut Object;
+                }
+            }
+        }
+        this as *const Object as *mut Object
+    }
+}
+
+extern "C" fn view_ax_hit_test(this: &Object, _sel: Sel, pt: NSPoint) -> *mut Object {
+    unsafe {
+        let key = this as *const Object as usize;
+        let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
+        if let Some(state) = state {
+            if let Ok(mut st) = state.lock() {
+                ensure_cached_elements(&mut st);
+                if let Some((vx, vy)) =
+                    screen_point_to_view_top_left(this as *const Object as *mut Object, pt)
+                {
+                    for &root_ptr in st.cached_roots.iter().rev() {
+                        let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");
+                        if !raw.is_null() {
+                            let d = &*(raw as *const AxElementData);
+                            if point_in_frame(vx, vy, d.frame) {
+                                let hit: *mut Object =
+                                    msg_send![root_ptr as *mut Object, accessibilityHitTest: pt];
+                                if !hit.is_null() {
+                                    return hit;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        this as *const Object as *mut Object
+    }
+}
+
+unsafe fn install_gpui_view_a11y_methods(ns_view: *mut Object) {
+    static INSTALL: Once = Once::new();
+    INSTALL.call_once(|| {
+        let cls = object_getClass(ns_view);
+        if cls.is_null() {
+            return;
+        }
+        let _ = class_addMethod(
+            cls,
+            sel!(isAccessibilityElement),
+            view_is_a11y_element as *const c_void,
+            c"c@:".as_ptr(),
+        );
+        let _ = class_addMethod(
+            cls,
+            sel!(accessibilityRole),
+            view_ax_role as *const c_void,
+            c"@@:".as_ptr(),
+        );
+        let _ = class_addMethod(
+            cls,
+            sel!(accessibilityChildren),
+            view_ax_children as *const c_void,
+            c"@@:".as_ptr(),
+        );
+        let _ = class_addMethod(
+            cls,
+            sel!(accessibilityFocusedUIElement),
+            view_ax_focused_element as *const c_void,
+            c"@@:".as_ptr(),
+        );
+        let _ = class_addMethod(
+            cls,
+            sel!(accessibilityHitTest:),
+            view_ax_hit_test as *const c_void,
+            c"@@:{CGPoint=dd}".as_ptr(),
+        );
+    });
+}
+
+pub struct MacA11yBridge {
+    ns_view: usize,
+    state: Arc<Mutex<ViewA11yState>>,
+    last_focused_key: Option<u64>,
+    last_announcement_count: usize,
+}
+
+impl MacA11yBridge {
+    pub fn attach(
+        window: &Window,
+        host_handle: DesktopHostHandle,
+        content_y_offset: f32,
+    ) -> Option<Self> {
+        let Ok(wh) = HasWindowHandle::window_handle(window) else {
+            return None;
+        };
+        let RawWindowHandle::AppKit(h) = wh.as_raw() else {
+            return None;
+        };
+        let ns_view = h.ns_view.as_ptr() as *mut Object;
+        if ns_view.is_null() {
+            return None;
+        }
+        unsafe { install_gpui_view_a11y_methods(ns_view) };
+        let key = ns_view as usize;
+        let state = Arc::new(Mutex::new(ViewA11yState {
+            ns_view: key,
+            content_y_offset,
+            host_handle,
+            tree: None,
+            cached_roots: Vec::new(),
+            focused_element: 0,
+            dirty: true,
+        }));
+        if let Ok(mut reg) = registry().lock() {
+            reg.insert(key, state.clone());
+        }
+        Some(Self {
+            ns_view: key,
+            state,
+            last_focused_key: None,
+            last_announcement_count: 0,
+        })
+    }
+
+    pub fn sync(
+        &mut self,
+        tree: Option<DesktopA11yNode>,
+        announcements: &[A11yAnnouncement],
+    ) {
+        let next_focused = tree.as_ref().and_then(find_focused_key);
+        let mut tree_changed = false;
+        if let Ok(mut st) = self.state.lock() {
+            if st.tree != tree {
+                st.tree = tree;
+                st.dirty = true;
+                tree_changed = true;
+            }
+        }
+        let ns_view = self.ns_view as *mut Object;
+        if !ns_view.is_null() {
+            unsafe {
+                if next_focused != self.last_focused_key {
+                    self.last_focused_key = next_focused;
+                    let win: *mut Object = msg_send![ns_view, window];
+                    if !win.is_null() {
+                        let notif = ns_string("AXFocusedUIElementChanged");
+                        if !notif.is_null() {
+                            NSAccessibilityPostNotification(win, notif);
+                        }
+                    }
+                } else if tree_changed {
+                    let notif = ns_string("AXLayoutChanged");
+                    if !notif.is_null() {
+                        NSAccessibilityPostNotification(ns_view, notif);
+                    }
+                }
+
+                if announcements.len() < self.last_announcement_count {
+                    self.last_announcement_count = 0;
+                }
+                if announcements.len() > self.last_announcement_count {
+                    let win: *mut Object = msg_send![ns_view, window];
+                    let target = if !win.is_null() { win } else { ns_view };
+                    let notif = ns_string("AXAnnouncementRequested");
+                    let key_ann = ns_string("AXAnnouncementKey");
+                    let key_prio = ns_string("AXPriorityKey");
+                    for ann in &announcements[self.last_announcement_count..] {
+                        if !ann.text.is_empty() && !notif.is_null() {
+                            let msg = ns_string(&ann.text);
+                            let prio_val = announcement_priority(&ann.politeness);
+                            let prio: *mut Object =
+                                msg_send![class!(NSNumber), numberWithLongLong: prio_val];
+                            let keys = [key_ann, key_prio];
+                            let vals = [msg, prio];
+                            let info: *mut Object = msg_send![
+                                class!(NSDictionary),
+                                dictionaryWithObjects: vals.as_ptr()
+                                forKeys: keys.as_ptr()
+                                count: 2usize
+                            ];
+                            NSAccessibilityPostNotificationWithUserInfo(target, notif, info);
+                        }
+                    }
+                    self.last_announcement_count = announcements.len();
+                }
+            }
+        }
+    }
+}
+
+impl Drop for MacA11yBridge {
+    fn drop(&mut self) {
+        if let Ok(mut reg) = registry().lock() {
+            reg.remove(&self.ns_view);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{CStr, c_char};
+
+    use bake_core::a11y::TriState;
+    use bake_core::tags::Tag;
+    use objc::rc::autoreleasepool;
+    use objc::runtime::{BOOL, NO, Object, YES};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    use super::*;
+    use crate::a11y_macos::mapping::test_node;
+
+    struct TestAxTree {
+        roots: Vec<usize>,
+        focused: usize,
+    }
+
+    impl TestAxTree {
+        fn build(tree: &DesktopA11yNode, host_handle: &DesktopHostHandle) -> Self {
+            let mut focused = 0usize;
+            let roots = unsafe { build_ax_elements(tree, 0, 0, 0.0, host_handle, &mut focused) };
+            Self { roots, focused }
+        }
+    }
+
+    impl Drop for TestAxTree {
+        fn drop(&mut self) {
+            unsafe {
+                for ptr in self.roots.drain(..) {
+                    if ptr != 0 {
+                        let _: () = msg_send![ptr as *mut Object, release];
+                    }
+                }
+            }
+        }
+    }
+
+    unsafe fn ns_str_to_option(obj: *mut Object) -> Option<String> {
+        if obj.is_null() {
+            return None;
+        }
+        let is_str: BOOL = msg_send![obj, isKindOfClass: class!(NSString)];
+        assert_eq!(is_str, YES, "expected NSString");
+        let utf8: *const c_char = msg_send![obj, UTF8String];
+        if utf8.is_null() {
+            None
+        } else {
+            Some(CStr::from_ptr(utf8).to_string_lossy().into_owned())
+        }
+    }
+
+    unsafe fn ns_num_i64(obj: *mut Object) -> i64 {
+        assert!(!obj.is_null(), "expected non-null NSNumber");
+        let is_num: BOOL = msg_send![obj, isKindOfClass: class!(NSNumber)];
+        assert_eq!(is_num, YES, "expected NSNumber");
+        msg_send![obj, longLongValue]
+    }
+
+    unsafe fn ns_num_f64(obj: *mut Object) -> f64 {
+        assert!(!obj.is_null(), "expected non-null NSNumber");
+        let is_num: BOOL = msg_send![obj, isKindOfClass: class!(NSNumber)];
+        assert_eq!(is_num, YES, "expected NSNumber");
+        msg_send![obj, doubleValue]
+    }
+
+    unsafe fn ns_array_objects(arr: *mut Object) -> Vec<*mut Object> {
+        if arr.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![arr, count];
+        let mut out = Vec::with_capacity(count);
+        for idx in 0..count {
+            let item: *mut Object = msg_send![arr, objectAtIndex: idx];
+            out.push(item);
+        }
+        out
+    }
+
+    #[test]
+    fn macos_nsaccessibility_elements_expose_tree_properties_and_dispatch_actions() {
+        autoreleasepool(|| {
+            let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            let handle = host.host_handle();
+
+            let mut root = test_node(1, "generic");
+            let mut anon_wrapper = test_node(2, "generic");
+
+            let mut main = test_node(3, "main");
+            main.test_id = "main-area".into();
+
+            let mut heading = test_node(4, "heading");
+            heading.label = "Accessibility".into();
+            heading.test_id = "page-heading".into();
+            heading.heading_level = 2;
+            let mut heading_text = test_node(5, "text");
+            heading_text.label = "Accessibility".into();
+            heading.children.push(heading_text);
+
+            let mut toggle_btn = test_node(6, "button");
+            toggle_btn.label = "Bold".into();
+            toggle_btn.test_id = "bold".into();
+            toggle_btn.hint = "Toggles bold text".into();
+            toggle_btn.pressed = Some(TriState::True);
+
+            let mut disclosure = test_node(7, "button");
+            disclosure.label = "Model".into();
+            disclosure.test_id = "model-btn".into();
+            disclosure.expanded = Some(false);
+            disclosure.has_popup = Some("dialog".into());
+
+            let mut switch = test_node(8, "switch");
+            switch.label = "Fast mode".into();
+            switch.test_id = "fast-toggle".into();
+            switch.checked = Some(true);
+
+            let mut search = test_node(9, "searchbox");
+            search.label = "Search threads".into();
+            search.test_id = "thread-search".into();
+            search.value = "relay".into();
+            search.focused = true;
+            search.required = true;
+
+            let mut slider = test_node(10, "slider");
+            slider.label = "Volume".into();
+            slider.test_id = "volume".into();
+            slider.range_min = Some(0.0);
+            slider.range_max = Some(10.0);
+            slider.range_now = Some(4.0);
+            slider.value_text = "40 percent".into();
+
+            let mut tablist = test_node(11, "tablist");
+            tablist.test_id = "tabs".into();
+            let mut tab = test_node(12, "tab");
+            tab.label = "Chat".into();
+            tab.test_id = "tab-chat".into();
+            tab.selected = true;
+            tablist.children.push(tab);
+
+            let mut dialog = test_node(13, "dialog");
+            dialog.label = "Choose model".into();
+            dialog.test_id = "model-dialog".into();
+            dialog.modal = true;
+
+            let mut status = test_node(14, "status");
+            status.test_id = "conn-status".into();
+            status.live_region = Some("polite");
+
+            let mut toolbar = test_node(15, "toolbar");
+            toolbar.test_id = "control-rail".into();
+
+            main.children = vec![
+                heading,
+                toggle_btn,
+                disclosure,
+                switch,
+                search,
+                slider,
+                tablist,
+                dialog,
+                status,
+                toolbar,
+            ];
+            anon_wrapper.children.push(main);
+            root.children.push(anon_wrapper);
+
+            let ax_tree = TestAxTree::build(&root, &handle);
+            assert_eq!(ax_tree.roots.len(), 1);
+            assert_ne!(ax_tree.focused, 0);
+
+            unsafe {
+                let main_el = ax_tree.roots[0] as *mut Object;
+                let is_el: BOOL = msg_send![main_el, isAccessibilityElement];
+                assert_eq!(is_el, YES);
+                assert_eq!(
+                    ns_str_to_option(msg_send![main_el, accessibilityRole]).as_deref(),
+                    Some("AXGroup")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![main_el, accessibilitySubrole]).as_deref(),
+                    Some("AXLandmarkMain")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![main_el, accessibilityIdentifier]).as_deref(),
+                    Some("main-area")
+                );
+
+                let children = ns_array_objects(msg_send![main_el, accessibilityChildren]);
+                assert_eq!(children.len(), 10);
+
+                let h_el = children[0];
+                assert_eq!(
+                    ns_str_to_option(msg_send![h_el, accessibilityRole]).as_deref(),
+                    Some("AXHeading")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![h_el, accessibilityTitle]).as_deref(),
+                    Some("Accessibility")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![h_el, accessibilityIdentifier]).as_deref(),
+                    Some("page-heading")
+                );
+                assert_eq!(ns_num_i64(msg_send![h_el, accessibilityValue]), 2);
+                assert!(ns_array_objects(msg_send![h_el, accessibilityChildren]).is_empty());
+                let h_parent: *mut Object = msg_send![h_el, accessibilityParent];
+                assert_eq!(h_parent, main_el);
+
+                let bold_el = children[1];
+                assert_eq!(
+                    ns_str_to_option(msg_send![bold_el, accessibilityRole]).as_deref(),
+                    Some("AXButton")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![bold_el, accessibilitySubrole]).as_deref(),
+                    Some("AXToggle")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![bold_el, accessibilityHelp]).as_deref(),
+                    Some("Toggles bold text")
+                );
+                assert_eq!(ns_num_i64(msg_send![bold_el, accessibilityValue]), 1);
+                let pressed: BOOL = msg_send![bold_el, accessibilityPerformPress];
+                assert_eq!(pressed, YES);
+
+                let disc_el = children[2];
+                let disc_expanded: BOOL = msg_send![disc_el, isAccessibilityExpanded];
+                assert_eq!(disc_expanded, NO);
+                let shown: BOOL = msg_send![disc_el, accessibilityPerformShowMenu];
+                assert_eq!(shown, YES);
+
+                let sw_el = children[3];
+                assert_eq!(
+                    ns_str_to_option(msg_send![sw_el, accessibilityRole]).as_deref(),
+                    Some("AXCheckBox")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![sw_el, accessibilitySubrole]).as_deref(),
+                    Some("AXSwitch")
+                );
+                assert_eq!(ns_num_i64(msg_send![sw_el, accessibilityValue]), 1);
+
+                let search_el = children[4];
+                assert_eq!(search_el as usize, ax_tree.focused);
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilityRole]).as_deref(),
+                    Some("AXTextField")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilitySubrole]).as_deref(),
+                    Some("AXSearchField")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilityValue]).as_deref(),
+                    Some("relay")
+                );
+                let search_focused: BOOL = msg_send![search_el, isAccessibilityFocused];
+                let search_required: BOOL = msg_send![search_el, isAccessibilityRequired];
+                assert_eq!(search_focused, YES);
+                assert_eq!(search_required, YES);
+                let next_q = ns_string("codex");
+                let _: () = msg_send![search_el, setAccessibilityValue: next_q];
+
+                let slider_el = children[5];
+                assert_eq!(
+                    ns_str_to_option(msg_send![slider_el, accessibilityRole]).as_deref(),
+                    Some("AXSlider")
+                );
+                assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityMinValue]), 0.0);
+                assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityMaxValue]), 10.0);
+                assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 4.0);
+                assert_eq!(
+                    ns_str_to_option(msg_send![slider_el, accessibilityValueDescription]).as_deref(),
+                    Some("40 percent")
+                );
+                let inc_ok: BOOL = msg_send![slider_el, accessibilityPerformIncrement];
+                assert_eq!(inc_ok, YES);
+                let dec_ok: BOOL = msg_send![slider_el, accessibilityPerformDecrement];
+                assert_eq!(dec_ok, YES);
+                let num_val: *mut Object = msg_send![class!(NSNumber), numberWithDouble: 8.0f64];
+                let _: () = msg_send![slider_el, setAccessibilityValue: num_val];
+
+                let tablist_el = children[6];
+                assert_eq!(
+                    ns_str_to_option(msg_send![tablist_el, accessibilityRole]).as_deref(),
+                    Some("AXTabGroup")
+                );
+                let tab_children = ns_array_objects(msg_send![tablist_el, accessibilityChildren]);
+                assert_eq!(tab_children.len(), 1);
+                let tab_el = tab_children[0];
+                assert_eq!(
+                    ns_str_to_option(msg_send![tab_el, accessibilityRole]).as_deref(),
+                    Some("AXRadioButton")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![tab_el, accessibilitySubrole]).as_deref(),
+                    Some("AXTabButton")
+                );
+                let tab_selected: BOOL = msg_send![tab_el, isAccessibilitySelected];
+                assert_eq!(tab_selected, YES);
+
+                let dialog_el = children[7];
+                assert_eq!(
+                    ns_str_to_option(msg_send![dialog_el, accessibilitySubrole]).as_deref(),
+                    Some("AXDialog")
+                );
+                let dialog_modal: BOOL = msg_send![dialog_el, isAccessibilityModal];
+                assert_eq!(dialog_modal, YES);
+
+                let status_el = children[8];
+                assert_eq!(
+                    ns_str_to_option(msg_send![status_el, accessibilitySubrole]).as_deref(),
+                    Some("AXApplicationStatus")
+                );
+
+                let toolbar_el = children[9];
+                assert_eq!(
+                    ns_str_to_option(msg_send![toolbar_el, accessibilityRole]).as_deref(),
+                    Some("AXToolbar")
+                );
+            }
+
+            assert!(host.has_pending_host_commands());
+            let (_drained, should_quit) = host.drain_host_commands();
+            assert!(!should_quit);
+        });
+    }
+
+    #[test]
+    fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
+        autoreleasepool(|| {
+            let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            unsafe {
+                let root = host.doc.root;
+
+                let cb = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(cb, "type", Some("checkbox"));
+                host.doc.set_attr(cb, "aria-label", Some("Remember me"));
+                host.doc.set_attr(cb, "data-testid", Some("remember"));
+                host.doc.insert_node(root, cb, std::ptr::null_mut());
+
+                let sw = host.doc.create_node(Tag::Switch);
+                host.doc.set_attr(sw, "aria-label", Some("Fast mode"));
+                host.doc.set_attr(sw, "data-testid", Some("fast-switch"));
+                host.doc.insert_node(root, sw, std::ptr::null_mut());
+
+                let slider = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(slider, "type", Some("range"));
+                host.doc.set_attr(slider, "aria-label", Some("Volume"));
+                host.doc.set_attr(slider, "min", Some("0"));
+                host.doc.set_attr(slider, "max", Some("10"));
+                host.doc.set_attr(slider, "value", Some("4"));
+                host.doc.set_attr(slider, "data-testid", Some("volume"));
+                host.doc.insert_node(root, slider, std::ptr::null_mut());
+
+                let search = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(search, "type", Some("search"));
+                host.doc.set_attr(search, "aria-label", Some("Search"));
+                host.doc.set_attr(search, "data-testid", Some("search"));
+                host.doc.insert_node(root, search, std::ptr::null_mut());
+
+                let email = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(email, "type", Some("text"));
+                host.doc.set_attr(email, "aria-label", Some("Email"));
+                host.doc.set_attr(email, "data-testid", Some("email"));
+                host.doc.insert_node(root, email, std::ptr::null_mut());
+            }
+            host.commit_current();
+
+            let tree = host.a11y_tree().expect("live a11y tree");
+            let ax_tree = TestAxTree::build(&tree, &host.host_handle());
+            assert_eq!(ax_tree.roots.len(), 5);
+
+            unsafe {
+                let cb_el = ax_tree.roots[0] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![cb_el, accessibilityRole]).as_deref(),
+                    Some("AXCheckBox")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![cb_el, accessibilityIdentifier]).as_deref(),
+                    Some("remember")
+                );
+                assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 0);
+                let cb_ok: BOOL = msg_send![cb_el, accessibilityPerformPress];
+                assert_eq!(cb_ok, YES);
+
+                let sw_el = ax_tree.roots[1] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![sw_el, accessibilityRole]).as_deref(),
+                    Some("AXCheckBox")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![sw_el, accessibilitySubrole]).as_deref(),
+                    Some("AXSwitch")
+                );
+                assert_eq!(ns_num_i64(msg_send![sw_el, accessibilityValue]), 0);
+                let sw_ok: BOOL = msg_send![sw_el, accessibilityPerformPress];
+                assert_eq!(sw_ok, YES);
+
+                let slider_el = ax_tree.roots[2] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![slider_el, accessibilityRole]).as_deref(),
+                    Some("AXSlider")
+                );
+                assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 4.0);
+                let seven: *mut Object = msg_send![class!(NSNumber), numberWithDouble: 7.0f64];
+                let _: () = msg_send![slider_el, setAccessibilityValue: seven];
+
+                let search_el = ax_tree.roots[3] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilityRole]).as_deref(),
+                    Some("AXTextField")
+                );
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilitySubrole]).as_deref(),
+                    Some("AXSearchField")
+                );
+                let rust_str = ns_string("rust");
+                let _: () = msg_send![search_el, setAccessibilityValue: rust_str];
+
+                let email_el = ax_tree.roots[4] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![email_el, accessibilityRole]).as_deref(),
+                    Some("AXTextField")
+                );
+                let email_str = ns_string("a@b.c");
+                let _: () = msg_send![email_el, setAccessibilityValue: email_str];
+                let _: () = msg_send![email_el, setAccessibilityFocused: YES];
+            }
+
+            let (processed, should_quit) = host.drain_host_commands();
+            assert!(!should_quit);
+            assert_eq!(processed, 6);
+
+            let updated = host.a11y_tree().expect("updated a11y tree");
+            let cb_after = updated.find_by_test_id("remember").unwrap();
+            assert_eq!(cb_after.checked, Some(true));
+
+            let sw_after = updated.find_by_test_id("fast-switch").unwrap();
+            assert_eq!(sw_after.checked, Some(true));
+
+            let slider_after = updated.find_by_test_id("volume").unwrap();
+            assert_eq!(slider_after.range_now, Some(7.0));
+
+            let search_after = updated.find_by_test_id("search").unwrap();
+            assert_eq!(search_after.value, "rust");
+
+            let email_after = updated.find_by_test_id("email").unwrap();
+            assert_eq!(email_after.value, "a@b.c");
+            assert!(email_after.focused);
+
+            let ax_after = TestAxTree::build(&updated, &host.host_handle());
+            unsafe {
+                let cb_el = ax_after.roots[0] as *mut Object;
+                assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 1);
+
+                let sw_el = ax_after.roots[1] as *mut Object;
+                assert_eq!(ns_num_i64(msg_send![sw_el, accessibilityValue]), 1);
+
+                let slider_el = ax_after.roots[2] as *mut Object;
+                assert_eq!(ns_num_f64(msg_send![slider_el, accessibilityValue]), 7.0);
+
+                let search_el = ax_after.roots[3] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![search_el, accessibilityValue]).as_deref(),
+                    Some("rust")
+                );
+
+                let email_el = ax_after.roots[4] as *mut Object;
+                assert_eq!(
+                    ns_str_to_option(msg_send![email_el, accessibilityValue]).as_deref(),
+                    Some("a@b.c")
+                );
+                let email_focused: BOOL = msg_send![email_el, isAccessibilityFocused];
+                assert_eq!(email_focused, YES);
+                assert_eq!(email_el as usize, ax_after.focused);
+            }
+        });
+    }
+}

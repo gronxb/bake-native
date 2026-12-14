@@ -1,0 +1,686 @@
+//! Media, SVG, Chart, CSS background-image, and `<Header>` / `<TabBar>` chrome painting.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use bake_core::style::{Frame, Transform2D};
+use gpui::{
+    App, BorderStyle, Bounds, ContentMask, Corners, Edges, FontWeight, PathBuilder, Pixels, Point,
+    SharedString, TextRun, Window, point, px, quad, size,
+};
+
+use crate::header_icons::{lookup_header_icon_path, svg_xml_from_path};
+use crate::images::{DecodedMedia, SvgImageCache};
+use crate::scene::{BgImagePaint, HeaderPaint, PaintRecord, TabBarPaint};
+
+use super::box_paint::paint_with_opacity;
+use super::geometry::{
+    argb_to_hsla, argb_to_u32_with_opacity, compute_object_fit_box, inset_bounds, inset_corners,
+    svg_bitmap,
+};
+
+fn paint_svg_path_icon(
+    path_data: &str,
+    icon_bounds: Bounds<Pixels>,
+    color_argb: u32,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+) {
+    let xml = svg_xml_from_path(path_data, color_argb);
+    let scale = window.scale_factor();
+    let css_w: f32 = icon_bounds.size.width.into();
+    let css_h: f32 = icon_bounds.size.height.into();
+    let pw = (css_w * scale).round().max(1.0) as u32;
+    let ph = (css_h * scale).round().max(1.0) as u32;
+    if let Some(img) = svg_cache
+        .borrow_mut()
+        .get_or_rasterize_scaled(&xml, css_w, css_h, pw, ph)
+    {
+        let _ = window.paint_image(icon_bounds, Corners::all(px(0.0)), img, 0, false);
+    }
+}
+
+fn paint_badge(
+    anchor_right: Pixels,
+    anchor_top: Pixels,
+    text: &str,
+    opacity: f32,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if text.is_empty() {
+        return;
+    }
+    let mut font = window.text_style().font();
+    font.weight = FontWeight::BOLD;
+    let run = TextRun {
+        len: text.len(),
+        font,
+        color: argb_to_hsla(0xFFFFFFFF, opacity),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let shaped = window.text_system().shape_line(
+        SharedString::from(text.to_owned()),
+        px(10.5),
+        &[run],
+        None,
+    );
+    let sw: f32 = shaped.width.into();
+    let pill_w = (sw + 8.0).max(16.0);
+    let pill_h = 16.0f32;
+    let pill_bounds = Bounds {
+        origin: point(anchor_right - px(pill_w * 0.65), anchor_top),
+        size: size(px(pill_w), px(pill_h)),
+    };
+    window.paint_quad(quad(
+        pill_bounds,
+        Corners::all(px(8.0)),
+        argb_to_hsla(0xFFFF3B30, opacity),
+        Edges::all(px(0.0)),
+        gpui::transparent_black(),
+        BorderStyle::Solid,
+    ));
+    let tx = pill_bounds.origin.x + px((pill_w - sw) * 0.5);
+    let ty = pill_bounds.origin.y + px(1.5);
+    let _ = shaped.paint(point(tx, ty), px(13.0), window, cx);
+}
+
+pub(super) fn paint_bg_image(
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    rec: &PaintRecord,
+    bg_img: &BgImagePaint,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let bw = rec.bounds.w;
+    let bh = rec.bounds.h;
+    if bw <= 0.5 || bh <= 0.5 {
+        return;
+    }
+    let media = svg_cache.borrow_mut().media_for_paint(&bg_img.url, || window.request_animation_frame());
+    let Some(media) = media else {
+        return;
+    };
+    let (nat_w, nat_h) = match &media {
+        DecodedMedia::Raster { width, height, .. } => ((*width).max(1) as f32, (*height).max(1) as f32),
+        DecodedMedia::Svg { natural_w, natural_h, .. } => (*natural_w, *natural_h),
+    };
+    let spec = &bg_img.spec;
+    let [top, right, bottom, left] = if rec.border_is_ring {
+        [0.0; 4]
+    } else {
+        rec.border_widths.map(|width| width.max(0.0))
+    };
+    let area_w = (bw - left - right).max(0.0);
+    let area_h = (bh - top - bottom).max(0.0);
+    let (draw_w, draw_h) = match spec.size_mode {
+        1 => {
+            let s = (area_w / nat_w).max(area_h / nat_h);
+            (nat_w * s, nat_h * s)
+        }
+        2 => {
+            let s = (area_w / nat_w).min(area_h / nat_h);
+            (nat_w * s, nat_h * s)
+        }
+        _ => {
+            let tw = if spec.width_auto == 0 {
+                Some(area_w * spec.width_pct + spec.width_px)
+            } else {
+                None
+            };
+            let th = if spec.height_auto == 0 {
+                Some(area_h * spec.height_pct + spec.height_px)
+            } else {
+                None
+            };
+            match (tw, th) {
+                (Some(w), Some(h)) => (w, h),
+                (Some(w), None) => (w, w * (nat_h / nat_w)),
+                (None, Some(h)) => (h * (nat_w / nat_h), h),
+                (None, None) => (nat_w, nat_h),
+            }
+        }
+    };
+    if draw_w < 0.5 || draw_h < 0.5 {
+        return;
+    }
+
+    let scale = window.scale_factor();
+    let img_opt = match media {
+        DecodedMedia::Raster { image, .. } => Some(image),
+        DecodedMedia::Svg { xml, .. } => {
+            let pw = (draw_w * scale).round().max(1.0) as u32;
+            let ph = (draw_h * scale).round().max(1.0) as u32;
+            svg_cache
+                .borrow_mut()
+                .get_or_rasterize_scaled(&xml, draw_w, draw_h, pw, ph)
+        }
+    };
+    let Some(img) = img_opt else {
+        return;
+    };
+
+    let origin_x = left + (area_w - draw_w) * spec.pos_x_pct + spec.pos_x_px;
+    let origin_y = top + (area_h - draw_h) * spec.pos_y_pct + spec.pos_y_px;
+    let rep_x = (spec.repeat_mode & 1) != 0;
+    let rep_y = (spec.repeat_mode & 2) != 0;
+    let col_start = if rep_x { ((-origin_x) / draw_w).floor() as i32 } else { 0 };
+    let col_end = if rep_x {
+        (((bw - 0.001 - origin_x) / draw_w).floor() as i32).min(col_start + 256)
+    } else {
+        0
+    };
+    let row_start = if rep_y { ((-origin_y) / draw_h).floor() as i32 } else { 0 };
+    let row_end = if rep_y {
+        (((bh - 0.001 - origin_y) / draw_h).floor() as i32).min(row_start + 256)
+    } else {
+        0
+    };
+
+    let single_full = !rep_x
+        && !rep_y
+        && origin_x.abs() < 0.5
+        && origin_y.abs() < 0.5
+        && (draw_w - bw).abs() < 0.5
+        && (draw_h - bh).abs() < 0.5;
+    let tile_corners = if single_full { corners } else { Corners::all(px(0.0)) };
+
+    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+        paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+            for r in row_start..=row_end {
+                for c in col_start..=col_end {
+                    let tile_bounds = Bounds {
+                        origin: point(
+                            bounds.origin.x + px(origin_x + (c as f32) * draw_w),
+                            bounds.origin.y + px(origin_y + (r as f32) * draw_h),
+                        ),
+                        size: size(px(draw_w), px(draw_h)),
+                    };
+                    let _ = window.paint_image(tile_bounds, tile_corners, img.clone(), 0, false);
+                }
+            }
+        });
+    });
+}
+
+pub(super) fn paint_chart_content(
+    rec: &PaintRecord,
+    bounds: Bounds<Pixels>,
+    points: &[f32],
+    line_color_argb: u32,
+    window: &mut Window,
+) {
+    if points.len() >= 4 && points.len() % 2 == 0 && rec.bounds.w > 1.0 && rec.bounds.h > 1.0 {
+        let mut max_x = 1.0f32;
+        let mut max_y = 1.0f32;
+        for pair in points.chunks_exact(2) {
+            max_x = max_x.max(pair[0]);
+            max_y = max_y.max(pair[1]);
+        }
+        let sx = rec.bounds.w / max_x.max(96.0);
+        let sy = rec.bounds.h / max_y.max(32.0);
+        let mut pb = PathBuilder::stroke(px(2.0));
+        for (i, pair) in points.chunks_exact(2).enumerate() {
+            let px_x = bounds.origin.x + px(pair[0] * sx);
+            let px_y = bounds.origin.y + px(pair[1] * sy);
+            if i == 0 {
+                pb.move_to(point(px_x, px_y));
+            } else {
+                pb.line_to(point(px_x, px_y));
+            }
+        }
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, argb_to_hsla(line_color_argb, rec.opacity));
+        }
+    } else if points.len() >= 2 && rec.bounds.w > 1.0 && rec.bounds.h > 1.0 {
+        let mut min_v = f32::INFINITY;
+        let mut max_v = f32::NEG_INFINITY;
+        for &v in points {
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+        let span = (max_v - min_v).max(1e-5);
+        let mut pb = PathBuilder::stroke(px(2.0));
+        let step_x = rec.bounds.w / (points.len() - 1) as f32;
+        for (i, &v) in points.iter().enumerate() {
+            let px_x = bounds.origin.x + px(i as f32 * step_x);
+            let norm = (v - min_v) / span;
+            let px_y = bounds.origin.y + px(rec.bounds.h * (1.0 - norm));
+            if i == 0 {
+                pb.move_to(point(px_x, px_y));
+            } else {
+                pb.line_to(point(px_x, px_y));
+            }
+        }
+        if let Ok(path) = pb.build() {
+            window.paint_path(path, argb_to_hsla(line_color_argb, rec.opacity));
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_svg_content(
+    rec: &PaintRecord,
+    general_xform: bool,
+    aabb: Frame,
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    xml: &str,
+    color_argb: u32,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let scale = window.scale_factor();
+    if general_xform {
+        let pw = (aabb.w * scale).round().max(1.0) as u32;
+        let ph = (aabb.h * scale).round().max(1.0) as u32;
+        let scaled_tr = Transform2D {
+            a: rec.transform.a * scale,
+            b: rec.transform.b * scale,
+            c: rec.transform.c * scale,
+            d: rec.transform.d * scale,
+            tx: 0.0,
+            ty: 0.0,
+        };
+        if let Some(img) = svg_cache.borrow_mut().get_or_rasterize_transformed(
+            xml,
+            rec.bounds.w,
+            rec.bounds.h,
+            pw,
+            ph,
+            Some(scaled_tr),
+            color_argb,
+            1.0,
+        ) {
+            paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+                let _ = window.paint_image(bounds, Corners::all(px(0.0)), img, 0, false);
+            });
+        }
+    } else {
+        let (bounds, pw, ph, transform) = svg_bitmap(bounds, scale);
+        if let Some(img) = svg_cache.borrow_mut().get_or_rasterize_transformed(
+            xml,
+            rec.bounds.w,
+            rec.bounds.h,
+            pw,
+            ph,
+            Some(transform),
+            color_argb,
+            1.0,
+        ) {
+            paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+                let _ = window.paint_image(bounds, corners, img, 0, false);
+            });
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_image_content(
+    rec: &PaintRecord,
+    general_xform: bool,
+    aabb: Frame,
+    bounds: Bounds<Pixels>,
+    corners: Corners<Pixels>,
+    src: &str,
+    object_fit: u8,
+    pos_x_pct: f32,
+    pos_x_px: f32,
+    pos_y_pct: f32,
+    pos_y_px: f32,
+    insets: [f32; 4],
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if general_xform {
+        let media = svg_cache.borrow_mut().media_for_paint(src, || window.request_animation_frame());
+        if let Some(media) = media {
+            let scale = window.scale_factor();
+            let pw = (aabb.w * scale).round().max(1.0) as u32;
+            let ph = (aabb.h * scale).round().max(1.0) as u32;
+            let img_opt = match media {
+                DecodedMedia::Raster { bgra_pixels, width, height, .. } => {
+                    let sx = (rec.bounds.w / (width.max(1) as f32)) * scale;
+                    let sy = (rec.bounds.h / (height.max(1) as f32)) * scale;
+                    let linear = Transform2D {
+                        a: rec.transform.a * sx,
+                        b: rec.transform.b * sx,
+                        c: rec.transform.c * sy,
+                        d: rec.transform.d * sy,
+                        tx: 0.0,
+                        ty: 0.0,
+                    };
+                    svg_cache.borrow_mut().get_or_transform_raster(
+                        src,
+                        &bgra_pixels,
+                        width,
+                        height,
+                        pw,
+                        ph,
+                        linear,
+                    )
+                }
+                DecodedMedia::Svg { xml, .. } => {
+                    let scaled_tr = Transform2D {
+                        a: rec.transform.a * scale,
+                        b: rec.transform.b * scale,
+                        c: rec.transform.c * scale,
+                        d: rec.transform.d * scale,
+                        tx: 0.0,
+                        ty: 0.0,
+                    };
+                    svg_cache.borrow_mut().get_or_rasterize_transformed(
+                        &xml,
+                        rec.bounds.w,
+                        rec.bounds.h,
+                        pw,
+                        ph,
+                        Some(scaled_tr),
+                        0xFF000000,
+                        1.0,
+                    )
+                }
+            };
+            if let Some(img) = img_opt {
+                paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+                    let _ = window.paint_image(bounds, Corners::all(px(0.0)), img, 0, false);
+                });
+            }
+        }
+        return;
+    }
+
+    let content_bounds = inset_bounds(bounds, insets);
+    let cw: f32 = content_bounds.size.width.into();
+    let ch: f32 = content_bounds.size.height.into();
+    if cw <= 0.5 || ch <= 0.5 {
+        return;
+    }
+    let media = svg_cache.borrow_mut().media_for_paint(src, || window.request_animation_frame());
+    let Some(media) = media else {
+        return;
+    };
+    let (nat_w, nat_h) = match &media {
+        DecodedMedia::Raster { width, height, .. } => ((*width).max(1) as f32, (*height).max(1) as f32),
+        DecodedMedia::Svg { natural_w, natural_h, .. } => (*natural_w, *natural_h),
+    };
+    let (dx, dy, dw, dh) = compute_object_fit_box(
+        nat_w, nat_h, cw, ch, object_fit, pos_x_pct, pos_x_px, pos_y_pct, pos_y_px,
+    );
+    let draw_bounds = Bounds {
+        origin: point(content_bounds.origin.x + px(dx), content_bounds.origin.y + px(dy)),
+        size: size(px(dw), px(dh)),
+    };
+    let scale = window.scale_factor();
+    let inner_r = inset_corners(corners, insets);
+    let exact_box = dx.abs() < 0.5 && dy.abs() < 0.5 && (dw - cw).abs() < 0.5 && (dh - ch).abs() < 0.5;
+    let inner_r_px = [
+        f32::from(inner_r.top_left) * scale,
+        f32::from(inner_r.top_right) * scale,
+        f32::from(inner_r.bottom_right) * scale,
+        f32::from(inner_r.bottom_left) * scale,
+    ];
+    let has_rounded_crop = !exact_box && inner_r_px.iter().any(|&r| r > 0.0);
+    let cropped = if has_rounded_crop {
+        if let DecodedMedia::Raster { bgra_pixels, width, height, .. } = &media {
+            let pw = (cw * scale).round().max(1.0) as u32;
+            let ph = (ch * scale).round().max(1.0) as u32;
+            svg_cache.borrow_mut().get_or_crop_rounded_raster(
+                src,
+                bgra_pixels,
+                *width,
+                *height,
+                pw,
+                ph,
+                cw,
+                ch,
+                dx,
+                dy,
+                dw,
+                dh,
+                inner_r_px,
+            )
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    if let Some(cropped_img) = cropped {
+        paint_with_opacity(rec.opacity, content_bounds, window, cx, |window, _cx| {
+            let _ = window.paint_image(content_bounds, Corners::all(px(0.0)), cropped_img, 0, false);
+        });
+    } else {
+        let img_opt = match media {
+            DecodedMedia::Raster { image, .. } => Some(image),
+            DecodedMedia::Svg { xml, .. } => {
+                let pw = (dw * scale).round().max(1.0) as u32;
+                let ph = (dh * scale).round().max(1.0) as u32;
+                svg_cache
+                    .borrow_mut()
+                    .get_or_rasterize_scaled(&xml, dw, dh, pw, ph)
+            }
+        };
+        if let Some(img) = img_opt {
+            let img_corners = if exact_box { inner_r } else { Corners::all(px(0.0)) };
+            window.with_content_mask(Some(ContentMask { bounds: content_bounds }), |window| {
+                paint_with_opacity(rec.opacity, draw_bounds, window, cx, |window, _cx| {
+                    let _ = window.paint_image(draw_bounds, img_corners, img, 0, false);
+                });
+            });
+        }
+    }
+}
+
+pub(super) fn paint_header_content(
+    rec: &PaintRecord,
+    hdr: &HeaderPaint,
+    origin: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    if hdr.shadow_visible {
+        let line_b = Bounds {
+            origin: point(bounds.origin.x, bounds.origin.y + bounds.size.height - px(1.0)),
+            size: size(bounds.size.width, px(1.0)),
+        };
+        window.paint_quad(quad(
+            line_b,
+            Corners::all(px(0.0)),
+            argb_to_hsla(hdr.divider_argb, rec.opacity),
+            Edges::all(px(0.0)),
+            gpui::transparent_black(),
+            BorderStyle::Solid,
+        ));
+    }
+
+    let large = hdr.large_title && !hdr.collapsed;
+    let fs = if large { 26.0 } else { 17.0 };
+    let mut font = window.text_style().font();
+    font.weight = if large { FontWeight::BOLD } else { FontWeight::SEMIBOLD };
+    let run = TextRun {
+        len: hdr.title.len(),
+        font,
+        color: argb_to_hsla(hdr.title_argb, rec.opacity),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let shaped = window.text_system().shape_line(
+        SharedString::from(hdr.title.clone()),
+        px(fs),
+        &[run],
+        None,
+    );
+    let lh = fs * 1.2;
+    let tx = if large {
+        bounds.origin.x + px(16.0)
+    } else {
+        let sw: f32 = shaped.width.into();
+        bounds.origin.x + px(((rec.bounds.w - sw) * 0.5).max(16.0))
+    };
+    let ty = if hdr.subtitle.is_some() && !large {
+        bounds.origin.y + px(4.0)
+    } else {
+        bounds.origin.y + px(((rec.bounds.h - lh) * 0.5).max(4.0))
+    };
+    let _ = shaped.paint(point(tx, ty), px(lh), window, cx);
+
+    if let Some(sub) = &hdr.subtitle {
+        if !large && !sub.is_empty() {
+            let sub_run = TextRun {
+                len: sub.len(),
+                font: window.text_style().font(),
+                color: argb_to_hsla(hdr.title_argb, rec.opacity * 0.7),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let sub_shaped = window.text_system().shape_line(
+                SharedString::from(sub.clone()),
+                px(11.5),
+                &[sub_run],
+                None,
+            );
+            let sw: f32 = sub_shaped.width.into();
+            let sx = bounds.origin.x + px(((rec.bounds.w - sw) * 0.5).max(16.0));
+            let _ = sub_shaped.paint(point(sx, bounds.origin.y + px(24.0)), px(14.0), window, cx);
+        }
+    }
+
+    for item in hdr.left_items.iter().chain(hdr.right_items.iter()) {
+        let ib = Bounds {
+            origin: point(origin.x + px(item.hit_bounds.x), origin.y + px(item.hit_bounds.y)),
+            size: size(px(item.hit_bounds.w), px(item.hit_bounds.h)),
+        };
+        let item_opacity = if item.disabled { rec.opacity * 0.4 } else { rec.opacity };
+        let icon_argb = argb_to_u32_with_opacity(hdr.tint_argb, item_opacity);
+        if let Some(path_data) = item.system_image.as_deref().and_then(lookup_header_icon_path) {
+            let icon_sz = 20.0f32;
+            let icon_b = Bounds {
+                origin: point(
+                    ib.origin.x + (ib.size.width - px(icon_sz)) * 0.5,
+                    ib.origin.y + (ib.size.height - px(icon_sz)) * 0.5,
+                ),
+                size: size(px(icon_sz), px(icon_sz)),
+            };
+            paint_svg_path_icon(path_data, icon_b, icon_argb, svg_cache, window);
+        } else if !item.title.is_empty() {
+            let mut font = window.text_style().font();
+            font.weight = FontWeight::MEDIUM;
+            let run = TextRun {
+                len: item.title.len(),
+                font,
+                color: argb_to_hsla(hdr.tint_argb, item_opacity),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let shaped = window.text_system().shape_line(
+                SharedString::from(item.title.clone()),
+                px(13.5),
+                &[run],
+                None,
+            );
+            let sw: f32 = shaped.width.into();
+            let ix = ib.origin.x + px((item.hit_bounds.w - sw) * 0.5);
+            let iy = ib.origin.y + px((item.hit_bounds.h - 17.0) * 0.5);
+            let _ = shaped.paint(point(ix, iy), px(17.0), window, cx);
+        }
+        if let Some(badge) = &item.badge {
+            paint_badge(
+                ib.origin.x + ib.size.width - px(2.0),
+                ib.origin.y,
+                badge,
+                item_opacity,
+                window,
+                cx,
+            );
+        }
+    }
+}
+
+pub(super) fn paint_tabbar_content(
+    rec: &PaintRecord,
+    tb: &TabBarPaint,
+    origin: Point<Pixels>,
+    bounds: Bounds<Pixels>,
+    svg_cache: &Rc<RefCell<SvgImageCache>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let div_b = Bounds {
+        origin: bounds.origin,
+        size: size(bounds.size.width, px(1.0)),
+    };
+    window.paint_quad(quad(
+        div_b,
+        Corners::all(px(0.0)),
+        argb_to_hsla(tb.divider_argb, rec.opacity),
+        Edges::all(px(0.0)),
+        gpui::transparent_black(),
+        BorderStyle::Solid,
+    ));
+    for item in &tb.items {
+        let ib = Bounds {
+            origin: point(origin.x + px(item.hit_bounds.x), origin.y + px(item.hit_bounds.y)),
+            size: size(px(item.hit_bounds.w), px(item.hit_bounds.h)),
+        };
+        let item_opacity = if item.disabled { rec.opacity * 0.4 } else { rec.opacity };
+        let color = if item.selected { tb.tint_argb } else { tb.inactive_tint_argb };
+        let path_data = if item.selected {
+            item.selected_icon_path.as_deref().or(item.icon_path.as_deref())
+        } else {
+            item.icon_path.as_deref()
+        };
+        if let Some(d) = path_data {
+            let icon_sz = 22.0f32;
+            let iy_off = if tb.labeled { 6.0 } else { (item.hit_bounds.h - icon_sz) * 0.5 };
+            let icon_b = Bounds {
+                origin: point(ib.origin.x + (ib.size.width - px(icon_sz)) * 0.5, ib.origin.y + px(iy_off)),
+                size: size(px(icon_sz), px(icon_sz)),
+            };
+            paint_svg_path_icon(d, icon_b, argb_to_u32_with_opacity(color, item_opacity), svg_cache, window);
+            if let Some(badge) = &item.badge {
+                paint_badge(
+                    icon_b.origin.x + icon_b.size.width + px(4.0),
+                    ib.origin.y + px(2.0),
+                    badge,
+                    item_opacity,
+                    window,
+                    cx,
+                );
+            }
+        }
+        if tb.labeled && !item.title.is_empty() {
+            let mut font = window.text_style().font();
+            font.weight = if item.selected { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
+            let run = TextRun {
+                len: item.title.len(),
+                font,
+                color: argb_to_hsla(color, item_opacity),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            let shaped = window.text_system().shape_line(
+                SharedString::from(item.title.clone()),
+                px(11.0),
+                &[run],
+                None,
+            );
+            let sw: f32 = shaped.width.into();
+            let tx = ib.origin.x + px((item.hit_bounds.w - sw) * 0.5);
+            let ty = ib.origin.y + px(31.0);
+            let _ = shaped.paint(point(tx, ty), px(14.0), window, cx);
+        }
+    }
+}

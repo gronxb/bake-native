@@ -1,0 +1,357 @@
+//! Host configuration setters, custom view/module registration, host-event dispatch,
+//! visibility / visualViewport notifications, and `HostCommand` queue draining.
+
+#![allow(unsafe_op_in_unsafe_fn)]
+
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use bake_core::node::mark_dirty;
+use bake_jsi::JsiValue;
+use gpui::{SharedString, WindowTextSystem};
+
+use super::BakeDesktopHost;
+use super::handle::{DesktopHostHandle, DesktopModuleHandler, HostCommand};
+use super::test_bridge::find_live_node;
+
+impl BakeDesktopHost {
+    pub fn set_bundle_dir(&mut self, dir: Option<PathBuf>) {
+        if dir != self.bundle_dir {
+            self.bundle_image_sizes = None;
+        }
+        if dir.as_deref() != self.bundle_dir.as_deref() && dir.is_some() {
+            if let Some(d) = dir.as_deref() {
+                let reg = crate::fonts::AppFontRegistry::from_bundle_dir(d);
+                let faces = reg.font_face_set().clone();
+                *self.state.app_fonts.borrow_mut() = reg;
+                crate::text_measure::install_with_faces(Some(d), faces);
+            } else {
+                crate::text_measure::install(dir.as_deref());
+            }
+            unsafe {
+                if !self.doc.root.is_null() {
+                    mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
+                }
+            }
+        }
+        if dir.is_none() {
+            *self.state.app_fonts.borrow_mut() = crate::fonts::AppFontRegistry::default();
+        }
+        self.bundle_dir = dir;
+    }
+
+    pub(crate) fn app_fonts(&self) -> Rc<RefCell<crate::fonts::AppFontRegistry>> {
+        self.state.app_fonts.clone()
+    }
+
+    /// Record the attached native desktop window handle (`HWND` on Windows, `NSWindow *` on macOS)
+    /// so `native.BakeDialogs` can present native system dialogs. Pass `0` when detached/headless.
+    pub fn set_native_window(&self, raw_handle: usize) {
+        self.state.native_window.store(raw_handle, Ordering::Release);
+    }
+
+    pub fn clear_native_window(&self) {
+        self.state.native_window.store(0, Ordering::Release);
+    }
+
+    pub fn native_window(&self) -> usize {
+        self.state.native_window.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn present_image_picker(&mut self, cx: &gpui::App) {
+        self.state.image_picker.present(cx, &self.state.host_handle);
+    }
+
+    /// Control whether `BakeGpuiRootElement` omits modal overlays (because `BakeGpuiView` renders
+    /// them in a full-window overlay above the custom titlebar).
+    pub fn set_separate_modal_layer(&mut self, separate: bool) {
+        self.separate_modal_layer = separate;
+    }
+
+    pub fn separate_modal_layer(&self) -> bool {
+        self.separate_modal_layer
+    }
+
+    /// Register a GPUI view factory using the same stable type ID as defineCustomView.
+    pub fn register_view(&mut self, view: crate::ViewDefinition) -> Result<(), String> {
+        if self.runtime.is_some() {
+            return Err("register views before loading the bundle".into());
+        }
+        if view.name.is_empty() {
+            return Err("expected a nonempty native view name".into());
+        }
+        let id = bake_core::custom_view::custom_view_type_id(view.name);
+        if let Some(existing) = self.views.get(&id) {
+            return Err(format!("native views {} and {} share type ID {id}", existing.name, view.name));
+        }
+        self.views.insert(id, view);
+        Ok(())
+    }
+
+    /// Expose a module on this host before booting Hermes.
+    pub fn register_module(&mut self, module: crate::ModuleDefinition) -> Result<(), String> {
+        if self.runtime.is_some() {
+            return Err("register modules before loading the bundle".into());
+        }
+        if self.state.modules.contains_key(module.name) {
+            return Err(format!("duplicate native module: {}", module.name));
+        }
+        self.state.modules.insert(module.name, module);
+        Ok(())
+    }
+
+    /// Install a custom native module handler invoked before built-in desktop modules.
+    pub fn set_module_handler(&mut self, handler: DesktopModuleHandler) {
+        self.state.module_handler = Some(handler);
+        if let Some(rt) = &self.runtime {
+            rt.set_global("__bakeDesktopCustomModules", &JsiValue::Bool(true));
+        }
+    }
+
+    /// Returns a cloneable, thread-safe (`Send + Sync`) handle for settling async promises,
+    /// emitting host events into Hermes, and requesting application quit.
+    pub fn host_handle(&self) -> DesktopHostHandle {
+        self.state.host_handle.clone()
+    }
+
+    pub fn has_custom_module_handler(&self) -> bool {
+        self.state.module_handler.is_some()
+    }
+
+    pub fn has_pending_host_commands(&self) -> bool {
+        self.state.cmd_pending.load(Ordering::Acquire)
+    }
+
+    pub(super) fn dispatch_or_queue_host_event(&mut self, name: &str, payload: JsiValue) {
+        let safe_name = name.replace('\0', "");
+        if let Some(rt) = &self.runtime {
+            rt.dispatch_host_event(&safe_name, &payload);
+        } else {
+            self.pending_host_events.push((safe_name, payload));
+        }
+    }
+
+    /// Notify JS Page Visibility (`document.visibilityState` / `visibilitychange`) of a visibility
+    /// transition. Duplicate states are ignored; transitions before Hermes boots are queued and
+    /// flushed right after the initial commit.
+    pub fn set_visibility(&mut self, visible: bool) {
+        if visible == self.visibility_sent {
+            return;
+        }
+        self.visibility_sent = visible;
+        let payload = JsiValue::String(if visible { "visible" } else { "hidden" }.to_owned());
+        self.dispatch_or_queue_host_event("__bakeVisibility", payload);
+        if self.runtime.is_some() {
+            self.commit_current();
+        }
+    }
+
+    pub(super) fn emit_visual_viewport(&mut self) {
+        let w = self.doc.viewport_w as f64;
+        let h = self.doc.viewport_h as f64;
+        let (sx, sy) = if self.doc.root.is_null() {
+            (0.0, 0.0)
+        } else {
+            unsafe { ((*self.doc.root).scroll_x as f64, (*self.doc.root).scroll_y as f64) }
+        };
+        let payload = JsiValue::Object(vec![
+            ("width".to_owned(), JsiValue::Number(w)),
+            ("height".to_owned(), JsiValue::Number(h)),
+            ("offsetLeft".to_owned(), JsiValue::Number(0.0)),
+            ("offsetTop".to_owned(), JsiValue::Number(0.0)),
+            ("pageLeft".to_owned(), JsiValue::Number(sx)),
+            ("pageTop".to_owned(), JsiValue::Number(sy)),
+            ("scale".to_owned(), JsiValue::Number(1.0)),
+        ]);
+        self.visual_viewport_emitted = true;
+        self.dispatch_or_queue_host_event("__bakeVisualViewport", payload);
+    }
+
+    /// Drain all queued [`HostCommand`]s sent through [`DesktopHostHandle`] (settling async
+    /// promises, dispatching host events, and observing quit requests).
+    /// Returns `(processed_count, should_quit)`.
+    pub fn drain_host_commands(&mut self) -> (usize, bool) {
+        let mut total_processed = 0usize;
+        let mut should_quit = false;
+
+        for _ in 0..8 {
+            let mut batch = Vec::new();
+            while let Ok(cmd) = self.state.cmd_rx.try_recv() {
+                batch.push(cmd);
+            }
+            self.state.cmd_pending.store(false, Ordering::Release);
+            if batch.is_empty() {
+                break;
+            }
+            let mut pass_processed = 0usize;
+            for cmd in batch {
+                match cmd {
+                    HostCommand::SettlePromise { epoch, req_id, result } => {
+                        if let Some(rt) = self.runtime.as_ref().filter(|_| epoch == self.state.host_handle.epoch) {
+                            self.state.image_picker.settled(req_id);
+                            match &result {
+                                Ok(val) => rt.settle_promise(req_id, Ok(val)),
+                                Err(err) => {
+                                    let safe = err.replace('\0', "");
+                                    rt.settle_promise(req_id, Err(&safe));
+                                }
+                            }
+                        }
+                        pass_processed += 1;
+                    }
+                    HostCommand::SettleFetch {
+                        epoch,
+                        req_id,
+                        status,
+                        headers,
+                        body,
+                        error,
+                    } => {
+                        if let Some(rt) = self.runtime.as_ref().filter(|_| epoch == self.state.host_handle.epoch) {
+                            let hdr_val = JsiValue::Object(
+                                headers
+                                    .into_iter()
+                                    .map(|(k, v)| (k, JsiValue::String(v)))
+                                    .collect(),
+                            );
+                            let safe_b = body.replace('\0', "");
+                            let safe_e = error.map(|e| e.replace('\0', ""));
+                            rt.settle_fetch(req_id, status, &hdr_val, &safe_b, safe_e.as_deref());
+                        }
+                        pass_processed += 1;
+                    }
+                    HostCommand::ImageDecoded { src, result } => {
+                        self.apply_decoded_image_result(&src, &result);
+                        pass_processed += 1;
+                    }
+                    HostCommand::SocketEvent { epoch, id, kind, data } => {
+                        if epoch != self.state.host_handle.epoch || !self.state.sockets.contains_key(&id) {
+                            continue;
+                        }
+                        if matches!(kind, "close" | "error") {
+                            self.state.sockets.remove(&id);
+                        }
+                        let mut fields = vec![
+                            ("id".into(), JsiValue::Number(id as f64)),
+                            ("type".into(), JsiValue::String(kind.into())),
+                        ];
+                        if let JsiValue::Object(close) = data {
+                            fields.extend(close);
+                        } else {
+                            fields.push(("data".into(), data));
+                        }
+                        self.dispatch_or_queue_host_event("WebSocket", JsiValue::Object(fields));
+                        pass_processed += 1;
+                    }
+                    HostCommand::ViewEvent { epoch, layout_id, name, detail } => {
+                        if let Some(rt) = self.runtime.as_ref().filter(|_| epoch == self.state.host_handle.epoch) {
+                            let target = unsafe { find_live_node(self.doc.root, |n| u64::from(n.layout_id) == layout_id) };
+                            if !target.is_null() {
+                                rt.dispatch_event(target, &name, 0.0, Some(&detail));
+                                pass_processed += 1;
+                            }
+                        }
+                    }
+                    HostCommand::EmitHostEvent { epoch, name, payload } => {
+                        if epoch.is_none_or(|e| e == self.state.host_handle.epoch) {
+                            self.dispatch_or_queue_host_event(&name, payload);
+                        }
+                        pass_processed += 1;
+                    }
+                    HostCommand::StreamChunk { stream_id, bytes } => {
+                        let handled = self
+                            .runtime
+                            .as_ref()
+                            .is_some_and(|rt| rt.dispatch_stream_chunk(stream_id, &bytes));
+                        if !handled {
+                            let text = String::from_utf8_lossy(&bytes).into_owned();
+                            let payload = JsiValue::Object(vec![
+                                ("id".to_owned(), JsiValue::Number(stream_id as f64)),
+                                ("chunk".to_owned(), JsiValue::String(text)),
+                            ]);
+                            self.dispatch_or_queue_host_event("HttpStream.chunk", payload);
+                        }
+                        pass_processed += 1;
+                    }
+                    HostCommand::SetVisibility(visible) => {
+                        if visible != self.visibility_sent {
+                            self.set_visibility(visible);
+                            pass_processed += 1;
+                        }
+                    }
+                    HostCommand::A11yAction {
+                        node_key,
+                        action,
+                        value,
+                    } => {
+                        if self.a11y_perform_action(node_key, &action, value.as_deref()) {
+                            pass_processed += 1;
+                        }
+                    }
+                    HostCommand::Quit => {
+                        should_quit = true;
+                        pass_processed += 1;
+                    }
+                    HostCommand::Dev(frame) => {
+                        should_quit |= self.apply_dev_frame(frame);
+                        pass_processed += 1;
+                    }
+                }
+            }
+            total_processed += pass_processed;
+            if pass_processed > 0 {
+                self.commit_current();
+            }
+            if should_quit {
+                break;
+            }
+        }
+
+        (total_processed, should_quit)
+    }
+
+    pub fn set_default_font_family(&mut self, family: Option<String>, single_face: bool) {
+        self.state.default_font_family = family.map(SharedString::from);
+        self.state.single_face_font = single_face;
+        unsafe {
+            if !self.doc.root.is_null() {
+                mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
+            }
+        }
+    }
+
+    pub fn default_font_family(&self) -> Option<&str> {
+        self.state.default_font_family.as_ref().map(|s| s.as_ref())
+    }
+
+    pub fn is_single_face_font(&self) -> bool {
+        self.state.single_face_font
+    }
+
+    pub fn set_ellipsis_cmap_glyph(&mut self, gid: Option<u32>) {
+        self.state.ellipsis_cmap_glyph = gid;
+    }
+
+    pub fn ellipsis_cmap_glyph(&self) -> Option<u32> {
+        self.state.ellipsis_cmap_glyph
+    }
+
+    pub fn ensure_text_system(&mut self, ts: Arc<WindowTextSystem>) {
+        if self.state.text_system.is_none() {
+            self.state.text_system = Some(ts);
+            unsafe {
+                if !self.doc.root.is_null() {
+                    mark_dirty(self.doc.root, bake_core::node::DIRTY_LAYOUT | bake_core::node::DIRTY_SUBTREE);
+                }
+            }
+        }
+    }
+
+    pub fn set_environment(&mut self, dark: bool, dpr: f32, rtl: bool, locale: &str) {
+        bake_text::TextSystem::set_device_scale(f64::from(dpr));
+        unsafe { self.doc.set_environment(dark, dpr, rtl, locale) };
+    }
+}
