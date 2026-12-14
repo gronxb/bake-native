@@ -5,10 +5,13 @@ import UIKit
 final class BakePageController: UIViewController {
   private let viewport = UIView()
   private weak var root: BakeNativeRootView?
+  var key: String?
   var hidesTabBar = false
+  var suppressesAnimation = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
   var animator: ((UINavigationController.Operation, UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
+  var pendingReplaceAnimator: ((UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
 
   private weak var header: BakeHeaderView?
   private var appliedSpec: BakeHeaderSpec?
@@ -84,6 +87,7 @@ final class BakePageController: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    pendingReplaceAnimator = nil
     syncTabBarOwnership()
     entered?()
     entered = nil
@@ -114,6 +118,7 @@ final class BakeScreenStack {
   private weak var owner: UIViewController?
   private var pending: Enter?
   private var tabs: BakeTabStacks?
+  private var interactivePop: BakeScreenInteractivePop?
   var hostsTabs: Bool { tabs?.isMounted == true }
   private let templates: [String: BakeScreenTemplate]
 
@@ -121,12 +126,14 @@ final class BakeScreenStack {
     let key: String
     let template: BakeScreenTemplate
     let context: [String: Any]
+    let isReplace: Bool
     var held: Bool
 
-    init(key: String, template: BakeScreenTemplate, context: [String: Any]) {
+    init(key: String, template: BakeScreenTemplate, context: [String: Any], isReplace: Bool = false) {
       self.key = key
       self.template = template
       self.context = context
+      self.isReplace = isReplace
       held = context["postpone"] as? Bool == true
     }
   }
@@ -142,6 +149,23 @@ final class BakeScreenStack {
     }
   }
 
+  func activeInteractionController(for nav: UINavigationController) -> (any UIViewControllerInteractiveTransitioning)? {
+    if owner?.navigationController === nav, let active = interactivePop?.interactionController {
+      return active
+    }
+    return tabs?.stack(for: nav)?.activeInteractionController(for: nav)
+  }
+
+  func detachInteractivePop() {
+    interactivePop?.detach()
+    interactivePop = nil
+  }
+
+  private func ensureInteractivePop(on nav: UINavigationController, root: BakeNativeRootView) {
+    guard interactivePop == nil, nav.delegate === root else { return }
+    interactivePop = BakeScreenInteractivePop(navigationController: nav, root: root)
+  }
+
   func call(_ method: String, _ args: [Any]) -> Any? {
     if method == "stack" { return tabs?.call(args) }
     if let child = tabs?.activeStack, method == "postponeEnterTransition" || method == "startPostponedEnterTransition" {
@@ -149,12 +173,17 @@ final class BakeScreenStack {
     }
     guard let owner, let nav = owner.navigationController else { return false }
     switch method {
-    case "push":
+    case "push", "replace":
       guard pending == nil, nav.transitionCoordinator == nil, args.count == 3,
             let key = args[0] as? String else { return false }
       let context = (args[2] as? [String: Any])?["context"] as? [String: Any]
       let name = args[1] as? String ?? "default"
-      let enter = Enter(key: key, template: templates[name] ?? templates["default"]!, context: context ?? [:])
+      let enter = Enter(
+        key: key,
+        template: templates[name] ?? templates["default"] ?? .configure { _, _, _, _ in },
+        context: context ?? [:],
+        isReplace: method == "replace"
+      )
       pending = enter
       DispatchQueue.main.async { [weak self] in self?.mount() }
       DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self, weak enter] in
@@ -172,7 +201,8 @@ final class BakeScreenStack {
       if pending != nil { cancel() }
       else {
         guard nav.transitionCoordinator == nil, nav.topViewController !== owner else { return false }
-        return nav.popViewController(animated: true) != nil
+        let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
+        return nav.popViewController(animated: animated) != nil
       }
     case "reset":
       pending = nil
@@ -189,7 +219,11 @@ final class BakeScreenStack {
     return owner?.navigationController === nav
   }
 
-  func removeTabs() { tabs?.removeAll() }
+  func removeTabs() {
+    interactivePop?.detach()
+    interactivePop = nil
+    tabs?.removeAll()
+  }
 
   private func cancel() {
     guard let enter = pending else { return }
@@ -214,6 +248,7 @@ final class BakeScreenStack {
     guard !enter.held, !page.bounds.isEmpty else { return }
     pending = nil
     let destination = BakePageController()
+    destination.key = enter.key
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
     destination.install(page, from: root, in: nav)
     destination.entered = { [weak root] in
@@ -225,24 +260,77 @@ final class BakeScreenStack {
       }
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.popped", payload: enter.key) }
     }
+    let fromVC = nav.topViewController
     switch enter.template {
     case .configure(let configure):
-      if let from = nav.topViewController { configure(root, from, destination, enter.context) }
+      if let fromVC { configure(root, fromVC, destination, enter.context) }
     case .animator(let make):
-      destination.animator = { operation, from, to in make(operation, from, to, enter.context) }
-      if nav.delegate == nil { nav.delegate = root }
+      // Only attach a custom animator (and interactive pop driver) when the template actually
+      // produces an animator for this context; malformed options return nil and fall back to UIKit.
+      let resolves = fromVC.map {
+        make(.push, $0, destination, enter.context) != nil || make(.pop, destination, $0, enter.context) != nil
+      } ?? true
+      if resolves {
+        destination.animator = { operation, from, to in make(operation, from, to, enter.context) }
+        if nav.delegate == nil { nav.delegate = root }
+        ensureInteractivePop(on: nav, root: root)
+      }
     }
+    let atomicReplace = enter.isReplace && nav.viewControllers.count > 1 && nav.topViewController !== owner
     if root.isActiveTabNavigation(nav) {
-      let from = nav.topViewController as? BakePageController
+      let hostCandidate: BakePageController? = atomicReplace
+        ? (nav.viewControllers.dropLast().last as? BakePageController)
+        : (nav.topViewController as? BakePageController)
+      let outgoing = nav.topViewController as? BakePageController
       if destination.hidesTabBar {
-        if from?.hidesTabBar != true, let hostView = from?.view {
+        if hostCandidate?.hidesTabBar != true, let hostView = hostCandidate?.view {
           root.setTabBarHostView(hostView)
         }
-      } else if from?.hidesTabBar == true {
+      } else if outgoing?.hidesTabBar == true {
         root.setTabBarHostView(destination.view)
       }
     }
-    nav.pushViewController(destination, animated: true)
+    if atomicReplace {
+      let outgoing = nav.topViewController as? BakePageController
+      let replaceAnimation = enter.context["replaceAnimation"] as? String ?? "pop"
+      if let outgoingKey = outgoing?.key {
+        outgoing?.popped = { [weak root] in
+          DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.popped", payload: outgoingKey) }
+        }
+      } else {
+        outgoing?.popped = nil
+      }
+      let animated: Bool
+      if replaceAnimation == "push" {
+        animated = !destination.suppressesAnimation
+        if animated, let makePush = destination.animator {
+          destination.pendingReplaceAnimator = { from, to in makePush(.push, from, to) }
+          if nav.delegate == nil { nav.delegate = root }
+        }
+      } else {
+        animated = !(outgoing?.suppressesAnimation ?? destination.suppressesAnimation)
+        if animated {
+          if let makePop = outgoing?.animator {
+            destination.pendingReplaceAnimator = { from, to in makePop(.pop, from, to) }
+          } else {
+            // `setViewControllers` always invokes UIKit with `.push`; supply an explicit default
+            // pop animator so `replaceAnimation: 'pop'` over a `'default'` screen plays a pop.
+            destination.pendingReplaceAnimator = { _, _ in
+              BakeScreenTimelineAnimator(timeline: BakeScreenAnimationPresets.defaultIosPopTimeline())
+            }
+          }
+          if nav.delegate == nil { nav.delegate = root }
+        }
+      }
+      var vcs = nav.viewControllers
+      if !vcs.isEmpty {
+        vcs[vcs.count - 1] = destination
+        nav.setViewControllers(vcs, animated: animated)
+      }
+      destination.pendingReplaceAnimator = nil
+    } else {
+      nav.pushViewController(destination, animated: !destination.suppressesAnimation)
+    }
   }
 }
 
@@ -253,8 +341,20 @@ extension BakeNativeRootView: UINavigationControllerDelegate {
     animationControllerFor operation: UINavigationController.Operation,
     from fromVC: UIViewController, to toVC: UIViewController
   ) -> (any UIViewControllerAnimatedTransitioning)? {
+    if let toPage = toVC as? BakePageController, let replaceAnim = toPage.pendingReplaceAnimator {
+      toPage.pendingReplaceAnimator = nil
+      return replaceAnim(fromVC, toVC)
+    }
     let page = (operation == .push ? toVC : fromVC) as? BakePageController
     return page?.animator?(operation, fromVC, toVC)
+  }
+
+  /// Hosts that already have a navigation delegate can forward this method here.
+  public func navigationController(
+    _ navigationController: UINavigationController,
+    interactionControllerFor animationController: any UIViewControllerAnimatedTransitioning
+  ) -> (any UIViewControllerInteractiveTransitioning)? {
+    screenStack?.activeInteractionController(for: navigationController)
   }
 }
 #endif

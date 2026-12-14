@@ -149,8 +149,8 @@ internal class BakeTabStacks(
     }
 
     fun call(args: List<Any?>): Any {
-        val id = args[0] as String
-        val action = args[1] as String
+        val id = args.getOrNull(0) as? String ?: return false
+        val action = args.getOrNull(1) as? String ?: return false
         if (manager.isDestroyed) return false
         if (action == "reset") {
             val tab = tabs.remove(id) ?: return Unit

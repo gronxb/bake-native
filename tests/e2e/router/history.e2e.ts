@@ -241,6 +241,46 @@ for (const id of ['router', 'router-react'] as const) {
   );
 
   test(
+    `${id} RNS v5 presets and atomic replace run cleanly across repeated cycles`,
+    { ...options, timeout: 180000 },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id, { clearScreen: true });
+      await screen.getByRole('button', 'Transitions').tap();
+      await expect(screen.getByText('RNS v5 Presets')).toBeVisible();
+
+      const presets = [
+        'default',
+        'none',
+        'fade',
+        'fadeFromBottom',
+        'fadeFromTop',
+        'slideFromRight',
+        'slideFromLeft',
+        'slideFromBottom',
+        'slideFromTop',
+        'iosFromRight',
+        'iosFromLeft',
+      ] as const;
+
+      for (let cycle = 1; cycle <= 2; cycle++) {
+        for (const preset of presets) {
+          await screen.getByRole('button', { name: preset, exact: true }).tap();
+          await expect(screen.getByText(`Stage ${preset}`, { exact: true })).toBeVisible();
+          if (preset === 'slideFromRight') {
+            await screen.getByRole('button', 'Replace push').tap();
+            await expect(screen.getByText('Stage replaced-push', { exact: true })).toBeVisible();
+            await screen.getByRole('button', 'Replace pop').tap();
+            await expect(screen.getByText('Stage replaced-pop', { exact: true })).toBeVisible();
+          }
+          await screen.getByRole('button', 'Done').tap();
+          await expect(screen.getByText('RNS v5 Presets')).toBeVisible();
+        }
+        await expect(screen.getByText(`Transitions launched ${cycle * presets.length}`)).toBeVisible();
+      }
+    },
+  );
+
+  test(
     `${id} an unknown launch path shows the fallback`,
     options,
     async ({ app, device, platform, screen }: Fixtures) => {

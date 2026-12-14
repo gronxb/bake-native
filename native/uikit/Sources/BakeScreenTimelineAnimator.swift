@@ -1,0 +1,324 @@
+#if canImport(UIKit)
+import UIKit
+
+/// UIKit `UIViewControllerAnimatedTransitioning` executing an RNS v5 `BakeScreenTransitionTimeline`.
+///
+/// Uses `UIViewPropertyAnimator` + dense linear keyframes evaluated from the exact mathematical
+/// easing curves so multi-track staggered timings, Material 3 curves, dim scrims, and interactive
+/// edge-swipe scrubbing via `UIPercentDrivenInteractiveTransition` all work identically to Android.
+@MainActor
+final class BakeScreenTimelineAnimator: NSObject, UIViewControllerAnimatedTransitioning {
+  private let timeline: BakeScreenTransitionTimeline
+  private var activeAnimator: UIViewPropertyAnimator?
+
+  init(timeline: BakeScreenTransitionTimeline) {
+    self.timeline = timeline
+    super.init()
+  }
+
+  func transitionDuration(using transitionContext: (any UIViewControllerContextTransitioning)?) -> TimeInterval {
+    timeline.durationMs / 1000.0
+  }
+
+  func animateTransition(using transitionContext: any UIViewControllerContextTransitioning) {
+    let animator = activeAnimator ?? buildAnimator(using: transitionContext)
+    animator.startAnimation()
+  }
+
+  func interruptibleAnimator(
+    using transitionContext: any UIViewControllerContextTransitioning
+  ) -> any UIViewImplicitlyAnimating {
+    if let activeAnimator { return activeAnimator }
+    return buildAnimator(using: transitionContext)
+  }
+
+  func animationEnded(_ transitionCompleted: Bool) {
+    activeAnimator = nil
+  }
+
+  private func buildAnimator(using ctx: any UIViewControllerContextTransitioning) -> UIViewPropertyAnimator {
+    let container = ctx.containerView
+    guard let fromVC = ctx.viewController(forKey: .from),
+          let toVC = ctx.viewController(forKey: .to),
+          let fromView = ctx.view(forKey: .from) ?? fromVC.view,
+          let toView = ctx.view(forKey: .to) ?? toVC.view else {
+      let noop = UIViewPropertyAnimator(duration: 0, curve: .linear)
+      noop.addCompletion { _ in ctx.completeTransition(!ctx.transitionWasCancelled) }
+      activeAnimator = noop
+      return noop
+    }
+
+    toView.frame = ctx.finalFrame(for: toVC)
+
+    if fromView.superview === container {
+      switch timeline.exitZOrder {
+      case .under:
+        container.insertSubview(toView, aboveSubview: fromView)
+      case .over:
+        container.insertSubview(toView, belowSubview: fromView)
+      }
+    } else {
+      container.addSubview(toView)
+    }
+
+    let width = Double(container.bounds.width > 0 ? container.bounds.width : toView.bounds.width)
+    let height = Double(container.bounds.height > 0 ? container.bounds.height : toView.bounds.height)
+    let isRTL = container.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let rawDuration = transitionDuration(using: ctx)
+    let duration = (rawDuration.isFinite && rawDuration > 0) ? rawDuration : 0.001
+    let totalMs = max(timeline.durationMs, 1)
+    let eased = !ctx.isInteractive
+
+    let enterScrim = attachScrimIfNeeded(for: timeline.enter, to: toView)
+    let exitScrim = attachScrimIfNeeded(for: timeline.exit, to: fromView)
+
+    // Apply t = 0 state immediately so entering views with delayed alpha never flash at frame 0.
+    Self.apply(timeline.enter, timeMs: 0, eased: eased, width: width, height: height, isRTL: isRTL, view: toView, scrim: enterScrim)
+    Self.apply(timeline.exit, timeMs: 0, eased: eased, width: width, height: height, isRTL: isRTL, view: fromView, scrim: exitScrim)
+
+    let steps = max(16, min(90, Int(ceil(duration * 60.0))))
+    let animator = UIViewPropertyAnimator(duration: duration, curve: .linear) { [timeline] in
+      UIView.animateKeyframes(withDuration: duration, delay: 0, options: [.calculationModeLinear]) {
+        for step in 1...steps {
+          let prevFrac = Double(step - 1) / Double(steps)
+          let frac = Double(step) / Double(steps)
+          let timeMs = frac * totalMs
+          UIView.addKeyframe(withRelativeStartTime: prevFrac, relativeDuration: 1.0 / Double(steps)) {
+            Self.apply(timeline.enter, timeMs: timeMs, eased: eased, width: width, height: height, isRTL: isRTL, view: toView, scrim: enterScrim)
+            Self.apply(timeline.exit, timeMs: timeMs, eased: eased, width: width, height: height, isRTL: isRTL, view: fromView, scrim: exitScrim)
+          }
+        }
+      }
+    }
+
+    animator.addCompletion { _ in
+      fromView.transform = .identity
+      fromView.alpha = 1
+      toView.transform = .identity
+      toView.alpha = 1
+      enterScrim?.removeFromSuperview()
+      exitScrim?.removeFromSuperview()
+      let cancelled = ctx.transitionWasCancelled
+      if cancelled {
+        toView.removeFromSuperview()
+      }
+      ctx.completeTransition(!cancelled)
+    }
+
+    activeAnimator = animator
+    return animator
+  }
+
+  private func attachScrimIfNeeded(for side: BakeScreenTimeline, to host: UIView) -> UIView? {
+    guard side.tracks.contains(where: { if case .dim = $0 { return true }; return false }) else { return nil }
+    let scrim = UIView(frame: host.bounds)
+    scrim.backgroundColor = .black
+    scrim.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    scrim.isUserInteractionEnabled = false
+    scrim.alpha = 0
+    host.addSubview(scrim)
+    return scrim
+  }
+
+  private static func apply(
+    _ side: BakeScreenTimeline,
+    timeMs: Double,
+    eased: Bool,
+    width: Double,
+    height: Double,
+    isRTL: Bool,
+    view: UIView,
+    scrim: UIView?
+  ) {
+    var tx: CGFloat = 0
+    var ty: CGFloat = 0
+    var scale: CGFloat = 1
+    var hasTransform = false
+    for track in side.tracks {
+      let progress = track.timing.progress(at: timeMs)
+      let factor = eased ? track.timing.easing.evaluate(progress) : progress
+      switch track {
+      case .translate(let axis, let from, let to, _):
+        let fromPt = from.resolve(axis: axis, containerWidth: width, containerHeight: height, isRTL: isRTL)
+        let toPt = to.resolve(axis: axis, containerWidth: width, containerHeight: height, isRTL: isRTL)
+        let value = CGFloat(fromPt + (toPt - fromPt) * factor)
+        switch axis {
+        case .x, .logicalX: tx = value
+        case .y: ty = value
+        }
+        hasTransform = true
+      case .property(let prop, let from, let to, _):
+        let value = CGFloat(from + (to - from) * factor)
+        switch prop {
+        case .opacity: view.alpha = value
+        case .scale:
+          scale = value
+          hasTransform = true
+        }
+      case .dim(let from, let to, _):
+        scrim?.alpha = CGFloat(from + (to - from) * factor)
+      }
+    }
+    if hasTransform {
+      var transform = CGAffineTransform(translationX: tx, y: ty)
+      if scale != 1 {
+        transform = transform.scaledBy(x: scale, y: scale)
+      }
+      view.transform = transform
+    }
+  }
+}
+
+/// Interactive left-edge swipe back driver for custom RNS v5 animated `BakePageController` screens.
+///
+/// UIKit's built-in `interactivePopGestureRecognizer` does not drive custom `animationControllerFor`
+/// transitions automatically. Installing this edge-pan recognizer restores 1:1 interactive back
+/// scrubbing on every RNS v5 preset while leaving UIKit's native swipe untouched on `default` pages.
+@MainActor
+final class BakeScreenInteractivePop: UIPanGestureRecognizer, UIGestureRecognizerDelegate {
+  private static let edgeWidth: CGFloat = 32
+  private weak var navigationController: UINavigationController?
+  private weak var root: BakeNativeRootView?
+  private(set) var interactionController: UIPercentDrivenInteractiveTransition?
+  private var actionTrampoline: BakeNativeTargetAction?
+  private var touchDownX: CGFloat?
+  private weak var touchDownView: UIView?
+
+  init(navigationController: UINavigationController, root: BakeNativeRootView) {
+    self.navigationController = navigationController
+    self.root = root
+    super.init(target: nil, action: nil)
+    maximumNumberOfTouches = 1
+    delegate = self
+    let trampoline = BakeNativeTargetAction { [weak self] sender in
+      if let pan = sender as? UIPanGestureRecognizer {
+        self?.handleEdgePan(pan)
+      }
+    }
+    actionTrampoline = trampoline
+    addTarget(trampoline, action: BakeNativeTargetAction.selector)
+    navigationController.view.addGestureRecognizer(self)
+    navigationController.interactivePopGestureRecognizer?.require(toFail: self)
+    if #available(iOS 26.0, *) {
+      navigationController.interactiveContentPopGestureRecognizer?.require(toFail: self)
+    }
+  }
+
+  func detach() {
+    view?.removeGestureRecognizer(self)
+  }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    guard let touch = touches.first,
+          let hostView = navigationController?.view else {
+      state = .failed
+      return
+    }
+    let startX = touch.location(in: hostView).x
+    touchDownX = startX
+    touchDownView = touch.view
+    guard isEligibleTouch(startX: startX, hitView: touch.view, in: hostView) else {
+      state = .failed
+      return
+    }
+    super.touchesBegan(touches, with: event)
+  }
+
+  override func reset() {
+    touchDownX = nil
+    touchDownView = nil
+    super.reset()
+  }
+
+  private func isEligibleTouch(startX: CGFloat, hitView: UIView?, in hostView: UIView) -> Bool {
+    guard let nav = navigationController,
+          let root,
+          nav.delegate === root,
+          nav.viewControllers.count > 1,
+          nav.transitionCoordinator == nil,
+          let top = nav.topViewController as? BakePageController,
+          top.animator != nil,
+          !top.suppressesAnimation else {
+      return false
+    }
+    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let inEdge = isRTL ? (startX >= hostView.bounds.width - Self.edgeWidth) : (startX <= Self.edgeWidth)
+    guard inEdge else { return false }
+    if let hit = hitView {
+      if !bakeEffectiveTouchActionAxes(from: hit, stopAt: hostView).allowX {
+        return false
+      }
+      var current: UIView? = hit
+      while let v = current, v !== hostView {
+        if let scroll = v as? UIScrollView, scroll.isScrollEnabled,
+           scroll.contentSize.width > scroll.bounds.width + 0.5 {
+          return false
+        }
+        if v is UISlider || v is UISwitch || v is UISegmentedControl {
+          return false
+        }
+        current = v.superview
+      }
+    }
+    return true
+  }
+
+  func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    guard gestureRecognizer === self, let hostView = navigationController?.view else {
+      return false
+    }
+    let startX = touchDownX ?? location(in: hostView).x
+    guard isEligibleTouch(startX: startX, hitView: touchDownView, in: hostView) else {
+      return false
+    }
+    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let velocity = velocity(in: hostView)
+    let signedVx = isRTL ? -velocity.x : velocity.x
+    return signedVx > 0 && abs(velocity.x) >= abs(velocity.y)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    gestureRecognizer === self && otherGestureRecognizer !== self && otherGestureRecognizer is UIPanGestureRecognizer
+  }
+
+  private func handleEdgePan(_ gesture: UIPanGestureRecognizer) {
+    guard let nav = navigationController, let hostView = nav.view else { return }
+    let width = max(hostView.bounds.width, 1)
+    let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+    let translationX = gesture.translation(in: hostView).x
+    let velocityX = gesture.velocity(in: hostView).x
+    let signedDx = isRTL ? -translationX : translationX
+    let signedVx = isRTL ? -velocityX : velocityX
+    let progress = min(max(signedDx / width, 0), 1)
+
+    switch gesture.state {
+    case .began:
+      guard nav.viewControllers.count > 1, nav.transitionCoordinator == nil else { return }
+      let interactive = UIPercentDrivenInteractiveTransition()
+      interactive.completionCurve = .easeOut
+      interactionController = interactive
+      if nav.popViewController(animated: true) == nil {
+        interactionController = nil
+      }
+    case .changed:
+      interactionController?.update(progress)
+    case .ended:
+      let shouldFinish = progress > 0.35 || signedVx > 500
+      if shouldFinish {
+        interactionController?.finish()
+      } else {
+        interactionController?.cancel()
+      }
+      interactionController = nil
+    case .cancelled, .failed:
+      interactionController?.cancel()
+      interactionController = nil
+    default:
+      break
+    }
+  }
+}
+#endif

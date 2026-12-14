@@ -36,7 +36,7 @@ public struct BakeNativeMetrics: Sendable {
 public final class BakeNativeRootView: UIView {
   private let host = BakeUIKitHost()
   var moduleSubscriptions = [String: BakeNativeSubscription]()
-  private var screenStack: BakeScreenStack?
+  var screenStack: BakeScreenStack?
   private var isContainerMounted = false
   private var pendingMount: (@MainActor (BakeNativeRootView, CGSize) -> Void)?
 

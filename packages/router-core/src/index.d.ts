@@ -1,6 +1,26 @@
 import type { BakeExtractPathParams, BakeGroupOptions, BakeRouteOptions, BakeScreenRoute } from '@bake-native/core';
-import type { ScreenEntry } from '@bake-native/screens';
+import type { ScreenTemplateName, ScreenTransitionFor } from '@bake-native/screens';
 
+export type {
+  BuiltInScreenTemplateName,
+  BuiltInScreenTransition,
+  CustomScreenTransitionContextMap,
+  FadeFromEdgeScreenTemplateName,
+  FadeFromEdgeScreenTransitionContext,
+  ScreenReplaceAnimation,
+  ScreenTemplateName,
+  ScreenTransition,
+  ScreenTransitionBezier,
+  ScreenTransitionEasing,
+  ScreenTransitionEasingName,
+  ScreenTransitionFor,
+  ScreenTransitionLength,
+  TimedScreenTemplateName,
+  TimedScreenTransitionContext,
+  UntimedScreenTemplateName,
+  UntimedScreenTransitionContext,
+  ZoomScreenTransitionContext,
+} from '@bake-native/screens';
 export { setScreenGroup } from '@bake-native/core';
 
 type Search = Readonly<Record<string, string>>;
@@ -69,17 +89,17 @@ type Routes<E> = E extends Tabs ? E['items'][number]['routes'][number] : E exten
 type TabIds<E> = E extends Tabs ? E['items'][number]['id'] : never;
 type Table = Record<string, Search>;
 // Without an application route table a hook still accepts string path parameters.
-type Destination<T extends Table> = string extends keyof T
-  ? [path: string, options?: Options<Search> & { params?: Search }]
+type Destination<T extends Table, Name extends ScreenTemplateName = 'default'> = string extends keyof T
+  ? [path: string, options?: Options<Search, Name> & { params?: Search }]
   : {
       [Path in keyof T & string]: Path extends `${string}/$${string}`
-        ? [path: Path, options: Options<T[Path]> & { params: BakeExtractPathParams<Path> }]
-        : [path: Path, options?: Options<T[Path]>];
+        ? [path: Path, options: Options<T[Path], Name> & { params: BakeExtractPathParams<Path> }]
+        : [path: Path, options?: Options<T[Path], Name>];
     }[keyof T & string];
 
-interface Options<Query extends Search> {
+interface Options<Query extends Search, Name extends ScreenTemplateName = 'default'> {
   search?: Partial<Query>;
-  transition?: Pick<ScreenEntry, 'template' | 'context'>;
+  transition?: ScreenTransitionFor<Name>;
 }
 
 declare const routerBrand: unique symbol;
@@ -87,11 +107,11 @@ export interface Router<T extends Table = Table, TabId extends string = string> 
   switchTab(id: TabId): void;
   readonly [routerBrand]: true;
   /** A new visit, even when the path and params are unchanged. */
-  push(...destination: Destination<T>): void;
+  push<const Name extends ScreenTemplateName = 'default'>(...destination: Destination<T, Name>): void;
   /** Replace the current visit, starting with fresh component state. */
-  replace(...destination: Destination<T>): void;
+  replace<const Name extends ScreenTemplateName = 'default'>(...destination: Destination<T, Name>): void;
   /** Start a new stack with a single fresh visit. */
-  reset(...destination: Destination<T>): void;
+  reset<const Name extends ScreenTemplateName = 'default'>(...destination: Destination<T, Name>): void;
   /** Remove up to count visits, stopping at the root. Defaults to one. Invalid counts do nothing. */
   pop(count?: number): void;
   /** Return to the original root, keeping its component state. */

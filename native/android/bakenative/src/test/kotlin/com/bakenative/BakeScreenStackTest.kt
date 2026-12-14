@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.animation.AnimatorSet
+import android.animation.ValueAnimator
 import android.graphics.Insets
 import android.os.Bundle
 import android.os.Looper
@@ -197,8 +198,10 @@ class BakeScreenStackTest {
         about.addView(aboutHeader)
         root.host.setCustomPayload(aboutHeader, 0, """{"title":"About"}""")
 
-        // Verify PageFade animates alpha 0 -> 1 -> 0 and always restores alpha=1 and willNotDraw=true.
-        val appear = PageFade(1f).onAppear(root, about, null, null) as AnimatorSet
+        // Verify default RNS v5 transition animates alpha 0 -> 1 and always restores alpha=1 and willNotDraw=true.
+        val defaultDef = BakeScreenAnimationPresets.defaultPreset(sdkInt = 34)
+        val appear = BakeScreenTimelineTransition(defaultDef.push.enter, defaultDef.push.exitZOrder)
+            .onAppear(root, about, null, null) as ValueAnimator
         appear.start()
         assertEquals(0f, about.alpha, 0.01f)
         appear.end()
@@ -284,54 +287,60 @@ class BakeScreenStackTest {
         val view = requireNotNull(detail.view) as BakePageContainer
         assertSame(views["detail"], detail.page)
         assertTrue(view.isTransitionGroup)
-        val enter = detail.enterTransition as Fade
+        val enter = detail.enterTransition as BakeScreenTimelineTransition
         view.layout(0, 0, 400, 800)
-        val incoming = enter.onAppear(container, view, null, null)!!
+        val incoming = enter.onAppear(container, view, null, null) as ValueAnimator
         incoming.start()
         assertTrue(view.translationX > 0f)
         incoming.end()
         assertEquals(0f, view.translationX, 0f)
-        val outgoing = (detail.returnTransition as Fade).onDisappear(container, view, null, null)!!
+        val outgoing = (detail.returnTransition as BakeScreenTimelineTransition)
+            .onDisappear(container, view, null, null) as ValueAnimator
         outgoing.start()
-        (outgoing as AnimatorSet).currentPlayTime = outgoing.totalDuration / 2
+        outgoing.currentPlayTime = outgoing.duration / 2
         assertTrue(view.translationX > 0f)
         outgoing.end()
         assertEquals(0f, view.translationX, 0f)
     }
 
     @Test
-    fun interruptedPageFadePreservesRestingTranslationAndRespectsRootRtl() {
+    fun interruptedTimelineTransitionPreservesRestingTranslationAndRespectsRootRtl() {
         val view = FrameLayout(activity)
         container.layout(0, 0, 400, 800)
         view.layout(0, 0, 400, 800)
+        val def = BakeScreenAnimationPresets.defaultPreset(sdkInt = 34)
 
         // Start enter, pause mid-flight, then interrupt with return before cancelling the first animator.
-        val enter = PageFade(1f).onAppear(container, view, null, null) as AnimatorSet
+        val enter = BakeScreenTimelineTransition(def.push.enter, def.push.exitZOrder)
+            .onAppear(container, view, null, null) as ValueAnimator
         enter.start()
-        enter.currentPlayTime = enter.totalDuration / 2
+        enter.currentPlayTime = enter.duration / 2
         assertTrue(view.translationX > 0f)
 
-        val interrupt = PageFade(1f).onDisappear(container, view, null, null) as AnimatorSet
+        val interrupt = BakeScreenTimelineTransition(def.pop.exit, def.pop.exitZOrder)
+            .onDisappear(container, view, null, null) as ValueAnimator
         enter.cancel()
         interrupt.start()
         interrupt.end()
         assertEquals(0f, view.translationX, 0f)
 
-        // RTL on the attached scene root flips slide direction even if a disappearing snapshot lacks layoutDirection.
+        // RTL on the attached scene root flips LOGICAL_X slide direction even if a detached view lacks layoutDirection.
         activity.applicationInfo.flags =
             activity.applicationInfo.flags or android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL
         container.layoutDirection = View.LAYOUT_DIRECTION_RTL
         assertEquals(View.LAYOUT_DIRECTION_RTL, container.layoutDirection)
         val detached = View(activity)
-        val rtlEnter = PageFade(1f).onAppear(container, detached, null, null) as AnimatorSet
+        val rtlEnter = BakeScreenTimelineTransition(def.push.enter, def.push.exitZOrder)
+            .onAppear(container, detached, null, null) as ValueAnimator
         rtlEnter.start()
         assertTrue(detached.translationX < 0f)
         rtlEnter.end()
         assertEquals(0f, detached.translationX, 0f)
 
-        val rtlExit = PageFade(1f).onDisappear(container, detached, null, null) as AnimatorSet
+        val rtlExit = BakeScreenTimelineTransition(def.pop.exit, def.pop.exitZOrder)
+            .onDisappear(container, detached, null, null) as ValueAnimator
         rtlExit.start()
-        rtlExit.currentPlayTime = rtlExit.totalDuration / 2
+        rtlExit.currentPlayTime = rtlExit.duration / 2
         assertTrue(detached.translationX < 0f)
         rtlExit.end()
         assertEquals(0f, detached.translationX, 0f)
@@ -1262,7 +1271,7 @@ class BakeScreenStackTest {
         val pushed = tabChildManager.findFragmentByTag("about") as BakePageFragment
         assertTrue("push must attach BakePageContainer", pushed.view is BakePageContainer)
         assertTrue("tab host view must stay laid out through push", tabHostView.isLaidOut)
-        assertTrue("default enterTransition must be PageFade", pushed.enterTransition is PageFade)
+        assertTrue("default enterTransition must be BakeScreenTimelineTransition", pushed.enterTransition is BakeScreenTimelineTransition)
 
         // Detach and re-attach again while a pushed screen is mounted, then verify BakePageContainer
         // and BakeTabFragment both restore `isLaidOut` for subsequent pop transitions.
@@ -1295,42 +1304,52 @@ class BakeScreenStackTest {
     }
 
     @Test
-    fun pageFadeMatchesAndroid13RnsDefaultTimings() {
+    fun defaultTimelineMatchesAndroid13RnsV5Timings() {
         val view = FrameLayout(activity)
         container.layout(0, 0, 400, 800)
         view.layout(0, 0, 400, 800)
+        val def = BakeScreenAnimationPresets.defaultPreset(sdkInt = 34)
 
-        // Push enter (`direction > 0`, appearing): 450ms slide, 0->1 alpha over 0..50ms.
-        val pushEnter = PageFade(1f).onAppear(container, view, null, null) as AnimatorSet
-        assertEquals(450L, pushEnter.totalDuration)
+        // Push enter (appearing on top): 450ms slide, 0->1 alpha over 50..133ms.
+        val pushEnter = BakeScreenTimelineTransition(def.push.enter, def.push.exitZOrder)
+            .onAppear(container, view, null, null) as ValueAnimator
+        assertEquals(450L, pushEnter.duration)
         pushEnter.start()
         assertEquals(0f, view.alpha, 0.01f)
+        pushEnter.currentPlayTime = 25L
+        assertEquals(0f, view.alpha, 0.01f)
+        pushEnter.currentPlayTime = 140L
+        assertEquals(1f, view.alpha, 0.01f)
         pushEnter.end()
         assertEquals(1f, view.alpha, 0f)
 
-        // Push exit (`direction < 0`, disappearing on top): 450ms slide, 1->0 alpha after 50ms over 83ms.
-        val pushExit = PageFade(-1f).onDisappear(container, view, null, null) as AnimatorSet
-        assertEquals(450L, pushExit.totalDuration)
+        // Push exit (disappearing underneath): 450ms slide, solid alpha=1.
+        val pushExit = BakeScreenTimelineTransition(def.push.exit, def.push.exitZOrder)
+            .onDisappear(container, view, null, null) as ValueAnimator
+        assertEquals(450L, pushExit.duration)
         pushExit.start()
-        pushExit.currentPlayTime = 25L
+        pushExit.currentPlayTime = 100L
         assertEquals(1f, view.alpha, 0.01f)
-        pushExit.currentPlayTime = 140L
-        assertEquals(0f, view.alpha, 0.01f)
+        assertTrue(view.translationX < 0f)
         pushExit.end()
         assertEquals(1f, view.alpha, 0f)
+        assertEquals(0f, view.translationX, 0f)
 
-        // Pop enter (`direction < 0`, appearing underneath): stays solid alpha=1 across 450ms slide.
-        val popEnter = PageFade(-1f).onAppear(container, view, null, null) as AnimatorSet
-        assertEquals(450L, popEnter.totalDuration)
+        // Pop enter (appearing underneath): solid alpha=1 across 450ms slide from -10% to 0.
+        val popEnter = BakeScreenTimelineTransition(def.pop.enter, def.pop.exitZOrder)
+            .onAppear(container, view, null, null) as ValueAnimator
+        assertEquals(450L, popEnter.duration)
         popEnter.start()
         popEnter.currentPlayTime = 50L
         assertEquals(1f, view.alpha, 0.01f)
+        assertTrue(view.translationX < 0f)
         popEnter.end()
         assertEquals(1f, view.alpha, 0f)
 
-        // Pop exit (`direction > 0`, disappearing on top): 450ms slide, 1->0 alpha after 35ms over 83ms.
-        val popExit = PageFade(1f).onDisappear(container, view, null, null) as AnimatorSet
-        assertEquals(450L, popExit.totalDuration)
+        // Pop exit (disappearing on top): 450ms slide, 1->0 alpha after 35ms over 83ms.
+        val popExit = BakeScreenTimelineTransition(def.pop.exit, def.pop.exitZOrder)
+            .onDisappear(container, view, null, null) as ValueAnimator
+        assertEquals(450L, popExit.duration)
         popExit.start()
         popExit.currentPlayTime = 20L
         assertEquals(1f, view.alpha, 0.01f)

@@ -47,6 +47,12 @@ export const ALLOWED = [
   // Delegates and data sources whose Apple protocol inherits NSObjectProtocol: the OS requires an
   // NSObject subclass.
   {
+    file: 'native/uikit/Sources/BakeScreenTimelineAnimator.swift',
+    kind: 'nsobject',
+    symbol: 'BakeScreenTimelineAnimator',
+    why: 'UIViewControllerAnimatedTransitioning inherits NSObjectProtocol',
+  },
+  {
     file: '*/share/Share.mac.swift',
     kind: 'nsobject',
     symbol: 'PickerDelegate',

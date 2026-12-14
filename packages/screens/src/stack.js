@@ -7,6 +7,18 @@ export function transitionId() {
   return sequence;
 }
 
+function buildContext(screen) {
+  const base = screen?.context && typeof screen.context === 'object' ? screen.context : {};
+  const needsHide = screen?.hideTabBar && base.hideTabBar !== true;
+  const needsReplace = screen?.replaceAnimation !== undefined;
+  if (!needsHide && !needsReplace) return base;
+  return {
+    ...base,
+    ...(needsHide ? { hideTabBar: true } : {}),
+    ...(needsReplace ? { replaceAnimation: screen.replaceAnimation } : {}),
+  };
+}
+
 // The caller owns the desired screens. Native views can lag behind by one transition.
 // Keep an outgoing view mounted until the host confirms removal, including interactive back.
 export function createScreenHost(initial, stackId) {
@@ -16,6 +28,8 @@ export function createScreenHost(initial, stackId) {
   let desired = [];
   let driver, publish, dismiss, dismissedKey;
   let pending = null;
+  let replacingId = null;
+  const retiredIds = new Set();
   let ready = !stackId;
   let retry;
   function activate(selected) {
@@ -31,7 +45,7 @@ export function createScreenHost(initial, stackId) {
   const top = () => pages[pages.length - 1];
 
   function retryTransition() {
-    if (!stackId || retry !== undefined) return;
+    if (retry !== undefined) return;
     retry = requestAnimationFrame(() => {
       retry = undefined;
       sync();
@@ -42,8 +56,28 @@ export function createScreenHost(initial, stackId) {
     if (pending || !ready) return;
     const mismatch = pages.findIndex((page, i) => page.screen?.key !== desired[i]?.key);
     if (mismatch !== -1 && pages.length > 1) {
+      // Single-transition top replacement when only the top screen changed at the same depth.
+      if (
+        mismatch === pages.length - 1 &&
+        desired.length === pages.length &&
+        desired[mismatch] &&
+        desired[mismatch].key !== dismissedKey &&
+        typeof driver.replace === 'function'
+      ) {
+        const screen = desired[mismatch];
+        const id = 'bn-screen-' + ++sequence;
+        const context = buildContext(screen);
+        if (driver.replace(id, screen.template ?? 'default', { context, params: {} }) === false) {
+          return retryTransition();
+        }
+        replacingId = top()?.id ?? null;
+        pending = 'replace';
+        pages = [...pages, { id, screen }];
+        publish(pages);
+        return;
+      }
       pending = 'pop';
-      if (driver.pop() === false && stackId) {
+      if (driver.pop() === false) {
         pending = null;
         retryTransition();
       }
@@ -56,7 +90,7 @@ export function createScreenHost(initial, stackId) {
     const screen = desired[pages.length];
     if (!screen || screen.key === dismissedKey) return;
     const id = 'bn-screen-' + ++sequence;
-    const context = screen.hideTabBar ? { ...(screen.context ?? {}), hideTabBar: true } : (screen.context ?? {});
+    const context = buildContext(screen);
     if (driver.push(id, screen.template ?? 'default', { context, params: {} }) === false) return retryTransition();
     pending = 'push';
     pages = [...pages, { id, screen }];
@@ -73,18 +107,40 @@ export function createScreenHost(initial, stackId) {
       if (!screenDriver) return;
       driver = stackId ? scopedDriver(screenDriver, stackId) : screenDriver;
       const entered = host.on('BakeNativeScreen.entered', (id) => {
-        if (pending !== 'push' || id !== top()?.id) return;
+        if ((pending !== 'push' && pending !== 'replace') || id !== top()?.id) return;
+        const replaced = pending === 'replace' ? replacingId : null;
         pending = null;
+        replacingId = null;
+        if (replaced !== null) {
+          retiredIds.add(replaced);
+          pages = pages.filter((p) => p.id !== replaced);
+          publish(pages);
+        }
         sync();
       });
       const popped = host.on('BakeNativeScreen.popped', (id) => {
+        // Ignore a late removal callback for an outgoing page already dropped on replace completion.
+        if (retiredIds.delete(id)) return;
+        // Native committed the atomic replace and removed the outgoing page while incoming is animating.
+        if (pending === 'replace' && id === replacingId) {
+          replacingId = null;
+          pages = pages.filter((p) => p.id !== id);
+          publish(pages);
+          return;
+        }
         if (id !== top()?.id) return;
-        const key = top().screen.key;
+        const key = top()?.screen?.key;
+        if (key === undefined) {
+          pending = null;
+          replacingId = null;
+          return;
+        }
         // An entry can be cancelled after the router has already replaced or removed it.
         const requested = pending === 'pop' || !desired.some((screen) => screen.key === key);
         // The router can render its previous history while resolving the new location.
         if (!requested) dismissedKey = key;
         pending = null;
+        replacingId = null;
         pages = pages.slice(0, -1);
         publish(pages);
         if (requested) sync();
@@ -94,6 +150,10 @@ export function createScreenHost(initial, stackId) {
         entered();
         popped();
         if (retry !== undefined) cancelAnimationFrame(retry);
+        retry = undefined;
+        replacingId = null;
+        retiredIds.clear();
+        pending = null;
         driver.reset();
       };
     },
@@ -121,7 +181,7 @@ export function createScreenHost(initial, stackId) {
       }
       return current.map(({ id, screen }, i) => ({
         id,
-        screen: screens[i]?.key === screen?.key ? screens[i] : screen,
+        screen: screens[i]?.key === screen?.key ? screens[i] : (screens.find((s) => s.key === screen?.key) ?? screen),
         hidden: !driver && i !== current.length - 1,
       }));
     },

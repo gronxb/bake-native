@@ -9,12 +9,14 @@ import android.view.ViewTreeObserver
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
+import androidx.transition.Transition
 
 // The renderer retains the page and its JS state while FragmentManager detaches the view.
 // A restored Fragment has no page until the app starts a new runtime.
 internal class BakePageFragment : Fragment() {
     var page: View? = null
     internal var pageContainer: BakePageContainer? = null
+    internal var popEnterTransition: Transition? = null
     var hidesTabBar: Boolean = false
     var canPop: Boolean = false
     var onPageChanged: ((View?) -> Unit)? = null
@@ -48,9 +50,9 @@ internal class BakePageFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        val isFade = returnTransition is PageFade
-        (view as? ViewGroup)?.isTransitionGroup = isFade
-        if (!isFade) (page as? ViewGroup)?.isTransitionGroup = false
+        val isWholePage = returnTransition is BakeScreenTimelineTransition
+        (view as? ViewGroup)?.isTransitionGroup = isWholePage
+        if (!isWholePage) (page as? ViewGroup)?.isTransitionGroup = false
         syncHeader()
         onPageChanged?.invoke(page)
         entered?.invoke()
@@ -62,6 +64,7 @@ internal class BakePageFragment : Fragment() {
         if (isRemoving) removed?.invoke()
         pageContainer?.detachAll()
         pageContainer = null
+        popEnterTransition = null
         entered = null
         removed = null
         onPageChanged = null
@@ -113,12 +116,18 @@ internal class BakeScreenStack(
     fun call(method: String, args: List<Any?>): Any {
         when (method) {
             "stack" -> return tabs?.call(args) ?: false
-            "push" -> {
+            "push", "replace" -> {
                 if (pending != null || popping || manager.isStateSaved || manager.isDestroyed) return false
-                val key = args[0] as String
-                val context = (args[2] as Map<*, *>)["context"] as? Map<*, *> ?: emptyMap<Any, Any>()
-                val template = transitions[args[1]] ?: transitions.getValue("default")
-                val enter = Enter(key, template(context), context)
+                val key = args.getOrNull(0) as? String ?: return false
+                val templateName = args.getOrNull(1) as? String ?: "default"
+                val payload = args.getOrNull(2) as? Map<*, *>
+                val context = payload?.get("context") as? Map<*, *> ?: emptyMap<Any, Any>()
+                val factory = transitions[templateName]
+                    ?: transitions["default"]
+                    ?: BakeScreenTransition.builtIns.getValue("default")
+                val resolved = runCatching { factory(context) }
+                    .getOrElse { BakeScreenTransition.fromPreset(ScreenPresetName.DEFAULT, emptyMap<String, Any>()) }
+                val enter = Enter(key, resolved, context, isReplace = method == "replace")
                 pending = enter
                 root.viewTreeObserver.addOnPreDrawListener(enter)
                 root.postDelayed(enter, 3000)
@@ -234,12 +243,15 @@ internal class BakeScreenStack(
         val key: String,
         private val transition: BakeScreenTransition,
         context: Map<*, *>,
+        private val isReplace: Boolean = false,
     ) : ViewTreeObserver.OnPreDrawListener, Runnable {
         private val sourceId = context["sourceId"] as? String
         private val targetId = context["destinationId"] as? String ?: sourceId
         private val hidesTabBar = context["hideTabBar"] == true
+        private val replaceAnimation = (context["replaceAnimation"] as? String) ?: "pop"
         var held = context["postpone"] == true
         private var destination: BakePageFragment? = null
+        private var notifyReplacedOutgoing: (() -> Unit)? = null
 
         override fun onPreDraw(): Boolean {
             if (pending !== this || manager.isStateSaved || manager.isDestroyed) return true
@@ -259,38 +271,70 @@ internal class BakeScreenStack(
                     if (entries.isEmpty()) entries.add(base)
                     manager.beginTransaction().add(container.id, base, FIRST).commitNow()
                 }
-                val from = requireNotNull(manager.findFragmentById(container.id))
+                val from = manager.findFragmentById(container.id) ?: return true
                 val fromPage = from as? BakePageFragment
-                val fromHost = fromPage?.pageContainer ?: fromPage?.page as? ViewGroup
-                val next = fragment(page, canPop = true).apply { this.hidesTabBar = this@Enter.hidesTabBar }
+                val atomicReplace = isReplace && ownsTop() && entries.size >= 2
+                val below = if (atomicReplace) entries.getOrNull(entries.size - 2) else fromPage
+                val tabBarHostCandidate = (below?.pageContainer ?: below?.page as? ViewGroup)
+                val next = fragment(page, canPop = true).apply {
+                    this.hidesTabBar = this@Enter.hidesTabBar
+                    this.popEnterTransition = transition.popEnter
+                }
                 val nextHost = next.ensureContainer(activity)?.also {
                     it.fitToParent(container)
                     next.syncHeader()
+                }
+                if (atomicReplace) {
+                    val replacedKey = from.tag
+                    var notified = false
+                    val emitReplaced: () -> Unit = {
+                        if (!notified && replacedKey != null) {
+                            notified = true
+                            root.post { popped(replacedKey) }
+                        }
+                    }
+                    notifyReplacedOutgoing = emitReplaced
+                    fromPage?.removed = emitReplaced
+                    entries.remove(fromPage)
                 }
                 entries.add(next)
                 if (isActive()) {
                     fromPage?.syncHeader()
                     if (hidesTabBar) {
-                        if (fromPage?.hidesTabBar != true) {
-                            onTabBarHostChanged(fromHost)
+                        if (below?.hidesTabBar != true) {
+                            onTabBarHostChanged(tabBarHostCandidate)
                         }
                     } else if (fromPage?.hidesTabBar == true) {
                         onTabBarHostChanged(nextHost ?: page as? ViewGroup)
                     }
                 }
+                val activeEnter: Transition?
+                val activeExit: Transition?
+                if (atomicReplace && replaceAnimation != "push") {
+                    activeEnter = fromPage?.popEnterTransition ?: transition.popEnter
+                    activeExit = (from.returnTransition as? Transition) ?: transition.popExit
+                } else {
+                    activeEnter = transition.enter
+                    activeExit = transition.exit
+                }
                 // FragmentManager otherwise animates each text and icon by its own width.
-                val exitFade = transition.exit is PageFade
-                val enterFade = transition.enter is PageFade
-                (from.view as? ViewGroup)?.isTransitionGroup = exitFade
-                (nextHost ?: page as? ViewGroup)?.isTransitionGroup = enterFade
-                if (!exitFade) (fromPage?.page as? ViewGroup)?.isTransitionGroup = false
-                if (!enterFade) (page as? ViewGroup)?.isTransitionGroup = false
-                from.exitTransition = transition.exit
-                from.reenterTransition = transition.popEnter
-                next.enterTransition = transition.enter
+                val exitGroup = activeExit is BakeScreenTimelineTransition
+                val enterGroup = activeEnter is BakeScreenTimelineTransition
+                (from.view as? ViewGroup)?.isTransitionGroup = exitGroup
+                (nextHost ?: page as? ViewGroup)?.isTransitionGroup = enterGroup
+                if (!exitGroup) (fromPage?.page as? ViewGroup)?.isTransitionGroup = false
+                if (!enterGroup) (page as? ViewGroup)?.isTransitionGroup = false
+                if (atomicReplace) {
+                    val belowGroup = transition.popEnter is BakeScreenTimelineTransition
+                    (below?.pageContainer ?: below?.view as? ViewGroup)?.isTransitionGroup = belowGroup
+                    if (!belowGroup) (below?.page as? ViewGroup)?.isTransitionGroup = false
+                }
+                from.exitTransition = activeExit
+                below?.reenterTransition = transition.popEnter
+                next.enterTransition = activeEnter
                 next.returnTransition = transition.popExit
                 next.entered = {
-                    if (!hidesTabBar && isActive()) syncTabBarOwnership()
+                    if (isActive()) syncTabBarOwnership()
                     onStackChanged()
                     root.post { entered(key) }
                 }
@@ -304,15 +348,25 @@ internal class BakeScreenStack(
                     root.post { popped(key) }
                 }
                 next.postponeEnterTransition()
-                val transaction = manager.beginTransaction().setReorderingAllowed(true)
-                val source = if (transition.sharedElement != null) sourceId?.let(find) else null
-                if (source != null && source.isShown && source.width > 0 && source.height > 0) {
-                    source.transitionName = sourceId
-                    next.sharedElementEnterTransition = transition.sharedElement
-                    next.sharedElementReturnTransition = transition.sharedElementReturn
-                    transaction.addSharedElement(source, key)
+                try {
+                    if (atomicReplace) {
+                        manager.popBackStack()
+                    }
+                    val transaction = manager.beginTransaction().setReorderingAllowed(true)
+                    val source = if (transition.sharedElement != null) sourceId?.let(find) else null
+                    if (source != null && source.isShown && source.width > 0 && source.height > 0) {
+                        source.transitionName = sourceId
+                        next.sharedElementEnterTransition = transition.sharedElement
+                        next.sharedElementReturnTransition = transition.sharedElementReturn
+                        transaction.addSharedElement(source, key)
+                    }
+                    transaction.replace(container.id, next, key).addToBackStack(STACK).commit()
+                } catch (_: IllegalStateException) {
+                    entries.remove(next)
+                    destination = null
+                    cancel()
+                    return true
                 }
-                transaction.replace(container.id, next, key).addToBackStack(STACK).commit()
                 onStackChanged()
                 return true
             }
@@ -344,8 +398,13 @@ internal class BakeScreenStack(
         fun cancel() {
             finish()
             if (destination != null) {
-                popping = true
-                manager.popBackStack()
+                notifyReplacedOutgoing?.invoke()
+                if (!manager.isStateSaved && !manager.isDestroyed) {
+                    popping = true
+                    runCatching { manager.popBackStack() }.onFailure { popping = false }
+                } else {
+                    root.post { popped(key) }
+                }
             } else root.post { popped(key) }
         }
 

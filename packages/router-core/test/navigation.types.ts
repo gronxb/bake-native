@@ -1,4 +1,5 @@
-import { createRouter, group, route, tab, tabs } from '@bake-native/router-core';
+import { createRouter, group, route, tab, tabs, type ScreenTransition } from '@bake-native/router-core';
+import { pushScreen, replaceScreen } from '@bake-native/screens';
 
 const router = createRouter([
   route('/', { component: () => null }),
@@ -11,7 +12,44 @@ const router = createRouter([
 ]);
 
 router.push('/');
-router.replace('/photo/$id/edit', { params: { id: '42' }, search: { tab: 'colors' } });
+router.push('/', { transition: { template: 'default' } });
+router.push('/', { transition: { template: 'none' } });
+router.push('/', { transition: { template: 'slideFromRight', context: { duration: 350, easing: 'emphasized' } } });
+router.push('/', { transition: { template: 'fadeFromBottom', context: { distance: '12%', easing: [0.2, 0, 0, 1] } } });
+router.push('/', { transition: { template: 'fadeFromTop', context: { distance: 48, duration: 400 } } });
+router.push('/', { transition: { template: 'zoom', context: { sourceId: 'thumb', destinationId: 'hero' } } });
+// Unregistered custom host templates still accept arbitrary ScreenArguments context.
+router.push('/', { transition: { template: 'wholePage', context: { sourceId: 'thumb', customFlag: true } } });
+// Discriminated union values pass directly to push/replace.
+const dynamicTransition: ScreenTransition = {
+  template: 'fadeFromBottom',
+  context: { duration: 300, distance: '10%' },
+};
+router.push('/', { transition: dynamicTransition });
+router.replace('/photo/$id/edit', {
+  params: { id: '42' },
+  search: { tab: 'colors' },
+  transition: { template: 'iosFromRight', replaceAnimation: 'push', context: { duration: 250 } },
+});
+pushScreen('/detail', { template: 'fade', context: { duration: 200, easing: 'easeOut' } });
+replaceScreen('/detail', { template: 'slideFromBottom', replaceAnimation: 'pop', context: { duration: 300 } });
+
+// @ts-expect-error Untimed preset 'default' does not accept duration.
+router.push('/', { transition: { template: 'default', context: { duration: 200 } } });
+// @ts-expect-error Untimed preset 'none' does not accept easing.
+router.push('/', { transition: { template: 'none', context: { easing: 'linear' } } });
+// @ts-expect-error Timed preset 'slideFromRight' does not accept distance.
+router.push('/', { transition: { template: 'slideFromRight', context: { distance: '10%' } } });
+// @ts-expect-error 'zoom' requires context.sourceId.
+router.push('/', { transition: { template: 'zoom' } });
+// @ts-expect-error 'zoom' does not accept duration.
+router.push('/', { transition: { template: 'zoom', context: { sourceId: 'thumb', duration: 300 } } });
+// @ts-expect-error Unknown easing name is rejected on timed presets.
+router.push('/', { transition: { template: 'fade', context: { easing: 'bounce' } } });
+// @ts-expect-error Distance string must be a percentage like '12%'.
+router.push('/', { transition: { template: 'fadeFromBottom', context: { distance: '12px' } } });
+// @ts-expect-error pushScreen enforces per-template context too.
+pushScreen('/detail', { template: 'slideFromLeft', context: { distance: '8%' } });
 router.pop();
 router.pop(2);
 router.popToTop();

@@ -20,6 +20,10 @@ final class BakeTabStacks {
   var activeStack: BakeScreenStack? { active.flatMap { tabs[$0]?.stack } }
   var activeNavigation: UINavigationController? { active.flatMap { tabs[$0]?.navigation } }
 
+  func stack(for nav: UINavigationController) -> BakeScreenStack? {
+    tabs.values.first { $0.navigation === nav }?.stack
+  }
+
   init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate]) {
     self.root = root
     self.owner = owner
@@ -90,6 +94,7 @@ final class BakeTabStacks {
   private func remove(_ id: String) {
     if active == id { active = nil }
     guard let tab = tabs.removeValue(forKey: id) else { return }
+    tab.stack.detachInteractivePop()
     let nav = tab.navigation
     nav.willMove(toParent: nil)
     nav.view.removeFromSuperview()

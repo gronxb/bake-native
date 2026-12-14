@@ -20,6 +20,11 @@ export function scopedDriver(driver, id) {
       if (result !== false) visit = key;
       return result;
     },
+    replace(key, template, args) {
+      const result = send('replace', key, template, args);
+      if (result !== false) visit = key;
+      return result;
+    },
     pop: () => send('pop'),
     reset() {
       if (active === scoped) active = undefined;

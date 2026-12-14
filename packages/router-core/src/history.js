@@ -22,6 +22,7 @@ function visit(key, entry, params, search, transition, hideTabBar = false) {
     route: Object.freeze({ key, path, name: path, group, params, search }),
     template: transition?.template,
     context: transition?.context,
+    ...(transition?.replaceAnimation !== undefined ? { replaceAnimation: transition.replaceAnimation } : {}),
     ...(hideTabBar ? { hideTabBar: true } : {}),
   };
 }
