@@ -47,6 +47,7 @@ data class Example(
     val pushNotifications: Boolean = false,
     val haptics: Boolean = false,
     val imageAttachments: Boolean = false,
+    val perFragmentHeader: Boolean = false,
     val screenPresets: List<ScreenPreset> = emptyList(),
     val renderer: Renderer = Renderer.OCTANE,
     val category: String = "",
@@ -142,6 +143,7 @@ class BrownfieldApp : Application() {
                     pushNotifications = o.optBoolean("pushNotifications", false),
                     haptics = o.optBoolean("haptics", false),
                     imageAttachments = o.optBoolean("imageAttachments", false),
+                    perFragmentHeader = o.optBoolean("perFragmentHeader", false),
                     screenPresets = parseScreenPresets(o.optJSONArray("screenPresets")),
                     renderer = renderer,
                 )

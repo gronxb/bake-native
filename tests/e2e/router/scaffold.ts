@@ -21,6 +21,7 @@ import { agentDeviceCommand } from '../agent-device-runner.ts';
 import {
   assertAnimatedTransition,
   assertBrandLogoColored,
+  assertHeaderAnimatesWithPage,
   assertNonBlankBody,
   findAndroidClickableNode,
   findAndroidTextNode,
@@ -410,6 +411,12 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
     pushFrames,
     `android/${renderer} Home->About push after tab switch`,
   );
+  assertHeaderAnimatesWithPage(
+    pushFrames[0],
+    pushFrames[pushFrames.length - 1],
+    pushFrames,
+    `android/${renderer} Home->About header push after tab switch`,
+  );
 
   await waitForAndroid(
     serial,
@@ -439,6 +446,12 @@ async function verifyAndroid(renderer: Renderer, dir: string, skipBuild: boolean
     popFrames[popFrames.length - 1],
     popFrames,
     `android/${renderer} About->Home pop after tab switch`,
+  );
+  assertHeaderAnimatesWithPage(
+    popFrames[0],
+    popFrames[popFrames.length - 1],
+    popFrames,
+    `android/${renderer} About->Home header pop after tab switch`,
   );
   await waitForAndroid(
     serial,

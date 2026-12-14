@@ -1358,4 +1358,143 @@ class BakeScreenStackTest {
         popExit.end()
         assertEquals(1f, view.alpha, 0f)
     }
+
+    @Test
+    fun allAnimatedPresetsAttachPerFragmentHeaderInsideTransitionGroupWithStrictVisibilityMode() {
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        root.ignoresSafeArea = false
+        activity.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val animatedPresets = listOf(
+            "default",
+            "fade",
+            "fadeFromBottom",
+            "fadeFromTop",
+            "slideFromRight",
+            "slideFromLeft",
+            "slideFromBottom",
+            "slideFromTop",
+            "iosFromRight",
+            "iosFromLeft",
+        )
+
+        for ((index, preset) in animatedPresets.withIndex()) {
+            val home = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+            root.host.setVisual(home, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+            val homeHeader = root.host.createView(10) as BakeHeaderView
+            home.addView(homeHeader)
+            root.host.setCustomPayload(homeHeader, 0, """{"title":"Transitions"}""")
+            root.pageScrollView.removeAllViews()
+            root.pageScrollView.addView(home)
+
+            val stageKey = "stage-$index-$preset"
+            val stage = BakeScroll(activity).apply { applyFrame(0, 0, 1080, 2400) }
+            root.host.setVisual(stage, 0, 0f, 0f, 0f, 0f, 0f, 0, 1f, 1, 0f, 0, 1 shl 10)
+            val stageHeader = root.host.createView(10) as BakeHeaderView
+            stage.addView(stageHeader)
+            root.host.setCustomPayload(stageHeader, 0, """{"title":"$preset"}""")
+
+            val viewsMap = mutableMapOf<String, View>("bn-screen-0" to home, stageKey to stage)
+            val navStack = BakeScreenStack(
+                activity,
+                root,
+                viewsMap::get,
+                {},
+                onPageChanged = root::showScreenHeader,
+                onTabBarHostChanged = root::setTabBarHostView,
+                onSyncPageHeader = root::syncPageHeader,
+            )
+            root.screenStack = navStack
+            root.showScreenHeader(home)
+
+            root.pageScrollView.addView(stage)
+            assertEquals(
+                true,
+                navStack.call("push", listOf(stageKey, preset, mapOf("context" to mapOf("postpone" to true)))),
+            )
+            main.idleFor(150, TimeUnit.MILLISECONDS)
+
+            val homeContainer = home.parent as BakePageContainer
+            val stageContainer = stage.parent as BakePageContainer
+            val stageFragment = activity.supportFragmentManager.findFragmentByTag(stageKey) as BakePageFragment
+            val homeFragment = activity.supportFragmentManager.findFragmentByTag("bn-screen-0") as BakePageFragment
+
+            assertEquals("Transitions", requireNotNull(homeContainer.headerView).headerTitleText)
+            assertEquals(preset, requireNotNull(stageContainer.headerView).headerTitleText)
+            assertSame(stageContainer, stageContainer.headerView?.parent)
+            assertTrue("$preset: incoming BakePageContainer must be a transition group so header moves with body", stageContainer.isTransitionGroup)
+            assertTrue("$preset: outgoing BakePageContainer must be a transition group so header moves with body", homeContainer.isTransitionGroup)
+
+            val enterTx = stageFragment.enterTransition as BakeScreenTimelineTransition
+            val exitTx = homeFragment.exitTransition as BakeScreenTimelineTransition
+            val popEnterTx = homeFragment.reenterTransition as BakeScreenTimelineTransition
+            val popExitTx = stageFragment.returnTransition as BakeScreenTimelineTransition
+            assertEquals("$preset enter must be MODE_IN", androidx.transition.Visibility.MODE_IN, enterTx.mode)
+            assertEquals("$preset exit must be MODE_OUT", androidx.transition.Visibility.MODE_OUT, exitTx.mode)
+            assertEquals("$preset popEnter must be MODE_IN", androidx.transition.Visibility.MODE_IN, popEnterTx.mode)
+            assertEquals("$preset popExit must be MODE_OUT", androidx.transition.Visibility.MODE_OUT, popExitTx.mode)
+
+            navStack.call("startPostponedEnterTransition", emptyList())
+            main.idleFor(600, TimeUnit.MILLISECONDS)
+            navStack.reset()
+        }
+    }
+
+    @Test
+    fun brownfieldNonTaskRootShowsNavigateUpOnRootAndFinishesActivity() {
+        val secondaryController = Robolectric.buildActivity(NonTaskRootActivity::class.java).setup()
+        val secondary = secondaryController.get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(secondary)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        root.headerInHostBar = false
+        secondary.setContentView(root)
+        root.layout(0, 0, 1080, 2400)
+
+        val home = BakeScroll(secondary).apply { applyFrame(0, 0, 1080, 2400) }
+        val homeHeader = root.host.createView(10) as BakeHeaderView
+        home.addView(homeHeader)
+        root.host.setCustomPayload(homeHeader, 0, """{"title":"Itinerary"}""")
+        root.pageScrollView.addView(home)
+
+        val navStack = BakeScreenStack(
+            secondary,
+            root,
+            mapOf("bn-screen-0" to home)::get,
+            {},
+            onPageChanged = root::showScreenHeader,
+            onTabBarHostChanged = root::setTabBarHostView,
+            onSyncPageHeader = root::syncPageHeader,
+        )
+        root.screenStack = navStack
+        root.showScreenHeader(home)
+
+        assertTrue("Secondary Brownfield activity must report canExitHost() == true", navStack.canExitHost())
+        fun findNavigateUp(view: View): View? {
+            if (view.contentDescription == "Navigate up") return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    findNavigateUp(view.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+        val backBtn = requireNotNull(findNavigateUp(root))
+        backBtn.performClick()
+        assertTrue("Tapping Navigate up on brownfield root must finish the host Activity", secondary.isFinishing)
+    }
+
+    class NonTaskRootActivity : FragmentActivity() {
+        override fun isTaskRoot(): Boolean = false
+    }
 }

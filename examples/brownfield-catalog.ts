@@ -118,6 +118,8 @@ export function problems(def, { root = repo } = {}) {
       out.push(`${at}: pushNotifications is true, on a screen row only`);
     if (r?.nativeModules !== undefined && (r.nativeModules !== true || r.section !== 'screen'))
       out.push(`${at}: nativeModules is true, on a screen row only`);
+    if (r?.perFragmentHeader !== undefined && (r.perFragmentHeader !== true || r.section !== 'screen'))
+      out.push(`${at}: perFragmentHeader is true, on a screen row only`);
     if (r?.screenPresets !== undefined) {
       if (r.section !== 'screen' || !Array.isArray(r.screenPresets) || !r.screenPresets.length) {
         out.push(`${at}: screenPresets is a non-empty array, on a screen row only`);
@@ -191,6 +193,7 @@ export function problems(def, { root = repo } = {}) {
       'pushNotifications',
       'haptics',
       'imageAttachments',
+      'perFragmentHeader',
       'screenPresets',
       'ios',
       'android',
@@ -266,6 +269,7 @@ export function rows(platform, def = load(), { renderer, e2e = false }: { render
       pushNotifications: r.pushNotifications === true,
       haptics: r.haptics === true,
       imageAttachments: r.imageAttachments === true,
+      perFragmentHeader: r.perFragmentHeader === true,
       ...(Array.isArray(r.screenPresets) && r.screenPresets.length ? { screenPresets: r.screenPresets } : {}),
       // The catalog’s Geist theme (ios-brownfield/geist.css) unless the
       // example draws its own font; Geist Mono too where code is shown.
@@ -328,6 +332,7 @@ export function examplesJson(platform, def = load(), { renderer, ...opts }: Reco
     ...(r.pushNotifications ? { pushNotifications: true } : {}),
     ...(r.haptics ? { haptics: true } : {}),
     ...(r.imageAttachments ? { imageAttachments: true } : {}),
+    ...(r.perFragmentHeader ? { perFragmentHeader: true } : {}),
     ...(r.screenPresets ? { screenPresets: r.screenPresets } : {}),
     ...(r.icon ? { icon: r.icon } : {}),
   }));

@@ -4,9 +4,11 @@ import { describe, test } from 'vitest';
 import {
   analyzeBodyContrast,
   analyzeBrandLogoColor,
+  analyzeHeaderTransitionMotion,
   analyzeTransitionMotion,
   assertAnimatedTransition,
   assertBrandLogoColored,
+  assertHeaderAnimatesWithPage,
   assertNonBlankBody,
   findAndroidClickableNode,
   inspectAndroidRouterState,
@@ -250,5 +252,64 @@ describe('assertAnimatedTransition', () => {
 
     const stats = assertAnimatedTransition(before, after, [before, mid1, mid2, after], 'android push');
     assert.equal(stats.intermediateFrames, 2);
+  });
+});
+
+describe('assertHeaderAnimatesWithPage', () => {
+  function drawBlock(img: PNG, x0: number, y0: number, w: number, h: number, rgb: [number, number, number]) {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        const idx = (y * img.width + x) * 4;
+        img.data[idx] = rgb[0];
+        img.data[idx + 1] = rgb[1];
+        img.data[idx + 2] = rgb[2];
+      }
+    }
+  }
+
+  test('rejects a static ActionBar header that snaps while only the body animates', () => {
+    const before = solidPng(200, 400, 248, 250, 252);
+    // Header title bar in y=24..44 (6%..11% of 400px)
+    drawBlock(before, 20, 28, 60, 12, [20, 24, 30]);
+    drawBlock(before, 20, 150, 160, 100, [255, 255, 255]);
+
+    const after = solidPng(200, 400, 248, 250, 252);
+    drawBlock(after, 40, 28, 70, 12, [20, 24, 30]);
+    drawBlock(after, 20, 150, 160, 100, [29, 111, 66]);
+
+    // Body slides in mid1/mid2, but header stays frozen as `before`!
+    const mid1 = solidPng(200, 400, 248, 250, 252);
+    drawBlock(mid1, 20, 28, 60, 12, [20, 24, 30]);
+    drawBlock(mid1, 90, 150, 110, 100, [29, 111, 66]);
+
+    const mid2 = solidPng(200, 400, 248, 250, 252);
+    drawBlock(mid2, 20, 28, 60, 12, [20, 24, 30]);
+    drawBlock(mid2, 50, 150, 150, 100, [29, 111, 66]);
+
+    // Whole-frame check sees body motion, while header check catches the static ActionBar regression!
+    assertAnimatedTransition(before, after, [before, mid1, mid2, after], 'body only');
+    const headerStats = analyzeHeaderTransitionMotion(before, after, [before, mid1, mid2, after]);
+    assert.equal(headerStats.intermediateFrames, 0);
+    assert.throws(
+      () => assertHeaderAnimatesWithPage(before, after, [before, mid1, mid2, after], 'android push'),
+      /native header stayed static/,
+    );
+  });
+
+  test('passes when per-Fragment header slides/fades alongside the body', () => {
+    const before = solidPng(200, 400, 248, 250, 252);
+    drawBlock(before, 20, 28, 60, 12, [20, 24, 30]);
+
+    const after = solidPng(200, 400, 248, 250, 252);
+    drawBlock(after, 40, 28, 70, 12, [20, 24, 30]);
+
+    const mid1 = solidPng(200, 400, 248, 250, 252);
+    drawBlock(mid1, 120, 28, 70, 12, [20, 24, 30]);
+
+    const mid2 = solidPng(200, 400, 248, 250, 252);
+    drawBlock(mid2, 80, 28, 70, 12, [20, 24, 30]);
+
+    const headerStats = assertHeaderAnimatesWithPage(before, after, [before, mid1, mid2, after], 'android push');
+    assert.equal(headerStats.intermediateFrames, 2);
   });
 });

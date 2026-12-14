@@ -2707,7 +2707,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 pinnedHeader = it
             }
             overlay.applyHeaderPayload(hdr.lastPayload)
-            overlay.setBackButton(screenStack?.canPop() == true) { screenStack?.popActive() }
+            overlay.setBackButton(screenStack?.canPop() == true || screenStack?.canExitHost() == true) { screenStack?.popActive() }
             overlay.elevation = 0f
         } else {
             pinnedHeader?.let { removeView(it) }

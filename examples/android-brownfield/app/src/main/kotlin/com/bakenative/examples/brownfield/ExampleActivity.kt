@@ -93,9 +93,11 @@ class ExampleActivity : FragmentActivity() {
         val galleryPhoto = intent.getStringExtra(EXTRA_GALLERY_PHOTO)
         val edgeToEdge = intent.getBooleanExtra(EXTRA_EDGE, false) || galleryRoute == "photo"
         val fullBleed = edgeToEdge || galleryRoute != null
+        val row = BrownfieldApp.examples(this, renderer).firstOrNull { it.bundle == bundleId }
+        val perFragmentHeader = row?.perFragmentHeader == true
 
         title = intent.getStringExtra(EXTRA_TITLE) ?: bundleId
-        if (fullBleed) {
+        if (fullBleed || perFragmentHeader) {
             actionBar?.hide()
         } else {
             actionBar?.setDisplayHomeAsUpEnabled(true)
@@ -165,6 +167,7 @@ class ExampleActivity : FragmentActivity() {
             holdHydration = intent.getStringExtra(EXTRA_HYDRATION)?.equals("manual", ignoreCase = true) == true
             ignoresSafeArea = edgeToEdge
             syncsHostWindowChrome = edgeToEdge
+            if (perFragmentHeader) headerInHostBar = false
             onMetricsUpdated = { m ->
                 runOnUiThread {
                     openProbe?.onMetrics(m)
@@ -173,7 +176,6 @@ class ExampleActivity : FragmentActivity() {
             }
         }
         if (bundleId == BrownfieldApp.nativeModulesEntry(this)?.bundle) bn.installRegistryModules()
-        val row = BrownfieldApp.examples(this, renderer).firstOrNull { it.bundle == bundleId }
         if (row?.haptics == true) bn.installRegistryModules(setOf("Haptics"))
         if (row?.imageAttachments == true) bn.installRegistryModules(setOf("ActivityResult", "FileSystem"))
         if (row?.pushNotifications == true && RelayMessagingService.install(this, row)) {

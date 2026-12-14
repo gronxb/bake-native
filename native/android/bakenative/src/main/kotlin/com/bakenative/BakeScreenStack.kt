@@ -164,12 +164,20 @@ internal class BakeScreenStack(
 
     fun canPop(): Boolean = tabs?.let { if (it.hasActiveTab) it.canPopActive() else ownsTop() } ?: ownsTop()
 
+    internal fun canExitHost(): Boolean = tab == null && !activity.isTaskRoot
+
     fun popActive() {
         val tabStacks = tabs
         if (tabStacks != null && tabStacks.hasActiveTab) {
-            tabStacks.popActive()
+            if (tabStacks.canPopActive()) {
+                tabStacks.popActive()
+            } else if (canExitHost()) {
+                activity.finishAfterTransition()
+            }
         } else if (ownsTop()) {
             call("pop", emptyList())
+        } else if (canExitHost()) {
+            activity.finishAfterTransition()
         }
     }
 
@@ -267,7 +275,7 @@ internal class BakeScreenStack(
                 }
                 if (manager.findFragmentByTag(FIRST) == null) {
                     (first.parent as? ViewGroup)?.removeView(first)
-                    val base = fragment(first, canPop = false)
+                    val base = fragment(first, canPop = canExitHost())
                     if (entries.isEmpty()) entries.add(base)
                     manager.beginTransaction().add(container.id, base, FIRST).commitNow()
                 }

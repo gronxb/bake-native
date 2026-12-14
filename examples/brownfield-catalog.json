@@ -982,7 +982,8 @@
       "title": "Trip router",
       "description": "Visit cities, replace a stop, or return to the start of a trip",
       "example": "examples/router",
-      "bundle": "router"
+      "bundle": "router",
+      "perFragmentHeader": true
     },
     {
       "id": "router",
@@ -993,7 +994,8 @@
       "title": "Trip router",
       "description": "Visit cities, replace a stop, or return to the start of a trip",
       "example": "examples/router/react",
-      "bundle": "router"
+      "bundle": "router",
+      "perFragmentHeader": true
     },
     {
       "id": "react-shadcn-base",

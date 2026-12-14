@@ -30,7 +30,14 @@ import java.util.WeakHashMap
 internal class BakeScreenTimelineTransition(
     internal val timeline: ScreenTimeline,
     internal val exitZOrder: ScreenZOrder,
+    isAppearing: Boolean? = null,
 ) : Visibility() {
+    init {
+        if (isAppearing != null) {
+            mode = if (isAppearing) MODE_IN else MODE_OUT
+        }
+    }
+
     override fun isSeekingSupported(): Boolean = true
 
     override fun onDisappear(
@@ -91,7 +98,7 @@ internal class BakeScreenTimelineTransition(
     ): Animator {
         val realContainer = UnderlayPool.realContainerOf(sceneRoot)
         val metrics = ScreenLayoutMetrics.of(view, realContainer)
-        return createTimelineAnimator(view, timeline, metrics, this)
+        return createTimelineAnimator(view, timeline, metrics, rootTransition)
     }
 }
 

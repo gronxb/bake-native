@@ -24,10 +24,10 @@ class BakeScreenTransition(
         ): BakeScreenTransition {
             val definition = BakeScreenAnimationPresets.resolve(preset, context)
             return BakeScreenTransition(
-                enter = BakeScreenTimelineTransition(definition.push.enter, definition.push.exitZOrder),
-                exit = BakeScreenTimelineTransition(definition.push.exit, definition.push.exitZOrder),
-                popEnter = BakeScreenTimelineTransition(definition.pop.enter, definition.pop.exitZOrder),
-                popExit = BakeScreenTimelineTransition(definition.pop.exit, definition.pop.exitZOrder),
+                enter = BakeScreenTimelineTransition(definition.push.enter, definition.push.exitZOrder, isAppearing = true),
+                exit = BakeScreenTimelineTransition(definition.push.exit, definition.push.exitZOrder, isAppearing = false),
+                popEnter = BakeScreenTimelineTransition(definition.pop.enter, definition.pop.exitZOrder, isAppearing = true),
+                popExit = BakeScreenTimelineTransition(definition.pop.exit, definition.pop.exitZOrder, isAppearing = false),
             )
         }
 

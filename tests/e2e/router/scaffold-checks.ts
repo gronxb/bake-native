@@ -242,18 +242,41 @@ export type TransitionMotionResult = {
   bestMinEndpointDiffRatio: number;
 };
 
-function frameDiffRatio(a: PNG, b: PNG): number {
+type BandOptions = {
+  yStartRatio: number;
+  yEndRatio: number;
+  maxSamplesPerAxis: number;
+  colorDeltaThreshold: number;
+};
+
+const FULL_BODY_BAND: BandOptions = {
+  // Exclude the top status bar (~6%) so clock/signal changes cannot spoof a screen transition.
+  yStartRatio: 0.06,
+  yEndRatio: 0.96,
+  maxSamplesPerAxis: 80,
+  colorDeltaThreshold: 36,
+};
+
+const NATIVE_HEADER_BAND: BandOptions = {
+  // Strictly inside the native 56dp header bar (below status bar, above page body seam).
+  yStartRatio: 0.055,
+  yEndRatio: 0.095,
+  maxSamplesPerAxis: 120,
+  colorDeltaThreshold: 24,
+};
+
+function frameDiffRatio(a: PNG, b: PNG, band: BandOptions = FULL_BODY_BAND): number {
   const width = Math.min(a.width, b.width);
   const height = Math.min(a.height, b.height);
   if (width <= 0 || height <= 0) return 0;
-  // Exclude the top status bar (~6%) so clock/signal changes cannot spoof a screen transition.
-  const y0 = Math.round(height * 0.06);
-  const y1 = Math.round(height * 0.96);
-  const step = Math.max(1, Math.floor(Math.min(width, y1 - y0) / 80));
+  const y0 = Math.round(height * band.yStartRatio);
+  const y1 = Math.max(y0 + 1, Math.round(height * band.yEndRatio));
+  const stepX = Math.max(1, Math.floor(width / band.maxSamplesPerAxis));
+  const stepY = Math.max(1, Math.floor((y1 - y0) / band.maxSamplesPerAxis));
   let sampled = 0;
   let changed = 0;
-  for (let y = y0; y < y1; y += step) {
-    for (let x = 0; x < width; x += step) {
+  for (let y = y0; y < y1; y += stepY) {
+    for (let x = 0; x < width; x += stepX) {
       const ia = (y * a.width + x) * 4;
       const ib = (y * b.width + x) * 4;
       const delta =
@@ -261,7 +284,7 @@ function frameDiffRatio(a: PNG, b: PNG): number {
         Math.abs((a.data[ia + 1] ?? 0) - (b.data[ib + 1] ?? 0)) +
         Math.abs((a.data[ia + 2] ?? 0) - (b.data[ib + 2] ?? 0));
       sampled++;
-      if (delta > 36) changed++;
+      if (delta > band.colorDeltaThreshold) changed++;
     }
   }
   return sampled > 0 ? changed / sampled : 0;
@@ -277,6 +300,7 @@ export function analyzeTransitionMotion(
   after: PNG,
   frames: readonly PNG[],
   minEndpointDiffRatio = 0.012,
+  band: BandOptions = FULL_BODY_BAND,
 ): TransitionMotionResult {
   let intermediateFrames = 0;
   let bestFrameIndex = -1;
@@ -284,8 +308,8 @@ export function analyzeTransitionMotion(
 
   for (let i = 0; i < frames.length; i++) {
     const frame = frames[i];
-    const diffBefore = frameDiffRatio(frame, before);
-    const diffAfter = frameDiffRatio(frame, after);
+    const diffBefore = frameDiffRatio(frame, before, band);
+    const diffAfter = frameDiffRatio(frame, after, band);
     const minDiff = Math.min(diffBefore, diffAfter);
     if (minDiff > bestMinEndpointDiffRatio) {
       bestMinEndpointDiffRatio = minDiff;
@@ -312,10 +336,40 @@ export function assertAnimatedTransition(
   minEndpointDiffRatio = 0.012,
   minIntermediateFrames = 2,
 ): TransitionMotionResult {
-  const stats = analyzeTransitionMotion(before, after, frames, minEndpointDiffRatio);
+  const stats = analyzeTransitionMotion(before, after, frames, minEndpointDiffRatio, FULL_BODY_BAND);
   if (stats.intermediateFrames < minIntermediateFrames) {
     throw new Error(
       `${label}: transition snapped without sufficient intermediate animation frames (intermediate=${stats.intermediateFrames}/${minIntermediateFrames}, checked=${stats.framesChecked}, bestMinEndpointDiff=${stats.bestMinEndpointDiffRatio.toFixed(4)}, threshold=${minEndpointDiffRatio})`,
+    );
+  }
+  return stats;
+}
+
+/**
+ * Verifies that the native header band itself animates during a push/pop transition rather than
+ * staying frozen in an Activity ActionBar and snapping its title text only after `onResume()`.
+ */
+export function analyzeHeaderTransitionMotion(
+  before: PNG,
+  after: PNG,
+  frames: readonly PNG[],
+  minEndpointDiffRatio = 0.005,
+): TransitionMotionResult {
+  return analyzeTransitionMotion(before, after, frames, minEndpointDiffRatio, NATIVE_HEADER_BAND);
+}
+
+export function assertHeaderAnimatesWithPage(
+  before: PNG,
+  after: PNG,
+  frames: readonly PNG[],
+  label: string,
+  minEndpointDiffRatio = 0.005,
+  minIntermediateFrames = 2,
+): TransitionMotionResult {
+  const stats = analyzeHeaderTransitionMotion(before, after, frames, minEndpointDiffRatio);
+  if (stats.intermediateFrames < minIntermediateFrames) {
+    throw new Error(
+      `${label}: native header stayed static instead of animating with the page (intermediate=${stats.intermediateFrames}/${minIntermediateFrames}, checked=${stats.framesChecked}, bestMinEndpointDiff=${stats.bestMinEndpointDiffRatio.toFixed(4)}, threshold=${minEndpointDiffRatio})`,
     );
   }
   return stats;
