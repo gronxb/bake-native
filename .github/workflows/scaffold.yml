@@ -41,8 +41,12 @@ jobs:
           bin="$dir/node_modules/@bake-native/toolchain-linux-x64/bin"
           test -x "$bin/hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
           test -x "$bin/bake-css-lint" || { echo "::error::missing bake-css-lint in @bake-native/toolchain-linux-x64"; exit 1; }
-          echo "BAKE_HERMESC=$bin/hermesc" >> "$GITHUB_ENV"
-          echo "BAKE_CSS_LINT=$bin/bake-css-lint" >> "$GITHUB_ENV"
+          stage="$RUNNER_TEMP/bake-bin"
+          mkdir -p "$stage"
+          cp "$bin/hermesc" "$bin/bake-css-lint" "$stage/"
+          chmod +x "$stage/hermesc" "$stage/bake-css-lint"
+          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
+          echo "BAKE_CSS_LINT=$stage/bake-css-lint" >> "$GITHUB_ENV"
 
       - name: Pack, scaffold, install, build, and dev-HMR all templates
         run: node tools/check-scaffold.ts
