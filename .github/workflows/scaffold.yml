@@ -40,10 +40,18 @@ jobs:
           npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-linux-x64@latest
           bin="$dir/node_modules/@bake-native/toolchain-linux-x64/bin"
           test -x "$bin/hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
-          test -x "$bin/bake-css-lint" || { echo "::error::missing bake-css-lint in @bake-native/toolchain-linux-x64"; exit 1; }
           stage="$RUNNER_TEMP/bake-bin"
           mkdir -p "$stage"
-          cp "$bin/hermesc" "$bin/bake-css-lint" "$stage/"
+          cp "$bin/hermesc" "$stage/hermesc"
+          core_ver=$(node -p "JSON.parse(require('fs').readFileSync('packages/core/compat.json','utf8'))['@bake-native/core']")
+          tc_ver=$(node -p "JSON.parse(require('fs').readFileSync('$dir/node_modules/@bake-native/toolchain-linux-x64/package.json','utf8')).version")
+          if [ "$tc_ver" = "$core_ver" ] && [ -x "$bin/bake-css-lint" ]; then
+            cp "$bin/bake-css-lint" "$stage/bake-css-lint"
+          else
+            echo "Published toolchain ($tc_ver) != @bake-native/core ($core_ver); building bake-css-lint from source"
+            cargo build --manifest-path native/rust/Cargo.toml --release --locked -p bake-css-lint
+            cp native/rust/target/release/bake-css-lint "$stage/bake-css-lint"
+          fi
           chmod +x "$stage/hermesc" "$stage/bake-css-lint"
           echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
           echo "BAKE_CSS_LINT=$stage/bake-css-lint" >> "$GITHUB_ENV"
