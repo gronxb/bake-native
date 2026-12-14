@@ -73,6 +73,9 @@ jobs:
     timeout-minutes: 90
     env:
       BAKE_RUST_SLICES: macos ios-sim
+      # GitHub's macOS runner has 3-4 vCPUs; 3 concurrent heavy stages (rust + signal-engine +
+      # deps/apple-text) oversubscribe the VM and push multi-build vitest tests past 60 s.
+      BAKE_CHECK_JOBS: 2
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.2

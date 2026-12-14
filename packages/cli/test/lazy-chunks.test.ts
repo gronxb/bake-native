@@ -473,7 +473,7 @@ export function App() @{
 
 test(
   'OTA guarantees: reproducible cross-dir builds, zero-cascade surgical chunk diffs, .hbc-only verification, and compat gating',
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   () => {
     const mkFiles = (greeting: string, incStep = 1) => ({
       'package.json': JSON.stringify({
@@ -619,10 +619,10 @@ export function App() @{
   },
 );
 
-test(
-  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (Octane and React)',
-  { timeout: 60_000 },
-  () => {
+test.each(['octane', 'react'] as const)(
+  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (%s)',
+  { timeout: 120_000 },
+  (kind) => {
     const app = {
       octane: {
         'src/App.tsrx': `import { useEffect, useState } from 'octane';
@@ -645,12 +645,10 @@ export function App() {
         deps: { '@bake-native/react': 'workspace:*', react: '*' },
       },
     };
-    const files = (kind: 'octane' | 'react'): Record<string, string> => {
-      const { deps, ...src } = app[kind];
-      return {
-        'package.json': JSON.stringify({ name: `resumable-default-${kind}`, type: 'module', dependencies: deps }),
-        ...src,
-      };
+    const { deps, ...src } = app[kind];
+    const files: Record<string, string> = {
+      'package.json': JSON.stringify({ name: `resumable-default-${kind}`, type: 'module', dependencies: deps }),
+      ...src,
     };
     // Without input, the screen a resumable:false build settles on (its effects have run).
     const settled = (distDir: string) => {
@@ -658,28 +656,26 @@ export function App() {
       assert.equal(run.status, 0, run.stderr);
       return JSON.parse(run.stdout.trim());
     };
-    for (const kind of ['octane', 'react'] as const) {
-      const eager = existsSync(headlessBin) ? settled(buildProject(files(kind), false).distDir).postIdleTexts : null;
-      // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
-      assert.throws(
-        () => buildProject(files(kind), 'interaction'),
-        /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
-        kind,
-      );
-      // No `resumable` in bake.config.ts and `resumable: true` are the same.
-      for (const resumable of [undefined, true] as const) {
-        const { distDir, manifest } = buildProject(files(kind), resumable);
-        const what = `${kind} resumable: ${resumable ?? '(default)'}`;
-        assert.equal(manifest.resumable, resumable ?? true, what);
-        assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
-        if (!eager) continue;
-        const out = settled(distDir);
-        assert.equal(out.bakedLoaded, true, what);
-        assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
-        assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
-        assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
-        assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
-      }
+    const eager = existsSync(headlessBin) ? settled(buildProject(files, false).distDir).postIdleTexts : null;
+    // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
+    assert.throws(
+      () => buildProject(files, 'interaction'),
+      /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
+      kind,
+    );
+    // No `resumable` in bake.config.ts and `resumable: true` are the same.
+    for (const resumable of [undefined, true] as const) {
+      const { distDir, manifest } = buildProject(files, resumable);
+      const what = `${kind} resumable: ${resumable ?? '(default)'}`;
+      assert.equal(manifest.resumable, resumable ?? true, what);
+      assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
+      if (!eager) continue;
+      const out = settled(distDir);
+      assert.equal(out.bakedLoaded, true, what);
+      assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
+      assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
+      assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
+      assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
     }
   },
 );
@@ -804,7 +800,7 @@ export function App() {
 
 test(
   'createRouter auto-splits static route imports into synchronous lazy .hbc chunks + immutable vendor chunk',
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   () => {
     const mkApp = (checkoutLabel: string) => ({
       'package.json': JSON.stringify({
@@ -929,7 +925,7 @@ export function CheckoutScreen() {
 
 test(
   'Per-Screen Octane QRL: multi-screen createRouter handles taps with 0-hydration (vendor, app-main, and screen chunks never loaded) and escalates on navigation',
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   () => {
     const { distDir, manifest } = buildProject(
       {
@@ -1054,7 +1050,7 @@ export function CheckoutScreen() @{
 
 test.each(['react', 'octane'])(
   'createRouter on %s tracks focus and selected params across deep links and lazy visits',
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   (renderer) => {
     const react = renderer === 'react';
     const ext = react ? 'tsx' : 'tsrx';
