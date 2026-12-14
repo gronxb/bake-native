@@ -220,60 +220,75 @@ const MEASURE = () => {
         const seen = new Map();
         const scrimSeen = new Set();
         if (vx1 - vx0 > 1 && vy1 - vy0 > 1) {
-          const C = 8,
-            R = 6;
-          for (let iy = 0; iy < R; iy++)
-            for (let ix = 0; ix < C; ix++) {
-              const px = vx0 + ((vx1 - vx0) * (ix + 0.5)) / C,
-                py = vy0 + ((vy1 - vy0) * (iy + 0.5)) / R;
-              const e = document.elementFromPoint(px, py);
-              if (!e || e === c || c.contains(e) || e.contains(c)) continue;
-              let top = e,
-                paints = false;
-              const paintsHere = (x) =>
-                /^(IMG|SVG|CANVAS|VIDEO)$/i.test(x.tagName) ||
-                /url\(|gradient\(/.test(getComputedStyle(x).backgroundImage) ||
-                !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(x).backgroundColor);
-              paints = paintsHere(top);
-              // Up to the outermost box that does not contain the node and whose own box holds the
-              // point: a dropdown hanging out of its header covers the text with the dropdown's box,
-              // not the header's (which does not reach the text).
-              const holds = (x) => {
-                const q = x.getBoundingClientRect();
-                return px >= q.left && px < q.right && py >= q.top && py < q.bottom;
-              };
-              while (top.parentElement && !top.parentElement.contains(c) && holds(top.parentElement)) {
-                top = top.parentElement;
-                paints = paints || paintsHere(top);
-              }
-              // A box that hit testing finds but that paints nothing (a transparent overlay) hides nothing.
-              if (!paints) continue;
-              // A solid-color translucent backdrop/scrim element (e.g. Radix Dialog overlay or RN
-              // Modal backdrop) dims the text underneath rather than occluding it with opaque paint:
-              // treat it as a translucent overlay (like ::backdrop) so textAA composites the scrim
-              // color over the text instead of revoking text AA ownership.
-              const ecs = getComputedStyle(e);
-              const eBg = hex(ecs.backgroundColor);
-              const isTranslucentScrim =
-                e === top &&
-                !/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) &&
-                !/url\(|gradient\(/.test(ecs.backgroundImage) &&
-                eBg.length === 9 &&
-                eBg.slice(7) !== '00' &&
-                eBg.slice(7) !== 'ff' &&
-                !(e.children.length === 0 && (e.textContent ?? '').trim());
-              if (isTranslucentScrim) {
-                if (!scrimSeen.has(e)) {
-                  scrimSeen.add(e);
-                  overlays.push(eBg);
+          // A text element inside a `pointer-events: none` HUD layer (e.g. WebGPU `.glass`
+          // overlay over `<canvas>`) is still visibly painted on top of elements behind it.
+          // Temporarily allow pointer hits on `c` while sampling `elementFromPoint` so layers
+          // painted *behind* `c` are never mistaken for occluders painted *above* it.
+          const liftSelfPE = cs.pointerEvents === 'none';
+          const prevSelfPE = liftSelfPE ? c.style.getPropertyValue('pointer-events') : '';
+          const prevSelfPEPriority = liftSelfPE ? c.style.getPropertyPriority('pointer-events') : '';
+          if (liftSelfPE) c.style.setProperty('pointer-events', 'auto', 'important');
+          try {
+            const C = 8,
+              R = 6;
+            for (let iy = 0; iy < R; iy++)
+              for (let ix = 0; ix < C; ix++) {
+                const px = vx0 + ((vx1 - vx0) * (ix + 0.5)) / C,
+                  py = vy0 + ((vy1 - vy0) * (iy + 0.5)) / R;
+                const e = document.elementFromPoint(px, py);
+                if (!e || e === c || c.contains(e) || e.contains(c)) continue;
+                let top = e,
+                  paints = false;
+                const paintsHere = (x) =>
+                  /^(IMG|SVG|CANVAS|VIDEO)$/i.test(x.tagName) ||
+                  /url\(|gradient\(/.test(getComputedStyle(x).backgroundImage) ||
+                  !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(getComputedStyle(x).backgroundColor);
+                paints = paintsHere(top);
+                // Up to the outermost box that does not contain the node and whose own box holds the
+                // point: a dropdown hanging out of its header covers the text with the dropdown's box,
+                // not the header's (which does not reach the text).
+                const holds = (x) => {
+                  const q = x.getBoundingClientRect();
+                  return px >= q.left && px < q.right && py >= q.top && py < q.bottom;
+                };
+                while (top.parentElement && !top.parentElement.contains(c) && holds(top.parentElement)) {
+                  top = top.parentElement;
+                  paints = paints || paintsHere(top);
                 }
-                continue;
+                // A box that hit testing finds but that paints nothing (a transparent overlay) hides nothing.
+                if (!paints) continue;
+                // A solid-color translucent backdrop/scrim element (e.g. Radix Dialog overlay or RN
+                // Modal backdrop) dims the text underneath rather than occluding it with opaque paint:
+                // treat it as a translucent overlay (like ::backdrop) so textAA composites the scrim
+                // color over the text instead of revoking text AA ownership.
+                const ecs = getComputedStyle(e);
+                const eBg = hex(ecs.backgroundColor);
+                const isTranslucentScrim =
+                  e === top &&
+                  !/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) &&
+                  !/url\(|gradient\(/.test(ecs.backgroundImage) &&
+                  eBg.length === 9 &&
+                  eBg.slice(7) !== '00' &&
+                  eBg.slice(7) !== 'ff' &&
+                  !(e.children.length === 0 && (e.textContent ?? '').trim());
+                if (isTranslucentScrim) {
+                  if (!scrimSeen.has(e)) {
+                    scrimSeen.add(e);
+                    overlays.push(eBg);
+                  }
+                  continue;
+                }
+                if (!seen.has(top)) {
+                  const q = top.getBoundingClientRect();
+                  seen.set(top, [q.left + sx, q.top + sy, q.width, q.height]);
+                }
               }
-              if (!seen.has(top)) {
-                const q = top.getBoundingClientRect();
-                seen.set(top, [q.left + sx, q.top + sy, q.width, q.height]);
-              }
+          } finally {
+            if (liftSelfPE) {
+              if (prevSelfPE) c.style.setProperty('pointer-events', prevSelfPE, prevSelfPEPriority);
+              else c.style.removeProperty('pointer-events');
             }
+          }
         }
         if (seen.size) n.occluders = [...seen.values()];
       }

@@ -91,13 +91,23 @@ fn correcting_lut(src_i: u8, contrast: f32, gamma: f32) -> [u8; 256] {
     table
 }
 
-/// The table for a text colour: the top 3 bits of its green channel. Skia keeps the luminance
-/// colour per channel (`SkMaskGamma::CanonicalColor`) and an A8 mask takes the green channel's
-/// table (`SkTMaskPreBlend::fG`). Measured: `ink_probe` #d81f38 on #fbe9eb draws Chromium's ink
-/// with the green channel's table (×1.00) and 1.04× with the colour's luminance; #ff5d72 on
-/// #472f3a 1.00 vs 1.09; #2563eb, greys and white, where both agree, 1.00.
+/// The table for a text colour: the nearest 3-bit canonical level of its green channel
+/// (`scale255_3(0..=7)` = `0, 36, 73, 109, 146, 182, 219, 255`). Skia keeps the luminance colour
+/// per channel (`SkMaskGamma::CanonicalColor`) and an A8 mask takes the green channel's table
+/// (`SkTMaskPreBlend::fG`). Measured on Chromium 159 (`ink_probe`): `#f59e0b` (G=158, ink 632.63)
+/// and `#16a34a` (G=163, ink 632.66) both land in bucket 4 (nearest to 146), whereas `G >> 5` split
+/// them at 160 and pushed `#16a34a` to bucket 5 (+6.94% excess ink).
 fn luminance_bucket(c: &D2D1_COLOR_F) -> usize {
-    ((c.g.clamp(0.0, 1.0) * 255.0).round() as u32 >> 5) as usize
+    let g = (c.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+    ((g * 7 + 127) / 255) as usize
+}
+
+/// Skia's `SkComputeLuminance` (`SkColorPriv.h`) used by `SkScalerContext_DW` `RGBToA8` to
+/// collapse a DirectWrite 3x1 ClearType subpixel triplet `[R, G, B]` to a single A8 coverage byte
+/// (`6966 + 23436 + 2366 == 32768`, exact Rec. 709 weights `0.2126 R + 0.7152 G + 0.0722 B`).
+#[inline]
+fn cleartype_to_a8(r: u8, g: u8, b: u8) -> usize {
+    ((u32::from(r) * 6966 + u32::from(g) * 23436 + u32::from(b) * 2366) >> 15) as usize
 }
 
 /// The whole device px a glyph run's baseline `y` (device px) goes to, as Skia rounds it
@@ -163,10 +173,10 @@ pub(crate) fn draw(
         if analysis.CreateAlphaTexture(texture, &b, &mut rgb).is_err() {
             return false;
         }
-        // Skia's A8 from the ClearType texture: the mean of the three subpixel coverages, through
-        // the table of the text colour's luminance.
+        // Skia's A8 from the ClearType 3x1 texture (`SkScalerContext_DW` `RGBToA8`): collapse RGB
+        // subpixel coverages via `SkComputeLuminance`, then apply the text colour's mask-gamma table.
         let table = &p.tables[luminance_bucket(&color)];
-        let mask: Vec<u8> = rgb.chunks_exact(3).map(|px| table[(px[0] as usize + px[1] as usize + px[2] as usize) / 3]).collect();
+        let mask: Vec<u8> = rgb.chunks_exact(3).map(|px| table[cleartype_to_a8(px[0], px[1], px[2])]).collect();
         let props = D2D1_BITMAP_PROPERTIES {
             pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED },
             dpiX: 96.0,
@@ -213,9 +223,23 @@ mod tests {
         let c = |r: f32, g: f32, b: f32| D2D1_COLOR_F { r, g, b, a: 1.0 };
         assert_eq!(luminance_bucket(&c(0.0, 0.0, 0.0)), 0);
         assert_eq!(luminance_bucket(&c(1.0, 1.0, 1.0)), 7);
-        // #d81f38: green 31, black's table (its luminance would pick table 2).
-        assert_eq!(luminance_bucket(&c(216.0 / 255.0, 31.0 / 255.0, 56.0 / 255.0)), 0);
+        // #d81f38: green 31 (nearest to canonical 36 -> bucket 1, virtually identical to bucket 0).
+        assert_eq!(luminance_bucket(&c(216.0 / 255.0, 31.0 / 255.0, 56.0 / 255.0)), 1);
         assert_eq!(luminance_bucket(&c(37.0 / 255.0, 99.0 / 255.0, 235.0 / 255.0)), 3);
+        // #f59e0b (G=158) and #16a34a (G=163) both map to bucket 4 (nearest to canonical 146).
+        assert_eq!(luminance_bucket(&c(245.0 / 255.0, 158.0 / 255.0, 11.0 / 255.0)), 4);
+        assert_eq!(luminance_bucket(&c(22.0 / 255.0, 163.0 / 255.0, 74.0 / 255.0)), 4);
+    }
+
+    #[test]
+    fn cleartype_to_a8_matches_skia_luminance_weights() {
+        for v in [0u8, 64, 128, 192, 255] {
+            assert_eq!(cleartype_to_a8(v, v, v), usize::from(v));
+        }
+        // Asymmetric ClearType left vs right vertical stem edges: R weighted > B (0.2126 vs 0.0722).
+        let left_edge = cleartype_to_a8(0, 128, 255);
+        let right_edge = cleartype_to_a8(255, 128, 0);
+        assert!(right_edge > left_edge + 25, "left={left_edge} right={right_edge}");
     }
 
     #[test]
@@ -263,7 +287,7 @@ pub(crate) fn coverage(factory: &IDWriteFactory4, run: &DWRITE_GLYPH_RUN, (x, y)
             let mut rgb = vec![0u8; (w * h * 3) as usize];
             analysis.CreateAlphaTexture(texture, &b, &mut rgb).ok()?;
             let table = &p.tables[luminance_bucket(&color)];
-            coverage = rgb.chunks_exact(3).map(|px| table[(px[0] as usize + px[1] as usize + px[2] as usize) / 3]).collect();
+            coverage = rgb.chunks_exact(3).map(|px| table[cleartype_to_a8(px[0], px[1], px[2])]).collect();
         }
         Some(bake_text::GlyphMask { left: ox as i32 + b.left, top: oy as i32 + b.top, width: w, height: h, coverage })
     }

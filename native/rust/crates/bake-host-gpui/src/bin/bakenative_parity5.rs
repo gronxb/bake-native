@@ -975,6 +975,7 @@ fn main() {
         host.set_bundle_dir(Some(args.bundle.clone()));
         host.set_default_font_family(Some(args.font.clone()), true);
         host.set_environment(args.scheme == "dark", 1.0, false, "en-US");
+        host.set_viewport(args.width, args.height, 1.0);
         host.set_external_chrome(true, true);
         host.try_load_sibling_css(&args.bundle);
         if let Some(baked) = &baked_bytes {
@@ -985,9 +986,14 @@ fn main() {
             eprintln!("bakenative-parity5 --a11y-only: boot_hermes failed: {e}");
             std::process::exit(1);
         }
-        host.flush_due_timers();
-        host.flush_rafs();
-        host.commit_current();
+        // Pump two commit/flush passes so virtualized `<List>` receives both its initial
+        // `visualViewport` event and post-layout `onLayout` rect before dumping the a11y tree.
+        for _ in 0..3 {
+            host.drain_host_commands();
+            host.flush_due_timers();
+            host.flush_rafs();
+            host.commit_current();
+        }
         for act in &args.actions {
             let res = if let Some(t) = act.get("tap").and_then(|v| v.as_str()) {
                 host.run_test_action("tap", Some(t), None)
