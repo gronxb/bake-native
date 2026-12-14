@@ -192,8 +192,7 @@ test(
     const amberPng = solidPngDataUri(234, 88, 12);
     const adb = getAndroidAdb(platform);
 
-    const heroLocator = () =>
-      platform === 'web' ? screen.getByTestId('photo-hero').first() : screen.getByRole('image').first();
+    const heroLocator = () => screen.getByRole('image', 'Photo hero').first();
 
     // 1) Launch #1 with Hermes held off (`holdHydration: true`): crimson image + title on frame 0 without JS.
     if (adb) await adb.raw(['logcat', '-c']);

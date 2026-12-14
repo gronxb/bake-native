@@ -62,7 +62,9 @@ export async function exercisePack(screen: Screen) {
   await expect(screen.getByText(/^Front(?: · \d+%)?$/)).toBeVisible();
   const cardStage = screen.getByTestId('card-stage');
   const normal = await cardStage.boundingBox();
-  await cardStage.tap();
+  // Tap `card-print` (centered over `card-stage` as an accessible image leaf): pointer events bubble
+  // to `card-stage` and exercise the same tap/double-tap recognizer without tripping occlusion guards.
+  await screen.getByTestId('card-print').tap();
   // The old tap recognizer deferred its layout change until the double-tap window expired.
   await new Promise((resolve) => setTimeout(resolve, 450));
   const afterTap = await cardStage.boundingBox();

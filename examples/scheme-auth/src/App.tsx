@@ -1,11 +1,5 @@
 import { useState } from 'react';
-import {
-  Image,
-  Pressable,
-  Text,
-  View,
-  screens,
-} from '@bake-native/react';
+import { Image, Pressable, Text, View, screens } from '@bake-native/react';
 import { createRouter, group, route, RouterProvider, setScreenGroup, type RouteProps } from '@bake-native/react-router';
 
 const DEFAULT_PHOTO_SVG =
@@ -77,7 +71,13 @@ function PhotoScreen({ title, caption, imageUrl }: { title: string; caption: str
         <View className="auth-badge">
           <Text className="auth-badge-text">route: /photo</Text>
         </View>
-        <Image className="photo-hero" testID="photo-hero" source={{ uri: imageUrl }} resizeMode="cover" />
+        <Image
+          className="photo-hero"
+          testID="photo-hero"
+          alt="Photo hero"
+          source={{ uri: imageUrl }}
+          resizeMode="cover"
+        />
         <Text className="auth-title" testID="photo-title">
           {title}
         </Text>
