@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { implementationIssues, stripComments } from '../src/native-impl-check.ts';
-import { parseModuleSpec } from '../src/native-specs.ts';
+import { implementationIssues, parseModuleSpec, stripComments } from '@bake-native/codegen';
 
 const SPEC = parseModuleSpec(
   `import type { NativeModule, Unsubscribe } from '@bake-native/core';

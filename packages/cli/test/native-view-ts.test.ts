@@ -3,8 +3,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { parseViewSpecTs, viewSpecJson, viewSpecTs } from '../src/native-view-ts.ts';
-import { parseViewSpec, viewFiles } from '../src/native-views.ts';
+import {
+  parseViewSpec,
+  parseViewSpecTs,
+  viewFiles,
+  viewSpecJson,
+  viewSpecTs,
+} from '@bake-native/codegen';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 

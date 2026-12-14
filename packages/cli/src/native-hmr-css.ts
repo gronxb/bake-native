@@ -22,7 +22,7 @@ import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-
 import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
 import { cachedProbeLines, cssLintCache, cssLoweringCache, cssLoweringCacheKey } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
-import { ANDROID_MIN_SDK } from './native-link.ts';
+import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 
 const CSS_ENTRY_BASENAME = '__bake_hmr_css_entry__.js';
 const CSS_ENTRY_VIRTUAL = '\0bake-hmr-css-entry.js';

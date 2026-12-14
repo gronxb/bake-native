@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BakeConfig } from '../src/config.js';
-import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '../src/permissions.js';
+import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
 
 type Target = 'ios' | 'android';
 

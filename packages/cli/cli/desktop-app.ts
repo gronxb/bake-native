@@ -54,7 +54,7 @@ import {
   type NoticeComponent,
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
-import { appModules, appViewModules } from '../src/registry.ts';
+import { appModules, appViewModules } from '@bake-native/codegen';
 import { execTool } from '../src/tool-run.js';
 import { repo } from '../src/toolchain.js';
 import type { ResolvedDmgInstaller, ResolvedMacPackage, ResolvedResource, ResolvedWindowsPackage } from './config.js';

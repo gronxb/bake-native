@@ -11,7 +11,7 @@ import { multiple, optional, withDefault } from '@optique/core/modifiers';
 import type { InferValue } from '@optique/core/parser';
 import { command, constant, flag, option } from '@optique/core/primitives';
 import { string, type ValueParser } from '@optique/core/valueparser';
-import { moduleStatus } from '../src/bake-add.ts';
+import { appModuleSpecs, appModules, moduleStatus, readLock } from '@bake-native/codegen';
 import {
   fingerprintDiff,
   interfaceFingerprint,
@@ -20,8 +20,6 @@ import {
   type NativeTarget,
   type OtaFingerprint,
 } from '../src/fingerprint.ts';
-import { appModuleSpecs } from '../src/native-specs.ts';
-import { appModules, readLock } from '../src/registry.ts';
 import { configBuildFields, loadBakeConfig, resolveTargets, type LoadedConfig } from './config.js';
 
 const path = string({ metavar: 'PATH' });

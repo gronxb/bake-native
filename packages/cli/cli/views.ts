@@ -8,7 +8,7 @@ import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
 import { selectRenderer } from '../src/build-tools.js';
-import { kebab, readViewSpec, type ViewSpec } from '../src/native-views.ts';
+import { kebab, readViewSpec, type ViewSpec } from '@bake-native/codegen';
 import { loadBakeConfig } from './config.js';
 
 export const viewNew = command(

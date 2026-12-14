@@ -56,11 +56,9 @@ import {
   usesVisibility,
 } from '@bake-native/compiler';
 import { DEV_FACTORY_HEAD, DEV_FACTORY_TAIL, sha256 } from './native-chunks.ts';
-import { ANDROID_MIN_SDK } from './native-link.ts';
-import { usedViews, viewIssues } from './native-views.ts';
+import { ANDROID_MIN_SDK, appModules, usedViews, viewIssues } from '@bake-native/codegen';
 import { nativeWorkersPlugin, validateNativeWorkerCalls } from './native-workers.ts';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
-import { appModules } from './registry.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { linkNativeImports } from './native-bundle.ts';
 import { type IncrementalCssResult, rebuildNativeCssIncremental } from './native-hmr-css.ts';

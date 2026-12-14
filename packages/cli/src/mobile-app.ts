@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, cpSync } from '
 import { basename, join } from 'node:path';
 import { buildAndroidApp } from './mobile-android-build.js';
 import { buildIosApp } from './mobile-ios-build.js';
-import type { ResolvedPermissions } from './permissions.js';
+import type { ResolvedPermissions } from '@bake-native/codegen';
 import { execTool, ToolError } from './tool-run.js';
 
 export type MobileBuildOptions = {

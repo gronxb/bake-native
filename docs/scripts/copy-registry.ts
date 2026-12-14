@@ -4,8 +4,8 @@ import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// Load the checkout's registry tool at build time. The CLI typechecks its own implementation.
-const registryTool = new URL('../../packages/cli/src/registry.ts', import.meta.url);
+// Load the checkout's registry tool at build time. Codegen typechecks its own implementation.
+const registryTool = new URL('../../packages/codegen/src/index.ts', import.meta.url);
 const { buildRegistry, sha256 }: {
   buildRegistry(dir: string, options: { check: true }): { stale: string[] };
   sha256(text: string): string;

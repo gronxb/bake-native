@@ -2,34 +2,40 @@
 // the build's fail-closed checks of the app's modules (docs/design/bake-add.md).
 //   pnpm exec vitest run packages/cli/test/bake-add.test.ts
 import assert from 'node:assert/strict';
-import { parseModuleSpec } from '../src/native-specs.ts';
+import {
+  addModules,
+  appModuleSpecs,
+  appModules,
+  appViewModules,
+  buildRegistry,
+  classify,
+  diffModules,
+  diffStat,
+  expandHeaders,
+  filesFor,
+  hasConflictMarkers,
+  merge3,
+  openRegistry,
+  parseIndex,
+  parseModuleSpec,
+  parseRequest,
+  platformsOf,
+  readLock,
+  registrationFiles,
+  registryLocation,
+  removeModule,
+  satisfies,
+  sha256,
+  unifiedDiff,
+  upgradeModules,
+  verifyModules,
+} from '@bake-native/codegen';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { merge3, unifiedDiff, hasConflictMarkers, diffStat } from '../src/merge.ts';
-import {
-  appModules,
-  appViewModules,
-  buildRegistry,
-  classify,
-  expandHeaders,
-  filesFor,
-  openRegistry,
-  parseIndex,
-  parseRequest,
-  platformsOf,
-  readLock,
-  registryLocation,
-  satisfies,
-  sha256,
-  verifyModules,
-} from '../src/registry.ts';
-import { addModules, diffModules, removeModule, upgradeModules } from '../src/bake-add.ts';
-import { appModuleSpecs } from '../src/native-specs.ts';
-import { registrationFiles } from '../src/native-link.ts';
 import { customViewTypeId } from '@bake-native/core';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -739,7 +745,7 @@ test('unifiedDiff and diffStat', () => {
 });
 
 test('the registration drops copies of app modules the bundles no longer use', async (t) => {
-  const { writeRegistration } = await import('../src/native-link.ts');
+  const { writeRegistration } = await import('@bake-native/codegen');
   const out = tmp(t);
   const echo = [{ name: 'echo', module: 'Echo', locked: true, files: [{ path: 'echo.rs', text: RS }] }];
   writeRegistration(out, registrationFiles('windows', [], { app: echo, bakenative: '../bakenative' }));

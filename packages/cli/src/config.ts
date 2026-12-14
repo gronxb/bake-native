@@ -1,5 +1,13 @@
 import type { BakeViteOptions } from '@bake-native/bundler-vite';
 import type { BakePluginOption } from './plugin.ts';
+import type {
+  BakeAndroidFeature,
+  BakeIosInfoPlistValue,
+  BakePermissionName,
+  BakePermissionsConfig,
+  BakePermissionValue,
+  BakeTarget,
+} from '@bake-native/codegen';
 
 export type {
   BakeDevToolsApi,
@@ -13,8 +21,14 @@ export type {
   BakePluginOrder,
 } from './plugin.ts';
 
-/** A platform a BakeNative app builds for. */
-export type BakeTarget = 'web' | 'ios' | 'android' | 'mac' | 'windows';
+export type {
+  BakeAndroidFeature,
+  BakeIosInfoPlistValue,
+  BakePermissionName,
+  BakePermissionsConfig,
+  BakePermissionValue,
+  BakeTarget,
+};
 
 /** Destination path inside the app -> relative file or directory path from bake.config.ts. */
 export type BakeResources = Readonly<Record<string, string>>;
@@ -115,38 +129,6 @@ export type BakeNsisInstaller =
       hooks?: never;
     };
 
-/** Standard BakeNative native permission names. */
-export type BakePermissionName =
-  | 'camera'
-  | 'photos'
-  | 'microphone'
-  | 'location'
-  | 'locationAlways'
-  | 'notifications'
-  | 'biometrics'
-  | 'contacts'
-  | 'calendars'
-  | 'bluetooth';
-
-/** Configuration value for one permission in `bake.config.ts`. */
-export type BakePermissionValue =
-  | boolean
-  | string
-  | {
-      /** Human-readable usage description (used for iOS Info.plist when `ios` is not set). */
-      usage?: string;
-      /** iOS Info.plist usage string, or `false` to omit the permission on iOS. */
-      ios?: string | false;
-      /** Android permission name(s), or `false` to omit the permission on Android. */
-      android?: string | readonly string[] | false;
-    };
-
-/** Map of standard permission names to their configuration. */
-export type BakePermissionsConfig = Readonly<Partial<Record<BakePermissionName, BakePermissionValue>>>;
-
-/** Supported value types for iOS `Info.plist` entries in `bake.config.ts`. */
-export type BakeIosInfoPlistValue = string | boolean | readonly string[];
-
 /** Configured `ios` entry inside `targets`. */
 export interface BakeIosTarget {
   target: 'ios';
@@ -156,12 +138,6 @@ export interface BakeIosTarget {
   permissions?: BakePermissionsConfig;
   /** Extra Info.plist keys merged into the generated iOS host Info.plist. */
   infoPlist?: Readonly<Record<string, BakeIosInfoPlistValue>>;
-}
-
-/** One `<uses-feature>` entry inside an Android target configuration. */
-export interface BakeAndroidFeature {
-  name: string;
-  required?: boolean;
 }
 
 /** Configured `android` entry inside `targets`. */

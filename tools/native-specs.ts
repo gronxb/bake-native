@@ -8,7 +8,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateSpecs, parseModuleSpec, specsSchema } from '../packages/cli/src/native-specs.ts';
+import { generateSpecs, parseModuleSpec, specsSchema } from '../packages/codegen/src/index.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');

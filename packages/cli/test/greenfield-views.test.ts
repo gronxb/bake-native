@@ -5,9 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
-import { addModules, removeModule } from '../src/bake-add.ts';
+import { addModules, appCustomViewUnits, removeModule } from '@bake-native/codegen';
 import { linkModules } from '../src/build-modules.ts';
-import { appCustomViewUnits } from '../src/native-link.ts';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 

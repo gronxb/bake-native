@@ -2,9 +2,7 @@
 // specs into the example apps and instantiate them only on a registry-modules screen.
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { appModuleSources, appUnits } from '../packages/cli/src/native-link.ts';
-import { appModuleSpecs, specFiles } from '../packages/cli/src/native-specs.ts';
-import { appModules } from '../packages/cli/src/registry.ts';
+import { appModuleSources, appModuleSpecs, appModules, appUnits, specFiles } from '../packages/codegen/src/index.ts';
 
 const target = process.argv[2];
 if (target !== 'ios' && target !== 'android') throw new Error('Expected ios or android');

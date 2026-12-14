@@ -834,7 +834,7 @@ test('targets accepts configured ios and android entries with permissions SSOT a
 });
 
 test('permissions helpers render deterministic fragments and check host Info.plist', async () => {
-  const perms = await import(pathToFileURL(join(pkg, 'src/permissions.ts')).href);
+  const perms = await import(pathToFileURL(join(pkg, '../codegen/src/permissions.ts')).href);
   assert.deepEqual(perms.BAKE_PERMISSION_NAMES, [
     'camera',
     'photos',

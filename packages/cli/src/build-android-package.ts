@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, join, relative } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { checkAar } from './aar-check.ts';
-import type { ResolvedAndroidFeature, ResolvedPermissions } from './permissions.ts';
+import type { ResolvedAndroidFeature, ResolvedPermissions } from '@bake-native/codegen';
 import type { PackageConfig } from './package.ts';
 
 const CRC_TABLE = (() => {

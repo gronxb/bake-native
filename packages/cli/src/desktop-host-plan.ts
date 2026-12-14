@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { COMPAT, toolchainDir as installedToolchainDir, toolchainFor } from './compat.js';
 import { NOTICES, NOTICES_JSON, readNoticesJson, type NoticeComponent } from './notices.ts';
-import { classify, desktopViewDefinition } from './registry.ts';
+import { classify, desktopViewDefinition } from '@bake-native/codegen';
 
 export type DesktopTarget = 'mac' | 'windows';
 

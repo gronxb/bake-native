@@ -8,33 +8,45 @@ import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
 import { choice, string } from '@optique/core/valueparser';
 import { memberSignatures } from '@bake-native/compiler';
-import { mergeNativeSchemas, nativeDeclarations, type NativeSchema } from '../src/native-declarations.js';
-import { appModuleSpecs, generateSpecs, specSnake, specsSchema, type ModuleSpec } from '../src/native-specs.ts';
 import {
+  FAMILY,
   appModuleSources,
+  appModuleSpecs,
+  appModules,
+  appViewModules,
   appViewUnit,
   bundleAppModules,
   bundleModules,
   bundleViews,
   checkoutRelative,
-  FAMILY,
+  generateSpecs,
+  greenfieldHost,
+  greenfieldModuleFiles,
+  mergeNativeSchemas,
+  nativeDeclarations,
+  readViewSpec,
   registrationFiles,
+  specSnake,
+  specsSchema,
   targetNativeDeps,
+  unpinnedPackages,
+  viewCatalog,
+  viewFiles,
+  viewIssues,
   writeRegistration,
-} from '../src/native-link.ts';
-import { unpinnedPackages } from '../src/native-deps.ts';
+  type ModuleSpec,
+  type NativeSchema,
+  type ResolvedPermissions,
+  type ViewCatalogEntry,
+} from '@bake-native/codegen';
 import { loadRendererCompiler } from '../src/build-tools.js';
 import { coreSource as packageRoot, repo } from '../src/toolchain.js';
-import { greenfieldHost, greenfieldModuleFiles } from '../src/greenfield-modules.ts';
 import { materializeAppleRuntime } from '../src/apple-runtime.js';
 import { mergeIntlPlans } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
-import type { ResolvedPermissions } from '../src/permissions.ts';
 import { loadBakeConfig } from './config.js';
 import { customViewBinding, viewNew, viewRenderer } from './views.js';
-import { appModules, appViewModules } from '../src/registry.ts';
-import { readViewSpec, viewCatalog, viewFiles, viewIssues, type ViewCatalogEntry } from '../src/native-views.ts';
 
 const templates = fileURLToPath(new URL('../templates/', import.meta.url));
 const path = string({ metavar: 'PATH' });

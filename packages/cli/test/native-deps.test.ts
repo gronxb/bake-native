@@ -1,4 +1,4 @@
-// Native dependencies of app modules and views (src/native-deps.ts, `<Name>.native.json`): the
+// Native dependencies of app modules and views (@bake-native/codegen, `<Name>.native.json`): the
 // manifest's checks (fail closed with the line and a supported alternative), merging across
 // modules, the generated units (Package.swift, build.gradle.kts, Cargo.toml), the Package.resolved
 // pin of a SwiftPM `from` and the `bake package` thirdParty check. Imported by native-link.test.ts.
@@ -20,16 +20,19 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, onTestFinished } from 'vitest';
 import {
-  mergeNativeDeps,
+  CARGO_PATCHES,
   NativeDepsError,
+  appModules,
+  mergeNativeDeps,
+  moduleItem,
   nativeDepComponents,
   packageDepIssues,
   readNativeDeps,
+  readViewSpec,
+  registrationFiles,
+  targetNativeDeps,
   unpinnedPackages,
-} from '../src/native-deps.ts';
-import { CARGO_PATCHES, registrationFiles, targetNativeDeps } from '../src/native-link.ts';
-import { readViewSpec } from '../src/native-views.ts';
-import { appModules, moduleItem } from '../src/registry.ts';
+} from '@bake-native/codegen';
 import { rangeAccepts } from '../dist/internal.js';
 
 const CHECKSUM = 'a'.repeat(64);
@@ -891,7 +894,7 @@ test("the generated crate carries the BakeNative workspace's patches (native/rus
   assert.deepEqual(
     CARGO_PATCHES,
     patches,
-    'keep CARGO_PATCHES (src/native-link.ts) equal to native/rust/Cargo.toml [patch.crates-io]',
+    'keep CARGO_PATCHES (@bake-native/codegen) equal to native/rust/Cargo.toml [patch.crates-io]',
   );
   const cargo = byPath(registrationFiles('windows', [], { bakenative: '../../..' }))['Cargo.toml'];
   for (const [name, path] of patches)

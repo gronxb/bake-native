@@ -10,6 +10,7 @@ const packages = [
   'packages/cli',
   'packages/bundler-vite',
   'packages/compiler',
+  'packages/codegen',
   'packages/debugger-frontend',
   'packages/plugin-rozenite',
   'packages/react',
@@ -236,7 +237,7 @@ assertAdapterRootParity();
 
 const actual = [
   '# BakeNative package exports and bake help',
-  '# Regenerate after review: pnpm --filter @bake-native/compiler --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
+  '# Regenerate after review: pnpm --filter @bake-native/compiler --filter @bake-native/codegen --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
   ...packages.flatMap(packageLines),
   ...Object.keys(cli.pkg.bin)
     .sort()

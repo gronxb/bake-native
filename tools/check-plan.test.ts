@@ -179,6 +179,9 @@ test('the Core Text backend (native/rust/apple): its own tests, which no other s
 test('JS files the Rust or Swift tests read count for those too', () => {
   assert.ok(ran(['packages/core/src/controls.css']).includes('rust'));
   assert.ok(ran(['packages/cli/templates/native_module.rs']).includes('rust'));
+  assert.ok(ran(['packages/codegen/src/link/greenfield-windows-runtime.ts']).includes('rust'));
+  assert.ok(ran(['packages/codegen/src/specs/rust.ts']).includes('rust'));
+  assert.ok(ran(['packages/codegen/src/views/rust.ts']).includes('rust'));
   assert.ok(ran(['tests/fail-closed/markup-cases.json']).includes('rust'));
   assert.ok(ran(['tests/locale/cases.json']).includes('rust'));
   assert.ok(ran(['packages/react/src/primitives.css']).includes('rust'));

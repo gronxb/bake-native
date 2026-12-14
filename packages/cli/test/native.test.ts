@@ -1,7 +1,7 @@
 // bake native: types from the specs and from hosts' schemas (the union of several), the views a
 // host wrote, and the module scaffold. The generator itself: native-specs.test.ts.
 import assert from 'node:assert/strict';
-import { viewSpecJson } from '../src/native-view-ts.ts';
+import { viewSpecJson } from '@bake-native/codegen';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

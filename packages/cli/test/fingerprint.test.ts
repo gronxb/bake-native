@@ -1,5 +1,5 @@
 // The OTA compatibility fingerprint (src/fingerprint.ts), `bake status` labels for edited registry
-// modules (src/bake-add.ts moduleStatus) and micro-native spec signatures for owned modules
+// modules (@bake-native/codegen moduleStatus) and micro-native spec signatures for owned modules
 // (compat.ts).
 //   pnpm exec vitest run packages/cli/test/fingerprint.test.ts
 import assert from 'node:assert/strict';
@@ -18,7 +18,13 @@ import {
   checkUses,
   memberSignatures,
 } from '@bake-native/compiler';
-import { moduleStatus, versionLabel } from '../src/bake-add.ts';
+import {
+  moduleStatus,
+  parseModuleSpec,
+  sha256,
+  specsSchema,
+  versionLabel,
+} from '@bake-native/codegen';
 import {
   FINGERPRINT_ENGINE,
   fingerprintCliArgs,
@@ -29,8 +35,6 @@ import {
   moduleInterface,
   otaFingerprint,
 } from '../src/fingerprint.ts';
-import { parseModuleSpec, specsSchema } from '../src/native-specs.ts';
-import { sha256 } from '../src/registry.ts';
 
 function tmp() {
   const dir = mkdtempSync(join(tmpdir(), 'bake-fingerprint-'));

@@ -9,8 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { NativeModuleRegistry, webSpec } from '@bake-native/core';
-import { parseModuleSpec, webSpec as webGlue } from '../../packages/cli/src/native-specs.ts';
-import { classify, platformsOf } from '../../packages/cli/src/registry.ts';
+import { classify, parseModuleSpec, platformsOf, webSpec as webGlue } from '../../packages/codegen/src/index.ts';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const dir = join(repo, 'registry/modules/kv-storage');

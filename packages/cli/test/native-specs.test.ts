@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { dtsMembers, kotlinSpec, moduleSchema, parseModuleSpec, rustSpec, swiftSpec } from '../src/native-specs.ts';
+import { dtsMembers, kotlinSpec, moduleSchema, parseModuleSpec, rustSpec, swiftSpec } from '@bake-native/codegen';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const head = "import type { Int, NativeModule } from '@bake-native/core';\n";

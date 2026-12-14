@@ -1,10 +1,20 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ANDROID_MIN_SDK, appCustomViewUnits, appModuleSources, targetFiles, targetNativeDeps } from './native-link.ts';
-import { implementationIssues } from './native-impl-check.ts';
-import { parseModuleSpec } from './native-specs.ts';
-import { usedViews, viewIssues } from './native-views.ts';
-import { appModules, LOCK_FILE, readLock, verifyModules } from './registry.ts';
+import {
+  ANDROID_MIN_SDK,
+  LOCK_FILE,
+  appCustomViewUnits,
+  appModuleSources,
+  appModules,
+  implementationIssues,
+  parseModuleSpec,
+  readLock,
+  targetFiles,
+  targetNativeDeps,
+  usedViews,
+  verifyModules,
+  viewIssues,
+} from '@bake-native/codegen';
 import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';

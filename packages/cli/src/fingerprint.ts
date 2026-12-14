@@ -25,7 +25,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RUNTIME_PROVIDES } from '@bake-native/compiler';
-import type { ModuleSpec, ModuleSpecField, ModuleSpecType } from './native-specs.ts';
+import type { ModuleSpec, ModuleSpecField, ModuleSpecType } from '@bake-native/codegen';
 import { readCoreJson } from './package-root.ts';
 
 /** The version table (compat.json; src/compat.ts reads the same file). */

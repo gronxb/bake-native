@@ -53,6 +53,12 @@ export function versionIssues({ tag }: { tag?: any } = {}) {
   expect('compiler package version', compiler.version, v);
   expect('compiler core dependency', compiler.dependencies?.[js.name], 'workspace:*');
   expect('bake-native compiler dependency', cli.dependencies?.[compiler.name], 'workspace:*');
+  const codegen = json('packages/codegen/package.json');
+  expect('codegen package name', codegen.name, '@bake-native/codegen');
+  expect('codegen package version', codegen.version, v);
+  expect('codegen core dependency', codegen.dependencies?.[js.name], 'workspace:*');
+  expect('codegen compiler dependency', codegen.dependencies?.[compiler.name], 'workspace:*');
+  expect('bake-native codegen dependency', cli.dependencies?.[codegen.name], 'workspace:*');
   for (const framework of ['react', 'octane']) {
     const adapter = json(`packages/${framework}/package.json`);
     expect(`${framework} adapter name`, adapter.name, `@bake-native/${framework}`);

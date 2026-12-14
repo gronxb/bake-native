@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@bake-native/bundler-vite": "workspace:*",
+    "@bake-native/codegen": "workspace:*",
     "@bake-native/compiler": "workspace:*",
     "@bake-native/core": "workspace:*",
     "@bake-native/debugger-frontend": "workspace:*"

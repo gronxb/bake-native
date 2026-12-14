@@ -12,7 +12,7 @@ import {
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reporter, type Reporter } from '../../cli/src/terminal.ts';
-import * as ops from '../../cli/src/bake-add.ts';
+import * as ops from '../../codegen/src/registry/operations.ts';
 import { starterDependencies } from './starter-dependencies.ts';
 import {
   RENDERERS,

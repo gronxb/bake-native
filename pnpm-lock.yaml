@@ -685,6 +685,9 @@ importers:
       '@bake-native/bundler-vite':
         specifier: workspace:*
         version: link:../bundler-vite
+      '@bake-native/codegen':
+        specifier: workspace:*
+        version: link:../codegen
       '@bake-native/compiler':
         specifier: workspace:*
         version: link:../compiler
@@ -741,6 +744,28 @@ importers:
       '@bake-native/toolchain-win32-x64':
         specifier: workspace:*
         version: link:../toolchain-win32-x64
+
+  packages/codegen:
+    dependencies:
+      '@bake-native/compiler':
+        specifier: workspace:*
+        version: link:../compiler
+      '@bake-native/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: catalog:devtools
+        version: 24.19.4
+      tsdown:
+        specifier: catalog:devtools
+        version: 0.23.7(@volar/typescript@2.4.28)(tsrs@7.1.0-rc.2)(typescript@7.0.2)
+      tsrs:
+        specifier: catalog:devtools
+        version: 7.1.0-rc.2
+      typescript:
+        specifier: catalog:devtools
+        version: 7.0.2
 
   packages/compiler:
     dependencies:

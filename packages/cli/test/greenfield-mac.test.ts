@@ -5,10 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
-import { greenfieldMacFiles } from '../src/greenfield-mac.ts';
-import { appModuleSources, appUnits, writeRegistration } from '../src/native-link.ts';
-import { appModuleSpecs } from '../src/native-specs.ts';
-import { appModules } from '../src/registry.ts';
+import {
+  appModuleSources,
+  appModuleSpecs,
+  appModules,
+  appUnits,
+  greenfieldMacFiles,
+  writeRegistration,
+} from '@bake-native/codegen';
 
 test.runIf(process.platform === 'darwin')(
   'the GPUI registry dispatches to the same Swift member at every index',

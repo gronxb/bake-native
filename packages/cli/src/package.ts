@@ -3,8 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import { RUNTIME_PROVIDES, defaultRuntimeRange, memberSignatures, satisfies } from '@bake-native/compiler';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
-import type { NativeSchema } from './native-declarations.js';
-import { appModuleSpecs, specsSchema } from './native-specs.ts';
+import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
 import {
   type AndroidPackageIdentity,
   type ThirdPartyDecl,

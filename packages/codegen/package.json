@@ -1,0 +1,45 @@
+{
+  "name": "@bake-native/codegen",
+  "version": "0.7.2",
+  "description": "Native module and view spec parsing, cross-platform codegen, linking, dependency checks, permissions, and registry operations for BakeNative.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD_PARTY_NOTICES.txt"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gronxb/bake-native.git",
+    "directory": "packages/codegen"
+  },
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.22.2"
+  },
+  "dependencies": {
+    "@bake-native/compiler": "workspace:*",
+    "@bake-native/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:devtools",
+    "tsdown": "catalog:devtools",
+    "tsrs": "catalog:devtools",
+    "typescript": "catalog:devtools"
+  },
+  "scripts": {
+    "build": "pnpm run typecheck && tsdown",
+    "typecheck": "tsrs --noEmit",
+    "prepare": "pnpm run build"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -204,20 +204,29 @@ export const CORE_EXPORTS = new Set([
 /** The runtime dependencies of bundled CLI packages: everything else they use is bundled. */
 export const RUNTIME_DEPENDENCIES = {
   '@bake-native/bundler-vite': ['vite'],
+  '@bake-native/codegen': ['@bake-native/compiler', '@bake-native/core'],
   '@bake-native/compiler': ['@bake-native/core', '@tsrx/oxc', 'magic-string'],
   '@bake-native/core': [],
   '@bake-native/debugger-frontend': [],
   '@bake-native/plugin-rozenite': [],
-  'bake-native': ['@bake-native/bundler-vite', '@bake-native/compiler', '@bake-native/core', '@bake-native/debugger-frontend'],
+  'bake-native': [
+    '@bake-native/bundler-vite',
+    '@bake-native/codegen',
+    '@bake-native/compiler',
+    '@bake-native/core',
+    '@bake-native/debugger-frontend',
+  ],
   'create-bake-app': [],
 };
 const RUNTIME_WHY = {
   vite: '@bake-native/bundler-vite supplies the tested Vite build and dev server, including its native Rolldown binaries.',
   '@bake-native/bundler-vite':
     'The CLI delegates web, native, worker, and dev server bundling to the @bake-native/bundler-vite adapter.',
+  '@bake-native/codegen':
+    'The CLI delegates native module/view spec codegen, linking, dependency checks, permissions, and registry operations to @bake-native/codegen.',
   '@bake-native/compiler':
-    'The CLI delegates static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation to @bake-native/compiler.',
-  '@bake-native/core': 'The CLI and compiler read core runtime files, contracts, and host helpers from @bake-native/core.',
+    'The CLI and codegen delegate static analysis, fail-closed checks, CSS lowering, resumable QRL extraction, and Intl compilation to @bake-native/compiler.',
+  '@bake-native/core': 'The CLI, compiler, and codegen read core runtime files, contracts, and host helpers from @bake-native/core.',
   '@bake-native/debugger-frontend':
     'The CLI serves the zero-dependency Chromium DevTools frontend static assets from @bake-native/debugger-frontend over HTTP.',
   '@tsrx/oxc':

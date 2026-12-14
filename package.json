@@ -6,7 +6,7 @@
   "description": "React and Octane apps on web, iOS, Android, macOS and Windows with a baked first frame and Hermes",
   "packageManager": "pnpm@10.24.0",
   "scripts": {
-    "build": "nx run-many -t build -p @bake-native/compiler @bake-native/bundler-vite @bake-native/debugger-frontend bake-native @bake-native/react @bake-native/octane create-bake-app",
+    "build": "nx run-many -t build -p @bake-native/compiler @bake-native/codegen @bake-native/bundler-vite @bake-native/debugger-frontend bake-native @bake-native/react @bake-native/octane create-bake-app",
     "typecheck": "nx run-many -t typecheck",
     "lint": "nx run bakenative-monorepo:lint",
     "fmt": "nx run bakenative-monorepo:fmt",

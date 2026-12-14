@@ -11,16 +11,27 @@ import {
   extractOctaneResumablePlan,
   extractRouteChunkMap,
 } from '@bake-native/compiler';
-import { FIRST_PARTY_MODULES, RUNTIME_MODULES, bundleRequires, cssProperties } from '@bake-native/compiler';
-import { FAMILY } from './native-link.ts';
-import { NativeDepsError, nativeDepComponents, packageDepIssues, unpinnedPackages } from './native-deps.ts';
-import { appModuleSpecs, calledSpecs } from './native-specs.ts';
-import { viewRequires } from './native-views.ts';
-import { hostEmitIssues } from '@bake-native/compiler';
+import {
+  FIRST_PARTY_MODULES,
+  RUNTIME_MODULES,
+  bundleRequires,
+  cssProperties,
+  hostEmitIssues,
+} from '@bake-native/compiler';
+import {
+  FAMILY,
+  NativeDepsError,
+  appModuleSpecs,
+  calledSpecs,
+  missingPermissions,
+  nativeDepComponents,
+  packageDepIssues,
+  unpinnedPackages,
+  viewRequires,
+} from '@bake-native/codegen';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { packageConfig } from './package.js';
 import { COMPAT, toolchainFor } from './compat.js';
-import { missingPermissions } from './permissions.ts';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';

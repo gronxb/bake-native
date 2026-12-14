@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
-import { appCustomViewUnits, appModuleSources, appUnits } from '../src/native-link.ts';
-import { appModules, appViewModules } from '../src/registry.ts';
+import {
+  appCustomViewUnits,
+  appModuleSources,
+  appModules,
+  appUnits,
+  appViewModules,
+} from '@bake-native/codegen';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

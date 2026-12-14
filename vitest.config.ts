@@ -34,6 +34,7 @@ export default defineConfig({
     include: [
       'packages/bundler-vite/**/*.test.ts',
       'packages/compiler/**/*.test.ts',
+      'packages/codegen/**/*.test.ts',
       'packages/cli/**/*.test.ts',
       'packages/core/**/*.test.ts',
       'packages/create-bake-app/**/*.test.ts',

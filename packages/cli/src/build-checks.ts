@@ -2,8 +2,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
-import { parseModuleSpec, type ModuleSpec } from './native-specs.ts';
-import { appModules, readLock } from './registry.ts';
+import { appModules, parseModuleSpec, readLock, type ModuleSpec } from '@bake-native/codegen';
 import {
   allowed,
   componentDeclarations,

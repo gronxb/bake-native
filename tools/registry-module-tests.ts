@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The registry modules' own tests, compiled the way an app compiles the modules: `bake native
-// link`'s registration (src/native-link.ts registrationFiles), with each tested module copied in
+// link`'s registration (@bake-native/codegen registrationFiles), with each tested module copied in
 // as a locked (`bake add`) module.
 //   node tools/registry-module-tests.ts                   macOS: *Tests.swift, swift test (pnpm check)
 //   node tools/registry-module-tests.ts --target ios --device <udid>
@@ -20,8 +20,7 @@ import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } f
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { registrationFiles } from '../packages/cli/src/native-link.ts';
-import { parseModuleSpec } from '../packages/cli/src/native-specs.ts';
+import { parseModuleSpec, registrationFiles } from '../packages/codegen/src/index.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const { values: o } = parseArgs({

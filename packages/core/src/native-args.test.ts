@@ -10,7 +10,7 @@ import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { NativeModuleRegistry, registerWebModule } from './native.js';
 import { typeScript } from './native-args.js';
-import { parseModuleSpec, tsType, webSpec } from '../../cli/src/native-specs.ts';
+import { parseModuleSpec, tsType, webSpec } from '../../codegen/src/index.ts';
 import '../../../tests/native-specs/generated/ProbeSpec.js';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));

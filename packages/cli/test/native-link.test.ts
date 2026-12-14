@@ -1,4 +1,4 @@
-// First-party module registration (src/native-link.ts, `bake native link`): the generated files
+// First-party module registration (@bake-native/codegen, `bake native link`): the generated files
 // per host family, their determinism, and the modules `bake build` records in manifest.json
 // `requires.modules` for the fixture apps in tests/native-modules/apps (`// modules:` header).
 import assert from 'node:assert/strict';
@@ -22,15 +22,15 @@ import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import {
+  FIRST_PARTY,
   bundleAppModules,
   bundleModules,
-  FIRST_PARTY,
   moduleUnits,
+  parseModuleSpec,
+  readViewSpec,
   registrationFiles,
   writeRegistration,
-} from '../src/native-link.ts';
-import { parseModuleSpec } from '../src/native-specs.ts';
-import { readViewSpec } from '../src/native-views.ts';
+} from '@bake-native/codegen';
 // The app modules' and views' native dependencies (<Name>.native.json) and their wiring.
 import './native-deps.test.ts';
 
@@ -599,7 +599,7 @@ test('the registration drops the generated contracts of modules the bundles no l
   const { mkdtempSync, rmSync, writeFileSync: write, existsSync: exists } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join: j } = await import('node:path');
-  const { writeRegistration } = await import('../src/native-link.ts');
+  const { writeRegistration } = await import('@bake-native/codegen');
   const dir = mkdtempSync(j(tmpdir(), 'bake-contracts-'));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   writeRegistration(dir, [
@@ -618,8 +618,8 @@ test('the registration drops the generated contracts of modules the bundles no l
 });
 
 test('a view the app declares itself is compiled and registered by the Apple registration package', async () => {
-  const { appViewUnit } = await import('../src/native-link.ts');
-  const { viewCatalog } = await import('../src/native-views.ts');
+  const { appViewUnit } = await import('@bake-native/codegen');
+  const { viewCatalog } = await import('@bake-native/codegen');
   const { readdirSync: list, existsSync: exists, readFileSync: read } = await import('node:fs');
   const root = join(repo, 'examples/native-view');
   const catalog = viewCatalog(root, {
@@ -669,8 +669,8 @@ test('a view the app declares itself is compiled and registered by the Apple reg
 });
 
 test('conventional app view folders register native implementations without a package declaration', async (t) => {
-  const { appViewUnit } = await import('../src/native-link.ts');
-  const { viewCatalog } = await import('../src/native-views.ts');
+  const { appViewUnit } = await import('@bake-native/codegen');
+  const { viewCatalog } = await import('@bake-native/codegen');
   const root = tmp(t);
   const put = (file, text) => {
     mkdirSync(join(root, file, '..'), { recursive: true });
@@ -708,7 +708,7 @@ test('conventional app view folders register native implementations without a pa
 
 test('Android registration includes the app view and its Kotlin contract without a native library', async () => {
   const root = join(repo, 'tests/android-runtime-aar');
-  const { appViewUnit } = await import('../src/native-link.ts');
+  const { appViewUnit } = await import('@bake-native/codegen');
   const build = { android: { path: 'native/views/android' } };
   const unit = appViewUnit(root, { source: 'app', file: 'native/views/RuntimeButton.native.ts', build }, 'android');
   const files = byPath(registrationFiles('android', [], { views: [{ name: 'RuntimeButton', unit }] }));
@@ -783,7 +783,7 @@ test('a props-and-events app view links with the prebuilt Apple host', () => {
 });
 
 test('iOS and Android registration emit permission fragments and honor iosMinimumOSVersion', async () => {
-  const { resolvePermissions } = await import('../src/permissions.ts');
+  const { resolvePermissions } = await import('@bake-native/codegen');
   const permissions = resolvePermissions({
     shared: {
       camera: 'Take photos for reports.',

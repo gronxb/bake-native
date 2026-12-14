@@ -88,7 +88,7 @@ export const RULES = [
   { test: /\.md$/, areas: ['docs'], why: 'Markdown' },
   // Read by the Rust tests and generators (include_str!, fixtures, generated code).
   {
-    test: /^(?:packages\/core\/src\/(controls\.css|batch-wire\.js|native-support\.json|views\/)|packages\/cli\/templates\/)/,
+    test: /^(?:packages\/core\/src\/(controls\.css|batch-wire\.js|native-support\.json|views\/)|packages\/cli\/templates\/|packages\/codegen\/src\/(?:link\/greenfield-windows-runtime|specs\/rust|views\/rust)\.ts$)/,
     areas: ['js', 'rust'],
     why: 'read by the Rust tests',
   },

@@ -8,12 +8,14 @@ import { multiple, optional, withDefault } from '@optique/core/modifiers';
 import type { InferValue } from '@optique/core/parser';
 import { argument, command, constant, flag, option } from '@optique/core/primitives';
 import { string } from '@optique/core/valueparser';
-import * as ops from '../src/bake-add.ts';
-const { addModules, diffModules, removeModule, statusModules, upgradeModules } = ops as unknown as Record<
-  string,
-  (...args: any[]) => any
->;
-import { buildRegistry } from '../src/registry.ts';
+import {
+  addModules,
+  buildRegistry,
+  diffModules,
+  removeModule,
+  statusModules,
+  upgradeModules,
+} from '@bake-native/codegen';
 import { packageRoot, repo } from '../src/toolchain.js';
 import { DEFAULT_CONFIG_TARGETS, loadBakeConfig } from './config.js';
 import { moduleNew, moduleGen, moduleTypes } from './native.js';

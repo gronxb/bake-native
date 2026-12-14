@@ -1,8 +1,20 @@
-// Native views from one spec (src/native-views.ts, `bake native view gen`): the spec format and
+// Native views from one spec (@bake-native/codegen, `bake native view gen`): the spec format and
 // its fail-closed validation, slot order and signature, deterministic generation, the checked-in
 // generated files of @bake-native/octane's own views, and what `bake build` finds in a bundle.
 import assert from 'node:assert/strict';
-import { viewSpecJson } from '../src/native-view-ts.ts';
+import {
+  kebab,
+  parseViewSpec,
+  readViewSpec,
+  usedViews,
+  viewCatalog,
+  viewFiles as baseViewFiles,
+  viewIssues,
+  viewLines,
+  viewMarker,
+  viewRequires,
+  viewSpecJson,
+} from '@bake-native/codegen';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
@@ -19,18 +31,6 @@ import { join } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { fnv1a64 } from '@bake-native/compiler';
-import {
-  kebab,
-  parseViewSpec,
-  usedViews,
-  viewCatalog,
-  viewFiles as baseViewFiles,
-  viewIssues,
-  viewLines,
-  viewMarker,
-  viewRequires,
-  readViewSpec,
-} from '../src/native-views.ts';
 import { octaneViewFiles } from '../../octane/compiler/native-view-codegen.ts';
 
 const viewFiles = (v, opts = {}) => baseViewFiles(v, { clientFiles: octaneViewFiles, ...opts });

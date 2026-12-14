@@ -3,7 +3,7 @@
   "changelog": "@changesets/changelog-git",
   "commit": false,
   "format": false,
-  "fixed": [["@bake-native/core", "@bake-native/bundler-vite", "@bake-native/compiler", "bake-native", "@bake-native/octane", "@bake-native/react", "create-bake-app", "@bake-native/toolchain-*"]],
+  "fixed": [["@bake-native/core", "@bake-native/bundler-vite", "@bake-native/compiler", "@bake-native/codegen", "bake-native", "@bake-native/octane", "@bake-native/react", "create-bake-app", "@bake-native/toolchain-*"]],
   "linked": [],
   "access": "public",
   "baseBranch": "main",

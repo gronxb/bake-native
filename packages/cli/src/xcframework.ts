@@ -26,8 +26,7 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { frameworkBundleVersions } from '@bake-native/compiler';
 import { coreSource, packageRoot } from './package-root.ts';
-import { moduleUnits } from './native-link.ts';
-import { swiftSpec } from './native-specs.ts';
+import { moduleUnits, swiftSpec } from '@bake-native/codegen';
 
 /** Deployment targets: keep equal to Package.swift and build-hermes (--macos / --ios). */
 export const IOS_MIN = '16.0';

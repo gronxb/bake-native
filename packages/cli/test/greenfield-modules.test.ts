@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test } from 'vitest';
 import { linkModules } from '../src/build-modules.ts';
-import { greenfieldModuleFiles } from '../src/greenfield-modules.ts';
-import { appModuleSources, writeRegistration } from '../src/native-link.ts';
-import { appModuleSpecs } from '../src/native-specs.ts';
-import { appModules } from '../src/registry.ts';
+import {
+  appModuleSources,
+  appModuleSpecs,
+  appModules,
+  greenfieldModuleFiles,
+  writeRegistration,
+} from '@bake-native/codegen';
 
 const root = fileURLToPath(new URL('../../../tests/registry-modules/', import.meta.url));
 const specs = appModuleSpecs(root);

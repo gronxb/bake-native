@@ -183,6 +183,7 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
     name: 'bake-native',
     dependencies: {
       '@bake-native/bundler-vite': 'workspace:*',
+      '@bake-native/codegen': 'workspace:*',
       '@bake-native/compiler': 'workspace:*',
       '@bake-native/core': 'workspace:*',
       '@bake-native/debugger-frontend': 'workspace:*',
@@ -200,6 +201,7 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   const missing = checkManifest({ name: 'bake-native', dependencies: { '@bake-native/core': 'workspace:*' } });
   assert.ok(missing.every((m) => m.rule === 'bundled-deps'));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/bundler-vite')));
+  assert.ok(missing.some((m) => m.message.includes('@bake-native/codegen')));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/compiler')));
   assert.ok(missing.some((m) => m.message.includes('@bake-native/debugger-frontend')));
   assert.deepEqual(
@@ -228,6 +230,21 @@ test('cli bundles CLI-only code and core has zero runtime dependencies', () => {
   assert.deepEqual(rules({ name: '@bake-native/debugger-frontend', dependencies: { tar: '1' } }), ['bundled-deps']);
   assert.deepEqual(rules({ name: '@bake-native/plugin-rozenite' }), []);
   assert.deepEqual(rules({ name: '@bake-native/plugin-rozenite', dependencies: { tar: '1' } }), ['bundled-deps']);
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/codegen',
+      dependencies: { '@bake-native/compiler': 'workspace:*', '@bake-native/core': 'workspace:*' },
+    }),
+    [],
+  );
+  assert.deepEqual(rules({ name: '@bake-native/codegen' }), ['bundled-deps', 'bundled-deps']);
+  assert.deepEqual(
+    rules({
+      name: '@bake-native/codegen',
+      dependencies: { '@bake-native/compiler': 'workspace:*', '@bake-native/core': 'workspace:*', tar: '1' },
+    }),
+    ['bundled-deps'],
+  );
   // Adapters are not limited: React needs its reconciler at run time.
   assert.deepEqual(
     rules({
@@ -279,6 +296,7 @@ test('the repository packages follow the rules', () => {
   for (const pkg of [
     '@bake-native/bundler-vite',
     '@bake-native/compiler',
+    '@bake-native/codegen',
     '@bake-native/core',
     'bake-native',
     '@bake-native/octane',

@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { onTestFinished, test, vi } from 'vitest';
-import { addModules } from '../src/bake-add.ts';
-import { greenfieldDesktopViewFiles } from '../src/greenfield-desktop-views.ts';
-import { appViewModules, buildRegistry } from '../src/registry.ts';
+import {
+  addModules,
+  appViewModules,
+  buildRegistry,
+  greenfieldDesktopViewFiles,
+} from '@bake-native/codegen';
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const bake = join(repo, 'packages/cli/dist/bake.js');

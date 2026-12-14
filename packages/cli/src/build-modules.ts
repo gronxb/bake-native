@@ -1,23 +1,26 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
-import { checkUses } from '@bake-native/compiler';
-import { greenfieldHost, greenfieldModuleFiles } from './greenfield-modules.ts';
-import { materializeAppleRuntime } from './apple-runtime.ts';
-import type { IntlLink } from '@bake-native/compiler';
+import { checkUses, type IntlLink } from '@bake-native/compiler';
 import {
   ANDROID_MIN_SDK,
-  appModuleSources,
-  appViewUnit,
-  checkoutRelative,
+  DEPS_RULE,
   FAMILY,
+  NativeDepsError,
+  appModuleSources,
+  appModuleSpecs,
+  appViewModules,
+  appViewUnit,
+  calledSpecs,
+  checkoutRelative,
+  greenfieldHost,
+  greenfieldModuleFiles,
   registrationFiles,
+  specsSchema,
   writeRegistration,
-} from './native-link.ts';
-import { DEPS_RULE, NativeDepsError } from './native-deps.ts';
-import { appModuleSpecs, calledSpecs, specsSchema } from './native-specs.ts';
-import { appViewModules } from './registry.ts';
+  type ResolvedPermissions,
+} from '@bake-native/codegen';
+import { materializeAppleRuntime } from './apple-runtime.ts';
 import { repo } from './toolchain.js';
-import { type ResolvedPermissions } from './permissions.ts';
 import { throwErrors } from './build-checks.ts';
 
 /**

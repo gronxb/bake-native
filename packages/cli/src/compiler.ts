@@ -14,4 +14,4 @@ export {
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
 } from '@bake-native/compiler';
-export { viewClientParts, viewDeclarations } from './native-views.ts';
+export { viewClientParts, viewDeclarations } from '@bake-native/codegen';

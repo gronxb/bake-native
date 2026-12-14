@@ -59,7 +59,7 @@ import {
   resolvePermissions,
   type ResolvedAndroidFeature,
   type ResolvedPermissions,
-} from '../src/permissions.ts';
+} from '@bake-native/codegen';
 
 export const TARGETS = ['web', 'ios', 'android', 'mac', 'windows'] as const satisfies readonly BakeTarget[];
 export const CONFIG_EXTENSIONS = ['ts', 'mts', 'cts', 'js', 'mjs'] as const;

@@ -445,13 +445,18 @@ const STEPS = {
     step('React Holo Cards packs', vitest, ['run', 'examples/holo-cards/react/packs.test.ts']),
   ],
   'js-build': () => [
-    step('build @bake-native/compiler, @bake-native/bundler-vite, @bake-native/debugger-frontend, and bake-native', 'pnpm', [
-      '--filter',
-      '@bake-native/compiler',
-      '--filter',
-      '@bake-native/bundler-vite',
-      '--filter',
-      '@bake-native/debugger-frontend',
+    step(
+      'build @bake-native/compiler, @bake-native/codegen, @bake-native/bundler-vite, @bake-native/debugger-frontend, and bake-native',
+      'pnpm',
+      [
+        '--filter',
+        '@bake-native/compiler',
+        '--filter',
+        '@bake-native/codegen',
+        '--filter',
+        '@bake-native/bundler-vite',
+        '--filter',
+        '@bake-native/debugger-frontend',
       '--filter',
       'bake-native',
       '--fail-if-no-match',
@@ -552,6 +557,8 @@ const STEPS = {
       'packages/cli/test/devtools-cdp.test.ts',
       'packages/cli/test/cdp-cli.test.ts',
     ]),
+    // Codegen package unit tests (packages/codegen/test/).
+    step('Codegen package (packages/codegen/test/)', vitest, ['run', 'packages/codegen/test']),
   ],
   // The iOS and Android Brownfield apps list one Signal Engine catalog (examples/brownfield-catalog.json):
   // no list of their own, the same rows on both, their generated catalogs (when built) == it.

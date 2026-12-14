@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { standaloneApp, writeMobileApp } from '../cli/standalone-app.ts';
-import { resolvePermissions } from '../src/permissions.ts';
+import { resolvePermissions } from '@bake-native/codegen';
 
 test('standalone Android manifest follows configured permissions when added and removed', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-android-permissions-'));

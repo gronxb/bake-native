@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'vitest';
+import {
+  BAKE_PERMISSIONS,
+  BAKE_PERMISSION_NAMES,
+  checkHostInfoPlist,
+  isBakePermissionName,
+  missingPermissions,
+  renderAndroidPermissionsManifest,
+  renderIosInfoPlistFragment,
+  resolvePermissions,
+} from '../src/permissions.ts';
+
+describe('permissions', () => {
+  test('resolvePermissions merges shared and per-target configs deterministically', () => {
+    const resolved = resolvePermissions({
+      shared: {
+        camera: 'Take "photos" & <videos>',
+        notifications: true,
+        location: { usage: 'Find nearby stores', android: ['android.permission.ACCESS_COARSE_LOCATION'] },
+      },
+      ios: {
+        permissions: { biometrics: 'Unlock vault' },
+        infoPlist: { UIRequiresFullScreen: true, UIBackgroundModes: ['audio', 'fetch'] },
+      },
+      android: {
+        usesPermissions: ['android.permission.VIBRATE'],
+        usesFeatures: [{ name: 'android.hardware.nfc', required: true }],
+      },
+      targets: ['ios', 'android'],
+    });
+    assert.deepEqual(resolved.declared, ['biometrics', 'camera', 'location', 'notifications']);
+    assert.equal(resolved.iosInfoPlist.NSCameraUsageDescription, 'Take "photos" & <videos>');
+    assert.equal(resolved.iosInfoPlist.NSFaceIDUsageDescription, 'Unlock vault');
+    assert.equal(resolved.iosInfoPlist.UIRequiresFullScreen, true);
+    assert.deepEqual(resolved.iosInfoPlist.UIBackgroundModes, ['audio', 'fetch']);
+    assert.ok(resolved.androidUsesPermissions.includes('android.permission.CAMERA'));
+    assert.ok(resolved.androidUsesPermissions.includes('android.permission.POST_NOTIFICATIONS'));
+    assert.ok(resolved.androidUsesPermissions.includes('android.permission.VIBRATE'));
+    assert.ok(resolved.androidUsesPermissions.includes('android.permission.ACCESS_COARSE_LOCATION'));
+    assert.ok(!resolved.androidUsesPermissions.includes('android.permission.ACCESS_FINE_LOCATION'));
+    assert.deepEqual(resolved.androidUsesFeatures, [
+      { name: 'android.hardware.camera', required: false },
+      { name: 'android.hardware.nfc', required: true },
+    ]);
+  });
+
+  test('resolvePermissions fails closed on missing iOS usage string and unknown names', () => {
+    assert.throws(
+      () => resolvePermissions({ shared: { camera: true }, targets: ['ios'] }),
+      /permissions\.camera: iOS requires a usage description string for NSCameraUsageDescription/,
+    );
+    assert.throws(
+      () => resolvePermissions({ shared: { camera: '   ' }, targets: ['ios'] }),
+      /must be a non-empty string/,
+    );
+    assert.throws(
+      () => resolvePermissions({ shared: { unknownPerm: true } as any, targets: ['android'] }),
+      /unknown permission "unknownPerm"/,
+    );
+    // Opting out on iOS succeeds without a usage string
+    const androidOnly = resolvePermissions({ shared: { camera: { ios: false } }, targets: ['ios', 'android'] });
+    assert.deepEqual(androidOnly.iosInfoPlist, {});
+    assert.deepEqual(androidOnly.androidUsesPermissions, ['android.permission.CAMERA']);
+  });
+
+  test('renders XML fragments with proper escaping and checks host Info.plist', () => {
+    const plist = renderIosInfoPlistFragment({
+      NSCameraUsageDescription: 'Take "photos" & <videos>',
+      EmptyList: [],
+      FlagOff: false,
+      FlagOn: true,
+      Modes: ['audio'],
+    });
+    assert.match(plist, /<key>NSCameraUsageDescription<\/key>\n  <string>Take &quot;photos&quot; &amp; &lt;videos&gt;<\/string>/);
+    assert.match(plist, /<key>EmptyList<\/key>\n  <array\/>/);
+    assert.match(plist, /<key>FlagOff<\/key>\n  <false\/>/);
+    assert.match(plist, /<key>FlagOn<\/key>\n  <true\/>/);
+    assert.equal(renderIosInfoPlistFragment({}), '');
+
+    const manifest = renderAndroidPermissionsManifest(
+      ['android.permission.CAMERA', 'android.permission.CAMERA'],
+      [{ name: 'android.hardware.camera', required: false }],
+    );
+    assert.equal(manifest.match(/uses-permission/g)?.length, 1);
+    assert.match(manifest, /<uses-feature android:name="android\.hardware\.camera" android:required="false" \/>/);
+
+    const hostXml = `<plist><dict>
+      <!-- <key>MissingFromComment</key> -->
+      <key>NSCameraUsageDescription</key><string>OK</string>
+      <key>Nested</key><dict><key>NSFaceIDUsageDescription</key><string>NestedOnly</string></dict>
+    </dict></plist>`;
+    assert.deepEqual(
+      checkHostInfoPlist(hostXml, {
+        NSCameraUsageDescription: 'x',
+        NSFaceIDUsageDescription: 'y',
+        MissingFromComment: 'z',
+      }),
+      ['MissingFromComment', 'NSFaceIDUsageDescription'],
+    );
+  });
+
+  test('helper predicates and missingPermissions', () => {
+    assert.equal(isBakePermissionName('camera'), true);
+    assert.equal(isBakePermissionName('other'), false);
+    assert.equal(BAKE_PERMISSION_NAMES.length, Object.keys(BAKE_PERMISSIONS).length);
+    assert.deepEqual(missingPermissions(['location', 'camera', 'camera'], ['camera']), ['location']);
+  });
+});

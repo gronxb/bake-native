@@ -1,11 +1,14 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
-import { parseSync as parseTsrx } from '@bake-native/compiler';
-import { hostElementTest } from '@bake-native/compiler';
-import { parseModuleSpec } from './native-specs.ts';
-import { viewCatalog } from './native-views.ts';
-import { importLine, swiftUiIssues, uiIssues } from '@bake-native/compiler';
-import { UI_SCOPE } from '@bake-native/compiler';
+import {
+  UI_SCOPE,
+  hostElementTest,
+  importLine,
+  parseSync as parseTsrx,
+  swiftUiIssues,
+  uiIssues,
+} from '@bake-native/compiler';
+import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
@@ -440,7 +443,7 @@ export function directExclude(root: string, direct: any) {
   ];
 }
 
-/** The views an app can use: @bake-native/octane's and its own (src/native-views.ts). */
+/** The views an app can use: @bake-native/octane's and its own (@bake-native/codegen). */
 export function appViews(root: string) {
   const support = JSON.parse(readFileSync(join(here, 'native-support.json'), 'utf8'));
   return viewCatalog(root, {
