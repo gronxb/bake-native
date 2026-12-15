@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isMobile, option, tapsAtPoint } from '../../support/platform.ts';
 
 // tests/controls: a Universal UI Picker with no Host around it. Its field is drawn with CSS and a
 // transparent <select> over it opens the platform's menu: a pull-down of buttons on iOS, a
@@ -28,13 +28,22 @@ test(
       await picker.tap();
       await expect(item('Dark mode')).toBeVisible();
       await item('Dark mode').tap();
-    } else await picker.selectOption({ value: 'dark' });
+    } else await picker.selectOption(option(platform, 'Dark mode', 'dark'));
     await expect(screen.getByText('Theme setting: dark')).toBeVisible();
 
     await screen.getByRole('button', 'Disable theme picker').tap();
     await expect(picker).toBeDisabled();
-    const { x, y, width, height } = await picker.boundingBox();
-    await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    if (tapsAtPoint(platform)) {
+      const { x, y, width, height } = await picker.boundingBox();
+      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
+    } else {
+      // Accessibility reports the control disabled, and the press it would make is refused.
+      const refused = await picker.tap({ timeout: 5000 }).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      expect(refused, 'the press on the disabled Picker is refused').toContain('disabled');
+    }
     if (isMobile(platform)) await expect(item('System')).toHaveCount(0);
     await expect(screen.getByText('Theme setting: dark'), 'the disabled Picker keeps its value').toBeVisible();
     await expect(screen.getByRole('button', 'Enable theme picker')).toBeVisible();

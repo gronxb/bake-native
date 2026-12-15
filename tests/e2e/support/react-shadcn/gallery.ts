@@ -6,7 +6,13 @@ import { isWeb } from '../platform.ts';
 
 const IOS_BUTTON_ROLES = new Set(['button', 'checkbox', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
-const NATIVE_ROLES: Partial<Record<Role, Role>> = { menuitemcheckbox: 'menuitem', menuitemradio: 'menuitem' };
+// AX on macOS has one menu item role, and reads an option as static text (the macOS engine reads no
+// AX role as an option); iOS and Android name an option a button.
+const NATIVE_ROLES: Partial<Record<Role, Role>> = {
+  menuitemcheckbox: 'menuitem',
+  menuitemradio: 'menuitem',
+  option: 'text' as Role,
+};
 
 /**
  * A control by the role its markup gives it. The web and the Windows host report that ARIA role (the

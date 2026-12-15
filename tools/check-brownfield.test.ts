@@ -61,15 +61,21 @@ test("one app; each tab lists only its renderer's rows, each with its embedded s
   assert.equal(reactRows.find((r) => r.id === 'streaming-chat')?.example, 'examples/streaming-chat/react');
   assert.equal(reactRows.find((r) => r.id === 'binary-fetch')?.example, 'examples/binary-fetch/react');
   assert.equal(reactRows.find((r) => r.id === 'router')?.example, 'examples/router/react');
-  assert.equal(rows('ios', d, { renderer: 'octane' }).length, 31);
+  // The Octane tab lists every Octane row of the catalog that iOS does not skip, test fixtures
+  // included, and nothing else.
+  assert.deepEqual(
+    rows('ios', d, { renderer: 'octane' }).map((r) => r.id),
+    d.rows.filter((r) => r.renderer === 'octane' && !r.skip?.ios && !r.e2e).map((r) => r.id),
+  );
   // Every Octane screen but the starter app has a React version in the React tab (shadcn's is
-  // examples/react-shadcn); the starter app is the Octane tab's only. field-focus-value,
-  // native-dialogs and page-visibility are Octane-only e2e fixtures, listed so their tests run on devices.
+  // examples/react-shadcn); the starter app is the Octane tab's only. The e2e fixtures under tests/
+  // (field-focus-value, native-dialogs, ...) may be Octane only: they are listed so their tests run
+  // on devices.
   const react = new Set(rows('ios', d, { renderer: 'react' }).map((r) => r.id));
   const twin = { shadcn: 'react-shadcn' };
-  const octaneOnly = new Set(['app', 'field-focus-value', 'native-dialogs', 'page-visibility']);
+  const octaneOnly = (r) => r.id === 'app' || r.example.startsWith('tests/');
   for (const r of rows('ios', d, { renderer: 'octane' })) {
-    if (r.section === 'screen' && !octaneOnly.has(r.id))
+    if (r.section === 'screen' && !octaneOnly(r))
       assert.ok(react.has(twin[r.id] ?? r.id), `${r.id}: no React version in the React tab`);
   }
   assert.ok(!react.has('app'), 'the starter app is in the Octane tab only');

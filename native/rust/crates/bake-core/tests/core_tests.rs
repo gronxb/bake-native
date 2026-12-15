@@ -1368,6 +1368,21 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
         assert_eq!(bake_core::ffi::bake_doc_dismiss_top_overlay(doc_ptr), 0);
         doc.hide_overlay(manual_pop);
 
+        // A press light-dismisses an auto popover from outside it and outside the element that
+        // showed it; inside either, it does not. A manual popover is never light-dismissed.
+        doc.show_popover_from(pop, true, chat);
+        doc.commit(390.0, 844.0);
+        let target = |hit: *const bake_core::node::Node| bake_core::ffi::bake_doc_light_dismiss_target(doc_ptr, hit);
+        assert!(target(pop).is_null(), "inside the popover");
+        assert!(target(chat).is_null(), "on the element that showed it");
+        assert_eq!(target(doc.root), pop, "outside both");
+        assert_eq!(target(std::ptr::null()), pop, "on nothing");
+        doc.hide_overlay(pop);
+        doc.show_popover(manual_pop, false);
+        assert!(target(doc.root).is_null(), "a manual popover");
+        doc.hide_overlay(manual_pop);
+        doc.commit(390.0, 844.0);
+
         // Modal with custom ::backdrop color + root scroll lock
         doc.show_modal(styled_dlg);
         doc.commit(390.0, 844.0);

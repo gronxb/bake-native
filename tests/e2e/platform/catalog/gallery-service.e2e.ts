@@ -30,7 +30,14 @@ for (const tab of ['react', 'octane'])
       const library = screen.getByText('Library', { exact: true });
       await expect(library).toBeVisible();
       await expect(entry).not.toBeVisible();
-      await screen.getByLabel('Blue Coast', { exact: true }).tap();
+      // A photo tile is pressed at its center, as a finger does. agent-device refuses a press on the
+      // located tile on iOS as "covered" by the tile's own image (the same label and frame, a
+      // descendant of the button); a press at a point is its documented way past that check.
+      const pressTile = async (name: string) => {
+        const box = (await screen.getByLabel(name, { exact: true }).boundingBox())!;
+        await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+      };
+      await pressTile('Blue Coast');
 
       const info = screen.getByRole('button', 'Photo info');
       await expect(screen.getByTestId('expanded-photo')).toBeVisible();
@@ -44,7 +51,7 @@ for (const tab of ['react', 'octane'])
       await screen.getByRole('button', 'Back to library').tap();
       await expect(library).toBeVisible();
 
-      await screen.getByLabel('The Lighthouse', { exact: true }).tap();
+      await pressTile('The Lighthouse');
       await expect(screen.getByRole('image', 'The Lighthouse')).toBeVisible();
       await screen.getByRole('button', 'Back to library').tap();
       await expect(library).toBeVisible();

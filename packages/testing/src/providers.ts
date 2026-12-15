@@ -423,6 +423,17 @@ export function buildCliArgs(
 }
 
 /**
+ * The CLI commands that put a leased device in the state the specs assume before any app opens.
+ * An iOS simulator in the farm keeps whatever language it was last given (a Korean one shows a
+ * Korean software keyboard, so a key labelled "e" or "return" is not there); every session gets the
+ * en_US language and region, which also sets the default keyboard. Apps opened afterwards read it.
+ */
+export function sessionSetupCommands(platform: string, sessionName: string): string[][] {
+  if (platform !== 'ios') return [];
+  return [['settings', 'locale', 'en_US', '--session', sessionName, '--json']];
+}
+
+/**
  * The CLI arguments for one daemon request the bridge receives. The mobile engine sends gestures and
  * swipes as structured input; the CLI takes their kind and points positionally.
  */
@@ -747,6 +758,10 @@ export function agentDeviceCloud({
             maxBuffer: 16 * 1024 * 1024,
           });
         }
+      }
+
+      for (const args of sessionSetupCommands(request.platform, sessionName)) {
+        await execFileAsync(cliBinary, args, { env: runEnv, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
       }
 
       const bridge = await startCloudRpcBridge({

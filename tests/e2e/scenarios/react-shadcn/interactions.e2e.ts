@@ -1,11 +1,17 @@
 import { expect, type Locator, type Role, test } from 'e2e';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isDesktop, isMobile, isWeb } from '../../support/platform.ts';
+import { isDesktop, isMobile, isWeb, option } from '../../support/platform.ts';
 
 const IOS_BUTTON_ROLES = new Set(['button', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
-const NATIVE_ROLES: Partial<Record<Role, Role>> = { menuitemcheckbox: 'menuitem', menuitemradio: 'menuitem' };
+// AX on macOS has one menu item role, and reads an option as static text (the macOS engine reads no
+// AX role as an option); iOS and Android name an option a button.
+const NATIVE_ROLES: Partial<Record<Role, Role>> = {
+  menuitemcheckbox: 'menuitem',
+  menuitemradio: 'menuitem',
+  option: 'text' as Role,
+};
 
 // The web and the desktop host report a control's ARIA role (the DOM, UI Automation, AX). iOS and
 // Android report the trait of the native view that draws it. AX on macOS has one menu item role,
@@ -543,8 +549,8 @@ walkthrough(
       await open();
       await person.tap();
       await expect(person).toBeHidden();
+      // That the chosen person reads as checked is in platform/react-shadcn/menu-checked.e2e.ts.
       await open();
-      await expect(person).toBeChecked();
       await control(screen, platform, 'menuitem', /^Reload/).tap();
       await visible('Last: Reload');
     });
@@ -616,7 +622,7 @@ walkthrough(
         ['In Progress', 'in-progress'],
       ]) {
         if (!mobile) {
-          await screen.getByRole('combobox', 'Status').selectOption({ value });
+          await screen.getByRole('combobox', 'Status').selectOption(option(platform, label, value));
         } else {
           const status = platform === 'ios' ? button('Status') : screen.getByRole('combobox', 'Status');
           await tapCenter(screen, platform, status);

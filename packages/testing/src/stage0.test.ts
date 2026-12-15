@@ -14,6 +14,7 @@ import {
   localCaptureDevice,
   bridgeCliArgs,
   buildCliArgs,
+  sessionSetupCommands,
   checkDaemonUrl,
   findAgentDeviceCloudSession,
   isTailnetHost,
@@ -434,7 +435,11 @@ test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridg
     assert.equal(findAgentDeviceCloudSession('expired', stateDir), null);
     assert.equal(findAgentDeviceCloudSession('missing', stateDir), null);
 
-    const provider = agentDeviceCloud({ sessions: ['demo'], stateDir });
+    // A fake CLI records each call, so acquire's device setup is checked without a device.
+    const cli = join(stateDir, 'agent-device');
+    const calls = join(stateDir, 'calls.log');
+    writeFileSync(cli, `#!/bin/sh\necho "$*" >> '${calls}'\n`, { mode: 0o755 });
+    const provider = agentDeviceCloud({ sessions: ['demo'], stateDir, binary: cli });
     await assert.rejects(
       provider.acquire({
         platform: 'ios',
@@ -462,6 +467,7 @@ test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridg
     });
     try {
       assert.equal(lease.id, 'attached:demo');
+      assert.equal(readFileSync(calls, 'utf8'), 'settings locale en_US --session demo --json\n');
       const healthRes = await fetch(`${lease.daemon.baseUrl}/health`);
       assert.equal(healthRes.status, 200);
       const healthBody: any = await healthRes.json();
@@ -562,6 +568,13 @@ test('bridgeCliArgs gives the CLI the points of a structured swipe', () => {
     ),
     ['gesture', 'pan', '5', '6', '7', '8', '300', '--session', 'ios-1', '--json'],
   );
+});
+
+test('sessionSetupCommands sets an iOS session to English and leaves other platforms alone', () => {
+  assert.deepEqual(sessionSetupCommands('ios', 'ios-1'), [
+    ['settings', 'locale', 'en_US', '--session', 'ios-1', '--json'],
+  ]);
+  assert.deepEqual(sessionSetupCommands('android', 'android-1'), []);
 });
 
 test('buildCliArgs passes longpress durationMs positionally without --duration-ms', () => {
