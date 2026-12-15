@@ -92,6 +92,16 @@ test("parses Hermes stack frames and the reads in a bake's output", () => {
   assert.deepEqual(parseReads('x FirstScreenReads: [{"what":"a","stack":""}]\ny'), [{ what: 'a', stack: '' }]);
 });
 
+test('parses V8 frames of a function called under another name (bake build previews in Node)', () => {
+  assert.deepEqual(
+    stackFrames('Error: crash\n    at Object.App [as component] (app.js:16825:24)\n    at Object.mount (app.js:9:3)'),
+    [
+      { name: 'Object.App', line: 16825, column: 24 },
+      { name: 'Object.mount', line: 9, column: 3 },
+    ],
+  );
+});
+
 test('the fix names where the default goes, by kind', () => {
   assert.match(fixFor('host.props.userName'), /export function App\(\{ userName = … \}\)/);
   assert.match(

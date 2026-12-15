@@ -77,21 +77,20 @@ export function previewCommit(
   if (baking) runInContext(readFileSync(bakePreludeSource, 'utf8'), context, { filename: 'bake-prelude.js' });
   let loadError: string | undefined, stack: string | undefined, hostErrors: BuildFinding[] | undefined;
   let reads: { what: string; stack: string }[] | undefined;
+  /** The error the render threw after its reads (FirstScreenReads' cause). */
+  let cause: ReturnType<typeof evaluationError> | undefined;
   try {
     runInContext(code, context, { timeout: 5000, filename: 'app.js' });
   } catch (error: any) {
-    loadError = 'could not evaluate the initial native bundle for the layout check';
-    let reason = '';
-    try {
-      reason = String(error?.message ?? error).split('\n')[0];
-      stack = String(error?.stack ?? '');
-    } catch {}
-    if (reason) loadError += `: ${reason}`;
+    ({ loadError, stack } = evaluationError(error));
     try {
       hostErrors = JSON.parse(JSON.stringify(error?.bakeHostErrors ?? null))?.map(hostError);
     } catch {}
     try {
-      if (error?.name === 'FirstScreenReads') reads = JSON.parse(JSON.stringify(error.reads ?? []));
+      if (error?.name === 'FirstScreenReads') {
+        reads = JSON.parse(JSON.stringify(error.reads ?? []));
+        if (error.cause !== undefined) cause = evaluationError(error.cause);
+      }
     } catch {}
   }
   const posts: [string, string][] = JSON.parse(runInContext('JSON.stringify(posts)', context, { timeout: 5000 }));
@@ -121,11 +120,26 @@ export function previewCommit(
     stack,
     hostErrors,
     reads,
+    cause,
     // The root's prop reads in the first render (bake-prelude.js bakeProps), checked against its
     // parameter defaults.
     propReads: posts
       .filter(([channel]) => channel === 'firstScreenProps')
       .flatMap(([, json]) => JSON.parse(json) as { key: string; stack: string }[]),
+  };
+}
+
+/** An error the bundle's evaluation threw (from the VM's realm: read defensively). */
+function evaluationError(error: any) {
+  let reason = '';
+  let stack: string | undefined;
+  try {
+    reason = String(error?.message ?? error).split('\n')[0];
+    stack = String(error?.stack ?? '');
+  } catch {}
+  return {
+    loadError: `could not evaluate the initial native bundle for the layout check${reason ? `: ${reason}` : ''}`,
+    stack,
   };
 }
 
@@ -195,7 +209,8 @@ export function previewScreens(
     // A bake dev bundle has React's development build, which reads the clock (its profiler) and
     // freezes the props of every element. Those are not the app's reads: no build that ships has them.
     const reads = dev ? p.reads?.filter((r) => !devOnlyRead(r.stack, lookups!)) : p.reads;
-    const loadError = p.reads && !reads!.length ? undefined : p.loadError;
+    // Only such reads: the render failed on its own error (their cause), or did not fail.
+    const { loadError, stack } = p.reads && !reads!.length ? (p.cause ?? {}) : p;
     const params = react
       ? existsSync(join(opts.root, rootFile))
         ? react.reactRootParams(join(opts.root, rootFile), rootFile)
@@ -222,7 +237,7 @@ export function previewScreens(
       target,
     );
     if (loadError || !p.hasCommit) {
-      const at = stackFrames(p.stack)
+      const at = stackFrames(stack)
         .map((f: any) => lookups!.where(f.line, f.column))
         .find((pos: any) => pos?.file.startsWith('src/'));
       const what = label === '__notFound' ? 'The notFound screen' : label ? 'The screen' : 'The app';

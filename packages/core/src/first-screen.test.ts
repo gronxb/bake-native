@@ -40,6 +40,17 @@ test('invoke records the native member instead of calling it during a bake', () 
   assert.throws(throwIfRead, (e) => e instanceof FirstScreenReads && e.reads[0].what === 'native.Greeting.hello');
 });
 
+test('a render that throws after its reads fails with them, and the error it threw as their cause', () => {
+  const thrown = new Error('first render crash');
+  baking(() => Date.now());
+  assert.throws(
+    () => throwIfRead(thrown),
+    (e) => e instanceof FirstScreenReads && e.reads[0].what === 'Date.now()' && e.cause === thrown,
+  );
+  // No reads: nothing to throw, whatever the render threw.
+  throwIfRead(thrown);
+});
+
 test('time, randomness and Intl are recorded while baking, then fail it together', () => {
   const now = Date.now;
   baking(() => {

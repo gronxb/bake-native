@@ -27,7 +27,8 @@ export const bakeProps = (reserved) => bake().bakeProps(reserved);
 /** The prop reads recorded so far (emptied). */
 export const takePropReads = () => bake()?.takePropReads() ?? [];
 
-/** Fails the bake with every read the first render made (none: returns). */
-export function throwIfRead() {
-  bake()?.throwIfRead();
+/** Fails the bake with every read the first render made (none: returns). `cause`: the error the
+ *  render threw after them. */
+export function throwIfRead(cause) {
+  bake()?.throwIfRead(cause);
 }

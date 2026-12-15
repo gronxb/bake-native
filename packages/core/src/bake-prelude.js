@@ -16,10 +16,11 @@
 // first commit is the first screen.
 (function () {
   class FirstScreenReads extends Error {
-    constructor(reads) {
+    constructor(reads, cause) {
       super(`FirstScreenReads: ${JSON.stringify(reads)}`);
       this.name = 'FirstScreenReads';
       this.reads = reads;
+      if (cause !== undefined) this.cause = cause;
     }
   }
 
@@ -68,9 +69,10 @@
     return propReads.splice(0);
   }
 
-  /** Fails the bake with every read the first render made (none: returns). */
-  function throwIfRead() {
-    if (reads.length) throw new FirstScreenReads(reads.splice(0));
+  /** Fails the bake with every read the first render made (none: returns). `cause`: the error the
+   *  render threw after them. */
+  function throwIfRead(cause) {
+    if (reads.length) throw new FirstScreenReads(reads.splice(0), cause);
   }
 
   /**
