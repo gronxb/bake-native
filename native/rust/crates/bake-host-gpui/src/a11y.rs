@@ -333,9 +333,23 @@ impl DesktopA11yNode {
 
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with
 /// placeholder fallback to match Web / UIA / VoiceOver accessible name computation.
+///
+/// Each frame is where the window shows the node (its `getBoundingClientRect`). A desktop host
+/// scrolls the page itself, so the page's scroll offset and sticky and fixed positions are in the
+/// frames here; the snapshot leaves them to a host that puts the page in a native scroll view.
 pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     let snap = unsafe { doc.a11y_snapshot()? };
     let mut tree = DesktopA11yNode::from_snapshot(&snap);
+    fn place_frames(node: &mut DesktopA11yNode) {
+        let ptr = node.node_key as usize as *const bake_core::node::Node;
+        if !ptr.is_null() {
+            node.frame = unsafe { bake_core::events::bounding_client_rect(ptr) };
+        }
+        for c in &mut node.children {
+            place_frames(c);
+        }
+    }
+    place_frames(&mut tree);
     // Attach placeholder fallback for TextField nodes lacking explicit aria-label / <label>
     fn fill_placeholders(doc: &Doc, node: &mut DesktopA11yNode) {
         if (node.role == "textbox" || node.role == "searchbox") && node.label.is_empty() {
@@ -398,5 +412,38 @@ impl A11yLiveTracker {
             }
             self.last_text.insert(key, text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bake_core::tags::Tag;
+
+    #[test]
+    fn frames_are_where_the_window_shows_a_node_after_the_page_scrolls() {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            host.doc.set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px }");
+            for id in ["gap", "tall"] {
+                let filler = host.doc.create_node(Tag::Div);
+                host.doc.set_attr(filler, "id", Some(id));
+                host.doc.insert_node(root, filler, std::ptr::null_mut());
+            }
+            let button = host.doc.create_node(Tag::Button);
+            host.doc.set_attr(button, "aria-label", Some("Save"));
+            host.doc.set_attr(button, "data-testid", Some("save"));
+            host.doc.insert_node(root, button, (&(*root).children)[1]);
+        }
+        host.commit_current();
+        let top = |host: &crate::host::BakeDesktopHost| {
+            let tree = host.a11y_tree().expect("live a11y tree");
+            tree.find_by_test_id("save").expect("the button").frame.y
+        };
+        let unscrolled = top(&host);
+        assert!(unscrolled >= 300.0, "the button is below the 300px gap: {unscrolled}");
+
+        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 120.0) };
+        assert_eq!(top(&host), unscrolled - 120.0);
     }
 }

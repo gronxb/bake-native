@@ -38,7 +38,7 @@ use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinR
 use super::mapping::{
     UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, dpi_to_scale, format_uia_range_value,
     frame_to_client_rect_px, uia_control_type_id, uia_expand_collapse_state, uia_heading_level_id,
-    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_runtime_id_parts,
+    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_name, uia_runtime_id_parts,
     uia_supports_pattern, uia_toggle_state,
 };
 use super::tree::FlattenedUiaTree;
@@ -313,13 +313,10 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
         };
         match propertyid {
             UIA_ControlTypePropertyId => Ok(VARIANT::from(uia_control_type_id(node.role))),
-            UIA_NamePropertyId => {
-                if node.label.is_empty() {
-                    Ok(VARIANT::default())
-                } else {
-                    Ok(VARIANT::from(BSTR::from(node.label.as_str())))
-                }
-            }
+            UIA_NamePropertyId => match uia_name(&node) {
+                "" => Ok(VARIANT::default()),
+                name => Ok(VARIANT::from(BSTR::from(name))),
+            },
             UIA_AutomationIdPropertyId => {
                 if node.test_id.is_empty() {
                     Ok(VARIANT::default())

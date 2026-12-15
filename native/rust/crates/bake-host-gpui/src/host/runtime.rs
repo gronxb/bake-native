@@ -22,7 +22,7 @@ use crate::platform::platform_os_name;
 
 use super::BakeDesktopHost;
 use super::callbacks::{
-    default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
+    clear_persisted_state, default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
     gpui_console_log, gpui_create_custom_view, gpui_create_view, gpui_fetch_cancel,
     gpui_fetch_start, gpui_invoke_module, gpui_load_chunk, gpui_now_ms, gpui_on_commit,
     gpui_request_raf, gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main, read_persisted_screen_group,
@@ -317,6 +317,12 @@ impl BakeDesktopHost {
 
     pub fn active_screen_params_json(&self) -> Option<&str> {
         self.active_screen_params_json.as_deref()
+    }
+
+    /// Forget what earlier launches of the bundle in `bundle_dir` saved on this machine, so the
+    /// next `load_bundle` starts as a first launch does. Module storage is not on disk.
+    pub fn clear_persisted_state(bundle_dir: &Path) {
+        clear_persisted_state(bundle_dir);
     }
 
     pub fn set_screen_group_store_path(&mut self, path: PathBuf) {

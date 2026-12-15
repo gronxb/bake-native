@@ -59,27 +59,46 @@ pub(super) fn filter_scroll_for_touch_action(
     }
 }
 
+/// The secondary (right) mouse button: its `button` number and its bit in `buttons`, as on the web.
+const SECONDARY_BUTTON: u8 = 2;
+const SECONDARY_BUTTONS: u8 = 2;
+
+/// A mouse pointer event's fields at logical `(x, y)`, with the page scrolled by `scroll`:
+/// `button` is the button the event is about (0 primary, 2 secondary) and `buttons` the bits of
+/// those held (1 primary, 2 secondary).
+pub(super) fn mouse_pointer_fields(
+    x: f32,
+    y: f32,
+    scroll: (f32, f32),
+    button: u8,
+    buttons: u8,
+) -> Vec<(String, JsiValue)> {
+    vec![
+        ("pointerId".to_owned(), JsiValue::Number(1.0)),
+        ("clientX".to_owned(), JsiValue::Number(x as f64)),
+        ("clientY".to_owned(), JsiValue::Number(y as f64)),
+        ("pageX".to_owned(), JsiValue::Number((x + scroll.0) as f64)),
+        ("pageY".to_owned(), JsiValue::Number((y + scroll.1) as f64)),
+        ("x".to_owned(), JsiValue::Number(x as f64)),
+        ("y".to_owned(), JsiValue::Number(y as f64)),
+        ("button".to_owned(), JsiValue::Number(button as f64)),
+        ("buttons".to_owned(), JsiValue::Number(buttons as f64)),
+        ("pointerType".to_owned(), JsiValue::String("mouse".to_owned())),
+    ]
+}
+
 impl BakeDesktopHost {
     fn pointer_event_value(&self, x: f32, y: f32, buttons: u8) -> JsiValue {
-        let (root_sx, root_sy) = if self.doc.root.is_null() {
+        self.button_event_value(x, y, 0, buttons)
+    }
+
+    fn button_event_value(&self, x: f32, y: f32, button: u8, buttons: u8) -> JsiValue {
+        let scroll = if self.doc.root.is_null() {
             (0.0, 0.0)
         } else {
             unsafe { ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y) }
         };
-        let page_x = x + root_sx;
-        let page_y = y + root_sy;
-        JsiValue::Object(vec![
-            ("pointerId".to_owned(), JsiValue::Number(1.0)),
-            ("clientX".to_owned(), JsiValue::Number(x as f64)),
-            ("clientY".to_owned(), JsiValue::Number(y as f64)),
-            ("pageX".to_owned(), JsiValue::Number(page_x as f64)),
-            ("pageY".to_owned(), JsiValue::Number(page_y as f64)),
-            ("x".to_owned(), JsiValue::Number(x as f64)),
-            ("y".to_owned(), JsiValue::Number(y as f64)),
-            ("button".to_owned(), JsiValue::Number(0.0)),
-            ("buttons".to_owned(), JsiValue::Number(buttons as f64)),
-            ("pointerType".to_owned(), JsiValue::String("mouse".to_owned())),
-        ])
+        JsiValue::Object(mouse_pointer_fields(x, y, scroll, button, buttons))
     }
 
     fn resolve_touch_action_lock(hit: *mut Node) -> u8 {
@@ -466,6 +485,28 @@ impl BakeDesktopHost {
         changed
     }
 
+    /// Route a press (`down`) or release of the secondary (right) mouse button at logical
+    /// `(x, y)`: the node under the pointer gets `pointerdown` or `pointerup` with `button: 2`,
+    /// as on the web, which is where an app opens its context menu. Unlike the primary button it
+    /// moves no focus, presses nothing and makes no click.
+    pub fn handle_secondary_button(&mut self, x: f32, y: f32, down: bool) -> bool {
+        let hit = unsafe { self.hit_test_desktop(x, y) };
+        let target = self.nearest_pointer_node(hit);
+        if target.is_null() {
+            return false;
+        }
+        let (name, buttons) = if down { ("pointerdown", SECONDARY_BUTTONS) } else { ("pointerup", 0) };
+        let payload = self.button_event_value(x, y, SECONDARY_BUTTON, buttons);
+        let changed = match &self.runtime {
+            Some(rt) => rt.dispatch_event(target, name, 1.0, Some(&payload)),
+            None => false,
+        };
+        if changed {
+            self.commit_current();
+        }
+        changed
+    }
+
     /// Route a pointer-up at logical `(x, y)`.
     pub fn handle_pointer_up(&mut self, x: f32, y: f32) -> bool {
         self.pointer_down = false;
@@ -767,6 +808,28 @@ mod tests {
         assert_eq!(css_cursor_to_style(4, false), Some(CursorStyle::Arrow));
         assert_eq!(css_cursor_to_style(4, true), Some(CursorStyle::IBeam));
         assert_eq!(css_cursor_to_style(8, false), Some(CursorStyle::ResizeLeftRight));
+    }
+
+    #[test]
+    fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
+        let field = |fields: &[(String, JsiValue)], name: &str| {
+            fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {
+                JsiValue::Number(n) => n.to_string(),
+                JsiValue::String(s) => s.clone(),
+                _ => String::new(),
+            })
+        };
+        // A press of the secondary button, with the page scrolled 120 down.
+        let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 120.0), SECONDARY_BUTTON, SECONDARY_BUTTONS);
+        assert_eq!(field(&fields, "button").as_deref(), Some("2"));
+        assert_eq!(field(&fields, "buttons").as_deref(), Some("2"));
+        assert_eq!(field(&fields, "clientY").as_deref(), Some("20"));
+        assert_eq!(field(&fields, "pageY").as_deref(), Some("140"));
+        assert_eq!(field(&fields, "pointerType").as_deref(), Some("mouse"));
+        // The primary button held during a move.
+        let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 0.0), 0, 1);
+        assert_eq!(field(&fields, "button").as_deref(), Some("0"));
+        assert_eq!(field(&fields, "buttons").as_deref(), Some("1"));
     }
 
     #[test]

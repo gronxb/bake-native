@@ -139,6 +139,12 @@ pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
     let _ = std::fs::write(path, trimmed);
 }
 
+/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: today, the
+/// screen group it last chose.
+pub(super) fn clear_persisted_state(bundle_dir: &Path) {
+    write_persisted_screen_group(&default_screen_group_store_path(bundle_dir), "");
+}
+
 pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *const c_char) {
     let st = &mut *(ctx as *mut SharedHostState);
     let val = if group.is_null() {
@@ -544,6 +550,26 @@ mod tests {
         assert_eq!(read_persisted_screen_group(&path).as_deref(), Some("auth"));
         write_persisted_screen_group(&path, "   ");
         assert_eq!(read_persisted_screen_group(&path), None);
+    }
+
+    #[test]
+    fn clear_persisted_state_forgets_the_saved_screen_group_of_that_bundle_only() {
+        let root = std::env::temp_dir().join(format!("bn-fresh-state-test-{}", std::process::id()));
+        let (cleared, kept) = (root.join("cleared"), root.join("kept"));
+        let (cleared_path, kept_path) =
+            (default_screen_group_store_path(&cleared), default_screen_group_store_path(&kept));
+        write_persisted_screen_group(&cleared_path, "auth");
+        write_persisted_screen_group(&kept_path, "main");
+
+        clear_persisted_state(&cleared);
+        assert_eq!(read_persisted_screen_group(&cleared_path), None);
+        assert!(!cleared_path.exists());
+        assert_eq!(read_persisted_screen_group(&kept_path).as_deref(), Some("main"));
+
+        // Clearing a bundle that saved nothing is not an error.
+        clear_persisted_state(&cleared);
+        clear_persisted_state(&kept);
+        assert!(!kept_path.exists());
     }
 
     #[test]

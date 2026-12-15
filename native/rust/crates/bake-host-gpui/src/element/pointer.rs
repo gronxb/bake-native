@@ -70,6 +70,39 @@ pub(super) fn register_pointer_handlers(
         }
     });
 
+    // Secondary (right) button down / up -> pointerdown / pointerup with `button: 2`: no focus,
+    // no click, no drag.
+    let host_secondary_down = host.clone();
+    let hitbox_secondary = hitbox.clone();
+    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, _cx| {
+        if phase == DispatchPhase::Bubble
+            && ev.button == MouseButton::Right
+            && hitbox_secondary.is_hovered(window)
+        {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            if clamp_non_negative_y && y < 0.0 {
+                return;
+            }
+            if host_secondary_down.borrow_mut().handle_secondary_button(x, y, true) {
+                window.refresh();
+            }
+        }
+    });
+    let host_secondary_up = host.clone();
+    window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
+        if phase == DispatchPhase::Bubble && ev.button == MouseButton::Right {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            if clamp_non_negative_y && y < 0.0 {
+                return;
+            }
+            if host_secondary_up.borrow_mut().handle_secondary_button(x, y, false) {
+                window.refresh();
+            }
+        }
+    });
+
     // Mouse move -> bake-core hover (:hover / CSS transitions), pointermove, & drag text selection
     let host_move = host.clone();
     let hitbox_move = hitbox.clone();

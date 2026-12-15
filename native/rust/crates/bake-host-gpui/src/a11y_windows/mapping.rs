@@ -199,6 +199,17 @@ pub fn uia_supported_patterns(node: &DesktopA11yNode) -> Vec<i32> {
         .collect()
 }
 
+/// The UIA `Name` of a node: its accessible name, else the text it holds when no pattern reads
+/// that text. A paragraph or a status line is not named by its content and has no `Value`
+/// pattern, so a screen reader would otherwise find nothing to say for it.
+pub fn uia_name(node: &DesktopA11yNode) -> &str {
+    if node.label.is_empty() && uia_supported_patterns(node).is_empty() {
+        &node.value
+    } else {
+        &node.label
+    }
+}
+
 /// Whether a node is keyboard-focusable in UIA.
 pub fn uia_is_focusable(node: &DesktopA11yNode) -> bool {
     if node.disabled {
@@ -335,6 +346,35 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uia_name_is_the_label_else_the_text_no_pattern_reads() {
+        let mut status = test_node(1, "status");
+        assert_eq!(uia_name(&status), "");
+        status.value = "2 of 4 shipped".into();
+        assert_eq!(uia_name(&status), "2 of 4 shipped");
+        status.label = "Progress".into();
+        assert_eq!(uia_name(&status), "Progress");
+
+        let mut paragraph = test_node(2, "paragraph");
+        paragraph.value = "Sprint 08".into();
+        assert_eq!(uia_name(&paragraph), "Sprint 08");
+
+        // A control's value is read through its pattern and never becomes its name.
+        let mut field = test_node(3, "textbox");
+        field.value = "a@b.c".into();
+        assert_eq!(uia_name(&field), "");
+        let mut slider = test_node(4, "slider");
+        slider.value = "4".into();
+        assert_eq!(uia_name(&slider), "");
+        let mut checkbox = test_node(5, "checkbox");
+        checkbox.value = "on".into();
+        assert_eq!(uia_name(&checkbox), "");
+        let mut disclosure = test_node(6, "group");
+        disclosure.value = "Details".into();
+        disclosure.expanded = Some(false);
+        assert_eq!(uia_name(&disclosure), "");
+    }
 
     #[test]
     fn uia_control_types_and_landmarks_match_core_aam_and_e2e_contract() {
