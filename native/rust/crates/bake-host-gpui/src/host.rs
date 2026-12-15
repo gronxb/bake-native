@@ -6,6 +6,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;

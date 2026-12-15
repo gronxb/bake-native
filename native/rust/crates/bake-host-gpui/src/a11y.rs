@@ -5,7 +5,9 @@ use std::collections::HashMap;
 
 use bake_core::a11y::{AxNodeSnapshot, AxRole, TriState};
 use bake_core::doc::Doc;
+use bake_core::node::Node;
 use bake_core::style::Frame;
+use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{json, Value};
 
 pub fn ax_role_name(role: AxRole) -> &'static str {
@@ -47,6 +49,10 @@ pub struct DesktopA11yNode {
     pub range_min: Option<f64>,
     pub range_max: Option<f64>,
     pub range_now: Option<f64>,
+    /// Whether scrolling the node sideways shows more of it. The root is the page.
+    pub scrolls_x: bool,
+    /// Whether scrolling the node up or down shows more of it. The root is the page.
+    pub scrolls_y: bool,
     pub actions: Vec<&'static str>,
     pub children: Vec<DesktopA11yNode>,
 }
@@ -126,6 +132,8 @@ impl DesktopA11yNode {
             range_min: snap.range_min,
             range_max: snap.range_max,
             range_now: snap.range_now,
+            scrolls_x: false,
+            scrolls_y: false,
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
         }
@@ -331,25 +339,52 @@ impl DesktopA11yNode {
     }
 }
 
+/// The axes along which scrolling `node` shows more of it: the page when it is taller than the
+/// window, a scroll view whose content overflows it, a virtualized list along its one axis.
+unsafe fn scroll_axes(doc: &Doc, node: *const Node) -> (bool, bool) {
+    if std::ptr::eq(node, doc.root) {
+        let hidden_below = unsafe { doc.content_height() } - doc.viewport_h;
+        return (false, hidden_below > 0.5 && !unsafe { doc.root_scroll_locked() });
+    }
+    match unsafe { (*node).effective_view_kind() } {
+        VIEW_KIND_SCROLL => {
+            let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
+            (max_x > 0.5, max_y > 0.5)
+        }
+        VIEW_KIND_LIST => {
+            let sideways = unsafe { (*node).computed.list_horizontal };
+            (sideways, !sideways)
+        }
+        _ => (false, false),
+    }
+}
+
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with
 /// placeholder fallback to match Web / UIA / VoiceOver accessible name computation.
 ///
 /// Each frame is where the window shows the node (its `getBoundingClientRect`). A desktop host
 /// scrolls the page itself, so the page's scroll offset and sticky and fixed positions are in the
 /// frames here; the snapshot leaves them to a host that puts the page in a native scroll view.
+/// For the same reason the tree says which nodes scroll: the host is what scrolls them.
 pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     let snap = unsafe { doc.a11y_snapshot()? };
     let mut tree = DesktopA11yNode::from_snapshot(&snap);
-    fn place_frames(node: &mut DesktopA11yNode) {
-        let ptr = node.node_key as usize as *const bake_core::node::Node;
+    fn place_frames(doc: &Doc, node: &mut DesktopA11yNode) {
+        let ptr = node.node_key as usize as *const Node;
         if !ptr.is_null() {
-            node.frame = unsafe { bake_core::events::bounding_client_rect(ptr) };
+            node.frame = if std::ptr::eq(ptr, doc.root) {
+                // The page is laid out without a box of its own: it is what the window shows.
+                Frame { x: 0.0, y: 0.0, w: doc.viewport_w, h: doc.viewport_h }
+            } else {
+                unsafe { bake_core::events::bounding_client_rect(ptr) }
+            };
+            (node.scrolls_x, node.scrolls_y) = unsafe { scroll_axes(doc, ptr) };
         }
         for c in &mut node.children {
-            place_frames(c);
+            place_frames(doc, c);
         }
     }
-    place_frames(&mut tree);
+    place_frames(doc, &mut tree);
     // Attach placeholder fallback for TextField nodes lacking explicit aria-label / <label>
     fn fill_placeholders(doc: &Doc, node: &mut DesktopA11yNode) {
         if (node.role == "textbox" || node.role == "searchbox") && node.label.is_empty() {
@@ -417,6 +452,7 @@ impl A11yLiveTracker {
 
 #[cfg(test)]
 mod tests {
+    use bake_core::style::Frame;
     use bake_core::tags::Tag;
 
     #[test]
@@ -445,5 +481,57 @@ mod tests {
 
         unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 120.0) };
         assert_eq!(top(&host), unscrolled - 120.0);
+    }
+
+    /// A page of `page_css`, with one `#box` that holds one `#inner`.
+    fn boxed_page(page_css: &str) -> crate::host::BakeDesktopHost {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            host.doc.set_stylesheet("page.css", page_css);
+            let outer = host.doc.create_node(Tag::Div);
+            host.doc.set_attr(outer, "id", Some("box"));
+            host.doc.insert_node(root, outer, std::ptr::null_mut());
+            let inner = host.doc.create_node(Tag::Div);
+            host.doc.set_attr(inner, "id", Some("inner"));
+            host.doc.insert_node(outer, inner, std::ptr::null_mut());
+        }
+        host.commit_current();
+        host
+    }
+
+    #[test]
+    fn the_page_scrolls_when_it_is_taller_than_the_window_and_no_other_way() {
+        let tall = boxed_page("#box { height: 2000px }");
+        let tree = tall.a11y_tree().expect("live a11y tree");
+        assert!(tree.scrolls_y, "2000px of page in an 844px window");
+        assert!(!tree.scrolls_x);
+        // The page's frame is the window's, however tall the page is or far it is scrolled.
+        let window = Frame { x: 0.0, y: 0.0, w: 390.0, h: 844.0 };
+        assert_eq!(tree.frame, window);
+        let mut tall = tall;
+        unsafe { tall.doc.set_scroll_offset(tall.doc.root, 0.0, 500.0) };
+        assert_eq!(tall.a11y_tree().expect("scrolled tree").frame, window);
+        assert!(!tree.find_by_test_id("box").expect("the box").scrolls_y, "a plain box");
+
+        let short = boxed_page("#box { height: 200px }");
+        let tree = short.a11y_tree().expect("live a11y tree");
+        assert!(!tree.scrolls_y && !tree.scrolls_x, "the page fits the window");
+    }
+
+    #[test]
+    fn a_scroll_box_scrolls_along_the_axis_its_content_overflows() {
+        let css = "#box { height: 100px; width: 200px; overflow: auto } #inner { height: 500px }";
+        let host = boxed_page(css);
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let scroller = tree.find_by_test_id("box").expect("the box");
+        assert!(scroller.scrolls_y, "500px in a 100px box");
+        assert!(!scroller.scrolls_x);
+        assert!(!tree.scrolls_y, "the page itself fits");
+
+        let css = "#box { height: 100px; overflow: auto } #inner { height: 50px }";
+        let fits = boxed_page(css);
+        let tree = fits.a11y_tree().expect("live a11y tree");
+        assert!(!tree.find_by_test_id("box").expect("the box").scrolls_y, "nothing is out of view");
     }
 }

@@ -82,6 +82,40 @@ pub fn is_meaningful_mac_node(node: &DesktopA11yNode) -> bool {
         || node.expanded.is_some()
         || node.pressed.is_some()
         || node.checked.is_some()
+        || node.scrolls_x
+        || node.scrolls_y
+}
+
+/// The accessibility actions of an element, as the accessibility API names them.
+///
+/// Every element takes a press and a show-menu (the app decides what they do), and can be
+/// brought into view. A range control steps, and a node that scrolls takes page steps along the
+/// axes it scrolls: the page itself is one, so a client scrolls the window by asking its root.
+pub(super) fn mac_ax_action_names(role: &str, scrolls_x: bool, scrolls_y: bool) -> Vec<&'static str> {
+    let mut names = vec!["AXPress", "AXShowMenu"];
+    if matches!(role, "slider" | "spinbutton") {
+        names.extend(["AXIncrement", "AXDecrement"]);
+    }
+    if scrolls_y {
+        names.extend(["AXScrollUpByPage", "AXScrollDownByPage"]);
+    }
+    if scrolls_x {
+        names.extend(["AXScrollLeftByPage", "AXScrollRightByPage"]);
+    }
+    names.push("AXScrollToVisible");
+    names
+}
+
+/// The host's scroll action (`BakeDesktopHost::a11y_perform_action`) for an accessibility one.
+pub(super) fn mac_scroll_action(ax_action: &str) -> Option<&'static str> {
+    match ax_action {
+        "AXScrollUpByPage" => Some("scrollUp"),
+        "AXScrollDownByPage" => Some("scrollDown"),
+        "AXScrollLeftByPage" => Some("scrollLeft"),
+        "AXScrollRightByPage" => Some("scrollRight"),
+        "AXScrollToVisible" => Some("scrollIntoView"),
+        _ => None,
+    }
 }
 
 /// Whether a button has a pressed state (`aria-pressed`): a toggle button.
@@ -368,6 +402,8 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_min: None,
         range_max: None,
         range_now: None,
+        scrolls_x: false,
+        scrolls_y: false,
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -488,6 +524,46 @@ mod tests {
 
         assert!(is_meaningful_mac_node(&test_node(7, "main")));
         assert!(is_meaningful_mac_node(&test_node(8, "status")));
+
+        // The page is an anonymous wrapper until it scrolls: then a client scrolls it.
+        let mut page = test_node(9, "generic");
+        page.scrolls_y = true;
+        assert!(is_meaningful_mac_node(&page));
+        let mut carousel = test_node(10, "generic");
+        carousel.scrolls_x = true;
+        assert!(is_meaningful_mac_node(&carousel));
+    }
+
+    #[test]
+    fn actions_are_press_menu_and_reveal_plus_the_steps_a_node_takes() {
+        assert_eq!(
+            mac_ax_action_names("button", false, false),
+            ["AXPress", "AXShowMenu", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("slider", false, false),
+            ["AXPress", "AXShowMenu", "AXIncrement", "AXDecrement", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("generic", false, true),
+            ["AXPress", "AXShowMenu", "AXScrollUpByPage", "AXScrollDownByPage", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("list", true, false),
+            ["AXPress", "AXShowMenu", "AXScrollLeftByPage", "AXScrollRightByPage", "AXScrollToVisible"]
+        );
+        assert_eq!(mac_ax_action_names("generic", true, true).len(), 7);
+
+        assert_eq!(mac_scroll_action("AXScrollDownByPage"), Some("scrollDown"));
+        assert_eq!(mac_scroll_action("AXScrollUpByPage"), Some("scrollUp"));
+        assert_eq!(mac_scroll_action("AXScrollLeftByPage"), Some("scrollLeft"));
+        assert_eq!(mac_scroll_action("AXScrollRightByPage"), Some("scrollRight"));
+        assert_eq!(mac_scroll_action("AXScrollToVisible"), Some("scrollIntoView"));
+        assert_eq!(mac_scroll_action("AXPress"), None);
+        // Every scroll action a node lists is one the host knows.
+        for name in mac_ax_action_names("generic", true, true) {
+            assert_eq!(mac_scroll_action(name).is_some(), name.starts_with("AXScroll"), "{name}");
+        }
     }
 
     #[test]

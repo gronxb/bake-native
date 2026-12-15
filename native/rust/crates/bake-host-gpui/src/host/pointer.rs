@@ -702,67 +702,80 @@ impl BakeDesktopHost {
         }
 
         while !cur.is_null() {
-            let vk = unsafe { (*cur).effective_view_kind() };
-            if vk == VIEW_KIND_LIST {
-                let key = cur as usize;
-                let frame = unsafe { (*cur).applied.frame.unwrap_or_default() };
-                let events = if let Some(vl) = self.virtual_lists.get_mut(&key) {
-                    let vp_len = if vl.horizontal { frame.w } else { frame.h };
-                    let delta = if vl.horizontal { delta_x } else { delta_y };
-                    let events = vl.scroll_by(delta, vp_len);
-                    let (sx, sy) = if vl.horizontal { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
-                    unsafe {
-                        self.doc.set_scroll_offset(cur, sx, sy);
-                        let slots = (*cur).children.clone();
-                        for (i, slot) in slots.into_iter().enumerate() {
-                            let row = vl.slot_to_row.get(i).copied().flatten().and_then(|r| u32::try_from(r).ok());
-                            self.doc.set_list_slot_row(slot, row);
-                        }
-                    }
-                    events
-                } else {
-                    Vec::new()
-                };
-                if let Some(rt) = &self.runtime {
-                    for ev in events {
-                        match ev {
-                            SlotEvent::Bind { slot_index, row_pos } => {
-                                let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
-                                rt.dispatch_event(cur, "bind", packed, None);
-                            }
-                            SlotEvent::Unbind { slot_index } => {
-                                rt.dispatch_event(cur, "unbind", slot_index as f64, None);
-                            }
-                        }
-                    }
-                }
-                self.commit_current();
+            if self.scroll_container_by(cur, delta_x, delta_y) {
                 return true;
-            }
-            if vk == VIEW_KIND_SCROLL {
-                let (_, (max_x, max_y)) = unsafe { self.doc.node_scroll_metrics(cur) };
-                let (cur_x, cur_y) = unsafe { ((*cur).scroll_x, (*cur).scroll_y) };
-                let next_x = (cur_x + delta_x).clamp(0.0, max_x.max(0.0));
-                let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
-                if next_x != cur_x || next_y != cur_y {
-                    unsafe { self.doc.set_scroll_offset(cur, next_x, next_y) };
-                    if let Some(rt) = &self.runtime {
-                        let payload = JsiValue::Object(vec![
-                            ("x".to_owned(), JsiValue::Number(next_x as f64)),
-                            ("y".to_owned(), JsiValue::Number(next_y as f64)),
-                        ]);
-                        rt.dispatch_event(cur, "scroll", next_y as f64, Some(&payload));
-                    }
-                    self.commit_current();
-                    return true;
-                }
             }
             if self.doc.overlays.is_modal(cur) {
                 break;
             }
             cur = unsafe { (*cur).parent };
         }
+        self.scroll_page_by(delta_y)
+    }
 
+    /// Scroll one `List` or `ScrollView` by a delta, within what it has. `true` when it took the
+    /// scroll: a list always does, a scroll view when it moved.
+    pub(super) fn scroll_container_by(&mut self, cur: *mut Node, delta_x: f32, delta_y: f32) -> bool {
+        let vk = unsafe { (*cur).effective_view_kind() };
+        if vk == VIEW_KIND_LIST {
+            let key = cur as usize;
+            let frame = unsafe { (*cur).applied.frame.unwrap_or_default() };
+            let events = if let Some(vl) = self.virtual_lists.get_mut(&key) {
+                let vp_len = if vl.horizontal { frame.w } else { frame.h };
+                let delta = if vl.horizontal { delta_x } else { delta_y };
+                let events = vl.scroll_by(delta, vp_len);
+                let (sx, sy) = if vl.horizontal { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
+                unsafe {
+                    self.doc.set_scroll_offset(cur, sx, sy);
+                    let slots = (*cur).children.clone();
+                    for (i, slot) in slots.into_iter().enumerate() {
+                        let row = vl.slot_to_row.get(i).copied().flatten().and_then(|r| u32::try_from(r).ok());
+                        self.doc.set_list_slot_row(slot, row);
+                    }
+                }
+                events
+            } else {
+                Vec::new()
+            };
+            if let Some(rt) = &self.runtime {
+                for ev in events {
+                    match ev {
+                        SlotEvent::Bind { slot_index, row_pos } => {
+                            let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
+                            rt.dispatch_event(cur, "bind", packed, None);
+                        }
+                        SlotEvent::Unbind { slot_index } => {
+                            rt.dispatch_event(cur, "unbind", slot_index as f64, None);
+                        }
+                    }
+                }
+            }
+            self.commit_current();
+            return true;
+        }
+        if vk == VIEW_KIND_SCROLL {
+            let (_, (max_x, max_y)) = unsafe { self.doc.node_scroll_metrics(cur) };
+            let (cur_x, cur_y) = unsafe { ((*cur).scroll_x, (*cur).scroll_y) };
+            let next_x = (cur_x + delta_x).clamp(0.0, max_x.max(0.0));
+            let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
+            if next_x != cur_x || next_y != cur_y {
+                unsafe { self.doc.set_scroll_offset(cur, next_x, next_y) };
+                if let Some(rt) = &self.runtime {
+                    let payload = JsiValue::Object(vec![
+                        ("x".to_owned(), JsiValue::Number(next_x as f64)),
+                        ("y".to_owned(), JsiValue::Number(next_y as f64)),
+                    ]);
+                    rt.dispatch_event(cur, "scroll", next_y as f64, Some(&payload));
+                }
+                self.commit_current();
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Scroll the page by a delta, within what it has. `true` when it moved.
+    pub(super) fn scroll_page_by(&mut self, delta_y: f32) -> bool {
         if unsafe { self.doc.root_scroll_locked() } {
             return false;
         }

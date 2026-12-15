@@ -431,8 +431,9 @@ impl BakeDesktopHost {
         &self.a11y_tracker.announcements
     }
 
-    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`)
-    /// on a live node identified by its `node_key` from [`Self::a11y_tree`].
+    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`,
+    /// a page step `"scrollUp"` / `"scrollDown"` / `"scrollLeft"` / `"scrollRight"`, or
+    /// `"scrollIntoView"`) on a live node identified by its `node_key` from [`Self::a11y_tree`].
     pub fn a11y_perform_action(
         &mut self,
         node_key: u64,
@@ -444,6 +445,10 @@ impl BakeDesktopHost {
         };
         if target.is_null() {
             return false;
+        }
+        // Scrolling shows a node, it does not use it: a disabled one scrolls like any other.
+        if let Some(moved) = self.a11y_scroll(target, action) {
+            return moved;
         }
         if unsafe { (*target).a11y.disabled || (*target).control.as_ref().is_some_and(|c| c.disabled) } {
             return false;
