@@ -1,6 +1,8 @@
 //! Desktop accessibility (a11y) semantic tree, live-region announcement tracker,
 //! query helpers, and programmatic action dispatch for `bake-host-gpui`.
 
+mod chrome;
+
 use std::collections::HashMap;
 
 use bake_core::a11y::{AxNodeSnapshot, AxRole, TriState};
@@ -9,6 +11,8 @@ use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{json, Value};
+
+pub(crate) use chrome::{ChromePress, part_of as chrome_part_of, press_of as chrome_press_of};
 
 pub fn ax_role_name(role: AxRole) -> &'static str {
     role.aria_name()
@@ -404,6 +408,9 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     fill_placeholders(doc, &mut tree);
+    // Last: the parts of a native header and tab bar are not nodes, so nothing above reads them.
+    let (headers, tab_bars) = unsafe { crate::scene::collect_chrome_from_doc(doc) };
+    chrome::attach_chrome(&mut tree, &headers, &tab_bars);
     Some(tree)
 }
 
@@ -517,6 +524,49 @@ mod tests {
         let short = boxed_page("#box { height: 200px }");
         let tree = short.a11y_tree().expect("live a11y tree");
         assert!(!tree.scrolls_y && !tree.scrolls_x, "the page fits the window");
+    }
+
+    #[test]
+    fn a_native_header_and_tab_bar_list_their_parts_where_the_window_shows_them() {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            let header = host.doc.create_node(Tag::NativeHeader);
+            host.doc.set_custom_payload(
+                header,
+                r#"{"title":"Contacts","rightItems":[{"id":"star","systemImage":"star.fill"}]}"#,
+            );
+            host.doc.insert_node(root, header, std::ptr::null_mut());
+            let bar = host.doc.create_node(Tag::NativeTabBar);
+            host.doc.set_custom_payload(
+                bar,
+                r#"{"selected":"inbox","tabs":[{"id":"home","label":"Home"},{"id":"inbox","label":"Inbox"}]}"#,
+            );
+            host.doc.insert_node(root, bar, std::ptr::null_mut());
+        }
+        host.commit_current();
+        let tree = host.a11y_tree().expect("live a11y tree");
+
+        let title = tree.find_by_role("heading", Some("Contacts"));
+        assert_eq!(title.len(), 1, "the header's title");
+        let star = tree.find_by_role("button", Some("star"));
+        assert_eq!(star.len(), 1, "the header's item, by its id");
+        assert_eq!(star[0].actions, ["invoke"]);
+        assert!(star[0].frame.w > 0.0 && star[0].frame.y < 100.0, "in the bar: {:?}", star[0].frame);
+
+        let tabs = tree.find_by_role("tab", None);
+        let seen: Vec<_> = tabs.iter().map(|tab| (tab.label.as_str(), tab.selected)).collect();
+        assert_eq!(seen, [("Home", false), ("Inbox", true)]);
+        for tab in &tabs {
+            let bottom = tab.frame.y + tab.frame.h;
+            assert!(tab.frame.w > 0.0 && bottom <= 844.0 && bottom > 744.0, "at the window's foot: {:?}", tab.frame);
+        }
+        // A part's key is not a node's: the host presses it as the bar's part.
+        assert!(tabs.iter().all(|tab| super::chrome_part_of(tab.node_key).is_some()));
+        assert!(super::chrome_part_of(tree.node_key).is_none());
+        // With no app running there is nobody to hear a press: nothing happens, and nothing breaks.
+        assert!(!host.a11y_perform_action(tabs[0].node_key, "invoke", None));
+        assert!(!host.a11y_perform_action(tabs[0].node_key, "setValue", Some("x")));
     }
 
     #[test]

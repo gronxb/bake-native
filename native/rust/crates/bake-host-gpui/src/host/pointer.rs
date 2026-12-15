@@ -15,6 +15,7 @@ use bake_core::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
 use gpui::CursorStyle;
 
+use crate::a11y::{ChromePress, chrome_press_of};
 use crate::scene::{collect_chrome_from_doc, compute_sheet_bounds, find_open_sheet_node};
 use crate::virtual_list::SlotEvent;
 
@@ -579,13 +580,7 @@ impl BakeDesktopHost {
             for hdr in headers {
                 for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(hdr.node_ptr as *mut Node, "headeritem", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.press_chrome(ChromePress::HeaderItem { node_ptr: hdr.node_ptr, id: item.id });
                     }
                 }
             }
@@ -593,13 +588,7 @@ impl BakeDesktopHost {
             for tb in tabbars {
                 for item in tb.items {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(tb.node_ptr as *mut Node, "tabselect", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.press_chrome(ChromePress::Tab { node_ptr: tb.node_ptr, id: item.id });
                     }
                 }
             }
@@ -711,6 +700,30 @@ impl BakeDesktopHost {
             cur = unsafe { (*cur).parent };
         }
         self.scroll_page_by(delta_y)
+    }
+
+    /// Tell the app that an item of a native header, or a tab of a native tab bar, was pressed.
+    fn press_chrome(&mut self, press: ChromePress) -> bool {
+        let (node_ptr, event, id) = match press {
+            ChromePress::HeaderItem { node_ptr, id } => (node_ptr, "headeritem", id),
+            ChromePress::Tab { node_ptr, id } => (node_ptr, "tabselect", id),
+        };
+        let Some(rt) = &self.runtime else {
+            return false;
+        };
+        let ok = rt.dispatch_event(node_ptr as *mut Node, event, 0.0, Some(&JsiValue::String(id)));
+        self.commit_current();
+        ok
+    }
+
+    /// Press the part `part` of the native header or tab bar whose node has the key `bar`, as a
+    /// click on it does. `false` for a part that is not there or takes no press.
+    pub(super) fn press_chrome_part(&mut self, bar: u64, part: usize) -> bool {
+        let (headers, tab_bars) = unsafe { collect_chrome_from_doc(&self.doc) };
+        match chrome_press_of(&headers, &tab_bars, bar, part) {
+            Some(press) => self.press_chrome(press),
+            None => false,
+        }
     }
 
     /// Scroll one `List` or `ScrollView` by a delta, within what it has. `true` when it took the

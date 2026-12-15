@@ -13,7 +13,7 @@ use bake_core::style_keys::{HANDLER_LOAD, HANDLER_PRESS};
 use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST};
 use bake_jsi::JsiValue;
 
-use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
+use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree, chrome_part_of};
 use crate::images::{
     MediaCacheEntry, SharedMediaCache, bundle_image_sizes, decode_media_from_bytes,
     fetch_and_decode_media, is_remote_url, load_source_bytes_ex,
@@ -440,6 +440,10 @@ impl BakeDesktopHost {
         action: &str,
         value: Option<&str>,
     ) -> bool {
+        // A title, a bar button or a tab of a native header or tab bar: not a node, a part of one.
+        if let Some((bar, part)) = chrome_part_of(node_key) {
+            return matches!(action, "invoke" | "toggle") && self.press_chrome_part(bar, part);
+        }
         let target = unsafe {
             find_live_node(self.doc.root, |n| (n as *const Node as u64) & 0x0000_FFFF_FFFF_FFFF == node_key)
         };
