@@ -213,9 +213,13 @@ Picker.Item = PickerItem;
  * `secureTextEntry` hides the text.
  */
 export function TextInput(props) @{
+  // Native hosts send `submit` for the keyboard's return key and a hardware Enter, also while an
+  // IME word is unfinished (Android sends keydown as `Process` then); the web has keydown.
+  const web = import.meta.env.BAKE_TARGET === 'web';
   const submit = (e) => {
     if (e.key === 'Enter') props.onSubmitEditing?.({ text: e.target.value });
   };
+  const nativeSubmit = (e) => props.onSubmitEditing?.({ text: e?.target?.value ?? e?.nativeEvent?.text ?? '' });
   @if (props.multiline) {
     <textarea
       class="bake-ui-textinput"
@@ -255,7 +259,8 @@ export function TextInput(props) @{
       hidden={props.hidden}
       data-testid={props.testID}
       onInput={(e) => props.onChangeText?.(e.target.value)}
-      onKeyDown={submit}
+      onKeyDown={web ? submit : undefined}
+      onSubmit={web || !props.onSubmitEditing ? undefined : nativeSubmit}
       onFocus={() => props.onFocus?.()}
       onBlur={() => props.onBlur?.()}
     />

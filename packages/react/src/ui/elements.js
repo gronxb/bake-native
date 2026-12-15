@@ -258,14 +258,19 @@ export function TextInput(p) {
     onBlur: p.onBlur && (() => p.onBlur()),
   };
   if (p.multiline) return h('textarea', { ...props, rows: p.rows });
+  const submit = p.onSubmitEditing;
   return h('input', {
     ...props,
     type: p.secureTextEntry ? 'password' : 'text',
+    // Native hosts send `submit` for the keyboard's return key and a hardware Enter, also while
+    // an IME word is unfinished (Android sends keydown as `Process` then); the web has keydown.
     onKeyDown:
-      p.onSubmitEditing &&
-      ((e) => {
-        if (e.key === 'Enter') p.onSubmitEditing({ text: e.target.value });
-      }),
+      web && submit
+        ? (e) => {
+            if (e.key === 'Enter') submit({ text: e.target.value });
+          }
+        : undefined,
+    onSubmit: !web && submit ? (e) => submit({ text: e?.target?.value ?? e?.nativeEvent?.text ?? '' }) : undefined,
   });
 }
 

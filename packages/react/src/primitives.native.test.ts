@@ -286,10 +286,7 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
 
   const inputEvents = commands.filter((c) => c.op === 'event' && c.id === inputCreate.id);
   const switchEvents = commands.filter((c) => c.op === 'event' && c.id === switchCreate.id);
-  assert.deepEqual(
-    inputEvents.map((e) => e.type).sort(),
-    ['input', 'submit'],
-  );
+  assert.deepEqual(inputEvents.map((e) => e.type).sort(), ['input', 'submit']);
   assert.deepEqual(
     switchEvents.map((e) => e.type),
     ['change'],
@@ -307,6 +304,27 @@ test('TextInput and Switch bind native DOM events (input, submit, change) and un
   assert.deepEqual(changes, ['codex-relay://pair']);
   assert.deepEqual(submits, ['codex-relay://pair']);
   assert.deepEqual(switches, [false]);
+  root.dispose();
+});
+
+test('Universal UI TextInput submits on the native submit event, not on an Enter keydown', async () => {
+  // Android sends keydown as `Process` (keyCode 229) while an IME word is unfinished, so the
+  // keyboard's return key reaches the app only as the host's submit event.
+  const { TextInput: UiTextInput } = await import('./ui/elements.js');
+  const { root, batches } = nativeRoot((name) =>
+    /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+  );
+  const submits: string[] = [];
+  root.render(
+    () => h(UiTextInput, { testID: 'name', defaultValue: 'Ada', onSubmitEditing: (e: any) => submits.push(e.text) }),
+    {},
+  );
+  const commands = batches[0].commands;
+  const input = commands.find((c) => c.op === 'create' && c.props?.['data-testid'] === 'name');
+  const events = commands.filter((c) => c.op === 'event' && c.id === input.id);
+  assert.deepEqual(events.map((e) => e.type).sort(), ['input', 'submit']);
+  root.dispatchEvent(events.find((e) => e.type === 'submit').listener.id, { type: 'submit', target: { value: 'Ada' } });
+  assert.deepEqual(submits, ['Ada']);
   root.dispose();
 });
 
