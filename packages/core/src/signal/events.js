@@ -929,7 +929,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const v = isNumericSlider && !isInputJson && strPayload === '' ? String(numPayload) : inputValStr;
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetRec.attrs) targetRec.attrs.set('value', v);
+      // Only where a `value` prop is tracked: the next render's diff removes what its props do not set.
+      if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
       if (targetEl) setWritableProp(targetEl, 'value', v);
     }
     if (type === 'beforeinput') {
@@ -1354,7 +1355,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           if (targetEl) setWritableProp(targetEl, 'value', controlled);
           if (targetRec.handle && typeof bn.attr === 'function') {
             bn.attr(targetRec.handle, 'value', controlled);
-            if (targetRec.attrs) targetRec.attrs.set('value', controlled);
+            if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
           }
           targetRec.lastInputPayload = '';
           applyInputPropsPayload(bn, targetRec, p, false);
