@@ -3,12 +3,6 @@
   "version": "0.8.1",
   "type": "module",
   "description": "The prebuilt native tools BakeNative runs on Windows x64 (hermesc, bake-css-lint) and the Windows host app bake dev runs (bakenative-app). Installed by BakeNative as an optional dependency.",
-  "os": [
-    "win32"
-  ],
-  "cpu": [
-    "x64"
-  ],
   "files": [
     "THIRD_PARTY_NOTICES.txt",
     "bin"
@@ -27,6 +21,12 @@
     "node": ">=22.14.0"
   },
   "publishConfig": {
+    "os": [
+      "win32"
+    ],
+    "cpu": [
+      "x64"
+    ],
     "access": "public"
   }
 }

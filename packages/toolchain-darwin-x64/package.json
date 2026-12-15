@@ -3,17 +3,17 @@
   "version": "0.8.1",
   "type": "module",
   "description": "The prebuilt native tools BakeNative runs on macOS on Intel (hermesc, bake-css-lint). Installed by BakeNative as an optional dependency.",
-  "os": [
-    "darwin"
-  ],
-  "cpu": [
-    "x64"
-  ],
   "files": [
     "THIRD_PARTY_NOTICES.txt",
     "bin"
   ],
   "publishConfig": {
+    "os": [
+      "darwin"
+    ],
+    "cpu": [
+      "x64"
+    ],
     "executableFiles": [
       "./bin/hermesc",
       "./bin/bake-css-lint"

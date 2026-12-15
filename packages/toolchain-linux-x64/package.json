@@ -3,20 +3,20 @@
   "version": "0.8.1",
   "type": "module",
   "description": "The prebuilt native tools BakeNative runs on Linux x64 (glibc) (hermesc, bake-css-lint). Installed by BakeNative as an optional dependency.",
-  "os": [
-    "linux"
-  ],
-  "cpu": [
-    "x64"
-  ],
-  "libc": [
-    "glibc"
-  ],
   "files": [
     "THIRD_PARTY_NOTICES.txt",
     "bin"
   ],
   "publishConfig": {
+    "os": [
+      "linux"
+    ],
+    "cpu": [
+      "x64"
+    ],
+    "libc": [
+      "glibc"
+    ],
     "executableFiles": [
       "./bin/hermesc",
       "./bin/bake-css-lint"

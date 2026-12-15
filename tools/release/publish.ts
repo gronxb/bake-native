@@ -216,6 +216,17 @@ for (const { dir, pkg } of packages) {
     );
   for (const [name, range] of Object.entries(published.optionalDependencies ?? {}))
     if (range !== version) tarIssues.push(`optional dependency ${name}@${range}, not ${version}`);
+  // A toolchain package keeps os / cpu in publishConfig (no install warning on other hosts): the tarball must carry them.
+  if (keyOf[pkg.name]) {
+    const [os, cpu] = keyOf[pkg.name].split('-');
+    if (
+      JSON.stringify(published.os) !== JSON.stringify([os]) ||
+      JSON.stringify(published.cpu) !== JSON.stringify([cpu])
+    )
+      tarIssues.push(
+        `os ${JSON.stringify(published.os)} / cpu ${JSON.stringify(published.cpu)}, not ["${os}"] / ["${cpu}"]`,
+      );
+  }
   if (!entries.some((e) => /^package\/LICENSE/i.test(e.path))) tarIssues.push('no LICENSE in the tarball');
   if (!entries.some((e) => e.path === `package/${NOTICES}`))
     tarIssues.push(`no ${NOTICES} in the tarball (package.json "files")`);
