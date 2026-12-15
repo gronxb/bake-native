@@ -93,6 +93,13 @@ export function walkLive(
   }
 }
 
+const isComponentDeclarator = (n: any): boolean =>
+  n.type === 'VariableDeclarator' &&
+  n.id.type === 'Identifier' &&
+  n.init?.type === 'CallExpression' &&
+  n.init.callee.type === 'Identifier' &&
+  /defineUniversalComponent/.test(n.init.callee.name);
+
 /**
  * The component bindings of the bundle: `const Host = defineUniversalComponent(...)` (the module
  * scope of each source module, inside the bundle's IIFE), as [{ name, start }].
@@ -100,36 +107,62 @@ export function walkLive(
 export function componentDeclarations(program: any): { name: string; start: number }[] {
   const out: { name: string; start: number }[] = [];
   walkAst(program, (n) => {
-    if (
-      n.type === 'VariableDeclarator' &&
-      n.id.type === 'Identifier' &&
-      n.init?.type === 'CallExpression' &&
-      n.init.callee.type === 'Identifier' &&
-      /defineUniversalComponent/.test(n.init.callee.name)
-    )
-      out.push({ name: n.id.name, start: n.start });
+    if (isComponentDeclarator(n)) out.push({ name: n.id.name, start: n.start });
   });
   return out;
 }
 
+const isRead = (n: any, parent: any): boolean =>
+  !(
+    (parent?.type === 'VariableDeclarator' && parent.id === n) ||
+    (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) ||
+    (parent?.type === 'Property' && parent.key === n && !parent.computed && !parent.shorthand) ||
+    ((parent?.type === 'FunctionDeclaration' || parent?.type === 'FunctionExpression') && parent.id === n)
+  );
+
 /**
- * Reads of `names` in live code (dead template branches skipped; JS branches on BAKE_TARGET are
- * already tree-shaken), as [{ name, start }]. Declarations, property keys and non-computed
- * member properties are not reads. Conservative: any read counts, not only a render.
+ * Reads of `names` in live code, as [{ name, start }]. Dead template branches are skipped (JS
+ * branches on BAKE_TARGET are already tree-shaken), and so is the body of a component that nothing
+ * live reads: the bundle keeps `const AppleMenu = defineUniversalComponent(...)` when a dead
+ * `@if (APPLE)` branch names it, yet nothing can render it. Declarations, property keys and
+ * non-computed member properties are not reads. Conservative: any other read counts (a
+ * shadowing local of the same name included), not only a render.
  */
 export function liveReferences(program: any, names: Set<string>): { name: string; start: number }[] {
-  const out: { name: string; start: number }[] = [];
-  walkLive(
-    program,
-    (n, parent) => {
-      if (n.type !== 'Identifier' || !names.has(n.name)) return;
-      if (parent?.type === 'VariableDeclarator' && parent.id === n) return;
-      if (parent?.type === 'MemberExpression' && parent.property === n && !parent.computed) return;
-      if (parent?.type === 'Property' && parent.key === n && !parent.computed && !parent.shorthand) return;
-      if ((parent?.type === 'FunctionDeclaration' || parent?.type === 'FunctionExpression') && parent.id === n) return;
-      out.push({ name: n.name, start: n.start });
-    },
-    deadBranches(program),
-  );
-  return out;
+  const declarations = new Map<string, any[]>();
+  walkAst(program, (n) => {
+    if (isComponentDeclarator(n)) declarations.set(n.id.name, [...(declarations.get(n.id.name) ?? []), n]);
+  });
+  // Every live read, with the component declaration it sits in (the innermost one), if any.
+  const reads: { name: string; start: number; owner: any }[] = [];
+  const owners: any[] = [null];
+  const dead = deadBranches(program);
+  const walk = (node: any, parent: any): void => {
+    if (!node || typeof node.type !== 'string' || dead.has(node)) return;
+    if (node.type === 'Identifier' && (names.has(node.name) || declarations.has(node.name)) && isRead(node, parent))
+      reads.push({ name: node.name, start: node.start, owner: owners.at(-1) });
+    const owner = isComponentDeclarator(node);
+    if (owner) owners.push(node);
+    for (const k in node) {
+      if (k === 'type' || k === 'start' || k === 'end') continue;
+      const v = node[k];
+      if (Array.isArray(v)) for (const c of v) walk(c, node);
+      else if (v && typeof v.type === 'string') walk(v, node);
+    }
+    if (owner) owners.pop();
+  };
+  walk(program, null);
+  // A component is live when a read outside every component, or inside a live one, names it.
+  const live = new Set<any>([null]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const r of reads)
+      if (live.has(r.owner))
+        for (const d of declarations.get(r.name) ?? [])
+          if (!live.has(d)) {
+            live.add(d);
+            grew = true;
+          }
+  }
+  return reads.filter((r) => names.has(r.name) && live.has(r.owner)).map(({ name, start }) => ({ name, start }));
 }

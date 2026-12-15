@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   ANDROID_MIN_SDK,
   LOCK_FILE,
@@ -31,6 +31,7 @@ import {
   nativeRegistryChunks,
   prepareBundleCheck,
   finishBundleCheck,
+  realpathOr,
 } from './build-checks.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets, fontFaceBlocks, fontsAsWritten } from './build-css.ts';
@@ -45,6 +46,7 @@ import {
   cssLoweringCacheKey,
 } from './dev-cache.ts';
 import { sha256 } from './native-chunks.ts';
+import { buildFindings, reaching, swiftUiSuspects, withBuildSwiftUiFindings } from './swift-ui-dev.ts';
 
 export type NativeSources = Awaited<ReturnType<typeof buildNativeSources>>;
 
@@ -313,6 +315,16 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     }
     errors.push(...plainErrors);
   }
+  // bake dev: SwiftUI left on a target it does not draw on is what `bake build` of the same
+  // sources finds (swift-ui-dev.ts). A hot patch to a module that reaches it rebuilds in full.
+  let swiftUiReach: string[] = [];
+  const suspects = dev ? swiftUiSuspects(target, errors, swiftImports) : [];
+  if (suspects.length) {
+    const build = await buildFindings(() => buildNativeSources({ ...opts, hmr: undefined }, gen, target, tools));
+    errors.splice(0, errors.length, ...withBuildSwiftUiFindings(errors, build));
+    const files = suspects.map((f) => realpathOr(resolve(opts.root, f)).replaceAll('\\', '/'));
+    swiftUiReach = [...reaching(bundle.moduleImports, files)];
+  }
   throwErrors([...support.errors, ...failClosed(errors, opts.root)], target);
   // The native dependencies of the app modules and views the bundle uses (<Name>.native.json): a
   // problem fails the build at its key (native-deps), bake check included.
@@ -348,6 +360,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     resumableWake,
     css,
     markedCss: marked,
+    swiftUiReach,
     stylesSources: styles.sources,
     fonts,
     inline,

@@ -603,7 +603,7 @@ import type { X } from '@bake-native/octane/ui/swift-ui';
   );
 });
 
-test('component declarations and their live reads (dead template branches skipped)', () => {
+test('component declarations and their live reads (dead template branches and unreached components skipped)', () => {
   const program = parseAst(`(function () {
 const Host = defineUniversalComponent('native', function Host() {});
 const plan = universalPlan('native', {});
@@ -613,6 +613,7 @@ const App = defineUniversalComponent('native', function App() {
 });
 const Shown = defineUniversalComponent('native', function Shown() { return universalComponent('native', Host, []); });
 const o = { Host: 1 }; o.Host;
+mount(Shown);
 })();`);
   assert.deepEqual(
     componentDeclarations(program).map((d) => d.name),

@@ -128,9 +128,10 @@ Use a [dialog](/docs/guides/styling-and-controls#controls) for a desktop overlay
 
 ![macOS control example with a Wi-Fi toggle, slider, theme picker and Open sheet button](/images/swift-ui-macos.jpg)
 
-React requires a fallback on web. Octane offers a web preview. Android and Windows builds reject SwiftUI components.
+React requires a fallback on web. Octane offers a web preview. Android and Windows builds reject SwiftUI components they render (`ui-swift-ui-target`).
 
 For an iOS-only control, branch on `import.meta.env.BAKE_TARGET` and use [Universal UI](/docs/guides/ui) elsewhere.
+`bake dev` and `bake build` accept the same branches.
 
 In a React component, switch between the two hosts like this.
 
@@ -150,6 +151,21 @@ export function Settings({ wifi, setWifi }: { wifi: boolean; setWifi: (v: boolea
   );
 }
 ```
+
+The branch can also sit where you render a SwiftUI component from another file. The import stays unconditional.
+
+```tsx title="App.tsx"
+import { Text } from '@bake-native/react';
+import { AppleMenu } from './AppleMenu'; // renders <Host> from @bake-native/react/ui/swift-ui
+
+const IS_APPLE = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';
+
+export function App() {
+  return IS_APPLE ? <AppleMenu /> : <Text>Long-press menus are on iOS and macOS</Text>; // [!code ++]
+}
+```
+
+In Octane, write the same branch as `@if (IS_APPLE) { <AppleMenu /> }`.
 
 - **Size `<Host>` with CSS:** Use `class`/`style` (e.g., `height: '100vh'` for `TabView`), `matchContents` (`true` or `{ vertical: true }`), and `colorScheme`. Do not pass `ignoreSafeArea` on `Host` (`ui-swift-ui-prop`) — use the `ignoresSafeArea()` modifier inside.
 
