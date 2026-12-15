@@ -84,9 +84,9 @@ export default defineConfig({
 ```
 
 <Callout type="warn" title="Native dev builds need the plugin">
-  `@rozenite/plugin-bridge` reads `window` and DevTools globals.
-  `pluginRozenite()` marks `@rozenite/*` modules as dev-only and installs those globals, but only while the DevTools server runs.
-  Without the plugin, with `pluginRozenite({ enabled: false })`, or with DevTools off (`--no-devtools`, `BAKE_NO_DEVTOOLS=1`, `devtools: false`), native dev builds fail on these globals unless you remove the Rozenite imports from your app.
+  `@rozenite/plugin-bridge` reads `window` and DevTools globals, so `pluginRozenite()` marks `@rozenite/*` modules as dev-only and installs those globals, but only while the DevTools server runs.
+  Native dev builds fail on these globals in three cases: without the plugin, with `pluginRozenite({ enabled: false })`, or with DevTools off.
+  DevTools is off with `--no-devtools`, `BAKE_NO_DEVTOOLS=1` or `devtools: false`; remove the Rozenite imports from your app first.
 </Callout>
 
 Register a panel section inside your React app (Octane and non-React apps can use plugins built directly on `@rozenite/plugin-bridge`).
