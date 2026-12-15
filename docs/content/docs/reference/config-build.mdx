@@ -152,7 +152,6 @@ export default defineConfig({
   targets: ['web', 'ios', 'android'],
   devtools: { // [!code ++]
     open: true, // [!code ++]
-    port: 8097, // [!code ++]
   }, // [!code ++]
 });
 ```
@@ -163,7 +162,7 @@ Set `devtools: false` to disable the server.
 | --- | --- | --- |
 | `enabled` | `true` | Starts the Chrome DevTools (CDP) server during watching `bake dev` runs. |
 | `open` | `true` | Opens Chrome DevTools automatically on startup (skipped when `CI` is set, or with `--json` or `--once`). |
-| `port` | `8097` | Loopback port for the DevTools server. Only the default falls back to a free port when busy; `0` picks any free port. |
+| `port` | `8097` | Loopback port for the DevTools server. The default falls back to a free port when busy; a set port fails instead, and `0` picks any free port. |
 
 Run `npx bake dev` and press `j` for Chrome DevTools. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).
 
@@ -186,14 +185,13 @@ export default defineConfig({
 
 | Option | Default | Effect |
 | --- | --- | --- |
-| `enabled` | `true` | `false` turns the plugin off without removing it from `plugins`. |
+| `enabled` | `true` | `false` turns the plugin off without removing it from `plugins`; remove Rozenite imports first, or native dev builds fail. |
 | `include` | — | Loads only these package names; a non-empty list replaces discovery from `package.json` dependencies. |
 | `exclude` | — | Skips these package names. |
 | `pluginDisplay` | `'sidebar'` | `'sidebar'` shows one **Rozenite** tab; `'tabs'` gives each panel its own top-level tab. |
 | `destroyOnDetachPlugins` | `[]` | Destroys these plugins' panel iframes when their panel is hidden or switched away. |
 
-The plugin runs only during `bake dev`. Setting `devtools: false` also turns it off, because panels live inside Chrome DevTools.
-See [Connect Rozenite plugins](/docs/guides/devtools#rozenite).
+The plugin runs only during `bake dev` while the DevTools server runs. With `devtools: false`, native dev builds fail on Rozenite imports, as described in [Connect Rozenite plugins](/docs/guides/devtools#rozenite).
 
 ## Crash source maps [#sourcemap]
 
