@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
 import { object, or } from '@optique/core/constructs';
 import { message } from '@optique/core/message';
 import { map, multiple, optional, withDefault } from '@optique/core/modifiers';
@@ -9,6 +9,7 @@ import { command, constant, flag, option } from '@optique/core/primitives';
 import { integer, string } from '@optique/core/valueparser';
 import type { BakeTarget } from '../src/config.js';
 import { defaultHermesc } from '../src/toolchain.js';
+import { desktopDisplayName } from '../src/desktop-launch.ts';
 import {
   configBuildFields,
   loadBakeConfig,
@@ -233,6 +234,8 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
     portExplicit: input.port !== undefined,
     bundleId,
     package: androidPackage,
+    /** The desktop window title, as `bake package desktop` names the app. */
+    appName: desktopDisplayName(appConfig?.name, packageName(root)),
     styles: input.styles.map((s) => resolveStyleArg(root, s)),
     // Two build slots: a rebuild never deletes the files the running app has open.
     out: resolve(root, '.bake/dev'),
@@ -247,6 +250,15 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
     devtoolsPort,
     devtoolsPortExplicit,
   };
+}
+
+/** package.json `name`, else the project folder's name (what `bake package desktop` falls back to). */
+function packageName(root: string): string {
+  try {
+    const name = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name;
+    if (typeof name === 'string') return name;
+  } catch {}
+  return basename(root);
 }
 
 export type DevOptions = Awaited<ReturnType<typeof resolveDevOptions>> & {

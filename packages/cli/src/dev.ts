@@ -94,6 +94,7 @@ import {
   WINDOWS_DESKTOP_PLUGIN_FILE,
 } from './desktop-plugin-build.ts';
 import { pruneDevBuilds } from './dev-builds.ts';
+import { desktopLaunch } from './desktop-launch.ts';
 import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
 import { androidLauncher, androidTool } from './mobile-android.ts';
 import { type DevControlServer, devControlServer } from './dev-protocol.ts';
@@ -1405,30 +1406,6 @@ export function windowsHost(opts: { root: string; host?: string }): string {
   return copy;
 }
 
-/** How a desktop host is told its bundle and bake dev's control server: arguments, and the environment. */
-function desktopLaunch(
-  dir: string,
-  timing: DevTiming,
-  address: string | undefined,
-  extraEnv?: Record<string, string | undefined>,
-) {
-  const bundle = [join(dir, 'app.hbc'), join(dir, 'app.js')].find((p) => existsSync(p)) ?? join(dir, 'app.hbc');
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    BAKE_BUNDLE: resolve(dir),
-    ...(address && { BAKE_DEV_SERVER: address, BAKE_DEV_BUILD: String(timing.build) }),
-  };
-  if (extraEnv) {
-    for (const [k, v] of Object.entries(extraEnv)) {
-      if (v !== undefined) env[k] = v;
-    }
-  }
-  return {
-    args: ['--bundle', bundle, ...(address ? ['--dev-server', address] : [])],
-    env,
-  };
-}
-
 function readDesktopDevManifest(dir: string): {
   intl?: any;
   requires?: {
@@ -1459,7 +1436,7 @@ function desktopRunner(
   if (!win && process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
   const normal = (extraEnv?: Record<string, string | undefined>) =>
     win
-      ? gpuiRunner(target, windowsHost(opts), emit, address, log, extraEnv)
+      ? gpuiRunner(target, windowsHost(opts), emit, address, log, opts.appName, extraEnv)
       : macRunner(opts, emit, address, log, extraEnv);
   if (opts.host && !opts.managedPlugins) return normal();
 
@@ -1592,7 +1569,7 @@ function desktopRunner(
               );
               if (gen !== loadGen) return false;
               const exe = join(targetDir, 'release', win ? 'bakenative-app.exe' : 'bakenative-app');
-              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, extraEnv);
+              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, opts.appName, extraEnv);
             }
           }
           if (gen !== loadGen) {
@@ -1633,6 +1610,7 @@ function gpuiRunner(
   emit: EmitFn,
   address: string | undefined,
   log: (line: string) => void,
+  title: string | undefined,
   extraEnv?: Record<string, string | undefined>,
 ): DevRunner {
   emit({ event: 'notice', message: `${target}  host ${exe}` });
@@ -1659,7 +1637,7 @@ function gpuiRunner(
       const report = join(dir, 'launch-report.json');
       rmSync(report, { force: true });
       const spawnAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
+      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title, env: process.env, extraEnv });
       const c = spawn(exe, [...args, '--launch-report', report], {
         cwd: dir,
         env: { ...env, BAKE_NO_DIALOGS: '1' },
@@ -1915,7 +1893,7 @@ function macRunner(
       watch?.cancel();
       await stopChild();
       const startAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
+      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title: opts.appName, env: process.env, extraEnv });
       const c = spawn(exe, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       child = c;
       const w = (watch = shownWatch('mac', dir, timing, startAt, emit, { restart: 'restart', event: { pid: c.pid } }));
