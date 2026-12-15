@@ -37,8 +37,9 @@ gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
 image = { version = "0.25.1", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 raw-window-handle = "0.6"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-native-certs = "0.8"
 rustls-pki-types = "1"
+# HTTPS trusts what the OS trusts: CryptoAPI on Windows (fetching roots on demand), Security.framework on macOS.
+rustls-platform-verifier = "0.7"
 futures-util = { version = "0.3", features = ["sink"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync", "net"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
