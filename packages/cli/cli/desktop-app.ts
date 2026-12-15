@@ -65,6 +65,7 @@ import {
 import { packageRoot } from '../src/package-root.js';
 import { appModules, appViewModules } from '@bake-native/codegen';
 import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
+import { runningDesktopExes, runningDesktopMessage, type RunningExe } from '../src/desktop-running.ts';
 import { buildMacDmg } from '../src/mac-dmg.ts';
 import { execTool } from '../src/tool-run.js';
 import { repo } from '../src/toolchain.js';
@@ -91,6 +92,8 @@ export interface DesktopPackagerDeps {
   toolchainDir?: () => string | null;
   repoCheckout?: string | null;
   now?: () => string;
+  /** The exes of a packaged Windows folder that are running now (default: probe the real processes). */
+  runningExes?: (dir: string) => RunningExe[];
 }
 
 const xml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -510,6 +513,12 @@ export function desktopPackager(
     });
 
     const dest = join(out, 'standalone');
+    if (target === 'windows') {
+      // Windows locks a running exe: stop before building rather than fail while replacing windows/.
+      const previous = join(dest, 'windows');
+      const running = (deps.runningExes ?? runningDesktopExes)(previous);
+      if (running.length) throw new Error(runningDesktopMessage(previous, running));
+    }
     mkdirSync(dest, { recursive: true });
     const work = mkdtempSync(join(dest, '.desktop-'));
     try {
@@ -1106,7 +1115,23 @@ export function desktopPackager(
         mode: buildPlan.mode,
       };
     } finally {
-      rmSync(work, { recursive: true, force: true });
+      removeWork(work);
     }
   };
+}
+
+/**
+ * Removes the packaging work directory. If the previous app was started again while this build ran,
+ * Windows keeps its exe (moved to the work directory when the new build was published) locked: the
+ * publish has already happened, so leave that folder and say so instead of failing, or of hiding an
+ * earlier error behind this one.
+ */
+function removeWork(work: string) {
+  try {
+    rmSync(work, { recursive: true, force: true });
+  } catch (error) {
+    process.stderr.write(
+      `warning: could not remove ${work}: ${(error as Error).message}. The previous build may still be running from it; delete the folder after it exits.\n`,
+    );
+  }
 }

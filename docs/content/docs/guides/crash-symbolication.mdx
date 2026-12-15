@@ -74,6 +74,7 @@ cmd /c "dist\standalone\windows\MyApp.exe 2> crash.txt"
 ```
 
 Errors and console output go only to stderr. An app started from Explorer or `bake run windows --release` has no stderr, so start it from a terminal as above.
+In PowerShell, `& .\MyApp.exe 2> crash.txt` captures nothing because PowerShell does not wait for a windowed app, so run `Start-Process dist\standalone\windows\MyApp.exe -Wait -RedirectStandardError crash.txt` instead.
 
 </Tab>
 <Tab value="iOS">

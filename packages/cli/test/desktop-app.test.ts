@@ -446,6 +446,59 @@ test('desktopPackager re-packages Windows NSIS + MSIX + windows/ + feed in place
   ]);
 });
 
+test('desktopPackager refuses to replace windows/ while its exe still runs, naming the process, and changes nothing', async () => {
+  const root = tempDir('bake-win-running-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-win32-x64');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '2.0.1' }));
+  const artifacts = writeFakeBundle(join(root, 'dist/windows'));
+  const probed: string[] = [];
+  let running: { exe: string; pids: number[] }[] = [];
+  const packageOnce = () =>
+    desktopPackager(
+      {
+        root,
+        out,
+        target: 'windows',
+        viewport: '800x600',
+        app: { appId: 'com.example.receipts', name: 'Receipts' },
+        skipSigning: true,
+        skipInstaller: true,
+      } as any,
+      {
+        platform: 'win32',
+        arch: 'x64',
+        env: {},
+        toolchainDir: () => tc,
+        repoCheckout: null,
+        exec: (() => '') as any,
+        runningExes: (dir: string) => {
+          probed.push(dir);
+          return running;
+        },
+      } as any,
+    )(artifacts);
+
+  const first = await packageOnce();
+  const exe = join(first.output, 'ReceiptsApp.exe');
+  writeFileSync(exe, 'build-1');
+  running = [{ exe, pids: [4242] }];
+  await assert.rejects(packageOnce(), (error: Error) => {
+    assert.match(error.message, /ReceiptsApp\.exe/);
+    assert.match(error.message, /pid 4242/);
+    assert.match(error.message, /[Cc]lose it/);
+    return true;
+  });
+  assert.ok(probed.every((dir) => dir === first.output));
+  assert.equal(readFileSync(exe, 'utf8'), 'build-1');
+  assert.deepEqual(readdirSync(join(out, 'standalone')), ['windows']);
+
+  running = [];
+  await packageOnce();
+  assert.equal(readFileSync(exe, 'utf8'), 'fake-gpui-binary');
+});
+
 test('desktopPackager fails closed with clear guidance when a custom native module requires Cargo without --bakenative', async () => {
   const root = tempDir('bake-mac-custom-fail-');
   const out = join(root, 'dist');
