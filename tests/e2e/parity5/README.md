@@ -275,7 +275,7 @@ frame (pixels against Chromium), `notifyutil -p com.bakenative.hydrate`, dump th
 snapshot frame has no live tree, so its structure is bridged by the adoption check.
 macOS (`mac.ts`, `mac/` test host): the hydrated screen (AppKit has no on-device frame cache,
 and the build-time bake runs without the test face).
-Windows (`windows.e2e.ts`, `examples/windows/src/bin/parity5.rs`): the snapshot frame (`app.baked`,
+Windows (`windows.e2e.ts`, bake-host-gpui's `src/bin/bakenative_parity5.rs`): the snapshot frame (`app.baked`,
 hydration held), then `hydrate()` and the hydrated screen; snapshot vs Chromium (pixels), snapshot
 vs hydrated (exact) and the core's adoption check, as on iOS.
 Scrolled cells (`<variant>-scrolled-*`): a variant with `innerScroll` in `variants.ts`
@@ -374,7 +374,6 @@ leg): their symbols may come from another face. Results: `.e2e/parity5-web/`, a 
 ## Windows
 
 ```powershell
-node examples/windows/windows.ts --debug --e2e --no-run  # the e2e engine's probe (once)
 pnpm --filter @bake-native/e2e-tests parity5:windows          # build.ts --targets web,windows, then
                                                           # e2e run --config pipeline.windows.config.ts
                                                           # --target windows-parity5 (summary at exit)
@@ -398,7 +397,8 @@ Chromium (`npx playwright install chromium chromium-headless-shell`) and an inte
 output goes to `tests/e2e/.out/parity5/` (`variants/<name>/dist/windows`, `windows-host/`).
 From a POSIX shell, `PARITY5_TARGETS=windows sh parity5/run.sh` runs the same steps.
 
-- Test host: `bakenative-parity5.exe` (`examples/windows/src/bin/parity5.rs`), one bundle in an
+- Test host: `bakenative-parity5.exe` (bake-host-gpui's `src/bin/bakenative_parity5.rs`, staged with
+  the engine's probe `bakenative-win-probe.exe` by `build.ts`), one bundle in an
   `BakeNativeWindow` at the cell's client size (DIPs) and forced scheme, with every
   `<bundle>/fonts/*.ttf` registered with DirectWrite for the process (`ViewOptions::font_files`).
 - Dump: the core's `inspect {"query":"layout"}` (bake-runtime: element paths, tags, roles,

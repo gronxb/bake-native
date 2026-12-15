@@ -1,5 +1,5 @@
 // The keyboard: keys and text posted to the window, which gives them to what has focus.
-import { fail } from './errors.ts';
+import { fail, NAME, unsupported } from './errors.ts';
 import { keyMessage, typedParts } from './keys.ts';
 import type { Surface } from './surface.ts';
 
@@ -10,8 +10,14 @@ export function createKeyboard(surface: Surface) {
     try {
       await surface.probe('key', { hwnd, ...message });
     } catch (error: any) {
+      if (error?.probeCode !== 'no-key') throw error;
       // A character no key of this layout types is typed as text, when nothing is held with it.
-      if (error?.probeCode !== 'no-key' || message.modifiers || message.char === undefined) throw error;
+      if (message.modifiers || message.char === undefined)
+        throw unsupported(
+          `${key}: ${String(error.message).replace(`${NAME}: `, '')}`,
+          'Press a character of this keyboard layout with the modifiers, or press the character alone, ' +
+            'which the engine types as text',
+        );
       await surface.probe('text', { hwnd, text: message.char });
     }
   };

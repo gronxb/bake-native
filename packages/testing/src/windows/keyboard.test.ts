@@ -35,6 +35,17 @@ describe('a key', () => {
     await expect(keyboard.press('F5')).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' });
     expect(sent.some((call) => call.cmd === 'text')).toBe(false);
   });
+
+  test('the refusal of a held character no key types names what to press instead', async () => {
+    const { surface } = fakeSurface([], { on: { key: noKey } });
+    const error: any = await createKeyboard(surface)
+      .press('Control+é')
+      .catch((thrown) => thrown);
+    expect(error).toMatchObject({ code: 'UNSUPPORTED_CAPABILITY', retryable: false });
+    expect(error.message).toMatch(
+      /^bake-windows-engine: Control\+é: .*\. Press a character of this keyboard layout with the modifiers, or press the character alone, which the engine types as text$/,
+    );
+  });
 });
 
 describe('typing', () => {

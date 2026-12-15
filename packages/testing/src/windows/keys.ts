@@ -1,6 +1,6 @@
 // Keys and typed text as the probe's requests.
 import { parseKey } from '@e2e-dev/core/engine';
-import { fail, unsupported } from './errors.ts';
+import { unsupported } from './errors.ts';
 
 const VIRTUAL_KEYS: Record<string, number> = {
   Enter: 0x0d,
@@ -28,7 +28,12 @@ for (let n = 1; n <= 12; n += 1) VIRTUAL_KEYS[`F${n}`] = 0x6f + n;
  */
 export function keyMessage(key: string): { vk?: number; char?: string; modifiers?: string[] } {
   const parsed = typeof key === 'string' ? parseKey(key) : undefined;
-  if (!parsed) throw fail('UNSUPPORTED_CAPABILITY', `no key ${JSON.stringify(key)}`);
+  if (!parsed)
+    throw unsupported(
+      `no key ${JSON.stringify(key)}`,
+      'Press a named key (Enter, Escape, Tab, Backspace, Delete, Insert, Space, an arrow, Home, End, PageUp, ' +
+        'PageDown, F1 to F12) or one printable character, after Shift, Control, Alt or ControlOrMeta joined by +',
+    );
   const modifiers = parsed.modifiers.map((modifier) => (modifier === 'ControlOrMeta' ? 'Control' : modifier));
   if (modifiers.includes('Meta'))
     throw unsupported(

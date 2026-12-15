@@ -52,6 +52,12 @@ describe('keys', () => {
     expect(() => keyMessage('')).toThrow(/no key ""/);
     expect(() => keyMessage(undefined as any)).toThrow(/no key/);
   });
+
+  test('the refusal of a key the grammar does not have names the keys to press instead', () => {
+    expect(() => keyMessage('Nope+x')).toThrow(
+      /no key "Nope\+x"\. Press a named key \(Enter, .*F1 to F12\) or one printable character, after Shift, Control, Alt or ControlOrMeta joined by \+$/,
+    );
+  });
 });
 
 describe('typed text', () => {
