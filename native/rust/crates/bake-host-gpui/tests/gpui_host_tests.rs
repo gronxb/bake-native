@@ -1746,6 +1746,75 @@ fn gpui_modal_dialog_backdrop_inert_blocking_closerequest_and_open_sheet() {
     );
 }
 
+/// The desktop window paints a modal top layer over its whole window, titlebar included, so the
+/// modal is laid out against the window (1024x802) while the page below the 34px titlebar keeps
+/// its own viewport (1024x768). A `position: fixed` modal (the dev error overlay:
+/// `inset: 0; height: 100%` with an action bar at its bottom) was clipped to the page viewport:
+/// its bottom 34px, the action bar, never painted (Windows dogfood, #69).
+#[test]
+fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    host.load_stylesheet(
+        r#"
+        dialog.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+          box-sizing: border-box; margin: 0; border: none; padding: 0; display: flex; flex-direction: column; }
+        .body { flex: 1; min-height: 0; }
+        .dock { display: flex; flex-shrink: 0; padding: 10px 14px; }
+        .dock-btn { flex: 1; min-height: 44px; background-color: #23201e; }
+        "#,
+    );
+    let js = format!(
+        r#"
+        var dlg = __bn.create({dialog});
+        __bn.className(dlg, "full");
+        var body = __bn.create({div});
+        __bn.className(body, "body");
+        var dock = __bn.create({div});
+        __bn.className(dock, "dock");
+        var btn = __bn.create({button});
+        __bn.className(btn, "dock-btn");
+        __bn.handlers(btn, {press});
+        __bn.insert(dock, btn, null);
+        __bn.insert(dlg, body, null);
+        __bn.insert(dlg, dock, null);
+        __bn.insert(__bn.root(), dlg, null);
+        var btnKey = __bn.key(btn);
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type === "press" && key === btnKey) {{ console.log("dock_pressed"); return 1; }}
+            return 0;
+        }};
+        __bn.showModal(dlg);
+        __bn.commit();
+        "#,
+        div = Tag::Div as u32,
+        button = Tag::Button as u32,
+        dialog = Tag::Dialog as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "fixed_modal.js")
+        .expect("eval fixed_modal");
+    host.build_scene_split(1024.0, 768.0, 1.0, false);
+    let scene = host.build_modal_scene(1024.0, 802.0);
+
+    let visible = |r: &bake_host_gpui::PaintRecord| {
+        [r.clip_rect, r.content_clip].into_iter().flatten().fold(r.bounds, |b, c| {
+            let x = b.x.max(c.x);
+            let y = b.y.max(c.y);
+            bake_core::style::Frame { x, y, w: (b.x + b.w).min(c.x + c.w) - x, h: (b.y + b.h).min(c.y + c.h) - y }
+        })
+    };
+    let dialog = scene.records.iter().find(|r| r.tag == Tag::Dialog).expect("dialog record");
+    assert_eq!((dialog.bounds.y, dialog.bounds.h), (0.0, 802.0), "{:?}", dialog.bounds);
+    assert_eq!(visible(dialog).h, 802.0, "dialog clipped: {:?} clip {:?}", dialog.bounds, dialog.clip_rect);
+    let btn = scene.records.iter().find(|r| r.tag == Tag::Button).expect("dock button record");
+    assert_eq!(btn.bounds.y + btn.bounds.h, 802.0 - 10.0, "{:?}", btn.bounds);
+    assert_eq!(visible(btn), btn.bounds, "dock button clipped by {:?}", btn.clip_rect);
+
+    // The part the page viewport would have cut off still takes clicks.
+    assert!(host.handle_click(512.0, 802.0 - 14.0));
+    assert!(host.logs().iter().any(|(_, m)| m == "dock_pressed"), "logs={:?}", host.logs());
+}
+
 #[test]
 fn gpui_inner_scroller_sticky_bottom_and_z_order() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 2.0);

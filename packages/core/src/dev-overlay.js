@@ -51,6 +51,11 @@
     '  border: 1px solid rgba(74, 222, 128, 0.28);',
     '  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;',
     '}',
+    '.bake-err-state-chip-lost {',
+    '  background-color: rgba(248, 113, 113, 0.10); color: #f87171;',
+    '  border: 1px solid rgba(248, 113, 113, 0.28);',
+    '  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;',
+    '}',
     '.bake-err-tabs {',
     '  display: flex; flex-direction: row; flex-shrink: 0; gap: 6px;',
     '  padding: 8px 14px; background-color: #151413; border-bottom: 1px solid #2c2826;',
@@ -224,6 +229,9 @@
   ].join('\n');
 
   var currentPayload = null;
+  // A render error no error boundary caught unmounts React's root: the app behind the modal is
+  // gone (Dismiss shows a blank window) until an update renders it again or the app reloads.
+  var appUnmounted = false;
   var selectedIndex = 0;
   var showInternalFrames = false;
   var dialogNode = null;
@@ -631,7 +639,13 @@
     if (ruleId) {
       append(bn, badgeRow, createTextBlock(bn, 'bake-err-rule', String(ruleId)));
     }
-    append(bn, badgeRow, createTextBlock(bn, 'bake-err-state-chip', 'App state kept'));
+    append(
+      bn,
+      badgeRow,
+      appUnmounted
+        ? createTextBlock(bn, 'bake-err-state-chip-lost', 'App unmounted')
+        : createTextBlock(bn, 'bake-err-state-chip', 'App state kept'),
+    );
 
     var titleText = active.title || (singleItem ? payload.title || payload.message : '') || 'Unexpected Error';
     append(bn, head, createTextBlock(bn, 'bake-err-title', titleText));
@@ -765,6 +779,7 @@
     if (!info) return;
     errorSeq++;
     var kind = info.kind || 'runtime';
+    if (kind === 'render') appUnmounted = true;
     var message = String(info.message || 'Unknown error');
     var name = String(info.name || (kind === 'unhandledRejection' ? 'UnhandledRejection' : 'Error'));
     var stack = String(info.stack || '');
@@ -804,6 +819,11 @@
   var api = {
     show: show,
     hide: hide,
+    // hmr-runtime.js: an update applied without a new error, so the app rendered again.
+    applied: function () {
+      appUnmounted = false;
+      hide();
+    },
     isOpen: function () {
       return dialogNode !== null;
     },
