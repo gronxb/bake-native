@@ -293,6 +293,20 @@ pub(super) fn frame_to_client_rect_px(
     (left, top, width, height)
 }
 
+/// The part of a client area `(left, top, right, bottom)` (device pixels) the page is shown
+/// in: below the host's own title strip, `content_y_offset` logical pixels tall.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn content_area_px(
+    client: (i32, i32, i32, i32),
+    content_y_offset: f32,
+    scale: f64,
+) -> (i32, i32, i32, i32) {
+    let (left, top, right, bottom) = client;
+    let strip = (content_y_offset.max(0.0) as f64 * scale).round() as i32;
+    let top = (top + strip).min(bottom);
+    (left, top, right.max(left), bottom)
+}
+
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(super) fn client_point_to_logical(
     px: i32,
@@ -367,6 +381,30 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_page_area_is_the_client_area_below_the_title_strip() {
+        // 402x908 client at 1x with a 34 strip: the page is 402x874 from y 34.
+        assert_eq!(
+            content_area_px((0, 0, 402, 908), 34.0, 1.0),
+            (0, 34, 402, 908)
+        );
+        // At 150%: the strip is 51 device pixels.
+        assert_eq!(
+            content_area_px((0, 0, 603, 1362), 34.0, 1.5),
+            (0, 51, 603, 1362)
+        );
+        // No strip, and a client area shorter than the strip.
+        assert_eq!(
+            content_area_px((0, 0, 402, 874), 0.0, 1.0),
+            (0, 0, 402, 874)
+        );
+        assert_eq!(
+            content_area_px((0, 0, 402, 20), 34.0, 1.0),
+            (0, 20, 402, 20)
+        );
+    }
+
     use super::*;
 
     #[test]

@@ -26,6 +26,15 @@ pub fn range_input_step(step_attr: Option<&str>) -> Option<f64> {
     )
 }
 
+/// What a `<select>` tells assistive technology its value is: the label of the option it shows,
+/// the first one's while none is chosen (a select always shows one), as a browser reports it.
+/// `None` for a select whose options the host does not know.
+pub fn select_shown_label(node: &bake_core::node::Node, value: &str) -> Option<String> {
+    let payload = node.custom.as_ref()?.payload.as_deref()?;
+    let options = bake_core::controls::SelectOptions::parse(payload)?;
+    (!options.options.is_empty()).then(|| options.selected_label(value).to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -51,5 +60,42 @@ mod tests {
         for bad in ["0", "-2", "abc", "NaN", "inf"] {
             assert_eq!(range_input_step(Some(bad)), Some(1.0), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_select_reports_the_label_of_the_option_it_shows() {
+        use bake_core::tags::Tag;
+        let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var size = __bn.create({select});
+            __bn.attr(size, "aria-label", "Size");
+            __bn.customPayload(size, JSON.stringify({{ options: [{{ value: "s", label: "Small" }}, {{ value: "m", label: "Medium" }}] }}));
+            __bn.insert(root, size, null);
+            globalThis.__bnDispatch = function() {{ return 1; }};
+            __bn.commit();
+            "#,
+            select = Tag::Select as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_select.js")
+            .expect("eval");
+        host.build_scene(400.0, 800.0, 1.0);
+        let value = |host: &crate::host::BakeDesktopHost| {
+            host.a11y_tree()
+                .expect("a tree")
+                .find_by_role("combobox", Some("Size"))[0]
+                .value
+                .clone()
+        };
+        // Nothing chosen: it shows its first option.
+        assert_eq!(value(&host), "Small");
+        let key = host
+            .a11y_tree()
+            .unwrap()
+            .find_by_role("combobox", Some("Size"))[0]
+            .node_key;
+        assert!(host.a11y_perform_action(key, "setValue", Some("m")));
+        assert_eq!(value(&host), "Medium");
     }
 }

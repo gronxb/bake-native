@@ -6383,7 +6383,7 @@
       }
     },
     "share": {
-      "latest": "2.0.5",
+      "latest": "2.0.6",
       "description": "The system share sheet for text and URLs, named after the web's navigator.share.",
       "versions": {
         "1.0.0": {
@@ -7056,6 +7056,74 @@
             }
           ],
           "sha256": "d4151af185c193b84dde5e1e96c2bf1a858e7addc1a7256c0a0c214924cbaa08"
+        },
+        "2.0.6": {
+          "module": "Share",
+          "description": "The system share sheet for text and URLs, named after the web's navigator.share.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Share.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "eff7a908291d097f79cd615d08c271d3820f06bcab51b8984cb4f837a2e3122c"
+            },
+            {
+              "path": "Share.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "0edcafc22ebc41ed62392672f801e28eb64837984d81993cbe6bf8546f014ac0"
+            },
+            {
+              "path": "Share.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "e4e4fab4e765e8026ca2f840fd691dab1c49051c40e13182c72636936028844c"
+            },
+            {
+              "path": "Share.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "476a77714bc103d01b27631a12b205481066356842787aaf9d77a38ef0ba58e7"
+            },
+            {
+              "path": "Share.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "d53c59139558296fdc7d94b74f889b105800d540b88fcfe85c8964ea32c8d9a5"
+            },
+            {
+              "path": "share.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "a619acd751b4fdc42650d392e10221df831cdeec200f34c284af33bc2c241190"
+            }
+          ],
+          "sha256": "65e4c8a2e0c09019e3ed02a88cb61b00618f4d80b78682e6c639ce28fbfa08e0"
         }
       }
     },

@@ -579,7 +579,15 @@ impl Render for BakeGpuiView {
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();
             let a11y_payload = if self.a11y_bridge.is_some() || self.win_a11y_bridge.is_some() {
-                Some((h.a11y_tree(), h.a11y_announcements().to_vec()))
+                let page_top = if self.show_titlebar {
+                    TITLEBAR_HEIGHT
+                } else {
+                    0.0
+                };
+                Some((
+                    h.a11y_tree_in_window(page_top),
+                    h.a11y_announcements().to_vec(),
+                ))
             } else {
                 None
             };

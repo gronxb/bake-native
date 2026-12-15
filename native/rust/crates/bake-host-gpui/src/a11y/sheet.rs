@@ -17,6 +17,16 @@ pub fn place_subtree_at(tree: &mut DesktopA11yNode, key: u64, shown: Frame) -> b
     true
 }
 
+/// Moves the node `key` and everything under it by `(dx, dy)`. Nothing else moves. Returns
+/// whether the tree has the node.
+pub fn move_subtree_by(tree: &mut DesktopA11yNode, key: u64, dx: f32, dy: f32) -> bool {
+    let Some(node) = find_mut(tree, key) else {
+        return false;
+    };
+    shift(node, dx, dy);
+    true
+}
+
 fn find_mut(node: &mut DesktopA11yNode, key: u64) -> Option<&mut DesktopA11yNode> {
     if node.node_key == key {
         return Some(node);
@@ -149,5 +159,63 @@ mod tests {
         let before = origins(&tree);
         assert!(!place_subtree_at(&mut tree, 9, Frame::default()));
         assert_eq!(origins(&tree), before);
+    }
+
+    #[test]
+    fn a_modal_drawn_over_the_whole_window_is_placed_where_that_layer_shows_it() {
+        use bake_core::tags::Tag;
+        let mut host = crate::host::BakeDesktopHost::new(400.0, 800.0, 1.0);
+        host.load_stylesheet(
+            "body { margin: 0 } button { display: block; width: 80px; height: 40px }",
+        );
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var page = __bn.create({button});
+            __bn.attr(page, "aria-label", "Open");
+            __bn.insert(root, page, null);
+            var dialog = __bn.create({dialog});
+            __bn.attr(dialog, "aria-label", "Note");
+            var close = __bn.create({button});
+            __bn.attr(close, "aria-label", "Close");
+            __bn.insert(dialog, close, null);
+            __bn.insert(root, dialog, null);
+            __bn.commit();
+            __bn.showModal(dialog);
+            __bn.commit();
+            "#,
+            dialog = Tag::Dialog as u32,
+            button = Tag::Button as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_modal_layer.js")
+            .expect("eval");
+        host.build_scene(400.0, 800.0, 1.0);
+        let frame = |tree: &DesktopA11yNode, role: &str, name: &str| {
+            tree.find_by_role(role, Some(name))[0].frame
+        };
+        let laid_out = host.a11y_tree().expect("a tree");
+
+        // The modal shares the page's layer: the window shows everything where it is laid out.
+        let shown = host.a11y_tree_in_window(34.0).expect("a tree");
+        assert_eq!(
+            frame(&shown, "button", "Close"),
+            frame(&laid_out, "button", "Close")
+        );
+
+        // Its own layer starts at the window's top, 34 above the page.
+        host.set_separate_modal_layer(true);
+        let shown = host.a11y_tree_in_window(34.0).expect("a tree");
+        let close = frame(&laid_out, "button", "Close");
+        assert_eq!(
+            frame(&shown, "button", "Close"),
+            Frame {
+                y: close.y - 34.0,
+                ..close
+            }
+        );
+        assert_eq!(
+            frame(&shown, "button", "Open"),
+            frame(&laid_out, "button", "Open")
+        );
     }
 }

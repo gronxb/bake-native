@@ -12,10 +12,10 @@ use serde_json::{Value, json};
 
 mod chrome;
 mod controls;
-mod sheet;
+pub(crate) mod sheet;
 
 pub use chrome::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
-pub use controls::{SECURE_MASK, masked_value, range_input_step};
+pub use controls::{SECURE_MASK, masked_value, range_input_step, select_shown_label};
 
 pub fn ax_role_name(role: AxRole) -> &'static str {
     role.aria_name()
@@ -467,6 +467,11 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
                 }
                 if ctrl.kind == bake_core::controls::ControlKind::Slider {
                     node.range_step = range_input_step(n.get_attr("step"));
+                }
+                if ctrl.kind == bake_core::controls::ControlKind::Select && n.a11y.value.is_none() {
+                    if let Some(label) = select_shown_label(n, &ctrl.value) {
+                        node.value = label;
+                    }
                 }
             }
         }

@@ -7,7 +7,6 @@
 use bake_core::a11y::{AxRole, effective_role};
 use bake_core::controls::ControlKind;
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
-use bake_core::style_keys::HANDLER_PRESS;
 use bake_jsi::JsiValue;
 
 use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
@@ -145,22 +144,7 @@ impl BakeDesktopHost {
                 }
                 false
             }
-            "invoke" => {
-                self.set_focus_with_events(target, false);
-                let mut cur = target;
-                while !cur.is_null() {
-                    if (unsafe { (*cur).handlers } & HANDLER_PRESS) != 0 {
-                        if let Some(rt) = &self.runtime {
-                            let ok = rt.dispatch_event(cur, "press", 0.0, None);
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
-                    }
-                    cur = unsafe { (*cur).parent };
-                }
-                false
-            }
+            "invoke" => self.invoke_as_click(target),
             _ => false,
         }
     }

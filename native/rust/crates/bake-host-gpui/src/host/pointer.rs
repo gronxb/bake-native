@@ -21,6 +21,22 @@ use crate::virtual_list::SlotEvent;
 
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};
+use super::test_bridge::find_live_node;
+
+/// What a click at a point reaches (`BakeDesktopHost::click_route`).
+#[derive(Debug, Clone)]
+pub(super) enum ClickRoute {
+    /// Outside the presented sheet: the click dismisses it.
+    DismissSheet(*mut Node),
+    /// A bar button or tab of a painted header or tab bar.
+    Chrome(ChromeInvoke),
+    /// A node of the page (null: none), after closing the light-dismiss popover the click is
+    /// outside of, if there is one.
+    Node {
+        hit: *mut Node,
+        light_dismiss: Option<*mut Node>,
+    },
+}
 
 /// Map CSS cursor byte (`computed.inherited.cursor`) on a non-disabled node to `CursorStyle`.
 pub(super) fn css_cursor_to_style(css_cursor: u8, is_text_control: bool) -> Option<CursorStyle> {
@@ -198,7 +214,7 @@ impl BakeDesktopHost {
         x >= nx && y >= ny && x <= nx + f.w && y <= ny + f.h
     }
 
-    unsafe fn is_descendant_of(mut node: *const Node, ancestor: *const Node) -> bool {
+    pub(super) unsafe fn is_descendant_of(mut node: *const Node, ancestor: *const Node) -> bool {
         while !node.is_null() {
             if node == ancestor {
                 return true;
@@ -548,8 +564,8 @@ impl BakeDesktopHost {
         changed
     }
 
-    /// Route a mouse click at logical `(x, y)`.
-    pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
+    /// What a click at logical `(x, y)` reaches. Hit-testing only: nothing changes.
+    pub(super) fn click_route(&self, x: f32, y: f32) -> ClickRoute {
         let has_modal = self.doc.has_modal();
         let inside = |f: Frame| x >= f.x && y >= f.y && x <= f.x + f.w && y <= f.y + f.h;
 
@@ -563,15 +579,12 @@ impl BakeDesktopHost {
                 };
                 let sb = unsafe { compute_sheet_bounds(sheet, vp) };
                 if !inside(sb) {
-                    unsafe { self.doc.set_attr(sheet, "open", None) };
-                    if let Some(rt) = &self.runtime {
-                        rt.dispatch_event(sheet, "dismiss", 0.0, None);
-                    }
-                    self.commit_current();
-                    return true;
+                    return ClickRoute::DismissSheet(sheet);
                 }
-                let hit = unsafe { Self::hit_test_sheet_descendant(sheet, x - sb.x, y - sb.y) };
-                return self.dispatch_click_on_hit(hit, x, y);
+                return ClickRoute::Node {
+                    hit: unsafe { Self::hit_test_sheet_descendant(sheet, x - sb.x, y - sb.y) },
+                    light_dismiss: None,
+                };
             }
 
             let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
@@ -579,7 +592,7 @@ impl BakeDesktopHost {
             for hdr in headers {
                 for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
                     if !item.disabled && inside(item.hit_bounds) {
-                        return self.dispatch_chrome_invoke(ChromeInvoke::header_item(hdr.node_ptr, item.id));
+                        return ClickRoute::Chrome(ChromeInvoke::header_item(hdr.node_ptr, item.id));
                     }
                 }
             }
@@ -587,31 +600,59 @@ impl BakeDesktopHost {
             for tb in tabbars {
                 for item in tb.items {
                     if !item.disabled && inside(item.hit_bounds) {
-                        return self.dispatch_chrome_invoke(ChromeInvoke::tab(tb.node_ptr, item.id));
+                        return ClickRoute::Chrome(ChromeInvoke::tab(tb.node_ptr, item.id));
                     }
                 }
             }
         }
 
         let hit = unsafe { self.hit_test_desktop(x, y) };
+        // A press outside the top light-dismiss popover closes it, and goes on to what is under
+        // it, as on the web.
+        let light_dismiss = self
+            .doc
+            .overlays
+            .entries
+            .last()
+            .filter(|top| !has_modal && top.light_dismiss && !top.is_modal && !top.node.is_null())
+            .map(|top| top.node)
+            .filter(|&popover| hit.is_null() || !unsafe { Self::is_descendant_of(hit, popover) });
+        ClickRoute::Node { hit, light_dismiss }
+    }
 
-        if !has_modal {
-            if let Some(top) = self.doc.overlays.entries.last().copied() {
-                if top.light_dismiss && !top.is_modal && !top.node.is_null() {
-                    let hit_in_popover = !hit.is_null() && unsafe { Self::is_descendant_of(hit, top.node) };
-                    if !hit_in_popover {
-                        unsafe { self.doc.hide_overlay(top.node) };
-                        if let Some(rt) = &self.runtime {
-                            rt.dispatch_event(top.node, "dismiss", 0.0, None);
-                        }
-                        self.commit_current();
+    /// Route a mouse click at logical `(x, y)`.
+    pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
+        match self.click_route(x, y) {
+            ClickRoute::DismissSheet(sheet) => {
+                unsafe { self.doc.set_attr(sheet, "open", None) };
+                if let Some(rt) = &self.runtime {
+                    rt.dispatch_event(sheet, "dismiss", 0.0, None);
+                }
+                self.commit_current();
+                true
+            }
+            ClickRoute::Chrome(invoke) => self.dispatch_chrome_invoke(invoke),
+            ClickRoute::Node { hit, light_dismiss } => {
+                if let Some(popover) = light_dismiss {
+                    unsafe { self.doc.hide_overlay(popover) };
+                    if let Some(rt) = &self.runtime {
+                        rt.dispatch_event(popover, "dismiss", 0.0, None);
+                    }
+                    self.commit_current();
+                    // What was under the press is still there unless closing the popover
+                    // removed it.
+                    let live = !hit.is_null()
+                        && !unsafe { find_live_node(self.doc.root, |n| std::ptr::eq(n, hit)) }
+                            .is_null();
+                    if !live {
                         return true;
                     }
+                    self.dispatch_click_on_hit(hit, x, y);
+                    return true;
                 }
+                self.dispatch_click_on_hit(hit, x, y)
             }
         }
-
-        self.dispatch_click_on_hit(hit, x, y)
     }
 
     fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
@@ -845,5 +886,59 @@ mod tests {
         // Pressed + pan-y -> zeroes X, rejects pure X scroll
         assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 20.0), Some((0.0, 20.0)));
         assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 0.0), None);
+    }
+}
+
+#[cfg(test)]
+mod light_dismiss_tests {
+    use bake_core::style_keys::HANDLER_PRESS;
+    use bake_core::tags::Tag;
+
+    use crate::host::BakeDesktopHost;
+
+    #[test]
+    fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(
+            "body { margin: 0 } .count { display: block; width: 100px; height: 40px } \
+             .menu { width: 100px; height: 100px }",
+        );
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var count = __bn.create({button});
+            __bn.className(count, "count");
+            __bn.handlers(count, {press});
+            __bn.insert(root, count, null);
+            var menu = __bn.create({div});
+            __bn.className(menu, "menu");
+            __bn.attr(menu, "popover", "auto");
+            __bn.insert(root, menu, null);
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type === "press" || type === "dismiss")
+                    console.log("ev=" + type + "@" + (key === __bn.key(count) ? "count" : "menu"));
+                return 1;
+            }};
+            __bn.commit();
+            __bn.showPopover(menu, true);
+            __bn.commit();
+            "#,
+            button = Tag::Button as u32,
+            div = Tag::Div as u32,
+            press = HANDLER_PRESS,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss.js")
+            .expect("eval");
+        host.build_scene(320.0, 480.0, 1.0);
+        assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
+
+        assert!(host.handle_click(20.0, 20.0));
+        let events: Vec<&str> = host
+            .logs()
+            .iter()
+            .filter_map(|(_, m)| m.strip_prefix("ev="))
+            .collect();
+        assert_eq!(events, ["dismiss@menu", "press@count"]);
+        assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
     }
 }

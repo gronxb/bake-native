@@ -113,8 +113,19 @@ fn bundle_in(path: &Path) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Discover `frame.baked` or `app.baked` inside `bundle_dir` when `--baked` was not passed.
+/// The first frame to show from `bundle_dir` when `--baked` was not passed: its `frame.baked`
+/// or `app.baked`. A build with a `manifest.json` names a frame per screen, so none is picked
+/// here: the host resolves the launch screen (the one asked for, the saved screen group's, or the
+/// default) and loads that screen's frame.
 fn discover_baked_in(bundle_dir: &Path) -> Option<PathBuf> {
+    if bundle_dir.join("manifest.json").is_file() {
+        return None;
+    }
+    baked_frame_in(bundle_dir)
+}
+
+/// The `frame.baked` or `app.baked` inside `bundle_dir`.
+fn baked_frame_in(bundle_dir: &Path) -> Option<PathBuf> {
     ["frame.baked", "app.baked"]
         .iter()
         .map(|name| bundle_dir.join(name))
@@ -233,7 +244,8 @@ fn main() {
 
     // The window opens with the bundle's first screen committed: the baked frame adopted by JS,
     // or the tree JS mounted. `bake dev` reads this to time a launch.
-    let snapshot = baked_bytes.is_some();
+    let snapshot =
+        baked_bytes.is_some() || bundle_dir.as_deref().and_then(baked_frame_in).is_some();
     let emit_stderr = dev_bundle_override && dev_server.is_none();
     let on_window_ready = if launch_report.is_some() || emit_stderr {
         let report_dir = bundle_dir.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -366,6 +378,11 @@ mod tests {
         assert_eq!(PathBuf::from(&p), embedded.join("app.hbc"));
         assert!(!is_dev);
         assert_eq!(discover_baked_in(&embedded), Some(embedded.join("frame.baked")));
+        // A build with a manifest has a frame per screen: the host resolves which one.
+        fs::write(update.join("frame.baked"), b"bn2b").unwrap();
+        fs::write(update.join("manifest.json"), b"{}").unwrap();
+        assert_eq!(discover_baked_in(&update), None);
+        assert_eq!(baked_frame_in(&update), Some(update.join("frame.baked")));
 
         // OTA update overrides embedded, falls back if update dir lacks bundle
         let (p, is_dev) = resolve_bundle_path("", None, Some(&update), Some(&embedded)).unwrap();

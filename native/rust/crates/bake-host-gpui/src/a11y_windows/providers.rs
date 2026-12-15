@@ -36,10 +36,11 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinResult, implement};
 
 use super::mapping::{
-    UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, dpi_to_scale, format_uia_range_value,
-    frame_to_client_rect_px, uia_control_type_id, uia_expand_collapse_state, uia_heading_level_id,
-    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_name, uia_range_large_change,
-    uia_range_small_change, uia_runtime_id_parts, uia_supports_pattern, uia_toggle_state,
+    UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, content_area_px, dpi_to_scale,
+    format_uia_range_value, frame_to_client_rect_px, uia_control_type_id,
+    uia_expand_collapse_state, uia_heading_level_id, uia_is_focusable, uia_landmark_type_id,
+    uia_live_setting, uia_name, uia_range_large_change, uia_range_small_change,
+    uia_runtime_id_parts, uia_supports_pattern, uia_toggle_state,
 };
 use super::tree::FlattenedUiaTree;
 use crate::a11y::DesktopA11yNode;
@@ -87,13 +88,16 @@ impl WinA11yShared {
         let hwnd = self.hwnd();
         let mut cr = RECT::default();
         let _ = unsafe { GetClientRect(hwnd, &mut cr) };
-        let mut tl = POINT {
-            x: cr.left,
-            y: cr.top,
-        };
+        // The page's area: the host's title strip above it is not the page.
+        let (left, top, right, bottom) = content_area_px(
+            (cr.left, cr.top, cr.right, cr.bottom),
+            self.content_y_offset,
+            self.effective_scale(),
+        );
+        let mut tl = POINT { x: left, y: top };
         let mut br = POINT {
-            x: cr.right,
-            y: cr.bottom,
+            x: right,
+            y: bottom,
         };
         let _ = unsafe { ClientToScreen(hwnd, &mut tl) };
         let _ = unsafe { ClientToScreen(hwnd, &mut br) };

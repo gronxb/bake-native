@@ -7,10 +7,12 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod a11y_actions;
+mod a11y_invoke;
 mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;
+mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
@@ -77,6 +79,8 @@ pub struct BakeDesktopHost {
     a11y_tracker: A11yLiveTracker,
     /// The presented sheet and what had focus when it opened (node addresses).
     sheet_focus: sheet_focus::SheetFocus<usize>,
+    /// The node the page was last told has focus (an address).
+    focus_report: focus_report::FocusReport<usize>,
     pointer_down: bool,
     /// The address of the nearest node with pointer handlers last reported under the mouse as
     /// `pointerover` (0: none). Compared only, never dereferenced.

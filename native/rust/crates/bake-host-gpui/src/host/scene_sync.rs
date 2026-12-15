@@ -307,6 +307,12 @@ impl BakeDesktopHost {
             last_stats = unsafe { self.doc.commit(w, h) };
             self.sync_virtual_lists();
         }
+        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
+        // reaches its blur and focus handlers too, which may change the page.
+        if self.report_focus() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            self.sync_virtual_lists();
+        }
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);
         }
@@ -420,6 +426,31 @@ impl BakeDesktopHost {
     /// Build the current desktop semantic accessibility tree.
     pub fn a11y_tree(&self) -> Option<DesktopA11yNode> {
         unsafe { build_desktop_a11y_tree(&self.doc) }
+    }
+
+    /// The accessibility tree as a window shows it with the page `page_top` below the window's
+    /// top (a title strip above it). A modal dialog, and what is shown above it, is drawn in a
+    /// layer of its own over the whole window, from the window's top
+    /// ([`Self::separate_modal_layer`]): those nodes are moved so that, placed like the page's,
+    /// they are where that layer shows them.
+    pub fn a11y_tree_in_window(&self, page_top: f32) -> Option<DesktopA11yNode> {
+        let mut tree = self.a11y_tree()?;
+        if self.separate_modal_layer() && page_top != 0.0 {
+            let entries = &self.doc.overlays.entries;
+            let first_modal = entries
+                .iter()
+                .position(|e| e.is_modal)
+                .unwrap_or(entries.len());
+            for entry in &entries[first_modal..] {
+                crate::a11y::sheet::move_subtree_by(
+                    &mut tree,
+                    crate::a11y::node_key_of(entry.node as usize),
+                    0.0,
+                    -page_top,
+                );
+            }
+        }
+        Some(tree)
     }
 
     /// Serialize the current desktop accessibility tree as JSON.
