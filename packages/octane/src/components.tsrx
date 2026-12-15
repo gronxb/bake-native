@@ -2,7 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings, isSubmitKey } from '@bake-native/core/host';
+import { customViewBindings, isSubmitKey, viewRefCallback } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -411,17 +411,27 @@ export function Modal(props) @{
   }
 }
 
+// As React's Chart: View's props (layout, accessibility, keys, onLayout, ref) plus points and lineColor.
+const CHART_OWN = new Set(['points', 'lineColor', 'style', 'children']);
 export function Chart(props) @{
-  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
-  const cls = props.class ?? props.className;
   @if (WEB) {
-    <div class={cls} style={style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
+    <View {...viewProps(props, CHART_OWN)} style={[WEB_VIEW_DEFAULTS, props.style]}>{props.children}</View>
   } @else {
+    const a11y = props.accessibilityState;
     <bake-chart
-      class={cls}
-      style={style}
+      ref={props.ref == null ? undefined : viewRefCallback(props.ref)}
+      class={props.class ?? props.className}
+      style={octaneStyle(props.style)}
       id={props.nativeID}
       data-testid={props.testID}
+      aria-label={props.accessibilityLabel}
+      aria-description={props.accessibilityHint}
+      role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
+      aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
+      aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
+      aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      onKeyDown={props.onKeyDown}
+      onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
       points={props.points}
       lineColor={props.lineColor}
     >{props.children}</bake-chart>
