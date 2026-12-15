@@ -773,6 +773,8 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     if let Some(handler) = config.module_handler.take() {
         host.set_module_handler(handler);
     }
+    // A release app has no dev server: its console and uncaught errors go to stderr / the OS log.
+    host.set_console_sink(Some(crate::system_console_sink()));
     // Connected before the bundle runs, so the dev server sees its first console lines.
     if let Some(addr) = config.dev_server.as_deref() {
         host.connect_dev_server(addr, dev_build_number(bundle_dir.as_deref()));

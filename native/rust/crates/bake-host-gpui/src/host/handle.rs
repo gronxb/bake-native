@@ -377,6 +377,8 @@ pub(super) struct SharedHostState {
     pub(super) cmd_rx: mpsc::Receiver<HostCommand>,
     pub(super) cmd_pending: Arc<AtomicBool>,
     pub(super) dev_console: Option<mpsc::Sender<HostFrame>>,
+    /// Console lines while no dev server receives them (`BakeDesktopHost::set_console_sink`).
+    pub(super) console_sink: Option<super::ConsoleSink>,
     pub(super) fetch_cancels: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
     pub(super) stream_cancels: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
     pub(super) sockets: HashMap<u32, crate::websocket::Socket>,
@@ -419,6 +421,7 @@ impl Default for SharedHostState {
             cmd_rx,
             cmd_pending,
             dev_console: None,
+            console_sink: None,
             fetch_cancels: Arc::new(Mutex::new(HashMap::new())),
             stream_cancels: Arc::new(Mutex::new(HashMap::new())),
             sockets: HashMap::new(),
