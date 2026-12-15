@@ -179,7 +179,46 @@ impl Write for Transport {
     }
 }
 
-fn connect_transport(parsed: &ParsedUrl, timeout: Duration) -> Result<Transport, String> {
+/// Where a connection gets its TLS client configuration (tests pass one that trusts their own root).
+type TlsSource<'a> = &'a dyn Fn() -> Result<Arc<ClientConfig>, String>;
+
+/// How long a blocking socket read waits before it returns to check for abort and the request's
+/// deadline. Only a wake-up: like the web's fetch, a request has no per-read or handshake timeout;
+/// an `AbortSignal` or the request's own deadline ends it (`poll_io`).
+const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Runs a blocking socket operation until it completes, returning its result. Each time the
+/// socket's `POLL_INTERVAL` expires it checks for abort and the deadline and tries again.
+fn poll_io<T>(
+    cancel: &AtomicBool,
+    deadline: std::time::Instant,
+    mut op: impl FnMut() -> io::Result<T>,
+) -> Result<io::Result<T>, String> {
+    loop {
+        if cancel.load(Ordering::Acquire) {
+            return Err("AbortError: The operation was aborted.".to_owned());
+        }
+        if std::time::Instant::now() >= deadline {
+            return Err("TimeoutError: Request timed out.".to_owned());
+        }
+        match op() {
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
+                ) => {}
+            result => return Ok(result),
+        }
+    }
+}
+
+fn connect_transport(
+    parsed: &ParsedUrl,
+    timeout: Duration,
+    tls: TlsSource,
+    cancel: &AtomicBool,
+    deadline: std::time::Instant,
+) -> Result<Transport, String> {
     let addr_str = if parsed.host.contains(':') {
         format!("[{}]:{}", parsed.host, parsed.port)
     } else {
@@ -196,7 +235,16 @@ fn connect_transport(parsed: &ParsedUrl, timeout: Duration) -> Result<Transport,
     let mut last_err = None;
     let mut tcp_opt = None;
     for addr in addrs {
-        match TcpStream::connect_timeout(&addr, timeout) {
+        // A blocking connect cannot be polled: check abort between addresses and never wait past
+        // the request deadline.
+        if cancel.load(Ordering::Acquire) {
+            return Err("AbortError: The operation was aborted.".to_owned());
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err("TimeoutError: Request timed out.".to_owned());
+        }
+        match TcpStream::connect_timeout(&addr, timeout.min(left)) {
             Ok(s) => {
                 tcp_opt = Some(s);
                 break;
@@ -212,16 +260,23 @@ fn connect_transport(parsed: &ParsedUrl, timeout: Duration) -> Result<Transport,
             last_err.map(|e| e.to_string()).unwrap_or_default()
         )
     })?;
-    let _ = tcp.set_read_timeout(Some(Duration::from_millis(250)));
+    let _ = tcp.set_read_timeout(Some(POLL_INTERVAL));
     let _ = tcp.set_write_timeout(Some(timeout));
     let _ = tcp.set_nodelay(true);
 
     if parsed.https {
-        let cfg = tls_client_config()?;
+        let cfg = tls()?;
         let server_name = ServerName::try_from(parsed.host.clone())
             .map_err(|_| format!("invalid TLS server name: {}", parsed.host))?;
-        let conn = ClientConnection::new(cfg, server_name)
+        let mut conn = ClientConnection::new(cfg, server_name)
             .map_err(|e| format!("TLS init failed: {e}"))?;
+        // Finish the handshake here, polling for abort and the deadline like every read, rather
+        // than inside the request's first write, where the poll interval's timeout was an error.
+        let mut tcp = tcp;
+        while conn.is_handshaking() {
+            poll_io(cancel, deadline, || conn.complete_io(&mut tcp))?
+                .map_err(|e| format!("TLS handshake failed: {e}"))?;
+        }
         Ok(Transport::Tls(Box::new(StreamOwned::new(conn, tcp))))
     } else {
         Ok(Transport::Plain(tcp))
@@ -242,26 +297,7 @@ fn read_line_with_cancel<R: BufRead>(
     deadline: std::time::Instant,
 ) -> Result<usize, String> {
     buf.clear();
-    loop {
-        if cancel.load(Ordering::Acquire) {
-            return Err("AbortError: The operation was aborted.".to_owned());
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err("TimeoutError: Request timed out.".to_owned());
-        }
-        match reader.read_line(buf) {
-            Ok(n) => return Ok(n),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(e) => return Err(format!("read failed: {e}")),
-        }
-    }
+    poll_io(cancel, deadline, || reader.read_line(buf))?.map_err(|e| format!("read failed: {e}"))
 }
 
 fn read_chunk_with_cancel<R: Read>(
@@ -270,26 +306,7 @@ fn read_chunk_with_cancel<R: Read>(
     cancel: &AtomicBool,
     deadline: std::time::Instant,
 ) -> Result<usize, String> {
-    loop {
-        if cancel.load(Ordering::Acquire) {
-            return Err("AbortError: The operation was aborted.".to_owned());
-        }
-        if std::time::Instant::now() >= deadline {
-            return Err("TimeoutError: Request timed out.".to_owned());
-        }
-        match reader.read(buf) {
-            Ok(n) => return Ok(n),
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue;
-            }
-            Err(e) => return Err(format!("read failed: {e}")),
-        }
-    }
+    poll_io(cancel, deadline, || reader.read(buf))?.map_err(|e| format!("read failed: {e}"))
 }
 
 fn read_exact_with_cancel<R: Read>(
@@ -316,11 +333,12 @@ fn send_and_read_headers(
     cancel: &AtomicBool,
     deadline: std::time::Instant,
     connect_timeout: Duration,
+    tls: TlsSource,
 ) -> Result<(i32, HashMap<String, String>, BufReader<Transport>), String> {
     if cancel.load(Ordering::Acquire) {
         return Err("AbortError: The operation was aborted.".to_owned());
     }
-    let mut stream = connect_transport(parsed, connect_timeout)?;
+    let mut stream = connect_transport(parsed, connect_timeout, tls, cancel, deadline)?;
     let verb = if method.trim().is_empty() {
         "GET"
     } else {
@@ -548,6 +566,25 @@ pub fn stream_request<FOpen, FChunk>(
     body: &[u8],
     cancel: &AtomicBool,
     timeout: Duration,
+    on_open: FOpen,
+    on_chunk: FChunk,
+) -> Result<(), String>
+where
+    FOpen: FnMut(i32, &HashMap<String, String>),
+    FChunk: FnMut(&[u8]) -> bool,
+{
+    stream_request_with(&tls_client_config, url, method, headers, body, cancel, timeout, on_open, on_chunk)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_request_with<FOpen, FChunk>(
+    tls: TlsSource,
+    url: &str,
+    method: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    cancel: &AtomicBool,
+    timeout: Duration,
     mut on_open: FOpen,
     mut on_chunk: FChunk,
 ) -> Result<(), String>
@@ -571,6 +608,7 @@ where
             cancel,
             deadline,
             timeout.min(Duration::from_secs(15)),
+            tls,
         )?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp_headers.get("location") {

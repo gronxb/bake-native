@@ -163,4 +163,122 @@ fn https_still_rejects_a_wrong_host_or_an_expired_certificate() {
         ),
         "{expired:?}"
     );
+/// A local HTTPS server for one connection: it waits `delay` before its first TLS byte, then
+/// answers any request with `200 ok`. Returns its URL and a TLS source that trusts its certificate.
+fn slow_tls_server(delay: Duration) -> (String, impl Fn() -> Result<Arc<ClientConfig>, String>) {
+    let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let cert_der = rustls::pki_types::CertificateDer::from(cert.cert.der().to_vec());
+    let key = rustls::pki_types::PrivateKeyDer::try_from(cert.key_pair.serialize_der()).unwrap();
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let server = rustls::ServerConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![cert_der.clone()], key)
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (tcp, _) = listener.accept().unwrap();
+        std::thread::sleep(delay);
+        let conn = rustls::ServerConnection::new(Arc::new(server)).unwrap();
+        let mut tls = rustls::StreamOwned::new(conn, tcp);
+        let mut reader = BufReader::new(&mut tls);
+        let mut line = String::new();
+        while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
+            line.clear();
+        }
+        let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+        let _ = tls.flush();
+        tls.conn.send_close_notify();
+        let _ = tls.flush();
+    });
+    let mut roots = RootCertStore::empty();
+    roots.add(cert_der).unwrap();
+    let client = Arc::new(
+        ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth(),
+    );
+    (url, move || Ok(client.clone()))
+}
+
+fn get(tls: TlsSource, url: &str, cancel: &AtomicBool, timeout: Duration) -> Result<(i32, Vec<u8>), String> {
+    let mut status = 0;
+    let mut body = Vec::new();
+    stream_request_with(tls, url, "GET", &[], &[], cancel, timeout, |s, _| status = s, |c| {
+        body.extend_from_slice(c);
+        true
+    })?;
+    Ok((status, body))
+}
+
+// `https://badssl.com/` from Korea: the handshake took longer than the 250ms poll interval and
+// fetch failed with "write request failed: ... (os error 10060)". Like the web's fetch, a slow
+// handshake is not an error: only AbortSignal or the request's own deadline end it.
+#[test]
+fn https_handshake_may_take_longer_than_the_abort_poll_interval() {
+    let (url, tls) = slow_tls_server(Duration::from_millis(700));
+    let (status, body) = get(&tls, &url, &AtomicBool::new(false), Duration::from_secs(10)).unwrap();
+    assert_eq!((status, body.as_slice()), (200, &b"ok"[..]));
+}
+
+/// A server that accepts and never answers, so the handshake stalls.
+fn silent_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (_tcp, _) = listener.accept().unwrap();
+        std::thread::sleep(Duration::from_secs(20));
+    });
+    url
+}
+
+#[test]
+fn abort_ends_a_stalled_handshake_promptly() {
+    let url = silent_server();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        flag.store(true, Ordering::Release);
+    });
+    let started = std::time::Instant::now();
+    let err = get(&tls_client_config, &url, &cancel, Duration::from_secs(30)).unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(err.starts_with("AbortError"), "{err}");
+    assert!(elapsed < Duration::from_millis(1000), "abort took {elapsed:?}");
+}
+
+#[test]
+fn the_request_deadline_ends_a_stalled_handshake() {
+    let url = silent_server();
+    let started = std::time::Instant::now();
+    let err = get(&tls_client_config, &url, &AtomicBool::new(false), Duration::from_millis(900)).unwrap_err();
+    let elapsed = started.elapsed();
+    assert!(err.starts_with("TimeoutError"), "{err}");
+    assert!(elapsed >= Duration::from_millis(900) && elapsed < Duration::from_millis(1600), "{elapsed:?}");
+}
+
+// Calibration: a response whose body arrives after a pause longer than the poll interval already
+// succeeds; reads have no per-read timeout.
+#[test]
+fn a_pause_between_response_bytes_is_not_an_error() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let (mut tcp, _) = listener.accept().unwrap();
+        let mut line = String::new();
+        let mut reader = BufReader::new(tcp.try_clone().unwrap());
+        while reader.read_line(&mut line).is_ok_and(|n| n > 0) && line != "\r\n" {
+            line.clear();
+        }
+        tcp.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\no").unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        tcp.write_all(b"k").unwrap();
+    });
+    let (status, body) = get(&tls_client_config, &url, &AtomicBool::new(false), Duration::from_secs(10)).unwrap();
+    assert_eq!((status, body.as_slice()), (200, &b"ok"[..]));
 }
