@@ -224,7 +224,8 @@ describe('css/lower', () => {
       assert.equal(lowered(value), `.a { border-radius: ${expected}; }`);
     });
 
-    // No finite value is defined for these: they stay as written, so the CSS check still rejects them.
+    // Deliberately unmatched (Tailwind never writes these): they stay as written, so the CSS check
+    // still rejects them in dev and build alike.
     test.each([
       'calc(infinity * 0px)',
       'calc(infinity)',

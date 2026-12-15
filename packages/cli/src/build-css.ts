@@ -30,6 +30,21 @@ interface FontRef {
 const CONTROLS = join(here, 'controls.css');
 
 /**
+ * A stylesheet as the app's PostCSS reads it in a build for `nodeEnv`. PostCSS plugins may read
+ * NODE_ENV and cache per stylesheet across the builds of one process: Tailwind optimizes in
+ * production and keys its cache by file, not by mode. `bake run` (a production build, then
+ * `bake dev`) and `bake dev --once` (the web dev server, then production native builds) build in
+ * both modes in one process, and the second mode got the first one's cache entry: an empty
+ * stylesheet. A build that is not for development reads the file with a comment naming its mode,
+ * so the two modes never share an entry; development builds (every `bake dev` round and the web
+ * dev server) read the file as written. `withoutBuildMode` takes the comment out again.
+ */
+export const forBuildMode = (css: string, nodeEnv: string | undefined): string =>
+  nodeEnv === 'development' ? css : `${css}\n${buildModeComment(nodeEnv)}`;
+const buildModeComment = (nodeEnv: string | undefined) => `/* bake-build-mode: ${nodeEnv ?? 'unset'} */\n`;
+export const withoutBuildMode = (css: string): string => css.replace(/\n?\/\* bake-build-mode: [^*]* \*\/\n?/g, '');
+
+/**
  * Collects the CSS a native bundle carries: imported stylesheets and scoped <style> blocks.
  * `sources` holds each as written. In the bundled stylesheet each file's CSS, as the app's PostCSS
  * left it (`bundled`), follows a comment naming the file (css-lower.ts `markSource`).
@@ -50,7 +65,9 @@ export function cssSources(root: string) {
           order: 'pre' as const,
           filter: { id: /\.css$/ },
           handler(code: string, id: string) {
-            if (/\.css$/.test(id) && !id.includes('?')) sources.push({ file: rel(id), line: 1, css: code });
+            if (!/\.css$/.test(id) || id.includes('?')) return;
+            sources.push({ file: rel(id), line: 1, css: code });
+            return { code: forBuildMode(code, process.env.NODE_ENV), map: null };
           },
         },
       },
@@ -61,6 +78,7 @@ export function cssSources(root: string) {
           filter: { id: /\.css$/ },
           handler(code: string, id: string) {
             if (!/\.css$/.test(id) || id.includes('?')) return;
+            code = withoutBuildMode(code);
             bundled.set(rel(id), code);
             return { code: markSource(rel(id), code), map: null };
           },
