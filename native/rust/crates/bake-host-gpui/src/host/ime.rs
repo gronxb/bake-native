@@ -35,6 +35,8 @@ impl BakeDesktopHost {
 
     /// Transition focus with proper `blur`, `change` (when text changed while focused), and `focus` events.
     pub fn set_focus_with_events(&mut self, next: *mut Node, focus_visible: bool) {
+        // A move the page made since is heard first, so this one blurs what has focus now.
+        self.report_focus();
         unsafe { self.doc.focus_node(next, focus_visible) };
         self.report_focus();
     }

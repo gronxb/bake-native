@@ -182,6 +182,7 @@ impl BakeDesktopHost {
         }
 
         if lower == "tab" {
+            self.report_focus();
             unsafe { self.doc.focus_next(shift) };
             self.report_focus();
             self.commit_current();

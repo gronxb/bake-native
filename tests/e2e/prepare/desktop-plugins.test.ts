@@ -16,6 +16,8 @@ import {
   PLUGIN_FILE,
   RESULT_MARK,
   decidePlugin,
+  type InstallDeps,
+  installPlugin,
   parseOutcome,
   planPlugins,
   pluginDecision,
@@ -78,6 +80,13 @@ describe('planPlugins', () => {
     expect(planPlugins(bundles('windows'), ctx, (path) => path === stale).map((step) => step.id)).toEqual([
       'plugin windows examples/app',
     ]);
+  });
+
+  it('leaves a bundle that failed to build, and its plugin, alone', () => {
+    const stale = '/repo/examples/app/dist/mac/libBakeAppModules.dylib';
+    const has = new Set([stale, '/repo/tests/registry-modules/native']);
+    const steps = planPlugins(bundles('macos'), ctx, (path) => has.has(path), ['mac examples/app']);
+    expect(steps.map((step) => step.id)).toEqual(['plugin mac tests/registry-modules']);
   });
 
   it('plans nothing for web bundles or examples without native modules', () => {
@@ -174,6 +183,82 @@ describe('decidePlugin with the CLI', () => {
     expect(decidePlugin(cli, root, 'mac', manifest({ nativeModules: ['Haptics'] }))).toEqual({
       modules: ['Haptics'],
       gaps: [],
+    });
+  });
+});
+
+describe('installPlugin', () => {
+  const installed = '/repo/tests/registry-modules/dist/mac/libBakeAppModules.dylib';
+  const lib = '/repo/tests/registry-modules/.bake/native/mac/plugin/lib';
+
+  function disk(files: string[], build: (modules: string[]) => ReturnType<InstallDeps['build']>) {
+    const present = new Set(files);
+    const calls: string[] = [];
+    const deps: InstallDeps = {
+      build: (modules) => {
+        calls.push(`build ${modules.join(',')}`);
+        return build(modules);
+      },
+      exists: (path) => present.has(path),
+      same: () => true,
+      copy: (from, to) => {
+        calls.push(`copy ${from} -> ${to}`);
+        present.add(to);
+      },
+      remove: (path) => {
+        calls.push(`remove ${path}`);
+        present.delete(path);
+      },
+    };
+    return { deps, calls, present };
+  }
+  const builds = (cached: boolean) => (modules: string[]) => ({ pluginPath: lib, modules, cached });
+
+  it('puts the plugin of a bundle that needs one beside its files, under the host’s file name', () => {
+    const { deps, calls } = disk([], builds(false));
+    expect(installPlugin({ modules: ['Clipboard', 'Haptics'], gaps: [] }, installed, deps)).toEqual({
+      status: 'built',
+      modules: ['Clipboard', 'Haptics'],
+      gaps: [],
+      plugin: installed,
+    });
+    expect(calls).toEqual(['build Clipboard,Haptics', `copy ${lib} -> ${installed}`]);
+  });
+
+  it('keeps a plugin that is up to date, and replaces one that is not', () => {
+    const { deps, calls } = disk([installed], builds(true));
+    expect(installPlugin({ modules: ['Haptics'], gaps: [] }, installed, deps).status).toBe('kept');
+    expect(calls).toEqual(['build Haptics']);
+    const stale = disk([installed], builds(true));
+    stale.deps.same = () => false;
+    expect(installPlugin({ modules: ['Haptics'], gaps: [] }, installed, stale.deps).status).toBe('built');
+    expect(stale.calls).toEqual(['build Haptics', `copy ${lib} -> ${installed}`]);
+  });
+
+  it('removes a plugin a bundle no longer needs', () => {
+    const { deps, calls, present } = disk([installed], builds(false));
+    expect(installPlugin({ modules: [], gaps: ['custom desktop views: Map'] }, installed, deps)).toEqual({
+      status: 'none',
+      gaps: ['custom desktop views: Map'],
+      removed: true,
+    });
+    expect(calls).toEqual([`remove ${installed}`]);
+    expect(present.has(installed)).toBe(false);
+    expect(installPlugin({ modules: [], gaps: [] }, installed, deps)).toEqual({ status: 'none', gaps: [], removed: false });
+  });
+
+  it('reports a plugin that does not build, with the end of the compiler output', () => {
+    const { deps, present } = disk([], () => {
+      throw new Error('swiftc failed');
+    });
+    expect(installPlugin({ modules: ['Haptics'], gaps: [] }, installed, deps)).toEqual({
+      status: 'failed',
+      error: 'swiftc failed',
+    });
+    expect(present.size).toBe(0);
+    expect(installPlugin({ modules: ['Haptics'], gaps: [] }, installed, disk([], () => null).deps)).toEqual({
+      status: 'failed',
+      error: 'the CLI built no plugin for Haptics',
     });
   });
 });

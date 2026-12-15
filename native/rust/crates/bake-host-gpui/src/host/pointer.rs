@@ -304,7 +304,7 @@ impl BakeDesktopHost {
         CursorStyle::Arrow
     }
 
-    unsafe fn nearest_focusable_ancestor(&self, mut cur: *mut Node) -> *mut Node {
+    pub(super) unsafe fn nearest_focusable_ancestor(&self, mut cur: *mut Node) -> *mut Node {
         while !cur.is_null() {
             if !(*cur).removed && !(*cur).computed.is_hidden() {
                 let disabled = (*cur).a11y.disabled

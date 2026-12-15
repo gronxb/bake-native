@@ -35,16 +35,19 @@ export function inspectBundles(plan: Plan, options: Pick<Options, 'force'>, mach
   return { inputs, states: bundleStates(plan.bundles, inputs, options.force, disk) };
 }
 
-/** The plugin jobs of the plan's desktop bundles (desktop-plugins.ts `planPlugins`). */
-export const pluginSteps = (plan: Plan, machine: Pick<Machine, 'repo' | 'node'>): PluginStep[] =>
-  planPlugins(plan.bundles, { repo: machine.repo, node: machine.node, path: { join } }, existsSync);
+/** The plugin jobs of the plan's desktop bundles but the `failed` ones (desktop-plugins.ts `planPlugins`). */
+export const pluginSteps = (
+  plan: Plan,
+  machine: Pick<Machine, 'repo' | 'node'>,
+  failed: readonly string[] = [],
+): PluginStep[] => planPlugins(plan.bundles, { repo: machine.repo, node: machine.node, path: { join } }, existsSync, failed);
 
 /**
  * The app native module plugin of every desktop bundle that was built or kept (a failed bundle has
  * no manifest to decide from). Two at a time: a cold plugin is a cargo build of its own.
  */
 async function runPlugins(plan: Plan, options: Options, machine: Machine, failed: readonly string[]) {
-  const steps = pluginSteps(plan, machine).filter((step) => !failed.includes(`${step.target} ${step.example}`));
+  const steps = pluginSteps(plan, machine, failed);
   if (!steps.length) return [];
   const started = Date.now();
   const results = await runPool(steps, {

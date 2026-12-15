@@ -146,6 +146,8 @@ impl BakeDesktopHost {
     /// Drop the JS runtime and the document, and everything this host holds about them.
     fn reset_document(&mut self) {
         self.runtime = None;
+        // The node the focus report holds belongs to the document going away.
+        self.forget_focus_report();
 
         let st = &mut *self.state;
         for module in st.modules.values_mut() {
@@ -188,7 +190,6 @@ impl BakeDesktopHost {
         self.focused_value_on_entry = None;
         self.a11y_tracker = A11yLiveTracker::default();
         self.sheet_focus = Default::default();
-        self.focus_report = Default::default();
         self.pointer_down = false;
         self.pointer_over = 0;
         self.touch_action_lock = 0;

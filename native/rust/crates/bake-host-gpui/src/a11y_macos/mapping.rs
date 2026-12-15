@@ -387,6 +387,58 @@ pub(super) fn view_point_y_top_left(local_y: f64, bounds_h: f64, flipped: bool) 
     }
 }
 
+/// What a text field answers for AppKit's text attributes (`AXNumberOfCharacters`,
+/// `AXSelectedTextRange`, `AXSelectedText`, `AXInsertionPointLineNumber`): its text and its
+/// selection in UTF-16 units, as `NSString` counts them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct AxTextField {
+    pub text: String,
+    /// `(start, end)`, in order and inside `text`.
+    pub selection: (u32, u32),
+}
+
+impl AxTextField {
+    /// The text attributes of a node that is a text field (it has a selection), else `None`.
+    pub(super) fn of(node: &DesktopA11yNode) -> Option<Self> {
+        let (start, end) = node.text_selection?;
+        Some(Self {
+            text: node.value.clone(),
+            selection: crate::a11y::text_selection(&node.value, start, end),
+        })
+    }
+
+    pub(super) fn length(&self) -> usize {
+        self.text.encode_utf16().count()
+    }
+
+    /// `AXSelectedTextRange`: `(location, length)`.
+    pub(super) fn selected_range(&self) -> (usize, usize) {
+        let (start, end) = self.selection;
+        (start as usize, (end - start) as usize)
+    }
+
+    /// `AXSelectedText`.
+    pub(super) fn selected_text(&self) -> String {
+        let (start, end) = self.selection;
+        let units: Vec<u16> = self.text.encode_utf16().collect();
+        String::from_utf16_lossy(&units[start as usize..end as usize])
+    }
+
+    /// `AXInsertionPointLineNumber`: the line the selection starts on, from 0.
+    pub(super) fn insertion_line(&self) -> usize {
+        let units: Vec<u16> = self.text.encode_utf16().collect();
+        units[..self.selection.0 as usize]
+            .iter()
+            .filter(|&&unit| unit == u16::from(b'\n'))
+            .count()
+    }
+}
+
+/// The `"start,end"` of the host's `setSelection` for an `NSRange` a client sets.
+pub(super) fn selection_action_value(location: usize, length: usize) -> String {
+    format!("{location},{}", location.saturating_add(length))
+}
+
 #[cfg(test)]
 pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
     DesktopA11yNode {
@@ -425,6 +477,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_step: None,
         scrolls_x: false,
         scrolls_y: false,
+        text_selection: None,
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -722,6 +775,57 @@ mod tests {
         assert_eq!(view_local_y(10.0, 20.0, 100.0, false), 70.0);
         assert_eq!(view_local_y(10.0, 20.0, 100.0, true), 10.0);
         assert_eq!(view_point_y_top_left(30.0, 100.0, false), 70.0);
-        assert!(point_in_frame(10.0, 15.0, Frame { x: 5.0, y: 10.0, w: 20.0, h: 10.0 }));
+        assert!(point_in_frame(
+            10.0,
+            15.0,
+            Frame {
+                x: 5.0,
+                y: 10.0,
+                w: 20.0,
+                h: 10.0
+            }
+        ));
+    }
+
+    #[test]
+    fn a_text_field_answers_the_text_attributes_in_utf16_units() {
+        let mut node = test_node(1, "textbox");
+        assert_eq!(
+            AxTextField::of(&node),
+            None,
+            "no selection: not a text field"
+        );
+
+        node.value = "a😀b\ncd".to_owned();
+        node.text_selection = Some((3, 6));
+        let field = AxTextField::of(&node).unwrap();
+        assert_eq!(field.length(), 7, "the emoji is two UTF-16 units");
+        assert_eq!(field.selected_range(), (3, 3));
+        assert_eq!(field.selected_text(), "b\nc");
+        assert_eq!(field.insertion_line(), 0);
+
+        node.text_selection = Some((7, 5));
+        let field = AxTextField::of(&node).unwrap();
+        assert_eq!(field.selected_range(), (5, 2), "a range is put in order");
+        assert_eq!(field.insertion_line(), 1);
+
+        node.text_selection = Some((40, 50));
+        let field = AxTextField::of(&node).unwrap();
+        assert_eq!(
+            field.selected_range(),
+            (7, 0),
+            "a range past the text ends with it"
+        );
+        assert_eq!(field.selected_text(), "");
+    }
+
+    #[test]
+    fn a_selection_a_client_sets_is_sent_as_start_and_end() {
+        assert_eq!(selection_action_value(2, 3), "2,5");
+        assert_eq!(selection_action_value(4, 0), "4,4");
+        assert_eq!(
+            selection_action_value(usize::MAX, 1),
+            format!("{},{}", usize::MAX, usize::MAX)
+        );
     }
 }

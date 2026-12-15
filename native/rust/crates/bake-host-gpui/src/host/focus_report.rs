@@ -1,14 +1,16 @@
 //! The focus the page has heard of. Every focus move reaches the page as `blur` on what had focus
 //! and `focus` on what has it now, whoever moved it: a click, Tab, assistive technology, or the
-//! page itself (`element.focus()`, `blur()`, a closing dialog handing focus back), as a browser
-//! fires them for each.
+//! page itself (`element.focus()`, `blur()`, `KeyboardController.setFocusTo`, a closing dialog
+//! handing focus back), as a browser fires them for each. Script and core move focus without
+//! events (`bn.focus`, `bn.blur`, a focused node leaving the tree), so the host remembers the node
+//! it last reported and sends what a move owes before each host move and after each commit.
 
+use bake_core::doc::Doc;
 use bake_core::node::Node;
 
 use crate::text_edit::TextEditState;
 
 use super::BakeDesktopHost;
-use super::test_bridge::find_live_node;
 
 /// What the page must hear about a focus move. `N` names a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,11 @@ impl<N> Default for FocusReport<N> {
 }
 
 impl<N: Copy + PartialEq> FocusReport<N> {
+    /// The node the page was last told has focus.
+    pub fn told(&self) -> Option<N> {
+        self.told
+    }
+
     /// `now` has focus: the move the page has not heard of yet, if there is one.
     pub fn update(&mut self, now: Option<N>) -> Option<FocusMove<N>> {
         if self.told == now {
@@ -45,66 +52,100 @@ impl<N: Copy + PartialEq> FocusReport<N> {
     }
 }
 
+/// How many moves one report follows when focus handlers keep moving focus.
+const MAX_REPORTS: usize = 4;
+
 impl BakeDesktopHost {
-    /// Tell the page about a focus move it has not heard of: `blur` (and `change` when the field
-    /// was edited) on what lost focus, then `focus` on what has it. Returns whether it told any.
+    /// Tell the page about the focus moves it has not heard of: `blur` (and `change` when the
+    /// field was edited) on what lost focus, then `focus` on what has it. A handler that moves
+    /// focus again is followed, up to [`MAX_REPORTS`] moves. Returns whether it told any.
+    ///
+    /// The report holds a reference on the node it names, so a node that left the tree while
+    /// focused can still be read: it gets no `blur`, and is forgotten.
     pub(super) fn report_focus(&mut self) -> bool {
-        let now = self.doc.input.focused;
-        let Some(moved) = self
-            .focus_report
-            .update((!now.is_null()).then_some(now as usize))
-        else {
-            return false;
-        };
-        // What lost focus is an address remembered from earlier: it is a node only if the
-        // document still has it.
-        if let Some(remembered) = moved.blurred {
-            let prev = unsafe {
-                find_live_node(self.doc.root, |n| {
-                    std::ptr::eq(n, remembered as *const Node)
-                })
+        let mut told = false;
+        for _ in 0..MAX_REPORTS {
+            let now = self.doc.input.focused;
+            let Some(moved) = self
+                .focus_report
+                .update((!now.is_null()).then_some(now as usize))
+            else {
+                break;
             };
-            if !prev.is_null() {
-                if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
-                    ed.unmark_text();
-                }
-                self.commit_field_on_blur(prev);
-                if let Some(rt) = &self.runtime {
-                    rt.dispatch_event(prev, "blur", 0.0, None);
-                }
+            told = true;
+            // SAFETY: `now` is the document's focus, a live node (or null).
+            unsafe { Doc::retain_node(now) };
+            if let Some(prev) = moved.blurred {
+                let prev = prev as *mut Node;
+                self.leave_focus(prev);
+                // SAFETY: the report took this reference when it named `prev`.
+                unsafe { Doc::release_node_async(prev) };
+            }
+            if self.doc.input.focused == now {
+                self.enter_focus(now);
+            } else {
+                // A blur handler moved focus on: `now` never had it as far as the page knows,
+                // and the next round reports where focus went.
+                self.forget_focus_report();
             }
         }
-        // A blur handler may move focus again: the page hears of the focus it ends with.
-        if self.doc.input.focused != now {
-            self.focus_report = FocusReport::default();
-            self.report_focus();
-            return true;
+        told
+    }
+
+    /// Forget the node the page was told has focus, without telling it anything.
+    pub(super) fn forget_focus_report(&mut self) {
+        if let Some(FocusMove {
+            blurred: Some(node),
+            ..
+        }) = self.focus_report.update(None)
+        {
+            // SAFETY: the report took this reference when it named the node.
+            unsafe { Doc::release_node_async(node as *mut Node) };
         }
-        if now.is_null() || unsafe { (*now).removed } {
+    }
+
+    /// `prev` loses focus: its composition ends, an edit is committed with `change`, and it gets
+    /// `blur` unless it has left the tree.
+    fn leave_focus(&mut self, prev: *mut Node) {
+        if prev.is_null() || unsafe { (*prev).removed } {
+            return;
+        }
+        if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
+            ed.unmark_text();
+        }
+        self.commit_field_on_blur(prev);
+        if let Some(rt) = &self.runtime {
+            rt.dispatch_event(prev, "blur", 0.0, None);
+        }
+    }
+
+    /// `next`, the document's focus now, gets `focus`; a text field also gets the caret and the
+    /// value its `change` is measured from.
+    fn enter_focus(&mut self, next: *mut Node) {
+        if next.is_null() || unsafe { (*next).removed } {
             self.focused_value_on_entry = None;
-            return true;
+            return;
         }
-        if unsafe { Self::is_text_control(now) } {
+        if unsafe { Self::is_text_control(next) } {
             let val = unsafe {
-                (*now)
+                (*next)
                     .control
                     .as_ref()
                     .map(|c| c.value.clone())
                     .unwrap_or_default()
             };
-            self.focused_value_on_entry = Some((now as usize, val.clone()));
+            self.focused_value_on_entry = Some((next as usize, val.clone()));
             self.text_edits
-                .entry(now as usize)
+                .entry(next as usize)
                 .or_insert_with(|| TextEditState::at_end(&val))
                 .clamp_to(&val);
-            self.sync_control_selection(now);
+            self.sync_control_selection(next);
         } else {
             self.focused_value_on_entry = None;
         }
         if let Some(rt) = &self.runtime {
-            rt.dispatch_event(now, "focus", 0.0, None);
+            rt.dispatch_event(next, "focus", 0.0, None);
         }
-        true
     }
 }
 
@@ -124,6 +165,7 @@ mod tests {
             })
         );
         assert_eq!(report.update(Some("city")), None);
+        assert_eq!(report.told(), Some("city"));
         assert_eq!(
             report.update(Some("zip")),
             Some(FocusMove {
@@ -139,6 +181,7 @@ mod tests {
             })
         );
         assert_eq!(report.update(None), None);
+        assert_eq!(report.told(), None);
     }
 }
 
@@ -188,6 +231,31 @@ mod host_tests {
         host
     }
 
+    /// A page with two fields whose `focus`, `blur` and `input` are logged as `<a|b>:<type>`.
+    fn host_with_two_fields() -> BakeDesktopHost {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var a = __bn.create({input});
+            __bn.insert(root, a, null);
+            var b = __bn.create({input});
+            __bn.insert(root, b, null);
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type !== "focus" && type !== "blur" && type !== "input") return 0;
+                console.log("ev=" + (key === __bn.key(a) ? "a" : "b") + ":" + type);
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            input = Tag::Input as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "focus_report_fields.js")
+            .expect("eval");
+        host.build_scene(320.0, 480.0, 1.0);
+        host
+    }
+
     fn take(host: &BakeDesktopHost, seen: &mut usize) -> String {
         let logs = host.logs();
         let out: Vec<&str> = logs[*seen..]
@@ -213,5 +281,52 @@ mod host_tests {
         // Nothing moved since: nothing more to hear.
         host.commit_current();
         assert_eq!(take(&host, &mut seen), "");
+    }
+
+    #[test]
+    fn focus_moved_by_script_is_reported_with_blur_and_focus_once() {
+        let mut host = host_with_two_fields();
+        let mut seen = host.logs().len();
+        let (a, b) = unsafe {
+            let children = &(*host.doc.root).children;
+            (children[0], children[1])
+        };
+
+        // What `bn.focus` does: core moves focus and sends nothing.
+        unsafe { host.doc.focus_node(a, false) };
+        host.commit_current();
+        assert_eq!(take(&host, &mut seen), "a:focus");
+        host.commit_current();
+        assert_eq!(take(&host, &mut seen), "", "a move is reported once");
+
+        unsafe { host.doc.focus_node(b, false) };
+        host.commit_current();
+        assert_eq!(take(&host, &mut seen), "a:blur,b:focus");
+
+        // A field focused by script takes typing like one focused by a click.
+        host.insert_text_at_cursor("x");
+        assert_eq!(take(&host, &mut seen), "b:input");
+
+        // A host move after a script move blurs the field script focused, not the old one.
+        unsafe { host.doc.focus_node(a, false) };
+        host.set_focus_with_events(b, false);
+        assert_eq!(take(&host, &mut seen), "b:blur,a:focus,a:blur,b:focus");
+
+        // What `bn.blur` does.
+        unsafe { host.doc.focus_node(std::ptr::null_mut(), false) };
+        host.commit_current();
+        assert_eq!(take(&host, &mut seen), "b:blur");
+    }
+
+    #[test]
+    fn a_focused_node_leaving_the_tree_sends_nothing_and_is_forgotten() {
+        let mut host = host_with_two_fields();
+        let a = unsafe { (&(*host.doc.root).children)[0] };
+        host.set_focus_with_events(a, false);
+        unsafe { host.doc.remove_node(host.doc.root, a) };
+        let mut seen = host.logs().len();
+        host.commit_current();
+        assert_eq!(take(&host, &mut seen), "");
+        assert_eq!(host.focus_report.told(), None);
     }
 }

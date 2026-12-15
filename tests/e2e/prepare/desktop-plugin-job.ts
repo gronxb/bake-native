@@ -4,8 +4,8 @@
 //   2. `inspectDesktopCustomRequirements` keeps those the stock host lacks and the example's
 //      `native/` folder implements for the target (`resolveDesktopPluginUnits`);
 //   3. `buildDesktopModulePlugin` compiles them (cached by the CLI on its inputs' fingerprint).
-// The plugin is then copied beside the bundle's files. Started by prepare (desktop-plugins.ts
-// `planPlugins`) with `--experimental-transform-types`; prints one `resultLine` at the end.
+// The plugin is then copied beside the bundle's files (`installPlugin`). Started by prepare
+// (desktop-plugins.ts `planPlugins`) with `--experimental-transform-types`; prints one `resultLine` at the end.
 //   node --experimental-transform-types tests/e2e/prepare/desktop-plugin-job.ts
 //        --root <example> --target mac|windows --bundle <example>/dist/<target>
 import { existsSync, mkdirSync, readFileSync, rmSync, copyFileSync } from 'node:fs';
@@ -19,6 +19,7 @@ import {
   type PluginOutcome,
   PLUGIN_FILE,
   decidePlugin,
+  installPlugin,
   isDesktopTarget,
   resultLine,
 } from './desktop-plugins.ts';
@@ -52,8 +53,6 @@ const finish = (outcome: PluginOutcome): never => {
   process.exit(outcome.status === 'failed' ? 1 : 0);
 };
 
-const sameFile = (a: string, b: string) => existsSync(b) && readFileSync(a).equals(readFileSync(b));
-
 try {
   if (!root || !bundle || !target || !isDesktopTarget(target))
     finish({ status: 'failed', error: 'usage: --root <example> --target mac|windows --bundle <dir>' });
@@ -76,22 +75,19 @@ try {
     readText: (file) => readFileSync(file, 'utf8'),
     join,
   };
-  const { modules, gaps } = decidePlugin(cli, root!, desktopTarget, manifest);
-  const installed = join(bundle!, PLUGIN_FILE[desktopTarget]);
-
-  if (!modules.length) {
-    const removed = existsSync(installed);
-    if (removed) rmSync(installed, { force: true });
-    finish({ status: 'none', gaps, removed });
-  }
-  const built = build.buildDesktopModulePlugin({ root, target: desktopTarget, selectedModules: modules });
-  if (!built) finish({ status: 'failed', error: `the CLI built no plugin for ${modules.join(', ')}` });
-  const current = sameFile(built.pluginPath, installed);
-  if (!current) {
-    mkdirSync(bundle!, { recursive: true });
-    copyFileSync(built.pluginPath, installed);
-  }
-  finish({ status: built.cached && current ? 'kept' : 'built', modules: built.modules, gaps, plugin: installed });
+  const decision = decidePlugin(cli, root!, desktopTarget, manifest);
+  finish(
+    installPlugin(decision, join(bundle!, PLUGIN_FILE[desktopTarget]), {
+      build: (modules) => build.buildDesktopModulePlugin({ root, target: desktopTarget, selectedModules: modules }),
+      exists: existsSync,
+      same: (a, b) => readFileSync(a).equals(readFileSync(b)),
+      copy: (from, to) => {
+        mkdirSync(bundle!, { recursive: true });
+        copyFileSync(from, to);
+      },
+      remove: (path) => rmSync(path, { force: true }),
+    }),
+  );
 } catch (error) {
   // A ToolError's message carries the command and the tool's whole output: its end says why.
   finish({ status: 'failed', error: tail(error instanceof Error ? error.message : String(error)) });

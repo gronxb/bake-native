@@ -679,6 +679,61 @@ mod tests {
     }
 
     #[test]
+    fn a_text_field_element_answers_the_text_attributes_and_a_button_has_none() {
+        use crate::a11y_macos::objc_ffi::NSRange;
+        autoreleasepool(|| {
+            let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            unsafe {
+                let root = host.doc.root;
+                let field = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(field, "type", Some("text"));
+                host.doc.set_attr(field, "data-testid", Some("city"));
+                host.doc.set_attr(field, "value", Some("Seoul"));
+                host.doc.insert_node(root, field, std::ptr::null_mut());
+                let button = host.doc.create_node(Tag::Button);
+                host.doc.set_attr(button, "data-testid", Some("save"));
+                host.doc.insert_node(root, button, std::ptr::null_mut());
+            }
+            host.commit_current();
+            let handle = host.host_handle();
+            let tree = host.a11y_tree().expect("live a11y tree");
+            let city_key = tree.find_by_test_id("city").expect("the field").node_key;
+            let save_key = tree.find_by_test_id("save").expect("the button").node_key;
+            let ax = TestAxTree::build(&tree, &handle);
+            let (city, save) = (ax.cache.element_of(city_key), ax.cache.element_of(save_key));
+            unsafe {
+                let responds = |element: usize, selector: Sel| -> bool {
+                    let yes: BOOL = msg_send![element as *mut Object, respondsToSelector: selector];
+                    yes == YES
+                };
+                for selector in [
+                    sel!(accessibilityNumberOfCharacters),
+                    sel!(accessibilitySelectedTextRange),
+                    sel!(setAccessibilitySelectedTextRange:),
+                    sel!(accessibilitySelectedText),
+                    sel!(setAccessibilitySelectedText:),
+                ] {
+                    assert!(responds(city, selector), "the field answers {selector:?}");
+                    assert!(!responds(save, selector), "the button does not {selector:?}");
+                }
+                let count: isize = msg_send![city as *mut Object, accessibilityNumberOfCharacters];
+                assert_eq!(count, 5);
+
+                // Setting the selection and the selected text goes to the host, in that order.
+                let all = NSRange { location: 0, length: 5 };
+                let city = city as *mut Object;
+                let _: () = msg_send![city, setAccessibilitySelectedTextRange: all];
+                let _: () = msg_send![city, setAccessibilitySelectedText: ns_string("Busan")];
+            }
+            assert_eq!(host.drain_host_commands().0, 2);
+            let after = host.a11y_tree().expect("edited tree");
+            let city = after.find_by_test_id("city").expect("the field");
+            assert_eq!(city.value, "Busan");
+            assert_eq!(city.text_selection, Some((5, 5)));
+        });
+    }
+
+    #[test]
     fn macos_nsaccessibility_actions_mutate_live_bake_core_document() {
         autoreleasepool(|| {
             let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);

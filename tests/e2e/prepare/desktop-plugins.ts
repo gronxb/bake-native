@@ -40,19 +40,21 @@ export const isDesktopTarget = (target: string): target is DesktopTarget => targ
  * One job per desktop bundle whose example has a `native/` folder (the only place a plugin's
  * modules come from), or that has a plugin from an earlier prepare (which the job removes when the
  * bundle no longer needs it). Whether a bundle needs one is the CLI's decision, made by the job
- * from the built bundle's manifest.
+ * from the built bundle's manifest. A bundle that `failed` to build (ids as `BundleStep.id`) has
+ * no manifest to decide from: it gets no job, and its plugin is left as it is.
  */
 export function planPlugins(
   bundles: readonly BundleStep[],
   ctx: { repo: string; node: string; path: Pick<PlatformPath, 'join'> },
   exists: (path: string) => boolean,
+  failed: readonly string[] = [],
 ): PluginStep[] {
   const { repo, node, path } = ctx;
   const job = path.join(repo, 'tests', 'e2e', 'prepare', 'desktop-plugin-job.ts');
   const steps: PluginStep[] = [];
   for (const bundle of bundles) {
     const { target } = bundle;
-    if (!isDesktopTarget(target)) continue;
+    if (!isDesktopTarget(target) || failed.includes(bundle.id)) continue;
     const installed = path.join(bundle.outDir, PLUGIN_FILE[target]);
     if (!exists(path.join(bundle.root, MODULES_DIR)) && !exists(installed)) continue;
     steps.push({
@@ -165,6 +167,42 @@ export type PluginOutcome =
   | { status: 'none'; gaps: string[]; removed: boolean }
   | { status: 'built' | 'kept'; modules: string[]; gaps: string[]; plugin: string }
   | { status: 'failed'; error: string };
+
+/** How the job reaches the CLI and the disk (desktop-plugin-job.ts passes the real ones). */
+export interface InstallDeps {
+  /** `buildDesktopModulePlugin` of the CLI for these modules: the built plugin, or null when it built none. */
+  build: (modules: string[]) => { pluginPath: string; modules: string[]; cached: boolean } | null;
+  exists: (path: string) => boolean;
+  /** Whether two files have the same bytes. */
+  same: (a: string, b: string) => boolean;
+  copy: (from: string, to: string) => void;
+  remove: (path: string) => void;
+}
+
+/**
+ * Puts the plugin a decision asks for at `installed` (beside the bundle's files), or removes the
+ * one an earlier prepare put there when the bundle no longer needs it. A plugin that does not build
+ * is a failure with the end of the compiler's output.
+ */
+export function installPlugin(decision: PluginDecision, installed: string, deps: InstallDeps): PluginOutcome {
+  const { modules, gaps } = decision;
+  if (!modules.length) {
+    const removed = deps.exists(installed);
+    if (removed) deps.remove(installed);
+    return { status: 'none', gaps, removed };
+  }
+  let built: ReturnType<InstallDeps['build']>;
+  try {
+    built = deps.build(modules);
+  } catch (error) {
+    // A ToolError's message carries the command and the tool's whole output: its end says why.
+    return { status: 'failed', error: tail(error instanceof Error ? error.message : String(error)) };
+  }
+  if (!built) return { status: 'failed', error: `the CLI built no plugin for ${modules.join(', ')}` };
+  const current = deps.exists(installed) && deps.same(built.pluginPath, installed);
+  if (!current) deps.copy(built.pluginPath, installed);
+  return { status: built.cached && current ? 'kept' : 'built', modules: built.modules, gaps, plugin: installed };
+}
 
 export function resultLine(outcome: PluginOutcome): string {
   return `${RESULT_MARK}${JSON.stringify(outcome)}`;

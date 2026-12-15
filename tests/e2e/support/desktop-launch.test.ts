@@ -95,6 +95,20 @@ test('the launch file is a JSON array of strings, the format --args-file reads',
   assert.ok(!reread.includes('--args-file'));
 });
 
+test('a bundle with a native module plugin hands it to the host, under the file name each host loads', () => {
+  const seen: string[] = [];
+  const has = (path: string) => (seen.push(path), true);
+  assert.equal(launchPlugin('/b', 'macos', has), join('/b', 'libBakeAppModules.dylib'));
+  assert.equal(launchPlugin('/b', 'windows', has), join('/b', 'bake_app_modules.dll'));
+  assert.equal(launchPlugin('/b', 'macos', () => false), undefined);
+  assert.deepEqual(seen, [join('/b', 'libBakeAppModules.dylib'), join('/b', 'bake_app_modules.dll')]);
+
+  // The plugin goes right after the bundle it belongs to; the screen still ends the arguments.
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', screen: 'a' }, '/b', '/b/plugin.dylib');
+  assert.deepEqual(args.slice(0, 4), ['--bundle', '/b', '--plugin', '/b/plugin.dylib']);
+  assert.deepEqual(args.slice(-2), ['--screen', 'a']);
+});
+
 test('a platform without a desktop host is refused', () => {
   for (const platform of ['web', 'ios', 'android', 'linux']) {
     assert.throws(() => desktopLaunchFile(platform as never), /not a desktop platform/);

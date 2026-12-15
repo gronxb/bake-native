@@ -12,6 +12,8 @@ use bake_jsi::JsiValue;
 use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
 use crate::scene::collect_chrome_from_doc;
 
+use crate::text_edit::{TextEditState, utf16_to_utf8_offset};
+
 use super::BakeDesktopHost;
 use super::slider_seek::SliderSeek;
 use super::test_bridge::find_live_node;
@@ -108,6 +110,14 @@ impl BakeDesktopHost {
                     _ => self.handle_text_input(text),
                 }
             }
+            // A text field's selection, `"start,end"` in UTF-16 units, and typing over it.
+            "setSelection" => self.a11y_set_selection(target, value.unwrap_or("")),
+            "replaceSelection" => {
+                if !self.focus_text_field(target) {
+                    return false;
+                }
+                self.insert_text_at_cursor(value.unwrap_or(""))
+            }
             "toggle" => {
                 unsafe {
                     if let Some(ctrl) = &mut (*target).control {
@@ -137,16 +147,53 @@ impl BakeDesktopHost {
                         }
                     }
                 }
-                if let Some(rt) = &self.runtime {
-                    let ok = rt.dispatch_event(target, "press", 0.0, None);
-                    self.commit_current();
-                    return ok;
-                }
-                false
+                // A menu item, a pressed button or any role that toggles without a native
+                // control toggles on a click.
+                self.a11y_click(target)
             }
-            "invoke" => self.invoke_as_click(target),
+            "invoke" => self.a11y_click(target),
             _ => false,
         }
+    }
+
+    /// Focuses `target` when it is a text field, as a click into it would. Returns whether it is one.
+    fn focus_text_field(&mut self, target: *mut Node) -> bool {
+        if unsafe { !Self::is_text_control(target) } {
+            return false;
+        }
+        if self.doc.input.focused != target {
+            self.set_focus_with_events(target, false);
+        }
+        true
+    }
+
+    /// Selects `"start,end"` (UTF-16 units, either order) of a text field, focusing it first.
+    fn a11y_set_selection(&mut self, target: *mut Node, range: &str) -> bool {
+        let Some((start, end)) = parse_utf16_range(range) else {
+            return false;
+        };
+        if !self.focus_text_field(target) {
+            return false;
+        }
+        let text = unsafe {
+            (*target)
+                .control
+                .as_ref()
+                .map(|c| c.value.clone())
+                .unwrap_or_default()
+        };
+        let (anchor, cursor) = (
+            utf16_to_utf8_offset(&text, start),
+            utf16_to_utf8_offset(&text, end),
+        );
+        self.text_edits
+            .entry(target as usize)
+            .or_insert_with(|| TextEditState::at_end(&text))
+            .set_selection(&text, anchor, cursor);
+        self.sync_control_selection(target);
+        unsafe { mark_dirty(target, DIRTY_A11Y) };
+        self.commit_current();
+        true
     }
 
     /// Invoke a header's bar button or a tab bar's tab: the event a click on it sends.
@@ -204,6 +251,12 @@ impl BakeDesktopHost {
         self.commit_current();
         now != start
     }
+}
+
+/// `"start,end"`: two UTF-16 offsets.
+fn parse_utf16_range(range: &str) -> Option<(usize, usize)> {
+    let (start, end) = range.split_once(',')?;
+    Some((start.trim().parse().ok()?, end.trim().parse().ok()?))
 }
 
 #[cfg(test)]
@@ -423,5 +476,72 @@ mod tests {
         let (mut host, slider) = host_with_role_slider(0.0, 10.0);
         assert!(host.a11y_perform_action(slider, "setValue", Some("34")));
         assert_eq!(slider_now(&host), Some(30.0));
+    }
+
+    /// A page with one text field labelled "City" holding `value`.
+    fn host_with_field(value: &str) -> (BakeDesktopHost, u64) {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var field = __bn.create({input});
+            __bn.attr(field, "type", "text");
+            __bn.attr(field, "aria-label", "City");
+            __bn.attr(field, "value", {value:?});
+            __bn.insert(root, field, null);
+            __bn.commit();
+            "#,
+            input = Tag::Input as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_field.js")
+            .expect("eval");
+        host.build_scene(320.0, 480.0, 1.0);
+        let key = find(&host.a11y_tree().unwrap(), "textbox", "City").node_key;
+        (host, key)
+    }
+
+    fn field(host: &BakeDesktopHost) -> DesktopA11yNode {
+        find(&host.a11y_tree().unwrap(), "textbox", "City").clone()
+    }
+
+    #[test]
+    fn a_text_field_reports_its_selection_and_types_over_the_one_set_through_accessibility() {
+        let (mut host, key) = host_with_field("Seoul é");
+        assert!(
+            field(&host).text_selection.is_some(),
+            "a text field has a selection"
+        );
+
+        // Offsets are UTF-16 units: "é" is one, as AppKit counts it.
+        assert!(host.a11y_perform_action(key, "setSelection", Some("6,7")));
+        let now = field(&host);
+        assert!(now.focused, "selecting text focuses the field");
+        assert_eq!(now.text_selection, Some((6, 7)));
+
+        assert!(host.a11y_perform_action(key, "replaceSelection", Some("ok")));
+        let now = field(&host);
+        assert_eq!(now.value, "Seoul ok");
+        assert_eq!(
+            now.text_selection,
+            Some((8, 8)),
+            "the caret follows what was typed"
+        );
+
+        // A backwards range is the same selection; one past the end stops at the end.
+        assert!(host.a11y_perform_action(key, "setSelection", Some("5,0")));
+        assert_eq!(field(&host).text_selection, Some((0, 5)));
+        assert!(host.a11y_perform_action(key, "setSelection", Some("3,99")));
+        assert_eq!(field(&host).text_selection, Some((3, 8)));
+
+        assert!(!host.a11y_perform_action(key, "setSelection", Some("three")));
+    }
+
+    #[test]
+    fn only_a_text_field_has_a_selection() {
+        let (mut host, slider) = host_with_role_slider(50.0, 1.0);
+        let tree = host.a11y_tree().unwrap();
+        assert_eq!(find(&tree, "slider", "Volume").text_selection, None);
+        assert!(!host.a11y_perform_action(slider, "setSelection", Some("0,0")));
+        assert!(!host.a11y_perform_action(slider, "replaceSelection", Some("x")));
     }
 }

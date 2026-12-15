@@ -108,7 +108,7 @@ export function writeDesktopLaunch(
   const bundle = stage ? stageBundle(built, stagedBundleDir(stage, request.example)) : built;
   const file = desktopLaunchFile(platform, stage);
   mkdirSync(dirname(file), { recursive: true });
-  const args = desktopLaunchArgs(platform, request, bundle, launchPlugin(bundle, platform, existsSync));
+  const args = desktopLaunchArgs(platform, request, bundle, launchPlugin(bundle, platform));
   writeFileSync(file, JSON.stringify(args, null, 2) + '\n');
   return file;
 }
@@ -117,7 +117,7 @@ export function writeDesktopLaunch(
 export function launchPlugin(
   bundle: string,
   platform: DesktopPlatform,
-  exists: (path: string) => boolean,
+  exists: (path: string) => boolean = existsSync,
 ): string | undefined {
   const plugin = desktopPluginFile(bundle, platform);
   return exists(plugin) ? plugin : undefined;
