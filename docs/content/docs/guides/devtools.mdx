@@ -3,7 +3,7 @@ title: Error modal, DevTools and Rozenite
 description: Inspect source-mapped HMR and runtime errors, copy AI-ready diagnostics, open Chrome DevTools automatically, use terminal shortcuts and add Rozenite plugin panels during bake dev and bake run.
 ---
 
-`bake dev` provides a source-mapped error modal with syntax-highlighted code frames, a local Chrome DevTools Protocol (CDP) server and terminal shortcuts.
+`bake dev` and watching `bake run` sessions provide a source-mapped error modal with syntax-highlighted code frames, a local Chrome DevTools Protocol (CDP) server and terminal shortcuts.
 Add [Rozenite](https://www.rozenite.dev) plugin panels to Chrome DevTools with the opt-in `@bake-native/plugin-rozenite` package.
 
 Live DevTools, Rozenite and server-side symbolication work on web, iOS Simulator, Android, macOS and Windows.
@@ -65,7 +65,7 @@ Pass `--devtools` to start the server despite `devtools: false` or `BAKE_NO_DEVT
 | `o` | Open the web target in your browser (only with a `web` target) |
 | `c` | Clear the terminal |
 | `h` or `?` | Print the shortcut list and URLs |
-| `q` or `Ctrl+C` | Stop `bake dev` |
+| `q` or `Ctrl+C` | Stop the dev session |
 
 Raw-mode terminal shortcuts activate only in an interactive TTY and are skipped in `--json` and `--once` runs.
 
