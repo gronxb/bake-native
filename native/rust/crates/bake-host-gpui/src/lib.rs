@@ -13,6 +13,7 @@ mod dev_client;
 mod dev_tests;
 pub mod dialogs;
 pub mod element;
+pub mod console;
 mod control_paint;
 mod decorations;
 mod effects;
