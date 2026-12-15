@@ -84,14 +84,70 @@ pub fn is_meaningful_mac_node(node: &DesktopA11yNode) -> bool {
         || node.checked.is_some()
 }
 
-pub(super) fn effective_mac_subrole(role: &str, pressed: Option<TriState>) -> Option<&'static str> {
-    mac_ax_subrole(role).or_else(|| {
-        if role == "button" && pressed.is_some() {
-            Some("AXToggle")
-        } else {
-            None
-        }
-    })
+/// Whether a button has a pressed state (`aria-pressed`): a toggle button.
+fn is_toggle_button(role: &str, pressed: Option<TriState>) -> bool {
+    role == "button" && pressed.is_some()
+}
+
+/// What an element is called when its role does not say it; `None` leaves AppKit's own words.
+///
+/// A toggle button stays an `AXButton`, as it is a `button` on every other platform. Core-AAM's
+/// `AXCheckBox` with `AXToggle` reads as a switch to a client that takes roles from AppKit (the
+/// desktop test engine), so its role would differ between macOS and the web. What it is, and
+/// whether it is on, are said here and by [`mac_ax_selected`].
+pub(super) fn mac_role_description(role: &str, pressed: Option<TriState>) -> Option<&'static str> {
+    is_toggle_button(role, pressed).then_some("toggle button")
+}
+
+/// `AXSelected`: the node's own selected state, and a toggle button that is pressed.
+pub(super) fn mac_ax_selected(role: &str, selected: bool, pressed: Option<TriState>) -> bool {
+    selected || (is_toggle_button(role, pressed) && pressed == Some(TriState::True))
+}
+
+/// Whether a node's `value` is what a control holds or the state it is in (a field's text, a
+/// slider's position, a checked box): `AXValue` reads it, and it is never the node's name.
+fn value_is_control_state(node: &DesktopA11yNode) -> bool {
+    matches!(
+        node.role,
+        "textbox"
+            | "searchbox"
+            | "combobox"
+            | "listbox"
+            | "checkbox"
+            | "switch"
+            | "radio"
+            | "menuitemcheckbox"
+            | "menuitemradio"
+            | "slider"
+            | "spinbutton"
+            | "progressbar"
+            | "meter"
+            | "date"
+            | "time"
+            | "datetime"
+            | "color"
+    ) || node.checked.is_some()
+        || node.pressed.is_some()
+        || node.expanded.is_some()
+        || node.range_now.is_some()
+}
+
+/// The accessible label of a node and the text its `AXValue` holds.
+///
+/// An element that only shows text (a paragraph, a status line) carries that text as `value` and
+/// has no name of its own. AppKit clients read a group by its label and pass over its value, so
+/// the text is the label there, as it is the UIA `Name` on Windows (`uia_name`). Static text and
+/// headings keep their text as `AXValue`, where AppKit clients read it.
+pub(super) fn mac_label_and_value(node: &DesktopA11yNode) -> (&str, &str) {
+    let shown_text = node.label.is_empty()
+        && !node.value.is_empty()
+        && !matches!(node.role, "text" | "option" | "heading")
+        && !value_is_control_state(node);
+    if shown_text {
+        (&node.value, "")
+    } else {
+        (&node.label, &node.value)
+    }
 }
 
 pub(super) fn exposes_ax_title(role: &str) -> bool {
@@ -435,12 +491,78 @@ mod tests {
     }
 
     #[test]
-    fn pure_value_action_range_and_coordinate_helpers_behave_consistently() {
+    fn a_toggle_button_stays_a_button_that_says_it_toggles_and_whether_it_is_on() {
+        assert_eq!(mac_ax_role("button"), "AXButton");
+        assert_eq!(mac_ax_subrole("button"), None);
+        assert_eq!(mac_role_description("button", Some(TriState::False)), Some("toggle button"));
+        assert_eq!(mac_role_description("button", Some(TriState::Mixed)), Some("toggle button"));
+        assert_eq!(mac_role_description("button", None), None);
+        assert_eq!(mac_role_description("checkbox", Some(TriState::True)), None);
+
+        assert!(mac_ax_selected("button", false, Some(TriState::True)));
+        assert!(!mac_ax_selected("button", false, Some(TriState::False)));
+        assert!(!mac_ax_selected("button", false, Some(TriState::Mixed)));
+        assert!(!mac_ax_selected("button", false, None));
+        assert!(mac_ax_selected("tab", true, None));
+        // Only a button's pressed state is its selection.
+        assert!(!mac_ax_selected("generic", false, Some(TriState::True)));
         assert_eq!(
-            effective_mac_subrole("button", Some(TriState::False)),
-            Some("AXToggle")
+            resolve_ax_value("button", "Bold", "", 0, None, false, Some(TriState::True), None),
+            AxValueKind::Int(1)
         );
-        assert_eq!(effective_mac_subrole("button", None), None);
+    }
+
+    #[test]
+    fn the_label_is_the_name_else_the_text_an_element_only_shows() {
+        let mut status = test_node(1, "status");
+        assert_eq!(mac_label_and_value(&status), ("", ""));
+        status.value = "2 of 4 shipped".into();
+        assert_eq!(mac_label_and_value(&status), ("2 of 4 shipped", ""));
+        status.label = "Progress".into();
+        assert_eq!(mac_label_and_value(&status), ("Progress", "2 of 4 shipped"));
+
+        let mut paragraph = test_node(2, "paragraph");
+        paragraph.value = "Sprint 08".into();
+        assert_eq!(mac_label_and_value(&paragraph), ("Sprint 08", ""));
+        let mut generic = test_node(3, "generic");
+        generic.value = "Drag the card".into();
+        generic.test_id = "log".into();
+        assert_eq!(mac_label_and_value(&generic), ("Drag the card", ""));
+
+        // Static text and headings are read through AXValue.
+        let mut text = test_node(4, "text");
+        text.value = "Lisbon".into();
+        assert_eq!(mac_label_and_value(&text), ("", "Lisbon"));
+        let mut heading = test_node(5, "heading");
+        heading.value = "Launch week".into();
+        assert_eq!(mac_label_and_value(&heading), ("", "Launch week"));
+
+        // What a control holds, and the state it is in, never becomes its name.
+        for role in [
+            "textbox", "searchbox", "combobox", "listbox", "checkbox", "switch", "radio", "slider",
+            "spinbutton", "progressbar", "meter", "date", "time", "datetime", "color",
+            "menuitemcheckbox", "menuitemradio",
+        ] {
+            let mut control = test_node(6, role);
+            control.value = "4".into();
+            assert_eq!(mac_label_and_value(&control), ("", "4"), "{role}");
+        }
+        let mut disclosure = test_node(7, "group");
+        disclosure.value = "Details".into();
+        disclosure.expanded = Some(false);
+        assert_eq!(mac_label_and_value(&disclosure), ("", "Details"));
+        let mut toggle = test_node(8, "generic");
+        toggle.value = "on".into();
+        toggle.pressed = Some(TriState::True);
+        assert_eq!(mac_label_and_value(&toggle), ("", "on"));
+        let mut gauge = test_node(9, "generic");
+        gauge.value = "40%".into();
+        gauge.range_now = Some(40.0);
+        assert_eq!(mac_label_and_value(&gauge), ("", "40%"));
+    }
+
+    #[test]
+    fn pure_value_action_range_and_coordinate_helpers_behave_consistently() {
         assert_eq!(
             resolve_ax_value("checkbox", "Agree", "", 0, Some(true), false, None, None),
             AxValueKind::Int(1)

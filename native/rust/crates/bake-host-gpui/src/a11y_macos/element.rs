@@ -9,12 +9,14 @@ use objc::runtime::{BOOL, Class, NO, Object, Sel, YES};
 use objc::{class, msg_send, sel, sel_impl};
 
 use super::mapping::{
-    AxValueKind, effective_mac_subrole, exposes_ax_title, format_range_value, is_leaf_control_role,
-    is_meaningful_mac_node, mac_ax_role, point_in_frame, press_action_for, resolve_ax_value,
-    step_range_value, supports_show_menu,
+    AxValueKind, exposes_ax_title, format_range_value, is_leaf_control_role,
+    is_meaningful_mac_node, mac_ax_role, mac_ax_selected, mac_ax_subrole, mac_label_and_value,
+    mac_role_description, point_in_frame, press_action_for, resolve_ax_value, step_range_value,
+    supports_show_menu,
 };
 use super::objc_ffi::{
-    AxElementData, NSPoint, NSRect, ns_string, screen_point_to_view_top_left, view_rect_to_screen,
+    AxElementData, NSAccessibilityRoleDescription, NSPoint, NSRect, ns_string,
+    screen_point_to_view_top_left, view_rect_to_screen,
 };
 use crate::a11y::DesktopA11yNode;
 use crate::host::DesktopHostHandle;
@@ -67,10 +69,26 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 let Some(d) = get_data(this) else {
                     return std::ptr::null_mut();
                 };
-                match effective_mac_subrole(d.role, d.pressed) {
+                match mac_ax_subrole(d.role) {
                     Some(sr) => ns_string(sr),
                     None => std::ptr::null_mut(),
                 }
+            }
+        }
+
+        extern "C" fn ax_role_description(this: &Object, _sel: Sel) -> *mut Object {
+            unsafe {
+                let Some(d) = get_data(this) else {
+                    return std::ptr::null_mut();
+                };
+                if let Some(words) = mac_role_description(d.role, d.pressed) {
+                    return ns_string(words);
+                }
+                let subrole = match mac_ax_subrole(d.role) {
+                    Some(sr) => ns_string(sr),
+                    None => std::ptr::null_mut(),
+                };
+                NSAccessibilityRoleDescription(ns_string(mac_ax_role(d.role)), subrole)
             }
         }
 
@@ -189,7 +207,13 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         }
 
         extern "C" fn ax_selected(this: &Object, _sel: Sel) -> BOOL {
-            unsafe { if get_data(this).is_some_and(|d| d.selected) { YES } else { NO } }
+            unsafe {
+                if get_data(this).is_some_and(|d| mac_ax_selected(d.role, d.selected, d.pressed)) {
+                    YES
+                } else {
+                    NO
+                }
+            }
         }
 
         extern "C" fn ax_expanded(this: &Object, _sel: Sel) -> BOOL {
@@ -405,6 +429,10 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
             ax_subrole as extern "C" fn(&Object, Sel) -> *mut Object,
         );
         decl.add_method(
+            sel!(accessibilityRoleDescription),
+            ax_role_description as extern "C" fn(&Object, Sel) -> *mut Object,
+        );
+        decl.add_method(
             sel!(accessibilityTitle),
             ax_title as extern "C" fn(&Object, Sel) -> *mut Object,
         );
@@ -551,13 +579,14 @@ pub(super) unsafe fn build_ax_elements(
     if node.focused {
         *focused_out = obj_addr;
     }
+    let (label, value) = mac_label_and_value(node);
     let data = Box::new(AxElementData {
         ns_view,
         parent,
         node_key: node.node_key,
         role: node.role,
-        label: node.label.clone(),
-        value: node.value.clone(),
+        label: label.to_owned(),
+        value: value.to_owned(),
         value_text: node.value_text.clone(),
         hint: node.hint.clone(),
         test_id: node.test_id.clone(),

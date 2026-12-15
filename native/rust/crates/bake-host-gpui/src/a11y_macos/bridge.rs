@@ -484,9 +484,17 @@ mod tests {
                     ns_str_to_option(msg_send![bold_el, accessibilityRole]).as_deref(),
                     Some("AXButton")
                 );
+                // A toggle button is a button on every platform: it says it toggles, and that it is on.
+                assert_eq!(ns_str_to_option(msg_send![bold_el, accessibilitySubrole]), None);
                 assert_eq!(
-                    ns_str_to_option(msg_send![bold_el, accessibilitySubrole]).as_deref(),
-                    Some("AXToggle")
+                    ns_str_to_option(msg_send![bold_el, accessibilityRoleDescription]).as_deref(),
+                    Some("toggle button")
+                );
+                let bold_selected: BOOL = msg_send![bold_el, isAccessibilitySelected];
+                assert_eq!(bold_selected, YES);
+                assert_eq!(
+                    ns_str_to_option(msg_send![h_el, accessibilityRoleDescription]).as_deref(),
+                    Some("heading")
                 );
                 assert_eq!(
                     ns_str_to_option(msg_send![bold_el, accessibilityHelp]).as_deref(),

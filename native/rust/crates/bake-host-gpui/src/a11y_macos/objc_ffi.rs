@@ -67,6 +67,11 @@ unsafe extern "C" {
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
     pub(super) fn NSAccessibilityPostNotification(element: *mut Object, notification: *mut Object);
+    /// AppKit's words for a role and subrole (`"button"`, `"switch"`); `subrole` may be nil.
+    pub(super) fn NSAccessibilityRoleDescription(
+        role: *mut Object,
+        subrole: *mut Object,
+    ) -> *mut Object;
     pub(super) fn NSAccessibilityPostNotificationWithUserInfo(
         element: *mut Object,
         notification: *mut Object,
