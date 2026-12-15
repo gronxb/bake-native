@@ -1,5 +1,6 @@
 // Shared React Native-compatible platform APIs for both `@bake-native/react` and `@bake-native/octane`.
 
+import { recordRead } from './first-screen.js';
 import { float32Decimal, hostViewport } from './host-metrics.js';
 
 function getScale() {
@@ -50,8 +51,11 @@ function readDimensions() {
   return { window: metrics, screen: metrics };
 }
 
+// The bake renders the first screen in a made-up window, so a first render that reads the
+// window's size or pixel ratio fails the build (first-screen-read) instead of baking that size.
 export const Dimensions = {
   get(dim) {
+    recordRead(`Dimensions.get('${dim === 'screen' ? 'screen' : 'window'}')`);
     const all = readDimensions();
     return dim === 'screen' ? all.screen : all.window;
   },
@@ -71,12 +75,23 @@ export const Dimensions = {
   },
 };
 
+function readScale(what) {
+  recordRead(`PixelRatio.${what}()`);
+  return getScale();
+}
+
 export const PixelRatio = {
-  get: () => getScale(),
+  get: () => readScale('get'),
   getFontScale: () => 1,
-  getPixelSizeForLayoutSize: (size) => Math.round(size * getScale()),
-  roundToNearestPixel: (size) => Math.round(size * getScale()) / getScale(),
+  getPixelSizeForLayoutSize: (size) => Math.round(size * readScale('getPixelSizeForLayoutSize')),
+  roundToNearestPixel: (size) => {
+    const scale = readScale('roundToNearestPixel');
+    return Math.round(size * scale) / scale;
+  },
 };
+
+/** The pixel ratio without recording a first-screen read (StyleSheet.hairlineWidth). */
+export const pixelScale = getScale;
 
 export const Linking = {
   async openURL(url) {

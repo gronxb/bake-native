@@ -1,5 +1,5 @@
-import { useSelector } from "@legendapp/state/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSelector } from '@legendapp/state/react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   AgentSkill,
   ChatMessage,
@@ -15,16 +15,16 @@ import type {
   WebPreviewTarget,
   WorkspaceChangesResponse,
   WorkspacePreviewNavigationRequest,
-} from "codex-relay/api-schema";
+} from 'codex-relay/api-schema';
 import {
   WORKSPACE_PREVIEW_OPEN_PROTOCOL,
   WorkspacePreviewNavigationRequestSchema,
   promptMarkdownWithSkills,
   promptSkillDisplayName,
   promptSkillMentionTextCandidates,
-} from "codex-relay/api-schema";
-import { useFocusEffect, useNavigation } from "@/lib/app-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+} from 'codex-relay/api-schema';
+import { useFocusEffect, useNavigation } from '@/lib/app-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -37,24 +37,19 @@ import {
   StyleSheet,
   TextInput,
   type LayoutChangeEvent,
-  useWindowDimensions,
   View,
-} from "@bake-native/react";
-import {
-  CameraView,
-  type BarcodeScannedEvent,
-  type CameraPermissionStatus,
-} from "../../../native/camera-view";
+} from '@bake-native/react';
+import { CameraView, type BarcodeScannedEvent, type CameraPermissionStatus } from '../../../native/camera-view';
 
-import { ThemedText } from "@/components/themed-text";
-import { AdaptivePanes } from "@/components/ui/adaptive-panes";
-import { EmptyState } from "@/components/ui/empty-state";
-import type { PaneArrangementLayout } from "@/components/ui/pane-arrangement-layout";
-import { CopyableCommand } from "@/components/ui/copyable-command";
-import { AppToast } from "@/components/ui/toast";
-import { Colors, Fonts, Spacing } from "@/constants/theme";
-import { activeThreadAfterRefresh } from "@/lib/active-thread-selection";
-import { consumeHydratedDefaultThread } from "@/lib/server-state-hydration";
+import { ThemedText } from '@/components/themed-text';
+import { AdaptivePanes } from '@/components/ui/adaptive-panes';
+import { EmptyState } from '@/components/ui/empty-state';
+import type { PaneArrangementLayout } from '@/components/ui/pane-arrangement-layout';
+import { CopyableCommand } from '@/components/ui/copyable-command';
+import { AppToast } from '@/components/ui/toast';
+import { Colors, Fonts, Spacing } from '@/constants/theme';
+import { activeThreadAfterRefresh } from '@/lib/active-thread-selection';
+import { consumeHydratedDefaultThread } from '@/lib/server-state-hydration';
 import {
   getCodexRelayServerUrl,
   hasCodexRelaySession,
@@ -67,16 +62,10 @@ import {
   resolveCodexRelayUrl,
   streamThreadRun,
   uploadImageAttachments,
-} from "@/lib/codex-relay-api";
-import {
-  hapticLightImpact,
-  hapticMediumImpact,
-  hapticSelection,
-  hapticSuccess,
-  hapticWarning,
-} from "@/lib/haptics";
-import { pickImages } from "@/lib/image-picker";
-import { runtimePreferencesForWorkspace } from "@/lib/runtime-preferences";
+} from '@/lib/codex-relay-api';
+import { hapticLightImpact, hapticMediumImpact, hapticSelection, hapticSuccess, hapticWarning } from '@/lib/haptics';
+import { pickImages } from '@/lib/image-picker';
+import { runtimePreferencesForWorkspace } from '@/lib/runtime-preferences';
 import {
   applyStreamEventToServerState,
   checkoutWorkspaceBranchServerState,
@@ -111,14 +100,14 @@ import {
   submitThreadInputServerState,
   updateThreadGoalServerState,
   updateRuntimePreferencesServerState,
-} from "@/lib/server-state";
-import { recordSuccessfulAiConversationForReviewPrompt } from "@/lib/store-review-prompt";
+} from '@/lib/server-state';
+import { recordSuccessfulAiConversationForReviewPrompt } from '@/lib/store-review-prompt';
 import {
   completeThreadRunSession,
   handleThreadRunStreamEvent,
   reconcileThreadRunEventAfterTerminal,
-} from "@/lib/thread-run-stream";
-import { readCachedWorkspaceRuntimePreferences } from "@/lib/workspace-runtime-preferences-cache";
+} from '@/lib/thread-run-stream';
+import { readCachedWorkspaceRuntimePreferences } from '@/lib/workspace-runtime-preferences-cache';
 import {
   appendComposerAttachments,
   chatStore$,
@@ -143,31 +132,29 @@ import {
   setThreadMessagesLoading,
   type LocalPromptAttachment,
   type QueuedComposerPrompt,
-} from "@/state/chat-store";
-import { addWorkspacePreviewTab } from "@/state/workspace-preview-store";
+} from '@/state/chat-store';
+import { addWorkspacePreviewTab } from '@/state/workspace-preview-store';
 
-import { ChatControls } from "./ChatControls";
-import { runConnectionRefresh } from "./connection-refresh";
+import { ChatControls } from './ChatControls';
+import { runConnectionRefresh } from './connection-refresh';
 import {
   modelForSelection,
   normalizeRuntimePreferencesForModels,
   reasoningEffortForModel as resolveReasoningEffortForModel,
-} from "./model-picker-options";
-import {
-  createRuntimePreferencesCoordinator,
-  type RuntimePreferencesStage,
-} from "./runtime-preferences-coordinator";
-import { ChatShell } from "./ChatShell";
-import type { ChatShellAction } from "./ChatShellHeader";
-import { ConnectionBanner } from "./ConnectionBanner";
-import { approvalCommand } from "./pairing-commands";
-import { EXPANDED_DRAWER_BREAKPOINT, useIpadSplitLayout } from "./ipad-split-layout";
-import { WorkspacePreviewSurface } from "./WorkspacePreviewSurface";
-import type { WorkspaceMarkdownPreviewTarget } from "./workspace-preview/markdown-target";
+} from './model-picker-options';
+import { createRuntimePreferencesCoordinator, type RuntimePreferencesStage } from './runtime-preferences-coordinator';
+import { ChatShell } from './ChatShell';
+import type { ChatShellAction } from './ChatShellHeader';
+import { ConnectionBanner } from './ConnectionBanner';
+import { approvalCommand } from './pairing-commands';
+import { EXPANDED_DRAWER_BREAKPOINT, useIpadSplitLayout } from './ipad-split-layout';
+import { WorkspacePreviewSurface } from './WorkspacePreviewSurface';
+import type { WorkspaceMarkdownPreviewTarget } from './workspace-preview/markdown-target';
+import { useWindowSize } from '../../hooks/use-window-size';
 
 const MAX_IMAGE_ATTACHMENTS = 3;
 const MAX_ATTACHMENT_PAYLOAD_BYTES = 8 * 1024 * 1024;
-const CHAT_INPUT_NATIVE_ID = "chat-composer-input";
+const CHAT_INPUT_NATIVE_ID = 'chat-composer-input';
 const CONNECTION_HEALTH_CHECK_MS = 5000;
 const CONNECTION_RETRY_MS = 2500;
 const STREAM_STALL_RECONNECT_MS = 45_000;
@@ -189,51 +176,44 @@ type ChatScreenProps = {
 export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenProps = {}) {
   const isHandlingPairingLink = useRef(false);
   const lastHandledPairingUrl = useRef<string | undefined>(undefined);
-  const { width } = useWindowDimensions();
+  const { width } = useWindowSize();
   const { isSidebarVisible, toggleSidebar } = useIpadSplitLayout();
   const [pasteApprovalCode, setPasteApprovalCode] = useState<string | undefined>(undefined);
-  const [pasteApprovalServerUrl, setPasteApprovalServerUrl] = useState<string | undefined>(
-    undefined,
-  );
+  const [pasteApprovalServerUrl, setPasteApprovalServerUrl] = useState<string | undefined>(undefined);
   const [isPastePairOpen, setPastePairOpen] = useState(false);
   const [isPastePairing, setPastePairing] = useState(false);
   const [isAttachingImages, setAttachingImages] = useState(false);
   const composerFocusRequestKey = 0;
   const [isScannerOpen, setScannerOpen] = useState(false);
   const [isLoadingChanges, setLoadingChanges] = useState(false);
-  const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChangesResponse | undefined>(
+  const [workspaceChanges, setWorkspaceChanges] = useState<WorkspaceChangesResponse | undefined>(undefined);
+  const [workspaceChangesError, setWorkspaceChangesError] = useState<string | undefined>(undefined);
+  const [optimisticRuntimePreferencesByWorkspacePath, setOptimisticRuntimePreferencesByWorkspacePath] = useState<
+    Record<string, RuntimePreferences>
+  >({});
+  const [optimisticRuntimePreferences, setOptimisticRuntimePreferences] = useState<RuntimePreferences | undefined>(
     undefined,
   );
-  const [workspaceChangesError, setWorkspaceChangesError] = useState<string | undefined>(undefined);
-  const [
-    optimisticRuntimePreferencesByWorkspacePath,
-    setOptimisticRuntimePreferencesByWorkspacePath,
-  ] = useState<Record<string, RuntimePreferences>>({});
-  const [optimisticRuntimePreferences, setOptimisticRuntimePreferences] = useState<
-    RuntimePreferences | undefined
-  >(undefined);
-  const [markdownPreviewTarget, setMarkdownPreviewTarget] = useState<
-    WorkspaceMarkdownPreviewTarget | undefined
-  >(undefined);
+  const [markdownPreviewTarget, setMarkdownPreviewTarget] = useState<WorkspaceMarkdownPreviewTarget | undefined>(
+    undefined,
+  );
   const [isHandlingScan, setHandlingScan] = useState(false);
   const [activePagerPage, setActivePagerPage] = useState(0);
   const [isWidePreviewVisible, setWidePreviewVisible] = useState(true);
   const [wideLayoutWidth, setWideLayoutWidth] = useState(0);
   const [isHingeSplit, setHingeSplit] = useState(false);
   const [previewPaneWidth, setPreviewPaneWidth] = useState(DEFAULT_PREVIEW_PANE_WIDTH);
-  const [scannerMessage, setScannerMessage] = useState("Point the camera at the connection QR.");
-  const [manualPairingDraft, setManualPairingDraft] = useState("");
+  const [scannerMessage, setScannerMessage] = useState('Point the camera at the connection QR.');
+  const [manualPairingDraft, setManualPairingDraft] = useState('');
   const copyToastIdRef = useRef(0);
   const runtimePreferencesCoordinator = useMemo(createRuntimePreferencesCoordinator, []);
   const [copyToast, setCopyToast] = useState<{ id: number } | undefined>(undefined);
-  const [cameraPermissionStatus, setCameraPermissionStatus] =
-    useState<CameraPermissionStatus>("undetermined");
+  const [cameraPermissionStatus, setCameraPermissionStatus] = useState<CameraPermissionStatus>('undetermined');
   const [cameraPermissionRequestTick, setCameraPermissionRequestTick] = useState(0);
   const usesExpandedSidebar = width >= EXPANDED_DRAWER_BREAKPOINT;
   // A half-open hinge gives each pane its own half, so the panes are side by side at any width.
   const usesWideLayout =
-    isHingeSplit ||
-    wideLayoutWidth >= MIN_CHAT_PANE_WIDTH + MIN_PREVIEW_PANE_WIDTH + PREVIEW_RESIZE_HANDLE_WIDTH;
+    isHingeSplit || wideLayoutWidth >= MIN_CHAT_PANE_WIDTH + MIN_PREVIEW_PANE_WIDTH + PREVIEW_RESIZE_HANDLE_WIDTH;
   const drawerNavigation = useNavigation();
   const queryClient = useQueryClient();
   const fetchCurrentStatus = useCallback(async () => {
@@ -263,12 +243,9 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     },
   });
   const createThreadMutation = useMutation({
-    mutationFn: (body: Parameters<typeof createThreadServerState>[1]) =>
-      createThreadServerState(queryClient, body),
+    mutationFn: (body: Parameters<typeof createThreadServerState>[1]) => createThreadServerState(queryClient, body),
     onSuccess: () => {
-      void queryClient
-        .invalidateQueries({ queryKey: serverStateKeys.threads() })
-        .catch(() => undefined);
+      void queryClient.invalidateQueries({ queryKey: serverStateKeys.threads() }).catch(() => undefined);
     },
   });
   const rewindThreadMutation = useMutation({
@@ -284,9 +261,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           queryKey: serverStateKeys.queuedInputs(input.threadId),
         })
         .catch(() => undefined);
-      void queryClient
-        .invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) })
-        .catch(() => undefined);
+      void queryClient.invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) }).catch(() => undefined);
     },
   });
   const steerQueuedThreadInputMutation = useMutation({
@@ -301,11 +276,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       if (!queuedInput) {
         return undefined;
       }
-      const snapshot = await optimisticallySteerQueuedInputState(
-        queryClient,
-        input.threadId,
-        queuedInput,
-      );
+      const snapshot = await optimisticallySteerQueuedInputState(queryClient, input.threadId, queuedInput);
       return { snapshot };
     },
     onError: (_caught, input, context) => {
@@ -317,37 +288,28 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           queryKey: serverStateKeys.queuedInputs(input.threadId),
         })
         .catch(() => undefined);
-      void queryClient
-        .invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) })
-        .catch(() => undefined);
+      void queryClient.invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) }).catch(() => undefined);
     },
   });
   const updateThreadGoalMutation = useMutation({
-    mutationFn: (input: { objective?: string; status?: "active" | "paused"; threadId: string }) =>
+    mutationFn: (input: { objective?: string; status?: 'active' | 'paused'; threadId: string }) =>
       updateThreadGoalServerState(queryClient, input.threadId, {
         objective: input.objective,
         status: input.status,
       }),
     onSuccess: (_response, input) => {
-      void queryClient
-        .invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) })
-        .catch(() => undefined);
+      void queryClient.invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) }).catch(() => undefined);
     },
   });
   const clearThreadGoalMutation = useMutation({
-    mutationFn: (input: { threadId: string }) =>
-      clearThreadGoalServerState(queryClient, input.threadId),
+    mutationFn: (input: { threadId: string }) => clearThreadGoalServerState(queryClient, input.threadId),
     onSuccess: (_response, input) => {
-      void queryClient
-        .invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) })
-        .catch(() => undefined);
+      void queryClient.invalidateQueries({ queryKey: serverStateKeys.thread(input.threadId) }).catch(() => undefined);
     },
   });
   const submitThreadInputMutation = useMutation({
-    mutationFn: (input: {
-      body: Parameters<typeof submitThreadInputServerState>[2];
-      threadId: string;
-    }) => submitThreadInputServerState(queryClient, input.threadId, input.body),
+    mutationFn: (input: { body: Parameters<typeof submitThreadInputServerState>[2]; threadId: string }) =>
+      submitThreadInputServerState(queryClient, input.threadId, input.body),
     onSuccess: (_response, input) => {
       queryClient.setQueryData(serverStateKeys.thread(input.threadId), (current) => current);
       queryClient.setQueryData(serverStateKeys.threads(), (current) => current);
@@ -396,7 +358,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       if (syncPairedSessionState()) {
         void fetchCurrentStatus().catch(() => undefined);
       }
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     },
   });
   const isAttachingImagesRef = useRef(false);
@@ -416,18 +378,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   const collaborationMode = useSelector(
     () =>
       chatStore$.collaborationModeByThreadId[composerThreadKey(activeThreadId)].get() ??
-      (activeThreadId
-        ? chatStore$.threadsById[activeThreadId].collaborationMode.get()
-        : undefined) ??
-      "default",
+      (activeThreadId ? chatStore$.threadsById[activeThreadId].collaborationMode.get() : undefined) ??
+      'default',
   );
   const serverUrl = useSelector(() => chatStore$.serverUrl.get());
-  const threadMessagesLoadingByThreadId = useSelector(() =>
-    chatStore$.threadMessagesLoadingByThreadId.get(),
-  );
-  const threadStreamReconnectRequest = useSelector(() =>
-    chatStore$.threadStreamReconnectRequest.get(),
-  );
+  const threadMessagesLoadingByThreadId = useSelector(() => chatStore$.threadMessagesLoadingByThreadId.get());
+  const threadStreamReconnectRequest = useSelector(() => chatStore$.threadStreamReconnectRequest.get());
 
   const statusQuery = useQuery({
     queryKey: serverStateKeys.status(),
@@ -452,66 +408,53 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   const activeThreadDetailQuery = useQuery({
     queryKey: activeThreadId
       ? serverStateKeys.thread(activeThreadId)
-      : [...serverStateKeys.threads(), "__inactive__", "detail"],
-    queryFn: ({ queryKey }) => fetchThreadQueryState(queryClient, String(queryKey[3] ?? "")),
+      : [...serverStateKeys.threads(), '__inactive__', 'detail'],
+    queryFn: ({ queryKey }) => fetchThreadQueryState(queryClient, String(queryKey[3] ?? '')),
     enabled: Boolean(activeThreadId),
   });
   const queuedInputsQuery = useQuery({
     queryKey: activeThreadId
       ? serverStateKeys.queuedInputs(activeThreadId)
-      : [...serverStateKeys.threads(), "__inactive__", "queued-inputs"],
-    queryFn: ({ queryKey }) => serverStateQueryFns.queuedInputs(String(queryKey[3] ?? "")),
+      : [...serverStateKeys.threads(), '__inactive__', 'queued-inputs'],
+    queryFn: ({ queryKey }) => serverStateQueryFns.queuedInputs(String(queryKey[3] ?? '')),
     enabled: Boolean(activeThreadId),
   });
   const contextWindowQuery = useQuery({
     queryKey: activeThreadId
       ? serverStateKeys.contextWindow(activeThreadId)
-      : [...serverStateKeys.threads(), "__inactive__", "context-window"],
-    queryFn: ({ queryKey }) => serverStateQueryFns.contextWindow(String(queryKey[3] ?? "")),
+      : [...serverStateKeys.threads(), '__inactive__', 'context-window'],
+    queryFn: ({ queryKey }) => serverStateQueryFns.contextWindow(String(queryKey[3] ?? '')),
     enabled: Boolean(activeThreadId),
   });
 
   const workspacePath = statusQuery.data?.workspacePath;
-  const threads = useMemo(
-    () => threadsQuery.data?.threads ?? EMPTY_THREADS,
-    [threadsQuery.data?.threads],
-  );
+  const threads = useMemo(() => threadsQuery.data?.threads ?? EMPTY_THREADS, [threadsQuery.data?.threads]);
   const threadsById = useMemo(() => indexThreadsById(threads), [threads]);
   const models = useMemo(() => modelsQuery.data?.models ?? [], [modelsQuery.data?.models]);
-  const rateLimitBuckets = useMemo(
-    () => rateLimitsQuery.data?.buckets ?? [],
-    [rateLimitsQuery.data?.buckets],
-  );
+  const rateLimitBuckets = useMemo(() => rateLimitsQuery.data?.buckets ?? [], [rateLimitsQuery.data?.buckets]);
   const activeThread =
-    activeThreadDetailQuery.data?.thread ??
-    (activeThreadId ? threadsById[activeThreadId] : undefined);
+    activeThreadDetailQuery.data?.thread ?? (activeThreadId ? threadsById[activeThreadId] : undefined);
   const canMutateActiveThread =
     statusQuery.data?.appServerAvailable === true &&
-    threadsQuery.data?.source === "app-server" &&
+    threadsQuery.data?.source === 'app-server' &&
     Boolean(activeThreadId && threadsById[activeThreadId]);
-  const isRunningAppThread = activeThread?.source === "app" && activeThread.state === "running";
+  const isRunningAppThread = activeThread?.source === 'app' && activeThread.state === 'running';
   const activeWorkspacePath = activeThread?.cwd ?? workspacePath;
   const skillsQuery = useQuery({
-    queryKey: ["codex-relay-skills", serverUrl, activeWorkspacePath ?? null],
+    queryKey: ['codex-relay-skills', serverUrl, activeWorkspacePath ?? null],
     queryFn: () => listSkills(activeWorkspacePath),
     enabled: Boolean(activeWorkspacePath && hasPairedSession),
     staleTime: 30_000,
   });
-  const skills = useMemo(
-    () => skillsQuery.data?.skills ?? EMPTY_SKILLS,
-    [skillsQuery.data?.skills],
-  );
+  const skills = useMemo(() => skillsQuery.data?.skills ?? EMPTY_SKILLS, [skillsQuery.data?.skills]);
   const skillsLoadState = skillQueryLoadState(skillsQuery);
-  const statusPreferences = statusQuery.data?.preferences ?? { runtimeMode: "default" };
+  const statusPreferences = statusQuery.data?.preferences ?? { runtimeMode: 'default' };
   const workspacePreferences = workspacePreferencesForPath(activeWorkspacePath, statusQuery.data);
   const optimisticWorkspacePreferences = activeWorkspacePath
     ? optimisticRuntimePreferencesByWorkspacePath[activeWorkspacePath]
     : optimisticRuntimePreferences;
   const activeRuntimePreferences = runtimePreferencesWithAvailableServiceTier(
-    runtimePreferencesForWorkspace(
-      optimisticWorkspacePreferences ?? workspacePreferences,
-      statusPreferences,
-    ),
+    runtimePreferencesForWorkspace(optimisticWorkspacePreferences ?? workspacePreferences, statusPreferences),
   );
   const runtimeMode = activeRuntimePreferences.runtimeMode;
   const selectedModel = activeRuntimePreferences.model;
@@ -533,18 +476,13 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     !isRunningAppThread &&
     (isLoadingSelectedThreadMessages || (activeThread?.messageCount ?? 0) > 0);
   const contextWindowUsage = contextWindowQuery.data?.usage ?? undefined;
-  const queuedPrompts = useMemo(
-    () => queuedInputsQuery.data?.inputs ?? [],
-    [queuedInputsQuery.data?.inputs],
-  );
+  const queuedPrompts = useMemo(() => queuedInputsQuery.data?.inputs ?? [], [queuedInputsQuery.data?.inputs]);
   const pendingInputRequest = activeThreadDetailQuery.data?.pendingInputRequests?.[0];
-  const isRunning = activeThread?.state === "running";
+  const isRunning = activeThread?.state === 'running';
   const [webPreviewTargetsByThreadId, setWebPreviewTargetsByThreadId] = useState<
     Record<string, WebPreviewTarget | undefined>
   >({});
-  const activeWebPreviewTarget = activeThreadId
-    ? webPreviewTargetsByThreadId[activeThreadId]
-    : undefined;
+  const activeWebPreviewTarget = activeThreadId ? webPreviewTargetsByThreadId[activeThreadId] : undefined;
   const applyStatusFromServer = useCallback(
     (status: Awaited<ReturnType<typeof serverStateQueryFns.status>>) => {
       setStatusState(queryClient, status);
@@ -569,9 +507,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     if (!prompt || queuedPrompts.length === 0) {
       return;
     }
-    const index = queuedPrompts.findIndex(
-      (item) => prompt === item.prompt || prompt.startsWith(item.prompt),
-    );
+    const index = queuedPrompts.findIndex((item) => prompt === item.prompt || prompt.startsWith(item.prompt));
     if (index === -1) {
       return;
     }
@@ -636,12 +572,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           fetchContextWindowState(queryClient, threadId).catch(() => undefined),
           fetchThreadGoalState(queryClient, threadId).catch(() => undefined),
         ]);
-        setConnection("connected");
+        setConnection('connected');
         return response.thread.state;
       } catch (caught) {
         syncPairedSessionState();
         if (setOfflineOnError && chatStore$.activeThreadId.peek() === threadId) {
-          setConnection("offline", errorMessage(caught));
+          setConnection('offline', errorMessage(caught));
         }
         return undefined;
       } finally {
@@ -660,7 +596,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           return;
         }
         void syncThreadSnapshot(threadId).then((state) => {
-          if (state === "running" && chatStore$.activeThreadId.peek() === threadId) {
+          if (state === 'running' && chatStore$.activeThreadId.peek() === threadId) {
             scheduleThreadStatusPoll(threadId);
           }
         });
@@ -673,7 +609,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     async (threadId: string, options: { refresh?: boolean } = {}) => {
       setActiveThread(threadId);
       const state = await syncThreadSnapshot(threadId, { refresh: options.refresh });
-      if (state === "running") {
+      if (state === 'running') {
         requestThreadStreamReconnect(threadId);
         return;
       }
@@ -707,15 +643,15 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     }
 
     const request = (async () => {
-      if (chatStore$.connection.peek() !== "checking") {
-        setConnection("checking");
+      if (chatStore$.connection.peek() !== 'checking') {
+        setConnection('checking');
       }
       syncPairedSessionState();
       setServerUrl(getCodexRelayServerUrl());
       try {
         await refreshSession().catch(() => false);
         if (!syncPairedSessionState()) {
-          setConnection("offline");
+          setConnection('offline');
           return;
         }
         const [response, modelsResponse, rateLimitsResponse] = await runConnectionRefresh(
@@ -727,7 +663,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           ]),
           (status) => {
             applyStatusFromServer(status);
-            setConnection("connected");
+            setConnection('connected');
           },
         );
         setThreadsState(queryClient, response.threads, response.source);
@@ -738,8 +674,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         const currentActiveThreadId = chatStore$.activeThreadId.peek();
         const preferFirstThread = consumeHydratedDefaultThread(currentActiveThreadId);
         const hasCurrentActiveThread =
-          !!currentActiveThreadId &&
-          response.threads.some((thread) => thread.id === currentActiveThreadId);
+          !!currentActiveThreadId && response.threads.some((thread) => thread.id === currentActiveThreadId);
         const missingActiveThreadState =
           currentActiveThreadId && !hasCurrentActiveThread
             ? await syncThreadSnapshot(currentActiveThreadId, {
@@ -763,12 +698,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         }
         if (nextActiveThreadId && !missingActiveThreadRestored) {
           await loadThread(nextActiveThreadId, { refresh: true });
-        } else if (nextActiveThreadId && missingActiveThreadState === "running") {
+        } else if (nextActiveThreadId && missingActiveThreadState === 'running') {
           requestThreadStreamReconnect(nextActiveThreadId);
         }
       } catch (caught) {
         syncPairedSessionState();
-        setConnection("offline", errorMessage(caught));
+        setConnection('offline', errorMessage(caught));
       }
     })();
     refreshPromiseRef.current = request;
@@ -778,14 +713,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       }
     });
     return request;
-  }, [
-    applyStatusFromServer,
-    fetchCurrentStatus,
-    loadThread,
-    queryClient,
-    syncPairedSessionState,
-    syncThreadSnapshot,
-  ]);
+  }, [applyStatusFromServer, fetchCurrentStatus, loadThread, queryClient, syncPairedSessionState, syncThreadSnapshot]);
 
   const keepConnectionIfSessionIsValid = useCallback(
     async (fallbackError: string) => {
@@ -794,10 +722,10 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         syncPairedSessionState();
         const status = await fetchCurrentStatus();
         applyStatusFromServer(status);
-        setConnection("connected");
+        setConnection('connected');
       } catch (caught) {
         syncPairedSessionState();
-        setConnection("offline", caught instanceof Error ? caught.message : fallbackError);
+        setConnection('offline', caught instanceof Error ? caught.message : fallbackError);
       }
     },
     [applyStatusFromServer, fetchCurrentStatus, syncPairedSessionState],
@@ -806,16 +734,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   const recoverThreadAfterStreamLoss = useCallback(
     async (threadId: string, fallbackError: string) => {
       if (hasCodexRelaySession()) {
-        setConnection("checking");
+        setConnection('checking');
       }
       await refreshSession().catch(() => false);
       syncPairedSessionState();
       const state = await syncThreadSnapshot(threadId);
-      if (state === "running" && chatStore$.activeThreadId.peek() === threadId) {
-        const thread = queryClient.getQueryData<
-          Awaited<ReturnType<typeof serverStateQueryFns.thread>>
-        >(serverStateKeys.thread(threadId))?.thread;
-        if (thread?.source === "app") {
+      if (state === 'running' && chatStore$.activeThreadId.peek() === threadId) {
+        const thread = queryClient.getQueryData<Awaited<ReturnType<typeof serverStateQueryFns.thread>>>(
+          serverStateKeys.thread(threadId),
+        )?.thread;
+        if (thread?.source === 'app') {
           requestThreadStreamReconnect(threadId);
           return;
         }
@@ -826,21 +754,15 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         clearThreadStatusPoll();
         return;
       }
-      setConnection("offline", fallbackError);
+      setConnection('offline', fallbackError);
     },
-    [
-      clearThreadStatusPoll,
-      queryClient,
-      scheduleThreadStatusPoll,
-      syncPairedSessionState,
-      syncThreadSnapshot,
-    ],
+    [clearThreadStatusPoll, queryClient, scheduleThreadStatusPoll, syncPairedSessionState, syncThreadSnapshot],
   );
 
   const recoverPromptRunAfterEarlyStreamLoss = useCallback(
     async (threadId: string, fallbackError: string, restorePrompt: () => void) => {
       const state = await syncThreadSnapshot(threadId);
-      if (state === "running") {
+      if (state === 'running') {
         requestThreadStreamReconnect(threadId);
         return;
       }
@@ -851,7 +773,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       restorePrompt();
 
       if (state) {
-        setConnection("connected");
+        setConnection('connected');
         return;
       }
 
@@ -870,7 +792,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       let terminalStreamEvent: StreamThreadRunEvent | undefined;
       markStreamActivity();
       setThreadRunningState(queryClient, threadId, true);
-      setConnection("connected");
+      setConnection('connected');
       clearThreadStatusPoll();
 
       closeStreamRef.current = streamThreadRun(
@@ -881,10 +803,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             if (streamGeneration !== streamGenerationRef.current) {
               return;
             }
-            const reconciledEvent = reconcileThreadRunEventAfterTerminal(
-              event,
-              terminalStreamEvent,
-            );
+            const reconciledEvent = reconcileThreadRunEventAfterTerminal(event, terminalStreamEvent);
             if (!reconciledEvent) {
               return;
             }
@@ -913,8 +832,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
                   onSuccessfulCompletion: recordSuccessfulAiConversationForReviewPrompt,
                   setQueuedInputs: (queuedThreadId, inputs) =>
                     setQueuedInputsState(queryClient, queuedThreadId, inputs),
-                  setRunning: (isRunning) =>
-                    setThreadRunningState(queryClient, terminalThreadId, isRunning),
+                  setRunning: (isRunning) => setThreadRunningState(queryClient, terminalThreadId, isRunning),
                   terminalEvent,
                   refreshUsageStatus,
                 });
@@ -941,14 +859,14 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             if (!receivedStreamEvent) {
               void recoverThreadAfterStreamLoss(
                 threadId,
-                "Codex Relay stream closed before the running thread attached.",
+                'Codex Relay stream closed before the running thread attached.',
               );
               return;
             }
             if (!sawTerminalStreamEvent) {
               void recoverThreadAfterStreamLoss(
                 threadId,
-                "Codex Relay stream closed before the running thread completed.",
+                'Codex Relay stream closed before the running thread completed.',
               );
               return;
             }
@@ -979,8 +897,8 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   useEffect(() => {
     if (
       !activeThreadId ||
-      activeThread?.state !== "running" ||
-      activeThread.source !== "app" ||
+      activeThread?.state !== 'running' ||
+      activeThread.source !== 'app' ||
       closeStreamRef.current ||
       threadStreamReconnectRequest
     ) {
@@ -997,7 +915,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       try {
         const changes = await fetchWorkspaceChangesState(queryClient, activeWorkspacePath, options);
         setWorkspaceChanges(changes);
-        setConnection("connected");
+        setConnection('connected');
       } catch (caught) {
         syncPairedSessionState();
         setWorkspaceChangesError(errorMessage(caught));
@@ -1027,20 +945,17 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (!parsedRequest.success) {
-        Alert.alert("Unable to open preview", "This workspace preview request is invalid.");
+        Alert.alert('Unable to open preview', 'This workspace preview request is invalid.');
         return;
       }
 
       const previewRequest = parsedRequest.data;
       const workspacePath = previewRequest.workspacePath ?? activeWorkspacePath;
 
-      if (previewRequest.tab === "markdown") {
+      if (previewRequest.tab === 'markdown') {
         const path = workspaceRelativeMarkdownPath(previewRequest.target.path, workspacePath);
         if (!path) {
-          Alert.alert(
-            "Unable to open Markdown",
-            "This document is not inside the current workspace.",
-          );
+          Alert.alert('Unable to open Markdown', 'This document is not inside the current workspace.');
           return;
         }
 
@@ -1051,7 +966,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         });
       }
 
-      if (previewRequest.tab === "web" && previewRequest.target && activeThreadId) {
+      if (previewRequest.tab === 'web' && previewRequest.target && activeThreadId) {
         setWebPreviewTargetsByThreadId((current) => ({
           ...current,
           [activeThreadId]: previewRequest.target,
@@ -1077,7 +992,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     (target: WorkspaceMarkdownPreviewTarget) => {
       openWorkspacePreview({
         protocol: WORKSPACE_PREVIEW_OPEN_PROTOCOL,
-        tab: "markdown",
+        tab: 'markdown',
         target,
         workspacePath: activeWorkspacePath,
       });
@@ -1107,12 +1022,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
       await loadWorkspaceChanges();
     },
-    [
-      activeWorkspacePath,
-      checkoutWorkspaceBranchMutation,
-      guardWorkspacePreviewAction,
-      loadWorkspaceChanges,
-    ],
+    [activeWorkspacePath, checkoutWorkspaceBranchMutation, guardWorkspacePreviewAction, loadWorkspaceChanges],
   );
 
   async function commitPush() {
@@ -1137,11 +1047,11 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
 
     await sendPrompt(
       [
-        "$github:yeet",
-        "",
-        "Create a draft pull request for the current workspace changes.",
-        "Use the repository PR conventions, include the relevant context from this thread, and refresh the workspace diff before writing the PR description.",
-      ].join("\n"),
+        '$github:yeet',
+        '',
+        'Create a draft pull request for the current workspace changes.',
+        'Use the repository PR conventions, include the relevant context from this thread, and refresh the workspace diff before writing the PR description.',
+      ].join('\n'),
     );
   }
 
@@ -1167,11 +1077,11 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
 
   useEffect(() => {
     let previousAppState = AppState.currentState;
-    const appStateListener = AppState.addEventListener("change", (nextAppState) => {
-      const wasInactive = previousAppState !== "active";
+    const appStateListener = AppState.addEventListener('change', (nextAppState) => {
+      const wasInactive = previousAppState !== 'active';
       previousAppState = nextAppState;
 
-      if (nextAppState === "active") {
+      if (nextAppState === 'active') {
         if (wasInactive) {
           detachCurrentStream();
           void refresh();
@@ -1186,7 +1096,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   }, [detachCurrentStream, refresh]);
 
   useEffect(() => {
-    if (!activeThreadId || !isRunning || connection !== "connected") {
+    if (!activeThreadId || !isRunning || connection !== 'connected') {
       return undefined;
     }
 
@@ -1197,7 +1107,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       }
 
       void syncThreadSnapshot(activeThreadId).then((state) => {
-        if (state === "running" && chatStore$.activeThreadId.peek() === activeThreadId) {
+        if (state === 'running' && chatStore$.activeThreadId.peek() === activeThreadId) {
           detachCurrentStream();
           requestThreadStreamReconnect(activeThreadId);
         }
@@ -1208,7 +1118,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   }, [activeThreadId, connection, detachCurrentStream, isRunning, syncThreadSnapshot]);
 
   useEffect(() => {
-    if (connection !== "offline" || !hasPairedSession) {
+    if (connection !== 'offline' || !hasPairedSession) {
       return undefined;
     }
 
@@ -1219,12 +1129,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   }, [connection, hasPairedSession, refresh]);
 
   useEffect(() => {
-    if (connection !== "connected" || isRunning) {
+    if (connection !== 'connected' || isRunning) {
       return undefined;
     }
 
     const healthCheck = setInterval(() => {
-      void keepConnectionIfSessionIsValid("Codex Relay connection lost.");
+      void keepConnectionIfSessionIsValid('Codex Relay connection lost.');
     }, CONNECTION_HEALTH_CHECK_MS);
     return () => clearInterval(healthCheck);
   }, [connection, isRunning, keepConnectionIfSessionIsValid]);
@@ -1232,22 +1142,22 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   async function openScanner() {
     setHandlingScan(false);
     isHandlingScanRef.current = false;
-    setManualPairingDraft("");
-    setScannerMessage("Point the camera at the connection QR, or paste a pairing link.");
+    setManualPairingDraft('');
+    setScannerMessage('Point the camera at the connection QR, or paste a pairing link.');
     setCameraPermissionRequestTick((count) => count + 1);
     setScannerOpen(true);
   }
 
   async function retryCameraPermission() {
     setCameraPermissionRequestTick((count) => count + 1);
-    setScannerMessage("Point the camera at the connection QR, or paste a pairing link.");
+    setScannerMessage('Point the camera at the connection QR, or paste a pairing link.');
   }
 
   const handlePairingLink = useCallback(
     async (url: string | null) => {
       const pairingUrl = url?.trim();
       if (
-        !pairingUrl?.startsWith("codex-relay://pair") ||
+        !pairingUrl?.startsWith('codex-relay://pair') ||
         (pairingUrl === lastHandledPairingUrl.current && hasCodexRelaySession()) ||
         isHandlingPairingLink.current
       ) {
@@ -1279,10 +1189,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         onPairingComplete?.();
       } catch (caught) {
         setPastePairOpen(false);
-        Alert.alert(
-          "Pairing failed",
-          caught instanceof Error ? caught.message : pairingFailureAlertMessage,
-        );
+        Alert.alert('Pairing failed', caught instanceof Error ? caught.message : pairingFailureAlertMessage);
       } finally {
         isHandlingPairingLink.current = false;
         setPastePairing(false);
@@ -1330,7 +1237,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       setHandlingScan(true);
       setPasteApprovalCode(undefined);
       setPasteApprovalServerUrl(undefined);
-      setScannerMessage("QR detected. Pairing...");
+      setScannerMessage('QR detected. Pairing...');
       await closeScannerSurface();
       setPastePairOpen(true);
       try {
@@ -1362,28 +1269,19 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         const isInvalidPairingQr = isPairingQrPayloadError(caught);
         setScannerMessage(scannerPairingFailureMessage(caught));
         Alert.alert(
-          isInvalidPairingQr ? "Invalid QR code" : "Pairing failed",
+          isInvalidPairingQr ? 'Invalid QR code' : 'Pairing failed',
           isInvalidPairingQr ? invalidPairingQrAlertMessage : pairingFailureAlertMessage,
         );
       }
     },
-    [
-      closeScannerSurface,
-      presentScannedPairingApproval,
-      queryClient,
-      refresh,
-      syncPairedSessionState,
-    ],
+    [closeScannerSurface, presentScannedPairingApproval, queryClient, refresh, syncPairedSessionState],
   );
 
   function handleBarcodeScanned(result: BarcodeScannedEvent) {
     void handleScanPayload(readScannedPayload(result));
   }
 
-  async function sendPrompt(
-    promptOverride?: string,
-    collaborationModeOverride?: ThreadCollaborationMode,
-  ) {
+  async function sendPrompt(promptOverride?: string, collaborationModeOverride?: ThreadCollaborationMode) {
     const isDraftPrompt = promptOverride === undefined;
     const composerThreadId = chatStore$.activeThreadId.peek();
     const draft = getComposerDraft(composerThreadId);
@@ -1393,16 +1291,13 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     const pendingSkills = isDraftPrompt ? selectedSkills : [];
     const rawTextPrompt = (promptOverride ?? draft).trim();
     const textPrompt = rawTextPrompt;
-    const requestCollaborationMode =
-      collaborationModeOverride ?? getCollaborationMode(composerThreadId);
+    const requestCollaborationMode = collaborationModeOverride ?? getCollaborationMode(composerThreadId);
     if (!textPrompt && pendingAttachments.length === 0 && pendingSkills.length === 0) {
       return;
     }
 
     const fallbackPrompt =
-      pendingAttachments.length > 0
-        ? "Please use the attached image(s) as context."
-        : "Use the selected skill.";
+      pendingAttachments.length > 0 ? 'Please use the attached image(s) as context.' : 'Use the selected skill.';
     const requestAttachments = promptAttachmentsForRequest(pendingAttachments);
     const requestSkills = promptSkillsForRequestFromPrompt(textPrompt, pendingSkills, skills);
     const prompt = promptMarkdownWithSkills(textPrompt || fallbackPrompt, requestSkills);
@@ -1411,7 +1306,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       clearComposerDraft(composerThreadId);
     }
 
-    const shouldSubmitRunningInput = isRunning && activeThread?.state === "running";
+    const shouldSubmitRunningInput = isRunning && activeThread?.state === 'running';
     if (shouldSubmitRunningInput) {
       if (!isDraftPrompt || !activeThreadId) {
         return;
@@ -1452,8 +1347,8 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           const visibleQueue = extra > 0 ? next.slice(extra) : next;
           setQueuedInputsState(queryClient, activeThreadId, visibleQueue, response.queueLength);
         }
-        setConnection("connected");
-        if (!closeStreamRef.current && activeThread?.source === "app") {
+        setConnection('connected');
+        if (!closeStreamRef.current && activeThread?.source === 'app') {
           requestThreadStreamReconnect(activeThreadId);
         }
       } catch (caught) {
@@ -1461,7 +1356,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         setComposerDraft(textPrompt, composerThreadId);
         setComposerAttachments(pendingAttachments, composerThreadId);
         setComposerSkills(pendingSkills, composerThreadId);
-        setConnection("offline", errorMessage(caught));
+        setConnection('offline', errorMessage(caught));
       }
       return;
     }
@@ -1498,7 +1393,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     if (queuedThreadId) {
       setQueuedInputsState(queryClient, queuedThreadId, []);
     }
-    setConnection("connected");
+    setConnection('connected');
     clearThreadStatusPoll();
     hapticLightImpact();
     Keyboard.dismiss();
@@ -1551,19 +1446,13 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             if (streamGeneration !== streamGenerationRef.current) {
               return;
             }
-            const reconciledEvent = reconcileThreadRunEventAfterTerminal(
-              event,
-              terminalStreamEvent,
-            );
+            const reconciledEvent = reconcileThreadRunEventAfterTerminal(event, terminalStreamEvent);
             if (!reconciledEvent) {
               return;
             }
             markStreamActivity();
             receivedStreamEvent = true;
-            if (
-              reconciledEvent.type === "thread.state.changed" &&
-              reconciledEvent.thread.state === "running"
-            ) {
+            if (reconciledEvent.type === 'thread.state.changed' && reconciledEvent.thread.state === 'running') {
               markQueuedPromptStarted(runThreadId, reconciledEvent.thread.lastPrompt);
             }
             handleThreadRunStreamEvent(reconciledEvent, {
@@ -1589,8 +1478,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
                   onSuccessfulCompletion: recordSuccessfulAiConversationForReviewPrompt,
                   setQueuedInputs: (queuedThreadId, inputs) =>
                     setQueuedInputsState(queryClient, queuedThreadId, inputs),
-                  setRunning: (isRunning) =>
-                    setThreadRunningState(queryClient, terminalThreadId, isRunning),
+                  setRunning: (isRunning) => setThreadRunningState(queryClient, terminalThreadId, isRunning),
                   terminalEvent,
                   refreshUsageStatus,
                 });
@@ -1619,7 +1507,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             if (!receivedStreamEvent) {
               void recoverPromptRunAfterEarlyStreamLoss(
                 runThreadId,
-                "Codex Relay stream closed before the request started.",
+                'Codex Relay stream closed before the request started.',
                 restorePrompt,
               );
               return;
@@ -1627,10 +1515,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             if (!sawTerminalStreamEvent) {
               clearQueuedPrompts(runThreadId);
               setQueuedInputsState(queryClient, runThreadId, []);
-              void recoverThreadAfterStreamLoss(
-                runThreadId,
-                "Codex Relay stream closed before the request completed.",
-              );
+              void recoverThreadAfterStreamLoss(runThreadId, 'Codex Relay stream closed before the request completed.');
               return;
             }
             void refreshUsageStatus(runThreadId).catch(() => undefined);
@@ -1644,7 +1529,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         setComposerAttachments(input.restoreAttachments ?? [], threadId);
         setComposerSkills(input.restoreSkills ?? [], threadId);
       }
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
       setThreadRunningState(queryClient, threadId, false);
       clearQueuedPrompts(input.threadId);
     }
@@ -1655,8 +1540,8 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       return;
     }
 
-    changeCollaborationMode("default");
-    void sendPrompt("Implement plan", "default");
+    changeCollaborationMode('default');
+    void sendPrompt('Implement plan', 'default');
   }
 
   function addPlanContext(context: string) {
@@ -1664,8 +1549,8 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       return;
     }
 
-    changeCollaborationMode("plan");
-    void sendPrompt(context, "plan");
+    changeCollaborationMode('plan');
+    void sendPrompt(context, 'plan');
   }
 
   async function submitInputRequest(request: PendingInputRequest, answers: string[]) {
@@ -1673,16 +1558,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     try {
       await resolveApproval(request.id, {
         answers,
-        decision: "approve",
+        decision: 'approve',
       });
       removePendingInputRequestState(queryClient, request.threadId, request.id);
-      setConnection("connected");
+      setConnection('connected');
       if (!closeStreamRef.current && chatStore$.activeThreadId.peek() === request.threadId) {
         requestThreadStreamReconnect(request.threadId);
       }
     } catch (caught) {
       syncPairedSessionState();
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     }
   }
 
@@ -1690,16 +1575,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     hapticSelection();
     try {
       await resolveApproval(request.id, {
-        decision: "cancel",
+        decision: 'cancel',
       });
       removePendingInputRequestState(queryClient, request.threadId, request.id);
-      setConnection("connected");
+      setConnection('connected');
       if (!closeStreamRef.current && chatStore$.activeThreadId.peek() === request.threadId) {
         requestThreadStreamReconnect(request.threadId);
       }
     } catch (caught) {
       syncPairedSessionState();
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     }
   }
 
@@ -1715,10 +1600,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       const attachments = getComposerAttachments(composerThreadId);
       const remainingSlots = MAX_IMAGE_ATTACHMENTS - attachments.length;
       if (remainingSlots <= 0) {
-        Alert.alert(
-          "Image limit reached",
-          `Attach up to ${MAX_IMAGE_ATTACHMENTS} images at a time.`,
-        );
+        Alert.alert('Image limit reached', `Attach up to ${MAX_IMAGE_ATTACHMENTS} images at a time.`);
         return;
       }
 
@@ -1741,14 +1623,14 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (filteredAssets.length === 0) {
-        Alert.alert("Image attach failed", "Could not read the selected image.");
+        Alert.alert('Image attach failed', 'Could not read the selected image.');
         return;
       }
 
       const uploaded = await uploadImageAttachments(
         filteredAssets.map((asset, index) => ({
           blob: asset.blob,
-          mimeType: asset.mimeType ?? "image/jpeg",
+          mimeType: asset.mimeType ?? 'image/jpeg',
           name: asset.fileName ?? `image-${index + 1}.jpg`,
           uri: asset.uri,
         })),
@@ -1760,7 +1642,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           skippedImages += 1;
           return [];
         }
-        const mimeType = asset.mimeType ?? "image/jpeg";
+        const mimeType = asset.mimeType ?? 'image/jpeg';
         return {
           id: `${Date.now()}-${index}-${asset.assetId ?? asset.uri}`,
           mimeType: attachment.mimeType ?? mimeType,
@@ -1772,19 +1654,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
 
       if (nextAttachments.length === 0) {
-        Alert.alert("Image attach failed", "Could not read the selected image.");
+        Alert.alert('Image attach failed', 'Could not read the selected image.');
         return;
       }
 
       appendComposerAttachments(nextAttachments, composerThreadId);
       if (skippedImages > 0) {
-        Alert.alert(
-          "Some images were skipped",
-          "Choose fewer or smaller images so the chat stays stable.",
-        );
+        Alert.alert('Some images were skipped', 'Choose fewer or smaller images so the chat stays stable.');
       }
     } catch (caught) {
-      Alert.alert("Image attach failed", errorMessage(caught));
+      Alert.alert('Image attach failed', errorMessage(caught));
     } finally {
       isAttachingImagesRef.current = false;
       setAttachingImages(false);
@@ -1803,7 +1682,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       removeQueuedPromptFromState(item);
     } catch (caught) {
       syncPairedSessionState();
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     }
   }
 
@@ -1818,16 +1697,10 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       });
       removeQueuedPromptFromState(item);
       const draft = getComposerDraft(activeThreadId);
-      setComposerDraft(
-        draft.trim() ? `${draft.trim()}\n${item.prompt}` : item.prompt,
-        activeThreadId,
-      );
+      setComposerDraft(draft.trim() ? `${draft.trim()}\n${item.prompt}` : item.prompt, activeThreadId);
       if (item.attachments.length > 0) {
         setComposerAttachments(
-          [
-            ...getComposerAttachments(activeThreadId),
-            ...item.attachments.map(localAttachmentFromPromptAttachment),
-          ],
+          [...getComposerAttachments(activeThreadId), ...item.attachments.map(localAttachmentFromPromptAttachment)],
           activeThreadId,
         );
       }
@@ -1842,7 +1715,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       }
     } catch (caught) {
       syncPairedSessionState();
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     }
   }
 
@@ -1855,11 +1728,11 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         inputId: item.id,
         threadId: activeThreadId,
       });
-      setConnection("connected");
+      setConnection('connected');
       hapticMediumImpact();
     } catch (caught) {
       syncPairedSessionState();
-      setConnection("offline", errorMessage(caught));
+      setConnection('offline', errorMessage(caught));
     }
   }
 
@@ -1878,33 +1751,22 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   }
 
   function confirmRewind(message: ChatMessage) {
-    if (
-      !canMutateActiveThread ||
-      !activeThreadId ||
-      !message.turnId ||
-      isRunning ||
-      rewindThreadMutation.isPending
-    ) {
+    if (!canMutateActiveThread || !activeThreadId || !message.turnId || isRunning || rewindThreadMutation.isPending) {
       return;
     }
 
-    Alert.alert("Rewind chat?", "This removes this prompt and everything after it from the chat.", [
-      { style: "cancel", text: "Cancel" },
+    Alert.alert('Rewind chat?', 'This removes this prompt and everything after it from the chat.', [
+      { style: 'cancel', text: 'Cancel' },
       {
-        style: "destructive",
-        text: "Rewind",
+        style: 'destructive',
+        text: 'Rewind',
         onPress: () => void rewindFromMessage(message),
       },
     ]);
   }
 
   async function rewindFromMessage(message: ChatMessage) {
-    if (
-      !canMutateActiveThread ||
-      !activeThreadId ||
-      !message.turnId ||
-      rewindThreadMutation.isPending
-    ) {
+    if (!canMutateActiveThread || !activeThreadId || !message.turnId || rewindThreadMutation.isPending) {
       return;
     }
 
@@ -1916,12 +1778,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         turnId: message.turnId,
       });
       clearQueuedPrompts(activeThreadId);
-      setConnection("connected");
+      setConnection('connected');
       hapticSuccess();
       await refreshUsageStatus(activeThreadId);
     } catch (caught) {
       syncPairedSessionState();
-      Alert.alert("Couldn’t rewind chat", errorMessage(caught));
+      Alert.alert('Couldn’t rewind chat', errorMessage(caught));
     }
   }
 
@@ -1939,7 +1801,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     }
     updateThreadGoalMutation.mutate({
       threadId: activeThreadId,
-      status: activeThread.goal.status === "paused" ? "active" : "paused",
+      status: activeThread.goal.status === 'paused' ? 'active' : 'paused',
     });
     hapticMediumImpact();
   }
@@ -1955,43 +1817,33 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   function currentRuntimePreferences(): RuntimePreferences {
     const thread = activeThread;
     const targetWorkspacePath = thread?.cwd ?? workspacePath;
-    const stagedPreferences = runtimePreferencesCoordinator.current(targetWorkspacePath ?? "");
+    const stagedPreferences = runtimePreferencesCoordinator.current(targetWorkspacePath ?? '');
     if (stagedPreferences) {
       return runtimePreferencesWithAvailableServiceTier(stagedPreferences);
     }
     const cachedStatus =
-      queryClient.getQueryData<Awaited<ReturnType<typeof serverStateQueryFns.status>>>(
-        serverStateKeys.status(),
-      ) ?? statusQuery.data;
-    const cachedWorkspacePreferences = workspacePreferencesForPath(
-      targetWorkspacePath,
-      cachedStatus,
-    );
+      queryClient.getQueryData<Awaited<ReturnType<typeof serverStateQueryFns.status>>>(serverStateKeys.status()) ??
+      statusQuery.data;
+    const cachedWorkspacePreferences = workspacePreferencesForPath(targetWorkspacePath, cachedStatus);
     const optimisticWorkspacePreferences = targetWorkspacePath
       ? optimisticRuntimePreferencesByWorkspacePath[targetWorkspacePath]
       : optimisticRuntimePreferences;
     return runtimePreferencesWithAvailableServiceTier(
       runtimePreferencesForWorkspace(
         optimisticWorkspacePreferences ?? cachedWorkspacePreferences,
-        cachedStatus?.preferences ?? { runtimeMode: "default" },
+        cachedStatus?.preferences ?? { runtimeMode: 'default' },
       ),
     );
   }
 
-  function reasoningEffortForModel(
-    modelId: string | undefined,
-    preferredReasoningEffort: ReasoningEffort | undefined,
-  ) {
+  function reasoningEffortForModel(modelId: string | undefined, preferredReasoningEffort: ReasoningEffort | undefined) {
     return resolveReasoningEffortForModel(
       models.find((candidate) => candidate.model === modelId),
       preferredReasoningEffort,
     );
   }
 
-  function serviceTierForModel(
-    modelId: string | undefined,
-    preferredServiceTier: string | undefined,
-  ) {
+  function serviceTierForModel(modelId: string | undefined, preferredServiceTier: string | undefined) {
     const model = models.find((candidate) => candidate.model === modelId);
     if (!model?.serviceTiers.some((tier) => tier.id === preferredServiceTier)) {
       return undefined;
@@ -2013,7 +1865,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     } else {
       setOptimisticRuntimePreferences(preferences);
     }
-    const scopeKey = targetWorkspacePath ?? "";
+    const scopeKey = targetWorkspacePath ?? '';
     const stage = runtimePreferencesCoordinator.stage(scopeKey, preferences);
     updateRuntimePreferencesMutation.mutate({
       body: {
@@ -2042,10 +1894,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       ...currentPreferences,
       model,
       serviceTier,
-      reasoningEffort: reasoningEffortForModel(
-        model,
-        reasoningEffort ?? currentPreferences.reasoningEffort,
-      ),
+      reasoningEffort: reasoningEffortForModel(model, reasoningEffort ?? currentPreferences.reasoningEffort),
     });
   }
 
@@ -2055,16 +1904,12 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
     const catalogModel = modelForSelection(models, selectedModel);
     const model = serviceTier ? (selectedModel ?? catalogModel?.model) : selectedModel;
     const hasUnknownSelectedModel = Boolean(selectedModel && !catalogModel);
-    const isCurrentCustomServiceTier = Boolean(
-      serviceTier && serviceTier === currentPreferences.serviceTier,
-    );
+    const isCurrentCustomServiceTier = Boolean(serviceTier && serviceTier === currentPreferences.serviceTier);
     commitRuntimePreferences({
       ...currentPreferences,
       ...(model ? { model } : {}),
       serviceTier:
-        hasUnknownSelectedModel || isCurrentCustomServiceTier
-          ? serviceTier
-          : serviceTierForModel(model, serviceTier),
+        hasUnknownSelectedModel || isCurrentCustomServiceTier ? serviceTier : serviceTierForModel(model, serviceTier),
     });
   }
 
@@ -2130,9 +1975,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
 
   const resizePreview = useCallback(
     (translationX: number) => {
-      setPreviewPaneWidth(
-        clampPreviewPaneWidth(previewResizeStartWidthRef.current - translationX, wideLayoutWidth),
-      );
+      setPreviewPaneWidth(clampPreviewPaneWidth(previewResizeStartWidthRef.current - translationX, wideLayoutWidth));
     },
     [wideLayoutWidth],
   );
@@ -2143,29 +1986,27 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
   }, []);
 
   const isPairing = isPastePairing || isHandlingScan;
-  const isWorkspacePreviewVisible = usesWideLayout
-    ? showsWidePreviewPane
-    : hasPairedSession && activePagerPage === 1;
+  const isWorkspacePreviewVisible = usesWideLayout ? showsWidePreviewPane : hasPairedSession && activePagerPage === 1;
   const chatTrailingActions: ChatShellAction[] = hasPairedSession
     ? [
         {
-          icon: "refresh",
-          label: "Refresh chat",
+          icon: 'refresh',
+          label: 'Refresh chat',
           onPress: refresh,
         },
         {
-          icon: usesWideLayout ? (isWidePreviewVisible ? "previewHide" : "preview") : "preview",
+          icon: usesWideLayout ? (isWidePreviewVisible ? 'previewHide' : 'preview') : 'preview',
           label: usesWideLayout
             ? isWidePreviewVisible
-              ? "Hide workspace preview"
-              : "Show workspace preview"
-            : "Workspace preview",
+              ? 'Hide workspace preview'
+              : 'Show workspace preview'
+            : 'Workspace preview',
           onPress: usesWideLayout
             ? toggleWorkspacePreview
             : () =>
                 openWorkspacePreview({
                   protocol: WORKSPACE_PREVIEW_OPEN_PROTOCOL,
-                  tab: "git",
+                  tab: 'git',
                   workspacePath: activeWorkspacePath,
                 }),
         },
@@ -2225,16 +2066,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             onRefresh={refresh}
             onScanConnect={openScanner}
             pairingInput={
-              import.meta.env.BAKE_TARGET === "mac" ||
-              import.meta.env.BAKE_TARGET === "windows" ||
-              (import.meta.env.BAKE_TARGET === "web" && usesExpandedSidebar)
+              import.meta.env.BAKE_TARGET === 'mac' ||
+              import.meta.env.BAKE_TARGET === 'windows' ||
+              (import.meta.env.BAKE_TARGET === 'web' && usesExpandedSidebar)
                 ? manualPairingRow
                 : undefined
             }
           />
         </View>
       }
-      composerDisabled={!hasPairedSession || connection === "offline"}
+      composerDisabled={!hasPairedSession || connection === 'offline'}
       composerInputEditable={hasPairedSession}
       composerFocusRecoveryKey={connection}
       collaborationMode={collaborationMode}
@@ -2259,13 +2100,9 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       isLoadingMessages={isLoadingMessages}
       isRunning={isRunning}
       leadingAction={{
-        icon: "menu",
-        expandedIcon: isSidebarVisible ? "sidebarHide" : "sidebarShow",
-        label: usesExpandedSidebar
-          ? isSidebarVisible
-            ? "Hide threads"
-            : "Show threads"
-          : "Open threads",
+        icon: 'menu',
+        expandedIcon: isSidebarVisible ? 'sidebarHide' : 'sidebarShow',
+        label: usesExpandedSidebar ? (isSidebarVisible ? 'Hide threads' : 'Show threads') : 'Open threads',
         onPress: usesExpandedSidebar ? toggleThreadSidebar : openThreadDrawer,
       }}
       messages={messages}
@@ -2277,9 +2114,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       onIgnoreInputRequest={(request) => void ignoreInputRequest(request)}
       onMessageCopied={showMessageCopiedToast}
       onMessageRewind={
-        canMutateActiveThread && !isRunning && !rewindThreadMutation.isPending
-          ? confirmRewind
-          : undefined
+        canMutateActiveThread && !isRunning && !rewindThreadMutation.isPending ? confirmRewind : undefined
       }
       onOpenMarkdownAttachment={openMarkdownAttachmentPreview}
       onRefreshUsageStatus={() => refreshUsageStatus()}
@@ -2296,16 +2131,16 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
       rateLimitBuckets={rateLimitBuckets}
       skills={skills}
       skillsLoadState={skillsLoadState}
-      subtitle={activeWorkspacePath ?? "codex-relay"}
+      subtitle={activeWorkspacePath ?? 'codex-relay'}
       threadId={activeThreadId}
-      title={activeThread?.title ?? "Codex Relay"}
+      title={activeThread?.title ?? 'Codex Relay'}
       trailingActions={chatTrailingActions}
       workspacePath={activeWorkspacePath}
     />
   );
   const workspacePreviewPane = (
     <WorkspacePreviewSurface
-      key={activeThreadId ?? "no-thread"}
+      key={activeThreadId ?? 'no-thread'}
       isFocused={isWorkspacePreviewVisible}
       isRunning={isRunning}
       isLoadingChanges={isLoadingChanges}
@@ -2331,10 +2166,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
         primary={chatPane}
         secondary={hasPairedSession ? workspacePreviewPane : null}
         divider={
-          <View
-            accessibilityLabel="Resize workspace preview"
-            style={styles.previewResizeHandle}
-          >
+          <View accessibilityLabel="Resize workspace preview" style={styles.previewResizeHandle}>
             <View style={styles.previewResizeGrip} />
           </View>
         }
@@ -2345,7 +2177,7 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
               systemImage="sidebar.trailing"
               title="Workspace preview hidden"
               description="This half of the screen shows the workspace preview while the device is half open."
-              action={{ label: "Show preview", onPress: toggleWorkspacePreview }}
+              action={{ label: 'Show preview', onPress: toggleWorkspacePreview }}
             />
           ) : (
             <EmptyState
@@ -2372,20 +2204,15 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
           title="Copied to clipboard"
           message="Message Markdown copied."
           visible
-          onDismiss={() =>
-            setCopyToast((current) => (current?.id === copyToast.id ? undefined : current))
-          }
+          onDismiss={() => setCopyToast((current) => (current?.id === copyToast.id ? undefined : current))}
         />
       ) : null}
-      <Modal
-        onRequestClose={() => setPastePairOpen(false)}
-        visible={isPastePairOpen}
-      >
-        <SafeAreaView edges={["top", "left", "right"]} style={styles.manualScreen}>
+      <Modal onRequestClose={() => setPastePairOpen(false)} visible={isPastePairOpen}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={styles.manualScreen}>
           <View style={styles.manualPanel}>
             <View style={styles.manualHeader}>
               <ThemedText type="smallBold" style={styles.manualTitle}>
-                {pasteApprovalCode ? "Approve this phone" : "Pairing"}
+                {pasteApprovalCode ? 'Approve this phone' : 'Pairing'}
               </ThemedText>
               <Pressable
                 accessibilityRole="button"
@@ -2402,8 +2229,8 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
               ) : null}
               <ThemedText type="small" themeColor="textSecondary">
                 {pasteApprovalCode
-                  ? "If the relay is running interactively, switch to that terminal, check that this code matches, then type y and press Enter at the approval prompt."
-                  : "Finding your computer on LAN or Tailscale..."}
+                  ? 'If the relay is running interactively, switch to that terminal, check that this code matches, then type y and press Enter at the approval prompt.'
+                  : 'Finding your computer on LAN or Tailscale...'}
               </ThemedText>
               {pasteApprovalCode ? (
                 <View style={styles.manualApproval}>
@@ -2424,29 +2251,24 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
             </View>
             <View style={styles.manualStatus}>
               <ThemedText type="smallBold" style={styles.manualStatusText}>
-                {pasteApprovalCode ? "Waiting for approval" : isPairing ? "Pairing" : "Ready"}
+                {pasteApprovalCode ? 'Waiting for approval' : isPairing ? 'Pairing' : 'Ready'}
               </ThemedText>
             </View>
           </View>
         </SafeAreaView>
       </Modal>
-      <Modal
-        onRequestClose={() => setScannerOpen(false)}
-        visible={isScannerOpen}
-      >
+      <Modal onRequestClose={() => setScannerOpen(false)} visible={isScannerOpen}>
         <View style={styles.scannerScreen}>
-          {cameraPermissionStatus !== "denied" ? (
+          {cameraPermissionStatus !== 'denied' ? (
             <CameraView
               active={isScannerOpen}
-              barcodeTypes={["qr"]}
+              barcodeTypes={['qr']}
               facing="back"
               onBarcodeScanned={isHandlingScan ? undefined : handleBarcodeScanned}
               onPermissionChange={(event) => {
                 setCameraPermissionStatus(event.status);
-                if (event.status === "denied") {
-                  setScannerMessage(
-                    "Camera access is off. Allow camera access or paste a pairing link below.",
-                  );
+                if (event.status === 'denied') {
+                  setScannerMessage('Camera access is off. Allow camera access or paste a pairing link below.');
                 }
               }}
               requestPermission={cameraPermissionRequestTick > 0}
@@ -2462,21 +2284,14 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
                 <ThemedText type="smallBold" style={styles.scannerPermissionTitle}>
                   Camera access is off
                 </ThemedText>
-                <ThemedText
-                  type="small"
-                  themeColor="textSecondary"
-                  style={styles.scannerPermissionCopy}
-                >
+                <ThemedText type="small" themeColor="textSecondary" style={styles.scannerPermissionCopy}>
                   Allow camera access to scan the connection QR, or paste a pairing URL below.
                 </ThemedText>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Try camera permission again"
                   onPress={() => void retryCameraPermission()}
-                  style={({ pressed }) => [
-                    styles.scannerPermissionAction,
-                    pressed && styles.pressed,
-                  ]}
+                  style={({ pressed }) => [styles.scannerPermissionAction, pressed && styles.pressed]}
                 >
                   <ThemedText type="smallBold" style={styles.scannerPermissionActionText}>
                     Try Again
@@ -2485,10 +2300,10 @@ export function ChatScreen({ initialPairingUrl, onPairingComplete }: ChatScreenP
               </View>
             </View>
           )}
-          <SafeAreaView edges={["top", "left", "right", "bottom"]} style={styles.scannerOverlay}>
+          <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={styles.scannerOverlay}>
             <View style={styles.scannerHeader}>
               <ThemedText type="smallBold" style={styles.scannerTitle}>
-                {isHandlingScan ? "Pairing" : "Scan connection QR"}
+                {isHandlingScan ? 'Pairing' : 'Scan connection QR'}
               </ThemedText>
               <Pressable
                 accessibilityRole="button"
@@ -2521,22 +2336,22 @@ function promptAttachmentsForRequest(attachments: LocalPromptAttachment[]): ApiP
     mimeType,
     name,
     path,
-    type: "image" as const,
+    type: 'image' as const,
     url,
   }));
 }
 
 function workspaceRelativeMarkdownPath(path: string, workspacePath: string | undefined) {
   const normalizedPath = decodeAttachmentPath(path)
-    .replace(/\\/g, "/")
-    .replace(/^\.\/+/, "");
-  const normalizedWorkspacePath = workspacePath?.replace(/\\/g, "/").replace(/\/+$/, "");
+    .replace(/\\/g, '/')
+    .replace(/^\.\/+/, '');
+  const normalizedWorkspacePath = workspacePath?.replace(/\\/g, '/').replace(/\/+$/, '');
 
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(normalizedPath)) {
     return undefined;
   }
 
-  if (!normalizedPath.startsWith("/")) {
+  if (!normalizedPath.startsWith('/')) {
     return normalizedPath;
   }
 
@@ -2548,7 +2363,7 @@ function workspaceRelativeMarkdownPath(path: string, workspacePath: string | und
 }
 
 function decodeAttachmentPath(path: string) {
-  if (!path.startsWith("file://")) {
+  if (!path.startsWith('file://')) {
     return path;
   }
 
@@ -2559,11 +2374,8 @@ function decodeAttachmentPath(path: string) {
   }
 }
 
-function localAttachmentFromPromptAttachment(
-  attachment: ApiPromptAttachment,
-  index: number,
-): LocalPromptAttachment {
-  const uri = attachment.url ? resolveCodexRelayUrl(attachment.url) : (attachment.path ?? "");
+function localAttachmentFromPromptAttachment(attachment: ApiPromptAttachment, index: number): LocalPromptAttachment {
+  const uri = attachment.url ? resolveCodexRelayUrl(attachment.url) : (attachment.path ?? '');
   return {
     id: `queued-${Date.now()}-${index}`,
     mimeType: attachment.mimeType,
@@ -2588,22 +2400,16 @@ function promptSkillsForRequestFromPrompt(
   return promptSkillsForRequest(mergeAgentSkills(skillsInPrompt, selectedSkills));
 }
 
-function agentSkillsFromPromptMarkdown(
-  prompt: string,
-  availableSkills: AgentSkill[],
-  selectedSkills: AgentSkill[],
-) {
+function agentSkillsFromPromptMarkdown(prompt: string, availableSkills: AgentSkill[], selectedSkills: AgentSkill[]) {
   const orderedMatches: Array<{ index: number; skill: AgentSkill }> = [];
   const skillByPath = new Map(availableSkills.map((skill) => [skill.path, skill]));
   const linkRegex = /\[((?:\\.|[^\]\\])*)\]\(([^)]*)\)/g;
   let cursor = 0;
   let linkMatch: RegExpExecArray | null;
   while ((linkMatch = linkRegex.exec(prompt))) {
-    orderedMatches.push(
-      ...agentSkillTextMatches(prompt.slice(cursor, linkMatch.index), cursor, selectedSkills),
-    );
-    const label = linkMatch[1] ?? "";
-    const url = linkMatch[2] ?? "";
+    orderedMatches.push(...agentSkillTextMatches(prompt.slice(cursor, linkMatch.index), cursor, selectedSkills));
+    const label = linkMatch[1] ?? '';
+    const url = linkMatch[2] ?? '';
     const skill = skillFromMarkdownMention(label, url, skillByPath);
     if (skill) {
       orderedMatches.push({ index: linkMatch.index, skill });
@@ -2629,7 +2435,7 @@ function agentSkillTextMatches(segment: string, offset: number, skills: AgentSki
   const matches: Array<{ index: number; skill: AgentSkill }> = [];
   for (const skill of skills) {
     for (const candidate of promptSkillMentionTextCandidates(skill)) {
-      if (!candidate.startsWith("$")) {
+      if (!candidate.startsWith('$')) {
         continue;
       }
       const index = findStandaloneToken(segment, candidate);
@@ -2642,18 +2448,12 @@ function agentSkillTextMatches(segment: string, offset: number, skills: AgentSki
   return matches;
 }
 
-function skillFromMarkdownMention(
-  label: string,
-  url: string,
-  skillByPath: Map<string, AgentSkill>,
-) {
+function skillFromMarkdownMention(label: string, url: string, skillByPath: Map<string, AgentSkill>) {
   const skill = skillByPath.get(safeDecodeMarkdownUrl(url));
   if (!skill) {
     return undefined;
   }
-  return promptSkillMentionTextCandidates(skill).includes(unescapeMarkdownText(label).trim())
-    ? skill
-    : undefined;
+  return promptSkillMentionTextCandidates(skill).includes(unescapeMarkdownText(label).trim()) ? skill : undefined;
 }
 
 function safeDecodeMarkdownUrl(value: string) {
@@ -2665,7 +2465,7 @@ function safeDecodeMarkdownUrl(value: string) {
 }
 
 function unescapeMarkdownText(value: string) {
-  return value.replace(/\\([\\[\]])/g, "$1");
+  return value.replace(/\\([\\[\]])/g, '$1');
 }
 
 function findStandaloneToken(value: string, token: string) {
@@ -2674,7 +2474,7 @@ function findStandaloneToken(value: string, token: string) {
 }
 
 function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function agentSkillsFromPromptSkills(skills: ApiPromptSkill[], availableSkills: AgentSkill[]) {
@@ -2691,8 +2491,8 @@ function agentSkillsFromPromptSkills(skills: ApiPromptSkill[], availableSkills: 
       id: skill.path,
       name: skill.name,
       path: skill.path,
-      source: "workspace" as const,
-      sourceLabel: "skill",
+      source: 'workspace' as const,
+      sourceLabel: 'skill',
     };
   });
 }
@@ -2711,7 +2511,7 @@ function mergeAgentSkills(currentSkills: AgentSkill[], nextSkills: AgentSkill[])
   return merged;
 }
 
-function agentSkillKey(skill: Pick<AgentSkill, "name" | "path">) {
+function agentSkillKey(skill: Pick<AgentSkill, 'name' | 'path'>) {
   return `${skill.name}:${skill.path}`;
 }
 
@@ -2728,12 +2528,12 @@ function skillQueryLoadState(query: {
   isLoading: boolean;
 }) {
   if (query.data) {
-    return "loaded" as const;
+    return 'loaded' as const;
   }
   if (query.isError || query.error) {
-    return "failed" as const;
+    return 'failed' as const;
   }
-  return query.isLoading || query.isFetching ? ("loading" as const) : ("idle" as const);
+  return query.isLoading || query.isFetching ? ('loading' as const) : ('idle' as const);
 }
 
 function indexThreadsById(threads: ThreadSummary[]) {
@@ -2745,8 +2545,7 @@ function indexThreadsById(threads: ThreadSummary[]) {
 }
 
 function commitMessageForWorkspaceChanges(changes: WorkspaceChangesResponse) {
-  const changedFileCount =
-    changes.files.length > 0 ? changes.files.length : changes.stats.filesChanged;
+  const changedFileCount = changes.files.length > 0 ? changes.files.length : changes.stats.filesChanged;
 
   if (changedFileCount === 1) {
     const filePath = changes.files[0]?.path;
@@ -2759,28 +2558,27 @@ function commitMessageForWorkspaceChanges(changes: WorkspaceChangesResponse) {
     return `chore: update ${changedFileCount} workspace files`;
   }
 
-  return "chore: update workspace changes";
+  return 'chore: update workspace changes';
 }
 
 function basename(path: string) {
-  return path.split("/").filter(Boolean).at(-1) ?? path;
+  return path.split('/').filter(Boolean).at(-1) ?? path;
 }
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Unable to reach the Codex Relay server.";
+  return error instanceof Error ? error.message : 'Unable to reach the Codex Relay server.';
 }
 
 function scannerPairingFailureMessage(error: unknown) {
   return isPairingQrPayloadError(error)
-    ? "This is not the Codex Relay QR. Scan the QR shown on your computer."
-    : "Could not connect. Use the same Wi-Fi or turn on Tailscale, then scan again.";
+    ? 'This is not the Codex Relay QR. Scan the QR shown on your computer.'
+    : 'Could not connect. Use the same Wi-Fi or turn on Tailscale, then scan again.';
 }
 
-const invalidPairingQrAlertMessage =
-  "Run npx codex-relay@latest on your computer, then scan the QR shown there.";
+const invalidPairingQrAlertMessage = 'Run npx codex-relay@latest on your computer, then scan the QR shown there.';
 
 const pairingFailureAlertMessage =
-  "Use the same Wi-Fi on your phone and computer. If that is not possible, turn on Tailscale on both devices and scan again.";
+  'Use the same Wi-Fi on your phone and computer. If that is not possible, turn on Tailscale on both devices and scan again.';
 
 async function safeAsyncValue<T>(callback: () => Promise<T>) {
   try {
@@ -2801,25 +2599,21 @@ function approvalMessage(approvalCode: string, serverUrl?: string) {
 }
 
 function readScannedPayload(result: unknown) {
-  if (!result || typeof result !== "object") {
+  if (!result || typeof result !== 'object') {
     return undefined;
   }
 
   const record = result as Record<string, unknown>;
   const nativeEvent = record.nativeEvent;
-  if (nativeEvent && typeof nativeEvent === "object") {
+  if (nativeEvent && typeof nativeEvent === 'object') {
     return readScannedPayload(nativeEvent);
   }
 
-  return typeof record.data === "string"
-    ? record.data
-    : typeof record.raw === "string"
-      ? record.raw
-      : undefined;
+  return typeof record.data === 'string' ? record.data : typeof record.raw === 'string' ? record.raw : undefined;
 }
 
 function isBarcodeScannerCancellation(error: unknown) {
-  return error instanceof Error && error.message.toLowerCase().includes("cancel");
+  return error instanceof Error && error.message.toLowerCase().includes('cancel');
 }
 
 function clampPreviewPaneWidth(value: number, layoutWidth: number) {
@@ -2839,7 +2633,7 @@ const styles = StyleSheet.create({
     opacity: 0.7,
   },
   previewResizeGrip: {
-    backgroundColor: "rgba(255, 255, 255, 0.22)",
+    backgroundColor: 'rgba(255, 255, 255, 0.22)',
     borderRadius: 1,
     height: 44,
     marginLeft: -1,
@@ -2848,10 +2642,10 @@ const styles = StyleSheet.create({
   },
   previewResizeHandle: {
     flex: 1,
-    alignItems: "flex-start",
-    borderLeftColor: "rgba(255, 255, 255, 0.08)",
+    alignItems: 'flex-start',
+    borderLeftColor: 'rgba(255, 255, 255, 0.08)',
     borderLeftWidth: StyleSheet.hairlineWidth,
-    justifyContent: "center",
+    justifyContent: 'center',
     width: PREVIEW_RESIZE_HANDLE_WIDTH,
   },
   bannerStack: {
@@ -2866,48 +2660,48 @@ const styles = StyleSheet.create({
   },
   scannerOverlay: {
     flex: 1,
-    justifyContent: "space-between",
+    justifyContent: 'space-between',
   },
   scannerHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,
   },
   scannerTitle: {
-    backgroundColor: "rgba(42, 42, 42, 0.78)",
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: 'rgba(42, 42, 42, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: 18,
     borderWidth: 1,
-    overflow: "hidden",
+    overflow: 'hidden',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },
   scannerClose: {
-    backgroundColor: "rgba(42, 42, 42, 0.78)",
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: 'rgba(42, 42, 42, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: 18,
     borderWidth: 1,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
   },
   scannerFooter: {
-    alignItems: "center",
+    alignItems: 'center',
     gap: Spacing.three,
     paddingBottom: Spacing.four,
     paddingHorizontal: Spacing.four,
   },
   scannerManualRow: {
-    alignItems: "center",
-    flexDirection: "row",
+    alignItems: 'center',
+    flexDirection: 'row',
     gap: Spacing.two,
     maxWidth: 460,
-    width: "100%",
+    width: '100%',
   },
   scannerManualInput: {
-    backgroundColor: "rgba(25, 25, 25, 0.92)",
-    borderColor: "rgba(255, 255, 255, 0.16)",
+    backgroundColor: 'rgba(25, 25, 25, 0.92)',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 10,
     borderWidth: 1,
     color: Colors.dark.text,
@@ -2919,58 +2713,58 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.two,
   },
   scannerManualButton: {
-    alignItems: "center",
-    backgroundColor: "#F2F2F2",
+    alignItems: 'center',
+    backgroundColor: '#F2F2F2',
     borderRadius: 10,
     height: 40,
-    justifyContent: "center",
+    justifyContent: 'center',
     paddingHorizontal: Spacing.three,
   },
   scannerManualButtonText: {
-    color: "#141414",
+    color: '#141414',
   },
   scannerMessage: {
-    backgroundColor: "rgba(42, 42, 42, 0.78)",
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    backgroundColor: 'rgba(42, 42, 42, 0.78)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: 18,
     borderWidth: 1,
-    overflow: "hidden",
+    overflow: 'hidden',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
-    textAlign: "center",
+    textAlign: 'center',
   },
   scannerPermissionPanel: {
     ...StyleSheet.absoluteFillObject,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     padding: Spacing.four,
   },
   scannerPermissionCard: {
     backgroundColor: Colors.dark.backgroundElement,
-    borderColor: "rgba(255, 255, 255, 0.14)",
+    borderColor: 'rgba(255, 255, 255, 0.14)',
     borderRadius: 8,
     borderWidth: 1,
     gap: Spacing.three,
     maxWidth: 340,
     padding: Spacing.four,
-    width: "100%",
+    width: '100%',
   },
   scannerPermissionTitle: {
     fontSize: 17,
     lineHeight: 22,
-    textAlign: "center",
+    textAlign: 'center',
   },
   scannerPermissionCopy: {
-    textAlign: "center",
+    textAlign: 'center',
   },
   scannerPermissionAction: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderColor: "rgba(132, 145, 165, 0.24)",
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(132, 145, 165, 0.24)',
     borderRadius: 8,
     borderWidth: 1,
     minHeight: 40,
-    justifyContent: "center",
+    justifyContent: 'center',
     paddingHorizontal: Spacing.three,
   },
   scannerPermissionActionText: {
@@ -2985,9 +2779,9 @@ const styles = StyleSheet.create({
     padding: Spacing.four,
   },
   manualHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
+    alignItems: 'center',
+    flexDirection: 'row',
+    justifyContent: 'space-between',
   },
   manualTitle: {
     fontSize: 20,
@@ -2997,8 +2791,8 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   manualApproval: {
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    backgroundColor: 'rgba(255, 255, 255, 0.06)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 8,
     borderWidth: 1,
     gap: Spacing.two,
@@ -3017,21 +2811,21 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   manualButtonSecondary: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderColor: "rgba(132, 145, 165, 0.24)",
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(132, 145, 165, 0.24)',
     borderRadius: 13,
     borderWidth: 1,
     paddingHorizontal: Spacing.two,
     paddingVertical: Spacing.one,
   },
   manualStatus: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderColor: "rgba(255, 255, 255, 0.12)",
+    alignItems: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderColor: 'rgba(255, 255, 255, 0.12)',
     borderRadius: 8,
     borderWidth: 1,
     minHeight: 48,
-    justifyContent: "center",
+    justifyContent: 'center',
   },
   manualStatusText: {
     fontSize: 14,

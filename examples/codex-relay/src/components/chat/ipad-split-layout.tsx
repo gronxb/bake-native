@@ -1,14 +1,5 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useWindowDimensions } from "@bake-native/react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useWindowSize } from '../../hooks/use-window-size';
 
 export const EXPANDED_DRAWER_BREAKPOINT = 1100;
 
@@ -29,15 +20,12 @@ type IpadSplitLayoutContextValue = {
 const IpadSplitLayoutContext = createContext<IpadSplitLayoutContextValue | undefined>(undefined);
 
 export function IpadSplitLayoutProvider({ children }: { children: ReactNode }) {
-  const { width } = useWindowDimensions();
+  const { width } = useWindowSize();
   const [isSidebarVisible, setSidebarVisible] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH);
   const sidebarResizeStartWidthRef = useRef(DEFAULT_SIDEBAR_WIDTH);
 
-  const clampSidebarWidthForScreen = useCallback(
-    (value: number) => clampSidebarWidth(value, width),
-    [width],
-  );
+  const clampSidebarWidthForScreen = useCallback((value: number) => clampSidebarWidth(value, width), [width]);
 
   useEffect(() => {
     if (width < EXPANDED_DRAWER_BREAKPOINT) {
@@ -52,9 +40,7 @@ export function IpadSplitLayoutProvider({ children }: { children: ReactNode }) {
 
   const resizeSidebar = useCallback(
     (translationX: number) => {
-      setSidebarWidth(
-        clampSidebarWidthForScreen(sidebarResizeStartWidthRef.current + translationX),
-      );
+      setSidebarWidth(clampSidebarWidthForScreen(sidebarResizeStartWidthRef.current + translationX));
     },
     [clampSidebarWidthForScreen],
   );
@@ -72,25 +58,16 @@ export function IpadSplitLayoutProvider({ children }: { children: ReactNode }) {
       sidebarWidth,
       toggleSidebar,
     }),
-    [
-      beginSidebarResize,
-      isSidebarVisible,
-      resizeSidebar,
-      setSidebarVisible,
-      sidebarWidth,
-      toggleSidebar,
-    ],
+    [beginSidebarResize, isSidebarVisible, resizeSidebar, setSidebarVisible, sidebarWidth, toggleSidebar],
   );
 
-  return (
-    <IpadSplitLayoutContext.Provider value={value}>{children}</IpadSplitLayoutContext.Provider>
-  );
+  return <IpadSplitLayoutContext.Provider value={value}>{children}</IpadSplitLayoutContext.Provider>;
 }
 
 export function useIpadSplitLayout() {
   const value = useContext(IpadSplitLayoutContext);
   if (!value) {
-    throw new Error("useIpadSplitLayout must be used within IpadSplitLayoutProvider.");
+    throw new Error('useIpadSplitLayout must be used within IpadSplitLayoutProvider.');
   }
   return value;
 }
