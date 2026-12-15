@@ -1,5 +1,55 @@
 # bake-native
 
+## 0.9.0
+
+### Minor Changes
+
+- afad935: A native build now fails with `first-screen-read` when the first screen reads the window size or pixel ratio (`Dimensions.get`, `useWindowDimensions`, `PixelRatio`). The bake draws in a made-up 800 × 600 · 2x window, so the baked first screen used to show that size until the real one arrived. Lay the first screen out with flex, or read the size in an effect after the first commit. `StyleSheet.hairlineWidth` is not a read.
+
+### Patch Changes
+
+- 1ad7553: On Android, a tap whose `pointerdown` default the page prevents no longer blurs the focused text field and closes the keyboard, as on iOS and the web. A Next button that calls `KeyboardController.setFocusTo('next')` with no field after the focused one now leaves the field and its keyboard open.
+- 1ad7553: On Android, the return key of a single-line `TextInput` ends editing after `onSubmitEditing`, as on iOS: the field blurs and the keyboard closes, also for `returnKeyType` `send`, `go` and `search`. A submit handler that moves focus to another field keeps it there.
+- ee06fc7: Fix the Android `zoom` screen transition leaving the destination screen blank under its header once the morph ended (also with a `sourceId`-only zoom).
+- 9c286d4: Android `zoom` now morphs when both screens use the same `id` (`sourceId` without `destinationId`), and the source element shows again once the zoom ends, so it no longer disappears from a screen you return to without a reverse morph.
+- 12c8531: Android `zoom`: the element a zoom started from is drawn at its own size again after going back, instead of staying enlarged over its neighbours until something else redraws it.
+- 082ba61: `bake run` now accepts the same DevTools flags as `bake dev` (`--no-open-devtools`, `--open-devtools`, `--devtools`, `--no-devtools` and `--devtools-port`), so you can keep Chrome DevTools from opening on every run.
+- 17d4ff5: `bake dev` and `bake run` on Windows and macOS now title the desktop window with the app's name (`app.name`, else the package name), the same name the packaged app shows, instead of "BakeNative Desktop".
+- bd25a85: Packaged macOS and Windows apps no longer ship `app.js` and `chunks/*.js` next to the Hermes bytecode they were compiled from. The host loads the `.hbc` files, lazy chunks and worker scripts included, and `bake symbolicate` reads `dist/symbols`. This matches what iOS and Android packages already did. A `.js` file with no `.hbc` beside it still ships.
+- 3c4573d: The `bake dev` error screens (the native modal, the web overlay and the page a failed first web build shows) are easier to read. The error message is now the largest text, one color marks the kind of error and the failing line, and the brand bar, badges, boxed sections and orange "Copy for AI" button are gone. The three actions are now equal: Copy error (still copies a Markdown prompt for a coding agent), Reload and Dismiss. The web overlay follows the system light or dark setting and no longer has its own theme button.
+- 0c621fe: `bake dev` now reports the error a root component throws in its first render, with its file and line, instead of "The app produced no first commit."
+- 2fe7de9: On iOS a press held longer than a tap now runs `onPress` and `onClick` when the finger lifts, as on Android and the web. Moving the finger more than 10 points or adding a second finger still cancels it.
+- 1ad7553: A native React or Strong Octane build with `locales` builds again. It bakes one `frame.baked` in the first configured locale, the language `locale()` returns on native hosts, instead of failing with "The manifest does not pair frame.baked with this bundle for en".
+- bf7b1df: `console.log` in a native app (iOS, Android, macOS, Windows) and in its Web Workers now prints objects, arrays, `Map`/`Set`, errors and other values readably in the `bake dev` / `bake run` terminal, like Node's `util.inspect`, instead of `[object Object]`. `console.log('worker reply', { digest: 'ab12', rounds: 3 })` prints `worker reply { digest: 'ab12', rounds: 3 }`. The output stays on one line and is bounded: depth 2, 100 items per container, `[Circular]` for cycles, and getters are shown as `[Getter]` without running them. Errors print their stack. Numbers print in full (`1234567`, not `1.23457e+06`) and BigInts keep their `n`. Strings are printed unchanged.
+- 0a0bc6c: SwiftUI on Android and Windows: `bake dev` now reports the same `ui-swift-ui-target` findings as `bake build`. A SwiftUI component rendered only behind an `import.meta.env.BAKE_TARGET` branch builds in both, including when the branch is in the file that renders a component from another file. React `bake dev` no longer rejects it, and Octane `bake build` no longer rejects a guarded helper component. SwiftUI that renders unguarded still fails both, which Octane `bake dev` used to miss.
+- 2fe7de9: `Switch` no longer draws a grey frame around the native switch. It took the user-agent styles of a text field (padding, a 2px inset border, a field background); it now takes a checkbox's, as `<input type="checkbox" role="switch">` does on the web.
+- 429586a: Web: `bake dev -t web` and `bake build --target web` use `app.icon` from bake.config.ts as the page's favicon (a hashed asset in the build), and link an empty favicon when no icon is set, so a new app no longer logs a `/favicon.ico` 404.
+- 792b626: The `bake dev --target web` error overlay no longer says "App state kept" after a render error left the page blank: it now says "App unmounted", as on iOS, Android, macOS and Windows, until the app renders again.
+- 2721bd4: `bake dev --target web` keeps a runtime error overlay open after a save that only changes CSS. Before, any passing build closed it and left a blank page after a render crash. A runtime or HMR error overlay now closes once new JavaScript runs or the page reloads, and a build error overlay closes on the next passing build, as on iOS, Android and macOS.
+- db6024b: `bake dev --target web` renders an Octane app again after a save that fixes a render crash, instead of leaving the page blank until a reload.
+- 0894292: `bake package desktop --target windows` and `bake run windows` no longer fail with a raw `EPERM` when the previous build's exe is still running. Before building, they stop and name the running exe and its process ID, and tell you to close it. If the app is started again while a build runs, the new build is still published and the leftover folder is reported as a warning instead of an error.
+- Updated dependencies [1ad7553]
+- Updated dependencies [3c4573d]
+- Updated dependencies [0c621fe]
+- Updated dependencies [50aa659]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [afad935]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [6e52d40]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [9c4677c]
+- Updated dependencies [0a0bc6c]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [6e52d40]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [cbb4d8d]
+  - @bake-native/core@0.9.0
+  - @bake-native/compiler@0.9.0
+  - @bake-native/codegen@0.9.0
+  - @bake-native/bundler-vite@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

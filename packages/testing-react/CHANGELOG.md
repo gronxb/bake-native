@@ -1,5 +1,31 @@
 # @bake-native/testing-react
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [1ad7553]
+- Updated dependencies [3c4573d]
+- Updated dependencies [0c621fe]
+- Updated dependencies [50aa659]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [afad935]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [6e52d40]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [9c4677c]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [6e52d40]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [1ad7553]
+- Updated dependencies [cbb4d8d]
+  - @bake-native/core@0.9.0
+  - @bake-native/react@0.9.0
+
 ## 0.2.1
 
 ### Patch Changes
