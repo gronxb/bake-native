@@ -57,6 +57,10 @@ export declare function flushMicrotasks(turns?: number): Promise<void>;
 export declare function within(node: import('./test-harness/types.js').TestNode): import('./test-harness/types.js').TestQueries;
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
+/** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
+export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+/** Turns `el` once every 0.8 s; the result stops it. */
+export declare function spinWebElement(el: unknown): () => void;
 /** True when the keydown `e` submits a single-line field: Enter, not ending an IME composition, not prevented. */
 export declare function isSubmitKey(
   e: { key?: string; keyCode?: number; isComposing?: boolean; defaultPrevented?: boolean } | null | undefined,

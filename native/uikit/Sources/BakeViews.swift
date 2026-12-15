@@ -5469,6 +5469,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
 
     case .spinner:
       let ai = UIActivityIndicatorView(style: .medium)
+      if spinnerArgb >> 24 != 0 { ai.color = bakeColor(spinnerArgb) }
       ai.startAnimating()
       addSubview(ai)
       spinnerControl = ai
@@ -5481,6 +5482,18 @@ final class BakeControlContainer: UIView, BakeFramedView {
     layoutActiveControl()
     syncControlA11y()
   }
+
+  static func spinnerStyle(boxSide: CGFloat) -> UIActivityIndicatorView.Style {
+    boxSide >= 36 ? .large : .medium
+  }
+
+  /// The spinner's CSS `color` (RN ActivityIndicator `color`), from its text meta.
+  /// Kept for a spinner created after its color arrives.
+  func applySpinnerColor(_ argb: UInt32) {
+    spinnerArgb = argb
+    if let ai = spinnerControl { ai.color = argb >> 24 == 0 ? nil : bakeColor(argb) }
+  }
+  private var spinnerArgb: UInt32 = 0
 
   private func activeSubview() -> UIView? {
     switch activeKind {
@@ -5606,6 +5619,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
       authorLabel?.applyFrame(bounds)
     case .spinner:
       guard let ai = spinnerControl else { return }
+      // RN's ActivityIndicator: 'large' (a 36-point box) is UIKit's large style, else medium.
+      ai.style = Self.spinnerStyle(boxSide: min(bounds.width, bounds.height))
       ai.sizeToFit()
       ai.center = CGPoint(x: bounds.midX, y: bounds.midY)
     case .progress:

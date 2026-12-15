@@ -750,6 +750,11 @@ class BakeViewHost(
             )
             return
         }
+        // A spinner: its color (RN ActivityIndicator `color`); it has no text.
+        if (view is BakeControlView && view.authorLabel == null) {
+            view.applySpinnerColor(argb)
+            return
+        }
         // A select whose box is the author's: its selected option's label, drawn as text.
         ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.let { tv ->
             tv.bundleAssetPrefix = bundleAssetPrefix

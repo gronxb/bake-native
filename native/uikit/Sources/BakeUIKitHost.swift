@@ -375,6 +375,11 @@ final class BakeUIKitHost {
           area.applyTextStyle(metaPtr.pointee)
           return
         }
+        // A spinner: its color (RN ActivityIndicator `color`); it has no text.
+        if let control = v as? BakeControlContainer, control.authorLabel == nil {
+          control.applySpinnerColor(metaPtr.pointee.argb)
+          return
+        }
         // A select whose box is the author's: its selected option's label, drawn as text.
         guard let label = (v as? BakeControlContainer)?.authorLabel ?? v as? BakeText else { return }
         let s: String

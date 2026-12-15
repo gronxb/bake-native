@@ -7,7 +7,14 @@ import { transform } from '@bake-native/core';
 import { createSignalViewRefs } from '../../core/src/signal/view-ref.js';
 import { reactRenderer } from './native-reconciler.js';
 import { Pressable, Text, View } from './primitives.js';
-import { Modal, TextInput, TouchableHighlight, TouchableOpacity, defineCustomView } from './components.js';
+import {
+  ActivityIndicator,
+  Modal,
+  TextInput,
+  TouchableHighlight,
+  TouchableOpacity,
+  defineCustomView,
+} from './components.js';
 import { customViewTypeId } from '@bake-native/core';
 import { StyleSheet } from './style.js';
 
@@ -353,4 +360,21 @@ test('Modal fills the viewport via position:fixed regardless of nesting', () => 
   assert.match(html, /bottom:0/);
   assert.match(html, /left:0/);
   assert.match(html, /right:0/);
+});
+
+test('ActivityIndicator on the web is a ring in its color at its size, not an empty span', () => {
+  const html = renderToStaticMarkup(h(ActivityIndicator, { color: '#dc2626', size: 'large' }));
+  assert.match(html, /^<span [^>]*role="progressbar"/);
+  for (const part of [
+    'width:36px',
+    'height:36px',
+    'border-radius:50%',
+    'border-width:3.6px',
+    'border-color:currentColor',
+    'border-right-color:transparent',
+    'color:#dc2626',
+  ]) {
+    assert.ok(html.includes(part), `${part} in ${html}`);
+  }
+  assert.equal(renderToStaticMarkup(h(ActivityIndicator, { animating: false })), '');
 });

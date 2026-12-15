@@ -2,7 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings, isSubmitKey, viewRefCallback } from '@bake-native/core/host';
+import { customViewBindings, isSubmitKey, spinWebElement, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -332,11 +332,15 @@ export function ActivityIndicator(props) @{
   const color = props.color ?? '#6b7280';
   const style = octaneStyle([{ width: dim, height: dim, color }, props.style]);
   const cls = props.class ?? props.className;
+  // The web has no spinner element: a ring in `color` that turns while it is shown.
+  const ring = useRef(null);
+  useEffect(() => (WEB && animating ? spinWebElement(ring.current) : undefined), [animating]);
   @if (animating) {
     @if (WEB) {
       <span
+        ref={ring}
         class={cls}
-        style={style}
+        style={{ ...webSpinnerStyle(dim), ...style }}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}

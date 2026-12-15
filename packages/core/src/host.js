@@ -6,6 +6,7 @@ export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { isSubmitKey } from './submit-key.js';
+export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';

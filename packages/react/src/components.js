@@ -2,8 +2,8 @@
 // `@bake-native/octane`). All components share `@bake-native/core/host` (`hostStyle`) and
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
-import { createElement, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { customViewBindings, isSubmitKey } from '@bake-native/core/host';
+import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { customViewBindings, isSubmitKey, spinWebElement, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -212,17 +212,33 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
 export const ActivityIndicator = forwardRef(function ActivityIndicator(props, ref) {
   validateComponentProps('ActivityIndicator', props);
   const { animating = true, size = 'small', color = '#6b7280' } = props;
-  if (!animating) return null;
+  const native = isNativeHost();
   const dim = typeof size === 'number' ? size : size === 'large' ? 36 : 20;
-  const tag = isNativeHost() ? 'bake-spinner' : 'span';
-  const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, ref, {
+  // The web has no spinner element: a ring in `color` that turns while it is mounted.
+  const spinRef = useCallback(
+    (el) => {
+      const stop = spinWebElement(el);
+      setRef(ref, el);
+      return () => {
+        stop();
+        setRef(ref, null);
+      };
+    },
+    [ref],
+  );
+  if (!animating) return null;
+  const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, native ? ref : spinRef, {
     extraStyle: { width: dim, height: dim },
   });
   hostProps.role = hostProps.role ?? 'progressbar';
-  if (hostProps.style) hostProps.style = { ...hostProps.style, color };
-  else hostProps.style = { color };
-  return createElement(tag, hostProps);
+  hostProps.style = native ? { ...hostProps.style, color } : { ...webSpinnerStyle(dim), ...hostProps.style, color };
+  return createElement(native ? 'bake-spinner' : 'span', hostProps);
 });
+
+function setRef(ref, value) {
+  if (typeof ref === 'function') ref(value);
+  else if (ref) ref.current = value;
+}
 
 export const Switch = forwardRef(function Switch(props, ref) {
   validateComponentProps('Switch', props);

@@ -91,6 +91,9 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 
 In both, `width` and `height` in `style` replace the box that `size` sets.
 
+On iOS a box of 36 points or more shows the large system spinner, and a smaller box the medium one.
+On the web, macOS and Windows the spinner is a turning ring drawn in `color`.
+
 To keep the layout steady while it is hidden, wrap the spinner in a `View` with a fixed size.
 
 <Cards>

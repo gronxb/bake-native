@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -4390,6 +4391,17 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     internal var authorLabel: BakeText? = null
         private set
 
+    /** The spinner's CSS `color` (RN ActivityIndicator `color`), kept for a spinner made after it arrives. */
+    private var spinnerArgb = 0
+
+    /** Tints the spinner in its CSS `color`, which the core sends as a text meta with no text. */
+    internal fun applySpinnerColor(argb: Int) {
+        spinnerArgb = argb
+        val bar = childControl as? ProgressBar ?: return
+        if (!bar.isIndeterminate) return
+        bar.indeterminateTintList = if (argb ushr 24 == 0) null else ColorStateList.valueOf(argb)
+    }
+
     private var onToggleListener: ((Boolean) -> Unit)? = null
     private var onSliderInputListener: ((Double) -> Unit)? = null
     private var onSliderChangeListener: ((Double) -> Unit)? = null
@@ -4632,6 +4644,7 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
             }
             KIND_SPINNER -> ProgressBar(context).apply {
                 isIndeterminate = true
+                if (spinnerArgb ushr 24 != 0) indeterminateTintList = ColorStateList.valueOf(spinnerArgb)
             }
             else -> Switch(context).apply {
                 setOnCheckedChangeListener { _, isChecked ->
