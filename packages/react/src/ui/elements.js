@@ -1,6 +1,5 @@
 import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
 import { useKeyboardState } from '../components.js';
-import '@bake-native/core/ui.css';
 
 const PickerContext = createContext(null);
 const align = { start: 'flex-start', center: 'center', end: 'flex-end' };
@@ -145,7 +144,8 @@ function RangeSlider(p) {
   });
 }
 
-const web = import.meta.env.BAKE_TARGET === 'web';
+const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
+const web = target === 'web';
 const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
 function CssSlider(p) {
@@ -192,7 +192,7 @@ function CssSlider(p) {
     h('div', { className: 'bake-ui-slider-thumb', style: { left: fraction * 100 + '%' } }),
   );
 }
-export const Slider = web || import.meta.env.BAKE_TARGET === 'windows' ? CssSlider : RangeSlider;
+export const Slider = web || target === 'windows' ? CssSlider : RangeSlider;
 
 export function Picker(p) {
   const selected = p.selectedValue == null ? '' : String(p.selectedValue);
@@ -295,7 +295,7 @@ function WebSheet({ isPresented, onIsPresentedChange, accessibilityLabel, childr
 }
 
 export function BottomSheet(props) {
-  if (import.meta.env.BAKE_TARGET === 'web') return h(WebSheet, props);
+  if (web) return h(WebSheet, props);
   return h(
     'dialog',
     {

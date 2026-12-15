@@ -4,7 +4,7 @@ import * as E from './elements.js';
 import { InSwiftHost as InHost } from './swift-context.js';
 
 const PickerValues = createContext(null);
-const mac = import.meta.env.BAKE_TARGET === 'mac';
+const mac = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ === 'mac';
 const block = (scope, alignment) => (scope === 'block' ? [S.frame({ maxWidth: 'infinity', alignment })] : []);
 
 export function Host(p) {
