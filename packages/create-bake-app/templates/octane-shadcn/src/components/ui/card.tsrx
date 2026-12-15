@@ -39,7 +39,7 @@ export function CardContent(props) @{
 export function CardFooter(props) @{
   <div
     data-slot="card-footer"
-    class={cn('flex items-center gap-2 border-t border-border bg-muted/40 px-5 pt-4', props.class)}
+    class={cn('-mb-5 flex items-center gap-2 border-t border-border bg-muted/40 px-5 py-4', props.class)}
   >
     {props.children}
   </div>

@@ -34,7 +34,7 @@ function CardFooter({ className, ...props }: React.ComponentProps<'div'>) {
   return (
     <div
       data-slot="card-footer"
-      className={cn('flex items-center gap-2 border-t border-border bg-muted/40 px-5 pt-4', className)}
+      className={cn('-mb-5 flex items-center gap-2 border-t border-border bg-muted/40 px-5 py-4', className)}
       {...props}
     />
   );
