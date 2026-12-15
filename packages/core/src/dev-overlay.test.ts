@@ -204,6 +204,41 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.match(familyOf(texts.find((n) => n.text === 'Runtime error'))!, /Segoe UI/);
   });
 
+  test('every button in the modal paints its own background and border, not the platform button', () => {
+    // The user-agent sheet gives <button> `background-color: buttonface; border: 2px outset buttonborder`
+    // (as Chromium does). A modal button whose rule sets neither shows a light-gray bordered box
+    // behind its light text on the dark card.
+    const { ctx, bn } = createDevVm();
+    ctx.__bakeDevOverlay.show({
+      kind: 'runtime',
+      title: 'Error: Boom',
+      message: 'Boom',
+      codeFrame: { file: 'src/App.tsx', line: 2, column: 3, lines: [{ line: 2, text: 'boom()', highlight: true, tokens: [{ t: 'pl', v: 'boom()' }] }] },
+      frames: [
+        { functionName: 'App', file: 'src/App.tsx', line: 2, column: 3, isApp: true },
+        { functionName: 'renderWithHooks', file: 'node_modules/react/index.js', line: 9, column: 1, isApp: false },
+      ],
+    });
+    const css: string = bn._stats.stylesheets.find((s: string) => s.includes('.bake-err-dialog'));
+    const rules = new Map<string, string>();
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      for (const sel of selectors.split(',')) {
+        const cls = /^\.([\w-]+)$/.exec(sel.trim())?.[1];
+        if (cls) rules.set(cls, (rules.get(cls) ?? '') + body);
+      }
+    }
+    const buttons = walkNodes(bn._root).filter((n) => n.kind === 53);
+    const labels = buttons.map((b) => walkNodes(b).map((n) => n.text).join('').trim());
+    for (const label of ['src/App.tsx:2:3', 'Show 1 internal frame', 'Reload', 'Dismiss']) {
+      assert.ok(labels.includes(label), `the modal has a "${label}" button`);
+    }
+    buttons.forEach((button, i) => {
+      const body = String(button.className).split(/\s+/).map((c: string) => rules.get(c) ?? '').join(';');
+      assert.match(body, /background(-color)?\s*:/, `"${labels[i]}" (${button.className}) keeps the platform button face`);
+      assert.match(body, /(^|[;\s])border(-style)?\s*:/, `"${labels[i]}" (${button.className}) keeps the platform button border`);
+    });
+  });
+
   test('claims "App state kept" only while the app is still mounted', () => {
     const { ctx, bn } = createDevVm();
     const chip = () => walkNodes(bn._root).find((n) => /^App (state kept|unmounted)/.test(n.text ?? ''))?.text;

@@ -67,7 +67,12 @@
     '.bake-err-scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }',
     '.bake-err-body { display: flex; flex-direction: column; padding: 18px; gap: 20px; }',
     '.bake-err-source { display: flex; flex-direction: column; gap: 8px; }',
-    '.bake-err-codefile-btn { display: flex; flex-direction: row; align-self: flex-start; padding: 2px 0; }',
+    // <button> starts with the platform face and outset border (user-agent sheet); every button here
+    // paints its own, so it reads as text on the card.
+    '.bake-err-codefile-btn {',
+    '  display: flex; flex-direction: row; align-self: flex-start; padding: 2px 0;',
+    '  background-color: transparent; border: none;',
+    '}',
     '.bake-err-codefile { color: #a3a3a3; font-size: 12px; font-family: monospace; overflow-wrap: break-word; }',
     '.bake-err-codebox {',
     '  display: flex; flex-direction: column; padding: 10px 0;',
@@ -114,7 +119,7 @@
     '.bake-err-loc { color: #737373; font-size: 11.5px; font-family: monospace; overflow-wrap: break-word; }',
     '.bake-err-toggle-frames {',
     '  display: flex; flex-direction: row; align-self: flex-start; padding: 4px 0;',
-    '  color: #737373; font-size: 12.5px;',
+    '  background-color: transparent; border: none; color: #737373; font-size: 12.5px;',
     '}',
     '.bake-err-rawstack {',
     '  color: #a3a3a3; font-size: 11.5px; line-height: 17px; font-family: monospace;',
@@ -128,11 +133,12 @@
     '.bake-err-btn {',
     '  display: flex; flex: 1; align-items: center; justify-content: center;',
     '  min-height: 48px; padding: 0 8px; color: #d4d4d4; font-size: 14px; font-weight: 500;',
+    '  background-color: transparent; border: none;',
     '}',
     '.bake-err-btn-sep {',
     '  display: flex; flex: 1; align-items: center; justify-content: center;',
     '  min-height: 48px; padding: 0 8px; color: #d4d4d4; font-size: 14px; font-weight: 500;',
-    '  border-left: 1px solid #262626;',
+    '  background-color: transparent; border: none; border-left: 1px solid #262626;',
     '}',
   ].join('\n');
 
