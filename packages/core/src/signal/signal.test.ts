@@ -932,6 +932,42 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
   assert.equal(events.filter((e) => e.lid === 103 && e.ev.newState === 'open').length, 1);
 });
 
+test('a popover shown from a source hands the host that source, which light dismiss spares', () => {
+  const shows = [];
+  const bn = { ...createMockHost(), showPopover: (h, ld, source) => shows.push([h._key, ld, source?._key ?? null]) };
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'create', id: 2, type: 'button', props: {} },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'create', id: 3, type: 'div', props: { popover: 'auto' } },
+        { op: 'insert', id: 3, parent: 1 },
+      ],
+    },
+    root,
+    (id) => ({ id }),
+  );
+  const [trigger, menu] = [session.getHandle(2)._key, session.getHandle(3)._key];
+  session.showPopover(3, true, 2);
+  session.hideOverlay(3);
+  session.togglePopover(3, true, true, 2);
+  session.hideOverlay(3);
+  // No source, or one that is not a node of the page: none.
+  session.showPopover(3, true);
+  session.hideOverlay(3);
+  session.togglePopover(3, true, true, 99);
+  assert.deepEqual(shows, [
+    [menu, true, trigger],
+    [menu, true, trigger],
+    [menu, true, null],
+    [menu, true, null],
+  ]);
+});
+
 test('a list requests only bind events until an unbind listener is installed', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);

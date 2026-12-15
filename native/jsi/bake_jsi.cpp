@@ -1448,12 +1448,14 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       jsi::Function::createFromHostFunction(
           rt_,
           jsi::PropNameID::forAscii(rt_, "showPopover"),
-          2,
+          3,
           [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count >= 1) {
               if (bake_node *node = unwrapNode(rt, args[0])) {
                 uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
-                bake_node_show_popover(node, ld);
+                // The third argument, the node that showed the popover (`{ source }`), if any.
+                bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
+                bake_node_show_popover_from(node, ld, source);
               }
             }
             return jsi::Value::undefined();

@@ -81,11 +81,22 @@ impl Doc {
     /// Measure intrinsic content height of the document's root tree (for Brownfield `fitsContent`).
 
     pub unsafe fn show_popover(&mut self, node: *mut Node, light_dismiss: bool) {
+        self.show_popover_from(node, light_dismiss, std::ptr::null_mut());
+    }
+
+    /// `showPopover({ source })`: `source` (null: none) is the element that showed the popover,
+    /// which a light dismiss treats as part of it.
+    pub unsafe fn show_popover_from(&mut self, node: *mut Node, light_dismiss: bool, source: *mut Node) {
         if node.is_null() || (*node).removed {
             return;
         }
+        let source = if source.is_null() || (*source).removed || (*source).doc != (*node).doc {
+            std::ptr::null_mut()
+        } else {
+            source
+        };
         let prev = self.input.focused;
-        self.overlays.show_popover(node, light_dismiss, prev);
+        self.overlays.show_popover(node, light_dismiss, prev, source);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::POPOVER_OPEN);
         self.layout_state.invalidate();
         mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -265,6 +276,20 @@ impl Doc {
             return std::ptr::null_mut();
         }
         (*entry.node).view
+    }
+
+    /// The popover a press on `hit` (null: on nothing) light-dismisses, if any
+    /// (`OverlayStack::light_dismiss_target` over this document's tree).
+    pub unsafe fn light_dismiss_target(&self, hit: *const Node) -> Option<*mut Node> {
+        self.overlays.light_dismiss_target(hit, |mut node, ancestor| {
+            while !node.is_null() {
+                if node == ancestor {
+                    return true;
+                }
+                node = (*node).parent;
+            }
+            false
+        })
     }
 
     /// Dismiss the top open overlay if it is light-dismissable or modal. Returns `true` if dismissed.

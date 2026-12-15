@@ -191,6 +191,7 @@ c bake_core.h void bake_node_set_text ( bake_node * node , const char * utf8 , s
 c bake_core.h void bake_node_set_transform_direct ( bake_node * node , float a , float b , float c , float d , float tx , float ty )
 c bake_core.h void bake_node_show_modal ( bake_node * node )
 c bake_core.h void bake_node_show_popover ( bake_node * node , uint8_t light_dismiss )
+c bake_core.h void bake_node_show_popover_from ( bake_node * node , uint8_t light_dismiss , bake_node * source )
 c bake_jsi_c.h 00 #ifndef BAKE_JSI_C_H
 c bake_jsi_c.h 01 #define BAKE_JSI_C_H
 c bake_jsi_c.h 02 #include <stddef.h>

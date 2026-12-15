@@ -721,6 +721,16 @@ pub unsafe extern "C" fn bake_node_show_popover(node: *mut Node, light_dismiss: 
     (*(*node).doc).show_popover(node, light_dismiss != 0);
 }
 
+/// `showPopover({ source })`: as `bake_node_show_popover`, and `source` (may be NULL) is the
+/// element that showed the popover. A press inside it does not light-dismiss the popover.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_show_popover_from(node: *mut Node, light_dismiss: u8, source: *mut Node) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    (*(*node).doc).show_popover_from(node, light_dismiss != 0, source);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_show_modal(node: *mut Node) {
     if node.is_null() || (*node).doc.is_null() {

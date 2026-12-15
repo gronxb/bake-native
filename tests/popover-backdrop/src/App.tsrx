@@ -4,7 +4,7 @@ import { useRef, useState } from 'octane';
 // (tests/e2e/scenarios/popover-backdrop), as in Chromium: the popover's `::backdrop` lets presses through
 // (`pointer-events: none` in the UA style). The page styles `::backdrop` as Tailwind's preflight
 // does, so the menu has one. The menu and the dialog are shown with the Popover API's methods, as
-// the shadcn stand-ins show theirs (the native runtime has no declarative `popovertarget` invoker).
+// the shadcn stand-ins show theirs.
 export function App() @{
   const [count, setCount] = useState(0);
   const trigger = useRef(null);

@@ -370,6 +370,9 @@ void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);
 void     bake_node_show_popover(bake_node *node, uint8_t light_dismiss);
+/* showPopover({ source }): source (may be NULL) showed the popover; a press inside it does not
+ * light-dismiss the popover. */
+void     bake_node_show_popover_from(bake_node *node, uint8_t light_dismiss, bake_node *source);
 void     bake_node_show_modal(bake_node *node);
 void     bake_node_hide_overlay(bake_node *node);
 void     bake_node_get_rect(const bake_node *node, bake_frame *out);

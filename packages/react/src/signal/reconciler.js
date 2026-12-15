@@ -239,7 +239,12 @@ function computeHandlerMask(props) {
   }
   if (typeof props.onSubmit === 'function' || typeof props.onSubmitEditing === 'function') mask |= HANDLER_SUBMIT;
   if (typeof props.onLayout === 'function' || typeof props.onParentLayout === 'function') mask |= HANDLER_LAYOUT;
-  if (typeof props.onLoad === 'function' || typeof props.onError === 'function' || typeof props.onCustomEvent === 'function') mask |= HANDLER_LOAD;
+  if (
+    typeof props.onLoad === 'function' ||
+    typeof props.onError === 'function' ||
+    typeof props.onCustomEvent === 'function'
+  )
+    mask |= HANDLER_LOAD;
   if (typeof props.onAnimationEnd === 'function') mask |= HANDLER_ANIMATION;
   if (typeof props.onTransitionEnd === 'function') mask |= HANDLER_TRANSITION;
   if (
@@ -512,11 +517,13 @@ export function createRenderer(bnOverride) {
       hasPointerCapture(pointerId) {
         return capturedPointers.get(pointerId) === handle;
       },
-      showPopover() {
+      showPopover(opts) {
         const bn = getBn();
         const ld = meta.attrs.get('popover') !== 'manual';
         meta.popoverOpen = true;
-        if (typeof bn.showPopover === 'function') bn.showPopover(handle, ld);
+        // The element that showed it (`{ source }`): a press inside it does not light-dismiss it.
+        const source = opts?.source?.handle ?? null;
+        if (typeof bn.showPopover === 'function') bn.showPopover(handle, ld, source);
         scheduleHydrationCommit(bn);
       },
       hidePopover() {
@@ -528,7 +535,7 @@ export function createRenderer(bnOverride) {
       togglePopover(opts) {
         const force = typeof opts === 'boolean' ? opts : opts?.force;
         const wantOpen = force === undefined ? !meta.popoverOpen : Boolean(force);
-        if (wantOpen) el.showPopover();
+        if (wantOpen) el.showPopover(typeof opts === 'object' ? opts : undefined);
         else el.hidePopover();
         return wantOpen;
       },
@@ -696,7 +703,8 @@ export function createRenderer(bnOverride) {
       nextKeys.add(k);
       const prev = meta.attrs.get(k);
       if (next !== prev) {
-        const strVal = k === 'open' && meta.tagName === 'dialog' && next === true ? '' : next === true ? 'true' : String(next);
+        const strVal =
+          k === 'open' && meta.tagName === 'dialog' && next === true ? '' : next === true ? 'true' : String(next);
         if (canAttr) bn.attr(handle, k, strVal);
         meta.attrs.set(k, next);
       }
@@ -877,11 +885,7 @@ export function createRenderer(bnOverride) {
       syncInputPayload(bn, handle, meta, type, props, true);
     }
 
-    if (
-      (type === 'Modal' || type === 'bake-modal') &&
-      props.visible &&
-      typeof bn.showModal === 'function'
-    ) {
+    if ((type === 'Modal' || type === 'bake-modal') && props.visible && typeof bn.showModal === 'function') {
       bn.showModal(handle);
       meta.modalOpen = true;
     }
@@ -1720,17 +1724,15 @@ export function createRenderer(bnOverride) {
       let defaultPrevented = false;
       const timeStamp = parsed && typeof parsed.timeStamp === 'number' ? parsed.timeStamp : Date.now();
       const resolvedType =
-        evType === 'press'
-          ? 'click'
-          : isDialogDismiss
-            ? 'close'
-            : isPopoverDismiss
-              ? 'toggle'
-              : evType;
+        evType === 'press' ? 'click' : isDialogDismiss ? 'close' : isPopoverDismiss ? 'toggle' : evType;
       const cancelable =
         evType === 'keydown'
           ? true
-          : evType === 'keyup' || evType === 'input' || isCompositionEvent || resolvedType === 'close' || resolvedType === 'toggle'
+          : evType === 'keyup' ||
+              evType === 'input' ||
+              isCompositionEvent ||
+              resolvedType === 'close' ||
+              resolvedType === 'toggle'
             ? false
             : evType === 'beforeinput'
               ? parsed?.cancelable !== false
@@ -1794,11 +1796,7 @@ export function createRenderer(bnOverride) {
         ev.nativeEvent = { ...(parsed || {}), inputType, data, isComposing };
       } else if (isCompositionEvent) {
         const compData =
-          parsed && 'data' in parsed
-            ? String(parsed.data ?? '')
-            : !parsed && typeof extra === 'string'
-              ? extra
-              : '';
+          parsed && 'data' in parsed ? String(parsed.data ?? '') : !parsed && typeof extra === 'string' ? extra : '';
         ev.data = compData;
         ev.nativeEvent = { ...(parsed || {}), data: compData };
       } else if (evType === 'change') {
@@ -1885,9 +1883,7 @@ export function createRenderer(bnOverride) {
         if (!curMeta?.refListeners || immediateStopped) return;
         const suffix = capture ? 'capture' : '';
         const keys =
-          evType === 'press' || evType === 'click'
-            ? ['click' + suffix, 'press' + suffix]
-            : [evType + suffix];
+          evType === 'press' || evType === 'click' ? ['click' + suffix, 'press' + suffix] : [evType + suffix];
         for (let k = 0; k < keys.length; k++) {
           const set = curMeta.refListeners.get(keys[k]);
           if (!set) continue;

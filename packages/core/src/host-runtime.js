@@ -799,19 +799,21 @@ function popoverMembers(id) {
     },
   };
 }
-function popover(id, op, force) {
+// `sourceId`: the node that showed the popover (`{ source }`), which a light dismiss treats as
+// part of it.
+function popover(id, op, force, sourceId) {
   if (!signalSession) return false;
   const rec = signalSession.nodes.get(id);
   const lightDismiss = rec?.props?.popover !== 'manual';
   if (op === 'show') {
-    signalSession.showPopover(id, lightDismiss);
+    signalSession.showPopover(id, lightDismiss, sourceId);
     return true;
   }
   if (op === 'hide') {
     signalSession.hideOverlay(id);
     return false;
   }
-  return signalSession.togglePopover(id, force, lightDismiss);
+  return signalSession.togglePopover(id, force, lightDismiss, sourceId);
 }
 function dispatchDomEvent(root, message, isInactiveListenerError) {
   const { token, type, target, related, payload, deliveries } = message;

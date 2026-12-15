@@ -4,10 +4,9 @@ import { useRef, useState } from 'octane';
 // the page under the panel is scrolled (tests/e2e/scenarios/anchor-popover): the menu opens under its
 // trigger, on screen. The panel is the shape of a list-and-detail screen (the shadcn/ui
 // gallery's component pages): the list scrolls the page, the detail covers it. The menu is the
-// Popover API's, shown with `togglePopover({ source })` as the shadcn stand-ins show theirs (the
-// native runtime has the API's methods, not the declarative `popovertarget` invoker), and placed
-// with CSS anchor positioning; the anchoring is written as inline styles, as React and the shadcn
-// stand-ins write it (their `inset: auto` is a class, as here).
+// Popover API's, shown with `togglePopover({ source })` as the shadcn stand-ins show theirs, and
+// placed with CSS anchor positioning; the anchoring is written as inline styles, as React and the
+// shadcn stand-ins write it (their `inset: auto` is a class, as here).
 const ROWS = Array.from({ length: 40 }, (_, i) => 'Row ' + (i + 1));
 
 export function App() @{
