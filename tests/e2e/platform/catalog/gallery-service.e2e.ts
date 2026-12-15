@@ -22,6 +22,8 @@ for (const tab of ['react', 'octane'])
         launchArguments: android ? ['-e', 'BakeE2ETab', tab] : ['-BakeE2ETab', tab],
       });
       const entry = screen.getByText('BakeNative Navigation', { exact: true });
+      // The e2e build's home lists more rows than one screen holds: scroll down to the entry.
+      await screen.scrollUntilVisible(entry, { direction: 'down' });
       await expect(entry).toBeVisible();
       await entry.tap();
 

@@ -183,7 +183,9 @@ export function resolveCloudBinary(explicit: string | undefined, env: Record<str
  *            E2E_IOS_DEVICE: that one simulator, which must be the session's. Without
  *            E2E_IOS_DEVICE, each session's own simulator when the set on this machine holds it,
  *            so several leased sessions (one per worker) each capture their own.
- *   Android  E2E_ADB_SERVER_SOCKET and E2E_ANDROID_SERIAL, which must be the session's device.
+ *   Android  E2E_ADB_SERVER_SOCKET (the adb server of the machine hosting the leases) and
+ *            E2E_ANDROID_SERIAL, which must be the session's device. Without E2E_ANDROID_SERIAL,
+ *            each session's own emulator on that adb server, one per worker.
  * Throws when a named device is not the session's.
  */
 export function localCaptureDevice(
@@ -208,6 +210,7 @@ export function localCaptureDevice(
   }
   const set = env.E2E_IOS_DEVICE_SET;
   if (platform === 'ios' && set && own && exists(join(set, own, 'device.plist'))) return own;
+  if (platform === 'android' && env.E2E_ADB_SERVER_SOCKET && own) return own;
   return undefined;
 }
 

@@ -303,6 +303,22 @@ test('agentDeviceCloud: a hosted proxy session is usable only after commit and b
   }
 });
 
+test('localCaptureDevice: each leased Android session captures its own emulator on the named adb server', () => {
+  const record = (serial: string) => ({ deviceKey: 'android:mobile:' + serial });
+  const adb = { E2E_ADB_SERVER_SOCKET: 'tcp:127.0.0.1:5038' };
+  assert.equal(localCaptureDevice('android', 'a', record('emulator-5586'), adb), 'emulator-5586');
+  assert.equal(localCaptureDevice('android', 'b', record('emulator-5588'), adb), 'emulator-5588');
+  // No adb server named, no record, or another platform's device: through agent-device.
+  assert.equal(localCaptureDevice('android', 'a', record('emulator-5586'), {}), undefined);
+  assert.equal(localCaptureDevice('android', 'a', null, adb), undefined);
+  assert.equal(localCaptureDevice('android', 'a', { deviceKey: 'ios:mobile:sim-a' }, adb), undefined);
+  // A serial that is not the session's is still refused.
+  assert.throws(
+    () => localCaptureDevice('android', 'a', record('emulator-5586'), { ...adb, E2E_ANDROID_SERIAL: 'emulator-5588' }),
+    /does not match the capture device/,
+  );
+});
+
 test('agentDeviceCloud refuses to capture a different device from the attached session', async () => {
   const stateDir = mkdtempSync(join(tmpdir(), 'agent-device-local-'));
   try {
