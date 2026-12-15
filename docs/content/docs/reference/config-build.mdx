@@ -143,7 +143,7 @@ export default defineConfig({
 Use the actual name, SPDX expression and relative license file. `version` and `url` are optional.
 Run `npx bake build` and find the library in [THIRD_PARTY_NOTICES.txt](/docs/guides/packaging#third-party-notices) and its JSON counterpart.
 
-## DevTools and Rozenite [#devtools]
+## DevTools [#devtools]
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
@@ -153,25 +153,47 @@ export default defineConfig({
   devtools: { // [!code ++]
     open: true, // [!code ++]
     port: 8097, // [!code ++]
-    rozenite: { pluginDisplay: 'sidebar' }, // [!code ++]
   }, // [!code ++]
 });
 ```
 
-Set `devtools: false` to disable the server, or `devtools.rozenite: false` to disable plugin hosting.
+Set `devtools: false` to disable the server.
 
 | Field | Default | Effect |
 | --- | --- | --- |
-| `enabled` | `true` | Starts the Chrome DevTools (CDP) and Rozenite server during watching `bake dev` runs. |
+| `enabled` | `true` | Starts the Chrome DevTools (CDP) server during watching `bake dev` runs. |
 | `open` | `true` | Opens Chrome DevTools automatically on startup (skipped when `CI` is set, or with `--json` or `--once`). |
-| `port` | `8097` | Preferred loopback port for CDP and Rozenite (falls back to a free port when unset; `0` for any free port). |
-| `rozenite.enabled` | `true` | Auto-discovers installed Rozenite plugins with `dist/rozenite.json`. |
-| `rozenite.include` | — | Allow-lists specific plugin package names and disables auto-discovery. |
-| `rozenite.exclude` | — | Excludes named packages from auto-discovery. |
-| `rozenite.pluginDisplay` | `'sidebar'` | Renders plugin panels in a `'sidebar'` or `'tabs'` layout. |
-| `rozenite.destroyOnDetachPlugins` | `[]` | Exposed in `/rozenite/app/config` and enforced when `@rozenite/middleware` is installed (the built-in shell keeps panels mounted). |
+| `port` | `8097` | Loopback port for the DevTools server. Only the default falls back to a free port when busy; `0` picks any free port. |
 
-Run `npx bake dev` and press `j` for Chrome DevTools or `d` for Rozenite. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).
+Run `npx bake dev` and press `j` for Chrome DevTools. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).
+
+## Rozenite plugins [#rozenite]
+
+Rozenite panels come from the `@bake-native/plugin-rozenite` package, not from `devtools`.
+Pass options to `pluginRozenite()` in `plugins`.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+import { pluginRozenite } from '@bake-native/plugin-rozenite'; // [!code ++]
+
+export default defineConfig({
+  targets: ['web', 'ios', 'android'],
+  plugins: [ // [!code ++]
+    pluginRozenite({ pluginDisplay: 'tabs' }), // [!code ++]
+  ], // [!code ++]
+});
+```
+
+| Option | Default | Effect |
+| --- | --- | --- |
+| `enabled` | `true` | `false` turns the plugin off without removing it from `plugins`. |
+| `include` | — | Loads only these package names; a non-empty list replaces discovery from `package.json` dependencies. |
+| `exclude` | — | Skips these package names. |
+| `pluginDisplay` | `'sidebar'` | `'sidebar'` shows one **Rozenite** tab; `'tabs'` gives each panel its own top-level tab. |
+| `destroyOnDetachPlugins` | `[]` | Destroys these plugins' panel iframes when their panel is hidden or switched away. |
+
+The plugin runs only during `bake dev`. Setting `devtools: false` also turns it off, because panels live inside Chrome DevTools.
+See [Connect Rozenite plugins](/docs/guides/devtools#rozenite).
 
 ## Crash source maps [#sourcemap]
 

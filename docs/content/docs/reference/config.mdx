@@ -152,9 +152,10 @@ Set `vite` here. BakeNative ignores `vite.config.ts`. [Share compile-time consta
 
 Use `notices` for code or assets you distribute yourself. [Include licenses for additional libraries](/docs/reference/config-build#notices).
 
-### DevTools and Rozenite (`devtools`) [#devtools]
+### DevTools (`devtools`) [#devtools]
 
-`bake dev` runs a local Chrome DevTools and Rozenite server by default. [Configure auto-open, port and Rozenite plugin filtering](/docs/reference/config-build#devtools).
+`bake dev` runs a local Chrome DevTools server by default. [Configure auto-open and port](/docs/reference/config-build#devtools).
+Rozenite plugin panels need [`pluginRozenite()` in `plugins`](/docs/reference/config-build#rozenite).
 
 ### Crash source maps (`sourcemap`) [#sourcemap]
 
