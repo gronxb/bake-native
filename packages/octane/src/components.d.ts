@@ -97,7 +97,7 @@ export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'ar
   onChangeText?: (text: string) => void;
   onChange?: (event: unknown) => void;
   onKeyDown?: (event: KeyboardEventLike) => void;
-  onSubmitEditing?: (event: unknown) => void;
+  onSubmitEditing?: (event: { nativeEvent: { text: string } }) => void;
   onFocus?: (event: unknown) => void;
   onBlur?: (event: unknown) => void;
 }

@@ -1,4 +1,5 @@
 import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
+import { isSubmitKey } from '@bake-native/core/host';
 import { useKeyboardState } from '../components.js';
 
 const PickerContext = createContext(null);
@@ -267,7 +268,7 @@ export function TextInput(p) {
     onKeyDown:
       web && submit
         ? (e) => {
-            if (e.key === 'Enter') submit({ text: e.target.value });
+            if (isSubmitKey(e)) submit({ text: e.target.value });
           }
         : undefined,
     onSubmit: !web && submit ? (e) => submit({ text: e?.target?.value ?? e?.nativeEvent?.text ?? '' }) : undefined,

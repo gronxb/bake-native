@@ -57,6 +57,10 @@ export declare function flushMicrotasks(turns?: number): Promise<void>;
 export declare function within(node: import('./test-harness/types.js').TestNode): import('./test-harness/types.js').TestQueries;
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
+/** True when the keydown `e` submits a single-line field: Enter, not ending an IME composition, not prevented. */
+export declare function isSubmitKey(
+  e: { key?: string; keyCode?: number; isComposing?: boolean; defaultPrevented?: boolean } | null | undefined,
+): boolean;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;

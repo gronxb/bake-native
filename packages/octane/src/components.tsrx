@@ -2,7 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings } from '@bake-native/core/host';
+import { customViewBindings, isSubmitKey } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -208,6 +208,17 @@ export function TextInput(props) @{
   const cls = props.class ?? props.className;
   const onInput = typeof props.onChangeText === 'function' ? (e) => props.onChangeText(e?.target?.value ?? '') : undefined;
   const inputType = props.secureTextEntry ? 'password' : 'text';
+  // As React's TextInput: onSubmitEditing gets { nativeEvent: { text } }. A native host sends
+  // `submit` for the return key; the web submits on an Enter that does not end an IME word.
+  const nativeSubmit = typeof props.onSubmitEditing === 'function'
+    ? (e) => props.onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } })
+    : undefined;
+  const webKeyDown = typeof props.onSubmitEditing === 'function'
+    ? (e) => {
+      props.onKeyDown?.(e);
+      if (isSubmitKey(e)) props.onSubmitEditing({ nativeEvent: { text: e.currentTarget.value } });
+    }
+    : props.onKeyDown;
   @if (multiline) {
     <textarea
       class={cls}
@@ -221,8 +232,10 @@ export function TextInput(props) @{
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
       onInput={onInput}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
       onKeyDown={props.onKeyDown}
-      onSubmit={props.onSubmitEditing}
+      onChange={props.onChange}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -239,8 +252,11 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
-      onKeyDown={props.onKeyDown}
+      onKeyDown={webKeyDown}
+      onChange={props.onChange}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -258,10 +274,15 @@ export function TextInput(props) @{
       secureTextEntry={props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
+      placeholderTextColor={props.placeholderTextColor}
+      numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
+      onChange={props.onChange}
       onKeyDown={props.onKeyDown}
-      onSubmit={props.onSubmitEditing}
+      onSubmit={nativeSubmit}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />

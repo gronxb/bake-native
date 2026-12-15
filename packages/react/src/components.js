@@ -3,7 +3,7 @@
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
 import { createElement, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { customViewBindings } from '@bake-native/core/host';
+import { customViewBindings, isSubmitKey } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -200,7 +200,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     if (onKeyDown || onSubmitEditing) {
       hostProps.onKeyDown = (e) => {
         if (onKeyDown) onKeyDown(e);
-        if (onSubmitEditing && !e.defaultPrevented && e.key === 'Enter' && !multiline) {
+        if (onSubmitEditing && !multiline && isSubmitKey(e)) {
           onSubmitEditing({ nativeEvent: { text: e.currentTarget.value } });
         }
       };
