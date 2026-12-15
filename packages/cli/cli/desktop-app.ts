@@ -64,6 +64,7 @@ import {
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
 import { appModules, appViewModules } from '@bake-native/codegen';
+import { isCompiledJsSource } from '../src/bundle-files.ts';
 import { desktopDisplayName } from '../src/desktop-launch.ts';
 import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
 import { runningDesktopExes, runningDesktopMessage, type RunningExe } from '../src/desktop-running.ts';
@@ -573,7 +574,10 @@ export function desktopPackager(
       mkdirSync(bundle, { recursive: true });
       if (intl) cpSync(join(intl, 'FormatJS_NOTICES.html'), join(dirname(bundle), 'FormatJS_NOTICES.html'));
       else if (intlPlugin) cpSync(intlPlugin.noticesPath, join(dirname(bundle), 'FormatJS_NOTICES.html'));
-      for (const [file, source] of Object.entries(artifacts)) cpSync(source, join(bundle, file), { recursive: true });
+      for (const [file, source] of Object.entries(artifacts)) {
+        if (isCompiledJsSource(source)) continue;
+        cpSync(source, join(bundle, file), { recursive: true, filter: (from) => !isCompiledJsSource(from) });
+      }
 
       const appVersion = pkg.version ?? '0.0.0';
       const desktopArch = target === 'mac' ? (arch === 'arm64' ? 'arm64' : arch) : 'x64';

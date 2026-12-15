@@ -735,3 +735,46 @@ test('runDesktopCommand enables managedPlugins only when desktopPackager ran in 
   }
   assert.deepEqual(seen, [{ managedPlugins: true }, { managedPlugins: false }]);
 });
+
+test('desktopPackager ships each compiled .hbc without the .js it was compiled from, and keeps .js that has no .hbc', async () => {
+  const root = tempDir('bake-win-hbc-only-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-win32-x64');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '2.0.1' }));
+  const bundleDir = join(root, 'dist/windows');
+  const artifacts = writeFakeBundle(bundleDir);
+  const chunks = join(bundleDir, 'chunks');
+  mkdirSync(join(chunks, 'nested'), { recursive: true });
+  for (const file of ['app-main-1234abcd', 'worker-hash_worker-03b3ba8e', 'nested/vendor-157920b5']) {
+    writeFileSync(join(chunks, `${file}.hbc`), 'hbc');
+    writeFileSync(join(chunks, `${file}.js`), 'js');
+  }
+  writeFileSync(join(chunks, 'plain-only.js'), 'js');
+  writeFileSync(join(bundleDir, 'app.js'), 'js');
+  const result = await desktopPackager(
+    {
+      root,
+      out,
+      target: 'windows',
+      viewport: '800x600',
+      app: { appId: 'com.example.receipts', name: 'Receipts' },
+      skipSigning: true,
+      skipInstaller: true,
+    } as any,
+    { platform: 'win32', arch: 'x64', env: {}, toolchainDir: () => tc, repoCheckout: null, exec: (() => '') as any },
+  )({ ...artifacts, 'app.js': join(bundleDir, 'app.js'), chunks });
+  const shipped = join(result.output, 'bundle');
+  const list = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? list(join(dir, e.name)).map((f) => `${e.name}/${f}`) : [e.name],
+    );
+  assert.deepEqual(list(join(shipped, 'chunks')).sort(), [
+    'app-main-1234abcd.hbc',
+    'nested/vendor-157920b5.hbc',
+    'plain-only.js',
+    'worker-hash_worker-03b3ba8e.hbc',
+  ]);
+  assert.ok(existsSync(join(shipped, 'app.hbc')));
+  assert.ok(!existsSync(join(shipped, 'app.js')));
+});
