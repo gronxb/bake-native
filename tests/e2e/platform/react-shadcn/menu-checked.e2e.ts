@@ -52,12 +52,8 @@ test(
     await openComponent(screen, platform, 'Context Menu');
     const area = screen.getByText('Long-press or right-click here');
     // A pointer opens the menu with its secondary button, a finger by holding still.
-    const open = async () => {
-      if (!isMobile(platform)) return area.secondaryTap();
-      const { x, y, width, height } = (await area.boundingBox())!;
-      const point = { x: x + width / 2, y: y + height / 2 };
-      await screen.swipe({ from: point, to: point, duration: 900 });
-    };
+    // Radix opens on a touch held 700 ms; hold well past it, as a finger would.
+    const open = () => (isMobile(platform) ? area.longPress({ duration: 1500 }) : area.secondaryTap());
     const person = control(screen, platform, 'menuitemradio', 'Colm Tuite');
     await open();
     await person.tap();
