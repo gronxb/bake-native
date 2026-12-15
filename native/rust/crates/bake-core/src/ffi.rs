@@ -334,6 +334,33 @@ pub unsafe extern "C" fn bake_doc_measure_text(
     }
 }
 
+/// One line of `utf8` in the CSS family list `families_utf8` at `font_size` / `weight` /
+/// `italic` (non-zero): its width, as the core lays text in that font out
+/// ([`Doc::measure_font_text`]). Canvas `measureText` (`__bakeMeasureText`) calls it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_measure_font_text(
+    doc: *const Doc,
+    families_utf8: *const c_char,
+    families_len: usize,
+    italic: u8,
+    utf8: *const c_char,
+    len: usize,
+    font_size: f32,
+    weight: u16,
+    out_w: *mut f32,
+) {
+    let text = c_str_slice(utf8, len).unwrap_or("");
+    let families = c_str_slice(families_utf8, families_len).unwrap_or("");
+    let w = if doc.is_null() {
+        (text.chars().count() as f32) * font_size * 0.6
+    } else {
+        (*doc).measure_font_text(families, italic != 0, text, font_size, weight)
+    };
+    if !out_w.is_null() {
+        *out_w = w;
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_computed_style(
     node: *const Node,

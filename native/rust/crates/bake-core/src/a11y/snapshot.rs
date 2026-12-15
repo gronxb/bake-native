@@ -200,6 +200,9 @@ pub struct AxNodeSnapshot {
     pub frame: Frame,
     pub disabled: bool,
     pub focused: bool,
+    /// Whether keyboard focus can move to the node ([`crate::events::is_focusable`]: a control,
+    /// or any element with a `tabindex` of 0 or more, such as a separator that steps its panels).
+    pub focusable: bool,
     pub selected: bool,
     pub modal: bool,
     pub busy: bool,
@@ -379,6 +382,7 @@ pub unsafe fn build_a11y_snapshot(
         frame: abs_frame,
         disabled: n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled),
         focused: node == focused_node,
+        focusable: crate::events::is_focusable(node),
         selected: n.a11y.selected,
         modal: n.a11y.modal || matches!(n.kind, Tag::Modal | Tag::Dialog),
         busy: n.a11y.busy,

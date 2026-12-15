@@ -41,6 +41,8 @@ pub struct DesktopA11yNode {
     pub frame: Frame,
     pub disabled: bool,
     pub focused: bool,
+    /// Keyboard focus can move to the node (the core's focusability, `tabindex` included).
+    pub focusable: bool,
     pub selected: bool,
     pub modal: bool,
     pub busy: bool,
@@ -124,6 +126,7 @@ impl DesktopA11yNode {
             frame: snap.frame,
             disabled: snap.disabled,
             focused: snap.focused,
+            focusable: snap.focusable,
             selected: snap.selected,
             modal: snap.modal,
             busy: snap.busy,

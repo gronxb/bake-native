@@ -3046,3 +3046,37 @@ fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
         assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 300.0, true)));
     }
 }
+
+/// A styled measure whose width says which font it measured in: 10px a character in "Arial",
+/// 7px in any other family; italic adds 1px.
+unsafe fn family_width_measure(
+    _ctx: *mut c_void,
+    families: &[String],
+    text: &str,
+    _font_size: f32,
+    _weight: u16,
+    italic: bool,
+    _max_lines: u8,
+    _max_w: f32,
+    _word_break: u8,
+) -> Option<(f32, f32)> {
+    let per = if families.first().map(String::as_str) == Some("Arial") { 10.0 } else { 7.0 };
+    Some((text.chars().count() as f32 * per + if italic { 1.0 } else { 0.0 }, 20.0))
+}
+
+#[test]
+fn measure_font_text_measures_in_the_fonts_own_families() {
+    let mut rec = RecordingHost::default();
+    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    unsafe {
+        let default_w = doc.measure_text_raw("nice", 15.0, 400, 1, f32::INFINITY).0;
+        // No styled measure: the host's default font.
+        assert_eq!(doc.measure_font_text("Arial, sans-serif", false, "nice", 15.0, 400), default_w);
+        doc.styled_measure = Some(family_width_measure);
+        // Canvas measures with the family list the page lays the text out in.
+        assert_eq!(doc.measure_font_text(" Arial, sans-serif", false, "nice", 15.0, 400), 40.0);
+        assert_eq!(doc.measure_font_text("\"Helvetica Neue\", Arial", true, "nice", 15.0, 400), 29.0);
+        // No family list: the default font.
+        assert_eq!(doc.measure_font_text("", false, "nice", 15.0, 400), default_w);
+    }
+}

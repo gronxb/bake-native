@@ -198,6 +198,7 @@ mod tests {
             },
             disabled: false,
             focused: false,
+            focusable: false,
             selected: false,
             modal: false,
             busy: false,

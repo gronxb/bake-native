@@ -336,6 +336,11 @@ uint8_t  bake_doc_dismiss_top_overlay(bake_doc *doc);
 void     bake_doc_measure_text(const bake_doc *doc, const char *utf8, size_t len,
                              float font_size, uint16_t weight, uint8_t max_lines,
                              float max_w, float *out_w, float *out_h);
+/* One line of utf8 in a CSS font-family list (families_utf8, as the font shorthand writes it) at
+   font_size / weight / italic, measured as the core lays text in that font out: its width. */
+void     bake_doc_measure_font_text(const bake_doc *doc, const char *families_utf8,
+                                    size_t families_len, uint8_t italic, const char *utf8,
+                                    size_t len, float font_size, uint16_t weight, float *out_w);
 float    bake_node_content_height(const bake_doc *doc);
 void     bake_doc_commit(bake_doc *doc, float w, float h, bake_commit_stats *out);
 void     bake_doc_commit_current(bake_doc *doc, bake_commit_stats *out);

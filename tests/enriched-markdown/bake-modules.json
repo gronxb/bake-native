@@ -1,23 +1,23 @@
 {
-  "$comment": "Written by bake add / bake upgrade: the registry version and file hashes each module in native/ came from. Commit it.",
+  "$comment": "Written by bake add / bake module upgrade: the registry version and file hashes each module in native/ came from. Commit it.",
   "format": 1,
   "modules": {
     "enriched-markdown": {
       "registry": "bakenative",
       "module": "EnrichedMarkdown",
       "kind": "view",
-      "version": "1.0.3",
-      "sha256": "efe66beb5ea4a8bdd855517b84f1ae85e7fee913ca440dce4a6920f49e2ad4d0",
+      "version": "1.0.4",
+      "sha256": "0143e80e57f63a5588271d55980a40224649e8b5d902112de06a22ca4e3a10bb",
       "files": {
         "EnrichedMarkdown.kt": "220aca78ddcbd579cec428a224b6df26558c5e0dd69016ef13d68fee34b6e051",
         "EnrichedMarkdown.native.ts": "a63af304e66c59e0012b858dbeb100f54502aed3316f17a6df500c6a4c031250",
         "EnrichedMarkdown.swift": "96247126b97fe5061177948461933b4f5ffa541bfe1ede5691a389c3cc263bc1",
-        "enriched_markdown.rs": "d80a537867920ca62901cbc1b621f2c608f3bf156068ec5e08b44e36af5039d2",
         "index.tsrx": "bbc9be63b80c04756a83e21313d99f6fcf8dd184c87d6d34f846085d275e36e0",
         "index.tsx": "666124cd524c982c3b423ae006da86ba6b1403c51fd57f529e71989d133784b6",
+        "markdown.portable.tsx": "dd2d8d3e091c86b28d9a7fe7c9b567e92968f6edd7eb8d5ae84c54485802c9ac",
         "parser.ts": "0e00e2f87816064a44fbffcd0fd2405ed5037f6f59c65261ea66c13b63d543e9",
-        "render.tsx": "cbde30c59304237616896d2e079366d6eedaba9a4e64646277576ed39ca77942",
-        "render.web.tsx": "04ccc23083288b7bf5c879e3941c9f4522697f1fe66b8fbd357d8bc100f57a49",
+        "render.tsx": "355408891090896e0bb8438f9e6f9f1c2931c38e3bcf56c6559563c660593616",
+        "render.web.tsx": "7c0712a0fc599520d2f1219df991c1f4c42b784b61a7a6078c7b5027755fa74b",
         "types.ts": "717476193fcca95b6e261059ce1d16cc6090e011e55008bef4665852b03736f5"
       }
     }

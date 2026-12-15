@@ -228,12 +228,14 @@ pub fn uia_range_large_change(node: &DesktopA11yNode) -> f64 {
     (small * 10.0).min(span).max(small)
 }
 
-/// Whether a node is keyboard-focusable in UIA.
+/// Whether a node is keyboard-focusable in UIA: what the core can focus (a `tabindex` of 0
+/// or more included, as on a resizable panel's separator), and the controls by role.
 pub fn uia_is_focusable(node: &DesktopA11yNode) -> bool {
     if node.disabled {
         return false;
     }
     node.focused
+        || node.focusable
         || matches!(
             node.role,
             "button"
@@ -355,6 +357,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         },
         disabled: false,
         focused: false,
+        focusable: false,
         selected: false,
         modal: false,
         busy: false,
@@ -406,6 +409,18 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_node_the_core_can_focus_is_keyboard_focusable_whatever_its_role() {
+        // A resizable panel's separator: tabindex=0, stepped by the arrow keys.
+        let mut separator = test_node(1, "separator");
+        assert!(!uia_is_focusable(&separator));
+        separator.focusable = true;
+        assert!(uia_is_focusable(&separator));
+        separator.disabled = true;
+        assert!(!uia_is_focusable(&separator));
+        assert!(uia_is_focusable(&test_node(2, "button")));
+    }
 
     #[test]
     fn uia_name_is_the_label_else_the_text_no_pattern_reads() {

@@ -405,6 +405,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         },
         disabled: false,
         focused: false,
+        focusable: false,
         selected: false,
         modal: false,
         busy: false,

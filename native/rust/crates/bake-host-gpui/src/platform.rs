@@ -240,6 +240,24 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// `Share.share(data)` (registry/modules/share/Share.native.ts): the content is its `text` and
+/// `url`; a title alone is a mail subject, not content, so nothing to share rejects with
+/// E_ARGUMENT, as on the other platforms and in the module's own `share.rs`.
+fn share(data: Option<&JsiValue>) -> Result<JsiValue, String> {
+    let has_content = ["text", "url"].iter().any(|key| {
+        data.and_then(|d| d.get(key))
+            .and_then(JsiValue::as_str)
+            .is_some_and(|s| !s.is_empty())
+    });
+    if !has_content {
+        return Err("E_ARGUMENT: Share.share: nothing to share (give text or url)".to_owned());
+    }
+    Ok(JsiValue::Object(vec![(
+        "action".to_owned(),
+        JsiValue::String("shared".to_owned()),
+    )]))
+}
+
 /// Handle built-in native module calls (`Platform`, `Linking`, `Clipboard`, `Share`, `BakeDialogs`, `Storage`)
 /// directly on desktop hosts (macOS & Windows) using typed `JsiValue` (zero JSON).
 pub fn invoke_builtin_module(
@@ -287,10 +305,7 @@ pub fn invoke_builtin_module(
             open_url(&url)?;
             Ok(JsiValue::Null)
         }
-        ("Share", "share") => Ok(JsiValue::Object(vec![(
-            "action".to_owned(),
-            JsiValue::String("shared".to_owned()),
-        )])),
+        ("Share", "share") => share(args.first()),
         ("BakeDialogs", "alert" | "confirm" | "prompt") => {
             Err(crate::dialogs::ERR_NO_WINDOW.to_owned())
         }
@@ -319,5 +334,44 @@ pub fn invoke_builtin_module(
             Ok(JsiValue::Array(keys))
         }
         _ => Err(format!("unknown desktop module call: {module}.{method}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn content(pairs: &[(&str, &str)]) -> JsiValue {
+        JsiValue::Object(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), JsiValue::String((*v).to_owned())))
+                .collect(),
+        )
+    }
+
+    fn call_share(args: &[JsiValue]) -> Result<JsiValue, String> {
+        invoke_builtin_module("Share", "share", args, &mut Default::default(), &mut String::new())
+    }
+
+    #[test]
+    fn share_with_nothing_to_share_rejects_with_e_argument() {
+        for args in [
+            vec![],
+            vec![JsiValue::Undefined],
+            vec![content(&[])],
+            vec![content(&[("title", "Subject"), ("text", ""), ("url", "")])],
+        ] {
+            let err = call_share(&args).expect_err("rejected");
+            assert!(err.starts_with("E_ARGUMENT: "), "{err}");
+        }
+    }
+
+    #[test]
+    fn share_with_text_or_url_resolves_shared() {
+        for args in [content(&[("text", "hi")]), content(&[("url", "https://a.b/")])] {
+            let out = call_share(&[args]).expect("shared");
+            assert_eq!(out.get("action").and_then(JsiValue::as_str), Some("shared"));
+        }
     }
 }
