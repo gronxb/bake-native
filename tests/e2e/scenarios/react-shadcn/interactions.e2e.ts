@@ -65,11 +65,14 @@ async function openComponent(screen: Fixtures['screen'], platform: string, title
   const entry = native ? screen.getByRole('button', title) : screen.getByRole('list').getByRole('button', title);
   if (native) {
     let swiped = false;
-    // Android's accessibility has no heading levels.
+    // Android's accessibility has no heading levels; iOS reads the index's h1 as text, so there the
+    // card just under it marks the top.
     const top =
       platform === 'android'
         ? screen.getByRole('heading', 'shadcn/ui')
-        : screen.getByRole('heading', { name: 'shadcn/ui', level: 1 });
+        : platform === 'ios'
+          ? screen.getByText('Choose which updates you receive.')
+          : screen.getByRole('heading', { name: 'shadcn/ui', level: 1 });
     for (let i = 0; i < 24 && !(await entry.isVisible()) && !(await top.isVisible()); i++) {
       await screen.swipe({ direction: 'up' });
       swiped = true;
@@ -552,11 +555,13 @@ walkthrough(
     await visit('Context Menu', async () => {
       const area = screen.getByText('Long-press or right-click here');
       // A pointer opens the menu with its secondary button, a finger by holding still.
+      // Radix opens on a touch held 700 ms; hold well past it, as a finger would. The index behind
+      // the page can still coast below a point for seconds after the swipes that found the entry, and
+      // a touch then only stops it, as on a moving list: touch the area once first.
       const open = async () => {
         if (!mobile) return area.secondaryTap();
-        const { x, y, width, height } = (await area.boundingBox())!;
-        const point = { x: x + width / 2, y: y + height / 2 };
-        await screen.swipe({ from: point, to: point, duration: 900 });
+        await area.tap();
+        await area.longPress({ duration: 1500 });
       };
       const person = control(screen, platform, 'menuitemradio', 'Colm Tuite');
       await open();

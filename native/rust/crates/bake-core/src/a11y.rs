@@ -3,7 +3,7 @@
 //! tree consumable by VoiceOver, TalkBack, UIA, GPUI accessibility, and `bake inspect a11y`.
 
 mod json;
-mod name;
+pub(crate) mod name;
 mod role;
 mod snapshot;
 
@@ -47,6 +47,8 @@ pub struct AppliedA11y {
     pub label: String,
     pub value: String,
     pub test_id: String,
+    /// The error an invalid field names (`aria-errormessage`), for hosts that show it apart.
+    pub error: String,
 }
 
 impl AppliedA11y {
@@ -57,6 +59,7 @@ impl AppliedA11y {
             && self.label.is_empty()
             && self.value.is_empty()
             && self.test_id.is_empty()
+            && self.error.is_empty()
     }
 }
 
@@ -67,6 +70,8 @@ pub struct A11yProps {
     pub labelled_by: Option<Box<str>>,
     pub hint: Option<Box<str>>,
     pub described_by: Option<Box<str>>,
+    /// `aria-errormessage`: the ids of the elements that say why the value is invalid.
+    pub error_message: Option<Box<str>>,
     pub value: Option<Box<str>>,
     pub value_text: Option<Box<str>>,
     pub test_id: Option<Box<str>>,

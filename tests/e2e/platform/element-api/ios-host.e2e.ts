@@ -7,28 +7,34 @@ import { only } from '../../support/platform.ts';
 // examples/element-api in the iOS Brownfield host: what only that host does with it.
 
 test(
-  'an open dialog takes the page behind it out of the accessibility tree and gives it back',
+  'an open dialog keeps the page behind it from being pressed and gives it back',
   {
     tags: [...scenarioTags('element-api'), 'a11y'],
     ...only(
       ['ios'],
-      'UIKit makes an aria-modal dialog the only thing assistive technology sees (accessibilityViewIsModal); the web engine lists an inert page and the desktop hosts keep it in their trees',
+      'presses the page behind an aria-modal dialog at a point in the iOS host, where UIKit lists that page under the dialog (accessibilityViewIsModal hides it from VoiceOver, not from XCUITest)',
     ),
   },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'element-api');
     const trigger = screen.getByRole('button', 'Open dialog');
+    const corner = screen.getByRole('button', 'Top left');
+    const behind = (await corner.boundingBox())!;
     await trigger.tap();
     // The log line is repeated inside the dialog: the page's own is behind it.
-    await expect(screen.getByText('dialog open, focus: dialog-first', { exact: true }).first()).toBeVisible();
+    const opened = screen.getByText('dialog open, focus: dialog-first', { exact: true }).first();
+    await expect(opened).toBeVisible();
     await expect(screen.getByText('Edit profile', { exact: true })).toBeVisible();
-    await expect(trigger).toBeHidden();
-    await expect(screen.getByRole('button', 'Top left')).toBeHidden();
+
+    // A press where the page's corner button is: the dialog is modal, so nothing behind it runs.
+    await screen.tapAt({ x: behind.x + behind.width / 2, y: behind.y + behind.height / 2 });
+    await expect(screen.getByText('Edit profile', { exact: true })).toBeVisible();
+    await expect(opened).toBeVisible();
 
     await screen.getByRole('button', 'Save').tap();
     await expect(screen.getByText('dialog unmounted after exit, focus: open-dialog', { exact: true })).toBeVisible();
     await expect(trigger).toBeVisible();
-    await expect(screen.getByRole('button', 'Top left')).toBeVisible();
+    await expect(corner).toBeVisible();
   },
 );
 

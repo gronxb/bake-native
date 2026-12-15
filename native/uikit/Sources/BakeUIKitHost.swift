@@ -1546,10 +1546,12 @@ final class BakeUIKitHost {
     // Native text inputs keep UIKit's native traits and value for XCUITest (`toHaveValue`).
     if let input = view as? BakeTextInput {
       input.applyA11yLabel(label.isEmpty ? nil : label)
+      input.a11yError = bakeFieldErrorMessage(findNode(for: view))
       return
     }
     if let ta = view as? BakeTextArea {
       ta.applyA11yLabel(label.isEmpty ? nil : label)
+      ta.a11yError = bakeFieldErrorMessage(findNode(for: view))
       return
     }
 

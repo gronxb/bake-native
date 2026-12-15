@@ -2,6 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { keyboardTop } from '../../support/keyboard/frame.ts';
+import { reachAboveKeyboard } from '../../support/keyboard/reach.ts';
 import { isMobile } from '../../support/platform.ts';
 import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
@@ -43,12 +44,7 @@ test(
     // Send invite: above the keyboard, or brought up by a drag on the Dialog.
     const send = screen.getByRole('button', 'Send invite').first();
     if (mobile) {
-      // Android lists no node the keyboard covers whole: there a missing Send invite is under it.
-      let box = (await send.isVisible()) ? await atRest(send) : undefined;
-      if (!box || box.y + box.height > top) {
-        await screen.swipe({ from: { x: '50%', y: top - 20 }, to: { x: '50%', y: top - 220 }, duration: 900 });
-        box = await atRest(send);
-      }
+      const box = await reachAboveKeyboard(screen, send, top, { from: top - 120, to: top - 320 });
       expect(
         box.y + box.height,
         `Send invite is above the keyboard or a drag brings it there (top ${top})`,

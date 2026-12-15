@@ -62,6 +62,12 @@ impl Doc {
                 (*node).a11y.described_by = next;
                 mark_dirty(node, DIRTY_A11Y);
             }
+        } else if name.eq_ignore_ascii_case("aria-errormessage") {
+            let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
+            if (*node).a11y.error_message != next {
+                (*node).a11y.error_message = next;
+                mark_dirty(node, DIRTY_A11Y);
+            }
         } else if name.eq_ignore_ascii_case("aria-labelledby") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.labelled_by != next {

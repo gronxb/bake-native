@@ -411,6 +411,8 @@ char       *bake_doc_layout_dump_json(bake_doc *doc);
 /* The accessibility tree as JSON: {"root": {role, name, description, value, testId, level, rect,
    states, range, children}}. Free with bake_core_string_free. */
 char       *bake_doc_a11y_json(const bake_doc *doc);
+/* The error an invalid field names (aria-errormessage while aria-invalid), owned; null if none. */
+char       *bake_node_a11y_error_message(const bake_node *node);
 void        bake_core_string_free(char *ptr);
 int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 const char *explicit_screen, const char *saved_group,

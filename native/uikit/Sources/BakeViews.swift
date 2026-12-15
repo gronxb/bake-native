@@ -4587,6 +4587,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     accessibilityLabel = explicitA11yLabel ?? placeholder
   }
 
+  /// The core's error message while the field is invalid (BakeFieldError).
+  var a11yError: String?
+  override var accessibilityValue: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: super.accessibilityValue).value }
+    set { super.accessibilityValue = newValue }
+  }
+  override var accessibilityHint: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: nil).hint ?? super.accessibilityHint }
+    set { super.accessibilityHint = newValue }
+  }
+
   /// The field's content box: its text, placeholder and caret are laid out there, after the
   /// border and the padding, as Chromium draws them.
   private var contentInsets = UIEdgeInsets.zero
@@ -4841,6 +4852,17 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   func applyA11yLabel(_ label: String?) {
     explicitA11yLabel = (label?.isEmpty == false) ? label : nil
     accessibilityLabel = explicitA11yLabel ?? placeholderLabel.text
+  }
+
+  /// The core's error message while the field is invalid (BakeFieldError).
+  var a11yError: String?
+  override var accessibilityValue: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: super.accessibilityValue).value }
+    set { super.accessibilityValue = newValue }
+  }
+  override var accessibilityHint: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: nil).hint ?? super.accessibilityHint }
+    set { super.accessibilityHint = newValue }
   }
 
   /// The field's text style and content-box insets from the core (set_text's meta): the text,
