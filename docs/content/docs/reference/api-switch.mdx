@@ -1,0 +1,119 @@
+---
+title: Switch
+description: Turn a boolean setting on and off with the renderer switch and keep it in state.
+---
+
+<Availability scope="renderer" />
+
+`Switch` is the renderer component for an on/off control on a screen built with `View`. Import it from `@bake-native/react` or `@bake-native/octane`. For a labeled switch inside a Universal UI `Host`, use the Universal UI [Switch](/docs/reference/ui-switch) instead.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component with this example. The switch and the text share one boolean.
+
+<FrameworkTabs label="Wi-Fi switch">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Switch, Text, View } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const [wifi, setWifi] = useState(false); // [!code ++]
+  return (
+    <View style={{ padding: 24, alignItems: 'center', gap: 16 }}>
+      <Text>{wifi ? 'Wi-Fi is on' : 'Wi-Fi is off'}</Text>
+      <Switch
+        accessibilityLabel="Wi-Fi"
+        value={wifi} // [!code ++]
+        onValueChange={setWifi} // [!code ++]
+      />
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Switch, Text, View } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const [wifi, setWifi] = useState(false); // [!code ++]
+  <View style={{ padding: 24, alignItems: 'center', gap: 16 }}>
+    <Text>{wifi ? 'Wi-Fi is on' : 'Wi-Fi is off'}</Text>
+    <Switch
+      accessibilityLabel="Wi-Fi"
+      value={wifi} // [!code ++]
+      onValueChange={setWifi} // [!code ++]
+    />
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The switch is off and the text reads **Wi-Fi is off**.
+2. Tap the switch. It turns on and the text reads **Wi-Fi is on**.
+3. Tap it again to turn it off.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiSwitchIos" caption="iOS 26, React: tapping the switch changes Wi-Fi is off to Wi-Fi is on and back." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiSwitchAndroid" caption="Android 14, React: tapping the switch changes Wi-Fi is off to Wi-Fi is on and back." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+<TypeTable id="switch-props" type={{
+  value: {
+    type: 'boolean',
+    default: 'false',
+    description: 'Whether the switch is on. Pass the boolean from your state.',
+  },
+  onValueChange: {
+    type: '(value: boolean) => void',
+    description: 'Receives the new value after a tap. Store it and pass it back as value.',
+  },
+  disabled: {
+    type: 'boolean',
+    default: 'false',
+    description: 'Set true to prevent changes.',
+  },
+  accessibilityLabel: {
+    type: 'string',
+    description: 'Names the switch for VoiceOver, TalkBack and screen readers.',
+  },
+  style: {
+    type: 'StyleProp<ViewStyle>',
+    description: 'Position and margin of the switch.',
+  },
+  testID: {
+    type: 'string',
+    description: 'Identifies the switch in a UI test.',
+  },
+}} />
+
+`Switch` also takes `nativeID` and `className`. It has no label of its own: put a [Text](/docs/reference/api-text) next to it.
+
+## How each platform draws it [#platforms]
+
+On iOS and Android, `Switch` is the system switch control. On macOS and Windows, BakeNative draws it as a rounded track and thumb, green when on.
+
+In a browser it is a checkbox input. The React version also gives it the `switch` role for screen readers.
+
+<Cards>
+  <Card title="TextInput" href="/docs/reference/api-text-input" description="Let the user edit text." />
+  <Card title="Pressable" href="/docs/reference/api-pressable" description="Run an action on a press." />
+  <Card title="Universal UI Switch" href="/docs/reference/ui-switch" description="A labeled native switch inside a Host." />
+</Cards>

@@ -1,0 +1,109 @@
+---
+title: Text
+description: Show a label inside a Host, set its font and color, and limit it to a number of lines.
+---
+
+<Availability scope="renderer" />
+
+`Text` draws a label inside a [`Host`](/docs/reference/ui-host). Put the words between the tags. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`.
+
+For strings on a screen built with `View`, use the renderer [Text](/docs/reference/api-text).
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component. The note starts on one line, and the button removes the limit.
+
+<FrameworkTabs label="Text lines">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Button, Column, Host, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={8}>
+        <Text textStyle={{ fontSize: 20, fontWeight: 'bold' }}>Delivery note</Text> // [!code ++]
+        <Text numberOfLines={expanded ? undefined : 1}> // [!code ++]
+          Leave the parcel at the front desk and ask the concierge to sign for it.
+        </Text> // [!code ++]
+        <Button
+          label={expanded ? 'Show less' : 'Show more'}
+          variant="text"
+          onPress={() => setExpanded(!expanded)}
+        />
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Button, Column, Host, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [expanded, setExpanded] = useState(false);
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={8}>
+      <Text textStyle={{ fontSize: 20, fontWeight: 'bold' }}>Delivery note</Text> // [!code ++]
+      <Text numberOfLines={expanded ? undefined : 1}> // [!code ++]
+        Leave the parcel at the front desk and ask the concierge to sign for it.
+      </Text> // [!code ++]
+      <Button
+        label={expanded ? 'Show less' : 'Show more'}
+        variant="text"
+        onPress={() => setExpanded(!expanded)}
+      />
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The note fits one line and ends in an ellipsis.
+2. Press **Show more**. The whole note wraps onto a second line.
+3. Press **Show less**. It returns to one line.
+
+<TeaserVideo video="uiTextIos" caption="iOS 26, React: the note ends in an ellipsis on one line, and Show more wraps it onto two lines." />
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `children` | text | none | The words to show. |
+| `textStyle` | object | none | Sets the font, color and alignment. See [the fields](#text-style). |
+| `numberOfLines` | `number` | no limit | `1` keeps one line. A larger integer clamps to that many lines. Both end in an ellipsis. |
+| `style` | style object | none | Sizes and pads the label. Inside a `Host` on iOS and macOS it takes [fewer keys](/docs/reference/ui-host#children). |
+| `hidden` | `boolean` | `false` | Hides the label. |
+| `testID` | `string` | none | Finds the label in [app tests](/docs/testing). |
+
+### textStyle fields [#text-style]
+
+| Field | Example | Use |
+| --- | --- | --- |
+| `color` | `'#126446'` | Set the foreground color. |
+| `fontFamily` | `'Geist'` | Choose a [registered font](/docs/reference/config-styles#fonts). |
+| `fontSize`, `lineHeight` | `16`, `24` | Set the type size and the distance between lines. |
+| `fontWeight` | `'bold'` | Use `'normal'`, `'bold'` or `'100'` through `'900'` in steps of 100. |
+| `letterSpacing` | `0.5` | Adjust the space between letters. |
+| `textAlign` | `'center'` | Align the lines left, center or right within the box. |
+
+## Platform differences [#platforms]
+
+- **Width on Android, Windows and web.** A one-line `Text` in a `Column` is as wide as its label, so a narrower parent alone does not truncate it. Give the `Text` its own `width` or `maxWidth`, such as `style={{ width: '120px' }}`. Text that can wrap follows the column’s width.
+- **Fonts on macOS.** Inside a `Host`, macOS ignores `fontFamily`. Use CSS on ordinary text outside the `Host` there.
+- **Clamped lines on native targets.** Keep multiline truncation aligned to the start. A line clamp with centered or right-aligned text can stop a native build with the [`css-line-clamp-align`](/docs/reference/support#css) check.
+
+<Cards>
+  <Card title="Column" href="/docs/reference/ui-column" description="Stack labels with an even gap." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Run an action from a pressable label." />
+  <Card title="Host" href="/docs/reference/ui-host" description="Choose the scheme labels draw in." />
+</Cards>

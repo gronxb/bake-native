@@ -1,0 +1,118 @@
+---
+title: KeyboardController
+description: Move focus to the next or previous text field and close the keyboard from your own buttons.
+---
+
+<Availability scope="core" />
+
+`KeyboardController` moves focus between text fields in document order and closes the keyboard. Import it from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The buttons move between **Name** and **City** and report the result.
+
+<FrameworkTabs label="Two-field form">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { KeyboardController } from '@bake-native/core';
+
+export default function App() {
+  const [status, setStatus] = useState('Tap Name');
+  function move(direction: 'prev' | 'next') {
+    const moved = KeyboardController.setFocusTo(direction); // [!code ++]
+    setStatus(moved ? 'Moved ' + direction : 'No ' + direction + ' field');
+  }
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <p>{status}</p>
+      <input aria-label="Name" placeholder="Name" />
+      <input aria-label="City" placeholder="City" />
+      <div style={{ display: 'flex', gap: '12px' }}>
+        <button onPointerDown={e => e.preventDefault()} onClick={() => move('prev')}>Previous</button>
+        <button onPointerDown={e => e.preventDefault()} onClick={() => move('next')}>Next</button>
+        <button onClick={() => KeyboardController.dismiss()}>Done</button>
+      </div>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { KeyboardController } from '@bake-native/core';
+
+export function App() @{
+  const [status, setStatus] = useState('Tap Name');
+  const move = (direction: 'prev' | 'next') => {
+    const moved = KeyboardController.setFocusTo(direction); // [!code ++]
+    setStatus(moved ? 'Moved ' + direction : 'No ' + direction + ' field');
+  };
+
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <p>{status}</p>
+    <input aria-label="Name" placeholder="Name" />
+    <input aria-label="City" placeholder="City" />
+    <div style={{ display: 'flex', gap: '12px' }}>
+      <button onPointerDown={e => e.preventDefault()} onClick={() => move('prev')}>{'Previous'}</button>
+      <button onPointerDown={e => e.preventDefault()} onClick={() => move('next')}>{'Next'}</button>
+      <button onClick={() => KeyboardController.dismiss()}>{'Done'}</button>
+    </div>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Name**.
+2. Press **Next**. Focus moves to **City** and the text reads **Moved next**.
+3. Press **Next** again. The text reads **No next field**. Press **Done** to close the keyboard.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiKeyboardControllerIos" caption="iOS 26, React: Next moves focus from Name to City, a second Next shows No next field, and Done closes the keyboard." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiKeyboardControllerAndroid" caption="Android 14, React: Next moves focus from Name to City, and a second Next shows No next field." />
+
+</Tab>
+</Tabs>
+
+Each button cancels its `pointerdown` default. On iOS and the web, this keeps the button from taking focus before the click handler runs. On Android the field keeps focus without it.
+
+## API [#api]
+
+| Member | What it does |
+| --- | --- |
+| `setFocusTo(direction)` | Focus `'next'` or `'prev'` in document order, or `'current'` to return to the last focused field. Returns `false` when there is no such field. |
+| `canFocus(direction)` | Return whether `setFocusTo(direction)` has a field to move to. Use it to enable a navigation button. |
+| `dismiss()` | Close the keyboard. It calls [`Keyboard.dismiss()`](/docs/reference/api-keyboard#api). |
+| `isVisible()` | Same as `Keyboard.isVisible()`. |
+| `state()` | Same snapshot as `Keyboard.getState()`. |
+
+Any other `direction` makes `setFocusTo` throw a `TypeError`. `canFocus` returns `false` for it.
+`setFocusTo('current')` shows the keyboard again on the field that last had focus.
+
+Focus navigation skips disabled and read-only fields. Use ordinary text inputs and textareas.
+It skips SwiftUI fields inside a Universal UI [Host](/docs/reference/ui-host) on iOS and macOS.
+
+## Platform differences [#platforms]
+
+On macOS and Windows, a button takes focus when pressed.
+
+Each press moves on from the last field you clicked or tabbed into. `dismiss()` does nothing there.
+
+<Cards>
+  <Card title="KeyboardToolbar" href="/docs/reference/api-keyboard-toolbar" description="Add ready-made previous, next and Done buttons above the keyboard." />
+  <Card title="FocusedInput" href="/docs/reference/api-focused-input" description="Read and watch the focused text field." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Read the keyboard's height and listen for changes." />
+</Cards>

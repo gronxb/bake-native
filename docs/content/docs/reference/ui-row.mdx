@@ -1,0 +1,97 @@
+---
+title: Row
+description: Place Universal UI controls side by side and line them up at the top, center or bottom.
+---
+
+<Availability scope="renderer" />
+
+`Row` places its children from left to right inside a [`Host`](/docs/reference/ui-host). Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component. A large **12** sits beside a small **min**, and the button steps through the row’s `alignment` values.
+
+<FrameworkTabs label="Row alignment">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Button, Column, Host, Row, Text } from '@bake-native/react/ui'; // [!code ++]
+
+const alignments = ['start', 'center', 'end'] as const;
+
+export default function App() {
+  const [index, setIndex] = useState(0);
+  const alignment = alignments[index];
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={16}>
+        <Row spacing={8} alignment={alignment}> // [!code ++]
+          <Text textStyle={{ fontSize: 48, fontWeight: 'bold' }}>12</Text>
+          <Text>min</Text>
+        </Row> // [!code ++]
+        <Button
+          label={'alignment ' + alignment}
+          onPress={() => setIndex((index + 1) % alignments.length)}
+        />
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Button, Column, Host, Row, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+const alignments = ['start', 'center', 'end'] as const;
+
+export function App() @{
+  const [index, setIndex] = useState(0);
+  const alignment = alignments[index];
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={16}>
+      <Row spacing={8} alignment={alignment}> // [!code ++]
+        <Text textStyle={{ fontSize: 48, fontWeight: 'bold' }}>12</Text>
+        <Text>min</Text>
+      </Row> // [!code ++]
+      <Button
+        label={'alignment ' + alignment}
+        onPress={() => setIndex((index + 1) % alignments.length)}
+      />
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). **min** sits at the top of the row.
+2. Press **alignment start**. **min** moves to the middle of **12**.
+3. Press **alignment center**. **min** moves to the bottom.
+4. Press **alignment end**. **min** returns to the top.
+
+<TeaserVideo video="uiRowIos" caption="iOS 26, React: the button moves min from the top of 12 to the middle, the bottom and back to the top." />
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `children` | elements | none | The controls to place, first on the left. |
+| `spacing` | `number` | `0` | The gap between adjacent children, in CSS pixels. |
+| `alignment` | `'start' \| 'center' \| 'end'` | `'start'` | Places each child at the top, middle or bottom of the row. |
+| `style` | style object | none | Sizes and pads the row. Inside a `Host` on iOS and macOS it takes [fewer keys](/docs/reference/ui-host#children). |
+| `hidden` | `boolean` | `false` | Hides the row and its children. |
+| `testID` | `string` | none | Finds the row in [app tests](/docs/testing). |
+
+To push the last child to the right edge, give the row a `width` and put a flexible [`Spacer`](/docs/reference/ui-spacer) before that child.
+
+<Cards>
+  <Card title="Column" href="/docs/reference/ui-column" description="Stack controls top to bottom." />
+  <Card title="Spacer" href="/docs/reference/ui-spacer" description="Push children apart inside a row." />
+  <Card title="Text" href="/docs/reference/ui-text" description="Set the size and weight of a label." />
+</Cards>

@@ -312,12 +312,17 @@ const signalSession = globalThis.__bn ? createSignalSession(globalThis.__bn) : n
 if (signalSession) {
   const focusWatchers = new Set();
   const handle = (id) => (id == null ? null : element(id));
+  // The last text field that had focus, kept from launch: pressing a button moves focus off the
+  // field before a handler first asks KeyboardController for the next one.
+  let lastTextFieldId = null;
   signalSession.setFocusChangeListener((id) => {
+    if (id != null && signalSession.isTextField(id)) lastTextFieldId = id;
     for (const fn of [...focusWatchers]) fn(handle(id));
   });
   globalThis.__bakeTextFields = {
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
+    last: () => handle(lastTextFieldId),
     isTextField: (el) => el != null && signalSession.isTextField(el.id),
     focus: (el) => signalSession.focus(el.id),
     watch(fn) {

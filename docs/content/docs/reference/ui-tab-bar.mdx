@@ -1,0 +1,145 @@
+---
+title: TabBar
+description: Switch between top-level screens from a bar of icons and labels at the bottom of the window.
+---
+
+<Availability scope="renderer" />
+
+`TabBar` draws a bar of tabs and reports which one the user selects. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it beside `Host`, not inside it.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The selected tab’s ID is state, and the text shows it.
+
+<FrameworkTabs label="Three tabs">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Host, TabBar, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [tab, setTab] = useState('home');
+  return (
+    <>
+      <Host style={{ padding: '20px' }}>
+        <Text>{'Showing ' + tab}</Text>
+      </Host>
+      <TabBar // [!code ++]
+        tabs={[ // [!code ++]
+          { id: 'home', title: 'Home', icon: 'home' }, // [!code ++]
+          { id: 'search', title: 'Search', icon: 'search' }, // [!code ++]
+          { id: 'inbox', title: 'Inbox', icon: 'inbox', badge: 3 }, // [!code ++]
+        ]} // [!code ++]
+        selected={tab} // [!code ++]
+        onSelect={(id) => setTab(id)} // [!code ++]
+      />
+    </>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Host, TabBar, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [tab, setTab] = useState('home');
+  <>
+    <Host style={{ padding: '20px' }}>
+      <Text>{'Showing ' + tab}</Text>
+    </Host>
+    <TabBar // [!code ++]
+      tabs={[ // [!code ++]
+        { id: 'home', title: 'Home', icon: 'home' }, // [!code ++]
+        { id: 'search', title: 'Search', icon: 'search' }, // [!code ++]
+        { id: 'inbox', title: 'Inbox', icon: 'inbox', badge: 3 }, // [!code ++]
+      ]} // [!code ++]
+      selected={tab} // [!code ++]
+      onSelect={(id) => setTab(id)} // [!code ++]
+    />
+  </>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). **Home** is selected and the text reads **Showing home**. **Inbox** shows a **3** badge.
+2. Select **Search**, then **Inbox**. Each press calls `setTab`, so the highlighted tab and the text change together.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiTabBarIos" caption="iOS 27, React: selecting Search, then Inbox, changes Showing home to Showing search and Showing inbox." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiTabBarAndroid" caption="Android 14, React: selecting Search, then Inbox, changes Showing home to Showing search and Showing inbox." />
+
+</Tab>
+</Tabs>
+
+The tab bar does not switch your content for you. Render the screen that matches `selected` yourself.
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `tabs` | `Tab[]` | required | The tabs, in order. |
+| `selected` | `string` | none | The ID of the tab you render. |
+| `onSelect` | `(id, { reselect }) => void` | none | Receives the pressed tab’s ID. `reselect` is `true` when it already matches `selected`. |
+| `labeled` | `boolean` | `true` | Set `false` to show icons only. |
+| `hidden` | `boolean` | `false` | Hides the bar. |
+| `tintColor`, `inactiveTintColor` | `string` | host default | The selected and unselected tab colors. |
+| `backgroundColor` | `string` | host default | The bar color. |
+| `minimizeBehavior` | `'automatic' \| 'never' \| 'onScrollDown' \| 'onScrollUp'` | none | Accepted, but current hosts ignore it. |
+
+### Tab [#tab]
+
+| Field | Type | What it does |
+| --- | --- | --- |
+| `id` | `string` | A unique ID. `onSelect` receives it. |
+| `label`, `title` | `string` | The visible name. The bar uses `label`, then `title`, then `id`. |
+| `icon` | name or object | A `TAB_ICONS` name, or custom artwork. See [Icons](#icons). |
+| `systemImage` | `string` | An SF Symbol name. See [Icons](#icons). |
+| `badge` | `string \| number` | A small count or label on the tab. |
+| `disabled` | `boolean` | Dims the tab and ignores presses, except on iOS. |
+
+iOS ignores `disabled`: the tab still selects and calls `onSelect`. Android, macOS, Windows and web dim the tab and skip the press.
+
+## Icons [#icons]
+
+Set `icon` to a name from `TAB_ICONS`: `home`, `search`, `person`, `settings`, `bell`, `heart`, `star`, `list`, `chart`, `chat`, `inbox`, `grid`, `box` or `bag`. A string that is neither a `TAB_ICONS` name nor one of their SF Symbol names throws an error when the tab bar renders.
+
+For custom artwork, set `icon` to an object with SF Symbol names (`sf`, `sfSelected`) and 24 × 24 SVG paths (`path`, `pathSelected`). iOS draws the symbols. Android, macOS, Windows and web draw the paths.
+
+```tsx
+{
+  id: 'saved',
+  title: 'Saved',
+  icon: { // [!code ++]
+    sf: 'bookmark', // [!code ++]
+    sfSelected: 'bookmark.fill', // [!code ++]
+    path: 'M6 3h12v18l-6-4-6 4z', // [!code ++]
+  }, // [!code ++]
+}
+```
+
+A tab can also use `systemImage`, and iOS draws any symbol.
+
+Android, Windows and web draw it only when it is the symbol of a `TAB_ICONS` entry, such as `house`. macOS also draws the [header’s built-in names](/docs/reference/ui-header#icons).
+
+## Platform differences [#platforms]
+
+iOS, Android and macOS draw the bar in the native host. Windows and web draw it with CSS. Appearance varies by host, so check the bar on each target you ship.
+
+<Cards>
+  <Card title="Header" href="/docs/reference/ui-header" description="Show a title and actions at the top of the screen." />
+  <Card title="Host" href="/docs/reference/ui-host" description="Wrap Universal UI components in a native host." />
+  <Card title="Build an app with tabs" href="/docs/guides/ui#header-tabbar" description="Combine a header and a tab bar on one screen." />
+</Cards>

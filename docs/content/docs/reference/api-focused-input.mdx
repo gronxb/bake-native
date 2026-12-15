@@ -1,0 +1,119 @@
+---
+title: FocusedInput
+description: Read the text field that has focus and get notified each time focus moves.
+---
+
+<Availability scope="core" />
+
+`FocusedInput` tracks the text field the keyboard is editing. Import it from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The text shows where the focused field sits, or **Idle**.
+
+<FrameworkTabs label="Focused field">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useEffect, useState } from 'react';
+import { FocusedInput } from '@bake-native/core';
+
+export default function App() {
+  const [status, setStatus] = useState('Idle');
+  useEffect(() => {
+    const sub = FocusedInput.addListener(field => { // [!code ++]
+      setStatus(field ? 'Editing at y ' + Math.round(field.getBoundingClientRect().y) : 'Idle');
+    });
+    return () => sub.remove();
+  }, []);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <p>{status}</p>
+      <input aria-label="Name" placeholder="Name" />
+      <input aria-label="City" placeholder="City" />
+      <button onPointerDown={e => e.preventDefault()} onClick={() => FocusedInput.current()?.blur()}>
+        Stop editing
+      </button>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useEffect, useState } from 'octane';
+import { FocusedInput } from '@bake-native/core';
+
+export function App() @{
+  const [status, setStatus] = useState('Idle');
+  useEffect(() => {
+    const sub = FocusedInput.addListener(field => { // [!code ++]
+      setStatus(field ? 'Editing at y ' + Math.round(field.getBoundingClientRect().y) : 'Idle');
+    });
+    return () => sub.remove();
+  }, []);
+
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <p>{status}</p>
+    <input aria-label="Name" placeholder="Name" />
+    <input aria-label="City" placeholder="City" />
+    <button onPointerDown={e => e.preventDefault()} onClick={() => FocusedInput.current()?.blur()}>
+      {'Stop editing'}
+    </button>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Name**. The text shows the field's top edge, such as **Editing at y 87**.
+2. Tap **City**. The number grows to 126 because **City** sits lower.
+3. Press **Stop editing**. The field loses focus and the text reads **Idle**.
+
+`preventDefault` on pointer down keeps focus on the field until the click runs. On macOS and Windows the button takes focus anyway, so the text reads **Idle** as soon as you press.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiFocusedInputIos" caption="iOS 26, React: tapping Name shows Editing at y 87, City shows y 126, and Stop editing shows Idle." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiFocusedInputAndroid" caption="Android 14, React: tapping Name shows Editing at y 87, City shows y 125, and Stop editing shows Idle." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+| Member | What it does |
+| --- | --- |
+| `current()` | Return the focused text field, or `null` when none has focus. |
+| `addListener(handler)` | Call `handler` with the field each time focus changes, or with `null` when focus leaves. Returns a subscription; call `remove()` to stop. |
+
+The field is an element handle (a DOM element on the web). It exposes these methods on every target.
+
+| Method | What it does |
+| --- | --- |
+| `focus()` | Give the field focus. |
+| `blur()` | Remove focus from the field. |
+| `getBoundingClientRect()` | Return the field's box in the viewport. |
+
+Text fields are text-type inputs, textareas and, on the web, contenteditable elements. Checkboxes, buttons and other non-text inputs never count.
+
+## Platform differences [#platforms]
+
+On macOS and Windows, the host does not report a field that [KeyboardController](/docs/reference/api-keyboard-controller) focused. `current()` stays `null` after such a move.
+
+In a component, [useFocusedInput](/docs/reference/api-use-focused-input) returns the field and its layout and re-renders on change.
+
+<Cards>
+  <Card title="useFocusedInput" href="/docs/reference/api-use-focused-input" description="Re-render with the focused field and its layout." />
+  <Card title="KeyboardController" href="/docs/reference/api-keyboard-controller" description="Move focus between fields and close the keyboard." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Read the keyboard's height and listen for changes." />
+</Cards>

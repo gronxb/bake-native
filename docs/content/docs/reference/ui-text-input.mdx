@@ -1,0 +1,142 @@
+---
+title: TextInput
+description: Let the user type text, read each change and handle the return key.
+---
+
+<Availability scope="renderer" />
+
+`TextInput` is a single-line or multiline text field. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it inside `Host`. On a screen built with `View`, use the renderer [TextInput](/docs/reference/api-text-input).
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The field previews each edit and stores the name when the user presses the return key.
+
+<FrameworkTabs label="Display name">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Column, Host, Text, TextInput } from '@bake-native/react/ui';
+
+export default function App() {
+  const [name, setName] = useState(''); // [!code ++]
+  const [submitted, setSubmitted] = useState(''); // [!code ++]
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={12}>
+        <Text>Display name</Text>
+        <TextInput
+          accessibilityLabel="Display name"
+          placeholder="Your name"
+          value={name}
+          onChangeText={setName}
+          maxLength={40}
+          enterKeyHint="done"
+          onSubmitEditing={({ text }) => setSubmitted(text)}
+        />
+        <Text>{'Preview: ' + name}</Text>
+        <Text>{'Submitted: ' + submitted}</Text>
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Column, Host, Text, TextInput } from '@bake-native/octane/ui';
+
+export function App() @{
+  const [name, setName] = useState(''); // [!code ++]
+  const [submitted, setSubmitted] = useState(''); // [!code ++]
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={12}>
+      <Text>Display name</Text>
+      <TextInput
+        accessibilityLabel="Display name"
+        placeholder="Your name"
+        value={name}
+        onChangeText={setName}
+        maxLength={40}
+        enterKeyHint="done"
+        onSubmitEditing={({ text }) => setSubmitted(text)}
+      />
+      <Text>{'Preview: ' + name}</Text>
+      <Text>{'Submitted: ' + submitted}</Text>
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and type **Ada**. The text reads **Preview: Ada**.
+2. Press the return key (a checkmark on iOS 26) or **Enter**. The text reads **Submitted: Ada**.
+3. Edit the name again. Only the preview changes.
+
+<TeaserVideo video="uiInputIos" caption="iOS 26, React: the preview follows each key and the return key submits Ada." />
+
+### Write a note [#multiline]
+
+Replace the field and both preview labels with this uncontrolled field, and remove the two `useState` lines. `rows` asks for three visible lines.
+
+```tsx
+<TextInput accessibilityLabel="Note" multiline rows={3} defaultValue="Leave at the door" /> // [!code ++]
+```
+
+<Callout type="warn" title="Keep passwords on one line">
+  Set `secureTextEntry` and leave `multiline` off to mask a password. With `multiline`, Android, Windows and web show plain text and omit the submit handler.
+  Inside an iOS or macOS `Host`, secure fields stay on one line.
+</Callout>
+
+## Props [#props]
+
+### Value and events [#events]
+
+| Prop | Type | What it does |
+| --- | --- | --- |
+| `value` | `string` | The text of a controlled field. Update it in `onChangeText`. |
+| `defaultValue` | `string` | The starting text of an uncontrolled field. Omit `value` so the field keeps later edits. |
+| `onChangeText` | `(text: string) => void` | Receives the whole text after each edit. |
+| `onSubmitEditing` | `({ text }) => void` | Runs when the user presses the return key in a single-line field. |
+| `onFocus`, `onBlur` | `() => void` | Run when editing starts and when focus leaves. |
+
+### Appearance [#appearance]
+
+| Prop | Type | What it does |
+| --- | --- | --- |
+| `placeholder` | `string` | A hint shown while the field is empty. |
+| `accessibilityLabel` | `string` | Names the field for screen readers. |
+| `maxLength` | `number` | The most characters the user can type. The example allows 40. |
+| `secureTextEntry` | `boolean` | Masks the text, for a password. |
+| `multiline`, `rows` | `boolean`, `number` | Allows several lines and asks for a number of visible lines. |
+| `style` | object | A style object. Inside Apple hosts, write it as a literal. |
+| `hidden`, `testID` | `boolean`, `string` | Hides the field, or identifies it in a UI test. |
+
+### Keyboard hints [#keyboard-hints]
+
+Keyboard layouts and suggestions depend on the input method. Validate the text yourself even when you ask for a numeric keyboard.
+
+| Prop | Accepted values |
+| --- | --- |
+| `inputMode` | `none`, `text`, `decimal`, `numeric`, `tel`, `search`, `email`, `url` |
+| `enterKeyHint` | `enter`, `done`, `go`, `next`, `previous`, `search`, `send` |
+| `autoCapitalize` | `none`, `characters`, `words`, `sentences` |
+| `autoCorrect` | `true` or `false`. Try `false` for usernames. |
+| `autoComplete` | The expected content, such as `email`, `username` or `one-time-code`. |
+
+## Platform differences [#platforms]
+
+Inside an iOS `Host`, `inputMode="none"` keeps the default keyboard. The `previous` return key hint shows **Continue**.
+
+The [focus controller](/docs/reference/api-keyboard-controller) moves between ordinary inputs and text areas. It skips SwiftUI fields inside an iOS or macOS `Host`.
+
+<Cards>
+  <Card title="BottomSheet" href="/docs/reference/ui-bottom-sheet" description="Edit a value in a sheet above the current screen." />
+  <Card title="Picker" href="/docs/reference/ui-picker" description="Choose one value from a fixed list." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Run an action when the user presses it." />
+</Cards>

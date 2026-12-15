@@ -1,18 +1,17 @@
 ---
-title: Host data, events and modules
-description: Read launch values, listen for updates from an embedded screen’s host and choose a module for calls back to native code.
+title: host
+description: Read the values a native app passes to your embedded screen, and react to events it sends later.
 ---
 
 <Availability scope="core" targets="ios android" />
 
-Start with a screen embedded in an [iOS](/docs/guides/ios) or [Android](/docs/guides/android) app.
-The native app passes an order status at launch and sends a new status when the order ships.
+`host` connects a screen to the iOS or Android app that embeds it. `host.props` holds the values the app passed at launch, and `host.on` listens for events it sends later. Import it from `@bake-native/core`; no module is needed.
 
-<HostEventsMotion />
+Start with a screen embedded in an [iOS](/docs/guides/ios) or [Android](/docs/guides/android) app. In this example the app passes an order status at launch and sends a new one when the order ships.
 
-## Read launch data and listen for changes [#events]
+## Usage [#usage]
 
-Replace the root component in your bundle. Both renderers use `host` from `@bake-native/core` without installing a module.
+Replace the root component in your bundle.
 
 <FrameworkTabs label="Order status">
 <FrameworkTab value="React">
@@ -65,15 +64,7 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-| API | When to use it |
-| --- | --- |
-| `host.props` | Read the initial values after mounting. The build cannot read host data while baking the first screen. |
-| `host.on(name, handler)` | Subscribe to later events by name. Check the payload before using it. |
-| Return value of `host.on` | Return this function from the effect to unsubscribe on unmount. |
-
-## Send an update from the host [#send-event]
-
-Rebuild and copy the bundle into the native app. Add a native button beside the embedded view. Set `initialProps` before loading the bundle on your existing `BakeNativeRootView`.
+Rebuild and copy the bundle into the native app. Set `initialProps` on your `BakeNativeRootView` before you load the bundle. Then add a native button that sends the event.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -100,12 +91,29 @@ root.sendEvent("orderStatus", "Shipped") // [!code ++]
 </Tab>
 </Tabs>
 
-Open the screen and press **Read launch status** to see **Packing**. Tap the native button and check that the same heading changes to **Shipped**.
-If you see **Unknown**, check that the root received a string under `status` before loading.
+1. Open the screen and press **Read launch status**. The heading changes from **Waiting** to **Packing**.
+2. Tap the native button. The same heading changes to **Shipped**.
+3. If you see **Unknown**, check that the root received a string under `status` before it loaded.
 
-## Call the host from JavaScript [#modules]
+This needs a native app around your screen, so the figure below shows the same steps.
 
-Use a [native module](/docs/guides/native-modules#the-spec) to send a command back to the host.
+<HostEventsMotion />
+
+## API [#api]
+
+| Member | Type | What it does |
+| --- | --- | --- |
+| `host.props` | `Record<string, unknown>` | The values the app set in `initialProps`. Read them after the first render, in an effect or a handler. |
+| `host.on(name, handler)` | `() => void` | Calls `handler` with the payload each time the app sends `name`. Returns a function that unsubscribes. |
+
+- Check each value's type before you use it. Props and event payloads are `unknown` to TypeScript.
+- Return the function from `host.on` in your effect, so the listener is removed when the component unmounts.
+- The first screen is baked at build time, without the app's values. Reading `host.props` while it renders stops the build. Give the screen a default, such as **Waiting**, instead.
+- The root component also receives these values as props after the first render. Give its parameters defaults for the baked screen, or read `host.props` in `useEffect(() => …, [])` to show them on open.
+
+## Call the app back [#modules]
+
+`host` only carries data from the app to your screen. To send a command back, use a [native module](/docs/guides/native-modules#the-spec).
 The [order screen example](/docs/guides/brownfield#example-an-order-screen) defines `OrderScreen` and registers its `setTip` handler.
 
 ```ts title="src/tip.ts"
@@ -120,19 +128,13 @@ export function addTip() {
 }
 ```
 
-Import `addTip` from `./tip` and call it on a press. Check the host log for **Tip** and **2**.
-If the host omits the module, `get` returns `null` and this helper returns `false`.
+Import `addTip` from `./tip` and call it on a press. The host log shows **Tip** and **2**.
 
-Use [`getEnforcing`](/docs/reference/native-module-specs#module-export) for a required module. By default it throws at runtime if the module is missing.
+If the app does not register the module, `get` returns `null` and `addTip` returns `false`.
+For a module your screen cannot work without, use [`getEnforcing`](/docs/reference/native-module-specs#module-export). By default it throws if the module is missing.
 
-## Choose an API [#choose]
-
-Check the linked module’s platforms before installing it.
-
-| Task | Use | What to check |
-| --- | --- | --- |
-| Navigate inside the app | [Launch screens](/docs/guides/screens) or a [router](/docs/guides/router) | Choose the first screen or navigate after launch. |
-| Open settings or receive links | [Linking](/docs/modules/system#linking) | Core `Linking` delegates to the host when available. Its event listener is inactive. |
-| Share text or links | [Share](/docs/modules/system#share) | Without a host implementation, core `Share.share` can return `sharedAction` without opening a sheet. |
-| Track foreground changes | [Lifecycle](/docs/modules/primitives#lifecycle) | Core `AppState` reports `active` and sends no transitions. |
-| Save preferences | [KvStorage](/docs/modules/storage-and-crypto#keyvalue-storage) | Desktop’s built-in `Storage` keeps data only in memory. |
+<Cards>
+  <Card title="Send data in both directions" href="/docs/guides/brownfield#example-an-order-screen" description="Embed a screen in an existing app, step by step." />
+  <Card title="Alert" href="/docs/reference/api-alert" description="Show a system alert from your screen." />
+  <Card title="Other ways to reach the app" href="/docs/reference/built-in-apis#modules" description="Open links, share, track app state or save preferences." />
+</Cards>

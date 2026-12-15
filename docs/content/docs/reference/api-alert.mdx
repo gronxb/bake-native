@@ -1,0 +1,117 @@
+---
+title: Alert
+description: Show a system alert with a title and a message, and run a callback when the user accepts or cancels.
+---
+
+<Availability scope="core" />
+
+`Alert.alert` opens the system alert. Import `Alert` from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component of a [starter app](/docs/quick-start). One button shows a message. The other asks before it deletes a draft.
+
+<FrameworkTabs label="Alert">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Alert } from '@bake-native/core'; // [!code ++]
+
+export default function App() {
+  const [draft, setDraft] = useState('Draft saved');
+  const showReceipt = () => {
+    Alert.alert('Order received', 'Your receipt is ready.'); // [!code ++]
+  };
+  const deleteDraft = () => {
+    Alert.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
+      { text: 'Cancel', style: 'cancel' }, // [!code ++]
+      { text: 'Delete', onPress: () => setDraft('Draft deleted') }, // [!code ++]
+    ]); // [!code ++]
+  };
+  return (
+    <div>
+      <button onClick={showReceipt}>Show receipt</button>
+      <button onClick={deleteDraft}>Delete draft</button>
+      <p>{draft}</p>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Alert } from '@bake-native/core'; // [!code ++]
+
+export function App() @{
+  const [draft, setDraft] = useState('Draft saved');
+  const showReceipt = () => {
+    Alert.alert('Order received', 'Your receipt is ready.'); // [!code ++]
+  };
+  const deleteDraft = () => {
+    Alert.alert('Delete draft?', 'You cannot undo this.', [ // [!code ++]
+      { text: 'Cancel', style: 'cancel' }, // [!code ++]
+      { text: 'Delete', onPress: () => setDraft('Draft deleted') }, // [!code ++]
+    ]); // [!code ++]
+  };
+  <div>
+    <button onClick={showReceipt}>Show receipt</button>
+    <button onClick={deleteDraft}>Delete draft</button>
+    <p>{draft}</p>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and press **Show receipt**. The alert shows **Order received** above **Your receipt is ready.**
+2. Press **OK**, then press **Delete draft**. The confirmation shows **Cancel** and **OK**: the system supplies these labels and ignores `text`.
+3. Press **OK**. **Draft saved** changes to **Draft deleted**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiAlertIos" caption="iOS 26, React: Show receipt opens the alert, and OK on Delete draft? changes Draft saved to Draft deleted." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiAlertAndroid" caption="Android 14, React: Show receipt opens the alert, and OK on Delete draft? changes Draft saved to Draft deleted." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+`Alert.alert(title, message, buttons)` returns `void`. Only `title` is required.
+
+| Argument | Type | What it does |
+| --- | --- | --- |
+| `title` | `string` | The first line of the alert. |
+| `message` | `string` | Shown on the line below the title. |
+| `buttons` | `AlertButton[]` | Callbacks for the alert's buttons. See below. |
+
+Each `AlertButton` has optional `text`, `onPress` and `style` (`'default'`, `'cancel'` or `'destructive'`).
+
+| `buttons` | What the user sees | Which `onPress` runs |
+| --- | --- | --- |
+| Omitted | An alert with one button. | None. |
+| One entry | An alert with one button. | Its `onPress`, as soon as the alert is requested: before dismissal on native, after dismissal in a browser. |
+| Two or more | A confirmation with Cancel and accept buttons. | Cancel runs the first entry with `style: 'cancel'`, or the first entry. Accept runs the first other entry. |
+
+<Callout title="The system draws the buttons">
+  The button labels come from the platform. `text` and `style: 'destructive'` do not change how the buttons look.
+  To wait until the user dismisses a message, use [`await alert(message)`](/docs/reference/api-dialogs) instead.
+
+  For your own button labels or several fields, use [Modal](/docs/reference/api-modal) or [a dialog](/docs/guides/styling-and-controls#controls).
+</Callout>
+
+<Cards>
+  <Card title="Dialogs" href="/docs/reference/api-dialogs" description="Ask for text and wait for each answer with prompt, confirm and alert." />
+  <Card title="locale" href="/docs/reference/api-locale" description="Read and choose the app language." />
+  <Card title="Built-in APIs" href="/docs/reference/built-in-apis" description="Find the other built-in APIs." />
+</Cards>

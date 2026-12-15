@@ -470,6 +470,15 @@ function readBasePaddingBottom(style) {
   return 0;
 }
 
+// Every View prop a keyboard view does not consume itself goes on to its View, as in React.
+const AVOIDING_OWN = new Set(['behavior', 'keyboardVerticalOffset', 'enabled', 'contentContainerStyle', 'style', 'children']);
+const STICKY_OWN = new Set(['offset', 'enabled', 'style', 'children']);
+function viewProps(props, own) {
+  const rest = {};
+  for (const key in props) if (!own.has(key)) rest[key] = props[key];
+  return rest;
+}
+
 export function KeyboardAvoidingView(props) @{
   const enabled = props.enabled !== false;
   const behavior = props.behavior ?? 'padding';
@@ -488,14 +497,8 @@ export function KeyboardAvoidingView(props) @{
       ? [props.contentContainerStyle, { transform: `translateY(${-pad}px)` }]
       : props.contentContainerStyle;
     <View
-      class={props.class}
-      className={props.className}
+      {...viewProps(props, AVOIDING_OWN)}
       style={props.style}
-      nativeID={props.nativeID}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityRole={props.accessibilityRole}
-      onLayout={props.onLayout}
     >
       <View style={innerStyle}>{props.children}</View>
     </View>
@@ -510,14 +513,8 @@ export function KeyboardAvoidingView(props) @{
           : [props.style, { paddingBottom: readBasePaddingBottom(props.style) + pad }]
         : props.style;
     <View
-      class={props.class}
-      className={props.className}
+      {...viewProps(props, AVOIDING_OWN)}
       style={mergedStyle}
-      nativeID={props.nativeID}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityRole={props.accessibilityRole}
-      onLayout={props.onLayout}
     >
       {props.children}
     </View>
@@ -538,14 +535,8 @@ export function KeyboardStickyView(props) @{
     : 0;
   const mergedStyle = translateY !== 0 ? [props.style, { transform: `translateY(${translateY}px)` }] : props.style;
   <View
-    class={props.class}
-    className={props.className}
+    {...viewProps(props, STICKY_OWN)}
     style={mergedStyle}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityRole={props.accessibilityRole}
-    onLayout={props.onLayout}
   >
     {props.children}
   </View>

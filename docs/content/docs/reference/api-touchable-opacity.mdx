@@ -1,0 +1,130 @@
+---
+title: TouchableOpacity
+description: Make a button that fades its content while it is pressed.
+---
+
+<Availability scope="renderer" />
+
+`TouchableOpacity` is a [Pressable](/docs/reference/api-pressable) that lowers its opacity while pressed. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component with this example. The **Like** button fades while pressed and counts each press.
+
+<FrameworkTabs label="Like button">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Text, TouchableOpacity, View } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const [likes, setLikes] = useState(0);
+  return (
+    <View style={{ padding: 24, alignItems: 'center', gap: 16 }}>
+      <Text>{'Likes: ' + likes}</Text>
+      <TouchableOpacity
+        accessibilityLabel="Like"
+        activeOpacity={0.4} // [!code ++]
+        onPress={() => setLikes(likes + 1)} // [!code ++]
+        style={{ width: 160, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#f43f5e' }}
+      >
+        <Text style={{ color: '#ffffff', fontWeight: '600' }}>Like</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Text, TouchableOpacity, View } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const [likes, setLikes] = useState(0);
+  <View style={{ padding: 24, alignItems: 'center', gap: 16 }}>
+    <Text>{'Likes: ' + likes}</Text>
+    <TouchableOpacity
+      accessibilityLabel="Like"
+      activeOpacity={0.4} // [!code ++]
+      onPress={() => setLikes(likes + 1)} // [!code ++]
+      style={{ width: 160, height: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: '#f43f5e' }}
+    >
+      <Text style={{ color: '#ffffff', fontWeight: '600' }}>Like</Text>
+    </TouchableOpacity>
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The text reads **Likes: 0**.
+2. Press **Like**. The text reads **Likes: 1**.
+3. Press and hold **Like**. The button fades to 40% opacity while your finger is down and turns solid again when you lift it.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiTouchableOpacityIos" caption="iOS 26, React: pressing Like shows Likes: 1, and holding it fades the button." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiTouchableOpacityAndroid" caption="Android 14, React: pressing Like shows Likes: 1, and holding it fades the button to 40% opacity." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+<TypeTable id="touchable-opacity-props" type={{
+  activeOpacity: {
+    type: 'number',
+    default: '0.2',
+    description: 'The opacity of the button while pressed, from 0 to 1.',
+  },
+  onPress: {
+    type: '(event: PressEvent) => void',
+    description: 'Runs when a press ends on the button.',
+  },
+  onPressIn: {
+    type: '(event) => void',
+    description: 'Runs when a finger or pointer goes down.',
+  },
+  onPressOut: {
+    type: '(event) => void',
+    description: 'Runs when the finger or pointer goes up.',
+  },
+  disabled: {
+    type: 'boolean',
+    default: 'false',
+    description: 'Stops onPress and skips the press feedback.',
+  },
+  style: {
+    type: 'StyleProp<ViewStyle>',
+    description: 'The button’s style. The press feedback is applied on top of it.',
+  },
+  children: {
+    type: 'ReactNode',
+    description: 'The content of the button.',
+  },
+  accessibilityLabel: {
+    type: 'string',
+    description: 'Names the button for VoiceOver, TalkBack and screen readers.',
+  },
+}} />
+
+
+It also takes `testID`, `nativeID` and `onLayout`. It takes the accessibility props of [View](/docs/reference/api-view#props) too.
+
+The style is a plain style, not a function: use [Pressable](/docs/reference/api-pressable) for other feedback.
+
+<Cards>
+  <Card title="Pressable" href="/docs/reference/api-pressable" description="Choose any style while pressed." />
+  <Card title="TouchableHighlight" href="/docs/reference/api-touchable-highlight" description="Change the background while pressed." />
+  <Card title="Text" href="/docs/reference/api-text" description="Label the button." />
+</Cards>

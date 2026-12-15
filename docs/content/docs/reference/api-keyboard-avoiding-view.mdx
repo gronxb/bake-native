@@ -1,0 +1,101 @@
+---
+title: KeyboardAvoidingView
+description: Keep a short form above the on-screen keyboard by adding padding, moving it up or shrinking it.
+---
+
+<Availability scope="renderer" />
+
+`KeyboardAvoidingView` is a [View](/docs/reference/api-view) that makes room for the keyboard while it is open. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The message field sits at the bottom of the screen.
+
+<FrameworkTabs label="Message field">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { KeyboardAvoidingView } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      <KeyboardAvoidingView
+        behavior="padding" // [!code ++]
+        style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
+      >
+        <p>Type a message</p>
+        <input aria-label="Message" placeholder="Message" />
+      </KeyboardAvoidingView>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { KeyboardAvoidingView } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <KeyboardAvoidingView
+      behavior="padding"
+      style={{ flex: 1, justifyContent: 'flex-end', padding: 16 }}
+    >
+      <p>{'Type a message'}</p>
+      <input aria-label="Message" placeholder="Message" />
+    </KeyboardAvoidingView>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Message**.
+2. The view adds the keyboard's height to its bottom padding. The field rises and stays just above the keyboard.
+3. Press the return key (✓ on iOS) to close the keyboard. The padding returns to 16 pixels and the field moves back down.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiKeyboardAvoidingViewIos" caption="iOS 26, React: the message field rises above the keyboard and returns to the bottom after the return key (✓) closes it." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiKeyboardAvoidingViewAndroid" caption="Android 14, React: the message field rises above the keyboard and returns to the bottom after Return." />
+
+</Tab>
+</Tabs>
+
+For a long form that scrolls, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view).
+
+## Props [#props]
+
+<TypeTable id="keyboard-avoiding-view-props" type={{
+  behavior: { type: "'padding' | 'position' | 'height'", default: "'padding'", description: "'padding' adds the keyboard height to the bottom padding. 'position' moves the content up. 'height' shrinks the view to the window height minus the keyboard." },
+  keyboardVerticalOffset: { type: 'number', default: '0', description: 'Pixels subtracted from the keyboard height, such as a header above the view.' },
+  enabled: { type: 'boolean', default: 'true', description: 'Set to false to leave the layout unchanged.' },
+  contentContainerStyle: { type: 'ViewStyle | ViewStyle[]', description: "Style of the inner view that 'position' moves." },
+}} />
+
+It also accepts every [View](/docs/reference/api-view) prop, such as `style` and `testID`.
+With `'padding'`, the view keeps your own `paddingBottom`, `paddingVertical` or `padding` number and adds the keyboard height to it.
+
+While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+
+## Platform differences [#platforms]
+
+The view follows the height that [Keyboard](/docs/reference/api-keyboard) reports.
+macOS and Windows report no keyboard, so the view leaves its children in place.
+
+On the web, the keyboard height is estimated from `visualViewport`, so only mobile browsers report it. Desktop browsers report no keyboard.
+
+<Cards>
+  <Card title="KeyboardAwareScrollView" href="/docs/reference/api-keyboard-aware-scroll-view" description="Scroll a long form so the focused field stays visible." />
+  <Card title="KeyboardStickyView" href="/docs/reference/api-keyboard-sticky-view" description="Move a footer with the keyboard." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Read the keyboard's height and listen for changes." />
+</Cards>

@@ -1,0 +1,100 @@
+---
+title: ActivityIndicator
+description: Show a spinning indicator while work is in progress, and remove it when the work is done.
+---
+
+<Availability scope="renderer" />
+
+`ActivityIndicator` shows a loading spinner. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The button turns the spinner off and on.
+
+<FrameworkTabs label="Loading spinner">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from '@bake-native/react';
+
+export default function App() {
+  const [loading, setLoading] = useState(true);
+  return (
+    <View style={{ paddingTop: 120, alignItems: 'center', gap: 16 }}>
+      <ActivityIndicator // [!code ++]
+        animating={loading} // [!code ++]
+        accessibilityLabel="Loading" // [!code ++]
+      />
+      <Pressable onPress={() => setLoading(!loading)}>
+        <Text>{loading ? 'Stop loading' : 'Start loading'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { ActivityIndicator, Pressable, View } from '@bake-native/octane';
+
+export function App() @{
+  const [loading, setLoading] = useState(true);
+  <View style={{ paddingTop: 120, alignItems: 'center', gap: 16 }}>
+    <ActivityIndicator // [!code ++]
+      animating={loading} // [!code ++]
+      accessibilityLabel="Loading" // [!code ++]
+    />
+    <Pressable
+      onPress={() => setLoading(!loading)}
+      children={loading ? 'Stop loading' : 'Start loading'}
+    />
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+The Octane tab passes the label as the `children` of `Pressable`; a `Text` child works too.
+
+1. [Run the app](/docs/quick-start#run-the-counter). A spinner turns above **Stop loading**.
+2. Press **Stop loading**. The spinner disappears and the button reads **Start loading**.
+3. Press **Start loading** to show it again.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiActivityIndicatorIos" caption="iOS 26, React: Stop loading removes the spinner and Start loading brings it back." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiActivityIndicatorAndroid" caption="Android 14, React: Stop loading removes the spinner, and Start loading brings it back." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `animating` | `boolean` | `true` | `false` renders nothing, so the spinner also gives up its space. |
+| `size` | `'small' \| 'large' \| number` | `'small'` | The size of the spinner's box: 20 × 20, 36 × 36, or a number for both sides. |
+| `color` | `string` | `'#6b7280'` | The color of the spinner. |
+| `accessibilityLabel` | `string` | none | Names the spinner for screen readers, which announce it as a progress bar. |
+
+`ActivityIndicator` also takes `style`, `className`, `testID`, `nativeID` and the accessibility props of [View](/docs/reference/api-view#props). It does not take `onLayout`, `onKeyDown` or `aria-hidden`: wrap it in a `View` for those.
+
+In both, `width` and `height` in `style` replace the box that `size` sets.
+
+To keep the layout steady while it is hidden, wrap the spinner in a `View` with a fixed size.
+
+<Cards>
+  <Card title="Modal" href="/docs/reference/api-modal" description="Show a full-screen overlay above the screen." />
+  <Card title="Pressable" href="/docs/reference/api-pressable" description="Run an action when the user presses a view." />
+  <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />
+</Cards>

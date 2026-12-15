@@ -1,13 +1,15 @@
 ---
-title: Picker and Picker.Item
-description: Show a menu of labeled choices, keep the selected value in state and use a wheel on iOS.
+title: Picker
+description: Let the user choose one labeled value from a menu, or from a wheel on iOS.
 ---
 
 <Availability scope="renderer" />
 
-## Choose a size [#picker]
+`Picker` shows a list of `Picker.Item` choices and reports the chosen value. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it inside `Host`.
 
-Replace your [starter app’s](/docs/quick-start) root component with this example. The `Picker` menu shows **Small** and **Large** while the app stores a numeric size.
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component with this example. The menu shows **Small** and **Large** while the app stores a numeric size.
 
 <FrameworkTabs label="Size picker">
 <FrameworkTab value="React">
@@ -56,48 +58,77 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-[Run the app](/docs/quick-start#run-the-counter). Choose **Large**. The picker calls `setSize(2)` and the text changes from **Size 1** to **Size 2**.
+1. [Run the app](/docs/quick-start#run-the-counter). The text reads **Size 1**.
+2. Open the picker and choose **Large**. The picker calls `setSize(2)` and the text changes to **Size 2**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
 
 <TeaserVideo video="uiPickerIos" caption="iOS 26, React: choosing Large in the native menu changes Size 1 to Size 2." />
 
-Each target draws the menu with [its own controls](/docs/reference/universal-ui#platforms).
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiPickerAndroid" caption="Android 14, React: choosing Large in the dropdown changes Size 1 to Size 2." />
+
+</Tab>
+</Tabs>
 
 ### Show a wheel on iOS [#wheel]
 
 Add `appearance="wheel"` to the same picker. Other targets keep the menu.
 
 ```tsx
-<Picker selectedValue={size} onValueChange={setSize} accessibilityLabel="Size" appearance="wheel">
+<Picker selectedValue={size} onValueChange={setSize} accessibilityLabel="Size" appearance="wheel"> // [!code ++]
 ```
 
 Turn the wheel to **Large**. The text changes from **Size 1** to **Size 2**.
 
 <TeaserVideo video="uiPickerWheelIos" caption="iOS 26, React: turning the wheel from Small to Large changes Size 1 to Size 2." />
 
-## Picker props
+### Store strings [#string-values]
 
-| Prop | How to use it |
-| --- | --- |
-| `children` | Add a `Picker.Item` for each choice. |
-| `selectedValue` | Pass the current string or number. Initialize it to an existing item’s value. |
-| `onValueChange` | Store the chosen item’s value and pass it back as `selectedValue` on the next render. |
-| `appearance` | Use `"menu"` (default) on all platforms. Try `"wheel"` inside an iOS `Host`. Other targets keep the menu. |
-| `enabled` | Set `enabled={false}` to prevent changes. The picker is enabled by default. |
-| `accessibilityLabel` | Name the field for assistive technology, such as `"Size"`. |
-| `testID` | Identify the picker in a UI test. |
-
-## Picker.Item props
-
-Set `label` to the visible string and `value` to the string or number your app stores.
-For string values, change the initial state to `useState('small')` and replace both items.
+Values can be strings instead of numbers. Change the initial state to `useState('small')` and replace both items.
 
 ```tsx
-<Picker.Item label="Small" value="small" />
-<Picker.Item label="Large" value="large" />
+const [size, setSize] = useState('small'); // [!code ++]
+<Picker.Item label="Small" value="small" /> // [!code ++]
+<Picker.Item label="Large" value="large" /> // [!code ++]
 ```
 
 Choose **Large** again. The text now reads **Size large**.
 
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `children` | `Picker.Item` elements | none | One item per choice. |
+| `selectedValue` | `string \| number` | none | The value of the chosen item. Start with an existing item’s value. |
+| `onValueChange` | `(value) => void` | none | Receives the chosen item’s value. Store it and pass it back as `selectedValue`. |
+| `appearance` | `'menu' \| 'wheel'` | `'menu'` | `'wheel'` draws a wheel inside an iOS `Host`. Other targets keep the menu. |
+| `enabled` | `boolean` | `true` | Set `false` to prevent changes. |
+| `accessibilityLabel` | `string` | none | Names the field for assistive technology, such as `"Size"`. |
+| `testID` | `string` | none | Identifies the picker in a UI test. |
+
+### Picker.Item [#item]
+
+| Prop | Type | What it does |
+| --- | --- | --- |
+| `label` | `string` | The visible text of the choice. |
+| `value` | `string \| number` | The value your app stores when the choice is picked. |
+
 <Callout title="Keep values distinct">
-  The picker matches choices by their string representation. Avoid using both `value={2}` and `value="2"` in the same picker.
+  The picker matches choices by their string form. Avoid using both `value={2}` and `value="2"` in the same picker.
 </Callout>
+
+## Platform differences [#platforms]
+
+Inside `Host`, iOS draws a SwiftUI picker and the macOS host maps it to its own control.
+
+Android, Windows and web share one styled `select` menu that shows the selected label. Only iOS draws the wheel.
+
+<Cards>
+  <Card title="TextInput" href="/docs/reference/ui-text-input" description="Accept free-form text, such as a name." />
+  <Card title="Switch" href="/docs/reference/ui-switch" description="Turn one setting on or off." />
+  <Card title="Slider" href="/docs/reference/ui-slider" description="Pick a number from a range." />
+</Cards>

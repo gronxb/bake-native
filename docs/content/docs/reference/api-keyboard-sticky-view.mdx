@@ -1,0 +1,96 @@
+---
+title: KeyboardStickyView
+description: Move a footer, such as a message bar, up and down with the on-screen keyboard.
+---
+
+<Availability scope="renderer" />
+
+`KeyboardStickyView` is a [View](/docs/reference/api-view) that moves up with the keyboard as it opens and back down as it closes. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The message bar sits at the bottom of the screen.
+
+<FrameworkTabs label="Message bar">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { KeyboardStickyView } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: '100vh' }}>
+      <KeyboardStickyView>
+        <div style={{ display: 'flex', gap: '8px', padding: '12px', backgroundColor: '#e8edf3' }}>
+          <input aria-label="Message" placeholder="Message" style={{ flex: 1 }} />
+          <button>Send</button>
+        </div>
+      </KeyboardStickyView>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { KeyboardStickyView } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', height: '100vh' }}>
+    <KeyboardStickyView>
+      <div style={{ display: 'flex', gap: '8px', padding: '12px', backgroundColor: '#e8edf3' }}>
+        <input aria-label="Message" placeholder="Message" style={{ flex: 1 }} />
+        <button>{'Send'}</button>
+      </div>
+    </KeyboardStickyView>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Message**.
+2. The bar moves up with the keyboard and stays on top of it.
+3. Press the return key (✓ on iOS) to close the keyboard. The bar moves back to the bottom.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiKeyboardStickyViewIos" caption="iOS 26, React: the message bar moves up with the keyboard and back down after the return key (✓) closes it." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiKeyboardStickyViewAndroid" caption="Android 14, React: the message bar moves up with the keyboard and back down after Return." />
+
+</Tab>
+</Tabs>
+
+The view moves with a transform, so the layout around it does not change. To make room for content instead, use [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+
+## Props [#props]
+
+<TypeTable id="keyboard-sticky-view-props" type={{
+  offset: { type: '{ closed?: number; opened?: number }', default: '{ closed: 0, opened: 0 }', description: 'Pixels to move the view down: closed while the keyboard is hidden, opened while it is shown.' },
+  enabled: { type: 'boolean', default: 'true', description: 'Set to false to leave the view in place.' },
+}} />
+
+It also accepts every [View](/docs/reference/api-view) prop, such as `style` and `testID`.
+On iOS and Android, the view blends between the two offsets while the keyboard animates.
+
+While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+
+## Platform differences [#platforms]
+
+macOS and Windows report no keyboard, so the view stays where the layout puts it, moved by `offset.closed`.
+
+On the web, the keyboard height is estimated from `visualViewport`, so the view jumps to its new position instead of animating. Desktop browsers report no keyboard.
+
+<Cards>
+  <Card title="KeyboardToolbar" href="/docs/reference/api-keyboard-toolbar" description="Add previous, next and Done buttons above the keyboard." />
+  <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Keep a short form above the keyboard." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Read the keyboard's height and listen for changes." />
+</Cards>

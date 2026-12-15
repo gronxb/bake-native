@@ -1,0 +1,91 @@
+---
+title: useFocusedInput
+description: Know which text field has focus and where it sits on screen.
+---
+
+<Availability scope="renderer" />
+
+`useFocusedInput` is a hook that returns the focused text field and its box in the viewport. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). It shows whether a field has focus and how far from the top that field is.
+
+<FrameworkTabs label="Focused field">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useFocusedInput } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const { target, layout } = useFocusedInput(); // [!code ++]
+  return (
+    <div>
+      <p>{target ? 'Editing' : 'Idle'}</p>
+      <p>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</p>
+      <input aria-label="Name" placeholder="Name" />
+      <input aria-label="City" placeholder="City" />
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useFocusedInput } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const { target, layout } = useFocusedInput(); // [!code ++]
+  <div>
+    <p>{target ? 'Editing' : 'Idle'}</p>
+    <p>{layout ? 'Top: ' + Math.round(layout.y) : 'Top: none'}</p>
+    <input aria-label="Name" placeholder="Name" />
+    <input aria-label="City" placeholder="City" />
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). It shows **Idle** and **Top: none**.
+2. Tap **Name**. The first line changes to **Editing** and the second shows the field's top, such as **Top: 87**.
+3. Tap **City**. **Top** grows by the height of one field.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseFocusedInputIos" caption="iOS 26, React: tapping Name shows Editing and Top: 87, and tapping City changes it to Top: 113." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseFocusedInputAndroid" caption="Android 14, React: tapping Name shows Editing and Top: 85, and tapping City changes it to Top: 111." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+`useFocusedInput()` takes no arguments.
+
+| Field | Type | What it holds |
+| --- | --- | --- |
+| `target` | `FocusedTextField \| null` | The focused text field (a text-type input, a textarea or a contenteditable element), or `null` when none has focus. It has `focus()`, `blur()` and `getBoundingClientRect()`. |
+| `layout` | `{ x, y, width, height } \| null` | The field's box in the viewport, in layout units. `null` when no field has focus. |
+
+The hook re-renders when focus moves to another field or leaves all fields. It reads `layout` when focus moves and again when the keyboard finishes opening or closing. It does not follow the field while the page scrolls.
+
+To move focus yourself, use [`KeyboardController.setFocusTo`](/docs/reference/api-keyboard-controller). To read the focused field outside a component, use [`FocusedInput`](/docs/reference/api-focused-input).
+
+## Platform differences [#platforms]
+
+On macOS and Windows, a field focused with `KeyboardController.setFocusTo` is not reported, so `target` stays `null`.
+
+<Cards>
+  <Card title="useFocusedInputHandler" href="/docs/reference/api-use-focused-input-handler" description="Receive each edit of whichever field has focus." />
+  <Card title="FocusedInput" href="/docs/reference/api-focused-input" description="Read or watch the focused field without a hook." />
+  <Card title="KeyboardAwareScrollView" href="/docs/reference/api-keyboard-aware-scroll-view" description="Keep the focused field above the keyboard in a long form." />
+</Cards>

@@ -1,4 +1,4 @@
-// What `spacing` and `Spacer` each control (docs/content/docs/reference/ui-layout.mdx), drawn at
+// What `spacing` and `Spacer` each control (docs/content/docs/reference/ui-column.mdx and ui-spacer.mdx), drawn at
 // with the page's own delivery summary. The gaps are real size: the Column's follow `gap` (12, then
 // 24) while the Row's `Spacer size={16}` keeps its width. Reduced motion holds the 24 state.
 

@@ -1,0 +1,90 @@
+---
+title: Dimensions
+description: Read the current window width and height in layout units when your code needs them.
+---
+
+<Availability scope="core" />
+
+`Dimensions` returns the size of the window your app draws in. Import it from `@bake-native/core`; React and Octane re-export it, and no module install is needed.
+
+## Usage [#usage]
+
+Add this file to your [starter app](/docs/quick-start). It reads the window size each time it runs.
+
+```ts title="src/size.ts"
+import { Dimensions } from '@bake-native/core';
+
+export async function showSize() {
+  const { width, height } = Dimensions.get('window'); // [!code ++]
+  await alert(width + ' × ' + height);
+}
+```
+
+Replace the root component so a button shows the result.
+
+<FrameworkTabs label="Show size">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { showSize } from './size'; // [!code ++]
+
+export default function App() {
+  return <button onClick={showSize}>Show size</button>;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { showSize } from './size'; // [!code ++]
+
+export function App() @{
+  <button onClick={showSize}>Show size</button>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter).
+2. Press **Show size**. On an iPhone 17 the alert reads **402 × 812**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiDimensionsIos" caption="iOS 27, React, on an iPhone 17 simulator: pressing Show size opens an alert that reads 402 × 812." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiDimensionsAndroid" caption="Android 14, React, on a Pixel 8 emulator: pressing Show size opens an alert with the window size." />
+
+</Tab>
+</Tabs>
+
+That screen is 874 layout units tall. The blank starter’s iOS host keeps the page below the top safe area, 62 units here, so `height` leaves it out.
+An edge-to-edge host, such as the router starter’s, reports the full height.
+
+## API [#api]
+
+| Member | Returns | What it does |
+| --- | --- | --- |
+| `Dimensions.get('window')` | `{ width, height, scale, fontScale }` | The window size in layout units, read at the moment you call it. |
+| `Dimensions.get('screen')` | the same object | Currently returns the same metrics as `'window'`. |
+| `Dimensions.addEventListener('change', handler)` | `{ remove() }` | Accepts a handler, but no host sends `change` yet, so it never runs. |
+
+`scale` is the number of physical pixels per layout unit, the value [PixelRatio](/docs/reference/api-pixel-ratio) returns. `fontScale` is always `1`.
+
+## Follow window changes [#changes]
+
+Call `Dimensions.get('window')` in an event handler, as the example does, whenever you need the current size.
+For a layout that follows the window, use CSS such as `@media` rules and percentages.
+
+Inside a component, [useWindowDimensions](/docs/reference/api-use-window-dimensions) gives the same fields but keeps the size from when the component mounted.
+
+<Cards>
+  <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Convert layout units to physical pixels." />
+  <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size inside a component." />
+  <Card title="Platform" href="/docs/reference/api-platform" description="Read the OS name and pick a value for each platform." />
+</Cards>

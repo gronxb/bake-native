@@ -1,0 +1,108 @@
+---
+title: Platform
+description: Read which operating system your code runs on and pick a value for each platform.
+---
+
+<Availability scope="core" />
+
+`Platform` tells your code which operating system it runs on. Import it from `@bake-native/core`; React and Octane re-export it, and no module install is needed.
+
+## Usage [#usage]
+
+Add this file to your [starter app](/docs/quick-start). It reads the OS name and picks a label for it.
+
+```ts title="src/platform.ts"
+import { Platform } from '@bake-native/core';
+
+const target = Platform.select({ // [!code ++]
+  macos: 'Mac',
+  native: 'Native',
+  default: 'Browser',
+});
+
+export async function showPlatform() {
+  await alert(Platform.OS + ' · ' + target); // [!code ++]
+}
+```
+
+Replace the root component so a button shows the result.
+
+<FrameworkTabs label="Show platform">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { showPlatform } from './platform'; // [!code ++]
+
+export default function App() {
+  return <button onClick={showPlatform}>Show platform</button>;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { showPlatform } from './platform'; // [!code ++]
+
+export function App() @{
+  <button onClick={showPlatform}>Show platform</button>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). `alert` is the built-in [dialog](/docs/reference/api-dialogs), so it needs no import.
+2. Press **Show platform**. On an iPhone the alert reads **ios · Native**. In a browser it reads **web · Browser**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiPlatformIos" caption="iOS 27, React: pressing Show platform opens an alert that reads ios · Native." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiPlatformAndroid" caption="Android 14, React: pressing Show platform opens an alert that reads android · Native." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+| Member | Type | What it does |
+| --- | --- | --- |
+| `Platform.OS` | `'ios' \| 'android' \| 'macos' \| 'windows' \| 'web'` | The operating system the code runs on. |
+| `Platform.select(values)` | `T \| undefined` | Returns the value for the current platform. See [how it chooses](#select). |
+| `Platform.Version` | `number \| string` | Always `1` for now. Read the real OS version [with AppInfo](#versions). |
+| `Platform.isTV` | `boolean` | Always `false`. |
+
+## How select chooses a value [#select]
+
+`Platform.select` takes an object whose keys are OS names, `native` or `default`. With the example’s keys, each platform gets this label:
+
+| `Platform.OS` | Label | Why |
+| --- | --- | --- |
+| `macos` | Mac | An exact OS key wins. |
+| `ios`, `android`, `windows` | Native | A native platform without its own key uses `native`. |
+| `web` | Browser | The web skips `native` and falls back to `default`. |
+
+If no key matches and you leave out `default`, `Platform.select` returns `undefined`.
+
+<Callout title="Which macOS name should I use?">
+  `Platform.OS` returns `macos`, but the macOS build target is named `mac`.
+  `Platform.select` chooses a value at runtime. To leave code out of a build, [branch on `import.meta.env.BAKE_TARGET`](/docs/guides/web-apis#platform-branches) and compare it with `mac`.
+</Callout>
+
+## OS versions [#versions]
+
+`Platform.Version` does not report the OS version yet. Use [AppInfo](/docs/modules/device#app-info) for the native OS version. On the web, AppInfo reads the user agent and can return an empty version.
+
+[Default native targets](/docs/reference/config-platforms#targets) start at iOS 16, Android API 29 and macOS 14.
+Check the [Windows requirements](/docs/guides/desktop) and each module’s page for other limits.
+
+<Cards>
+  <Card title="Dimensions" href="/docs/reference/api-dimensions" description="Read the window width and height in layout units." />
+  <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Convert layout units to physical pixels." />
+  <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size inside a component." />
+</Cards>

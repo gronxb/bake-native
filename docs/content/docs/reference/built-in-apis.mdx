@@ -1,6 +1,6 @@
 ---
 title: Use built-in APIs
-description: Show the current platform and app language, then find APIs for display, dialogs, keyboard, text and host integration.
+description: Show the current platform and app language, then open the reference page for each built-in API, component and hook.
 ---
 
 <Availability scope="core" />
@@ -48,22 +48,82 @@ export function App() @{
 
 [Run the app](/docs/quick-start#run-the-counter) and press **About**. With the default language, expect `ios · en` on iPhone or `web · en` in a browser.
 
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
 <TeaserVideo video="builtInApisIos" caption="iOS 26, React: pressing About opens a native alert that reads ios · en." />
 
-## Platform and screen size [#platform]
+</Tab>
+<Tab value="Android">
 
-[Read the window size and pixel scale](/docs/reference/api-display) with `Dimensions` and `PixelRatio`. Use `Platform.select` to choose a value at runtime.
+<TeaserVideo video="builtInApisAndroid" caption="Android 14, React: pressing About opens a native alert that reads android · en." />
 
-The [default minimums](/docs/reference/config-platforms#targets) are iOS 16, Android API 29 and macOS 14. Check [desktop requirements](/docs/guides/desktop) and individual modules for exceptions.
+</Tab>
+</Tabs>
 
-<Callout title="Which macOS name should I use?">
-  `Platform.OS` returns `macos`. To exclude code from a build, [branch on `import.meta.env.BAKE_TARGET`](/docs/guides/web-apis#platform-branches) using `mac`.
-  For the actual OS version, use [AppInfo](/docs/modules/device#app-info).
-</Callout>
+## APIs [#apis]
 
-## Dialogs and web APIs [#dialogs]
+Each page covers one API: a runnable example, a demo of it and its full signature.
 
-[Ask for a name or confirm an action](/docs/reference/api-dialogs) with `prompt`, `confirm` and `alert`. Use `await` on each global dialog so the same handler works across targets.
+### Platform and screen [#platform]
+
+<Cards>
+  <Card title="Platform" href="/docs/reference/api-platform" description="Read the operating system and choose a value per platform." />
+  <Card title="Dimensions" href="/docs/reference/api-dimensions" description="Read the window and screen size." />
+  <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Convert layout units to device pixels." />
+  <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size inside a component." />
+</Cards>
+
+### Dialogs, language and text [#dialogs]
+
+<Cards>
+  <Card title="Dialogs" href="/docs/reference/api-dialogs" description="Ask with prompt, confirm and alert." />
+  <Card title="Alert" href="/docs/reference/api-alert" description="Show a title and a message." />
+  <Card title="locale" href="/docs/reference/api-locale" description="Read and choose the app language." />
+  <Card title="measureText" href="/docs/reference/api-measure-text" description="Measure a label before drawing it." />
+  <Card title="transform" href="/docs/reference/api-transform" description="Build a CSS transform for a view." />
+  <Card title="host" href="/docs/reference/api-host" description="Read launch data and events from an embedding app." />
+</Cards>
+
+### Keyboard and focus [#keyboard]
+
+<Cards>
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Observe and dismiss the on-screen keyboard." />
+  <Card title="KeyboardController" href="/docs/reference/api-keyboard-controller" description="Move focus to the next or previous field." />
+  <Card title="FocusedInput" href="/docs/reference/api-focused-input" description="Find the field being edited." />
+  <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Keep a short form above the keyboard." />
+  <Card title="KeyboardAwareScrollView" href="/docs/reference/api-keyboard-aware-scroll-view" description="Scroll a long form to the active field." />
+  <Card title="KeyboardStickyView" href="/docs/reference/api-keyboard-sticky-view" description="Move a footer with the keyboard." />
+  <Card title="KeyboardToolbar" href="/docs/reference/api-keyboard-toolbar" description="Add previous, next and Done buttons." />
+  <Card title="useKeyboardState" href="/docs/reference/api-use-keyboard-state" description="Render the keyboard state." />
+  <Card title="useKeyboardAnimation" href="/docs/reference/api-use-keyboard-animation" description="Follow the keyboard height as it moves." />
+  <Card title="useKeyboardHandler" href="/docs/reference/api-use-keyboard-handler" description="Run code when the keyboard starts, moves and ends." />
+  <Card title="useFocusedInput" href="/docs/reference/api-use-focused-input" description="Render the focused field and its position." />
+  <Card title="useFocusedInputHandler" href="/docs/reference/api-use-focused-input-handler" description="Receive each edit of the focused field." />
+</Cards>
+
+### Components [#components]
+
+Import these from `@bake-native/react` or `@bake-native/octane`. For native controls inside a `Host`, use [Universal UI](/docs/reference/universal-ui).
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group and lay out children." />
+  <Card title="Text" href="/docs/reference/api-text" description="Show a string." />
+  <Card title="Pressable" href="/docs/reference/api-pressable" description="Respond to presses with feedback." />
+  <Card title="TouchableOpacity" href="/docs/reference/api-touchable-opacity" description="Dim content while pressed." />
+  <Card title="TouchableHighlight" href="/docs/reference/api-touchable-highlight" description="Change the background while pressed." />
+  <Card title="TextInput" href="/docs/reference/api-text-input" description="Edit text." />
+  <Card title="Switch" href="/docs/reference/api-switch" description="Toggle a boolean." />
+  <Card title="SafeAreaView" href="/docs/reference/api-safe-area-view" description="Keep content out of the notch and home indicator." />
+  <Card title="StyleSheet" href="/docs/reference/api-style-sheet" description="Name reusable styles." />
+  <Card title="ActivityIndicator" href="/docs/reference/api-activity-indicator" description="Show that work is in progress." />
+  <Card title="Modal" href="/docs/reference/api-modal" description="Cover the screen with an overlay." />
+  <Card title="Chart" href="/docs/reference/api-chart" description="Draw a line chart." />
+</Cards>
+
+Images, scroll views and long lists have their own guides: [Image and ImageBackground](/docs/guides/media#images), [ScrollView](/docs/guides/lists#horizontal) and [List](/docs/guides/lists#list-props).
+
+## Other web APIs [#web-apis]
 
 | Task | Web API |
 | --- | --- |
@@ -72,41 +132,16 @@ The [default minimums](/docs/reference/config-platforms#targets) are iOS 16, And
 | Pause work while hidden | [visibilitychange](/docs/guides/web-apis#app-in-the-background) |
 | Check another global | [JavaScript support by target](/docs/reference/support#javascript-globals) |
 
-## Keyboard and focus [#keyboard]
-
-[Move to the next field or dismiss the keyboard](/docs/reference/api-keyboard) with `KeyboardController` and `Keyboard`. Read `FocusedInput.current()` to find the active field.
-
-A hardware keyboard can leave the reported height at zero even while someone is typing.
-
-## Language, text and transforms [#language]
-
-[Choose a language, measure text and transform a view](/docs/reference/api-language). Use `locale()` and `dir()` to read the app’s language and writing direction.
-
-Call `measureText` in an effect or event handler. The build-time snapshot has no text system.
-
-## Components and hooks [#components]
-
-Import [components and hooks](/docs/reference/api-components) from `@bake-native/react` or `@bake-native/octane`.
-For controls inside a `Host`, use [Universal UI](/docs/reference/universal-ui).
-
-| Task | Start with |
-| --- | --- |
-| Lay out a screen | `View`, `SafeAreaView`, `Text`, `StyleSheet.create`, `useWindowDimensions` |
-| Handle input | `Pressable`, `TextInput`, `Switch`, `TouchableOpacity`, `TouchableHighlight` |
-| Show content | `ActivityIndicator`, `Modal`, `Chart`, [Image and ImageBackground](/docs/guides/media#images) |
-| Scroll through items | [List](/docs/guides/lists#list-props) for long lists or [ScrollView](/docs/guides/lists#horizontal) for short content |
-| Keep fields visible | [Keyboard views and hooks](/docs/reference/api-keyboard) |
-
 ## When do I need a module? [#modules]
 
-[Read host data and choose a module](/docs/reference/api-host) when a feature depends on the app that embeds your screen.
+Some tasks need the embedding app or an installed module:
 
-| Task | Where to start |
-| --- | --- |
-| Receive launch data or host events | [host.props and host.on](/docs/guides/brownfield#example-an-order-screen) |
-| Call a host method | [NativeModuleRegistry](/docs/guides/native-modules#the-spec) |
-| Open another screen | [Launch screens](/docs/guides/screens) or a [router](/docs/guides/router) |
-| Handle incoming links | [Linking](/docs/modules/system#linking) |
-| Open a share sheet | [Share](/docs/modules/system#share) |
-| Observe app state changes | [Lifecycle](/docs/modules/primitives#lifecycle) |
-| Persist preferences | [KvStorage](/docs/modules/storage-and-crypto#keyvalue-storage) |
+| Task | Where to start | What to check |
+| --- | --- | --- |
+| Receive launch data or host events | [host](/docs/reference/api-host) | iOS and Android hosts only. |
+| Call a host method | [NativeModuleRegistry](/docs/guides/native-modules#the-spec) | Your host registers the module. |
+| Open another screen | [Launch screens](/docs/guides/screens) or a [router](/docs/guides/router) | Choose the first screen or navigate after launch. |
+| Open settings or receive links | [Linking](/docs/modules/system#linking) | Core `Linking` delegates to the host when available. Its event listener is inactive. |
+| Share text or links | [Share](/docs/modules/system#share) | Without a host implementation, core `Share.share` can return `sharedAction` without opening a sheet. |
+| Track foreground changes | [Lifecycle](/docs/modules/primitives#lifecycle) | Core `AppState` reports `active` and sends no transitions. |
+| Save preferences | [KvStorage](/docs/modules/storage-and-crypto#keyvalue-storage) | Desktop’s built-in `Storage` keeps data only in memory. |

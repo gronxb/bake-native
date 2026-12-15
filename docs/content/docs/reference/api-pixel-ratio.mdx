@@ -1,0 +1,84 @@
+---
+title: PixelRatio
+description: Convert layout units to physical pixels, for example to choose the resolution of an image file.
+---
+
+<Availability scope="core" />
+
+`PixelRatio` reports how many physical pixels make up one layout unit on the current display. Import it from `@bake-native/core`; React and Octane re-export it, and no module install is needed.
+
+## Usage [#usage]
+
+Add this file to your [starter app](/docs/quick-start). It reads the pixel ratio and converts a 10.3-unit length to physical pixels.
+
+```ts title="src/pixels.ts"
+import { PixelRatio } from '@bake-native/core';
+
+export async function showPixels() {
+  const ratio = PixelRatio.get(); // [!code ++]
+  const pixels = PixelRatio.getPixelSizeForLayoutSize(10.3); // [!code ++]
+  await alert(ratio + 'x · 10.3 units = ' + pixels + ' px');
+}
+```
+
+Replace the root component so a button shows the result.
+
+<FrameworkTabs label="Show pixels">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { showPixels } from './pixels'; // [!code ++]
+
+export default function App() {
+  return <button onClick={showPixels}>Show pixels</button>;
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { showPixels } from './pixels'; // [!code ++]
+
+export function App() @{
+  <button onClick={showPixels}>Show pixels</button>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter).
+2. Press **Show pixels**. On an iPhone 17 the alert reads **3x · 10.3 units = 31 px**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiPixelRatioIos" caption="iOS 27, React, on an iPhone 17 simulator: pressing Show pixels opens an alert that reads 3x · 10.3 units = 31 px." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiPixelRatioAndroid" caption="Android 14, React, on a Pixel 8 emulator: the alert reads 2.625x · 10.3 units = 27 px." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+The results column assumes a 2× display.
+
+| Method | At 2× | What it does |
+| --- | --- | --- |
+| `PixelRatio.get()` | `2` | Physical pixels per layout unit. |
+| `PixelRatio.getPixelSizeForLayoutSize(10.3)` | `21` | Converts layout units to physical pixels, rounded to an integer. |
+| `PixelRatio.roundToNearestPixel(10.3)` | `10.5` | Rounds a length in layout units so it lands on a physical pixel. |
+| `PixelRatio.getFontScale()` | `1` | Returns `1`. It does not follow the system text size yet. |
+
+Use physical pixels to choose the resolution of an image file. Keep layout measurements, such as widths and padding, in layout units.
+
+<Cards>
+  <Card title="Dimensions" href="/docs/reference/api-dimensions" description="Read the window width and height in layout units." />
+  <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size inside a component." />
+  <Card title="Platform" href="/docs/reference/api-platform" description="Read the OS name and pick a value for each platform." />
+</Cards>

@@ -1,0 +1,111 @@
+---
+title: SafeAreaView
+description: Keep content clear of the notch, the status bar and the home indicator by padding the edges you choose.
+---
+
+<Availability scope="renderer" />
+
+`SafeAreaView` is a [View](/docs/reference/api-view) that adds padding for the device's safe area insets. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The button switches the bottom inset between `['bottom']` and `[]`.
+
+<FrameworkTabs label="Safe area edges">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, SafeAreaView, Text } from '@bake-native/react';
+
+export default function App() {
+  const [padBottom, setPadBottom] = useState(true);
+  return (
+    <SafeAreaView
+      edges={padBottom ? ['bottom'] : []} // [!code ++]
+      style={{ backgroundColor: '#e0f2fe' }}
+    >
+      <Pressable
+        onPress={() => setPadBottom(!padBottom)}
+        style={{ padding: 16, backgroundColor: '#0284c7' }}
+      >
+        <Text style={{ color: 'white' }}>{padBottom ? 'Bottom inset: on' : 'Bottom inset: off'}</Text>
+      </Pressable>
+    </SafeAreaView>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, SafeAreaView } from '@bake-native/octane';
+
+export function App() @{
+  const [padBottom, setPadBottom] = useState(true);
+  <SafeAreaView
+    edges={padBottom ? ['bottom'] : []} // [!code ++]
+    style={{ backgroundColor: '#e0f2fe' }}
+  >
+    <Pressable
+      onPress={() => setPadBottom(!padBottom)}
+      style={{ padding: 16, backgroundColor: '#0284c7', color: 'white' }}
+      children={padBottom ? 'Bottom inset: on' : 'Bottom inset: off'}
+    />
+  </SafeAreaView>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+In Octane, pass the label as `children` so `Pressable` receives a string.
+
+1. [Run the app](/docs/quick-start#run-the-counter). A light blue strip sits under the blue bar. It is the bottom inset: the space the home indicator needs.
+2. Press **Bottom inset: on**. The strip goes away and the label reads **Bottom inset: off**.
+3. Press it again to bring the strip back.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiSafeAreaViewIos" caption="iOS 26, React: pressing the bar removes the 34-point bottom inset strip, and pressing again restores it." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiSafeAreaViewAndroid" caption="Android 14, React: Android adds no bottom inset, so pressing the bar only switches Bottom inset: on to off and back." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `edges` | `('top' \| 'right' \| 'bottom' \| 'left')[]` | all four | The sides that get inset padding. `[]` adds none. |
+
+`SafeAreaView` also takes every [View prop](/docs/reference/api-view#props).
+
+- Padding you set on a padded side adds to the inset. `paddingTop: 8` gives the top inset plus 8.
+- Sides missing from `edges` keep only your own padding.
+- Any other edge name throws an error that lists the four valid names.
+
+## Which edges pad [#platforms]
+
+The app's own screen already keeps some insets clear, so an edge pads only where content can reach the system chrome.
+
+| Platform | Edges that add padding by default |
+| --- | --- |
+| iOS | `bottom` only, 34 points on iPhone 17 (0 when a tab bar is pinned at the bottom). The screen already starts below the status bar and keeps the sides clear. It runs to the bottom edge, under the home indicator. |
+| Android | None. The screen already keeps clear of the system bars and cutouts. |
+| Web | Whatever the browser reports, usually `0` on a screen without a notch. |
+
+A native host that draws your screen edge to edge (`ignoresSafeArea`) reports all four insets, so every listed edge pads. The router starter's host is one.
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />
+  <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Move content out of the way of the keyboard." />
+  <Card title="useWindowDimensions" href="/docs/reference/api-use-window-dimensions" description="Read the window size in a component." />
+</Cards>

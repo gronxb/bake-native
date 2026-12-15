@@ -126,6 +126,18 @@ test('Octane StyleSheet and octaneStyle support RN style objects, conditional ar
   assert.equal(normalized.paddingBottom, 12);
   assert.equal(normalized.backgroundColor, '#111827');
 
+  // A component's per-edge defaults (Pressable zeroes every padding edge) lose to any padding the
+  // app sets, as in React: the defaults are not the app's own, more specific edges.
+  const edgeDefaults = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
+  const axes = octaneStyle({ paddingVertical: 14, paddingHorizontal: 20 }, edgeDefaults);
+  assert.deepEqual(
+    [axes.paddingTop, axes.paddingRight, axes.paddingBottom, axes.paddingLeft],
+    [14, 20, 14, 20],
+  );
+  const all = octaneStyle({ padding: 10, paddingTop: 4 }, edgeDefaults);
+  assert.deepEqual([all.paddingTop, all.paddingRight, all.paddingBottom, all.paddingLeft], [4, 10, 10, 10]);
+  assert.equal(octaneStyle({ paddingLeft: 6 }, edgeDefaults).paddingTop, 0);
+
   const normalizedText = octaneStyle(styles.title);
   assert.equal(normalizedText.fontSize, '1.125rem');
   assert.equal(normalizedText.lineHeight, '1.5rem');

@@ -1,0 +1,115 @@
+---
+title: locale
+description: Read the app's language and writing direction, and save a language choice on the web.
+---
+
+<Availability scope="core" />
+
+`locale()` returns the language tag the current screen renders in. `dir()` returns its writing direction, and `setLocale()` saves a choice for the next web launch. Import them from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component of a [starter app](/docs/quick-start). Your app supplies the translations: here a Korean greeting.
+
+<FrameworkTabs label="locale">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { dir, locale } from '@bake-native/core'; // [!code ++]
+
+const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello'; // [!code ++]
+
+export default function App() {
+  const [language, setLanguage] = useState('');
+  return (
+    <div>
+      <h1>{greeting}</h1>
+      <button onClick={() => setLanguage(locale() + ' · ' + dir())}>Show language</button>
+      <p>{language}</p>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { dir, locale } from '@bake-native/core'; // [!code ++]
+
+const greeting = locale() === 'ko' ? '안녕하세요' : 'Hello'; // [!code ++]
+
+export function App() @{
+  const [language, setLanguage] = useState('');
+  <div>
+    <h1>{greeting}</h1>
+    <button onClick={() => setLanguage(locale() + ' · ' + dir())}>Show language</button>
+    <p>{language}</p>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). Without `locales` in `bake.config.ts` the app has one language, so the heading reads **Hello**.
+2. Press **Show language**. The text reads **en · ltr**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiLocaleIos" caption="iOS 26, React, no locales configured: Show language reads en · ltr under Hello." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiLocaleAndroid" caption="Android 14, React, no locales configured: Show language reads en · ltr under Hello." />
+
+</Tab>
+</Tabs>
+
+## Choose a language on the web [#set-locale]
+
+Add `locales: ['en', 'ko']` to [bake.config.ts](/docs/reference/config-startup#locales) and run the web target. Then import `setLocale` in the example:
+
+```tsx
+import { dir, locale, setLocale } from '@bake-native/core'; // [!code ++]
+```
+
+Add these two buttons inside the `<div>`, below **Show language**:
+
+```tsx
+<button onClick={() => setLocale('ko')}>Use Korean next launch</button>
+<button onClick={() => setLocale(null)}>Follow device</button>
+```
+
+1. Press **Use Korean next launch** and reload. The heading reads **안녕하세요**, and **Show language** reads **ko · ltr**.
+2. Press **Follow device** and reload. The browser's language applies again.
+
+The choice is saved in local storage. If storage is blocked, it lasts for the current page only.
+
+## API [#api]
+
+| Function | Returns | What it does |
+| --- | --- | --- |
+| `locale()` | `string` | The current language tag, one of your `locales`. It stays fixed for the screen. |
+| `dir()` | `'ltr' \| 'rtl'` | The writing direction. It defaults to the direction of `locale()`. |
+| `setLocale(tag)` | `void` | Saves `tag` for the next web page load. Pass `null` or `''` to clear the choice. |
+
+- On the web, a saved choice wins over the browser's languages. The first configured tag is the fallback.
+- On iOS, Android, macOS and Windows, `locale()` always returns the first configured tag. These hosts do not read the device language yet, and `setLocale` saves nothing.
+- `setLocale` throws a `RangeError` for a tag that is not in `locales`.
+- Windows supports left-to-right layouts only.
+
+<Callout type="warn" title="Native builds with locales">
+  A native React build, or an Octane build in [Strong mode](/docs/reference/config-build#compiler), stops when `locales` is set.
+  The error reads **The manifest does not pair frame.baked with this bundle for en.** Remove `locales` to build for native again.
+</Callout>
+
+<Cards>
+  <Card title="measureText" href="/docs/reference/api-measure-text" description="Measure a translated label before you lay it out." />
+  <Card title="Dialogs" href="/docs/reference/api-dialogs" description="Ask with prompt, confirm and alert." />
+  <Card title="Languages in bake.config.ts" href="/docs/reference/config-startup#locales" description="Declare the languages your app ships." />
+</Cards>

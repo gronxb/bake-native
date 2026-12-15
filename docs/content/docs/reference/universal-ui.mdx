@@ -1,6 +1,6 @@
 ---
 title: Choose a Universal UI component
-description: Build a working switch in React or Octane, then choose layout, form, sheet and navigation components for your screen.
+description: Build a working switch in React or Octane, then open the reference page for each Universal UI component.
 ---
 
 <Availability scope="renderer" />
@@ -56,49 +56,62 @@ export function App() @{
 [Run the app](/docs/quick-start#run-the-counter). Turn off **Contactless** to change **Leave at door** to **Ring the bell**.
 `onValueChange` passes `false` to the setter, so the next render updates both controls.
 
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
 <TeaserVideo video="universalUiIos" caption="iOS 26, React: the native switch changes Leave at door to Ring the bell and back." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="universalUiAndroid" caption="Android 14, React: the native switch changes Leave at door to Ring the bell and back." />
+
+</Tab>
+</Tabs>
 
 <Callout title="Pass props explicitly">
   The native build checks supported prop names and literal values. It rejects spread props such as `<Switch {...settings} />`.
 </Callout>
 
-## Layout and text [#layout]
+## Components [#components]
 
-Use `Column` to stack controls or `Row` to put them side by side. Use `Text` for labels and `Spacer` for a fixed or flexible gap.
-[Size the host, style text and limit lines](/docs/reference/ui-layout).
+Each page covers one component: a runnable example, a recording of it and every prop. To combine them in one screen, follow [build a settings screen](/docs/guides/ui).
 
-## Buttons, toggles and sliders [#controls]
+### Layout and text [#layout]
 
-Use `Button` for an action, `Switch` or `Checkbox` for a boolean, and `Slider` for a number. On iOS and macOS a checkbox appears as a switch.
+<Cards>
+  <Card title="Host" href="/docs/reference/ui-host" description="Holds every Universal UI control and sets its size." />
+  <Card title="Column" href="/docs/reference/ui-column" description="Stacks children from top to bottom." />
+  <Card title="Row" href="/docs/reference/ui-row" description="Places children side by side." />
+  <Card title="Spacer" href="/docs/reference/ui-spacer" description="Adds a fixed or flexible gap." />
+  <Card title="Text" href="/docs/reference/ui-text" description="Shows a styled label." />
+</Cards>
 
-[Compare control props and callbacks](/docs/reference/ui-controls) or [build a settings screen](/docs/guides/ui) with a volume slider and reset button.
+### Controls [#controls]
 
-## Picker [#picker]
+<Cards>
+  <Card title="Button" href="/docs/reference/ui-button" description="Runs an action when pressed." />
+  <Card title="Switch" href="/docs/reference/ui-switch" description="Turns a setting on or off." />
+  <Card title="Checkbox" href="/docs/reference/ui-checkbox" description="Marks an optional choice." />
+  <Card title="Slider" href="/docs/reference/ui-slider" description="Picks a number in a range." />
+  <Card title="Picker" href="/docs/reference/ui-picker" description="Chooses one of several labeled options." />
+  <Card title="TextInput" href="/docs/reference/ui-text-input" description="Edits free-form text." />
+</Cards>
 
-Use `Picker` when the user must choose one of several named options. Each `Picker.Item` pairs a visible label with a string or number.
-[Connect a menu or iOS wheel to state](/docs/reference/ui-picker).
+### Sheets and navigation [#navigation]
 
-## TextInput [#text-input]
-
-Use `TextInput` for free-form answers. Keep passwords and submit actions on a single line.
-[Handle edits, focus and keyboard hints](/docs/reference/ui-input).
-
-## Bottom sheet [#bottom-sheet]
-
-Use `BottomSheet` for a short task that keeps the current screen in view. On macOS, use a [dialog](/docs/guides/styling-and-controls#controls) instead.
-[Open a sheet and handle dismissal](/docs/reference/ui-sheet).
-
-## Header and TabBar [#navigation]
-
-Place `Header` and `TabBar` beside `Host`. When a tab is selected, update `selected` and render the corresponding screen.
-[Set up actions, badges and tab icons](/docs/reference/ui-navigation).
+<Cards>
+  <Card title="BottomSheet" href="/docs/reference/ui-bottom-sheet" description="Shows a short task above the current screen." />
+  <Card title="Header" href="/docs/reference/ui-header" description="Adds a title bar with actions." />
+  <Card title="TabBar" href="/docs/reference/ui-tab-bar" description="Switches between top-level screens." />
+</Cards>
 
 ## Platform differences [#platforms]
 
 | Target | Controls inside `Host` |
 | --- | --- |
-| iOS | SwiftUI controls. See [SwiftUI components](/docs/guides/swift-ui) for native sheets and modifiers. |
-| macOS | The GPUI desktop host maps SwiftUI elements to its own controls. Native SwiftUI sheets are unavailable. |
+| iOS | SwiftUI controls. See [SwiftUI components](/docs/guides/swift-ui) for native sheets and modifiers. `Checkbox` appears as a switch. |
+| macOS | The GPUI desktop host maps SwiftUI elements to its own controls. Native SwiftUI sheets are unavailable. `Checkbox` appears as a switch. |
 | Android | Shared elements and styles, with a native range control for `Slider`. |
 | Windows and web | Elements styled with CSS, including the slider. |
 

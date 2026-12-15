@@ -1,0 +1,99 @@
+---
+title: Column
+description: Stack Universal UI controls top to bottom with an even gap and a shared horizontal alignment.
+---
+
+<Availability scope="renderer" />
+
+`Column` places its children from top to bottom inside a [`Host`](/docs/reference/ui-host). Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component. The button switches the column’s `spacing` between 8 and 32.
+
+<FrameworkTabs label="Column spacing">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Button, Column, Host, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [spacing, setSpacing] = useState(8);
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={spacing} alignment="center"> // [!code ++]
+        <Text>Ordered</Text>
+        <Text>Packed</Text>
+        <Text>Delivered</Text>
+        <Button
+          label={'Spacing ' + spacing}
+          onPress={() => setSpacing(spacing === 8 ? 32 : 8)}
+        />
+      </Column> // [!code ++]
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Button, Column, Host, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [spacing, setSpacing] = useState(8);
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={spacing} alignment="center"> // [!code ++]
+      <Text>Ordered</Text>
+      <Text>Packed</Text>
+      <Text>Delivered</Text>
+      <Button
+        label={'Spacing ' + spacing}
+        onPress={() => setSpacing(spacing === 8 ? 32 : 8)}
+      />
+    </Column> // [!code ++]
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). Three labels and a button sit centered, 8 pixels apart.
+2. Press **Spacing 8**. Every gap grows to 32 pixels and the button reads **Spacing 32**.
+3. Press **Spacing 32**. The gaps shrink back to 8 pixels.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiColumnIos" caption="iOS 26, React: Spacing 8 widens every gap in the centered column to 32, and Spacing 32 narrows them again." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiColumnAndroid" caption="Android 14, React: Spacing 8 widens every gap in the centered column to 32, and Spacing 32 narrows them again." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `children` | elements | none | The controls to stack, first at the top. |
+| `spacing` | `number` | `0` | The gap between adjacent children, in CSS pixels. |
+| `alignment` | `'start' \| 'center' \| 'end'` | `'start'` | Places each child at the left, center or right of the column. |
+| `style` | style object | none | Sizes and pads the column. Inside a `Host` on iOS and macOS it takes [fewer keys](/docs/reference/ui-host#children). |
+| `hidden` | `boolean` | `false` | Hides the column and its children. |
+| `testID` | `string` | none | Finds the column in [app tests](/docs/testing). |
+
+`spacing` goes between children only, never before the first or after the last. A [`Spacer`](/docs/reference/ui-spacer) is a child too, so the column adds `spacing` on both sides of it.
+
+<Cards>
+  <Card title="Row" href="/docs/reference/ui-row" description="Place controls side by side." />
+  <Card title="Spacer" href="/docs/reference/ui-spacer" description="Add one fixed or flexible gap." />
+  <Card title="Host" href="/docs/reference/ui-host" description="Size the box that holds the column." />
+</Cards>

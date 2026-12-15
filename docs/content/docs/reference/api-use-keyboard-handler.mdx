@@ -1,0 +1,124 @@
+---
+title: useKeyboardHandler
+description: Run your own code when the keyboard starts to open or close, on each frame it moves and when it stops.
+---
+
+<Availability scope="renderer" />
+
+`useKeyboardHandler` is a hook that calls `onStart`, `onMove` and `onEnd` for every keyboard show and hide. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). Each handler writes what it received to the screen.
+
+<FrameworkTabs label="Keyboard phases">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardHandler } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const [start, setStart] = useState('-');
+  const [frames, setFrames] = useState(0);
+  const [end, setEnd] = useState('-');
+  useKeyboardHandler({ // [!code ++]
+    onStart: e => { // [!code ++]
+      setStart('to ' + Math.round(e.height)); // [!code ++]
+      setFrames(0); // [!code ++]
+    }, // [!code ++]
+    onMove: () => setFrames(n => n + 1), // [!code ++]
+    onEnd: e => setEnd('at ' + Math.round(e.height)), // [!code ++]
+  }); // [!code ++]
+
+  return (
+    <div>
+      <input aria-label="Message" placeholder="Message" />
+      <p>{'onStart: ' + start}</p>
+      <p>{'onMove frames: ' + frames}</p>
+      <p>{'onEnd: ' + end}</p>
+      <button onClick={() => Keyboard.dismiss()}>Done</button>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardHandler } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const [start, setStart] = useState('-');
+  const [frames, setFrames] = useState(0);
+  const [end, setEnd] = useState('-');
+  useKeyboardHandler({ // [!code ++]
+    onStart: e => { // [!code ++]
+      setStart('to ' + Math.round(e.height)); // [!code ++]
+      setFrames(0); // [!code ++]
+    }, // [!code ++]
+    onMove: () => setFrames(n => n + 1), // [!code ++]
+    onEnd: e => setEnd('at ' + Math.round(e.height)), // [!code ++]
+  }); // [!code ++]
+
+  <div>
+    <input aria-label="Message" placeholder="Message" />
+    <p>{'onStart: ' + start}</p>
+    <p>{'onMove frames: ' + frames}</p>
+    <p>{'onEnd: ' + end}</p>
+    <button onClick={() => Keyboard.dismiss()}>{'Done'}</button>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). It shows **onStart: -**, **onMove frames: 0** and **onEnd: -**.
+2. Tap **Message**. `onStart` reports the height the keyboard is moving to, `onMove` counts the animation frames and `onEnd` reports the final height.
+3. Tap **Done**. The same three handlers run again for the hide, ending **at 0**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseKeyboardHandlerIos" caption="iOS 26, React: opening reports onStart: to 335, 22 onMove frames and onEnd: at 335. Done reports onStart: to 0 and onEnd: at 0." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseKeyboardHandlerAndroid" caption="Android 14, React: opening reports onStart: to 312, 6 onMove frames and onEnd: at 312. Done reports onStart: to 0, 12 frames and onEnd: at 0." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+```ts
+useKeyboardHandler(handlers, deps?)
+```
+
+| Handler | Runs | `event.height` and `event.progress` |
+| --- | --- | --- |
+| `onStart` | Once when a show or hide begins. | The values the keyboard is moving to: its full height and `1`, or `0` and `0`. |
+| `onMove` | On each frame of the animation the host reports. | The values at that frame. |
+| `onEnd` | Once when the keyboard settles. | The final values. |
+
+Every event also carries `duration`, the animation length in milliseconds, and `target`, the focused text field or `null`.
+
+All three handlers are optional. The hook always calls the latest handlers you pass, so you can omit `deps`. It defaults to `[]` and only re-creates the subscription.
+
+## Platform differences [#platforms]
+
+- iOS and Android report frames, so `onMove` runs during the animation.
+- Browsers report only the end of a change. `onStart` and `onEnd` still run for every show and hide, but `onMove` does not.
+- On macOS and Windows no keyboard is reported, so no handler runs.
+
+<Cards>
+  <Card title="useKeyboardAnimation" href="/docs/reference/api-use-keyboard-animation" description="Re-render with the keyboard height and progress instead of handling events." />
+  <Card title="useKeyboardState" href="/docs/reference/api-use-keyboard-state" description="Read the full keyboard snapshot, including its phase." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Listen to the raw keyboard events outside a component." />
+</Cards>

@@ -1,13 +1,15 @@
 ---
-title: Dialogs and web APIs
+title: Dialogs (alert, confirm, prompt)
 description: Ask for text, confirm a choice and show a message with the same handler on native platforms and the web.
 ---
 
 <Availability scope="core" />
 
-## Ask for a display name [#dialogs]
+`prompt`, `confirm` and `alert` are globals, so you call them without an import. On native platforms they open the system dialog and return a promise.
 
-Add this file to a [starter app](/docs/quick-start). The three dialog functions are globals, so you can call them without imports.
+## Usage [#usage]
+
+Add this file to a [starter app](/docs/quick-start). It asks for a name, confirms it and greets the user.
 
 ```ts title="src/dialogs.ts"
 export async function askForName() {
@@ -45,55 +47,48 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-[Run the app](/docs/quick-start#run-the-counter) and press **Choose a name**. Accept **Ada**, then confirm **Use Ada?** to see **Welcome, Ada**.
+1. [Run the app](/docs/quick-start#run-the-counter) and press **Choose a name**.
+2. Accept **Ada**, then confirm **Use Ada?**. The alert reads **Welcome, Ada**.
+3. Try again and cancel either dialog. No welcome appears. A blank name also stops the example.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
 
 <TeaserVideo video="apiDialogsIos" caption="iOS 26, React: the prompt, the confirmation and the alert open one after another." />
 
-Try again and cancel either dialog. No welcome message appears. Submitting a blank name also stops this example.
+</Tab>
+<Tab value="Android">
 
-## Read the result
+<TeaserVideo video="apiDialogsAndroid" caption="Android 14, React: the prompt, the confirmation and the alert open one after another and end on Welcome, Ada." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
 
 | Call | Result after `await` |
 | --- | --- |
-| `prompt(message, defaultValue)` | The entered string, including `''` for an empty field, or `null` on cancellation. Omit the second argument to start empty. |
-| `confirm(message)` | `true` for acceptance or `false` for cancellation. |
-| `alert(message)` | `undefined`. Continue after the dialog closes. |
+| `prompt(message, defaultValue)` | The entered string, `''` for an empty field, or `null` on cancel. Omit `defaultValue` to start empty. |
+| `confirm(message)` | `true` when accepted, `false` when cancelled. |
+| `alert(message)` | `undefined`, once the dialog closes. On native, code after an unawaited `alert(x)` runs at once; the build warns about it. |
 
-Native calls return promises and queue one dialog at a time. If the host cannot show a dialog, the native call resolves as a cancellation.
-Browser dialogs block until dismissed and return their results directly.
+- Native calls queue: one dialog shows at a time, in call order.
+- Dismissing a dialog (Back on Android, Escape on desktop) counts as a cancel.
+- If the host cannot show a dialog, the call resolves as a cancel at once.
+- In a browser the dialogs block until dismissed and return their results directly.
 
-<Callout title="Use await across platforms">
+<Callout title="Always await the result">
   A promise is truthy, so `if (confirm(message))` would accept every choice on native.
-  Use `if (await confirm(message))` in an async handler. Calling `.then()` directly fails in browsers.
+  Write `if (await confirm(message))` in an async handler.
+
+  The build stops on a `confirm` or `prompt` result that is neither awaited nor returned. It also stops on `.then()`, `.catch()` or `.finally()` after any dialog call, which throw in browsers.
 </Callout>
 
-## Show a title and message [#alert]
+For a title, a message and button callbacks, use [Alert](/docs/reference/api-alert).
+For custom buttons or several fields, build [a dialog](/docs/guides/styling-and-controls#controls).
 
-```ts title="src/dialogs.ts"
-import { Alert } from '@bake-native/core'; // [!code ++]
-
-export function showReceipt() {
-  Alert.alert('Order received', 'Your receipt is ready.'); // [!code ++]
-}
-```
-
-Import `showReceipt` and use `onClick={showReceipt}` on the button above. Press it to see the title and message on separate lines.
-
-`Alert.alert(title, message, buttons)` returns `void`. To wait for dismissal on native, use the global `await alert(message)`.
-
-| Optional `buttons` array | Callback behavior |
-| --- | --- |
-| One entry | Its `onPress` runs immediately after requesting the alert, potentially before dismissal on native. |
-| Two or more entries | A confirmation uses the first entry with `style: 'cancel'` or the first entry as Cancel. The first other entry handles acceptance. |
-
-The system supplies the button labels. Passing `text` or `style: 'destructive'` does not customize their appearance.
-For custom buttons or several fields, use [a dialog](/docs/guides/styling-and-controls#controls).
-
-## Other built-in web APIs
-
-| Task | API |
-| --- | --- |
-| Send requests or receive messages | [fetch, AbortController and WebSocket](/docs/guides/web-apis#networking) |
-| Generate an ID or random bytes | [crypto.randomUUID and crypto.getRandomValues](/docs/guides/web-apis#generate-an-id-and-confirm-an-action) |
-| Pause work when hidden | [The visibilitychange event](/docs/guides/web-apis#app-in-the-background) |
-| Look up other globals | [JavaScript support by target](/docs/reference/support#javascript-globals) |
+<Cards>
+  <Card title="Alert" href="/docs/reference/api-alert" description="Show a title and a message, with optional callbacks." />
+  <Card title="locale" href="/docs/reference/api-locale" description="Read and choose the app language." />
+  <Card title="Built-in APIs" href="/docs/reference/built-in-apis" description="Find the other built-in APIs." />
+</Cards>

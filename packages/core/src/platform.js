@@ -461,7 +461,8 @@ function ensureFocusBridge() {
     focusAttached = true;
     const active = bridge.active();
     focusedField = active && bridge.isTextField(active) ? active : null;
-    if (focusedField) lastField = focusedField;
+    const last = focusedField ?? bridge.last?.();
+    if (last && bridge.isTextField(last)) lastField = last;
     bridge.watch((el) => setFocusedField(el && bridge.isTextField(el) ? el : null));
     return;
   }

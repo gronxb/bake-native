@@ -1,0 +1,107 @@
+---
+title: Button
+description: Run an action when the user presses a button, and pick a filled, outlined or text style.
+---
+
+<Availability scope="renderer" />
+
+`Button` runs your `onPress` handler when the user presses it. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it inside a [`Host`](/docs/reference/ui-host).
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). Three buttons change one count, one for each `variant`.
+
+<FrameworkTabs label="Counter buttons">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Button, Column, Host, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [count, setCount] = useState(0); // [!code ++]
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={12}>
+        <Text>{'Count ' + count}</Text>
+        <Button label="Add one" onPress={() => setCount(count + 1)} />
+        <Button label="Subtract" variant="outlined" onPress={() => setCount(count - 1)} />
+        <Button label="Reset" variant="text" disabled={count === 0} onPress={() => setCount(0)} />
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Button, Column, Host, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [count, setCount] = useState(0); // [!code ++]
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={12}>
+      <Text>{'Count ' + count}</Text>
+      <Button label="Add one" onPress={() => setCount(count + 1)} />
+      <Button label="Subtract" variant="outlined" onPress={() => setCount(count - 1)} />
+      <Button label="Reset" variant="text" disabled={count === 0} onPress={() => setCount(0)} />
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The text reads **Count 0** and **Reset** is disabled.
+2. Press **Add one** twice. The text reads **Count 2** and **Reset** becomes enabled.
+3. Press **Subtract**, then **Reset**. The count goes to **1**, then back to **0**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiButtonIos" caption="iOS 26, React: Add one twice gives Count 2, Subtract gives Count 1, and Reset returns to Count 0 and disables itself." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiButtonAndroid" caption="Android 14, React: Add one twice gives Count 2, Subtract gives Count 1, and Reset returns to Count 0 and disables itself." />
+
+</Tab>
+</Tabs>
+
+`onPress` receives no arguments. Wrap a setter in a function, such as `() => setCount(0)`.
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `label` | `string` | none | The button text. |
+| `children` | text | none | Text between the tags. Use it instead of `label`. |
+| `onPress` | `() => void` | none | Runs when the user presses the button. |
+| `variant` | `'filled' \| 'outlined' \| 'text'` | `'filled'` | The button style. See [Variants](#variants). |
+| `disabled` | `boolean` | `false` | Dims the button and ignores presses. |
+| `hidden` | `boolean` | `false` | Hides the button. |
+| `style` | object | none | CSS on web, Android and Windows. Inside a Host on iOS and macOS, only padding, size, background, corners and opacity. See [Style the children](/docs/reference/ui-host#children). |
+| `testID` | `string` | none | Finds the button in [app tests](/docs/testing). |
+
+Pass the text as `label` or as `children`, not both. One source keeps the label the same on every host.
+
+
+
+## Variants [#variants]
+
+| `variant` | What you see |
+| --- | --- |
+| `'filled'` | A solid button in the accent color. |
+| `'outlined'` | An accent border around a clear background. On iOS, a grey capsule with an accent label and no border. |
+| `'text'` | The label alone. |
+
+<Cards>
+  <Card title="Switch" href="/docs/reference/ui-switch" description="Turn a setting on or off." />
+  <Card title="Checkbox" href="/docs/reference/ui-checkbox" description="Let the user opt in to a choice." />
+  <Card title="Host" href="/docs/reference/ui-host" description="Wrap Universal UI components in a native host." />
+</Cards>

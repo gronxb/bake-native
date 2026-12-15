@@ -1,0 +1,99 @@
+---
+title: useKeyboardState
+description: Re-render a component with the on-screen keyboard's visibility, height and phase.
+---
+
+<Availability scope="renderer" />
+
+`useKeyboardState` is a hook that returns the current keyboard snapshot and re-renders when it changes. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). It prints three fields of the snapshot under a text field.
+
+<FrameworkTabs label="Keyboard state">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardState } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const keyboard = useKeyboardState(); // [!code ++]
+  return (
+    <div>
+      <input aria-label="Message" placeholder="Message" />
+      <p>{keyboard.visible ? 'Visible' : 'Hidden'}</p>
+      <p>{'State: ' + keyboard.state}</p>
+      <p>{'Height: ' + Math.round(keyboard.height)}</p>
+      <button onClick={() => Keyboard.dismiss()}>Done</button>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardState } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const keyboard = useKeyboardState(); // [!code ++]
+  <div>
+    <input aria-label="Message" placeholder="Message" />
+    <p>{keyboard.visible ? 'Visible' : 'Hidden'}</p>
+    <p>{'State: ' + keyboard.state}</p>
+    <p>{'Height: ' + Math.round(keyboard.height)}</p>
+    <button onClick={() => Keyboard.dismiss()}>{'Done'}</button>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). It shows **Hidden**, **State: didHide** and **Height: 0**.
+2. Tap **Message**. The keyboard opens and the text changes to **Visible**, **State: didShow** and the keyboard's height.
+3. Tap **Done**. `Keyboard.dismiss()` closes the keyboard and the text returns to **Hidden**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseKeyboardStateIos" caption="iOS 26, React, on an iPhone 17 simulator: tapping Message passes through State: move and settles on Visible, didShow and Height: 335. Done returns it to Hidden." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseKeyboardStateAndroid" caption="Android 14, React: tapping Message settles on Visible, didShow and Height: 312, and Done returns it to Hidden." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+`useKeyboardState()` takes no arguments. It returns the same object as [`Keyboard.getState()`](/docs/reference/api-keyboard), and a new one after each keyboard change.
+
+| Field | Type | What it holds |
+| --- | --- | --- |
+| `visible` | `boolean` | Whether the keyboard is on screen or opening. |
+| `height` | `number` | How far the keyboard overlaps the window now, in layout units. |
+| `targetHeight` | `number` | The height the keyboard is moving to. |
+| `bottomInset` | `number` | The bottom safe-area inset the host reports. |
+| `progress` | `number` | `0` while hidden, `1` while fully shown. |
+| `duration` | `number` | The length of the current show or hide animation in milliseconds while it runs, `0` once it settles and always `0` on the web. |
+| `state` | `string` | `'willShow'`, `'didShow'`, `'willHide'`, `'didHide'` or `'move'`. Starts at `'didHide'`. |
+
+## Platform differences [#platforms]
+
+- iOS and Android report each show and hide, with `'move'` updates during the animation.
+- Browsers estimate the overlap from `visualViewport` when it is available.
+- On macOS and Windows no keyboard is reported: `visible` stays `false` and `height` stays `0`.
+- A hardware keyboard can leave `height` at `0`. On Android, a resized window can report zero overlap while the keyboard is visible.
+
+<Cards>
+  <Card title="useKeyboardAnimation" href="/docs/reference/api-use-keyboard-animation" description="Read only the keyboard height and progress on each frame." />
+  <Card title="useKeyboardHandler" href="/docs/reference/api-use-keyboard-handler" description="Run code when the keyboard starts, moves and stops." />
+  <Card title="Keyboard" href="/docs/reference/api-keyboard" description="Dismiss the keyboard and listen to its events outside a component." />
+</Cards>

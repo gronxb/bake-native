@@ -1,0 +1,87 @@
+---
+title: useWindowDimensions
+description: Read the window width, height and pixel scale inside a component while it renders.
+---
+
+<Availability scope="renderer" />
+
+`useWindowDimensions` is a hook that returns the window size while your component renders. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). It prints the size the hook returns.
+
+<FrameworkTabs label="Window size">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { Text, View, useWindowDimensions } from '@bake-native/react';
+
+export default function App() {
+  const { width, height, scale } = useWindowDimensions(); // [!code ++]
+  return (
+    <View style={{ padding: 20 }}>
+      <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { Text, View, useWindowDimensions } from '@bake-native/octane';
+
+export function App() @{
+  const { width, height, scale } = useWindowDimensions(); // [!code ++]
+  <View style={{ padding: 20 }}>
+    <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter).
+2. On an iPhone 17 the screen reads **402 × 812 · 3x** once it opens. On iOS, `height` is the area your app draws in below the status bar, not the full screen height.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseWindowDimensionsIos" caption="iOS 27, React, on an iPhone 17 simulator: the app opens and shows 402 × 812 · 3x." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseWindowDimensionsAndroid" caption="Android 14, React, on a Pixel 8 emulator: the screen shows the window size and the 2.625x scale." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+`useWindowDimensions()` takes no arguments and returns the same fields as [`Dimensions.get('window')`](/docs/reference/api-dimensions#api).
+
+| Field | Type | What it holds |
+| --- | --- | --- |
+| `width` | `number` | Window width in layout units. |
+| `height` | `number` | Window height in layout units. |
+| `scale` | `number` | Physical pixels per layout unit, as in [PixelRatio](/docs/reference/api-pixel-ratio). |
+| `fontScale` | `number` | Always `1` for now. |
+
+## Notes [#notes]
+
+The hook keeps the size it read when the component mounted. No host sends a resize event to it yet, so it does not update when the window changes.
+
+A native app's first frame is drawn at build time, so it briefly shows **800 × 600 · 2x** before the real size replaces it.
+
+For the current size, call `Dimensions.get('window')` in an event handler, as the [Dimensions example](/docs/reference/api-dimensions#usage) does.
+For a layout that follows the window, use CSS such as `@media` rules and percentages.
+
+<Cards>
+  <Card title="Dimensions" href="/docs/reference/api-dimensions" description="Read the current window size from an event handler." />
+  <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Convert layout units to physical pixels." />
+  <Card title="Platform" href="/docs/reference/api-platform" description="Read the OS name and pick a value for each platform." />
+</Cards>
