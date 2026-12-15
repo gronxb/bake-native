@@ -1,7 +1,7 @@
 ---
-"bake-native": minor
-"@bake-native/codegen": minor
-"create-bake-app": minor
+"bake-native": patch
+"@bake-native/codegen": patch
+"create-bake-app": patch
 ---
 
 Load custom and registry desktop native modules dynamically in prebuilt `bakenative-app` without requiring `--bakenative`, Hermes source builds, or GPUI host recompilation:
