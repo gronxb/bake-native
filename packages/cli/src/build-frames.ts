@@ -59,6 +59,17 @@ interface FrameInput {
   excluded: boolean;
 }
 
+/**
+ * The stylesheet a baked frame embeds: `app.css`, then the sheets the layout preview registered.
+ * The preview registers the app's stylesheet itself (host-runtime.js mountNative), as `previewCss`
+ * (its text before `@font-face` URLs are rewritten), so that copy is left out: a second copy after
+ * the host's keyed `app.css` would shadow `bake dev`'s CSS-only updates.
+ */
+export function frameCss(appCss: string, sheets: readonly string[], previewCss = appCss): string {
+  const own = sheets.filter((sheet) => sheet !== appCss && sheet !== previewCss);
+  return [appCss, ...own].filter(Boolean).join('\n');
+}
+
 export function emitFrames(
   { target, outDir, appCss, hbcFnv, hbcIdentity, bake, excluded }: FrameInput,
   { preview, notFoundPreview, screenPreviews, vp }: NativePreviews,
@@ -76,9 +87,8 @@ export function emitFrames(
   const t0 = performance.now();
   const [width, height] = vp;
   function writeFrame(p: NativePreviews['preview'], file: string, isDefault = false): Frame {
-    const scopedCss = (p.mockBn?._stats?.stylesheets ?? []).join('\n');
     const bytes = encodeBaked(p.mockBn._root, {
-      cssSource: [appCss, scopedCss].filter(Boolean).join('\n'),
+      cssSource: frameCss(appCss, p.mockBn?._stats?.stylesheets ?? [], p.css),
       hbcIdentity,
       refWidth: width,
       refHeight: height,

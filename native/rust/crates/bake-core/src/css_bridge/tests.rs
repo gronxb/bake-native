@@ -551,3 +551,23 @@ fn intrinsic_width_limits_match_chromium() {
         assert_eq!(w(nav), 50.0, "the limit follows the content");
     }
 }
+
+/// A baked frame's stylesheet that repeats the keyed `app.css` (bake-native 0.8.0 frames embed
+/// it twice: `app.css`, then every sheet the layout preview registered, `app.css` among them)
+/// adds none of it: replacing `app.css` (a `bake dev` CSS-only update) still restyles the
+/// nodes, and the frame's own rules stay.
+#[test]
+fn a_baked_sheet_that_repeats_a_keyed_sheet_adds_none_of_its_copies() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let app = ".x { width: 10px; height: 10px; }";
+        doc.set_stylesheet("app.css", app);
+        doc.load_stylesheet(&format!("{app}\n{app}\n.x {{ height: 7px; }}"));
+        let x = one_box(&mut doc, "x");
+        assert_eq!(size(&mut doc, x), (10.0, 7.0));
+
+        doc.set_stylesheet("app.css", ".x { width: 30px; height: 30px; }");
+        assert_eq!(size(&mut doc, x), (30.0, 7.0), "the new app.css wins; the frame's own rule stays");
+        assert_eq!(doc.css.sheets.len(), 2, "app.css and the frame's own rules, no stale copy");
+    }
+}
