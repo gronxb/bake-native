@@ -33,7 +33,9 @@ async function box(screen: Screen, testid: string, unit: number): Promise<Box> {
 }
 
 /** The red squares on the screen (the pins' 2px borders), top to bottom, in screenshot pixels:
- *  the bounding box of each connected run of red pixels. */
+ *  the bounding box of each connected run of red pixels that is an outline (its middle is not
+ *  red), so a filled red shape in the window's own frame, such as the close button of a key
+ *  macOS window, is not taken for a pin. */
 function redSquares(png: PNG): Box[] {
   const { width, height, data } = png;
   const red = (i: number) => data[i * 4] > 200 && data[i * 4 + 1] < 80 && data[i * 4 + 2] < 80;
@@ -64,7 +66,8 @@ function redSquares(png: PNG): Box[] {
         }
       }
     }
-    if (count >= 16) found.push({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
+    const middle = ((y0 + y1) >> 1) * width + ((x0 + x1) >> 1);
+    if (count >= 16 && !red(middle)) found.push({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
   }
   return found.sort((a, b) => a.y - b.y);
 }
