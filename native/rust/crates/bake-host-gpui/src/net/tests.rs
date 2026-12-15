@@ -109,3 +109,58 @@ fn rejects_truncated_binary_responses_including_incomplete_chunk_framing() {
         }
     }
 }
+
+/// example.com's chain as its server sent it on 2026-12-15: leaf, Cloudflare TLS Issuing ECC CA 3,
+/// SSL.com TLS Transit ECC CA R2, and SSL.com TLS ECC Root CA 2022 cross-signed by AAA Certificate
+/// Services. Windows adds roots like these to its store only when a chain build asks for them, so a
+/// verifier that reads a snapshot of the store rejected it with UnknownIssuer (Node and curl did not).
+fn example_com_chain() -> Vec<rustls::pki_types::CertificateDer<'static>> {
+    use rustls::pki_types::pem::PemObject;
+    rustls::pki_types::CertificateDer::pem_slice_iter(include_bytes!("fixtures/example.com.chain.pem"))
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+fn verify_example_com(name: &str, unix_secs: u64) -> Result<(), rustls::Error> {
+    let chain = example_com_chain();
+    server_cert_verifier()
+        .unwrap()
+        .verify_server_cert(
+            &chain[0],
+            &chain[1..],
+            &ServerName::try_from(name.to_owned()).unwrap(),
+            &[],
+            rustls::pki_types::UnixTime::since_unix_epoch(Duration::from_secs(unix_secs)),
+        )
+        .map(drop)
+}
+
+// 2026-12-15T00:00:00Z, inside the leaf's validity (2026-11-24 .. 2027-02-22).
+const CAPTURED: u64 = 1_797_292_800;
+
+#[test]
+fn https_trusts_the_chains_the_operating_system_trusts() {
+    verify_example_com("example.com", CAPTURED).unwrap();
+}
+
+#[test]
+fn https_still_rejects_a_wrong_host_or_an_expired_certificate() {
+    use rustls::{CertificateError, Error};
+    let wrong_host = verify_example_com("example.org", CAPTURED);
+    assert!(
+        matches!(
+            wrong_host,
+            Err(Error::InvalidCertificate(CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. }))
+        ),
+        "{wrong_host:?}"
+    );
+    // 2027-06-01, after the leaf expired.
+    let expired = verify_example_com("example.com", 1_811_808_000);
+    assert!(
+        matches!(
+            expired,
+            Err(Error::InvalidCertificate(CertificateError::Expired | CertificateError::ExpiredContext { .. }))
+        ),
+        "{expired:?}"
+    );
+}

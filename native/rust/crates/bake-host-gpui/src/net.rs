@@ -1,4 +1,4 @@
-//! Cross-platform HTTP/1.1 + HTTPS (rustls) transport for `bake-host-gpui`.
+//! Cross-platform HTTP/1.1 + HTTPS (rustls, OS certificate verifier) transport for `bake-host-gpui`.
 //!
 //! Powers:
 //! - Standard JS `fetch()` (`JsiEnvC::fetch_start` / `fetch_cancel` -> `settle_fetch`)
@@ -14,7 +14,8 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rustls::pki_types::ServerName;
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::client::danger::ServerCertVerifier;
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 
 #[cfg(test)]
 mod tests;
@@ -116,21 +117,32 @@ fn resolve_redirect(base: &ParsedUrl, location: &str) -> Result<String, String> 
     }
 }
 
+#[allow(deprecated)]
+fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
+
+/// The verifier every HTTPS `fetch`, stream, image and WebSocket connection checks certificates with:
+/// the operating system's own (Windows CryptoAPI, macOS Security.framework; on Linux webpki over
+/// the system roots), so the app trusts exactly what the OS trusts, and the OS still checks
+/// names, expiry, revocation and its own policy. Reading a snapshot of the root store instead
+/// missed roots Windows only installs when a chain build asks for them (SSL.com TLS ECC Root CA
+/// 2022 behind example.com failed with UnknownIssuer).
+pub(crate) fn server_cert_verifier() -> Result<Arc<dyn ServerCertVerifier>, String> {
+    rustls_platform_verifier::Verifier::new(crypto_provider())
+        .map(|v| Arc::new(v) as Arc<dyn ServerCertVerifier>)
+        .map_err(|e| format!("TLS verifier init failed: {e}"))
+}
+
 pub(crate) fn tls_client_config() -> Result<Arc<ClientConfig>, String> {
     static CONFIG: OnceLock<Result<Arc<ClientConfig>, String>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
-            let mut roots = RootCertStore::empty();
-            let native = rustls_native_certs::load_native_certs();
-            for cert in native.certs {
-                let _ = roots.add(cert);
-            }
-            #[allow(deprecated)]
-            let provider = Arc::new(rustls::crypto::ring::default_provider());
-            let cfg = ClientConfig::builder_with_provider(provider)
+            let cfg = ClientConfig::builder_with_provider(crypto_provider())
                 .with_safe_default_protocol_versions()
                 .map_err(|e| format!("rustls protocol config failed: {e}"))?
-                .with_root_certificates(roots)
+                .dangerous()
+                .with_custom_certificate_verifier(server_cert_verifier()?)
                 .with_no_client_auth();
             Ok(Arc::new(cfg))
         })
