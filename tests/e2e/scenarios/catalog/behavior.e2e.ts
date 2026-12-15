@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { ariaRole, isDesktop, isWeb } from '../../support/platform.ts';
 
 for (const renderer of ['octane', 'react']) {
   const react = renderer === 'react';
@@ -139,7 +140,7 @@ test(
     ] as const) {
       const stage = await screen.getByTestId(kind + '-stage').boundingBox();
       const pin = await screen.getByTestId(kind + '-pin').boundingBox();
-      // Match the two physical pixels of edge snapping in tests/e2e/view-defaults.
+      // Match the two physical pixels of edge snapping in tests/e2e/scenarios/view-defaults.
       const check = (actual: number, css: number) => {
         const expected = (css * stage.width) / 100;
         if (platform === 'android') expect(Math.abs(actual - expected)).toBeLessThanOrEqual(2);
@@ -174,11 +175,14 @@ test(
     await openScenario({ app, device, platform }, 'coin-list-react');
     const first = screen.getByText('Volkin', { exact: true }).first();
     await expect(first).toBeVisible();
-    if (platform === 'web') {
+    // The web and the desktop host list a row for as long as the list keeps it mounted, past the edge
+    // of the viewport too: the wheel turns far enough to leave the rows the list keeps around it.
+    if (isWeb(platform)) {
       const box = await first.boundingBox();
       await browser.mouse.move(box.x, box.y);
       await browser.mouse.wheel(0, 1500);
-    } else await screen.swipe({ direction: 'down' });
+    } else if (isDesktop(platform)) await screen.swipe({ direction: 'down', momentum: 'fast' });
+    else await screen.swipe({ direction: 'down' });
     await expect(first).toBeHidden();
   },
 );
@@ -189,7 +193,7 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'norrow-react');
     await screen
-      .getByRole(platform === 'web' ? 'tab' : 'button', 'Browse')
+      .getByRole(ariaRole(platform, 'tab', 'button'), 'Browse')
       .first()
       .tap();
     const search = screen.getByLabel('Search products');

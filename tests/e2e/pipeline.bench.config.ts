@@ -8,6 +8,11 @@ import {
 import { benchDeviceEngine } from './bench/engine';
 import { benchBuild } from './bench/services';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts): the benchmarks
+// (bench/*.e2e.ts: frame times, cold start, first interaction) on the attached physical devices,
+// against the race apps of benchmarks/. Run it through `pnpm bench:run` (benchmarks/run.ts), which
+// passes this config to the runner; its numbers land in benchmarks/results/latest.json.
+
 /**
  * Custom `e2e` Reporter that mechanically regenerates `benchmarks/results/README.md`
  * and `docs/content/docs/concepts/comparison.mdx` from `benchmarks/results/latest.json`

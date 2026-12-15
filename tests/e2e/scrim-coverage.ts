@@ -3,8 +3,8 @@ import { expect } from 'e2e';
 import type { App } from 'e2e';
 import { PNG } from 'pngjs';
 
-// An open modal's scrim, read from screenshots (shadcn/modal-scrim.e2e.ts,
-// ui-sdk-showcase/modal-scrim.e2e.ts).
+// An open modal's scrim, read from screenshots (platform/shadcn/modal-scrim.e2e.ts,
+// platform/ui-sdk-showcase/modal-scrim.e2e.ts, platform/element-api/modal-scrim.e2e.ts).
 //
 // A `fixed inset-0` scrim (a popover's `::backdrop`) covers the whole screen in Chromium and does
 // not move when the page behind it scrolls. A bottom sheet (`fixed`, `inset: auto 0 0 0`) sits on

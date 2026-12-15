@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isDesktop, isMobile } from '../../support/platform.ts';
 
 // tests/modal-dialog/react:
 //  - showModal() presents a true full-viewport modal (:modal matches width: 100vw; height: 100dvh)
@@ -91,6 +91,9 @@ test(
       await device.back();
     } else if (platform === 'web') {
       await screen.getByText('Full modal open').first().press('Escape');
+    } else if (isDesktop(platform)) {
+      // A hardware keyboard: Escape goes to the control that has focus, the modal's first button.
+      await screen.getByRole('button', 'Measure full').press('Escape');
     } else {
       await screen.getByRole('button', 'Request close').tap();
     }

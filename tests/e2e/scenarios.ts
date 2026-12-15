@@ -79,6 +79,7 @@ export const SCENARIOS = {
   'react-shadcn': scenario('react/react-shadcn', animated),
   'ui-sdk-showcase': scenario('octane/ui-sdk-showcase'),
   'ui-sdk-showcase-react': scenario('react/ui-sdk-showcase'),
+  'native-controls': scenario('octane/native-controls', english),
 
   keyboard: scenario('octane/keyboard', animated),
   'keyboard-react': scenario('react/keyboard', animated),
@@ -87,6 +88,7 @@ export const SCENARIOS = {
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
+  'keyboard-focus': scenario('octane/keyboard-focus', english),
 
   scroll: scenario('octane/scroll'),
   'scroll-react': scenario('react/scroll'),
@@ -95,6 +97,7 @@ export const SCENARIOS = {
   'safe-area': scenario('octane/safe-area'),
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
+  'layout-events-react': scenario('react/layout-events', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
   'enriched-markdown': scenario('react/enriched-markdown'),
@@ -111,12 +114,17 @@ export const SCENARIOS = {
 
   'a11y-overlays': scenario('octane/a11y-overlays', english),
   'a11y-overlays-react': scenario('react/a11y-overlays', english),
+  'heading-button': scenario('octane/heading-button', english),
+  'label-activation': scenario('octane/label-activation', english),
 
   'element-api': scenario('octane/element-api'),
   'element-api-react': scenario('react/element-api', english),
   'native-dialogs': scenario('octane/native-dialogs', english),
   'modal-dialog': scenario('react/modal-dialog', english),
   'close-watcher-react': scenario('react/close-watcher'),
+  'anchor-popover': scenario('octane/anchor-popover', english),
+  'popover-backdrop': scenario('octane/popover-backdrop', english),
+  'dialog-clicks-react': scenario('react/dialog-clicks', english),
 
   images: scenario('octane/images'),
   'images-react': scenario('react/images'),
@@ -136,6 +144,7 @@ export const SCENARIOS = {
   'registry-modules-react': scenario('react/registry-modules', english),
   'system-modules': scenario('octane/system', english),
   'system-modules-react': scenario('react/system', english),
+  'web-crypto': scenario('octane/web-crypto', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
   'mount-listener-react': scenario('react/mount-listener'),

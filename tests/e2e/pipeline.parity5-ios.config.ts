@@ -3,6 +3,7 @@ import { mobile } from '@e2e-dev/mobile';
 import { cloudMobileTarget } from '@bake-native/testing/targets';
 import { ios, iosRun, onRunExit } from './ios-target';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:ios`, e2e.config.ts).
 // parity5, iOS leg (parity5/ios.e2e.ts): the test variants in the brownfield app (Debug,
 // parity5/build.ts --targets web,ios builds and installs it) against Playwright Chromium:
 //   pnpm --filter @bake-native/e2e-tests parity5:ios     build (unless PARITY5_SKIP_BUILD=1), then this run

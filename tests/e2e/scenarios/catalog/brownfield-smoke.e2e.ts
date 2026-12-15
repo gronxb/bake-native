@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { ariaRole } from '../../support/platform.ts';
 
 test(
   'Octane shadcn workspace settings switches tabs and updates controls',
@@ -8,8 +9,7 @@ test(
     await openScenario({ app, device, platform }, 'shadcn');
     await expect(screen.getByText('Notifications').first()).toBeVisible();
 
-    const accountTab = platform === 'web' ? screen.getByRole('tab', 'Account') : screen.getByRole('button', 'Account');
-    await accountTab.tap();
+    await screen.getByRole(ariaRole(platform, 'tab', 'button'), 'Account').tap();
     await expect(screen.getByText('How others see you in the workspace.').first()).toBeVisible();
   },
 );

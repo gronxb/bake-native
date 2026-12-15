@@ -19,37 +19,7 @@ import { PLATFORMS, type Platform } from './support/platform.ts';
  * Each entry is a test somebody still has to write; the gate fails as soon as an entry is no
  * longer true, so the list only shrinks. Empty it, then delete it.
  */
-const KNOWN_GAPS: Record<string, { targets: Platform[]; reason: string }> = {
-  'react/holo-cards': {
-    targets: ['web', 'macos', 'windows'],
-    reason: 'only a finger-swipe test (ios, android) and a pixel check tagged parity open the pack',
-  },
-  'octane/norrow': {
-    targets: ['macos', 'windows'],
-    reason: 'the search-blur tests are written per platform (web, ios, android); none drives the desktop host',
-  },
-  'octane/keyboard': {
-    targets: ['macos', 'windows'],
-    reason: 'one DOM-focus test (web) and one soft-keyboard test (ios, android); none for a hardware keyboard',
-  },
-  'react/keyboard': {
-    targets: ['macos', 'windows'],
-    reason: 'one DOM-focus test (web) and one soft-keyboard test (ios, android); none for a hardware keyboard',
-  },
-  'react/visual-viewport': {
-    targets: ['macos', 'windows'],
-    reason: 'a Chromium viewport test and two soft-keyboard tests; none reads the desktop window',
-  },
-  'octane/native-dialogs': {
-    targets: ['macos', 'windows'],
-    reason:
-      'one test per dialog implementation (browser, UIAlertController, MaterialAlertDialog); none for the desktop host',
-  },
-  'octane/page-visibility': {
-    targets: ['macos', 'windows'],
-    reason: 'one test per lifecycle (browser tab, app sent to the home screen); none hides a desktop window',
-  },
-};
+const KNOWN_GAPS: Record<string, { targets: Platform[]; reason: string }> = {};
 
 const cwd = import.meta.dirname;
 const scenarios: ScenarioSpec[] = Object.values(SCENARIOS);

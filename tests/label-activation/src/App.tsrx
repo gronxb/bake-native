@@ -1,6 +1,6 @@
 import { useState } from 'octane';
 
-// A press on a <label>'s text activates its control (tests/e2e/label-activation), as in
+// A press on a <label>'s text activates its control (tests/e2e/scenarios/label-activation), as in
 // Chromium: a switch written as a button (Radix' Switch) inside its label, a checkbox the label
 // names with `for`, and radios inside their labels. Each status line shows the control's state.
 export function App() @{

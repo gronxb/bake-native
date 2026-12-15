@@ -4,6 +4,7 @@ import { bakeMac } from '@bake-native/testing';
 import { webTarget } from '@bake-native/testing/targets';
 import { ios, iosRun, selectedTargets } from './ios-target';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts).
 // First screens per locale (locales/locales.e2e.ts) on tests/first-screen-locales
 // (bake.config.ts locales: en, ko, ar). BAKE_E2E_LOCALE (en, ko, ar; default en) is the language of the web
 // and macOS targets, one run each:
@@ -14,7 +15,7 @@ import { ios, iosRun, selectedTargets } from './ios-target';
 //          BAKE_FRAME=1), both languages in one run from launch arguments (-AppleLanguages /
 //          -AppleLocale): the simulator stays en-US
 // Build: node tests/e2e/locales/build.ts [--target web,mac,ios]; then
-//   BAKE_E2E_LOCALE=ko pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.locales.config.ts [--target …]
+//   BAKE_E2E_LOCALE=ko pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.locales.config.ts [--target …]
 const bundle = '../first-screen-locales/dist';
 const macExe = process.env.BAKE_INSPECT_MAC_EXE ?? '.e2e/parity5/mac-build/debug/Parity5Mac';
 const lang = process.env.BAKE_E2E_LOCALE ?? 'en';

@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { ariaRole, isMobile } from '../../support/platform.ts';
 import { title, type Demo, type Group } from '../../../../examples/react-shadcn-base/src/gallery/catalog';
 
 const options = { tags: scenarioTags('react-shadcn-base'), timeout: 300000 };
@@ -42,7 +43,7 @@ test('Gallery previews text and clears the draft', options, async ({ app, device
 });
 test('Gallery changes the active tab', options, async ({ app, device, platform, screen }: Fixtures) => {
   await openDemo({ app, device, platform, screen }, 'Navigation', 'tabs');
-  await screen.getByRole(platform === 'web' ? 'tab' : 'button', 'History').tap();
+  await screen.getByRole(ariaRole(platform, 'tab', 'button'), 'History').tap();
   await expect(screen.getByText('Two completed')).toBeVisible(wait);
   await expect(screen.getByText('Three pending')).not.toBeVisible(wait);
 });
@@ -82,7 +83,7 @@ test('Gallery switches the weekly table data', options, async ({ app, device, pl
   await openDemo({ app, device, platform, screen }, 'Media', 'table');
   await screen.getByRole('button', 'Change week').tap();
   await expect(screen.getByText('Week 2 total: 29 hours')).toBeVisible(wait);
-  await expect(platform === 'web' ? screen.getByRole('cell', '9') : screen.getByText('9')).toBeVisible(wait);
+  await expect(isMobile(platform) ? screen.getByText('9') : screen.getByRole('cell', '9')).toBeVisible(wait);
 });
 test('Gallery adds a second message to the thread', options, async ({ app, device, platform, screen }: Fixtures) => {
   await openDemo({ app, device, platform, screen }, 'Messages', 'message-scroller');

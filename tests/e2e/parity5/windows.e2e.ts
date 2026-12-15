@@ -15,18 +15,18 @@ import {
   scrollCells,
 } from './variants.ts';
 
-// parity5, Windows leg (e2e.windows.config.ts, target `windows-parity5`, run on the PC with
-// `pnpm e2e:pc`): every test variant in the parity5 Windows test host (examples/windows
-// `bakenative-parity5`, staged by parity5/build.ts --targets web,windows) at the phone / tablet /
-// desktop client sizes, light and dark, against Playwright Chromium on the same machine at the
-// same viewport and device scale.
+// parity5, Windows leg (pipeline.windows.config.ts, target `windows-parity5`, run on the PC with
+// `pnpm --filter @bake-native/e2e-tests parity5:windows`): every test variant in the parity5
+// test host (bake-host-gpui's `bakenative-parity5`, staged by parity5/build.ts --targets
+// web,windows) at the phone / tablet / desktop client sizes, light and dark, against Playwright
+// Chromium on the same machine at the same viewport and device scale.
 //
 // Per cell:
 //   1. `app.open(link)`: the engine server launches the host with the cell's arguments (the
 //      link's query) and `--external-capture`;
 //   2. the host stops at each capture (the held snapshot frame, the hydrated screen twice,
 //      400 ms apart) and this test takes it with `app.screenshot` (the engine's probe:
-//      PrintWindow of the window cropped to the view);
+//      PrintWindow of the window's client area, which is the page: the host draws no title bar);
 //   3. the host writes its dumps (the core's laid-out tree, the adoption check, its errors);
 //   4. `expectParity` judges the cell against Chromium (parity5's comparator, unchanged), with
 //      the host's failures and the platform UI checks counted in.

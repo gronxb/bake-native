@@ -6,7 +6,7 @@ import { expect, test } from 'e2e';
 // The fixture's translations: what each locale's first screen and JS render show.
 import { STRINGS } from '../../first-screen-locales/src/strings.js';
 
-// First screens per locale (e2e.locales.config.ts). In every language:
+// First screens per locale (pipeline.locales.config.ts). In every language:
 //   - the screen shows that language's strings (the app's locale() picked them);
 //   - the first screen was the one baked for that language: the root adopted it as is (phase
 //     adopted, nothing created again: a first screen in another language differs in its text
@@ -26,7 +26,7 @@ async function showsStrings(screen: any, lang: Lang) {
   }
 }
 
-// The web and macOS targets' language (one run per language, e2e.locales.config.ts).
+// The web and macOS targets' language (one run per language, pipeline.locales.config.ts).
 const LANG = (process.env.BAKE_E2E_LOCALE ?? 'en') as Lang;
 
 test(

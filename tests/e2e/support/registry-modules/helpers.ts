@@ -39,7 +39,9 @@ export type ModuleSlug = keyof typeof MODULE_PATTERNS;
  * - Web: opens `/tests/registry-modules/dist/web/` (+ optional `?module=<slug>`)
  * - iOS: relaunches the brownfield app with `-BakeE2EOpen octane/registry-modules` (+ optional `-BakeModule <slug>`)
  * - Android: relaunches the brownfield app with `--es open octane/registry-modules` (+ optional `--es BakeModule <slug>`)
- * - macOS, Windows: starts the desktop host on the verifier's bundle (+ optional `--params {"module":"<slug>"}`)
+ * - macOS, Windows: starts the desktop host on the verifier's bundle (+ optional `--params {"module":"<slug>"}`).
+ *   The verifier reads its focus from the host's initial props, which the desktop host does not
+ *   have: there it shows every module, and `test-<slug>` is one card of the whole list.
  */
 export async function openVerifier({ app, device, platform }: Fixtures, moduleSlug?: string) {
   const spec = SCENARIOS['registry-modules'];

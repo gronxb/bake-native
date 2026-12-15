@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Builds what e2e.first-frame.config.ts runs on iOS: the brownfield app (Debug) with every
+// Builds what pipeline.first-frame.config.ts runs on iOS: the brownfield app (Debug) with every
 // catalog example baked (BAKE_FRAME=1: each has its app.baked) plus a showcase copy whose app.hbc
 // is padded to about 10 MB (tools/perf/hbc-pad.ts, code that never runs), installed on
 // E2E_IOS_DEVICE.

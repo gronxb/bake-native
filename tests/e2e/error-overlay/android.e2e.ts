@@ -5,7 +5,7 @@ import { expect } from 'e2e';
 import { test } from '../android/fixtures.ts';
 import { APK } from '../parity5/android-host.ts';
 
-// The red error overlay on the Android host (e2e.android.config.ts): the demo app
+// The red error overlay on the Android host (pipeline.android-legs.config.ts): the demo app
 // (native/android/bakenative-demo `DemoActivity`) opens the error fixture
 // (native/rust/crates/bake-host-windows/tests/error-fixture/App.tsrx, bundled as `errors`), on a
 // debug-featured core (a release core writes no error records). Build:

@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isDesktop, isWeb } from '../../support/platform.ts';
 
 for (const renderer of ['octane', 'react'] as const) {
   const react = renderer === 'react';
@@ -17,10 +18,13 @@ for (const renderer of ['octane', 'react'] as const) {
       const list = screen.getByTestId('list');
       const box = await list.boundingBox();
       const x = box.x + box.width / 2;
-      if (platform === 'web') {
+      if (isWeb(platform)) {
         await browser.mouse.move(x, box.y + box.height / 2);
         await browser.mouse.wheel(0, box.height * 0.7);
-      } else
+      }
+      // A pointer pans a list with the wheel: a drag between two points moves what it grabs.
+      else if (isDesktop(platform)) await list.swipe({ direction: 'down' });
+      else
         await screen.swipe({
           from: { x, y: box.y + box.height * 0.85 },
           to: { x, y: box.y + box.height * 0.15 },

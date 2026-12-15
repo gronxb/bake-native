@@ -1,4 +1,4 @@
-// Builds what e2e.inspect.config.ts runs: examples/inspect for web (dist/web), on a Mac the debug
+// Builds what pipeline.inspect.config.ts runs: examples/inspect for web (dist/web), on a Mac the debug
 // macOS host and dist/mac, and on Windows the debug
 // Windows exes (examples/windows/dist/BakeNative, `--debug`: the inspect pipe is debug-only).
 import { execFileSync } from 'node:child_process';

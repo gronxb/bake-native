@@ -120,7 +120,7 @@ function main() {
     mkdirSync(env.BENCH_VIDEOS_DIR);
     mkdirSync(env.BENCH_TRACES_DIR);
     runCommand(
-      [resolve(E2E_DIR, 'node_modules/e2e/dist/cli/bin.js'), 'run', '--config', 'e2e.bench.config.ts', ...e2eArgs],
+      [resolve(E2E_DIR, 'node_modules/e2e/dist/cli/bin.js'), 'run', '--config', 'pipeline.bench.config.ts', ...e2eArgs],
       E2E_DIR,
     );
 

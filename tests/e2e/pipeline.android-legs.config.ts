@@ -5,8 +5,11 @@ import { android } from './android-target';
 import { onRunExit } from './ios-target';
 import { APK } from './parity5/android-host.ts';
 
-// The Android legs on an emulator this machine's adb server sees (the PC lane: BAKE_Win_Pixel;
-// from another machine use e2e.pc-android.config.ts, the same tests through the PC's proxy):
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:android`, e2e.config.ts): the Android legs of
+// the measurement suites, in the demo app's test hosts (native/android/bakenative-demo:
+// Parity5Activity, DemoActivity), on an emulator this machine's adb server sees (the PC lane:
+// BAKE_Win_Pixel; from another machine use pipeline.android-legs-pc.config.ts, the same legs
+// through the PC's proxy):
 //   flicker/android.e2e.ts        first screen == settled screen (mount, baked, held, cache, prewarm)
 //   parity5/android.e2e.ts        the parity5 cells against Chromium (+ self-test cells)
 //   a11y/android.e2e.ts           the AccessibilityNodeInfo tree against the core's semantic tree
@@ -21,10 +24,10 @@ import { APK } from './parity5/android-host.ts';
 // Env:
 //   E2E_ANDROID_SERIAL=emulator-5610   the emulator (never a reserved one; nothing here boots one)
 //   FLICKER_ONLY / FLICKER_REPEAT, PARITY5_ONLY, A11Y_ONLY   cell selection (see each test)
-//   tests/**/*.e2e.ts             the app flows on the demo app (com.bakenative.demo with examples/app)
-//   tests/keyboard-focus.e2e.ts   (in tests/**) the soft keyboard follows text field focus, in the
-//                                 parity5 test host with tests/keyboard-focus; the same test on iOS
-//   pnpm --filter @bake-native/e2e-tests e2e:android [-- --target android -t flicker]
+//   pnpm --filter @bake-native/e2e-tests pipeline:android-legs [--grep flicker]
+// What a screen does is not checked here: the radio group and the soft keyboard's focus rules that
+// this config once ran on the demo app are E2E (scenarios/starter-app/controls.e2e.ts,
+// scenarios/keyboard-focus/keyboard-focus.e2e.ts, on the Brownfield app with `pnpm e2e:android`).
 // The parity5 summary (parity5/report.ts) is written when the run ends. One emulator: one worker.
 onRunExit('parity5/report.ts');
 const session = process.env.E2E_ANDROID_CLOUD_SESSIONS?.trim();
@@ -41,7 +44,6 @@ export default {
     'error-overlay/android.e2e.ts',
     'android/capture-focus.e2e.ts',
     'locales/android.e2e.ts',
-    'tests/**/*.e2e.ts',
   ],
   targets: [
     session

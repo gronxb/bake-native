@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { PLATFORMS, isDesktop, isMobile, isPlatform, isWeb, only } from './platform.ts';
+import { PLATFORMS, ariaRole, isDesktop, isMobile, isPlatform, isWeb, only } from './platform.ts';
 
 test('the five platforms are the five target names, mobile first', () => {
   assert.deepEqual([...PLATFORMS], ['ios', 'android', 'web', 'macos', 'windows']);
@@ -22,6 +22,17 @@ test('an unknown label belongs to no family', () => {
     assert.equal(isPlatform(label), false, label);
     assert.equal(isMobile(label) || isWeb(label) || isDesktop(label), false, label);
   }
+});
+
+test('ariaRole() is the ARIA role on the web and the desktop, and the named native role on mobile', () => {
+  const roles = PLATFORMS.map((platform) => [platform, ariaRole(platform, 'tab', 'button')]);
+  assert.deepEqual(roles, [
+    ['ios', 'button'],
+    ['android', 'button'],
+    ['web', 'tab'],
+    ['macos', 'tab'],
+    ['windows', 'tab'],
+  ]);
 });
 
 test('only() returns the platforms option the runner filters on', () => {

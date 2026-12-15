@@ -5,7 +5,7 @@ import type { CompositionEvent, FormEvent, KeyboardEvent } from 'react';
 // keystroke shows in the mirror line below the field without Return. The handlers read
 // event.target (the field either way), so this checks only when onChange runs. ../octane is the
 // Octane version, whose onChange stays the DOM's change (commit and blur).
-// tests/e2e/text-onchange drives both on each host.
+// tests/e2e/scenarios/text-onchange drives both on each host.
 export default function App() {
   const [field, setField] = useState('');
   const [area, setArea] = useState('');

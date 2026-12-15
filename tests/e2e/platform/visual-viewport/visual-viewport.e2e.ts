@@ -1,24 +1,34 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
+import { VIEWPORT } from '../../support/viewport.ts';
 
-// tests/visual-viewport/react:
-//  - Web (Chromium): deterministic initial visualViewport matching viewport (402x874, scale 1, kb 0)
+// tests/visual-viewport/react, with a text field in focus (the initial viewport is the common test,
+// scenarios/visual-viewport):
 //  - iOS & Android: focusing the text field opens the software keyboard, shrinking
 //    visualViewport.height by >= 120px and firing visualViewport `resize`; dismissing restores it.
+//  - Web & desktop: a hardware keyboard covers nothing, so focus leaves visualViewport as it was.
 
 test(
-  'deterministic initial visualViewport (Chromium)',
+  'focusing the field leaves visualViewport unchanged where no soft keyboard opens',
   {
     tags: scenarioTags('visual-viewport'),
-    ...only(['web'], 'asserts the fixed 402x874 Chromium viewport, which no keyboard resizes'),
+    ...only(
+      ['web', 'macos', 'windows'],
+      'a hardware keyboard: focusing a field opens no soft keyboard, so visualViewport must not resize',
+    ),
   },
-  async ({ app, screen }: Fixtures) => {
-    await openScenario({ app, platform: 'web' }, 'visual-viewport');
-    await expect(screen.getByText('Visual viewport')).toBeVisible();
-    await expect(screen.getByText('initial: 402x874 s=1')).toBeVisible();
-    await expect(screen.getByText('vv size: 402x874')).toBeVisible();
-    await expect(screen.getByText('vv scale: 1')).toBeVisible();
+  async ({ app, platform, screen }: Fixtures) => {
+    await openScenario({ app, platform }, 'visual-viewport');
+    await expect(screen.getByText('focused: no')).toBeVisible();
+    const size = `vv size: ${VIEWPORT.width}x${VIEWPORT.height}`;
+    await screen.getByText(size).waitFor();
+
+    await screen.getByRole('textbox', 'Message').tap();
+
+    await expect(screen.getByText('focused: yes')).toBeVisible();
+    await expect(screen.getByRole('textbox', 'Message')).toBeFocused();
+    await expect(screen.getByText(size)).toBeVisible();
     await expect(screen.getByText('vv resizes: 0')).toBeVisible();
     await expect(screen.getByText('vv kb: 0')).toBeVisible();
   },

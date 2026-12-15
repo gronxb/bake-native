@@ -1,6 +1,7 @@
 import type { E2EConfig } from 'e2e';
 import { ios, iosRun } from './ios-target';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:ios`, e2e.config.ts).
 // Snapshot ↔ hydration flicker regression (flicker/snapshot-hydration.e2e.ts): iOS only, on the
 // brownfield app built in Debug with every example bundled with its app.baked (BAKE_FRAME=1):
 //   pnpm --filter @bake-native/e2e-tests flicker        build + install (ios-build.ts), then this run

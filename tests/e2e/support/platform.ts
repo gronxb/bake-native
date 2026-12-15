@@ -25,6 +25,21 @@ export function isWeb(platform: string): platform is 'web' {
 }
 
 /**
+ * The role to find a control by when its markup carries an ARIA role (`tab`, `switch`, `checkbox`,
+ * `slider`). The web and the desktop host report that role itself (the DOM, UI Automation, AX);
+ * iOS and Android report the trait of the native view that draws it, which the caller names:
+ *
+ *   screen.getByRole(ariaRole(platform, 'tab', 'button'), 'Browse')
+ */
+export function ariaRole<const Aria extends string, const Mobile extends string>(
+  platform: string,
+  aria: Aria,
+  mobile: Mobile,
+): Aria | Mobile {
+  return isMobile(platform) ? mobile : aria;
+}
+
+/**
  * The only way a test under `platform/` binds itself to some targets:
  *
  *   test('…', { tags, ...only(['ios', 'android'], 'drives the soft keyboard') }, async () => {});

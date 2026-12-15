@@ -3,6 +3,8 @@ import { web } from '@e2e-dev/web';
 import { bakeIosSim, bakeMac, bakeWeb, bakeWindows } from '@bake-native/testing';
 import { webTarget } from '@bake-native/testing/targets';
 
+// A pipeline on debug hosts, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts): it needs a
+// debug core that serves the inspect transport (driven clock, mocked network, perf snapshot).
 // `bake inspect`: one test file (inspect/inspect.e2e.ts) on web and on the Windows app,
 // with the same clock / net / perf fixtures (@bake-native/testing):
 //   web      examples/inspect/dist/web served locally, Chromium, a fake clock (initScripts) and

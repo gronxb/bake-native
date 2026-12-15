@@ -3,18 +3,20 @@ import { networkInterfaces } from 'node:os';
 import { expect, test } from 'e2e';
 import { echoServer } from '../../support/websocket/server.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
 
 test(
   'WebSocket negotiates echo, round-trips text and bytes, and distinguishes clean and dropped connections',
   { tags: scenarioTags('websocket') },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const host =
-      platform === 'web'
-        ? '127.0.0.1'
-        : process.env.E2E_WEBSOCKET_HOST ||
-          Object.values(networkInterfaces())
-            .flat()
-            .find((entry) => entry?.family === 'IPv4' && !entry.internal)?.address;
+    // A browser and a desktop window run on this machine and reach the server on loopback. A device
+    // reaches it over the network.
+    const host = !isMobile(platform)
+      ? '127.0.0.1'
+      : process.env.E2E_WEBSOCKET_HOST ||
+        Object.values(networkInterfaces())
+          .flat()
+          .find((entry) => entry?.family === 'IPv4' && !entry.internal)?.address;
     if (!host) throw new Error('Set E2E_WEBSOCKET_HOST to an address reachable from the device');
     const server = echoServer(host, 0);
     try {

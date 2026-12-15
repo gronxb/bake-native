@@ -281,7 +281,7 @@
       "section": "screen",
       "order": 23,
       "title": "Text onChange",
-      "description": "onInput mirrors each keystroke; onChange counts commits: Return, or leaving an edited field (tests/e2e/text-onchange)",
+      "description": "onInput mirrors each keystroke; onChange counts commits: Return, or leaving an edited field (tests/e2e/scenarios/text-onchange)",
       "example": "tests/text-onchange/octane",
       "bundle": "text-onchange"
     },
@@ -554,7 +554,7 @@
       "section": "screen",
       "order": 46,
       "title": "Event targets",
-      "description": "Input, change, scroll, focus, key and submit handlers that check event.currentTarget (tests/e2e/event-current-target)",
+      "description": "Input, change, scroll, focus, key and submit handlers that check event.currentTarget (tests/e2e/scenarios/event-targets)",
       "example": "tests/event-current-target/react",
       "bundle": "event-targets"
     },
@@ -565,7 +565,7 @@
       "section": "screen",
       "order": 47,
       "title": "Text onChange",
-      "description": "A controlled input and textarea whose onChange mirrors each keystroke, as in React DOM (tests/e2e/text-onchange)",
+      "description": "A controlled input and textarea whose onChange mirrors each keystroke, as in React DOM (tests/e2e/scenarios/text-onchange)",
       "example": "tests/text-onchange/react",
       "bundle": "text-onchange"
     },
@@ -576,7 +576,7 @@
       "section": "screen",
       "order": 48,
       "title": "View defaults",
-      "description": "React View and Text with class rules that set defaulted properties, beside the same classes on a div and a span, and a View with aria-hidden (tests/e2e/view-defaults)",
+      "description": "React View and Text with class rules that set defaulted properties, beside the same classes on a div and a span, and a View with aria-hidden (tests/e2e/scenarios/view-defaults)",
       "example": "tests/view-defaults/app",
       "bundle": "view-defaults"
     },
@@ -587,7 +587,7 @@
       "section": "screen",
       "order": 49,
       "title": "Mount listener",
-      "description": "A ref listener added with addEventListener in a mount effect, before the baked first screen is adopted (tests/e2e/mount-listener)",
+      "description": "A ref listener added with addEventListener in a mount effect, before the baked first screen is adopted (tests/e2e/scenarios/mount-listener)",
       "example": "tests/mount-listener/react",
       "bundle": "mount-listener"
     },
@@ -598,7 +598,7 @@
       "section": "screen",
       "order": 50,
       "title": "Field focus value",
-      "description": "A text field focused as it opens takes the focus and shows its value (tests/e2e/field-focus-value)",
+      "description": "A text field focused as it opens takes the focus and shows its value (tests/e2e/scenarios/field-focus-value)",
       "example": "tests/field-focus-value",
       "bundle": "field-focus-value"
     },
@@ -620,7 +620,7 @@
       "section": "screen",
       "order": 52,
       "title": "Close watcher",
-      "description": "An in-app panel a CloseWatcher closes on Android's back, Escape and Browser Back; with no watcher back leaves the screen (tests/e2e/close-watcher)",
+      "description": "An in-app panel a CloseWatcher closes on Android's back, Escape and Browser Back; with no watcher back leaves the screen (tests/e2e/platform/close-watcher)",
       "example": "tests/close-watcher/react",
       "bundle": "close-watcher"
     },
@@ -1026,11 +1026,110 @@
       }
     },
     {
+      "id": "anchor-popover",
+      "renderer": "octane",
+      "category": "overlays",
+      "section": "screen",
+      "order": 76,
+      "title": "Anchored popover",
+      "description": "A menu anchored to its trigger in a full-screen fixed panel, opened over a scrolled page (tests/e2e/scenarios/anchor-popover)",
+      "example": "tests/anchor-popover",
+      "bundle": "anchor-popover"
+    },
+    {
+      "id": "popover-backdrop",
+      "renderer": "octane",
+      "category": "overlays",
+      "section": "screen",
+      "order": 77,
+      "title": "Popover backdrop",
+      "description": "A press outside an open menu reaches the button under it, and a top-layer backdrop under a transform dims the whole screen (tests/e2e/scenarios/popover-backdrop)",
+      "example": "tests/popover-backdrop",
+      "bundle": "popover-backdrop"
+    },
+    {
+      "id": "heading-button",
+      "renderer": "octane",
+      "category": "a11y",
+      "section": "screen",
+      "order": 78,
+      "title": "Heading button",
+      "description": "A button inside a heading is a button that assistive technology finds and presses (tests/e2e/scenarios/heading-button)",
+      "example": "tests/heading-button",
+      "bundle": "heading-button"
+    },
+    {
+      "id": "label-activation",
+      "renderer": "octane",
+      "category": "a11y",
+      "section": "screen",
+      "order": 79,
+      "title": "Label activation",
+      "description": "A press on a label's text switches, checks or picks its control (tests/e2e/scenarios/label-activation)",
+      "example": "tests/label-activation",
+      "bundle": "label-activation"
+    },
+    {
+      "id": "web-crypto",
+      "renderer": "octane",
+      "category": "modules",
+      "section": "screen",
+      "order": 80,
+      "title": "Web Crypto",
+      "description": "crypto.randomUUID() and crypto.getRandomValues() from the OS random source, with the web's errors (tests/e2e/scenarios/web-crypto)",
+      "example": "tests/web-crypto",
+      "bundle": "web-crypto"
+    },
+    {
+      "id": "dialog-clicks",
+      "renderer": "react",
+      "category": "overlays",
+      "section": "screen",
+      "order": 81,
+      "title": "Dialog clicks",
+      "description": "A Radix alert dialog centered by a CSS transform: its buttons take their clicks and its overlay keeps clicks from the page (tests/e2e/scenarios/dialog-clicks)",
+      "example": "tests/dialog-clicks",
+      "bundle": "dialog-clicks"
+    },
+    {
+      "id": "keyboard-focus",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 82,
+      "title": "Keyboard focus",
+      "description": "The soft keyboard is up while a text field has the focus and goes down whichever way the field loses it (tests/e2e/scenarios/keyboard-focus)",
+      "example": "tests/keyboard-focus",
+      "bundle": "keyboard-focus"
+    },
+    {
+      "id": "native-controls",
+      "renderer": "octane",
+      "category": "ui",
+      "section": "screen",
+      "order": 83,
+      "title": "Native controls",
+      "description": "Buttons and fields that opt in to the platform's own controls, their disabled states, and a Universal UI Picker outside Host (tests/e2e/scenarios/native-controls)",
+      "example": "tests/controls",
+      "bundle": "native-controls"
+    },
+    {
+      "id": "layout-events",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 84,
+      "title": "Layout events",
+      "description": "onLayout reports a box's border box relative to its parent, once when it mounts and again when a listener is attached (tests/e2e/scenarios/layout-events)",
+      "example": "tests/layout-events/react",
+      "bundle": "layout-events"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 76,
+      "order": 85,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

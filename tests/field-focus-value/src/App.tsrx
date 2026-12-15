@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'octane';
 
-// A text field focused as it opens shows the value it was given (tests/e2e/field-focus-value),
+// A text field focused as it opens shows the value it was given (tests/e2e/scenarios/field-focus-value),
 // as in Chromium: a panel opens with a controlled field and focuses it, as a dialog with an
 // autofocused input does (shadcn/ui's Dialog and Sheet).
 export function App() @{

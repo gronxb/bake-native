@@ -11,7 +11,7 @@ import { savedCell } from './rejudge.ts';
 // It is rejudge.ts as one test per cell, and needs no device.
 //   PARITY5_SAVED=<cell dir>[,<cell dir>...]   cells, or directories of cells (mac/, windows/, ...)
 //   PARITY5_SAVED_OUT=<dir>                    where the new verdicts go (default .e2e/parity5/rejudged)
-//   pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.rejudge.config.ts
+//   pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.parity5-rejudge.config.ts
 // The variants' dist/web must be built (parity5/build.ts --targets web --variants ...). Chromium
 // must run on the platform the reference is for (Windows cells: Chromium on Windows).
 const here = dirname(fileURLToPath(import.meta.url));

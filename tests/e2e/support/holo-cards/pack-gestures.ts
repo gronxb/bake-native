@@ -1,7 +1,23 @@
 import { expect, type Screen } from 'e2e';
+import { isMobile } from '../platform.ts';
 
-// The standalone app and Brownfield both start on the same sealed pack.
-export async function exercisePack(screen: Screen) {
+/** Tears the seal and pulls the first card free with the pointer: two drags across the sealed pack. */
+export async function openPack(screen: Screen) {
+  const stage = await screen.getByTestId('pack-stage').boundingBox();
+  if (!stage) throw new Error('The sealed pack needs a visible stage');
+  const center = stage.x + stage.width / 2;
+  const seam = stage.y + stage.height * 0.17;
+  const middle = stage.y + stage.height * 0.5;
+  const edge = stage.height * 0.21;
+  await screen.swipe({ from: { x: center - edge, y: seam }, to: { x: center + edge, y: seam }, duration: 650 });
+  await screen.getByRole('button', 'Draw cards').waitFor();
+  await screen.swipe({ from: { x: center, y: middle }, to: { x: center, y: seam }, duration: 650 });
+  await screen.getByRole('button', 'Flip ↻').waitFor();
+}
+
+// Every drag is the platform's own pointer: a finger on a phone, a mouse drag in a browser and in a
+// desktop window. The standalone app and Brownfield both start on the same sealed pack.
+export async function exercisePack(screen: Screen, platform: string) {
   const seal = screen.getByRole('button', 'Tear seal');
   const draw = screen.getByRole('button', 'Draw cards');
   await expect(seal).toBeVisible();
@@ -62,20 +78,26 @@ export async function exercisePack(screen: Screen) {
   await expect(screen.getByText(/^Front(?: · \d+%)?$/)).toBeVisible();
   const cardStage = screen.getByTestId('card-stage');
   const normal = await cardStage.boundingBox();
-  // Tap `card-print` (centered over `card-stage` as an accessible image leaf): pointer events bubble
-  // to `card-stage` and exercise the same tap/double-tap recognizer without tripping occlusion guards.
-  await screen.getByTestId('card-print').tap();
+  // A tap on the middle of the card, by its point: the card passes its pointer events to the stage
+  // under it, so on one platform the card hides the stage and on another the stage takes the press.
+  await screen.tapAt({ x: center, y: middle });
   // The old tap recognizer deferred its layout change until the double-tap window expired.
   await new Promise((resolve) => setTimeout(resolve, 450));
   const afterTap = await cardStage.boundingBox();
   if (!normal || !afterTap) throw new Error('The card stage must stay visible after a tap');
   expect(Math.abs(afterTap.height - normal.height)).toBeLessThanOrEqual(1);
-  await screen.swipe({
-    from: { x: center, y: before.y + before.height / 2 },
-    to: { x: center, y: middle },
-    duration: 380,
-  });
-  await expect(screen.getByText('Holo effects inspired by Simon Goellner')).toBeVisible();
+  // Below the card the page scrolls: under a finger on a phone, with the wheel elsewhere.
+  const inspiration = screen.getByText('Holo effects inspired by Simon Goellner');
+  if (isMobile(platform)) {
+    await screen.swipe({
+      from: { x: center, y: before.y + before.height / 2 },
+      to: { x: center, y: middle },
+      duration: 380,
+    });
+  } else {
+    await screen.scrollUntilVisible(inspiration, { direction: 'down' });
+  }
+  await expect(inspiration).toBeVisible();
   await screen.getByRole('button', 'New pack ↺').tap();
   await expect(seal).toBeVisible();
 }

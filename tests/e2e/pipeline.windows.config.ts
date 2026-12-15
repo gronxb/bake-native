@@ -1,114 +1,36 @@
-import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { E2EConfig } from 'e2e';
 import { windowsEngine } from '@bake-native/testing/windows-engine';
-import { onRunExit } from './ios-target';
+import { windowsHostExe } from './control/desktop.ts';
+import { onRunExit } from './ios-target.ts';
 
-// The Windows legs on the PC runner (pnpm --filter @bake-native/e2e-tests e2e:pc), through our engine
-// server (@bake-native/testing/windows-engine.ts: serveEngine + the bakenative-win-probe helper),
-// spawned per connection with spawnTransport. Targets (each engine's `platform` label is what
-// a test's `platforms` names):
-//   windows             the debug standalone exe of examples/app: tree 'core' (bake inspect tree),
-//                       taps posted as window messages (counter, the scrolled click)
-//   windows-uia         the same exe, tree 'uia' (UI Automation, what Narrator reads), taps posted
-//   windows-core-input  the same exe, tree 'core', taps through bake inspect act (no OS input)
-//   windows-errors      the same exe on the red error overlay fixture (BAKE_BUNDLE), keys and
-//                       clicks posted, `errors` = bake inspect errors (error-overlay/windows.e2e.ts)
-//   windows-parity5     the parity5 test host (release), opened per cell by a link, its captures
-//                       taken by the engine (parity5/windows.e2e.ts)
-//   windows-a11y        the parity5 test host on an a11y variant held open, tree and input 'uia'
-//                       (a11y/windows.e2e.ts; then bakenative-uia-check's event checks)
-//   windows-flicker     the flicker host (brownfield app on the examples/app bundle), opened per
-//                       case by a link; it stops at the snapshot frame and the adopted one, which
-//                       the engine captures (flicker/windows.e2e.ts)
-//   windows-locales     the brownfield host on the English and Korean locale fixture
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:windows`, e2e.config.ts).
+// The Windows legs of parity5 and of the accessibility trees, on the Windows engine
+// (@bake-native/testing/windows-engine: the engine server and the bakenative-win-probe helper).
+// Each target has a platform label of its own, which its tests name in `platforms`, and each test
+// opens its host with `app.open(link)`: the link's query is the host's arguments.
+//   windows-parity5  the parity5 test host (bake-host-gpui's bakenative-parity5, release), opened
+//                    per cell; it stops at each capture, which the engine takes
+//                    (parity5/windows.e2e.ts). It has no accessibility tree, so a launch is done
+//                    when its window is up.
+//   windows-a11y     the desktop host (bakenative-app.exe, the one `pnpm e2e:windows` drives) on
+//                    an a11y variant: what its UI Automation provider reports and what its
+//                    patterns do (a11y/windows.e2e.ts).
 // Run it in the logged-on, unlocked desktop session (PrintWindow and the input desktop;
-// `e2e doctor --config e2e.windows.config.ts` checks it). Build first:
-//   node examples/windows/windows.ts --debug --e2e --error-fixture --no-run
-//   node tests/e2e/parity5/build.ts --targets web,windows        (parity5 and a11y)
-//   node tests/e2e/locales/build.ts --target windows             (locales)
-// FLICKER_ONLY=held selects flicker cases.
-// BAKE_E2E_TAP_OFFSET=x,y moves every posted tap by that many DIPs: a deliberately broken hit test
-// that the post targets must catch while windows-core-input (no OS input) still passes.
+// `e2e doctor --config pipeline.windows.config.ts` checks it). Build first:
+//   node tests/e2e/parity5/build.ts --targets web,windows   the variants, the parity5 host and its probe
+//   node tests/e2e/prepare.ts windows --only app-starter    the desktop host and its probe (windows-a11y)
+// E2E_WINDOWS_HOST_DIR names another build of the desktop host, as for `pnpm e2e:windows`.
 // PARITY5_ONLY=app-starter selects parity5 cells; the summary (parity5/report.ts) is written
 // when the run ends.
-const stage = '../../examples/windows/dist/BakeNative';
-const exe = process.env.BAKE_WINDOWS_EXE ?? `${stage}/bakenative-standalone.exe`;
-const probe = `${stage}/bakenative-win-probe.exe`;
-const standaloneExe = process.env.BAKE_DESKTOP_WINDOWS_EXE;
-const standaloneProbe =
-  process.env.BAKE_DESKTOP_WINDOWS_PROBE ??
-  fileURLToPath(new URL(`${stage}/bakenative-win-probe.exe`, import.meta.url));
-const flickerHost = `${stage}/bakenative-flicker.exe`;
-const errorFixture = fileURLToPath(new URL('../../examples/app/dist/fixtures/errors/dist/windows', import.meta.url));
-const parity5Host = '.out/parity5/windows-host/bakenative-parity5.exe';
-const localeBundle = fileURLToPath(new URL('../first-screen-locales/windows/dist/windows', import.meta.url));
-const localeSettings = join(tmpdir(), `bakenative-e2e-locales-${randomUUID()}.json`);
-process.once('exit', () => rmSync(localeSettings, { force: true }));
-const [dx, dy] = (process.env.BAKE_E2E_TAP_OFFSET ?? '0,0').split(',').map(Number);
-const tapOffset = { x: dx || 0, y: dy || 0 };
 onRunExit('parity5/report.ts');
 export default {
-  tests: [
-    'tests/**/*.e2e.ts',
-    'parity5/windows.e2e.ts',
-    'a11y/windows.e2e.ts',
-    'error-overlay/windows.e2e.ts',
-    'flicker/windows.e2e.ts',
-    'locales/windows.e2e.ts',
-    ...(standaloneExe ? ['standalone/windows.e2e.ts'] : []),
-  ],
+  tests: ['parity5/windows.e2e.ts', 'a11y/windows.e2e.ts'],
   targets: [
-    ...(standaloneExe
-      ? [
-          {
-            name: 'windows-standalone',
-            engine: windowsEngine({
-              platform: 'windows-standalone',
-              exe: standaloneExe,
-              probe: standaloneProbe,
-              tree: 'uia',
-              input: 'uia',
-              ready: 'hidden-window',
-            }),
-            app: {},
-          },
-        ]
-      : []),
-    { name: 'windows', engine: windowsEngine({ exe, tree: 'core', input: 'post', tapOffset }), app: {} },
-    {
-      name: 'windows-uia',
-      engine: windowsEngine({ platform: 'windows-uia', exe, tree: 'uia', input: 'post', tapOffset }),
-      app: {},
-    },
-    {
-      name: 'windows-core-input',
-      engine: windowsEngine({ platform: 'windows-core-input', exe, tree: 'core', input: 'core' }),
-      app: {},
-    },
-    {
-      name: 'windows-errors',
-      engine: windowsEngine({
-        platform: 'windows-errors',
-        exe,
-        tree: 'core',
-        input: 'post',
-        env: { BAKE_BUNDLE: errorFixture },
-      }),
-      app: {},
-    },
     {
       name: 'windows-parity5',
       engine: windowsEngine({
         platform: 'windows-parity5',
-        exe: parity5Host,
-        probe,
-        tree: 'uia',
-        input: 'uia',
-        launch: 'link',
+        exe: '.out/parity5/windows-host/bakenative-parity5.exe',
         ready: 'window',
         launchTimeoutMs: 90000,
       }),
@@ -116,40 +38,8 @@ export default {
     },
     {
       name: 'windows-a11y',
-      engine: windowsEngine({
-        platform: 'windows-a11y',
-        exe: parity5Host,
-        probe,
-        tree: 'uia',
-        input: 'uia',
-        launch: 'link',
-        ready: { file: '{out}/a11y-ready' },
-        launchTimeoutMs: 90000,
-      }),
-      app: { linkBase: 'bake-parity5://' },
-    },
-    {
-      name: 'windows-flicker',
-      engine: windowsEngine({
-        platform: 'windows-flicker',
-        exe: flickerHost,
-        probe,
-        tree: 'core',
-        input: 'post',
-        launch: 'link',
-        ready: { file: '{out}/first.wait' },
-        launchTimeoutMs: 60000,
-      }),
-      app: { linkBase: 'bake-flicker://' },
-    },
-    {
-      name: 'windows-locales',
-      engine: windowsEngine({
-        platform: 'windows-locales',
-        exe: `${stage}/bakenative-app.exe`,
-        env: { BAKE_BUNDLE: localeBundle, BAKE_APP_SETTINGS: localeSettings, BAKE_APP_LANGUAGE: 'en-US' },
-      }),
-      app: {},
+      engine: windowsEngine({ platform: 'windows-a11y', exe: windowsHostExe(), launchTimeoutMs: 90000 }),
+      app: { linkBase: 'bake-a11y://' },
     },
   ],
   workers: 1,

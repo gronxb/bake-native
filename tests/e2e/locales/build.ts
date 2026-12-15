@@ -1,4 +1,4 @@
-// Builds what e2e.locales.config.ts runs: tests/first-screen-locales (locales en, ko) for web, and
+// Builds what pipeline.locales.config.ts runs: tests/first-screen-locales (locales en, ko) for web, and
 // on a Mac, baked, for mac (dist/mac: app.baked, app.ko.baked) with the debug macOS host
 // (Parity5Mac --serve). --target ios also builds examples/ios-brownfield (Debug) with the fixture
 // as an extra example, baked (BAKE_FRAME=1), and installs it on E2E_IOS_DEVICE (take its turn first).

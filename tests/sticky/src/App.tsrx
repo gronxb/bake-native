@@ -2,15 +2,16 @@
 // headers stick under it until their group scrolls away, an inner list with a sticky header and
 // a sticky footer (bottom: 0), a horizontal strip whose label sticks to its left edge, and a
 // fixed footer over the bottom of the viewport. The footer holds a level bar driven by pointer
-// moves (`touch-action: none`): tests/e2e/tests/fixed-drag.e2e.ts drags it after the page
-// scrolled (the core hit-tests fixed views at the page's scroll offset, and no native pan takes
-// the touch). A fixed pad on the left edge counts the moves of a drag that starts on it: the
+// moves (`touch-action: none`): tests/e2e/platform/sticky/fixed-drag.e2e.ts drags it after the
+// page scrolled (the core hit-tests fixed views at the page's scroll offset, and no native pan
+// takes the touch). A fixed pad on the left edge counts the moves of a drag that starts on it: the
 // navigation controller's back swipe does not take a touch that starts there. Under the bar, a
 // 0-height relative anchor holds an absolute popover painted entirely outside its box: with
-// `overflow: visible` it still takes taps (Chromium; tests/e2e/tests/fixed-drag.e2e.ts). A card with
-// a transform holds a fixed toast: the transform is its containing block, so the toast sits at the
-// card's bottom right and scrolls with the page (Chromium). Fixed px sizes only: tests/e2e/parity5 compares
-// this screen node by node with Chromium, at scroll 0 and scrolled (the `-scrolled` cells).
+// `overflow: visible` it still takes taps (Chromium;
+// tests/e2e/scenarios/catalog/brownfield-smoke.e2e.ts). A card with a transform holds a fixed
+// toast: the transform is its containing block, so the toast sits at the card's bottom right and
+// scrolls with the page (Chromium). Fixed px sizes only: tests/e2e/parity5 compares this screen
+// node by node with Chromium, at scroll 0 and scrolled (the `-scrolled` cells).
 const GROUPS = ['A', 'B'];
 const ROWS = [1, 2, 3, 4, 5, 6];
 const ITEMS = Array.from({ length: 14 }, (_, i) => i + 1);

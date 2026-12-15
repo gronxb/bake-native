@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect, test } from 'e2e';
 
-// First screen → first commit → the update with the real values (e2e.first-screen.config.ts).
+// First screen → first commit → the update with the real values (pipeline.first-screen.config.ts).
 // The first commit is the first screen: nothing moves (0 px, a contract). The effect's update
 // moves the footer down two rows: measured and recorded, not a failure.
 

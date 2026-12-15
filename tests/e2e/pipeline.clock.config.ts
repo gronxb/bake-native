@@ -3,6 +3,7 @@ import { web } from '@e2e-dev/web';
 import { bakeIosSim, bakeMac, bakeWeb } from '@bake-native/testing';
 import { webTarget } from '@bake-native/testing/targets';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts).
 // The deterministic clock on Apple and the web: clock/showcase-driven.e2e.ts opens the showcase
 // BAKE_DRIVEN_RUNS (10) times on a driven clock and compares every capture with the first run's.
 //   web      examples/showcase/dist/web, Chromium, the fake clock (CSS animations on it too);
@@ -14,7 +15,7 @@ import { webTarget } from '@bake-native/testing/targets';
 //            simulator E2E_IOS_DEVICE (take its turn first): BAKE_APP=examples/showcase
 //            examples/ios-brownfield/build-octane.sh, then build and install the debug app
 // Build: node tests/e2e/clock/build.ts; then
-//   pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.clock.config.ts [--target web|macos|ios]
+//   pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.clock.config.ts [--target web|macos|ios]
 const macExe = process.env.BAKE_INSPECT_MAC_EXE ?? '.e2e/parity5/mac-build/debug/Parity5Mac';
 export default {
   tests: ['clock/**/*.e2e.ts'],

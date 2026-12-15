@@ -3,7 +3,7 @@ import type { App, Screen } from 'e2e';
 import { expectDialogScrim, expectSheet, panelOf, shot } from './scrim-coverage';
 import type { Box } from './scrim-coverage';
 
-// One modal scenario on any target (shadcn/modal-scrim.e2e.ts, ui-sdk-showcase/modal-scrim.e2e.ts):
+// One modal scenario on any target (platform/<feature>/modal-scrim.e2e.ts, platform/popover-backdrop):
 // open the modal, check its scrim (and a sheet's background) against the screen's edges and
 // corners in pixels, scroll on the scrim, and check the same again: a fixed scrim does not move
 // with the page behind it (scrim-coverage.ts).
@@ -32,7 +32,7 @@ export const drag: Scroll = (screen, x, y0, y1) =>
   screen.swipe({ from: { x, y: y0 }, to: { x, y: y1 }, duration: 400 });
 
 /** Wheel notches on web: the web engine's path swipe is a mouse drag, whose release on the scrim
- *  is a click that closes the modal (modal-scroll-lock.e2e.ts). */
+ *  is a click that closes the modal (scenarios/shadcn/modal-scroll-lock.e2e.ts). */
 export const wheel: Scroll = async (screen) => {
   await screen.swipe({ direction: 'up' });
   await settle();

@@ -1,31 +1,47 @@
 import { expect, type Locator, type Role, test } from 'e2e';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isDesktop, isMobile, isWeb } from '../../support/platform.ts';
 
 const IOS_BUTTON_ROLES = new Set(['button', 'checkbox', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
 const NATIVE_ROLES: Partial<Record<Role, Role>> = { menuitemcheckbox: 'menuitem', menuitemradio: 'menuitem' };
 
+// The web and the desktop host report a control's ARIA role (the DOM, UI Automation, AX). iOS and
+// Android report the trait of the native view that draws it. AX on macOS has one menu item role,
+// as iOS and Android do.
 function control(screen: Fixtures['screen'], platform: string, role: Role, name?: string | RegExp) {
-  if (platform === 'web') return name === undefined ? screen.getByRole(role) : screen.getByRole(role, name);
-  const buttonRoles = platform === 'ios' ? IOS_BUTTON_ROLES : ANDROID_BUTTON_ROLES;
-  const mapped = buttonRoles.has(role) ? 'button' : (NATIVE_ROLES[role] ?? role);
+  if (platform === 'web' || platform === 'windows') {
+    return name === undefined ? screen.getByRole(role) : screen.getByRole(role, name);
+  }
+  const buttonRoles = platform === 'ios' ? IOS_BUTTON_ROLES : platform === 'android' ? ANDROID_BUTTON_ROLES : undefined;
+  const mapped = buttonRoles?.has(role) ? 'button' : (NATIVE_ROLES[role] ?? role);
   return name === undefined ? screen.getByRole(mapped) : screen.getByRole(mapped, name);
 }
 
 // An SVG can be the hit target inside a button or link. Tap the visible control's
 // center like a finger, even when the native element at that point is the icon.
-async function tapCenter(screen: Fixtures['screen'], locator: ReturnType<Fixtures['screen']['getByRole']>) {
+// The desktop presses the control itself: the macOS engine taps a point only with physical input.
+async function tapCenter(
+  screen: Fixtures['screen'],
+  platform: string,
+  locator: ReturnType<Fixtures['screen']['getByRole']>,
+) {
   await expect(locator).toBeVisible();
+  if (isDesktop(platform)) return locator.tap();
   const { x, y, width, height } = (await locator.boundingBox())!;
   await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
 }
 
 // Compare with the trigger before opening. Modal layers may hide it from accessibility.
-async function expectAnchored(trigger: Locator, content: Locator, side: 'above' | 'below') {
+async function expectAnchored(
+  trigger: Locator,
+  content: Locator,
+  side: 'above' | 'below',
+  open: () => Promise<void> = () => trigger.tap(),
+) {
   const anchor = (await trigger.boundingBox())!;
-  await trigger.tap();
+  await open();
   await expect(content).toBeVisible();
   const box = (await content.boundingBox())!;
   const gap = side === 'above' ? anchor.y - box.y - box.height : box.y - anchor.y - anchor.height;
@@ -35,7 +51,10 @@ async function expectAnchored(trigger: Locator, content: Locator, side: 'above' 
   expect(box.x + box.width).toBeGreaterThan(anchor.x);
 }
 
-async function openComponent(screen: Fixtures['screen'], native: boolean, title: string) {
+// Only the web lists every entry at once. A device and the desktop window show what is on screen, so
+// the index scrolls until the entry is.
+async function openComponent(screen: Fixtures['screen'], platform: string, title: string) {
+  const native = !isWeb(platform);
   const entry = native ? screen.getByRole('button', title) : screen.getByRole('list').getByRole('button', title);
   if (native) {
     let swiped = false;
@@ -49,9 +68,9 @@ async function openComponent(screen: Fixtures['screen'], native: boolean, title:
   await expect(screen.getByRole('button', 'Back to components')).toBeVisible();
 }
 
-async function backToIndex(screen: Fixtures['screen'], native: boolean) {
+async function backToIndex(screen: Fixtures['screen'], platform: string) {
   await screen.getByRole('button', 'Back to components').tap();
-  if (native) await expect(screen.getByRole('button', 'Back to components')).toBeHidden();
+  if (!isWeb(platform)) await expect(screen.getByRole('button', 'Back to components')).toBeHidden();
   else await expect(screen.getByRole('heading', { name: 'shadcn/ui', level: 1 })).toBeVisible();
 }
 
@@ -59,11 +78,10 @@ test(
   'reopening Accordion restores its full height and switches answers',
   { tags: scenarioTags('react-shadcn'), timeout: 300000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
     await openScenario({ app, device, platform }, 'react-shadcn');
     await expect(screen.getByRole('button', 'Accordion')).toBeVisible();
 
-    await openComponent(screen, native, 'Accordion');
+    await openComponent(screen, platform, 'Accordion');
     const question = (name: string, id: string) =>
       platform === 'ios'
         ? screen.getByTestId(id)
@@ -96,21 +114,20 @@ test(
   'Alert Dialog cancel and confirm, repeated Collapsible expansion',
   { tags: scenarioTags('react-shadcn'), timeout: 180000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Alert Dialog');
+    await openComponent(screen, platform, 'Alert Dialog');
     await control(screen, platform, 'button', 'Delete account').tap();
     await control(screen, platform, 'button', 'Cancel').tap();
     await expect(screen.getByText('Account active')).toBeVisible();
     await control(screen, platform, 'button', 'Delete account').tap();
     await control(screen, platform, 'button', 'Continue').tap();
     await expect(screen.getByText('Account deleted')).toBeVisible();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Collapsible');
+    await openComponent(screen, platform, 'Collapsible');
     const toggle = control(screen, platform, 'button', 'Toggle repositories');
     // iOS reports this icon button as covered for a press by reference. Tap its measured center.
-    const tapToggle = () => (platform === 'ios' ? tapCenter(screen, toggle) : toggle.tap());
+    const tapToggle = () => (platform === 'ios' ? tapCenter(screen, platform, toggle) : toggle.tap());
     for (let cycle = 0; cycle < 2; cycle++) {
       await tapToggle();
       await expect(screen.getByText(/@radix-ui\/colors/)).toBeVisible();
@@ -124,11 +141,10 @@ test(
   'shadcn Dialog edits with the keyboard open and restores focus after cancel and save',
   { tags: [...scenarioTags('react-shadcn'), 'input', 'a11y'], timeout: 180000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
     // The soft keyboard and the device fixture exist on iOS and Android only.
     const mobile = isMobile(platform);
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Dialog');
+    await openComponent(screen, platform, 'Dialog');
     const edit = screen.getByRole('button', 'Edit profile');
     const input = screen.getByRole('textbox', 'Name');
     const cancel = screen.getByRole('button', 'Cancel');
@@ -167,9 +183,8 @@ test(
   'Drawer discards cancelled changes and dropdown actions update the page',
   { tags: scenarioTags('react-shadcn'), timeout: 180000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Drawer');
+    await openComponent(screen, platform, 'Drawer');
     await control(screen, platform, 'button', 'Open Drawer').tap();
     if (platform === 'ios') {
       const cancel = screen.getByRole('button', 'Cancel');
@@ -191,13 +206,13 @@ test(
     await control(screen, platform, 'button', 'Decrease').tap();
     await control(screen, platform, 'button', 'Submit').tap();
     await expect(screen.getByText('Daily goal: 340')).toBeVisible();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Dropdown Menu');
+    await openComponent(screen, platform, 'Dropdown Menu');
     await expectAnchored(control(screen, platform, 'button', 'Open menu'), screen.getByText('My Account'), 'below');
     await control(screen, platform, 'menuitem', 'Billing ⌘B').tap();
     await expect(screen.getByText(/Last: Billing/)).toBeVisible();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
   },
 );
 
@@ -205,9 +220,10 @@ test(
   'react-shadcn mobile keyboard inputs submit and dismiss',
   { tags: scenarioTags('react-shadcn') },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
+    // A device and the desktop window show what is on screen: scroll to each field first.
+    const native = !isWeb(platform);
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Input');
+    await openComponent(screen, platform, 'Input');
     await control(screen, platform, 'textbox', 'Email').fill('qa@bake.dev');
     await expect(screen.getByText('Typed: qa@bake.dev · —')).toBeVisible();
     await control(screen, platform, 'button', 'Subscribe').tap();
@@ -229,9 +245,8 @@ test(
   'react-shadcn menubar, select and sheet',
   { tags: scenarioTags('react-shadcn'), timeout: 300000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Menubar');
+    await openComponent(screen, platform, 'Menubar');
     await control(screen, platform, 'menuitem', 'File').tap();
     const newTab = control(screen, platform, 'menuitem', 'New Tab ⌘T');
     await newTab.tap();
@@ -239,9 +254,9 @@ test(
     await expect(screen.getByText('Last: New Tab')).toBeVisible();
     await control(screen, platform, 'menuitem', 'Profiles').tap();
     await control(screen, platform, 'menuitemradio', 'Luis').tap();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Select');
+    await openComponent(screen, platform, 'Select');
     const fruit =
       platform === 'ios' ? screen.getByRole('button', /Fruit|Select a fruit/) : screen.getByRole('combobox', 'Fruit');
     await expectAnchored(fruit, screen.getByText('Fruits'), 'below');
@@ -250,9 +265,9 @@ test(
     await (platform === 'ios' ? screen.getByRole('button', /Fruit|Banana/) : fruit).tap();
     await control(screen, platform, 'option', 'Apple').tap();
     await expect(screen.getByText('Picked apple')).toBeVisible();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Sheet');
+    await openComponent(screen, platform, 'Sheet');
     await control(screen, platform, 'button', /^right$/i).tap();
     await expect(screen.getByText('Make changes to your profile here.')).toBeVisible();
     await control(screen, platform, 'button', 'Save changes').tap();
@@ -264,9 +279,9 @@ test(
   'Sonner dismissal, Switch and Tabs respond to repeat actions',
   { tags: scenarioTags('react-shadcn'), timeout: 180000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    const native = platform !== 'web';
+    const native = !isWeb(platform);
     await openScenario({ app, device, platform }, 'react-shadcn');
-    await openComponent(screen, native, 'Sonner');
+    await openComponent(screen, platform, 'Sonner');
     const show = control(screen, platform, 'button', 'Show Toast');
     const success = control(screen, platform, 'button', 'Success');
     const dismiss = control(screen, platform, 'button', 'Dismiss');
@@ -297,16 +312,16 @@ test(
     await dismiss.tap();
     await expect(saved).toBeHidden();
     await expect(created).toBeHidden({ timeout: 10000 });
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Switch');
+    await openComponent(screen, platform, 'Switch');
     await control(screen, platform, 'switch', 'Airplane Mode').tap();
     await expect(screen.getByText('Airplane mode on')).toBeVisible();
     await control(screen, platform, 'switch', 'Airplane Mode').tap();
     await expect(screen.getByText('Airplane mode off')).toBeVisible();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
 
-    await openComponent(screen, native, 'Tabs');
+    await openComponent(screen, platform, 'Tabs');
     await control(screen, platform, 'tab', 'Password').tap();
     await expect(screen.getByText('Change your password here.')).toBeVisible();
     await control(screen, platform, 'tab', 'Account').tap();
@@ -333,7 +348,7 @@ test(
     };
     const before = await position(edit);
     await edit.tap();
-    const dialog = platform === 'web' ? screen.getByRole('dialog') : cancel;
+    const dialog = isMobile(platform) ? cancel : screen.getByRole('dialog');
     const first = await position(dialog);
     await expect(screen.getByText('Pause weekly summary?').first()).toBeVisible();
     await cancel.tap();
@@ -357,7 +372,7 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'react-shadcn');
     for (const page of ['Checkbox', 'Label']) {
-      await openComponent(screen, platform !== 'web', page);
+      await openComponent(screen, platform, page);
       const box = control(screen, platform, 'checkbox', 'Accept terms and conditions');
       const caption = screen.getByTestId('terms-caption');
       await expect(screen.getByText('Terms not accepted')).toBeVisible();
@@ -367,7 +382,7 @@ test(
         await box.tap();
         await expect(screen.getByText('Terms not accepted')).toBeVisible();
       }
-      await backToIndex(screen, platform !== 'web');
+      await backToIndex(screen, platform);
     }
   },
 );
@@ -380,9 +395,10 @@ test(
   },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'react-shadcn');
-    const native = platform !== 'web';
+    // A finger lands on the icon inside these buttons: tap their measured centre.
+    const touch = isMobile(platform);
     const button = (name: string) => screen.getByRole('button', name);
-    await openComponent(screen, native, 'Button');
+    await openComponent(screen, platform, 'Button');
     let count = 0;
     for (const name of [
       'Default',
@@ -396,24 +412,24 @@ test(
       'Submit',
       'New',
     ]) {
-      if (native && name === 'Submit') await tapCenter(screen, button(name));
+      if (touch && name === 'Submit') await tapCenter(screen, platform, button(name));
       else await button(name).tap();
       await expect(screen.getByText(`Pressed ${++count} times`)).toBeVisible();
     }
     await expect(button('Disabled')).toBeDisabled();
-    await backToIndex(screen, native);
-    await openComponent(screen, native, 'Button Group');
+    await backToIndex(screen, platform);
+    await openComponent(screen, platform, 'Button Group');
     for (const [name, outcome] of [
       ['Archive', 'Archived'],
       ['Go Back', 'Inbox'],
       ['Snooze', 'Snoozed'],
     ]) {
-      if (native) await tapCenter(screen, button(name));
+      if (touch) await tapCenter(screen, platform, button(name));
       else await button(name).tap();
       await expect(screen.getByText(outcome)).toBeVisible();
     }
-    await backToIndex(screen, native);
-    await openComponent(screen, native, 'Card');
+    await backToIndex(screen, platform);
+    await openComponent(screen, platform, 'Card');
     await button('Sign Up').tap();
     await button('Create account').tap();
     await expect(screen.getByText('Enter your email and password.')).toBeVisible();
@@ -426,15 +442,14 @@ test(
 type Gallery = ReturnType<typeof gallery>;
 
 function gallery({ screen, platform }: Fixtures) {
-  const native = platform !== 'web';
   const button = (name: string | RegExp) => screen.getByRole('button', name);
   const visible = (text: string | RegExp) => expect(screen.getByText(text).first()).toBeVisible({ timeout: 15000 });
   const visit = async (title: string, check: () => Promise<void>) => {
-    await openComponent(screen, native, title);
+    await openComponent(screen, platform, title);
     await check();
-    await backToIndex(screen, native);
+    await backToIndex(screen, platform);
   };
-  return { visit, button, visible, screen, platform, native };
+  return { visit, button, visible, screen, platform, mobile: isMobile(platform), web: isWeb(platform) };
 }
 
 function walkthrough(name: string, exercise: (ui: Gallery) => Promise<void>) {
@@ -475,13 +490,13 @@ walkthrough(
 
 walkthrough(
   'gallery calendar dates, carousel round trip and chart labels',
-  async ({ visit, button, visible, screen, native }) => {
+  async ({ visit, button, visible, screen, platform, mobile }) => {
     await visit('Calendar', async () => {
       for (const [date, day] of [
         ['Friday, December 18th, 2026', '18'],
         ['Saturday, December 12th, 2026', '12'],
       ]) {
-        await (native ? screen.getByLabel(new RegExp('^' + date + '$')) : button(new RegExp(date + '$'))).tap();
+        await (mobile ? screen.getByLabel(new RegExp('^' + date + '$')) : button(new RegExp(date + '$'))).tap();
         await visible('Selected 2026-12-' + day);
       }
     });
@@ -489,9 +504,9 @@ walkthrough(
       const previous = button('Previous slide');
       await expect(previous).toBeDisabled();
       for (let cycle = 0; cycle < 2; cycle++) {
-        await tapCenter(screen, button('Next slide'));
+        await tapCenter(screen, platform, button('Next slide'));
         await expect(previous).toBeEnabled();
-        await tapCenter(screen, previous);
+        await tapCenter(screen, platform, previous);
         await expect(previous).toBeDisabled();
       }
     });
@@ -505,7 +520,7 @@ walkthrough(
 
 walkthrough(
   'gallery command selection and context menu reopening',
-  async ({ visit, visible, screen, platform, native }) => {
+  async ({ visit, visible, screen, platform, mobile }) => {
     await visit('Command', async () => {
       const search = screen.getByRole(platform === 'ios' ? 'textbox' : 'combobox');
       await search.fill('nothing matches');
@@ -516,8 +531,9 @@ walkthrough(
     });
     await visit('Context Menu', async () => {
       const area = screen.getByText('Long-press or right-click here');
+      // A pointer opens the menu with its secondary button, a finger by holding still.
       const open = async () => {
-        if (!native) return area.secondaryTap();
+        if (!mobile) return area.secondaryTap();
         const { x, y, width, height } = (await area.boundingBox())!;
         const point = { x: x + width / 2, y: y + height / 2 };
         await screen.swipe({ from: point, to: point, duration: 900 });
@@ -536,7 +552,7 @@ walkthrough(
 
 walkthrough(
   'gallery empty state, field validation and hover card',
-  async ({ visit, visible, button, screen, native }) => {
+  async ({ visit, visible, button, screen, platform, web }) => {
     await visit('Empty', async () => {
       for (let cycle = 0; cycle < 2; cycle++) {
         await button('Create Project').tap();
@@ -549,11 +565,11 @@ walkthrough(
       await button('Submit').tap();
       await visible('Username must be at least 2 characters.');
       await screen.getByRole('textbox', 'Username').fill('baker');
-      if (native) {
+      if (!web) {
         // The description covers a different gallery entry on each viewport. Dismissing the
         // keyboard here must leave the Field page open without activating the list underneath.
         await expect(button('Field')).toBeHidden();
-        await tapCenter(screen, screen.getByText('Your public display name.'));
+        await tapCenter(screen, platform, screen.getByText('Your public display name.'));
         await expect(screen.getByRole('textbox', 'Username')).toBeVisible();
       }
       await button('Submit').tap();
@@ -561,8 +577,9 @@ walkthrough(
     });
     await visit('Hover Card', async () => {
       const link = button('@nextjs');
-      if (native) await link.tap();
-      else await link.hover();
+      // Only the web engine hovers everywhere (macOS needs physical input for it): a press opens the card too.
+      if (web) await link.hover();
+      else await link.tap();
       await visible('Joined December 2021');
     });
   },
@@ -590,18 +607,18 @@ walkthrough('gallery OTP, item undo and shortcut keys', async ({ visit, button, 
 
 walkthrough(
   'gallery Native Select changes the platform picker twice',
-  async ({ visit, button, visible, screen, platform }) => {
+  async ({ visit, button, visible, screen, platform, mobile }) => {
     await visit('Native Select', async () => {
       await visible('Status: todo');
       for (const [label, value] of [
         ['Done', 'done'],
         ['In Progress', 'in-progress'],
       ]) {
-        if (platform === 'web') {
+        if (!mobile) {
           await screen.getByRole('combobox', 'Status').selectOption({ value });
         } else {
           const status = platform === 'ios' ? button('Status') : screen.getByRole('combobox', 'Status');
-          await tapCenter(screen, status);
+          await tapCenter(screen, platform, status);
           if (platform === 'ios') await button(label).tap();
           else await screen.getByText(label).first().tap();
         }
@@ -611,12 +628,12 @@ walkthrough(
   },
 );
 
-walkthrough('gallery navigation, pagination and popover', async ({ visit, button, visible, screen, native }) => {
+walkthrough('gallery navigation, pagination and popover', async ({ visit, button, visible, screen, platform, web }) => {
   await visit('Navigation Menu', async () => {
     const open = button('Getting started');
     for (const name of ['Installation', 'Typography']) {
-      if (native) await open.tap();
-      else await open.hover();
+      if (web) await open.hover();
+      else await open.tap();
       const link = button(new RegExp('^' + name));
       await link.tap();
       await expect(link).toBeHidden();
@@ -627,12 +644,12 @@ walkthrough('gallery navigation, pagination and popover', async ({ visit, button
   });
   await visit('Pagination', async () => {
     for (const page of ['3', '2']) {
-      await tapCenter(screen, screen.getByText(page, { exact: true }));
+      await tapCenter(screen, platform, screen.getByText(page, { exact: true }));
       await visible('Page ' + page + ' of 10');
     }
-    await tapCenter(screen, screen.getByLabel('Go to next page'));
+    await tapCenter(screen, platform, screen.getByLabel('Go to next page'));
     await visible('Page 3 of 10');
-    await tapCenter(screen, screen.getByLabel('Go to previous page'));
+    await tapCenter(screen, platform, screen.getByLabel('Go to previous page'));
     await visible('Page 2 of 10');
   });
   await visit('Popover', async () => {
@@ -649,7 +666,7 @@ walkthrough('gallery navigation, pagination and popover', async ({ visit, button
 
 walkthrough(
   'gallery progress, radio choices, panel boundaries and nested scrolling',
-  async ({ visit, button, visible, screen, platform, native }) => {
+  async ({ visit, button, visible, screen, platform, mobile }) => {
     await visit('Progress', async () => {
       await button('+').tap();
       await visible(/^44 ?%$/);
@@ -673,7 +690,7 @@ walkthrough(
     await visit('Scroll Area', async () => {
       const first = screen.getByText('v1.2.0-beta.50').first();
       const box = (await first.boundingBox())!;
-      if (native) {
+      if (mobile) {
         // UIKit removes clipped rows from the accessibility tree. Track a row
         // in the middle of the panel that stays on screen throughout the swipe.
         const middle = screen.getByText('v1.2.0-beta.46').first();
@@ -691,7 +708,7 @@ walkthrough(
 
 walkthrough(
   'gallery separator orientation, loading states, sliders and invoice totals',
-  async ({ visit, button, visible, screen, native }) => {
+  async ({ visit, button, visible, screen, mobile }) => {
     await visit('Separator', async () => {
       const line = (await screen.getByTestId('separator-horizontal').boundingBox())!;
       expect(line.width).toBeGreaterThan(line.height);
@@ -704,8 +721,9 @@ walkthrough(
     });
     await visit('Slider', async () => {
       await visible('Volume 50 · Range 25–75');
-      const volume = native ? screen.getByLabel('Volume').first() : screen.getByRole('slider').first();
-      if (native) {
+      // A finger drags the thumb. A keyboard steps it, on the web and on the desktop.
+      const volume = mobile ? screen.getByLabel('Volume').first() : screen.getByRole('slider').first();
+      if (mobile) {
         const thumb = (await volume.boundingBox())!;
         const x = thumb.x + thumb.width / 2,
           y = thumb.y + thumb.height / 2;
@@ -729,7 +747,7 @@ walkthrough(
 
 walkthrough(
   'gallery sends text, toggles formatting and displays a tooltip',
-  async ({ visit, button, visible, screen, platform, native }) => {
+  async ({ visit, button, visible, screen, platform, mobile, web }) => {
     await visit('Textarea', async () => {
       const input = screen.getByRole('textbox', 'Your message');
       for (const message of ['Hello', 'Again']) {
@@ -742,24 +760,27 @@ walkthrough(
     });
     await visit('Toggle', async () => {
       for (const state of ['on', 'off', 'on', 'off']) {
-        await tapCenter(screen, button('Toggle bold'));
+        await tapCenter(screen, platform, button('Toggle bold'));
         await visible('Bold ' + state);
       }
     });
     await visit('Toggle Group', async () => {
-      await tapCenter(screen, control(screen, platform, 'radio', 'Align right'));
-      await tapCenter(screen, button('Toggle italic'));
+      await tapCenter(screen, platform, control(screen, platform, 'radio', 'Align right'));
+      await tapCenter(screen, platform, button('Toggle italic'));
       await visible('Align right · bold, italic');
-      await tapCenter(screen, button('Toggle italic'));
+      await tapCenter(screen, platform, button('Toggle italic'));
       await visible('Align right · bold');
     });
     await visit('Tooltip', async () => {
       const trigger = button('Hover or focus');
-      if (native) await expectAnchored(trigger, screen.getByText('Add to library').first(), 'above');
-      else {
+      const tip = screen.getByText('Add to library').first();
+      // A press shows it on touch and keyboard focus on the desktop (the macOS engine hovers only with
+      // physical input). The web hovers.
+      if (mobile) await expectAnchored(trigger, tip, 'above');
+      else if (web) {
         await trigger.hover();
         await visible('Add to library');
-      }
+      } else await expectAnchored(trigger, tip, 'above', () => trigger.focus());
     });
   },
 );

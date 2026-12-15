@@ -1,19 +1,14 @@
-import { expect, test } from 'e2e';
+import { test } from 'e2e';
 import { type Fixtures, scenarioTags } from '../../scenarios.ts';
-import {
-  APP,
-  MODULE_PATTERNS,
-  openNativeModulesTab,
-  openVerifier,
-  scrollToTestId,
-  verifyModule,
-} from '../../support/registry-modules/helpers.ts';
-import { isMobile } from '../../support/platform.ts';
+import { MODULE_PATTERNS, openVerifier, verifyModule } from '../../support/registry-modules/helpers.ts';
+import type { Platform } from '../../support/platform.ts';
 
-// Core system modules (app-info, store-review, secure-storage, linking, clipboard, haptics, share),
-// the global 20/20 Run All verifier, and Brownfield's Native Modules tab navigation. On iOS and
-// Android the modules are the registry's Swift and Kotlin compiled into the brownfield host app;
-// on web they run their `.web.ts` implementations.
+// Core system modules (app-info, store-review, secure-storage, clipboard, share) and the global
+// 20/20 Run All verifier. On iOS and Android the modules are the registry's Swift and Kotlin
+// compiled into the brownfield host app; on web they run their `.web.ts` implementations; on
+// macOS and Windows they are the registry's Swift and Rust in the app's module plugin, which the
+// desktop host loads. The tests of Haptics, of the system Settings pages of Linking and of the
+// Native Modules tab cannot run on all five targets: they are under platform/registry-modules/.
 
 test.describe('registry modules', { tags: scenarioTags('registry-modules') }, () => {
   test('AppInfo reports the installed app and the device', async ({ app, device, platform, screen }: Fixtures) => {
@@ -39,7 +34,21 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
         device: /^device: .+ \/ .+$/,
         os: /^os: Android \d+/,
       },
-    }[platform as 'web' | 'ios' | 'android'];
+      // The Info.plist tests/e2e/prepare/desktop-host.ts writes; the Mac's model and computer name.
+      macos: {
+        version: /^version: 1\.0\.0 \(1\)$/,
+        id: /^id: com\.bakenative\.e2e\.desktop$/,
+        device: /^device: .+ \/ .+$/,
+        os: /^os: macOS \d+\.\d+(\.\d+)?$/,
+      },
+      // The host executable carries no version resource, and an unpackaged app's id is its name.
+      windows: {
+        version: /^version: null \(null\)$/,
+        id: /^id: bakenative-app$/,
+        device: /^device: .+ \/ .+$/,
+        os: /^os: Windows \d+\.\d+\.\d+$/,
+      },
+    }[platform as Platform];
     // The Android test-ID node wraps the visible text in a child node.
     await screen.getByTestId('app-version').filter({ hasText: want.version }).waitFor();
     await screen.getByTestId('bundle-id').filter({ hasText: want.id }).waitFor();
@@ -58,11 +67,16 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     // iOS: StoreKit takes the request (a development build shows the prompt; it is not submitted).
     // Android: Play In-App Review. A device with the Play Store completes the flow (a build not
     // installed from Play shows no card); one without it reports isAvailable() false.
+    // macOS: StoreKit takes the request in the front window (no prompt outside the Mac App Store),
+    // and refuses when no window offers a view controller to show it in.
+    // Windows: no rating prompt the module can show, so isAvailable() is false.
     const want = {
       web: /^review: unavailable$/,
       ios: /^review: requested$/,
       android: /^review: (requested|unavailable)$/,
-    }[platform];
+      macos: /^review: (requested|E_UNAVAILABLE no window is in front to show the rating prompt in)$/,
+      windows: /^review: unavailable$/,
+    }[platform as Platform];
     const result = screen.getByTestId('review-result').filter({ hasText: want });
     if (platform === 'ios') {
       // A development build shows StoreKit's rating prompt, before or after the result renders, and
@@ -95,58 +109,25 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     await result.filter({ hasText: /^secure: cleared$/ }).waitFor();
     await screen.getByTestId('secure-save').tap();
     await result.filter({ hasText: /^secure: saved$/ }).waitFor();
-    // A new process reads what the last one wrote: the Keychain / Keystore, not memory.
+    // Save writes `secret-1` in the module's layout, then `expo-1` in expo-secure-store's. Windows
+    // has one layout (SecureStorage.native.ts: `format` is ignored there), so the second write
+    // replaces the first; every other store keeps the two apart.
+    const [loaded, loadedSync] =
+      platform === 'windows'
+        ? [/^secure: expo-1 \/ expo-1$/, /^secure: expo-1 \/ expo-1 \(sync\)$/]
+        : [/^secure: secret-1 \/ expo-1$/, /^secure: secret-1 \/ expo-1 \(sync\)$/];
+    // A new process reads what the last one wrote: the Keychain / Keystore / Credential Manager,
+    // not memory.
     await openVerifier(f);
     await screen.getByTestId('secure-load').tap();
-    await result.filter({ hasText: /^secure: secret-1 \/ expo-1$/ }).waitFor();
+    await result.filter({ hasText: loaded }).waitFor();
     await screen.getByTestId('secure-load-sync').tap();
-    await result.filter({ hasText: /^secure: secret-1 \/ expo-1 \(sync\)$/ }).waitFor();
+    await result.filter({ hasText: loadedSync }).waitFor();
     await screen.getByTestId('secure-clear').tap();
     await result.filter({ hasText: /^secure: cleared$/ }).waitFor();
     await screen.getByTestId('secure-load').tap();
 
     await result.filter({ hasText: /^secure: null \/ null$/ }).waitFor();
-  });
-
-  test("Linking opens the app's settings and its notification settings", async ({
-    app,
-    device,
-    platform,
-    screen,
-  }: Fixtures) => {
-    const f = { app, device, platform, screen };
-    const result = screen.getByTestId('settings-result');
-    await openVerifier(f);
-    if (platform === 'web') {
-      await screen.getByTestId('settings-app').tap();
-      await result.filter({ hasText: /^settings: E_UNAVAILABLE$/ }).waitFor();
-      return;
-    }
-    // The settings page comes to the front (iOS answers the open with success only then); back in
-    // the app, the call has resolved.
-    for (const [id, want] of [
-      ['settings-app', /^settings: opened app$/],
-      ['settings-notifications', /^settings: opened notifications$/],
-    ] as const) {
-      await screen.getByTestId(id).tap();
-      if (platform === 'android') {
-        try {
-          await expect(screen.getByTestId(id)).toBeHidden({ timeout: 15000 });
-          await device.back();
-        } catch (err) {
-          if (
-            !(await screen
-              .getByTestId(id)
-              .isVisible()
-              .catch(() => false))
-          ) {
-            await device.back().catch(() => {});
-          }
-          throw err;
-        }
-      } else if (isMobile(platform)) await device.openApp(APP);
-      await result.filter({ hasText: want }).waitFor();
-    }
   });
 
   test('Clipboard round-trips text or reports permission/availability gate', async ({
@@ -156,15 +137,6 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     screen,
   }: Fixtures) => {
     await verifyModule({ app, device, platform, screen }, 'clipboard', MODULE_PATTERNS.clipboard);
-  });
-
-  test('Haptics fires impact, notification, and selection feedback', async ({
-    app,
-    device,
-    platform,
-    screen,
-  }: Fixtures) => {
-    await verifyModule({ app, device, platform, screen }, 'haptics', MODULE_PATTERNS.haptics);
   });
 
   test('Share rejects empty content with E_ARGUMENT', async ({ app, device, platform, screen }: Fixtures) => {
@@ -178,40 +150,5 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
       .getByTestId('run-all-summary')
       .filter({ hasText: /^all: 20\/20 passed$/ })
       .waitFor({ timeout: 30000 });
-  });
-
-  test('Native Modules tab navigates to focused module verifier', async ({
-    app,
-    device,
-    platform,
-    screen,
-  }: Fixtures) => {
-    const f = { app, device, platform, screen };
-    if (platform === 'web') {
-      await openVerifier(f, 'crypto');
-      await screen
-        .getByTestId('active-filter')
-        .filter({ hasText: /^Focused: crypto$/ })
-        .waitFor();
-      await screen.getByTestId('card-crypto').waitFor();
-      await screen.getByTestId('test-crypto').tap();
-      await screen.getByTestId('result-crypto').filter({ hasText: MODULE_PATTERNS.crypto }).waitFor({ timeout: 15000 });
-      await screen.getByTestId('show-all').tap();
-      await screen.getByTestId('run-all').waitFor();
-      await screen.getByTestId('card-app-info').waitFor();
-      return;
-    }
-    await openNativeModulesTab(f);
-    await screen.getByTestId('nm-all').waitFor();
-    await screen.getByTestId('nm-app-info').waitFor();
-    const cryptoRow = await scrollToTestId(screen, platform, 'nm-crypto');
-    await cryptoRow.tap();
-    await screen
-      .getByTestId('active-filter')
-      .filter({ hasText: /^Focused: crypto$/ })
-      .waitFor();
-    await screen.getByTestId('card-crypto').waitFor();
-    await screen.getByTestId('test-crypto').tap();
-    await screen.getByTestId('result-crypto').filter({ hasText: MODULE_PATTERNS.crypto }).waitFor({ timeout: 15000 });
   });
 });

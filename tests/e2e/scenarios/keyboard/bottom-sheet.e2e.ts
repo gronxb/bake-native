@@ -1,7 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isMobile, isWeb } from '../../support/platform.ts';
 
 for (const id of ['universal-ui', 'universal-ui-react'] as const) {
   test(
@@ -30,11 +30,12 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       await edit.tap();
       await expect(field).toHaveValue('Seoul', { timeout: 15000 });
       await expect.poll(() => overlayPosition(field, done), { timeout: 15000 }).toEqual(before);
-      if (platform === 'web') await field.press('Escape');
+      if (isWeb(platform)) await field.press('Escape');
       else if (platform === 'android') await device!.back();
       else await done.tap();
       await expect(done).toBeHidden();
-      if (platform === 'web') await expect(edit).toBeFocused();
+      // Without a soft keyboard to put away, closing the sheet hands focus back to what opened it.
+      if (!isMobile(platform)) await expect(edit).toBeFocused();
     },
   );
 }

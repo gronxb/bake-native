@@ -313,7 +313,7 @@ final class ScreenViewController: UIViewController {
       "viewsCreatedOnAdopt": m.viewsCreatedOnAdopt,
       "adoptedNodes": m.adoptedNodes,
       "innerScrollSeq": innerScrollSeq,
-      // The bundle file the baked first screen came from (tests/e2e/react-shadcn/native.e2e.ts).
+      // The bundle file the baked first screen came from (tests/e2e/locales/locales.e2e.ts).
       "bundleFrame": m.bakedFrameFile,
     ]
     // How far adopting the baked first screen moved a view (tests/e2e/locales, react-shadcn).

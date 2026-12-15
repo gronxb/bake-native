@@ -8,7 +8,7 @@ import { SafeAreaView } from '@bake-native/octane';
 // clear a landscape notch on either side; the composer ends above the home indicator and its
 // field must stay above the keyboard. Fixed px sizes, so the e2e checks read the insets back from
 // the layout: header height = 56 + top, composer padding-bottom = max(bottom, 12).
-// "Read insets" reads them in JS (tests/e2e/safe-area/js-insets.e2e.ts): the `--safe-*` custom
+// "Read insets" reads them in JS (tests/e2e/platform/safe-area/insets.e2e.ts): the `--safe-*` custom
 // properties set on :root with env(), through getComputedStyle(ref).getPropertyValue, next to
 // the padding CSS gives the out-of-flow probe from the same env() values.
 const ROWS = Array.from({ length: 8 }, (_, i) => i + 1);

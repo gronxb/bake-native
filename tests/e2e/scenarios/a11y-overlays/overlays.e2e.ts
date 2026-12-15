@@ -66,8 +66,10 @@ for (const id of ['a11y-overlays', 'a11y-overlays-react'] as const) {
       await dialogFocus(screen);
       await menu(screen);
       await calendar(screen);
-      if (platform === 'web') {
-        // Chromium's own tree: listbox options, table cells, the calendar grid, the tooltip.
+      if (platform === 'web' || platform === 'windows') {
+        // Chromium's own tree, and the same roles through UI Automation on Windows: listbox options,
+        // table cells, the calendar grid, the tooltip. (AX on macOS has no gridcell, and reads an
+        // option as static text.)
         await expect(screen.getByRole('grid', 'November 2026')).toBeVisible();
         await expect(screen.getByRole('columnheader', 'Monday')).toBeVisible();
         await expect(screen.getByRole('gridcell', 'November 2')).toBeVisible();

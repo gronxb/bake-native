@@ -7,7 +7,7 @@ import { test } from '../android/fixtures.ts';
 import type { parity5Host } from '../parity5/android-host.ts';
 import { STRINGS } from '../../first-screen-locales/src/strings.js';
 
-// First screens per locale on Android (e2e.android.config.ts): tests/first-screen-locales
+// First screens per locale on Android (pipeline.android-legs.config.ts): tests/first-screen-locales
 // (locales en, ko, ar) in the parity5 test host (bakenative-demo Parity5Activity, which writes the
 // first screen file the bundle opened, its app locale and the core's adoption check). The app's
 // language is the app's own (`cmd locale set-app-locales`, LocaleManager's per-app language),

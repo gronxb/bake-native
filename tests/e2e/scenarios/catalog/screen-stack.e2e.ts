@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
 
 async function openCoast(screen: Fixtures['screen'], platform: Fixtures['platform']) {
   await (platform === 'ios' ? screen.getByTestId('coast') : screen.getByText('Open coast')).tap();
@@ -48,6 +49,8 @@ test(
     await expect(screen.getByText('Open again (1)')).toBeVisible();
     await screen.getByText('Save and go back').tap();
     await expect(screen.getByText('Opened 1 times')).toBeVisible();
-    await expect(screen.getByText(platform === 'web' ? 'Favorites 2' : 'Favorites 1')).toBeVisible();
+    // The system back of a phone leaves without saving. The web and the desktop host have none, so
+    // the second visit closed with its own button, which saves as well.
+    await expect(screen.getByText(isMobile(platform) ? 'Favorites 1' : 'Favorites 2')).toBeVisible();
   },
 );

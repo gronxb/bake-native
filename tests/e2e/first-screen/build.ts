@@ -1,4 +1,4 @@
-// Builds what e2e.first-screen.config.ts runs: tests/first-screen-shift for web and, on a Mac,
+// Builds what pipeline.first-screen.config.ts runs: tests/first-screen-shift for web and, on a Mac,
 // baked for mac with the debug macOS host (Parity5Mac --serve).
 //   node tests/e2e/first-screen/build.ts
 import { execFileSync } from 'node:child_process';

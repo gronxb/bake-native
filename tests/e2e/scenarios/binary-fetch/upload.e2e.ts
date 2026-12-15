@@ -2,9 +2,12 @@ import { networkInterfaces } from 'node:os';
 import { expect, test } from 'e2e';
 import { startServer } from '../../../../examples/binary-fetch/server.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
 
+// A browser and a desktop window run on this machine and reach the server on loopback. A device
+// reaches it over the network.
 function serverHost(platform: string) {
-  if (platform === 'web') return '127.0.0.1';
+  if (!isMobile(platform)) return '127.0.0.1';
   const lan = Object.values(networkInterfaces())
     .flat()
     .find((ip) => ip?.family === 'IPv4' && !ip.internal);

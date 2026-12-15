@@ -7,6 +7,8 @@ import { only } from '../../support/platform.ts';
 //  - Every target: FocusedInput follows the focused field (also for fields with no focus handler of
 //    their own), KeyboardController.setFocusTo walks fields in document order, and
 //    useFocusedInputHandler reports each edit.
+//  - Web, macOS & Windows: a hardware keyboard types into the focused field; no soft keyboard
+//    shows, so the KeyboardToolbar that rides on one never appears.
 //  - iOS & Android: the soft keyboard shows; KeyboardAwareScrollView keeps the focused field above
 //    the KeyboardToolbar that rides on the keyboard, also as the toolbar moves focus;
 //    useKeyboardHandler sees start, animation frames and end; Done hides keyboard and toolbar.
@@ -32,16 +34,16 @@ async function expectAboveToolbar(screen: Fixtures['screen'], label: string) {
 
 for (const [renderer, id] of RENDERERS) {
   test(
-    `${renderer}: focus order, focused field and typed text (web)`,
+    `${renderer}: focus order, focused field and typed text (hardware keyboard)`,
     {
       tags: scenarioTags(id),
       ...only(
-        ['web'],
-        'desktop Chromium has no soft keyboard: checks DOM focus order and that the keyboard toolbar never shows',
+        ['web', 'macos', 'windows'],
+        'a hardware keyboard and no soft keyboard: checks the focus order and that the keyboard toolbar never shows',
       ),
     },
-    async ({ app, screen }: Fixtures) => {
-      await openScenario({ app, platform: 'web' }, id);
+    async ({ app, platform, screen }: Fixtures) => {
+      await openScenario({ app, platform }, id);
       await expect(screen.getByText('Keyboard: hidden')).toBeVisible();
       await expect(focused(screen, 'none')).toBeVisible();
 
@@ -50,7 +52,7 @@ for (const [renderer, id] of RENDERERS) {
       await screen.getByRole('textbox', 'City').pressSequentially('Seoul');
       await expect(screen.getByText('Typed: Seoul')).toBeVisible();
 
-      // A page button takes focus on the web; setFocusTo moves on from the last focused field.
+      // A page button may take the focus; setFocusTo moves on from the last focused field.
       await screen.getByRole('button', 'Next').tap();
       await expect(focused(screen, 'zip')).toBeVisible();
       await screen.getByRole('button', 'Next').tap();
@@ -60,7 +62,8 @@ for (const [renderer, id] of RENDERERS) {
       await expect(focused(screen, 'city')).toBeVisible();
       await expect(screen.getByRole('textbox', 'City')).toHaveValue('Seoul');
 
-      // No soft keyboard in desktop Chromium: the toolbar stays away.
+      // No soft keyboard on a browser or a desktop window: the toolbar stays away.
+      await expect(screen.getByText('Keyboard: hidden')).toBeVisible();
       await expect(screen.getByRole('toolbar', 'Keyboard toolbar')).toHaveCount(0);
     },
   );

@@ -4,6 +4,7 @@ import { BUNDLES } from '@bake-native/testing/targets';
 import { android } from './android-target';
 import { ios, iosRun, selectedTargets } from './ios-target';
 
+// A measurement pipeline, not E2E (E2E is `pnpm e2e:<platform>`, e2e.config.ts).
 // Tap -> first frame of heavy screens (first-frame/first-frame.e2e.ts), from the device's own
 // screen recording: no blank frame, within the budget (first-frame/README.md).
 //   ios      examples/ios-brownfield (Debug, every example baked, a 10 MB padded showcase):
@@ -15,7 +16,7 @@ import { ios, iosRun, selectedTargets } from './ios-target';
 //   macos    FirstFrameMac (first-frame/mac: a catalog list, the screen on the click), the window
 //            recorded through ScreenCaptureKit (screen recording permission):
 //            node tests/e2e/first-frame/build.ts --target mac (first-frame/mac.e2e.ts)
-//   pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.first-frame.config.ts --target ios
+//   pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.first-frame.config.ts --target ios
 // FIRST_FRAME_REPEAT (10), FIRST_FRAME_EXAMPLES, FIRST_FRAME_BUDGET_MS.
 const targets = selectedTargets();
 // A worker's argv has no --target: it loads the config for the target the main process chose

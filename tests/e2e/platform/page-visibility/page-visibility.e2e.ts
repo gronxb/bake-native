@@ -7,25 +7,10 @@ import { only } from '../../support/platform.ts';
 // a visibilitychange event reports each change with the new document.visibilityState and
 // document.hidden: the app going to the home screen is hidden, opening it again visible. Calling
 // document.removeEventListener('visibilitychange', ...) stops subsequent transitions.
-
-// On the web the browser owns the API. Headless Chromium keeps every tab visible (a tab brought
-// to the front does not hide the others), so this leg checks the initial state and Stop listening.
-test(
-  'visible from the first render (Chromium)',
-  {
-    tags: scenarioTags('page-visibility'),
-    ...only(['web'], 'headless Chromium keeps every tab visible: checks the initial state and Stop listening only'),
-  },
-  async ({ app, screen }: Fixtures) => {
-    await openScenario({ app, platform: 'web' }, 'page-visibility');
-    await expect(screen.getByText('first render: visible')).toBeVisible();
-    await expect(screen.getByText('now: visible')).toBeVisible();
-    await expect(screen.getByText('changes: none')).toBeVisible();
-    await expect(screen.getByText('listening: on')).toBeVisible();
-    await screen.getByRole('button', 'Stop listening').tap();
-    await expect(screen.getByText('listening: off')).toBeVisible();
-  },
-);
+//
+// The initial state and Stop listening are the common test (scenarios/page-visibility). Only a
+// phone sends the app away and brings it back: headless Chromium keeps every tab visible and no
+// desktop engine minimises a window, so the hidden / visible round trip is bound to iOS and Android.
 
 async function runMobileVisibilityCycle(device: any, screen: Fixtures['screen'], platform: string) {
   const background = async (label: string) => {
