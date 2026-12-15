@@ -6,9 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -55,9 +53,11 @@ import {
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
 import { appModules, appViewModules } from '@bake-native/codegen';
+import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
+import { buildMacDmg } from '../src/mac-dmg.ts';
 import { execTool } from '../src/tool-run.js';
 import { repo } from '../src/toolchain.js';
-import type { ResolvedDmgInstaller, ResolvedMacPackage, ResolvedResource, ResolvedWindowsPackage } from './config.js';
+import type { ResolvedMacPackage, ResolvedResource, ResolvedWindowsPackage } from './config.js';
 import { nativeLink } from './native.js';
 import type { standaloneApp } from './standalone-app.js';
 
@@ -201,142 +201,6 @@ function generateNsisScript({
     .replaceAll('__SHELL_CTX__', shellCtx)
     .replaceAll('__DELETE_RESOURCES__', deleteResourcePre)
     .replaceAll('__DELETE_STAGED_FILES__', deleteStagedFiles);
-}
-
-function buildMacDmg({
-  appDir,
-  appLeaf,
-  work,
-  dmg,
-  volumeName,
-  outDmgPath,
-  runTool,
-}: {
-  appDir: string;
-  appLeaf: string;
-  work: string;
-  dmg: ResolvedDmgInstaller;
-  volumeName: string;
-  outDmgPath: string;
-  runTool: typeof execTool;
-}) {
-  const dmgStage = join(work, 'dmg-stage');
-  mkdirSync(dmgStage, { recursive: true });
-  runTool('ditto', [appDir, join(dmgStage, appLeaf)]);
-  symlinkSync('/Applications', join(dmgStage, 'Applications'));
-
-  if (!dmg.styled) {
-    runTool(
-      'hdiutil',
-      ['create', '-volname', volumeName, '-srcfolder', dmgStage, '-ov', '-format', 'UDZO', outDmgPath],
-      { timeoutSec: 300 },
-    );
-    return;
-  }
-
-  let bgFileName: string | undefined;
-  if (dmg.background) {
-    const bgDir = join(dmgStage, '.background');
-    mkdirSync(bgDir, { recursive: true });
-    bgFileName = basename(dmg.background);
-    cpSync(dmg.background, join(bgDir, bgFileName));
-  }
-
-  const rwDmg = join(work, 'rw.dmg');
-  runTool('hdiutil', ['create', '-volname', volumeName, '-srcfolder', dmgStage, '-ov', '-format', 'UDRW', rwDmg], {
-    timeoutSec: 300,
-  });
-
-  const mountRoot = join(work, 'dmg-mount');
-  mkdirSync(mountRoot, { recursive: true });
-  const attachOut = runTool(
-    'hdiutil',
-    ['attach', '-readwrite', '-noverify', '-noautoopen', '-nobrowse', '-mountpoint', mountRoot, rwDmg],
-    { timeoutSec: 120 },
-  );
-  const devMatch = /^(\/dev\/disk\d+)/m.exec(attachOut);
-  const device = devMatch?.[1];
-
-  try {
-    const w = dmg.window ?? { x: 200, y: 120, width: 600, height: 400 };
-    const iconSize = dmg.iconSize ?? 128;
-    const textSize = dmg.textSize ?? 13;
-    const appPos = dmg.appPosition ?? [Math.round(w.width * 0.28), Math.round(w.height * 0.48)];
-    const appsPos = dmg.applicationsPosition ?? [Math.round(w.width * 0.72), Math.round(w.height * 0.48)];
-    const script = [
-      'on run argv',
-      '  set mountPath to item 1 of argv',
-      '  set appLeaf to item 2 of argv',
-      '  set bgName to item 3 of argv',
-      '  set winL to (item 4 of argv) as integer',
-      '  set winT to (item 5 of argv) as integer',
-      '  set winR to (item 6 of argv) as integer',
-      '  set winB to (item 7 of argv) as integer',
-      '  set icoSz to (item 8 of argv) as integer',
-      '  set txtSz to (item 9 of argv) as integer',
-      '  set appX to (item 10 of argv) as integer',
-      '  set appY to (item 11 of argv) as integer',
-      '  set appsX to (item 12 of argv) as integer',
-      '  set appsY to (item 13 of argv) as integer',
-      '  tell application "Finder"',
-      '    set diskRef to (POSIX file mountPath) as alias',
-      '    open diskRef',
-      '    set w to container window of diskRef',
-      '    set current view of w to icon view',
-      '    set toolbar visible of w to false',
-      '    set statusbar visible of w to false',
-      '    set bounds of w to {winL, winT, winR, winB}',
-      '    set opts to icon view options of w',
-      '    set arrangement of opts to not arranged',
-      '    set icon size of opts to icoSz',
-      '    set text size of opts to txtSz',
-      '    if bgName is not "" then',
-      '      set background picture of opts to file (".background:" & bgName) of diskRef',
-      '    end if',
-      '    set position of item appLeaf of diskRef to {appX, appY}',
-      '    set position of item "Applications" of diskRef to {appsX, appsY}',
-      '    close w',
-      '    open diskRef',
-      '    delay 1',
-      '    close w',
-      '  end tell',
-      'end run',
-    ].join('\n');
-    const scriptPath = join(work, 'layout.applescript');
-    writeFileSync(scriptPath, script);
-    runTool(
-      'osascript',
-      [
-        scriptPath,
-        mountRoot,
-        appLeaf,
-        bgFileName ?? '',
-        String(w.x),
-        String(w.y),
-        String(w.x + w.width),
-        String(w.y + w.height),
-        String(iconSize),
-        String(textSize),
-        String(appPos[0]),
-        String(appPos[1]),
-        String(appsPos[0]),
-        String(appsPos[1]),
-      ],
-      { timeoutSec: 60 },
-    );
-  } finally {
-    if (device) {
-      try {
-        runTool('hdiutil', ['detach', device], { timeoutSec: 60 });
-      } catch {
-        runTool('hdiutil', ['detach', '-force', device], { timeoutSec: 60 });
-      }
-    }
-  }
-
-  runTool('hdiutil', ['convert', rwDmg, '-format', 'UDZO', '-imagekey', 'zlib-level=9', '-ov', '-o', outDmgPath], {
-    timeoutSec: 300,
-  });
 }
 
 function readBundleManifest(artifacts: Record<string, string>): (DesktopManifestSummary & DesktopBundleManifestInput) | null {
@@ -781,6 +645,7 @@ export function desktopPackager(
         }
 
         let installer: string | undefined;
+        const publishLeaves: string[] = [];
         const publishedInstallers: string[] = [];
         const nativeUpdateArtifacts: {
           filePath: string;
@@ -811,9 +676,10 @@ export function desktopPackager(
             runTool('xcrun', macStaplerArgs(tmpDmg, 'staple'), { timeoutSec: 120 });
             runTool('xcrun', macStaplerArgs(tmpDmg, 'validate'), { timeoutSec: 60 });
           }
-          installer = publish(work, dest, dmgLeaf);
+          installer = join(dest, dmgLeaf);
+          publishLeaves.push(dmgLeaf);
           publishedInstallers.push(installer);
-          nativeUpdateArtifacts.push({ filePath: installer, format: 'dmg', ...fileSha256(installer) });
+          nativeUpdateArtifacts.push({ filePath: installer, format: 'dmg', ...fileSha256(tmpDmg) });
         } else if (macNotarizeAuth) {
           // Notarize `.app` directly via temporary zip archive, then staple the `.app` bundle.
           const zipPath = join(work, `${product}.zip`);
@@ -823,7 +689,8 @@ export function desktopPackager(
           runTool('xcrun', macStaplerArgs(appBundlePath, 'validate'), { timeoutSec: 60 });
         }
 
-        const output = publish(work, dest, leaf);
+        publishLeaves.push(leaf);
+        const output = join(dest, leaf);
         let updateManifest: string | undefined;
         if (activeUpdates) {
           const manifestObj = buildDesktopUpdateManifest({
@@ -842,8 +709,10 @@ export function desktopPackager(
           });
           const tmpManifest = join(work, activeUpdates.manifest);
           writeFileSync(tmpManifest, JSON.stringify(manifestObj, null, 2) + '\n', 'utf8');
-          updateManifest = publish(work, dest, activeUpdates.manifest);
+          publishLeaves.push(activeUpdates.manifest);
+          updateManifest = join(dest, activeUpdates.manifest);
         }
+        commitDesktopPublish(planDesktopPublish(work, dest, publishLeaves));
 
         return {
           output,
@@ -1002,6 +871,7 @@ export function desktopPackager(
       }
 
       let installer: string | undefined;
+      const publishLeaves: string[] = [];
       const publishedInstallers: string[] = [];
       const nativeUpdateArtifacts: {
         filePath: string;
@@ -1075,9 +945,10 @@ export function desktopPackager(
         if (windowsSigningPlan) {
           signWindowsFile(tmpSetup, windowsSigningPlan, runTool, env);
         }
-        installer = publish(work, dest, setupLeaf);
+        installer = join(dest, setupLeaf);
+        publishLeaves.push(setupLeaf);
         publishedInstallers.push(installer);
-        nativeUpdateArtifacts.push({ filePath: installer, format: 'nsis', ...fileSha256(installer) });
+        nativeUpdateArtifacts.push({ filePath: installer, format: 'nsis', ...fileSha256(tmpSetup) });
       }
 
       if (!skipInstaller && windowsPackage?.msix) {
@@ -1111,13 +982,15 @@ export function desktopPackager(
         if (windowsSigningPlan) {
           signWindowsFile(tmpMsix, windowsSigningPlan, runTool, env);
         }
-        const publishedMsix = publish(work, dest, msixLeaf);
+        const publishedMsix = join(dest, msixLeaf);
+        publishLeaves.push(msixLeaf);
         if (!installer) installer = publishedMsix;
         publishedInstallers.push(publishedMsix);
-        nativeUpdateArtifacts.push({ filePath: publishedMsix, format: 'msix', ...fileSha256(publishedMsix) });
+        nativeUpdateArtifacts.push({ filePath: publishedMsix, format: 'msix', ...fileSha256(tmpMsix) });
       }
 
-      const output = publish(work, dest, 'windows');
+      publishLeaves.push('windows');
+      const output = join(dest, 'windows');
       let updateManifest: string | undefined;
       if (activeUpdates) {
         const manifestObj = buildDesktopUpdateManifest({
@@ -1135,8 +1008,10 @@ export function desktopPackager(
         });
         const tmpManifest = join(work, activeUpdates.manifest);
         writeFileSync(tmpManifest, JSON.stringify(manifestObj, null, 2) + '\n', 'utf8');
-        updateManifest = publish(work, dest, activeUpdates.manifest);
+        publishLeaves.push(activeUpdates.manifest);
+        updateManifest = join(dest, activeUpdates.manifest);
       }
+      commitDesktopPublish(planDesktopPublish(work, dest, publishLeaves));
 
       return {
         output,
@@ -1149,17 +1024,4 @@ export function desktopPackager(
       rmSync(work, { recursive: true, force: true });
     }
   };
-}
-
-function publish(work: string, dest: string, leaf: string) {
-  const output = join(dest, leaf);
-  const previous = join(work, 'previous');
-  if (existsSync(output)) renameSync(output, previous);
-  try {
-    renameSync(join(work, leaf), output);
-  } catch (error) {
-    if (existsSync(previous)) renameSync(previous, output);
-    throw error;
-  }
-  return output;
 }

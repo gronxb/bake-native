@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
@@ -198,6 +199,76 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   assert.equal(feed.native.fileName, 'ReceiptsApp_1.2.3_aarch64.dmg');
 });
 
+test('desktopPackager re-packages a macOS .app + .dmg + feed in place, and the feed hash always matches the published dmg', async () => {
+  const root = tempDir('bake-mac-repackage-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-darwin-arm64');
+  writeFakeToolchain(tc, 'mac');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '1.2.3' }));
+  const artifacts = writeFakeBundle(join(root, 'dist/mac'));
+  let build = 0;
+  let failConvert = false;
+  const packageOnce = () =>
+    desktopPackager(
+      {
+        root,
+        out,
+        target: 'mac',
+        viewport: '800x600',
+        app: {
+          appId: 'com.example.receipts',
+          name: 'Receipts',
+          window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        },
+        skipSigning: true,
+        macPackage: {
+          minimumSystemVersion: '14.0',
+          minimumSystemVersionExplicit: true,
+          resources: [],
+          dmg: { styled: false },
+          updates: { url: 'https://releases.example.com/receipts', channel: 'stable', manifest: 'latest-mac.json' },
+        },
+      } as any,
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        env: {},
+        toolchainDir: () => tc,
+        repoCheckout: null,
+        exec: ((cmd: string, args: string[]) => {
+          if (cmd === 'hdiutil' && args[0] === 'create') {
+            if (failConvert) throw new Error('hdiutil: create failed - simulated');
+            writeFileSync(args.at(-1)!, `dmg-build-${++build}`);
+          }
+          return '';
+        }) as any,
+      },
+    )(artifacts);
+  const feedMatchesDmg = (result: { installer?: string; updateManifest?: string }) => {
+    const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
+    const dmg = readFileSync(result.installer!);
+    assert.equal(feed.native.sha256, createHash('sha256').update(dmg).digest('hex'));
+    assert.equal(feed.native.size, dmg.length);
+    return dmg.toString();
+  };
+
+  const first = await packageOnce();
+  assert.equal(feedMatchesDmg(first), 'dmg-build-1');
+  const second = await packageOnce();
+  assert.equal(feedMatchesDmg(second), 'dmg-build-2');
+  assert.ok(existsSync(join(second.output, 'Contents/MacOS/ReceiptsApp')));
+
+  // A failed run keeps the previous release whole.
+  failConvert = true;
+  await assert.rejects(packageOnce(), /simulated/);
+  assert.equal(feedMatchesDmg(second), 'dmg-build-2');
+  assert.ok(existsSync(join(second.output, 'Contents/MacOS/ReceiptsApp')));
+  assert.deepEqual(
+    readdirSync(join(out, 'standalone')).sort(),
+    ['ReceiptsApp.app', 'ReceiptsApp_1.2.3_aarch64.dmg', 'latest-mac.json'],
+  );
+});
+
 test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + update manifest without Cargo or --bakenative', async () => {
   const root = tempDir('bake-win-prebuilt-');
   const out = join(root, 'dist');
@@ -293,6 +364,86 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   assert.equal(feed.artifacts.length, 2);
   assert.equal(feed.artifacts[0].format, 'nsis');
   assert.equal(feed.artifacts[1].format, 'msix');
+});
+
+test('desktopPackager re-packages Windows NSIS + MSIX + windows/ + feed in place, and the feed hashes always match the published installers', async () => {
+  const root = tempDir('bake-win-repackage-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-win32-x64');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '2.0.1' }));
+  const artifacts = writeFakeBundle(join(root, 'dist/windows'));
+  let build = 0;
+  let failMsix = false;
+  const packageOnce = () => {
+    build++;
+    return desktopPackager(
+      {
+        root,
+        out,
+        target: 'windows',
+        viewport: '800x600',
+        app: {
+          appId: 'com.example.receipts',
+          name: 'Receipts',
+          publisher: 'Example Studio',
+          window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        },
+        skipSigning: true,
+        windowsPackage: {
+          resources: [],
+          nsis: { mode: 'generated', installMode: 'perUser' },
+          msix: { publisher: 'CN=Example Studio', minVersion: '10.0.19041.0', maxVersionTested: '10.0.26100.0' },
+          updates: { url: 'https://releases.example.com/receipts', channel: 'stable', manifest: 'latest-windows.json' },
+        },
+      } as any,
+      {
+        platform: 'win32',
+        arch: 'x64',
+        env: {},
+        toolchainDir: () => tc,
+        repoCheckout: null,
+        exec: ((cmd: string, args: string[]) => {
+          if (cmd === 'makensis' && args[0] === '/VERSION') return 'v3.10';
+          if (cmd === 'makensis') {
+            const defines = readFileSync(join(args.at(-1)!, '..', 'defines.nsh'), 'utf8');
+            writeFileSync(/!define OUT_FILE "([^"]+)"/.exec(defines)![1], `nsis-build-${build}`);
+          }
+          if (cmd === 'makeappx' && args[0] === 'pack') {
+            if (failMsix) throw new Error('makeappx: simulated failure');
+            writeFileSync(args[args.indexOf('/p') + 1], `msix-build-${build}`);
+          }
+          return '';
+        }) as any,
+      },
+    )(artifacts);
+  };
+  const feedMatchesInstallers = (result: { updateManifest?: string }) => {
+    const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
+    return feed.artifacts.map((artifact: { fileName: string; sha256: string; size: number }) => {
+      const bytes = readFileSync(join(out, 'standalone', artifact.fileName));
+      assert.equal(artifact.sha256, createHash('sha256').update(bytes).digest('hex'), artifact.fileName);
+      assert.equal(artifact.size, bytes.length, artifact.fileName);
+      return bytes.toString();
+    });
+  };
+
+  assert.deepEqual(feedMatchesInstallers(await packageOnce()), ['nsis-build-1', 'msix-build-1']);
+  const second = await packageOnce();
+  assert.deepEqual(feedMatchesInstallers(second), ['nsis-build-2', 'msix-build-2']);
+  assert.ok(existsSync(join(second.output, 'ReceiptsApp.exe')));
+
+  // A run that fails after the NSIS installer was built publishes nothing.
+  failMsix = true;
+  await assert.rejects(packageOnce(), /simulated failure/);
+  assert.deepEqual(feedMatchesInstallers(second), ['nsis-build-2', 'msix-build-2']);
+  assert.ok(existsSync(join(second.output, 'ReceiptsApp.exe')));
+  assert.deepEqual(readdirSync(join(out, 'standalone')).sort(), [
+    'ReceiptsApp_2.0.1_x64-setup.exe',
+    'ReceiptsApp_2.0.1_x64.msix',
+    'latest-windows.json',
+    'windows',
+  ]);
 });
 
 test('desktopPackager fails closed with clear guidance when a custom native module requires Cargo without --bakenative', async () => {
