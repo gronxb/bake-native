@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isWeb } from '../../support/platform.ts';
 
 // tests/anchor-popover: a menu anchored (CSS anchor positioning) to a trigger in a full-screen
 // `position: fixed` panel, opened after the page under the panel has been scrolled. The menu
@@ -12,10 +12,10 @@ test(
   { tags: scenarioTags('anchor-popover') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'anchor-popover');
-    // "Open panel" is under forty rows. A finger scrolls the page with swipes; the web and the
-    // desktop host scroll the button into view.
+    // "Open panel" is under forty rows. A phone and a desktop window read it as hidden there, which
+    // no role query matches, so they scroll until it shows; the web scrolls the button into view.
     const open = screen.getByRole('button', 'Open panel');
-    if (isMobile(platform)) await screen.scrollUntilVisible(open, { direction: 'down' });
+    if (!isWeb(platform)) await screen.scrollUntilVisible(open, { direction: 'down' });
     else await open.scrollIntoView();
     await open.tap();
 

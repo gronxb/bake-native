@@ -52,8 +52,9 @@ test(
   { tags },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
-    // The desktop engines scroll a row into view (they have no scroll to an edge).
-    if (isDesktop(platform)) await screen.getByText('Row 12').scrollIntoView();
+    // The desktop engines have no scroll to an edge: they scroll the list a page with its
+    // accessibility scroll action, as the wheel does.
+    if (isDesktop(platform)) await screen.getByTestId('list').swipe({ direction: 'down' });
     else await screen.getByTestId('list').scrollTo('bottom');
     await expect(ok(screen, 'scroll')).toBeVisible();
   },

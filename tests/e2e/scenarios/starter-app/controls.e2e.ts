@@ -1,6 +1,6 @@
 import { expect, type Locator, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isWeb } from '../../support/platform.ts';
 
 // The Controls demo of the starter app (examples/app, src/Controls.tsrx): a control shows the state
 // JS holds, not the last tap.
@@ -23,9 +23,13 @@ async function openControls({ app, device, platform, screen }: Run) {
   await screen.getByRole('button', 'Controls').tap();
 }
 
-/** Brings a control of the long demo into the window: a swipe on a phone, a scroll elsewhere. */
+/**
+ * Brings a control of the long demo into the window. A phone and a desktop window read a control
+ * below the fold as hidden, which no role query matches, so they scroll until it shows; a page
+ * scrolls the control into view.
+ */
 async function reveal(screen: Screen, platform: string, control: Locator, direction: 'up' | 'down') {
-  if (isMobile(platform)) await screen.scrollUntilVisible(control, { direction });
+  if (!isWeb(platform)) await screen.scrollUntilVisible(control, { direction });
   else await control.scrollIntoView();
 }
 

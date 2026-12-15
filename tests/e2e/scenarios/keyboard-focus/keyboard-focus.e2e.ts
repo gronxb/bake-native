@@ -1,6 +1,6 @@
 import { expect, type Locator, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isDesktop, isMobile } from '../../support/platform.ts';
 
 // Text fields, the focus and the soft keyboard (the fixture app tests/keyboard-focus). The core
 // owns focus and sends one focus op for every change; a phone's host shows the keyboard while a
@@ -71,9 +71,13 @@ test(
     await open(run);
     // A point near the top of the 300px area, read before the keyboard is up: the area's centre can
     // be under the keyboard, where a tap types a key.
-    const area = await screen.getByText('Nothing to focus here').boundingBox();
+    // A desktop host has no on-screen keyboard and presses a located node through accessibility
+    // as a click at its centre.
+    const text = screen.getByText('Nothing to focus here');
+    const area = await text.boundingBox();
     const field = await focus(run);
-    await screen.tapAt({ x: area.x + area.width / 2, y: area.y + area.height / 10 });
+    if (isDesktop(platform)) await text.tap();
+    else await screen.tapAt({ x: area.x + area.width / 2, y: area.y + area.height / 10 });
     await expectEditing(run, field, false, 'a tap on an area that takes no focus');
     await expect(screen.getByText(status(0, 'empty')), 'the tap did nothing else').toBeVisible();
   },
