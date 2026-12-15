@@ -3,7 +3,7 @@ import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/ove
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isDesktop, isMobile, isWeb } from '../../support/platform.ts';
 
-const IOS_BUTTON_ROLES = new Set(['button', 'checkbox', 'switch', 'tab', 'option']);
+const IOS_BUTTON_ROLES = new Set(['button', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
 const NATIVE_ROLES: Partial<Record<Role, Role>> = { menuitemcheckbox: 'menuitem', menuitemradio: 'menuitem' };
 

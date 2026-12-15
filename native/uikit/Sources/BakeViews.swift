@@ -5114,7 +5114,9 @@ final class BakeControlContainer: UIView, BakeFramedView {
   }
 
   private func syncControlA11y() {
-    if activeKind == .radio {
+    // A radio or a checkbox is the container, not its UIButton: XCTest and the accessibility
+    // inspector type an element by its class, and a UIButton always reads as a button.
+    if activeKind == .radio || activeKind == .checkbox {
       isAccessibilityElement = true
       if let sub = activeSubview() {
         sub.isAccessibilityElement = false
@@ -5124,7 +5126,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
       var traits = a11yTraits ?? (isChecked ? [.selected] : [])
       traits.remove(.button)
       accessibilityTraits = traits
-      accessibilityValue = a11yValue ?? (isChecked ? "radio button, checked" : "radio button, unchecked")
+      let role = activeKind == .radio ? "radio button" : "checkbox"
+      accessibilityValue = a11yValue ?? "\(role), \(isChecked ? "checked" : "unchecked")"
       return
     }
     isAccessibilityElement = false
@@ -5290,6 +5293,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
     case .checkbox:
       isChecked = checked
       updateCheckboxAppearance()
+      syncControlA11y()
     case .radio:
       isChecked = checked
       updateRadioAppearance()

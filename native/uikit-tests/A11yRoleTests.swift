@@ -51,6 +51,41 @@ final class A11yRoleTests: XCTestCase {
     }
   }
 
+  /// A checkbox says what it is and whether it is checked, as a radio does: UIKit has no checkbox
+  /// trait, so the role and state are its value ("checkbox, checked"), never a bare "1" or "0" on
+  /// a button.
+  func testACheckboxIsACheckboxWithItsCheckedState() {
+    let clickable = UInt32(BAKE_A11Y_CLICKABLE)
+    let checkable = UInt32(BAKE_A11Y_CHECKABLE)
+    let checked = UInt32(BAKE_A11Y_CHECKED)
+    for (name, flags, value) in [
+      ("checked", clickable | checkable | checked, "checkbox, checked"),
+      ("unchecked", clickable | checkable, "checkbox, unchecked"),
+    ] {
+      let view = apply(role: 7, flags: flags, label: "Share usage data")
+      XCTAssertTrue(view.isAccessibilityElement, name)
+      XCTAssertEqual(view.accessibilityLabel, "Share usage data", name)
+      XCTAssertEqual(view.accessibilityValue, value, name)
+      XCTAssertFalse(view.accessibilityTraits.contains(.button), "a \(name) checkbox is not a button")
+      XCTAssertEqual(view.accessibilityTraits.contains(.selected), flags & checked != 0, name)
+    }
+    // An <input type="checkbox"> draws a UIButton, which XCTest always types as a button: the
+    // container is the one element, so the checkbox is read by its value.
+    for (name, flags, value) in [
+      ("input checked", clickable | checkable | checked, "checkbox, checked"),
+      ("input unchecked", clickable | checkable, "checkbox, unchecked"),
+    ] {
+      let control = BakeControlContainer(frame: CGRect(x: 0, y: 0, width: 13, height: 13))
+      control.applyControl(kind: 2, value: "", checked: flags & checked != 0, disabled: false, numericValue: 0)
+      _ = apply(role: 7, flags: flags, label: "Share usage data", to: control)
+      XCTAssertTrue(control.isAccessibilityElement, "\(name): the control is the element")
+      XCTAssertEqual(control.accessibilityLabel, "Share usage data", name)
+      XCTAssertEqual(control.accessibilityValue, value, name)
+      XCTAssertFalse(control.accessibilityTraits.contains(.button), "\(name) is not a button")
+      XCTAssertFalse(control.subviews.contains { $0.isAccessibilityElement }, "\(name): its UIButton is not another element")
+    }
+  }
+
   /// A button inside a heading (an accordion trigger in an <h3>) stays an element of its own,
   /// whichever comes first: the heading's props, the button's insertion, or the button's props.
   func testAHeadingWrappingAButtonIsNotALeaf() {

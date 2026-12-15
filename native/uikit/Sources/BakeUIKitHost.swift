@@ -1569,7 +1569,10 @@ final class BakeUIKitHost {
       traits.insert(.image)
     case 6: // TextField
       break
-    case 7, 8: // CheckBox, Switch
+    case 7: // CheckBox: no .button trait; UIKit has none for a checkbox, so the value names it
+      if isChecked { traits.insert(.selected) }
+      computedValue = isChecked ? "checkbox, checked" : "checkbox, unchecked"
+    case 8: // Switch
       traits.insert(.button)
       computedValue = isChecked ? "1" : "0"
     case 9: // Radio: no .button trait
