@@ -9,6 +9,7 @@ use bake_core::controls::ControlKind;
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_jsi::JsiValue;
 
+use crate::a11y::select_menu::split_options_key;
 use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
 use crate::scene::collect_chrome_from_doc;
 
@@ -30,6 +31,11 @@ impl BakeDesktopHost {
     ) -> bool {
         // A title, a bar button or a tab of a native header or tab bar: not a node, a part of one.
         // A client that reads a tab as a toggle presses it with `toggle`.
+        // A select's options menu is open until an item is chosen or anything else is done.
+        if let Some(part) = split_options_key(node_key) {
+            return self.a11y_options_action(part, action);
+        }
+        self.a11y_options_open = 0;
         if is_chrome_part_key(node_key) {
             return matches!(action, "invoke" | "toggle") && self.invoke_chrome_part(node_key);
         }
@@ -51,6 +57,7 @@ impl BakeDesktopHost {
             return false;
         }
         match action {
+            "showOptions" => self.a11y_show_options(target),
             "focus" => {
                 self.set_focus_with_events(target, true);
                 self.commit_current();

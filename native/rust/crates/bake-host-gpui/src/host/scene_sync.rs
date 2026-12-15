@@ -425,7 +425,11 @@ impl BakeDesktopHost {
 
     /// Build the current desktop semantic accessibility tree.
     pub fn a11y_tree(&self) -> Option<DesktopA11yNode> {
-        unsafe { build_desktop_a11y_tree(&self.doc) }
+        let mut tree = unsafe { build_desktop_a11y_tree(&self.doc) }?;
+        if self.a11y_options_open != 0 {
+            crate::a11y::select_menu::attach_options_menu(&mut tree, self.a11y_options_open);
+        }
+        Some(tree)
     }
 
     /// The accessibility tree as a window shows it with the page `page_top` below the window's

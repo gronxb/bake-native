@@ -375,7 +375,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 if d.disabled {
                     return NO;
                 }
-                let action = press_action_for(d.role, d.pressed);
+                let action = if d.select { "showOptions" } else { press_action_for(d.role, d.pressed) };
                 d.host_handle.perform_a11y_action(d.node_key, action, None);
                 YES
             }
@@ -390,8 +390,8 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                     return NO;
                 }
                 if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
-                    d.host_handle
-                        .perform_a11y_action(d.node_key, "invoke", None);
+                    let action = if d.select { "showOptions" } else { "invoke" };
+                    d.host_handle.perform_a11y_action(d.node_key, action, None);
                     YES
                 } else {
                     NO
@@ -506,7 +506,23 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
             }
         }
 
+        // A select's value is chosen from its options, so assistive technology cannot set it as
+        // text: its element does not answer to the value's setter, which AppKit reads as a value
+        // that cannot be set.
+        extern "C" fn ax_responds_to(this: &Object, _sel: Sel, selector: Sel) -> BOOL {
+            unsafe {
+                if selector == sel!(setAccessibilityValue:) && get_data(this).is_some_and(|d| d.select) {
+                    return NO;
+                }
+                msg_send![super(this, class!(NSObject)), respondsToSelector: selector]
+            }
+        }
+
         decl.add_method(sel!(dealloc), dealloc as extern "C" fn(&mut Object, Sel));
+        decl.add_method(
+            sel!(respondsToSelector:),
+            ax_responds_to as extern "C" fn(&Object, Sel, Sel) -> BOOL,
+        );
 
         decl.add_method(
             sel!(accessibilityActionNames),
@@ -901,6 +917,7 @@ impl Build<'_> {
             scrolls_x: node.scrolls_x,
             scrolls_y: node.scrolls_y,
             text_field: AxTextField::of(node),
+            select: !node.options.is_empty(),
             children: child_objs,
             host_handle: self.host_handle.clone(),
         });
