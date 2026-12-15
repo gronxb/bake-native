@@ -373,9 +373,11 @@ enum DevSettings {
     }
   }
 
+  /// Also on a screen opened for E2E (`ignored` keeps leftover appearance and text size from
+  /// changing what a screen draws; the back swipe draws nothing, and its spec turns it on).
   static func applyBackSwipe(to window: UIWindow?) {
     guard #available(iOS 26.0, *), let nav = window?.rootViewController as? UINavigationController else { return }
-    nav.interactiveContentPopGestureRecognizer?.isEnabled = fullWidthBackSwipe && !ignored
+    nav.interactiveContentPopGestureRecognizer?.isEnabled = fullWidthBackSwipe
   }
 
   static func resetAll() {
