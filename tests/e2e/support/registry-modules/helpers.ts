@@ -3,6 +3,7 @@
 import { BUNDLES } from '@bake-native/testing/targets';
 import { type Fixtures, SCENARIOS } from '../../scenarios.ts';
 import { ANDROID_NO_TRANSITIONS, launch, unsupportedOnDesktop } from '../launch.ts';
+import { isDesktop } from '../platform.ts';
 
 export const APP = BUNDLES.iosBrownfield;
 export const SCREEN = SCENARIOS['registry-modules'].screen;
@@ -110,5 +111,9 @@ export async function verifyModule(
 ) {
   await openVerifier(f, slug);
   await f.screen.getByTestId(`test-${slug}`).tap();
-  await f.screen.getByTestId(`result-${slug}`).filter({ hasText: expected }).waitFor({ timeout });
+  const result = f.screen.getByTestId(`result-${slug}`);
+  // The desktop verifier lists every module (openVerifier): the result under its button can be
+  // below the window when the button is the last thing in it.
+  if (isDesktop(f.platform)) await result.scrollIntoView();
+  await result.filter({ hasText: expected }).waitFor({ timeout });
 }
