@@ -11,7 +11,7 @@ use objc::runtime::{BOOL, Class, Object, Sel, YES};
 use objc::{Encode, Encoding, class, msg_send, sel, sel_impl};
 
 use super::element::AxElementCache;
-use super::mapping::{view_local_y, view_point_y_top_left};
+use super::mapping::{AxTextField, view_local_y, view_point_y_top_left};
 use crate::a11y::DesktopA11yNode;
 use crate::host::DesktopHostHandle;
 
@@ -34,6 +34,20 @@ pub(super) struct NSSize {
 pub(super) struct NSRect {
     pub origin: NSPoint,
     pub size: NSSize,
+}
+
+/// `NSRange`: a location and a length, in UTF-16 units of a string.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct NSRange {
+    pub location: usize,
+    pub length: usize,
+}
+
+unsafe impl Encode for NSRange {
+    fn encode() -> Encoding {
+        unsafe { Encoding::from_str("{_NSRange=QQ}") }
+    }
 }
 
 unsafe impl Encode for NSPoint {
@@ -109,6 +123,8 @@ pub(super) struct AxElementData {
     pub range_now: Option<f64>,
     pub scrolls_x: bool,
     pub scrolls_y: bool,
+    /// A text field's text and selection, for AppKit's text attributes.
+    pub text_field: Option<AxTextField>,
     pub children: Vec<usize>,
     pub host_handle: DesktopHostHandle,
 }

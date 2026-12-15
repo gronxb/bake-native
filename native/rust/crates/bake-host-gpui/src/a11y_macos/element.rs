@@ -10,18 +10,44 @@ use objc::runtime::{BOOL, Class, NO, Object, Sel, YES};
 use objc::{class, msg_send, sel, sel_impl};
 
 use super::mapping::{
-    AxValueKind, exposes_ax_title, format_range_value, is_meaningful_mac_node, lists_children,
-    mac_ax_action_names, mac_ax_role, mac_ax_selected, mac_ax_subrole, mac_label_and_value,
-    mac_role_description, mac_scroll_action, point_in_frame, press_action_for,
-    resolve_ax_value, step_range_value, supports_show_menu,
+    AxTextField, AxValueKind, exposes_ax_title, format_range_value, is_meaningful_mac_node,
+    lists_children, mac_ax_action_names, mac_ax_role, mac_ax_selected, mac_ax_subrole,
+    mac_label_and_value, mac_role_description, mac_scroll_action, point_in_frame, press_action_for,
+    resolve_ax_value, selection_action_value, step_range_value, supports_show_menu,
 };
 use super::objc_ffi::{
     AxElementData, NSAccessibilityActionDescription, NSAccessibilityRoleDescription, NSPoint,
-    NSRect, ns_string, ns_string_text, refresh_view_elements, screen_point_to_view_top_left,
-    view_rect_to_screen,
+    NSRange, NSRect, ns_string, ns_string_text, refresh_view_elements,
+    screen_point_to_view_top_left, view_rect_to_screen,
 };
 use crate::a11y::DesktopA11yNode;
 use crate::host::DesktopHostHandle;
+
+/// The data the element holds now.
+unsafe fn stored(this: &Object) -> Option<&AxElementData> {
+    let raw: *mut c_void = *this.get_ivar("_data");
+    if raw.is_null() {
+        None
+    } else {
+        Some(&*(raw as *const AxElementData))
+    }
+}
+
+/// The element's data, once the view's elements are up to date with its tree. A client
+/// keeps an element and asks it again (after it scrolled it into view: where is it now?),
+/// so every answer is read after the tree's latest state reached the elements. Nothing
+/// read through an earlier call may be used after this one.
+unsafe fn get_data(this: &Object) -> Option<&AxElementData> {
+    let ns_view = stored(this)?.ns_view;
+    if ns_view != 0 {
+        // The update releases an element whose node is gone: this one outlives the call.
+        let this_ptr = this as *const Object as *mut Object;
+        let _: *mut Object = msg_send![this_ptr, retain];
+        let _: *mut Object = msg_send![this_ptr, autorelease];
+        refresh_view_elements(ns_view);
+    }
+    stored(this)
+}
 
 pub(super) fn bake_a11y_element_class() -> &'static Class {
     static CLS: OnceLock<&'static Class> = OnceLock::new();
@@ -44,32 +70,6 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 }
                 let _: () = msg_send![super(this, class!(NSObject)), dealloc];
             }
-        }
-
-        /// The data the element holds now.
-        unsafe fn stored(this: &Object) -> Option<&AxElementData> {
-            let raw: *mut c_void = *this.get_ivar("_data");
-            if raw.is_null() {
-                None
-            } else {
-                Some(&*(raw as *const AxElementData))
-            }
-        }
-
-        /// The element's data, once the view's elements are up to date with its tree. A client
-        /// keeps an element and asks it again (after it scrolled it into view: where is it now?),
-        /// so every answer is read after the tree's latest state reached the elements. Nothing
-        /// read through an earlier call may be used after this one.
-        unsafe fn get_data(this: &Object) -> Option<&AxElementData> {
-            let ns_view = stored(this)?.ns_view;
-            if ns_view != 0 {
-                // The update releases an element whose node is gone: this one outlives the call.
-                let this_ptr = this as *const Object as *mut Object;
-                let _: *mut Object = msg_send![this_ptr, retain];
-                let _: *mut Object = msg_send![this_ptr, autorelease];
-                refresh_view_elements(ns_view);
-            }
-            stored(this)
         }
 
         extern "C" fn is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
@@ -218,11 +218,23 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         }
 
         extern "C" fn ax_enabled(this: &Object, _sel: Sel) -> BOOL {
-            unsafe { if get_data(this).is_some_and(|d| d.disabled) { NO } else { YES } }
+            unsafe {
+                if get_data(this).is_some_and(|d| d.disabled) {
+                    NO
+                } else {
+                    YES
+                }
+            }
         }
 
         extern "C" fn ax_focused(this: &Object, _sel: Sel) -> BOOL {
-            unsafe { if get_data(this).is_some_and(|d| d.focused) { YES } else { NO } }
+            unsafe {
+                if get_data(this).is_some_and(|d| d.focused) {
+                    YES
+                } else {
+                    NO
+                }
+            }
         }
 
         extern "C" fn ax_selected(this: &Object, _sel: Sel) -> BOOL {
@@ -258,7 +270,13 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         }
 
         extern "C" fn ax_required(this: &Object, _sel: Sel) -> BOOL {
-            unsafe { if get_data(this).is_some_and(|d| d.required) { YES } else { NO } }
+            unsafe {
+                if get_data(this).is_some_and(|d| d.required) {
+                    YES
+                } else {
+                    NO
+                }
+            }
         }
 
         extern "C" fn ax_set_focused(this: &Object, _sel: Sel, focused: BOOL) {
@@ -459,7 +477,6 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 }
             }
         }
-
         extern "C" fn ax_perform_action(this: &Object, _sel: Sel, action: *mut Object) {
             unsafe {
                 let Some(name) = ns_string_text(action) else {
@@ -480,7 +497,8 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                         let _: BOOL = msg_send![this_ptr, accessibilityPerformDecrement];
                     }
                     other => {
-                        if let (Some(scroll), Some(d)) = (mac_scroll_action(other), get_data(this)) {
+                        if let (Some(scroll), Some(d)) = (mac_scroll_action(other), get_data(this))
+                        {
                             d.host_handle.perform_a11y_action(d.node_key, scroll, None);
                         }
                     }
@@ -489,6 +507,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         }
 
         decl.add_method(sel!(dealloc), dealloc as extern "C" fn(&mut Object, Sel));
+
         decl.add_method(
             sel!(accessibilityActionNames),
             ax_action_names as extern "C" fn(&Object, Sel) -> *mut Object,
@@ -617,6 +636,114 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
     })
 }
 
+/// The element of a text field: a `BakeA11yElement` that also answers AppKit's text attributes
+/// (`AXNumberOfCharacters`, `AXSelectedTextRange`, `AXSelectedText`, ...), which a client reads
+/// to know the field takes typing and where it goes. AppKit lists an attribute for each method
+/// an element implements, so only a text field's element has them.
+pub(super) fn bake_a11y_text_element_class() -> &'static Class {
+    static CLS: OnceLock<&'static Class> = OnceLock::new();
+    CLS.get_or_init(|| unsafe {
+        let mut decl = ClassDecl::new("BakeA11yTextElement", bake_a11y_element_class())
+            .expect("register BakeA11yTextElement");
+
+        unsafe fn text_field(this: &Object) -> Option<&AxTextField> {
+            get_data(this)?.text_field.as_ref()
+        }
+
+        extern "C" fn ax_number_of_characters(this: &Object, _sel: Sel) -> isize {
+            unsafe { text_field(this).map_or(0, |t| t.length() as isize) }
+        }
+
+        extern "C" fn ax_selected_text_range(this: &Object, _sel: Sel) -> NSRange {
+            unsafe {
+                text_field(this).map_or(NSRange::default(), |t| {
+                    let (location, length) = t.selected_range();
+                    NSRange { location, length }
+                })
+            }
+        }
+
+        extern "C" fn ax_visible_character_range(this: &Object, _sel: Sel) -> NSRange {
+            unsafe {
+                NSRange {
+                    location: 0,
+                    length: text_field(this).map_or(0, AxTextField::length),
+                }
+            }
+        }
+
+        extern "C" fn ax_selected_text(this: &Object, _sel: Sel) -> *mut Object {
+            unsafe {
+                match text_field(this) {
+                    Some(t) => ns_string(&t.selected_text()),
+                    None => std::ptr::null_mut(),
+                }
+            }
+        }
+
+        extern "C" fn ax_insertion_point_line_number(this: &Object, _sel: Sel) -> isize {
+            unsafe { text_field(this).map_or(0, |t| t.insertion_line() as isize) }
+        }
+
+        extern "C" fn ax_set_selected_text_range(this: &Object, _sel: Sel, range: NSRange) {
+            unsafe {
+                let Some(d) = get_data(this) else { return };
+                if d.disabled || d.text_field.is_none() {
+                    return;
+                }
+                d.host_handle.perform_a11y_action(
+                    d.node_key,
+                    "setSelection",
+                    Some(selection_action_value(range.location, range.length)),
+                );
+            }
+        }
+
+        extern "C" fn ax_set_selected_text(this: &Object, _sel: Sel, text: *mut Object) {
+            unsafe {
+                let Some(d) = get_data(this) else { return };
+                if d.disabled || d.text_field.is_none() {
+                    return;
+                }
+                if let Some(text) = ns_string_text(text) {
+                    d.host_handle
+                        .perform_a11y_action(d.node_key, "replaceSelection", Some(text));
+                }
+            }
+        }
+
+        decl.add_method(
+            sel!(accessibilityNumberOfCharacters),
+            ax_number_of_characters as extern "C" fn(&Object, Sel) -> isize,
+        );
+        decl.add_method(
+            sel!(accessibilitySelectedTextRange),
+            ax_selected_text_range as extern "C" fn(&Object, Sel) -> NSRange,
+        );
+        decl.add_method(
+            sel!(setAccessibilitySelectedTextRange:),
+            ax_set_selected_text_range as extern "C" fn(&Object, Sel, NSRange),
+        );
+        decl.add_method(
+            sel!(accessibilityVisibleCharacterRange),
+            ax_visible_character_range as extern "C" fn(&Object, Sel) -> NSRange,
+        );
+        decl.add_method(
+            sel!(accessibilitySelectedText),
+            ax_selected_text as extern "C" fn(&Object, Sel) -> *mut Object,
+        );
+        decl.add_method(
+            sel!(setAccessibilitySelectedText:),
+            ax_set_selected_text as extern "C" fn(&Object, Sel, *mut Object),
+        );
+        decl.add_method(
+            sel!(accessibilityInsertionPointLineNumber),
+            ax_insertion_point_line_number as extern "C" fn(&Object, Sel) -> isize,
+        );
+        decl.register()
+    })
+}
+
 /// The live elements of one view: the ones it lists as its children, and every element by the
 /// node it stands for.
 #[derive(Default)]
@@ -714,11 +841,20 @@ impl Build<'_> {
             return flattened;
         }
 
-        let kept = self.old.get(&node.node_key).copied();
+        // A node that became a text field, or stopped being one, gets an element of the other class.
+        let class = if node.text_selection.is_some() {
+            bake_a11y_text_element_class()
+        } else {
+            bake_a11y_element_class()
+        };
+        let kept = self.old.get(&node.node_key).copied().filter(|&element| {
+            let kind: *const Class = msg_send![element as *mut Object, class];
+            std::ptr::eq(kind, class)
+        });
         let obj: *mut Object = match kept {
             Some(element) => msg_send![element as *mut Object, retain],
             None => {
-                let fresh: *mut Object = msg_send![bake_a11y_element_class(), alloc];
+                let fresh: *mut Object = msg_send![class, alloc];
                 msg_send![fresh, init]
             }
         };
@@ -764,6 +900,7 @@ impl Build<'_> {
             range_now: node.range_now,
             scrolls_x: node.scrolls_x,
             scrolls_y: node.scrolls_y,
+            text_field: AxTextField::of(node),
             children: child_objs,
             host_handle: self.host_handle.clone(),
         });

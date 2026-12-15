@@ -360,6 +360,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_step: None,
         scrolls_x: false,
         scrolls_y: false,
+        text_selection: None,
         actions: Vec::new(),
         children: Vec::new(),
     }

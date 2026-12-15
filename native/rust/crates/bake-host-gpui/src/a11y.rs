@@ -64,6 +64,9 @@ pub struct DesktopA11yNode {
     pub scrolls_x: bool,
     /// Whether scrolling the node up or down shows more of it. The root is the page.
     pub scrolls_y: bool,
+    /// A text field's selection, `(start, end)` in UTF-16 units of `value` with `start <= end`:
+    /// the caret when they are equal. `None` for anything that is not a text field.
+    pub text_selection: Option<(u32, u32)>,
     pub actions: Vec<&'static str>,
     pub children: Vec<DesktopA11yNode>,
 }
@@ -143,6 +146,7 @@ impl DesktopA11yNode {
             range_step: None,
             scrolls_x: false,
             scrolls_y: false,
+            text_selection: None,
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
         }
@@ -468,6 +472,17 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
                 if ctrl.kind == bake_core::controls::ControlKind::Slider {
                     node.range_step = range_input_step(n.get_attr("step"));
                 }
+                if matches!(
+                    ctrl.kind,
+                    bake_core::controls::ControlKind::TextInput
+                        | bake_core::controls::ControlKind::TextArea
+                ) {
+                    node.text_selection = Some(text_selection(
+                        &node.value,
+                        ctrl.selection_start,
+                        ctrl.selection_end,
+                    ));
+                }
             }
         }
         for c in &mut node.children {
@@ -487,6 +502,13 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     }
     chrome::attach_chrome(&mut tree, &headers, &tab_bars);
     Some(tree)
+}
+
+/// A text field's selection as the tree reports it: in order, and inside `text` (UTF-16 units).
+pub fn text_selection(text: &str, start: u32, end: u32) -> (u32, u32) {
+    let len = text.encode_utf16().count() as u32;
+    let (a, b) = (start.min(len), end.min(len));
+    (a.min(b), a.max(b))
 }
 
 /// Tracks `aria-live` regions across commits and records announcements whenever their text changes.
