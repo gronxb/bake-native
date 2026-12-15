@@ -1,7 +1,7 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isMobile, isWeb } from '../../support/platform.ts';
 
 // A modal locks the page behind it (examples/shadcn): while a Dialog or a Sheet is open the page
 // does not scroll under a scroll on its scrim, and a tap on the scrim closes it. The example locks
@@ -53,9 +53,10 @@ async function lockedWhileOpen(
 ) {
   const button = screen.getByRole('button', modal.opener).first();
   const title = screen.getByText(modal.title).first();
-  // A phone lists what is on screen, so the page scrolls until the opener is. A browser and a desktop
-  // window list the whole page: there the opener itself is brought into the viewport.
-  if (isMobile(platform)) await screen.scrollUntilVisible(button, { direction: modal.reveal, timeout: 60000 });
+  // A phone lists what is on screen and a desktop window reads what is off it as hidden, which no
+  // role query matches, so the page scrolls until the opener shows. A browser lists the whole page:
+  // there the opener itself is brought into the viewport.
+  if (!isWeb(platform)) await screen.scrollUntilVisible(button, { direction: modal.reveal, timeout: 60000 });
   else await button.scrollIntoView();
   const before = await atRest(button);
   await button.tap();
