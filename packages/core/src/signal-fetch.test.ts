@@ -397,3 +397,42 @@ describe('fetch body ownership', () => {
     }
   });
 });
+
+describe('Response.clone', () => {
+  it('lets a buffered response and its clone each read the full body', async () => {
+    const { g } = createSignalEnv();
+    const res = await g.fetch('https://example.test/data');
+    const copy = res.clone();
+    expect(copy.status).toBe(200);
+    expect(copy.headers.get('x-custom')).toBe('yes');
+    expect(await copy.text()).toBe('{"ok":true}');
+    expect(await res.json()).toEqual({ ok: true });
+    expect(res.bodyUsed).toBe(true);
+    expect(copy.bodyUsed).toBe(true);
+  });
+
+  it('tees a streaming response so both branches see every chunk', async () => {
+    const invokeModule = vi.fn((mod: string, method: string) => {
+      if (mod === 'HttpStream' && method === 'open') return 9;
+      return undefined;
+    });
+    const { g, emit } = createSignalEnv({ invokeModule });
+    const pending = g.fetch('http://127.0.0.1:4311/stream', { headers: { accept: 'text/event-stream' } });
+    emit('HttpStream.open', { id: 9, status: 200, headers: { 'content-type': 'text/event-stream' } });
+    const res = await pending;
+    const copy = res.clone();
+    emit('HttpStream.chunk', { id: 9, chunk: 'data: a\n\n' });
+    emit('HttpStream.chunk', { id: 9, chunk: 'data: b\n\n' });
+    emit('HttpStream.done', { id: 9, status: 200, aborted: false });
+    const [left, right] = await Promise.all([res.text(), copy.text()]);
+    expect(left).toBe('data: a\n\ndata: b\n\n');
+    expect(right).toBe(left);
+  });
+
+  it('refuses to clone a response whose body was already read', async () => {
+    const { g } = createSignalEnv();
+    const res = await g.fetch('https://example.test/data');
+    await res.text();
+    expect(() => res.clone()).toThrow(TypeError);
+  });
+});

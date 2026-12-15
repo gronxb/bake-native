@@ -277,7 +277,35 @@ export function installSignalFetch(g) {
     return out;
   };
 
-  function makeResponse(meta, ctrl) {
+  // Splits one body stream into two independent branches, as ReadableStream.tee() does.
+  function teeBody(src) {
+    const left = createReadableStream();
+    const right = createReadableStream();
+    const reader = src.stream.getReader();
+    const pump = () =>
+      reader.read().then(
+        ({ value, done }) => {
+          if (done) {
+            reader.releaseLock();
+            left.close();
+            right.close();
+            return;
+          }
+          left.enqueue(value);
+          right.enqueue(value.slice());
+          return pump();
+        },
+        (err) => {
+          left.fail(err);
+          right.fail(err);
+        },
+      );
+    pump();
+    return [left, right];
+  }
+
+  function makeResponse(meta, body) {
+    let ctrl = body;
     const hasBody = meta.method !== 'HEAD' && ![204, 205, 304].includes(meta.status);
     const consumeBytes = async () => {
       if (!hasBody) return new Uint8Array(0);
@@ -325,6 +353,14 @@ export function installSignalFetch(g) {
       blob() {
         const type = typeof headers.get === 'function' ? headers.get('content-type') || '' : '';
         return consumeBytes().then((bytes) => (typeof g.Blob === 'function' ? new g.Blob([bytes], { type }) : bytes));
+      },
+      clone() {
+        if (hasBody && ctrl.disturbed) {
+          throw new TypeError("Failed to execute 'clone' on 'Response': Response body is already used");
+        }
+        let copy = ctrl;
+        if (hasBody) [ctrl, copy] = teeBody(ctrl);
+        return makeResponse(meta, copy);
       },
     };
   }
