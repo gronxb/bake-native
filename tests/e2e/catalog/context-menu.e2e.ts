@@ -10,7 +10,8 @@ for (const renderer of ['octane', 'react'] as const) {
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
 
-      const aboutTab = screen.getByRole(platform === 'android' ? 'button' : 'tab', 'About');
+      const aboutTab =
+        platform === 'android' ? screen.getByText('About', { exact: true }) : screen.getByRole('tab', 'About');
       await aboutTab.tap();
       await expect(screen.getByText(`@bake-native/${renderer}/ui`)).toBeVisible();
 
