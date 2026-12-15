@@ -2,7 +2,7 @@
 // and symbol bundle integrity verifier.
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import {
   isAppSourceFile,
   parseStackTrace,
@@ -11,7 +11,7 @@ import {
   type RawStackFrame,
 } from '../dev-symbolicate.ts';
 import type { SymbolsManifest } from './compose.ts';
-import { decodeFullMappings, lookupSegment, type FullSegment, type SourceMapV3 } from './vlq.ts';
+import { decodeFullMappings, lookupSegment, normalizeSourceMap, type FullSegment, type SourceMapV3 } from './vlq.ts';
 
 export interface LoadedSourceMap {
   id: string;
@@ -126,20 +126,32 @@ function indexLoadedMap(
   }
 }
 
-function loadOneMap(filePath: string, id: string, meta?: { debugId?: string; sourceUrl?: string }): LoadedSourceMap {
+/**
+ * `root`: the map is a plain bundler map (a web `.js.map`), whose `sources` are relative to the
+ * map's own folder; they are rewritten relative to the project root, as composed symbols already are.
+ */
+function loadOneMap(
+  filePath: string,
+  id: string,
+  meta?: { debugId?: string; sourceUrl?: string },
+  root?: string,
+): LoadedSourceMap {
   const parsed = JSON.parse(readFileSync(filePath, 'utf8')) as SourceMapV3;
   if (parsed.version !== 3 || typeof parsed.mappings !== 'string' || !Array.isArray(parsed.sources)) {
     throw new Error(`Invalid Source Map v3 file: ${filePath}`);
   }
   const debugId = meta?.debugId ?? parsed.debugId;
+  const isHermesBytecodeMap = Boolean(parsed.x_hermes_function_offsets) || filePath.endsWith('.hbc.map');
+  const map =
+    root && !isHermesBytecodeMap ? normalizeSourceMap(parsed, { root, mapDir: dirname(filePath) }) : parsed;
   return {
     id,
     filePath,
-    map: parsed,
-    decoded: decodeFullMappings(parsed.mappings),
+    map,
+    decoded: decodeFullMappings(map.mappings),
     debugId,
     sourceUrl: meta?.sourceUrl,
-    isHermesBytecodeMap: Boolean(parsed.x_hermes_function_offsets) || filePath.endsWith('.hbc.map'),
+    isHermesBytecodeMap,
   };
 }
 
@@ -200,7 +212,7 @@ export function loadSymbolicationContext(options: {
   const st = statSync(location);
   if (st.isFile()) {
     const id = basename(location).replace(/\.map$/, '');
-    const loaded = loadOneMap(location, id);
+    const loaded = loadOneMap(location, id, undefined, root);
     maps.push(loaded);
     indexLoadedMap(byKey, byDebugId, loaded);
   } else {
@@ -222,7 +234,7 @@ export function loadSymbolicationContext(options: {
     } else {
       for (const { rel, abs } of walkMapFiles(location)) {
         const id = rel.replace(/\.map$/, '');
-        const loaded = loadOneMap(abs, id);
+        const loaded = loadOneMap(abs, id, undefined, root);
         maps.push(loaded);
         indexLoadedMap(byKey, byDebugId, loaded);
       }

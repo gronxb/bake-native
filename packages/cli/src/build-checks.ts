@@ -342,9 +342,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
 
 /**
  * The checks that hold on the web too (it has no SF Symbols either): Header item
- * icons. Runs on the final chunks (hidden source maps, dropped before they are written).
+ * icons. Runs on the final chunks, positioned through their hidden source maps; the maps are
+ * written next to the chunks for crash symbolication unless `keepMaps` is false (`sourcemap: false`).
  */
-export function webChecks(root: string, outDir: string, parseAst: (code: string) => any) {
+export function webChecks(root: string, outDir: string, parseAst: (code: string) => any, keepMaps = true) {
   const nativeApiAt = nativeApiLookup();
   const moduleErrors: BuildFinding[] = [];
   const modules = appModules(root).filter((m) => m.kind !== 'view');
@@ -375,7 +376,7 @@ export function webChecks(root: string, outDir: string, parseAst: (code: string)
           ),
         );
         moduleErrors.push(...moduleSupport(modules, uses, 'web', readLock(root).modules).errors);
-        for (const name of Object.keys(bundle)) if (name.endsWith('.map')) delete bundle[name];
+        if (!keepMaps) for (const name of Object.keys(bundle)) if (name.endsWith('.map')) delete bundle[name];
       },
     },
   };

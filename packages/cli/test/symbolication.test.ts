@@ -506,3 +506,115 @@ test('end-to-end: bake build emits isolated dist/symbols and bake symbolicate ve
   assert.equal(noMapRun.status, 0, noMapRun.stderr);
   assert.equal(existsSync(join(root, 'dist/symbols/mac')), false);
 });
+
+function webCrashApp(sourcemap?: boolean | 'hidden'): string {
+  const root = makeTempDir('bake-sym-web-');
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
+  mkdirSync(join(root, 'src'), { recursive: true });
+  const option = sourcemap === undefined ? '' : `, sourcemap: ${JSON.stringify(sourcemap)}`;
+  writeFileSync(
+    join(root, 'bake.config.ts'),
+    `import { defineConfig } from 'bake-native';\nexport default defineConfig({ targets: ['web']${option} });\n`,
+  );
+  writeFileSync(
+    join(root, 'src/crash.ts'),
+    [
+      'export function explodeCrash(code: number): string {',
+      '  if (code < 0) {',
+      '    throw new Error("negative code: " + code);',
+      '  }',
+      '  return String(code);',
+      '}',
+    ].join('\n') + '\n',
+  );
+  writeFileSync(
+    join(root, 'src/App.tsx'),
+    [
+      `import { explodeCrash } from './crash';`,
+      'export default function App() {',
+      '  return <button onClick={() => explodeCrash(-1)}>Run</button>;',
+      '}',
+    ].join('\n') + '\n',
+  );
+  return root;
+}
+
+function buildWeb(root: string, ...flags: string[]) {
+  const run = spawnSync(process.execPath, [bakeCli, 'build', '--root', root, '--target', 'web', ...flags], {
+    encoding: 'utf8',
+    cwd: repo,
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  assert.equal(run.status, 0, `bake build --target web failed:\n${run.stdout}\n${run.stderr}`);
+  const assets = join(root, 'dist/web/assets');
+  return { assets, files: readdirSync(assets) };
+}
+
+test.each([
+  ['the default', undefined, []],
+  ["sourcemap: 'hidden'", 'hidden', []],
+  ['sourcemap: true', true, []],
+  ['--sourcemap', undefined, ['--sourcemap']],
+] as const)(
+  'bake build --target web with %s writes hidden .js.map files that bake symbolicate resolves to src',
+  (_label, sourcemap, flags) => {
+    const root = webCrashApp(sourcemap);
+    const { assets, files } = buildWeb(root, ...flags);
+    const scripts = files.filter((f) => f.endsWith('.js'));
+    assert.ok(scripts.length > 0, `no scripts in dist/web/assets: ${files.join(', ')}`);
+    for (const script of scripts) {
+      assert.ok(files.includes(`${script}.map`), `missing ${script}.map in dist/web/assets: ${files.join(', ')}`);
+      // Hidden: the shipped JS does not point at its map.
+      assert.doesNotMatch(readFileSync(join(assets, script), 'utf8'), /sourceMappingURL/);
+    }
+
+    // A minified production frame for the `throw` in src/crash.ts.
+    let frame = '';
+    for (const script of scripts) {
+      const map = JSON.parse(readFileSync(join(assets, `${script}.map`), 'utf8')) as SourceMapV3;
+      const idx = map.sources.findIndex((s) => s.endsWith('src/crash.ts'));
+      if (idx < 0) continue;
+      const decoded = decodeFullMappings(map.mappings);
+      for (let line = 0; line < decoded.length && !frame; line++) {
+        const seg = decoded[line]?.find((s) => s[1] === idx && s[2] === 2);
+        if (seg) frame = `assets/${script}:${line + 1}:${seg[0] + 1}`;
+      }
+      if (frame) break;
+    }
+    assert.ok(frame, 'expected a mapping to the throw line of src/crash.ts');
+
+    const symRun = spawnSync(
+      process.execPath,
+      [
+        bakeCli,
+        'symbolicate',
+        '--target',
+        'web',
+        '--root',
+        root,
+        '--stack',
+        `Error: negative code: -1\n    at Yn (https://example.com/${frame})`,
+        '--json',
+      ],
+      { encoding: 'utf8', cwd: repo },
+    );
+    assert.equal(symRun.status, 0, symRun.stderr || symRun.stdout);
+    const symJson = JSON.parse(symRun.stdout);
+    assert.equal(symJson.symbolicatedCount, 1);
+    assert.equal(symJson.frames[0].file, 'src/crash.ts');
+    assert.equal(symJson.frames[0].line, 3);
+  },
+);
+
+test.each([
+  ['sourcemap: false', false, []],
+  ['--no-sourcemap', undefined, ['--no-sourcemap']],
+] as const)('bake build --target web with %s writes no .map files', (_label, sourcemap, flags) => {
+  const root = webCrashApp(sourcemap);
+  const { files } = buildWeb(root, ...flags);
+  assert.ok(files.some((f) => f.endsWith('.js')));
+  assert.deepEqual(
+    files.filter((f) => f.endsWith('.map')),
+    [],
+  );
+});

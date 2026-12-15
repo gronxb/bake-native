@@ -35,7 +35,7 @@ export function webPlugins(
 ) {
   const dev = mode === 'dev';
   const images = imageAssets(opts.root, 'web');
-  const checks = dev ? null : webChecks(opts.root, join(opts.out, 'web'), parseAst);
+  const checks = dev ? null : webChecks(opts.root, join(opts.out, 'web'), parseAst, opts.sourcemap !== false);
   const moved = movedModules(opts.root);
   const ui = uiScope(opts.root);
   const removed = removedModules(opts.root);
@@ -106,7 +106,8 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
           root: gen,
           outDir,
           isReact: Boolean(react),
-          sourcemap: opts.sourcemap === false ? false : 'hidden',
+          // Always hidden: the checks position findings through the maps (`sourcemap: false` drops them).
+          sourcemap: 'hidden',
           plugins,
           define: defines('web', opts),
         }),
