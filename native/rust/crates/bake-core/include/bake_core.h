@@ -333,6 +333,9 @@ void    *bake_doc_open_sheet_view(const bake_doc *doc);
 void     bake_doc_set_modal_viewport(bake_doc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_doc_clear_modal_viewport(bake_doc *doc);
 uint8_t  bake_doc_dismiss_top_overlay(bake_doc *doc);
+/* The popover a press on hit (NULL: on nothing) light-dismisses, or NULL: the top auto popover
+   when no modal is open and hit is neither inside it nor inside the element that showed it. */
+bake_node *bake_doc_light_dismiss_target(const bake_doc *doc, const bake_node *hit);
 void     bake_doc_measure_text(const bake_doc *doc, const char *utf8, size_t len,
                              float font_size, uint16_t weight, uint8_t max_lines,
                              float max_w, float *out_w, float *out_h);

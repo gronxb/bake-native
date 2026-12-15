@@ -458,6 +458,17 @@ pub unsafe extern "C" fn bake_doc_top_overlay_is_modal(doc: *const Doc) -> u8 {
     u8::from((*doc).top_overlay_is_modal())
 }
 
+/// The popover a press on `hit` (null: on nothing) light-dismisses, or null: the top auto
+/// popover when no modal is open and `hit` is neither inside it nor inside the element that showed
+/// it (`Doc::light_dismiss_target`). The host hides it and lets the press go on to `hit`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_light_dismiss_target(doc: *const Doc, hit: *const Node) -> *mut Node {
+    if doc.is_null() {
+        return std::ptr::null_mut();
+    }
+    (*doc).light_dismiss_target(hit).unwrap_or(std::ptr::null_mut())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_doc_open_sheet_view(doc: *const Doc) -> *mut c_void {
     if doc.is_null() {
