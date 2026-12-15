@@ -58,12 +58,18 @@ async function expectAnchored(
 }
 
 // Only the web lists every entry at once. A device and the desktop window show what is on screen, so
-// the index scrolls until the entry is.
+// the index scrolls until the entry is: from its top, since coming back to it can keep the scroll
+// of the page before.
 async function openComponent(screen: Fixtures['screen'], platform: string, title: string) {
   const native = !isWeb(platform);
   const entry = native ? screen.getByRole('button', title) : screen.getByRole('list').getByRole('button', title);
   if (native) {
     let swiped = false;
+    const top = screen.getByRole('heading', { name: 'shadcn/ui', level: 1 });
+    for (let i = 0; i < 24 && !(await entry.isVisible()) && !(await top.isVisible()); i++) {
+      await screen.swipe({ direction: 'up' });
+      swiped = true;
+    }
     for (let i = 0; i < 24 && !(await entry.isVisible()); i++) {
       await screen.swipe({ direction: 'down' });
       swiped = true;
