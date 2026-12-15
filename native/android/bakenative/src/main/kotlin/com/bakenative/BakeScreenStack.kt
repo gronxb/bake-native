@@ -371,8 +371,10 @@ internal class BakeScreenStack(
                     } else null
                     if (source != null && source.isShown && source.width > 0 && source.height > 0) {
                         source.transitionName = sourceId
-                        next.sharedElementEnterTransition = transition.sharedElement?.showsSourceWhenDone(source)
-                        next.sharedElementReturnTransition = transition.sharedElementReturn
+                        val enter = transition.sharedElement?.restoresSourceWhenDone(source)
+                        val back = transition.sharedElementReturn
+                        next.sharedElementEnterTransition = enter
+                        next.sharedElementReturnTransition = if (back === transition.sharedElement) enter else back?.restoresSourceWhenDone(source)
                         transaction.addSharedElement(source, key)
                     }
                     transaction.replace(container.id, next, key).addToBackStack(STACK).commit()
