@@ -4,7 +4,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { COMPAT, toolchainDir as installedToolchainDir, toolchainFor } from './compat.js';
 import { NOTICES, NOTICES_JSON, readNoticesJson, type NoticeComponent } from './notices.ts';
-import { classify, desktopViewDefinition } from '@bake-native/codegen';
+import { classify, desktopViewDefinition, targetFiles } from '@bake-native/codegen';
 
 export type DesktopTarget = 'mac' | 'windows';
 
@@ -46,39 +46,45 @@ export interface CustomViewCandidate {
   files: readonly { path: string; text: string }[];
 }
 
+/** An app module folder (`native/<name>/`) as `appModules(root)` returns it. */
+export interface DesktopAppModule {
+  module?: string | null;
+  kind?: string;
+  files?: readonly { path: string }[];
+}
+
 /**
  * Inspect whether a desktop bundle requires compiling a custom GPUI host with Cargo.
  * General apps that only use built-in GPUI modules and have no custom Rust views or GPUI Intl
  * C++ extensions run on the prebuilt `bakenative-app` binary without `--bakenative` or Rust.
+ *
+ * A required module the prebuilt host lacks always needs a host build. An optional one needs it
+ * only when its app folder has code the linker compiles into this target's host (`targetFiles`:
+ * Swift on macOS, Rust on Windows); otherwise the host leaves it unregistered and the bundle
+ * runs without it.
  */
 export function inspectDesktopCustomRequirements({
+  target,
   manifest,
   appModules = [],
   customViews = [],
 }: {
+  target: DesktopTarget;
   manifest?: DesktopManifestSummary | null;
-  appModules?: readonly { name: string; module?: string | null; kind?: string }[];
+  appModules?: readonly DesktopAppModule[];
   customViews?: readonly CustomViewCandidate[];
 }): DesktopCustomRequirements {
-  const usedModules = new Set<string>([
-    ...(manifest?.requires?.nativeModules ?? []),
-    ...(manifest?.requires?.optionalNativeModules ?? []),
-  ]);
-
-  const customModules: string[] = [];
-  for (const modName of [...usedModules].sort()) {
-    if (!GPUI_BUILTIN_MODULES.has(modName)) {
-      customModules.push(modName);
-    }
-  }
-  // Also catch any non-builtin app module whose folder was registered in native/ and named in requires.
-  const knownByModule = new Map(appModules.filter((m) => m.kind !== 'view' && m.module).map((m) => [m.module!, m.name]));
-  for (const modName of [...usedModules].sort()) {
-    if (GPUI_BUILTIN_MODULES.has(modName)) continue;
-    if (!customModules.includes(modName) && knownByModule.has(modName)) {
-      customModules.push(modName);
-    }
-  }
+  const required = new Set(manifest?.requires?.nativeModules ?? []);
+  const linksDesktopCode = (modName: string) =>
+    appModules.some(
+      (m) =>
+        m.kind !== 'view' &&
+        m.module === modName &&
+        targetFiles(m.files ?? [], target).length > 0,
+    );
+  const customModules = [...new Set([...required, ...(manifest?.requires?.optionalNativeModules ?? [])])]
+    .filter((modName) => !GPUI_BUILTIN_MODULES.has(modName) && (required.has(modName) || linksDesktopCode(modName)))
+    .sort();
 
   const usedViews = new Set(Object.keys(manifest?.requires?.views ?? {}));
   const customViewsFound: string[] = [];

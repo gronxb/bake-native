@@ -21,6 +21,7 @@ function tempDir(prefix: string) {
 
 test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags custom modules, views, and Intl', () => {
   const builtinOnly = inspectDesktopCustomRequirements({
+    target: 'mac',
     manifest: {
       requires: {
         nativeModules: ['Clipboard', 'Linking', 'Share', 'Platform', 'Storage', 'BakeDialogs', 'HttpStream'],
@@ -32,6 +33,7 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
 
   // Registry modules not built into bakenative-app (such as Crypto) trigger a source Cargo build.
   const registryCrypto = inspectDesktopCustomRequirements({
+    target: 'mac',
     manifest: {
       requires: {
         nativeModules: ['Crypto'],
@@ -42,6 +44,7 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
   assert.deepEqual(registryCrypto.customModules, ['Crypto']);
 
   const customMod = inspectDesktopCustomRequirements({
+    target: 'mac',
     manifest: {
       requires: {
         nativeModules: ['Clipboard', 'Greeting'],
@@ -53,6 +56,7 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
   assert.match(customMod.reasons.join('; '), /custom desktop native module\(s\): Greeting/);
 
   const customView = inspectDesktopCustomRequirements({
+    target: 'mac',
     manifest: {
       requires: {
         views: { MapBox: 'deadbeef' },
@@ -81,6 +85,7 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
   assert.match(customView.reasons.join('; '), /custom Rust desktop view\(s\): MapBox/);
 
   const withIntl = inspectDesktopCustomRequirements({
+    target: 'mac',
     manifest: {
       intl: { locales: ['en', 'ko'], apis: ['DateTimeFormat'] },
     },
@@ -88,6 +93,66 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
   assert.equal(withIntl.needsSourceBuild, true);
   assert.equal(withIntl.hasIntl, true);
   assert.match(withIntl.reasons.join('; '), /FormatJS desktop Intl/);
+});
+
+test('inspectDesktopCustomRequirements builds from source only for desktop code the app links', () => {
+  const appModule = (module: string, ...paths: string[]) => ({
+    name: module.toLowerCase(),
+    module,
+    kind: 'module',
+    files: [`${module}.native.ts`, ...paths].map((path) => ({ path })),
+  });
+  const optional = (module: string, target: 'mac' | 'windows', modules: ReturnType<typeof appModule>[]) =>
+    inspectDesktopCustomRequirements({
+      target,
+      manifest: { requires: { nativeModules: ['Linking'], optionalNativeModules: [module] } },
+      appModules: modules,
+    });
+
+  // The router template: an optional screen module whose folder holds only its spec, on every desktop target.
+  for (const target of ['mac', 'windows'] as const) {
+    const screens = optional('BakeNativeScreen', target, [appModule('BakeNativeScreen')]);
+    assert.equal(screens.needsSourceBuild, false, target);
+    assert.deepEqual(screens.customModules, []);
+    // An optional module with no folder at all has nothing to compile either.
+    assert.equal(optional('Haptics', target, []).needsSourceBuild, false, target);
+  }
+  // Optional modules with code for the target are compiled into the host: Rust on Windows, Swift on macOS.
+  assert.deepEqual(optional('Greeting', 'windows', [appModule('Greeting', 'greeting.rs')]).customModules, ['Greeting']);
+  assert.deepEqual(optional('Greeting', 'mac', [appModule('Greeting', 'Greeting.swift')]).customModules, ['Greeting']);
+  assert.deepEqual(optional('Greeting', 'mac', [appModule('Greeting', 'Greeting.mac.swift')]).customModules, [
+    'Greeting',
+  ]);
+  // Code for other targets, and tests, are not compiled into this desktop host.
+  for (const paths of [['Greeting.ios.swift', 'Greeting.kt', 'greeting.rs'], ['Greeting.web.ts']])
+    assert.equal(optional('Greeting', 'mac', [appModule('Greeting', ...paths)]).needsSourceBuild, false);
+  for (const paths of [['Greeting.swift', 'Greeting.kt'], ['greeting_test.rs'], ['tests/greeting.rs']])
+    assert.equal(optional('Greeting', 'windows', [appModule('Greeting', ...paths)]).needsSourceBuild, false);
+  // A view folder with the same name is not the module's implementation.
+  assert.equal(
+    optional('Greeting', 'windows', [{ ...appModule('Greeting', 'greeting.rs'), kind: 'view' }]).needsSourceBuild,
+    false,
+  );
+
+  // A required module the prebuilt host lacks still needs a host build, with or without an app folder.
+  const required = inspectDesktopCustomRequirements({
+    target: 'mac',
+    manifest: { requires: { nativeModules: ['BakeNativeScreen'] } },
+    appModules: [appModule('BakeNativeScreen')],
+  });
+  assert.equal(required.needsSourceBuild, true);
+  assert.deepEqual(required.customModules, ['BakeNativeScreen']);
+
+  // The npm user's path: the router app packages with the prebuilt toolchain host and no checkout.
+  const plan = decideDesktopBuildMode({
+    target: 'mac',
+    hostDir: '/app/macos',
+    hostDirHasCargo: true,
+    customRequirements: optional('BakeNativeScreen', 'mac', [appModule('BakeNativeScreen')]),
+    prebuiltHost: { binary: '/tc/bin/bakenative-app', toolchainDir: '/tc', source: 'toolchain' },
+    repoCheckout: null,
+  });
+  assert.equal(plan.mode, 'prebuilt');
 });
 
 test('resolvePrebuiltDesktopHost resolves explicit, env, toolchain, and checkout hosts with Windows DLL discovery', () => {

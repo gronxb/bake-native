@@ -596,6 +596,7 @@ export function desktopPackager(
       files: v.files.map((f) => ({ path: f.path, text: readFileSync(join(v.dir, f.path), 'utf8') })),
     }));
     const customRequirements = inspectDesktopCustomRequirements({
+      target,
       manifest: bundleManifest,
       appModules: appModules(root),
       customViews: customViewCandidates,
