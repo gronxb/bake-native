@@ -25,9 +25,16 @@ test(
   },
 );
 
+// The macOS engine gives an AX splitter (a focusable separator, as AX names it) no reference, so
+// it can neither focus one nor send it a key.
+const SEPARATOR_KEYBOARD = only(
+  ['web', 'windows'],
+  'steps a panel separator with an arrow key; the macOS desktop engine cannot focus an AX splitter or send it a key',
+);
+
 test(
   'an arrow key on a separator moves the boundary between its resizable panels',
-  { tags: scenarioTags('react-shadcn'), ...HARDWARE_KEYBOARD, timeout: 120000 },
+  { tags: scenarioTags('react-shadcn'), ...SEPARATOR_KEYBOARD, timeout: 120000 },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'react-shadcn');
     await openComponent(screen, platform, 'Resizable');
