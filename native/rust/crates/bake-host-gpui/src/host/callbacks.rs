@@ -76,10 +76,13 @@ pub(super) unsafe extern "C" fn gpui_console_log(
 ) {
     let st = &mut *(ctx as *mut SharedHostState);
     let s = CStr::from_ptr(msg).to_string_lossy().into_owned();
+    let dev_line = s.starts_with("\u{0001}bake:dev ");
     if let Some(dev) = &st.dev_console {
         let _ = dev.send(HostFrame::Console { level: console_level_name(level), text: s.clone() });
+    } else if !dev_line && let Some(sink) = st.console_sink.as_mut() {
+        sink(level, &s);
     }
-    if !s.starts_with("\u{0001}bake:dev ") {
+    if !dev_line {
         st.logs.push((level, s));
     }
 }

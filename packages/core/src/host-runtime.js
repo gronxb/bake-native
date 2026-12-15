@@ -21,6 +21,7 @@ import { installCanvas } from './signal/canvas.js';
 import { installMediaElement } from './media-element.js';
 import { installPageElements } from './page-elements.js';
 import { installCloseWatcher } from './close-watcher.js';
+import { trackUnhandledRejections } from './uncaught-errors.js';
 import { transformFunctions, unitOpacity } from './view-ref.js';
 import { bakeProps, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 
@@ -356,17 +357,13 @@ export function sendStyles(moduleId, sheets) {
 // host's red error overlay (`bake inspect errors`). Render / commit errors no boundary claims go
 // there through the root's onUncaughtError, unhandled promise rejections through Hermes'
 // rejection tracker. Errors that escape a host entry (timers, events) the core sees itself.
-// A release core installs nothing: no handler, no tracker, behavior as before.
+// A release core installs no handler; it logs unhandled rejections with their raw stack.
 const reportError = globalThis.__bakeReportError;
 const report =
   reportError &&
   ((kind, e) =>
     reportError({ kind, message: String(e?.message ?? e), stack: String(e?.stack ?? ''), code: e?.code ?? null }));
-if (report)
-  globalThis.HermesInternal?.enablePromiseRejectionTracker?.({
-    allRejections: true,
-    onUnhandled: (_id, e) => report('unhandledRejection', e),
-  });
+trackUnhandledRejections(globalThis, report);
 
 // --- timers (Signal Engine installs native setTimeout/setInterval/rAF directly in bake_jsi;
 // only install fallback shims when running without __bn) ---

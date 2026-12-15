@@ -8,6 +8,7 @@
 
 mod callbacks;
 mod commands;
+mod console_sink;
 mod handle;
 mod ime;
 mod keyboard;
@@ -33,6 +34,7 @@ use crate::virtual_list::GpuiVirtualListState;
 pub use handle::{
     DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
 };
+pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use handle::WakeSignal;

@@ -678,6 +678,12 @@ impl BakeDesktopHost {
         &self.state.logs
     }
 
+    /// Where console lines and uncaught errors go while no `bake dev` server receives them
+    /// (`run_desktop_window` installs [`system_console_sink`](super::system_console_sink)).
+    pub fn set_console_sink(&mut self, sink: Option<super::ConsoleSink>) {
+        self.state.console_sink = sink;
+    }
+
     pub fn views_created(&self) -> u32 {
         self.state.views_created
     }

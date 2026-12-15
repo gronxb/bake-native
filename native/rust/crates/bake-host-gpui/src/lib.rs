@@ -40,7 +40,10 @@ pub mod window;
 pub use a11y::{A11yAnnouncement, DesktopA11yNode};
 pub use bake_jsi::JsiValue;
 pub use gpui;
-pub use host::{BakeDesktopHost, DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult};
+pub use host::{
+    BakeDesktopHost, ConsoleSink, DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult,
+    system_console_sink,
+};
 pub use images::SharedMediaCache;
 pub use modules::ModuleDefinition;
 pub use plugin::load_plugin_modules;
