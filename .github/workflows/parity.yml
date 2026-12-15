@@ -80,6 +80,12 @@ jobs:
         run: |
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
+      # The image's other Xcodes, simulator runtimes and Android images leave too little disk for the
+      # check's Rust, Swift and Gradle builds ("No space left on device" in rust-apple).
+      - name: Free disk space
+        run: .github/scripts/free-macos-disk.sh
+        env:
+          KEEP_XCODE: /Applications/Xcode_27.2.app
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -129,6 +135,9 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
       - name: pnpm check
         run: pnpm check
+      - name: Disk left after the check
+        if: always()
+        run: df -h /
 
       - name: Apple host tests (iOS Simulator)
         shell: bash
