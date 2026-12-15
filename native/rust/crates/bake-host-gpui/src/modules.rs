@@ -1,6 +1,7 @@
 use crate::{DesktopHostHandle, DesktopModuleResult, JsiValue};
 use futures_util::FutureExt;
 use std::{
+    borrow::Cow,
     collections::HashMap,
     future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
@@ -25,20 +26,24 @@ enum Member {
 /// Members exposed to the bundle on one desktop host as `native.<name>`.
 /// Build the definition before loading the bundle. Duplicate and inaccessible names are programmer errors.
 pub struct ModuleDefinition {
-    pub(crate) name: &'static str,
-    members: HashMap<&'static str, Member>,
+    pub(crate) name: Cow<'static, str>,
+    members: HashMap<Cow<'static, str>, Member>,
 }
 
 impl ModuleDefinition {
     pub fn new(name: &'static str) -> Self {
-        assert!(
-            name.starts_with(|c: char| c.is_ascii_uppercase()) && identifier(name),
-            "invalid native module name: {name}"
-        );
-        Self {
+        Self::try_new(name).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    pub(crate) fn try_new(name: impl Into<Cow<'static, str>>) -> Result<Self, String> {
+        let name = name.into();
+        if !(name.starts_with(|c: char| c.is_ascii_uppercase()) && identifier(&name)) {
+            return Err(format!("invalid native module name: {name}"));
+        }
+        Ok(Self {
             name,
             members: HashMap::new(),
-        }
+        })
     }
 
     /// A synchronous method runs on the JS thread. Return Err to throw.
@@ -83,7 +88,15 @@ impl ModuleDefinition {
     }
 
     pub fn constant(self, name: &'static str, value: JsiValue) -> Self {
-        self.member(name, Member::Constant(value))
+        self.try_constant(name, value).unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    pub(crate) fn try_constant(
+        self,
+        name: impl Into<Cow<'static, str>>,
+        value: JsiValue,
+    ) -> Result<Self, String> {
+        self.try_member(name.into(), Member::Constant(value))
     }
 
     /// Adapter for a registry module, including its `onX(active)` event subscriptions.
@@ -95,8 +108,45 @@ impl ModuleDefinition {
         + Sync
         + 'static,
     ) -> Self {
+        self.try_raw_function(name, call)
+            .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    pub(crate) fn try_raw_function(
+        self,
+        name: impl Into<Cow<'static, str>>,
+        call: impl Fn(u32, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<Self, String> {
+        let name = name.into();
+        let is_evt = is_event(&name);
+        self.try_raw_member(name, is_evt, call)
+    }
+
+    pub(crate) fn try_event_function(
+        self,
+        name: impl Into<Cow<'static, str>>,
+        call: impl Fn(u32, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<Self, String> {
+        self.try_raw_member(name.into(), true, call)
+    }
+
+    fn try_raw_member(
+        self,
+        name: Cow<'static, str>,
+        event: bool,
+        call: impl Fn(u32, &[JsiValue], &DesktopHostHandle) -> DesktopModuleResult
+        + Send
+        + Sync
+        + 'static,
+    ) -> Result<Self, String> {
         let call = Box::new(call);
-        let member = if is_event(name) {
+        let member = if event {
             Member::Event {
                 call,
                 active: false,
@@ -104,19 +154,18 @@ impl ModuleDefinition {
         } else {
             Member::Function(call)
         };
-        self.member(name, member)
+        self.try_member(name, member)
     }
 
-    fn member(mut self, name: &'static str, member: Member) -> Self {
-        assert!(
-            identifier(name) && !matches!(name, "then" | "toJSON"),
-            "invalid native member: {name}"
-        );
-        assert!(
-            self.members.insert(name, member).is_none(),
-            "duplicate native member: {name}"
-        );
-        self
+    fn try_member(mut self, name: Cow<'static, str>, member: Member) -> Result<Self, String> {
+        if !(identifier(&name) && !matches!(name.as_ref(), "then" | "toJSON")) {
+            return Err(format!("invalid native member: {name}"));
+        }
+        if self.members.contains_key(name.as_ref()) {
+            return Err(format!("duplicate native member: {name}"));
+        }
+        self.members.insert(name, member);
+        Ok(self)
     }
 
     pub(crate) fn invoke(
@@ -157,8 +206,8 @@ impl ModuleDefinition {
         JsiValue::Array(
             self.members
                 .iter()
-                .map(|(&name, member)| {
-                    let mut entry = vec![JsiValue::from(name)];
+                .map(|(name, member)| {
+                    let mut entry = vec![JsiValue::from(name.as_ref())];
                     if let Member::Constant(value) = member {
                         entry.push(value.clone());
                     }

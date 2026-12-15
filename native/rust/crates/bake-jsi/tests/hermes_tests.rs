@@ -251,15 +251,8 @@ fn desktop_intl_installer_is_lazy_and_retries_failed_loads() {
     let (host, jsi_env) = make_hosts(&mut env);
     let mut doc = Doc::new(host, 1 as *mut c_void);
     let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, 390.0, 844.0, 2.0) };
-    // A plain macOS build keeps the weak hook used by SwiftPM.
+    // Plain macOS and Windows builds keep the dynamic Intl loader hook.
     let bundled = option_env!("BAKE_APP_INTL_DIR").is_some();
-    if cfg!(target_os = "windows") && !bundled {
-        rt.eval_bundle(
-            br#"if ('__bnPrepareIntl' in globalThis) throw new Error('unexpected Intl installer');"#,
-            "intl.js",
-        ).unwrap();
-        return;
-    }
     rt.eval_bundle(
         br#"
           var originalNumberFormat = Intl.NumberFormat;

@@ -24,6 +24,17 @@ import {
   type DesktopManifestSummary,
 } from '../src/desktop-host-plan.ts';
 import {
+  buildDesktopIntlPlugin,
+  resolveDesktopJsiInclude,
+  type DesktopIntlBuildResult,
+} from '../src/desktop-intl-build.ts';
+import {
+  buildDesktopModulePlugin,
+  resolveDesktopPluginUnits,
+  WINDOWS_DESKTOP_PLUGIN_FILE,
+  type DesktopPluginBuildResult,
+} from '../src/desktop-plugin-build.ts';
+import {
   expandWindowsSignCommand,
   generateAppxManifestXml,
   macCodesignArgs,
@@ -525,7 +536,16 @@ export function desktopPackager(
       bakenative,
       hostDir,
       hostDirHasCargo,
-      customRequirements: { needsSourceBuild: false, reasons: [], customModules: [], customViews: [], hasIntl: false },
+      customRequirements: {
+        needsSourceBuild: false,
+        reasons: [],
+        customModules: [],
+        pluginModules: [],
+        unimplementedModules: [],
+        customViews: [],
+        hasIntl: false,
+        dynamicIntl: false,
+      },
       prebuiltHost: null,
       repoCheckout,
     });
@@ -595,11 +615,24 @@ export function desktopPackager(
       viewName: v.module ?? v.name,
       files: v.files.map((f) => ({ path: f.path, text: readFileSync(join(v.dir, f.path), 'utf8') })),
     }));
+    const pluginResolution = resolveDesktopPluginUnits(root, target);
+    const availablePluginModules = pluginResolution.units.map((u) => u.module);
+    const jsiInclude =
+      target === 'mac' && arch === 'arm64'
+        ? resolveDesktopJsiInclude({
+            env,
+            toolchainDir: prebuiltHost?.toolchainDir ?? getToolchainDir(),
+            repoCheckout,
+          })
+        : null;
     const customRequirements = inspectDesktopCustomRequirements({
       target,
       manifest: bundleManifest,
       appModules: appModules(root),
+      availablePluginModules,
+      unsupportedPluginModules: pluginResolution.unsupported,
       customViews: customViewCandidates,
+      supportsDynamicIntl: Boolean(jsiInclude),
     });
 
     const buildPlan = decideDesktopBuildMode({
@@ -617,6 +650,8 @@ export function desktopPackager(
     const work = mkdtempSync(join(dest, '.desktop-'));
     try {
       let intl: string | undefined;
+      let modulePlugin: DesktopPluginBuildResult | null = null;
+      let intlPlugin: DesktopIntlBuildResult | null = null;
       if (buildPlan.mode === 'source') {
         await nativeLink(
           {
@@ -632,13 +667,38 @@ export function desktopPackager(
         );
         const intlDir = join(root, '.bake/native', target, 'gpui-intl');
         intl = existsSync(join(intlDir, 'sources.txt')) ? intlDir : undefined;
+      } else {
+        if (buildPlan.pluginModules.length > 0) {
+          modulePlugin = buildDesktopModulePlugin({
+            root,
+            target,
+            selectedModules: buildPlan.pluginModules,
+            minOs: target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined,
+            arch,
+            env,
+            runTool,
+          });
+        }
+        if (buildPlan.dynamicIntl && bundleManifest?.intl && jsiInclude) {
+          intlPlugin = await buildDesktopIntlPlugin({
+            root,
+            target,
+            plan: bundleManifest.intl as any,
+            jsiInclude,
+            minOs: target === 'mac' ? (macPackage?.minimumSystemVersion ?? '14.0') : undefined,
+            arch,
+            env,
+            runTool,
+          });
+        }
       }
-      const intlNotices = intl ? ['FormatJS_NOTICES.html'] : [];
+      const intlNotices = intl || intlPlugin ? ['FormatJS_NOTICES.html'] : [];
       const bundle =
         target === 'mac' ? join(work, `${product}.app/Contents/Resources/Bundle`) : join(work, 'windows/bundle');
       rmSync(bundle, { recursive: true, force: true });
       mkdirSync(bundle, { recursive: true });
       if (intl) cpSync(join(intl, 'FormatJS_NOTICES.html'), join(dirname(bundle), 'FormatJS_NOTICES.html'));
+      else if (intlPlugin) cpSync(intlPlugin.noticesPath, join(dirname(bundle), 'FormatJS_NOTICES.html'));
       for (const [file, source] of Object.entries(artifacts)) cpSync(source, join(bundle, file), { recursive: true });
 
       const appVersion = pkg.version ?? '0.0.0';
@@ -673,6 +733,22 @@ export function desktopPackager(
         if (buildPlan.mode === 'prebuilt') {
           cpSync(buildPlan.host.binary, exe);
           chmodSync(exe, 0o755);
+          if (modulePlugin || intlPlugin) {
+            const frameworksDir = join(contents, 'Frameworks');
+            mkdirSync(frameworksDir, { recursive: true });
+            if (modulePlugin) {
+              cpSync(modulePlugin.pluginPath, join(frameworksDir, modulePlugin.fileName));
+              where.push(`Contents/Frameworks/${modulePlugin.fileName}`);
+            }
+            if (intlPlugin) {
+              cpSync(intlPlugin.libPath, join(frameworksDir, intlPlugin.fileName));
+              where.push(`Contents/Frameworks/${intlPlugin.fileName}`);
+            }
+            const rpath = '@executable_path/../Frameworks';
+            if (!runTool('otool', ['-l', exe]).includes(`path ${rpath} (`)) {
+              runTool('install_name_tool', ['-add_rpath', rpath, exe]);
+            }
+          }
         } else {
           const targetDir = join(root, '.bake', 'desktop-cargo');
           const profileArgs = release ? ['--release'] : [];
@@ -866,22 +942,25 @@ export function desktopPackager(
       const vc: string[] = [];
       let dllDir: string;
 
-      if (buildPlan.mode === 'prebuilt') {
-        cpSync(buildPlan.host.binary, join(stage, `${product}.exe`));
-        dllDir = buildPlan.host.dllDir!;
-        for (const file of dlls) cpSync(join(dllDir, file), join(stage, file));
-        for (const file of WINDOWS_VC_DLLS) {
-          const from = [
-            join(dllDir, file),
-            ...(buildPlan.host.toolchainDir ? [join(buildPlan.host.toolchainDir, 'bin', file)] : []),
-            ...(installed ? [join(installed, 'bin', file)] : []),
-          ].find((p) => existsSync(p));
-          if (from) {
-            cpSync(from, join(stage, file));
-            vc.push(file);
+        if (buildPlan.mode === 'prebuilt') {
+          cpSync(buildPlan.host.binary, join(stage, `${product}.exe`));
+          dllDir = buildPlan.host.dllDir!;
+          for (const file of dlls) cpSync(join(dllDir, file), join(stage, file));
+          for (const file of WINDOWS_VC_DLLS) {
+            const from = [
+              join(dllDir, file),
+              ...(buildPlan.host.toolchainDir ? [join(buildPlan.host.toolchainDir, 'bin', file)] : []),
+              ...(installed ? [join(installed, 'bin', file)] : []),
+            ].find((p) => existsSync(p));
+            if (from) {
+              cpSync(from, join(stage, file));
+              vc.push(file);
+            }
           }
-        }
-      } else {
+          if (modulePlugin) {
+            cpSync(modulePlugin.pluginPath, join(stage, modulePlugin.fileName));
+          }
+        } else {
         writeFileSync(join(work, 'Shell.json'), JSON.stringify(shell));
         const resource = (file: string) => join(work, file).replaceAll('\\', '/');
         writeFileSync(
@@ -947,7 +1026,8 @@ export function desktopPackager(
         }
       }
 
-      const where = [`${product}.exe`, ...dlls, ...vc];
+      const pluginDlls = modulePlugin ? [modulePlugin.fileName] : [];
+      const where = [`${product}.exe`, ...dlls, ...vc, ...pluginDlls];
       const sourceCrate =
         buildPlan.mode === 'source'
           ? readFileSync(join(hostDir, 'Cargo.toml'), 'utf8').match(/^\[package\][^[]*?^name\s*=\s*"([^"]+)"/m)?.[1]
@@ -988,6 +1068,7 @@ export function desktopPackager(
             'msvcp140.dll',
             'vcruntime140.dll',
             'vcruntime140_1.dll',
+            WINDOWS_DESKTOP_PLUGIN_FILE.toLowerCase(),
             'third_party_notices.txt',
             'third_party_notices.json',
             ...intlNotices.map((n) => n.toLowerCase()),
@@ -996,8 +1077,11 @@ export function desktopPackager(
       }
       writeNotices(stage, `${name} ${pkg.version ?? ''}`.trim() + ' (Windows)', artifacts, runtime);
 
-      // Sign staged main executable BEFORE packaging NSIS or MSIX so installed binaries are signed.
+      // Sign staged main executable (and any compiled plugin DLL) BEFORE packaging NSIS or MSIX.
       if (windowsSigningPlan) {
+        if (modulePlugin) {
+          signWindowsFile(join(stage, modulePlugin.fileName), windowsSigningPlan, runTool, env);
+        }
         signWindowsFile(join(stage, `${product}.exe`), windowsSigningPlan, runTool, env);
       }
 
@@ -1051,6 +1135,7 @@ export function desktopPackager(
             'BakeNativePackage.json',
             ...dlls,
             ...vc,
+            ...pluginDlls,
             'THIRD_PARTY_NOTICES.txt',
             'THIRD_PARTY_NOTICES.json',
             ...intlNotices,

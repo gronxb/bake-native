@@ -470,7 +470,7 @@ impl BakeDesktopHost {
                 .state
                 .modules
                 .values()
-                .map(|module| (module.name.to_owned(), module.bindings()))
+                .map(|module| (module.name.as_ref().to_owned(), module.bindings()))
                 .collect();
             rt.set_global("__bakeDesktopModules", &JsiValue::Object(modules));
             if self.state.module_handler.is_some() {

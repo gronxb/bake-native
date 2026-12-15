@@ -85,6 +85,14 @@ import {
   webPlugins,
 } from './build.ts';
 import { adbDevices, pickAndroid, pickSimulator } from './devices.ts';
+import { GPUI_BUILTIN_METHODS, GPUI_BUILTIN_MODULES } from './desktop-host-plan.ts';
+import { buildDesktopIntlPlugin, resolveDesktopJsiInclude, WINDOWS_DESKTOP_INTL_FILE } from './desktop-intl-build.ts';
+import {
+  buildDesktopModulePlugin,
+  computeDesktopPluginFingerprint,
+  resolveDesktopPluginUnits,
+  WINDOWS_DESKTOP_PLUGIN_FILE,
+} from './desktop-plugin-build.ts';
 import { pruneDevBuilds } from './dev-builds.ts';
 import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
 import { androidLauncher, androidTool } from './mobile-android.ts';
@@ -119,7 +127,7 @@ import { copyTextToClipboard } from './devtools/clipboard.ts';
 import { openFileInEditor } from './devtools/open-editor.ts';
 import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
 import { decodeMappings, lineStartsOf, originalPosition } from '@bake-native/compiler';
-import { packagedTool } from './compat.js';
+import { packagedTool, toolchainDir } from './compat.js';
 import { repo } from './toolchain.js';
 
 interface PendingChange {
@@ -388,6 +396,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let pending: PendingChange | null = null;
   let building = false;
   let reloadRequested = false;
+  let desktopPluginInvalidated = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let cachedPreflight: Preflight | null = null;
   const settled: Promise<boolean>[] = []; // --once: promises of the first screens
@@ -553,9 +562,15 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     pending = null;
     if (reloadRequested) {
       reloadRequested = false;
+      desktopPluginInvalidated = false;
       cachedPreflight = null;
       web?.reload();
       for (const s of Object.values(sessions)) s.invalidateState();
+    } else if (desktopPluginInvalidated) {
+      desktopPluginInvalidated = false;
+      for (const dt of ['mac', 'windows'] as const) {
+        if (opts.targets.includes(dt)) sessions[dt]?.invalidateState();
+      }
     }
     let ok = false;
     try {
@@ -613,12 +628,36 @@ export async function devCommand(opts: DevOptions): Promise<void> {
           if (watchStartedAt && error.code === 'ENOENT' && type === 'change' && rel === basename(opts.root)) return;
           exists = false;
         }
-        if (NATIVE_SOURCES.has(extname(file).toLowerCase())) {
-          emit({
-            event: 'notice',
-            message: `${file} is native code: rebuild the host app (bake dev reloads JS, CSS and assets)`,
-          });
-          return;
+        const desktopPluginsManaged = !opts.host || Boolean(opts.managedPlugins);
+        const isDesktopNativeJson =
+          desktopPluginsManaged &&
+          file.startsWith('native/') &&
+          file.endsWith('.native.json') &&
+          (opts.targets.includes('mac') || opts.targets.includes('windows'));
+        if (NATIVE_SOURCES.has(extname(file).toLowerCase()) || isDesktopNativeJson) {
+          const isDesktopNative =
+            desktopPluginsManaged &&
+            file.startsWith('native/') &&
+            (isDesktopNativeJson ||
+              (opts.targets.includes('mac') && extname(file).toLowerCase() === '.swift') ||
+              (opts.targets.includes('windows') && extname(file).toLowerCase() === '.rs'));
+          if (isDesktopNative) {
+            // Defer state invalidation to kick() so an in-flight round finishing cannot clobber it.
+            desktopPluginInvalidated = true;
+            emit({
+              event: 'notice',
+              message: `${file} changed: rebuilding desktop native module plugin and restarting host`,
+            });
+            changed([file], true);
+            return;
+          }
+          if (NATIVE_SOURCES.has(extname(file).toLowerCase())) {
+            emit({
+              event: 'notice',
+              message: `${file} is native code: rebuild the host app (bake dev reloads JS, CSS and assets)`,
+            });
+            return;
+          }
         }
         const structural = exists !== known.has(file);
         if (exists) known.add(file);
@@ -1339,24 +1378,61 @@ export function windowsHost(opts: { root: string; host?: string }): string {
     if (!existsSync(join(stage, dll)) || statSync(join(stage, dll)).size !== statSync(from).size)
       copyFileSync(from, join(stage, dll));
   }
+  // Copy sibling prebuilt desktop plugin/Intl DLLs beside the staged dev exe when present.
+  for (const dll of [WINDOWS_DESKTOP_PLUGIN_FILE, WINDOWS_DESKTOP_INTL_FILE]) {
+    const from = join(exe, '..', dll);
+    if (existsSync(from)) {
+      const dest = join(stage, dll);
+      if (!existsSync(dest) || statSync(dest).size !== statSync(from).size || statSync(dest).mtimeMs < statSync(from).mtimeMs) {
+        copyFileSync(from, dest);
+      }
+    }
+  }
   return copy;
 }
 
 /** How a desktop host is told its bundle and bake dev's control server: arguments, and the environment. */
-function desktopLaunch(dir: string, timing: DevTiming, address: string | undefined) {
+function desktopLaunch(
+  dir: string,
+  timing: DevTiming,
+  address: string | undefined,
+  extraEnv?: Record<string, string | undefined>,
+) {
   const bundle = [join(dir, 'app.hbc'), join(dir, 'app.js')].find((p) => existsSync(p)) ?? join(dir, 'app.hbc');
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    BAKE_BUNDLE: resolve(dir),
+    ...(address && { BAKE_DEV_SERVER: address, BAKE_DEV_BUILD: String(timing.build) }),
+  };
+  if (extraEnv) {
+    for (const [k, v] of Object.entries(extraEnv)) {
+      if (v !== undefined) env[k] = v;
+    }
+  }
   return {
     args: ['--bundle', bundle, ...(address ? ['--dev-server', address] : [])],
-    env: {
-      ...process.env,
-      BAKE_BUNDLE: resolve(dir),
-      ...(address && { BAKE_DEV_SERVER: address, BAKE_DEV_BUILD: String(timing.build) }),
-    },
+    env,
   };
 }
 
-// GPUI links the selected adapters into its executable. A changed native plan
-// needs a new process, while ordinary JS edits still use the control connection.
+function readDesktopDevManifest(dir: string): {
+  intl?: any;
+  requires?: {
+    nativeModules?: string[];
+    optionalNativeModules?: string[];
+    native?: Record<string, string>;
+  };
+} {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+// Prebuilt GPUI loads app native module plugins (`.dylib` / `.dll`) and dynamic Intl libraries
+// without recompiling the host. A changed plugin or Intl plan restarts the process, while ordinary
+// JS/CSS edits keep using the hot-reload control connection.
 function desktopRunner(
   target: 'windows' | 'mac',
   opts: DevOptions,
@@ -1367,58 +1443,166 @@ function desktopRunner(
   const win = target === 'windows';
   if (win && process.platform !== 'win32') throw new Error('bake dev --target windows runs on Windows');
   if (!win && process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
-  const normal = () =>
-    win ? gpuiRunner(target, windowsHost(opts), emit, address, log) : macRunner(opts, emit, address, log);
-  if (opts.host || (!win && process.env.BAKE_MAC_HOST) || !opts.locales?.length) return normal();
-  const key = (dir: string) =>
-    JSON.stringify(JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8')).intl ?? null);
+  const normal = (extraEnv?: Record<string, string | undefined>) =>
+    win
+      ? gpuiRunner(target, windowsHost(opts), emit, address, log, extraEnv)
+      : macRunner(opts, emit, address, log, extraEnv);
+  if (opts.host && !opts.managedPlugins) return normal();
+
+  const resolveState = (dir: string) => {
+    const manifest = readDesktopDevManifest(dir);
+    const extendedBuiltins = new Set<string>();
+    for (const key of Object.keys(manifest.requires?.native ?? {})) {
+      const dot = key.indexOf('.');
+      if (dot <= 0) continue;
+      const modName = key.slice(0, dot);
+      const member = key.slice(dot + 1);
+      const builtinMembers = GPUI_BUILTIN_METHODS[modName];
+      if (builtinMembers && !builtinMembers.has(member)) extendedBuiltins.add(modName);
+    }
+    const referenced = [
+      ...new Set([
+        ...(manifest.requires?.nativeModules ?? []),
+        ...(manifest.requires?.optionalNativeModules ?? []),
+        ...extendedBuiltins,
+      ]),
+    ].filter((m) => !GPUI_BUILTIN_MODULES.has(m) || extendedBuiltins.has(m));
+    const pluginRes = referenced.length
+      ? resolveDesktopPluginUnits(opts.root, target, referenced)
+      : { units: [], unsupported: [] };
+    const pluginModules = pluginRes.units.map((u) => u.module);
+    const unsupportedModules = pluginRes.unsupported;
+    const pluginFp = pluginModules.length
+      ? computeDesktopPluginFingerprint({ root: opts.root, target, selectedModules: pluginModules })
+      : null;
+    const intl = manifest.intl ?? null;
+    return { manifest, pluginModules, unsupportedModules, pluginFp, intl };
+  };
+
   let active: DevRunner | undefined;
-  let current: string | undefined;
+  let currentKey: string | undefined;
+  let loadGen = 0;
+
+  const computeKey = (dir: string) => {
+    const { pluginModules, pluginFp, intl } = resolveState(dir);
+    return JSON.stringify({ pluginModules, pluginFp, intl });
+  };
+
   return {
     async load(dir, timing) {
-      const next = key(dir);
-      if (!active || current !== next) {
-        let host: DevRunner;
-        if (next === 'null') host = normal();
-        else {
-          const manifest = join(repo, 'native/rust/Cargo.toml');
-          if (!existsSync(manifest))
-            throw new Error('GPUI Intl development requires a BakeNative source checkout or a linked --host.');
-          const targetDir = join(opts.root, '.bake/desktop-cargo');
-          emit({ event: 'notice', message: `${target}  building GPUI with the bundle's Intl extensions` });
-          await run(
-            'cargo',
-            [
-              'build',
-              '--locked',
-              '--release',
-              '--manifest-path',
-              manifest,
-              '-p',
-              'bake-host-gpui',
-              '--bin',
-              'bakenative-app',
-              '--target-dir',
-              targetDir,
-            ],
-            {
-              cwd: repo,
-              maxBuffer: 32 << 20,
-              windowsHide: true,
-              env: { ...process.env, BAKE_APP_INTL_DIR: join(opts.root, '.bake/native', target, 'gpui-intl') },
-            },
-          );
-          const exe = join(targetDir, 'release', win ? 'bakenative-app.exe' : 'bakenative-app');
-          host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log);
+      const gen = ++loadGen;
+      try {
+        const { pluginModules, unsupportedModules, pluginFp, intl } = resolveState(dir);
+        const nextKey = JSON.stringify({ pluginModules, pluginFp, intl });
+        if (!active || currentKey !== nextKey) {
+          // Close the previous host BEFORE rebuilding plugins so Windows releases any DLL file lock.
+          const prev = active;
+          active = undefined;
+          await prev?.close();
+          if (gen !== loadGen) return false;
+
+          let host: DevRunner;
+          const extraEnv: Record<string, string | undefined> = {};
+
+          for (const u of unsupportedModules) {
+            emit({
+              event: 'notice',
+              message: `${target}  skipping standalone plugin for ${u.module} (${u.reason}); pass --bakenative for a source build`,
+            });
+          }
+
+          if (pluginModules.length > 0) {
+            emit({
+              event: 'notice',
+              message: `${target}  building desktop native module plugin (${pluginModules.join(', ')})`,
+            });
+            const built = buildDesktopModulePlugin({
+              root: opts.root,
+              target,
+              selectedModules: pluginModules,
+            });
+            if (built) extraEnv.BAKE_DESKTOP_PLUGINS = built.pluginPath;
+          } else if (opts.managedPlugins) {
+            // Suppress any stale initial packaged plugin if all custom module calls were removed during watch.
+            extraEnv.BAKE_DESKTOP_PLUGINS = '';
+          }
+
+          if (!intl) {
+            host = normal(extraEnv);
+          } else {
+            const jsiInclude =
+              target === 'mac' && process.arch === 'arm64'
+                ? resolveDesktopJsiInclude({
+                    toolchainDir: toolchainDir(),
+                    repoCheckout: existsSync(join(repo, 'native/rust/Cargo.toml')) ? repo : null,
+                  })
+                : null;
+            if (target === 'mac' && jsiInclude) {
+              emit({ event: 'notice', message: `${target}  building dynamic FormatJS Intl library` });
+              const builtIntl = await buildDesktopIntlPlugin({
+                root: opts.root,
+                target,
+                plan: intl,
+                jsiInclude,
+              });
+              if (gen !== loadGen) return false;
+              extraEnv.BAKE_APP_INTL_LIB = builtIntl.libPath;
+              host = normal(extraEnv);
+            } else {
+              const manifest = join(repo, 'native/rust/Cargo.toml');
+              if (!existsSync(manifest))
+                throw new Error('GPUI Intl development requires a BakeNative source checkout or a linked --host.');
+              const targetDir = join(opts.root, '.bake/desktop-cargo');
+              emit({ event: 'notice', message: `${target}  building GPUI with the bundle's Intl extensions` });
+              await run(
+                'cargo',
+                [
+                  'build',
+                  '--locked',
+                  '--release',
+                  '--manifest-path',
+                  manifest,
+                  '-p',
+                  'bake-host-gpui',
+                  '--bin',
+                  'bakenative-app',
+                  '--target-dir',
+                  targetDir,
+                ],
+                {
+                  cwd: repo,
+                  maxBuffer: 32 << 20,
+                  windowsHide: true,
+                  env: { ...process.env, BAKE_APP_INTL_DIR: join(opts.root, '.bake/native', target, 'gpui-intl') },
+                },
+              );
+              if (gen !== loadGen) return false;
+              const exe = join(targetDir, 'release', win ? 'bakenative-app.exe' : 'bakenative-app');
+              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, extraEnv);
+            }
+          }
+          if (gen !== loadGen) {
+            await host.close();
+            return false;
+          }
+          active = host;
+          currentKey = nextKey;
         }
-        await active?.close();
-        active = host;
-        current = next;
+        return await active.load(dir, timing);
+      } catch (err: any) {
+        emit({
+          event: 'notice',
+          message: `${target}  desktop host/plugin build failed: ${err?.message ?? String(err)}`,
+        });
+        return false;
       }
-      return active.load(dir, timing);
     },
     async place(dir) {
-      return current === key(dir) ? resolve(dir) : null;
+      try {
+        return currentKey === computeKey(dir) ? resolve(dir) : null;
+      } catch {
+        return null;
+      }
     },
     shown(build, phase, ms) {
       active?.shown?.(build, phase, ms);
@@ -1435,6 +1619,7 @@ function gpuiRunner(
   emit: EmitFn,
   address: string | undefined,
   log: (line: string) => void,
+  extraEnv?: Record<string, string | undefined>,
 ): DevRunner {
   emit({ event: 'notice', message: `${target}  host ${exe}` });
   let child: ChildProcess | null = null;
@@ -1460,7 +1645,7 @@ function gpuiRunner(
       const report = join(dir, 'launch-report.json');
       rmSync(report, { force: true });
       const spawnAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address);
+      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
       const c = spawn(exe, [...args, '--launch-report', report], {
         cwd: dir,
         env: { ...env, BAKE_NO_DIALOGS: '1' },
@@ -1689,6 +1874,7 @@ function macRunner(
   emit: EmitFn,
   address: string | undefined,
   log: (line: string) => void,
+  extraEnv?: Record<string, string | undefined>,
 ): DevRunner {
   if (process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
   const exe = macHost(opts);
@@ -1715,7 +1901,7 @@ function macRunner(
       watch?.cancel();
       await stopChild();
       const startAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address);
+      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
       const c = spawn(exe, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       child = c;
       const w = (watch = shownWatch('mac', dir, timing, startAt, emit, { restart: 'restart', event: { pid: c.pid } }));

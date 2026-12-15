@@ -249,7 +249,11 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
   };
 }
 
-export type DevOptions = Awaited<ReturnType<typeof resolveDevOptions>> & { iosDevice?: string; viewport?: string };
+export type DevOptions = Awaited<ReturnType<typeof resolveDevOptions>> & {
+  iosDevice?: string;
+  viewport?: string;
+  managedPlugins?: boolean;
+};
 
 /** `bake run` has already selected the device and installed this app. The dev runner owns
  *  the first launch so it can supply the HMR bundle and transport before Hermes starts. */
@@ -346,6 +350,7 @@ export async function runDesktopDev(input: {
   root: string;
   target: 'mac' | 'windows';
   host: string;
+  managedPlugins?: boolean;
   json: boolean;
   hermesc?: string;
   hermescFlags?: string;
@@ -381,5 +386,6 @@ export async function runDesktopDev(input: {
     ...opts,
     out: resolve(opts.root, '.bake/run', input.target),
     viewport: input.viewport,
+    managedPlugins: input.managedPlugins,
   });
 }

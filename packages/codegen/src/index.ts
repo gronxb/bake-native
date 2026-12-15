@@ -154,6 +154,9 @@ export {
   registrationFiles,
   writeRegistration,
 } from './link/register.ts';
+export { desktopPluginFiles } from './link/desktop-plugin.ts';
+export { desktopPluginMacFiles } from './link/desktop-plugin-mac.ts';
+export { desktopPluginWindowsFiles } from './link/desktop-plugin-windows.ts';
 export { greenfieldHost, greenfieldModuleFiles } from './link/greenfield-modules.ts';
 export { greenfieldDesktopFiles } from './link/greenfield-desktop.ts';
 export { greenfieldDesktopViewFiles } from './link/greenfield-desktop-views.ts';

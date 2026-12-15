@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { object, or } from '@optique/core/constructs';
@@ -13,12 +13,16 @@ import {
   appModuleSources,
   appModuleSpecs,
   appModules,
+  appUnits,
   appViewModules,
   appViewUnit,
   bundleAppModules,
   bundleModules,
   bundleViews,
   checkoutRelative,
+  classify,
+  desktopPluginFiles,
+  desktopViewDefinition,
   generateSpecs,
   greenfieldHost,
   greenfieldModuleFiles,
@@ -28,6 +32,7 @@ import {
   registrationFiles,
   specSnake,
   specsSchema,
+  targetFiles,
   targetNativeDeps,
   unpinnedPackages,
   viewCatalog,
@@ -45,6 +50,7 @@ import { materializeAppleRuntime } from '../src/apple-runtime.js';
 import { mergeIntlPlans } from '@bake-native/compiler';
 import { intlSdk } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
+import { writeCleanTree } from '../src/desktop-plugin-build.ts';
 import { loadBakeConfig } from './config.js';
 import { customViewBinding, viewNew, viewRenderer } from './views.js';
 
@@ -345,6 +351,7 @@ export async function nativeLink(
   const out = resolve(root, o.out ?? join('.bake/native', o.target));
   let bakenative: string | undefined;
   let prebuilt: string | undefined;
+  let windowsPrebuiltPlugin = false;
   if (FAMILY[o.target] !== 'android') {
     // The checkout this bake runs from has the Rust core next to Package.swift (an npm install in
     // an app whose root has a Package.swift of its own is not one).
@@ -363,6 +370,8 @@ export async function nativeLink(
       const runtime = materializeAppleRuntime(root);
       bakenative = checkoutRelative(out, runtime.dir);
       prebuilt = `${relative(process.cwd(), runtime.dir) || '.'}  BakeNative ${COMPAT['@bake-native/core']} runtime (prebuilt${runtime.written ? ', unpacked' : ', unchanged'})`;
+    } else if (o.target === 'windows') {
+      windowsPrebuiltPlugin = true;
     } else
       throw new Error(
         `--bakenative is required for ${o.target}: pass the path to a BakeNative checkout (containing Package.swift and native/rust/Cargo.toml).`,
@@ -460,6 +469,32 @@ export async function nativeLink(
   }
   const host = greenfieldHost(root, o.target);
   const customViews = appModuleSources(appViewModules(root), root, o.target);
+  if (windowsPrebuiltPlugin) {
+    const rustCustomViews = customViews.filter((view) =>
+      view.files.some((f) => f.path.endsWith('.rs') && classify(f.path).role === 'impl' && desktopViewDefinition(f.text)),
+    );
+    if (intl || rustCustomViews.length || views.length) {
+      throw new Error(
+        '--bakenative is required for windows when linking custom Rust views or FormatJS Intl (standard apps and custom native module plugins build without --bakenative).',
+      );
+    }
+    const pluginApp = app.filter(
+      (m) => specs.has(m.module) && targetFiles(m.files, 'windows').length > 0,
+    );
+    const units = appUnits('windows', pluginApp);
+    const crates = targetNativeDeps('windows', units, []).all.windows?.crates ?? [];
+    const pluginOut = join(out, 'plugin/crate');
+    const pluginFiles = desktopPluginFiles('windows', units, specs, crates, pluginOut);
+    if (pluginFiles.length) {
+      writeCleanTree(pluginOut, pluginFiles, ['Cargo.lock']);
+    } else if (existsSync(pluginOut)) {
+      rmSync(pluginOut, { recursive: true, force: true });
+    }
+    log(
+      `✓ ${relative(process.cwd(), pluginFiles.length ? pluginOut : out) || '.'}  windows (prebuilt plugin): ${units.map((u) => u.module).join(', ') || 'no custom native modules'}`,
+    );
+    return;
+  }
   const { written } = writeRegistration(
     out,
     registrationFiles(o.target, names, {

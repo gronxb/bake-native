@@ -1,6 +1,7 @@
 //! Thread-safe `DesktopHostHandle`, `WakeSignal`, `HostCommand`, `BundleSource`,
 //! `SharedHostState`, and public host result/outcome types.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
@@ -368,7 +369,7 @@ pub(super) struct SharedHostState {
     pub(super) single_face_font: bool,
     pub(super) app_fonts: Rc<RefCell<crate::fonts::AppFontRegistry>>,
     pub(super) ellipsis_cmap_glyph: Option<u32>,
-    pub(super) modules: HashMap<&'static str, crate::ModuleDefinition>,
+    pub(super) modules: HashMap<Cow<'static, str>, crate::ModuleDefinition>,
     pub(super) module_handler: Option<DesktopModuleHandler>,
     pub(super) image_picker: ImagePicker,
     pub(super) host_handle: DesktopHostHandle,

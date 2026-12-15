@@ -233,6 +233,7 @@ export async function runDesktopCommand(
     root: opts.root,
     target,
     host: target === 'mac' ? report.standalone : executable,
+    managedPlugins: report.standaloneMode === 'prebuilt',
     json: opts.json,
     hermesc: opts.hermesc ?? undefined,
     hermescFlags: opts.hermescFlags,

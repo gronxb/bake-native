@@ -1,13 +1,13 @@
 ---
 title: Run on macOS or Windows
-description: Preview your app in a native window and package signed desktop releases without a local Rust or Hermes build.
+description: Preview your app in a native window and package signed desktop releases without a BakeNative checkout or Hermes build.
 ---
 
 <Availability scope="cli" targets="mac windows" />
 
 Choose **macOS** or **Windows** during [Quick start](/docs/quick-start). The desktop host uses the same components and styles as your mobile and web builds.
 
-Published `bake-native` installs ship a prebuilt GPUI desktop host (`bakenative-app`) inside the platform toolchain package. Standard apps run and package without Rust, Hermes source builds or `--bakenative`.
+Published `bake-native` installs ship a prebuilt GPUI desktop host (`bakenative-app`) inside the platform toolchain package. Standard apps and apps with local or registry desktop native modules run and package without a BakeNative checkout or Hermes source build.
 
 Run the commands from the project folder on the same operating system as your target.
 
@@ -69,7 +69,20 @@ On Windows, add `native/hermes/artifacts/windows/x64` to `PATH` before running t
 
 The prebuilt host exposes seven built-in modules: `Platform`, `Clipboard`, `Linking`, `Share`, `BakeDialogs`, `HttpStream` and `Storage`.
 
-A local Cargo build is required for custom Rust desktop modules, Rust GPUI views, desktop FormatJS Intl extensions or custom window and tray hosts.
+Local and registry desktop modules in `native/<name>/` compile automatically as dynamic plugins with no `--bakenative` checkout or Hermes build:
+
+- **macOS**: compiled with `xcrun swiftc` (requires Xcode Command Line Tools; no Rust needed) into `libBakeAppModules.dylib`.
+- **Windows**: compiled as a standalone Rust `cdylib` (requires Rust/Cargo and MSVC; no GPUI or Hermes rebuild) into `bake_app_modules.dll`.
+
+Packaging stages and signs the plugin automatically (`Contents/Frameworks/libBakeAppModules.dylib` on macOS, or `dist/standalone/windows/bake_app_modules.dll` beside the `.exe` on Windows).
+
+A local BakeNative source checkout is required for:
+
+- Custom Rust GPUI views (`ViewDefinition`).
+- Required desktop modules without a local plugin implementation in `native/<name>/` (such as Rust Host DSL `ModuleDefinition` modules in `src/main.rs` or macOS modules requiring SwiftPM packages).
+- Custom Rust window or tray hosts.
+- FormatJS desktop Intl builds on Windows, or on macOS when local JSI headers (`jsi/jsi.h`) are unavailable.
+
 Install Rust and [prepare a BakeNative checkout](/docs/installation#build-from-source). Then pass the checkout path from `macos/Cargo.toml` or `windows/Cargo.toml` (default `../bakenative`):
 
 ```npm

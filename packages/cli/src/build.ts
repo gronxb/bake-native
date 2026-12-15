@@ -80,6 +80,7 @@ export interface BuildReport {
   aotText?: string;
   packages?: Record<string, any>;
   standalone?: string;
+  standaloneMode?: 'prebuilt' | 'source';
   standaloneInstaller?: string;
   standaloneInstallers?: string[];
   standaloneUpdateManifest?: string;
@@ -384,6 +385,7 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
         report.standalone = product;
       } else {
         report.standalone = product.output;
+        if (product.mode) report.standaloneMode = product.mode;
         if (product.installer) report.standaloneInstaller = product.installer;
         if (product.installers?.length) report.standaloneInstallers = product.installers;
         if (product.updateManifest) report.standaloneUpdateManifest = product.updateManifest;

@@ -327,5 +327,207 @@ test('desktopPackager fails closed with clear guidance when a custom native modu
     },
   );
 
-  await assert.rejects(() => run(artifacts), /custom desktop native module\(s\): CustomHardware[\s\S]*--bakenative/);
+  await assert.rejects(() => run(artifacts), /CustomHardware[\s\S]*--bakenative/);
+});
+
+test('desktopPackager compiles and signs a macOS Swift native module plugin on prebuilt host without Cargo or --bakenative', async () => {
+  const root = tempDir('bake-mac-plugin-pkg-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-darwin-arm64');
+  writeFakeToolchain(tc, 'mac');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'plugin-mac-app', version: '1.0.0' }));
+  mkdirSync(join(root, 'native/greeting'), { recursive: true });
+  writeFileSync(
+    join(root, 'native/greeting/Greeting.native.ts'),
+    `import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
+export interface Greeting extends NativeModule { hello(name: string): string; }
+export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
+`,
+  );
+  writeFileSync(
+    join(root, 'native/greeting/Greeting.mac.swift'),
+    'final class GreetingModule: GreetingSpec { func hello(name: String) -> String { "Hi \\(name)" } }\n',
+  );
+  const artifacts = writeFakeBundle(join(root, 'dist/mac'), { nativeModules: ['Greeting'] });
+
+  const calls: { cmd: string; args: string[] }[] = [];
+  const exec = (cmd: string, args: string[]) => {
+    calls.push({ cmd, args });
+    if (cmd === 'xcrun' && args.includes('swiftc')) {
+      const outIdx = args.indexOf('-o');
+      writeFileSync(args[outIdx + 1]!, 'fake-swift-plugin-dylib');
+    }
+    return '';
+  };
+
+  const run = desktopPackager(
+    {
+      root,
+      out,
+      target: 'mac',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.pluginmac',
+        name: 'PluginMac',
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+      macPackage: {
+        resources: [],
+        signing: {
+          identity: 'Developer ID Application: Acme (TEAM123)',
+          hardenedRuntime: true,
+          timestamp: true,
+        },
+      },
+    },
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      env: {},
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      exec: exec as any,
+    },
+  );
+
+  const result = await run(artifacts);
+  assert.equal(result.mode, 'prebuilt');
+  assert.ok(existsSync(join(result.output, 'Contents/Frameworks/libBakeAppModules.dylib')));
+  assert.ok(calls.some((c) => c.cmd === 'xcrun' && c.args.includes('swiftc')));
+  assert.ok(!calls.some((c) => c.cmd === 'cargo'));
+  // Nested plugin dylib is signed before the outer .app bundle.
+  const signCalls = calls.filter((c) => c.cmd === 'codesign');
+  assert.equal(signCalls.length, 2);
+  assert.ok(signCalls[0]!.args.at(-1)?.endsWith('Contents/Frameworks/libBakeAppModules.dylib'));
+  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginMacApp.app'));
+});
+
+test('desktopPackager compiles and signs a Windows Rust native module plugin on prebuilt host without --bakenative', async () => {
+  const root = tempDir('bake-win-plugin-pkg-');
+  const out = join(root, 'dist');
+  const tc = join(root, 'tc-win32-x64');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'plugin-win-app', version: '1.0.0' }));
+  mkdirSync(join(root, 'native/greeting'), { recursive: true });
+  writeFileSync(
+    join(root, 'native/greeting/Greeting.native.ts'),
+    `import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
+export interface Greeting extends NativeModule { hello(name: string): string; }
+export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
+`,
+  );
+  writeFileSync(
+    join(root, 'native/greeting/greeting.rs'),
+    `use crate::greeting_spec::*;\nuse bake_runtime::modules::ModuleError;\n#[derive(Default)] pub struct GreetingModule;\nimpl GreetingSpec for GreetingModule { fn hello(&self, name: String) -> Result<String, ModuleError> { Ok(name) } }\n`,
+  );
+  const artifacts = writeFakeBundle(join(root, 'dist/windows'), { nativeModules: ['Greeting'] });
+
+  const calls: { cmd: string; args: string[] }[] = [];
+  let nsisScriptText = '';
+  const exec = (cmd: string, args: string[]) => {
+    calls.push({ cmd, args });
+    if (cmd === 'cargo') {
+      const targetIdx = args.indexOf('--target-dir');
+      const rel = join(args[targetIdx + 1]!, 'release');
+      mkdirSync(rel, { recursive: true });
+      writeFileSync(join(rel, 'bake_app_modules.dll'), 'fake-win-plugin-dll');
+    }
+    if (cmd === 'makensis' || cmd.endsWith('makensis')) {
+      const script = args.at(-1)!;
+      if (args.includes('/VERSION')) return 'v3.10';
+      nsisScriptText = readFileSync(script, 'utf8');
+      const defines = readFileSync(join(script, '../defines.nsh'), 'utf8');
+      const outFile = defines.match(/!define OUT_FILE "([^"]+)"/)?.[1];
+      if (outFile) writeFileSync(outFile, 'fake-setup-exe');
+    }
+    return '';
+  };
+
+  const run = desktopPackager(
+    {
+      root,
+      out,
+      target: 'windows',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.pluginwin',
+        name: 'PluginWin',
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+      windowsPackage: {
+        resources: [],
+        nsis: { mode: 'generated', installMode: 'currentUser' },
+        signing: {
+          certificateFile: 'cert.pfx',
+          passwordEnv: 'BAKE_WIN_CERT_PASSWORD',
+          timestampUrl: 'http://timestamp.digicert.com',
+          digestAlgorithm: 'sha256',
+        },
+      },
+    },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      env: { BAKE_WIN_CERT_PASSWORD: 'secret', MAKENSIS: 'makensis' },
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      exec: exec as any,
+    },
+  );
+
+  const result = await run(artifacts);
+  assert.equal(result.mode, 'prebuilt');
+  assert.ok(existsSync(join(result.output, 'bake_app_modules.dll')));
+  // NSIS uninstaller includes bake_app_modules.dll so uninstall leaves no orphaned files.
+  assert.match(nsisScriptText, /bake_app_modules\.dll/);
+  // Cargo compiled only the lightweight plugin crate, not a GPUI host.
+  const cargoCalls = calls.filter((c) => c.cmd === 'cargo');
+  assert.equal(cargoCalls.length, 1);
+  assert.ok(cargoCalls[0]!.args.some((a) => a.includes('plugin/crate/Cargo.toml') || a.includes('plugin\\crate\\Cargo.toml')));
+  // Plugin DLL, main exe, and NSIS setup installer are signed.
+  const signCalls = calls.filter((c) => c.cmd === 'signtool');
+  assert.equal(signCalls.length, 3);
+  assert.ok(signCalls[0]!.args.at(-1)?.endsWith('bake_app_modules.dll'));
+  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginWinApp.exe'));
+  assert.ok(signCalls[2]!.args.at(-1)?.endsWith('PluginWinApp_1.0.0_x64-setup.exe'));
+});
+
+test('runDesktopCommand enables managedPlugins only when desktopPackager ran in prebuilt mode', async () => {
+  const { runDesktopCommand } = await import('../cli/run-command.ts');
+  const root = tempDir('bake-run-managed-plugins-');
+  const appPath = join(root, 'dist/standalone/MyApp.app');
+  mkdirSync(join(appPath, 'Contents/MacOS'), { recursive: true });
+  writeFileSync(join(appPath, 'Contents/MacOS/MyApp'), 'bin');
+
+  const seen: { managedPlugins?: boolean }[] = [];
+  for (const standaloneMode of ['prebuilt', 'source'] as const) {
+    await runDesktopCommand(
+      {
+        command: 'run',
+        root,
+        out: join(root, 'dist'),
+        targets: ['mac'],
+        styles: [],
+        json: false,
+        desktop: {
+          app: {
+            appId: 'com.example.myapp',
+            name: 'MyApp',
+            window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+          },
+        },
+      } as any,
+      'mac',
+      (async (input: any) => {
+        seen.push({ managedPlugins: input.managedPlugins });
+      }) as any,
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        packager: (() => async () => ({ output: appPath, mode: standaloneMode })) as any,
+        build: (async () => ({ ok: true, standalone: appPath, standaloneMode })) as any,
+      },
+    );
+  }
+  assert.deepEqual(seen, [{ managedPlugins: true }, { managedPlugins: false }]);
 });
