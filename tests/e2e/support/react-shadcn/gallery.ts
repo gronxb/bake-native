@@ -34,3 +34,10 @@ export async function openComponent(screen: Screen, platform: string, title: str
   await entry.tap();
   await expect(screen.getByRole('button', 'Back to components')).toBeVisible();
 }
+
+/** Leaves a component's page for the index: the page's back button is gone, and on the web the index heading is back. */
+export async function backToIndex(screen: Screen, platform: string) {
+  await screen.getByRole('button', 'Back to components').tap();
+  await expect(screen.getByRole('button', 'Back to components')).toBeHidden();
+  if (isWeb(platform)) await expect(screen.getByRole('heading', { name: 'shadcn/ui', level: 1 })).toBeVisible();
+}

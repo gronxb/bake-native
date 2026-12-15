@@ -10,6 +10,8 @@ import { android } from './android-target';
 //   android-brownfield/first-open.e2e.ts   the first open of each Octane screen shows its content
 //                                          in its first frame (no blank frames), and so does the
 //                                          second
+//   android-brownfield/react-shadcn-first-frame.e2e.ts  the React shadcn/ui card in its first
+//                                          frame before Hermes starts, adopted with no new view
 //   android-brownfield/video.e2e.ts        <video> (examples/video with its bundled clip, a test
 //                                          bundle): load, play / pause / currentTime, time
 //                                          updates, ended, the event order

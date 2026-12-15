@@ -12,8 +12,6 @@
     "pipeline:android-brownfield": "e2e run --config pipeline.android-brownfield.config.ts",
     "duo-swiftui": "node duo-swiftui/ios.ts",
     "router:scaffold": "node router/scaffold.ts",
-    "cross": "node cross-compare.ts",
-    "cross:selftest": "node cross-compare.ts --selftest",
     "flicker": "node ios-build.ts && e2e run --config pipeline.flicker-ios.config.ts",
     "flicker:selftest": "node flicker/pixels.ts --selftest",
     "runner:cleanup": "node agent-device-runner.ts cleanup",

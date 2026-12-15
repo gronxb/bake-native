@@ -10,7 +10,8 @@ import { VIEWPORT } from '../../support/viewport.ts';
 // are popovers in the top layer, the scrim their `::backdrop`, a fixed box with `inset: 0`).
 // Chromium is the reference. On iOS the page lies inside the navigation bar, the home indicator
 // and, in landscape, the safe areas on both sides: the scrim and the Sheet reach the screen's
-// edges through them, in portrait and in landscape (scrim-coverage.ts, modal-scrim.ts).
+// edges through them, in portrait and in landscape (scrim-coverage.ts, modal-scrim.ts). On Android
+// the same through the host's header bar and the system bars.
 //
 // That the page behind does not scroll, and that a tap on the scrim closes the modal, on every
 // target: scenarios/shadcn/modal-scroll-lock.e2e.ts.
@@ -79,4 +80,21 @@ for (const modal of modals) {
       },
     );
   }
+
+  test(
+    `the ${modal.kind}'s scrim covers the screen and its bands and stays put (Android)`,
+    {
+      tags: [...scenarioTags(ID), 'parity'],
+      timeout: 240000,
+      ...only(
+        ['android'],
+        "reads the scrim over the Brownfield host's header bar and the system bars in a device screenshot, and drags on it",
+      ),
+    },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await device!.setAppearance('light');
+      await openScenario({ app, device, platform }, ID);
+      await scrimStaysOverTheScreen(app, screen, await device!.viewport(), modal, drag, `android ${modal.kind}`);
+    },
+  );
 }

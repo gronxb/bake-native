@@ -198,6 +198,15 @@ test(
       .tap();
     const search = screen.getByLabel('Search products');
     await expect(screen.getByText('Sorted by popularity').first()).toBeVisible();
+    // Typed key by key: each input event's handler reads event.currentTarget (a native input
+    // event once had none, and typing filtered nothing). The match stays, the rest goes.
+    const stool = screen.getByRole('button', 'Compact stool, $176');
+    const bottle = screen.getByRole('button', 'Everyday bottle, $26');
+    await expect(bottle).toHaveCount(1);
+    await search.pressSequentially('stool');
+    await expect(search).toHaveValue('stool');
+    await expect(stool).toHaveCount(1);
+    await expect(bottle).toHaveCount(0);
     await search.fill('zzzzzzz');
     await expect(screen.getByText(/No products|No matches|No results/).first()).toBeVisible();
     await search.fill('');

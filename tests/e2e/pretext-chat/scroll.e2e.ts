@@ -7,7 +7,8 @@ import { expect } from 'e2e';
 import { iosDevice } from '../ios-target';
 import { chatScrollRect, emptyBands } from './coverage.ts';
 
-// examples/pretext's 10k chat in the brownfield catalog app, the Octane row and the React row:
+// A measurement (pipeline.pretext-chat-ios.config.ts). examples/pretext's 10k chat in the
+// brownfield catalog app, the Octane row and the React row:
 // 10,000 messages in one inner scroll container, only the rows near
 // the viewport made, in 96 slots rebound as it scrolls. Wherever the user scrolls to, the visible
 // part of the container shows rows: no empty band taller than the 6 px gap between two rows

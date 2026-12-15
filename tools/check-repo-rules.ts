@@ -95,6 +95,10 @@ export const PIPELINE_CONFIGS = new Map([
     'iOS frames from the baked first screen to the hydrated one (no flicker)',
   ],
   [
+    'tests/e2e/pipeline.holo-cards-android.config.ts',
+    'pixel scans of the standalone Holo Cards app on Android: printed colors after flips, no seam on a tilted card',
+  ],
+  [
     'tests/e2e/pipeline.inspect.config.ts',
     'the inspect transport of debug hosts: driven clock, mocked network, perf snapshot',
   ],
@@ -104,6 +108,10 @@ export const PIPELINE_CONFIGS = new Map([
     'an app-declared native view, in hosts built with it (the stock hosts do not contain it)',
   ],
   ['tests/e2e/pipeline.parity5-ios.config.ts', 'parity5 cells of the iOS Brownfield app against Chromium'],
+  [
+    'tests/e2e/pipeline.pretext-chat-ios.config.ts',
+    "empty bands of the pretext 10k chat in the iOS Brownfield app's own captures after flings and a jump to the end",
+  ],
   ['tests/e2e/pipeline.parity5-rejudge.config.ts', 'parity5 verdicts recomputed over saved cells, with no device'],
   [
     'tests/e2e/pipeline.showcase.config.ts',
