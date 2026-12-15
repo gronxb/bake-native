@@ -389,9 +389,10 @@
         ? global.__bakeDevOverlay.errorSeq()
         : 0;
     // Keep any error modal opened during React Fast Refresh (`onUncaughtError` inside `performReactRefresh`).
-    if (errSeqAfter === errSeqBefore && global.__bakeDevOverlay && typeof global.__bakeDevOverlay.hide === 'function') {
+    if (errSeqAfter === errSeqBefore && global.__bakeDevOverlay) {
       try {
-        global.__bakeDevOverlay.hide();
+        if (typeof global.__bakeDevOverlay.applied === 'function') global.__bakeDevOverlay.applied();
+        else if (typeof global.__bakeDevOverlay.hide === 'function') global.__bakeDevOverlay.hide();
       } catch (_e) {}
     }
     api.last = { level: t.level, modules: Array.from(t.done) };

@@ -131,6 +131,7 @@ pub unsafe fn build_scene_frame_split(
         text_edits,
         out: &mut scene.records,
         chrome_out: &mut chrome_records,
+        viewport: vp,
     };
     for child in paint_children(doc.root, &doc.overlays) {
         if !doc.overlays.is_open(child) && child != skip_sheet {
@@ -186,6 +187,7 @@ pub unsafe fn build_scene_frame_split(
             text_edits,
             out: &mut scene.records,
             chrome_out: &mut sheet_chrome,
+            viewport: vp,
         };
         visit_node(&mut sheet_env, sheet, VisitState::overlay(sheet_mat, vp, sheet_bg));
         scene.records.extend(sheet_chrome);
@@ -307,6 +309,7 @@ unsafe fn visit_overlay_entry(
         text_edits,
         out,
         chrome_out: overlay_chrome,
+        viewport: entry_vp,
     };
     visit_node(&mut env, entry_node, VisitState::overlay(top_mat, entry_vp, entry_bg));
 }
@@ -317,6 +320,10 @@ struct VisitEnv<'a> {
     text_edits: &'a HashMap<usize, TextEditState>,
     out: &'a mut Vec<PaintRecord>,
     chrome_out: &'a mut Vec<PaintRecord>,
+    /// The viewport this layer is laid out in, which a `position: fixed` box and viewport-pinned
+    /// chrome clip to: the page's, or for a modal the modal viewport (the desktop window, titlebar
+    /// included, when the window paints modals above its titlebar).
+    viewport: Frame,
 }
 
 #[derive(Clone, Copy)]
@@ -435,12 +442,7 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
     );
 
     let doc = env.doc;
-    let vp = Frame {
-        x: 0.0,
-        y: 0.0,
-        w: doc.viewport_w,
-        h: doc.viewport_h,
-    };
+    let vp = env.viewport;
     let root_sy = if doc.root.is_null() { 0.0 } else { (*doc.root).scroll_y };
 
     // Viewport-pinned native chrome (<Header> / <TabBar>) paints on top of scrolled page content

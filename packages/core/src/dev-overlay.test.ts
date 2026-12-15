@@ -166,6 +166,38 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.match(errEv.stack, /app\.js:42:7/);
   });
 
+  test('claims "App state kept" only while the app is still mounted', () => {
+    const { ctx, bn } = createDevVm();
+    const chip = () => walkNodes(bn._root).find((n) => /^App (state kept|unmounted)/.test(n.text ?? ''))?.text;
+    const symbolicated = { kind: 'runtime', title: 'Error: Boom', message: 'Boom', frames: [], codeFrame: null };
+
+    // An error the app survives (an event handler, a timer, a rejection): the app keeps running.
+    ctx.__bakeReportError({ kind: 'unhandledRejection', name: 'TypeError', message: 'x', stack: '' });
+    assert.equal(chip(), 'App state kept');
+    ctx.__bakeDevOverlay.hide();
+
+    // A render error no boundary caught: React unmounted the root, so Dismiss shows a blank app.
+    // The dev server's symbolicated payload (kind "runtime") replaces the fallback and must keep saying so.
+    ctx.__bakeReportError({ kind: 'render', name: 'Error', message: 'Boom', stack: '' });
+    assert.equal(chip(), 'App unmounted');
+    ctx.__bakeDevOverlay.show(symbolicated);
+    assert.equal(chip(), 'App unmounted');
+    ctx.__bakeDevOverlay.hide();
+    ctx.__bakeReportError({ kind: 'unhandledRejection', name: 'TypeError', message: 'later', stack: '' });
+    assert.equal(chip(), 'App unmounted', 'still unmounted until an update renders the app again');
+    ctx.__bakeDevOverlay.hide();
+
+    // An update applied without a new error rendered the app again (Fast Refresh remounts failed roots).
+    runInContext(
+      `__bakeHmr.define('src/App.tsx', function(require, module, exports, hot) { hot.accept(); });
+       __bakeHmr.require('src/App.tsx');
+       __bakeHmr.apply(['src/App.tsx'], ['src/App.tsx'], []);`,
+      ctx,
+    );
+    ctx.__bakeDevOverlay.show(symbolicated);
+    assert.equal(chip(), 'App state kept');
+  });
+
   test('hmr-runtime rollback reports HMR error before rollback and auto-hides modal on next good apply', () => {
     const { ctx, devEvents } = createDevVm();
     runInContext(
