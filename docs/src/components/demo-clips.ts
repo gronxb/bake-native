@@ -150,7 +150,7 @@ export const demoClips = {
   apiLocaleIos: {
     src: '/videos/reference/api-locale-ios.mp4',
     poster: '/images/reference/api-locale-ios.jpg',
-    label: "Pressing Show language on iOS shows en · ltr under Hello",
+    label: "With locales en and ko configured, pressing Show language on iOS shows en · ltr under Hello",
     portrait: true,
   },
   apiMeasureContextIos: {
@@ -234,7 +234,7 @@ export const demoClips = {
   apiPressableIos: {
     src: '/videos/reference/api-pressable-ios.mp4',
     poster: '/images/reference/api-pressable-ios.jpg',
-    label: "Pressing Add one raises the count, and holding it darkens the button on iOS",
+    label: "Tapping Add one raises the count; holding it turns the button dark blue, and lifting raises the count again on iOS",
     portrait: true,
   },
   apiTextIos: {

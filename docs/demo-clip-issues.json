@@ -2,16 +2,6 @@
   "$comment": "Reference-page demo clips (docs/src/components/demo-clips.ts) that a BakeNative bug made wrong or impossible to record. Keep an entry until the clip is re-recorded from the fixed build, then delete it. clip: the demo-clips.ts key (null when the clip was never recorded). page: docs/content/docs/reference/<page>.mdx. problem: what the clip shows, or why it is missing. bug: the cause. status: fixed (in the PR named by fixedIn, clip not re-recorded yet) or open (the bug is not fixed). rerecord: what the new clip must show. Recording: see the doc-page skill (Show the example working) and the Simlock farm notes in AGENTS.md.",
   "clips": [
     {
-      "clip": "apiSwitchIos",
-      "page": "api-switch",
-      "platform": "ios",
-      "problem": "A grey rounded frame (padding, 2px inset border, field background) is drawn around the native switch.",
-      "bug": "Tag::Switch matched CSS as a plain input and took a text field's user-agent styles.",
-      "status": "fixed",
-      "fixedIn": "#139",
-      "rerecord": "Same example: the switch without a frame, Wi-Fi is off to Wi-Fi is on and back."
-    },
-    {
       "clip": "apiSwitchAndroid",
       "page": "api-switch",
       "platform": "android",
@@ -45,11 +35,11 @@
       "clip": null,
       "page": "api-pressable",
       "platform": "android",
-      "problem": "No Android clip; the iOS clip leaves out the held press (a press held past a tap never ran onPress on iOS).",
+      "problem": "No Android clip (the iOS clip was re-recorded with the held press).",
       "bug": "BakeNativeTapGesture was a UITapGestureRecognizer, which fails a held press.",
       "status": "fixed",
       "fixedIn": "#139",
-      "rerecord": "iOS and Android: holding Add one turns it dark blue and lifting raises the count."
+      "rerecord": "Android: holding Add one turns it dark blue and lifting raises the count."
     },
     {
       "clip": null,
@@ -96,16 +86,6 @@
       "bug": "KeyboardController on Android clears focus when there is no next field.",
       "status": "open",
       "rerecord": "Next moves focus from Name to City, a second Next shows No next field with the keyboard still open, and Done closes it."
-    },
-    {
-      "clip": "apiLocaleIos",
-      "page": "api-locale",
-      "platform": "ios",
-      "problem": "Recorded with no locales configured: a native build fails whenever locales is set.",
-      "bug": "The check after a native bake looked for a per-locale frame entry nothing writes, so it failed with \"The manifest does not pair frame.baked with this bundle for en.\"",
-      "status": "fixed",
-      "rerecord": "With locales configured, Show language reads the chosen language.",
-      "fixedIn": "fix/reference-bugs-2"
     },
     {
       "clip": "apiLocaleAndroid",

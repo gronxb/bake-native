@@ -9,7 +9,18 @@ description: Read the app's language and writing direction, and save a language 
 
 ## Usage [#usage]
 
-Replace the root component of a [starter app](/docs/quick-start). Your app supplies the translations: here a Korean greeting.
+Replace the root component of a [starter app](/docs/quick-start), and add the languages your app ships to the `defineConfig` call in its `bake.config.ts`, fallback first:
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  // …your starter's renderer, targets and app fields
+  locales: ['en', 'ko'], // [!code ++]
+});
+```
+
+Your app supplies the translations: here a Korean greeting.
 
 <FrameworkTabs label="locale">
 <FrameworkTab value="React">
@@ -54,13 +65,13 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-1. [Run the app](/docs/quick-start#run-the-counter). Without `locales` in `bake.config.ts` the app has one language, so the heading reads **Hello**.
+1. [Run the app](/docs/quick-start#run-the-counter) on iOS or Android. These hosts render in the first configured tag, `en`, so the heading reads **Hello**.
 2. Press **Show language**. The text reads **en · ltr**.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
 
-<TeaserVideo video="apiLocaleIos" caption="iOS 26, React, no locales configured: Show language reads en · ltr under Hello." />
+<TeaserVideo video="apiLocaleIos" caption="iOS 26, React, locales en and ko: Show language reads en · ltr under Hello." />
 
 </Tab>
 <Tab value="Android">
@@ -72,7 +83,7 @@ export function App() @{
 
 ## Choose a language on the web [#set-locale]
 
-Add `locales: ['en', 'ko']` to [bake.config.ts](/docs/reference/config-startup#locales) and run the web target. Then import `setLocale` in the example:
+Keep `locales: ['en', 'ko']` in [bake.config.ts](/docs/reference/config-startup#locales) and run the web target. Then import `setLocale` in the example:
 
 ```tsx
 import { dir, locale, setLocale } from '@bake-native/core'; // [!code ++]
