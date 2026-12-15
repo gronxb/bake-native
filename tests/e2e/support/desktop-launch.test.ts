@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { desktopBundleDir, desktopLaunchArgs, desktopLaunchFile } from './desktop-launch.ts';
+import {
+  desktopBundleDir,
+  desktopLaunchArgs,
+  desktopLaunchFile,
+  desktopPluginFile,
+  launchPlugin,
+} from './desktop-launch.ts';
+import { stagedBundleDir } from './desktop-stage.ts';
 
 const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(e2eRoot, '../..');
@@ -95,4 +102,42 @@ test('a platform without a desktop host is refused', () => {
     assert.throws(() => desktopLaunchArgs(platform as never, { example: 'examples/app' }), /not a desktop platform/);
   }
   assert.throws(() => desktopBundleDir('', 'macos'), /example directory is required/);
+});
+
+test('a bundle with an app native module plugin passes it right after the bundle', () => {
+  const bundle = join(repoRoot, 'tests', 'registry-modules', 'dist', 'windows');
+  const plugin = join(bundle, 'bake_app_modules.dll');
+  const args = desktopLaunchArgs('windows', { example: 'tests/registry-modules', screen: 'a' }, bundle, plugin);
+  assert.deepEqual(args.slice(0, 4), ['--bundle', bundle, '--plugin', plugin]);
+  assert.deepEqual(args.slice(-2), ['--screen', 'a']);
+  assert.ok(!desktopLaunchArgs('windows', { example: 'tests/registry-modules' }, bundle).includes('--plugin'));
+});
+
+test('the plugin is the file the CLI builds for the platform, beside the bundle', () => {
+  assert.equal(desktopPluginFile('/b/dist/mac', 'macos'), join('/b/dist/mac', 'libBakeAppModules.dylib'));
+  assert.equal(desktopPluginFile('C:/b/dist/windows', 'windows'), join('C:/b/dist/windows', 'bake_app_modules.dll'));
+  assert.throws(() => desktopPluginFile('/b', 'web' as never), /not a desktop platform/);
+});
+
+test('a launch passes the plugin only when the bundle has one', () => {
+  const bundle = desktopBundleDir('tests/registry-modules', 'windows');
+  const plugin = join(bundle, 'bake_app_modules.dll');
+  assert.equal(
+    launchPlugin(bundle, 'windows', (path) => path === plugin),
+    plugin,
+  );
+  assert.equal(
+    launchPlugin(bundle, 'windows', () => false),
+    undefined,
+  );
+});
+
+test('a staged launch passes the staged copy of the plugin, not the one in the checkout', () => {
+  const staged = stagedBundleDir('/stage/checkout', 'tests/registry-modules');
+  const seen: string[] = [];
+  const plugin = launchPlugin(staged, 'macos', (path) => (seen.push(path), true));
+  assert.equal(plugin, join(staged, 'libBakeAppModules.dylib'));
+  assert.deepEqual(seen, [plugin]);
+  const args = desktopLaunchArgs('macos', { example: 'tests/registry-modules' }, staged, plugin);
+  assert.ok(args.every((arg) => !arg.startsWith(repoRoot)));
 });

@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { planPlugins } from './desktop-plugins.ts';
 import { commandLine, planLines } from './list.ts';
 import { type CatalogRow, type PlanContext, plan } from './plan.ts';
 
@@ -31,6 +32,16 @@ describe('planLines', () => {
       'bundles: 2 (1 to build, 1 up to date, 4 at a time)',
       '  build  web examples/app -> examples/app/dist/web  (no output)',
       '  keep   web examples/router/react -> examples/router/react/dist/web',
+    ]);
+  });
+
+  it('lists the bundles whose app native module plugin the CLI will decide on', () => {
+    const planned = plan('windows', ROWS, { ...all, skipHost: true }, ctx);
+    const states = planned.bundles.map((step) => ({ step, reason: null }));
+    const plugins = planPlugins(planned.bundles, ctx, (path) => path === '/repo/examples/router/react/native');
+    expect(planLines(planned, states, { jobs: 4 }, show, plugins).slice(-2)).toEqual([
+      "plugins: 1 (the CLI decides from each bundle's manifest; cached on its inputs)",
+      '  check  plugin windows examples/router/react -> examples/router/react/dist/windows/bake_app_modules.dll',
     ]);
   });
 

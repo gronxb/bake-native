@@ -1,4 +1,5 @@
 // `--list`: the plan as text. Pure: the caller hands in what the disk says about each bundle.
+import type { PluginStep } from './desktop-plugins.ts';
 import type { BundleStep, Plan } from './plan.ts';
 import type { Job } from './run.ts';
 
@@ -12,6 +13,8 @@ export function planLines(
   options: { jobs: number },
   /** A path as the reader should see it (relative to the repository when inside it). */
   show: (path: string) => string,
+  /** The desktop bundles whose example may need an app native module plugin. */
+  plugins: readonly PluginStep[] = [],
 ): string[] {
   const lines: string[] = [];
   if (plan.bundles.length) {
@@ -23,6 +26,10 @@ export function planLines(
       lines.push(
         `  ${reason === null ? 'keep ' : 'build'}  ${step.id} -> ${show(step.outDir)}${reason === null ? '' : `  (${reason})`}`,
       );
+  }
+  if (plugins.length) {
+    lines.push(`plugins: ${plugins.length} (the CLI decides from each bundle's manifest; cached on its inputs)`);
+    for (const step of plugins) lines.push(`  check  ${step.id} -> ${show(step.installed)}`);
   }
   const { host } = plan;
   if (host?.kind === 'desktop') {

@@ -10,14 +10,16 @@
 //   ios, android   the Brownfield host, by its own build (examples/ios-brownfield,
 //             examples/android-brownfield/make.ts); the artifact to install is printed
 // A bundle that prepare built after the last change to its inputs is kept (--force builds it
-// anyway). Exit code 1 when anything failed; a failed bundle does not stop the others.
+// anyway). On macos and windows, a bundle that calls native modules the stock host lacks gets the
+// app native module plugin the CLI builds for a packaged app, beside its files
+// (prepare/desktop-plugins.ts). Exit code 1 when anything failed; a failed bundle does not stop the others.
 // The parts: prepare/plan.ts (what to build, pure), prepare/execute.ts (running it).
 import { availableParallelism } from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APP, load } from '../../examples/brownfield-catalog.ts';
 import { defaultJobs, parseArgs, usage } from './prepare/args.ts';
-import { execute, inspectBundles } from './prepare/execute.ts';
+import { execute, inspectBundles, pluginSteps } from './prepare/execute.ts';
 import { planLines } from './prepare/list.ts';
 import { catalogExamples, plan, sourceRoots } from './prepare/plan.ts';
 
@@ -53,7 +55,7 @@ const machine = {
 
 if (options.list) {
   const { states } = inspectBundles(planned, options, machine);
-  console.log(planLines(planned, states, options, machine.show).join('\n'));
+  console.log(planLines(planned, states, options, machine.show, pluginSteps(planned, machine)).join('\n'));
   process.exit(planned.problems.length ? 1 : 0);
 }
 if (planned.problems.length) {

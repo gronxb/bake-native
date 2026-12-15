@@ -4,9 +4,14 @@
 // file, so two runs of the same checkout (two agents, two shards) do not start each other's screen.
 // Where macOS would ask before the host reads the checkout, the file and the bundle it names are
 // staged outside it (desktop-stage.ts).
-import { mkdirSync, writeFileSync } from 'node:fs';
+// A bundle that calls native modules the stock host lacks has the app native module plugin prepare
+// put beside its files (tests/e2e/prepare/desktop-plugins.ts); the launch passes it with
+// `--plugin`, as a packaged app's host finds it beside its executable. A staged bundle is a copy of
+// the whole directory, so the copy has its plugin too.
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLUGIN_FILE } from '../prepare/desktop-plugins.ts';
 import { desktopStage, stageBundle, stagedBundleDir } from './desktop-stage.ts';
 import type { DesktopPlatform } from './platform.ts';
 import { VIEWPORT } from './viewport.ts';
@@ -15,7 +20,7 @@ const e2eRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(e2eRoot, '../..');
 
 /** The `bake build --target` name of each desktop platform: its bundle is `<example>/dist/<name>`. */
-const BUILD_TARGET: Record<DesktopPlatform, string> = { macos: 'mac', windows: 'windows' };
+const BUILD_TARGET: Record<DesktopPlatform, 'mac' | 'windows'> = { macos: 'mac', windows: 'windows' };
 
 export interface DesktopLaunchRequest {
   /** Catalog example directory from the repo root (`examples/router`). */
@@ -28,7 +33,7 @@ export interface DesktopLaunchRequest {
   clearState?: boolean;
 }
 
-function buildTarget(platform: DesktopPlatform): string {
+function buildTarget(platform: DesktopPlatform): 'mac' | 'windows' {
   const target = BUILD_TARGET[platform];
   if (!target)
     throw new Error(`desktop launch: ${JSON.stringify(platform)} is not a desktop platform (macos, windows)`);
@@ -59,16 +64,26 @@ export function desktopBundleDir(example: string, platform: DesktopPlatform): st
   return resolve(repoRoot, example, 'dist', buildTarget(platform));
 }
 
-/** The host's arguments for one launch. `bundle` is where the host reads the built bundle from. */
+/** Where a bundle's app native module plugin is, when it has one (`bake_app_modules.dll`, `libBakeAppModules.dylib`). */
+export function desktopPluginFile(bundle: string, platform: DesktopPlatform): string {
+  return join(bundle, PLUGIN_FILE[buildTarget(platform)]);
+}
+
+/**
+ * The host's arguments for one launch. `bundle` is where the host reads the built bundle from,
+ * `plugin` the app native module plugin it loads with it.
+ */
 export function desktopLaunchArgs(
   platform: DesktopPlatform,
   request: DesktopLaunchRequest,
   bundle = desktopBundleDir(request.example, platform),
+  plugin?: string,
 ): string[] {
   const params = request.params && Object.keys(request.params).length ? JSON.stringify(request.params) : undefined;
   return [
     '--bundle',
     bundle,
+    ...(plugin ? ['--plugin', plugin] : []),
     '--width',
     String(VIEWPORT.width),
     '--height',
@@ -81,7 +96,8 @@ export function desktopLaunchArgs(
 
 /**
  * Writes the launch file the next `app.open()` starts the host with, and returns its path. With a
- * stage directory the bundle is copied there first (once per build of it) and the file names the copy.
+ * stage directory the bundle is copied there first (once per build of it) and the file names the copy,
+ * and the copy's plugin.
  */
 export function writeDesktopLaunch(
   platform: DesktopPlatform,
@@ -92,6 +108,17 @@ export function writeDesktopLaunch(
   const bundle = stage ? stageBundle(built, stagedBundleDir(stage, request.example)) : built;
   const file = desktopLaunchFile(platform, stage);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(desktopLaunchArgs(platform, request, bundle), null, 2) + '\n');
+  const args = desktopLaunchArgs(platform, request, bundle, launchPlugin(bundle, platform, existsSync));
+  writeFileSync(file, JSON.stringify(args, null, 2) + '\n');
   return file;
+}
+
+/** The plugin a launch of `bundle` (built or staged) passes to the host: the one beside its files, if any. */
+export function launchPlugin(
+  bundle: string,
+  platform: DesktopPlatform,
+  exists: (path: string) => boolean,
+): string | undefined {
+  const plugin = desktopPluginFile(bundle, platform);
+  return exists(plugin) ? plugin : undefined;
 }

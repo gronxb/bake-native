@@ -29,6 +29,8 @@ Builds what \`pnpm e2e:<platform>\` runs against.
             and the host app                             tests/e2e/.out/desktop/mac/BakeNative E2E.app
   windows   every catalog example for the desktop host   <example>/dist/windows
             and the host, its probe and the Hermes DLLs  tests/e2e/.out/desktop/windows/
+  macos, windows: a bundle that calls native modules the stock host lacks also gets the app's
+            native module plugin, as bake package desktop builds it   <example>/dist/<target>/<plugin file>
   ios       the Brownfield host for the iOS Simulator    examples/ios-brownfield (build-octane.sh, build-rust-apple.sh, xcodegen, xcodebuild)
   android   the Brownfield host APK                      examples/android-brownfield/make.ts --e2e --no-run
 

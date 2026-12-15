@@ -6,11 +6,12 @@ import { dirname, join } from 'node:path';
 import type { Options } from './args.ts';
 import { type BundleResult, buildBundles, bundleStates, bundleSummary } from './bundles.ts';
 import { type DesktopHostPlan, buildDesktopHost } from './desktop-host.ts';
+import { type PluginStep, parseOutcome, planPlugins, pluginLine } from './desktop-plugins.ts';
 import { mtimeMs, readStamp, snapshotInputs, writeStamp } from './inputs.ts';
 import { commandLine } from './list.ts';
 import type { MobileHostPlan } from './mobile-host.ts';
 import type { Plan } from './plan.ts';
-import { type Job, captured, inherited } from './run.ts';
+import { type Job, captured, inherited, runPool } from './run.ts';
 import { cargoEnv, resolveNativeTools, toolEnvironment } from './toolchain.ts';
 
 export interface Machine {
@@ -32,6 +33,33 @@ const disk = { readStamp, mtimeMs };
 export function inspectBundles(plan: Plan, options: Pick<Options, 'force'>, machine: Pick<Machine, 'repo' | 'roots'>) {
   const inputs = plan.bundles.length ? snapshotInputs(machine.repo, machine.roots) : null;
   return { inputs, states: bundleStates(plan.bundles, inputs, options.force, disk) };
+}
+
+/** The plugin jobs of the plan's desktop bundles (desktop-plugins.ts `planPlugins`). */
+export const pluginSteps = (plan: Plan, machine: Pick<Machine, 'repo' | 'node'>): PluginStep[] =>
+  planPlugins(plan.bundles, { repo: machine.repo, node: machine.node, path: { join } }, existsSync);
+
+/**
+ * The app native module plugin of every desktop bundle that was built or kept (a failed bundle has
+ * no manifest to decide from). Two at a time: a cold plugin is a cargo build of its own.
+ */
+async function runPlugins(plan: Plan, options: Options, machine: Machine, failed: readonly string[]) {
+  const steps = pluginSteps(plan, machine).filter((step) => !failed.includes(`${step.target} ${step.example}`));
+  if (!steps.length) return [];
+  const started = Date.now();
+  const results = await runPool(steps, {
+    concurrency: Math.min(options.jobs, 2),
+    spawner: captured(cargoEnv()),
+    onDone: ({ job, code, output, error, startedAt, finishedAt }) =>
+      machine.log(pluginLine(job, parseOutcome(output, code, error), finishedAt - startedAt)),
+  });
+  const failures = results.filter(
+    (result) => parseOutcome(result.output, result.code, result.error).status === 'failed',
+  );
+  machine.log(
+    `${plan.platform} ${steps.length} plugin${steps.length === 1 ? '' : 's'}: ${failures.length} failed in ${seconds(Date.now() - started)}`,
+  );
+  return failures.map((result) => result.job.id);
 }
 
 async function runBundles(plan: Plan, options: Options, machine: Machine): Promise<string[]> {
@@ -121,7 +149,10 @@ const listed = (dir: string) => {
 /** Runs the plan. Returns what failed (empty: everything is built or up to date). */
 export async function execute(plan: Plan, options: Options, machine: Machine): Promise<string[]> {
   const failures: string[] = [];
-  if (plan.bundles.length) failures.push(...(await runBundles(plan, options, machine)));
+  if (plan.bundles.length) {
+    const failed = await runBundles(plan, options, machine);
+    failures.push(...failed, ...(await runPlugins(plan, options, machine, failed)));
+  }
   if (plan.host?.kind === 'desktop') failures.push(...(await runDesktopHost(plan.host, machine)));
   else if (plan.host) failures.push(...(await runMobileHost(plan.host, machine)));
   return failures;
