@@ -89,6 +89,15 @@ export function App() @{
           <Column spacing={8} alignment="center">
             <Text textStyle={{ fontSize: 20, fontWeight: 'bold' }}>@bake-native/octane/ui</Text>
             <Text textStyle={{ textAlign: 'center' }}>{'Theme ' + theme + ', size ' + size + ', volume ' + Math.round(volume * 100) + '%'}</Text>
+            {/* A one-line label in a narrow column ends in an ellipsis at the column's edge; a Row
+                that aligns its children at the end puts min on the bottom of the large 12. */}
+            <Column spacing={8} style={{ width: '240px' }} testID="eta-column">
+              <Text testID="one-line-note" numberOfLines={1}>{'Leave the parcel at the front desk and ask the concierge to sign for it.'}</Text>
+              <Row spacing={8} alignment="end">
+                <Text testID="eta-value" textStyle={{ fontSize: 48, fontWeight: 'bold' }}>{'12'}</Text>
+                <Text testID="eta-unit">{'min'}</Text>
+              </Row>
+            </Column>
           </Column>
         </Host>
         @if (import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'web') {
