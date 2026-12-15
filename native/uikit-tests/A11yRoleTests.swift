@@ -11,9 +11,10 @@ import XCTest
 /// reads it back as a menu item, not a button.
 @MainActor
 final class A11yRoleTests: XCTestCase {
-  private func apply(role: UInt8, flags: UInt32, label: String) -> UIView {
-    let host = BakeUIKitHost()
-    let view = BakeView(frame: CGRect(x: 0, y: 0, width: 80, height: 32))
+  private func apply(
+    role: UInt8, flags: UInt32, label: String, to view: UIView = BakeView(frame: CGRect(x: 0, y: 0, width: 80, height: 32)),
+    host: BakeUIKitHost = BakeUIKitHost()
+  ) -> UIView {
     var bytes = Array(label.utf8)
     bytes.withUnsafeMutableBufferPointer { buf in
       buf.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buf.count) { ptr in
@@ -48,6 +49,37 @@ final class A11yRoleTests: XCTestCase {
       XCTAssertFalse(view.accessibilityTraits.contains(.button), "\(name) is not a button")
       XCTAssertEqual(view.accessibilityTraits.contains(.selected), value.hasSuffix(", checked"), name)
     }
+  }
+
+  /// A button inside a heading (an accordion trigger in an <h3>) stays an element of its own,
+  /// whichever comes first: the heading's props, the button's insertion, or the button's props.
+  func testAHeadingWrappingAButtonIsNotALeaf() {
+    let clickable = UInt32(BAKE_A11Y_CLICKABLE)
+    for order in ["heading, insert, button", "heading, button, insert", "button, insert, heading"] {
+      let host = BakeUIKitHost()
+      let heading = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+      let button = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+      for step in order.components(separatedBy: ", ") {
+        switch step {
+        case "heading": _ = apply(role: 4, flags: 0, label: "What is your return policy?", to: heading, host: host)
+        case "button": _ = apply(role: 1, flags: clickable, label: "What is your return policy?", to: button, host: host)
+        default: host.insertChild(parent: heading, child: button, index: 0)
+        }
+      }
+      XCTAssertTrue(button.isAccessibilityElement, "\(order): the button is an element")
+      XCTAssertFalse(heading.isAccessibilityElement, "\(order): the heading does not take the button in")
+      XCTAssertNil(heading.accessibilityLabel, "\(order): the name is the button's alone")
+      XCTAssertEqual(button.accessibilityLabel, "What is your return policy?", order)
+    }
+  }
+
+  /// Calibration: a heading of text alone is one element.
+  func testAHeadingOfTextIsALeaf() {
+    let host = BakeUIKitHost()
+    let heading = apply(role: 4, flags: 0, label: "Shipping", host: host)
+    host.insertChild(parent: heading, child: BakeView(frame: .zero), index: 0)
+    XCTAssertTrue(heading.isAccessibilityElement)
+    XCTAssertTrue(heading.accessibilityTraits.contains(.header))
   }
 
   /// Calibration: a clickable element of a role the switch does not list is a button.

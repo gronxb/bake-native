@@ -1640,6 +1640,20 @@ final class BakeUIKitHost {
       false
     }
     view.isAccessibilityElement = isLeafRole
+    // A heading around a button is a container: its name is the button's, not another element's.
+    if props.role == 4 && !isLeafRole { view.accessibilityLabel = nil }
+    // A heading that became a leaf before this button was made one would hide it.
+    if isLeafRole, traits.contains(.button), let heading = view.superview { Self.openHeading(heading) }
+  }
+
+  /// A heading wrapping a button (an accordion trigger in an <h3>) is a container, not a leaf
+  /// element: its button has to stay reachable by VoiceOver and XCUITest, as in Chromium. The
+  /// heading's own props may be applied before its button exists or is a button.
+  static func openHeading(_ heading: UIView) {
+    guard !(heading is BakeText), heading.isAccessibilityElement, heading.accessibilityTraits.contains(.header)
+    else { return }
+    heading.isAccessibilityElement = false
+    heading.accessibilityLabel = nil
   }
 
   func insertChild(parent: UIView, child: UIView, index: Int) {
@@ -1682,6 +1696,9 @@ final class BakeUIKitHost {
     }
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
+    }
+    if child.isAccessibilityElement && child.accessibilityTraits.contains(.button) {
+      Self.openHeading(parent)
     }
     if let sv = findScrollView(for: child, isFixed: false) {
       sv.markContentSizeDirty()
