@@ -272,7 +272,9 @@ mod host_tests {
              .cover { position: absolute; left: 0; top: 120px; width: 320px; height: 100px } \
              .spacer { height: 2000px } \
              .fixed { position: fixed; left: 200px; top: 10px; width: 100px; height: 40px } \
-             .pop { position: fixed; left: 200px; top: 300px; width: 100px; height: 40px }",
+             .pop { position: fixed; left: 200px; top: 300px; width: 100px; height: 40px } \
+             .grab { position: fixed; left: 200px; top: 100px; width: 100px; height: 40px } \
+             .plain { position: fixed; left: 200px; top: 200px; width: 100px; height: 40px }",
         );
         let js = format!(
             r#"
@@ -297,10 +299,13 @@ mod host_tests {
             add({div}, "spacer", 0, "spacer");
             add({div}, "fixed", {pointer} | {press}, "fixed");
             add({div}, "pop", 0, "pop");
+            add({button}, "grab", {pointer} | {press}, "grab");
+            add({button}, "plain", {pointer} | {press}, "plain");
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
                 if (type === "pointerover" || type === "pointerout") return 0;
                 console.log("ev=" + type + "@" + (names[key] || key));
-                return 1;
+                // 2: the handler called preventDefault.
+                return names[key] === "grab" && type === "pointerdown" ? 3 : 1;
             }};
             __bn.commit();
             "#,
@@ -403,5 +408,31 @@ mod host_tests {
             "pointermove@trigger,pointerdown@trigger,pointerup@trigger,dismiss@pop,press@trigger"
         );
         assert!(host.doc.overlays.entries.is_empty(), "the popover closed");
+    }
+
+    #[test]
+    fn focus_moves_after_pointerdown_and_not_when_the_page_cancels_it() {
+        let mut host = host_with_page();
+        host.set_focus_with_events(node(&host, 0), false);
+        let mut seen = host.logs().len();
+        press(&mut host, 9);
+        assert_eq!(
+            take(&host, &mut seen),
+            "pointermove@plain,pointerdown@plain,blur@field,focus@plain,pointerup@plain,press@plain",
+            "focus moves once, after pointerdown"
+        );
+
+        host.set_focus_with_events(node(&host, 0), false);
+        take(&host, &mut seen);
+        press(&mut host, 8);
+        assert_eq!(
+            take(&host, &mut seen),
+            "pointermove@grab,pointerdown@grab,pointerup@grab,press@grab"
+        );
+        assert_eq!(
+            host.doc.input.focused,
+            node(&host, 0),
+            "a cancelled pointerdown keeps focus"
+        );
     }
 }

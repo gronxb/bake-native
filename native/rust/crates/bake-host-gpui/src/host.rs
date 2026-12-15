@@ -82,6 +82,8 @@ pub struct BakeDesktopHost {
     /// The node the page was last told has focus (an address the report holds a reference on).
     focus_report: focus_report::FocusReport<usize>,
     pointer_down: bool,
+    /// A pointer-down decided focus for the press; the click that ends it leaves focus alone.
+    focus_decided_by_press: bool,
     /// The address of the nearest node with pointer handlers last reported under the mouse as
     /// `pointerover` (0: none). Compared only, never dereferenced.
     pointer_over: usize,
