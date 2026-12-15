@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { desktopBundleDir, desktopLaunchArgs, desktopLaunchFile } from './desktop-launch.ts';
+import { desktopBundleDir, desktopBundlePlugin, desktopLaunchArgs, desktopLaunchFile } from './desktop-launch.ts';
 
 const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(e2eRoot, '../..');
@@ -86,6 +86,18 @@ test('the launch file is a JSON array of strings, the format --args-file reads',
   const reread = JSON.parse(JSON.stringify(args));
   assert.ok(Array.isArray(reread) && reread.every((arg) => typeof arg === 'string'));
   assert.ok(!reread.includes('--args-file'));
+});
+
+test('a bundle with a native module plugin hands it to the host, under the file name each host loads', () => {
+  const seen: string[] = [];
+  const has = (path: string) => (seen.push(path), true);
+  assert.equal(desktopBundlePlugin('macos', '/b', has), join('/b', 'libBakeAppModules.dylib'));
+  assert.equal(desktopBundlePlugin('windows', '/b', has), join('/b', 'bake_app_modules.dll'));
+  assert.equal(desktopBundlePlugin('macos', '/b', () => false), undefined);
+  assert.deepEqual(seen, [join('/b', 'libBakeAppModules.dylib'), join('/b', 'bake_app_modules.dll')]);
+
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', screen: 'a' }, '/b', '/b/plugin.dylib');
+  assert.deepEqual(args.slice(-4), ['--screen', 'a', '--plugin', '/b/plugin.dylib']);
 });
 
 test('a platform without a desktop host is refused', () => {

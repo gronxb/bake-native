@@ -4,9 +4,10 @@
 // file, so two runs of the same checkout (two agents, two shards) do not start each other's screen.
 // Where macOS would ask before the host reads the checkout, the file and the bundle it names are
 // staged outside it (desktop-stage.ts).
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DESKTOP_PLUGIN_FILE } from '../prepare/desktop-plugins.ts';
 import { desktopStage, stageBundle, stagedBundleDir } from './desktop-stage.ts';
 import type { DesktopPlatform } from './platform.ts';
 import { VIEWPORT } from './viewport.ts';
@@ -59,11 +60,28 @@ export function desktopBundleDir(example: string, platform: DesktopPlatform): st
   return resolve(repoRoot, example, 'dist', buildTarget(platform));
 }
 
-/** The host's arguments for one launch. `bundle` is where the host reads the built bundle from. */
+/**
+ * The native module plugin prepare puts in a bundle directory when the app has desktop modules
+ * (prepare/desktop-plugins.ts), or undefined when there is none.
+ */
+export function desktopBundlePlugin(
+  platform: DesktopPlatform,
+  bundle: string,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  const plugin = join(bundle, DESKTOP_PLUGIN_FILE[buildTarget(platform) as keyof typeof DESKTOP_PLUGIN_FILE]);
+  return exists(plugin) ? plugin : undefined;
+}
+
+/**
+ * The host's arguments for one launch. `bundle` is where the host reads the built bundle from,
+ * `plugin` the app's native module plugin, which the host loads before the bundle runs.
+ */
 export function desktopLaunchArgs(
   platform: DesktopPlatform,
   request: DesktopLaunchRequest,
   bundle = desktopBundleDir(request.example, platform),
+  plugin?: string,
 ): string[] {
   const params = request.params && Object.keys(request.params).length ? JSON.stringify(request.params) : undefined;
   return [
@@ -76,6 +94,7 @@ export function desktopLaunchArgs(
     ...(request.screen ? ['--screen', request.screen] : []),
     ...(params ? ['--params', params] : []),
     ...(request.clearState ? ['--fresh-state'] : []),
+    ...(plugin ? ['--plugin', plugin] : []),
   ];
 }
 
@@ -92,6 +111,7 @@ export function writeDesktopLaunch(
   const bundle = stage ? stageBundle(built, stagedBundleDir(stage, request.example)) : built;
   const file = desktopLaunchFile(platform, stage);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(desktopLaunchArgs(platform, request, bundle), null, 2) + '\n');
+  const args = desktopLaunchArgs(platform, request, bundle, desktopBundlePlugin(platform, bundle));
+  writeFileSync(file, JSON.stringify(args, null, 2) + '\n');
   return file;
 }

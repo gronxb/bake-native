@@ -17,4 +17,5 @@ export {
 } from './third-party.js';
 export { checkAar, ndkVersion, readElf, valuesResources } from './aar-check.js';
 export { buildNativeDev } from './build.ts';
+export { buildDesktopModulePlugin } from './desktop-plugin-build.ts';
 export { runVerify } from '../internal/verify.js';

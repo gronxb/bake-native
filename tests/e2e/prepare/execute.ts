@@ -3,9 +3,11 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { Options } from './args.ts';
 import { type BundleResult, buildBundles, bundleStates, bundleSummary } from './bundles.ts';
 import { type DesktopHostPlan, buildDesktopHost } from './desktop-host.ts';
+import { isDesktopPluginTarget, stageDesktopPlugins } from './desktop-plugins.ts';
 import { mtimeMs, readStamp, snapshotInputs, writeStamp } from './inputs.ts';
 import { commandLine } from './list.ts';
 import type { MobileHostPlan } from './mobile-host.ts';
@@ -55,7 +57,25 @@ async function runBundles(plan: Plan, options: Options, machine: Machine): Promi
     { spawner: captured(), readStamp, writeStamp, mtimeMs, log },
   );
   log(`${plan.platform} ${bundleSummary(results)} in ${seconds(Date.now() - started)}`);
-  return results.filter((result) => result.status === 'failed').map((result) => result.step.id);
+  const failed = results.filter((result) => result.status === 'failed').map((result) => result.step.id);
+  return [...failed, ...(await runDesktopPlugins(results, machine))];
+}
+
+/** The native module plugin of each desktop bundle whose app has desktop modules (desktop-plugins.ts). */
+async function runDesktopPlugins(results: BundleResult[], machine: Machine): Promise<string[]> {
+  if (!results.some((result) => isDesktopPluginTarget(result.step.target))) return [];
+  const { buildDesktopModulePlugin } = await import(
+    pathToFileURL(join(machine.repo, 'packages', 'cli', 'dist', 'internal.js')).href
+  );
+  const staged = stageDesktopPlugins(results, {
+    build: (root, target) => buildDesktopModulePlugin({ root, target }),
+    exists: existsSync,
+    copy: copyFileSync,
+    remove: (path) => rmSync(path, { force: true }),
+    log: machine.log,
+    path: { join },
+  });
+  return staged.filter((result) => result.error).map((result) => `${result.example} plugin`);
 }
 
 async function runDesktopHost(host: DesktopHostPlan, machine: Machine): Promise<string[]> {
