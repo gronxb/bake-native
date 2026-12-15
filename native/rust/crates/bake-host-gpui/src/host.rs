@@ -7,6 +7,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod a11y_actions;
+mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;
@@ -36,18 +37,18 @@ use crate::images::SharedMediaCache;
 use crate::text_edit::TextEditState;
 use crate::virtual_list::GpuiVirtualListState;
 
-pub use handle::{
-    DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
-};
 pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use handle::WakeSignal;
+pub use handle::{
+    DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
+};
+pub(crate) use text::wrap_paragraph_pub;
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,
 };
-pub(crate) use text::wrap_paragraph_pub;
 
 use handle::SharedHostState;
 

@@ -8,18 +8,32 @@ const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(e2eRoot, '../..');
 
 test('each desktop platform has its own launch file under .e2e/desktop', () => {
-  assert.equal(desktopLaunchFile('macos', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
-  assert.equal(desktopLaunchFile('windows', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
-  assert.ok(isAbsolute(desktopLaunchFile('macos', {})));
+  // `null`: no stage directory, whatever this machine's checkout would get.
+  assert.equal(desktopLaunchFile('macos', null, {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
+  assert.equal(desktopLaunchFile('windows', null, {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
+  assert.ok(isAbsolute(desktopLaunchFile('macos', null, {})));
 });
 
 test('E2E_DESKTOP_RUN gives a run its own launch file', () => {
-  assert.equal(desktopLaunchFile('windows', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
   assert.equal(
-    desktopLaunchFile('windows', { E2E_DESKTOP_RUN: 'shard-2' }),
+    desktopLaunchFile('windows', null, { E2E_DESKTOP_RUN: 'shard-2' }),
     join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.shard-2.args.json'),
   );
-  assert.throws(() => desktopLaunchFile('macos', { E2E_DESKTOP_RUN: '../x' }), /E2E_DESKTOP_RUN/);
+  assert.equal(
+    desktopLaunchFile('macos', '/stage/checkout', { E2E_DESKTOP_RUN: 'a' }),
+    join('/stage/checkout', 'macos.a.args.json'),
+  );
+  assert.throws(() => desktopLaunchFile('macos', null, { E2E_DESKTOP_RUN: '../x' }), /E2E_DESKTOP_RUN/);
+});
+
+test('a staged platform has its launch file in the stage directory', () => {
+  assert.equal(desktopLaunchFile('macos', '/stage/checkout', {}), join('/stage/checkout', 'macos.args.json'));
+});
+
+test('a launch names the bundle it is given in place of the built one', () => {
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', screen: 'a' }, '/stage/bundles/examples__app');
+  assert.deepEqual(args.slice(0, 2), ['--bundle', '/stage/bundles/examples__app']);
+  assert.deepEqual(args.slice(-2), ['--screen', 'a']);
 });
 
 test('the bundle is the default output of bake build for that platform', () => {

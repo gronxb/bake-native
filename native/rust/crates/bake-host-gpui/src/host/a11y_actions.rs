@@ -1,6 +1,6 @@
 //! Actions assistive technology asks for on a node of the accessibility tree: focus, invoke,
-//! toggle and set value. Each goes down the path the same act of a user takes, so the app hears
-//! the events it would hear from a mouse or a keyboard.
+//! toggle, set value and scroll. Each goes down the path the same act of a user takes, so the app
+//! hears the events it would hear from a mouse, a wheel or a keyboard.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -10,7 +10,7 @@ use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_core::style_keys::HANDLER_PRESS;
 use bake_jsi::JsiValue;
 
-use crate::a11y::{is_chrome_part_key, node_key_of, resolve_chrome_invoke};
+use crate::a11y::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
 use crate::scene::collect_chrome_from_doc;
 
 use super::BakeDesktopHost;
@@ -18,16 +18,19 @@ use super::slider_seek::SliderSeek;
 use super::test_bridge::find_live_node;
 
 impl BakeDesktopHost {
-    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`)
-    /// on a live node identified by its `node_key` from [`Self::a11y_tree`].
+    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`,
+    /// a page step `"scrollUp"` / `"scrollDown"` / `"scrollLeft"` / `"scrollRight"`, or
+    /// `"scrollIntoView"`) on a live node identified by its `node_key` from [`Self::a11y_tree`].
     pub fn a11y_perform_action(
         &mut self,
         node_key: u64,
         action: &str,
         value: Option<&str>,
     ) -> bool {
+        // A title, a bar button or a tab of a native header or tab bar: not a node, a part of one.
+        // A client that reads a tab as a toggle presses it with `toggle`.
         if is_chrome_part_key(node_key) {
-            return action == "invoke" && self.invoke_chrome_part(node_key);
+            return matches!(action, "invoke" | "toggle") && self.invoke_chrome_part(node_key);
         }
         let target = unsafe {
             find_live_node(self.doc.root, |n| {
@@ -36,6 +39,10 @@ impl BakeDesktopHost {
         };
         if target.is_null() {
             return false;
+        }
+        // Scrolling shows a node, it does not use it: a disabled one scrolls like any other.
+        if let Some(moved) = self.a11y_scroll(target, action) {
+            return moved;
         }
         if unsafe {
             (*target).a11y.disabled || (*target).control.as_ref().is_some_and(|c| c.disabled)
@@ -162,26 +169,24 @@ impl BakeDesktopHost {
     fn invoke_chrome_part(&mut self, part_key: u64) -> bool {
         let (headers, tab_bars) = unsafe { collect_chrome_from_doc(&self.doc) };
         match resolve_chrome_invoke(&headers, &tab_bars, part_key) {
-            Some(invoke) => {
-                self.dispatch_chrome_event(invoke.node_ptr, invoke.event, &invoke.item_id)
-            }
+            Some(invoke) => self.dispatch_chrome_invoke(invoke),
             None => false,
         }
     }
 
-    /// Send a painted bar's event (`headeritem`, `tabselect`) for the item `item_id` to the
-    /// bar's node, from a click on the item or from assistive technology.
-    pub(super) fn dispatch_chrome_event(
-        &mut self,
-        node_ptr: usize,
-        event: &str,
-        item_id: &str,
-    ) -> bool {
+    /// Send a painted bar's event (`headeritem`, `tabselect`) for one of its items to the bar's
+    /// node. A click on the item and assistive technology both take this one path.
+    pub(super) fn dispatch_chrome_invoke(&mut self, invoke: ChromeInvoke) -> bool {
         let Some(rt) = &self.runtime else {
             return false;
         };
-        let extra = JsiValue::String(item_id.to_owned());
-        let ok = rt.dispatch_event(node_ptr as *mut Node, event, 0.0, Some(&extra));
+        let extra = JsiValue::String(invoke.item_id);
+        let ok = rt.dispatch_event(
+            invoke.node_ptr as *mut Node,
+            invoke.event,
+            0.0,
+            Some(&extra),
+        );
         self.commit_current();
         ok
     }
@@ -282,8 +287,9 @@ mod tests {
         let title = find(&tree, "heading", "Contacts");
         assert_eq!(title.heading_level, 1);
         let star = find(&tree, "button", "star");
-        assert_eq!(star.value, "2");
-        assert_eq!(star.actions, ["invoke", "focus"]);
+        // Its badge is its hint: the value of a button is the state it is in.
+        assert_eq!((star.hint.as_str(), star.value.as_str()), ("2", ""));
+        assert_eq!(star.actions, ["invoke"]);
         assert!(find(&tree, "button", "add").disabled);
         // The parts are where the bar paints them: along the top of the window, in order.
         let back = find(&tree, "button", "Back");
@@ -329,6 +335,9 @@ mod tests {
             events(&host),
             ["headeritem:star:true", "headeritem:star:true"]
         );
+        // A client that reads it as a toggle presses it the same way.
+        assert!(host.a11y_perform_action(star.node_key, "toggle", None));
+        assert_eq!(events(&host).len(), 3);
 
         // A disabled button, the title and a part that is not there take no press.
         let seen = events(&host).len();

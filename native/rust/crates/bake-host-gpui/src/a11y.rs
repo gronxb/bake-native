@@ -5,8 +5,10 @@ use std::collections::HashMap;
 
 use bake_core::a11y::{AxNodeSnapshot, AxRole, TriState};
 use bake_core::doc::Doc;
+use bake_core::node::Node;
 use bake_core::style::Frame;
-use serde_json::{json, Value};
+use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
+use serde_json::{Value, json};
 
 mod chrome;
 mod controls;
@@ -58,6 +60,10 @@ pub struct DesktopA11yNode {
     pub range_now: Option<f64>,
     /// The step of a range control whose step is known (an `<input type="range">`).
     pub range_step: Option<f64>,
+    /// Whether scrolling the node sideways shows more of it. The root is the page.
+    pub scrolls_x: bool,
+    /// Whether scrolling the node up or down shows more of it. The root is the page.
+    pub scrolls_y: bool,
     pub actions: Vec<&'static str>,
     pub children: Vec<DesktopA11yNode>,
 }
@@ -76,11 +82,7 @@ impl DesktopA11yNode {
         let mut actions = Vec::new();
         if !snap.disabled {
             match snap.role {
-                AxRole::Button
-                | AxRole::Link
-                | AxRole::Tab
-                | AxRole::MenuItem
-                | AxRole::Option => {
+                AxRole::Button | AxRole::Link | AxRole::Tab | AxRole::MenuItem | AxRole::Option => {
                     actions.push("invoke");
                     actions.push("focus");
                 }
@@ -139,6 +141,8 @@ impl DesktopA11yNode {
             range_max: snap.range_max,
             range_now: snap.range_now,
             range_step: None,
+            scrolls_x: false,
+            scrolls_y: false,
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
         }
@@ -247,7 +251,14 @@ impl DesktopA11yNode {
             obj.insert("secure".into(), json!(true));
         }
         if let Some(c) = self.checked {
-            obj.insert("checked".into(), if self.checked_mixed { json!("mixed") } else { json!(c) });
+            obj.insert(
+                "checked".into(),
+                if self.checked_mixed {
+                    json!("mixed")
+                } else {
+                    json!(c)
+                },
+            );
         }
         if let Some(p) = self.pressed {
             let v = match p {
@@ -286,7 +297,14 @@ impl DesktopA11yNode {
             states.insert("selected".into(), json!(true));
         }
         if let Some(c) = self.checked {
-            states.insert("checked".into(), if self.checked_mixed { json!("mixed") } else { json!(c) });
+            states.insert(
+                "checked".into(),
+                if self.checked_mixed {
+                    json!("mixed")
+                } else {
+                    json!(c)
+                },
+            );
         }
         if let Some(p) = self.pressed {
             let v = match p {
@@ -350,12 +368,36 @@ impl DesktopA11yNode {
     }
 }
 
+/// The axes along which scrolling `node` shows more of it: the page when it is taller than the
+/// window, a scroll view whose content overflows it, a virtualized list along its one axis.
+unsafe fn scroll_axes(doc: &Doc, node: *const Node) -> (bool, bool) {
+    if std::ptr::eq(node, doc.root) {
+        let hidden_below = unsafe { doc.content_height() } - doc.viewport_h;
+        return (
+            false,
+            hidden_below > 0.5 && !unsafe { doc.root_scroll_locked() },
+        );
+    }
+    match unsafe { (*node).effective_view_kind() } {
+        VIEW_KIND_SCROLL => {
+            let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
+            (max_x > 0.5, max_y > 0.5)
+        }
+        VIEW_KIND_LIST => {
+            let sideways = unsafe { (*node).computed.list_horizontal };
+            (sideways, !sideways)
+        }
+        _ => (false, false),
+    }
+}
+
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with
 /// placeholder fallback to match Web / UIA / VoiceOver accessible name computation.
 ///
 /// Each frame is where the window shows the node (its `getBoundingClientRect`). A desktop host
 /// scrolls the page itself, so the page's scroll offset and sticky and fixed positions are in the
 /// frames here; the snapshot leaves them to a host that puts the page in a native scroll view.
+/// For the same reason the tree says which nodes scroll: the host is what scrolls them.
 ///
 /// A native control adds what its own state says (a password field's masked value, a range
 /// input's step), and a painted `<Header>` or `<TabBar>` gets its title, buttons and tabs. A
@@ -363,16 +405,27 @@ impl DesktopA11yNode {
 pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     let snap = unsafe { doc.a11y_snapshot()? };
     let mut tree = DesktopA11yNode::from_snapshot(&snap);
-    fn place_frames(node: &mut DesktopA11yNode) {
-        let ptr = node.node_key as usize as *const bake_core::node::Node;
+    fn place_frames(doc: &Doc, node: &mut DesktopA11yNode) {
+        let ptr = node.node_key as usize as *const Node;
         if !ptr.is_null() {
-            node.frame = unsafe { bake_core::events::bounding_client_rect(ptr) };
+            node.frame = if std::ptr::eq(ptr, doc.root) {
+                // The page is laid out without a box of its own: it is what the window shows.
+                Frame {
+                    x: 0.0,
+                    y: 0.0,
+                    w: doc.viewport_w,
+                    h: doc.viewport_h,
+                }
+            } else {
+                unsafe { bake_core::events::bounding_client_rect(ptr) }
+            };
+            (node.scrolls_x, node.scrolls_y) = unsafe { scroll_axes(doc, ptr) };
         }
         for c in &mut node.children {
-            place_frames(c);
+            place_frames(doc, c);
         }
     }
-    place_frames(&mut tree);
+    place_frames(doc, &mut tree);
     // The host shows a sheet centred in the window, not where the page lays the dialog out.
     if let Some(shown) = unsafe { crate::scene::find_open_sheet_node(doc) } {
         let viewport = Frame {
@@ -422,6 +475,7 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     apply_control_state(&mut tree);
+    // Last: the parts of a native header and tab bar are not nodes, so nothing above reads them.
     // A bar the shell hosts itself (`Doc::set_external_chrome`) is not painted here, and its
     // parts are the shell's to expose.
     let (mut headers, mut tab_bars) = unsafe { crate::scene::collect_chrome_from_doc(doc) };
@@ -480,6 +534,7 @@ impl A11yLiveTracker {
 
 #[cfg(test)]
 mod tests {
+    use bake_core::style::Frame;
     use bake_core::tags::Tag;
 
     #[test]
@@ -487,7 +542,10 @@ mod tests {
         let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
         unsafe {
             let root = host.doc.root;
-            host.doc.set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px }");
+            host.doc.set_stylesheet(
+                "page.css",
+                "#gap { height: 300px } #tall { height: 2000px }",
+            );
             for id in ["gap", "tall"] {
                 let filler = host.doc.create_node(Tag::Div);
                 host.doc.set_attr(filler, "id", Some(id));
@@ -504,9 +562,135 @@ mod tests {
             tree.find_by_test_id("save").expect("the button").frame.y
         };
         let unscrolled = top(&host);
-        assert!(unscrolled >= 300.0, "the button is below the 300px gap: {unscrolled}");
+        assert!(
+            unscrolled >= 300.0,
+            "the button is below the 300px gap: {unscrolled}"
+        );
 
         unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 120.0) };
         assert_eq!(top(&host), unscrolled - 120.0);
+    }
+
+    /// A page of `page_css`, with one `#box` that holds one `#inner`.
+    fn boxed_page(page_css: &str) -> crate::host::BakeDesktopHost {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            host.doc.set_stylesheet("page.css", page_css);
+            let outer = host.doc.create_node(Tag::Div);
+            host.doc.set_attr(outer, "id", Some("box"));
+            host.doc.insert_node(root, outer, std::ptr::null_mut());
+            let inner = host.doc.create_node(Tag::Div);
+            host.doc.set_attr(inner, "id", Some("inner"));
+            host.doc.insert_node(outer, inner, std::ptr::null_mut());
+        }
+        host.commit_current();
+        host
+    }
+
+    #[test]
+    fn the_page_scrolls_when_it_is_taller_than_the_window_and_no_other_way() {
+        let tall = boxed_page("#box { height: 2000px }");
+        let tree = tall.a11y_tree().expect("live a11y tree");
+        assert!(tree.scrolls_y, "2000px of page in an 844px window");
+        assert!(!tree.scrolls_x);
+        // The page's frame is the window's, however tall the page is or far it is scrolled.
+        let window = Frame {
+            x: 0.0,
+            y: 0.0,
+            w: 390.0,
+            h: 844.0,
+        };
+        assert_eq!(tree.frame, window);
+        let mut tall = tall;
+        unsafe { tall.doc.set_scroll_offset(tall.doc.root, 0.0, 500.0) };
+        assert_eq!(tall.a11y_tree().expect("scrolled tree").frame, window);
+        assert!(
+            !tree.find_by_test_id("box").expect("the box").scrolls_y,
+            "a plain box"
+        );
+
+        let short = boxed_page("#box { height: 200px }");
+        let tree = short.a11y_tree().expect("live a11y tree");
+        assert!(
+            !tree.scrolls_y && !tree.scrolls_x,
+            "the page fits the window"
+        );
+    }
+
+    #[test]
+    fn a_native_header_and_tab_bar_list_their_parts_where_the_window_shows_them() {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            let header = host.doc.create_node(Tag::NativeHeader);
+            host.doc.set_custom_payload(
+                header,
+                r#"{"title":"Contacts","rightItems":[{"id":"star","systemImage":"star.fill"}]}"#,
+            );
+            host.doc.insert_node(root, header, std::ptr::null_mut());
+            let bar = host.doc.create_node(Tag::NativeTabBar);
+            host.doc.set_custom_payload(
+                bar,
+                r#"{"selected":"inbox","tabs":[{"id":"home","label":"Home"},{"id":"inbox","label":"Inbox"}]}"#,
+            );
+            host.doc.insert_node(root, bar, std::ptr::null_mut());
+        }
+        host.commit_current();
+        let tree = host.a11y_tree().expect("live a11y tree");
+
+        let title = tree.find_by_role("heading", Some("Contacts"));
+        assert_eq!(title.len(), 1, "the header's title");
+        let star = tree.find_by_role("button", Some("star"));
+        assert_eq!(star.len(), 1, "the header's item, by its id");
+        assert_eq!(star[0].actions, ["invoke"]);
+        assert!(
+            star[0].frame.w > 0.0 && star[0].frame.y < 100.0,
+            "in the bar: {:?}",
+            star[0].frame
+        );
+
+        let tabs = tree.find_by_role("tab", None);
+        let seen: Vec<_> = tabs
+            .iter()
+            .map(|tab| (tab.label.as_str(), tab.selected))
+            .collect();
+        assert_eq!(seen, [("Home", false), ("Inbox", true)]);
+        for tab in &tabs {
+            let bottom = tab.frame.y + tab.frame.h;
+            assert!(
+                tab.frame.w > 0.0 && bottom <= 844.0 && bottom > 744.0,
+                "at the window's foot: {:?}",
+                tab.frame
+            );
+        }
+        // A part's key is not a node's: the host presses it as the bar's part.
+        assert!(
+            tabs.iter()
+                .all(|tab| super::is_chrome_part_key(tab.node_key))
+        );
+        assert!(!super::is_chrome_part_key(tree.node_key));
+        // With no app running there is nobody to hear a press: nothing happens, and nothing breaks.
+        assert!(!host.a11y_perform_action(tabs[0].node_key, "invoke", None));
+        assert!(!host.a11y_perform_action(tabs[0].node_key, "setValue", Some("x")));
+    }
+
+    #[test]
+    fn a_scroll_box_scrolls_along_the_axis_its_content_overflows() {
+        let css = "#box { height: 100px; width: 200px; overflow: auto } #inner { height: 500px }";
+        let host = boxed_page(css);
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let scroller = tree.find_by_test_id("box").expect("the box");
+        assert!(scroller.scrolls_y, "500px in a 100px box");
+        assert!(!scroller.scrolls_x);
+        assert!(!tree.scrolls_y, "the page itself fits");
+
+        let css = "#box { height: 100px; overflow: auto } #inner { height: 50px }";
+        let fits = boxed_page(css);
+        let tree = fits.a11y_tree().expect("live a11y tree");
+        assert!(
+            !tree.find_by_test_id("box").expect("the box").scrolls_y,
+            "nothing is out of view"
+        );
     }
 }

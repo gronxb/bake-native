@@ -19,7 +19,7 @@ const pc: MobileContext = {
 const all = { skipHost: false, skipBundles: false, onlyBundles: [] };
 
 describe('the ios host', () => {
-  it('bundles the catalog with build-octane.sh, then builds the Debug app for the simulator', () => {
+  it('bundles the catalog with build-octane.sh, builds the Rust core, generates the project, then the Debug app for the simulator', () => {
     const { plan, problems } = mobileHostPlan('ios', all, mac);
     expect(problems).toEqual([]);
     expect(plan.steps).toEqual([
@@ -29,6 +29,13 @@ describe('the ios host', () => {
         args: ['/Users/dev/bake/examples/ios-brownfield/build-octane.sh'],
         cwd: '/Users/dev/bake',
       },
+      {
+        id: 'build-rust-apple.sh',
+        command: 'sh',
+        args: ['/Users/dev/bake/tools/build-rust-apple.sh'],
+        cwd: '/Users/dev/bake',
+      },
+      { id: 'xcodegen', command: 'xcodegen', args: ['generate'], cwd: '/Users/dev/bake/examples/ios-brownfield' },
       {
         id: 'xcodebuild',
         command: 'xcodebuild',
@@ -65,6 +72,8 @@ describe('the ios host', () => {
 
   it('--skip-bundles reuses the bundles in the app, --skip-host builds only them', () => {
     expect(mobileHostPlan('ios', { ...all, skipBundles: true }, mac).plan.steps.map((s) => s.id)).toEqual([
+      'build-rust-apple.sh',
+      'xcodegen',
       'xcodebuild',
     ]);
     const bundles = mobileHostPlan('ios', { ...all, skipHost: true }, mac).plan;

@@ -1,8 +1,14 @@
 // The app under test of the ios and android targets is the Brownfield host, and its own build
 // scripts make it (they bundle the catalog themselves). This plans those commands as their
 // READMEs give them; nothing of the builds is reimplemented here.
-//   ios      examples/ios-brownfield/build-octane.sh (the catalog's bundles), then xcodebuild
-//            (Debug: the build with the e2e launch arguments) into tests/e2e/.out/ios-build
+//   ios      examples/ios-brownfield/build-octane.sh (the catalog's bundles and the linked native
+//            modules), tools/build-rust-apple.sh (BakeNativeRust.xcframework, which the app's
+//            BakeNativeKit package links; cargo rebuilds only what changed), xcodegen generate
+//            (project.yml is the source of truth: the project lists the module sources the
+//            first step generated), then xcodebuild (Debug: the build with the e2e launch
+//            arguments) into tests/e2e/.out/ios-build
+//            Hermes is not built here: Package.swift reads native/hermes/artifacts (pnpm hermes,
+//            or a link to another checkout's artifacts).
 //   android  node examples/android-brownfield/make.ts --e2e --no-run (bundles, bake native link,
 //            libbakenative.so, the release APK)
 import type { PlatformPath } from 'node:path';
@@ -58,7 +64,14 @@ function iosPlan(options: MobileOptions, ctx: MobileContext): { plan: MobileHost
   const steps: Job[] = [];
   if (!options.skipBundles)
     steps.push({ id: 'build-octane.sh', command: 'sh', args: [path.join(project, 'build-octane.sh')], cwd: repo });
-  if (!options.skipHost)
+  if (!options.skipHost) {
+    steps.push({
+      id: 'build-rust-apple.sh',
+      command: 'sh',
+      args: [path.join(repo, 'tools', 'build-rust-apple.sh')],
+      cwd: repo,
+    });
+    steps.push({ id: 'xcodegen', command: 'xcodegen', args: ['generate'], cwd: project });
     steps.push({
       id: 'xcodebuild',
       command: 'xcodebuild',
@@ -78,6 +91,7 @@ function iosPlan(options: MobileOptions, ctx: MobileContext): { plan: MobileHost
       ],
       cwd: repo,
     });
+  }
   return {
     plan: {
       kind: 'mobile',

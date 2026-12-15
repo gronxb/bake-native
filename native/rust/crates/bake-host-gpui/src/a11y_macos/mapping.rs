@@ -82,16 +82,106 @@ pub fn is_meaningful_mac_node(node: &DesktopA11yNode) -> bool {
         || node.expanded.is_some()
         || node.pressed.is_some()
         || node.checked.is_some()
+        || node.scrolls_x
+        || node.scrolls_y
 }
 
-pub(super) fn effective_mac_subrole(role: &str, pressed: Option<TriState>) -> Option<&'static str> {
-    mac_ax_subrole(role).or_else(|| {
-        if role == "button" && pressed.is_some() {
-            Some("AXToggle")
-        } else {
-            None
-        }
-    })
+/// The accessibility actions of an element, as the accessibility API names them.
+///
+/// Every element takes a press and a show-menu (the app decides what they do), and can be
+/// brought into view. A range control steps, and a node that scrolls takes page steps along the
+/// axes it scrolls: the page itself is one, so a client scrolls the window by asking its root.
+pub(super) fn mac_ax_action_names(role: &str, scrolls_x: bool, scrolls_y: bool) -> Vec<&'static str> {
+    let mut names = vec!["AXPress", "AXShowMenu"];
+    if matches!(role, "slider" | "spinbutton") {
+        names.extend(["AXIncrement", "AXDecrement"]);
+    }
+    if scrolls_y {
+        names.extend(["AXScrollUpByPage", "AXScrollDownByPage"]);
+    }
+    if scrolls_x {
+        names.extend(["AXScrollLeftByPage", "AXScrollRightByPage"]);
+    }
+    names.push("AXScrollToVisible");
+    names
+}
+
+/// The host's scroll action (`BakeDesktopHost::a11y_perform_action`) for an accessibility one.
+pub(super) fn mac_scroll_action(ax_action: &str) -> Option<&'static str> {
+    match ax_action {
+        "AXScrollUpByPage" => Some("scrollUp"),
+        "AXScrollDownByPage" => Some("scrollDown"),
+        "AXScrollLeftByPage" => Some("scrollLeft"),
+        "AXScrollRightByPage" => Some("scrollRight"),
+        "AXScrollToVisible" => Some("scrollIntoView"),
+        _ => None,
+    }
+}
+
+/// Whether a button has a pressed state (`aria-pressed`): a toggle button.
+fn is_toggle_button(role: &str, pressed: Option<TriState>) -> bool {
+    role == "button" && pressed.is_some()
+}
+
+/// What an element is called when its role does not say it; `None` leaves AppKit's own words.
+///
+/// A toggle button stays an `AXButton`, as it is a `button` on every other platform. Core-AAM's
+/// `AXCheckBox` with `AXToggle` reads as a switch to a client that takes roles from AppKit (the
+/// desktop test engine), so its role would differ between macOS and the web. What it is, and
+/// whether it is on, are said here and by [`mac_ax_selected`].
+pub(super) fn mac_role_description(role: &str, pressed: Option<TriState>) -> Option<&'static str> {
+    is_toggle_button(role, pressed).then_some("toggle button")
+}
+
+/// `AXSelected`: the node's own selected state, and a toggle button that is pressed.
+pub(super) fn mac_ax_selected(role: &str, selected: bool, pressed: Option<TriState>) -> bool {
+    selected || (is_toggle_button(role, pressed) && pressed == Some(TriState::True))
+}
+
+/// Whether a node's `value` is what a control holds or the state it is in (a field's text, a
+/// slider's position, a checked box): `AXValue` reads it, and it is never the node's name.
+fn value_is_control_state(node: &DesktopA11yNode) -> bool {
+    matches!(
+        node.role,
+        "textbox"
+            | "searchbox"
+            | "combobox"
+            | "listbox"
+            | "checkbox"
+            | "switch"
+            | "radio"
+            | "menuitemcheckbox"
+            | "menuitemradio"
+            | "slider"
+            | "spinbutton"
+            | "progressbar"
+            | "meter"
+            | "date"
+            | "time"
+            | "datetime"
+            | "color"
+    ) || node.checked.is_some()
+        || node.pressed.is_some()
+        || node.expanded.is_some()
+        || node.range_now.is_some()
+}
+
+/// The accessible label of a node and the text its `AXValue` holds.
+///
+/// An element that only shows text (a paragraph, a status line) carries that text as `value` and
+/// has no name of its own. AppKit clients read a group by its label and pass over its value, so
+/// the text is the label there, as it is the UIA `Name` on Windows (`uia_name`). Static text and
+/// headings keep their text as `AXValue`, where AppKit clients read it.
+pub(super) fn mac_label_and_value(node: &DesktopA11yNode) -> (&str, &str) {
+    let shown_text = node.label.is_empty()
+        && !node.value.is_empty()
+        && !matches!(node.role, "text" | "option" | "heading")
+        && !value_is_control_state(node);
+    if shown_text {
+        (&node.value, "")
+    } else {
+        (&node.label, &node.value)
+    }
 }
 
 pub(super) fn exposes_ax_title(role: &str) -> bool {
@@ -128,6 +218,24 @@ pub(super) fn is_leaf_control_role(role: &str) -> bool {
             | "spinbutton"
             | "heading"
     )
+}
+
+/// Whether a node holds anything but text, at any depth.
+fn holds_more_than_text(node: &DesktopA11yNode) -> bool {
+    node.children
+        .iter()
+        .any(|child| !matches!(child.role, "text" | "generic") || holds_more_than_text(child))
+}
+
+/// Whether an element lists its node's children. A control is one element: the text in it is
+/// its name, not something under it. A heading is too, unless it holds more than text: the
+/// heading of an accordion section holds the button that opens the section.
+pub(super) fn lists_children(node: &DesktopA11yNode) -> bool {
+    if node.role == "heading" {
+        holds_more_than_text(node)
+    } else {
+        !is_leaf_control_role(node.role)
+    }
 }
 
 #[derive(Debug, PartialEq)]
@@ -314,6 +422,8 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_max: None,
         range_now: None,
         range_step: None,
+        scrolls_x: false,
+        scrolls_y: false,
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -434,15 +544,158 @@ mod tests {
 
         assert!(is_meaningful_mac_node(&test_node(7, "main")));
         assert!(is_meaningful_mac_node(&test_node(8, "status")));
+
+        // The page is an anonymous wrapper until it scrolls: then a client scrolls it.
+        let mut page = test_node(9, "generic");
+        page.scrolls_y = true;
+        assert!(is_meaningful_mac_node(&page));
+        let mut carousel = test_node(10, "generic");
+        carousel.scrolls_x = true;
+        assert!(is_meaningful_mac_node(&carousel));
+    }
+
+    #[test]
+    fn a_control_is_one_element_and_a_heading_lists_what_is_more_than_its_text() {
+        let text = |key| {
+            let mut node = test_node(key, "text");
+            node.label = "Shipping".into();
+            node
+        };
+        let mut button = test_node(1, "button");
+        button.children.push(text(2));
+        assert!(!lists_children(&button));
+
+        let mut plain = test_node(3, "heading");
+        plain.children.push(text(4));
+        assert!(!lists_children(&plain), "a heading of text is one element");
+        let mut wrapped = test_node(5, "heading");
+        let mut span = test_node(6, "generic");
+        span.children.push(text(7));
+        wrapped.children.push(span);
+        assert!(!lists_children(&wrapped), "text in a wrapper is still text");
+
+        // An accordion's heading holds the button that opens its section, however deep.
+        let mut section = test_node(8, "heading");
+        section.children.push(button.clone());
+        assert!(lists_children(&section));
+        let mut deep = test_node(9, "heading");
+        let mut wrapper = test_node(10, "generic");
+        wrapper.children.push(button);
+        deep.children.push(wrapper);
+        assert!(lists_children(&deep));
+
+        assert!(lists_children(&test_node(11, "main")));
+        assert!(lists_children(&test_node(12, "generic")));
+        for role in ["textbox", "checkbox", "switch", "radio", "tab", "slider", "spinbutton"] {
+            assert!(!lists_children(&test_node(13, role)), "{role}");
+        }
+    }
+
+    #[test]
+    fn actions_are_press_menu_and_reveal_plus_the_steps_a_node_takes() {
+        assert_eq!(
+            mac_ax_action_names("button", false, false),
+            ["AXPress", "AXShowMenu", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("slider", false, false),
+            ["AXPress", "AXShowMenu", "AXIncrement", "AXDecrement", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("generic", false, true),
+            ["AXPress", "AXShowMenu", "AXScrollUpByPage", "AXScrollDownByPage", "AXScrollToVisible"]
+        );
+        assert_eq!(
+            mac_ax_action_names("list", true, false),
+            ["AXPress", "AXShowMenu", "AXScrollLeftByPage", "AXScrollRightByPage", "AXScrollToVisible"]
+        );
+        assert_eq!(mac_ax_action_names("generic", true, true).len(), 7);
+
+        assert_eq!(mac_scroll_action("AXScrollDownByPage"), Some("scrollDown"));
+        assert_eq!(mac_scroll_action("AXScrollUpByPage"), Some("scrollUp"));
+        assert_eq!(mac_scroll_action("AXScrollLeftByPage"), Some("scrollLeft"));
+        assert_eq!(mac_scroll_action("AXScrollRightByPage"), Some("scrollRight"));
+        assert_eq!(mac_scroll_action("AXScrollToVisible"), Some("scrollIntoView"));
+        assert_eq!(mac_scroll_action("AXPress"), None);
+        // Every scroll action a node lists is one the host knows.
+        for name in mac_ax_action_names("generic", true, true) {
+            assert_eq!(mac_scroll_action(name).is_some(), name.starts_with("AXScroll"), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_toggle_button_stays_a_button_that_says_it_toggles_and_whether_it_is_on() {
+        assert_eq!(mac_ax_role("button"), "AXButton");
+        assert_eq!(mac_ax_subrole("button"), None);
+        assert_eq!(mac_role_description("button", Some(TriState::False)), Some("toggle button"));
+        assert_eq!(mac_role_description("button", Some(TriState::Mixed)), Some("toggle button"));
+        assert_eq!(mac_role_description("button", None), None);
+        assert_eq!(mac_role_description("checkbox", Some(TriState::True)), None);
+
+        assert!(mac_ax_selected("button", false, Some(TriState::True)));
+        assert!(!mac_ax_selected("button", false, Some(TriState::False)));
+        assert!(!mac_ax_selected("button", false, Some(TriState::Mixed)));
+        assert!(!mac_ax_selected("button", false, None));
+        assert!(mac_ax_selected("tab", true, None));
+        // Only a button's pressed state is its selection.
+        assert!(!mac_ax_selected("generic", false, Some(TriState::True)));
+        assert_eq!(
+            resolve_ax_value("button", "Bold", "", 0, None, false, Some(TriState::True), None),
+            AxValueKind::Int(1)
+        );
+    }
+
+    #[test]
+    fn the_label_is_the_name_else_the_text_an_element_only_shows() {
+        let mut status = test_node(1, "status");
+        assert_eq!(mac_label_and_value(&status), ("", ""));
+        status.value = "2 of 4 shipped".into();
+        assert_eq!(mac_label_and_value(&status), ("2 of 4 shipped", ""));
+        status.label = "Progress".into();
+        assert_eq!(mac_label_and_value(&status), ("Progress", "2 of 4 shipped"));
+
+        let mut paragraph = test_node(2, "paragraph");
+        paragraph.value = "Sprint 08".into();
+        assert_eq!(mac_label_and_value(&paragraph), ("Sprint 08", ""));
+        let mut generic = test_node(3, "generic");
+        generic.value = "Drag the card".into();
+        generic.test_id = "log".into();
+        assert_eq!(mac_label_and_value(&generic), ("Drag the card", ""));
+
+        // Static text and headings are read through AXValue.
+        let mut text = test_node(4, "text");
+        text.value = "Lisbon".into();
+        assert_eq!(mac_label_and_value(&text), ("", "Lisbon"));
+        let mut heading = test_node(5, "heading");
+        heading.value = "Launch week".into();
+        assert_eq!(mac_label_and_value(&heading), ("", "Launch week"));
+
+        // What a control holds, and the state it is in, never becomes its name.
+        for role in [
+            "textbox", "searchbox", "combobox", "listbox", "checkbox", "switch", "radio", "slider",
+            "spinbutton", "progressbar", "meter", "date", "time", "datetime", "color",
+            "menuitemcheckbox", "menuitemradio",
+        ] {
+            let mut control = test_node(6, role);
+            control.value = "4".into();
+            assert_eq!(mac_label_and_value(&control), ("", "4"), "{role}");
+        }
+        let mut disclosure = test_node(7, "group");
+        disclosure.value = "Details".into();
+        disclosure.expanded = Some(false);
+        assert_eq!(mac_label_and_value(&disclosure), ("", "Details"));
+        let mut toggle = test_node(8, "generic");
+        toggle.value = "on".into();
+        toggle.pressed = Some(TriState::True);
+        assert_eq!(mac_label_and_value(&toggle), ("", "on"));
+        let mut gauge = test_node(9, "generic");
+        gauge.value = "40%".into();
+        gauge.range_now = Some(40.0);
+        assert_eq!(mac_label_and_value(&gauge), ("", "40%"));
     }
 
     #[test]
     fn pure_value_action_range_and_coordinate_helpers_behave_consistently() {
-        assert_eq!(
-            effective_mac_subrole("button", Some(TriState::False)),
-            Some("AXToggle")
-        );
-        assert_eq!(effective_mac_subrole("button", None), None);
         assert_eq!(
             resolve_ax_value("checkbox", "Agree", "", 0, Some(true), false, None, None),
             AxValueKind::Int(1)
