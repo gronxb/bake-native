@@ -18,7 +18,11 @@ test(
     await billing.tap();
     await expect(billing).toBeHidden();
     await trigger.tap();
-    await control(screen, platform, 'menuitemradio', 'Top').tap();
+    const top = control(screen, platform, 'menuitemradio', 'Top');
+    await top.tap();
+    // The menu has closed before its trigger opens it again: a press while it still leaves the
+    // screen dismisses it once more.
+    await expect(top).toBeHidden();
     await trigger.tap();
     await expect(control(screen, platform, 'menuitemradio', 'Top')).toBeChecked();
     const statusBar = control(screen, platform, 'menuitemcheckbox', 'Status Bar');
