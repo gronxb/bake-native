@@ -87,7 +87,7 @@ export function App() @{
 </Tab>
 </Tabs>
 
-Each button cancels its `pointerdown` default. On iOS and the web, this keeps the button from taking focus before the click handler runs. On Android the field keeps focus without it.
+Each button cancels its `pointerdown` default. This keeps the field focused and the keyboard open while the click handler runs, on every platform.
 
 ## API [#api]
 
