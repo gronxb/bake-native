@@ -174,6 +174,20 @@ inline constexpr const char kConsoleFormatSource[] = R"JS((function (g) {
     }
   }
 
+  // URL and URLSearchParams keep their state behind a symbol: show what they hold instead.
+  function webValue(v, name, depth, seen, st) {
+    if (name === 'URL' && typeof v.href === 'string') return "URL { href: " + quote(v.href) + " }";
+    if (name !== 'URLSearchParams' || typeof v.forEach !== 'function') return null;
+    if (depth > MAX_DEPTH) return '[URLSearchParams]';
+    var parts = [];
+    var n = 0;
+    v.forEach(function (value, key) {
+      if (n++ < MAX_ITEMS) push(parts, quote(String(key)) + ' => ' + quote(String(value)), st);
+    });
+    more(parts, n - MAX_ITEMS, 'item', 'items', st);
+    return wrap('URLSearchParams', '{', parts, '}');
+  }
+
   function format(v, depth, seen, st) {
     if (v === null || (typeof v !== 'object' && typeof v !== 'function')) return primitive(v);
     if (seen.indexOf(v) !== -1) return '[Circular]';
@@ -207,6 +221,8 @@ inline constexpr const char kConsoleFormatSource[] = R"JS((function (g) {
     } else if (tag === 'DataView') {
       return 'DataView { byteLength: ' + v.byteLength + ', byteOffset: ' + v.byteOffset + ' }';
     }
+    var web = webValue(v, name, depth, seen, st);
+    if (web !== null) return web;
     if (depth > MAX_DEPTH) {
       if (Array.isArray(v)) return '[Array]';
       return '[' + (prefix || (name === null ? 'Object: null prototype' : 'Object')) + ']';
@@ -274,21 +290,20 @@ inline void installConsoleFormat(facebook::jsi::Runtime &rt) {
 }
 
 // One console argument as terminal text: strings as is, everything else through the formatter, or
-// through `fallback` when the formatter is missing or fails.
+// through `fallback` when the formatter is missing.
 template <typename Fallback>
 std::string consoleArgText(facebook::jsi::Runtime &rt, const facebook::jsi::Value &v, Fallback fallback) {
   namespace jsi = facebook::jsi;
   if (v.isString()) return v.getString(rt).utf8(rt);
-  try {
-    jsi::Value fn = rt.global().getProperty(rt, kConsoleInspectGlobal);
-    if (fn.isObject()) {
-      jsi::Object obj = fn.getObject(rt);
-      if (obj.isFunction(rt)) {
-        jsi::Value out = obj.getFunction(rt).call(rt, v);
-        if (out.isString()) return out.getString(rt).utf8(rt);
-      }
+  // No catch: the formatter handles its own errors, so what escapes it is Hermes stopping the
+  // runtime (Worker.terminate(), a reload), which must reach the interrupted script.
+  jsi::Value fn = rt.global().getProperty(rt, kConsoleInspectGlobal);
+  if (fn.isObject()) {
+    jsi::Object obj = fn.getObject(rt);
+    if (obj.isFunction(rt)) {
+      jsi::Value out = obj.getFunction(rt).call(rt, v);
+      if (out.isString()) return out.getString(rt).utf8(rt);
     }
-  } catch (...) {
   }
   return fallback(rt, v);
 }

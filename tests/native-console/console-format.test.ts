@@ -106,6 +106,12 @@ describe('native console formatter', () => {
     expect(inspect(Object('s'))).toBe("[String: 's']");
   });
 
+  test('URL and URLSearchParams show what they hold', () => {
+    expect(inspect(new URL('https://bake.dev/a?b=1'))).toBe("URL { href: 'https://bake.dev/a?b=1' }");
+    expect(inspect(new URLSearchParams('a=1&a=2'))).toBe("URLSearchParams { 'a' => '1', 'a' => '2' }");
+    expect(inspect(new URLSearchParams())).toBe('URLSearchParams {}');
+  });
+
   test('functions, classes and null prototypes', () => {
     function named() {}
     expect(inspect(named)).toBe('[Function: named]');

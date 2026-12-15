@@ -602,6 +602,7 @@ fn console_formats_objects_arrays_and_errors_for_the_terminal() {
       console.log({ get g() { throw new Error('getter ran'); } });
       console.log('plain', 1234567, 0.1, -0, 10n, null, undefined, true);
       console.error(new Error('boom'));
+      console.log('URL', new URL('https://bake.dev/a?b=1'), new URLSearchParams('a=1&a=2'));
     "#;
     rt.eval_bundle(js, "console_format.js").expect("console js runs cleanly");
     let logs = &env.logs;
@@ -612,6 +613,7 @@ fn console_formats_objects_arrays_and_errors_for_the_terminal() {
         "Map(1) { 'k' => 1 } Set(1) { true }",
         "{ g: [Getter] }",
         "plain 1234567 0.1 -0 10n null undefined true",
+        "URL URL { href: 'https://bake.dev/a?b=1' } URLSearchParams { 'a' => '1', 'a' => '2' }",
     ];
     for line in expected {
         assert!(logs.iter().any(|l| l == line), "missing {line:?} in {logs:?}");

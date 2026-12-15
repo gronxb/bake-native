@@ -251,6 +251,7 @@ test('without cargo, the stages that need Rust are skipped, not failed', () => {
 test('classify', () => {
   assert.deepEqual(classify('native\\rust\\crates\\bake-css\\src\\lib.rs').areas, ['rust']);
   assert.deepEqual(classify('native/jsi/bake_jsi.cpp').areas, ['rust']);
+  assert.deepEqual(classify('native/jsi/bake_console_format.h').areas, ['rust', 'js']);
   assert.deepEqual(classify('Package.swift').areas, ['apple']);
   assert.deepEqual(classify('registry/modules/clipboard/Clipboard.kt').areas, ['js', 'docs', 'otherhost']);
   assert.deepEqual(classify('registry/modules/app-info/AppInfo.swift').areas, ['js', 'docs', 'apple']);

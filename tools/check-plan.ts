@@ -114,6 +114,12 @@ export const RULES = [
     areas: ['rust-otherhost'],
     why: 'Android / Windows host crate (Rust)',
   },
+  // The console formatter's JS source: tests/native-console runs it under Vitest.
+  {
+    test: /^native\/jsi\/bake_console_format\.h$/,
+    areas: ['rust', 'js'],
+    why: 'native console formatter (JSI bridge + Vitest)',
+  },
   { test: /^native\/jsi\//, areas: ['rust'], why: 'direct JSI C++ bridge' },
   { test: /^native\/rust\//, areas: ['rust'], why: 'Rust core' },
   { test: /^(Package\.swift|Package\.resolved)$/, areas: ['apple'], why: 'SwiftPM package' },
