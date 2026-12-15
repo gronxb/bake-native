@@ -176,6 +176,41 @@ export function resolveCloudBinary(explicit: string | undefined, env: Record<str
   return globalBin ?? candidates[0] ?? 'agent-device';
 }
 
+/**
+ * The device a leased session's screenshots are captured from on this machine, without the
+ * farm's artifact download, or undefined to capture through agent-device.
+ *   iOS      E2E_IOS_DEVICE_SET (the local device set the farm keeps its simulators in), and
+ *            E2E_IOS_DEVICE: that one simulator, which must be the session's. Without
+ *            E2E_IOS_DEVICE, each session's own simulator when the set on this machine holds it,
+ *            so several leased sessions (one per worker) each capture their own.
+ *   Android  E2E_ADB_SERVER_SOCKET and E2E_ANDROID_SERIAL, which must be the session's device.
+ * Throws when a named device is not the session's.
+ */
+export function localCaptureDevice(
+  platform: string,
+  sessionName: string,
+  record: { deviceKey?: unknown } | null,
+  env: Record<string, string | undefined>,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  const prefix = `${platform}:mobile:`;
+  const own =
+    typeof record?.deviceKey === 'string' && record.deviceKey.startsWith(prefix)
+      ? record.deviceKey.slice(prefix.length)
+      : undefined;
+  const named =
+    platform === 'ios'
+      ? env.E2E_IOS_DEVICE_SET && env.E2E_IOS_DEVICE
+      : env.E2E_ADB_SERVER_SOCKET && env.E2E_ANDROID_SERIAL;
+  if (named) {
+    if (named !== own) throw new Error(`Session ${sessionName} does not match the capture device ${named}`);
+    return named;
+  }
+  const set = env.E2E_IOS_DEVICE_SET;
+  if (platform === 'ios' && set && own && exists(join(set, own, 'device.plist'))) return own;
+  return undefined;
+}
+
 function readJsonSafe(path: string): any {
   try {
     return JSON.parse(readFileSync(path, 'utf8'));
@@ -666,16 +701,13 @@ export function agentDeviceCloud({
       }
 
       const captureDevice = attached
-        ? request.platform === 'ios'
-          ? runEnv.E2E_IOS_DEVICE_SET && runEnv.E2E_IOS_DEVICE
-          : runEnv.E2E_ADB_SERVER_SOCKET && runEnv.E2E_ANDROID_SERIAL
+        ? localCaptureDevice(
+            request.platform,
+            sessionName,
+            readJsonSafe(join(rootDir, 'remote-connections', `${sessionName}.json`)),
+            runEnv,
+          )
         : undefined;
-      if (captureDevice) {
-        const record = readJsonSafe(join(rootDir, 'remote-connections', `${sessionName}.json`));
-        if (record?.deviceKey !== `${request.platform}:mobile:${captureDevice}`) {
-          throw new Error(`Session ${sessionName} does not match the capture device ${captureDevice}`);
-        }
-      }
 
       if (appPath && existsSync(appPath)) {
         let alreadyInstalled = false;

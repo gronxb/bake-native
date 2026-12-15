@@ -11,6 +11,7 @@ import { ParityError, expectParity, verdictOf } from './parity.ts';
 import {
   AGENT_DEVICE_RPC_PROTOCOL,
   agentDeviceCloud,
+  localCaptureDevice,
   buildCliArgs,
   checkDaemonUrl,
   findAgentDeviceCloudSession,
@@ -340,6 +341,43 @@ test('agentDeviceCloud refuses to capture a different device from the attached s
   } finally {
     rmSync(stateDir, { recursive: true, force: true });
   }
+});
+
+test('localCaptureDevice: each leased iOS session captures its own simulator when the local device set holds it', () => {
+  const set = '/simulators';
+  const env = { E2E_IOS_DEVICE_SET: set };
+  const here = new Set([join(set, 'sim-a', 'device.plist'), join(set, 'sim-b', 'device.plist')]);
+  const exists = (path: string) => here.has(path);
+  const record = (udid: string) => ({ deviceKey: 'ios:mobile:' + udid });
+  assert.equal(localCaptureDevice('ios', 'a', record('sim-a'), env, exists), 'sim-a');
+  assert.equal(localCaptureDevice('ios', 'b', record('sim-b'), env, exists), 'sim-b');
+  // A simulator of another machine, no device set, or no record: through agent-device.
+  assert.equal(localCaptureDevice('ios', 'c', record('sim-c'), env, exists), undefined);
+  assert.equal(localCaptureDevice('ios', 'a', record('sim-a'), {}, exists), undefined);
+  assert.equal(localCaptureDevice('ios', 'a', null, env, exists), undefined);
+  // Android needs its serial and adb server named.
+  assert.equal(
+    localCaptureDevice('android', 'p', { deviceKey: 'android:mobile:emulator-5554' }, env, exists),
+    undefined,
+  );
+  assert.equal(
+    localCaptureDevice(
+      'android',
+      'p',
+      { deviceKey: 'android:mobile:emulator-5554' },
+      {
+        E2E_ADB_SERVER_SOCKET: 'tcp:127.0.0.1:5037',
+        E2E_ANDROID_SERIAL: 'emulator-5554',
+      },
+    ),
+    'emulator-5554',
+  );
+  // A named simulator is the session's or an error.
+  assert.equal(localCaptureDevice('ios', 'a', record('sim-a'), { ...env, E2E_IOS_DEVICE: 'sim-a' }, exists), 'sim-a');
+  assert.throws(
+    () => localCaptureDevice('ios', 'a', record('sim-a'), { ...env, E2E_IOS_DEVICE: 'sim-b' }, exists),
+    /does not match the capture device sim-b/,
+  );
 });
 
 test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridges HTTP RPC', async () => {

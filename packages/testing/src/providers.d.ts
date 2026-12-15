@@ -110,4 +110,11 @@ export function findAgentDeviceCloudSession(
   deadlineAt?: string;
 } | null;
 
+export function localCaptureDevice(
+  platform: string,
+  sessionName: string,
+  record: { deviceKey?: unknown } | null,
+  env: Record<string, string | undefined>,
+  exists?: (path: string) => boolean,
+): string | undefined;
 export function agentDeviceCloud(options?: AgentDeviceCloudOptions): AgentDeviceCloudProvider;
