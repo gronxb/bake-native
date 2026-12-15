@@ -1,6 +1,6 @@
 // pnpm exec vitest run packages/testing/src/windows/pointer.test.ts
 import { describe, expect, test } from 'vitest';
-import { boundIn, createPointer } from './pointer.ts';
+import { boundIn, createPointer, layoutMoved, SWIPE_SETTLE_MS } from './pointer.ts';
 import { CLIENT, CONTENT, fakeSurface, node } from './fake-surface.test.helper.ts';
 
 const save = () => node('n4', { rect: { x: 16, y: 140, width: 64, height: 36 } });
@@ -121,5 +121,46 @@ describe('aiming at a node', () => {
       { x: 66, y: 896 },
       { x: 201, y: 454 },
     ]);
+  });
+});
+
+describe('a swipe', () => {
+  const seen = (rects: Record<string, { x: number; y: number; width: number; height: number }>) => ({
+    root: {},
+    bindings: new Map(Object.entries(rects).map(([id, rect]) => [id, node(id, { rect })])),
+    viewport: { width: 402, height: 874 },
+  });
+
+  test('the layout moved when a node shows elsewhere, came or went', () => {
+    const at = { x: 0, y: 100, width: 50, height: 20 };
+    expect(layoutMoved(seen({ n1: at }), seen({ n1: { ...at } }))).toBe(false);
+    expect(layoutMoved(seen({ n1: at }), seen({ n1: { ...at, y: 40 } }))).toBe(true);
+    expect(layoutMoved(seen({ n1: at }), seen({ n1: at, n2: at }))).toBe(true);
+    expect(layoutMoved(seen({ n1: at, n2: at }), seen({ n1: at, n3: at }))).toBe(true);
+  });
+
+  test('returns once the window shows what the wheel scrolled, not before', async () => {
+    let frames = 0;
+    const { surface, nodes } = fakeSurface([save()], {
+      on: { wheel: () => void (frames = 3) },
+    });
+    const read = surface.read;
+    // The host shows the scroll three reads after the wheel.
+    surface.read = async (whole) => {
+      if (frames > 0 && --frames === 0) nodes.set('n4', { ...nodes.get('n4')!, rect: { x: 16, y: -300, width: 64, height: 36 } });
+      return read(whole);
+    };
+    await createPointer(surface).swipeAt({ x: 201, y: 437 }, { x: 0, y: 437 });
+    const after = await read();
+    expect(after.bindings.get('n4')!.rect!.y).toBe(-300);
+  });
+
+  test('a wheel that moves nothing returns after the settle time', async () => {
+    const { surface, sent } = fakeSurface([save()]);
+    const start = Date.now();
+    await createPointer(surface).swipeAt({ x: 201, y: 437 }, { x: 0, y: 437 });
+    expect(sent.map((s) => s.cmd)).toEqual(['wheel']);
+    expect(Date.now() - start).toBeGreaterThanOrEqual(SWIPE_SETTLE_MS - 20);
+    expect(Date.now() - start).toBeLessThan(SWIPE_SETTLE_MS + 500);
   });
 });

@@ -343,7 +343,9 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
                 Ok(VARIANT::from(true))
             }
             UIA_IsOffscreenPropertyId => {
-                Ok(VARIANT::from(node.frame.w <= 0.0 || node.frame.h <= 0.0))
+                Ok(VARIANT::from(
+                    node.offscreen || node.frame.w <= 0.0 || node.frame.h <= 0.0,
+                ))
             }
             UIA_IsDialogPropertyId => Ok(VARIANT::from(
                 node.modal || matches!(node.role, "dialog" | "alertdialog"),

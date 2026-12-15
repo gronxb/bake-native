@@ -161,7 +161,7 @@ export function createActions(surface: Surface, pointer: Pointer, keyboard: Keyb
         const view = { x: 0, y: 0, ...seen.viewport };
         const box = ref.id === ROOT_ID ? view : intersect(boundIn(seen, ref).rect ?? view, view);
         if (!hasArea(box)) throw fail('NOT_ACTIONABLE', `node ${ref.id} is not in the window to swipe`);
-        return pointer.scrollAt(centreOf(box), swipeScroll(action.direction, action.momentum, box));
+        return pointer.swipeAt(centreOf(box), swipeScroll(action.direction, action.momentum, box));
       }
       case 'dragTo': {
         const from = (await pointer.aim(ref, context)).point;
@@ -190,7 +190,7 @@ export function createActions(surface: Surface, pointer: Pointer, keyboard: Keyb
       case 'swipeTo':
         return pointer.drag(point, action.target, action.durationMs ?? SWIPE_MS, 0);
       case 'swipe':
-        return pointer.scrollAt(point, swipeScroll(action.direction, action.momentum, (await surface.read()).viewport));
+        return pointer.swipeAt(point, swipeScroll(action.direction, action.momentum, (await surface.read()).viewport));
       default:
         throw unsupported(`no ${action.kind} at a point`, `The engine takes ${carriedOut(POINTER_ACTIONS)} there`);
     }

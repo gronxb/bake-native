@@ -507,6 +507,16 @@ pub(super) unsafe extern "C" fn gpui_invoke_module(
         }
     }
 
+    // A promise the host settles after a wait, as the iOS and Android hosts do.
+    if m == "Platform" && f == "delay" {
+        st.host_handle.settle_after(
+            req_id,
+            crate::platform::platform_delay(args),
+            crate::platform::platform_delay_elapsed,
+        );
+        return 2;
+    }
+
     if m == "HttpStream" || m == "WebSocket" {
         let result = if m == "WebSocket" {
             Some(crate::websocket::invoke(&mut st.sockets, &f, args, st.host_handle.clone()))
@@ -542,6 +552,31 @@ pub(super) unsafe extern "C" fn gpui_invoke_module(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn platform_delay_resolves_after_the_wait_without_blocking_the_page() {
+        let mut host = crate::host::BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.boot_hermes_and_eval(
+            br#"
+            native.Platform.delay(30).then(
+                function (ms) { console.log("waited=" + (ms >= 25)); },
+                function (e) { console.log("rejected=" + e); });
+            console.log("after the call");
+            "#,
+            "platform_delay.js",
+        )
+        .expect("eval");
+        let logged = |host: &crate::host::BakeDesktopHost, what: &str| {
+            host.logs().iter().any(|(_, m)| m == what)
+        };
+        assert!(logged(&host, "after the call"), "the call returns a promise at once");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !logged(&host, "waited=true") && std::time::Instant::now() < deadline {
+            host.drain_host_commands();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(logged(&host, "waited=true"), "logs: {:?}", host.logs());
+    }
 
     #[test]
     fn screen_group_persistence_roundtrip_and_clear() {

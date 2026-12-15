@@ -66,6 +66,9 @@ pub struct DesktopA11yNode {
     pub scrolls_x: bool,
     /// Whether scrolling the node up or down shows more of it. The root is the page.
     pub scrolls_y: bool,
+    /// The window shows none of the node: it is scrolled out of view, or has no size (UI
+    /// Automation's `IsOffscreen`, as Chromium reports it).
+    pub offscreen: bool,
     /// A text field's selection, `(start, end)` in UTF-16 units of `value` with `start <= end`:
     /// the caret when they are equal. `None` for anything that is not a text field.
     pub text_selection: Option<(u32, u32)>,
@@ -149,6 +152,7 @@ impl DesktopA11yNode {
             range_step: None,
             scrolls_x: false,
             scrolls_y: false,
+            offscreen: false,
             text_selection: None,
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
@@ -509,7 +513,30 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         tab_bars.clear();
     }
     chrome::attach_chrome(&mut tree, &headers, &tab_bars);
+    let window = Frame {
+        x: 0.0,
+        y: 0.0,
+        w: doc.viewport_w,
+        h: doc.viewport_h,
+    };
+    mark_offscreen(&mut tree, window);
     Some(tree)
+}
+
+/// Whether the window, at `window`, shows none of a node shown at `frame`.
+pub fn is_offscreen(frame: Frame, window: Frame) -> bool {
+    let left = frame.x.max(window.x);
+    let top = frame.y.max(window.y);
+    let right = (frame.x + frame.w).min(window.x + window.w);
+    let bottom = (frame.y + frame.h).min(window.y + window.h);
+    right <= left || bottom <= top
+}
+
+fn mark_offscreen(node: &mut DesktopA11yNode, window: Frame) {
+    node.offscreen = is_offscreen(node.frame, window);
+    for c in &mut node.children {
+        mark_offscreen(c, window);
+    }
 }
 
 /// A text field's selection as the tree reports it: in order, and inside `text` (UTF-16 units).
@@ -599,6 +626,51 @@ mod tests {
 
         unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 120.0) };
         assert_eq!(top(&host), unscrolled - 120.0);
+    }
+
+    #[test]
+    fn a_node_the_window_does_not_show_is_offscreen_until_the_page_scrolls_to_it() {
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+        unsafe {
+            let root = host.doc.root;
+            host.doc
+                .set_stylesheet("page.css", "#gap { height: 1500px } #tall { height: 2000px }");
+            for id in ["gap", "tall"] {
+                let filler = host.doc.create_node(Tag::Div);
+                host.doc.set_attr(filler, "id", Some(id));
+                host.doc.insert_node(root, filler, std::ptr::null_mut());
+            }
+            let button = host.doc.create_node(Tag::Button);
+            host.doc.set_attr(button, "aria-label", Some("Save"));
+            host.doc.set_attr(button, "data-testid", Some("save"));
+            host.doc.insert_node(root, button, (&(*root).children)[1]);
+        }
+        host.commit_current();
+        let save = |host: &crate::host::BakeDesktopHost| {
+            let tree = host.a11y_tree().expect("live a11y tree");
+            assert!(!tree.offscreen, "the page is what the window shows");
+            tree.find_by_test_id("save").expect("the button").clone()
+        };
+        assert!(save(&host).offscreen, "below the fold: {:?}", save(&host).frame);
+
+        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 1200.0) };
+        assert!(!save(&host).offscreen, "scrolled into the window: {:?}", save(&host).frame);
+
+        unsafe { host.doc.set_scroll_offset(host.doc.root, 0.0, 2600.0) };
+        assert!(save(&host).offscreen, "scrolled past: {:?}", save(&host).frame);
+    }
+
+    #[test]
+    fn offscreen_is_no_part_of_a_box_inside_the_window() {
+        let window = Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 };
+        let f = |x, y, w, h| Frame { x, y, w, h };
+        assert!(!super::is_offscreen(f(10.0, 10.0, 50.0, 20.0), window));
+        assert!(!super::is_offscreen(f(10.0, 790.0, 50.0, 20.0), window), "partly shown");
+        assert!(!super::is_offscreen(f(-40.0, 10.0, 50.0, 20.0), window), "partly shown");
+        assert!(super::is_offscreen(f(10.0, 800.0, 50.0, 20.0), window), "just below");
+        assert!(super::is_offscreen(f(10.0, -20.0, 50.0, 20.0), window), "just above");
+        assert!(super::is_offscreen(f(500.0, 10.0, 50.0, 20.0), window), "to the right");
+        assert!(super::is_offscreen(f(10.0, 10.0, 0.0, 20.0), window), "no size");
     }
 
     /// A page of `page_css`, with one `#box` that holds one `#inner`.

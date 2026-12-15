@@ -24,6 +24,19 @@ export function boundIn(seen: Seen, ref: { id: string }): Binding {
   return node;
 }
 
+/** How long a swipe waits for the window to show that it scrolled. */
+export const SWIPE_SETTLE_MS = 500;
+
+/** Whether a node of `before` is gone, has come, or shows somewhere else in `after`. */
+export function layoutMoved(before: Seen, after: Seen): boolean {
+  if (before.bindings.size !== after.bindings.size) return true;
+  for (const [id, node] of before.bindings) {
+    const now = after.bindings.get(id);
+    if (!now || !sameRect(now.rect, node.rect)) return true;
+  }
+  return false;
+}
+
 export function createPointer(surface: Surface) {
   const inClient = (point: Point) => offset(point, surface.frame());
   const bound = async (ref: { id: string }) => boundIn(await surface.read(), ref);
@@ -51,6 +64,22 @@ export function createPointer(surface: Surface) {
     const dx = wheelUnits(by.x, wheel.chars);
     if (dx === 0 && dy === 0) return;
     await surface.probe('wheel', { hwnd: surface.hwnd(), ...inClient(point), dx, dy });
+  };
+
+  /**
+   * A swipe: the wheel turned as `scrollAt` turns it, returning once the window shows what it
+   * scrolled (the host scrolls and updates its tree on a later frame, and a read before then
+   * would find the screen as it was). A wheel that moves nothing (the end of the page, a locked
+   * page) returns after SWIPE_SETTLE_MS.
+   */
+  const swipeAt = async (point: Point, by: Point) => {
+    const before = await surface.read();
+    await scrollAt(point, by);
+    const until = Date.now() + SWIPE_SETTLE_MS;
+    while (Date.now() < until) {
+      await sleep(FRAME_PAUSE_MS / 2);
+      if (layoutMoved(before, await surface.read())) return;
+    }
   };
 
   /**
@@ -114,7 +143,7 @@ export function createPointer(surface: Surface) {
     return { point, node };
   };
 
-  return { click, move, drag, scrollAt, scrollIntoView, aim };
+  return { click, move, drag, scrollAt, swipeAt, scrollIntoView, aim };
 }
 
 export type Pointer = ReturnType<typeof createPointer>;

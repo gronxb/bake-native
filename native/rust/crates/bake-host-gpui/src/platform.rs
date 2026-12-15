@@ -258,6 +258,23 @@ fn share(data: Option<&JsiValue>) -> Result<JsiValue, String> {
     )]))
 }
 
+/// How long `Platform.delay(ms)` waits, as the iOS and Android hosts read it: `ms` when it is a
+/// finite number, never less than zero, else no wait.
+pub fn platform_delay(args: &[JsiValue]) -> std::time::Duration {
+    let ms = args
+        .first()
+        .and_then(JsiValue::as_f64)
+        .filter(|ms| ms.is_finite())
+        .unwrap_or(0.0)
+        .max(0.0);
+    std::time::Duration::from_secs_f64(ms / 1000.0)
+}
+
+/// What `Platform.delay` resolves with: the milliseconds it waited, to two decimals.
+pub fn platform_delay_elapsed(elapsed: std::time::Duration) -> JsiValue {
+    JsiValue::Number((elapsed.as_secs_f64() * 1000.0 * 100.0).round() / 100.0)
+}
+
 /// Handle built-in native module calls (`Platform`, `Linking`, `Clipboard`, `Share`, `BakeDialogs`, `Storage`)
 /// directly on desktop hosts (macOS & Windows) using typed `JsiValue` (zero JSON).
 pub fn invoke_builtin_module(
@@ -365,6 +382,26 @@ mod tests {
             let err = call_share(&args).expect_err("rejected");
             assert!(err.starts_with("E_ARGUMENT: "), "{err}");
         }
+    }
+
+    #[test]
+    fn platform_delay_waits_the_milliseconds_given_and_never_less_than_none() {
+        use std::time::Duration;
+        assert_eq!(platform_delay(&[JsiValue::Number(20.0)]), Duration::from_millis(20));
+        assert_eq!(platform_delay(&[JsiValue::Number(1.5)]), Duration::from_micros(1500));
+        for args in [
+            vec![],
+            vec![JsiValue::Number(-5.0)],
+            vec![JsiValue::Number(f64::NAN)],
+            vec![JsiValue::Number(f64::INFINITY)],
+            vec![JsiValue::String("20".to_owned())],
+        ] {
+            assert_eq!(platform_delay(&args), Duration::ZERO, "{args:?}");
+        }
+        assert_eq!(
+            platform_delay_elapsed(Duration::from_micros(20_123_456)).as_f64(),
+            Some(20123.46)
+        );
     }
 
     #[test]
