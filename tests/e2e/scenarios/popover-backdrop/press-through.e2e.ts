@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isDesktop } from '../../support/platform.ts';
 
 // tests/popover-backdrop: with a menu (an auto popover) open, a press on a button outside it
 // runs that button's click and closes the menu, as in Chromium. On native targets the press once
@@ -13,10 +14,14 @@ test(
     await openScenario({ app, device, platform }, 'popover-backdrop');
     await screen.getByRole('button', 'Actions').tap();
     await expect(screen.getByRole('menuitem', 'Copy')).toBeVisible();
-    // The press is one at a point, as a finger or a mouse makes it: a desktop engine activates a
-    // located button through its accessibility action, which is no press and dismisses nothing.
-    const count = (await screen.getByRole('button', 'Count').boundingBox())!;
-    await screen.tapAt({ x: count.x + count.width / 2, y: count.y + count.height / 2 });
+    // The press is one at a point, as a finger or a mouse makes it. A desktop host presses a
+    // located button through accessibility as a click at its center, the same press.
+    const button = screen.getByRole('button', 'Count');
+    if (isDesktop(platform)) await button.tap();
+    else {
+      const count = (await button.boundingBox())!;
+      await screen.tapAt({ x: count.x + count.width / 2, y: count.y + count.height / 2 });
+    }
     await expect(screen.getByText('Pressed 1 time')).toBeVisible();
     await expect(screen.getByRole('menuitem', 'Copy')).toBeHidden();
   },
