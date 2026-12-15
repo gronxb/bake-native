@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { isAbsolute, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'vitest';
+import { desktopBundleDir, desktopLaunchArgs, desktopLaunchFile } from './desktop-launch.ts';
+
+const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
+const repoRoot = resolve(e2eRoot, '../..');
+
+test('each desktop platform has its own launch file under .e2e/desktop', () => {
+  assert.equal(desktopLaunchFile('macos'), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
+  assert.equal(desktopLaunchFile('windows'), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
+  assert.ok(isAbsolute(desktopLaunchFile('macos')));
+});
+
+test('the bundle is the default output of bake build for that platform', () => {
+  assert.equal(desktopBundleDir('examples/router', 'macos'), join(repoRoot, 'examples', 'router', 'dist', 'mac'));
+  assert.equal(
+    desktopBundleDir('tests/registry-modules', 'windows'),
+    join(repoRoot, 'tests', 'registry-modules', 'dist', 'windows'),
+  );
+});
+
+test('a plain launch names the bundle and the scenario window', () => {
+  assert.deepEqual(desktopLaunchArgs('macos', { example: 'examples/app' }), [
+    '--bundle',
+    join(repoRoot, 'examples', 'app', 'dist', 'mac'),
+    '--width',
+    '402',
+    '--height',
+    '874',
+  ]);
+});
+
+test('screen, params and a fresh state follow the window size', () => {
+  const args = desktopLaunchArgs('windows', {
+    example: 'examples/scheme-auth',
+    screen: '/thread/42',
+    params: { tab: 'files', title: "it's 100% (ok)" },
+    clearState: true,
+  });
+  assert.deepEqual(args.slice(2), [
+    '--width',
+    '402',
+    '--height',
+    '874',
+    '--screen',
+    '/thread/42',
+    '--params',
+    '{"tab":"files","title":"it\'s 100% (ok)"}',
+    '--fresh-state',
+  ]);
+  assert.equal(args[1], join(repoRoot, 'examples', 'scheme-auth', 'dist', 'windows'));
+});
+
+test('empty params and a false clearState add nothing', () => {
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', params: {}, clearState: false, screen: '' });
+  assert.equal(args.length, 6);
+});
+
+test('the launch file is a JSON array of strings, the format --args-file reads', () => {
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', params: { a: '1' } });
+  const reread = JSON.parse(JSON.stringify(args));
+  assert.ok(Array.isArray(reread) && reread.every((arg) => typeof arg === 'string'));
+  assert.ok(!reread.includes('--args-file'));
+});
+
+test('a platform without a desktop host is refused', () => {
+  for (const platform of ['web', 'ios', 'android', 'linux']) {
+    assert.throws(() => desktopLaunchFile(platform as never), /not a desktop platform/);
+    assert.throws(() => desktopBundleDir('examples/app', platform as never), /not a desktop platform/);
+    assert.throws(() => desktopLaunchArgs(platform as never, { example: 'examples/app' }), /not a desktop platform/);
+  }
+  assert.throws(() => desktopBundleDir('', 'macos'), /example directory is required/);
+});

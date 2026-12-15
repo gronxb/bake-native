@@ -1116,6 +1116,9 @@ importers:
       '@e2e-dev/desktop':
         specifier: 0.1.1
         version: 0.1.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
+      '@e2e-dev/eas':
+        specifier: 0.3.7
+        version: 0.3.7(@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       '@e2e-dev/mobile':
         specifier: 0.13.1
         version: 0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
@@ -1780,6 +1783,13 @@ packages:
     peerDependenciesMeta:
       e2e:
         optional: true
+
+  '@e2e-dev/eas@0.3.7':
+    resolution: {integrity: sha512-swI7gktNQngcGmB38pXcHmF1WuX30DqTnO+yUmupKJYmBVHtDXpcXgLHBdySIbqsOeV14Ck6QcLO3BG4p9TEag==}
+    engines: {node: ^22.22.3 || >=24.8.0}
+    peerDependencies:
+      '@e2e-dev/mobile': '>=0.12.9 <1'
+      e2e: '>=0.15.0 <1'
 
   '@e2e-dev/mobile@0.13.1':
     resolution: {integrity: sha512-T6nsSm+sTFjjN2GL6wojeGGnQ2Tewzj8Cju4peOjBuEt55VswlLKhLAX+mMvfJ0pWzvivs/VA1q+tChEWMGaIg==}
@@ -8384,6 +8394,11 @@ snapshots:
     optionalDependencies:
       '@e2e-dev/desktop-darwin-arm64': 0.1.1
       '@e2e-dev/desktop-darwin-x64': 0.1.1
+      e2e: 0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))
+
+  '@e2e-dev/eas@0.3.7(@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':
+    dependencies:
+      '@e2e-dev/mobile': 0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))
       e2e: 0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7))
 
   '@e2e-dev/mobile@0.13.1(@e2e-dev/core@0.26.1(ai@7.1.4(zod@4.6.7)))(ai@7.1.4(zod@4.6.7))(e2e@0.26.1(@ai-sdk/openai@4.0.133(zod@4.6.7))(ai@7.1.4(zod@4.6.7)))':

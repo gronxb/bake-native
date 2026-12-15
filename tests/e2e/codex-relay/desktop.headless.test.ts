@@ -11,7 +11,7 @@ import {
   waitText,
   type Node,
 } from '../react-shadcn/headless-host.ts';
-import { startE2eeRelayServer } from './relay-server.ts';
+import { startE2eeRelayServer } from '../support/codex-relay/relay-server.ts';
 
 test.skipIf(!desktopTarget)(
   'pairs by URL, previews a decrypted file and keeps the thread above the desktop composer',

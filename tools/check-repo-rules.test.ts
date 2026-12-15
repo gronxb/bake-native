@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
-import { RULES, findViolations } from './check-repo-rules.ts';
+import { LEGACY_E2E_CONFIGS, RULES, findViolations } from './check-repo-rules.ts';
 
 const script = fileURLToPath(new URL('./check-repo-rules.ts', import.meta.url));
 // Built from parts so this file does not match itself.
@@ -89,14 +89,35 @@ test('view-flattening: no collapsable prop in the packages', () => {
   assert.deepEqual(rules('examples/app/src/App.tsx', `<View ${c}={false} />`), []);
 });
 
-test('single-end-to-end-config: no new e2e.*.config.ts files beyond existing configs', () => {
+test('single-end-to-end-config: tests/e2e/e2e.config.ts is the only E2E config', () => {
   assert.deepEqual(rules('tests/e2e/e2e.new-feature.config.ts', 'export default {};\n'), ['single-end-to-end-config']);
   assert.deepEqual(rules('tests/e2e/e2e.registry-modules.config.ts', 'export default {};\n'), [
     'single-end-to-end-config',
   ]);
   assert.deepEqual(rules('tests/e2e/e2e.config.ts', 'export default {};\n'), []);
-  assert.deepEqual(rules('tests/e2e/e2e.scenarios.config.ts', 'export default {};\n'), []);
-  assert.deepEqual(rules('tests/e2e/registry-modules/primitives.e2e.ts', 'export default {};\n'), []);
+  // The configs the unified one replaced are gone for good: recreating one is a violation.
+  for (const name of ['scenarios', 'a11y-overlays', 'intl-format']) {
+    const path = `tests/e2e/e2e.${name}.config.ts`;
+    assert.equal(LEGACY_E2E_CONFIGS.has(path), false, path);
+    assert.deepEqual(rules(path, 'export default {};\n'), ['single-end-to-end-config'], path);
+  }
+  // A legacy config still on the allowlist, and specs, are not this rule's business.
+  assert.deepEqual(rules('tests/e2e/e2e.parity5.config.ts', 'export default {};\n'), []);
+  assert.deepEqual(rules('tests/e2e/scenarios/registry-modules/primitives.e2e.ts', 'export default {};\n'), []);
+  assert.deepEqual(rules('tests/e2e/platform/keyboard/keyboard.e2e.ts', 'export default {};\n'), []);
+});
+
+test('single-end-to-end-config: the fix names the suite layout and the five commands', () => {
+  const [violation] = findViolations('tests/e2e/e2e.new-feature.config.ts', 'export default {};\n');
+  const { fix } = RULES.find((rule) => rule.id === violation.rule);
+  for (const part of [
+    'tests/e2e/e2e.config.ts',
+    'tests/e2e/scenarios/',
+    'tests/e2e/platform/',
+    'pnpm e2e:<platform>',
+  ]) {
+    assert.ok(fix.includes(part), part);
+  }
 });
 
 test('vendored sources are not checked', () => {

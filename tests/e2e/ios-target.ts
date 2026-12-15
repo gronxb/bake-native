@@ -87,7 +87,7 @@ const atExit: Array<() => void> = [];
 let locked = false;
 
 /** Session lock for an `e2e run` that includes the ios target `name` (see the top). */
-function armIosRun(name: string): void {
+export function armIosRun(name: string): void {
   // Without E2E_IOS_DEVICE the ios target fails on its own; a web-only run needs neither.
   if (locked || !process.env.E2E_IOS_DEVICE || !isMainProcess() || !process.argv.includes('run')) return;
   const only = selectedTargets();

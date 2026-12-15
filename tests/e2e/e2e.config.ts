@@ -1,24 +1,43 @@
-import type { E2EConfig } from 'e2e';
-import { web } from '@e2e-dev/web';
-import { mobile } from '@e2e-dev/mobile';
-import { cloudMobileTarget, webTarget } from '@bake-native/testing/targets';
-import { ios } from './ios-target';
+// The only E2E config: one scenario set on five targets, each run through its own command at
+// the repository root (extra arguments pass through to `e2e run`):
+//   pnpm e2e:ios | e2e:android | e2e:web | e2e:macos | e2e:windows
+//
+//   scenarios/**   common tests: no `platforms`, so each runs on all five targets and fails
+//                  where a platform is not respected.
+//   platform/**    the tests bound to some platforms, each declared with only([...], reason)
+//                  from support/platform.ts.
+//   agent-qa/**    model QA, collected only with E2E_AGENT_QA=1 (agent-qa/agents.ts).
+//
+// Where a mobile device comes from is the control layer's business (control/, E2E_CONTROL);
+// `node tests/e2e/prepare.ts <platform>` builds what a platform runs against. scenarios.test.ts
+// checks the structure and the coverage of the suite without a device.
+import { defineConfig } from 'e2e';
+import { controlLayer } from './control/index.ts';
+import { workerCount } from './control/workers.ts';
+import { androidTarget } from './targets/android.ts';
+import { iosTarget } from './targets/ios.ts';
+import { macosTarget } from './targets/macos.ts';
+import { webTarget } from './targets/web.ts';
+import { windowsTarget } from './targets/windows.ts';
 
-// The same Octane app (examples/app) on two targets, driven by locators only (no agent.* steps,
-// so no model calls and no sign-in):
-//   web  dist/web (pnpm build → .out/web) served locally, Playwright WebKit at the iPhone 17 Pro
-//        Max viewport (440×956 pt)
-//   ios  examples/ios-brownfield (com.bakenative.examples.brownfield), already installed on the
-//        device. Use one attached E2E_IOS_CLOUD_SESSIONS session or a booted E2E_IOS_DEVICE.
-//        Include the focus fixture when building the catalog from the repository root:
-//        BAKE_EXTRA_EXAMPLES='keyboard-focus|tests/keyboard-focus|Keyboard focus|Focus and keyboard interaction' examples/ios-brownfield/build-octane.sh
-const session = process.env.E2E_IOS_CLOUD_SESSIONS?.trim();
-if (session?.includes(',')) throw new Error('The default iOS suite uses one cloud session');
-const iosTarget = session
-  ? cloudMobileTarget(mobile, { name: 'ios', platform: 'ios', provider: { sessions: [session], overflow: false } })
-  : ios();
-export default {
-  targets: [webTarget(web, { root: '.out/web', viewport: { width: 440, height: 956 } }), iosTarget],
-  workers: 1,
+const control = controlLayer();
+// Only the main process of a run that drives a device of this machine does anything here.
+control.prepareRun();
+
+const ios = iosTarget(control.ios);
+const android = androidTarget(control.android);
+const agentQa =
+  process.env.E2E_AGENT_QA === '1'
+    ? (await import('./agent-qa/agents.ts')).agentQa([ios.engine, android.engine])
+    : undefined;
+
+export default defineConfig({
+  tests: ['scenarios/**/*.e2e.ts', 'platform/**/*.e2e.ts', ...(agentQa?.tests ?? [])],
+  targets: [ios, android, webTarget(), macosTarget(), windowsTarget()],
+  ...(agentQa ? { agents: agentQa.agents } : {}),
+  assertionTimeout: 15000,
+  actionTimeout: 45000,
+  workers: workerCount(process.env, control),
+  fullyParallel: process.env.E2E_FULLY_PARALLEL === '1',
   retries: 0,
-} satisfies E2EConfig;
+});

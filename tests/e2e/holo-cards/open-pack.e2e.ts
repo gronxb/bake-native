@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { PNG } from 'pngjs';
 import { expect, test } from 'e2e';
-import { exercisePack } from './pack-gestures';
+import { exercisePack } from '../support/holo-cards/pack-gestures.ts';
 
 test(
   'tear the seam, pull the card free, then tilt it without moving the page',

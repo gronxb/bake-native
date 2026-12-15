@@ -1,0 +1,68 @@
+// The desktop host's launch file. Both desktop engines start the host with fixed arguments, so the
+// target passes `--args-file <file>` and a test rewrites that file before each `app.open()`.
+// One worker runs a desktop target, so each platform has one file.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { DesktopPlatform } from './platform.ts';
+import { VIEWPORT } from './viewport.ts';
+
+const e2eRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = resolve(e2eRoot, '../..');
+
+/** The `bake build --target` name of each desktop platform: its bundle is `<example>/dist/<name>`. */
+const BUILD_TARGET: Record<DesktopPlatform, string> = { macos: 'mac', windows: 'windows' };
+
+export interface DesktopLaunchRequest {
+  /** Catalog example directory from the repo root (`examples/router`). */
+  example: string;
+  /** The screen to open instead of the bundle's first one (`--screen`). */
+  screen?: string;
+  /** Frame-0 string parameters (`--params`, a JSON object). */
+  params?: Record<string, string>;
+  /** Forget what earlier launches of this bundle saved (`--fresh-state`). */
+  clearState?: boolean;
+}
+
+function buildTarget(platform: DesktopPlatform): string {
+  const target = BUILD_TARGET[platform];
+  if (!target)
+    throw new Error(`desktop launch: ${JSON.stringify(platform)} is not a desktop platform (macos, windows)`);
+  return target;
+}
+
+/** The file the host reads its launch arguments from: `tests/e2e/.e2e/desktop/<platform>.args.json`. */
+export function desktopLaunchFile(platform: DesktopPlatform): string {
+  buildTarget(platform);
+  return resolve(e2eRoot, '.e2e/desktop', `${platform}.args.json`);
+}
+
+/** The bundle `bake build --root <example> --target mac|windows` writes. */
+export function desktopBundleDir(example: string, platform: DesktopPlatform): string {
+  if (!example) throw new Error('desktop launch: the catalog example directory is required');
+  return resolve(repoRoot, example, 'dist', buildTarget(platform));
+}
+
+/** The host's arguments for one launch. */
+export function desktopLaunchArgs(platform: DesktopPlatform, request: DesktopLaunchRequest): string[] {
+  const params = request.params && Object.keys(request.params).length ? JSON.stringify(request.params) : undefined;
+  return [
+    '--bundle',
+    desktopBundleDir(request.example, platform),
+    '--width',
+    String(VIEWPORT.width),
+    '--height',
+    String(VIEWPORT.height),
+    ...(request.screen ? ['--screen', request.screen] : []),
+    ...(params ? ['--params', params] : []),
+    ...(request.clearState ? ['--fresh-state'] : []),
+  ];
+}
+
+/** Writes the launch file the next `app.open()` starts the host with, and returns its path. */
+export function writeDesktopLaunch(platform: DesktopPlatform, request: DesktopLaunchRequest): string {
+  const file = desktopLaunchFile(platform);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(desktopLaunchArgs(platform, request), null, 2) + '\n');
+  return file;
+}

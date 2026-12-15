@@ -34,11 +34,11 @@ const RENDERER_SOURCES = /^packages\/[^/]+\/(?!.*\.test\.)[^]*\.(ts|tsx|tsrx|mjs
 
 /**
  * Frozen, shrink-only allowlist of pre-existing `tests/e2e/e2e.*.config.ts` files.
- * Never add to this set: register new Brownfield scenarios in `tests/e2e/scenarios.ts` and add
- * their `*.e2e.ts` globs to `tests/e2e/e2e.scenarios.config.ts` instead of creating a new config.
+ * Never add to this set: the only E2E config is `tests/e2e/e2e.config.ts`. Register a new screen in
+ * `tests/e2e/scenarios.ts` and put its spec under `tests/e2e/scenarios/` (every platform) or
+ * `tests/e2e/platform/` (bound to some platforms) instead of creating a new config.
  */
 export const LEGACY_E2E_CONFIGS = new Set([
-  'tests/e2e/e2e.a11y-overlays.config.ts',
   'tests/e2e/e2e.anchor-popover.config.ts',
   'tests/e2e/e2e.android.config.ts',
   'tests/e2e/e2e.android-aar.config.ts',
@@ -59,7 +59,6 @@ export const LEGACY_E2E_CONFIGS = new Set([
   'tests/e2e/e2e.holo-cards-brownfield.config.ts',
   'tests/e2e/e2e.holo-creatures.config.ts',
   'tests/e2e/e2e.inspect.config.ts',
-  'tests/e2e/e2e.intl-format.config.ts',
   'tests/e2e/e2e.label-activation.config.ts',
   'tests/e2e/e2e.locales.config.ts',
   'tests/e2e/e2e.mount-listener.config.ts',
@@ -77,7 +76,6 @@ export const LEGACY_E2E_CONFIGS = new Set([
   'tests/e2e/e2e.rejudge.config.ts',
   'tests/e2e/e2e.safe-area.config.ts',
   'tests/e2e/e2e.safe-area-js.config.ts',
-  'tests/e2e/e2e.scenarios.config.ts',
   'tests/e2e/e2e.screens.config.ts',
   'tests/e2e/e2e.shadcn.config.ts',
   'tests/e2e/e2e.showcase.config.ts',
@@ -157,9 +155,10 @@ export const RULES = [
     firstLineOnly: true,
     allow: (path: string) => LEGACY_E2E_CONFIGS.has(path),
     fix:
-      'Never create additional e2e.*.config.ts files: register new scenarios in tests/e2e/scenarios.ts and ' +
-      'add their *.e2e.ts globs to tests/e2e/e2e.scenarios.config.ts (run with `e2e run --config ' +
-      'e2e.scenarios.config.ts --target web <scenario>/`).',
+      'The only E2E config is tests/e2e/e2e.config.ts: never create an e2e.*.config.ts file. Register the ' +
+      'screen in tests/e2e/scenarios.ts and put its spec under tests/e2e/scenarios/ (runs on every platform) ' +
+      'or tests/e2e/platform/ (declared with only([...], reason)), then run it with `pnpm e2e:<platform>` ' +
+      '(ios, android, web, macos, windows).',
   },
 ];
 
