@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile } from '../../support/platform.ts';
+import { isWeb } from '../../support/platform.ts';
 
 // A tap after the page scrolled (examples/app, its Controls demo, which is taller than the
 // screen: "Rate this demo" starts below the fold). The core reports rects at scroll 0 and a host
@@ -14,9 +14,11 @@ test(
     await openScenario({ app, device, platform }, 'starter-app');
     await screen.getByRole('button', 'Controls').tap();
     const rate = screen.getByRole('button', 'Rate this demo');
-    if (isMobile(platform)) {
-      // A phone's tree leaves out a node below the fold: swipes bring it on screen.
+    if (!isWeb(platform)) {
+      // A phone's tree leaves out a node below the fold, and a desktop window reads it as hidden,
+      // which no role query matches: swipes or the window's scroll bring it on screen.
       await screen.scrollUntilVisible(rate, { direction: 'down' });
+      await expect(rate).toBeVisible();
     } else {
       await expect(rate).toHaveCount(1);
       const before = await rate.boundingBox();
