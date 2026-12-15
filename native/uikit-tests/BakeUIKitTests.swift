@@ -235,11 +235,12 @@ final class BakeUIKitTests: XCTestCase {
     root.destroy()
   }
 
-  /// A `<ContextMenu.Trigger><BakeView>` host on a cold start (dogfood of 0.8.0): Hermes adopts the
-  /// baked SwiftUI host, whose payload does not change, but the renderer mounts new `<BakeView>`
-  /// portal views in place of the baked ones (packages/core/src/signal/signal-driver.js
-  /// `materializePortal`). The new portal must reach the SwiftUI slot nested in the trigger, or the
-  /// card stays blank until an HMR update changes the host payload.
+  /// A `<ContextMenu.Trigger><BakeView>` host, with a `<ContextMenu.Preview><BakeView>`, on a cold
+  /// start (dogfood of 0.8.0): Hermes adopts the baked SwiftUI host, whose payload does not change,
+  /// but the renderer mounts new `<BakeView>` portal views in place of the baked ones
+  /// (packages/core/src/signal/signal-driver.js `materializePortal`). The new portal must reach the
+  /// SwiftUI slot nested in the trigger, or the card stays blank until an HMR update changes the
+  /// host payload.
   @MainActor
   func testColdStartBakeViewPortalReplacedOnAdoptionPaintsInNestedSwiftUISlot() throws {
     let hostJSON = """
@@ -248,7 +249,9 @@ final class BakeUIKitTests: XCTestCase {
           {"id":3,"kind":"contextmenutrigger","props":{},"text":"","children":[
             {"id":4,"kind":"bakeview","props":{},"text":"","children":[]}]},
           {"id":5,"kind":"contextmenuitems","props":{},"text":"","children":[
-            {"id":6,"kind":"button","props":{"label":"Share"},"text":"","children":[]}]}]}]}
+            {"id":6,"kind":"button","props":{"label":"Share"},"text":"","children":[]}]},
+          {"id":7,"kind":"contextmenupreview","props":{},"text":"","children":[
+            {"id":8,"kind":"bakeview","props":{},"text":"","children":[]}]}]}]}
       """
     let bundle = Data("""
       var tree = __bn.takeHydrationTree();
@@ -268,9 +271,18 @@ final class BakeUIKitTests: XCTestCase {
       __bn.style(card, 4, 80, 0);
       __bn.insert(portal, card, null);
       __bn.insert(portalRoot, portal, null);
+      var preview = __bn.create(0);
+      __bn.style(preview, 34, 1, 0);
+      __bn.customPayload(preview, "bake-portal:1:8");
+      var previewCard = __bn.create(0);
+      __bn.style(previewCard, 3, 300, 0);
+      __bn.style(previewCard, 4, 120, 0);
+      __bn.insert(preview, previewCard, null);
+      __bn.insert(portalRoot, preview, null);
       __bn.commit();
       """.utf8)
     let card = BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 260), (BakeKey.height, 0, 80)])
+    let previewCard = BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 300), (BakeKey.height, 0, 120)])
     let baked = encodeBaked(
       roots: [
         BakedNodeSpec(kind: BakeTag.swiftUI, customTypeId: 5, payload: hostJSON),
@@ -280,6 +292,7 @@ final class BakeUIKitTests: XCTestCase {
           payload: "bake-portal-root",
           children: [
             BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.position, 0, 1)], payload: "bake-portal:1:4", children: [card]),
+            BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.position, 0, 1)], payload: "bake-portal:1:8", children: [previewCard]),
           ]
         ),
       ],
@@ -295,18 +308,23 @@ final class BakeUIKitTests: XCTestCase {
     let root = BakeNativeRootView(frame: owner.view.bounds)
     owner.view.addSubview(root)
     defer { root.destroy() }
-    // The baked frame paints (SwiftUI attaches the baked portal) before Hermes adopts it.
+    // As in an app, the baked frame paints first: SwiftUI attaches the baked portal. Hydration is
+    // held until then so Hermes adopts the frame (mounting a new portal view) only after it.
+    root.holdHydration = true
     root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
     XCTAssertTrue(root.metrics.bakedLoaded)
-    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    func find<T: UIView>(_: T.Type, in view: UIView) -> [T] {
+      ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { find(T.self, in: $0) }
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    let slot = try XCTUnwrap(find(SUIPortalSlotView.self, in: root).first, "the trigger's BakeView has a SwiftUI slot")
+    let bakedPortal = try XCTUnwrap(slot.subviews.first, "the baked frame paints its portal")
+
     root.startHermesIfNeeded()
     RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-
-    func slots(in view: UIView) -> [SUIPortalSlotView] {
-      ((view as? SUIPortalSlotView).map { [$0] } ?? []) + view.subviews.flatMap(slots(in:))
-    }
-    let slot = try XCTUnwrap(slots(in: root).first, "the trigger's BakeView has a SwiftUI slot")
+    XCTAssertFalse(root.isSnapshotHeld, "Hermes adopted the baked frame")
     let portal = try XCTUnwrap(slot.subviews.first, "the slot holds the portal Hermes mounted")
+    XCTAssertFalse(portal === bakedPortal, "Hermes mounted a new portal view")
     XCTAssertNotNil(portal.window)
     XCTAssertEqual(portal.subviews.first?.bounds.size, CGSize(width: 260, height: 80), "the card paints at its CSS size")
   }
