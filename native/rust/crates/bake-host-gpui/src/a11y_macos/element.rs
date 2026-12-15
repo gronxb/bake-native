@@ -10,10 +10,10 @@ use objc::runtime::{BOOL, Class, NO, Object, Sel, YES};
 use objc::{class, msg_send, sel, sel_impl};
 
 use super::mapping::{
-    AxValueKind, exposes_ax_title, format_range_value, is_leaf_control_role,
-    is_meaningful_mac_node, mac_ax_action_names, mac_ax_role, mac_ax_selected, mac_ax_subrole,
-    mac_label_and_value, mac_role_description, mac_scroll_action, point_in_frame,
-    press_action_for, resolve_ax_value, step_range_value, supports_show_menu,
+    AxValueKind, exposes_ax_title, format_range_value, is_meaningful_mac_node, lists_children,
+    mac_ax_action_names, mac_ax_role, mac_ax_selected, mac_ax_subrole, mac_label_and_value,
+    mac_role_description, mac_scroll_action, point_in_frame, press_action_for,
+    resolve_ax_value, step_range_value, supports_show_menu,
 };
 use super::objc_ffi::{
     AxElementData, NSAccessibilityActionDescription, NSAccessibilityRoleDescription, NSPoint,
@@ -725,7 +725,7 @@ impl Build<'_> {
         let obj_addr = obj as usize;
 
         let mut child_objs = Vec::new();
-        if !is_leaf_control_role(node.role) {
+        if lists_children(node) {
             for c in &node.children {
                 child_objs.extend(self.elements(c, obj_addr));
             }

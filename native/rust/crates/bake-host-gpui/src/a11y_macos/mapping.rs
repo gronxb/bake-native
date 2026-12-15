@@ -220,6 +220,24 @@ pub(super) fn is_leaf_control_role(role: &str) -> bool {
     )
 }
 
+/// Whether a node holds anything but text, at any depth.
+fn holds_more_than_text(node: &DesktopA11yNode) -> bool {
+    node.children
+        .iter()
+        .any(|child| !matches!(child.role, "text" | "generic") || holds_more_than_text(child))
+}
+
+/// Whether an element lists its node's children. A control is one element: the text in it is
+/// its name, not something under it. A heading is too, unless it holds more than text: the
+/// heading of an accordion section holds the button that opens the section.
+pub(super) fn lists_children(node: &DesktopA11yNode) -> bool {
+    if node.role == "heading" {
+        holds_more_than_text(node)
+    } else {
+        !is_leaf_control_role(node.role)
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(super) enum AxValueKind<'a> {
     None,
@@ -532,6 +550,43 @@ mod tests {
         let mut carousel = test_node(10, "generic");
         carousel.scrolls_x = true;
         assert!(is_meaningful_mac_node(&carousel));
+    }
+
+    #[test]
+    fn a_control_is_one_element_and_a_heading_lists_what_is_more_than_its_text() {
+        let text = |key| {
+            let mut node = test_node(key, "text");
+            node.label = "Shipping".into();
+            node
+        };
+        let mut button = test_node(1, "button");
+        button.children.push(text(2));
+        assert!(!lists_children(&button));
+
+        let mut plain = test_node(3, "heading");
+        plain.children.push(text(4));
+        assert!(!lists_children(&plain), "a heading of text is one element");
+        let mut wrapped = test_node(5, "heading");
+        let mut span = test_node(6, "generic");
+        span.children.push(text(7));
+        wrapped.children.push(span);
+        assert!(!lists_children(&wrapped), "text in a wrapper is still text");
+
+        // An accordion's heading holds the button that opens its section, however deep.
+        let mut section = test_node(8, "heading");
+        section.children.push(button.clone());
+        assert!(lists_children(&section));
+        let mut deep = test_node(9, "heading");
+        let mut wrapper = test_node(10, "generic");
+        wrapper.children.push(button);
+        deep.children.push(wrapper);
+        assert!(lists_children(&deep));
+
+        assert!(lists_children(&test_node(11, "main")));
+        assert!(lists_children(&test_node(12, "generic")));
+        for role in ["textbox", "checkbox", "switch", "radio", "tab", "slider", "spinbutton"] {
+            assert!(!lists_children(&test_node(13, role)), "{role}");
+        }
     }
 
     #[test]
