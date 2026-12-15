@@ -2,7 +2,7 @@
 // used by both `@bake-native/react` and `@bake-native/octane`.
 
 import { setStyleOverlay } from './direct-style.js';
-import { PixelRatio } from './platform.js';
+import { pixelScale } from './platform.js';
 import { Transform } from './transform.js';
 
 // How convert() writes a property's value to the host style.
@@ -479,7 +479,7 @@ export function createStyleEngine(checked) {
       return !first ? second : !second ? first : [first, second];
     },
     get hairlineWidth() {
-      return 1 / PixelRatio.get();
+      return 1 / pixelScale();
     },
     absoluteFill: ABSOLUTE_FILL_OBJECT,
     absoluteFillObject: ABSOLUTE_FILL_OBJECT,

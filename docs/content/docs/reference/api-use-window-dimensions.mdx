@@ -9,21 +9,24 @@ description: Read the window width, height and pixel scale inside a component wh
 
 ## Usage [#usage]
 
-Replace the root component in your [starter app](/docs/quick-start). It prints the size the hook returns.
+Replace the root component in your [starter app](/docs/quick-start). It prints the size the hook returns. The root shows `WindowSize` from an effect, after the first screen, because a native build fails when the first screen reads the window size.
 
 <FrameworkTabs label="Window size">
 <FrameworkTab value="React">
 
 ```tsx title="src/App.tsx"
+import { useEffect, useState } from 'react';
 import { Text, View, useWindowDimensions } from '@bake-native/react';
 
-export default function App() {
+function WindowSize() {
   const { width, height, scale } = useWindowDimensions(); // [!code ++]
-  return (
-    <View style={{ padding: 20 }}>
-      <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>
-    </View>
-  );
+  return <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>;
+}
+
+export default function App() {
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(true), []); // [!code ++]
+  return <View style={{ padding: 20 }}>{opened ? <WindowSize /> : null}</View>;
 }
 ```
 
@@ -31,12 +34,21 @@ export default function App() {
 <FrameworkTab value="Octane">
 
 ```tsx title="src/App.tsrx"
+import { useEffect, useState } from 'octane';
 import { Text, View, useWindowDimensions } from '@bake-native/octane';
 
-export function App() @{
+function WindowSize() @{
   const { width, height, scale } = useWindowDimensions(); // [!code ++]
+  <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>
+}
+
+export function App() @{
+  const [opened, setOpened] = useState(false);
+  useEffect(() => setOpened(true), []); // [!code ++]
   <View style={{ padding: 20 }}>
-    <Text>{width + ' × ' + height + ' · ' + scale + 'x'}</Text>
+    @if (opened) {
+      <WindowSize />
+    }
   </View>
 }
 ```
@@ -75,7 +87,7 @@ export function App() @{
 
 The hook keeps the size it read when the component mounted. No host sends a resize event to it yet, so it does not update when the window changes.
 
-A native app's first frame is drawn at build time, so it briefly shows **800 × 600 · 2x** before the real size replaces it.
+A native app's first screen is drawn at build time, before the app knows the device's window. So `bake build` stops with a `first-screen-read` error when the first screen calls the hook. Mount the component that calls it from an effect, as the example does, or call it on a later screen.
 
 For the current size, call `Dimensions.get('window')` in an event handler, as the [Dimensions example](/docs/reference/api-dimensions#usage) does.
 For a layout that follows the window, use CSS such as `@media` rules and percentages.

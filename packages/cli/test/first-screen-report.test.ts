@@ -120,7 +120,13 @@ test('the fix names where the default goes, by kind', () => {
     fixFor("hasNative('Share')"),
     /useState\(false\); useEffect\(\(\) => setHas\(hasNative\('Share'\)\), \[\]\)/,
   );
-  for (const w of ['host.props', 'Date.now()', 'native.X.y', "hasNative('Share')"])
+  assert.match(
+    fixFor("Dimensions.get('window')"),
+    /lay the first screen out with flex and percentages, .* read Dimensions\.get\('window'\) \(or useWindowDimensions\(\)\) only after the first commit/,
+  );
+  assert.match(fixFor('PixelRatio.get()'), /read PixelRatio\.get\(\) .* only after the first commit/);
+  assert.match(fixFor('PixelRatio.get()', true), /lay the first screen out with flex .* is not the device's$/);
+  for (const w of ['host.props', 'Date.now()', 'native.X.y', "hasNative('Share')", "Dimensions.get('window')"])
     assert.match(fixFor(w), /or set bake: false in bake\.config\.ts/);
 });
 

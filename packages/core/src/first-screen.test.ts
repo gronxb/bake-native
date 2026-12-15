@@ -6,6 +6,8 @@ import { test } from 'vitest';
 import './bake-prelude.js';
 import { installBakeTraps, recordRead, throwIfRead } from './first-screen.js';
 import { invoke, NativeModuleRegistry } from './native.js';
+import { Dimensions, PixelRatio } from './platform.js';
+import { createStyleEngine } from './style.js';
 
 const { FirstScreenReads } = globalThis.__bakeBake;
 
@@ -175,4 +177,37 @@ test('a bake without the prelude fails closed; outside a bake nothing is recorde
     delete globalThis.__bakeBaking;
     globalThis.__bakeBake = prelude;
   }
+});
+
+test('the window size and pixel ratio are first-screen reads; outside a bake they are not', () => {
+  assert.equal(typeof Dimensions.get('window').width, 'number');
+  assert.equal(typeof PixelRatio.get(), 'number');
+  throwIfRead();
+  baking(() => {
+    Dimensions.get('window');
+    Dimensions.get('screen');
+    PixelRatio.get();
+    PixelRatio.getPixelSizeForLayoutSize(10);
+    PixelRatio.roundToNearestPixel(1.3);
+  });
+  assert.throws(
+    throwIfRead,
+    (e) =>
+      assert.deepEqual(
+        e.reads.map((r) => r.what),
+        [
+          "Dimensions.get('window')",
+          "Dimensions.get('screen')",
+          'PixelRatio.get()',
+          'PixelRatio.getPixelSizeForLayoutSize()',
+          'PixelRatio.roundToNearestPixel()',
+        ],
+      ) ?? true,
+  );
+});
+
+test('StyleSheet.hairlineWidth is not a first-screen read', () => {
+  const { StyleSheet } = createStyleEngine(false);
+  baking(() => assert.ok(StyleSheet.hairlineWidth > 0));
+  throwIfRead();
 });
