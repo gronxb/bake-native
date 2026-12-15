@@ -133,3 +133,47 @@ for (const [renderer, id] of RENDERERS) {
     },
   );
 }
+
+const settle = () => new Promise((done) => setTimeout(done, 1000));
+
+// The page's own buttons and a renderer TextInput, as in the api-keyboard-controller and
+// api-text-input examples. Android ended editing on a tap outside the field even when the page had
+// prevented the press's pointerdown default, so a Next with no field after the focused one blurred
+// it and closed the keyboard; and its send key left a single-line field focused with the keyboard
+// up. The keyboard closes and stays with the field's focus (BakeTextInput, BakeNativeRootView), so
+// the checks follow the focused field (FocusedInput).
+for (const [renderer, id] of RENDERERS) {
+  test(
+    `${renderer}: setFocusTo with no next field keeps the focus; the send key submits and blurs (mobile)`,
+    { tags: scenarioTags(id), platforms: ['ios', 'android'], timeout: 120000 },
+    async ({ device, platform, screen }: Fixtures) => {
+      await openScenario({ device, platform }, id);
+      await expect(focused(screen, 'none')).toBeVisible();
+
+      // Next walks Postal code to Notes, the last field; a second Next finds no field after it
+      // (setFocusTo returns false) and leaves the focus in Notes.
+      await screen.getByRole('textbox', 'Postal code').tap();
+      await expect(focused(screen, 'zip')).toBeVisible();
+      await screen.getByTestId('focus-next').tap();
+      await expect(focused(screen, 'notes')).toBeVisible();
+      await screen.getByTestId('focus-next').tap();
+      await settle();
+      await expect(focused(screen, 'notes')).toBeVisible();
+      // Dismiss (KeyboardController.dismiss) ends editing.
+      await screen.getByTestId('dismiss').tap();
+      await expect(focused(screen, 'none')).toBeVisible();
+      await expect(screen.getByText('Keyboard: hidden')).toBeVisible();
+
+      // The renderer TextInput's send key runs onSubmitEditing and ends editing, as on iOS.
+      const message = screen.getByRole('textbox', 'Message');
+      await message.tap();
+      await expect(focused(screen, 'other')).toBeVisible();
+      if (platform === 'android') await message.fill('Ada');
+      else await message.pressSequentially('Ada');
+      await message.press('Enter');
+      await expect(screen.getByText('Sent: Ada')).toBeVisible();
+      await expect(focused(screen, 'none')).toBeVisible();
+      await expect(screen.getByText('Keyboard: hidden')).toBeVisible();
+    },
+  );
+}

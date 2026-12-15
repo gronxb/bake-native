@@ -6,6 +6,7 @@ import android.graphics.Insets
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.os.Looper
 import android.view.DisplayCutout
 import android.view.MotionEvent
 import android.view.WindowInsets
@@ -18,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.math.abs
@@ -432,6 +434,75 @@ class HostIsolationAndPointerTest {
         host.setHandlers(pageScroll, 900L, 0)
         press(700f, 2000f)
         assertEquals(emptyList<Pair<Long, String>>(), events)
+    }
+
+    /**
+     * A tap outside the focused field blurs it and closes the keyboard, as in a mobile browser,
+     * unless the page prevented the press's pointerdown default: then the field keeps the focus, so
+     * a button that calls KeyboardController.setFocusTo('next') with no field after it leaves the
+     * field and its keyboard as they were (api-keyboard-controller's example).
+     */
+    @Test
+    fun aTapWhosePointerDownIsPreventedKeepsTheFocusedField() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        activity.setContentView(root)
+        root.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY),
+        )
+        root.layout(0, 0, 1080, 2400)
+        val page = BakeView(activity)
+        val field = BakeTextInput(activity)
+        val button = BakeView(activity)
+        page.addView(field)
+        page.addView(button)
+        root.pageScrollView.addView(page)
+        page.applyFrame(0, 0, 1080, 2400)
+        field.applyFrame(40, 400, 1040, 520) // left, top, right, bottom
+        button.applyFrame(40, 100, 340, 220)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        var prevent = true
+        val downs = ArrayList<Long>()
+        root.host.onDispatchEventFlags = { node, type, _, _ ->
+            if (type == "pointerdown") downs.add(node)
+            if (type == "pointerdown" && prevent) 2 else 0
+        }
+        root.host.setHandlers(button, 77L, (1 shl 7) or (1 shl 0)) // HANDLER_POINTER | HANDLER_PRESS
+
+        var time = 1000L
+        fun tapButton() {
+            // The button's middle in the root view (the page and its scroll view sit at 0, 0).
+            val x = (root.pageScrollView.left + page.left + button.left + button.width / 2).toFloat()
+            val y = (root.pageScrollView.top + page.top + button.top + button.height / 2).toFloat()
+            time += 100
+            for ((action, t) in listOf(MotionEvent.ACTION_DOWN to time, MotionEvent.ACTION_UP to time + 10)) {
+                val ev = MotionEvent.obtain(time, t, action, x, y, 0)
+                try {
+                    root.dispatchTouchEvent(ev)
+                } finally {
+                    ev.recycle()
+                }
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        assertTrue(field.requestFocus())
+        tapButton()
+        assertEquals("the button heard its pointerdown", listOf(77L), downs)
+        assertTrue("a prevented pointerdown keeps the field's focus", field.hasFocus())
+
+        // Calibration: without preventDefault the tap outside blurs the field.
+        prevent = false
+        tapButton()
+        assertEquals(listOf(77L, 77L), downs)
+        assertFalse("a tap outside blurs the field", field.hasFocus())
     }
 
     /**
