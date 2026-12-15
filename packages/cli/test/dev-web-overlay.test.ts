@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createContext, runInContext } from 'node:vm';
 import { describe, test } from 'vitest';
+import { appUnmountedFrom } from '../src/dev-overlay-app-state.ts';
 import { hotUpdateRunsScript, overlayClosesOn, overlayDismissalTable } from '../src/dev-overlay-dismissal.ts';
 import { createWebDevClientSource } from '../src/dev-web-client.ts';
 
@@ -29,7 +30,27 @@ function fakeNode(onRemove?: (node: unknown) => void): any {
 /** Runs the generated web dev client against a fake page and returns its HMR handlers. */
 function runWebDevClient() {
   const overlays: unknown[] = [];
+  const created: any[] = [];
   const hot = new Map<string, (data: any) => void>();
+  const windowListeners = new Map<string, (event: any) => void>();
+  // The generated web entry mounts the app, whichever renderer it uses, into <div id="root">.
+  const root = { childNodes: [{}] as unknown[], textContent: '', hasChildNodes: () => root.childNodes.length > 0 };
+  const rootObservers = new Set<{ notify: () => void }>();
+  class MutationObserver {
+    connected = false;
+    constructor(private readonly callback: () => void) {}
+    notify = () => this.connected && this.callback();
+    observe(target: unknown, init: { childList?: boolean }) {
+      assert.equal(target, root, 'only #root is watched');
+      assert.equal(init.childList, true);
+      this.connected = true;
+      rootObservers.add(this);
+    }
+    disconnect() {
+      this.connected = false;
+      rootObservers.delete(this);
+    }
+  }
   const remove = (node: unknown) => {
     const at = overlays.indexOf(node);
     if (at >= 0) overlays.splice(at, 1);
@@ -39,9 +60,13 @@ function runWebDevClient() {
     activeElement: null,
     body: { appendChild: (node: unknown) => overlays.push(node) },
     documentElement: fakeNode(),
-    createElement: () => fakeNode(remove),
+    createElement: () => {
+      const node = fakeNode(remove);
+      created.push(node);
+      return node;
+    },
     createTextNode: () => fakeNode(),
-    getElementById: () => null,
+    getElementById: (id: string) => (id === 'root' ? root : null),
     querySelector: () => overlays[0] ?? null,
     querySelectorAll: () => [...overlays],
     addEventListener() {},
@@ -49,7 +74,8 @@ function runWebDevClient() {
   const ctx: any = createContext({
     document,
     HTMLElement: class {},
-    addEventListener() {},
+    MutationObserver,
+    addEventListener: (event: string, fn: (event: any) => void) => windowListeners.set(event, fn),
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 0,
@@ -78,7 +104,30 @@ function runWebDevClient() {
       return { type, path, acceptedPath: path, timestamp: 1 };
     }),
   });
-  return { overlays, fire, show, update };
+  /** An uncaught error reaches the page the way the browser reports it; resolves once the overlay shows. */
+  const throwError = async (message: string) => {
+    windowListeners.get('error')!({ error: new Error(message), message });
+    await new Promise((done) => setImmediate(done));
+  };
+  /** The text of the state chip in the overlay on screen. */
+  const chip = () => {
+    assert.equal(overlays.length, 1, 'an overlay is open');
+    const chips = created.filter((node) => node.className === 'state-chip' || node.className === 'state-chip lost');
+    return String(chips.at(-1).textContent);
+  };
+  const renderer = {
+    /** A render error nothing caught: the renderer removed the app from #root. */
+    unmount: () => {
+      root.childNodes = [];
+      for (const observer of [...rootObservers]) observer.notify();
+    },
+    /** The app rendered into #root again. */
+    mount: () => {
+      root.childNodes = [{}];
+      for (const observer of [...rootObservers]) observer.notify();
+    },
+  };
+  return { overlays, fire, show, update, throwError, chip, renderer, rootObservers };
 }
 
 describe('overlayClosesOn', () => {
@@ -96,6 +145,14 @@ describe('overlayClosesOn', () => {
       build: ['build'],
       script: ['build', 'hmr', 'runtime', 'unhandledRejection'],
     });
+  });
+});
+
+describe('appUnmountedFrom', () => {
+  test('the app is unmounted only when its root is on the page and holds nothing', () => {
+    assert.equal(appUnmountedFrom({ hasChildNodes: () => false }), true);
+    assert.equal(appUnmountedFrom({ hasChildNodes: () => true }), false);
+    assert.equal(appUnmountedFrom(null), false, 'a page without the root says nothing about the app');
   });
 });
 
@@ -155,5 +212,44 @@ describe('web dev error overlay', () => {
     assert.equal(page.overlays.length, 0);
     page.fire('vite:afterUpdate', page.update('js-update /src/App.tsx'));
     assert.equal(page.overlays.length, 0);
+  });
+
+  test('a runtime error that left #root empty says "App unmounted"; one that left the app there says "App state kept"', async () => {
+    const page = runWebDevClient();
+    await page.throwError('handler error from onClick');
+    assert.equal(page.chip(), '✓ App state kept', 'a handler error leaves the app mounted');
+
+    page.renderer.unmount();
+    await page.throwError('render error');
+    assert.equal(page.chip(), 'App unmounted', 'the renderer emptied #root, so the page behind is blank');
+  });
+
+  test('the chip says "App unmounted" for any overlay until the app renders into #root again', async () => {
+    const page = runWebDevClient();
+    page.renderer.unmount();
+    await page.throwError('render error');
+    assert.equal(page.chip(), 'App unmounted');
+    page.fire('bake:error', { kind: 'build', title: 'b', message: 'b', target: 'web', frames: [], codeFrame: null });
+    assert.equal(page.chip(), 'App unmounted', 'a build error does not bring the app back');
+    page.fire('bake:build', { build: 2 });
+    assert.equal(page.overlays.length, 0);
+
+    page.renderer.mount();
+    await page.throwError('handler error after the fix');
+    assert.equal(page.chip(), '✓ App state kept', 'the app recovered, so the next error keeps its state');
+  });
+
+  test('an open overlay updates the chip when the app mounts or unmounts behind it', () => {
+    const page = runWebDevClient();
+    page.renderer.unmount();
+    page.show('build');
+    assert.equal(page.chip(), 'App unmounted', 'the page loaded under a build error, before the app mounted');
+    page.renderer.mount();
+    assert.equal(page.chip(), '✓ App state kept');
+    page.renderer.unmount();
+    assert.equal(page.chip(), 'App unmounted');
+    page.fire('bake:build', { build: 2 });
+    assert.equal(page.overlays.length, 0);
+    assert.equal(page.rootObservers.size, 0, 'a closed overlay stops watching #root');
   });
 });

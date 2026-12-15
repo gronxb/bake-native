@@ -4,6 +4,7 @@
 //   3. Shadow-DOM StyleSeed Swiss Diagnostic Ledger (`<bake-error-overlay>`) for syntax, fail-closed,
 //      build, HMR, runtime, and unhandled rejection errors (all dynamic text via textContent — no HTML injection)
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
+import { appUnmountedFrom, WEB_APP_ROOT_ID } from './dev-overlay-app-state.ts';
 import { hotUpdateRunsScript, overlayDismissalTable, SERVER_ERROR_CLOSES_AS } from './dev-overlay-dismissal.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
@@ -42,8 +43,18 @@ let overlayKind = null;
 const OVERLAY_CLOSED_BY = ${JSON.stringify(overlayDismissalTable())};
 const SERVER_ERROR_CLOSES_AS = ${JSON.stringify(SERVER_ERROR_CLOSES_AS)};
 const hotUpdateRunsScript = ${hotUpdateRunsScript.toString()};
+// Whether the app is still on the page behind the overlay (see dev-overlay-app-state.ts).
+const APP_ROOT_ID = ${JSON.stringify(WEB_APP_ROOT_ID)};
+const appUnmountedFrom = ${appUnmountedFrom.toString()};
 let pendingMountListener = null;
 let previousFocusedEl = null;
+let appRootObserver = null;
+
+function paintStateChip(chip) {
+  const unmounted = appUnmountedFrom(document.getElementById(APP_ROOT_ID));
+  chip.className = unmounted ? 'state-chip lost' : 'state-chip';
+  chip.textContent = unmounted ? 'App unmounted' : '✓ App state kept';
+}
 
 function openInEditor(file, line, column) {
   if (!file) return;
@@ -147,6 +158,9 @@ function buildOverlayElement(payload) {
       --ok: #4ade80;
       --ok-bg: rgba(74, 222, 128, 0.10);
       --ok-border: rgba(74, 222, 128, 0.28);
+      --lost: #f87171;
+      --lost-bg: rgba(248, 113, 113, 0.10);
+      --lost-border: rgba(248, 113, 113, 0.28);
       --primary: #bd3400;
       --primary-hover: #e44100;
       --primary-fg: #fffbf9;
@@ -170,6 +184,9 @@ function buildOverlayElement(payload) {
       --ok: #006425;
       --ok-bg: #ebf7ef;
       --ok-border: #b5dfc4;
+      --lost: #902824;
+      --lost-bg: #fdf0ef;
+      --lost-border: #e7b1ae;
       --primary: #bd3400;
       --primary-hover: #e44100;
       --primary-fg: #fffbf9;
@@ -242,6 +259,11 @@ function buildOverlayElement(payload) {
       color: var(--ok);
       background: var(--ok-bg);
       border: 1px solid var(--ok-border);
+    }
+    .state-chip.lost {
+      color: var(--lost);
+      background: var(--lost-bg);
+      border-color: var(--lost-border);
     }
     .theme-btn {
       height: 26px;
@@ -686,8 +708,8 @@ function buildOverlayElement(payload) {
     meta.className = 'meta';
     meta.textContent = [payload.target || 'web', payload.build ? 'build #' + payload.build : ''].filter(Boolean).join(' · ');
     const stateChip = document.createElement('span');
-    stateChip.className = 'state-chip';
-    stateChip.textContent = '✓ App state kept';
+    paintStateChip(stateChip);
+    activeOverlayState.paintStateChip = () => paintStateChip(stateChip);
     const themeBtn = document.createElement('button');
     themeBtn.type = 'button';
     themeBtn.className = 'theme-btn';
@@ -1001,6 +1023,10 @@ function buildOverlayElement(payload) {
 function hideErrorOverlay() {
   activeOverlayState = null;
   overlayKind = null;
+  if (appRootObserver) {
+    appRootObserver.disconnect();
+    appRootObserver = null;
+  }
   if (pendingMountListener) {
     removeEventListener('DOMContentLoaded', pendingMountListener);
     pendingMountListener = null;
@@ -1025,6 +1051,12 @@ function showErrorOverlay(payload, closesAs) {
     previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const host = buildOverlayElement(payload);
     (document.body || document.documentElement).appendChild(host);
+    // The app can mount or unmount behind an open overlay (the page loads under a build error).
+    const appRoot = document.getElementById(APP_ROOT_ID);
+    if (appRoot && typeof MutationObserver === 'function') {
+      appRootObserver = new MutationObserver(() => activeOverlayState && activeOverlayState.paintStateChip());
+      appRootObserver.observe(appRoot, { childList: true });
+    }
     const modalEl = host.shadowRoot && host.shadowRoot.querySelector('.modal');
     if (modalEl && typeof modalEl.focus === 'function') {
       try { modalEl.focus(); } catch {}
@@ -1099,7 +1131,7 @@ ${opts.webDevPreamble?.trim() ? `// ---- BakePlugin dev preambles ----\n${opts.w
 const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
 const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
 const report = (hmr) => {
-  const root = document.getElementById('root') || document.body;
+  const root = document.getElementById(APP_ROOT_ID) || document.body;
   fetch('/__bake/shown', {
     method: 'POST',
     body: JSON.stringify({ build, text: root.textContent.slice(0, 4000), hmr, page }),
