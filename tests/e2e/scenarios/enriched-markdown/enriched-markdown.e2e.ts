@@ -13,16 +13,9 @@ test(
 
     // 1. Full GFM content rendered cleanly.
     if (!isMobile(platform)) {
-      const gfm = screen.getByTestId('md-gfm');
-      await expect(gfm).toBeVisible();
-      await expect(gfm).toContainText('EnrichedMarkdown E2E');
-      await expect(gfm).toContainText('스트리밍 기술 스택');
-      await expect(gfm).toContainText('inlineCode()');
-      await expect(gfm).toContainText('Nested item with bold italic text');
-      await expect(gfm).toContainText('Quoted block with emphasis and code.');
-      await expect(gfm).toContainText('NSAttributedString');
-      await expect(gfm).toContainText('UITextView');
-      await expect(gfm).toContainText('export const ok = true;');
+      // The document's text, read as one string, is in platform/enriched-markdown/text.e2e.ts.
+      await expect(screen.getByTestId('md-gfm')).toBeVisible();
+      await expect(screen.getByText('EnrichedMarkdown E2E').first()).toBeVisible();
 
       // 2. Link tap interception emits onLinkPress with exact URL without navigating away.
       await expect(screen.getByTestId('last-link-url')).toContainText('Link: none');
@@ -72,7 +65,6 @@ test(
     expect(h3).toBeGreaterThan(h2);
 
     if (!isMobile(platform)) {
-      await expect(screen.getByTestId('md-streaming')).toContainText('fetch("/v1/runs/stream")');
       await screen.getByText('BakeNative Streaming').tap();
       await expect(screen.getByTestId('last-link-url')).toContainText('Link: https://bake-native.com/streaming');
     }
