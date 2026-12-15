@@ -548,8 +548,8 @@ walkthrough(
       await open();
       await person.tap();
       await expect(person).toBeHidden();
+      // That the chosen person reads as checked is in platform/react-shadcn/menu-checked.e2e.ts.
       await open();
-      await expect(person).toBeChecked();
       await control(screen, platform, 'menuitem', /^Reload/).tap();
       await visible('Last: Reload');
     });

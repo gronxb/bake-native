@@ -1,11 +1,11 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { only } from '../../support/platform.ts';
+import { isMobile, only } from '../../support/platform.ts';
 import { control, openComponent } from '../../support/react-shadcn/gallery.ts';
 
-// examples/react-shadcn, the gallery's Dropdown Menu and Menubar: a radio or checkbox menu item
+// examples/react-shadcn, the gallery's Dropdown Menu, Menubar and Context Menu: a radio or checkbox menu item
 // reads as checked once its menu opens again. What the choices do is in
-// scenarios/react-shadcn/gallery-states.e2e.ts.
+// scenarios/react-shadcn/gallery-states.e2e.ts and interactions.e2e.ts.
 const READS_MENU_ITEM_CHECKED = only(
   ['ios', 'android', 'web', 'windows'],
   "reads a menu item's checked state; the macOS desktop engine reads none from an AXMenuItem",
@@ -41,5 +41,28 @@ test(
     await luis.tap();
     await control(screen, platform, 'menuitem', 'Profiles').tap();
     await expect(luis).toBeChecked();
+  },
+);
+
+test(
+  'the context menu keeps the chosen person checked',
+  { tags: [...scenarioTags('react-shadcn'), 'a11y'], ...READS_MENU_ITEM_CHECKED, timeout: 180000 },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'react-shadcn');
+    await openComponent(screen, platform, 'Context Menu');
+    const area = screen.getByText('Long-press or right-click here');
+    // A pointer opens the menu with its secondary button, a finger by holding still.
+    const open = async () => {
+      if (!isMobile(platform)) return area.secondaryTap();
+      const { x, y, width, height } = (await area.boundingBox())!;
+      const point = { x: x + width / 2, y: y + height / 2 };
+      await screen.swipe({ from: point, to: point, duration: 900 });
+    };
+    const person = control(screen, platform, 'menuitemradio', 'Colm Tuite');
+    await open();
+    await person.tap();
+    await expect(person).toBeHidden();
+    await open();
+    await expect(person).toBeChecked();
   },
 );
