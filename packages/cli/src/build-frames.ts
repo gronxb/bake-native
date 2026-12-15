@@ -44,8 +44,10 @@ export function framePlan({ preview, declaredScreens }: NativePreviews, locales:
     ...(!declaredScreens || defaultScreenIsBaked ? ['frame.baked'] : []),
     ...(declaredScreens?.entries.filter((e) => e.bake !== false).map((e) => fileFor(e.name)) ?? []),
     ...(declaredScreens && registeredHasNotFound ? ['frames/__notFound.baked'] : []),
-    ...locales.slice(1).map((tag) => `frame.${tag}.baked`),
   ];
+  // One first screen, baked in locales[0]: the native hosts render `locale()` as the first
+  // configured tag until per-locale baking returns (docs/design/first-screen-locales.md).
+
   return { frameFiles, fileFor, registeredHasNotFound, declaredScreens, defaultScreenIsBaked, locales };
 }
 
@@ -229,21 +231,14 @@ export function verifyFrames(
       }
     }
   } else {
-    for (const [i, file] of frameFiles.entries()) {
-      const locale = locales[i];
-      const entry = locale ? manifest.frames?.[locale] : manifest.frame;
-      if (
-        entry?.file !== file ||
-        entry.hbcFnv !== hbcFnv ||
-        entry.target !== target ||
-        (i === 0 && manifest.frame?.file !== file) ||
-        manifest.files?.[file] !== sha256(readFileSync(join(outDir, file)))
-      ) {
-        throw firstScreenBakeError(
-          target,
-          `The manifest does not pair ${file} with this bundle${locale ? ` for ${locale}` : ''}.`,
-        );
-      }
+    const entry = manifest.frame;
+    if (
+      entry?.file !== 'frame.baked' ||
+      entry.hbcFnv !== hbcFnv ||
+      entry.target !== target ||
+      manifest.files?.['frame.baked'] !== sha256(readFileSync(join(outDir, 'frame.baked')))
+    ) {
+      throw firstScreenBakeError(target, `The manifest does not pair frame.baked with this bundle.`);
     }
   }
 }

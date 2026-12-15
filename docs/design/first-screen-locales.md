@@ -62,5 +62,4 @@ It carries every language's strings and CLDR data, and the host writes a `#local
 |---|---|---|
 | A plain native build bakes the build machine's values | E6 ❌ | run the traps whenever a frame is written (`packages/core/src/build.ts:1314`, `1803-1810`) |
 | Native users see the default language's first screen | E5 ❌; `locale()` on a device is `locales[0]` | rebuild per-locale baking and host selection ([native-hosts.md](first-screen-locales/native-hosts.md)) |
-| A Strong or native React build with `locales` cannot build | `The manifest does not pair frame.baked with this bundle for en.` | same fix: the check expects `frames`, which nothing writes |
 | e2e files still name `app.ko.baked` | `tests/e2e/locales/*.e2e.ts`, `tests/fail-closed/fail-closed.test.ts:382` | rename with the rebuild; `packages/core/bundle-files.ts:144-146` also expects `app.<tag>.baked` |

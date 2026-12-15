@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMockHost } from '@bake-native/core/host';
 import { onTestFinished, test } from 'vitest';
-import { emitFrames, frameCss } from './build-frames.ts';
+import { emitFrames, frameCss, framePlan, verifyFrames } from './build-frames.ts';
 
 const APP_CSS = '.primary { background-color: #b64018; }';
 const SCOPED_CSS = '.card[data-s-1] { padding: 4px; }';
@@ -49,4 +50,24 @@ test('a baked frame embeds app.css once, however the preview registered it', () 
   const baked = readFileSync(join(outDir, 'frame.baked')).toString('latin1');
   assert.equal(occurrences(baked, APP_CSS), 1);
   assert.equal(occurrences(baked, SCOPED_CSS), 1);
+});
+
+// A native build with `locales` bakes one first screen, in the first locale: the hosts render
+// `locale()` as locales[0] (docs/design/first-screen-locales.md). Before, the check looked the
+// frame up under manifest.frames["en"], which nothing writes, and every such build failed with
+// "The manifest does not pair frame.baked with this bundle for en."
+test('a native build with locales pairs its one frame.baked with the bundle', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const preview = previewWithAppSheet();
+  const plan = framePlan({ preview, declaredScreens: null } as any, ['en', 'ko']);
+  assert.deepEqual(plan.frameFiles, ['frame.baked']);
+  const input = { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '7', hbcIdentity: 0n, bake: true, excluded: false };
+  const { metadata } = emitFrames(input, { preview, vp: [390, 844] } as any, plan);
+  const sha = createHash('sha256').update(readFileSync(join(outDir, 'frame.baked'))).digest('hex');
+  writeFileSync(
+    join(outDir, 'manifest.json'),
+    JSON.stringify({ ...metadata, locales: ['en', 'ko'], files: { 'frame.baked': sha } }),
+  );
+  verifyFrames(input, plan);
 });

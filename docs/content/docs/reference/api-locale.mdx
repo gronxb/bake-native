@@ -99,14 +99,9 @@ The choice is saved in local storage. If storage is blocked, it lasts for the cu
 | `setLocale(tag)` | `void` | Saves `tag` for the next web page load. Pass `null` or `''` to clear the choice. |
 
 - On the web, a saved choice wins over the browser's languages. The first configured tag is the fallback.
-- On iOS, Android, macOS and Windows, `locale()` always returns the first configured tag. These hosts do not read the device language yet, and `setLocale` saves nothing.
+- On iOS, Android, macOS and Windows, `locale()` always returns the first configured tag. These hosts do not read the device language yet, `setLocale` saves nothing, and the first screen is baked in that tag.
 - `setLocale` throws a `RangeError` for a tag that is not in `locales`.
 - Windows supports left-to-right layouts only.
-
-<Callout type="warn" title="Native builds with locales">
-  A native React build, or an Octane build in [Strong mode](/docs/reference/config-build#compiler), stops when `locales` is set.
-  The error reads **The manifest does not pair frame.baked with this bundle for en.** Remove `locales` to build for native again.
-</Callout>
 
 <Cards>
   <Card title="measureText" href="/docs/reference/api-measure-text" description="Measure a translated label before you lay it out." />
