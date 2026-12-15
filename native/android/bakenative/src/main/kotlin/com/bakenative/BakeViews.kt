@@ -1701,6 +1701,18 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         return true
     }
 
+    // View reports alpha × transitionAlpha to onSetAlpha only while it is below 1, and never
+    // reports it again when the transition alpha returns to 1: a Fade would leave the group
+    // composited at its first frame's alpha (a blank screen after zoom).
+    override fun setTransitionAlpha(alpha: Float) {
+        super.setTransitionAlpha(alpha)
+        val restingAlpha = (this.alpha * 255).roundToInt()
+        if (alpha >= 1f && groupAlpha != 255 && groupAlpha != restingAlpha) {
+            onSetAlpha(restingAlpha)
+            invalidate()
+        }
+    }
+
     override fun draw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this)) return
         if (groupAlpha == 255) {

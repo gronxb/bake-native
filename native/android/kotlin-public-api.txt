@@ -312,6 +312,7 @@ override fun com.bakenative.BakeView.onLayout(changed: Boolean, l: Int, t: Int, 
 override fun com.bakenative.BakeView.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeView.onSetAlpha(alpha: Int): Boolean
 override fun com.bakenative.BakeView.onTouchEvent(event: MotionEvent): Boolean
+override fun com.bakenative.BakeView.setTransitionAlpha(alpha: Float): Unit
 override fun com.bakenative.BakeView.setTransitionGroup(isTransitionGroup: Boolean): Unit
 override fun com.bakenative.modules.BakeNativeModuleError.toString(): <inferred>
 override val com.bakenative.modules.BakeNativeModuleError.message: String
