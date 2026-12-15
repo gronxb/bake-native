@@ -33,7 +33,7 @@
 // refuse a notices file whose inputs changed. The other packages' notices are written by
 // publish.ts right before it packs them.
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -236,15 +236,42 @@ const JS_PACKAGES = {
 /** Files in a tarball that are third-party unless declared (fonts, archives, native code). */
 const OPAQUE = /\.(ttf|otf|ttc|woff2?|jar|aar|zip|tgz|wasm|node|dll|so|dylib|a|lib|exe)$/i;
 
-/** The files `npm pack` would put in a package (package-relative). */
-function packedFiles(dir) {
-  const out = run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], {
-    cwd: dir,
-    shell: process.platform === 'win32',
-  });
-  // An array of packs (npm 10, 11), or an object keyed by package name.
+const PACK = ['pack', '--dry-run', '--json', '--ignore-scripts'];
+// An array of packs (npm 10, 11), or an object keyed by package name.
+const packList = (out) => {
   const json = JSON.parse(out.slice(out.search(/[[{]/)));
   return (Array.isArray(json) ? json[0] : Object.values(json)[0]).files.map((f) => f.path);
+};
+const packed = new Map<string, string[]>();
+/** The files `npm pack` would put in a package (package-relative). */
+function packedFiles(dir) {
+  if (!packed.has(dir)) packed.set(dir, packList(run('npm', PACK, { cwd: dir, shell: process.platform === 'win32' })));
+  return packed.get(dir);
+}
+/** `npm pack --dry-run` of several packages at once (each is a separate npm process that mostly
+ *  waits on its own startup), so packedFiles then reads them from memory. */
+async function prefetchPackedFiles(dirs: string[]) {
+  await Promise.all(
+    dirs.map(
+      (dir) =>
+        new Promise<void>((done, fail) =>
+          execFile(
+            'npm',
+            PACK,
+            { cwd: dir, encoding: 'utf8', maxBuffer: 256 << 20, shell: process.platform === 'win32' },
+            (err, stdout, stderr) => {
+              if (err) return fail(new Error(`npm ${PACK.join(' ')} failed in ${dir}: ${(stderr || err.message).trim()}`));
+              try {
+                packed.set(dir, packList(stdout));
+                done();
+              } catch (e) {
+                fail(e);
+              }
+            },
+          ),
+        ),
+    ),
+  );
 }
 
 const ANDROID_RUNTIME_NOTICES_ENTRY = `assets/bakenative-runtime/${NOTICES_JSON}`;
@@ -1056,7 +1083,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     console.log(`✓ ${relative(process.cwd(), join(out, NOTICES))}: ${components.length} components`);
   } else if (mode === '--list' || mode === '--check') {
     let failed = false;
-    for (const name of args.length ? args : all) {
+    const names = args.length ? args : all;
+    const packages = publishedPackages();
+    await prefetchPackedFiles(names.filter((n) => packages[n] && !packages[n].key).map((n) => packages[n].dir));
+    for (const name of names) {
       const inv = inventory(name, { strict: false });
       const licenses = [
         ...new Set(inv.components.flatMap((c) => chosenLicenses(c.license, SCOPED[c.name]?.license))),

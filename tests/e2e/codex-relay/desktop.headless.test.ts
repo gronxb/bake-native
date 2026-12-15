@@ -17,7 +17,7 @@ test.skipIf(!desktopTarget)(
   'pairs by URL, previews a decrypted file and keeps the thread above the desktop composer',
   async () => {
     const bin = hostBinary();
-    const dist = buildExample(join(repo, 'examples/codex-relay'), '1280x800');
+    const dist = await buildExample(join(repo, 'examples/codex-relay'), '1280x800');
     const manifest = JSON.parse(readFileSync(join(dist, 'manifest.json'), 'utf8'));
     // The default wakes right after the baked frame, so saved connections restore with no input.
     expect(manifest.resumable).toBe(true);

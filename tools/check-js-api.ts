@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { availableParallelism } from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -86,11 +87,27 @@ function entryLines(root, name, target, types = false) {
 const helpEnv: Record<string, any> = { ...process.env, NO_COLOR: '1', COLUMNS: '4096' };
 delete helpEnv.FORCE_COLOR;
 
-function cliLines(command, args = []) {
-  const help = execFileSync(process.execPath, [resolve(cli.root, cli.pkg.bin[command]), ...args, '--help'], {
-    encoding: 'utf8',
-    env: helpEnv,
-  });
+// Each help page is its own CLI process; they run in parallel, a core each at most.
+let helpSlots = Math.max(1, availableParallelism());
+const helpQueue: Array<() => void> = [];
+async function helpPage(args: string[]): Promise<string> {
+  if (helpSlots > 0) helpSlots--;
+  else await new Promise<void>((go) => helpQueue.push(go));
+  try {
+    return await new Promise((done, fail) =>
+      execFile(process.execPath, args, { encoding: 'utf8', env: helpEnv, maxBuffer: 16 << 20 }, (err, stdout) =>
+        err ? fail(err) : done(stdout),
+      ),
+    );
+  } finally {
+    const next = helpQueue.shift();
+    if (next) next();
+    else helpSlots++;
+  }
+}
+
+async function cliLines(command, args = []): Promise<string[]> {
+  const help = await helpPage([resolve(cli.root, cli.pkg.bin[command]), ...args, '--help']);
   const options = new Set();
   const commands = [];
   const usage = [];
@@ -114,14 +131,17 @@ function cliLines(command, args = []) {
   }
   if (!help.includes('Usage: ')) throw new Error(`No usage in ${[command, ...args, '--help'].join(' ')}`);
   const label = [command, ...args].join(' ');
+  const children = await Promise.all(
+    commands.map((child) =>
+      child === 'help' && args.length === 0 ? [`${label} help`] : cliLines(command, [...args, child]),
+    ),
+  );
   return [
     `${label}${options.size ? `: ${[...options].sort().join(' ')}` : ''}`,
     // The top-level signatures capture option placement even when detailed help repeats a parent
     // usage line (for instance, "inspect net route" prints the "inspect net" usage).
     ...(args.length === 1 ? usage.map((signature) => `usage ${signature}`) : []),
-    ...commands.flatMap((child) =>
-      child === 'help' && args.length === 0 ? [`${label} help`] : cliLines(command, [...args, child]),
-    ),
+    ...children.flat(),
   ];
 }
 
@@ -239,9 +259,7 @@ const actual = [
   '# BakeNative package exports and bake help',
   '# Regenerate after review: pnpm --filter @bake-native/compiler --filter @bake-native/codegen --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build && node tools/check-js-api.ts --write',
   ...packages.flatMap(packageLines),
-  ...Object.keys(cli.pkg.bin)
-    .sort()
-    .flatMap((command) => cliLines(command).sort()),
+  ...(await Promise.all(Object.keys(cli.pkg.bin).sort().map(async (command) => (await cliLines(command)).sort()))).flat(),
   '',
 ].join('\n');
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The regression gate: run before every commit that touches native/, packages/ or tools/.
-//   node tools/check.ts [--quick] [--full] [--base <ref>] [--jobs N] [--keep-going] [--plan] [--only a,b]
+//   node tools/check.ts [--quick] [--full] [--base <ref>] [--jobs N] [--keep-going] [--plan] [--only a,b] [--no-cache]
 //   (pnpm check)
 //
 // Stages (tools/check-plan.ts lists them with the areas they check):
@@ -13,6 +13,12 @@
 // (default origin/main, env BAKE_CHECK_BASE) are put in areas (docs, js, rust, apple, Android /
 // Windows host) and a stage runs when it checks one of them. Anything unknown, the check itself,
 // vendor/, patches/ and the lockfile run everything, as do --full and BAKE_CHECK_FULL=1.
+//
+// A stage that already passed on the same inputs is not run again (tools/check-cache.ts): its key
+// is the content of the whole worktree, its steps, the toolchain and the environment, and passes
+// are shared by every worktree on the machine (a fresh worktree of a commit another one checked, a
+// rerun after one stage failed). --full, --only, --no-cache, BAKE_CHECK_CACHE=0 and CI (unless
+// BAKE_CHECK_CACHE=<dir>) run every chosen stage; `pnpm clear:check-cache` empties it.
 //
 // Independent stages run in parallel, at most --jobs at a time (env BAKE_CHECK_JOBS, default 3),
 // each under `nice` where there is one (BAKE_CHECK_NICE, default 10) with its output in its own log
@@ -32,16 +38,24 @@ import {
   createWriteStream,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STAGE, STAGES, plan } from './check-plan.ts';
+import {
+  cacheRoot,
+  passCacheDir,
+  passStore,
+  pruneEntries,
+  stageKey,
+  toolchainLines,
+  worktreeFiles,
+} from './check-cache.ts';
+import { STAGE, STAGES, plan, withoutCached } from './check-plan.ts';
 import { niceAvailable, niceCommand, noNiceNote } from './check-process.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -133,41 +147,49 @@ if (opt('--only')) {
   }
   console.log(p.full ? `▸ every stage runs: ${p.reason}` : '▸ stages chosen from the changed paths (--full runs all)');
   for (const s of p.skip) console.log(`    skip ${s.id.padEnd(16)} ${s.why}`);
-  console.log(`▸ run (${p.run.length}, ${jobs} at a time): ${p.run.join(', ')}`);
 }
-if (flag('--plan')) process.exit(0);
 
 // ---------------------------------------------------------------- environment shared by stages
 
 const env = { ...process.env };
 let sccache = null;
-if (
-  process.env.BAKE_CHECK_SCCACHE !== '0' &&
-  !env.RUSTC_WRAPPER &&
-  spawnSync('sccache', ['--version'], { stdio: 'ignore' }).status === 0
-) {
-  env.RUSTC_WRAPPER = 'sccache';
-  spawnSync('sccache', ['--start-server'], { stdio: 'ignore', env });
-  const stats = () => {
-    try {
-      return JSON.parse(execFileSync('sccache', ['--show-stats', '--stats-format', 'json'], { encoding: 'utf8', env }));
-    } catch {
-      return null;
-    }
-  };
-  sccache = { before: stats(), stats };
-  console.log(`▸ cargo through sccache (cache: ${sccache.before?.cache_location ?? '?'})`);
-}
-const shots = mkdtempSync(join(tmpdir(), 'bake-check-'));
-rmSync(logs, { recursive: true, force: true });
-mkdirSync(logs, { recursive: true });
+const startSccache = () => {
+  if (
+    process.env.BAKE_CHECK_SCCACHE !== '0' &&
+    !env.RUSTC_WRAPPER &&
+    spawnSync('sccache', ['--version'], { stdio: 'ignore' }).status === 0
+  ) {
+    env.RUSTC_WRAPPER = 'sccache';
+    spawnSync('sccache', ['--start-server'], { stdio: 'ignore', env });
+    const stats = () => {
+      try {
+        return JSON.parse(execFileSync('sccache', ['--show-stats', '--stats-format', 'json'], { encoding: 'utf8', env }));
+      } catch {
+        return null;
+      }
+    };
+    sccache = { before: stats(), stats };
+    console.log(`▸ cargo through sccache (cache: ${sccache.before?.cache_location ?? '?'})`);
+  }
+};
 // The Apple slices share no artifacts with the host workspace build of the Rust tests, so they
 // get their own target directory and no stage waits on another's cargo lock.
 const cargoTarget = env.CARGO_TARGET_DIR || join(repo, 'native/rust/target');
 const debugBinary = (name: string) => resolve(cargoTarget, 'debug', process.platform === 'win32' ? name + '.exe' : name);
+// The release CSS linter (native-tools), the Studio WASM and the docs' demo builds share their own
+// target directory too: short builds that never wait for the Rust tests' cargo lock.
+const toolsTarget = join(cargoTarget, 'tools');
+// .cargo/config.toml keeps build files in {workspace-root}/target whatever CARGO_TARGET_DIR says, and
+// cargo locks that directory: these builds get a build directory of their own as well.
+const toolsCargo = { CARGO_TARGET_DIR: toolsTarget, CARGO_BUILD_BUILD_DIR: join(toolsTarget, 'build') };
 const STAGE_ENV = {
   'rust-apple': { CARGO_TARGET_DIR: join(cargoTarget, 'apple-xcframework') },
+  'native-tools': toolsCargo,
 };
+/** Env for steps that run `bake build` through @bake-native/cli's nativeTool: its cargo build of the
+ *  linter goes to the directory native-tools built it in (a no-op there, and no lock another stage
+ *  holds). */
+const lintEnv = () => toolsCargo;
 
 // ---------------------------------------------------------------- stage steps
 // A step is { label, cmd, args, env?, mustFail? } (a command) or { label, fn } (in-process work
@@ -251,11 +273,15 @@ function rustApple({ log }) {
     return [];
   }
   const stampSources = () => writeStamp('bake-rust-apple.stamp', digest);
-  // BAKE_RUST_APPLE_CACHE: a directory of built xcframeworks shared between worktrees, keyed by the
-  // content of everything that goes into one (the sources above, rustc, the slices, the profile and
-  // the Hermes artifacts' headers, Xcode, the flag environment), so a fresh worktree of a commit already built skips the
-  // fat-LTO builds. Entries are written whole (rename) and never changed.
-  const store = process.env.BAKE_RUST_APPLE_CACHE;
+  // BAKE_RUST_APPLE_CACHE (default: rust-apple in the machine's bake-native cache, 0 turns it off):
+  // a directory of built xcframeworks shared between worktrees, keyed by the content of everything
+  // that goes into one (the sources above, rustc, the slices, the profile and the Hermes artifacts'
+  // headers, Xcode, the flag environment), so a fresh worktree of a commit already built skips the
+  // fat-LTO builds. Entries are written whole (rename) and never changed; the 8 used last are kept.
+  const store =
+    process.env.BAKE_RUST_APPLE_CACHE === '0'
+      ? null
+      : process.env.BAKE_RUST_APPLE_CACHE || join(cacheRoot(), 'rust-apple');
   let entry = null;
   if (store) {
     const key = createHash('sha256')
@@ -284,6 +310,9 @@ function rustApple({ log }) {
     walkH(join(hermes, 'include'));
     entry = join(store, key.digest('hex').slice(0, 32), 'BakeNativeRust.xcframework');
     if (existsSync(entry)) {
+      // Most recently used first when the store is pruned.
+      const now = new Date();
+      utimesSync(dirname(entry), now, now);
       return [
         step(`xcframework from the shared cache (${entry})`, 'sh', [
           '-c',
@@ -308,12 +337,29 @@ function rustApple({ log }) {
             framework,
             entry,
           ]),
+          { label: 'keep the 8 xcframeworks used last in the shared cache', fn: () => pruneEntries(store, 8) },
         ]
       : []),
   ];
 }
 
 const STEPS = {
+  // The same command @bake-native/cli's nativeTool runs in a source checkout (toolchain.ts).
+  'native-tools': () => [
+    step('release CSS linter (cargo build --release -p bake-css-lint)', 'cargo', [
+      'build',
+      '--locked',
+      '--release',
+      '--manifest-path',
+      join(repo, 'native/rust/Cargo.toml'),
+      '--target',
+      'host-tuple',
+      '-p',
+      'bake-css-lint',
+      '--bin',
+      'bake-css-lint',
+    ]),
+  ],
   'signal-engine': () => [
     step('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', 'cargo', [
       'test',
@@ -373,17 +419,21 @@ const STEPS = {
     // Exercise Radix and Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
       ? [
+          // One run: the files build their apps in parallel, and each file's tests drive their
+          // hosts concurrently (the hosts mostly wait on real-time script steps).
           step(
-            'Radix controls and encrypted Codex Relay pairing on the headless desktop host',
+            'Radix controls, Base UI catalog and controls, and encrypted Codex Relay pairing on the headless desktop host',
             vitest,
-            ['run', 'tests/e2e/react-shadcn/gallery.headless.test.ts', 'tests/e2e/codex-relay/desktop.headless.test.ts'],
+            [
+              'run',
+              'tests/e2e/react-shadcn/gallery.headless.test.ts',
+              'tests/e2e/codex-relay/desktop.headless.test.ts',
+              'tests/e2e/react-shadcn-base/catalog.test.ts',
+              'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
+              // Hosts at once per file: each holds about a third of a core.
+              '--maxConcurrency=4',
+            ],
             // Reuse the checker built above. Building it again waits for the concurrent release tests.
-            { env: { BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
-          ),
-          step(
-            'Base UI catalog and controls on the headless desktop host',
-            vitest,
-            ['run', 'tests/e2e/react-shadcn-base/catalog.test.ts', 'tests/e2e/react-shadcn-base/gallery.headless.test.ts'],
             { env: { BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
           ),
         ]
@@ -405,9 +455,13 @@ const STEPS = {
       'web',
     ]),
     // Guards Bake Inspector whenever Rust core (bake-core/bake-css/bake-wasm) or JS signal format changes.
-    step('Bake Inspector Rust WASM + Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [
-      'tests/e2e/bake-studio/web.ts',
-    ]),
+    step(
+      'Bake Inspector Rust WASM + Playwright E2E (tests/e2e/bake-studio/web.ts)',
+      'node',
+      ['tests/e2e/bake-studio/web.ts'],
+      // Not the workspace target: the rust stage's release tests hold its lock for minutes.
+      { env: toolsCargo },
+    ),
   ],
   react: () => [
     step('Router paths, params and search types', 'pnpm', [
@@ -486,79 +540,70 @@ const STEPS = {
           ]),
         ]
       : []),
-    step('Signal ABI and changeset rules', vitest, [
+    // One vitest run for the repository-wide rules:
+    // - the Signal ABI and changeset rules;
+    // - rules that were prose, one table (tools/check-repo-rules.ts): no killing by name, the shared
+    //   agent-device daemon's transport, no fbjni or hand-written JNI, no JS compiled to native
+    //   code, no view flattening props;
+    // - LF in every checkout, core.autocrlf=true too (.gitattributes): generated files == their
+    //   generator (tools/line-endings.test.ts);
+    // - no tracker ids in tracked files (the tracker is private; tools/check-no-ticket-ids.ts).
+    step('Signal ABI, changeset rules, repository rules, line endings, no tracker ids', vitest, [
       'run',
       'tools/signal-schema.test.ts',
       'tools/check-changeset.test.ts',
-    ]),
-    // Rules that were prose, one table (tools/check-repo-rules.ts): no killing by name, the shared
-    // agent-device daemon's transport, no fbjni or hand-written JNI, no JS compiled to native code,
-    // no view flattening props.
-    step('repository rules (tools/check-repo-rules.ts)', vitest, ['run', 'tools/check-repo-rules.test.ts']),
-    // LF in every checkout, core.autocrlf=true too (.gitattributes): generated files == their generator.
-    step('line endings (tools/line-endings.test.ts)', vitest, ['run', 'tools/line-endings.test.ts']),
-    // No tracker ids in tracked files (the tracker is private).
-    step('no tracker ids in the repository (tools/check-no-ticket-ids.ts)', vitest, [
-      'run',
+      'tools/check-repo-rules.test.ts',
+      'tools/line-endings.test.ts',
       'tools/check-no-ticket-ids.test.ts',
     ]),
   ],
   // Package dependency rules: no test tool or bundler is a dependency or peer of a published
   // package; octane is a required peer. And this file's stage selection (tools/check-plan.ts).
   deps: () => [
-    step('package dependency rules (tools/check-deps.ts), check plan and processes', vitest, [
+    // One vitest run for the repository scanners:
+    // - package dependency rules (tools/check-deps.ts), this check's plan, pass cache and processes;
+    // - the runtime xcframework's source merge (no xcframework build runs in pnpm check);
+    // - no Objective-C (Swift ⇄ C++ interop only): no .m / .mm / Podfile, and no @objc, #selector,
+    //   NSClassFromString or NSObject subclass outside the allow list (tools/check-no-objc.ts);
+    // - no tracked source under examples/*/src or packages/*/src imports a git-ignored file (a
+    //   vendor/ copy), which passes here and breaks in every clone (tools/check-ignored-imports.ts);
+    // - the repository's apps keep their registry modules as the registry ships them: a fix to a
+    //   module reaches every copy (tools/check-module-copies.ts).
+    step('dependency rules, check plan, xcframework source merge, no Objective-C, no ignored imports, module copies', vitest, [
       'run',
       'tools/check-deps.test.ts',
       'tools/check-plan.test.ts',
+      'tools/check-cache.test.ts',
       'tools/check-process.test.ts',
-    ]),
-    step('@bake-native/core public API (tools/check-js-api.ts)', 'node', ['tools/check-js-api.ts']),
-    // The runtime xcframework's source merge (no xcframework build runs in pnpm check).
-    step('runtime xcframework source merge (tools/build-xcframework)', vitest, [
-      'run',
       'tools/build-xcframework/build.test.ts',
-    ]),
-    // No Objective-C (Swift ⇄ C++ interop only): no .m / .mm / Podfile, and no
-    // @objc, #selector, NSClassFromString or NSObject subclass outside the allow list.
-    step('no Objective-C outside the allow list (tools/check-no-objc.ts)', vitest, [
-      'run',
       'tools/check-no-objc.test.ts',
-    ]),
-    // A tracked source under examples/*/src or packages/*/src that imports a git-ignored file
-    // (a vendor/ copy) passes here and breaks in every clone.
-    step('no tracked source imports an ignored file (tools/check-ignored-imports.ts)', vitest, [
-      'run',
       'tools/check-ignored-imports.test.ts',
-    ]),
-    // The repository's apps keep their registry modules as the registry ships them (a fix to a
-    // module reaches every copy; an example's build script never copies an old one back).
-    step("app module copies are the registry's (tools/check-module-copies.ts)", vitest, [
-      'run',
       'tools/check-module-copies.test.ts',
     ]),
+    step('@bake-native/core public API (tools/check-js-api.ts)', 'node', ['tools/check-js-api.ts']),
     // The version table (packages/core/compat.json) vs the packages, the Hermes pin
     // and the toolchain packages; bake build's fail-closed check against it.
-    step('version table (tools/check-versions.ts)', vitest, [
+    step(
+      'version table (tools/check-versions.ts)',
+      vitest,
+      ['run', 'tools/check-versions.test.ts', 'packages/cli/test/compat.test.ts'],
+      { env: lintEnv() },
+    ),
+    // One vitest run for the package unit tests: bake build's fail-closed checks (@bake-native/compiler)
+    // on their own (markup, globals, SwiftUI, element API and dialog rules, and the support data they
+    // read), the compiler, the Vite bundler adapter, the DevTools frontend, Rozenite plugin and CDP
+    // CLI, and the codegen package.
+    step('fail-closed rules, compiler, Vite adapter, DevTools / Rozenite / CDP, codegen unit tests', vitest, [
       'run',
-      'tools/check-versions.test.ts',
-      'packages/cli/test/compat.test.ts',
-    ]),
-    // bake build's fail-closed checks (@bake-native/compiler) on their own: markup, globals,
-    // SwiftUI, element API and dialog rules, and the support data they read.
-    step('fail-closed rules (packages/cli/test/fail-closed.test.ts)', vitest, ['run', 'packages/cli/test/fail-closed.test.ts']),
-    // Compiler unit tests (packages/compiler/test/).
-    step('Compiler unit tests (packages/compiler/test/)', vitest, ['run', 'packages/compiler/test']),
-    // Vite bundler adapter & DevTools / plugin unit tests.
-    step('Vite bundler adapter (packages/bundler-vite/test/)', vitest, ['run', 'packages/bundler-vite/test']),
-    step('DevTools frontend, Rozenite plugin, and CDP CLI', vitest, [
-      'run',
+      'packages/cli/test/fail-closed.test.ts',
+      'packages/compiler/test',
+      'packages/bundler-vite/test',
       'packages/debugger-frontend/test',
       'packages/plugin-rozenite/test',
       'packages/cli/test/devtools-cdp.test.ts',
       'packages/cli/test/cdp-cli.test.ts',
+      'packages/codegen/test',
     ]),
-    // Codegen package unit tests (packages/codegen/test/).
-    step('Codegen package (packages/codegen/test/)', vitest, ['run', 'packages/codegen/test']),
   ],
   // The iOS and Android Brownfield apps list one Signal Engine catalog (examples/brownfield-catalog.json):
   // no list of their own, the same rows on both, their generated catalogs (when built) == it.
@@ -695,13 +740,63 @@ const STEPS = {
     step('List on the web (WebKit scroll positions)', 'node', ['tests/parity/virtual-web.ts']),
   ],
   docs: () => [
-    step('docs site build (pnpm docs:build)', 'pnpm', ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build']),
+    // Its Studio WASM and demo app builds use cargo: the tools target, not the one the Rust tests lock.
+    step('docs site build (pnpm docs:build)', 'pnpm', ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build'], {
+      env: toolsCargo,
+    }),
     step('Bake Inspector Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [
       'tests/e2e/bake-studio/web.ts',
       '--skip-wasm-build',
     ]),
   ],
 };
+
+// ---------------------------------------------------------------- pass cache
+
+const cacheDir = full || opt('--only') ? null : passCacheDir(process.env, flag('--no-cache'));
+const passes = cacheDir ? passStore(cacheDir) : null;
+const toolchain = passes ? toolchainLines(repo, process.env) : [];
+/** The key of each stage that can be cached, on the worktree as it is now. */
+const stageKeys = (ids) => {
+  const files = worktreeFiles(repo);
+  return new Map(
+    ids
+      .filter((id) => !STAGE[id].prereq && process.env.BAKE_CHECK_FAIL_STAGE !== id)
+      .map((id) => [id, stageKey({ id, steps: STEPS[id](), inputs: files, toolchain, repo })]),
+  );
+};
+let keys = new Map();
+const cached = new Map();
+if (passes) {
+  try {
+    keys = stageKeys(p.run);
+    for (const [id, key] of keys) {
+      const hit = passes.get(id, key);
+      if (hit) cached.set(id, hit);
+    }
+  } catch (e) {
+    console.log(`▸ pass cache unavailable (${e.message.split('\n')[0]}); every chosen stage runs`);
+    keys = new Map();
+  }
+  if (cached.size) {
+    // A prerequisite runs only for the stages that still run.
+    const left = withoutCached(p.run, new Set(cached.keys()));
+    for (const id of left.dropped) p.skip.push({ id, why: 'every stage that needs it passed before (cached)' });
+    p.run = left.run;
+    const ago = (at) => {
+      const m = Math.round((Date.now() - Date.parse(at)) / 60_000);
+      return m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+    };
+    console.log(`▸ passed before on the same inputs (${cacheDir}; --no-cache runs them):`);
+    for (const [id, hit] of cached) console.log(`    cached ${id.padEnd(16)} ${ago(hit.at)} in ${hit.worktree}`);
+  }
+}
+console.log(`▸ run (${p.run.length}, ${jobs} at a time): ${p.run.join(', ') || 'nothing'}`);
+if (flag('--plan')) process.exit(0);
+// Several stages reach cargo indirectly (bake build's tools, the docs' Studio WASM, build scripts).
+if (p.run.length) startSccache();
+rmSync(logs, { recursive: true, force: true });
+mkdirSync(logs, { recursive: true });
 
 // ---------------------------------------------------------------- runner
 
@@ -918,10 +1013,29 @@ await new Promise<void>((finish) => {
   pump();
 });
 
+// A pass is stored only when the stage's inputs are what they were when the run started.
+if (passes && keys.size) {
+  const passed = [...results.values()].filter((r) => r.status === 'ok' && keys.has(r.id)).map((r) => r.id);
+  if (passed.length) {
+    try {
+      const after = stageKeys(passed);
+      const commit = diff.mb ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim() : undefined;
+      for (const id of passed)
+        if (after.get(id) === keys.get(id))
+          passes.put(id, keys.get(id), { at: new Date().toISOString(), worktree: repo, commit, ms: results.get(id).ms });
+        else console.log(`▸ ${id}: its inputs changed during the run; its pass is not cached`);
+      passes.prune();
+    } catch (e) {
+      console.log(`▸ could not store passes (${e.message.split('\n')[0]})`);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- summary
 
 const total = Date.now() - t0;
 const rows = STAGES.map((s) => {
+  if (cached.has(s.id)) return [s.id, 'cached', '-', `passed ${cached.get(s.id).at} in ${cached.get(s.id).worktree}`];
   const r = results.get(s.id);
   if (r) return [s.id, r.status, r.ms ? secs(r.ms) : '-', r.start != null ? `+${secs(r.start)}` : '-'];
   const sk = p.skip.find((x) => x.id === s.id);

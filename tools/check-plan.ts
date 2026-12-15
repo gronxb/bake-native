@@ -23,7 +23,7 @@
 /** Rules, first match wins. `test` is a RegExp on the repo-relative path with forward slashes. */
 export const RULES = [
   // The gate itself: a change to how stages are chosen or run is checked by running all of them.
-  { test: /^tools\/check(-plan|-process)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
+  { test: /^tools\/check(-plan|-process|-cache)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
   // The rust stage runs it against the Rust workspace's manifests.
   { test: /^tools\/check-cargo-outputs(\.test)?\.ts$/, areas: ['js', 'rust'], why: 'run by the rust stage' },
   // The Windows Rust embedding and consumer C API list, its checker and the C headers it reads:
@@ -182,7 +182,8 @@ export function classify(path) {
  * The stages, in start order (the longest chains first: the scheduler starts the first ready
  * stage in this list when a slot frees). `areas`: the change areas the stage checks; `needs`: stages that
  * must finish first (prerequisites run whenever a stage that needs them runs, whatever changed);
- * `slow`: skipped by --quick; `prereq`: only runs for the stages that need it.
+ * `slow`: skipped by --quick; `prereq`: only runs for the stages that need it; `soft`: a
+ * prerequisite its stages run without when it cannot run (no cargo).
  */
 export const STAGES = [
   { id: 'js-build', prereq: true, title: 'build bake-native, adapters, and create-bake-app from the current sources' },
@@ -193,10 +194,20 @@ export const STAGES = [
     areas: ['js', 'docs', 'rust', 'apple', 'otherhost', 'rust-otherhost', 'bench', 'e2e', 'version'],
     title: 'repository rules, changesets, no tracker ids',
   },
+  // The release CSS linter `bake build` runs, built once in its own cargo target directory, so the
+  // stages that build apps never wait on another stage's cargo lock. `soft`: without cargo, the
+  // stages that need it run without it (bake build then reports the missing linter itself).
+  {
+    id: 'native-tools',
+    prereq: true,
+    soft: true,
+    cargo: true,
+    title: 'build the release CSS linter bake build uses (its own cargo target directory)',
+  },
   {
     id: 'deps',
     areas: ['js', 'bench', 'version'],
-    needs: ['js-build'],
+    needs: ['js-build', 'native-tools'],
     title: 'package dependency rules, imports of ignored files, app module copies, version table, fail-closed rules, check plan tests',
   },
   {
@@ -333,7 +344,7 @@ export function plan(changed, { full = false, quick = false, cargo = true } = {}
       }
     }
     for (const id of [...want])
-      if ((STAGE[id].needs ?? []).some((n) => !want.has(n))) {
+      if ((STAGE[id].needs ?? []).some((n) => !want.has(n) && !STAGE[n].soft)) {
         want.delete(id);
         skip.push({ id, why: 'cargo is unavailable (prerequisite)' });
       }
@@ -342,4 +353,25 @@ export function plan(changed, { full = false, quick = false, cargo = true } = {}
   const order = Object.fromEntries(STAGES.map((s, i) => [s.id, i]));
   skip.sort((a, b) => order[a.id] - order[b.id]);
   return { full: isFull, reason, areas: [...areas], files, run, skip };
+}
+
+/**
+ * The stages left to run when the stages in `cached` passed before on the same inputs: those drop
+ * out, and so does each prerequisite no remaining stage needs. Returns { run, dropped } where
+ * `dropped` lists the prerequisites that no longer run.
+ */
+export function withoutCached(run: readonly string[], cached: ReadonlySet<string>) {
+  const need = new Set(run.filter((id) => !cached.has(id) && !STAGE[id].prereq));
+  const add = (id) => {
+    for (const n of STAGE[id].needs ?? [])
+      if (run.includes(n) && !need.has(n)) {
+        need.add(n);
+        add(n);
+      }
+  };
+  for (const id of [...need]) add(id);
+  return {
+    run: run.filter((id) => need.has(id)),
+    dropped: run.filter((id) => !need.has(id) && !cached.has(id)),
+  };
 }

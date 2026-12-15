@@ -3,7 +3,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const docsDir = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,7 +117,9 @@ function buildWasm() {
     { cwd: repoDir, env, stdio: 'inherit' },
   );
 
-  const built = join(rustDir, 'target', 'wasm32-unknown-unknown', 'release', 'bake_wasm.wasm');
+  // CARGO_TARGET_DIR (pnpm check gives it a directory no long cargo run holds) or the workspace's.
+  const targetDir = process.env.CARGO_TARGET_DIR ? resolve(repoDir, process.env.CARGO_TARGET_DIR) : join(rustDir, 'target');
+  const built = join(targetDir, 'wasm32-unknown-unknown', 'release', 'bake_wasm.wasm');
   if (!existsSync(built)) {
     throw new Error(`Expected built wasm at ${built}`);
   }

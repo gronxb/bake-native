@@ -2,7 +2,7 @@
 //   node --test tools/check-plan.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { STAGES, classify, plan } from './check-plan.ts';
+import { STAGES, classify, plan, withoutCached } from './check-plan.ts';
 
 const all = STAGES.map((s) => s.id);
 const ran = (paths, o?: any) => plan(paths, o).run;
@@ -143,9 +143,21 @@ test('Rust core: signal-engine, rust, apple-host, apple-text, licenses, web-virt
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
-      all.filter((s) => !['deps', 'brownfield', 'swift-api', 'kotlin-api', 'docs', 'e2e-helpers', 'react'].includes(s)),
+      all.filter(
+        (s) => !['native-tools', 'deps', 'brownfield', 'swift-api', 'kotlin-api', 'docs', 'e2e-helpers', 'react'].includes(s),
+      ),
     );
   }
+});
+
+test('the release CSS linter is built once for the stages that build apps; without cargo they run without it', () => {
+  const js = ['packages/core/src/build.ts'];
+  assert.ok(ran(js).includes('native-tools'));
+  assert.ok(ran(js).indexOf('native-tools') < ran(js).indexOf('deps'));
+  const p = plan(js, { cargo: false });
+  assert.ok(p.run.includes('deps'), 'deps runs without cargo');
+  assert.ok(!p.run.includes('native-tools'));
+  assert.ok(!ran(['docs/content/docs/index.mdx']).includes('native-tools'), 'only for the stages that need it');
 });
 
 test('adapter changes run the React host and component tests without Cargo', () => {
@@ -202,6 +214,8 @@ test('fail safe: unknown paths, the check itself, the lockfile, vendor, an empty
     ['tools/check.ts'],
     ['tools/check-plan.ts'],
     ['tools/check-process.ts'],
+    ['tools/check-cache.ts'],
+    ['tools/check-cache.test.ts'],
     ['pnpm-lock.yaml'],
     ['.cargo/config.toml'],
     ['vendor/hermes'],
@@ -250,7 +264,21 @@ test('classify', () => {
 test('benchmarks/: the quick rules only', () => {
   for (const path of ['benchmarks/ios-device/App.swift', 'benchmarks/ios-device/project.yml']) {
     assert.deepEqual(classify(path).areas, ['bench'], path);
-    assert.deepEqual(ran([path]), ['js-build', 'rules', 'deps', 'names'], path);
+    assert.deepEqual(ran([path]), ['js-build', 'rules', 'native-tools', 'deps', 'names'], path);
   }
   assert.deepEqual(ran(['benchmarks/results/README.md']), ['js-build', 'rules', 'names', 'docs'], 'Markdown');
+});
+
+test('after cache hits, a prerequisite runs only for the stages that still run', () => {
+  const run = plan(null).run;
+  const everything = new Set(run.filter((id) => !['js-build', 'native-tools', 'rust-apple'].includes(id)));
+  assert.deepEqual(withoutCached(run, everything), { run: [], dropped: ['js-build', 'native-tools', 'rust-apple'] });
+  const onlyApple = withoutCached(run, new Set([...everything].filter((id) => id !== 'apple-host')));
+  assert.deepEqual(onlyApple.run, ['rust-apple', 'apple-host']);
+  const onlyDeps = withoutCached(run, new Set([...everything].filter((id) => id !== 'deps')));
+  assert.deepEqual(onlyDeps.run, ['js-build', 'native-tools', 'deps']);
+  assert.deepEqual(withoutCached(run, new Set()), { run, dropped: [] }, 'nothing cached: the plan as it was');
+  // A prerequisite the plan already left out (no cargo) is not brought back.
+  const noCargo = plan(null, { cargo: false }).run;
+  assert.ok(!withoutCached(noCargo, new Set()).run.includes('native-tools'));
 });

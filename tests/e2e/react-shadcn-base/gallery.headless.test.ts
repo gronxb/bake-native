@@ -21,30 +21,34 @@ import {
   wait,
 } from '../react-shadcn/headless-host.ts';
 
-describe.skipIf(!desktopTarget)('Base UI gallery on the native desktop host', () => {
+// Every test starts its own hosts, which mostly wait on the scripts' real-time steps: they run
+// concurrently (vitest's maxConcurrency at a time).
+describe.skipIf(!desktopTarget)('Base UI gallery on the native desktop host', { concurrent: true }, () => {
   let bin: string, dist: string, index: Node;
   let start: Step[];
-  const lists = new Map<Group, { tree: Node; steps: Step[] }>();
+  const lists = new Map<Group, Promise<{ tree: Node; steps: Step[] }>>();
   const render = (steps: Step[]) => run(bin, dist, steps);
   const tap = (tree: Node, label: string, role = 'button') => [click(get(tree, role, label)), wait(180)];
-  beforeAll(() => {
+  beforeAll(async () => {
     bin = hostBinary();
-    dist = buildExample(fileURLToPath(new URL('../../../examples/react-shadcn-base', import.meta.url)), '402x874');
-    const home = render([wait(200)]);
+    dist = await buildExample(fileURLToPath(new URL('../../../examples/react-shadcn-base', import.meta.url)), '402x874');
+    const home = await render([wait(200)]);
     start = [wait(200), ...tap(home, 'Components')];
-    index = render(start);
+    index = await render(start);
   }, 600000);
 
-  function show(id: Demo) {
+  async function show(id: Demo) {
     const group = categories.find((g) => (groups[g] as readonly Demo[]).includes(id))!;
+    // One list page per group, shared by the concurrent tests of its demos.
     let list = lists.get(group);
     if (!list) {
       const steps = [...start, ...tap(index, group)];
-      list = { tree: render(steps), steps };
+      list = render(steps).then((tree) => ({ tree, steps }));
       lists.set(group, list);
     }
-    const steps = [...list.steps, ...tap(list.tree, title(id))];
-    return { tree: render(steps), steps };
+    const { tree, steps: listSteps } = await list;
+    const steps = [...listSteps, ...tap(tree, title(id))];
+    return { tree: await render(steps), steps };
   }
   const cases: [Demo, string, string, string?][] = [
     ['button', 'Approve design', 'Undo approval'],
@@ -71,11 +75,11 @@ describe.skipIf(!desktopTarget)('Base UI gallery on the native desktop host', ()
   for (const [id, label, outcome, role] of cases) {
     test(
       title(id) + ' responds to ' + label,
-      () => {
-        const { tree, steps } = show(id);
+      async () => {
+        const { tree, steps } = await show(id);
         const matches = (node: Node) => node.name === outcome || node.value === outcome;
         assert.ok(!find(tree, matches), outcome + ' already visible');
-        const result = render([...steps, ...tap(tree, label, role)]);
+        const result = await render([...steps, ...tap(tree, label, role)]);
         assert.ok(find(result, matches), 'Missing ' + outcome);
       },
       60000,
