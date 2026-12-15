@@ -2,7 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings, isSubmitKey, spinWebElement, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
+import { customViewBindings, spinWebElement, submitOnKey, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -216,7 +216,7 @@ export function TextInput(props) @{
   const webKeyDown = typeof props.onSubmitEditing === 'function'
     ? (e) => {
       props.onKeyDown?.(e);
-      if (isSubmitKey(e)) props.onSubmitEditing({ nativeEvent: { text: e.currentTarget.value } });
+      submitOnKey(e, (text) => props.onSubmitEditing({ nativeEvent: { text } }));
     }
     : props.onKeyDown;
   @if (multiline) {

@@ -61,9 +61,22 @@ export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 export declare function webSpinnerStyle(side: number): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
-/** True when the keydown `e` submits a single-line field: Enter, not ending an IME composition, not prevented. */
-export declare function isSubmitKey(
-  e: { key?: string; keyCode?: number; isComposing?: boolean; defaultPrevented?: boolean } | null | undefined,
+/**
+ * For a keydown that submits a single-line field (Enter, not ending an IME composition, not
+ * prevented): prevents the key's default, so no keypress clicks whatever the submit focuses, and
+ * calls `submit` with the field's text. True when it submitted.
+ */
+export declare function submitOnKey(
+  e: {
+    key?: string;
+    keyCode?: number;
+    isComposing?: boolean;
+    defaultPrevented?: boolean;
+    preventDefault(): void;
+    currentTarget?: unknown;
+    target?: unknown;
+  } | null | undefined,
+  submit: (text: string) => void,
 ): boolean;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;

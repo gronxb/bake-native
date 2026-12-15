@@ -74,7 +74,18 @@ export function App() @{
 2. Tap the field and type **Ada**. The greeting changes with each letter to **Hello, Ada**.
 3. Press the blue send key. The keyboard closes and the last line reads **Sent: Ada**.
 
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
 <TeaserVideo video="apiTextInputIos" caption="iOS 26, React: typing Ada updates the greeting, and the send key shows Sent: Ada." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiTextInputAndroid" caption="Android 14, React: typing Ada updates the greeting, and the send key closes the keyboard and shows Sent: Ada." />
+
+</Tab>
+</Tabs>
 
 The text lives in component state. To keep it after a restart, save it with [key-value storage](/docs/modules/storage-and-crypto#keyvalue-storage).
 

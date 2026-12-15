@@ -627,10 +627,40 @@ export const demoClips = {
     label: 'The window size and scale shown on Android',
     portrait: true,
   },
+  uiTextAndroid: {
+    src: '/videos/reference/ui-text-android.mp4',
+    poster: '/images/reference/ui-text-android.jpg',
+    label: 'The note ends in an ellipsis, and Show more wraps it onto two lines on Android',
+    portrait: true,
+  },
+  uiRowAndroid: {
+    src: '/videos/reference/ui-row-android.mp4',
+    poster: '/images/reference/ui-row-android.jpg',
+    label: 'The alignment button moves min from the top of 12 to the middle, the bottom and back to the top on Android',
+    portrait: true,
+  },
+  uiInputAndroid: {
+    src: '/videos/reference/ui-text-input-android.mp4',
+    poster: '/images/reference/ui-text-input-android.jpg',
+    label: 'Typing Ada updates the preview and the return key submits it on Android',
+    portrait: true,
+  },
+  apiTextInputAndroid: {
+    src: '/videos/reference/api-text-input-android.mp4',
+    poster: '/images/reference/api-text-input-android.jpg',
+    label: 'Typing Ada and pressing send closes the keyboard and shows Sent: Ada on Android',
+    portrait: true,
+  },
+  apiPressableAndroid: {
+    src: '/videos/reference/api-pressable-android.mp4',
+    poster: '/images/reference/api-pressable-android.jpg',
+    label: 'Holding Add one turns it dark blue and lifting raises the count on Android',
+    portrait: true,
+  },
   apiKeyboardControllerAndroid: {
     src: '/videos/reference/api-keyboard-controller-android.mp4',
     poster: '/images/reference/api-keyboard-controller-android.jpg',
-    label: 'Next moves focus from Name to City, and a second Next closes the keyboard, on Android',
+    label: 'Next moves focus from Name to City, a second Next keeps the keyboard open, and Done closes it, on Android',
     portrait: true,
   },
 } as const;
