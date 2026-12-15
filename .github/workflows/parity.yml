@@ -1,10 +1,11 @@
 name: CI
 
 # The regression gate (`pnpm check`, tools/check.ts) on a macOS runner.
+# Temporarily manual-only: the hosted xcode-27 runner runs out of disk space
+# (and hits the 30 min `rust` stage timeout even after freeing disk) when running
+# every stage in a single job. Re-enable push/pull_request triggers once split or
+# provisioned with sufficient disk/CPU.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
