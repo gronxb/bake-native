@@ -419,6 +419,30 @@ export function buildCliArgs(
   return args;
 }
 
+/**
+ * The CLI arguments for one daemon request the bridge receives. The mobile engine sends gestures and
+ * swipes as structured input; the CLI takes their kind and points positionally.
+ */
+export function bridgeCliArgs(
+  request: { command: string; positionals?: readonly unknown[]; input?: any; flags?: Record<string, unknown> },
+  sessionName: string,
+): string[] {
+  const { command, input, flags } = request;
+  const positionals = request.positionals ?? [];
+  if (command === 'gesture' && input?.kind === 'swipe' && input.preset) {
+    return buildCliArgs(command, ['swipe', input.preset], {}, sessionName);
+  }
+  if (command === 'gesture' && input?.kind === 'pan' && input.origin && input.delta) {
+    const { origin, delta } = input;
+    return buildCliArgs(command, ['pan', origin.x, origin.y, delta.x, delta.y, input.durationMs], {}, sessionName);
+  }
+  if (command === 'swipe' && positionals.length === 0 && input?.from && input?.to) {
+    const { from, to, count, pauseMs, pattern } = input;
+    return buildCliArgs(command, [from.x, from.y, to.x, to.y], { ...flags, count, pauseMs, pattern }, sessionName);
+  }
+  return buildCliArgs(command, positionals, flags, sessionName);
+}
+
 async function startCloudRpcBridge({
   binary,
   sessionName,
@@ -511,21 +535,7 @@ async function startCloudRpcBridge({
       );
       return;
     }
-    const input = params.input;
-    // The mobile engine sends structured gestures. The CLI takes the kind and its arguments positionally.
-    let cliArgs: string[];
-    if (cmd === 'gesture' && input?.kind === 'swipe' && input.preset) {
-      cliArgs = buildCliArgs(cmd, ['swipe', input.preset], {}, sessionName);
-    } else if (cmd === 'gesture' && input?.kind === 'pan' && input.origin && input.delta) {
-      cliArgs = buildCliArgs(
-        cmd,
-        ['pan', input.origin.x, input.origin.y, input.delta.x, input.delta.y, input.durationMs],
-        {},
-        sessionName,
-      );
-    } else {
-      cliArgs = buildCliArgs(cmd, positionals, params.flags, sessionName);
-    }
+    const cliArgs = bridgeCliArgs({ command: cmd, positionals, input: params.input, flags: params.flags }, sessionName);
     // The helper IME accepts text without displaying a keyboard or producing viewport insets.
     if (platform === 'android' && cmd === 'open' && !params.flags?.testIme) cliArgs.push('--no-test-ime');
     try {

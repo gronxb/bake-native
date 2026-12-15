@@ -12,6 +12,7 @@ import {
   AGENT_DEVICE_RPC_PROTOCOL,
   agentDeviceCloud,
   localCaptureDevice,
+  bridgeCliArgs,
   buildCliArgs,
   checkDaemonUrl,
   findAgentDeviceCloudSession,
@@ -495,6 +496,56 @@ test('cloud commands launch npm and pnpm Windows shims through Node without shel
     );
   }
   assert.deepEqual(cloudCommand('agent-device', args), { file: 'agent-device', args });
+});
+
+test('bridgeCliArgs gives the CLI the points of a structured swipe', () => {
+  // agent-device 0.22.4's client sends a swipe's points as input, the CLI takes them positionally.
+  const swipe = {
+    command: 'swipe',
+    positionals: [],
+    input: { from: { x: 201, y: 338.5 }, to: { x: 201, y: 289.5 }, count: 1, pauseMs: 0 },
+    flags: { count: 1, pauseMs: 0 },
+  };
+  assert.deepEqual(bridgeCliArgs(swipe, 'ios-1'), [
+    'swipe',
+    '201',
+    '338.5',
+    '201',
+    '289.5',
+    '--count',
+    '1',
+    '--pause-ms',
+    '0',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  // A swipe given positionally, and the structured gestures, keep their translation.
+  assert.deepEqual(bridgeCliArgs({ command: 'swipe', positionals: [1, 2, 3, 4] }, 'ios-1'), [
+    'swipe',
+    '1',
+    '2',
+    '3',
+    '4',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  assert.deepEqual(bridgeCliArgs({ command: 'gesture', input: { kind: 'swipe', preset: 'back' } }, 'ios-1'), [
+    'gesture',
+    'swipe',
+    'back',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  assert.deepEqual(
+    bridgeCliArgs(
+      { command: 'gesture', input: { kind: 'pan', origin: { x: 5, y: 6 }, delta: { x: 7, y: 8 }, durationMs: 300 } },
+      'ios-1',
+    ),
+    ['gesture', 'pan', '5', '6', '7', '8', '300', '--session', 'ios-1', '--json'],
+  );
 });
 
 test('buildCliArgs passes longpress durationMs positionally without --duration-ms', () => {
