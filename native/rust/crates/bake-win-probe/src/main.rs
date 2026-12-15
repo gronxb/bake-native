@@ -18,7 +18,8 @@
 //!                                            `minimized`, `scale`, `client` size, `screen` (the
 //!                                            client area's origin in screen pixels)
 //!   { "cmd": "uia-tree", "hwnd" }            the window's UI Automation control view, as a screen
-//!                                            reader gets it, read in one call. Per node: `type`
+//!                                            reader gets it, read in one call, with the `client`
+//!                                            size the rectangles are in. Per node: `type`
 //!                                            (ControlType), `name`, `id` (AutomationId), `aria`
 //!                                            (AriaRole), `help`, `level`, `landmark`, `live`,
 //!                                            `rect`, `rid` (runtime id), `patterns`, states
@@ -51,13 +52,18 @@
 //!                                            Shift, Control and Alt held as `modifiers` say
 //!                                            (code `no-key` when no key types it)
 //!   { "cmd": "text", "hwnd", "text" }        characters typed into what has focus
-//!   { "cmd": "capture", "hwnd", "out", "method"? }
-//!                                            the client area as a PNG at `out`. `method`:
-//!                                            `window` (what the window renders, covered or not),
-//!                                            `screen` (what the screen shows there), or neither:
-//!                                            `window`, and `screen` when that came out black.
-//!                                            The reply names the `method` used and `nonBlack`,
-//!                                            the share of pixels brighter than near-black
+//!   { "cmd": "capture", "hwnd", "out", "rect"?, "method"? }
+//!                                            the client area, or the `rect` of it (`x`, `y`,
+//!                                            `width`, `height`), as a PNG at `out`. `method`:
+//!                                            `window` (what the window renders, covered or not:
+//!                                            it waits for the window's thread), `composed` (what
+//!                                            the compositor shows of it, covered or not, asking
+//!                                            nothing of the window), `screen` (what the screen
+//!                                            shows there), or neither: `window`, `composed` for
+//!                                            a window whose thread does not answer, and `screen`
+//!                                            when the result is black or there is none. The
+//!                                            reply names the `method` used and `nonBlack`, the
+//!                                            share of pixels brighter than near-black
 //!   { "cmd": "exit" }
 //!
 //! Input is window messages posted to the window, never `SendInput`: the window need not be in

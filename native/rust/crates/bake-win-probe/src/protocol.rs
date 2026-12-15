@@ -106,6 +106,17 @@ impl Request {
         value.as_array().ok_or_else(bad)?.iter().map(|v| v.as_str().ok_or_else(bad)).collect()
     }
 
+    /// A rectangle for `key`: `{ "x", "y", "width", "height" }` in DIPs of the window's client
+    /// area, as (x, y, width, height); none when it is absent. One with no area is refused.
+    pub fn rect(&self, key: &str) -> Result<Option<(f64, f64, f64, f64)>, String> {
+        let Some(value) = self.value(key) else { return Ok(None) };
+        let side = |name: &str| value.get(name).and_then(Value::as_f64).filter(|n| n.is_finite());
+        match (side("x"), side("y"), side("width"), side("height")) {
+            (Some(x), Some(y), Some(width), Some(height)) if width > 0.0 && height > 0.0 => Ok(Some((x, y, width, height))),
+            _ => Err(format!("`{key}`: {value} is not a {{ \"x\", \"y\", \"width\", \"height\" }} rectangle with an area")),
+        }
+    }
+
     /// Points for `key`: `[{ "x", "y" }, ...]` in DIPs of the window's client area.
     pub fn points(&self, key: &str) -> Result<Vec<(f64, f64)>, String> {
         let bad = || format!("`{key}`: an array of {{ \"x\", \"y\" }} points is required");
@@ -183,6 +194,19 @@ mod tests {
         assert!(req.strings("path").is_err());
         assert_eq!(req.points("drag"), Ok(vec![(1.0, 2.0), (3.5, 4.0)]));
         assert!(req.points("open").is_err() && req.points("missing").is_err());
+    }
+
+    #[test]
+    fn a_rectangle_is_read_whole_absent_or_refused() {
+        let req = request(
+            r#"{"rect":{"x":0,"y":34,"width":402,"height":874.5},"flat":{"x":0,"y":0,"width":0,"height":10},"open":{"x":0,"y":0,"width":10},"text":"0,0,1,1","nothing":null}"#,
+        );
+        assert_eq!(req.rect("rect"), Ok(Some((0.0, 34.0, 402.0, 874.5))));
+        assert_eq!(req.rect("missing"), Ok(None));
+        assert_eq!(req.rect("nothing"), Ok(None));
+        for bad in ["flat", "open", "text"] {
+            assert!(req.rect(bad).unwrap_err().starts_with(&format!("`{bad}`: ")), "{bad}");
+        }
     }
 
     #[test]

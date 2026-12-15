@@ -30,6 +30,14 @@ pub fn to_dips(edges: (i32, i32, i32, i32), origin: (i32, i32), scale: f64) -> R
     }
 }
 
+/// A DIP rectangle (x, y, width, height) in physical pixels. Each edge is rounded on its own, so
+/// two rectangles that share an edge in DIPs share it in pixels.
+pub fn rect_px(rect: (f64, f64, f64, f64), scale: f64) -> (i32, i32, i32, i32) {
+    let (x, y, width, height) = rect;
+    let (left, top) = (to_px(x, scale), to_px(y, scale));
+    (left, top, to_px(x + width, scale) - left, to_px(y + height, scale) - top)
+}
+
 /// The part of a `source` (width, height) image that the `wanted` rectangle (x, y, width, height)
 /// covers, as (x, y, width, height); `None` when they do not overlap.
 pub fn crop_within(source: (u32, u32), wanted: (i32, i32, i32, i32)) -> Option<(u32, u32, u32, u32)> {
@@ -39,6 +47,16 @@ pub fn crop_within(source: (u32, u32), wanted: (i32, i32, i32, i32)) -> Option<(
     let right = x.saturating_add(width).min(source.0 as i32);
     let bottom = y.saturating_add(height).min(source.1 as i32);
     (right > left && bottom > top).then(|| (left as u32, top as u32, (right - left) as u32, (bottom - top) as u32))
+}
+
+/// Where on the screen a frame of `size` (width, height) that shows a window starts: the corner
+/// of the first of the window's `bounds` (left, top, right, bottom) that has that size. Windows
+/// composes a window as it is drawn, or with the invisible borders it is resized by, by version.
+pub fn frame_origin(size: (u32, u32), bounds: &[(i32, i32, i32, i32)]) -> Option<(i32, i32)> {
+    let fits = |b: &&(i32, i32, i32, i32)| {
+        i64::from(b.2) - i64::from(b.0) == i64::from(size.0) && i64::from(b.3) - i64::from(b.1) == i64::from(size.1)
+    };
+    bounds.iter().find(fits).map(|b| (b.0, b.1))
 }
 
 /// The `crop` (x, y, width, height) of 4-byte pixels that are `source_width` wide. The crop must
@@ -102,12 +120,35 @@ mod tests {
     }
 
     #[test]
+    fn a_dip_rectangle_becomes_pixels_edge_by_edge() {
+        assert_eq!(rect_px((0.0, 34.0, 402.0, 874.0), 1.0), (0, 34, 402, 874));
+        assert_eq!(rect_px((0.0, 34.0, 402.0, 874.0), 1.5), (0, 51, 603, 1311));
+        // At 125 % a title bar of 34 DIPs ends at pixel 42.5: the bar and the area under it meet
+        // at the same rounded pixel, with no gap and no overlap.
+        let (bar, content) = (rect_px((0.0, 0.0, 402.0, 34.0), 1.25), rect_px((0.0, 34.0, 402.0, 874.0), 1.25));
+        assert_eq!(bar.1 + bar.3, content.1);
+        assert_eq!(content.1 + content.3, to_px(908.0, 1.25));
+    }
+
+    #[test]
     fn a_crop_is_clamped_to_the_image_or_absent() {
         assert_eq!(crop_within((100, 80), (10, 20, 30, 40)), Some((10, 20, 30, 40)));
         assert_eq!(crop_within((100, 80), (-5, -5, 20, 20)), Some((0, 0, 15, 15)));
         assert_eq!(crop_within((100, 80), (90, 70, 50, 50)), Some((90, 70, 10, 10)));
         assert_eq!(crop_within((100, 80), (100, 0, 10, 10)), None);
         assert_eq!(crop_within((100, 80), (0, 0, 0, 10)), None);
+    }
+
+    #[test]
+    fn a_frame_starts_where_the_bounds_of_its_size_start() {
+        // The window as drawn, then the window with its invisible resize borders.
+        let (drawn, whole) = ((100, 50, 502, 958), (93, 50, 509, 965));
+        assert_eq!(frame_origin((402, 908), &[drawn, whole]), Some((100, 50)));
+        assert_eq!(frame_origin((416, 915), &[drawn, whole]), Some((93, 50)));
+        // A window with no frame is drawn as its rectangle: the first that fits is taken.
+        assert_eq!(frame_origin((390, 844), &[(40, 37, 430, 881), (40, 37, 430, 881)]), Some((40, 37)));
+        assert_eq!(frame_origin((400, 900), &[drawn, whole]), None);
+        assert_eq!(frame_origin((402, 908), &[]), None);
     }
 
     #[test]

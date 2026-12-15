@@ -172,7 +172,12 @@ impl Uia {
         let root = unsafe { self.client.ElementFromHandleBuildCache(hwnd, &self.cache) }
             .map_err(|e| format!("the window did not answer UI Automation: {e}"))?;
         let area = ClientArea { origin: window::client_origin(hwnd), scale: window::scale(hwnd) };
-        Ok(json!({ "root": node(&root, &area, 0), "scale": area.scale }))
+        let (width, height) = window::client_size(hwnd);
+        Ok(json!({
+            "root": node(&root, &area, 0),
+            "scale": area.scale,
+            "client": { "width": f64::from(width) / area.scale, "height": f64::from(height) / area.scale },
+        }))
     }
 
     /// `uia-act`: one pattern of the node at `path`.

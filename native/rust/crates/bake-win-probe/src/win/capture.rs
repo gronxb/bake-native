@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use serde_json::json;
-use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Dwm::DwmFlush;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmFlush, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
     HDC, ReleaseDC, SRCCOPY, SelectObject,
@@ -14,16 +14,18 @@ use windows::Win32::Graphics::Imaging::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic};
+use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, IsIconic, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL};
 use windows::core::{GUID, HSTRING};
 
-use super::window;
-use crate::geometry::{crop_pixels, crop_within, lit_share};
+use super::{composed, window};
+use crate::geometry::{crop_pixels, crop_within, frame_origin, lit_share, rect_px};
 use crate::protocol::{Reply, Request};
 
 /// Include what the window draws with DirectX (a swap chain), which a plain `PrintWindow` misses.
 const PW_RENDERFULLCONTENT: u32 = 2;
 const GENERIC_WRITE: u32 = 0x4000_0000;
+/// How long a window has to take a message before its thread counts as not answering.
+const ANSWER_MS: u32 = 250;
 
 /// Top-down BGRA pixels.
 struct Image {
@@ -32,10 +34,11 @@ struct Image {
     pixels: Vec<u8>,
 }
 
-/// `capture`: the window's client area as a PNG at `out`.
+/// `capture`: the window's client area, or the `rect` of it, as a PNG at `out`.
 pub fn capture(request: &Request) -> Reply {
     let hwnd = window::of(request)?;
     let out = request.text("out")?;
+    let rect = request.rect("rect")?;
     if unsafe { IsIconic(hwnd) }.as_bool() {
         return Err("the window is minimized: it has no pixels to capture".into());
     }
@@ -45,8 +48,15 @@ pub fn capture(request: &Request) -> Reply {
     }
     let (image, method) = match request.opt_text("method")? {
         Some("window") => (rendered(hwnd)?, "window"),
+        Some("composed") => (composed(hwnd)?, "composed"),
         Some("screen") => (on_screen(hwnd)?, "screen"),
-        Some(other) => return Err(format!("`method`: {other:?} is not window or screen").into()),
+        Some(other) => return Err(format!("`method`: {other:?} is not window, composed or screen").into()),
+        // `PrintWindow` waits for the window's thread: one that is busy or stopped is read from
+        // the compositor, and from the screen where the compositor gives no frames.
+        None if !answers(hwnd) => match composed(hwnd) {
+            Ok(image) => (image, "composed"),
+            Err(error) => (on_screen(hwnd).map_err(|_| error)?, "screen"),
+        },
         None => {
             let window = rendered(hwnd);
             // A swap chain can print as black: the screen then has the pixels, if it shows them.
@@ -56,6 +66,10 @@ pub fn capture(request: &Request) -> Reply {
             }
         }
     };
+    let image = match rect {
+        Some(rect) => part(&image, rect_px(rect, window::scale(hwnd))).ok_or("`rect`: no part of it is in the window's client area")?,
+        None => image,
+    };
     write_png(Path::new(out), &image).map_err(|e| format!("could not write the PNG {out}: {e}"))?;
     Ok(json!({
         "width": image.width,
@@ -64,6 +78,12 @@ pub fn capture(request: &Request) -> Reply {
         "nonBlack": lit_share(&image.pixels),
         "method": method,
     }))
+}
+
+/// The part of `image` inside `rect` (x, y, width, height in pixels); none when they do not meet.
+fn part(image: &Image, rect: (i32, i32, i32, i32)) -> Option<Image> {
+    let crop = crop_within((image.width, image.height), rect)?;
+    Some(Image { width: crop.2, height: crop.3, pixels: crop_pixels(&image.pixels, image.width, crop) })
 }
 
 /// The screen's pixels for the window, when its own rendering failed or is all black and the
@@ -87,6 +107,38 @@ fn rendered(hwnd: HWND) -> Result<Image, String> {
     let crop = crop_within((width, height), (origin.0 - frame.left, origin.1 - frame.top, size.0, size.1))
         .ok_or("the window has no client area to capture")?;
     Ok(Image { width: crop.2, height: crop.3, pixels: crop_pixels(&pixels, width, crop) })
+}
+
+/// Whether the window's thread takes messages now.
+fn answers(hwnd: HWND) -> bool {
+    unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, ANSWER_MS, None) }.0 != 0
+}
+
+/// What the compositor shows of the window (Windows.Graphics.Capture), cropped to its client
+/// area: other windows on top of it are not in the pixels, and its thread is not asked.
+fn composed(hwnd: HWND) -> Result<Image, String> {
+    let frame = composed::frame(hwnd)?;
+    let (mut drawn, mut whole) = (RECT::default(), RECT::default());
+    unsafe {
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut drawn).cast(), size_of::<RECT>() as u32);
+        let _ = GetWindowRect(hwnd, &mut whole);
+    }
+    let edges = |r: RECT| (r.left, r.top, r.right, r.bottom);
+    let origin = frame_origin((frame.width, frame.height), &[edges(drawn), edges(whole)]).ok_or_else(|| {
+        format!(
+            "the compositor's frame is {}x{}: neither the window as drawn ({}x{}) nor its rectangle ({}x{})",
+            frame.width,
+            frame.height,
+            drawn.right - drawn.left,
+            drawn.bottom - drawn.top,
+            whole.right - whole.left,
+            whole.bottom - whole.top
+        )
+    })?;
+    let (client, size) = (window::client_origin(hwnd), window::client_size(hwnd));
+    let crop = crop_within((frame.width, frame.height), (client.0 - origin.0, client.1 - origin.1, size.0, size.1))
+        .ok_or("the window has no client area to capture")?;
+    Ok(Image { width: crop.2, height: crop.3, pixels: crop_pixels(&frame.pixels, frame.width, crop) })
 }
 
 /// What the screen shows where the window's client area is: right only while the window is

@@ -1,6 +1,7 @@
 //! The Win32 side of the probe: the request loop and one module per kind of command.
 
 mod capture;
+mod composed;
 mod input;
 mod session;
 mod uia;
