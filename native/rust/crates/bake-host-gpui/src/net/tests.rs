@@ -1,4 +1,5 @@
 use super::*;
+use rustls::RootCertStore;
 use std::net::TcpListener;
 
 #[test]
@@ -160,9 +161,15 @@ fn https_still_rejects_a_wrong_host_or_an_expired_certificate() {
         matches!(
             expired,
             Err(Error::InvalidCertificate(CertificateError::Expired | CertificateError::ExpiredContext { .. }))
+        ) || matches!(
+            // The macOS Security framework reports expiry as an untyped error.
+            &expired,
+            Err(Error::InvalidCertificate(CertificateError::Other(e))) if e.to_string().contains("expired")
         ),
         "{expired:?}"
     );
+}
+
 /// A local HTTPS server for one connection: it waits `delay` before its first TLS byte, then
 /// answers any request with `200 ok`. Returns its URL and a TLS source that trusts its certificate.
 fn slow_tls_server(delay: Duration) -> (String, impl Fn() -> Result<Arc<ClientConfig>, String>) {
