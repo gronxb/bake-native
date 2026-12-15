@@ -296,6 +296,33 @@ fn worker_timers_crypto_url_console_events_and_self_close() {
 }
 
 #[test]
+fn worker_console_formats_objects_for_the_terminal() {
+    let worker_src = r#"
+        console.log("IN_WORKER", { digest: "ab12", rounds: [1, 2] });
+        self.postMessage({ digest: "ab12", rounds: 3 });
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-fmt.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-fmt.hbc");
+        w.onmessage = (e) => console.log("worker reply", e.data);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("worker reply"))
+    });
+    for line in [
+        "IN_WORKER { digest: 'ab12', rounds: [ 1, 2 ] }",
+        "worker reply { digest: 'ab12', rounds: 3 }",
+    ] {
+        assert!(
+            env.logs.iter().any(|(_, m)| m == line),
+            "missing {line:?} in {:?}",
+            env.logs
+        );
+    }
+}
+
+#[test]
 fn worker_terminate_interrupts_infinite_loop_fast() {
     let worker_src = r#"
         self.postMessage("RUNNING");

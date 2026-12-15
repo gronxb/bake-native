@@ -1,4 +1,5 @@
 #include "bake_jsi.h"
+#include "bake_console_format.h"
 
 #include <algorithm>
 #include <cctype>
@@ -2104,7 +2105,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             std::string msg;
             for (size_t i = 0; i < count; ++i) {
               if (i > 0) msg.push_back(' ');
-              msg += valueToLogString(rt, args[i]);
+              msg += consoleArgText(rt, args[i], valueToLogString);
             }
             env_.console_log(env_.ctx, level, msg.c_str());
           }
@@ -2116,6 +2117,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
   consoleObj.setProperty(rt_, "warn", makeLogFn("warn", 1));
   consoleObj.setProperty(rt_, "error", makeLogFn("error", 2));
   global.setProperty(rt_, "console", std::move(consoleObj));
+  installConsoleFormat(rt_);
 
   // Bootstrap standard Web globals (DOMException, AbortSignal/AbortController, Rust-backed
   // URL/URLSearchParams, queueMicrotask fallback, minimal fetch, native Proxy, host event bus).

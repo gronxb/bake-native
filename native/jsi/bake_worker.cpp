@@ -1,4 +1,5 @@
 #include "bake_worker.h"
+#include "bake_console_format.h"
 
 #include <algorithm>
 #include <chrono>
@@ -906,7 +907,7 @@ private:
             std::string msg;
             for (size_t i = 0; i < count; ++i) {
               if (i > 0) msg.push_back(' ');
-              msg += workerValueToLogString(r, args[i]);
+              msg += consoleArgText(r, args[i], workerValueToLogString);
             }
             MainEvent ev;
             ev.kind = MainEventKind::Console;
@@ -923,6 +924,7 @@ private:
     consoleObj.setProperty(rt, "warn", makeLog("warn", 1));
     consoleObj.setProperty(rt, "error", makeLog("error", 2));
     global.setProperty(rt, "console", std::move(consoleObj));
+    installConsoleFormat(rt);
 
     // performance.now()
     jsi::Object perf(rt);
