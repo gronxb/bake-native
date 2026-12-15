@@ -63,7 +63,14 @@ export async function scrimStaysOverTheScreen(
   const button = screen.getByRole('button', m.opener).first();
   await screen.scrollUntilVisible(button, { direction: m.reveal });
   await settle();
-  await button.tap();
+  if (scroll === drag) {
+    // A finger press at the opener's center. agent-device refuses a press on the located button in
+    // iOS landscape as "covered" by an element whose frame does not overlap it (the row above it,
+    // at the frame the screenshot draws it); a press at a point is its documented way past that
+    // check, and is the same press.
+    const box = (await button.boundingBox())!;
+    await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  } else await button.tap();
   if (m.command) {
     // Typed into the palette's field and run with Enter (its first match): in landscape the
     // keyboard covers the list.
