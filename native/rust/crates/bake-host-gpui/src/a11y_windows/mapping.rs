@@ -210,6 +210,24 @@ pub fn uia_name(node: &DesktopA11yNode) -> &str {
     }
 }
 
+/// The UIA `SmallChange` of a range control: its step, and 1 when it states none.
+pub fn uia_range_small_change(node: &DesktopA11yNode) -> f64 {
+    node.range_step
+        .filter(|step| step.is_finite() && *step > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// The UIA `LargeChange` of a range control: ten small changes, no more than the whole range
+/// and no less than one small change.
+pub fn uia_range_large_change(node: &DesktopA11yNode) -> f64 {
+    let small = uia_range_small_change(node);
+    let span = match (node.range_min, node.range_max) {
+        (Some(min), Some(max)) if max > min => max - min,
+        _ => f64::INFINITY,
+    };
+    (small * 10.0).min(span).max(small)
+}
+
 /// Whether a node is keyboard-focusable in UIA.
 pub fn uia_is_focusable(node: &DesktopA11yNode) -> bool {
     if node.disabled {
@@ -328,6 +346,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         busy: false,
         invalid: false,
         required: false,
+        secure: false,
         has_popup: None,
         checked: None,
         checked_mixed: false,
@@ -338,6 +357,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_min: None,
         range_max: None,
         range_now: None,
+        range_step: None,
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -454,6 +474,34 @@ mod tests {
             uia_supported_patterns(&tab),
             vec![UIA_SELECTIONITEM_PATTERN]
         );
+    }
+
+    #[test]
+    fn range_changes_follow_the_step_and_stay_within_the_range() {
+        /// (SmallChange, LargeChange).
+        fn changes(node: &DesktopA11yNode) -> (f64, f64) {
+            (uia_range_small_change(node), uia_range_large_change(node))
+        }
+        let mut slider = test_node(1, "slider");
+        // No step stated (a slider that is only a role): one, and ten.
+        assert_eq!(changes(&slider), (1.0, 10.0));
+        slider.range_min = Some(0.0);
+        slider.range_max = Some(100.0);
+        assert_eq!(changes(&slider), (1.0, 10.0));
+        slider.range_step = Some(0.25);
+        assert_eq!(changes(&slider), (0.25, 2.5));
+        // Ten steps would pass the end of a short range.
+        slider.range_min = Some(0.5);
+        slider.range_max = Some(2.0);
+        assert_eq!(changes(&slider), (0.25, 1.5));
+        // A step wider than the range is still one step.
+        slider.range_step = Some(25.0);
+        assert_eq!(changes(&slider), (25.0, 25.0));
+        // A step that is no positive number is no step.
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            slider.range_step = Some(bad);
+            assert_eq!(uia_range_small_change(&slider), 1.0);
+        }
     }
 
     #[test]

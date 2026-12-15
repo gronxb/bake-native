@@ -27,7 +27,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_HeadingLevelPropertyId, UIA_HelpTextPropertyId,
     UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
     UIA_IsDataValidForFormPropertyId, UIA_IsDialogPropertyId, UIA_IsEnabledPropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsRequiredForFormPropertyId, UIA_LandmarkTypePropertyId, UIA_LiveSettingPropertyId,
     UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UiaAppendRuntimeId,
     UiaHostProviderFromHwnd, UiaRect,
@@ -38,8 +38,8 @@ use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinR
 use super::mapping::{
     UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, dpi_to_scale, format_uia_range_value,
     frame_to_client_rect_px, uia_control_type_id, uia_expand_collapse_state, uia_heading_level_id,
-    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_name, uia_runtime_id_parts,
-    uia_supports_pattern, uia_toggle_state,
+    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_name, uia_range_large_change,
+    uia_range_small_change, uia_runtime_id_parts, uia_supports_pattern, uia_toggle_state,
 };
 use super::tree::FlattenedUiaTree;
 use crate::a11y::DesktopA11yNode;
@@ -345,6 +345,7 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
                 node.modal || matches!(node.role, "dialog" | "alertdialog"),
             )),
             UIA_IsRequiredForFormPropertyId => Ok(VARIANT::from(node.required)),
+            UIA_IsPasswordPropertyId => Ok(VARIANT::from(node.secure)),
             UIA_IsDataValidForFormPropertyId => Ok(VARIANT::from(!node.invalid)),
             UIA_LandmarkTypePropertyId => match uia_landmark_type_id(node.role) {
                 Some(lm) => Ok(VARIANT::from(lm)),
@@ -549,11 +550,11 @@ impl IRangeValueProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn LargeChange(&self) -> WinResult<f64> {
-        Ok(10.0)
+        Ok(self.snapshot().map_or(10.0, |n| uia_range_large_change(&n)))
     }
 
     fn SmallChange(&self) -> WinResult<f64> {
-        Ok(1.0)
+        Ok(self.snapshot().map_or(1.0, |n| uia_range_small_change(&n)))
     }
 }
 
@@ -565,6 +566,7 @@ impl IValueProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn Value(&self) -> WinResult<BSTR> {
+        // A password field's value is its mask: the tree never holds its text.
         let val = self.snapshot().map(|n| n.value).unwrap_or_default();
         Ok(BSTR::from(val.as_str()))
     }

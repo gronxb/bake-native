@@ -19,6 +19,7 @@ use crate::scene::{collect_chrome_from_doc, compute_sheet_bounds, find_open_shee
 use crate::virtual_list::SlotEvent;
 
 use super::BakeDesktopHost;
+use super::pointer_stream::{PointerRecipient, pointer_recipient};
 
 /// Map CSS cursor byte (`computed.inherited.cursor`) on a non-disabled node to `CursorStyle`.
 pub(super) fn css_cursor_to_style(css_cursor: u8, is_text_control: bool) -> Option<CursorStyle> {
@@ -386,29 +387,39 @@ impl BakeDesktopHost {
         } else {
             hit
         };
-        if !target.is_null() {
-            let mut cur = target;
-            while !cur.is_null() {
-                let mask = unsafe { (*cur).handlers };
-                if (mask & HANDLER_POINTER) != 0 {
-                    if let Some(rt) = &self.runtime {
-                        let payload = self.pointer_event_value(x, y, if pressed { 1 } else { 0 });
-                        if rt.dispatch_event(cur, "pointermove", 1.0, Some(&payload)) {
-                            changed = true;
-                        }
-                    }
-                    break;
-                }
-                if self.doc.overlays.is_modal(cur) {
-                    break;
-                }
-                cur = unsafe { (*cur).parent };
-            }
+        let listening = self.nearest_pointer_node(target);
+        let in_press = self.pointer_down && pressed;
+        if self.send_pointer_stream_event("pointermove", listening, in_press, x, y, if pressed { 1 } else { 0 }) {
+            changed = true;
         }
         if changed {
             self.commit_current();
         }
         changed
+    }
+
+    /// Send a `pointermove` or `pointerup` to its [`pointer_recipient`]: the listening node under
+    /// the mouse (null: none), or during a press no node at all, which reaches a node that
+    /// captured the pointer.
+    fn send_pointer_stream_event(
+        &mut self,
+        name: &str,
+        listening: *mut Node,
+        in_press: bool,
+        x: f32,
+        y: f32,
+        buttons: u8,
+    ) -> bool {
+        let node = match pointer_recipient((!listening.is_null()).then_some(listening), in_press) {
+            PointerRecipient::Node(node) => node,
+            PointerRecipient::CaptureOnly => std::ptr::null_mut(),
+            PointerRecipient::Nobody => return false,
+        };
+        let payload = self.pointer_event_value(x, y, buttons);
+        match &self.runtime {
+            Some(rt) => rt.dispatch_event(node, name, 1.0, Some(&payload)),
+            None => false,
+        }
     }
 
     fn nearest_pointer_node(&self, hit: *mut Node) -> *mut Node {
@@ -509,6 +520,9 @@ impl BakeDesktopHost {
 
     /// Route a pointer-up at logical `(x, y)`.
     pub fn handle_pointer_up(&mut self, x: f32, y: f32) -> bool {
+        // The release ends the press it belongs to: a node that captured the pointer hears it
+        // wherever the mouse is.
+        let in_press = self.pointer_down;
         self.pointer_down = false;
         self.touch_action_lock = 0;
         let hit = unsafe { self.hit_test_desktop(x, y) };
@@ -523,24 +537,9 @@ impl BakeDesktopHost {
         } else {
             prev_active
         };
-        if !target.is_null() {
-            let payload = self.pointer_event_value(x, y, 0);
-            let mut cur = target;
-            while !cur.is_null() {
-                let mask = unsafe { (*cur).handlers };
-                if (mask & HANDLER_POINTER) != 0 {
-                    if let Some(rt) = &self.runtime {
-                        if rt.dispatch_event(cur, "pointerup", 1.0, Some(&payload)) {
-                            changed = true;
-                        }
-                    }
-                    break;
-                }
-                if self.doc.overlays.is_modal(cur) {
-                    break;
-                }
-                cur = unsafe { (*cur).parent };
-            }
+        let listening = self.nearest_pointer_node(target);
+        if self.send_pointer_stream_event("pointerup", listening, in_press, x, y, 0) {
+            changed = true;
         }
         if changed {
             self.commit_current();
@@ -579,13 +578,7 @@ impl BakeDesktopHost {
             for hdr in headers {
                 for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(hdr.node_ptr as *mut Node, "headeritem", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.dispatch_chrome_event(hdr.node_ptr, "headeritem", &item.id);
                     }
                 }
             }
@@ -593,13 +586,7 @@ impl BakeDesktopHost {
             for tb in tabbars {
                 for item in tb.items {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(tb.node_ptr as *mut Node, "tabselect", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.dispatch_chrome_event(tb.node_ptr, "tabselect", &item.id);
                     }
                 }
             }

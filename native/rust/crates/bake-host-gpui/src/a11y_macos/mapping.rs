@@ -302,6 +302,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         busy: false,
         invalid: false,
         required: false,
+        secure: false,
         has_popup: None,
         checked: None,
         checked_mixed: false,
@@ -312,6 +313,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_min: None,
         range_max: None,
         range_now: None,
+        range_step: None,
         actions: Vec::new(),
         children: Vec::new(),
     }

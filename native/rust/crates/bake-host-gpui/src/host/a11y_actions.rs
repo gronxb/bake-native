@@ -1,0 +1,434 @@
+//! Actions assistive technology asks for on a node of the accessibility tree: focus, invoke,
+//! toggle and set value. Each goes down the path the same act of a user takes, so the app hears
+//! the events it would hear from a mouse or a keyboard.
+
+#![allow(unsafe_op_in_unsafe_fn)]
+
+use bake_core::a11y::{AxRole, effective_role};
+use bake_core::controls::ControlKind;
+use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
+use bake_core::style_keys::HANDLER_PRESS;
+use bake_jsi::JsiValue;
+
+use crate::a11y::{is_chrome_part_key, node_key_of, resolve_chrome_invoke};
+use crate::scene::collect_chrome_from_doc;
+
+use super::BakeDesktopHost;
+use super::slider_seek::SliderSeek;
+use super::test_bridge::find_live_node;
+
+impl BakeDesktopHost {
+    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`)
+    /// on a live node identified by its `node_key` from [`Self::a11y_tree`].
+    pub fn a11y_perform_action(
+        &mut self,
+        node_key: u64,
+        action: &str,
+        value: Option<&str>,
+    ) -> bool {
+        if is_chrome_part_key(node_key) {
+            return action == "invoke" && self.invoke_chrome_part(node_key);
+        }
+        let target = unsafe {
+            find_live_node(self.doc.root, |n| {
+                node_key_of(n as *const Node as usize) == node_key
+            })
+        };
+        if target.is_null() {
+            return false;
+        }
+        if unsafe {
+            (*target).a11y.disabled || (*target).control.as_ref().is_some_and(|c| c.disabled)
+        } {
+            return false;
+        }
+        match action {
+            "focus" => {
+                self.set_focus_with_events(target, true);
+                self.commit_current();
+                true
+            }
+            "setValue" => {
+                let text = value.unwrap_or("");
+                self.set_focus_with_events(target, false);
+                let ctrl_kind = unsafe { (*target).control.as_ref().map(|c| c.kind) };
+                match ctrl_kind {
+                    Some(ControlKind::Slider) => {
+                        if let Ok(num) = text.trim().parse::<f64>() {
+                            unsafe {
+                                if let Some(ctrl) = &mut (*target).control {
+                                    let clamped = num.clamp(ctrl.min, ctrl.max);
+                                    ctrl.numeric_value = clamped;
+                                    let s = if clamped.fract() == 0.0 {
+                                        format!("{}", clamped as i64)
+                                    } else {
+                                        format!("{clamped}")
+                                    };
+                                    ctrl.value = s.clone();
+                                    mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
+                                    if let Some(rt) = &self.runtime {
+                                        let extra = JsiValue::String(s);
+                                        rt.dispatch_event(target, "input", clamped, Some(&extra));
+                                        rt.dispatch_event(target, "change", clamped, Some(&extra));
+                                    }
+                                    self.commit_current();
+                                    return true;
+                                }
+                            }
+                        }
+                        false
+                    }
+                    Some(ControlKind::Select) => {
+                        unsafe {
+                            if let Some(ctrl) = &mut (*target).control {
+                                ctrl.value = text.to_owned();
+                                mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
+                                if let Some(rt) = &self.runtime {
+                                    let extra = JsiValue::String(text.to_owned());
+                                    rt.dispatch_event(target, "change", 0.0, Some(&extra));
+                                }
+                                self.commit_current();
+                                return true;
+                            }
+                        }
+                        false
+                    }
+                    None if unsafe { effective_role(target) } == AxRole::Slider => {
+                        match text.trim().parse::<f64>() {
+                            Ok(num) if num.is_finite() => self.seek_role_slider(target, num),
+                            _ => false,
+                        }
+                    }
+                    _ => self.handle_text_input(text),
+                }
+            }
+            "toggle" => {
+                unsafe {
+                    if let Some(ctrl) = &mut (*target).control {
+                        if matches!(
+                            ctrl.kind,
+                            ControlKind::Checkbox | ControlKind::Radio | ControlKind::Toggle
+                        ) {
+                            let next = match ctrl.kind {
+                                ControlKind::Radio => true,
+                                _ => !ctrl.checked,
+                            };
+                            ctrl.checked = next;
+                            mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
+                            if let Some(rt) = &self.runtime {
+                                let s = JsiValue::String(
+                                    if next { "true" } else { "false" }.to_owned(),
+                                );
+                                rt.dispatch_event(
+                                    target,
+                                    "change",
+                                    if next { 1.0 } else { 0.0 },
+                                    Some(&s),
+                                );
+                            }
+                            self.commit_current();
+                            return true;
+                        }
+                    }
+                }
+                if let Some(rt) = &self.runtime {
+                    let ok = rt.dispatch_event(target, "press", 0.0, None);
+                    self.commit_current();
+                    return ok;
+                }
+                false
+            }
+            "invoke" => {
+                self.set_focus_with_events(target, false);
+                let mut cur = target;
+                while !cur.is_null() {
+                    if (unsafe { (*cur).handlers } & HANDLER_PRESS) != 0 {
+                        if let Some(rt) = &self.runtime {
+                            let ok = rt.dispatch_event(cur, "press", 0.0, None);
+                            self.commit_current();
+                            return ok;
+                        }
+                        return false;
+                    }
+                    cur = unsafe { (*cur).parent };
+                }
+                false
+            }
+            _ => false,
+        }
+    }
+
+    /// Invoke a header's bar button or a tab bar's tab: the event a click on it sends.
+    fn invoke_chrome_part(&mut self, part_key: u64) -> bool {
+        let (headers, tab_bars) = unsafe { collect_chrome_from_doc(&self.doc) };
+        match resolve_chrome_invoke(&headers, &tab_bars, part_key) {
+            Some(invoke) => {
+                self.dispatch_chrome_event(invoke.node_ptr, invoke.event, &invoke.item_id)
+            }
+            None => false,
+        }
+    }
+
+    /// Send a painted bar's event (`headeritem`, `tabselect`) for the item `item_id` to the
+    /// bar's node, from a click on the item or from assistive technology.
+    pub(super) fn dispatch_chrome_event(
+        &mut self,
+        node_ptr: usize,
+        event: &str,
+        item_id: &str,
+    ) -> bool {
+        let Some(rt) = &self.runtime else {
+            return false;
+        };
+        let extra = JsiValue::String(item_id.to_owned());
+        let ok = rt.dispatch_event(node_ptr as *mut Node, event, 0.0, Some(&extra));
+        self.commit_current();
+        ok
+    }
+
+    /// Bring a slider that is only a role to `value` with the keys its user would press, each a
+    /// `keydown` and `keyup` on the focused slider. Returns whether the slider's value moved.
+    fn seek_role_slider(&mut self, slider: *mut Node, value: f64) -> bool {
+        let read = |node: *mut Node| unsafe {
+            if (*node).removed {
+                return None;
+            }
+            let a11y = &(*node).a11y;
+            Some((a11y.range_now?, a11y.range_min, a11y.range_max))
+        };
+        let Some((start, min, max)) = read(slider) else {
+            return false;
+        };
+        let mut seek = SliderSeek::new(value, min, max);
+        let mut now = start;
+        while let Some(key) = seek.next_key(now) {
+            if self.doc.input.focused != slider {
+                break;
+            }
+            self.handle_key_down_full(key.name(), false, false, false, false, None, false);
+            self.handle_key_up(key.name(), None);
+            match read(slider) {
+                Some((after, _, _)) => now = after,
+                None => break,
+            }
+        }
+        self.commit_current();
+        now != start
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bake_core::style::Frame;
+    use bake_core::style_keys::HANDLER_KEY;
+    use bake_core::tags::Tag;
+
+    use crate::a11y::DesktopA11yNode;
+    use crate::host::BakeDesktopHost;
+
+    fn events(host: &BakeDesktopHost) -> Vec<String> {
+        host.logs()
+            .iter()
+            .filter_map(|(_, m)| m.strip_prefix("ev=").map(str::to_owned))
+            .collect()
+    }
+
+    fn find<'a>(tree: &'a DesktopA11yNode, role: &str, name: &str) -> &'a DesktopA11yNode {
+        let found = tree.find_by_role(role, Some(name));
+        assert_eq!(found.len(), 1, "one {role} named {name}");
+        found[0]
+    }
+
+    /// A page with a native header (a title, a back button, a star and a disabled add button)
+    /// whose events are logged as `ev=<type>:<detail>`.
+    fn host_with_header() -> BakeDesktopHost {
+        let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var header = __bn.create({header});
+            __bn.customPayload(header, JSON.stringify({{
+                title: "Contacts",
+                leftItems: [{{ id: "back", title: "Back" }}],
+                rightItems: [
+                    {{ id: "star", systemImage: "star.fill", badge: 2 }},
+                    {{ id: "add", systemImage: "plus", disabled: true }}
+                ]
+            }}));
+            __bn.insert(root, header, null);
+            var body = __bn.create({button});
+            __bn.text(body, "Large title");
+            __bn.insert(root, body, null);
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                console.log("ev=" + type + ":" + extra + ":" + (key === __bn.key(header)));
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            header = Tag::NativeHeader as u32,
+            button = Tag::Button as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_header.js")
+            .expect("eval");
+        host.build_scene(400.0, 800.0, 1.0);
+        host
+    }
+
+    #[test]
+    fn a_native_header_is_a_banner_with_its_title_and_bar_buttons() {
+        let host = host_with_header();
+        let tree = host.a11y_tree().expect("a tree");
+
+        let title = find(&tree, "heading", "Contacts");
+        assert_eq!(title.heading_level, 1);
+        let star = find(&tree, "button", "star");
+        assert_eq!(star.value, "2");
+        assert_eq!(star.actions, ["invoke", "focus"]);
+        assert!(find(&tree, "button", "add").disabled);
+        // The parts are where the bar paints them: along the top of the window, in order.
+        let back = find(&tree, "button", "Back");
+        assert!(back.frame.x < title.frame.x && title.frame.x < star.frame.x);
+        for part in [back, title, star] {
+            assert!(
+                part.frame.y >= 0.0 && part.frame.y + part.frame.h <= 44.0,
+                "{:?}",
+                part.frame
+            );
+            assert!(part.frame.w > 0.0 && part.frame.h > 0.0);
+        }
+        let bars = tree.find_by_role("banner", None);
+        assert_eq!(bars.len(), 1);
+        assert_eq!(
+            bars[0].frame,
+            Frame {
+                x: 0.0,
+                y: 0.0,
+                w: 400.0,
+                h: 44.0
+            }
+        );
+        assert_eq!(bars[0].children.len(), 4);
+        // The page's own nodes are still there.
+        find(&tree, "button", "Large title");
+    }
+
+    #[test]
+    fn invoking_a_bar_button_sends_the_event_its_click_sends() {
+        let mut host = host_with_header();
+        let tree = host.a11y_tree().expect("a tree");
+        let star = find(&tree, "button", "star").clone();
+
+        assert!(host.a11y_perform_action(star.node_key, "invoke", None));
+        assert_eq!(events(&host), ["headeritem:star:true"]);
+        // A click in the middle of the same button does the same.
+        assert!(host.handle_click(
+            star.frame.x + star.frame.w / 2.0,
+            star.frame.y + star.frame.h / 2.0
+        ));
+        assert_eq!(
+            events(&host),
+            ["headeritem:star:true", "headeritem:star:true"]
+        );
+
+        // A disabled button, the title and a part that is not there take no press.
+        let seen = events(&host).len();
+        assert!(!host.a11y_perform_action(find(&tree, "button", "add").node_key, "invoke", None));
+        assert!(!host.a11y_perform_action(
+            find(&tree, "heading", "Contacts").node_key,
+            "invoke",
+            None
+        ));
+        assert!(!host.a11y_perform_action(star.node_key + (40 << 48), "invoke", None));
+        assert!(!host.a11y_perform_action(star.node_key, "setValue", Some("x")));
+        assert_eq!(events(&host).len(), seen);
+    }
+
+    #[test]
+    fn a_header_the_shell_hosts_itself_is_not_in_the_tree() {
+        let mut host = host_with_header();
+        host.set_external_chrome(true, true);
+        host.commit_current();
+        let tree = host.a11y_tree().expect("a tree");
+        assert!(tree.find_by_role("heading", Some("Contacts")).is_empty());
+        assert!(tree.find_by_role("button", Some("star")).is_empty());
+    }
+
+    /// A `role="slider"` box that steps by `step` on arrow keys and jumps on Home and End, as an
+    /// app's own slider does, logging each key as `ev=<key>`.
+    fn host_with_role_slider(now: f64, step: f64) -> (BakeDesktopHost, u64) {
+        let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var slider = __bn.create({div});
+            __bn.attr(slider, "role", "slider");
+            __bn.attr(slider, "tabindex", "0");
+            __bn.attr(slider, "aria-label", "Volume");
+            __bn.attr(slider, "aria-valuemin", "0");
+            __bn.attr(slider, "aria-valuemax", "100");
+            __bn.attr(slider, "aria-valuenow", "{now}");
+            __bn.handlers(slider, {keys});
+            __bn.insert(root, slider, null);
+            var value = {now};
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type !== "keydown" || key !== __bn.key(slider)) return 0;
+                console.log("ev=" + extra.key);
+                if (extra.key === "ArrowRight") value += {step};
+                else if (extra.key === "ArrowLeft") value -= {step};
+                else if (extra.key === "Home") value = 0;
+                else if (extra.key === "End") value = 100;
+                value = Math.min(100, Math.max(0, value));
+                __bn.attr(slider, "aria-valuenow", String(value));
+                __bn.commit();
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            div = Tag::Div as u32,
+            keys = HANDLER_KEY,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "a11y_slider.js")
+            .expect("eval");
+        host.build_scene(400.0, 800.0, 1.0);
+        let key = find(&host.a11y_tree().expect("a tree"), "slider", "Volume").node_key;
+        (host, key)
+    }
+
+    fn slider_now(host: &BakeDesktopHost) -> Option<f64> {
+        find(&host.a11y_tree().expect("a tree"), "slider", "Volume").range_now
+    }
+
+    #[test]
+    fn setting_the_value_of_a_role_slider_presses_the_keys_its_user_would() {
+        let (mut host, slider) = host_with_role_slider(50.0, 1.0);
+        assert_eq!(slider_now(&host), Some(50.0));
+
+        assert!(host.a11y_perform_action(slider, "setValue", Some("53")));
+        assert_eq!(slider_now(&host), Some(53.0));
+        assert_eq!(events(&host), ["ArrowRight", "ArrowRight", "ArrowRight"]);
+        assert!(
+            find(&host.a11y_tree().unwrap(), "slider", "Volume").focused,
+            "the slider takes focus"
+        );
+
+        assert!(host.a11y_perform_action(slider, "setValue", Some("100")));
+        assert_eq!(slider_now(&host), Some(100.0));
+        assert_eq!(events(&host).last().map(String::as_str), Some("End"));
+
+        assert!(host.a11y_perform_action(slider, "setValue", Some("98")));
+        assert_eq!(slider_now(&host), Some(98.0));
+
+        // The value it already has, and text that is no number, press nothing.
+        let seen = events(&host).len();
+        assert!(!host.a11y_perform_action(slider, "setValue", Some("98")));
+        assert!(!host.a11y_perform_action(slider, "setValue", Some("loud")));
+        assert_eq!(events(&host).len(), seen);
+    }
+
+    #[test]
+    fn a_role_slider_ends_on_the_step_nearest_the_value_asked_for() {
+        let (mut host, slider) = host_with_role_slider(0.0, 10.0);
+        assert!(host.a11y_perform_action(slider, "setValue", Some("34")));
+        assert_eq!(slider_now(&host), Some(30.0));
+    }
+}

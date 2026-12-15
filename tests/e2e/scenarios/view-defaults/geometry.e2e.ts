@@ -1,0 +1,156 @@
+import { readFileSync } from 'node:fs';
+import { expect, type Screen, test } from 'e2e';
+import { PNG } from 'pngjs';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+
+// React View and Text with class rules (tests/view-defaults/app): a class that sets a property the
+// primitives give a default wins over that default, as a class wins over a browser's defaults,
+// and a property no class sets keeps the default. Each View or Text is checked against the same
+// class on a div or span on every target (Chromium is the reference): boxes from layout, the
+// border from the screen's pixels, aria-hidden from the accessibility tree. The pins' own boxes
+// are scenarios/catalog/behavior.e2e.ts ("React View and div pins have the same position within
+// their stages"); the computed values are platform/view-defaults.
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const tags = scenarioTags('view-defaults-react');
+
+async function open({ app, device, platform, screen }: Fixtures) {
+  await openScenario({ app, device, platform }, 'view-defaults-react');
+  await expect(screen.getByTestId('view-stage-label')).toBeVisible();
+}
+
+/** Layout units per CSS px, from a stage that is 100 CSS px wide: 1 on the web, iOS and the
+ *  desktop hosts (CSS px, points, DIPs), the display density on Android (device pixels). */
+async function cssUnit(screen: Screen): Promise<number> {
+  return (await screen.getByTestId('view-stage').boundingBox()).width / 100;
+}
+
+/** `testid`'s box in CSS px. */
+async function box(screen: Screen, testid: string, unit: number): Promise<Box> {
+  const b = await screen.getByTestId(testid).boundingBox();
+  return { x: b.x / unit, y: b.y / unit, width: b.width / unit, height: b.height / unit };
+}
+
+/** The red squares on the screen (the pins' 2px borders), top to bottom, in screenshot pixels:
+ *  the bounding box of each connected run of red pixels. */
+function redSquares(png: PNG): Box[] {
+  const { width, height, data } = png;
+  const red = (i: number) => data[i * 4] > 200 && data[i * 4 + 1] < 80 && data[i * 4 + 2] < 80;
+  const seen = new Uint8Array(width * height);
+  const found: Box[] = [];
+  for (let start = 0; start < width * height; start++) {
+    if (seen[start] || !red(start)) continue;
+    let x0 = width,
+      y0 = height,
+      x1 = 0,
+      y1 = 0,
+      count = 0;
+    const stack = [start];
+    seen[start] = 1;
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % width,
+        y = (i - x) / width;
+      count++;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+      for (const j of [i - 1, i + 1, i - width, i + width]) {
+        if (j >= 0 && j < width * height && !seen[j] && Math.abs((j % width) - x) <= 1 && red(j)) {
+          seen[j] = 1;
+          stack.push(j);
+        }
+      }
+    }
+    if (count >= 16) found.push({ x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
+  }
+  return found.sort((a, b) => a.y - b.y);
+}
+
+// .pin sets position, left, top, size and border, not box-sizing: the View keeps React Native's
+// border-box (its 20px include the border), the div the web's content-box (20px + 2 × 2px).
+// Each stage starts with a "pin" label at its top left; the drawn borders are found in the
+// screen's pixels. Screenshot pixels per CSS px: the div's border (24px, the reference), which
+// lands on whole pixels at an integer scale; on Android the display density, since at a
+// fractional density (2.8125) a border snaps to whole device pixels and a drawn edge may be off
+// by up to two of them. The screenshot there is at device resolution, as the boxes are.
+test(
+  'a class on a View wins over its position and border defaults, as on a div',
+  { tags: [...tags, 'parity'] },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    const squares = redSquares(PNG.sync.read(readFileSync(await app.screenshot('view-defaults'))));
+    expect(squares.length, 'a red border around each pin: the View and the div').toBe(2);
+    const [view, div] = squares;
+    const scale = platform === 'android' ? unit : div.width / 24;
+    // Android: two device pixels of snapping; elsewhere the rounding to whole CSS px.
+    const slack = platform === 'android' ? 2 / scale : 0.5;
+    const expectPlaced = async (square: Box, label: string, want: Box) => {
+      const origin = await box(screen, label, unit);
+      const got = {
+        x: square.x / scale - origin.x,
+        y: square.y / scale - origin.y,
+        width: square.width / scale,
+        height: square.height / scale,
+      };
+      const shown = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, Math.round(v * 100) / 100]));
+      const off = (Object.keys(want) as (keyof Box)[]).filter((k) => Math.abs(got[k] - want[k]) > slack);
+      expect(
+        off,
+        `${label}: ${JSON.stringify(shown)} vs ${JSON.stringify(want)} (CSS px, ±${slack.toFixed(2)})`,
+      ).toEqual([]);
+    };
+    await expectPlaced(div, 'div-stage-label', { x: 10, y: 10, width: 24, height: 24 });
+    await expectPlaced(view, 'view-stage-label', { x: 10, y: 10, width: 20, height: 20 });
+  },
+);
+
+test(
+  'a class on a View sets its flex direction; without one a View stays a column',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    // Each 30px cell holds a label at its top left: the labels' offsets are the cells'.
+    const step = async (prefix: string) => {
+      const [a, b] = [await box(screen, prefix + '-1', unit), await box(screen, prefix + '-2', unit)];
+      return { across: Math.round(b.x - a.x), down: Math.round(b.y - a.y) };
+    };
+    // .row: side by side, 30px + the 4px gap apart, as on the div.
+    expect(await step('div-row')).toEqual({ across: 34, down: 0 });
+    expect(await step('view-row')).toEqual({ across: 34, down: 0 });
+    // No class: the View's column default stacks them.
+    expect(await step('view-plain')).toEqual({ across: 0, down: 30 });
+  },
+);
+
+test(
+  'a class on a Text sets its font size and white-space, as on a span',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    const text = await box(screen, 'text-label', unit);
+    const span = await box(screen, 'span-label', unit);
+    // .label keeps the text on one 24px line (nowrap) in its 120px box; the Text's default
+    // (pre-wrap) would wrap it onto more lines. (A span's box is its font's content area, about a
+    // line.)
+    for (const b of [text, span]) {
+      expect(b.height).toBeGreaterThan(18);
+      expect(b.height).toBeLessThan(30);
+    }
+  },
+);
+
+test(
+  'a View with aria-hidden takes its subtree out of the accessibility tree',
+  { tags: [...tags, 'a11y'] },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    await expect(screen.getByRole('button', 'Visible action')).toHaveCount(1);
+    await expect(screen.getByRole('button', 'Hidden action')).toHaveCount(0);
+  },
+);

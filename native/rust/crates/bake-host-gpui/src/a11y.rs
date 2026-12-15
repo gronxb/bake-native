@@ -8,6 +8,13 @@ use bake_core::doc::Doc;
 use bake_core::style::Frame;
 use serde_json::{json, Value};
 
+mod chrome;
+mod controls;
+mod sheet;
+
+pub use chrome::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
+pub use controls::{SECURE_MASK, masked_value, range_input_step};
+
 pub fn ax_role_name(role: AxRole) -> &'static str {
     role.aria_name()
 }
@@ -20,7 +27,7 @@ pub fn live_region_name(level: u8) -> Option<&'static str> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DesktopA11yNode {
     pub node_key: u64,
     pub role: &'static str,
@@ -37,6 +44,8 @@ pub struct DesktopA11yNode {
     pub busy: bool,
     pub invalid: bool,
     pub required: bool,
+    /// A password field: `value` is [`masked_value`] of its text, never the text.
+    pub secure: bool,
     pub has_popup: Option<String>,
     pub checked: Option<bool>,
     pub checked_mixed: bool,
@@ -47,6 +56,8 @@ pub struct DesktopA11yNode {
     pub range_min: Option<f64>,
     pub range_max: Option<f64>,
     pub range_now: Option<f64>,
+    /// The step of a range control whose step is known (an `<input type="range">`).
+    pub range_step: Option<f64>,
     pub actions: Vec<&'static str>,
     pub children: Vec<DesktopA11yNode>,
 }
@@ -116,6 +127,7 @@ impl DesktopA11yNode {
             busy: snap.busy,
             invalid: snap.invalid,
             required: snap.required,
+            secure: false,
             has_popup: snap.has_popup.clone(),
             checked: snap.checked,
             checked_mixed: snap.checked_mixed,
@@ -126,6 +138,7 @@ impl DesktopA11yNode {
             range_min: snap.range_min,
             range_max: snap.range_max,
             range_now: snap.range_now,
+            range_step: None,
             actions,
             children: snap.children.iter().map(Self::from_snapshot).collect(),
         }
@@ -230,6 +243,9 @@ impl DesktopA11yNode {
         if self.modal {
             obj.insert("modal".into(), json!(true));
         }
+        if self.secure {
+            obj.insert("secure".into(), json!(true));
+        }
         if let Some(c) = self.checked {
             obj.insert("checked".into(), if self.checked_mixed { json!("mixed") } else { json!(c) });
         }
@@ -313,6 +329,9 @@ impl DesktopA11yNode {
             if let Some(now) = self.range_now {
                 range.insert("now".into(), json!(now));
             }
+            if let Some(step) = self.range_step {
+                range.insert("step".into(), json!(step));
+            }
             if !self.value_text.is_empty() {
                 range.insert("text".into(), json!(self.value_text));
             }
@@ -337,6 +356,10 @@ impl DesktopA11yNode {
 /// Each frame is where the window shows the node (its `getBoundingClientRect`). A desktop host
 /// scrolls the page itself, so the page's scroll offset and sticky and fixed positions are in the
 /// frames here; the snapshot leaves them to a host that puts the page in a native scroll view.
+///
+/// A native control adds what its own state says (a password field's masked value, a range
+/// input's step), and a painted `<Header>` or `<TabBar>` gets its title, buttons and tabs. A
+/// presented sheet and what is in it are where the host shows the sheet.
 pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     let snap = unsafe { doc.a11y_snapshot()? };
     let mut tree = DesktopA11yNode::from_snapshot(&snap);
@@ -350,6 +373,17 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     place_frames(&mut tree);
+    // The host shows a sheet centred in the window, not where the page lays the dialog out.
+    if let Some(shown) = unsafe { crate::scene::find_open_sheet_node(doc) } {
+        let viewport = Frame {
+            x: 0.0,
+            y: 0.0,
+            w: doc.viewport_w,
+            h: doc.viewport_h,
+        };
+        let bounds = unsafe { crate::scene::compute_sheet_bounds(shown, viewport) };
+        sheet::place_subtree_at(&mut tree, node_key_of(shown as usize), bounds);
+    }
     // Attach placeholder fallback for TextField nodes lacking explicit aria-label / <label>
     fn fill_placeholders(doc: &Doc, node: &mut DesktopA11yNode) {
         if (node.role == "textbox" || node.role == "searchbox") && node.label.is_empty() {
@@ -369,6 +403,35 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     fill_placeholders(doc, &mut tree);
+    fn apply_control_state(node: &mut DesktopA11yNode) {
+        let ptr = node.node_key as usize as *const bake_core::node::Node;
+        if !ptr.is_null() {
+            let n = unsafe { &*ptr };
+            if let Some(ctrl) = &n.control {
+                if ctrl.secure {
+                    node.secure = true;
+                    node.value = masked_value(&node.value);
+                }
+                if ctrl.kind == bake_core::controls::ControlKind::Slider {
+                    node.range_step = range_input_step(n.get_attr("step"));
+                }
+            }
+        }
+        for c in &mut node.children {
+            apply_control_state(c);
+        }
+    }
+    apply_control_state(&mut tree);
+    // A bar the shell hosts itself (`Doc::set_external_chrome`) is not painted here, and its
+    // parts are the shell's to expose.
+    let (mut headers, mut tab_bars) = unsafe { crate::scene::collect_chrome_from_doc(doc) };
+    if doc.external_header {
+        headers.clear();
+    }
+    if doc.external_tabbar {
+        tab_bars.clear();
+    }
+    chrome::attach_chrome(&mut tree, &headers, &tab_bars);
     Some(tree)
 }
 

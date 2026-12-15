@@ -6,6 +6,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+mod a11y_actions;
 mod callbacks;
 mod commands;
 mod console_sink;
@@ -13,10 +14,14 @@ mod handle;
 mod ime;
 mod keyboard;
 mod pointer;
+mod pointer_stream;
 mod runtime;
 mod scene_sync;
+mod sheet_focus;
+mod slider_seek;
 mod test_bridge;
 mod text;
+mod text_commit;
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -69,6 +74,8 @@ pub struct BakeDesktopHost {
     text_edits: HashMap<usize, TextEditState>,
     focused_value_on_entry: Option<(usize, String)>,
     a11y_tracker: A11yLiveTracker,
+    /// The presented sheet and what had focus when it opened (node addresses).
+    sheet_focus: sheet_focus::SheetFocus<usize>,
     pointer_down: bool,
     /// The address of the nearest node with pointer handlers last reported under the mouse as
     /// `pointerover` (0: none). Compared only, never dereferenced.

@@ -1,5 +1,6 @@
 import { createContext, createElement as h, useContext, useLayoutEffect, useRef } from 'react';
 import { useKeyboardState } from '../components.js';
+import { sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
 const align = { start: 'flex-start', center: 'center', end: 'flex-end' };
@@ -157,9 +158,7 @@ function CssSlider(p) {
   function move(event) {
     const bounds = box.current;
     if (!bounds || bounds.width <= 0) return;
-    const raw = clamp(min + ((event.pageX - bounds.x) / bounds.width) * (max - min), min, max);
-    const next =
-      p.step > 0 ? clamp(Number((min + Math.round((raw - min) / p.step) * p.step).toFixed(10)), min, max) : raw;
+    const next = snap(min + ((event.pageX - bounds.x) / bounds.width) * (max - min), min, max, p.step);
     if (next !== value) p.onValueChange?.(next);
   }
   return h(
@@ -167,8 +166,20 @@ function CssSlider(p) {
     {
       className: cls('bake-ui-slider', p.disabled && 'bake-ui-disabled'),
       role: 'slider',
+      // The value a range input has of its own: read by assistive technology, moved by its keys.
+      'aria-valuemin': min,
+      'aria-valuemax': max,
+      'aria-valuenow': value,
       'aria-disabled': String(!!p.disabled),
+      tabIndex: p.disabled ? -1 : 0,
       'data-testid': p.testID,
+      onKeyDown: (e) => {
+        if (p.disabled) return;
+        const next = sliderKeyValue(e.key, value, min, max, p.step);
+        if (next === undefined) return;
+        e.preventDefault();
+        if (next !== value) p.onValueChange?.(next);
+      },
       onLayout: web
         ? undefined
         : (e) => {

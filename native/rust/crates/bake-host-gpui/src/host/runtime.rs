@@ -64,6 +64,7 @@ impl BakeDesktopHost {
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
             a11y_tracker: A11yLiveTracker::default(),
+            sheet_focus: Default::default(),
             pointer_down: false,
             pointer_over: 0,
             touch_action_lock: 0,
@@ -185,6 +186,7 @@ impl BakeDesktopHost {
         self.text_edits.clear();
         self.focused_value_on_entry = None;
         self.a11y_tracker = A11yLiveTracker::default();
+        self.sheet_focus = Default::default();
         self.pointer_down = false;
         self.pointer_over = 0;
         self.touch_action_lock = 0;

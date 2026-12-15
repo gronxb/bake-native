@@ -12,6 +12,7 @@ use crate::text_edit::TextEditState;
 
 use super::BakeDesktopHost;
 use super::handle::KeyDownOutcome;
+use super::text_commit::commit_value;
 
 pub(super) fn normalize_key_info(key: &str, key_char: Option<&str>) -> (String, String, u32) {
     let lower = key.to_ascii_lowercase();
@@ -188,23 +189,7 @@ impl BakeDesktopHost {
                     if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
                         ed.unmark_text();
                     }
-                    if let Some((entry_ptr, entry_val)) = self.focused_value_on_entry.take() {
-                        if entry_ptr == prev as usize {
-                            let cur_val = unsafe {
-                                (*prev)
-                                    .control
-                                    .as_ref()
-                                    .map(|c| c.value.clone())
-                                    .unwrap_or_default()
-                            };
-                            if cur_val != entry_val {
-                                if let Some(rt) = &self.runtime {
-                                    let extra = JsiValue::String(cur_val);
-                                    rt.dispatch_event(prev, "change", 0.0, Some(&extra));
-                                }
-                            }
-                        }
-                    }
+                    self.commit_field_on_blur(prev);
                     if let Some(rt) = &self.runtime {
                         rt.dispatch_event(prev, "blur", 0.0, None);
                     }
@@ -460,11 +445,28 @@ impl BakeDesktopHost {
                         }
                     }
                     if !multiline {
+                        // Return commits a single-line field: `change` when it was edited since
+                        // its last commit, then `submit`.
+                        let edited =
+                            commit_value(&mut self.focused_value_on_entry, focused as usize, &val);
                         if let Some(rt) = &self.runtime {
+                            let changed = edited.is_some_and(|value| {
+                                rt.dispatch_event(
+                                    focused,
+                                    "change",
+                                    0.0,
+                                    Some(&JsiValue::String(value)),
+                                )
+                            });
                             let extra = JsiValue::String(val);
                             let ok = rt.dispatch_event(focused, "submit", 0.0, Some(&extra))
-                                || rt.dispatch_event(focused, "press", 0.0, Some(&keyboard_press()));
-                            if ok || js_handled {
+                                || rt.dispatch_event(
+                                    focused,
+                                    "press",
+                                    0.0,
+                                    Some(&keyboard_press()),
+                                );
+                            if ok || changed || js_handled {
                                 self.commit_current();
                                 return handled;
                             }

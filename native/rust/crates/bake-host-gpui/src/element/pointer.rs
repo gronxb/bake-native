@@ -29,6 +29,50 @@ pub(super) fn scroll_delta_to_px(delta: ScrollDelta) -> (f32, f32) {
     }
 }
 
+/// What the page knows about one mouse move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct MouseMove {
+    /// The primary button is held in a press that began on the page.
+    pub dragging: bool,
+    /// The mouse is outside the page's area (over the title bar, or past the page's edges).
+    pub off_page: bool,
+    /// Being off the page counts as leaving it: the page reports the mouse over no node.
+    pub leaves_when_off_page: bool,
+    /// Nothing covers the page at the mouse.
+    pub hovered: bool,
+}
+
+/// What the page does with a mouse move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum MouseMoveRoute {
+    /// A `pointermove` at the mouse's position.
+    Move,
+    /// The mouse left the page.
+    Leave,
+    Ignore,
+}
+
+/// Route a mouse move. A press that began on the page keeps its moves until the button is
+/// released, wherever the mouse goes, as a browser keeps sending a dragged pointer's moves:
+/// a node that captured the pointer follows it over the title bar and outside the window.
+/// Without such a press, a move off the page is the mouse leaving, and a move over the page
+/// counts only where nothing covers it.
+pub(super) fn route_mouse_move(m: MouseMove) -> MouseMoveRoute {
+    if m.dragging {
+        MouseMoveRoute::Move
+    } else if m.off_page {
+        if m.leaves_when_off_page {
+            MouseMoveRoute::Leave
+        } else {
+            MouseMoveRoute::Ignore
+        }
+    } else if m.hovered {
+        MouseMoveRoute::Move
+    } else {
+        MouseMoveRoute::Ignore
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn register_pointer_handlers(
     host: &Rc<RefCell<BakeDesktopHost>>,
@@ -108,31 +152,37 @@ pub(super) fn register_pointer_handlers(
     let hitbox_move = hitbox.clone();
     let drag_move = drag_origin.clone();
     window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, _cx| {
-        if clamp_non_negative_y && phase == DispatchPhase::Bubble && !bounds.contains(&ev.position) {
-            // Over the window but off the page (a title bar): the mouse left the page.
-            let x: f32 = (ev.position.x - origin.x).into();
-            let y: f32 = (ev.position.y - origin.y).into();
-            if host_move.borrow_mut().handle_pointer_exit(x, y) {
-                window.refresh();
-            }
+        if phase != DispatchPhase::Bubble {
             return;
         }
-        if phase == DispatchPhase::Bubble && hitbox_move.is_hovered(window) {
-            let x: f32 = (ev.position.x - origin.x).into();
-            let y: f32 = (ev.position.y - origin.y).into();
-            if clamp_non_negative_y && y < 0.0 {
-                return;
-            }
-            let pressed = ev.pressed_button.is_some();
-            let mut h = host_move.borrow_mut();
-            let mut changed = h.handle_pointer_move(x, y, pressed);
-            if pressed && drag_move.borrow().is_some() && h.focused_is_text_input() {
-                if h.place_caret_at_point(x, y, true, 1) {
-                    changed = true;
+        let x: f32 = (ev.position.x - origin.x).into();
+        let y: f32 = (ev.position.y - origin.y).into();
+        let route = route_mouse_move(MouseMove {
+            dragging: ev.pressed_button == Some(MouseButton::Left) && drag_move.borrow().is_some(),
+            off_page: clamp_non_negative_y && (!bounds.contains(&ev.position) || y < 0.0),
+            leaves_when_off_page: clamp_non_negative_y && !bounds.contains(&ev.position),
+            hovered: hitbox_move.is_hovered(window),
+        });
+        match route {
+            MouseMoveRoute::Ignore => {}
+            MouseMoveRoute::Leave => {
+                // Over the window but off the page (a title bar): the mouse left the page.
+                if host_move.borrow_mut().handle_pointer_exit(x, y) {
+                    window.refresh();
                 }
             }
-            if changed {
-                window.refresh();
+            MouseMoveRoute::Move => {
+                let pressed = ev.pressed_button.is_some();
+                let mut h = host_move.borrow_mut();
+                let mut changed = h.handle_pointer_move(x, y, pressed);
+                if pressed && drag_move.borrow().is_some() && h.focused_is_text_input() {
+                    if h.place_caret_at_point(x, y, true, 1) {
+                        changed = true;
+                    }
+                }
+                if changed {
+                    window.refresh();
+                }
             }
         }
     });
@@ -202,6 +252,57 @@ mod tests {
         assert!(is_within_click_slop((10.0, 10.0), (14.0, 14.0)));
         assert!(!is_within_click_slop((10.0, 10.0), (16.1, 10.0)));
         assert!(!is_within_click_slop((0.0, 0.0), (5.0, 5.0)));
+    }
+
+    const OVER_PAGE: MouseMove = MouseMove {
+        dragging: false,
+        off_page: false,
+        leaves_when_off_page: false,
+        hovered: true,
+    };
+
+    #[test]
+    fn a_plain_move_counts_over_the_uncovered_page_only() {
+        assert_eq!(route_mouse_move(OVER_PAGE), MouseMoveRoute::Move);
+        // Something covers the page at the mouse (a modal layer above it).
+        assert_eq!(
+            route_mouse_move(MouseMove {
+                hovered: false,
+                ..OVER_PAGE
+            }),
+            MouseMoveRoute::Ignore
+        );
+        // Over the title bar: the mouse left the page.
+        let title_bar = MouseMove {
+            off_page: true,
+            leaves_when_off_page: true,
+            hovered: false,
+            ..OVER_PAGE
+        };
+        assert_eq!(route_mouse_move(title_bar), MouseMoveRoute::Leave);
+        // Off the page where that is not a leave (the row above the page's first pixel).
+        let above = MouseMove {
+            off_page: true,
+            ..OVER_PAGE
+        };
+        assert_eq!(route_mouse_move(above), MouseMoveRoute::Ignore);
+    }
+
+    #[test]
+    fn a_drag_that_began_on_the_page_keeps_its_moves_wherever_the_mouse_goes() {
+        for off_page in [false, true] {
+            for leaves_when_off_page in [false, true] {
+                for hovered in [false, true] {
+                    let m = MouseMove {
+                        dragging: true,
+                        off_page,
+                        leaves_when_off_page,
+                        hovered,
+                    };
+                    assert_eq!(route_mouse_move(m), MouseMoveRoute::Move, "{m:?}");
+                }
+            }
+        }
     }
 
     #[test]

@@ -1,19 +1,13 @@
 import { useRef } from 'octane';
+import { sliderKeyValue, snap } from './slider-values.js';
 
 // @bake-native/octane/ui's Slider on web and Windows (ui/slider.tsrx picks it): a CSS track and thumb
-// driven by pointer events. A module of its own, free of side effects at build (build.ts
-// PURE_MODULES), so bundles for targets without raw pointer input do not contain it.
+// driven by pointer events and by the keys of a range input (slider-values.js). A module of its
+// own, free of side effects at build (build.ts PURE_MODULES), so bundles for targets without raw
+// pointer input do not contain it.
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-
-/** `value` snapped to `step` from `min`, inside [min, max]. */
-export function snap(value, min, max, step) {
-  const v = clamp(value, min, max);
-  if (!step || step <= 0) return v;
-  const n = Math.round((v - min) / step);
-  return clamp(Number((min + n * step).toFixed(10)), min, max);
-}
 
 /** A slider from `min` (0) to `max` (1) in `step`s (any value when absent). Controlled: `value` + `onValueChange(value)`. */
 export function CssSlider(props) @{
@@ -36,8 +30,19 @@ export function CssSlider(props) @{
   <div
     class={cls('bake-ui-slider', props.disabled ? 'bake-ui-disabled' : '')}
     role="slider"
+    aria-valuemin={min}
+    aria-valuemax={max}
+    aria-valuenow={value}
     aria-disabled={props.disabled ? 'true' : 'false'}
+    tabindex={props.disabled ? '-1' : '0'}
     data-testid={props.testID}
+    onKeyDown={(e) => {
+      if (props.disabled) return;
+      const next = sliderKeyValue(e.key, value, min, max, props.step);
+      if (next === undefined) return;
+      e.preventDefault();
+      if (next !== value) props.onValueChange?.(next);
+    }}
     onLayout={(e) => {
       box.current = { x: e.x, width: e.width };
     }}
