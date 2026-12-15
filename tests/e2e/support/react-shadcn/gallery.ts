@@ -1,4 +1,5 @@
 import { expect, type Role, type Screen } from 'e2e';
+import { atRest } from '../at-rest.ts';
 import { isWeb } from '../platform.ts';
 
 // examples/react-shadcn, the component gallery: the index lists the components, each entry opens
@@ -36,7 +37,11 @@ export function control(screen: Screen, platform: string, role: Role, name?: str
 export async function openComponent(screen: Screen, platform: string, title: string) {
   const native = !isWeb(platform);
   const entry = native ? screen.getByRole('button', title) : screen.getByRole('list').getByRole('button', title);
-  if (native) await screen.scrollUntilVisible(entry, { direction: 'down' });
+  if (native) {
+    await screen.scrollUntilVisible(entry, { direction: 'down' });
+    // A touch on a list still coasting only stops it, so the page it opens would miss its first press.
+    await atRest(entry);
+  }
   await entry.tap();
   await expect(screen.getByRole('button', 'Back to components')).toBeVisible();
 }

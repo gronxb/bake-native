@@ -2,6 +2,7 @@ import { expect, type Locator, type Role, test } from 'e2e';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isDesktop, isMobile, isWeb, option } from '../../support/platform.ts';
+import { atRest } from '../../support/at-rest.ts';
 
 const IOS_BUTTON_ROLES = new Set(['button', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
@@ -81,7 +82,8 @@ async function openComponent(screen: Fixtures['screen'], platform: string, title
       await screen.swipe({ direction: 'down' });
       swiped = true;
     }
-    if (swiped) await new Promise((r) => setTimeout(r, 600));
+    // A touch on a list still coasting only stops it, so the page it opens would miss its first press.
+    if (swiped) await atRest(entry);
   }
   await entry.tap();
   await expect(screen.getByRole('button', 'Back to components')).toBeVisible();
