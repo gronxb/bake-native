@@ -340,11 +340,12 @@ export interface BakeConfig {
    */
   notices?: readonly BakeNoticeEntry[];
   /**
-   * Production crash symbolication source maps for native targets (`bake build`).
+   * Production crash symbolication source maps (`bake build`).
    * `'hidden'` or `true` (default): compiles Hermes bytecode with `-output-source-map`, composes
    * TS/TSX/TSRX -> JS -> `.hbc` source maps with deterministic Debug IDs, and writes them to
-   * `dist/symbols/<target>/` (isolated from the shipped bundle directory).
-   * `false`: skips production symbol generation and keeps inline Hermes debug info.
+   * `dist/symbols/<target>/` (isolated from the shipped bundle directory). The web target writes
+   * hidden `.js.map` files (no `sourceMappingURL` comment) next to its chunks in `dist/web/assets/`.
+   * `false`: skips production symbol generation and keeps inline Hermes debug info; web writes no maps.
    */
   sourcemap?: boolean | 'hidden';
   /**
