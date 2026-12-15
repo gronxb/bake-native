@@ -8,9 +8,20 @@ const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(e2eRoot, '../..');
 
 test('each desktop platform has its own launch file under .e2e/desktop', () => {
-  assert.equal(desktopLaunchFile('macos'), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
+  // `null`: no stage directory, whatever this machine's checkout would get.
+  assert.equal(desktopLaunchFile('macos', null), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
   assert.equal(desktopLaunchFile('windows'), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
   assert.ok(isAbsolute(desktopLaunchFile('macos')));
+});
+
+test('a staged platform has its launch file in the stage directory', () => {
+  assert.equal(desktopLaunchFile('macos', '/stage/checkout'), join('/stage/checkout', 'macos.args.json'));
+});
+
+test('a launch names the bundle it is given in place of the built one', () => {
+  const args = desktopLaunchArgs('macos', { example: 'examples/app', screen: 'a' }, '/stage/bundles/examples__app');
+  assert.deepEqual(args.slice(0, 2), ['--bundle', '/stage/bundles/examples__app']);
+  assert.deepEqual(args.slice(-2), ['--screen', 'a']);
 });
 
 test('the bundle is the default output of bake build for that platform', () => {

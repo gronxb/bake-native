@@ -1,9 +1,12 @@
 // The desktop host's launch file. Both desktop engines start the host with fixed arguments, so the
 // target passes `--args-file <file>` and a test rewrites that file before each `app.open()`.
 // One worker runs a desktop target, so each platform has one file.
+// Where macOS would ask before the host reads the checkout, the file and the bundle it names are
+// staged outside it (desktop-stage.ts).
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { desktopStage, stageBundle, stagedBundleDir } from './desktop-stage.ts';
 import type { DesktopPlatform } from './platform.ts';
 import { VIEWPORT } from './viewport.ts';
 
@@ -31,10 +34,13 @@ function buildTarget(platform: DesktopPlatform): string {
   return target;
 }
 
-/** The file the host reads its launch arguments from: `tests/e2e/.e2e/desktop/<platform>.args.json`. */
-export function desktopLaunchFile(platform: DesktopPlatform): string {
+/**
+ * The file the host reads its launch arguments from: `tests/e2e/.e2e/desktop/<platform>.args.json`,
+ * or the same name in the platform's stage directory.
+ */
+export function desktopLaunchFile(platform: DesktopPlatform, stage = desktopStage(platform)): string {
   buildTarget(platform);
-  return resolve(e2eRoot, '.e2e/desktop', `${platform}.args.json`);
+  return join(stage ?? resolve(e2eRoot, '.e2e/desktop'), `${platform}.args.json`);
 }
 
 /** The bundle `bake build --root <example> --target mac|windows` writes. */
@@ -43,12 +49,16 @@ export function desktopBundleDir(example: string, platform: DesktopPlatform): st
   return resolve(repoRoot, example, 'dist', buildTarget(platform));
 }
 
-/** The host's arguments for one launch. */
-export function desktopLaunchArgs(platform: DesktopPlatform, request: DesktopLaunchRequest): string[] {
+/** The host's arguments for one launch. `bundle` is where the host reads the built bundle from. */
+export function desktopLaunchArgs(
+  platform: DesktopPlatform,
+  request: DesktopLaunchRequest,
+  bundle = desktopBundleDir(request.example, platform),
+): string[] {
   const params = request.params && Object.keys(request.params).length ? JSON.stringify(request.params) : undefined;
   return [
     '--bundle',
-    desktopBundleDir(request.example, platform),
+    bundle,
     '--width',
     String(VIEWPORT.width),
     '--height',
@@ -59,10 +69,19 @@ export function desktopLaunchArgs(platform: DesktopPlatform, request: DesktopLau
   ];
 }
 
-/** Writes the launch file the next `app.open()` starts the host with, and returns its path. */
-export function writeDesktopLaunch(platform: DesktopPlatform, request: DesktopLaunchRequest): string {
-  const file = desktopLaunchFile(platform);
+/**
+ * Writes the launch file the next `app.open()` starts the host with, and returns its path. With a
+ * stage directory the bundle is copied there first (once per build of it) and the file names the copy.
+ */
+export function writeDesktopLaunch(
+  platform: DesktopPlatform,
+  request: DesktopLaunchRequest,
+  stage = desktopStage(platform),
+): string {
+  const built = desktopBundleDir(request.example, platform);
+  const bundle = stage ? stageBundle(built, stagedBundleDir(stage, request.example)) : built;
+  const file = desktopLaunchFile(platform, stage);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(desktopLaunchArgs(platform, request), null, 2) + '\n');
+  writeFileSync(file, JSON.stringify(desktopLaunchArgs(platform, request, bundle), null, 2) + '\n');
   return file;
 }
