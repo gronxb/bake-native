@@ -182,40 +182,12 @@ impl BakeDesktopHost {
         }
 
         if lower == "tab" {
+            self.report_moved_focus();
             let prev = self.doc.input.focused;
             let next = unsafe { self.doc.focus_next(shift) };
             if prev != next {
-                if !prev.is_null() && unsafe { !(*prev).removed } {
-                    if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
-                        ed.unmark_text();
-                    }
-                    self.commit_field_on_blur(prev);
-                    if let Some(rt) = &self.runtime {
-                        rt.dispatch_event(prev, "blur", 0.0, None);
-                    }
-                }
-                if !next.is_null() && unsafe { Self::is_text_control(next) } {
-                    let val = unsafe {
-                        (*next)
-                            .control
-                            .as_ref()
-                            .map(|c| c.value.clone())
-                            .unwrap_or_default()
-                    };
-                    self.focused_value_on_entry = Some((next as usize, val.clone()));
-                    self.text_edits
-                        .entry(next as usize)
-                        .or_insert_with(|| TextEditState::at_end(&val))
-                        .clamp_to(&val);
-                    self.sync_control_selection(next);
-                } else {
-                    self.focused_value_on_entry = None;
-                }
-                if !next.is_null() {
-                    if let Some(rt) = &self.runtime {
-                        rt.dispatch_event(next, "focus", 0.0, None);
-                    }
-                }
+                self.leave_focus(prev);
+                self.enter_focus(next);
             }
             self.commit_current();
             return handled;

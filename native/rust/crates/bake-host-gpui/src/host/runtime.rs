@@ -63,6 +63,7 @@ impl BakeDesktopHost {
             async_images: true,
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
+            reported_focus: Default::default(),
             a11y_tracker: A11yLiveTracker::default(),
             sheet_focus: Default::default(),
             pointer_down: false,
@@ -165,6 +166,7 @@ impl BakeDesktopHost {
         st.host_handle.epoch += 1;
         st.image_picker = ImagePicker::default();
 
+        self.reported_focus.set(std::ptr::null_mut());
         let old = &self.doc;
         let (dark, rtl, locale, insets) = (old.dark_mode, old.rtl, old.locale.clone(), old.safe_insets);
         let (external_header, external_tabbar) = (old.external_header, old.external_tabbar);

@@ -11,6 +11,7 @@ mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;
+mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
@@ -74,6 +75,7 @@ pub struct BakeDesktopHost {
     async_images: bool,
     text_edits: HashMap<usize, TextEditState>,
     focused_value_on_entry: Option<(usize, String)>,
+    reported_focus: focus_report::ReportedFocus,
     a11y_tracker: A11yLiveTracker,
     /// The presented sheet and what had focus when it opened (node addresses).
     sheet_focus: sheet_focus::SheetFocus<usize>,
