@@ -1,6 +1,7 @@
 // The desktop host's launch file. Both desktop engines start the host with fixed arguments, so the
 // target passes `--args-file <file>` and a test rewrites that file before each `app.open()`.
-// One worker runs a desktop target, so each platform has one file.
+// One worker runs a desktop target, so each platform has one file. E2E_DESKTOP_RUN names another
+// file, so two runs of the same checkout (two agents, two shards) do not start each other's screen.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +32,17 @@ function buildTarget(platform: DesktopPlatform): string {
   return target;
 }
 
-/** The file the host reads its launch arguments from: `tests/e2e/.e2e/desktop/<platform>.args.json`. */
-export function desktopLaunchFile(platform: DesktopPlatform): string {
+/**
+ * The file the host reads its launch arguments from: `tests/e2e/.e2e/desktop/<platform>.args.json`,
+ * or `<platform>.<run>.args.json` when E2E_DESKTOP_RUN names the run.
+ */
+export function desktopLaunchFile(platform: DesktopPlatform, env: { E2E_DESKTOP_RUN?: string } = process.env): string {
   buildTarget(platform);
-  return resolve(e2eRoot, '.e2e/desktop', `${platform}.args.json`);
+  const run = env.E2E_DESKTOP_RUN?.trim();
+  if (run && !/^[\w-]+$/.test(run)) {
+    throw new Error(`E2E_DESKTOP_RUN=${run}: use letters, digits, "-" and "_" only`);
+  }
+  return resolve(e2eRoot, '.e2e/desktop', `${platform}${run ? `.${run}` : ''}.args.json`);
 }
 
 /** The bundle `bake build --root <example> --target mac|windows` writes. */

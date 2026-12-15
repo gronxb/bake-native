@@ -8,9 +8,18 @@ const e2eRoot = fileURLToPath(new URL('..', import.meta.url));
 const repoRoot = resolve(e2eRoot, '../..');
 
 test('each desktop platform has its own launch file under .e2e/desktop', () => {
-  assert.equal(desktopLaunchFile('macos'), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
-  assert.equal(desktopLaunchFile('windows'), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
-  assert.ok(isAbsolute(desktopLaunchFile('macos')));
+  assert.equal(desktopLaunchFile('macos', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'macos.args.json'));
+  assert.equal(desktopLaunchFile('windows', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
+  assert.ok(isAbsolute(desktopLaunchFile('macos', {})));
+});
+
+test('E2E_DESKTOP_RUN gives a run its own launch file', () => {
+  assert.equal(desktopLaunchFile('windows', {}), join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.args.json'));
+  assert.equal(
+    desktopLaunchFile('windows', { E2E_DESKTOP_RUN: 'shard-2' }),
+    join(resolve(e2eRoot), '.e2e', 'desktop', 'windows.shard-2.args.json'),
+  );
+  assert.throws(() => desktopLaunchFile('macos', { E2E_DESKTOP_RUN: '../x' }), /E2E_DESKTOP_RUN/);
 });
 
 test('the bundle is the default output of bake build for that platform', () => {
