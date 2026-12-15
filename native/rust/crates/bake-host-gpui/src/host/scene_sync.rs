@@ -381,7 +381,8 @@ impl BakeDesktopHost {
 
     /// Build the full-window modal overlay scene spanning `(0, 0, win_w, win_h)` above GPUI chrome.
     pub fn build_modal_scene(&mut self, win_w: f32, win_h: f32) -> SceneFrame {
-        self.doc.set_modal_viewport(win_w, win_h, 0.0, 0.0, 0.0, 0.0);
+        let [top, right, bottom, left] = self.modal_insets;
+        self.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left);
         self.commit_current();
         unsafe {
             build_modal_overlay_scene(

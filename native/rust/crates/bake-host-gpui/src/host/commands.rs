@@ -75,6 +75,16 @@ impl BakeDesktopHost {
         self.separate_modal_layer
     }
 
+    /// The insets a modal reads as `env(safe-area-inset-*)` (top, right, bottom, left): the parts
+    /// of the window the modal layer covers but window chrome keeps.
+    pub fn set_modal_insets(&mut self, insets: [f32; 4]) {
+        self.modal_insets = insets;
+    }
+
+    pub fn modal_insets(&self) -> [f32; 4] {
+        self.modal_insets
+    }
+
     /// Register a GPUI view factory using the same stable type ID as defineCustomView.
     pub fn register_view(&mut self, view: crate::ViewDefinition) -> Result<(), String> {
         if self.runtime.is_some() {

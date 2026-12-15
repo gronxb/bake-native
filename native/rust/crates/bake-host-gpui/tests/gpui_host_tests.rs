@@ -1815,6 +1815,56 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
     assert!(host.logs().iter().any(|(_, m)| m == "dock_pressed"), "logs={:?}", host.logs());
 }
 
+/// The modal layer covers the whole window, title bar included, but the title bar keeps its window
+/// controls (Windows paints its min / max / close there, macOS its traffic lights). A full-window
+/// modal that pads by `env(safe-area-inset-top)` (the dev error modal) must start its content below
+/// the title bar, as an iOS modal starts below the status bar. With insets of 0 the error modal's
+/// top bar sat under the controls, and on Windows it painted over them (Windows dogfood 0.8.1).
+#[test]
+fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
+    use bake_host_gpui::{TITLEBAR_HEIGHT, desktop_modal_insets};
+    assert_eq!(desktop_modal_insets(false), [0.0; 4], "a frameless window has no title bar to keep clear of");
+
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    host.load_stylesheet(
+        r#"
+        dialog.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+          box-sizing: border-box; margin: 0; border: none; display: flex; flex-direction: column;
+          padding-top: env(safe-area-inset-top, 0px); }
+        .topbar { height: 30px; flex-shrink: 0; background-color: #151413; }
+        "#,
+    );
+    let js = format!(
+        r#"
+        var dlg = __bn.create({dialog});
+        __bn.className(dlg, "full");
+        var bar = __bn.create({div});
+        __bn.className(bar, "topbar");
+        __bn.insert(dlg, bar, null);
+        __bn.insert(__bn.root(), dlg, null);
+        __bn.showModal(dlg);
+        __bn.commit();
+        "#,
+        div = Tag::Div as u32,
+        dialog = Tag::Dialog as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "titlebar_modal.js")
+        .expect("eval titlebar_modal");
+    // What the desktop window does for a window with a title bar.
+    host.set_modal_insets(desktop_modal_insets(true));
+    host.build_scene_split(1024.0, 768.0, 1.0, false);
+    let scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
+
+    let dialog = scene.records.iter().find(|r| r.tag == Tag::Dialog).expect("dialog record");
+    assert_eq!((dialog.bounds.y, dialog.bounds.h), (0.0, 768.0 + TITLEBAR_HEIGHT), "the modal still covers the window: {:?}", dialog.bounds);
+    let bar = scene
+        .records
+        .iter()
+        .find(|r| r.tag == Tag::Div && r.bounds.h == 30.0)
+        .expect("top bar record");
+    assert_eq!(bar.bounds.y, TITLEBAR_HEIGHT, "the top bar starts below the title bar: {:?}", bar.bounds);
+}
+
 #[test]
 fn gpui_inner_scroller_sticky_bottom_and_z_order() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 2.0);

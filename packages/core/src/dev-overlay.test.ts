@@ -166,6 +166,40 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.match(errEv.stack, /app\.js:42:7/);
   });
 
+  test('every text in the modal names its font family instead of falling back to the serif default', () => {
+    // A family list that is empty or names no installed family falls back to the platform's
+    // default font: Times New Roman on Windows (Chromium's standard font). The modal lives in the
+    // app's root, so it must not depend on what (if anything) the app sets there.
+    const { ctx, bn } = createDevVm();
+    ctx.__bakeReportError({ kind: 'render', name: 'Error', message: 'Boom', stack: 'Error: Boom\n    at App (app.js:3:9)' });
+    const css: string = bn._stats.stylesheets.find((s: string) => s.includes('.bake-err-dialog'));
+    const families = new Map<string, string>();
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      const family = /font-family:\s*([^;]+)/.exec(body)?.[1].trim();
+      if (!family) continue;
+      for (const sel of selectors.split(',')) {
+        const cls = /^\.([\w-]+)$/.exec(sel.trim())?.[1];
+        if (cls) families.set(cls, family);
+      }
+    }
+    const familyOf = (node: any): string | undefined => {
+      for (let n = node; n; n = n.parent)
+        for (const cls of String(n.className ?? '').split(/\s+/)) if (families.has(cls)) return families.get(cls);
+      return undefined;
+    };
+    const texts = walkNodes(bn._root).filter((n) => typeof n.text === 'string' && n.text.trim());
+    assert.ok(texts.length > 5, 'the modal rendered its texts');
+    const generic = /(^|,)\s*(system-ui|sans-serif|monospace|ui-monospace)\s*(,|$)/;
+    for (const n of texts) {
+      const family = familyOf(n);
+      assert.ok(family, `"${n.text}" has no font-family, so Windows draws it in Times New Roman`);
+      assert.match(family, generic, `"${n.text}" ends in a generic family: ${family}`);
+      assert.doesNotMatch(family, /(^|,)\s*serif\s*(,|$)/, `"${n.text}" asks for serif: ${family}`);
+    }
+    // Windows resolves system-ui to Segoe UI and monospace to Consolas; name them for clarity.
+    assert.match(familyOf(texts.find((n) => n.text === 'BakeNative Diagnostics'))!, /Segoe UI/);
+  });
+
   test('claims "App state kept" only while the app is still mounted', () => {
     const { ctx, bn } = createDevVm();
     const chip = () => walkNodes(bn._root).find((n) => /^App (state kept|unmounted)/.test(n.text ?? ''))?.text;

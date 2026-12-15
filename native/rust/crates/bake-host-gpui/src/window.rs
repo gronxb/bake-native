@@ -30,6 +30,21 @@ use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 /// Height of the integrated custom desktop titlebar strip in logical pixels.
 pub const TITLEBAR_HEIGHT: f32 = 34.0;
 
+/// The safe-area insets (top, right, bottom, left) of the modal layer. It covers the whole window,
+/// title bar included, like an iOS modal under the status bar, so a modal that pads by
+/// `env(safe-area-inset-top)` starts below the window controls: the macOS traffic lights, and the
+/// Windows caption buttons, which the window paints above the modal layer.
+pub fn desktop_modal_insets(show_titlebar: bool) -> [f32; 4] {
+    [if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 }, 0.0, 0.0, 0.0]
+}
+
+/// Whether the window paints its title bar above the modal layer: on Windows, where the caption
+/// buttons are part of the title bar the window draws. macOS draws its traffic lights itself,
+/// above any content.
+fn titlebar_above_modal(has_modal: bool) -> bool {
+    has_modal && !cfg!(target_os = "macos")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DesktopWindowKind {
     #[default]
@@ -169,7 +184,7 @@ impl BakeGpuiView {
     }
 
     pub fn new_with_visibility(
-        host: BakeDesktopHost,
+        mut host: BakeDesktopHost,
         title: String,
         bundle_dir: Option<PathBuf>,
         show_titlebar: bool,
@@ -183,6 +198,7 @@ impl BakeGpuiView {
         }
         let visibility_observer =
             WindowVisibilityObserver::attach(window, host.host_handle(), start_visible);
+        host.set_modal_insets(desktop_modal_insets(show_titlebar));
         let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
         let a11y_bridge = MacA11yBridge::attach(window, host.host_handle(), titlebar_offset);
         let win_a11y_bridge = WinA11yBridge::attach(window, host.host_handle(), titlebar_offset);
@@ -565,7 +581,8 @@ impl Render for BakeGpuiView {
             let modal_open = h.doc.has_modal();
             if self.show_titlebar && modal_open {
                 h.set_separate_modal_layer(true);
-                h.doc.set_modal_viewport(win_w, win_h, 0.0, 0.0, 0.0, 0.0);
+                let [top, right, bottom, left] = h.modal_insets();
+                h.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left);
             } else {
                 h.set_separate_modal_layer(false);
                 h.doc.clear_modal_viewport();
@@ -702,6 +719,13 @@ impl Render for BakeGpuiView {
             self.render_windows_titlebar(bar_bg, title_fg, divider, dark, show_titlebar_text, window)
         };
 
+        // Above a modal the title bar moves to the end of the children, so it paints (and takes
+        // clicks) over the modal layer; a spacer keeps the page where it was.
+        let (titlebar, titlebar_over_modal) = if titlebar_above_modal(has_modal) {
+            (div().w_full().h(px(TITLEBAR_HEIGHT)).flex_shrink_0().into_any_element(), Some(titlebar))
+        } else {
+            (titlebar, None)
+        };
         let mut root_div = div()
             .relative()
             .size_full()
@@ -737,6 +761,9 @@ impl Render for BakeGpuiView {
                     ime_register: Some(ime_register),
                 }),
             );
+        }
+        if let Some(titlebar) = titlebar_over_modal {
+            root_div = root_div.child(div().absolute().top_0().left_0().w_full().child(titlebar));
         }
 
         root_div
