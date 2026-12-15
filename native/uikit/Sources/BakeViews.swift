@@ -5007,6 +5007,9 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 // MARK: - BakeControlContainer (Switch/Checkbox/Radio, Slider, Select/Picker, Spinner, Progress/Meter)
 
 @MainActor
+/// A mask with no content: what it masks is not drawn, but stays hit-testable and accessible.
+final class BakeTransparentMask: CALayer {}
+
 final class BakeControlContainer: UIView, BakeFramedView {
   private enum ActiveKind: Equatable {
     case toggle
@@ -5083,6 +5086,16 @@ final class BakeControlContainer: UIView, BakeFramedView {
   /// progress bar), as on Android (BakeControlView) and the GPUI host.
   func applyVisual(_ visual: bake_applied_visual) {
     applyCommonVisual(self, visual)
+    // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it to
+    // accessibility (a transparent <select> laid over a drawn field opens the platform's menu).
+    // UIKit drops a view under 0.01 alpha from both, so the control is drawn through an empty
+    // mask instead.
+    if visual.opacity < 0.01 {
+      alpha = 1
+      if !(layer.mask is BakeTransparentMask) { layer.mask = BakeTransparentMask() }
+    } else if layer.mask is BakeTransparentMask {
+      layer.mask = nil
+    }
   }
 
   func applyA11y(
