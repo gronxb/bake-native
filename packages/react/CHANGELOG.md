@@ -1,5 +1,52 @@
 # @bake-native/react
 
+## 0.9.0
+
+### Patch Changes
+
+- 1ad7553: `ActivityIndicator` draws in its `color` on every target. iOS also follows `size`: a 36-point box shows the large system spinner. The web, macOS and Windows draw a turning ring where they drew nothing.
+- 1ad7553: `TextInput` on the web no longer submits on the Enter that ends an IME word (Korean, Japanese, Chinese). Octane's `TextInput` now runs `onSubmitEditing` on the web, passes it `{ nativeEvent: { text } }` as React does, and forwards `readOnly`, `autoFocus`, `placeholderTextColor`, `numberOfLines` and `onChange`.
+- 1ad7553: `TouchableOpacity`, `TouchableHighlight` and `Modal` no longer accept a `ref` they then dropped: in checked builds a `ref` on them now fails with "Unsupported prop", as on `Pressable`. `Modal` also rejects `onLayout`, `animationType` and `onShow`, which never reached the modal.
+- 1ad7553: A Universal UI `Text` whose `textStyle` sets `fontSize` without `lineHeight` gets a line 4/3 of that size on web, Android and Windows, instead of the default 20px line. A large label's box now fits its text, so `Row` and `Column` `alignment` line it up with its siblings.
+- 2fe7de9: Universal UI `TextInput` runs `onSubmitEditing` on Android when the keyboard's return key or Enter is pressed while a word is still being composed. It now listens for the host's submit event on native hosts, as the renderer `TextInput` does.
+- 1ad7553: On the web, the Enter that runs `onSubmitEditing` no longer clicks the button that the submit focuses. Closing a `BottomSheet` from `onSubmitEditing` returned focus to the button that opened it, and the same Enter pressed that button and opened the sheet again. A `TextInput` now prevents the default of the Enter it submits, as React Native Web does.
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [ee06fc7]
+- Updated dependencies [9c286d4]
+- Updated dependencies [12c8531]
+- Updated dependencies [082ba61]
+- Updated dependencies [17d4ff5]
+- Updated dependencies [bd25a85]
+- Updated dependencies [3c4573d]
+- Updated dependencies [0c621fe]
+- Updated dependencies [50aa659]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [afad935]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [6e52d40]
+- Updated dependencies [1ad7553]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [bf7b1df]
+- Updated dependencies [9c4677c]
+- Updated dependencies [0a0bc6c]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [6e52d40]
+- Updated dependencies [1ad7553]
+- Updated dependencies [429586a]
+- Updated dependencies [792b626]
+- Updated dependencies [2721bd4]
+- Updated dependencies [db6024b]
+- Updated dependencies [1ad7553]
+- Updated dependencies [cbb4d8d]
+- Updated dependencies [0894292]
+  - @bake-native/core@0.9.0
+  - bake-native@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes

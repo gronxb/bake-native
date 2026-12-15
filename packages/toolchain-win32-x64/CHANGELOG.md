@@ -1,5 +1,27 @@
 # @bake-native/toolchain-win32-x64
 
+## 0.9.0
+
+### Patch Changes
+
+- 1ad7553: `ActivityIndicator` draws in its `color` on every target. iOS also follows `size`: a 36-point box shows the large system spinner. The web, macOS and Windows draw a turning ring where they drew nothing.
+- dd432bd: VoiceOver and UI automation now reach the navigation chrome in the desktop host (macOS and Windows). The `<TabBar>` tabs show up as tabs (`AXRadioButton`/`AXTabButton` on macOS, `TabItem` on Windows) with their name, selected and disabled state. Pressing one selects that tab, the same as a click. The `<Header>` title, subtitle and bar buttons are exposed too, and the header is a banner landmark as on the web. Before, the tab bar was an empty `AXTabGroup` with no children and the header title was missing, so tabs could only be clicked by screen position.
+- 50aa659: Fix the `bake dev` error modal on iOS, Android, macOS and Windows in apps whose CSS resets every element, such as Tailwind's Preflight in shadcn/ui apps and `create-bake-app`'s shadcn templates. The app's CSS removed the modal's padding and changed its line height, so its layout collapsed. The modal now renders in its own style scope, the native counterpart of the shadow root it uses on the web: only its own stylesheet applies and it inherits nothing from the app, so it looks the same whatever CSS the app ships.
+- 1ad7553: `Chart` on macOS and Windows draws as on iOS and Android: the points as given (no scaling), a 1.5-point line with a 6-point dot on the last point, and nothing for an odd count.
+- bf7b1df: `console.log` in a native app (iOS, Android, macOS, Windows) and in its Web Workers now prints objects, arrays, `Map`/`Set`, errors and other values readably in the `bake dev` / `bake run` terminal, like Node's `util.inspect`, instead of `[object Object]`. `console.log('worker reply', { digest: 'ab12', rounds: 3 })` prints `worker reply { digest: 'ab12', rounds: 3 }`. The output stays on one line and is bounded: depth 2, 100 items per container, `[Circular]` for cycles, and getters are shown as `[Getter]` without running them. Errors print their stack. Numbers print in full (`1234567`, not `1.23457e+06`) and BigInts keep their `n`. Strings are printed unchanged.
+- 2fe7de9: `Switch` no longer draws a grey frame around the native switch. It took the user-agent styles of a text field (padding, a 2px inset border, a field background); it now takes a checkbox's, as `<input type="checkbox" role="switch">` does on the web.
+- cbb4d8d: Fix the `bake dev` error modal on desktop:
+  
+  - It now uses the system UI font (Segoe UI on Windows) instead of the platform default. On Windows the default is Times New Roman, so an app that sets no font on its root showed the modal in a serif font.
+  - It no longer covers the window's title bar. On Windows the title bar stays above the modal, so minimize, maximize and close keep working. A desktop modal now reads the title bar's height as `env(safe-area-inset-top)`, so the error modal's content starts below the title bar on Windows and below the traffic lights on macOS.
+- ba9239c: A packaged Windows app no longer opens an empty console window beside it. The desktop host (`bakenative-app`, which `bake package` copies as your app's exe) is now built as a Windows GUI app. It still writes console logs and uncaught errors to stderr:
+  
+  - `cmd /c "MyApp.exe 2> crash.txt"`, Git Bash redirection and pipes capture them as before, so `bake symbolicate --target windows` keeps working.
+  - Started from a terminal without redirection, the app prints them in that terminal.
+  - Windows PowerShell does not wait for a windowed app, so `& .\MyApp.exe 2> crash.txt` captures nothing there. Run it through `cmd /c` as above.
+  
+  The release toolchain build now refuses a console-subsystem `bakenative-app`. Apps made from the Windows template print to the terminal they are started from in the same way.
+
 ## 0.8.1
 
 ### Patch Changes

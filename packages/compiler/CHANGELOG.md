@@ -1,5 +1,28 @@
 # @bake-native/compiler
 
+## 0.9.0
+
+### Patch Changes
+
+- 0a0bc6c: SwiftUI on Android and Windows: `bake dev` now reports the same `ui-swift-ui-target` findings as `bake build`. A SwiftUI component rendered only behind an `import.meta.env.BAKE_TARGET` branch builds in both, including when the branch is in the file that renders a component from another file. React `bake dev` no longer rejects it, and Octane `bake build` no longer rejects a guarded helper component. SwiftUI that renders unguarded still fails both, which Octane `bake dev` used to miss.
+- Updated dependencies [1ad7553]
+- Updated dependencies [3c4573d]
+- Updated dependencies [0c621fe]
+- Updated dependencies [50aa659]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [afad935]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [6e52d40]
+- Updated dependencies [2fe7de9]
+- Updated dependencies [9c4677c]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [6e52d40]
+- Updated dependencies [1ad7553]
+- Updated dependencies [1ad7553]
+- Updated dependencies [cbb4d8d]
+  - @bake-native/core@0.9.0
+
 ## 0.8.1
 
 ### Patch Changes
