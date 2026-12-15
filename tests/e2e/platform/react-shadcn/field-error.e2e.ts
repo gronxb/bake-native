@@ -1,6 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isWeb, only } from '../../support/platform.ts';
+import { isDesktop, isWeb, only } from '../../support/platform.ts';
 import { openComponent } from '../../support/react-shadcn/gallery.ts';
 
 // examples/react-shadcn, the gallery's Field page: a submit with a username that is too short marks
@@ -11,8 +11,8 @@ test(
   {
     tags: [...scenarioTags('react-shadcn'), 'a11y'],
     ...only(
-      ['web', 'ios'],
-      "reads how the accessibility API carries a field's error: aria-invalid and aria-errormessage in the DOM, the error as the field's value in UIKit",
+      ['web', 'ios', 'macos', 'windows'],
+      'the Android host puts no description on a node yet, and the mobile engine reads none there (only its text, content-desc and label)',
     ),
     timeout: 120000,
   },
@@ -21,11 +21,17 @@ test(
     await openComponent(screen, platform, 'Field');
     const username = screen.getByRole('textbox', 'Username');
     await screen.getByRole('button', 'Submit').tap();
+    // Each accessibility API carries the error its own way: aria-invalid and aria-errormessage in the
+    // DOM; the field's description (AXHelp, UI Automation's HelpText) on the desktop; on iOS, where an
+    // empty field speaks its value first, the error as that value.
+    const error = 'Username must be at least 2 characters.';
     if (isWeb(platform)) {
       await expect(username).toHaveAttribute('aria-invalid', 'true');
       await expect(username).toHaveAttribute('aria-errormessage', 'form-username-error');
+    } else if (isDesktop(platform)) {
+      await expect(username).toHaveAttribute('hint', error);
     } else {
-      await expect(username).toHaveValue('Username must be at least 2 characters.');
+      await expect(username).toHaveValue(error);
     }
   },
 );
