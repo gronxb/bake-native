@@ -219,7 +219,7 @@ describe('web dev error overlay', () => {
   test('a runtime error that left #root empty says "App unmounted"; one that left the app there says "App state kept"', async () => {
     const page = runWebDevClient();
     await page.throwError('handler error from onClick');
-    assert.equal(page.chip(), '✓ App state kept', 'a handler error leaves the app mounted');
+    assert.equal(page.chip(), 'App state kept', 'a handler error leaves the app mounted');
 
     page.renderer.unmount();
     await page.throwError('render error');
@@ -238,7 +238,7 @@ describe('web dev error overlay', () => {
 
     page.renderer.mount();
     await page.throwError('handler error after the fix');
-    assert.equal(page.chip(), '✓ App state kept', 'the app recovered, so the next error keeps its state');
+    assert.equal(page.chip(), 'App state kept', 'the app recovered, so the next error keeps its state');
   });
 
   test('an open overlay updates the chip when the app mounts or unmounts behind it', () => {
@@ -247,7 +247,7 @@ describe('web dev error overlay', () => {
     page.show('build');
     assert.equal(page.chip(), 'App unmounted', 'the page loaded under a build error, before the app mounted');
     page.renderer.mount();
-    assert.equal(page.chip(), '✓ App state kept');
+    assert.equal(page.chip(), 'App state kept');
     page.renderer.unmount();
     assert.equal(page.chip(), 'App unmounted');
     page.fire('bake:build', { build: 2 });

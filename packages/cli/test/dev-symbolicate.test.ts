@@ -340,14 +340,14 @@ describe('DevSourceMapIndex & symbolicateError', () => {
       root,
     });
     const errHtml = renderWebWaitingPage(payload, [payload.message], 2);
-    assert.match(errHtml, /SYNTAX ERROR/);
+    assert.match(errHtml, /Syntax error/);
     assert.match(errHtml, /\/__bake\/open-editor/);
     assert.equal(errHtml.includes('</script><script>alert(1)'), false, 'escapes script tags in JSON payload');
 
     const clientSrc = createWebDevClientSource({ react: false, reactRefreshUrl: '/@react-refresh' });
     assert.match(clientSrc, /\/__bake\/open-editor/);
     assert.match(clientSrc, /BakeNative Dev Diagnostics/);
-    assert.match(clientSrc, /SYNTAX ERROR/);
+    assert.match(clientSrc, /Syntax error/);
   });
 
   test('regression: adversarial review fixes for classification precedence, Windows paths, CSS #hex, division vs regex, and Windows .cmd editors', () => {

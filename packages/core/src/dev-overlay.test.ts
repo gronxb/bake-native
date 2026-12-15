@@ -114,7 +114,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.match(devOverlayCode, /max-width:\s*none;\s*max-height:\s*none;/);
     assert.match(devOverlayCode, /env\(safe-area-inset-top/);
     const allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /HMR ERROR/);
+    assert.match(allText, /Hot update error/);
     assert.match(allText, /ReferenceError: foo is not defined/);
     assert.match(allText, /src\/App\.tsx:12:9/);
     assert.match(allText, /return/);
@@ -123,12 +123,12 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.ok(all.some((n) => n.className === 'bake-tok-kw'));
     assert.ok(all.some((n) => n.className === 'bake-tok-fn'));
 
-    // Click Copy for AI button -> emits copyForAgent with full agentPrompt and updates label
-    const copyAiText = all.find((n) => n.text === 'Copy for AI');
+    // Click Copy error -> emits copyForAgent with full agentPrompt and updates label
+    const copyAiText = all.find((n) => n.text === 'Copy error');
     assert.ok(copyAiText?.parent);
     ctx.__bnDispatch(copyAiText.parent._key, 'click', 0, '{}');
     assert.ok(devEvents.some((e) => e.type === 'copyForAgent' && /ReferenceError: foo is not defined/.test(e.text)));
-    assert.equal(copyAiText.text, 'Copied for AI \u2713');
+    assert.equal(copyAiText.text, 'Copied');
 
     // Click Reload button (button wraps a child Text node) -> emits reloadRequest without falling through to app dispatch
     const reloadText = all.find((n) => n.text === 'Reload');
@@ -201,7 +201,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       assert.doesNotMatch(family, /(^|,)\s*serif\s*(,|$)/, `"${n.text}" asks for serif: ${family}`);
     }
     // Windows resolves system-ui to Segoe UI and monospace to Consolas; name them for clarity.
-    assert.match(familyOf(texts.find((n) => n.text === 'BakeNative Diagnostics'))!, /Segoe UI/);
+    assert.match(familyOf(texts.find((n) => n.text === 'Runtime error'))!, /Segoe UI/);
   });
 
   test('claims "App state kept" only while the app is still mounted', () => {
@@ -410,11 +410,11 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
 
     let all = walkNodes(bn._root);
     let allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /SYNTAX ERROR/);
+    assert.match(allText, /Syntax error/);
     assert.match(allText, /PARSE_ERROR/);
-    assert.match(allText, /01 Checkout\.tsx/);
-    assert.match(allText, /02 Search\.tsx/);
-    assert.ok(!allText.includes('HINT'), 'plain syntax error without hint renders no empty Hint block');
+    assert.match(allText, /Checkout\.tsx:24/);
+    assert.match(allText, /Search\.tsx:9/);
+    assert.ok(!allText.includes('Hint:'), 'plain syntax error without hint renders no empty Hint block');
     assert.ok(
       all.some((n) => n.className === 'bake-err-caret'),
       'renders exact column caret line',
@@ -430,15 +430,15 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       ),
     );
 
-    // Switch to tab 02 -> renders Fail-Closed rule + optional Hint
-    const tab2Text = all.find((n) => n.text === '02 Search.tsx');
+    // Switch to the second tab -> renders the fail-closed rule + optional Hint
+    const tab2Text = all.find((n) => n.text === 'Search.tsx:9');
     assert.ok(tab2Text?.parent);
     ctx.__bnDispatch(tab2Text.parent._key, 'click', 0, '{}');
     all = walkNodes(bn._root);
     allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /FAIL-CLOSED/);
+    assert.match(allText, /Fail-closed check/);
     assert.match(allText, /global-document/);
-    assert.match(allText, /HINT/);
+    assert.match(allText, /Hint:/);
     assert.match(allText, /Use useRef instead of document\.querySelector/);
 
     // Runtime error with app + internal frames -> internal frames collapsed by default, toggleable
@@ -528,7 +528,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       ],
       frames: [],
     });
-    const tabB = walkNodes(bn._root).find((n) => n.text === '02 B.tsx');
+    const tabB = walkNodes(bn._root).find((n) => n.text === 'B.tsx');
     assert.ok(tabB?.parent);
     ctx.__bnDispatch(tabB.parent._key, 'click', 0, '{}');
     all = walkNodes(bn._root);

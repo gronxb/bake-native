@@ -1963,8 +1963,8 @@ fn gpui_dev_overlay_looks_the_same_whatever_css_the_app_ships() {
     use bake_host_gpui::TITLEBAR_HEIGHT;
     let (bare, bare_topbar_y) = render_dev_overlay("");
     let (styled, styled_topbar_y) = render_dev_overlay(HOSTILE_APP_CSS);
-    // Below the 3px rail, clear of the title bar (#122), in both.
-    assert_eq!(bare_topbar_y, TITLEBAR_HEIGHT + 3.0, "the top bar starts below the title bar");
+    // Clear of the title bar (#122), in both.
+    assert_eq!(bare_topbar_y, TITLEBAR_HEIGHT, "the top bar starts below the title bar");
     assert_eq!(styled_topbar_y, bare_topbar_y, "the app's CSS moves the top bar");
     assert!(bare.iter().any(|l| l.contains("bake-err-topbar")), "the overlay rendered: {bare:#?}");
     for (i, (b, s)) in bare.iter().zip(&styled).enumerate() {

@@ -1,6 +1,6 @@
 // Self-contained initial waiting / cold-start build-error HTML page for `bake dev --target web`.
-// Renders the same StyleSeed Swiss Diagnostic Ledger (with Shiki-highlighted code frames,
-// optional Hint, Open in Editor, Copy for AI, and auto-reload on fix) before Vite boots.
+// Renders the same error layout as the in-page overlay (highlighted code frame, optional hint,
+// open in editor, Copy error, and auto-reload on fix) before Vite boots.
 import type { DevErrorPayload } from './dev-symbolicate.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
@@ -23,12 +23,12 @@ function safeJsonForScript(value: unknown): string {
 
 function categoryMeta(payload: DevErrorPayload): { label: string; accentClass: string } {
   const cat = payload.category ?? payload.kind;
-  if (cat === 'syntax') return { label: 'SYNTAX ERROR', accentClass: 'mode-syntax' };
-  if (cat === 'failClosed') return { label: 'FAIL-CLOSED', accentClass: 'mode-failclosed' };
-  if (cat === 'hmr') return { label: 'HMR ERROR', accentClass: 'mode-runtime' };
-  if (cat === 'unhandledRejection') return { label: 'UNHANDLED REJECTION', accentClass: 'mode-runtime' };
-  if (cat === 'runtime') return { label: 'RUNTIME ERROR', accentClass: 'mode-runtime' };
-  return { label: 'BUILD ERROR', accentClass: 'mode-syntax' };
+  if (cat === 'syntax') return { label: 'Syntax error', accentClass: '' };
+  if (cat === 'failClosed') return { label: 'Fail-closed check', accentClass: 'mode-warn' };
+  if (cat === 'hmr') return { label: 'Hot update error', accentClass: '' };
+  if (cat === 'unhandledRejection') return { label: 'Unhandled rejection', accentClass: '' };
+  if (cat === 'runtime') return { label: 'Runtime error', accentClass: '' };
+  return { label: 'Build error', accentClass: '' };
 }
 
 /** Render the waiting or cold-start error HTML document for `bake dev --target web`. */
@@ -53,7 +53,7 @@ export function renderWebWaitingPage(
 
   if (!failurePayload && !fallbackLines.length) {
     return `<!doctype html>
-<html lang="en" data-styleseed-recipe="developer-platform">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,19 +63,13 @@ export function renderWebWaitingPage(
   body {
     margin: 0; min-height: 100vh; display: grid; place-items: center;
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    background: #faf5f2; color: #0f0a09;
+    background: #fafafa; color: #737373; font-size: 13px;
   }
-  @media (prefers-color-scheme: dark) { body { background: #0e0d0d; color: #f7f3f1; } }
-  .pill {
-    display: inline-flex; align-items: center; gap: 10px;
-    padding: 10px 16px; border-radius: 8px; font-size: 13px; font-weight: 600;
-    border: 1px solid rgba(189, 52, 0, 0.35);
-  }
-  .sq { width: 10px; height: 10px; border-radius: 2px; background: #ef4c16; }
+  @media (prefers-color-scheme: dark) { body { background: #0a0a0a; color: #a3a3a3; } }
 </style>
 ${pollScript}
 </head>
-<body><div class="pill"><span class="sq"></span><span>Building BakeNative app…</span></div></body>
+<body><div>Building BakeNative app…</div></body>
 </html>`;
   }
 
@@ -113,7 +107,7 @@ ${pollScript}
       .join(' ');
 
   return `<!doctype html>
-<html lang="en" data-styleseed-recipe="developer-platform">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -121,106 +115,63 @@ ${pollScript}
 <style>
   :root {
     color-scheme: light dark;
-    --canvas: #f3ece8; --rail: #faf5f2; --surface: #fffcfb; --code-bg: #ffffff;
-    --well: #f7f1ee; --well-hover: #efe5e0; --border: #ded2cc; --border-strong: #c9b6b0;
-    --ink: #0f0a09; --ink-2: #564e4b; --ink-3: #7a706c; --gutter: #948984;
-    --primary: #bd3400; --primary-hover: #e44100; --primary-fg: #fffbf9;
-    --ok: #006425; --ok-bg: #ebf7ef; --ok-border: #b5dfc4;
-    --ac: #bd3400; --ac-bar: #ef4c16; --ac-bg: #fff0eb; --ac-line: #fde7df; --ac-border: #f2b9a5;
+    --canvas: #fafafa; --surface: #ffffff; --code-bg: #f5f5f5; --hover: rgba(0, 0, 0, 0.05);
+    --border: rgba(0, 0, 0, 0.09); --ink: #171717; --ink-2: #525252; --ink-3: #737373; --gutter: #a3a3a3;
+    --ac: #d4232c; --ac-line: rgba(212, 35, 44, 0.08);
     ${tokenCss(SYNTAX_COLORS_LIGHT)}
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --canvas: #0e0d0d; --rail: #151413; --surface: #1a1817; --code-bg: #11100f;
-      --well: #23201e; --well-hover: #2d2927; --border: #2c2826; --border-strong: #3e3835;
-      --ink: #f7f3f1; --ink-2: #b8aeaa; --ink-3: #857b77; --gutter: #665d59;
-      --ok: #4ade80; --ok-bg: rgba(74, 222, 128, 0.10); --ok-border: rgba(74, 222, 128, 0.28);
-      --ac: #ff7b54; --ac-bar: #ef4c16; --ac-bg: rgba(239, 76, 22, 0.16); --ac-line: rgba(239, 76, 22, 0.14); --ac-border: rgba(255, 103, 60, 0.36);
+      --canvas: #0a0a0a; --surface: #161616; --code-bg: #0e0e0e; --hover: rgba(255, 255, 255, 0.06);
+      --border: rgba(255, 255, 255, 0.09); --ink: #ededed; --ink-2: #a3a3a3; --ink-3: #737373; --gutter: #525252;
+      --ac: #ff6369; --ac-line: rgba(255, 99, 105, 0.12);
       ${tokenCss(SYNTAX_COLORS_DARK)}
     }
   }
-  .mode-failclosed { --ac: #8a4c00; --ac-bar: #e68200; --ac-bg: #fff4e2; --ac-line: #fdecd0; --ac-border: #ebc585; }
+  .mode-warn { --ac: #a35c00; --ac-line: rgba(163, 92, 0, 0.08); }
   @media (prefers-color-scheme: dark) {
-    .mode-failclosed { --ac: #ffb44c; --ac-bar: #e68200; --ac-bg: rgba(230, 130, 0, 0.16); --ac-line: rgba(230, 130, 0, 0.14); --ac-border: rgba(255, 166, 87, 0.36); }
+    .mode-warn { --ac: #f5b14c; --ac-line: rgba(245, 177, 76, 0.12); }
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
-    background: var(--canvas); color: var(--ink); padding: 24px 16px;
-    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    display: flex; justify-content: center;
+    background: var(--canvas); color: var(--ink); padding: 8vh 16px 24px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; display: flex; justify-content: center;
   }
-  .frame {
-    width: min(920px, 100%); background: var(--surface);
-    border: 1px solid var(--border-strong); border-top: 3px solid var(--ac-bar);
-    border-radius: 10px; overflow: hidden;
-  }
-  .topbar {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 10px 16px; background: var(--rail); border-bottom: 1px solid var(--border);
-    font-size: 12px; font-weight: 700;
-  }
-  .brand { display: inline-flex; align-items: center; gap: 8px; }
-  .sq { width: 10px; height: 10px; border-radius: 2px; background: var(--ac-bar); }
-  .meta { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--ink-2); font-weight: 500; }
-  .grid { display: grid; grid-template-columns: ${items.length > 1 ? '200px minmax(0, 1fr)' : 'minmax(0, 1fr)'}; }
-  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } .rail { border-right: 0 !important; border-bottom: 1px solid var(--border); } }
-  .rail { background: var(--rail); border-right: 1px solid var(--border); padding: 12px 8px; display: flex; flex-direction: column; gap: 4px; }
-  .rail-item {
-    border: 1px solid transparent; background: transparent; color: var(--ink-2); text-align: left;
-    padding: 8px; border-radius: 6px; cursor: pointer; font-family: inherit; display: flex; gap: 8px;
-  }
-  .rail-item.active { background: var(--surface); border-color: var(--border-strong); color: var(--ink); box-shadow: inset 3px 0 0 var(--ac-bar); }
-  .rail-idx { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; color: var(--ac); }
-  .rail-file { font-family: ui-monospace, monospace; font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .rail-sub { font-size: 11px; color: var(--ink-3); }
-  .main { padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
-  .badges { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .badge {
-    font-size: 11px; font-weight: 700; letter-spacing: 0.04em; padding: 2px 8px; border-radius: 4px;
-    color: var(--ac); background: var(--ac-bg); border: 1px solid var(--ac-border);
-  }
-  .rule {
-    font-family: ui-monospace, monospace; font-size: 11px; padding: 2px 7px; border-radius: 4px;
-    color: var(--ink-2); background: var(--well); border: 1px solid var(--border);
-  }
-  .title { font-size: 16px; font-weight: 700; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
-  .codebox { border: 1px solid var(--border-strong); border-radius: 8px; background: var(--code-bg); overflow: hidden; }
-  .codebar {
-    width: 100%; border: 0; border-bottom: 1px solid var(--border); background: var(--rail);
-    padding: 8px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
-    font-family: ui-monospace, monospace; font-size: 11.5px; color: var(--ink-2); cursor: pointer; text-align: left;
-  }
-  .codebar:hover { background: var(--well-hover); color: var(--ink); }
-  .loc { color: var(--ac); font-weight: 700; }
-  .lines { padding: 8px 0; overflow-x: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.65; }
-  .line { display: flex; padding: 0 12px; white-space: pre; }
-  .line.hl { background: var(--ac-line); border-left: 3px solid var(--ac-bar); padding-left: 9px; }
-  .lnum { width: 42px; flex-shrink: 0; text-align: right; padding-right: 12px; color: var(--gutter); user-select: none; font-variant-numeric: tabular-nums; }
-  .line.hl .lnum { color: var(--ac); font-weight: 700; }
-  .caret { color: var(--ac); font-weight: 700; }
-  .tok-kw { color: var(--tk-kw); font-weight: 600; } .tok-str { color: var(--tk-str); }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .frame { width: min(860px, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+  .head { padding: 22px 24px 0; }
+  .kicker { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 13px; color: var(--ink-3); }
+  .kind { color: var(--ac); font-weight: 600; }
+  .title { margin-top: 8px; font-size: 20px; font-weight: 600; line-height: 1.4; white-space: pre-wrap; word-break: break-word; }
+  .raw { margin-top: 8px; font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; color: var(--ink-2); }
+  .tabs { display: flex; gap: 4px; padding: 16px 20px 0; overflow-x: auto; }
+  .tab { padding: 5px 8px; border-radius: 6px; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+  .tab:hover, .tab.active { color: var(--ink); background: var(--hover); }
+  .main { padding: 20px 24px 24px; display: flex; flex-direction: column; gap: 20px; }
+  .file { font-size: 12.5px; color: var(--ink-2); }
+  .file:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+  .lines { margin-top: 8px; padding: 12px 0; background: var(--code-bg); border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.6; }
+  .line { display: flex; padding-right: 16px; white-space: pre; min-width: max-content; }
+  .line.hl { background: var(--ac-line); }
+  .lnum { width: 52px; flex-shrink: 0; text-align: right; padding-right: 16px; color: var(--gutter); user-select: none; font-variant-numeric: tabular-nums; }
+  .line.hl .lnum { color: var(--ac); }
+  .caret { color: var(--ac); }
+  .tok-kw { color: var(--tk-kw); } .tok-str { color: var(--tk-str); }
   .tok-num { color: var(--tk-num); } .tok-cmt { color: var(--tk-cmt); font-style: italic; }
-  .tok-fn { color: var(--tk-fn); } .tok-ty { color: var(--tk-type, var(--tk-ty)); }
+  .tok-fn { color: var(--tk-fn); } .tok-ty { color: var(--tk-ty); }
   .tok-tag { color: var(--tk-tag); } .tok-attr { color: var(--tk-attr); }
   .tok-op { color: var(--tk-op); } .tok-punc { color: var(--tk-punc); } .tok-pl { color: var(--tk-pl); }
-  .hint {
-    padding: 10px 12px; border-radius: 8px; background: var(--well); border: 1px solid var(--border);
-    font-size: 12.5px; line-height: 1.5; color: var(--ink-2); display: flex; gap: 8px; align-items: flex-start;
-  }
-  .hint-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--ac-bg); color: var(--ac); border: 1px solid var(--ac-border); flex-shrink: 0; }
-  .raw { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; padding: 12px; background: var(--well); border-radius: 8px; border: 1px solid var(--border); color: var(--ink-2); }
+  .hint { font-size: 14px; line-height: 1.55; color: var(--ink-2); }
+  .hint strong { color: var(--ink); font-weight: 600; }
   .foot {
-    padding: 10px 20px; border-top: 1px solid var(--border); background: var(--rail);
-    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-    font-size: 12px; color: var(--ink-2);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap;
+    padding: 10px 12px 10px 24px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--ink-3);
   }
-  .btns { display: flex; gap: 8px; }
-  .btn {
-    height: 32px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 600;
-    border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); cursor: pointer;
-  }
-  .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
-  .btn-primary:hover { background: var(--primary-hover); }
+  .btns { display: flex; gap: 2px; }
+  .btn { height: 30px; padding: 0 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
+  .btn:hover { background: var(--hover); color: var(--ink); }
 </style>
 ${pollScript}
 </head>
@@ -262,110 +213,56 @@ ${pollScript}
     return out;
   }
 
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
   function render() {
     root.textContent = '';
     var active = items[selected] || items[0];
-    document.body.className = active.category === 'failClosed' ? 'mode-failclosed' : 'mode-syntax';
-    var topbar = document.createElement('div');
-    topbar.className = 'topbar';
-    var brand = document.createElement('span');
-    brand.className = 'brand';
-    var sq = document.createElement('span');
-    sq.className = 'sq';
-    brand.append(sq, document.createTextNode('BakeNative Dev Diagnostics'));
-    var meta = document.createElement('span');
-    meta.className = 'meta';
-    meta.textContent = 'web · waiting for first clean build';
-    topbar.append(brand, meta);
-    root.appendChild(topbar);
+    document.body.className = active.category === 'failClosed' ? 'mode-warn' : '';
 
-    var grid = document.createElement('div');
-    grid.className = 'grid';
-
-    if (items.length > 1) {
-      var rail = document.createElement('div');
-      rail.className = 'rail';
-      items.forEach(function (it, idx) {
-        var btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'rail-item' + (idx === selected ? ' active' : '');
-        btn.onclick = function () { selected = idx; render(); };
-        var num = document.createElement('span');
-        num.className = 'rail-idx';
-        num.textContent = String(idx + 1).padStart(2, '0');
-        var col = document.createElement('div');
-        col.style.minWidth = '0';
-        var f = document.createElement('div');
-        f.className = 'rail-file';
-        f.textContent = (it.file || 'build').split('/').pop();
-        var sub = document.createElement('div');
-        sub.className = 'rail-sub';
-        sub.textContent = it.line ? 'Line ' + it.line : (it.ruleId || 'error');
-        col.append(f, sub);
-        btn.append(num, col);
-        rail.appendChild(btn);
-      });
-      grid.appendChild(rail);
-    }
-
-    var main = document.createElement('div');
-    main.className = 'main';
-    var badges = document.createElement('div');
-    badges.className = 'badges';
-    var b = document.createElement('span');
-    b.className = 'badge';
-    b.textContent = active.category === 'syntax' ? 'SYNTAX ERROR' : active.category === 'failClosed' ? 'FAIL-CLOSED' : 'BUILD ERROR';
-    badges.appendChild(b);
-    if (active.ruleId) {
-      var r = document.createElement('span');
-      r.className = 'rule';
-      r.textContent = active.ruleId;
-      badges.appendChild(r);
-    }
-    main.appendChild(badges);
-
-    var title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = active.title || (items.length === 1 ? payload.title : '') || 'Build failed';
-    main.appendChild(title);
-
+    var head = el('div', 'head');
+    var kicker = el('div', 'kicker');
+    kicker.appendChild(el('span', 'kind', active.category === 'syntax' ? 'Syntax error' : active.category === 'failClosed' ? 'Fail-closed check' : 'Build error'));
+    if (active.ruleId) kicker.appendChild(el('span', 'mono', active.ruleId));
+    head.appendChild(kicker);
+    var title = el('div', 'title', active.title || (items.length === 1 ? payload.title : '') || 'Build failed');
+    head.appendChild(title);
     var activeMsg = String(active.message || '');
     var redundantMsg = activeMsg && (activeMsg === title.textContent || title.textContent.endsWith(': ' + activeMsg));
-    if (activeMsg && !redundantMsg) {
-      var raw = document.createElement('pre');
-      raw.className = 'raw';
-      raw.textContent = activeMsg;
-      main.appendChild(raw);
+    if (activeMsg && !redundantMsg) head.appendChild(el('pre', 'raw mono', activeMsg));
+    root.appendChild(head);
+
+    if (items.length > 1) {
+      var tabs = el('div', 'tabs');
+      items.forEach(function (it, idx) {
+        var tab = el('button', 'tab mono' + (idx === selected ? ' active' : ''), (it.file || it.ruleId || 'build').split('/').pop() + (it.line ? ':' + it.line : ''));
+        tab.type = 'button';
+        tab.onclick = function () { selected = idx; render(); };
+        tabs.appendChild(tab);
+      });
+      root.appendChild(tabs);
     }
 
+    var main = el('div', 'main');
     var cf = active.codeFrame;
     if (cf && Array.isArray(cf.lines) && cf.lines.length) {
-      var box = document.createElement('div');
-      box.className = 'codebox';
-      var bar = document.createElement('button');
-      bar.type = 'button';
-      bar.className = 'codebar';
-      bar.onclick = function () { openEditor(cf.file, cf.line, cf.column); };
-      var left = document.createElement('span');
-      var loc = document.createElement('span');
-      loc.className = 'loc';
-      loc.textContent = ':' + cf.line + ':' + cf.column;
-      left.append(document.createTextNode(cf.file), loc);
-      var act = document.createElement('span');
-      act.textContent = 'Open in Editor ↗';
-      bar.append(left, act);
-      box.appendChild(bar);
+      var source = el('div');
+      var file = el('button', 'file mono', cf.file + ':' + cf.line + ':' + cf.column);
+      file.type = 'button';
+      file.title = 'Open in editor';
+      file.onclick = function () { openEditor(cf.file, cf.line, cf.column); };
+      source.appendChild(file);
 
-      var linesEl = document.createElement('div');
-      linesEl.className = 'lines';
+      var linesEl = el('div', 'lines mono');
       var indent = sharedIndent(cf.lines);
       cf.lines.forEach(function (row) {
-        var rowEl = document.createElement('div');
-        rowEl.className = row.highlight ? 'line hl' : 'line';
-        var num = document.createElement('span');
-        num.className = 'lnum';
-        num.textContent = String(row.line);
-        var code = document.createElement('span');
+        var rowEl = el('div', row.highlight ? 'line hl' : 'line');
+        var code = el('span');
         var skip = indent;
         if (Array.isArray(row.tokens) && row.tokens.length) {
           row.tokens.forEach(function (tok) {
@@ -375,62 +272,40 @@ ${pollScript}
               v = v.slice(cut);
               skip -= cut;
             }
-            if (!v) return;
-            var s = document.createElement('span');
-            s.className = 'tok-' + (tok.t || 'pl');
-            s.textContent = v;
-            code.appendChild(s);
+            if (v) code.appendChild(el('span', 'tok-' + (tok.t || 'pl'), v));
           });
         } else {
           code.textContent = (row.text || '').slice(indent);
         }
-        rowEl.append(num, code);
+        rowEl.append(el('span', 'lnum', String(row.line)), code);
         linesEl.appendChild(rowEl);
         if (row.highlight && cf.column > 0) {
-          var cr = document.createElement('div');
-          cr.className = 'line hl caret';
-          var p = document.createElement('span');
-          p.className = 'lnum';
-          var cs = document.createElement('span');
-          cs.textContent = caretPrefix(row.text || '', indent, cf.column) + '^';
-          cr.append(p, cs);
+          var cr = el('div', 'line caret');
+          cr.append(el('span', 'lnum'), el('span', '', caretPrefix(row.text || '', indent, cf.column) + '^'));
           linesEl.appendChild(cr);
         }
       });
-      box.appendChild(linesEl);
-      main.appendChild(box);
+      source.appendChild(linesEl);
+      main.appendChild(source);
     }
 
     if (active.hint) {
-      var h = document.createElement('div');
-      h.className = 'hint';
-      var ht = document.createElement('span');
-      ht.className = 'hint-tag';
-      ht.textContent = 'Hint';
-      var hm = document.createElement('span');
-      hm.textContent = active.hint;
-      h.append(ht, hm);
+      var h = el('p', 'hint');
+      h.append(el('strong', '', 'Hint: '), document.createTextNode(active.hint));
       main.appendChild(h);
     }
+    if (main.childNodes.length) root.appendChild(main);
 
-    grid.appendChild(main);
-    root.appendChild(grid);
-
-    var foot = document.createElement('div');
-    foot.className = 'foot';
-    var status = document.createElement('span');
-    status.textContent = 'Save a fix to automatically load the app.';
-    var btns = document.createElement('div');
-    btns.className = 'btns';
-    var copy = document.createElement('button');
+    var foot = el('div', 'foot');
+    var btns = el('div', 'btns');
+    var copy = el('button', 'btn', 'Copy error');
     copy.type = 'button';
-    copy.className = 'btn btn-primary';
-    copy.textContent = 'Copy for AI';
+    copy.title = 'Copies the error and code as Markdown for a coding agent';
     copy.onclick = function () {
       var text = payload.agentPrompt || payload.message || '';
       var done = function () {
-        copy.textContent = 'Copied for AI ✓';
-        setTimeout(function () { copy.textContent = 'Copy for AI'; }, 2000);
+        copy.textContent = 'Copied';
+        setTimeout(function () { copy.textContent = 'Copy error'; }, 2000);
       };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(done).catch(function () {});
@@ -448,13 +323,11 @@ ${pollScript}
         } catch (_) {}
       }
     };
-    var rel = document.createElement('button');
+    var rel = el('button', 'btn', 'Reload');
     rel.type = 'button';
-    rel.className = 'btn';
-    rel.textContent = 'Reload';
     rel.onclick = function () { location.reload(); };
     btns.append(copy, rel);
-    foot.append(status, btns);
+    foot.append(el('span', '', 'Save a fix and the app loads.'), btns);
     root.appendChild(foot);
   }
 

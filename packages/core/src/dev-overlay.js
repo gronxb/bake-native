@@ -1,13 +1,10 @@
-// Native `bake dev` Swiss Diagnostic Screen (never in `bake build` bundles).
+// Native `bake dev` error modal (never in `bake build` bundles).
 // Runs inside Hermes right after `hmr-runtime.js` and before `host-runtime.js`.
 //
-// StyleSeed rule set: technical-instrument × product-ui × developer-tools × developer-platform
-// × signal-coral (#EF4C16) × swiss.
-// Full-bleed architectural layout (zero bottom grabber sheet, zero pink gradient wash, zero floating
-// count pill): 3px semantic top rail, horizontal diagnostic tabs when multiple errors occur,
-// Shiki-highlighted code block with column caret & click-to-open-in-editor, optional Hint block
-// (only when supplied by compiler / fail-closed), collapsible internal stack frames, and a
-// 44px-target bottom command strip with Signal Coral primary CTA ("Copy for AI").
+// The error message is the loudest thing on screen. One accent color marks the kind of error and
+// the failing line; everything else is neutral gray text without boxes, badges or rails. Below it:
+// the file (press to open the editor), the highlighted code with a column caret, an optional hint,
+// the app's stack frames (internal ones folded), and three equal actions: Copy error, Reload, Dismiss.
 //
 // Classic ES5-safe script (no classes, no async functions) so `hermesc` compiles it cleanly.
 (function (global) {
@@ -17,6 +14,8 @@
   var DEV_PREFIX = '\u0001bake:dev ';
   var SHEET_KEY = '__bake_dev_overlay__';
   var HANDLER_PRESS = 1;
+  // Copies the error, code frame and stack as a Markdown prompt for a coding agent.
+  var COPY_LABEL = 'Copy error';
 
   var OVERLAY_CSS = [
     '.bake-err-dialog {',
@@ -27,206 +26,113 @@
     '  padding-right: env(safe-area-inset-right, 0px);',
     '  padding-bottom: env(safe-area-inset-bottom, 0px);',
     '  padding-left: env(safe-area-inset-left, 0px);',
-    '  background-color: #151413;',
+    '  background-color: #161616;',
     '  display: flex; flex-direction: column;',
     // The modal sits in the app's root: name a family, or Windows falls back to Times New Roman.
     '  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;',
     '}',
-    '.bake-err-card {',
-    '  display: flex; flex-direction: column; flex: 1; min-height: 0;',
-    '  background-color: #1a1817;',
-    '}',
-    '.bake-err-rail-syntax { height: 3px; flex-shrink: 0; background-color: #ef4c16; }',
-    '.bake-err-rail-failclosed { height: 3px; flex-shrink: 0; background-color: #e68200; }',
-    '.bake-err-rail-runtime { height: 3px; flex-shrink: 0; background-color: #ef4444; }',
+    '.bake-err-card { display: flex; flex-direction: column; flex: 1; min-height: 0; background-color: #161616; }',
+    // One line saying what kind of error this is, then the error itself as the largest text.
     '.bake-err-topbar {',
-    '  display: flex; flex-direction: row; align-items: center; justify-content: space-between;',
-    '  flex-shrink: 0; gap: 8px; padding: 9px 14px;',
-    '  background-color: #151413; border-bottom: 1px solid #2c2826;',
+    '  display: flex; flex-direction: row; align-items: center; flex-shrink: 0;',
+    '  gap: 10px; padding: 18px 18px 0;',
     '}',
-    '.bake-err-brand-row { display: flex; flex-direction: row; align-items: center; gap: 8px; }',
-    '.bake-err-brand-sq { width: 9px; height: 9px; border-radius: 2px; background-color: #ef4c16; }',
-    '.bake-err-brand { color: #f7f3f1; font-size: 12px; font-weight: 700; }',
-    '.bake-err-meta { color: #857b77; font-size: 11px; font-weight: 500; font-family: monospace; }',
-    '.bake-err-state-chip {',
-    '  background-color: rgba(74, 222, 128, 0.10); color: #4ade80;',
-    '  border: 1px solid rgba(74, 222, 128, 0.28);',
-    '  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;',
-    '}',
-    '.bake-err-state-chip-lost {',
-    '  background-color: rgba(248, 113, 113, 0.10); color: #f87171;',
-    '  border: 1px solid rgba(248, 113, 113, 0.28);',
-    '  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;',
-    '}',
-    '.bake-err-tabs {',
-    '  display: flex; flex-direction: row; flex-shrink: 0; gap: 6px;',
-    '  padding: 8px 14px; background-color: #151413; border-bottom: 1px solid #2c2826;',
-    '  overflow-x: auto;',
-    '}',
-    '.bake-err-tab {',
-    '  display: flex; flex-direction: row; align-items: center; gap: 5px; flex-shrink: 0;',
-    '  padding: 6px 10px; border-radius: 4px; background-color: #1a1817;',
-    '  border: 1px solid #2c2826; color: #b8aeaa; font-size: 11px; font-weight: 600;',
-    '}',
-    '.bake-err-tab-active {',
-    '  display: flex; flex-direction: row; align-items: center; gap: 5px; flex-shrink: 0;',
-    '  padding: 6px 10px; border-radius: 4px; background-color: #23201e;',
-    '  border: 1px solid rgba(255, 103, 60, 0.45); color: #f7f3f1; font-size: 11px; font-weight: 700;',
-    '}',
-    '.bake-err-head {',
-    '  display: flex; flex-direction: column; flex-shrink: 0;',
-    '  gap: 8px; padding: 12px 14px;',
-    '  background-color: #1a1817; border-bottom: 1px solid #2c2826;',
-    '}',
-    '.bake-err-badge-row { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }',
-    '.bake-err-badge-syntax {',
-    '  flex-shrink: 0; white-space: nowrap;',
-    '  background-color: rgba(239, 76, 22, 0.16); color: #ff7b54;',
-    '  border: 1px solid rgba(255, 103, 60, 0.36);',
-    '  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;',
-    '  padding: 2px 7px; border-radius: 4px;',
-    '}',
-    '.bake-err-badge-failclosed {',
-    '  flex-shrink: 0; white-space: nowrap;',
-    '  background-color: rgba(230, 130, 0, 0.16); color: #ffb44c;',
-    '  border: 1px solid rgba(255, 166, 87, 0.36);',
-    '  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;',
-    '  padding: 2px 7px; border-radius: 4px;',
-    '}',
-    '.bake-err-badge-runtime {',
-    '  flex-shrink: 0; white-space: nowrap;',
-    '  background-color: rgba(239, 68, 68, 0.16); color: #f87171;',
-    '  border: 1px solid rgba(248, 113, 113, 0.36);',
-    '  font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em;',
-    '  padding: 2px 7px; border-radius: 4px;',
-    '}',
-    '.bake-err-rule {',
-    '  flex-shrink: 0; white-space: nowrap; font-family: monospace;',
-    '  background-color: #23201e; color: #b8aeaa; border: 1px solid #2c2826;',
-    '  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 4px;',
-    '}',
+    '.bake-err-kind-error { color: #ff6369; font-size: 13px; font-weight: 600; }',
+    '.bake-err-kind-warn { color: #f5b14c; font-size: 13px; font-weight: 600; }',
+    '.bake-err-rule { color: #737373; font-size: 12px; font-family: monospace; }',
+    '.bake-err-spacer { flex: 1; }',
+    '.bake-err-state { color: #737373; font-size: 12px; }',
+    '.bake-err-state-lost { color: #f87171; font-size: 12px; }',
+    '.bake-err-head { display: flex; flex-direction: column; flex-shrink: 0; gap: 6px; padding: 8px 18px 0; }',
     '.bake-err-title {',
-    '  color: #f7f3f1; font-size: 15px; font-weight: 700; line-height: 21px;',
+    '  color: #ededed; font-size: 18px; font-weight: 600; line-height: 25px;',
     '  overflow-wrap: break-word;',
     '}',
-    '.bake-err-scroll {',
-    '  display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto;',
-    '}',
-    '.bake-err-body {',
-    '  display: flex; flex-direction: column; padding: 14px; gap: 12px;',
-    '}',
     '.bake-err-msg {',
-    '  color: #b8aeaa; font-size: 12px; line-height: 18px; padding: 10px 12px;',
-    '  overflow-wrap: break-word; font-family: monospace;',
-    '  background-color: #151413; border: 1px solid #2c2826; border-radius: 6px;',
+    '  color: #a3a3a3; font-size: 12.5px; line-height: 19px; font-family: monospace;',
+    '  overflow-wrap: break-word;',
     '}',
-    '.bake-err-hint {',
-    '  display: flex; flex-direction: column; gap: 4px; padding: 10px 12px;',
-    '  background-color: #23201e; border: 1px solid #3e3835; border-radius: 6px;',
+    '.bake-err-tabs {',
+    '  display: flex; flex-direction: row; flex-shrink: 0; gap: 4px;',
+    '  padding: 12px 14px 0; overflow-x: auto;',
     '}',
-    '.bake-err-hint-label { color: #ff7b54; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }',
-    '.bake-err-hint-text { color: #f7f3f1; font-size: 12px; line-height: 18px; overflow-wrap: break-word; }',
-    '.bake-err-section {',
-    '  color: #857b77; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em;',
+    '.bake-err-tab {',
+    '  flex-shrink: 0; padding: 6px 8px; border-radius: 6px;',
+    '  color: #737373; font-size: 12px; font-family: monospace;',
     '}',
+    '.bake-err-tab-active {',
+    '  flex-shrink: 0; padding: 6px 8px; border-radius: 6px; background-color: #262626;',
+    '  color: #ededed; font-size: 12px; font-family: monospace;',
+    '}',
+    '.bake-err-scroll { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }',
+    '.bake-err-body { display: flex; flex-direction: column; padding: 18px; gap: 20px; }',
+    '.bake-err-source { display: flex; flex-direction: column; gap: 8px; }',
+    '.bake-err-codefile-btn { display: flex; flex-direction: row; align-self: flex-start; padding: 2px 0; }',
+    '.bake-err-codefile { color: #a3a3a3; font-size: 12px; font-family: monospace; overflow-wrap: break-word; }',
     '.bake-err-codebox {',
-    '  display: flex; flex-direction: column;',
-    '  background-color: #11100f; border: 1px solid #3e3835; border-radius: 6px;',
-    '  overflow: hidden;',
-    '}',
-    '.bake-err-codefile-btn {',
-    '  display: flex; flex-direction: row; align-items: center; justify-content: space-between;',
-    '  width: 100%; padding: 9px 12px; background-color: #151413;',
-    '  border: none; border-bottom: 1px solid #2c2826;',
-    '}',
-    '.bake-err-codefile { color: #ff7b54; font-size: 11.5px; font-weight: 600; font-family: monospace; overflow-wrap: break-word; }',
-    '.bake-err-codeopen { color: #f7f3f1; font-size: 11px; font-weight: 600; }',
-    '.bake-err-codelines {',
-    '  display: flex; flex-direction: column; padding: 8px 6px; gap: 2px;',
+    '  display: flex; flex-direction: column; padding: 10px 0;',
+    '  background-color: #0e0e0e; border-radius: 8px; overflow: hidden;',
     '}',
     '.bake-err-codeline {',
-    '  display: block; color: #e5e9f0; font-family: monospace;',
-    '  font-size: 11.5px; line-height: 18px; padding: 1px 6px;',
+    '  display: block; color: #d4d4d4; font-family: monospace;',
+    '  font-size: 12px; line-height: 19px; padding: 0 12px;',
     '  white-space: pre-wrap; overflow-wrap: break-word;',
     '}',
     '.bake-err-codeline-hl {',
-    '  display: block; color: #f7f3f1; font-family: monospace;',
-    '  background-color: rgba(239, 76, 22, 0.16);',
-    '  border-left-width: 3px; border-left-color: #ef4c16;',
-    '  border-radius: 2px; padding: 2px 6px;',
-    '  font-size: 11.5px; line-height: 18px;',
+    '  display: block; color: #d4d4d4; font-family: monospace;',
+    '  background-color: rgba(255, 99, 105, 0.12);',
+    '  font-size: 12px; line-height: 19px; padding: 0 12px;',
     '  white-space: pre-wrap; overflow-wrap: break-word;',
     '}',
     '.bake-err-caret {',
-    '  display: block; color: #ff7b54; font-family: monospace; font-weight: 700;',
-    '  background-color: rgba(239, 76, 22, 0.16);',
-    '  border-left-width: 3px; border-left-color: #ef4c16;',
-    '  font-size: 11.5px; line-height: 15px; padding: 0 6px 3px;',
+    '  display: block; color: #ff6369; font-family: monospace;',
+    '  font-size: 12px; line-height: 15px; padding: 0 12px;',
     '  white-space: pre;',
     '}',
-    '.bake-tok-ln { color: #665d59; }',
-    '.bake-tok-ln-hl { color: #ff7b54; font-weight: 700; }',
-    '.bake-tok-kw { color: #cba6f7; font-weight: 600; }',
-    '.bake-tok-str { color: #a6e3a1; }',
-    '.bake-tok-num { color: #fab387; }',
-    '.bake-tok-cmt { color: #7f849c; font-style: italic; }',
-    '.bake-tok-fn { color: #89b4fa; }',
-    '.bake-tok-ty { color: #f9e2af; }',
-    '.bake-tok-tag { color: #ff7b54; }',
-    '.bake-tok-attr { color: #94e2d5; }',
-    '.bake-tok-op { color: #d8dee9; }',
-    '.bake-tok-punc { color: #9399b2; }',
-    '.bake-tok-pl { color: #e5e9f0; }',
-    '.bake-err-frames { display: flex; flex-direction: column; gap: 6px; }',
-    '.bake-err-frame {',
-    '  display: flex; flex-direction: column; gap: 2px;',
-    '  padding: 8px 11px; background-color: #151413;',
-    '  border: 1px solid #2c2826; border-radius: 6px;',
-    '}',
-    '.bake-err-frame-app {',
-    '  display: flex; flex-direction: column; gap: 2px;',
-    '  padding: 9px 11px; background-color: #1f1b19;',
-    '  border: 1px solid #3e3835; border-left-width: 3px; border-left-color: #ef4c16;',
-    '  border-radius: 6px;',
-    '}',
-    '.bake-err-fn-app { color: #f7f3f1; font-size: 12.5px; font-weight: 700; overflow-wrap: break-word; }',
-    '.bake-err-loc-app { color: #ff7b54; font-size: 11px; font-weight: 600; font-family: monospace; overflow-wrap: break-word; }',
-    '.bake-err-fn { color: #b8aeaa; font-size: 12px; font-weight: 600; overflow-wrap: break-word; }',
-    '.bake-err-loc { color: #857b77; font-size: 11px; font-family: monospace; overflow-wrap: break-word; }',
+    '.bake-tok-ln { color: #525252; }',
+    '.bake-tok-ln-hl { color: #ff6369; }',
+    '.bake-tok-kw { color: #c4a1ff; }',
+    '.bake-tok-str { color: #a3d39c; }',
+    '.bake-tok-num { color: #e6c384; }',
+    '.bake-tok-cmt { color: #6e6e6e; font-style: italic; }',
+    '.bake-tok-fn { color: #8ab4f8; }',
+    '.bake-tok-ty { color: #e6c384; }',
+    '.bake-tok-tag { color: #8ab4f8; }',
+    '.bake-tok-attr { color: #c4a1ff; }',
+    '.bake-tok-op { color: #a3a3a3; }',
+    '.bake-tok-punc { color: #8c8c8c; }',
+    '.bake-tok-pl { color: #d4d4d4; }',
+    '.bake-err-hint { display: block; color: #a3a3a3; font-size: 13.5px; line-height: 20px; overflow-wrap: break-word; }',
+    '.bake-err-hint-label { color: #ededed; font-weight: 600; }',
+    '.bake-err-hint-text { color: #a3a3a3; }',
+    '.bake-err-section { color: #a3a3a3; font-size: 13px; font-weight: 600; }',
+    '.bake-err-stack { display: flex; flex-direction: column; gap: 8px; }',
+    '.bake-err-frames { display: flex; flex-direction: column; gap: 10px; }',
+    '.bake-err-frame { display: flex; flex-direction: column; gap: 2px; }',
+    '.bake-err-fn-app { color: #ededed; font-size: 12.5px; font-family: monospace; overflow-wrap: break-word; }',
+    '.bake-err-fn { color: #a3a3a3; font-size: 12.5px; font-family: monospace; overflow-wrap: break-word; }',
+    '.bake-err-loc { color: #737373; font-size: 11.5px; font-family: monospace; overflow-wrap: break-word; }',
     '.bake-err-toggle-frames {',
-    '  display: flex; align-items: center; justify-content: center;',
-    '  min-height: 36px; padding: 6px 12px; border-radius: 6px;',
-    '  background-color: #151413; border: 1px solid #2c2826; color: #b8aeaa;',
-    '  font-size: 11.5px; font-weight: 600;',
+    '  display: flex; flex-direction: row; align-self: flex-start; padding: 4px 0;',
+    '  color: #737373; font-size: 12.5px;',
     '}',
+    '.bake-err-rawstack {',
+    '  color: #a3a3a3; font-size: 11.5px; line-height: 17px; font-family: monospace;',
+    '  overflow-wrap: break-word;',
+    '}',
+    // Three equal, quiet actions; none competes with the error for attention.
     '.bake-err-dock {',
     '  display: flex; flex-direction: row; align-items: stretch; flex-shrink: 0;',
-    '  gap: 8px; padding: 10px 14px;',
-    '  background-color: #151413; border-top: 1px solid #3e3835;',
+    '  border-top: 1px solid #262626;',
     '}',
-    '.bake-err-btn-ai {',
-    '  display: flex; flex: 1.3; align-items: center; justify-content: center;',
-    '  min-height: 44px; background-color: #bd3400; color: #fffbf9;',
-    '  border: 1px solid #ef4c16; border-radius: 6px;',
-    '  padding: 0 10px; font-size: 12.5px; font-weight: 700;',
-    '}',
-    '.bake-err-btn-ai-done {',
-    '  display: flex; flex: 1.3; align-items: center; justify-content: center;',
-    '  min-height: 44px; background-color: #006425; color: #fffbf9;',
-    '  border: 1px solid #16a34a; border-radius: 6px;',
-    '  padding: 0 10px; font-size: 12.5px; font-weight: 700;',
-    '}',
-    '.bake-err-btn-reload {',
+    '.bake-err-btn {',
     '  display: flex; flex: 1; align-items: center; justify-content: center;',
-    '  min-height: 44px; background-color: #23201e; color: #f7f3f1;',
-    '  border: 1px solid #3e3835; border-radius: 6px;',
-    '  padding: 0 10px; font-size: 12.5px; font-weight: 600;',
+    '  min-height: 48px; padding: 0 8px; color: #d4d4d4; font-size: 14px; font-weight: 500;',
     '}',
-    '.bake-err-btn-dismiss {',
-    '  display: flex; align-items: center; justify-content: center;',
-    '  min-height: 44px; background-color: #1a1817; color: #b8aeaa;',
-    '  border: 1px solid #2c2826; border-radius: 6px;',
-    '  padding: 0 12px; font-size: 12.5px; font-weight: 600;',
+    '.bake-err-btn-sep {',
+    '  display: flex; flex: 1; align-items: center; justify-content: center;',
+    '  min-height: 48px; padding: 0 8px; color: #d4d4d4; font-size: 14px; font-weight: 500;',
+    '  border-left: 1px solid #262626;',
     '}',
   ].join('\n');
 
@@ -326,10 +232,6 @@
     return min === 1e9 ? 0 : min;
   }
 
-  function padTwo(n) {
-    return n < 10 ? '0' + n : String(n);
-  }
-
   function shortFileName(path) {
     if (!path) return 'error';
     var normalized = String(path).replace(/\\/g, '/');
@@ -341,7 +243,7 @@
     var lineEl = createEl(bn, 'div', 11, row.highlight ? 'bake-err-codeline-hl' : 'bake-err-codeline');
     var numStr = String(row.line);
     while (numStr.length < padWidth) numStr = ' ' + numStr;
-    var gutter = (row.highlight ? '> ' : '  ') + numStr + ' | ';
+    var gutter = numStr + '  ';
     append(bn, lineEl, createInlineSpan(bn, row.highlight ? 'bake-tok-ln-hl' : 'bake-tok-ln', gutter));
     var toks = Array.isArray(row.tokens) && row.tokens.length ? row.tokens : null;
     var skip = sharedIndent;
@@ -437,8 +339,7 @@
     var bn = global.__bn;
     if (!bn || !copyAiBtnNode || !copyAiLabelLeaf) return;
     try {
-      if (typeof bn.className === 'function') bn.className(copyAiBtnNode, 'bake-err-btn-ai-done');
-      if (typeof bn.text === 'function') bn.text(copyAiLabelLeaf, 'Copied for AI \u2713');
+      if (typeof bn.text === 'function') bn.text(copyAiLabelLeaf, 'Copied');
       if (typeof bn.commit === 'function') bn.commit();
     } catch (_e) {}
     if (copyAiTimer && typeof global.clearTimeout === 'function') {
@@ -451,8 +352,7 @@
         copyAiTimer = null;
         if (!dialogNode || !copyAiBtnNode || !copyAiLabelLeaf) return;
         try {
-          if (typeof bn.className === 'function') bn.className(copyAiBtnNode, 'bake-err-btn-ai');
-          if (typeof bn.text === 'function') bn.text(copyAiLabelLeaf, 'Copy for AI');
+          if (typeof bn.text === 'function') bn.text(copyAiLabelLeaf, COPY_LABEL);
           if (typeof bn.commit === 'function') bn.commit();
         } catch (_e) {}
       }, 2000);
@@ -507,22 +407,12 @@
 
   function categoryMeta(category, kind) {
     var key = category || kind || 'runtime';
-    if (key === 'syntax') {
-      return { label: 'SYNTAX ERROR', rail: 'bake-err-rail-syntax', badge: 'bake-err-badge-syntax' };
-    }
-    if (key === 'failClosed') {
-      return { label: 'FAIL-CLOSED', rail: 'bake-err-rail-failclosed', badge: 'bake-err-badge-failclosed' };
-    }
-    if (key === 'build') {
-      return { label: 'BUILD ERROR', rail: 'bake-err-rail-syntax', badge: 'bake-err-badge-syntax' };
-    }
-    if (key === 'hmr') {
-      return { label: 'HMR ERROR', rail: 'bake-err-rail-runtime', badge: 'bake-err-badge-runtime' };
-    }
-    if (key === 'unhandledRejection') {
-      return { label: 'UNHANDLED REJECTION', rail: 'bake-err-rail-runtime', badge: 'bake-err-badge-runtime' };
-    }
-    return { label: 'RUNTIME ERROR', rail: 'bake-err-rail-runtime', badge: 'bake-err-badge-runtime' };
+    if (key === 'syntax') return { label: 'Syntax error', kindClass: 'bake-err-kind-error' };
+    if (key === 'failClosed') return { label: 'Fail-closed check', kindClass: 'bake-err-kind-warn' };
+    if (key === 'build') return { label: 'Build error', kindClass: 'bake-err-kind-error' };
+    if (key === 'hmr') return { label: 'Hot update error', kindClass: 'bake-err-kind-error' };
+    if (key === 'unhandledRejection') return { label: 'Unhandled rejection', kindClass: 'bake-err-kind-error' };
+    return { label: 'Runtime error', kindClass: 'bake-err-kind-error' };
   }
 
   function teardownDialog() {
@@ -608,27 +498,35 @@
     if (typeof bn.attr === 'function') bn.attr(dialog, 'data-bake-style-scope', SHEET_KEY);
     var card = append(bn, dialog, createEl(bn, 'div', 11, 'bake-err-card'));
 
-    // 3px semantic top rail
-    append(bn, card, createEl(bn, 'div', 11, meta.rail));
-
-    // Top Swiss status strip
+    // What kind of error, its rule, and whether the app behind survived, on one quiet line.
     var topbar = append(bn, card, createEl(bn, 'div', 11, 'bake-err-topbar'));
-    var brandRow = append(bn, topbar, createEl(bn, 'div', 11, 'bake-err-brand-row'));
-    append(bn, brandRow, createEl(bn, 'div', 11, 'bake-err-brand-sq'));
-    append(bn, brandRow, createTextBlock(bn, 'bake-err-brand', 'BakeNative Diagnostics'));
-    var metaParts = [];
-    if (payload.target) metaParts.push(String(payload.target));
-    if (payload.build) metaParts.push('#' + payload.build);
-    if (metaParts.length) {
-      append(bn, topbar, createTextBlock(bn, 'bake-err-meta', metaParts.join(' · ')));
+    append(bn, topbar, createTextBlock(bn, meta.kindClass, meta.label));
+    var ruleId = active.ruleId || (singleItem ? payload.ruleId : undefined);
+    if (ruleId) append(bn, topbar, createTextBlock(bn, 'bake-err-rule', String(ruleId)));
+    append(bn, topbar, createEl(bn, 'div', 11, 'bake-err-spacer'));
+    append(
+      bn,
+      topbar,
+      appUnmounted
+        ? createTextBlock(bn, 'bake-err-state-lost', 'App unmounted')
+        : createTextBlock(bn, 'bake-err-state', 'App state kept'),
+    );
+
+    var head = append(bn, card, createEl(bn, 'div', 11, 'bake-err-head'));
+    var titleText = active.title || (singleItem ? payload.title || payload.message : '') || 'Unexpected Error';
+    append(bn, head, createTextBlock(bn, 'bake-err-title', titleText));
+    var msgText = String((singleItem ? active.message || payload.message : active.message) || '');
+    var redundantMsg = msgText && (msgText === titleText || titleText.slice(-msgText.length - 2) === ': ' + msgText);
+    if (msgText && !redundantMsg) {
+      append(bn, head, createTextBlock(bn, 'bake-err-msg', msgText));
     }
 
-    // Horizontal top diagnostic tabs when multiple errors exist in one build
+    // One tab per error when a build reports several.
     if (items.length > 1) {
       var tabs = append(bn, card, createEl(bn, 'div', 11, 'bake-err-tabs'));
       for (var t = 0; t < items.length; t++) {
         var it = items[t];
-        var tabLabel = padTwo(t + 1) + ' ' + shortFileName(it.file || it.ruleId || 'error');
+        var tabLabel = shortFileName(it.file || it.ruleId || 'error') + (it.line ? ':' + it.line : '');
         var tabBtn = createButton(bn, t === selectedIndex ? 'bake-err-tab-active' : 'bake-err-tab', tabLabel);
         append(bn, tabs, tabBtn.btn);
         if (typeof bn.handlers === 'function') bn.handlers(tabBtn.btn, HANDLER_PRESS);
@@ -636,70 +534,43 @@
       }
     }
 
-    // Diagnostic header: semantic badge + rule ID + headline
-    var head = append(bn, card, createEl(bn, 'div', 11, 'bake-err-head'));
-    var badgeRow = append(bn, head, createEl(bn, 'div', 11, 'bake-err-badge-row'));
-    append(bn, badgeRow, createTextBlock(bn, meta.badge, meta.label));
-    var ruleId = active.ruleId || (singleItem ? payload.ruleId : undefined);
-    if (ruleId) {
-      append(bn, badgeRow, createTextBlock(bn, 'bake-err-rule', String(ruleId)));
-    }
-    append(
-      bn,
-      badgeRow,
-      appUnmounted
-        ? createTextBlock(bn, 'bake-err-state-chip-lost', 'App unmounted')
-        : createTextBlock(bn, 'bake-err-state-chip', 'App state kept'),
-    );
-
-    var titleText = active.title || (singleItem ? payload.title || payload.message : '') || 'Unexpected Error';
-    append(bn, head, createTextBlock(bn, 'bake-err-title', titleText));
-
-    // Scrollable inspectable evidence region
     var scroll = append(bn, card, createEl(bn, 'ScrollView', 3, 'bake-err-scroll'));
     var body = append(bn, scroll, createEl(bn, 'div', 11, 'bake-err-body'));
 
-    var msgText = String((singleItem ? active.message || payload.message : active.message) || '');
-    var redundantMsg = msgText && (msgText === titleText || titleText.slice(-msgText.length - 2) === ': ' + msgText);
-    if (msgText && !redundantMsg) {
-      append(bn, body, createTextBlock(bn, 'bake-err-msg', msgText));
-    }
-
-    // Shiki-highlighted source code block + clickable file header
+    // The file (press it to open the editor) above the highlighted code.
     var cf = active.codeFrame || (singleItem ? payload.codeFrame : null);
     if (cf && Array.isArray(cf.lines) && cf.lines.length) {
-      append(bn, body, createTextBlock(bn, 'bake-err-section', 'SOURCE'));
-      var box = append(bn, body, createEl(bn, 'div', 11, 'bake-err-codebox'));
+      var source = append(bn, body, createEl(bn, 'div', 11, 'bake-err-source'));
       var fileBtn = createEl(bn, 'button', 53, 'bake-err-codefile-btn');
       append(bn, fileBtn, createTextBlock(bn, 'bake-err-codefile', cf.file + ':' + cf.line + ':' + cf.column));
-      append(bn, fileBtn, createTextBlock(bn, 'bake-err-codeopen', 'Open'));
-      append(bn, box, fileBtn);
+      append(bn, source, fileBtn);
       openFileTarget = { file: cf.file, line: cf.line, column: cf.column };
       if (typeof bn.handlers === 'function') bn.handlers(fileBtn, HANDLER_PRESS);
       if (typeof bn.key === 'function') openFileKey = bn.key(fileBtn);
 
-      var linesBox = append(bn, box, createEl(bn, 'div', 11, 'bake-err-codelines'));
+      var box = append(bn, source, createEl(bn, 'div', 11, 'bake-err-codebox'));
       var lastLineNum = cf.lines[cf.lines.length - 1] ? cf.lines[cf.lines.length - 1].line : cf.line;
       var padWidth = String(lastLineNum).length;
       var indent = computeSharedIndent(cf.lines);
       for (var i = 0; i < cf.lines.length; i++) {
-        appendCodeLine(bn, linesBox, cf.lines[i], padWidth, indent, cf.column || 0);
+        appendCodeLine(bn, box, cf.lines[i], padWidth, indent, cf.column || 0);
       }
     }
 
-    // Optional Hint (only when compiler / fail-closed rule provided one)
+    // Only when the compiler or a fail-closed check supplied one.
     var hintText = active.hint || (items.length === 1 ? payload.hint : '');
     if (hintText) {
       var hintBox = append(bn, body, createEl(bn, 'div', 11, 'bake-err-hint'));
-      append(bn, hintBox, createTextBlock(bn, 'bake-err-hint-label', 'HINT'));
-      append(bn, hintBox, createTextBlock(bn, 'bake-err-hint-text', String(hintText)));
+      append(bn, hintBox, createInlineSpan(bn, 'bake-err-hint-label', 'Hint: '));
+      append(bn, hintBox, createInlineSpan(bn, 'bake-err-hint-text', String(hintText)));
     }
 
-    // Source-mapped call stack (app frames first, internal frames collapsible)
+    // Source-mapped stack: the app's frames, with the rest folded away.
     var frames = Array.isArray(payload.frames) ? payload.frames : [];
     if (frames.length && (payload.kind !== 'build' || items.length === 1)) {
-      append(bn, body, createTextBlock(bn, 'bake-err-section', 'CALL STACK (SOURCE-MAPPED)'));
-      var framesBox = append(bn, body, createEl(bn, 'div', 11, 'bake-err-frames'));
+      var stack = append(bn, body, createEl(bn, 'div', 11, 'bake-err-stack'));
+      append(bn, stack, createTextBlock(bn, 'bake-err-section', 'Stack'));
+      var framesBox = append(bn, stack, createEl(bn, 'div', 11, 'bake-err-frames'));
       var appFrames = [];
       var otherFrames = [];
       for (var j = 0; j < frames.length; j++) {
@@ -707,49 +578,33 @@
         else otherFrames.push(frames[j]);
       }
       var visible = appFrames.length ? appFrames : frames;
-      var visLimit = Math.min(visible.length, 10);
-      for (var v = 0; v < visLimit; v++) {
-        var f = visible[v];
-        var fBox = append(bn, framesBox, createEl(bn, 'div', 11, f.isApp ? 'bake-err-frame-app' : 'bake-err-frame'));
-        append(
-          bn,
-          fBox,
-          createTextBlock(bn, f.isApp ? 'bake-err-fn-app' : 'bake-err-fn', f.functionName || '<anonymous>'),
-        );
-        append(
-          bn,
-          fBox,
-          createTextBlock(bn, f.isApp ? 'bake-err-loc-app' : 'bake-err-loc', f.file + ':' + f.line + ':' + f.column),
-        );
+      var shown = visible.slice(0, 10);
+      if (appFrames.length && showInternalFrames) shown = shown.concat(otherFrames.slice(0, 10));
+      for (var v = 0; v < shown.length; v++) {
+        var f = shown[v];
+        var fBox = append(bn, framesBox, createEl(bn, 'div', 11, 'bake-err-frame'));
+        append(bn, fBox, createTextBlock(bn, f.isApp ? 'bake-err-fn-app' : 'bake-err-fn', f.functionName || '<anonymous>'));
+        append(bn, fBox, createTextBlock(bn, 'bake-err-loc', f.file + ':' + f.line + ':' + f.column));
       }
       if (appFrames.length && otherFrames.length) {
-        if (showInternalFrames) {
-          var otherLimit = Math.min(otherFrames.length, 10);
-          for (var o = 0; o < otherLimit; o++) {
-            var of = otherFrames[o];
-            var oBox = append(bn, framesBox, createEl(bn, 'div', 11, 'bake-err-frame'));
-            append(bn, oBox, createTextBlock(bn, 'bake-err-fn', of.functionName || '<anonymous>'));
-            append(bn, oBox, createTextBlock(bn, 'bake-err-loc', of.file + ':' + of.line + ':' + of.column));
-          }
-        }
         var toggleLabel = showInternalFrames
           ? 'Hide internal frames'
           : 'Show ' + otherFrames.length + ' internal frame' + (otherFrames.length === 1 ? '' : 's');
-        var toggleBtn = createButton(bn, 'bake-err-toggle-frames', toggleLabel);
-        append(bn, framesBox, toggleBtn.btn);
-        if (typeof bn.handlers === 'function') bn.handlers(toggleBtn.btn, HANDLER_PRESS);
-        if (typeof bn.key === 'function') toggleFramesKey = bn.key(toggleBtn.btn);
+        var toggleBtn = createButton(bn, 'bake-err-toggle-frames', toggleLabel).btn;
+        append(bn, stack, toggleBtn);
+        if (typeof bn.handlers === 'function') bn.handlers(toggleBtn, HANDLER_PRESS);
+        if (typeof bn.key === 'function') toggleFramesKey = bn.key(toggleBtn);
       }
     } else if (payload.rawStack) {
-      append(bn, body, createTextBlock(bn, 'bake-err-section', 'CALL STACK'));
-      append(bn, body, createTextBlock(bn, 'bake-err-msg', String(payload.rawStack).slice(0, 2000)));
+      var raw = append(bn, body, createEl(bn, 'div', 11, 'bake-err-stack'));
+      append(bn, raw, createTextBlock(bn, 'bake-err-section', 'Stack'));
+      append(bn, raw, createTextBlock(bn, 'bake-err-rawstack', String(payload.rawStack).slice(0, 2000)));
     }
 
-    // Bottom full-width 44px command strip
     var dock = append(bn, card, createEl(bn, 'div', 11, 'bake-err-dock'));
-    var copyAi = createButton(bn, 'bake-err-btn-ai', 'Copy for AI');
-    var reload = createButton(bn, 'bake-err-btn-reload', 'Reload');
-    var dismiss = createButton(bn, 'bake-err-btn-dismiss', 'Dismiss');
+    var copyAi = createButton(bn, 'bake-err-btn', COPY_LABEL);
+    var reload = createButton(bn, 'bake-err-btn-sep', 'Reload');
+    var dismiss = createButton(bn, 'bake-err-btn-sep', 'Dismiss');
     append(bn, dock, copyAi.btn);
     append(bn, dock, reload.btn);
     append(bn, dock, dismiss.btn);
