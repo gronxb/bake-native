@@ -35,6 +35,48 @@ function resolvePathOrCommand(value: string): string {
   return value.includes('/') || value.includes('\\') || existsSync(value) ? resolve(value) : value;
 }
 
+/** DevTools flags shared by `bake dev` and `bake run`, so both accept and resolve them alike. */
+export const devtoolsOptions = {
+  // Not `devtools`: build options already carry bake.config.ts's `devtools` object under that key.
+  devtoolsServer: optional(
+    or(
+      map(
+        flag('--devtools', {
+          description: message`Enable Chrome DevTools (CDP) server (on by default).`,
+        }),
+        () => true as const,
+      ),
+      map(
+        flag('--no-devtools', {
+          description: message`Disable the Chrome DevTools (CDP) server.`,
+        }),
+        () => false as const,
+      ),
+    ),
+  ),
+  openDevtools: optional(
+    or(
+      map(
+        flag('--open-devtools', {
+          description: message`Open Chrome DevTools automatically on startup (default in interactive dev mode).`,
+        }),
+        () => true as const,
+      ),
+      map(
+        flag('--no-open-devtools', {
+          description: message`Do not auto-open Chrome DevTools on startup (press j in the terminal to open it later).`,
+        }),
+        () => false as const,
+      ),
+    ),
+  ),
+  devtoolsPort: optional(
+    option('--devtools-port', integer({ min: 0, max: 65535, metavar: 'PORT' }), {
+      description: message`Port of the Chrome DevTools (CDP) server (default: 8097; 0: any free port).`,
+    }),
+  ),
+};
+
 export const dev = command(
   'dev',
   object({
@@ -111,43 +153,7 @@ export const dev = command(
     strictAot: strictAotFlag(
       message`Fail rebuilds on AOT fast-path findings (the default; overrides "bakenative": { "strictAot": false }).`,
     ),
-    devtools: optional(
-      or(
-        map(
-          flag('--devtools', {
-            description: message`Enable Chrome DevTools (CDP) server (on by default).`,
-          }),
-          () => true as const,
-        ),
-        map(
-          flag('--no-devtools', {
-            description: message`Disable the Chrome DevTools (CDP) server.`,
-          }),
-          () => false as const,
-        ),
-      ),
-    ),
-    openDevtools: optional(
-      or(
-        map(
-          flag('--open-devtools', {
-            description: message`Open Chrome DevTools automatically on startup (default in interactive dev mode).`,
-          }),
-          () => true as const,
-        ),
-        map(
-          flag('--no-open-devtools', {
-            description: message`Do not auto-open Chrome DevTools on startup (press j in the terminal to open it later).`,
-          }),
-          () => false as const,
-        ),
-      ),
-    ),
-    devtoolsPort: optional(
-      option('--devtools-port', integer({ min: 0, max: 65535, metavar: 'PORT' }), {
-        description: message`Port of the Chrome DevTools (CDP) server (default: 8097; 0: any free port).`,
-      }),
-    ),
+    ...devtoolsOptions,
   }),
   { brief: message`Rebuild and reload the app on every saved change.` },
 );
@@ -219,7 +225,7 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
   const cfgDevtools = config?.devtools;
   const envNoDevtools = process.env.BAKE_NO_DEVTOOLS === '1' || process.env.BAKE_NO_DEVTOOLS === 'true';
   const devtoolsEnabled =
-    input.devtools !== undefined ? input.devtools : envNoDevtools ? false : (cfgDevtools?.enabled ?? true);
+    input.devtoolsServer !== undefined ? input.devtoolsServer : envNoDevtools ? false : (cfgDevtools?.enabled ?? true);
   const openDevtools =
     input.openDevtools !== undefined ? input.openDevtools : devtoolsEnabled && (cfgDevtools?.open ?? true);
   const devtoolsPort = input.devtoolsPort ?? cfgDevtools?.port ?? 8097;
@@ -255,45 +261,85 @@ export type DevOptions = Awaited<ReturnType<typeof resolveDevOptions>> & {
   managedPlugins?: boolean;
 };
 
-/** `bake run` has already selected the device and installed this app. The dev runner owns
- *  the first launch so it can supply the HMR bundle and transport before Hermes starts. */
-export async function runMobileDev(input: {
-  root: string;
-  target: 'ios' | 'android';
-  id: string;
-  appId: string;
-  physical: boolean;
-  json: boolean;
-  hermesc?: string;
-  hermescFlags?: string;
-  strictAot?: boolean;
-  styles?: readonly string[];
-  viewport?: string;
-}) {
-  const ios = input.target === 'ios';
-  const opts = await resolveDevOptions({
+/** DevTools flags `bake run` takes from its command line; undefined falls back to bake.config.ts and env. */
+export interface RunDevtools {
+  devtoolsServer?: boolean;
+  openDevtools?: boolean;
+  devtoolsPort?: number;
+}
+
+/** The `bake dev` input for one `bake run` target in HMR mode: dev's defaults plus the flags run accepts. */
+export function runDevInput(
+  input: RunDevtools & {
+    root: string;
+    targets: readonly BakeTarget[];
+    json: boolean;
+    port?: number;
+    open?: boolean;
+    host?: string;
+    bundleId?: string;
+    udid?: string;
+    package?: string;
+    serial?: string;
+    hermesc?: string;
+    hermescFlags?: string;
+    strictAot?: boolean;
+    styles?: readonly string[];
+  },
+): InferValue<typeof dev> {
+  return {
     command: 'dev',
     root: input.root,
-    targets: [input.target],
-    bundleId: ios ? input.appId : undefined,
-    udid: ios && !input.physical ? input.id : undefined,
-    package: ios ? undefined : input.appId,
-    serial: ios ? undefined : input.id,
+    targets: [...input.targets],
+    bundleId: input.bundleId,
+    udid: input.udid,
+    package: input.package,
+    serial: input.serial,
     json: input.json,
     once: false,
-    port: undefined,
-    host: undefined,
+    port: input.port,
+    host: input.host,
     iosHost: undefined,
-    open: false,
+    open: input.open ?? false,
     debounce: 20,
     hermesc: input.hermesc,
     hermescFlags: input.hermescFlags,
     strictAot: input.strictAot,
     styles: [...(input.styles ?? [])],
-    devtools: undefined,
-    openDevtools: undefined,
-    devtoolsPort: undefined,
-  });
+    devtoolsServer: input.devtoolsServer,
+    openDevtools: input.openDevtools,
+    devtoolsPort: input.devtoolsPort,
+  };
+}
+
+/** `bake run` has already selected the device and installed this app. The dev runner owns
+ *  the first launch so it can supply the HMR bundle and transport before Hermes starts. */
+export async function runMobileDev(
+  input: RunDevtools & {
+    root: string;
+    target: 'ios' | 'android';
+    id: string;
+    appId: string;
+    physical: boolean;
+    json: boolean;
+    hermesc?: string;
+    hermescFlags?: string;
+    strictAot?: boolean;
+    styles?: readonly string[];
+    viewport?: string;
+  },
+) {
+  const ios = input.target === 'ios';
+  const opts = await resolveDevOptions(
+    runDevInput({
+      ...input,
+      targets: [input.target],
+      bundleId: ios ? input.appId : undefined,
+      udid: ios && !input.physical ? input.id : undefined,
+      package: ios ? undefined : input.appId,
+      serial: ios ? undefined : input.id,
+    }),
+  );
   const { devCommand } = await import('../src/dev.ts');
   // Each watcher cleans its output on startup. Keep other devices' running bundles alive.
   const device = createHash('sha256').update(input.id).digest('hex').slice(0, 16);
@@ -307,37 +353,17 @@ export async function runMobileDev(input: {
 }
 
 /** `bake run web` in HMR dev mode. */
-export async function runWebDev(input: {
-  root: string;
-  port?: number;
-  open: boolean;
-  json: boolean;
-  strictAot?: boolean;
-  styles?: readonly string[];
-}) {
-  const opts = await resolveDevOptions({
-    command: 'dev',
-    root: input.root,
-    targets: ['web'],
-    bundleId: undefined,
-    udid: undefined,
-    package: undefined,
-    serial: undefined,
-    json: input.json,
-    once: false,
-    port: input.port,
-    host: undefined,
-    iosHost: undefined,
-    open: input.open,
-    debounce: 20,
-    hermesc: undefined,
-    hermescFlags: undefined,
-    strictAot: input.strictAot,
-    styles: [...(input.styles ?? [])],
-    devtools: undefined,
-    openDevtools: undefined,
-    devtoolsPort: undefined,
-  });
+export async function runWebDev(
+  input: RunDevtools & {
+    root: string;
+    port?: number;
+    open: boolean;
+    json: boolean;
+    strictAot?: boolean;
+    styles?: readonly string[];
+  },
+) {
+  const opts = await resolveDevOptions(runDevInput({ ...input, targets: ['web'] }));
   const { devCommand } = await import('../src/dev.ts');
   return devCommand({
     ...opts,
@@ -346,41 +372,21 @@ export async function runWebDev(input: {
 }
 
 /** `bake run mac|windows` in HMR dev mode against the freshly built (or `--host`) desktop binary. */
-export async function runDesktopDev(input: {
-  root: string;
-  target: 'mac' | 'windows';
-  host: string;
-  managedPlugins?: boolean;
-  json: boolean;
-  hermesc?: string;
-  hermescFlags?: string;
-  strictAot?: boolean;
-  styles?: readonly string[];
-  viewport?: string;
-}) {
-  const opts = await resolveDevOptions({
-    command: 'dev',
-    root: input.root,
-    targets: [input.target],
-    bundleId: undefined,
-    udid: undefined,
-    package: undefined,
-    serial: undefined,
-    json: input.json,
-    once: false,
-    port: undefined,
-    host: input.host,
-    iosHost: undefined,
-    open: false,
-    debounce: 20,
-    hermesc: input.hermesc,
-    hermescFlags: input.hermescFlags,
-    strictAot: input.strictAot,
-    styles: [...(input.styles ?? [])],
-    devtools: undefined,
-    openDevtools: undefined,
-    devtoolsPort: undefined,
-  });
+export async function runDesktopDev(
+  input: RunDevtools & {
+    root: string;
+    target: 'mac' | 'windows';
+    host: string;
+    managedPlugins?: boolean;
+    json: boolean;
+    hermesc?: string;
+    hermescFlags?: string;
+    strictAot?: boolean;
+    styles?: readonly string[];
+    viewport?: string;
+  },
+) {
+  const opts = await resolveDevOptions(runDevInput({ ...input, targets: [input.target] }));
   const { devCommand } = await import('../src/dev.ts');
   return devCommand({
     ...opts,
