@@ -1,5 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef } from 'octane';
-import { isSubmitKey } from '@bake-native/core/host';
+import { submitOnKey } from '@bake-native/core/host';
 import { useKeyboardState } from '../hooks.tsrx';
 import '@bake-native/core/ui.css';
 
@@ -222,7 +222,7 @@ export function TextInput(props) @{
   // IME word is unfinished (Android sends keydown as `Process` then); the web has keydown.
   const web = import.meta.env.BAKE_TARGET === 'web';
   const submit = (e) => {
-    if (isSubmitKey(e)) props.onSubmitEditing?.({ text: e.target.value });
+    if (props.onSubmitEditing) submitOnKey(e, (text) => props.onSubmitEditing({ text }));
   };
   const nativeSubmit = (e) => props.onSubmitEditing?.({ text: e?.target?.value ?? e?.nativeEvent?.text ?? '' });
   @if (props.multiline) {
