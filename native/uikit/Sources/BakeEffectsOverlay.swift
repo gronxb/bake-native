@@ -273,6 +273,10 @@ func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CG
     bakeClearBackdropBlurLayer(of: view)
     return
   }
+  // Rendering the root lays out what it still owes. Do that now, before the element and what
+  // covers it are hidden for the snapshot: a layout pass that saw them hidden would act on it (the
+  // fixed overlay tore down an open dialog whose scrim it could no longer find).
+  snapshotRoot.layoutIfNeeded()
 
   let rectInRoot = view.convert(view.bounds, to: snapshotRoot)
   guard rectInRoot.width > 0.5, rectInRoot.height > 0.5 else {
