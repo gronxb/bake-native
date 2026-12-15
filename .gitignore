@@ -14,7 +14,7 @@ vendor/
 !/native/rust/vendor/
 # pretext (MIT) is vendored into its example; see examples/pretext/src/vendor/pretext/README.md.
 !/examples/pretext/src/vendor/
-native/hermes/artifacts/
+native/hermes/artifacts
 # JS
 node_modules
 .nx/

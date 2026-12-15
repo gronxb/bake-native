@@ -29,7 +29,7 @@ Builds what \`pnpm e2e:<platform>\` runs against.
             and the host app                             tests/e2e/.out/desktop/mac/BakeNative E2E.app
   windows   every catalog example for the desktop host   <example>/dist/windows
             and the host, its probe and the Hermes DLLs  tests/e2e/.out/desktop/windows/
-  ios       the Brownfield host for the iOS Simulator    examples/ios-brownfield (build-octane.sh, xcodebuild)
+  ios       the Brownfield host for the iOS Simulator    examples/ios-brownfield (build-octane.sh, build-rust-apple.sh, xcodegen, xcodebuild)
   android   the Brownfield host APK                      examples/android-brownfield/make.ts --e2e --no-run
 
 options:

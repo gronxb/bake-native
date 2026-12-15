@@ -167,7 +167,7 @@ test('the build to install is the one named, else the default build output when 
   assert.equal(hostApp('ios', {}, always), DEFAULT_APP.ios);
   assert.equal(hostApp('android', {}, always), DEFAULT_APP.android);
   assert.equal(hostApp('ios', {}, never), undefined);
-  assert.match(DEFAULT_APP.ios.replaceAll('\\', '/'), /examples\/ios-brownfield\/build\/.*\/iOSBrownfield\.app$/);
+  assert.match(DEFAULT_APP.ios.replaceAll('\\', '/'), /tests\/e2e\/\.out\/ios-build\/.*\/iOSBrownfield\.app$/);
   assert.match(DEFAULT_APP.android.replaceAll('\\', '/'), /examples\/android-brownfield\/.*\/app-release\.apk$/);
 });
 

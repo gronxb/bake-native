@@ -13,9 +13,9 @@ export const BUNDLE_ID: Record<MobilePlatform, string> = {
   android: BUNDLES.androidBrownfield,
 };
 
-/** The release build of the host: a simulator .app and an APK. */
+/** What `node tests/e2e/prepare.ts <platform>` builds: the Debug simulator .app and the release APK. */
 export const DEFAULT_APP: Record<MobilePlatform, string> = {
-  ios: resolve(repoRoot, 'examples/ios-brownfield/build/Build/Products/Release-iphonesimulator/iOSBrownfield.app'),
+  ios: resolve(repoRoot, 'tests/e2e/.out/ios-build/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
   android: resolve(repoRoot, 'examples/android-brownfield/app/build/outputs/apk/release/app-release.apk'),
 };
 
