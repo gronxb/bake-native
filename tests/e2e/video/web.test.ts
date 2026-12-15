@@ -82,7 +82,9 @@ before(async () => {
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   origin = `http://127.0.0.1:${server.address().port}`;
-  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
+  // --in-process-gpu: on macOS 27 the headless shell's out-of-process GPU never finishes setting up
+  // media elements, so the <video> never loads (see tests/e2e/bake-studio/web.ts).
+  browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--in-process-gpu'] });
 });
 
 after(async () => {
