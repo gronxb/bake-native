@@ -16,6 +16,10 @@ const px = (n) => (typeof n === 'number' ? n + 'px' : n);
 // Font sizes in numbers follow the system text size as React Native's do: 16 is 1rem, which the
 // user's text size setting scales on native targets (and the browser's font size on the web).
 const rem = (n) => (typeof n === 'number' ? n / 16 + 'rem' : n);
+// A textStyle that sets only fontSize gets a line 4/3 of that size, as the default label has (15px
+// on a 20px line), not the default's fixed 20px: a large label's box then fits its text, and a Row
+// can line it up with its siblings.
+const lineHeight = (t) => rem(t.lineHeight ?? (t.fontSize != null ? (t.fontSize * 4) / 3 : undefined));
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 // ---------------------------------------------------------------- layout
@@ -83,7 +87,7 @@ export function Text(props) @{
     class={cls('bake-ui-text', lines === 1 ? 'bake-ui-line' : '')}
     style={{
       color: t.color, fontFamily: t.fontFamily, fontSize: rem(t.fontSize), fontWeight: t.fontWeight,
-      letterSpacing: px(t.letterSpacing), lineHeight: rem(t.lineHeight), textAlign: t.textAlign,
+      letterSpacing: px(t.letterSpacing), lineHeight: lineHeight(t), textAlign: t.textAlign,
       ...(lines > 1 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
       ...props.style,
     }}

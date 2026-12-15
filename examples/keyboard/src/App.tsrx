@@ -6,6 +6,7 @@ import {
   useFocusedInput,
   useFocusedInputHandler,
   useKeyboardHandler,
+  TextInput,
   useKeyboardState,
 } from '@bake-native/octane';
 
@@ -49,6 +50,8 @@ export function App() @{
   const { target } = useFocusedInput();
   const [phases, setPhases] = useState({ starts: 0, animated: false, ends: 0, hides: 0 });
   const [typed, setTyped] = useState('');
+  const [message, setMessage] = useState('');
+  const [sent, setSent] = useState('');
   useKeyboardHandler({
     onStart: () => {
       const hiding = KeyboardController.state().state === 'willHide';
@@ -84,6 +87,17 @@ export function App() @{
         <button class="control" data-testid="focus-next" onPointerDown={(e) => e.preventDefault()} onClick={() => KeyboardController.setFocusTo('next')}>{'Next'}</button>
         <button class="control" data-testid="dismiss" onClick={() => KeyboardController.dismiss()}>{'Dismiss'}</button>
       </div>
+      {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}
+      <TextInput
+        class="input"
+        accessibilityLabel="Message"
+        placeholder="Message"
+        returnKeyType="send"
+        value={message}
+        onChangeText={setMessage}
+        onSubmitEditing={() => setSent(message)}
+      />
+      <span class="readout" data-testid="kb-sent">{'Sent: ' + sent}</span>
     </div>
     <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClass="form">
       @for (const f of FIELDS; key f.id) {
