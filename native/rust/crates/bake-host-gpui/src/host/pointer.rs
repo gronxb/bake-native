@@ -4,7 +4,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::controls::ControlKind;
-use bake_core::doc::Doc;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_core::style::Frame;
@@ -347,24 +346,29 @@ impl BakeDesktopHost {
         if self.report_pointer_over(over, x, y, false) {
             changed = true;
         }
-        // The press decides focus here: the click that ends it moves it no further.
-        self.focus_decided_by_press = true;
         if !hit.is_null() {
-            // As a browser's mousedown: the page hears pointerdown before focus moves, and a
-            // pointerdown it cancels keeps focus where it is (a menu trigger that hands focus to
-            // the menu it opens). The target is kept alive while the handler may unmount it.
             let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-            unsafe { Doc::retain_node(focus_target) };
+            if !focus_target.is_null() {
+                self.set_focus_with_events(focus_target, false);
+                if unsafe { Self::is_text_control(focus_target) } {
+                    self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
+                    changed = true;
+                }
+            } else if !prev_focused.is_null() {
+                self.set_focus_with_events(std::ptr::null_mut(), false);
+            }
+            if self.doc.input.focused != prev_focused {
+                changed = true;
+            }
             let payload = self.pointer_event_value(x, y, 1);
-            let mut prevented = false;
             let mut cur = hit;
             while !cur.is_null() {
                 let mask = unsafe { (*cur).handlers };
                 if (mask & HANDLER_POINTER) != 0 {
                     if let Some(rt) = &self.runtime {
-                        let flags = rt.dispatch_event_flags(cur, "pointerdown", 1.0, Some(&payload));
-                        changed |= flags != 0;
-                        prevented = (flags & 2) != 0;
+                        if rt.dispatch_event(cur, "pointerdown", 1.0, Some(&payload)) {
+                            changed = true;
+                        }
                     }
                     break;
                 }
@@ -372,21 +376,6 @@ impl BakeDesktopHost {
                     break;
                 }
                 cur = unsafe { (*cur).parent };
-            }
-            if !prevented {
-                if !focus_target.is_null() && unsafe { !(*focus_target).removed } {
-                    self.set_focus_with_events(focus_target, false);
-                    if unsafe { Self::is_text_control(focus_target) } {
-                        self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-                        changed = true;
-                    }
-                } else if !prev_focused.is_null() {
-                    self.set_focus_with_events(std::ptr::null_mut(), false);
-                }
-            }
-            unsafe { Doc::release_node_async(focus_target) };
-            if self.doc.input.focused != prev_focused {
-                changed = true;
             }
         } else if !prev_focused.is_null() {
             self.set_focus_with_events(std::ptr::null_mut(), false);
@@ -626,8 +615,6 @@ impl BakeDesktopHost {
 
     /// Route a mouse click at logical `(x, y)`.
     pub fn handle_click(&mut self, x: f32, y: f32) -> bool {
-        // A click with no press before it (a host that reports only clicks) moves focus itself.
-        let move_focus = !std::mem::take(&mut self.focus_decided_by_press);
         match self.click_route(x, y) {
             ClickRoute::DismissSheet(sheet) => {
                 unsafe { self.doc.set_attr(sheet, "open", None) };
@@ -653,31 +640,27 @@ impl BakeDesktopHost {
                     if !live {
                         return true;
                     }
-                    self.dispatch_click_on_hit(hit, x, y, move_focus);
+                    self.dispatch_click_on_hit(hit, x, y);
                     return true;
                 }
-                self.dispatch_click_on_hit(hit, x, y, move_focus)
+                self.dispatch_click_on_hit(hit, x, y)
             }
         }
     }
 
-    fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32, move_focus: bool) -> bool {
+    fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {
         if hit.is_null() {
-            if move_focus {
-                self.set_focus_with_events(std::ptr::null_mut(), false);
-            }
+            self.set_focus_with_events(std::ptr::null_mut(), false);
             return false;
         }
-        if move_focus {
-            let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
-            if !focus_target.is_null() {
-                self.set_focus_with_events(focus_target, false);
-                if unsafe { Self::is_text_control(focus_target) } {
-                    self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
-                }
-            } else {
-                self.set_focus_with_events(std::ptr::null_mut(), false);
+        let focus_target = unsafe { self.nearest_focusable_ancestor(hit) };
+        if !focus_target.is_null() {
+            self.set_focus_with_events(focus_target, false);
+            if unsafe { Self::is_text_control(focus_target) } {
+                self.place_caret_at_point_on_node(focus_target, x, y, false, 1);
             }
+        } else {
+            self.set_focus_with_events(std::ptr::null_mut(), false);
         }
         unsafe {
             if let Some(ctrl) = &mut (*hit).control {
