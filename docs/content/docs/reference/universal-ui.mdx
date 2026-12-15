@@ -56,6 +56,8 @@ export function App() @{
 [Run the app](/docs/quick-start#run-the-counter). Turn off **Contactless** to change **Leave at door** to **Ring the bell**.
 `onValueChange` passes `false` to the setter, so the next render updates both controls.
 
+<TeaserVideo video="universalUiIos" caption="iOS 26, React: the native switch changes Leave at door to Ring the bell and back." />
+
 <Callout title="Pass props explicitly">
   The native build checks supported prop names and literal values. It rejects spread props such as `<Switch {...settings} />`.
 </Callout>
@@ -67,7 +69,7 @@ Use `Column` to stack controls or `Row` to put them side by side. Use `Text` for
 
 ## Buttons, toggles and sliders [#controls]
 
-Use `Button` for an action, `Switch` or `Checkbox` for a boolean, and `Slider` for a number. On iOS a checkbox appears as a switch.
+Use `Button` for an action, `Switch` or `Checkbox` for a boolean, and `Slider` for a number. On iOS and macOS a checkbox appears as a switch.
 
 [Compare control props and callbacks](/docs/reference/ui-controls) or [build a settings screen](/docs/guides/ui) with a volume slider and reset button.
 

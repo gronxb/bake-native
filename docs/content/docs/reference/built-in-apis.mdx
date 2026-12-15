@@ -9,7 +9,7 @@ Import shared APIs from `@bake-native/core` in a [starter app](/docs/quick-start
 
 ## Show the platform and language
 
-Add this file beside your root component. The button reads the platform and app language when you press it.
+Add this file beside your root component.
 
 ```ts title="src/about.ts"
 import { Alert, Platform, locale } from '@bake-native/core'; // [!code ++]
@@ -18,6 +18,8 @@ export function showAbout() {
   Alert.alert('About this app', Platform.OS + ' · ' + locale()); // [!code ++]
 }
 ```
+
+Then replace the root component with this one. Its button reads the platform and app language when you press it.
 
 <FrameworkTabs label="About button">
 <FrameworkTab value="React">
@@ -45,6 +47,8 @@ export function App() @{
 </FrameworkTabs>
 
 [Run the app](/docs/quick-start#run-the-counter) and press **About**. With the default language, expect `ios · en` on iPhone or `web · en` in a browser.
+
+<TeaserVideo video="builtInApisIos" caption="iOS 26, React: pressing About opens a native alert that reads ios · en." />
 
 ## Platform and screen size [#platform]
 

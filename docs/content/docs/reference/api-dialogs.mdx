@@ -47,6 +47,8 @@ export function App() @{
 
 [Run the app](/docs/quick-start#run-the-counter) and press **Choose a name**. Accept **Ada**, then confirm **Use Ada?** to see **Welcome, Ada**.
 
+<TeaserVideo video="apiDialogsIos" caption="iOS 26, React: the prompt, the confirmation and the alert open one after another." />
+
 Try again and cancel either dialog. No welcome message appears. Submitting a blank name also stops this example.
 
 ## Read the result
@@ -85,6 +87,7 @@ Import `showReceipt` and use `onClick={showReceipt}` on the button above. Press 
 | Two or more entries | A confirmation uses the first entry with `style: 'cancel'` or the first entry as Cancel. The first other entry handles acceptance. |
 
 The system supplies the button labels. Passing `text` or `style: 'destructive'` does not customize their appearance.
+For custom buttons or several fields, use [a dialog](/docs/guides/styling-and-controls#controls).
 
 ## Other built-in web APIs
 

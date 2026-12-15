@@ -64,14 +64,19 @@ export function App() @{
 
 [Run the app](/docs/quick-start#run-the-counter). Tap **Name** to see **Editing**. Press **Next or done** and type into **City**.
 
-Press again to dismiss the keyboard. Preventing the default pointer action keeps the button from taking focus before the click handler runs.
+Press again to dismiss the keyboard. On iOS and the web, preventing the default pointer action keeps the button from taking focus before the click handler runs. On Android the field keeps focus without it.
+
+<TeaserVideo video="apiKeyboardIos" caption="iOS 26, React: Next or done moves focus from Name to City, then closes the keyboard." />
+
+On macOS and Windows the button takes focus when pressed, and the host does not report a field that `setFocusTo` focused.
+The status stays **Idle**, `FocusedInput.current()` stays `null`, and each press moves on from the last field you clicked or tabbed into.
 
 | Core API | Behavior |
 | --- | --- |
 | `KeyboardController.canFocus(direction)` | Check for a destination before enabling a navigation button. |
 | `KeyboardController.setFocusTo(direction)` | Use `'next'` or `'prev'` in document order, or `'current'` to return to the last field. Returns `false` without a destination. |
 | `FocusedInput.current()` | Read the focused text field or `null`. The field exposes `focus()`, `blur()` and `getBoundingClientRect()`. |
-| `Keyboard.dismiss()` | Request dismissal. `KeyboardController.dismiss()` calls the same method. |
+| `Keyboard.dismiss()` | Ask the host to close the keyboard. On web it blurs the focused element. On macOS and Windows it does nothing. `KeyboardController.dismiss()` calls the same method. |
 
 Focus navigation skips disabled and read-only fields. Use ordinary text inputs and textareas. It skips SwiftUI fields inside a Universal UI `Host` on iOS and macOS.
 
@@ -92,7 +97,7 @@ export function watchKeyboard() {
 
 Import `watchKeyboard` from `./watchKeyboard` and call `useEffect(watchKeyboard, [])` inside `App`. Import `useEffect` from `react` or `octane`.
 
-Check the console as focus changes. The effect removes both subscriptions on unmount.
+Watch the terminal running `bake run`, or the browser console on web, as focus changes. The effect removes both subscriptions on unmount.
 
 `Keyboard.getState()` returns `visible`, `height`, `targetHeight`, `bottomInset`, `progress`, `duration` and `state`.
 `KeyboardController.state()` returns the same snapshot.
@@ -133,3 +138,5 @@ The layout helpers below request manual avoidance while enabled. Leave the mode 
 | `KeyboardAwareScrollView` | Wrap a long form. Use `bottomOffset` for a gap above the keyboard and `disableScrollOnKeyboardHide` to keep the scroll position. |
 | `KeyboardStickyView` | Move a footer with the keyboard. Adjust `offset.opened` and `offset.closed` in pixels. |
 | `KeyboardToolbar` | Add previous, next and Done buttons while the keyboard is visible. Set `showArrows={false}` to hide the arrows. |
+
+macOS and Windows report no keyboard, so these helpers leave their children in place and `KeyboardToolbar` renders nothing.

@@ -46,7 +46,12 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-[Run the app](/docs/quick-start#run-the-counter) and press **Show display**. A window measuring 390 × 844 layout units at 2× scale on iOS shows **ios · 390 × 844 · 2x**.
+[Run the app](/docs/quick-start#run-the-counter) and press **Show display**. On an iPhone 17 the alert reads **ios · 402 × 812 · 3x**.
+
+<TeaserVideo video="apiDisplayIos" caption="iOS 26, React, on an iPhone 17 simulator: the alert reads ios · 402 × 812 · 3x." />
+
+That screen is 874 layout units tall. The blank starter’s iOS host keeps the page below the top safe area, 62 units here, so `height` leaves it out.
+An edge-to-edge host, such as the router starter’s, reports the full height.
 
 ## Choose a platform value [#select]
 
@@ -87,13 +92,16 @@ Use physical pixels to choose the resolution of an image file. Keep layout measu
 | `PixelRatio.getPixelSizeForLayoutSize(10.3)` | 21 physical pixels, rounded to an integer |
 | `PixelRatio.roundToNearestPixel(10.3)` | 10.5 layout units, aligned to the nearest physical pixel |
 
-`Dimensions.addEventListener('change', handler)` returns a subscription. Call `remove()` on it when the screen closes.
+No host sends the `change` event yet. A handler passed to `Dimensions.addEventListener('change', handler)` never runs.
+Your renderer’s `useWindowDimensions()` hook keeps the size it read when the component mounted.
 
-Your renderer’s `useWindowDimensions()` hook handles cleanup automatically. Both APIs depend on change notifications, so reread the window size in the button handler.
+Call `Dimensions.get('window')` in an event handler, as the example does, whenever you need the current size.
+For a layout that follows the window, use CSS such as `@media` rules and percentages.
 
 ## Check version limits [#versions]
 
 `Platform.Version` and `Platform.isTV` currently return fixed values of `1` and `false`. Both `fontScale` and `PixelRatio.getFontScale()` return `1`.
+The `change` event and `useWindowDimensions()` [do not update yet](#pixels) either.
 
 Use [AppInfo](/docs/modules/device#app-info) for the native OS version. On web, it reads the user agent and can return an empty version.
 

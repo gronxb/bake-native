@@ -45,12 +45,12 @@ This page is also the fixture of `tools/doc-page.test.ts`: keep every section an
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
 | E1 | This example passes the gate | `node tools/doc-page.ts .agents/skills/doc-page/example.md` | exit 0, prints `passes` | ✅ 2026-12-12 |
-| E2 | Each gate rule rejects its bad case | `pnpm exec vitest run tools/doc-page.test.ts` | `14 passed`, 0 failed | ✅ 2026-12-12 |
+| E2 | Each gate rule rejects its bad case | `pnpm exec vitest run tools/doc-page.test.ts` | `15 passed`, 0 failed | ✅ 2026-12-15 |
 | E3 | The blank template fails | `node tools/doc-page.ts .agents/skills/doc-page/template.md` | exit 1, `[unfinished]` lines | ✅ 2026-12-12 |
 | E4 | The critic's prompt carries no reasoning | [SKILL.md](SKILL.md), step 6 | only round, path, brief, findings and rebuttals | ✅ 2026-12-12 |
 | E5 | Both critic agents read the one rule file | `git grep -c "doc-page/critic.md" -- .claude/agents .gemini/agents` | `.claude/agents/doc-critic.md:1` and `.gemini/agents/doc-critic.md:1` | ✅ 2026-12-12 |
-| E6 | The critic catches a false proof | [SKILL.md](SKILL.md), Calibrate the critic | `FAIL`, a BLOCKER R3 on E2 | ✅ 2026-12-12, run on the shared `critic.md` while E2 said `9 passed` |
-| E7 | The Claude copy matches the shared skill | `pnpm exec vitest run tools/doc-page.test.ts -t "copy"` | `1 passed`, 13 skipped | ✅ 2026-12-12 |
+| E6 | The critic catches a false proof | [SKILL.md](SKILL.md), Calibrate the critic | `FAIL`, a BLOCKER R3 on E2 | ✅ 2026-12-15, run on the shared `critic.md` while E2 said `9 passed` |
+| E7 | The Claude copy matches the shared skill | `pnpm exec vitest run tools/doc-page.test.ts -t "copy"` | `1 passed`, 14 skipped | ✅ 2026-12-15 |
 | E8 | Codex and Gemini CLI list the skill | `codex exec` or `gemini -p`: "is doc-page in your skills?" | `doc-page` with path `.agents/skills/doc-page/SKILL.md` | ⏳ the Codex CLI here rejects its model; no Gemini CLI |
 
 ## Not doing

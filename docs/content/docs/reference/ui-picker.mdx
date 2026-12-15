@@ -58,6 +58,22 @@ export function App() @{
 
 [Run the app](/docs/quick-start#run-the-counter). Choose **Large**. The picker calls `setSize(2)` and the text changes from **Size 1** to **Size 2**.
 
+<TeaserVideo video="uiPickerIos" caption="iOS 26, React: choosing Large in the native menu changes Size 1 to Size 2." />
+
+Each target draws the menu with [its own controls](/docs/reference/universal-ui#platforms).
+
+### Show a wheel on iOS [#wheel]
+
+Add `appearance="wheel"` to the same picker. Other targets keep the menu.
+
+```tsx
+<Picker selectedValue={size} onValueChange={setSize} accessibilityLabel="Size" appearance="wheel">
+```
+
+Turn the wheel to **Large**. The text changes from **Size 1** to **Size 2**.
+
+<TeaserVideo video="uiPickerWheelIos" caption="iOS 26, React: turning the wheel from Small to Large changes Size 1 to Size 2." />
+
 ## Picker props
 
 | Prop | How to use it |

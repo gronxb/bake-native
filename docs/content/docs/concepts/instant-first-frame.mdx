@@ -3,6 +3,8 @@ title: Instant first frame
 description: Prepare your first screen from a build-time snapshot and reuse the same views when JavaScript starts.
 ---
 
+<Availability scope="core" targets="ios android mac windows" />
+
 On **iOS and Android**, BakeNative can show your first screen before Hermes starts. JavaScript then attaches event handlers to the existing views (`viewsCreatedOnAdopt == 0`).
 
 On **macOS and Windows**, the host prepares the snapshot before Hermes starts and opens the window after the bundle runs. On **web**, JavaScript renders the screen in the browser.

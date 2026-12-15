@@ -6,9 +6,20 @@
 //     prose, frontmatter title (no duplicate H1), narrow readable tables, and no raw internal
 //     Expected result CLI proof tables.
 //   node tools/doc-page.ts [--public] <doc.md|doc.mdx> [...]
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  AVAILABILITY_MESSAGE,
+  DEMO_MESSAGE,
+  demos,
+  hasAvailability,
+  needsAvailability,
+  needsDemo,
+  publicSlug,
+  sidebarCategory,
+  withoutCode,
+} from './doc-evidence.ts';
 
 /** The fixed sections for internal engineering docs, in order. */
 export const SECTIONS = [
@@ -88,6 +99,14 @@ export function lintDoc(text, options = {}) {
   const findings = [];
   const add = (line, rule, message) => findings.push({ line, rule, message });
   const lines = text.replace(/\r\n/g, '\n').split('\n');
+
+  // What the page owes its reader (tools/doc-evidence.ts): where the feature runs, and how it looks.
+  if (isPublic && (options.availability || options.demo)) {
+    const prose = withoutCode(lines.join('\n'));
+    if (options.availability && !hasAvailability(prose)) add(1, 'availability', AVAILABILITY_MESSAGE);
+    const { videos, motions } = demos(prose);
+    if (options.demo && videos.length + motions.length === 0) add(1, 'demo', DEMO_MESSAGE);
+  }
 
   // Front matter and fences are not prose.
   let i = 0;
@@ -364,6 +383,15 @@ const sentences = (t) =>
 /** Words: Latin/Hangul runs; a CJK ideograph counts as one word each. */
 export const countWords = (t) => (t.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? []).length;
 
+/** Which evidence rules a file in the public docs tree owes, from its place in the sidebar. */
+function evidenceOwed(file) {
+  const slug = publicSlug(resolve(file));
+  const sidebar = resolve(dirname(fileURLToPath(import.meta.url)), '../docs/content/docs/meta.json');
+  if (!slug || !existsSync(sidebar)) return {};
+  const { pages = [] } = JSON.parse(readFileSync(sidebar, 'utf8'));
+  return { availability: needsAvailability(slug), demo: needsDemo(sidebarCategory(pages, slug)) };
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const forcePublic = args.includes('--public');
@@ -376,7 +404,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const file of files) {
     const kind = forcePublic || isPublicDocPath(file) ? 'public' : 'design';
     const guide = isPublicGuidePath(file);
-    const findings = lintDoc(readFileSync(file, 'utf8'), { kind, guide });
+    const findings = lintDoc(readFileSync(file, 'utf8'), { kind, guide, ...evidenceOwed(file) });
     if (findings.length === 0) {
       console.log(`doc-page: ${file} passes (${kind})`);
       continue;

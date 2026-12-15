@@ -73,6 +73,8 @@ export function App() @{
 
 [Run the app](/docs/quick-start#run-the-counter). Select **Saved** to see **Saved messages**. Press **Reset** to return to **Inbox** and **New messages**.
 
+<TeaserVideo video="uiNavigationIos" caption="iOS 26, React: selecting Saved in the tab bar, then pressing Reset in the header." />
+
 ## Header actions and appearance [#header]
 
 | Prop | How to use it |
@@ -86,8 +88,10 @@ export function App() @{
 | `backgroundColor`, `titleColor`, `tintColor` | Set the background, title and action colors respectively. |
 | `shadowVisible`, `hidden` | Set the first to `false` to remove the separator or the second to `true` to hide the bar. |
 
-For an icon button, add `systemImage: 'plus'` to an action. Android, Windows and web reject unsupported literal symbol names at build time.
-Use a title alone if your symbol only exists on Apple platforms.
+For an icon button, add `systemImage: 'plus'` to an action. Only iOS draws every SF Symbol.
+The other targets draw a built-in set that includes `plus`, `trash`, `pencil`, `xmark`, `checkmark`, `magnifyingglass`, `gearshape`, `ellipsis`, `bell`, `person`, `bookmark` and `calendar`.
+
+Android, Windows and web reject an unsupported literal name at build time. macOS builds it and shows the action’s `title` instead, so pass a `title` too.
 
 [Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS.
 
@@ -102,17 +106,23 @@ Use a title alone if your symbol only exists on Apple platforms.
 | `tintColor`, `inactiveTintColor`, `backgroundColor` | Choose the selected, unselected and bar colors. |
 
 Both header actions and tabs accept a string or number `badge` and a boolean `disabled`.
-Try adding `badge: 3` to **Inbox** or `disabled: true` to **Saved**.
+Try adding `badge: 3` to **Inbox** or `disabled: true` to the **Reset** action.
+
+iOS ignores `disabled` on a tab: the tab still selects and calls `onSelect`. Android, macOS, Windows and web dim the tab and skip the press.
 
 ### Tab icons
 
 Use a name from `TAB_ICONS` for `icon`. Choose `home`, `search`, `person`, `settings`, `bell`, `heart`, `star`, `list`, `chart`, `chat`, `inbox`, `grid`, `box` or `bag`.
 
 For custom artwork, set `icon` to an object with SF Symbol names (`sf`, `sfSelected`) and 24 × 24 SVG paths (`path`, `pathSelected`).
-A tab can also use `systemImage`. Without a matching built-in path, the symbol is Apple-only.
+iOS draws the symbols; Android, macOS, Windows and web draw the paths.
+
+A tab can also use `systemImage`. iOS draws any symbol.
+
+Android, Windows and web draw it only when it is the symbol of a `TAB_ICONS` entry, such as `house`. macOS also draws the header’s built-in names.
 
 <Callout title="Check the bar on each target">
-  iOS, Android and macOS use platform tab controls. Windows and web use CSS. Appearance varies by host.
+  iOS, Android and macOS draw the bar in the native host. Windows and web use CSS. Appearance varies by host.
 
   Current hosts ignore `minimizeBehavior`. Its accepted values are `'automatic'`, `'never'`, `'onScrollDown'` and `'onScrollUp'`.
 </Callout>

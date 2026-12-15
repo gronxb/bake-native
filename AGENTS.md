@@ -14,6 +14,7 @@ run `pnpm check` (it picks the checks your change needs; `--quick` runs the fast
 - Write every doc you are asked for with the [`doc-page`](.agents/skills/doc-page/SKILL.md) skill:
   - Internal engineering docs (`docs/design/*.md`): one page, fixed sections, an `Expected result` proof table.
   - Public website docs (`docs/content/docs/**/*.mdx`): **visual-first** for concepts (color-coded diagram/chart components) and **code-first** for guides (copy-pasteable code over prose), plain-English headings, and no raw internal CLI proof tables.
+  - Every public page states where its feature runs (`<Availability />`). A page that puts something on screen shows its own example working: a recorded `<TeaserVideo>`, or a `<…Motion />` graphic when it cannot be recorded.
   - Every doc passes `node tools/doc-page.ts <doc>` and a fresh reviewer subagent returning PASS.
 - Claude Code, Codex and Gemini CLI load the skill by name (`/doc-page`, `$doc-page`, or a request to write a doc).
   `.agents/skills/doc-page` is the source; `.claude/skills/doc-page` is a copy that `tools/doc-page.test.ts` keeps equal.

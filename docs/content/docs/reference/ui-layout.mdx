@@ -58,7 +58,13 @@ export function App() @{
 
 [Run the screen](/docs/quick-start#run-the-counter). Look for **Delivery** above **Today** and **2–4 PM**, with the delivery note below.
 
+![iOS 26, React: Delivery in bold above Today and 2–4 PM, then the delivery note](/images/reference/ui-layout-ios.jpg)
+
+*iOS 26, React: the delivery summary as the code above draws it.*
+
 Change `gap` to `24`. The vertical gaps double while the space between the day and time stays fixed.
+
+<StackSpacingMotion />
 
 ## Size the Host [#host]
 
@@ -92,9 +98,15 @@ A flexible spacer needs free space along the stack’s direction. Try changing t
 ## Style and truncate Text [#text]
 
 Put the label between the `Text` tags. Set `numberOfLines={1}` for a single line or a larger positive integer for a multiline limit.
-Constrain the available width to see an ellipsis when the label overflows.
+Give the `Text` its own `width` or `maxWidth` to see an ellipsis when the label overflows.
 
-On native targets using CSS, keep multiline truncation aligned to the start. Combining a line clamp with centered or right-aligned text can trigger `css-line-clamp-align`.
+```tsx
+<Text numberOfLines={1} style={{ width: '120px' }}>Leave at the front desk</Text>
+```
+
+On Android, Windows and web, a `Text` with `numberOfLines={1}` in a `Column` is as wide as its label. A narrower parent alone does not truncate it. Text that can wrap follows the column’s width.
+
+On native targets using CSS, keep multiline truncation aligned to the start. Combining a line clamp with centered or right-aligned text can stop a native build with the [`css-line-clamp-align`](/docs/reference/support#css) check.
 
 | `textStyle` field | Example | Use |
 | --- | --- | --- |

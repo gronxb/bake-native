@@ -10,6 +10,19 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  AVAILABILITY_MESSAGE,
+  CLIP_SOURCES,
+  DEMO_MESSAGE,
+  MOTION_SOURCE,
+  clipRegistry,
+  demos,
+  hasAvailability,
+  motionRegistry,
+  needsAvailability,
+  needsDemo,
+  type Clip,
+} from './doc-evidence.ts';
 import { installIssues } from './doc-install.ts';
 
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -115,27 +128,13 @@ function listAllMdxSlugs(dir = DOCS_DIR, prefix = ''): string[] {
 
 const anchorCache = new Map<string, Set<string>>();
 
-interface VideoAsset {
-  src: string;
-  poster: string;
-}
+const readSource = (file: string) => (existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), 'utf8') : '');
 
-let videoRegistryCache: Map<string, VideoAsset> | null = null;
+let clips: Map<string, Clip> | null = null;
+const getClips = () => (clips ??= clipRegistry(CLIP_SOURCES.map(readSource)));
 
-function getVideoRegistry(): Map<string, VideoAsset> {
-  if (videoRegistryCache) return videoRegistryCache;
-  const map = new Map<string, VideoAsset>();
-  const filePath = join(ROOT, 'docs/src/components/teaser-video.tsx');
-  if (existsSync(filePath)) {
-    const raw = readFileSync(filePath, 'utf8');
-    const entryRe = /\b([A-Za-z0-9_]+):\s*\{\s*src:\s*'([^']+)',\s*poster:\s*'([^']+)'/g;
-    for (const m of raw.matchAll(entryRe)) {
-      map.set(m[1], { src: m[2], poster: m[3] });
-    }
-  }
-  videoRegistryCache = map;
-  return map;
-}
+let motions: Set<string> | null = null;
+const getMotions = () => (motions ??= motionRegistry(readSource(MOTION_SOURCE)));
 
 function slugifyHeading(text: string): string {
   return text
@@ -336,15 +335,8 @@ function auditPage(category: string, slug: string, allSlugs: Set<string>): { fin
     }
   }
 
-  const featureGuide = category === 'Building Apps' || category === 'Navigation' || category === 'Existing Apps';
-  const apiReference = category === 'Reference' && !['reference/support', 'reference/glossary'].includes(slug);
-  const needsSupport = featureGuide || apiReference || slug.startsWith('modules/') ||
-    ['guides/native-modules', 'guides/run-mobile', 'guides/desktop'].includes(slug);
-  if (needsSupport && !/^<Availability (?:module|scope)="/m.test(prose)) {
-    findings.push({
-      severity: 'error', category, page: slug, rule: 'missing-availability',
-      message: 'Show platforms and the documented version with <Availability /> before the example.',
-    });
+  if (needsAvailability(slug) && !hasAvailability(prose)) {
+    findings.push({ severity: 'error', category, page: slug, rule: 'missing-availability', message: AVAILABILITY_MESSAGE });
   }
 
   const screenshots = [...prose.matchAll(/!\[([^\]]*)\]\((\/(?:images|showcase)\/[^)\s]+)\)/g)];
@@ -356,11 +348,10 @@ function auditPage(category: string, slug: string, allSlugs: Set<string>): { fin
       });
     }
   }
-  const videos = [...prose.matchAll(/<TeaserVideo\b[^>]*\bvideo="([^"]+)"/g)];
-  const videoRegistry = getVideoRegistry();
+  const shown = demos(prose);
   let verifiedVideos = 0;
-  for (const [, key] of videos) {
-    const asset = videoRegistry.get(key);
+  for (const key of shown.videos) {
+    const asset = getClips().get(key);
     if (!asset || !existsSync(join(ROOT, 'docs/public', asset.src)) || !existsSync(join(ROOT, 'docs/public', asset.poster))) {
       findings.push({
         severity: 'error', category, page: slug, rule: 'invalid-video',
@@ -369,6 +360,19 @@ function auditPage(category: string, slug: string, allSlugs: Set<string>): { fin
     } else {
       verifiedVideos++;
     }
+  }
+  let verifiedMotions = 0;
+  for (const name of shown.motions) {
+    if (getMotions().has(name)) verifiedMotions++;
+    else {
+      findings.push({
+        severity: 'error', category, page: slug, rule: 'invalid-motion',
+        message: `register <${name} /> in ${MOTION_SOURCE} before using it`,
+      });
+    }
+  }
+  if (needsDemo(category) && verifiedVideos + verifiedMotions === 0) {
+    findings.push({ severity: 'error', category, page: slug, rule: 'missing-demo', message: DEMO_MESSAGE });
   }
   if ((category === 'Building Apps' || category === 'Navigation') && screenshots.length === 0 && verifiedVideos === 0) {
     findings.push({

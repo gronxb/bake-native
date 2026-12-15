@@ -60,11 +60,13 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-[Run the app](/docs/quick-start#run-the-counter) and replace **Ada** with **Sam**. The greeting stays **Hello, Ada** until you press **Save name**.
-
 In Octane, pass the label directly as `children` so `Pressable` receives a string.
 
-Clear the field and try again. The disabled button leaves **Hello, Sam** unchanged.
+[Run the app](/docs/quick-start#run-the-counter) and change **Ada** to **Ada Lovelace**. The greeting stays **Hello, Ada** until you press **Save name**.
+
+<TeaserVideo video="apiComponentsIos" caption="iOS 26, React: the greeting changes to Hello, Ada Lovelace only after Save name is pressed." />
+
+Clear the field and try again. The disabled button leaves **Hello, Ada Lovelace** unchanged.
 
 The name lives in component state. For a preference that survives a restart, see [key-value storage](/docs/modules/storage-and-crypto#keyvalue-storage).
 
@@ -76,7 +78,7 @@ The name lives in component state. For a preference that survives a restart, see
 | `View` | Group children. Use `style={{ flexDirection: 'row', gap: 8 }}` for a horizontal row. |
 | `Text` | Wrap a string or expression. Use `numberOfLines={1}` to limit a label to one line. |
 | `StyleSheet.create` | Give reusable styles names, as in `const styles = StyleSheet.create({ title: { fontSize: 24 } })`. Apply with `style={styles.title}`. |
-| `useWindowDimensions()` | Read `width`, `height`, `scale` and `fontScale` in a component. The hook subscribes to window size changes. |
+| `useWindowDimensions()` | Read `width`, `height`, `scale` and `fontScale` in a component. `fontScale` is always `1`. It keeps the size from mount: [reread the window](/docs/reference/api-display#pixels) for the current one. |
 
 ## Input and press feedback [#input]
 

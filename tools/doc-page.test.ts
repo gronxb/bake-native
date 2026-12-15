@@ -148,6 +148,21 @@ test('public website MDX docs require visuals and reject internal proof tables o
   assert.deepEqual(lintDoc(codeRichGuide, { kind: 'public', guide: true }), []);
 });
 
+test('a public page owes a platform statement, and a demo-category page owes a demo', () => {
+  const page = (...lines) =>
+    ['---', 'title: Sheet', '---', '', ...lines, '', '## Open it', '', 'Press **Open**.', '', '```ts', 'export default {};', '```', ''].join('\n');
+  const owed = { kind: 'public', guide: true, availability: true, demo: true };
+  assert.deepEqual(rules(page('A sheet slides up.'), owed), ['availability', 'demo']);
+  assert.deepEqual(rules(page('<Availability scope="renderer" />'), owed), ['demo']);
+  assert.deepEqual(rules(page('<Availability scope="renderer" />', '', '<TeaserVideo video="uiSheetIos" />'), owed), []);
+  assert.deepEqual(rules(page('<Availability scope="core" />', '', '<HostEventsMotion />'), owed), []);
+  // A tag inside a code example is not evidence, and a still diagram is not a demo.
+  assert.deepEqual(rules(page('```mdx', '<Availability scope="core" />', '<TeaserVideo video="x" />', '```'), owed), ['availability', 'demo']);
+  assert.deepEqual(rules(page('<Availability scope="core" />', '', '<StartupOrderDiagram />'), owed), ['demo']);
+  // Pages outside the demo categories, and docs outside the public tree, owe neither.
+  assert.deepEqual(rules(page('A sheet slides up.'), { kind: 'public', guide: true }), []);
+});
+
 test('every doc in docs/design passes, except the living state file a skill reads by section', () => {
   const root = new URL('../docs/design/', import.meta.url);
   const pages = readdirSync(root, { recursive: true })

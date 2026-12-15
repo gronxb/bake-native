@@ -5,6 +5,8 @@ description: Present native sheets, long-press context menus with previews, and 
 
 <Availability scope="renderer" targets="ios" />
 
+Every example on this page runs on iOS. For macOS, the web, Android and Windows, see [other platforms](#share-a-screen-with-other-platforms).
+
 ## Open a sheet on iOS
 
 [Run a starter app](/docs/quick-start#run-the-counter) or use an [existing host](/docs/guides/ios) on iOS 16 or later.
@@ -78,20 +80,12 @@ export function App() @{
 }
 ```
 
-Additional examples from an Octane app on iOS follow.
-
-| iOS 26: Form, tab bar, navigation bar | iOS 26: bottom sheet |
-|---|---|
-| ![SwiftUI Form, Liquid Glass buttons and tab bar on iOS](/images/swift-ui-ios-home.jpg) | ![SwiftUI sheet with a medium detent](/images/swift-ui-ios-sheet.jpg) |
-
-| Transparent dark header | CSS card (`BakeView`) inside a sheet |
-|---|---|
-| ![Transparent navigation bar over dark background on iOS 26](/images/swift-ui-ios-header.jpg) | ![CSS card inside a SwiftUI sheet](/images/swift-ui-bakeview.jpg) |
-
 </FrameworkTab>
 </FrameworkTabs>
 
 Tap **Open**, drag the sheet between medium and large, then swipe down to dismiss it. Use `onDismiss` to open another sheet after dismissal.
+
+<TeaserVideo video="swiftUiSheetIos" caption="iOS 26, React: Open presents the sheet at medium height. It is dragged to large, then swiped away." />
 
 ## Add a context menu with a preview
 
@@ -119,14 +113,273 @@ Hold the trigger on iOS 16+ to lift the custom preview and open the native menu 
 Wrap HTML and CSS inside `ContextMenu.Trigger` or `ContextMenu.Preview` with `BakeView` (see below); flat exports `ContextMenuTrigger`, `ContextMenuItems`, and `ContextMenuPreview` match dot notation.
 On macOS, the GPUI host draws only the trigger inline; Octane web opens a right-click overlay.
 
-<TeaserVideo video="swiftUiContextMenuIos" caption="iOS 26 (Octane): long-pressing an HTML BakeView card to lift a custom ContextMenu.Preview with top-level and submenu actions." />
+<TeaserVideo video="swiftUiContextMenuBasicIos" caption="iOS 26, React: holding Hold to preview lifts Expanded preview above the menu, and More opens Mute." />
+
+### Use your own HTML for the card and the preview [#context-menu-html]
+
+Put `div` markup inside `BakeView` for the trigger and for the preview. Replace your root component with this example.
+
+<FrameworkTabs label="HTML context menu">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import {
+  BakeView, Button, ContextMenu, Divider, Host, Menu, Text, VStack, padding,
+} from '@bake-native/react/ui/swift-ui';
+
+export default function App() {
+  const [action, setAction] = useState('none');
+  return (
+    <Host matchContents={{ vertical: true }}>
+      <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
+        <ContextMenu>
+          <ContextMenu.Trigger>
+            <BakeView style={card}>
+              <div style={{ fontSize: '16px', fontWeight: 700 }}>Hold for preview</div>
+              <div style={{ fontSize: '13px', color: '#6e6e73' }}>An HTML card in a SwiftUI menu</div>
+            </BakeView>
+          </ContextMenu.Trigger>
+          <ContextMenu.Items>
+            <Button label="Bookmark" systemImage="bookmark" onPress={() => setAction('Bookmark')} />
+            <Divider />
+            <Menu label="More" systemImage="ellipsis.circle">
+              <Button
+                label="Mute"
+                systemImage="speaker.slash"
+                role="destructive"
+                onPress={() => setAction('Mute')}
+              />
+            </Menu>
+          </ContextMenu.Items>
+          <ContextMenu.Preview>
+            <BakeView style={preview}>
+              <div style={{ fontSize: '18px', fontWeight: 700 }}>Expanded preview</div>
+              <div style={{ fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
+                This preview is HTML and CSS too.
+              </div>
+            </BakeView>
+          </ContextMenu.Preview>
+        </ContextMenu>
+        <Text>{'Last action: ' + action}</Text>
+      </VStack>
+    </Host>
+  );
+}
+
+const card = {
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+const preview = {
+  width: '320px',
+  padding: '18px',
+  backgroundColor: '#ffffff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '10px',
+} as const;
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import {
+  BakeView, Button, ContextMenu, Divider, Host, Menu, Text, VStack, padding,
+} from '@bake-native/octane/ui/swift-ui';
+
+export function App() @{
+  const [action, setAction] = useState('none');
+  <Host matchContents={{ vertical: true }}>
+    <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <BakeView style={card}>
+            <div style={{ fontSize: '16px', fontWeight: 700 }}>Hold for preview</div>
+            <div style={{ fontSize: '13px', color: '#6e6e73' }}>An HTML card in a SwiftUI menu</div>
+          </BakeView>
+        </ContextMenu.Trigger>
+        <ContextMenu.Items>
+          <Button label="Bookmark" systemImage="bookmark" onPress={() => setAction('Bookmark')} />
+          <Divider />
+          <Menu label="More" systemImage="ellipsis.circle">
+            <Button
+              label="Mute"
+              systemImage="speaker.slash"
+              role="destructive"
+              onPress={() => setAction('Mute')}
+            />
+          </Menu>
+        </ContextMenu.Items>
+        <ContextMenu.Preview>
+          <BakeView style={preview}>
+            <div style={{ fontSize: '18px', fontWeight: 700 }}>Expanded preview</div>
+            <div style={{ fontSize: '14px', lineHeight: '20px', color: '#374151' }}>
+              This preview is HTML and CSS too.
+            </div>
+          </BakeView>
+        </ContextMenu.Preview>
+      </ContextMenu>
+      <Text>{'Last action: ' + action}</Text>
+    </VStack>
+  </Host>
+}
+
+const card = {
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+const preview = {
+  width: '320px',
+  padding: '18px',
+  backgroundColor: '#ffffff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '10px',
+} as const;
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Hold **Hold for preview**. The HTML preview lifts above the native menu. Choose **Bookmark** to see **Last action: Bookmark**.
+
+<TeaserVideo video="swiftUiContextMenuHtmlIos" caption="iOS 26, React: holding the HTML card lifts the HTML preview, and Bookmark updates the text." />
+
+### Preview a web page [#context-menu-web-view]
+
+<Availability module="web-view" />
+
+Add the [WebView](/docs/modules/views#web-view) registry view and render it inside the preview.
+
+```npm
+npx bake add web-view
+```
+
+<FrameworkTabs label="Web page preview">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import {
+  BakeView, Button, ContextMenu, Host, Text, VStack, padding,
+} from '@bake-native/react/ui/swift-ui';
+import { WebView } from '../native/web-view'; // [!code ++]
+
+const REPO = 'https://github.com/gronxb/bake-native';
+
+export default function App() {
+  const [starred, setStarred] = useState(false);
+  return (
+    <Host matchContents={{ vertical: true }}>
+      <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
+        <ContextMenu>
+          <ContextMenu.Trigger>
+            <BakeView style={card}>
+              <div style={{ fontSize: '16px', fontWeight: 700 }}>gronxb/bake-native</div>
+              <div style={{ fontSize: '13px', color: '#6e6e73' }}>Hold to preview on GitHub</div>
+            </BakeView>
+          </ContextMenu.Trigger>
+          <ContextMenu.Items>
+            <Button label="Star" systemImage="star" onPress={() => setStarred(true)} />
+          </ContextMenu.Items>
+          <ContextMenu.Preview>
+            <BakeView style={{ width: '340px', height: '480px' }}>
+              <WebView uri={REPO} style={{ width: 340, height: 480 }} />
+            </BakeView>
+          </ContextMenu.Preview>
+        </ContextMenu>
+        <Text>{starred ? 'Starred' : 'Not starred'}</Text>
+      </VStack>
+    </Host>
+  );
+}
+
+const card = {
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import {
+  BakeView, Button, ContextMenu, Host, Text, VStack, padding,
+} from '@bake-native/octane/ui/swift-ui';
+import { WebView } from '../native/web-view/index.tsrx'; // [!code ++]
+
+const REPO = 'https://github.com/gronxb/bake-native';
+
+export function App() @{
+  const [starred, setStarred] = useState(false);
+  <Host matchContents={{ vertical: true }}>
+    <VStack alignment="leading" spacing={12} modifiers={[padding({ all: 16 })]}>
+      <ContextMenu>
+        <ContextMenu.Trigger>
+          <BakeView style={card}>
+            <div style={{ fontSize: '16px', fontWeight: 700 }}>gronxb/bake-native</div>
+            <div style={{ fontSize: '13px', color: '#6e6e73' }}>Hold to preview on GitHub</div>
+          </BakeView>
+        </ContextMenu.Trigger>
+        <ContextMenu.Items>
+          <Button label="Star" systemImage="star" onPress={() => setStarred(true)} />
+        </ContextMenu.Items>
+        <ContextMenu.Preview>
+          <BakeView style={{ width: '340px', height: '480px' }}>
+            <WebView uri={REPO} style={{ width: 340, height: 480 }} />
+          </BakeView>
+        </ContextMenu.Preview>
+      </ContextMenu>
+      <Text>{starred ? 'Starred' : 'Not starred'}</Text>
+    </VStack>
+  </Host>
+}
+
+const card = {
+  padding: '14px 16px',
+  borderRadius: '14px',
+  backgroundColor: '#eef2ff',
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '4px',
+} as const;
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+Hold the card. The preview loads the repository page from GitHub above the **Star** action. Choose **Star** to see **Starred**.
+
+<TeaserVideo video="swiftUiContextMenuWebViewIos" caption="iOS 26, React: holding the card lifts a WebView that loads the GitHub repository page." />
+
+The example gives the `BakeView` and the `WebView` the same 340 × 480 size.
+In React, `WebView` takes numbers in `style`. A string such as `'340px'` there stops the build with **Unsupported value for style "width"**.
 
 ## Share a screen with other platforms
 
 The iOS host presents a native SwiftUI sheet. On macOS, the GPUI desktop host maps supported SwiftUI elements to its own controls.
 Use a [dialog](/docs/guides/styling-and-controls#controls) for a desktop overlay.
 
-![macOS control example with a Wi-Fi toggle, slider, theme picker and Open sheet button](/images/swift-ui-macos.jpg)
+![macOS, Octane: the example app's Wi-Fi toggle, slider, theme picker and Open sheet button](/images/swift-ui-macos.jpg)
+
+*macOS, Octane: an earlier build of the `examples/swift-ui` app.*
 
 React requires a fallback on web. Octane offers a web preview. Android and Windows builds reject SwiftUI components they render (`ui-swift-ui-target`).
 
@@ -180,6 +433,13 @@ For explicit `Primary` and `Secondary` slots across platforms, use the [foldable
 | `buttonStyle('glassProminent')` | 26 | Uses `borderedProminent` |
 | `glassEffect` | 26 | Uses a material background |
 | `GlassEffectContainer` | 26 | Displays the children without the glass container |
+
+The repository's [`examples/swift-ui`](https://github.com/gronxb/bake-native/tree/main/examples/swift-ui) app (Octane) puts many of these on one screen.
+These screenshots show an earlier build of that app on iOS 26.
+
+| `Form`, glass buttons and `TabView` | Transparent dark navigation bar |
+|---|---|
+| ![SwiftUI Form, Liquid Glass buttons and tab bar on iOS](/images/swift-ui-ios-home.jpg) | ![Transparent navigation bar over dark background on iOS 26](/images/swift-ui-ios-header.jpg) |
 
 | Category | Components / Modifiers |
 |---|---|

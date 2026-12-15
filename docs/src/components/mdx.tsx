@@ -45,6 +45,8 @@ import { ResumableModesDiagram } from './resumable-modes-diagram';
 import { FrameworkTab, FrameworkTabs } from './framework-tabs';
 import { LaunchFrameDiagram } from './launch-frame-diagram';
 import { LaunchDiagram } from './launch-diagram';
+import { HostEventsMotion } from './motion/host-events-motion';
+import { StackSpacingMotion } from './motion/stack-spacing-motion';
 import { NorrowDemos } from './norrow-demos';
 import { TeaserVideo } from './teaser-video';
 
@@ -84,6 +86,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Folder,
     FrameworkTab,
     FrameworkTabs,
+    HostEventsMotion,
     ImageZoom,
     InlineTOC,
     Large20Chart,
@@ -98,6 +101,7 @@ export function getMDXComponents(components?: MDXComponents) {
     ResumableModesDiagram,
     ResumabilityTimelineDiagram,
     SnapshotAdaptDiagram,
+    StackSpacingMotion,
     StartupOrderDiagram,
     Step,
     Steps,

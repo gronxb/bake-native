@@ -73,6 +73,8 @@ export function App() @{
 2. Replace it with **Sam**. On iOS and Android, check that the field and **Done** stay above the software keyboard.
 3. Press **Done**. The greeting reads **Hello, Sam**. Reopen the sheet to see **Sam** in the field.
 
+<TeaserVideo video="uiSheetIos" caption="iOS 26, React: Ada becomes Sam in the sheet, Done closes it on Hello, Sam, and the reopened field still reads Sam." />
+
 The [text input](/docs/reference/ui-input) updates the name on every edit. Dismissing the sheet keeps those edits.
 For a Cancel action, edit a separate draft and copy it to the greeting only on **Done**.
 
@@ -86,7 +88,8 @@ For a Cancel action, edit a separate draft and copy it to the greeting only on *
 | `children` | Place the form and its actions inside the sheet. The sheet sizes itself to the content. |
 
 <Callout title="Check system dismissal">
-  On web, press Escape. On Android, press Back with the keyboard closed.
+  On iOS, swipe the sheet down. On Android, press Back with the keyboard closed. On web or Windows, press Escape.
+
   Press **Edit name** again to check that the sheet reopens.
 </Callout>
 
@@ -94,6 +97,8 @@ For a Cancel action, edit a separate draft and copy it to the greeting only on *
 
 The browser opens a modal dialog and returns focus to the trigger on close. Windows centers the dialog in the window.
 On iOS, the host presents a SwiftUI sheet.
+
+Android anchors the dialog to the bottom edge. Back or a tap outside closes it.
 
 The Universal UI component doesn't accept `snapPoints`, `style`, `testID` or `onDismiss`.
 For custom heights or a callback after the dismissal animation on iOS, use the [SwiftUI sheet](/docs/guides/swift-ui).

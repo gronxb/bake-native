@@ -7,9 +7,7 @@ description: Save a web language preference, measure a translated label and move
 
 ## Choose a language [#language]
 
-Add `locales: ['en', 'ko']` to [bake.config.ts](/docs/reference/config-startup#locales). Your app supplies the translations.
-
-Create this shared file and replace the starter screen below. The language buttons appear only on web.
+Create this shared file and replace the starter screen below. Your app supplies the translations. The language buttons appear only on web.
 
 ```ts title="src/label.ts"
 import { dir, locale, measureText, transform } from '@bake-native/core';
@@ -78,17 +76,28 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
-[Run the app](/docs/quick-start#run-the-counter). On native, press **Measure** to see the width of the current greeting. Standard native hosts do not persist a language choice.
+[Run the app](/docs/quick-start#run-the-counter). Without `locales` in `bake.config.ts` the app has one language: look for **en · ltr** and **Hello**.
+Press **Measure** to see the width of the greeting.
 
-On web with local storage enabled, press **Use Korean next launch** and reload. Look for **ko · ltr** and **안녕하세요**.
+<TeaserVideo video="apiLanguageIos" caption="iOS 26, React, no locales configured: the screen reads en · ltr, and Measure reports that Hello is 37 px wide." />
+
+Now add `locales: ['en', 'ko']` to [bake.config.ts](/docs/reference/config-startup#locales) and run the web target.
+With local storage enabled, press **Use Korean next launch** and reload. Look for **ko · ltr** and **안녕하세요**.
 
 | Function | Behavior |
 | --- | --- |
-| `locale()` | Current language tag, fixed for the screen. On web a saved choice takes priority over browser languages. The first configured tag is the fallback. |
+| `locale()` | Current language tag, fixed for the screen. On web a saved choice takes priority over browser languages, and the first configured tag is the fallback. On native it is always the first configured tag. |
 | `dir()` | Document direction, `ltr` or `rtl`. Defaults to the language’s direction. Windows supports left-to-right layouts. |
-| `setLocale(tag)` | Saves a configured tag for the next web page load when storage is available. An unknown tag throws `RangeError`. Pass `null` or `''` to clear the choice. |
+| `setLocale(tag)` | Saves a configured tag for the next web page load when storage is available. Native hosts save nothing. An unknown tag throws `RangeError`. Pass `null` or `''` to clear the choice. |
 
 Press **Follow device** and reload to use the browser language again.
+
+<Callout type="warn" title="Native builds with locales">
+  iOS, Android, macOS and Windows do not read the device language yet: `locale()` returns the first configured tag.
+  A native React build, or an Octane build in [Strong mode](/docs/reference/config-build#compiler), also stops when `locales` is set.
+
+  The error reads **The manifest does not pair frame.baked with this bundle for en.** Remove `locales` to build for native again.
+</Callout>
 
 ## Measure a label [#measure-text]
 

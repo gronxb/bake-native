@@ -1,6 +1,9 @@
 // Keep the demos muted and looping. Gesture recordings have controls for replay.
 
+import { demoClips } from './demo-clips';
+
 const videos = {
+  ...demoClips,
   gallery: {
     src: '/videos/gallery-zoom-ios.mp4',
     poster: '/images/gallery-zoom-ios.jpg',
