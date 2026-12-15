@@ -1,190 +1,269 @@
 #!/usr/bin/env node
-// The Windows e2e engine server: `bakeWindows` (a fresh debug app per attempt, `bake inspect` tree and core-side act)
-// plus what only the OS has, through the native probe `bakenative-win-probe`
-// (examples/windows/src/bin/win_probe.rs, stdio JSON lines, one per worker):
+// The Windows e2e engine: the desktop host (`bakenative-app.exe`) read through UI Automation and
+// driven with window messages, both by the native probe `bakenative-win-probe`
+// (native/rust/crates/bake-win-probe: one process per worker, JSON lines over stdio).
 //
-//   screenshots  PrintWindow(PW_RENDERFULLCONTENT) of the top window cropped to the BakeNativeView
-//                (`observe({ pixels })` for toHaveScreenshot, `artifacts.screenshot`)
-//   tree: 'core' (default) the core's view tree (`bake inspect tree`, needs a debug core)
-//         'uia'  the UI Automation tree (what Narrator reads): role from AriaRole / ControlType,
-//                name, testId = AutomationId, rect, states from the patterns
-//   input: 'post' (default) PostMessage of WM_LBUTTONDOWN/UP at the node's center on screen (the
-//                host's wndproc and hit test, no SendInput, no foreground window), keys as
-//                WM_KEYDOWN / WM_CHAR / WM_KEYUP, scrolling as WM_MOUSEWHEEL; a viewport swipe
-//                (`screen.swipe({ direction })`) is wheel notches, a point tap (`screen.tapAt`)
-//                a posted click there
-//          'core' `bake inspect act` (the core's dispatch only)
-//          'uia'  the node's patterns (tree: 'uia' only): tap = Invoke (else Toggle,
-//                SelectionItem, ExpandCollapse), check / uncheck = Toggle or ExpandCollapse to
-//                that state, selectOption = SelectionItem.Select, fill = Value or RangeValue
-//                SetValue, focus = SetFocus
-//   launch: 'start' (default) the app starts with each attempt
-//           'link'  it starts on `app.open(path)` (the target's `app.linkBase`, e.g.
-//                `bake-parity5://`): the link's query becomes arguments (`?size=390x844&hold` ->
-//                `--size 390x844 --hold`), after `args`
-//   ready: 'inspect' (default) `bake inspect tree` lists views (a debug core)
-//          'window' the window with an BakeNativeView is up (release builds, test hosts)
-//          'hidden-window' the window with an BakeNativeView exists, including when hidden
-//          { file }  that file exists (`{name}` is the link argument `name`)
+//   windowsEngine({ exe, probe?, args?, env?, launchTimeoutMs? })
 //
-// Keys (`keyboard/type`, `keyboard/press`, a locator's `press`) go to the focused window of the
-// app's UI thread when it is the view or a field inside it, else to the view; posted messages
-// carry no modifier state, so a key with modifiers is refused.
+// Launch   An attempt starts with no app. `app.open()` (session.restart) ends the running app and
+//          starts `exe` with `args`, then waits until its window lists content. A target passes
+//          `args: ['--args-file', file]` and a test rewrites that file before each `app.open()`.
+// Tree     The window's UI Automation control view, as a screen reader gets it: role from
+//          AriaRole, name, testId = AutomationId, states from the patterns. `text` is what a node
+//          shows: the text inside it, else its name; a field or a checkbox named by a label
+//          beside it shows none. The viewport is the window's client area in DIPs, so the
+//          host's title bar is its top strip and the page starts below it.
+// Input    A node that has a UI Automation pattern is tapped through it (Invoke, Toggle,
+//          SelectionItem, ExpandCollapse), any other node with a click at its centre. Clicks,
+//          drags, the wheel, keys and text are window messages: the window need not be in front
+//          and the real pointer and keyboard stay where they are. A swipe in a direction turns
+//          the wheel (`down` shows what is below); a swipe or drag between two points is a mouse
+//          drag, which moves what follows the pointer and does not pan a list.
+// Not here The host knows no long press (a held press is a press: hold one with a swipe from a
+//          point to itself); it marks no field secure; a closed select lists no options, so
+//          selectOption takes `{ value }`.
 //
-// Served with `serveEngine`:
-//   node windows-engine.ts                 one connection over stdio (spawnTransport, the default)
-//   node windows-engine.ts --listen 4320   a loopback TCP listener, one `serveEngine` per accepted
-//                                           connection (socketTransport through an SSH tunnel; a
-//                                           draft: never bound beyond 127.0.0.1)
-// On the client, `windowsEngine(options)` is the target's engine: `connectEngine` with the
-// manifest of the same engine (`describeEngine`, so the two sides cannot drift) and the
-// `clock` / `net` / `perf` fixtures, which reach the app the server launched through its pid
-// (`BAKE_E2E_APP_PID_FILE`, spawn mode only). Logging goes to stderr: stdout carries the protocol.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:net';
+// `windowsEngine(options)` is the target's engine: `connectEngine` to this file served in a
+// process of its own (`serveEngine` below), with the manifest of the same engine, so the two
+// sides cannot drift. When the connection drops, the server exits and ends the app with it.
+// Logging goes to stderr: stdout carries the protocol.
+import { type ChildProcess, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import {
   connectEngine,
   defineEngine,
   describeEngine,
   EngineError,
+  OBSERVED_NAME_LIMIT,
+  OBSERVED_TEXT_LIMIT,
+  parseKey,
+  resolveExpression,
   serveEngine,
   spawnTransport,
 } from '@e2e-dev/core/engine';
-import { connect } from '../../cli/cli/client.ts';
-import { resolveExpression, windowsApp, windowsFixtures } from './index.ts';
 
-const VERSION = '0.1.0';
+const NAME = 'bake-windows-engine';
+const VERSION = '0.2.0';
 const SELF = fileURLToPath(import.meta.url);
-const TREES = ['core', 'uia'];
-const INPUTS = ['core', 'post', 'uia'];
-const LAUNCHES = ['start', 'link'];
+const PROBE = 'bakenative-win-probe.exe';
+const OPTIONS = ['exe', 'probe', 'args', 'env', 'launchTimeoutMs'];
+/** The id of the observation root: the window, the same across observations and launches. */
+export const ROOT_ID = 'root';
 
-// The contract's key names as virtual keys (and the character WM_CHAR carries, if any).
-const KEYS = {
-  Enter: [0x0d, '\r'],
-  Escape: [0x1b],
-  Tab: [0x09, '\t'],
-  Backspace: [0x08, '\b'],
-  Delete: [0x2e],
-  Space: [0x20, ' '],
-  ArrowLeft: [0x25],
-  ArrowUp: [0x26],
-  ArrowRight: [0x27],
-  ArrowDown: [0x28],
-  Home: [0x24],
-  End: [0x23],
-  PageUp: [0x21],
-  PageDown: [0x22],
-};
-
-/** A key of the contract grammar as a probe `key` request: `{ vk, char? }`. */
-export function keyMessage(key) {
-  if (typeof key !== 'string' || !key)
-    throw new EngineError('UNSUPPORTED_CAPABILITY', `bake-windows-engine: no key ${JSON.stringify(key)}`, {
-      retryable: false,
-    });
-  if (key.length > 1 && key.includes('+')) {
-    throw new EngineError(
-      'UNSUPPORTED_CAPABILITY',
-      `bake-windows-engine: ${key}: posted keys carry no modifier state (no SendInput)`,
-      { retryable: false },
-    );
-  }
-  const named = KEYS[key];
-  if (named) return { vk: named[0], ...(named[1] ? { char: named[1] } : {}) };
-  if ([...key].length !== 1)
-    throw new EngineError('UNSUPPORTED_CAPABILITY', `bake-windows-engine: unknown key ${key}`, { retryable: false });
-  const upper = key.toUpperCase();
-  // Letters and digits have their own virtual key; other characters arrive as WM_CHAR only.
-  const vk = /^[A-Z0-9]$/.test(upper) ? upper.charCodeAt(0) : 0;
-  return { vk, char: key };
+function fail(code: string, message: string, cause?: unknown) {
+  return new EngineError(code as any, `${NAME}: ${message}`, {
+    retryable: code === 'NODE_STALE',
+    ...(cause === undefined ? {} : { cause }),
+  });
 }
 
-/** A link's query as arguments: `?size=390x844&hold` -> ['--size', '390x844', '--hold']. */
-export function linkArgs(link) {
-  let url;
-  try {
-    url = new URL(link);
-  } catch {
-    throw new EngineError('INVALID_STATE', `bake-windows-engine: not a link: ${link}`, { retryable: false });
+// ---------------------------------------------------------------------------------------------
+// options
+
+/** The options as the engine uses them; a wrong or unknown one is a TypeError. */
+export function checkOptions(options: any) {
+  if (!options || typeof options !== 'object' || Array.isArray(options))
+    throw new TypeError(`${NAME}: options are required ({ exe })`);
+  const unknown = Object.keys(options).filter((key) => !OPTIONS.includes(key));
+  if (unknown.length)
+    throw new TypeError(`${NAME}: unknown option ${unknown.join(', ')} (it takes ${OPTIONS.join(', ')})`);
+  const { exe, probe, args = [], env = {}, launchTimeoutMs = 30000 } = options;
+  if (typeof exe !== 'string' || !exe) throw new TypeError(`${NAME}: exe must be the path of the host's exe`);
+  if (probe !== undefined && (typeof probe !== 'string' || !probe))
+    throw new TypeError(`${NAME}: probe must be the path of ${PROBE}`);
+  if (!Array.isArray(args) || args.some((arg) => typeof arg !== 'string'))
+    throw new TypeError(`${NAME}: args must be a list of strings`);
+  if (!env || typeof env !== 'object' || Array.isArray(env) || Object.values(env).some((v) => typeof v !== 'string'))
+    throw new TypeError(`${NAME}: env must be an object of strings`);
+  if (!Number.isFinite(launchTimeoutMs) || launchTimeoutMs <= 0)
+    throw new TypeError(`${NAME}: launchTimeoutMs must be a positive number`);
+  return { exe, ...(probe === undefined ? {} : { probe }), args: [...args], env: { ...env }, launchTimeoutMs };
+}
+
+/**
+ * What a launch runs: `exe` and `probe` against the project root (the probe next to the exe by
+ * default), `args` as given, and the worker's environment under the options' `env`.
+ */
+export function launchPlan(options: any, projectRoot: string, env: Record<string, string | undefined> = {}) {
+  const o = checkOptions(options);
+  const exe = resolve(projectRoot, o.exe);
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries<string | undefined>({ ...env, ...o.env }))
+    if (value !== undefined) merged[key] = value;
+  return {
+    exe,
+    probe: resolve(projectRoot, o.probe ?? join(dirname(exe), PROBE)),
+    args: o.args,
+    env: merged,
+    launchTimeoutMs: o.launchTimeoutMs,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// keys, text and the wheel as probe requests
+
+const VIRTUAL_KEYS: Record<string, number> = {
+  Enter: 0x0d,
+  Escape: 0x1b,
+  Tab: 0x09,
+  Backspace: 0x08,
+  Delete: 0x2e,
+  Insert: 0x2d,
+  Space: 0x20,
+  ArrowLeft: 0x25,
+  ArrowUp: 0x26,
+  ArrowRight: 0x27,
+  ArrowDown: 0x28,
+  Home: 0x24,
+  End: 0x23,
+  PageUp: 0x21,
+  PageDown: 0x22,
+};
+for (let n = 1; n <= 12; n += 1) VIRTUAL_KEYS[`F${n}`] = 0x6f + n;
+
+/**
+ * A key of the contract grammar as the probe's `key` request: `{ vk }` for a named key, `{ char }`
+ * for a character (the probe presses the key that types it), and the modifiers held with it.
+ * `ControlOrMeta` is Control here; the Windows key belongs to the shell and is refused.
+ */
+export function keyMessage(key: string): { vk?: number; char?: string; modifiers?: string[] } {
+  const parsed = typeof key === 'string' ? parseKey(key) : undefined;
+  if (!parsed) throw fail('UNSUPPORTED_CAPABILITY', `no key ${JSON.stringify(key)}`);
+  const modifiers = parsed.modifiers.map((modifier) => (modifier === 'ControlOrMeta' ? 'Control' : modifier));
+  if (modifiers.includes('Meta'))
+    throw fail('UNSUPPORTED_CAPABILITY', `${key}: the Windows key belongs to the shell, a window is not sent it`);
+  const held = modifiers.length ? { modifiers: [...new Set(modifiers)] } : {};
+  return parsed.key.kind === 'named'
+    ? { vk: VIRTUAL_KEYS[parsed.key.name], ...held }
+    : { char: parsed.key.char, ...held };
+}
+
+/** Text as a person types it: runs of characters, with Enter for a line break and Tab for a tab. */
+export function typedParts(text: string): ({ text: string } | { key: 'Enter' | 'Tab' })[] {
+  const parts: ({ text: string } | { key: 'Enter' | 'Tab' })[] = [];
+  for (const piece of text.split(/(\r\n|\r|\n|\t)/)) {
+    if (piece === '') continue;
+    if (piece === '\t') parts.push({ key: 'Tab' });
+    else if (/^[\r\n]+$/.test(piece)) parts.push({ key: 'Enter' });
+    else parts.push({ text: piece });
   }
-  const args = [];
-  for (const [k, v] of url.searchParams) args.push(`--${k}`, ...(v === '' ? [] : [v]));
-  return args;
+  return parts;
+}
+
+/** The host scrolls one line 24 DIPs (bake-host-gpui's SCROLL_LINE_PX); a wheel notch is 120. */
+const LINE_DIPS = 24;
+const NOTCH = 120;
+
+/** The wheel turn that scrolls `dips`, when a notch scrolls `linesPerNotch` lines: never zero for a distance. */
+export function wheelUnits(dips: number, linesPerNotch = 3): number {
+  const lines = linesPerNotch >= 1 && linesPerNotch <= 100 ? linesPerNotch : 3;
+  const units = Math.round((Math.abs(dips) * NOTCH) / (lines * LINE_DIPS));
+  return dips === 0 ? 0 : Math.sign(dips) * Math.max(1, units);
+}
+
+/**
+ * How far a swipe scrolls, in DIPs along each axis: `down` shows what is below and `right` what is
+ * to the right, as on every other engine. The distance is a share of the box swiped in.
+ */
+export function swipeScroll(direction: string, momentum: string | undefined, box: { width: number; height: number }) {
+  const share = momentum === 'fast' ? 1.5 : momentum === 'slow' ? 0.75 : 0.5;
+  switch (direction) {
+    case 'down':
+      return { x: 0, y: Math.round(box.height * share) };
+    case 'up':
+      return { x: 0, y: -Math.round(box.height * share) };
+    case 'right':
+      return { x: Math.round(box.width * share), y: 0 };
+    case 'left':
+      return { x: -Math.round(box.width * share), y: 0 };
+    default:
+      throw fail('UNSUPPORTED_CAPABILITY', `no swipe direction ${JSON.stringify(direction)}`);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
 // the probe
 
-/** `bakenative-win-probe`: one process, one JSON request per line, answered in order. */
-export function startProbe(path) {
+const PROBE_CODES: Record<string, string> = {
+  stale: 'NODE_STALE',
+  'no-window': 'INVALID_STATE',
+  'no-pattern': 'NOT_ACTIONABLE',
+  'no-key': 'UNSUPPORTED_CAPABILITY',
+};
+
+/** `bakenative-win-probe`: one process, one JSON request per line, answered by id. */
+export function startProbe(path: string) {
   if (!existsSync(path))
-    throw new EngineError(
-      'ENGINE_FAILURE',
-      `bake-windows-engine: the probe ${path} does not exist (build it: node examples/windows/windows.ts --debug --e2e --no-run)`,
-      { retryable: false },
-    );
+    throw fail('ENGINE_FAILURE', `the probe ${path} is missing: build it with node tests/e2e/prepare.ts windows`);
   const child = spawn(path, [], { stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
-  const waiting = new Map();
+  const waiting = new Map<number, { cmd: string; resolve: (reply: any) => void; reject: (error: Error) => void }>();
   let next = 1;
-  let dead = null;
+  let dead: string | null = null;
+  const end = (reason: string) => {
+    dead ??= reason;
+    for (const call of waiting.values()) call.reject(fail('ENGINE_FAILURE', `${PROBE} ${dead}`));
+    waiting.clear();
+  };
   createInterface({ input: child.stdout }).on('line', (line) => {
-    let reply;
+    let reply: any;
     try {
       reply = JSON.parse(line);
     } catch {
       return;
     }
-    const w = waiting.get(reply.id);
-    if (!w) return;
+    const call = waiting.get(reply.id);
+    if (!call) return;
     waiting.delete(reply.id);
-    if (reply.ok) w.resolve(reply);
+    if (reply.ok) call.resolve(reply);
     else
-      w.reject(
-        new EngineError('ENGINE_FAILURE', `bakenative-win-probe ${w.cmd}: ${reply.error}`, { retryable: false }),
+      call.reject(
+        Object.assign(fail(PROBE_CODES[reply.code] ?? 'ENGINE_FAILURE', `${call.cmd}: ${reply.error}`), {
+          probeCode: reply.code,
+        }),
       );
   });
-  child.on('exit', (code) => {
-    dead = `exited with ${code}`;
-    for (const w of waiting.values())
-      w.reject(new EngineError('ENGINE_FAILURE', `bakenative-win-probe ${dead}`, { retryable: false }));
-    waiting.clear();
-  });
+  child.on('error', (error) => end(`did not start: ${error.message}`));
+  child.on('exit', (code) => end(`exited with ${code}`));
+  // A probe that died takes the write with it; the call was already rejected.
+  child.stdin.on('error', () => {});
   return {
-    call(cmd: any, args: any = {}): Promise<any> {
-      if (dead)
-        return Promise.reject(new EngineError('ENGINE_FAILURE', `bakenative-win-probe ${dead}`, { retryable: false }));
+    call(cmd: string, args: Record<string, unknown> = {}): Promise<any> {
+      if (dead) return Promise.reject(fail('ENGINE_FAILURE', `${PROBE} ${dead}`));
       const id = next++;
       return new Promise((res, rej) => {
-        waiting.set(id, { resolve: res, reject: rej, cmd });
+        waiting.set(id, { cmd, resolve: res, reject: rej });
         child.stdin.write(`${JSON.stringify({ id, cmd, ...args })}\n`);
       });
     },
     close() {
       if (dead) return;
-      child.stdin.end(`${JSON.stringify({ cmd: 'exit' })}\n`);
+      child.stdin.end();
       setTimeout(() => dead || child.kill(), 2000).unref();
     },
   };
 }
 
 // ---------------------------------------------------------------------------------------------
-// UIA tree -> SemanticNode
+// UI Automation tree -> SemanticNode
 
-const CONTROL_ROLES = {
+/** ARIA's name for a ControlType, for a node whose provider gives no AriaRole. */
+const CONTROL_ROLES: Record<string, string> = {
   Button: 'button',
   CheckBox: 'checkbox',
   ComboBox: 'combobox',
   Edit: 'textbox',
+  Group: 'group',
   Hyperlink: 'link',
-  Image: 'img',
+  Image: 'image',
   List: 'list',
   ListItem: 'listitem',
+  Menu: 'menu',
+  MenuItem: 'menuitem',
   ProgressBar: 'progressbar',
   RadioButton: 'radio',
   Separator: 'separator',
@@ -192,234 +271,342 @@ const CONTROL_ROLES = {
   Spinner: 'spinbutton',
   Tab: 'tablist',
   TabItem: 'tab',
+  Table: 'table',
   Text: 'text',
   ToolBar: 'toolbar',
-  Group: 'group',
-  Document: 'document',
+  ToolTip: 'tooltip',
 };
+/** AriaRole values the contract spells otherwise; `generic` is no role. */
+const ARIA_ROLES: Record<string, string | undefined> = { img: 'image', generic: undefined, none: undefined };
+/** Roles whose checked state is theirs: a toggle that is off is `checked: false`. */
+const CHECKABLE = new Set(['checkbox', 'switch', 'radio', 'menuitemcheckbox', 'menuitemradio']);
+/** Roles that hold a value a person edits. */
+const EDITABLE = new Set(['textbox', 'searchbox']);
+/** Roles named by a label, which is not text they show: only text inside them is. */
+const LABELLED = new Set([
+  ...EDITABLE,
+  'combobox',
+  'slider',
+  'spinbutton',
+  'progressbar',
+  'checkbox',
+  'switch',
+  'radio',
+]);
 
-/**
- * A UIA node (the probe's `uia-tree`) as an e2e SemanticNode. Refs are child-index paths from the
- * window (`u`, `u.0.2`); the frame's TitleBar (minimize / close) is left out.
- */
-export function uiaToSemantic(n: any, revision: any, path = 'u'): any {
-  const role = n.aria && n.aria !== 'text' && n.aria !== 'paragraph' ? n.aria : CONTROL_ROLES[n.type];
-  const states: any = {};
-  if (n.disabled) states.disabled = true;
-  if (n.offscreen) states.hidden = true;
-  if (n.focused) states.focused = true;
-  // A toggle button (aria-pressed) is pressed; a checkbox or switch is checked.
-  if (n.toggle !== undefined && n.type !== 'Button') states.checked = n.toggle === 1;
-  if (n.toggle !== undefined && n.type === 'Button' && n.toggle === 1) states.pressed = true;
-  if (n.expanded !== undefined) states.expanded = n.expanded;
-  if (n.selected !== undefined) states.selected = n.selected;
-  const value =
-    n.value !== undefined && n.value !== ''
-      ? n.value
-      : n.range && Number.isFinite(n.range.value)
-        ? String(n.range.value)
-        : undefined;
-  // What UIA says beyond the e2e node, for toHaveAttribute: the ControlType, AriaRole,
-  // AutomationId, the patterns (comma separated, in the probe's order), HelpText, LandmarkType,
-  // LiveSetting and the RangeValue bounds.
-  const attributes = {
-    controlType: n.type,
-    ...(n.aria ? { ariaRole: n.aria } : {}),
-    ...(n.id ? { automationId: n.id } : {}),
-    ...(n.patterns?.length ? { patterns: n.patterns.join(',') } : {}),
-    ...(n.help ? { helpText: n.help } : {}),
-    ...(n.landmark ? { landmark: String(n.landmark) } : {}),
-    ...(n.live ? { live: n.live } : {}),
-    ...(n.range ? { rangeMin: String(n.range.min), rangeMax: String(n.range.max) } : {}),
-  };
-  const out: any = {
-    ref: { id: path, revision },
-    ...(path !== 'u' && role ? { role } : {}),
-    ...(n.name ? { name: n.name.slice(0, 256) } : {}),
-    ...(n.type === 'Text' && n.name ? { text: n.name.slice(0, 512) } : {}),
-    ...(value !== undefined ? { value } : {}),
-    ...(n.id ? { testId: n.id } : {}),
-    ...(n.level ? { level: n.level } : {}),
-    ...(Object.keys(states).length ? { states } : {}),
-    ...(n.rect ? { rect: n.rect } : {}),
-    ...(path !== 'u' ? { attributes } : {}),
-  };
-  const kids = (n.children ?? []).map((c, i) => [c, i]).filter(([c]) => c.type !== 'TitleBar');
-  if (kids.length) out.children = kids.map(([c, i]) => uiaToSemantic(c, revision, `${path}.${i}`));
-  return out;
+export interface Binding {
+  id: string;
+  /** Control view child indexes from the window's element: how the probe finds the node again. */
+  path: number[];
+  rid?: number[];
+  parent?: string;
+  role?: string;
+  patterns: string[];
+  rect?: { x: number; y: number; width: number; height: number };
+  disabled: boolean;
+  focused: boolean;
+  focusable: boolean;
+  readonly: boolean;
+  /** The number a RangeValue pattern reads. */
+  range?: number;
 }
 
-function findRef(root, id) {
-  let found;
-  const walk = (n) => {
-    if (found) return;
-    if (n.ref.id === id) found = n;
-    else for (const c of n.children ?? []) walk(c);
+function roleOf(n: any): string | undefined {
+  if (n.aria) return n.aria in ARIA_ROLES ? ARIA_ROLES[n.aria] : n.aria;
+  return CONTROL_ROLES[n.type];
+}
+
+function shown(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
+}
+
+/**
+ * The probe's `uia-tree` as an observation: the SemanticNode tree and, by node id, what an action
+ * needs to reach the node again. A node's id is its UI Automation runtime id, which it keeps for
+ * as long as it lives; the window is `root` and its system title bar is left out. `limits` cut
+ * names and text as an observation does; a `locate` passes none and reads them whole.
+ */
+export function uiaToSemantic(
+  uia: any,
+  revision = '',
+  limits: { name?: number; text?: number } = { name: OBSERVED_NAME_LIMIT, text: OBSERVED_TEXT_LIMIT },
+) {
+  const bindings = new Map<string, Binding>();
+  const cut = (value: string | undefined, limit: number | undefined) =>
+    value === undefined || limit === undefined ? value : value.slice(0, limit);
+
+  // Returns the node and the whole text it shows, which its ancestors show too.
+  const project = (n: any, path: number[], parent?: string): { node: any; text?: string } => {
+    const isRoot = parent === undefined;
+    const patterns: string[] = n.patterns ?? [];
+    let id = isRoot ? ROOT_ID : n.rid?.length ? n.rid.join('.') : `path:${path.join('.')}`;
+    if (bindings.has(id)) id = `${id}@${path.join('.')}`;
+    const role = isRoot ? undefined : roleOf(n);
+    const name = isRoot ? undefined : shown(n.name);
+    const readonly = n.readonly === true || n.disabled === true;
+    bindings.set(id, {
+      id,
+      path,
+      ...(n.rid?.length ? { rid: n.rid } : {}),
+      ...(isRoot ? {} : { parent }),
+      ...(role ? { role } : {}),
+      patterns,
+      ...(n.rect ? { rect: n.rect } : {}),
+      disabled: n.disabled === true,
+      focused: !isRoot && n.focused === true,
+      focusable: n.focusable === true,
+      readonly,
+      ...(n.range && Number.isFinite(n.range.value) ? { range: n.range.value } : {}),
+    });
+
+    const children: any[] = [];
+    const inside: string[] = [];
+    (n.children ?? []).forEach((child: any, index: number) => {
+      if (isRoot && child.type === 'TitleBar') return;
+      const projected = project(child, [...path, index], id);
+      children.push(projected.node);
+      if (projected.text !== undefined) inside.push(projected.text.trim());
+    });
+    const text = isRoot ? undefined : (shown(inside.join(' ')) ?? (role && LABELLED.has(role) ? undefined : name));
+
+    const states: Record<string, boolean> = {};
+    if (n.disabled) states.disabled = true;
+    if (n.offscreen) states.hidden = true;
+    if (!isRoot && n.focused) states.focused = true;
+    const toggled = n.toggle === 1 ? true : n.toggle === 0 ? false : undefined;
+    if (role && CHECKABLE.has(role)) {
+      const checked = toggled ?? (n.toggle === undefined ? n.selected : undefined);
+      if (checked !== undefined) states.checked = checked;
+    } else {
+      if (toggled !== undefined) states.pressed = toggled;
+      if (n.selected !== undefined) states.selected = n.selected;
+    }
+    if (n.expanded !== undefined) states.expanded = n.expanded;
+    if (role && EDITABLE.has(role) && patterns.includes('Value')) states.readonly = readonly;
+
+    const value =
+      n.value !== undefined && (n.value !== '' || (role && EDITABLE.has(role)))
+        ? n.value
+        : n.range && Number.isFinite(n.range.value)
+          ? String(n.range.value)
+          : role && EDITABLE.has(role)
+            ? ''
+            : undefined;
+    // Under the names the other engines use: the accessible name and the developer's identifier.
+    const attributes: Record<string, string> = {
+      controlType: n.type,
+      ...(name !== undefined && name.length <= 1000 ? { label: name } : {}),
+      ...(n.id ? { identifier: n.id } : {}),
+      ...(n.help ? { hint: n.help } : {}),
+      ...(n.live ? { live: n.live } : {}),
+      ...(n.required ? { required: 'true' } : {}),
+      ...(n.invalid ? { invalid: 'true' } : {}),
+      ...(patterns.length ? { patterns: patterns.join(',') } : {}),
+      ...(n.range && Number.isFinite(n.range.min) ? { min: String(n.range.min) } : {}),
+      ...(n.range && Number.isFinite(n.range.max) ? { max: String(n.range.max) } : {}),
+    };
+    const node = {
+      ref: { id, revision },
+      ...(role ? { role } : {}),
+      ...(name !== undefined ? { name: cut(name, limits.name) } : {}),
+      ...(text !== undefined ? { text: cut(text, limits.text) } : {}),
+      ...(value !== undefined ? { value } : {}),
+      ...(!isRoot && n.id ? { testId: n.id } : {}),
+      ...(Object.keys(states).length ? { states } : {}),
+      ...(n.level ? { level: n.level } : {}),
+      ...(isRoot ? {} : { attributes }),
+      ...(n.rect ? { rect: n.rect } : {}),
+      ...(children.length ? { children } : {}),
+    };
+    return { node, ...(text === undefined ? {} : { text }) };
   };
-  walk(root);
-  return found;
+
+  const root = project(uia, []).node;
+  const size = uia?.rect ? { width: uia.rect.width, height: uia.rect.height } : undefined;
+  return { root, bindings, ...(size ? { viewport: size } : {}) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// geometry of an action
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+const centreOf = (rect: Rect) => ({ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 });
+const sameRect = (a?: Rect, b?: Rect) =>
+  !!a && !!b && a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+const hasArea = (rect?: Rect): rect is Rect => !!rect && rect.width > 0 && rect.height > 0;
+
+/** The part of `a` inside `b`; no area when they do not meet. */
+function intersect(a: Rect, b: Rect): Rect {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    width: Math.max(0, Math.min(a.x + a.width, b.x + b.width) - x),
+    height: Math.max(0, Math.min(a.y + a.height, b.y + b.height) - y),
+  };
+}
+
+/** Whether `frame` shows `rect`: all of it, or all `frame` has room for along each axis. */
+function shows(frame: Rect, rect: Rect): boolean {
+  const along = (start: number, length: number, from: number, room: number) =>
+    length <= room
+      ? start >= from - 1 && start + length <= from + room + 1
+      : start <= from + 1 && start + length >= from + room - 1;
+  return along(rect.x, rect.width, frame.x, frame.width) && along(rect.y, rect.height, frame.y, frame.height);
+}
+
+/** The point of `frame`, a little inside its edge, nearest the centre of `rect`. */
+export function nearestPoint(frame: Rect, rect: Rect) {
+  const to = centreOf(rect);
+  const within = (value: number, from: number, length: number) => {
+    const inset = Math.min(12, length / 2);
+    return Math.min(Math.max(value, from + inset), from + length - inset);
+  };
+  return { x: within(to.x, frame.x, frame.width), y: within(to.y, frame.y, frame.height) };
+}
+
+/**
+ * The scroll, in DIPs along each axis, that brings the centre of `rect` to the centre of `frame`.
+ * Positive scrolls down or right: the content moves up or left.
+ */
+export function scrollToward(frame: Rect, rect: Rect) {
+  const from = centreOf(rect);
+  const to = centreOf(frame);
+  return { x: Math.round(from.x - to.x), y: Math.round(from.y - to.y) };
 }
 
 // ---------------------------------------------------------------------------------------------
 // the engine (server side)
 
-function checkOptions(o) {
-  if (!o || typeof o !== 'object') throw new TypeError('bake-windows-engine: options are required ({ exe })');
-  const tree = o.tree ?? 'core';
-  const input = o.input ?? 'post';
-  if (!TREES.includes(tree))
-    throw new TypeError(`bake-windows-engine: tree must be one of ${TREES.join(', ')}, got ${tree}`);
-  if (!INPUTS.includes(input))
-    throw new TypeError(`bake-windows-engine: input must be one of ${INPUTS.join(', ')}, got ${input}`);
-  if (input === 'uia' && tree !== 'uia')
-    throw new TypeError("bake-windows-engine: input 'uia' needs tree 'uia' (it invokes the observed UIA node)");
-  const launch = o.launch ?? 'start';
-  if (!LAUNCHES.includes(launch))
-    throw new TypeError(`bake-windows-engine: launch must be one of ${LAUNCHES.join(', ')}, got ${launch}`);
-  const ready = o.ready ?? 'inspect';
-  if (!(
-    ready === 'inspect' ||
-    ready === 'window' ||
-    ready === 'hidden-window' ||
-    (typeof ready === 'object' && typeof ready.file === 'string' && ready.file)
-  )) {
-    throw new TypeError(
-      `bake-windows-engine: ready must be 'inspect', 'window', 'hidden-window' or { file }, got ${JSON.stringify(ready)}`,
-    );
-  }
-  return { ...o, tree, input, launch, ready };
-}
+const TAP_PATTERNS = ['Invoke', 'Toggle', 'SelectionItem', 'ExpandCollapse'];
+/** A UI Automation action runs on the host's next frame; input sent after this pause follows it. */
+const FRAME_PAUSE_MS = 50;
+const DRAG_HOLD_MS = 150;
+const SWIPE_MS = 300;
 
-/**
- * The engine the server serves: a Windows debug app (`exe`) observed through `tree` and driven
- * through `input`. JSON options (they cross `initialize`): `exe`, `probe` (default: next to the
- * exe), `args`, `env`, `driven` (default false: the real clock), `tree`, `input`, `launch`,
- * `ready`, `platform` (the label tests filter on, default 'windows'), `tapOffset` ({ x, y } DIPs
- * added to every posted tap: a deliberately broken hit test).
- */
-export function bakeWindowsHost(options) {
+/** The engine the server serves. `options` are JSON: they cross the protocol's `initialize`. */
+export function bakeWindowsHost(options: any) {
   const o = checkOptions(options);
-  const exe = resolve(o.exe);
-  const probePath = resolve(o.probe ?? join(dirname(exe), 'bakenative-win-probe.exe'));
-  const launchTimeoutMs = o.launchTimeoutMs ?? 30000;
-  const app = windowsApp({
-    exe,
-    args: o.args ?? [],
-    env: o.env ?? {},
-    driven: o.driven ?? false,
-    launchTimeoutMs,
-    name: 'bake-windows-engine',
-    waitForInspect: o.ready === 'inspect',
-  });
-  let probe = null;
-  let win = null; // the probe's `window`: { top, view, scale, viewRect }
-  let artifactsDir = null;
+  let plan = launchPlan(o, process.cwd(), process.env);
+  let probe: ReturnType<typeof startProbe> | null = null;
+  let app: ChildProcess | null = null;
+  let stderrTail = '';
+  let win: { hwnd: number; title: string; client: { width: number; height: number } } | null = null;
+  let wheel = { lines: 3, chars: 3 };
+  let artifactsDir: string | null = null;
   let shots = 0;
   let revision = 0;
-  let last = null; // the last observed SemanticNode root
-  let linkArguments = []; // the arguments of the link that opened the app (launch: 'link')
+  let exitHook = false;
 
-  const probeCall = (cmd, args) => (probe ??= startProbe(probePath)).call(cmd, args);
-  // A server that loses its connection without `dispose` still ends the app it launched (by pid).
-  process.once('exit', () => {
-    const pid = app.pid;
-    if (pid)
-      try {
-        process.kill(pid);
-      } catch {}
-  });
-
-  const findWindow = async () => {
-    const deadline = Date.now() + 10000;
-    let error;
-    while (Date.now() < deadline) {
-      try {
-        win = await probeCall('window', { pid: app.pid, includeHidden: o.ready === 'hidden-window' });
-        return;
-      } catch (e) {
-        error = e;
-      }
-      await new Promise((r) => setTimeout(r, 100));
-    }
-    throw new EngineError('ENGINE_FAILURE', `bake-windows-engine: no window for ${exe}: ${error?.message}`, {
-      retryable: false,
-    });
-  };
-
-  /** `ready.file` with `{name}` replaced by the link argument `--name`'s value. */
-  const readyFile = () => {
-    if (typeof o.ready !== 'object') return null;
-    return resolve(
-      o.ready.file.replaceAll(/\{([A-Za-z0-9_-]+)\}/g, (_, name) => {
-        const i = linkArguments.indexOf(`--${name}`);
-        if (i < 0 || i + 1 >= linkArguments.length)
-          throw new EngineError('INVALID_STATE', `bake-windows-engine: ready.file needs the link argument ${name}`, {
-            retryable: false,
-          });
-        return linkArguments[i + 1];
-      }),
-    );
-  };
-
-  const launch = async () => {
-    const file = readyFile();
-    if (file) rmSync(file, { force: true });
-    await app.launch(linkArguments);
-    win = null;
-    if (file) {
-      const deadline = Date.now() + launchTimeoutMs;
-      while (!existsSync(file)) {
-        if (!app.pid)
-          throw new EngineError('ENGINE_FAILURE', `bake-windows-engine: ${exe} exited before it wrote ${file}`, {
-            retryable: false,
-          });
-        if (Date.now() > deadline)
-          throw new EngineError(
-            'ENGINE_FAILURE',
-            `bake-windows-engine: ${exe} did not write ${file} within ${launchTimeoutMs} ms`,
-            { retryable: false },
-          );
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    await findWindow();
-    const pidFile = process.env.BAKE_E2E_APP_PID_FILE;
-    if (pidFile) writeFileSync(pidFile, String(app.pid));
-  };
+  const probeCall = (cmd: string, args?: Record<string, unknown>) => (probe ??= startProbe(plan.probe)).call(cmd, args);
+  const said = () => (stderrTail.trim() ? `; it wrote: ${stderrTail.trim().slice(-1500)}` : '');
 
   const stop = async () => {
+    const child = app;
+    app = null;
     win = null;
-    await app.stop();
+    if (!child || child.exitCode !== null || child.signalCode !== null) return;
+    const gone = new Promise((done) => child.once('exit', done));
+    child.kill();
+    await Promise.race([gone, sleep(3000)]);
   };
 
-  const capture = async (out) => {
-    if (!win)
-      throw new EngineError('INVALID_STATE', 'bake-windows-engine: the app is not running', { retryable: false });
-    const shot = await probeCall('capture', { top: win.top, view: win.view, out });
+  const running = () => {
+    if (!win) throw fail('INVALID_STATE', 'the app is not running: call app.open() first');
+    return win;
+  };
+
+  /** Ends the running app, starts `exe`, and waits until its window lists content. */
+  const launch = async (context?: any) => {
+    await stop();
+    if (!existsSync(plan.exe))
+      throw fail('INVALID_STATE', `${plan.exe} is missing: build it with node tests/e2e/prepare.ts windows`);
+    if (!exitHook) {
+      exitHook = true;
+      // A server that loses its connection exits without `dispose`; the app must not outlive it.
+      process.once('exit', () => app?.kill());
+    }
+    stderrTail = '';
+    const child = spawn(plan.exe, plan.args, { env: plan.env, stdio: ['ignore', 'ignore', 'pipe'] });
+    app = child;
+    let ended: string | null = null;
+    child.stderr!.on('data', (chunk) => {
+      stderrTail = (stderrTail + chunk).slice(-4000);
+    });
+    child.once('error', (error) => {
+      ended = `did not start: ${error.message}`;
+    });
+    child.once('exit', (code, signal) => {
+      ended ??= `exited with ${signal ?? `code ${code}`}`;
+      if (app === child) {
+        app = null;
+        win = null;
+      }
+    });
+    const deadline = Date.now() + Math.min(plan.launchTimeoutMs, context?.timeoutMs ?? Infinity);
+    let waitingFor = 'its window';
+    for (;;) {
+      if (ended) throw fail('ENGINE_FAILURE', `${plan.exe} ${ended} before it showed ${waitingFor}${said()}`);
+      if (context?.signal?.aborted) {
+        await stop();
+        throw fail('CANCELLED', 'the launch was cancelled');
+      }
+      try {
+        const found = await probeCall('window', { pid: child.pid });
+        waitingFor = 'content';
+        const { root } = await probeCall('uia-tree', { hwnd: found.hwnd });
+        if ((root.children ?? []).some((node: any) => node.type !== 'TitleBar')) {
+          win = { hwnd: found.hwnd, title: found.title ?? '', client: found.client };
+          return;
+        }
+      } catch (error: any) {
+        // No window yet, or one that does not answer yet: both pass. A probe that died does not.
+        if (error?.probeCode === undefined) throw error;
+      }
+      if (Date.now() > deadline) {
+        await stop();
+        throw fail('ENGINE_FAILURE', `${plan.exe} did not show ${waitingFor} in time${said()}`);
+      }
+      await sleep(100);
+    }
+  };
+
+  /** One fresh read of the tree. `whole`: names and text uncut, as a locate reads them. */
+  const read = async (whole = false) => {
+    const { hwnd, client } = running();
+    let reply: any;
+    try {
+      reply = await probeCall('uia-tree', { hwnd });
+    } catch (error: any) {
+      if (error?.probeCode === 'no-window') throw fail('INVALID_STATE', `the app's window is gone${said()}`, error);
+      throw error;
+    }
+    revision += 1;
+    const seen = uiaToSemantic(reply.root, String(revision), whole ? {} : undefined);
+    return { ...seen, viewport: seen.viewport ?? client };
+  };
+
+  const boundIn = (seen: { bindings: Map<string, Binding> }, ref: { id: string }) => {
+    const node = seen.bindings.get(ref.id);
+    if (!node) throw fail('NODE_STALE', `node ${ref.id} is gone`);
+    return node;
+  };
+  const bound = async (ref: { id: string }) => boundIn(await read(), ref);
+
+  const capture = async (out: string) => {
+    const shot = await probeCall('capture', { hwnd: running().hwnd, out });
     if (shot.nonBlack < 0.01)
-      throw new EngineError(
-        'ENGINE_FAILURE',
-        `bake-windows-engine: PrintWindow returned a black image (${(shot.nonBlack * 100).toFixed(2)} % lit): is the session locked or not interactive?`,
-        { retryable: true },
-      );
+      throw fail('ENGINE_FAILURE', `the capture is black (${shot.method}): is the session locked or not interactive?`);
     return shot;
   };
 
-  const observe = async (_context?: any, options: any = {}) => {
-    if (!win)
-      throw new EngineError('INVALID_STATE', 'bake-windows-engine: the app is not running', { retryable: false });
-    revision += 1;
-    let root;
-    if (o.tree === 'uia') {
-      const { root: uia } = await probeCall('uia-tree', { top: win.top, view: win.view });
-      root = uiaToSemantic(uia, String(revision));
-    } else {
-      ({ root } = await app.observeTree());
-    }
-    last = root;
-    const snapshot: any = { root, viewport: { width: win.viewRect.width, height: win.viewRect.height } };
-    if (options.pixels) {
-      const file = join(tmpdir(), `bake-windows-engine-${process.pid}-${revision}.png`);
+  const observe = async (_context?: any, observeOptions: any = {}) => {
+    const { root, viewport } = await read();
+    const snapshot: any = { root, viewport, ...(running().title ? { location: running().title } : {}) };
+    if (observeOptions.pixels) {
+      const file = join(tmpdir(), `${NAME}-${process.pid}-${revision}.png`);
       try {
         const shot = await capture(file);
         snapshot.pixels = {
@@ -436,174 +623,286 @@ export function bakeWindowsHost(options) {
     return snapshot;
   };
 
-  /** The node of `ref` in the last observation (`fresh`: in a new one). */
-  const nodeOf = async (ref, fresh = false) => {
-    let node = !fresh && last && findRef(last, ref.id);
-    if (!node) {
-      await observe();
-      node = findRef(last, ref.id);
+  // ---- input
+
+  const act = async (node: Binding, pattern: string, value?: unknown) => {
+    await probeCall('uia-act', {
+      hwnd: running().hwnd,
+      path: node.path,
+      ...(node.rid ? { rid: node.rid } : {}),
+      pattern,
+      ...(value === undefined ? {} : { value }),
+    });
+    await sleep(FRAME_PAUSE_MS);
+  };
+
+  const pressKey = async (key: string) => {
+    const message = keyMessage(key);
+    const { hwnd } = running();
+    try {
+      await probeCall('key', { hwnd, ...message });
+    } catch (error: any) {
+      // A character no key of this layout types is typed as text, when nothing is held with it.
+      if (error?.probeCode !== 'no-key' || message.modifiers || message.char === undefined) throw error;
+      await probeCall('text', { hwnd, text: message.char });
     }
-    if (!node) throw new EngineError('NODE_STALE', `bake-windows-engine: ${ref.id} is gone`, { retryable: true });
+  };
+
+  /** Turns the wheel over `point` to scroll `by` DIPs: positive `y` shows what is below, `x` what is right. */
+  const scrollAt = async (point: { x: number; y: number }, by: { x: number; y: number }) => {
+    const dy = -wheelUnits(by.y, wheel.lines);
+    const dx = wheelUnits(by.x, wheel.chars);
+    if (dx === 0 && dy === 0) return;
+    await probeCall('wheel', { hwnd: running().hwnd, x: point.x, y: point.y, dx, dy });
+  };
+
+  /**
+   * Scrolls until the viewport shows the node, one container at a time from the innermost: a
+   * container that does not show the node takes the wheel over its own box, first at the point
+   * nearest the node (what is there scrolls with the node, not on its own), then at its centre.
+   * One the wheel does not move the node in is passed over: a box may leave its content unclipped.
+   */
+  const scrollIntoView = async (ref: { id: string }, context?: any) => {
+    const deadline = Date.now() + Math.min(context?.timeoutMs ?? 20000, 20000);
+    const still = new Map<string, number>();
+    for (let round = 0; round < 60; round += 1) {
+      const seen = await read();
+      const node = boundIn(seen, ref);
+      if (!hasArea(node.rect)) throw fail('NOT_ACTIONABLE', `node ${ref.id} has no box to scroll to`);
+      const view = { x: 0, y: 0, ...seen.viewport };
+      let blocker: { id: string; frame: Rect } | undefined;
+      for (let id = node.parent; id !== undefined && !blocker; id = seen.bindings.get(id)?.parent) {
+        const box = id === ROOT_ID ? view : seen.bindings.get(id)?.rect;
+        const frame = hasArea(box) ? intersect(box, view) : undefined;
+        if (frame && hasArea(frame) && (still.get(id) ?? 0) < 2 && !shows(frame, node.rect)) blocker = { id, frame };
+      }
+      if (!blocker) {
+        if (shows(view, node.rect)) return;
+        throw fail('NOT_ACTIONABLE', `node ${ref.id} did not scroll into the window`);
+      }
+      if (Date.now() > deadline || context?.signal?.aborted)
+        throw fail('NOT_ACTIONABLE', `node ${ref.id} did not scroll into the window in time`);
+      const tried = still.get(blocker.id) ?? 0;
+      const over = tried === 0 ? nearestPoint(blocker.frame, node.rect) : centreOf(blocker.frame);
+      await scrollAt(over, scrollToward(blocker.frame, node.rect));
+      await sleep(FRAME_PAUSE_MS * 2);
+      still.set(blocker.id, sameRect((await bound(ref)).rect, node.rect) ? tried + 1 : 0);
+    }
+    throw fail('NOT_ACTIONABLE', `node ${ref.id} did not scroll into the window`);
+  };
+
+  /** Where a pointer lands on a node: its centre, once the window shows it and it holds still. */
+  const aim = async (ref: { id: string }, context?: any) => {
+    let seen = await read();
+    let node = boundIn(seen, ref);
+    if (!hasArea(node.rect)) throw fail('NOT_ACTIONABLE', `node ${ref.id} has no box to point at`);
+    if (ref.id !== ROOT_ID) {
+      // A node no scrolling shows whole still takes the pointer on the part the window shows.
+      await scrollIntoView(ref, context).catch((error) => {
+        if (error?.code !== 'NOT_ACTIONABLE') throw error;
+      });
+      seen = await read();
+      node = boundIn(seen, ref);
+      if (!hasArea(node.rect) || !hasArea(intersect(node.rect, { x: 0, y: 0, ...seen.viewport })))
+        throw fail('NOT_ACTIONABLE', `node ${ref.id} is not in the window to point at`);
+    }
+    for (let i = 0; i < 10; i += 1) {
+      await sleep(FRAME_PAUSE_MS);
+      seen = await read();
+      const again = boundIn(seen, ref);
+      if (sameRect(again.rect, node.rect)) break;
+      node = again;
+    }
+    const point = centreOf(intersect(node.rect!, { x: 0, y: 0, ...seen.viewport }));
+    return { point, node };
+  };
+
+  const click = (point: { x: number; y: number }, how: Record<string, unknown> = {}) =>
+    probeCall('click', { hwnd: running().hwnd, x: point.x, y: point.y, ...how });
+
+  /** The left button pressed at `from`, held, moved to `to` over `durationMs`, and released. */
+  const drag = async (
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    durationMs: number,
+    holdMs: number,
+  ) => {
+    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 8));
+    await probeCall('drag', {
+      hwnd: running().hwnd,
+      path: [from, to],
+      holdMs,
+      stepMs: Math.max(1, Math.round(durationMs / steps)),
+    });
+  };
+
+  const enabled = (node: Binding, what: string) => {
+    if (node.disabled) throw fail('NOT_ACTIONABLE', `node ${node.id} is disabled: it takes no ${what}`);
     return node;
   };
 
-  const running = () => {
-    if (!win)
-      throw new EngineError('INVALID_STATE', 'bake-windows-engine: the app is not running', { retryable: false });
-    return win;
-  };
-
-  /** One key of the contract grammar, posted (see the header). */
-  const pressKey = (key) => probeCall('key', { view: running().view, ...keyMessage(key) });
-
-  /**
-   * Scrolls the page with wheel messages at the view's center until the node is inside the
-   * view (rects are what is on screen: core rects less the scroll, UIA rects as measured).
-   */
-  const scrollIntoView = async (ref) => {
-    const { view, viewRect } = running();
-    for (let i = 0; i < 60; i += 1) {
-      const node = await nodeOf(ref, true);
-      if (!node.rect)
-        throw new EngineError('NOT_ACTIONABLE', `bake-windows-engine: ${ref.id} has no rect`, { retryable: false });
-      const { y, height } = node.rect;
-      if (y >= 0 && y + height <= viewRect.height) return;
-      // A notch (120) scrolls a few lines; positive turns the wheel away (the page moves down).
-      const notches = Math.max(1, Math.min(5, Math.round(Math.abs(y < 0 ? y : y + height - viewRect.height) / 100)));
-      await probeCall('wheel', {
-        view,
-        x: viewRect.width / 2,
-        y: viewRect.height / 2,
-        dy: (y < 0 ? 120 : -120) * notches,
-      });
-      await new Promise((r) => setTimeout(r, 120));
+  const setValue = async (ref: { id: string }, value: string) => {
+    const node = enabled(await bound(ref), 'text');
+    if (node.patterns.includes('Value')) {
+      if (node.readonly) throw fail('NOT_ACTIONABLE', `node ${ref.id} is read-only`);
+      return act(node, 'Value', value);
     }
-    throw new EngineError('NOT_ACTIONABLE', `bake-windows-engine: ${ref.id} did not scroll into the view`, {
-      retryable: false,
-    });
-  };
-
-  /**
-   * A swipe as a PC person scrolls: wheel notches at (x, y) in the view's DIPs. `up` moves the
-   * content up (the page scrolls down), as a finger swipe would; the page scrolls vertically only.
-   */
-  const wheelSwipe = async (x, y, direction, momentum) => {
-    if (direction !== 'up' && direction !== 'down') {
-      throw new EngineError(
-        'UNSUPPORTED_CAPABILITY',
-        `bake-windows-engine: a ${direction} swipe (the wheel scrolls up and down)`,
-        { retryable: false },
+    if (node.patterns.includes('RangeValue') && value.trim() !== '' && Number.isFinite(Number(value))) {
+      await act(node, 'RangeValue', Number(value));
+      // The pattern answers before the host acts, and a slider that is only a role takes no
+      // value from it: one that still reads as before did not move.
+      for (let i = 0; i < 10; i += 1) {
+        const now = (await bound(ref)).range;
+        if (now === undefined || now === Number(value) || now !== node.range) return;
+        await sleep(FRAME_PAUSE_MS);
+      }
+      throw fail(
+        'NOT_ACTIONABLE',
+        `node ${ref.id} did not take the value ${value} (it stays ${node.range}): press arrow keys on it or tap its track`,
       );
     }
-    const notches = momentum === 'fast' ? 6 : momentum === 'slow' ? 2 : 3;
-    await probeCall('wheel', { view: running().view, x, y, dy: (direction === 'up' ? -120 : 120) * notches });
+    throw fail('NOT_ACTIONABLE', `node ${ref.id} takes no text: it has no Value pattern`);
   };
 
-  const uiaAct = async (ref: any, pattern: any, value?: any) => {
-    if (!ref.id.startsWith('u'))
-      throw new EngineError('NODE_STALE', `bake-windows-engine: ${ref.id} is not a UIA node`, { retryable: true });
-    const path = ref.id.split('.').slice(1).map(Number);
-    await probeCall('uia-act', { top: running().top, path, pattern, ...(value !== undefined ? { value } : {}) });
-  };
-
-  const perform = async (ref, action) => {
-    const kind = action.kind;
-    if (kind === 'press') return pressKey(action.key);
-    if (o.input === 'core') {
-      if (o.tree !== 'core')
-        throw new EngineError('UNSUPPORTED_CAPABILITY', "bake-windows-engine: input 'core' needs tree 'core'", {
-          retryable: false,
-        });
-      return app.act(ref, action);
-    }
-    if (o.input === 'uia') {
-      const node = await nodeOf(ref);
-      const patterns = node.attributes?.patterns?.split(',') ?? [];
-      switch (kind) {
-        case 'tap':
-          return uiaAct(ref, 'tap');
-        case 'check':
-        case 'uncheck':
-          return uiaAct(ref, patterns.includes('Toggle') ? 'Toggle' : 'ExpandCollapse', kind === 'check');
-        case 'selectOption':
-          return uiaAct(ref, 'SelectionItem');
-        case 'focus':
-          return uiaAct(ref, 'SetFocus');
-        case 'fill':
-        case 'clear': {
-          const value = kind === 'clear' ? '' : String(action.value);
-          return patterns.includes('Value') || !patterns.includes('RangeValue')
-            ? uiaAct(ref, 'Value', value)
-            : uiaAct(ref, 'RangeValue', Number(value));
-        }
-        case 'scrollIntoView':
-          return scrollIntoView(ref);
-        default:
-          throw new EngineError('UNSUPPORTED_CAPABILITY', `bake-windows-engine: ${kind} with input 'uia'`, {
-            retryable: false,
-          });
+  const perform = async (ref: { id: string }, action: any, context?: any) => {
+    switch (action.kind) {
+      case 'tap': {
+        const node = enabled(await bound(ref), 'tap');
+        if (TAP_PATTERNS.some((pattern) => node.patterns.includes(pattern))) return act(node, 'tap');
+        return click((await aim(ref, context)).point);
       }
+      case 'doubleTap':
+        return click((await aim(ref, context)).point, { count: 2 });
+      case 'secondaryTap':
+        return click((await aim(ref, context)).point, { button: 'right' });
+      case 'hover':
+        return probeCall('move', { hwnd: running().hwnd, ...(await aim(ref, context)).point });
+      case 'fill':
+        return setValue(ref, String(action.value));
+      case 'clear':
+        return setValue(ref, '');
+      case 'press': {
+        keyMessage(action.key);
+        const node = await bound(ref);
+        // The key goes to what has focus: the node takes it first when it can.
+        if (ref.id !== ROOT_ID && !node.focused && node.focusable && !node.disabled) await act(node, 'SetFocus');
+        return pressKey(action.key);
+      }
+      case 'check':
+      case 'uncheck': {
+        const node = enabled(await bound(ref), action.kind);
+        if (node.patterns.includes('Toggle')) return act(node, 'Toggle', action.kind === 'check');
+        if (action.kind === 'check' && node.patterns.includes('SelectionItem')) return act(node, 'SelectionItem');
+        throw fail('UNSUPPORTED_CAPABILITY', `node ${ref.id} cannot ${action.kind}: it has no Toggle pattern`);
+      }
+      case 'focus':
+        return act(enabled(await bound(ref), 'focus'), 'SetFocus');
+      case 'selectOption': {
+        const node = enabled(await bound(ref), 'selection');
+        const option = action.value;
+        if (node.patterns.includes('SelectionItem') && typeof option !== 'object') return act(node, 'SelectionItem');
+        if (node.patterns.includes('Value') && typeof option === 'object' && typeof option.value === 'string')
+          return act(node, 'Value', option.value);
+        throw fail(
+          'UNSUPPORTED_CAPABILITY',
+          `selectOption(${JSON.stringify(option)}) on node ${ref.id}: a closed select lists no options here, so select by { value }`,
+        );
+      }
+      case 'scrollIntoView':
+        return scrollIntoView(ref, context);
+      case 'swipe': {
+        // On the root this is the viewport swipe: the wheel turns over the middle of the window.
+        const seen = await read();
+        const view = { x: 0, y: 0, ...seen.viewport };
+        const box = ref.id === ROOT_ID ? view : intersect(boundIn(seen, ref).rect ?? view, view);
+        if (!hasArea(box)) throw fail('NOT_ACTIONABLE', `node ${ref.id} is not in the window to swipe`);
+        return scrollAt(centreOf(box), swipeScroll(action.direction, action.momentum, box));
+      }
+      case 'dragTo': {
+        const from = (await aim(ref, context)).point;
+        const to = (await aim(action.target, context)).point;
+        return drag(from, to, SWIPE_MS, DRAG_HOLD_MS);
+      }
+      default:
+        throw fail('UNSUPPORTED_CAPABILITY', `no ${action.kind} action`);
     }
-    // input 'post'
-    if (kind === 'scrollIntoView') return scrollIntoView(ref);
-    if (kind === 'swipe') {
-      // On the observation root: the viewport swipe, at the view's center.
-      const node = await nodeOf(ref, true);
-      const r = node.rect ?? { x: 0, y: 0, width: running().viewRect.width, height: running().viewRect.height };
-      return wheelSwipe(r.x + r.width / 2, r.y + r.height / 2, action.direction, action.momentum);
-    }
-    if (kind !== 'tap') {
-      if (o.tree === 'core') return app.act(ref, action);
-      throw new EngineError('UNSUPPORTED_CAPABILITY', `bake-windows-engine: ${kind} with input 'post' and tree 'uia'`, {
-        retryable: false,
-      });
-    }
-    const node = await nodeOf(ref, true);
-    if (!node.rect)
-      throw new EngineError('NOT_ACTIONABLE', `bake-windows-engine: ${ref.id} has no rect`, { retryable: false });
-    const off = o.tapOffset ?? { x: 0, y: 0 };
-    // Rects are the view's DIPs as on screen (core rects less the page's and the containers'
-    // scroll offsets; UIA rects as the probe measured them from the view).
-    await probeCall('click', {
-      view: running().view,
-      x: node.rect.x + node.rect.width / 2 + (off.x ?? 0),
-      y: node.rect.y + node.rect.height / 2 + (off.y ?? 0),
-    });
   };
 
-  const actions: any =
-    o.input === 'uia'
-      ? ['tap', 'fill', 'clear', 'press', 'check', 'uncheck', 'focus', 'selectOption', 'scrollIntoView']
-      : o.input === 'post'
-        ? ['tap', 'fill', 'clear', 'press', 'scrollIntoView', 'swipe']
-        : ['tap', 'fill', 'clear', 'press'];
+  const performAt = async (point: { x: number; y: number }, action: any) => {
+    const { hwnd } = running();
+    switch (action.kind) {
+      case 'tap':
+        return click(point);
+      case 'doubleTap':
+        return click(point, { count: 2 });
+      case 'secondaryTap':
+        return click(point, { button: 'right' });
+      case 'hover':
+        return probeCall('move', { hwnd, ...point });
+      case 'dragTo':
+        return drag(point, action.target, SWIPE_MS, DRAG_HOLD_MS);
+      case 'swipeTo':
+        return drag(point, action.target, action.durationMs ?? SWIPE_MS, 0);
+      case 'swipe':
+        return scrollAt(point, swipeScroll(action.direction, action.momentum, (await read()).viewport));
+      default:
+        throw fail('UNSUPPORTED_CAPABILITY', `no ${action.kind} at a point`);
+    }
+  };
 
-  /** Point actions (`screen.tapAt`, `screen.swipe` at a point), posted: input 'post' only. */
-  const performAt = async (point, action) => {
-    const off = o.tapOffset ?? { x: 0, y: 0 };
-    if (action.kind === 'tap')
-      return probeCall('click', { view: running().view, x: point.x + (off.x ?? 0), y: point.y + (off.y ?? 0) });
-    if (action.kind === 'swipe') return wheelSwipe(point.x, point.y, action.direction, action.momentum);
-    throw new EngineError('UNSUPPORTED_CAPABILITY', `bake-windows-engine: ${action.kind} at a point`, {
-      retryable: false,
-    });
+  const doctor = async (info?: any) => {
+    const found = info ? launchPlan(o, info.projectRoot, info.env) : plan;
+    const build = 'build it with node tests/e2e/prepare.ts windows';
+    const checks: { id: string; status: string; message: string }[] = [
+      existsSync(found.exe)
+        ? { id: 'app-exe', status: 'pass', message: found.exe }
+        : { id: 'app-exe', status: 'fail', message: `${found.exe} is missing: ${build}` },
+    ];
+    if (!existsSync(found.probe)) {
+      checks.push({ id: 'probe', status: 'fail', message: `${found.probe} is missing: ${build}` });
+      return checks;
+    }
+    checks.push({ id: 'probe', status: 'pass', message: found.probe });
+    const check = startProbe(found.probe);
+    try {
+      const s = await check.call('session');
+      const where = `session ${s.session} (console ${s.consoleSession}), ${s.windowStation || '?'}\\${s.desktop || '?'}`;
+      checks.push(
+        !s.interactive
+          ? {
+              id: 'interactive-session',
+              status: 'fail',
+              message: `${where}: run in the logged-on user's session on WinSta0, not as a service or over ssh`,
+            }
+          : s.shown
+            ? { id: 'interactive-session', status: 'pass', message: where }
+            : {
+                id: 'interactive-session',
+                status: 'warn',
+                message: `${where}: the desktop is not the one on screen (locked?), so captures may be black`,
+              },
+      );
+    } finally {
+      check.close();
+    }
+    return checks;
   };
 
   return defineEngine({
-    name: 'bake-windows-engine',
+    name: NAME,
     version: VERSION,
     spiVersion: 1,
-    // The platform label tests filter on (`platforms`): 'windows', or one per target kind.
-    platform: o.platform ?? 'windows',
+    platform: 'windows',
     workers: 1,
     isolation: 'attempt',
-    startAttempt: async (context) => {
+    init: async (info: any) => {
+      plan = launchPlan(o, info.projectRoot, info.env);
+      const session = await probeCall('session');
+      wheel = { lines: session.wheelLines ?? 3, chars: session.wheelChars ?? 3 };
+    },
+    startAttempt: async (context: any) => {
       artifactsDir = context.artifactsDir;
       shots = 0;
-      app.routes = [];
-      linkArguments = [];
-      // launch: 'link' starts the app on app.open(path) (session.openLink).
-      if (o.launch === 'start') await launch();
     },
     endAttempt: () => stop(),
     dispose: async () => {
@@ -612,184 +911,78 @@ export function bakeWindowsHost(options) {
       probe = null;
     },
     observe,
-    locate: async (expression) => resolveExpression(expression, (await observe()).root),
-    actions,
+    locate: async (expression: any) => resolveExpression(expression, [(await read(true)).root], { textQuery: 'text' }),
+    actions: [
+      'tap',
+      'doubleTap',
+      'secondaryTap',
+      'hover',
+      'fill',
+      'clear',
+      'press',
+      'check',
+      'uncheck',
+      'focus',
+      'selectOption',
+      'scrollIntoView',
+      'swipe',
+      'dragTo',
+    ],
     perform,
-    ...(o.input === 'post' ? { performAt, pointerActions: ['tap', 'swipe'] } : {}),
+    pointerActions: ['tap', 'doubleTap', 'secondaryTap', 'hover', 'dragTo', 'swipe', 'swipeTo'],
+    performAt,
     keyboard: {
-      type: async (text, { replace }) => {
-        const { view } = running();
-        if (replace)
-          throw new EngineError(
-            'UNSUPPORTED_CAPABILITY',
-            'bake-windows-engine: type with replace (select-all needs Ctrl, which posted keys cannot carry)',
-            { retryable: false },
-          );
-        const sent = await probeCall('key', { view, text });
-        if (!sent.focusedField)
-          throw new EngineError('NOT_ACTIONABLE', 'bake-windows-engine: no text field has focus', { retryable: false });
+      type: async (text: string, { replace }: { replace: boolean }) => {
+        const { hwnd } = running();
+        const focused = [...(await read()).bindings.values()].find((node) => node.focused);
+        if (!focused || !focused.patterns.includes('Value') || focused.readonly)
+          throw fail('NOT_ACTIONABLE', 'no text field has focus to type into');
+        if (replace) {
+          await pressKey('Control+a');
+          await pressKey('Delete');
+        }
+        for (const part of typedParts(text)) {
+          if ('key' in part) await pressKey(part.key);
+          else await probeCall('text', { hwnd, text: part.text });
+        }
       },
-      press: async (key) => {
-        await pressKey(key);
-      },
+      press: (key: string) => pressKey(key),
     },
-    session: {
-      restart: () => (o.launch === 'link' && !linkArguments.length ? app.stop() : launch()),
-      ...(o.launch === 'link'
-        ? {
-            openLink: async (url) => {
-              linkArguments = linkArgs(url);
-              await launch();
-            },
-          }
-        : {}),
-    },
+    session: { restart: (context: any) => launch(context) },
     artifacts: {
-      screenshot: async (label) => {
-        if (!artifactsDir)
-          throw new EngineError('INVALID_STATE', 'bake-windows-engine: screenshot outside an attempt', {
-            retryable: false,
-          });
+      screenshot: async (label: string | undefined) => {
+        if (!artifactsDir) throw fail('INVALID_STATE', 'a screenshot belongs to an attempt');
         shots += 1;
         const name = (label ?? 'screenshot').replaceAll(/[^A-Za-z0-9._-]/g, '_').slice(0, 64) || 'screenshot';
-        const relative = join('screenshots', `${String(shots).padStart(3, '0')}-${name}.png`);
+        // With `/` on every OS: the report takes no other separator.
+        const relative = `screenshots/${String(shots).padStart(3, '0')}-${name}.png`;
         mkdirSync(join(artifactsDir, 'screenshots'), { recursive: true });
         await capture(join(artifactsDir, relative));
         return relative;
       },
     },
-    doctor: async () => {
-      const checks = [];
-      checks.push(
-        existsSync(exe)
-          ? { id: 'app-exe', status: 'pass', message: exe }
-          : {
-              id: 'app-exe',
-              status: 'fail',
-              message: `${exe} is missing: node examples/windows/windows.ts --debug --e2e --no-run`,
-            },
-      );
-      if (!existsSync(probePath)) {
-        checks.push({
-          id: 'probe',
-          status: 'fail',
-          message: `${probePath} is missing: node examples/windows/windows.ts --debug --e2e --no-run`,
-        });
-        return checks;
-      }
-      checks.push({ id: 'probe', status: 'pass', message: probePath });
-      const p = startProbe(probePath);
-      try {
-        const s = await p.call('session');
-        const where = `session ${s.session} (console ${s.consoleSession}), ${s.windowStation || '?'}\\${s.desktop || '?'}, input desktop ${s.inputDesktop ?? 'not reachable'}`;
-        checks.push(
-          !s.interactive
-            ? {
-                id: 'interactive-session',
-                status: 'fail',
-                message: `${where}: run the server in the logged-on user's session on WinSta0 (a Task Scheduler task "only when the user is logged on"), not as a service or from an sshd session`,
-              }
-            : s.shown
-              ? { id: 'interactive-session', status: 'pass', message: where }
-              : {
-                  id: 'interactive-session',
-                  status: 'warn',
-                  message: `${where}: the desktop is not on screen (locked, or another desktop). Captures, posted input and UIA worked on a desktop nobody sees (a CreateDesktop desktop; a locked screen is not verified), but nobody can watch the run`,
-                },
-        );
-      } finally {
-        p.close();
-      }
-      return checks;
-    },
-  });
+    doctor,
+  } as any);
 }
 
 // ---------------------------------------------------------------------------------------------
 // the client side: the target's engine
 
 /**
- * The target's engine: `connectEngine` to the server, spawned per connection on this machine
- * (`transport` defaults to `spawnTransport` of this file), with the `clock` / `net` / `perf`
- * fixtures run here against the app the server launched (its pid file; spawn mode only).
- * `options` are the server's (`bakeWindowsHost`), relative paths against the project root.
+ * The target's engine: `connectEngine` to the server, which `transport` starts (by default this
+ * file in a Node process of its own). Relative `exe` and `probe` paths are against the project root.
  */
 export function windowsEngine(options: any, { transport }: any = {}) {
   const o = checkOptions(options);
-  const pidFile = join(tmpdir(), `bake-windows-engine-${process.pid}-${Math.random().toString(36).slice(2)}.pid`);
-  const appPid = () => {
-    try {
-      return Number(readFileSync(pidFile, 'utf8'));
-    } catch {
-      throw new EngineError(
-        'INVALID_STATE',
-        'bake-windows-engine: the app pid is unknown (fixtures need the spawn transport)',
-        { retryable: false },
-      );
-    }
-  };
-  const remote = {
-    routes: [],
-    client: null,
-    pid: null,
-    async ask(query) {
-      const pid = appPid();
-      if (pid !== this.pid) {
-        this.client = await connect({ target: 'windows', pid, timeoutMs: 5000 });
-        this.pid = pid;
-      }
-      const answer = await this.client.ask(query);
-      if (answer.status !== 0)
-        throw new EngineError(
-          'ENGINE_FAILURE',
-          `bake inspect ${query.query}: ${answer.reply?.error ?? `status ${answer.status}`}`,
-          { retryable: false },
-        );
-      return answer.reply;
-    },
-  };
   return connectEngine({
     manifest: describeEngine(bakeWindowsHost(o)),
-    transport:
-      transport ?? spawnTransport({ command: process.execPath, args: [SELF], env: { BAKE_E2E_APP_PID_FILE: pidFile } }),
+    transport: transport ?? spawnTransport({ command: process.execPath, args: [SELF] }),
     initializationOptions: o,
-    fixtures: {
-      ...windowsFixtures(remote),
-      // The app process the server launched (spawn mode): for a tool run against it as a test
-      // step (bakenative-uia-check's event checks).
-      host: (context) =>
-        context.fixture(
-          'host',
-          { pid: async () => appPid() },
-          { pid: { kind: 'resource', label: () => 'host.pid()' } },
-        ),
-    },
   });
 }
 
-// ---------------------------------------------------------------------------------------------
-// the server process
-
-/** Serves one engine per accepted connection on 127.0.0.1:`port` (socketTransport). Draft. */
-export function listen(port, { host = '127.0.0.1' } = {}) {
-  if (host !== '127.0.0.1' && host !== '::1')
-    throw new Error('bake-windows-engine: listens on loopback only (reach it through an SSH tunnel)');
-  const server = createServer((socket) => {
-    serveEngine((opts) => bakeWindowsHost(opts), { input: socket, output: socket })
-      .catch((e) => console.error(`bake-windows-engine: ${e.message}`))
-      .finally(() => socket.destroy());
-  });
-  server.listen(port, host, () =>
-    console.error(`bake-windows-engine: listening on ${host}:${(server.address() as any).port}`),
-  );
-  return server;
-}
-
+// The server process: one engine over stdio, until the connection ends.
 if (process.argv[1] && resolve(process.argv[1]) === SELF) {
-  const i = process.argv.indexOf('--listen');
-  if (i >= 0) listen(Number(process.argv[i + 1] ?? 4320));
-  else {
-    await serveEngine((opts) => bakeWindowsHost(opts));
-    process.exit(0);
-  }
+  await serveEngine((options) => bakeWindowsHost(options));
+  process.exit(0);
 }
