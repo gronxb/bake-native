@@ -251,9 +251,14 @@ export function prepare(
         : `import { createRoot } from 'octane';`,
       pickComponent,
       ...webDirection,
+      `const __bakeRoot = createRoot(document.getElementById('root'));`,
       react
-        ? `createRoot(document.getElementById('root')).render(createElement(C));`
-        : `createRoot(document.getElementById('root')).render(C, {});`,
+        ? `const __bakeRender = () => __bakeRoot.render(createElement(C));`
+        : `const __bakeRender = () => __bakeRoot.render(C, {});`,
+      // bake dev: the dev client renders the app again once a render error has unmounted it and
+      // new JavaScript ran (dev-web-client.ts). Set before the first render, which can throw too.
+      `if (import.meta.hot) window.__bakeRenderApp = __bakeRender;`,
+      `__bakeRender();`,
     ].join('\n'),
   );
   // The app icon as the page's favicon: next to index.html, so the bundler hashes and emits it.
