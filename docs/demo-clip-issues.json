@@ -102,18 +102,20 @@
       "page": "api-locale",
       "platform": "ios",
       "problem": "Recorded with no locales configured: a native build fails whenever locales is set.",
-      "bug": "\"The manifest does not pair frame.baked with this bundle for en.\"",
-      "status": "open",
-      "rerecord": "With locales configured, Show language reads the chosen language."
+      "bug": "The check after a native bake looked for a per-locale frame entry nothing writes, so it failed with \"The manifest does not pair frame.baked with this bundle for en.\"",
+      "status": "fixed",
+      "rerecord": "With locales configured, Show language reads the chosen language.",
+      "fixedIn": "fix/reference-bugs-2"
     },
     {
       "clip": "apiLocaleAndroid",
       "page": "api-locale",
       "platform": "android",
       "problem": "Recorded with no locales configured: a native build fails whenever locales is set.",
-      "bug": "\"The manifest does not pair frame.baked with this bundle for en.\"",
-      "status": "open",
-      "rerecord": "With locales configured, Show language reads the chosen language."
+      "bug": "The check after a native bake looked for a per-locale frame entry nothing writes, so it failed with \"The manifest does not pair frame.baked with this bundle for en.\"",
+      "status": "fixed",
+      "rerecord": "With locales configured, Show language reads the chosen language.",
+      "fixedIn": "fix/reference-bugs-2"
     }
   ]
 }
