@@ -194,4 +194,64 @@ describe('css/lower', () => {
     assert.equal(res.findings?.[0].selector, '.bad-mix');
     assert.ok((res.findings?.[0].line ?? 0) > 1);
   });
+
+  // Tailwind v4 writes `rounded-full` as `calc(infinity * 1px)`. Its production pass folds that to
+  // 2147483647px; `bake dev` runs Tailwind for development, so the lowering folds it the same way.
+  describe('calc() of an infinite length', () => {
+    const lowered = (value: string) =>
+      lowerCss(postcss, markSource('app.css', `.a { border-radius: ${value}; }`))
+        .css.replace(/\s+/g, ' ')
+        .trim();
+
+    test.each([
+      ['calc(infinity * 1px)', '2147483647px'],
+      ['calc(1px * infinity)', '2147483647px'],
+      ['calc(infinity*1px)', '2147483647px'],
+      ['calc( INFINITY  *  1PX )', '2147483647px'],
+      ['calc(-infinity * 1px)', '-2147483648px'],
+      ['calc(1px * -infinity)', '-2147483648px'],
+      ['calc(infinity * -1px)', '-2147483648px'],
+      ['calc(-infinity * -1px)', '2147483647px'],
+      ['calc(infinity * 2px)', '2147483647px'],
+      ['calc(infinity * 1.5em)', '2147483647em'],
+      ['calc(infinity * 1rem)', '2147483647rem'],
+      ['calc(infinity * 1vw)', '2147483647vw'],
+      ['calc(infinity * 1%)', '2147483647%'],
+      ['calc(infinity * 1px) / 2px', '2147483647px / 2px'],
+      ['calc(infinity * 1px) calc(infinity * 1rem)', '2147483647px 2147483647rem'],
+      ['var(--r, calc(infinity * 1px))', 'var(--r, 2147483647px)'],
+    ])('%s -> %s', (value, expected) => {
+      assert.equal(lowered(value), `.a { border-radius: ${expected}; }`);
+    });
+
+    // No finite value is defined for these: they stay as written, so the CSS check still rejects them.
+    test.each([
+      'calc(infinity * 0px)',
+      'calc(infinity)',
+      'calc(infinity * 1deg)',
+      'calc(infinity * 1s)',
+      'calc(infinity / 1px)',
+      'calc(infinity * 1px + 2px)',
+      'calc(infinity * 1px * 1px)',
+      'calc(NaN * 1px)',
+    ])('%s stays as written', (value) => {
+      assert.equal(lowered(value), `.a { border-radius: ${value}; }`);
+    });
+
+    test('a sheet with no other lowering still gets it, and a layered (Tailwind) sheet too', () => {
+      const bare = markSource('app.css', '.pill { border-radius: calc(infinity * 1px); }');
+      assert.equal(mayNeedLowering(bare), true);
+      const plain = lowerCss(postcss, bare);
+      assert.equal(plain.lowered, true);
+      assert.match(plain.css, /\.pill \{ border-radius: 2147483647px; \}/);
+
+      const layered = lowerCss(
+        postcss,
+        markSource('app.css', '@layer utilities { .rounded-full { border-radius: calc(infinity * 1px); } }'),
+      );
+      assert.equal(layered.lowered, true);
+      assert.match(layered.css, /\.rounded-full[^{]* \{ border-radius: 2147483647px; \}/);
+      assert.doesNotMatch(layered.css, /infinity/);
+    });
+  });
 });

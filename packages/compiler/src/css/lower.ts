@@ -1,9 +1,11 @@
 // `bake build` for a native target: lowers the bundled stylesheet to what the native CSS engine
 // reads. The engine has no cascade layers, registered properties, feature queries or CSS Color 4
-// functions, which is what Tailwind v4 and other current CSS tooling write. Every step keeps the
+// functions, which is what Tailwind v4 and other current CSS tooling write, and no infinite calc()
+// lengths, which Tailwind writes when it runs for development (`bake dev`). Every step keeps the
 // computed values Chromium gets. What cannot be lowered is left as written for the CSS checks,
 // which reject it unless the app lists it as web-only (docs/design/react-shadcn-native.md).
 import { mixColors, parseColor, serializeColor, type Color } from './color.ts';
+import { INFINITY, lowerInfinity } from './infinity.ts';
 import { lowerLayers, lowerProperties } from './layers.ts';
 import { lowerSupports } from './supports.ts';
 import {
@@ -33,17 +35,19 @@ function needsLowering(root: any): boolean {
         node.name === 'layer' ||
         node.name === 'property' ||
         (node.name === 'supports' && gate(node.params) !== NATIVE_ONLY);
-    else if (node.type === 'decl') needs ||= COLOR_FUNCTION.test(node.value) || /\bcolor-mix\(/i.test(node.value);
+    else if (node.type === 'decl')
+      needs ||= COLOR_FUNCTION.test(node.value) || /\bcolor-mix\(/i.test(node.value) || INFINITY.test(node.value);
     else if (node.type === 'rule') needs ||= /\\['"]/.test(node.selector);
     if (needs) return false;
   });
   return needs;
 }
 
-/** oklch(), oklab(), lab() and lch() with literal arguments -> rgb(). */
-function lowerColors(root: any): void {
+/** oklch(), oklab(), lab() and lch() with literal arguments -> rgb(); calc(infinity * 1px) -> 2147483647px. */
+function lowerValues(root: any): void {
   root.walkDecls((decl: any) => {
     if (COLOR_FUNCTION.test(decl.value)) decl.value = literalColors(decl.value);
+    decl.value = lowerInfinity(decl.value);
   });
   root.walkAtRules('property', (rule: any) =>
     rule.walkDecls('initial-value', (decl: any) => {
@@ -233,7 +237,7 @@ export function lowerCss(
     const bad = new Set(lint!(lines.join('\n')).map((f) => f.line));
     return lines.map((_, i) => !bad.has(i + 1));
   };
-  lowerColors(root);
+  lowerValues(root);
   lowerSupports(root, supports ?? ((list) => probe(list.map((d) => `.s{${d}}`))));
   const initial = lowerProperties(postcss, root);
   lowerMixes(postcss, root);

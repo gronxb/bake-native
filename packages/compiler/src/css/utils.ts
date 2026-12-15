@@ -13,7 +13,7 @@ export const markedSource = (text: string): string | null =>
 export const BASELINE_LAYER = 'bake-controls';
 
 export const COLOR_FUNCTION = /\b(oklch|oklab|lab|lch)\(/i;
-const MAY_NEED_LOWERING = /@layer\b|@property\b|@supports\b|\b(?:oklch|oklab|lab|lch|color-mix)\(|\\['"]/i;
+const MAY_NEED_LOWERING = /@layer\b|@property\b|@supports\b|\b(?:oklch|oklab|lab|lch|color-mix)\(|\binfinity\b|\\['"]/i;
 /** A cheap first answer: false means `lowerCss` returns the stylesheet as it is. */
 export const mayNeedLowering = (css: string): boolean => MAY_NEED_LOWERING.test(css);
 

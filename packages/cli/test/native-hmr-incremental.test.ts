@@ -24,6 +24,9 @@ import { sha256 } from '../src/native-chunks.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// Tailwind v4's `rounded-full` as `bake dev` gets it: Tailwind folds `calc(infinity * 1px)` to
+// 2147483647px only when NODE_ENV is production, and `bake dev` sets development.
+const TAILWIND_DEV_ROUNDED_FULL = `@layer utilities {\n  .rounded-full {\n    border-radius: calc(infinity * 1px);\n  }\n}\n`;
 
 test('classifyModuleKind distinguishes CJS-wrapped and ESM chunks', () => {
   assert.equal(
@@ -292,7 +295,7 @@ for (const [renderer, file, app] of [
       const project = createTempProject({
         [file]: app('v1'),
         'src/suffix.ts': `export default 'd1';\nexport const suffix = 's1';\n`,
-        'src/styles.css': `.box { width: 10px; }\n`,
+        'src/styles.css': `.box { width: 10px; }\n${TAILWIND_DEV_ROUNDED_FULL}`,
       });
       const outBase = join(project.root, '.bake/dev');
       const baseOpts = {
@@ -315,6 +318,9 @@ for (const [renderer, file, app] of [
       const round1Opts = { ...baseOpts, ...pre1.opts, out: join(outBase, '1'), hmr: {} };
       const fullSources = await buildNativeSources(round1Opts, pre1.gen, 'ios', pre1.tools);
       assert.ok(fullSources.dev);
+      // Build 1 of `bake dev` takes Tailwind's development output, as `bake build` takes its production output.
+      assert.match(fullSources.css, /border-radius: 2147483647px/);
+      assert.doesNotMatch(fullSources.css, /infinity/);
 
       const graph = createNativeHmrGraph({
         opts: round1Opts,
@@ -449,7 +455,7 @@ for (const [renderer, file, app] of [
 
       // 9. CSS-only edit runs fast incremental CSS rebuild without re-bundling JS, and still fails closed!
       project.write(file, app('v3', `import { more } from './more';\nconsole.log('more ' + more);`));
-      project.write('src/styles.css', `.box { width: 20px; }\n`);
+      project.write('src/styles.css', `.box { width: 20px; }\n.pill { border-radius: calc(infinity * 1px); }\n`);
       const cssOnly = await tryIncrementalNativeHmr(
         { ...round1Opts, out: join(outBase, '9'), changedFiles: ['src/styles.css'] },
         'ios',
@@ -458,6 +464,7 @@ for (const [renderer, file, app] of [
       );
       assert.ok(cssOnly && cssOnly.kind === 'css', 'CSS edit should return fast kind: css result');
       assert.ok(cssOnly.css.includes('width: 20px'), 'incremental CSS rebuild should emit updated stylesheet');
+      assert.match(cssOnly.css, /\.pill \{ border-radius: 2147483647px; \}/);
       state = cssOnly.state;
 
       // Fail-closed CSS rule violation still throws on the incremental CSS path!
