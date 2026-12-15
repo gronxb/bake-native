@@ -72,10 +72,45 @@ function redSquares(png: PNG): Box[] {
   return found.sort((a, b) => a.y - b.y);
 }
 
+/** The stage around `square` in the same screenshot: the bounding box of the stage's background
+ *  (#f3f4f6, around its "pin" label) that reaches the pixel just left of the square. Measuring a
+ *  pin from its stage in one screenshot does not depend on where the screenshot's origin falls on
+ *  the window, which can differ by a pixel between captures. */
+function stageAround(png: PNG, square: Box): Box {
+  const { width, height, data } = png;
+  const gray = (i: number) =>
+    Math.abs(data[i * 4] - 0xf3) <= 8 && Math.abs(data[i * 4 + 1] - 0xf4) <= 8 && Math.abs(data[i * 4 + 2] - 0xf6) <= 8;
+  const start = (square.y + (square.height >> 1)) * width + square.x - 1;
+  if (!gray(start)) return { x: NaN, y: NaN, width: NaN, height: NaN };
+  const seen = new Uint8Array(width * height);
+  let x0 = width,
+    y0 = height,
+    x1 = 0,
+    y1 = 0;
+  const stack = [start];
+  seen[start] = 1;
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width,
+      y = (i - x) / width;
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y);
+    y1 = Math.max(y1, y);
+    for (const j of [i - 1, i + 1, i - width, i + width]) {
+      if (j >= 0 && j < width * height && !seen[j] && Math.abs((j % width) - x) <= 1 && gray(j)) {
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+  }
+  return { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
 // .pin sets position, left, top, size and border, not box-sizing: the View keeps React Native's
 // border-box (its 20px include the border), the div the web's content-box (20px + 2 × 2px).
-// Each stage starts with a "pin" label at its top left; the drawn borders are found in the
-// screen's pixels. Screenshot pixels per CSS px: the div's border (24px, the reference), which
+// Each stage is a 100px #f3f4f6 square with a "pin" label at its top left; the drawn borders and
+// the stages are found in the same screenshot's pixels. Screenshot pixels per CSS px: the div's border (24px, the reference), which
 // lands on whole pixels at an integer scale; on Android the display density, since at a
 // fractional density (2.8125) a border snaps to whole device pixels and a drawn edge may be off
 // by up to two of them. The screenshot there is at device resolution, as the boxes are.
@@ -85,29 +120,31 @@ test(
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
     const unit = await cssUnit(screen);
-    const squares = redSquares(PNG.sync.read(readFileSync(await app.screenshot('view-defaults'))));
+    const png = PNG.sync.read(readFileSync(await app.screenshot('view-defaults')));
+    const squares = redSquares(png);
     expect(squares.length, 'a red border around each pin: the View and the div').toBe(2);
     const [view, div] = squares;
     const scale = platform === 'android' ? unit : div.width / 24;
     // Android: two device pixels of snapping; elsewhere the rounding to whole CSS px.
     const slack = platform === 'android' ? 2 / scale : 0.5;
-    const expectPlaced = async (square: Box, label: string, want: Box) => {
-      const origin = await box(screen, label, unit);
+    const expectPlaced = (square: Box, label: string, want: Box & { stage: number }) => {
+      const stage = stageAround(png, square);
       const got = {
-        x: square.x / scale - origin.x,
-        y: square.y / scale - origin.y,
+        x: (square.x - stage.x) / scale,
+        y: (square.y - stage.y) / scale,
         width: square.width / scale,
         height: square.height / scale,
+        stage: stage.width / scale,
       };
       const shown = Object.fromEntries(Object.entries(got).map(([k, v]) => [k, Math.round(v * 100) / 100]));
-      const off = (Object.keys(want) as (keyof Box)[]).filter((k) => Math.abs(got[k] - want[k]) > slack);
+      const off = (Object.keys(want) as (keyof typeof want)[]).filter((k) => !(Math.abs(got[k] - want[k]) <= slack));
       expect(
         off,
         `${label}: ${JSON.stringify(shown)} vs ${JSON.stringify(want)} (CSS px, ±${slack.toFixed(2)})`,
       ).toEqual([]);
     };
-    await expectPlaced(div, 'div-stage-label', { x: 10, y: 10, width: 24, height: 24 });
-    await expectPlaced(view, 'view-stage-label', { x: 10, y: 10, width: 20, height: 20 });
+    expectPlaced(div, 'div stage', { x: 10, y: 10, width: 24, height: 24, stage: 100 });
+    expectPlaced(view, 'View stage', { x: 10, y: 10, width: 20, height: 20, stage: 100 });
   },
 );
 
