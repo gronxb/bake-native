@@ -122,7 +122,10 @@ export function createWebDevSession(server: any): WebDevServerSession {
         const mod = await env.moduleGraph.getModuleByUrl(moduleUrl);
         if (!mod) return;
         if (mod.id) ids.add(mod.id);
-        await Promise.all([...mod.importedModules].map((m: any) => visit(m.url)));
+        // An `asset` entry is a file a plugin watches for this module, such as each source
+        // Tailwind scans for a stylesheet. The page never loads it; the edge only drives HMR.
+        const loaded = [...mod.importedModules].filter((m: any) => m.type !== 'asset');
+        await Promise.all(loaded.map((m: any) => visit(m.url)));
       };
       for (const entryUrl of entryUrls) {
         await visit(entryUrl);
