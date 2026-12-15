@@ -65,7 +65,11 @@ async function openComponent(screen: Fixtures['screen'], platform: string, title
   const entry = native ? screen.getByRole('button', title) : screen.getByRole('list').getByRole('button', title);
   if (native) {
     let swiped = false;
-    const top = screen.getByRole('heading', { name: 'shadcn/ui', level: 1 });
+    // Android's accessibility has no heading levels.
+    const top =
+      platform === 'android'
+        ? screen.getByRole('heading', 'shadcn/ui')
+        : screen.getByRole('heading', { name: 'shadcn/ui', level: 1 });
     for (let i = 0; i < 24 && !(await entry.isVisible()) && !(await top.isVisible()); i++) {
       await screen.swipe({ direction: 'up' });
       swiped = true;

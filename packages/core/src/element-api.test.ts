@@ -1,0 +1,48 @@
+// Element handles on native targets (element-api.js): the box reads a headless UI library makes,
+// with the types CSSOM View gives them on the web.
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { installElementApi } from './element-api.js';
+
+/** A handle over one layout record, as __bakeElement's op 0 returns it (17 numbers). */
+function handle(geometry: number[]) {
+  const g = { __bakeElement: (op: number) => (op === 0 ? geometry : undefined) };
+  const { proto } = installElementApi(g, (id: number) => ({ id }));
+  return Object.assign(Object.create(proto), { id: 1 });
+}
+
+// A 218px box at x 185.43 on a 2.625x screen, laid out at 217.905 CSS px, in a 411.43px page.
+const box = [
+  185.43,
+  40.2,
+  217.905,
+  96.38,
+  185.43,
+  40.2,
+  217.905,
+  96.38,
+  1,
+  1,
+  215.905,
+  94.38,
+  0,
+  12.5,
+  411.43,
+  300.6,
+  NaN,
+];
+
+test('offset, client and scroll sizes are integers, as the web rounds them', () => {
+  const el = handle(box);
+  assert.deepEqual([el.offsetLeft, el.offsetTop, el.offsetWidth, el.offsetHeight], [185, 40, 218, 96]);
+  assert.deepEqual([el.clientLeft, el.clientTop, el.clientWidth, el.clientHeight], [1, 1, 216, 94]);
+  assert.deepEqual([el.scrollWidth, el.scrollHeight], [411, 301]);
+});
+
+test('the bounding box and the scroll position keep their fractions', () => {
+  const el = handle(box);
+  const r = el.getBoundingClientRect();
+  assert.deepEqual([r.x, r.y, r.width, r.height], [185.43, 40.2, 217.905, 96.38]);
+  assert.equal(el.scrollTop, 12.5);
+  assert.equal(el.offsetParent, null);
+});

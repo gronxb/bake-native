@@ -60,6 +60,9 @@ export function installElementApi(global, element) {
       else fn.handleEvent(event);
     }
   }
+  // CSSOM View: offset*, client* and scrollWidth / scrollHeight are integers (`long`, rounded), as
+  // the web reports them; getBoundingClientRect and scrollLeft / scrollTop keep the layout's
+  // fractions (on a 2.625x screen a 218px box can lay out at 217.9 CSS px).
   const elementProto = {
     getBoundingClientRect() {
       return rectOf(elementCall(0, this.id), 0);
@@ -69,32 +72,32 @@ export function installElementApi(global, element) {
       return r.width || r.height ? [r] : [];
     },
     get offsetLeft() {
-      return elementCall(0, this.id)[4];
+      return Math.round(elementCall(0, this.id)[4]);
     },
     get offsetTop() {
-      return elementCall(0, this.id)[5];
+      return Math.round(elementCall(0, this.id)[5]);
     },
     get offsetWidth() {
-      return elementCall(0, this.id)[6];
+      return Math.round(elementCall(0, this.id)[6]);
     },
     get offsetHeight() {
-      return elementCall(0, this.id)[7];
+      return Math.round(elementCall(0, this.id)[7]);
     },
     get offsetParent() {
       const p = elementCall(0, this.id)[16];
       return Number.isNaN(p) ? null : element(p);
     },
     get clientLeft() {
-      return elementCall(0, this.id)[8];
+      return Math.round(elementCall(0, this.id)[8]);
     },
     get clientTop() {
-      return elementCall(0, this.id)[9];
+      return Math.round(elementCall(0, this.id)[9]);
     },
     get clientWidth() {
-      return elementCall(0, this.id)[10];
+      return Math.round(elementCall(0, this.id)[10]);
     },
     get clientHeight() {
-      return elementCall(0, this.id)[11];
+      return Math.round(elementCall(0, this.id)[11]);
     },
     get scrollLeft() {
       return elementCall(0, this.id)[12];
@@ -103,10 +106,10 @@ export function installElementApi(global, element) {
       return elementCall(0, this.id)[13];
     },
     get scrollWidth() {
-      return elementCall(0, this.id)[14];
+      return Math.round(elementCall(0, this.id)[14]);
     },
     get scrollHeight() {
-      return elementCall(0, this.id)[15];
+      return Math.round(elementCall(0, this.id)[15]);
     },
     focus() {
       elementCall(1, this.id);

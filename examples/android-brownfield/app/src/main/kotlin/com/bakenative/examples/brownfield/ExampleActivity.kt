@@ -251,6 +251,30 @@ class ExampleActivity : FragmentActivity() {
         container.addView(bn, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(container)
 
+        // The part of the page a shown action bar covers (actionBarOverlap): the page starts below it.
+        // The action bar's layout hands the page its insets only when they change, so the page
+        // pads itself again here from the last ones it got.
+        var underActionBar = 0
+        var barInsetsTop = 0
+        val windowTop = IntArray(2)
+        // After a whole layout pass: the bar lays out after the page.
+        container.viewTreeObserver.addOnGlobalLayoutListener {
+            val v = container
+            v.getLocationInWindow(windowTop)
+            val statusBarTop = if (Build.VERSION.SDK_INT >= 30) {
+                v.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
+            } else {
+                0
+            }
+            val bar = actionBar
+            val overlap = actionBarOverlap(bar?.isShowing == true, statusBarTop, bar?.height ?: 0, windowTop[1])
+            if (overlap != underActionBar) {
+                underActionBar = overlap
+                if (!edgeToEdge) {
+                    v.post { v.setPadding(v.paddingLeft, maxOf(barInsetsTop, underActionBar), v.paddingRight, v.paddingBottom) }
+                }
+            }
+        }
         container.setOnApplyWindowInsetsListener { v, insets ->
             val top: Int
             val right: Int
@@ -284,7 +308,14 @@ class ExampleActivity : FragmentActivity() {
                 )
                 insets
             } else {
-                v.setPadding(left, top, right, bottom)
+                barInsetsTop = top
+                // The first insets come before the first layout: expect the bar's overlap now, so
+                // the page's first viewport is not one that shrinks after it draws.
+                if (Build.VERSION.SDK_INT >= 30 && underActionBar == 0) {
+                    val statusBarTop = v.rootWindowInsets?.getInsets(WindowInsets.Type.statusBars())?.top ?: 0
+                    underActionBar = expectedActionBarOverlap(actionBar?.isShowing == true, statusBarTop, top)
+                }
+                v.setPadding(left, maxOf(top, underActionBar), right, bottom)
                 bn.setSafeAreaInsets(0f, 0f, 0f, 0f)
                 if (Build.VERSION.SDK_INT >= 30) {
                     // Padding consumes the bars, but the child still needs window-relative IME insets.

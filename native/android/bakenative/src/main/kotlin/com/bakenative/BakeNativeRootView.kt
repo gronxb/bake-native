@@ -813,6 +813,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
         host.rootViewProvider = { pageScrollView }
+        // A page opens with nothing focused (the body has the focus, as in a browser). Out of touch
+        // mode (after key input) Android gives a new window's focus to its first focusable view, a
+        // text field, which would open the keyboard: the root takes that default focus instead.
+        isFocusable = true
+        isFocusableInTouchMode = false
+        if (Build.VERSION.SDK_INT >= 26) {
+            isFocusedByDefault = true
+            defaultFocusHighlightEnabled = false
+        }
         host.rootScrollProvider = { pageScrollView.scrollX to pageScrollView.scrollY }
         host.onHeaderUpdated = { syncHeaderChrome() }
         pageScrollView.setBackgroundColor(Color.TRANSPARENT)
@@ -1375,6 +1384,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 tapDownFocusedEdit = rootView?.findFocus() as? EditText
+                tapDownOverPopover = lightDismiss.down()
                 tapDownRawX = ev.rawX
                 tapDownRawY = ev.rawY
                 tapMoved = false
@@ -1400,6 +1410,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val wasTap = !tapMoved
             tapDownFocusedEdit = null
             tapMoved = false
+            if (wasTap) lightDismiss.tap(ev.x, ev.y, pageScrollView.x, pageScrollView.y, density)
             if (wasTap && prevFocused != null && rootView?.findFocus() === prevFocused) {
                 prevFocused.getLocationOnScreen(tapHitLoc)
                 val rx = ev.rawX
@@ -1415,7 +1426,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 }
             }
         }
-        return handled
+        val down = ev.actionMasked == MotionEvent.ACTION_DOWN
+        return handled ||
+            keepsUnclaimedPress(down, handled, down && tapDownFocusedEdit != null, down && tapDownOverPopover)
     }
 
     fun setSafeAreaInsets(topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float) {
@@ -2644,17 +2657,39 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val h = nativeHandle
         if (h == 0L || nativeTopOverlayIsModal(h)) return
         val topView = nativeTopOverlayView(h)
-        if (nativeDismissTopOverlay(h)) {
-            val dispatchedToView = if (topView != null) host.dispatchDismissForView(topView) else false
-            if (!dispatchedToView) {
-                nativeDispatchEvent(h, 0L, "closerequest", 0.0, null)
-            }
-            if (viewportWDp > 0f && viewportHDp > 0f) {
-                nativeCommit(h, viewportWDp, viewportHDp, density)
-            }
-            onAfterNativeMutation()
-        }
+        if (nativeDismissTopOverlay(h)) overlayDismissed(h, topView)
     }
+
+    /** After the top overlay (drawn by `topView`) closed: the page hears it, and the screen commits. */
+    private fun overlayDismissed(h: Long, topView: View?) {
+        val dispatchedToView = if (topView != null) host.dispatchDismissForView(topView) else false
+        if (!dispatchedToView) {
+            nativeDispatchEvent(h, 0L, "closerequest", 0.0, null)
+        }
+        if (viewportWDp > 0f && viewportHDp > 0f) {
+            nativeCommit(h, viewportWDp, viewportHDp, density)
+        }
+        onAfterNativeMutation()
+    }
+
+    // A tap through the page closes the top auto popover it lands outside of (see BakeLightDismiss).
+    /** Whether a popover the current press may light-dismiss was open when it began. */
+    private var tapDownOverPopover = false
+
+    private val lightDismiss = BakeLightDismiss(
+        openPopover = {
+            val h = nativeHandle
+            if (h == 0L || scrimView.visibility == VISIBLE || modalDialog != null || sheetDialog != null ||
+                nativeTopOverlayIsModal(h)
+            ) {
+                null
+            } else {
+                nativeTopOverlayView(h)
+            }
+        },
+        dismissAt = { xDp, yDp -> nativeLightDismissAt(nativeHandle, xDp, yDp) },
+        dismissed = { topView -> overlayDismissed(nativeHandle, topView) },
+    )
 
     private fun findHeaderView(group: ViewGroup, depth: Int = 0): BakeHeaderView? {
         if (depth > 4) return null
@@ -3721,6 +3756,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeSetModalViewport(handle: Long, w: Float, h: Float, top: Float, right: Float, bottom: Float, left: Float)
     private external fun nativeClearModalViewport(handle: Long)
     private external fun nativeDismissTopOverlay(handle: Long): Boolean
+    private external fun nativeLightDismissAt(handle: Long, xDp: Float, yDp: Float): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
     private external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)

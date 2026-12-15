@@ -4353,6 +4353,9 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         const val KIND_SPINNER = 6
         const val KIND_METER = 7
         const val KIND_RADIO = 12
+
+        /** Whether a control at CSS `opacity` is invisible (drawn through nothing, not alpha 0). */
+        internal fun drawsNothingAt(opacity: Float): Boolean = opacity < 0.01f
     }
 
     private var frameL = 0
@@ -4694,9 +4697,31 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         borderStyle: Int,
     ) {
         applyBoxBackground(boxBackground, bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle)
-        if (alpha != opacity) alpha = opacity
+        // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it
+        // to accessibility (a transparent <select> laid over a drawn field opens the platform's
+        // menu). Android drops a view at alpha 0 from accessibility (`View.isVisibleToUser`), so
+        // the control keeps alpha 1 and draws nothing instead, as the UIKit host masks it.
+        val hidden = drawsNothingAt(opacity)
+        if (drawsNothing != hidden) {
+            drawsNothing = hidden
+            invalidate()
+        }
+        val a = if (hidden) 1f else opacity
+        if (alpha != a) alpha = a
         val tz = zIndex.toFloat()
         if (translationZ != tz) translationZ = tz
+    }
+
+    /** `opacity: 0`: the control is laid out, pressable and accessible, and draws nothing. */
+    internal var drawsNothing = false
+        private set
+
+    override fun draw(canvas: Canvas) {
+        if (!drawsNothing) super.draw(canvas)
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (!drawsNothing) super.dispatchDraw(canvas)
     }
 }
 
@@ -5536,6 +5561,53 @@ class BakeScroll(context: Context) : BakeView(context) {
     private fun clampScrollX(x: Int): Int = x.coerceIn(0, maxScrollX())
 
     private fun clampScrollY(y: Int): Int = y.coerceIn(0, maxScrollY())
+
+    // The scroll extent Android's own views read (canScrollVertically, accessibility).
+    override fun computeVerticalScrollRange(): Int = height + maxScrollY()
+    override fun computeVerticalScrollOffset(): Int = scrollY
+    override fun computeVerticalScrollExtent(): Int = height
+    override fun computeHorizontalScrollRange(): Int = width + maxScrollX()
+    override fun computeHorizontalScrollOffset(): Int = scrollX
+    override fun computeHorizontalScrollExtent(): Int = width
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (scrollLocked) return
+        val maxY = maxScrollY()
+        val maxX = maxScrollX()
+        info.isScrollable = maxY > 0 || maxX > 0
+        val down = BakeScrollAccess.canMove(scrollY, maxY, forward = true)
+        val up = BakeScrollAccess.canMove(scrollY, maxY, forward = false)
+        val right = BakeScrollAccess.canMove(scrollX, maxX, forward = true)
+        val left = BakeScrollAccess.canMove(scrollX, maxX, forward = false)
+        if (down || right) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        if (up || left) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        if (down) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+        if (up) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
+        if (right) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
+        if (left) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        if (scrollLocked) return super.performAccessibilityAction(action, arguments)
+        val maxY = maxScrollY()
+        val maxX = maxScrollX()
+        val vertical = maxY > 0
+        val (horizontal, forward) = when (action) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> !vertical to true
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> !vertical to false
+            android.R.id.accessibilityActionScrollDown -> false to true
+            android.R.id.accessibilityActionScrollUp -> false to false
+            android.R.id.accessibilityActionScrollRight -> true to true
+            android.R.id.accessibilityActionScrollLeft -> true to false
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        val tx = if (horizontal) BakeScrollAccess.pageStep(scrollX, maxX, width, forward) else scrollX
+        val ty = if (horizontal) scrollY else BakeScrollAccess.pageStep(scrollY, maxY, height, forward)
+        if (tx == scrollX && ty == scrollY) return false
+        scrollToDp(tx / density, ty / density, animated = false)
+        return true
+    }
 
     private fun scheduleFrameStep() {
         if (!frameCallbackPosted) {

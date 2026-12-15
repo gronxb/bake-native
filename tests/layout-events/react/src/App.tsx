@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pressable, Text, View, type LayoutChangeEvent } from '@bake-native/react';
+import { PixelRatio, Pressable, Text, View, type LayoutChangeEvent } from '@bake-native/react';
 
 export default function App() {
   const [enabled, setEnabled] = useState(true);
@@ -14,6 +14,7 @@ export default function App() {
       <Pressable onPress={() => setEnabled((e) => !e)}>
         <Text>Toggle listener</Text>
       </Pressable>
+      <Text nativeID="listening">{enabled ? 'Listening' : 'Not listening'}</Text>
       <View nativeID="outer">
         <div id="parent">
           <div id="spacer" />
@@ -25,6 +26,7 @@ export default function App() {
       </View>
       <Text nativeID="reading">{reading}</Text>
       <Text nativeID="count">Events {count}</Text>
+      <Text nativeID="dpr">Device pixel ratio {PixelRatio.get()}</Text>
     </View>
   );
 }

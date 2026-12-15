@@ -59,10 +59,14 @@ test(
     await screen.getByRole('button', 'Getting started').tap();
     const link = screen.getByRole('button', /^Installation/);
     await expect(link).toBeVisible();
-    // The page's heading: text outside the menu, with nothing to press. A phone reads it as text.
-    const heading = isMobile(platform)
-      ? screen.getByRole('text', 'Navigation Menu')
-      : screen.getByRole('heading', { name: 'Navigation Menu', level: 2 });
+    // The page's heading: text outside the menu, with nothing to press. iOS reads it as text, and
+    // Android as a heading with no level (its accessibility has none).
+    const heading =
+      platform === 'ios'
+        ? screen.getByRole('text', 'Navigation Menu')
+        : platform === 'android'
+          ? screen.getByRole('heading', 'Navigation Menu')
+          : screen.getByRole('heading', { name: 'Navigation Menu', level: 2 });
     await heading.tap();
     await expect(link).toBeHidden();
   },

@@ -164,6 +164,7 @@ class BakeViewHost(
     private var pagePointerNode = 0L
     // The views with pointer handlers (an OnTouchListener that sends pointer events).
     private val pointerViews = WeakHashMap<View, Boolean>()
+    private val pointerMoves = BakePointerMoves()
     // The views with `wheel` listeners (`routeWheel`).
     private val wheelViews = WeakHashMap<View, Boolean>()
     // The last pointerdown an element's listener sent: (eventTime, pointerId).
@@ -1180,9 +1181,14 @@ class BakeViewHost(
                                 "pointerType" to if (isMouse) "mouse" else "touch",
                                 "timeStamp" to ev.eventTime.toDouble(),
                             )
-                            if (evType == "pointerdown") {
-                                elementDownTime = ev.eventTime
-                                elementDownPointer = pointerId
+                            when (evType) {
+                                "pointerdown" -> {
+                                    elementDownTime = ev.eventTime
+                                    elementDownPointer = pointerId
+                                    pointerMoves.down(pointerId, cx, cy)
+                                }
+                                "pointermove" -> if (!pointerMoves.moved(pointerId, cx, cy)) continue
+                                else -> pointerMoves.ended(pointerId)
                             }
                             onDispatchEvent(nodePtr, evType, pointerId.toDouble(), extra)
                         }
@@ -1508,12 +1514,34 @@ class BakeViewHost(
         return false
     }
 
+    /**
+     * A button or other non-text element the page focused (`element.focus()`) takes focus in touch
+     * mode only while it holds it. Android spends a tap on a view that is focusable in touch mode
+     * but not focused on giving it focus, with no click (`View.onTouchEvent`); on the web a press
+     * always clicks. A view loses focus without the page asking (moved into a dialog's window,
+     * another view took it), so it stops being focusable in touch mode then, or at once when it
+     * could not take focus.
+     */
+    private fun keepTapsAfterFocus(view: View, took: Boolean) {
+        if (!took) {
+            view.isFocusableInTouchMode = false
+            return
+        }
+        view.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
+            if (!hasFocus) {
+                v.onFocusChangeListener = null
+                v.isFocusableInTouchMode = false
+            }
+        }
+    }
+
     fun setFocus(view: View, focused: Boolean) {
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         if (focused) {
             view.isFocusable = true
             view.isFocusableInTouchMode = true
-            view.requestFocus()
+            val took = view.requestFocus()
+            if (view !is EditText) keepTapsAfterFocus(view, took)
             if (view is EditText) {
                 view.post {
                     @Suppress("DEPRECATION")
