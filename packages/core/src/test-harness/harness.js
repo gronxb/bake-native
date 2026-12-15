@@ -8,6 +8,7 @@ import { Dimensions } from '../platform.js';
 import { flushMicrotasks, waitFor } from './async.js';
 import { fireEvent } from './events.js';
 import { emitHostEvent, mockNativeModule, registerHostEventScope, restoreNativeMocks } from './native-mock.js';
+import { installNativeTestGlobals } from './native-globals.js';
 import { formatNodeTree, wrapTestNode } from './node.js';
 import { createQueries, within } from './queries.js';
 
@@ -21,6 +22,8 @@ function normalizePlatform(platform) {
  * `waitFor`, `cleanup`, `mockNativeModule`, `restoreNativeMocks`, `emitHostEvent`).
  */
 export function createTestHarness(adapter, harnessOptions = {}) {
+  // Installed when the testing package loads, so module-scope code and setup files see them too.
+  const frames = installNativeTestGlobals();
   const mounted = new Set();
   let latestResult = null;
 
@@ -241,6 +244,8 @@ export function createTestHarness(adapter, harnessOptions = {}) {
     }
     mounted.clear();
     latestResult = null;
+    // After unmounting, so effect cleanups can still cancel their frames; then drop what is left.
+    frames?.reset();
     restoreNativeMocks();
     // Delete (rather than `.clear()`) so bridges caching the Map reference (e.g. Keyboard) re-attach cleanly.
     delete globalThis.__bakeHostListeners;

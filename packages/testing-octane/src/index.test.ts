@@ -95,3 +95,14 @@ test('octaneTestPlugin compiles .tsrx files with scoped <style> and resolves @ba
   assert.ok(styled.code.includes('registerUniversalStyles'));
   assert.ok(styled.code.includes("'bake:renderer'"));
 });
+
+test('provides the native requestAnimationFrame / cancelAnimationFrame globals, like testing-react', async () => {
+  assert.equal(typeof requestAnimationFrame, 'function');
+  assert.equal(typeof cancelAnimationFrame, 'function');
+  const times: number[] = [];
+  const dropped = requestAnimationFrame(() => times.push(-1));
+  cancelAnimationFrame(dropped);
+  requestAnimationFrame((time) => times.push(time));
+  await waitFor(() => assert.equal(times.length, 1));
+  assert.ok(times[0] >= 0, 'the callback receives a performance.now() timestamp');
+});
