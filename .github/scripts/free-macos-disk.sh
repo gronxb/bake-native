@@ -3,8 +3,8 @@
 # simulator runtimes for every platform and Android system images, and the check's Rust, Swift and
 # Gradle builds then run out of space (rust-apple: "No space left on device").
 #
-# Keeps what the check job uses: the selected Xcode ($KEEP_XCODE), the newest iOS simulator runtime
-# (the "Apple host tests (iOS Simulator)" step), and the Android SDK's platforms, build tools and NDKs
+# Keeps what the check job uses: the selected Xcode ($KEEP_XCODE), the iOS simulator runtime of its
+# SDK (the "Apple host tests (iOS Simulator)" step), and the Android SDK's platforms, build tools and NDKs
 # (android-host). Removes the rest. A stopgap: the root fix is a runner with enough disk.
 #
 #   KEEP_XCODE=/Applications/Xcode_27.2.app .github/scripts/free-macos-disk.sh
@@ -36,10 +36,15 @@ else
   echo "  $KEEP_XCODE is missing: every Xcode stays"
 fi
 
-echo "Simulator runtimes other than the newest iOS one:"
+# The iOS runtime of the selected Xcode's simulator SDK (the newest iOS one when none matches).
+sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version 2>/dev/null || true)
+echo "Simulator runtimes other than iOS ${sdk_version:-(newest)}:"
 runtimes=$(xcrun simctl runtime list -j 2>/dev/null || echo '{}')
-keep=$(jq -r '[.[] | select(.platformIdentifier | endswith("iphonesimulator"))]
-  | sort_by(.version | split(".") | map(tonumber? // 0)) | last | .identifier // empty' <<<"$runtimes")
+keep=$(jq -r --arg v "$sdk_version" '[to_entries[] | .value + {id: .key}
+  | select(.platformIdentifier | endswith("iphonesimulator"))]
+  | sort_by(.version | split(".") | map(tonumber? // 0))
+  | (map(select(.version == $v)) | last) // last | .id // empty' <<<"$runtimes")
+[ -n "$keep" ] && echo "  keep runtime $(jq -r --arg id "$keep" '.[$id] | "\(.platformIdentifier) \(.version)"' <<<"$runtimes")"
 for id in $(jq -r 'keys[]' <<<"$runtimes"); do
   [ "$id" = "$keep" ] && continue
   echo "  delete runtime $(jq -r --arg id "$id" '.[$id] | "\(.platformIdentifier) \(.version)"' <<<"$runtimes")"

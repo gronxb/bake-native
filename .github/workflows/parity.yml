@@ -135,6 +135,9 @@ jobs:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
       - name: pnpm check
         run: pnpm check
+        env:
+          # A cold `cargo test --release --workspace` on this runner takes over 30 min (the default).
+          BAKE_CHECK_STAGE_TIMEOUT: 3600
       - name: Disk left after the check
         if: always()
         run: df -h /
