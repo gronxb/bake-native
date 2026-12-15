@@ -592,14 +592,8 @@ walkthrough(
   },
 );
 
-walkthrough('gallery OTP, item undo and shortcut keys', async ({ visit, button, visible, screen }) => {
-  await visit('Input OTP', async () => {
-    const input = screen.getByRole('textbox', 'One-time password');
-    await input.fill('123');
-    await visible('Entered 123');
-    await input.fill('123456');
-    await visible('Entered 123456');
-  });
+// Input OTP is in platform/react-shadcn/input-otp.e2e.ts.
+walkthrough('gallery item undo and shortcut keys', async ({ visit, button, visible }) => {
   await visit('Item', async () => {
     await button('Action').tap();
     await visible('Saved Item');
