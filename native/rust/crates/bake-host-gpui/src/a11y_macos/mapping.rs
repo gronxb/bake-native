@@ -217,6 +217,7 @@ pub(super) fn is_leaf_control_role(role: &str) -> bool {
             | "slider"
             | "spinbutton"
             | "heading"
+            | "option"
     )
 }
 
@@ -478,6 +479,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         scrolls_x: false,
         scrolls_y: false,
         text_selection: None,
+        options: Vec::new(),
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -618,6 +620,10 @@ mod tests {
         let mut button = test_node(1, "button");
         button.children.push(text(2));
         assert!(!lists_children(&button));
+        // An option is static text in AX: the text in it is the option, not a second element.
+        let mut option = test_node(13, "option");
+        option.children.push(text(14));
+        assert!(!lists_children(&option));
 
         let mut plain = test_node(3, "heading");
         plain.children.push(text(4));
