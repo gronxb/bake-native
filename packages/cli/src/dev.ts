@@ -115,6 +115,7 @@ import {
 import { type DevRunner, type DevTiming, type EmitFn, type NativeSession, nativeSession } from './dev-native-session.ts';
 import { createWebDevClientSource } from './dev-web-client.ts';
 import { renderWebWaitingPage } from './dev-web-waiting.ts';
+import { DEV_FAVICON_URL, withFavicon } from './web-favicon.ts';
 import {
   formatShortcutsHelp,
   formatShortcutsHint,
@@ -855,6 +856,7 @@ async function webRunner(
     },
   });
 
+  const favicon = opts.webIcon && DEV_FAVICON_URL;
   const assetOf = (name: string) => {
     for (const e of plugins?.images.assets.values() ?? []) if (e.file === name) return e;
     return null;
@@ -1015,6 +1017,15 @@ async function webRunner(
       return;
     }
     const path = decodeURIComponent(url.pathname);
+    // The app icon its pages link (web-favicon.ts); /favicon.ico for a browser that asks anyway.
+    if (path === DEV_FAVICON_URL || path === '/favicon.ico') {
+      if (!opts.webIcon) return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      res.writeHead(200, { 'content-type': TYPES['.png'], 'cache-control': 'no-store' });
+      createReadStream(opts.webIcon)
+        .on('error', () => res.destroy())
+        .pipe(res);
+      return;
+    }
     // The images the app's modules name (assets.ts): `bake build` copies them next to the page.
     if (path.startsWith('/assets/')) {
       const asset = assetOf(path.slice('/assets/'.length));
@@ -1031,13 +1042,16 @@ async function webRunner(
       const headers = { 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
       // Before the first round that passes: a page that loads again once there is one.
       if (!devSession || !build) {
-        res.writeHead(200, headers).end(renderWebWaitingPage(failurePayload, failure, failureSeq));
+        res.writeHead(200, headers).end(withFavicon(renderWebWaitingPage(failurePayload, failure, failureSeq), favicon));
         return;
       }
-      const html = `<!doctype html>
+      const html = withFavicon(
+        `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
 <body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
-`;
+`,
+        favicon,
+      );
       devSession.transformIndexHtml('/', html).then(
         (page: string) => res.writeHead(200, headers).end(page),
         (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),

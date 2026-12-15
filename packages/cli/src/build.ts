@@ -21,7 +21,7 @@
 // --embed-runtime compiles the runtime into <Product>.xcframework instead (one binary, no
 // BakeNative.xcframework): simplest for a single feature, but every embedded feature carries its own
 // copy of the runtime and Hermes.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -37,6 +37,7 @@ import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
 import { buildWeb } from './build-web.ts';
+import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
 import { buildNative } from './build-native.ts';
 import { type NativeDevState, type NativeDevResult } from './build-hmr.ts';
 import { PACKAGED_TARGETS } from './build-modules.ts';
@@ -139,6 +140,8 @@ export function prepare(
     entries: { name: string; entry?: string; default: boolean }[];
     allHaveEntries: boolean;
   },
+  /** The app icon (bake.config.ts `app.icon`, an absolute PNG path): the web page's favicon. */
+  webIcon?: string,
 ): string {
   const react = renderer === 'react';
   const source = react ? 'src/App.tsx' : 'src/App.tsrx';
@@ -253,12 +256,19 @@ export function prepare(
         : `createRoot(document.getElementById('root')).render(C, {});`,
     ].join('\n'),
   );
+  // The app icon as the page's favicon: next to index.html, so the bundler hashes and emits it.
+  const favicon = join(gen, BUILD_FAVICON_FILE);
+  if (webIcon) copyFileSync(webIcon, favicon);
+  else rmSync(favicon, { force: true });
   writeEntry(
     join(gen, 'index.html'),
-    `<!doctype html>
+    withFavicon(
+      `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body><div id="root"></div><script type="module" src="./web-entry.js"></script></body></html>
 `,
+      webIcon && './' + BUILD_FAVICON_FILE,
+    ),
   );
   return gen;
 }
@@ -477,6 +487,7 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
         opts.fontSettings,
         tools.adapterStyles,
         opts.screens,
+        opts.webIcon,
       );
       const nativeTargets = opts.targets.some((t: string) => t !== 'web');
       if (renderer === 'react' && nativeTargets) {
