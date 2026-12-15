@@ -115,8 +115,8 @@ impl CssEngine {
 
     /// Append an unkeyed stylesheet unless its text is already loaded. Text a keyed sheet holds
     /// stays that sheet's alone: a sheet that repeats it (a baked frame embeds `app.css` before
-    /// its own scoped rules) adds only the rest, so replacing the keyed sheet replaces every
-    /// copy of its rules. Returns whether anything was added.
+    /// its own scoped rules, and 0.8.0 frames embed it twice) adds only the rest, so replacing
+    /// the keyed sheet replaces every copy of its rules. Returns whether anything was added.
     pub fn add_stylesheet(&mut self, css: &str) -> bool {
         let trimmed = css.trim();
         if trimmed.is_empty() || self.sheets.iter().any(|existing| existing.raw.contains(trimmed)) {
@@ -125,7 +125,7 @@ impl CssEngine {
         let mut rest = std::borrow::Cow::Borrowed(trimmed);
         for keyed in self.sheets.iter().filter(|s| s.key.is_some()) {
             if rest.contains(keyed.raw.as_str()) {
-                rest = std::borrow::Cow::Owned(rest.replacen(keyed.raw.as_str(), "", 1));
+                rest = std::borrow::Cow::Owned(rest.replace(keyed.raw.as_str(), ""));
             }
         }
         let rest = rest.trim();
