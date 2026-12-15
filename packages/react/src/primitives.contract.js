@@ -52,8 +52,8 @@ export const primitiveProps = {
   Text: [...common, 'numberOfLines'],
   Image: [...common.filter((key) => key !== 'children'), 'source', 'resizeMode', 'alt', 'onLoad', 'onError'],
   Pressable: [...common, 'onLayout', 'onKeyDown', 'onPress', 'onPressIn', 'onPressOut', 'disabled'],
-  TouchableOpacity: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'activeOpacity', 'ref'],
-  TouchableHighlight: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'underlayColor', 'ref'],
+  TouchableOpacity: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'activeOpacity'],
+  TouchableHighlight: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'underlayColor'],
   ImageBackground: [...view, 'source', 'resizeMode', 'imageStyle', 'alt', 'onLoad', 'onError'],
   ScrollView: [
     ...view,
@@ -103,7 +103,8 @@ export const primitiveProps = {
     'color',
     'hidesWhenStopped',
   ],
-  Modal: [...view, 'visible', 'transparent', 'animationType', 'onRequestClose', 'onShow', 'onKeyDown'],
+  // As ModalProps: no ref, onLayout, animationType or onShow (none of them reach the modal).
+  Modal: [...common, 'visible', 'transparent', 'onRequestClose', 'onKeyDown'],
 };
 
 const roles = [

@@ -3,6 +3,7 @@
 
 import { setStyleOverlay } from './direct-style.js';
 import { PixelRatio } from './platform.js';
+import { Transform } from './transform.js';
 
 // How convert() writes a property's value to the host style.
 const AS_IS = 0,
@@ -62,8 +63,8 @@ const transformFunction = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez
 const transformList = new RegExp(String.raw`^\s*(?:none|${transformFunction}(?:\s*${transformFunction})*)\s*$`, 'i');
 register(
   'transform',
-  (value) => typeof value === 'string' && transformList.test(value),
-  'a CSS transform string of translate, translateX, translateY, scale, scaleX, scaleY and rotate functions, such as "translate(4px, 8px) rotate(45deg)"',
+  (value) => value instanceof Transform || (typeof value === 'string' && transformList.test(value)),
+  'transform().translate(x, y).rotate(deg).scale(s), or a CSS transform string of translate, translateX, translateY, scale, scaleX, scaleY and rotate functions, such as "translate(4px, 8px) rotate(45deg)"',
 );
 register('opacity shadowOpacity', (v) => nonnegative(v) && v <= 1, 'a number between 0 and 1');
 register('zIndex', Number.isSafeInteger, 'an integer');
@@ -208,7 +209,10 @@ function applyWebShadowOpacity(color, opacity) {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(trimmed);
   if (hex) {
     const h = hex[1];
-    let r, g, b, a = 1;
+    let r,
+      g,
+      b,
+      a = 1;
     if (h.length === 3 || h.length === 4) {
       r = parseInt(h[0] + h[0], 16);
       g = parseInt(h[1] + h[1], 16);

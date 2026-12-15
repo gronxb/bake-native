@@ -17,10 +17,10 @@ export function isRtl(tag: string): boolean;
 
 /**
  * The app's own language choice: one of its `locales` (bake.config.ts), or `null` / `''` to follow the
- * device again. Saved by the host (on the web, in localStorage) and resolved before the device's
- * languages from the next launch on, whose first screen is the one baked for it. The screens of
- * this launch keep their locale. Supported on web, iOS, macOS, Android, and Windows. Windows
- * supports left-to-right locales. Throws a RangeError for a tag outside the app's locales.
+ * device again. On the web it is saved in localStorage and resolved before the browser's languages
+ * from the next page load on; the screens of this load keep their locale. The iOS, Android, macOS
+ * and Windows hosts save nothing yet: there `locale()` stays the first configured tag. Throws a
+ * RangeError for a tag outside the app's locales.
  */
 export function setLocale(tag: string | null): void;
 

@@ -1,3 +1,4 @@
+import type { Transform } from './transform.js';
 type Dimension = number | `${number}%`;
 type Direction = 'row' | 'column' | 'row-reverse' | 'column-reverse';
 type Alignment = 'flex-start' | 'flex-end' | 'center' | 'stretch' | 'baseline';
@@ -64,7 +65,8 @@ export interface ViewStyle {
   overflow?: 'visible' | 'hidden' | 'scroll';
   pointerEvents?: 'auto' | 'none';
   opacity?: number;
-  transform?: string;
+  /** A CSS transform string of translate / scale / rotate functions, or a `transform()` value. */
+  transform?: string | Transform;
   zIndex?: number;
   shadowColor?: string;
   shadowOffset?: { width: number; height: number };

@@ -89,7 +89,7 @@ The Octane tab passes the label as the `children` of `Pressable`; a `Text` child
 | `onRequestClose` | `() => void` | none | Called when the native modal view reports a dismiss. Set `visible` to `false` here. |
 | `onKeyDown` | `(event) => void` | none | Receives key presses while the modal is open. |
 
-`Modal` also takes `className`, `ref`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props).
+`Modal` also takes `className`, `nativeID`, `testID` and the accessibility props of [View](/docs/reference/api-view#props). It has no `ref` or `onLayout`.
 
 Your `style` applies to the full-screen layer, but its position, size, margin, padding, display and flex direction stay fixed. Put padding on a child `View`.
 

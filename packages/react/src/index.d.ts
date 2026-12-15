@@ -1,5 +1,13 @@
 import type { ReactElement, ReactNode, Ref } from 'react';
-import type { KeyboardState, SafeAreaEdge, StyleProp, StyleSheetStatic, TextStyle, ViewRef, ViewStyle } from '@bake-native/core';
+import type {
+  KeyboardState,
+  SafeAreaEdge,
+  StyleProp,
+  StyleSheetStatic,
+  TextStyle,
+  ViewRef,
+  ViewStyle,
+} from '@bake-native/core';
 export * from './keyboard.js';
 
 export * from '@bake-native/core';
@@ -261,7 +269,7 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
   color?: string;
 }
 
-export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden'> {
+export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onLayout'> {
   visible?: boolean;
   transparent?: boolean;
   onRequestClose?: () => void;

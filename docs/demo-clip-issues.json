@@ -1,0 +1,119 @@
+{
+  "$comment": "Reference-page demo clips (docs/src/components/demo-clips.ts) that a BakeNative bug made wrong or impossible to record. Keep an entry until the clip is re-recorded from the fixed build, then delete it. clip: the demo-clips.ts key (null when the clip was never recorded). page: docs/content/docs/reference/<page>.mdx. problem: what the clip shows, or why it is missing. bug: the cause. status: fixed (in the PR named by fixedIn, clip not re-recorded yet) or open (the bug is not fixed). rerecord: what the new clip must show. Recording: see the doc-page skill (Show the example working) and the Simlock farm notes in AGENTS.md.",
+  "clips": [
+    {
+      "clip": "apiSwitchIos",
+      "page": "api-switch",
+      "platform": "ios",
+      "problem": "A grey rounded frame (padding, 2px inset border, field background) is drawn around the native switch.",
+      "bug": "Tag::Switch matched CSS as a plain input and took a text field's user-agent styles.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "Same example: the switch without a frame, Wi-Fi is off to Wi-Fi is on and back."
+    },
+    {
+      "clip": "apiSwitchAndroid",
+      "page": "api-switch",
+      "platform": "android",
+      "problem": "A grey frame is drawn around the native switch.",
+      "bug": "Tag::Switch matched CSS as a plain input and took a text field's user-agent styles.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "Same example: the switch without a frame, Wi-Fi is off to Wi-Fi is on and back."
+    },
+    {
+      "clip": "apiDimensionsAndroid",
+      "page": "api-dimensions",
+      "platform": "android",
+      "problem": "The alert reads 411.4285583496094 × 866.2857055664062 (float32 noise); the caption avoids the numbers.",
+      "bug": "Hosts pass the viewport as float32 and Dimensions reported the widened value.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "The alert with 411.42857142857144 × 866.2857142857143 (1080 / 2.625 × 2274 / 2.625); put the numbers back in the caption."
+    },
+    {
+      "clip": "apiUseWindowDimensionsAndroid",
+      "page": "api-use-window-dimensions",
+      "platform": "android",
+      "problem": "The screen shows the float32-noise window size; the caption avoids the numbers.",
+      "bug": "Hosts pass the viewport as float32 and Dimensions reported the widened value.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "The exact window size and 2.625x; put the numbers back in the caption."
+    },
+    {
+      "clip": null,
+      "page": "api-pressable",
+      "platform": "android",
+      "problem": "No Android clip; the iOS clip leaves out the held press (a press held past a tap never ran onPress on iOS).",
+      "bug": "BakeNativeTapGesture was a UITapGestureRecognizer, which fails a held press.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "iOS and Android: holding Add one turns it dark blue and lifting raises the count."
+    },
+    {
+      "clip": null,
+      "page": "ui-text-input",
+      "platform": "android",
+      "problem": "No Android clip: the return key never ran onSubmitEditing while Gboard was composing the word.",
+      "bug": "Universal UI TextInput only checked for an Enter keydown; Android sends Process (229) while composing.",
+      "status": "fixed",
+      "fixedIn": "#139",
+      "rerecord": "The preview follows each key and the return key submits Ada."
+    },
+    {
+      "clip": null,
+      "page": "api-text-input",
+      "platform": "android",
+      "problem": "No Android clip: the keyboard stays open after the send key.",
+      "bug": "Renderer TextInput on Android keeps the keyboard open after onSubmitEditing.",
+      "status": "open",
+      "rerecord": "Typing Ada updates the greeting, the send key closes the keyboard and shows Sent: Ada."
+    },
+    {
+      "clip": null,
+      "page": "ui-row",
+      "platform": "android",
+      "problem": "No Android clip: alignment has no visible effect.",
+      "bug": "Universal UI Row on Android gives a 48px child a layout box about as tall as a small one.",
+      "status": "open",
+      "rerecord": "The button moves min from the top of 12 to the middle, the bottom and back to the top."
+    },
+    {
+      "clip": null,
+      "page": "ui-text",
+      "platform": "android",
+      "problem": "No Android clip: numberOfLines={1} cuts the note without an ellipsis.",
+      "bug": "Universal UI Text on Android draws no ellipsis.",
+      "status": "open",
+      "rerecord": "The note ends in an ellipsis on one line, and Show more wraps it onto two lines."
+    },
+    {
+      "clip": "apiKeyboardControllerAndroid",
+      "page": "api-keyboard-controller",
+      "platform": "android",
+      "problem": "A Next with no field after it clears focus and closes the keyboard; the caption stops at No next field.",
+      "bug": "KeyboardController on Android clears focus when there is no next field.",
+      "status": "open",
+      "rerecord": "Next moves focus from Name to City, a second Next shows No next field with the keyboard still open, and Done closes it."
+    },
+    {
+      "clip": "apiLocaleIos",
+      "page": "api-locale",
+      "platform": "ios",
+      "problem": "Recorded with no locales configured: a native build fails whenever locales is set.",
+      "bug": "\"The manifest does not pair frame.baked with this bundle for en.\"",
+      "status": "open",
+      "rerecord": "With locales configured, Show language reads the chosen language."
+    },
+    {
+      "clip": "apiLocaleAndroid",
+      "page": "api-locale",
+      "platform": "android",
+      "problem": "Recorded with no locales configured: a native build fails whenever locales is set.",
+      "bug": "\"The manifest does not pair frame.baked with this bundle for en.\"",
+      "status": "open",
+      "rerecord": "With locales configured, Show language reads the chosen language."
+    }
+  ]
+}
