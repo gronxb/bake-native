@@ -4,7 +4,7 @@
 //   3. Shadow-DOM StyleSeed Swiss Diagnostic Ledger (`<bake-error-overlay>`) for syntax, fail-closed,
 //      build, HMR, runtime, and unhandled rejection errors (all dynamic text via textContent — no HTML injection)
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
-import { hotUpdateRunsScript, overlayDismissalTable } from './dev-overlay-dismissal.ts';
+import { hotUpdateRunsScript, overlayDismissalTable, SERVER_ERROR_CLOSES_AS } from './dev-overlay-dismissal.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
 export interface WebDevClientOptions {
@@ -40,6 +40,7 @@ let activeOverlayState = null;
 // The kind of error the overlay shows, and the kinds each passing round closes (see dev-overlay-dismissal.ts).
 let overlayKind = null;
 const OVERLAY_CLOSED_BY = ${JSON.stringify(overlayDismissalTable())};
+const SERVER_ERROR_CLOSES_AS = ${JSON.stringify(SERVER_ERROR_CLOSES_AS)};
 const hotUpdateRunsScript = ${hotUpdateRunsScript.toString()};
 let pendingMountListener = null;
 let previousFocusedEl = null;
@@ -1015,9 +1016,10 @@ function closeErrorOverlayOn(event) {
   if (overlayKind && OVERLAY_CLOSED_BY[event].includes(overlayKind)) hideErrorOverlay();
 }
 
-function showErrorOverlay(payload) {
+function showErrorOverlay(payload, closesAs) {
   hideErrorOverlay();
-  overlayKind = OVERLAY_CLOSED_BY.script.includes(payload.kind) ? payload.kind : 'runtime';
+  const kind = closesAs || payload.kind;
+  overlayKind = OVERLAY_CLOSED_BY.script.includes(kind) ? kind : 'runtime';
   const mount = () => {
     pendingMountListener = null;
     previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1061,7 +1063,7 @@ addEventListener('keydown', (ev) => {
   }
 });
 
-async function symbolicateAndShow(kind, errorLike) {
+async function symbolicateAndShow(kind, errorLike, closesAs) {
   const err = errorLike instanceof Error ? errorLike : null;
   const message = err ? err.message : String(errorLike ?? 'Unknown error');
   const name = err ? err.name : 'Error';
@@ -1073,11 +1075,11 @@ async function symbolicateAndShow(kind, errorLike) {
       body: JSON.stringify({ kind, name, message, stack, build }),
     });
     if (res.ok) {
-      showErrorOverlay(await res.json());
+      showErrorOverlay(await res.json(), closesAs);
       return;
     }
   } catch {}
-  showErrorOverlay({ kind, title: name + ': ' + message, message, target: 'web', build, frames: [], codeFrame: null });
+  showErrorOverlay({ kind, title: name + ': ' + message, message, target: 'web', build, frames: [], codeFrame: null }, closesAs);
 }
 
 addEventListener('error', (event) => {
@@ -1136,7 +1138,8 @@ if (import.meta.hot) {
   import.meta.hot.on('vite:error', (data) => {
     const err = data?.err;
     if (err) {
-      void symbolicateAndShow('hmr', Object.assign(new Error(err.message || 'HMR Error'), { stack: err.stack || '' }));
+      const error = Object.assign(new Error(err.message || 'HMR Error'), { stack: err.stack || '' });
+      void symbolicateAndShow('hmr', error, SERVER_ERROR_CLOSES_AS);
     }
   });
   import.meta.hot.on('vite:afterUpdate', (data) => {

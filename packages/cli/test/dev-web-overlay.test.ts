@@ -55,7 +55,7 @@ function runWebDevClient() {
     requestAnimationFrame: () => 0,
     setTimeout: () => 0,
     clearTimeout() {},
-    fetch: () => new Promise(() => {}),
+    fetch: () => Promise.reject(new Error('no dev server')),
     __hot: { on: (event: string, fn: (data: any) => void) => hot.set(event, fn), send() {} },
   });
   ctx.window = ctx;
@@ -134,6 +134,15 @@ describe('web dev error overlay', () => {
     assert.equal(page.overlays.length, 1);
     page.fire('bake:build', { build: 3 });
     assert.equal(page.overlays.length, 0);
+  });
+
+  test('an overlay from a Vite server error closes on the next passing build, CSS-only or not', async () => {
+    const page = runWebDevClient();
+    page.fire('vite:error', { err: { message: 'Failed to load url /src/missing.css', stack: '' } });
+    await new Promise((done) => setImmediate(done));
+    assert.equal(page.overlays.length, 1);
+    page.fire('bake:build', { build: 2 });
+    assert.equal(page.overlays.length, 0, 'nothing of the update ran, so a passing build clears it');
   });
 
   test('a closed overlay stays closed on later updates', () => {

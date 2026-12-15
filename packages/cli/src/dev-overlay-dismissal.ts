@@ -18,6 +18,12 @@ export function overlayClosesOn(kind: DevErrorKind, event: DevOverlayEvent): boo
   return event === 'script' || kind === 'build';
 }
 
+/**
+ * The kind whose rule an overlay follows when the dev server itself failed to serve an update
+ * (Vite's `vite:error`): none of the update ran, so, like a build error, a passing build clears it.
+ */
+export const SERVER_ERROR_CLOSES_AS: DevErrorKind = 'build';
+
 /** The kinds each event closes, as data for the browser client. */
 export function overlayDismissalTable(): Record<DevOverlayEvent, DevErrorKind[]> {
   const closedBy = (event: DevOverlayEvent) => DEV_ERROR_KINDS.filter((kind) => overlayClosesOn(kind, event));
@@ -30,5 +36,6 @@ export function overlayDismissalTable(): Record<DevOverlayEvent, DevErrorKind[]>
  * function's source, so it must not use anything from outside its body.
  */
 export function hotUpdateRunsScript(update: { type: string; path: string }): boolean {
-  return update.type === 'js-update' && !/\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/.test(update.path);
+  const stylesheet = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/;
+  return update.type === 'js-update' && !stylesheet.test(update.path);
 }
