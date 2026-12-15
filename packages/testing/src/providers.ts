@@ -26,6 +26,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkAndroidSerial, createAdb } from './adb.ts';
 import { cloudCommand } from './cloud-command.ts';
+import { type CliOutcome, withRelaunchFenceRetry } from './relaunch-fence.ts';
 import { simctlScreenshot } from './simctl.ts';
 
 const exec = promisify(execFile);
@@ -457,6 +458,39 @@ export function bridgeCliArgs(
   return buildCliArgs(command, positionals, flags, sessionName);
 }
 
+/** One agent-device CLI command, as the result its daemon would answer. */
+async function runCli(binary: string, cliArgs: string[], env: Record<string, string | undefined>): Promise<CliOutcome> {
+  try {
+    const { stdout } = await execFileAsync(binary, cliArgs, {
+      env,
+      timeout: 180_000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout.trim());
+    return parsed && typeof parsed === 'object' && 'success' in parsed
+      ? parsed.success
+        ? { ok: true, data: parsed.data ?? {} }
+        : { ok: false, error: parsed.error ?? { code: 'COMMAND_FAILED', message: 'command failed' } }
+      : { ok: true, data: parsed };
+  } catch (err: any) {
+    let parsedErr: any = null;
+    const rawOut = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
+    // --json prints one document, on one line or pretty-printed: the whole stdout first, then lines.
+    for (const line of [String(err?.stdout ?? '').trim(), ...rawOut.split('\n').reverse()]) {
+      try {
+        const j = JSON.parse(line);
+        if (j && typeof j === 'object') {
+          parsedErr = j.error ?? j;
+          break;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return { ok: false, error: parsedErr ?? { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } };
+  }
+}
+
 async function startCloudRpcBridge({
   binary,
   sessionName,
@@ -567,43 +601,20 @@ async function startCloudRpcBridge({
         res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, data: { path } } }));
         return;
       }
-      const { stdout } = await execFileAsync(binary, cliArgs, {
-        env,
-        timeout: 180_000,
-        maxBuffer: 32 * 1024 * 1024,
-      });
-      const parsed = JSON.parse(stdout.trim());
-      const okResult =
-        parsed && typeof parsed === 'object' && 'success' in parsed
-          ? parsed.success
-            ? { ok: true, data: parsed.data ?? {} }
-            : { ok: false, error: parsed.error ?? { code: 'COMMAND_FAILED', message: 'command failed' } }
-          : { ok: true, data: parsed };
+      const result = await withRelaunchFenceRetry(
+        { platform, command: cmd, flags: params.flags },
+        () => runCli(binary, cliArgs, env),
+        { log: (line) => console.error(`agentDeviceCloud[${sessionName}]: ${line}`) },
+      );
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, result: okResult }));
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
     } catch (err: any) {
-      let parsedErr: any = null;
-      const rawOut = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
-      for (const line of rawOut.split('\n').reverse()) {
-        try {
-          const j = JSON.parse(line);
-          if (j && typeof j === 'object') {
-            parsedErr = j.error ?? j;
-            break;
-          }
-        } catch {
-          /* ignore */
-        }
-      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
         JSON.stringify({
           jsonrpc: '2.0',
           id,
-          result: {
-            ok: false,
-            error: parsedErr ?? { code: 'COMMAND_FAILED', message: String(err?.message ?? err) },
-          },
+          result: { ok: false, error: { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } },
         }),
       );
     }

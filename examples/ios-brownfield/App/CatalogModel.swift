@@ -274,6 +274,15 @@ enum E2E {
   /// Optional native module slug for the verification suite (`-BakeModule` or `-BakeE2EModule`).
   static var module: String? { argValue(["BakeModule", "BakeE2EModule"]) }
 
+  /// Root props a test gives the example (`-BakeE2EProps <percent-encoded JSON object>`).
+  static var props: [String: Any] {
+    guard let raw = argValue(["BakeE2EProps"])?.removingPercentEncoding,
+          let data = raw.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return [:] }
+    return obj
+  }
+
   /// Disable UIKit transitions (`-BakeE2ENoTransitions 1`).
   static var noTransitions: Bool { boolFlag(["BakeE2ENoTransitions"]) }
 

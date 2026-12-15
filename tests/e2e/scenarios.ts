@@ -178,6 +178,13 @@ export type OpenScenarioOptions = {
    * The desktop host has no such switch: opening with it there is an error.
    */
   holdHydration?: boolean;
+  /**
+   * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
+   * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and
+   * `--es BakeE2EProps` (Android), percent-encoded JSON. The desktop host gives the root no props:
+   * there the example opens as it does without them.
+   */
+  props?: Record<string, string>;
 };
 
 /** Opens a catalog screen on the running target. A platform this does not know is an error. */

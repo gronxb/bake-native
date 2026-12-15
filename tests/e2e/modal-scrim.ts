@@ -2,6 +2,7 @@ import { expect } from 'e2e';
 import type { App, Screen } from 'e2e';
 import { expectDialogScrim, expectSheet, panelOf, shot } from './scrim-coverage';
 import type { Box } from './scrim-coverage';
+import { scrollPageUntilVisible } from './support/scroll.ts';
 
 // One modal scenario on any target (platform/<feature>/modal-scrim.e2e.ts, platform/popover-backdrop):
 // open the modal, check its scrim (and a sheet's background) against the screen's edges and
@@ -61,7 +62,8 @@ export async function scrimStaysOverTheScreen(
   label: string,
 ) {
   const button = screen.getByRole('button', m.opener).first();
-  await screen.scrollUntilVisible(button, { direction: m.reveal });
+  // A finger drag means a phone: there the page is swiped at points (support/scroll.ts).
+  await scrollPageUntilVisible(screen, scroll === drag, button, { direction: m.reveal });
   await settle();
   if (scroll === drag) {
     // A finger press at the opener's center. agent-device refuses a press on the located button in

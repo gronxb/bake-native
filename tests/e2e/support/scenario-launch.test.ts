@@ -51,6 +51,21 @@ test("mobile parameters are one plain word of the device CLI: !'()* are escaped 
   assert.equal(plan.android().at(-1), word);
 });
 
+test('root props reach the web query and the Brownfield host, and the desktop host opens without them', () => {
+  const plan = scenarioLaunchPlan(spec, { props: { clock: '0.125' } });
+  assert.equal(plan.web().path, '/examples/scheme-auth/dist/web/?clock=0.125');
+  const encoded = '%7B%22clock%22%3A%220.125%22%7D';
+  assert.deepEqual(plan.ios().slice(-2), ['-BakeE2EProps', encoded]);
+  assert.deepEqual(plan.android().slice(-3), ['--es', 'BakeE2EProps', encoded]);
+  assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { clock: '0.125' });
+  assert.deepEqual(plan.desktop(), {
+    example: 'examples/scheme-auth',
+    screen: undefined,
+    params: undefined,
+    clearState: false,
+  });
+});
+
 test('clearScreen clears state on every target', () => {
   const plan = scenarioLaunchPlan(spec, { clearScreen: true });
   assert.equal(plan.web().clearState, true);

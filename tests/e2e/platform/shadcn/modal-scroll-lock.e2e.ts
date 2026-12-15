@@ -2,6 +2,7 @@ import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { isMobile, isWeb, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
+import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // A modal locks the page behind it (examples/shadcn): while a Dialog or a Sheet is open the page
 // does not scroll under a scroll on its scrim, and a tap on the scrim closes it. The example locks
@@ -37,7 +38,7 @@ async function scrollAttempt(screen: Screen, platform: string, x: number, y: num
 /**
  * Opens the modal from `opener` (scrolled into view), tries to scroll the page at a scrim point,
  * taps the scrim there, and checks the page did not move and the modal closed. `title` is a text
- * only the open modal shows; `scrimY(title, opener)` picks the scrim point's y outside its panel (on
+ * only the open modal shows; `scrimY(panel, opener)` picks the scrim point's y outside the panel (on
  * iOS the title's box is the whole panel: the modal is one element).
  */
 async function lockedWhileOpen(
@@ -47,7 +48,7 @@ async function lockedWhileOpen(
     opener: string;
     title: string;
     x: number;
-    scrimY: (title: Box, opener: Box) => number;
+    scrimY: (panel: Box, opener: Box) => number;
     reveal: 'up' | 'down';
   },
 ) {
@@ -56,12 +57,16 @@ async function lockedWhileOpen(
   // A phone lists what is on screen and a desktop window reads what is off it as hidden, which no
   // role query matches, so the page scrolls until the opener shows. A browser lists the whole page:
   // there the opener itself is brought into the viewport.
-  if (!isWeb(platform)) await screen.scrollUntilVisible(button, { direction: modal.reveal, timeout: 60000 });
-  else await button.scrollIntoView();
+  if (!isWeb(platform)) {
+    await scrollPageUntilVisible(screen, isMobile(platform), button, { direction: modal.reveal, timeout: 60000 });
+  } else await button.scrollIntoView();
   const before = await atRest(button);
   await button.tap();
   await expect(title).toBeVisible();
-  const panel = await atRest(title);
+  // The panel's box. On iOS the title's box is the whole panel (the modal is one element). On
+  // Android the title text is its own node, and the panel is the group it names
+  // (aria-labelledby): 80 px above the text is still inside the Sheet there.
+  const panel = await atRest(platform === 'android' ? screen.getByRole('group', modal.title).first() : title);
   // Where the page is with the modal open (the tap brought the opener on screen first). iOS keeps
   // the page out of the accessibility tree while the modal is open: there the opener is measured
   // once it closed, against where it was before the tap.
@@ -101,7 +106,11 @@ async function lockedWhileOpen(
 
 test(
   "a modal's scrim does not scroll the page behind it, and a tap there closes it",
-  { tags: scenarioTags('shadcn'), timeout: 240000, ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE) },
+  {
+    tags: scenarioTags('shadcn'),
+    timeout: 240000,
+    ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE),
+  },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'shadcn');
     // The Dialog: centered, 1 rem from the sides; the scrim's left margin, at the opener's height (on
@@ -110,7 +119,7 @@ test(
       opener: 'Invite people',
       title: 'Invite to Acme',
       x: 6,
-      scrimY: (_title, opener) => Math.max(opener.y, 320),
+      scrimY: (_panel, opener) => Math.max(opener.y, 320),
       reveal: 'down',
     });
     // The bottom Sheet: the scrim above its panel.
@@ -118,7 +127,7 @@ test(
       opener: 'Review seat change',
       title: 'Change seats',
       x: 40,
-      scrimY: (title) => title.y - 80,
+      scrimY: (panel) => panel.y - 80,
       reveal: 'up',
     });
   },

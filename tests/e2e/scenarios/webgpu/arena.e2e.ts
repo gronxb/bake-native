@@ -17,11 +17,21 @@ function hasCenterDrone(file: string) {
   return orange > radius * radius * 0.4;
 }
 
+// The game's clock for the test that plays: an eighth of real time (examples/webgpu/src/clock.ts),
+// every timer of the game alike. On a farm-leased Android emulator each tap and each read of the
+// screen takes 2 to 4 s: at real time the dash had recharged before the first read after its tap,
+// and the two drones left after the first kill had brought the shield to 0 (SIGNAL LOST, 20 s of
+// play against the 12.25 s five hits take) before the dash came back. The desktop host passes no
+// props, so there the game runs at real time.
+const CLOCK = 0.125;
+/** The dash's 1.5 s recharge at that clock, and the reads around it. */
+const DASH_RECHARGE_MS = 1500 / CLOCK + 8000;
+
 test(
   'Orbit scores a drone, locks input on pause and recharges dash on resume',
-  { tags: [...scenarioTags('webgpu'), 'a11y'], timeout: 90000 },
+  { tags: [...scenarioTags('webgpu'), 'a11y'], timeout: 120000 },
   async ({ app, device, platform, screen }: Fixtures) => {
-    await openScenario({ app, device, platform }, 'webgpu');
+    await openScenario({ app, device, platform }, 'webgpu', { props: { clock: String(CLOCK) } });
     const pause = screen.getByRole('button', 'Pause');
     const fire = screen.getByRole('button', 'Fire');
     const dash = screen.getByRole('button', 'Dash');
@@ -35,7 +45,7 @@ test(
     await screen.getByRole('button', 'Resume').tap();
     await dash.tap();
     await expect(dash).toBeDisabled();
-    await expect(dash).toBeEnabled({ timeout: 8000 });
+    await expect(dash).toBeEnabled({ timeout: DASH_RECHARGE_MS });
     await expect(screen.getByText('000100')).toBeVisible();
   },
 );

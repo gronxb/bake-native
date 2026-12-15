@@ -6,7 +6,10 @@ for (const id of ['router', 'router-react'] as const) {
 
   test(
     `${id} hides the tab bar on About and restores the same layout on back`,
-    options,
+    // 26 steps, each one round trip to the device and no fixed wait: on a farm-leased Android
+    // emulator a tap took 2-6 s and a read 1-2 s, 53-75 s for the steps after a launch of 6-40 s,
+    // and the run ended at 93 s against 90 s.
+    { ...options, timeout: 180000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       await screen.getByText('Browse tabs').tap();
@@ -242,7 +245,10 @@ for (const id of ['router', 'router-react'] as const) {
 
   test(
     `${id} transition presets and atomic replace run cleanly across repeated cycles`,
-    { ...options, timeout: 180000 },
+    // 2 cycles of 11 presets, 96 steps that are each one round trip to the device (a tap, or the
+    // read that checks it) and no fixed wait. On a farm-leased Android emulator the first 70 took
+    // 178.7 s (2.55 s each: a tap 2-5 s, a read 1-2 s): about 245 s for all of them.
+    { ...options, timeout: 360000 },
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       await screen.getByRole('button', 'Transitions').tap();

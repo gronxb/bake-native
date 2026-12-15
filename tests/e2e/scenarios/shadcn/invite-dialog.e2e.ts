@@ -3,6 +3,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { keyboardTop } from '../../support/keyboard/frame.ts';
 import { isMobile } from '../../support/platform.ts';
+import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // examples/shadcn, the "Invite people" Dialog: an email field above the role radios and Send invite,
 // in a fixed box.
@@ -20,7 +21,7 @@ test(
     await openScenario({ app, device, platform }, 'shadcn');
     const mobile = isMobile(platform);
     const opener = screen.getByRole('button', 'Invite people').first();
-    await screen.scrollUntilVisible(opener, { direction: 'down', timeout: 60000 });
+    await scrollPageUntilVisible(screen, mobile, opener, { direction: 'down', timeout: 60000 });
     await atRest(opener);
     await opener.tap();
     await expect(screen.getByText('Invite to Acme').first()).toBeVisible();
@@ -42,8 +43,9 @@ test(
     // Send invite: above the keyboard, or brought up by a drag on the Dialog.
     const send = screen.getByRole('button', 'Send invite').first();
     if (mobile) {
-      let box = await atRest(send);
-      if (box.y + box.height > top) {
+      // Android lists no node the keyboard covers whole: there a missing Send invite is under it.
+      let box = (await send.isVisible()) ? await atRest(send) : undefined;
+      if (!box || box.y + box.height > top) {
         await screen.swipe({ from: { x: '50%', y: top - 20 }, to: { x: '50%', y: top - 220 }, duration: 900 });
         box = await atRest(send);
       }

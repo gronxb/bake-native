@@ -315,9 +315,12 @@ test(
     await show.tap();
     await expect(created).toBeVisible();
     if (native) expect(await width()).toEqual(single);
+    // Dismiss once the 4 s toast has gone: while it leaves, the stack moves the persistent toast's
+    // Dismiss button, so a farm tap (2-3 s from locate to press) that lands then misses it. On the
+    // Simlock farm Show Toast to the Dismiss press took 3.7-6.5 s, and two Android runs missed it.
+    await expect(created).toBeHidden({ timeout: 10000 });
     await dismiss.tap();
     await expect(saved).toBeHidden();
-    await expect(created).toBeHidden();
 
     // Open the persistent Success toast before the 4s Show Toast so slow cloud taps do not outlast
     // auto-dismiss (both stacking orders are covered in gallery.headless.test.ts).
@@ -326,9 +329,9 @@ test(
     await show.tap();
     await expect(created).toBeVisible();
     if (native) expect(await width()).toEqual(single);
+    await expect(created).toBeHidden({ timeout: 10000 });
     await dismiss.tap();
     await expect(saved).toBeHidden();
-    await expect(created).toBeHidden({ timeout: 10000 });
     await backToIndex(screen, platform);
 
     await openComponent(screen, platform, 'Switch');

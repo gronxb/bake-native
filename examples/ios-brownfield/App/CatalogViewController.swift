@@ -192,7 +192,7 @@ final class CatalogViewController: UITableViewController {
   }
 
   private static func initialProps(for name: String) -> [String: Any]? {
-    var props: [String: Any] = [:]
+    var props: [String: Any] = E2E.props
     if name == "video", let src = E2E.videoSrc {
       props["src"] = src
     }

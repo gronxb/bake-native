@@ -333,8 +333,14 @@ internal class BakeDecorOuterScrimView(context: Context) : View(context) {
     var scrimArgb: Int = 0
         private set
     val cutoutRect = Rect()
+    /** The band below the page under a bottom sheet (`bottomBandBelow`), painted the sheet's
+     *  background; empty when there is none. */
+    val sheetBandRect = Rect()
+    var sheetBandArgb: Int = 0
+        private set
     var onOuterBandTap: (() -> Unit)? = null
     private var downInOuterBand = false
+    private val tap = BakeTapGesture(android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat())
 
     fun update(
         argb: Int,
@@ -342,15 +348,23 @@ internal class BakeDecorOuterScrimView(context: Context) : View(context) {
         cutoutT: Int,
         cutoutR: Int,
         cutoutB: Int,
+        band: IntArray? = null,
+        bandArgb: Int = 0,
         onTap: (() -> Unit)?,
     ) {
-        val changed = scrimArgb != argb ||
+        val bandArgbNow = if (band == null) 0 else bandArgb
+        val changed = scrimArgb != argb || sheetBandArgb != bandArgbNow ||
+            (band == null) != sheetBandRect.isEmpty ||
+            (band != null && (sheetBandRect.left != band[0] || sheetBandRect.top != band[1] ||
+                sheetBandRect.right != band[2] || sheetBandRect.bottom != band[3])) ||
             cutoutRect.left != cutoutL ||
             cutoutRect.top != cutoutT ||
             cutoutRect.right != cutoutR ||
             cutoutRect.bottom != cutoutB
         scrimArgb = argb
         cutoutRect.set(cutoutL, cutoutT, cutoutR, cutoutB)
+        if (band == null) sheetBandRect.setEmpty() else sheetBandRect.set(band[0], band[1], band[2], band[3])
+        sheetBandArgb = bandArgbNow
         onOuterBandTap = onTap
         if (changed) {
             invalidate()
@@ -372,13 +386,21 @@ internal class BakeDecorOuterScrimView(context: Context) : View(context) {
         } else {
             canvas.drawColor(scrimArgb)
         }
+        if (!sheetBandRect.isEmpty && ((sheetBandArgb ushr 24) and 0xFF) != 0) {
+            val save = canvas.save()
+            canvas.clipRect(sheetBandRect)
+            canvas.drawColor(sheetBandArgb)
+            canvas.restoreToCount(save)
+        }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (visibility != VISIBLE) return false
         val x = event.x.roundToInt()
         val y = event.y.roundToInt()
-        val insideRoot = !cutoutRect.isEmpty && cutoutRect.contains(x, y)
+        // The band under a sheet is the sheet's: a touch there does not light-dismiss it.
+        val insideRoot = (!cutoutRect.isEmpty && cutoutRect.contains(x, y)) ||
+            (!sheetBandRect.isEmpty && sheetBandRect.contains(x, y))
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (insideRoot) {
@@ -386,13 +408,18 @@ internal class BakeDecorOuterScrimView(context: Context) : View(context) {
                     return false
                 }
                 downInOuterBand = true
+                tap.down(event.rawX, event.rawY)
                 return true
             }
-            MotionEvent.ACTION_MOVE -> return downInOuterBand
+            MotionEvent.ACTION_MOVE -> {
+                if (downInOuterBand) tap.move(event.rawX, event.rawY)
+                return downInOuterBand
+            }
             MotionEvent.ACTION_UP -> {
                 val wasOutside = downInOuterBand
                 downInOuterBand = false
-                if (wasOutside && !insideRoot) {
+                // A tap closes; a drag on the band (a scroll attempt) does not, as on the web.
+                if (wasOutside && !insideRoot && !tap.move(event.rawX, event.rawY)) {
                     onOuterBandTap?.invoke()
                 }
                 return wasOutside
@@ -549,6 +576,13 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private var registeredLifecycleApp: Application? = null
     private var imeBottomInsetPx: Int = 0
     private var imePanOffsetPx: Float = 0f
+    /** The user dragged the visual viewport (`dragVisualPan`): the keyboard avoidance keeps their
+     *  pan until the keyboard goes away. */
+    private var imePanByUser = false
+    /** A drag that pans the visual viewport, and the pan it started from (null: none). */
+    private val visualPanDrag by lazy { BakeVerticalDrag(tapTouchSlopPx.toFloat()) }
+    private var visualPanStartPx: Float? = null
+    private var visualPanning = false
     private var keyboardAvoidanceMode: String = "auto"
     private var imeAnimTargetOverlapPx: Int = 0
     private val imeInsetsGate = ImeInsetsGate()
@@ -1253,6 +1287,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal fun updateImeKeyboardAvoidance(explicitOverlapPx: Int? = null, explicitFocused: View? = null) {
         if (fitsContent) return
         if (keyboardAvoidanceMode == "manual") {
+            imePanByUser = false
             if (imePanOffsetPx != 0f) {
                 imePanOffsetPx = 0f
                 pageScrollView.translationY = 0f
@@ -1262,10 +1297,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val overlapPx = explicitOverlapPx ?: computeImeOverlapPx()
         val focused = explicitFocused ?: findFocus()
         if (overlapPx <= 0 || height <= 0 || focused !is EditText) {
+            imePanByUser = false
             if (imePanOffsetPx != 0f) {
                 imePanOffsetPx = 0f
                 pageScrollView.translationY = 0f
             }
+            return
+        }
+        if (imePanByUser) {
+            setImePan(dragVisualPan(imePanOffsetPx, 0f, overlapPx))
             return
         }
         val effBottomPx = effectiveSafeInsetsPx()[2]
@@ -1380,7 +1420,78 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return handled
     }
 
+    private fun setImePan(panPx: Float) {
+        if (panPx == imePanOffsetPx) return
+        imePanOffsetPx = panPx
+        pageScrollView.translationY = panPx
+    }
+
+    /**
+     * A vertical drag pans the visual viewport while the keyboard covers a locked page and nothing
+     * under the finger scrolls that way (`dragVisualPan`). Returns whether it took the event: the
+     * children had a cancel when it began.
+     */
+    private fun panVisualViewport(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                visualPanning = false
+                visualPanStartPx = null
+                if (findFocus() is EditText && pageScrollView.scrollLocked && computeImeOverlapPx() > 0) {
+                    visualPanDrag.down(ev.rawX, ev.rawY)
+                    visualPanStartPx = imePanOffsetPx
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val start = visualPanStartPx ?: return false
+                val dy = ev.rawY - visualPanDrag.downY
+                val covered = computeImeOverlapPx()
+                if (!visualPanning) {
+                    if (!visualPanDrag.isVertical(ev.rawX, ev.rawY) || !visualPanHasRoom(start, dy, covered)) return false
+                    // A drag up moves the content down: a scroller under the finger that can goes first.
+                    if (scrollsUnder(this, ev.x, ev.y, if (dy < 0) 1 else -1)) {
+                        visualPanStartPx = null
+                        return false
+                    }
+                    visualPanning = true
+                    imePanByUser = true
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                setImePan(dragVisualPan(start, dy, covered))
+                emitVisualViewportIfChanged()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                visualPanStartPx = null
+                if (!visualPanning) return false
+                visualPanning = false
+                tapDownFocusedEdit = null
+                tapMoved = false
+                return true
+            }
+        }
+        return visualPanning
+    }
+
+    /** Whether a view under `(x, y)` (in `group`'s coordinates) other than the locked page can
+     *  scroll in `direction`. */
+    private fun scrollsUnder(group: ViewGroup, x: Float, y: Float, direction: Int): Boolean {
+        for (i in group.childCount - 1 downTo 0) {
+            val c = group.getChildAt(i)
+            if (c.visibility != VISIBLE) continue
+            val cx = x + group.scrollX - c.left - c.translationX
+            val cy = y + group.scrollY - c.top - c.translationY
+            if (cx < 0 || cy < 0 || cx >= c.width || cy >= c.height) continue
+            if (c !== pageScrollView && c.canScrollVertically(direction)) return true
+            if (c is ViewGroup && scrollsUnder(c, cx, cy, direction)) return true
+        }
+        return false
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (panVisualViewport(ev)) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 tapDownFocusedEdit = rootView?.findFocus() as? EditText
@@ -2178,7 +2289,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val outer = decorOuterScrimView ?: return
         decorOuterScrimView = null
         outer.onOuterBandTap = null
-        outer.update(0, 0, 0, 0, 0, null)
+        outer.update(0, 0, 0, 0, 0, onTap = null)
         val parent = outer.parent as? ViewGroup ?: return
         if (parent.isInLayout || isDispatchingDraw || capturingBackdropBlur) {
             parent.post {
@@ -2189,6 +2300,32 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         } else {
             parent.removeView(outer)
         }
+    }
+
+    /** The band below the page (decor px, `bottomBandBelow`) that the open popover carries its
+     *  opaque background through, and that background: the popover, or the first box down its
+     *  single-child chain that paints one, when it sits on the page's bottom edge (a bottom sheet). */
+    private fun bottomSheetBand(decor: View, rootL: Int, rootR: Int, rootB: Int): Pair<IntArray, Int>? {
+        val h = nativeHandle
+        if (h == 0L) return null
+        var v: View? = nativeTopOverlayView(h) ?: return null
+        val decorLoc = IntArray(2)
+        val loc = IntArray(2)
+        decor.getLocationInWindow(decorLoc)
+        var depth = 0
+        while (v != null && depth < 4) {
+            val bg = (v as? BakeView)?.currentBackgroundArgb()
+            if (bg != null && ((bg ushr 24) and 0xFF) == 0xFF && v.width > 0 && v.height > 0) {
+                v.getLocationInWindow(loc)
+                val l = loc[0] - decorLoc[0]
+                val b = loc[1] - decorLoc[1] + v.height
+                val band = bottomBandBelow(rootL, rootR, rootB, decor.height, l, l + v.width, b) ?: return null
+                return band to bg
+            }
+            v = (v as? ViewGroup)?.takeIf { it.childCount == 1 }?.getChildAt(0)
+            depth++
+        }
+        return null
     }
 
     private fun synthesizeTapOnFixedScrim(target: View) {
@@ -2271,7 +2408,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             v.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             decorOuterScrimView = v
         }
-        outer.update(scrimArgb, rl, rt, rr, rb, onTap)
+        val sheet = if (popoverActive) bottomSheetBand(decor, rl, rr, rb) else null
+        outer.update(scrimArgb, rl, rt, rr, rb, sheet?.first, sheet?.second ?: 0, onTap)
         val needsAttach = outer.parent !== decor
         val needsReorder = !needsAttach && decor.getChildAt(decor.childCount - 1) !== outer
         if (needsAttach || needsReorder) {
@@ -3025,6 +3163,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         private val tmpPath = Path()
         private val tmpRadii = FloatArray(8)
         private var downOutsideOverlay = false
+        private val tap = BakeTapGesture(ViewConfiguration.get(context).scaledTouchSlop.toFloat())
 
         fun update(argb: Int, topOverlay: View?) {
             val visible = ((argb ushr 24) and 0xFF) != 0
@@ -3133,13 +3272,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                         return false
                     }
                     downOutsideOverlay = true
+                    tap.down(event.rawX, event.rawY)
                     return true
                 }
-                MotionEvent.ACTION_MOVE -> return downOutsideOverlay
+                MotionEvent.ACTION_MOVE -> {
+                    if (downOutsideOverlay) tap.move(event.rawX, event.rawY)
+                    return downOutsideOverlay
+                }
                 MotionEvent.ACTION_UP -> {
                     val wasOutside = downOutsideOverlay
                     downOutsideOverlay = false
-                    if (wasOutside && !isInsideOverlay(event.x, event.y)) {
+                    // A tap on the scrim light-dismisses; a drag on it (a scroll attempt) does
+                    // not: on the web a touch that travels past the slop is no click.
+                    if (wasOutside && !isInsideOverlay(event.x, event.y) && !tap.move(event.rawX, event.rawY)) {
                         dismissTopOverlayFromScrim()
                     }
                     return wasOutside

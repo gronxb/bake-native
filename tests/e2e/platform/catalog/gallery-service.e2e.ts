@@ -12,7 +12,7 @@ for (const tab of ['react', 'octane'])
     {
       tags: scenarioTags('gallery'),
       ...only(['ios', 'android'], 'opens the photo library from a renderer tab of the native Brownfield home'),
-      timeout: 120000,
+      timeout: 180000,
     },
     async ({ device, platform, screen }: Fixtures) => {
       const android = platform === 'android';
@@ -22,8 +22,11 @@ for (const tab of ['react', 'octane'])
         launchArguments: android ? ['-e', 'BakeE2ETab', tab] : ['-BakeE2ETab', tab],
       });
       const entry = screen.getByText('BakeNative Navigation', { exact: true });
-      // The e2e build's home lists more rows than one screen holds: scroll down to the entry.
-      await screen.scrollUntilVisible(entry, { direction: 'down' });
+      // The e2e build's home lists more rows than one screen holds: scroll down to the entry. The
+      // list is long (every catalog row), and on a farm-leased emulator each scroll step, a swipe
+      // and a fresh accessibility snapshot, takes seconds: the runner's default 30 s ran out
+      // before the entry came up, so the scroll has 90 s of its own.
+      await screen.scrollUntilVisible(entry, { direction: 'down', timeout: 90000 });
       await expect(entry).toBeVisible();
       await entry.tap();
 

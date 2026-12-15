@@ -435,10 +435,20 @@ test('agentDeviceCloud: locates active sessions, rejects expired ones, and bridg
     assert.equal(findAgentDeviceCloudSession('expired', stateDir), null);
     assert.equal(findAgentDeviceCloudSession('missing', stateDir), null);
 
-    // A fake CLI records each call, so acquire's device setup is checked without a device.
-    const cli = join(stateDir, 'agent-device');
+    // A fake CLI records each call, so acquire's device setup is checked without a device. It is
+    // laid out as npm installs agent-device (a `.cmd` shim beside node_modules/agent-device/bin),
+    // so cloudCommand runs its JS entry through Node on every OS, Windows included.
     const calls = join(stateDir, 'calls.log');
-    writeFileSync(cli, `#!/bin/sh\necho "$*" >> '${calls}'\n`, { mode: 0o755 });
+    const bin = join(stateDir, 'bin');
+    const entryDir = join(bin, 'node_modules', 'agent-device', 'bin');
+    mkdirSync(entryDir, { recursive: true });
+    writeFileSync(
+      join(entryDir, 'agent-device.mjs'),
+      `import { appendFileSync } from 'node:fs';\n` +
+        `appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n');\n`,
+    );
+    const cli = join(bin, 'agent-device.cmd');
+    writeFileSync(cli, '@node "%~dp0\\node_modules\\agent-device\\bin\\agent-device.mjs" %*\r\n');
     const provider = agentDeviceCloud({ sessions: ['demo'], stateDir, binary: cli });
     await assert.rejects(
       provider.acquire({

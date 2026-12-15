@@ -8,13 +8,13 @@ type Launchable = Pick<ScenarioSpec, 'screen' | 'webPath' | 'example' | 'iosArgs
 function webPath(spec: Launchable, options: OpenScenarioOptions): string {
   const query: string[] = [];
   if (options.screen) query.push(`screen=${encodeURIComponent(options.screen)}`);
-  for (const [key, value] of Object.entries(options.screenParams ?? {})) {
+  for (const [key, value] of Object.entries({ ...options.screenParams, ...options.props })) {
     query.push(`${encodeURIComponent(key)}=${encodeURIComponent(value)}`);
   }
   return query.length ? `${spec.webPath}?${query.join('&')}` : spec.webPath;
 }
 
-/** The screen parameters as one word of agent-device's CLI: percent-encoded JSON. */
+/** Screen parameters or root props as one word of agent-device's CLI: percent-encoded JSON. */
 function encodedParams(params: Record<string, string> | undefined): string | undefined {
   if (!params) return undefined;
   // Escape the punctuation encodeURIComponent leaves outside the CLI’s plain-word alphabet.
@@ -29,6 +29,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
     web: () => ({ path: webPath(spec, options), clearState: Boolean(options.clearScreen) }),
     ios: () => {
       const params = encodedParams(options.screenParams);
+      const props = encodedParams(options.props);
       return [
         '-BakeE2EOpen',
         spec.screen,
@@ -37,10 +38,12 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(options.screen ? ['-BakeE2EScreen', options.screen] : []),
         ...(params ? ['-BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['-BakeHydration', 'manual'] : []),
+        ...(props ? ['-BakeE2EProps', props] : []),
       ];
     },
     android: () => {
       const params = encodedParams(options.screenParams);
+      const props = encodedParams(options.props);
       return [
         ...ANDROID_NO_TRANSITIONS,
         '--es',
@@ -50,6 +53,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(options.screen ? ['--es', 'BakeE2EScreen', options.screen] : []),
         ...(params ? ['--es', 'BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['--es', 'BakeHydration', 'manual'] : []),
+        ...(props ? ['--es', 'BakeE2EProps', props] : []),
       ];
     },
     desktop: () => {
