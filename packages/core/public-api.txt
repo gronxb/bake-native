@@ -203,7 +203,7 @@ bake registry build: --check --dir --json
 bake release
 bake release check: --against --json
 bake release fingerprint: --compare --extra-source --ignore-path --json --native-version --root --target --write -t
-bake run: --bakenative --device --emulator --hermesc --hermesc-flags --host --json --no-dev --no-sourcemap --no-strict-aot --out --port --release --root --serial --session --simulator --sourcemap --strict-aot --style --target --team --udid --viewport -t
+bake run: --bakenative --device --devtools --devtools-port --emulator --hermesc --hermesc-flags --host --json --no-dev --no-devtools --no-open-devtools --no-sourcemap --no-strict-aot --open-devtools --out --port --release --root --serial --session --simulator --sourcemap --strict-aot --style --target --team --udid --viewport -t
 bake symbolicate: --context --debug-id --info --json --map --out --root --stack --target --verify -t
 bake view
 bake view gen: --check --out --root
@@ -252,7 +252,7 @@ usage bake package spm [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-fl
 usage bake registry build [--dir PATH] [--check] [--json]
 usage bake release check --against PACKAGE [--json] BUNDLE
 usage bake release fingerprint [-t/--target TARGETS] [--root PATH] [--extra-source GLOB...] [--ignore-path GLOB...] [--native-version VERSION] [--write PATH] [--compare PATH] [--json]
-usage bake run [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [-t/--target PLATFORM] [--device] [--team TEAM] [--bakenative PATH] [--release] [--host PATH] [--port PORT] [--session SESSION] [--simulator NAME] [--emulator AVD] [--udid UDID] [--serial SERIAL] [--no-dev] [PLATFORM]
+usage bake run [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [-t/--target PLATFORM] [--device] [--team TEAM] [--bakenative PATH] [--release] [--host PATH] [--port PORT] [--session SESSION] [--simulator NAME] [--emulator AVD] [--udid UDID] [--serial SERIAL] [--no-dev] [(--devtools | --no-devtools)] [(--open-devtools | --no-open-devtools)] [--devtools-port PORT] [PLATFORM]
 usage bake symbolicate [--map PATH] [-t/--target TARGET] [--stack TRACE] [--debug-id UUID] [--root PATH] [--out PATH] [--context INTEGER] [--info] [--verify] [--json] [PATH]
 usage bake view gen [--root PATH] [--out PATH] [--check] SPEC...
 usage bake view new [--root PATH] NAME

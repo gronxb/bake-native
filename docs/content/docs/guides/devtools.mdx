@@ -1,6 +1,6 @@
 ---
 title: Error modal, DevTools and Rozenite
-description: Inspect source-mapped HMR and runtime errors, copy AI-ready diagnostics, open Chrome DevTools automatically, use terminal shortcuts and add Rozenite plugin panels during bake dev.
+description: Inspect source-mapped HMR and runtime errors, copy AI-ready diagnostics, open Chrome DevTools automatically, use terminal shortcuts and add Rozenite plugin panels during bake dev and bake run.
 ---
 
 `bake dev` provides a source-mapped error modal with syntax-highlighted code frames, a local Chrome DevTools Protocol (CDP) server and terminal shortcuts.
@@ -45,7 +45,7 @@ npx bake dev
 
 Every watching `bake dev` or `bake run` session starts the CDP server on port `8097`. When that port is busy, it falls back to a free one unless you set the port.
 
-Disable it with `--no-devtools`, `BAKE_NO_DEVTOOLS=1` or `devtools: false`. `bake dev --once`, `bake run --release` and `bake run --no-dev` never start it.
+Disable it with `--no-devtools`, `BAKE_NO_DEVTOOLS=1` or `devtools: false`. `bake dev --once` never starts it, and neither do `bake run --release`, `--no-dev` or `--session`.
 
 Chrome DevTools opens automatically. To keep it closed, for example when you start several apps in a row, pass `--no-open-devtools` to `bake dev` or `bake run`:
 
@@ -55,7 +55,7 @@ npx bake run mac --no-open-devtools
 
 Press `j` in the terminal to open it later. To keep it closed on every run, set `devtools: { open: false }` in `bake.config.ts`. It also stays closed when `CI` is set or with `--json`.
 
-Pass `--devtools` or `--open-devtools` to override the config, or `--devtools-port <port>` to pick a port. Set `BAKE_DEVTOOLS_BROWSER` for a custom Chromium executable.
+Pass `--devtools` to start the server despite `devtools: false` or `BAKE_NO_DEVTOOLS`, or `--open-devtools` to open it despite `open: false`. Pick a port with `--devtools-port <port>`. Set `BAKE_DEVTOOLS_BROWSER` for a custom Chromium executable.
 
 | Key | Action |
 | --- | --- |

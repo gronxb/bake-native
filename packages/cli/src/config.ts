@@ -361,9 +361,9 @@ export interface BakeConfig {
 
 /** DevTools configuration (`devtools` in `bake.config.ts`). */
 export interface BakeDevtoolsConfig {
-  /** Enable the Chrome DevTools (CDP) server in `bake dev` (default: `true`). */
+  /** Enable the Chrome DevTools (CDP) server in `bake dev` and `bake run` (default: `true`). */
   enabled?: boolean;
-  /** Automatically open Chrome DevTools on interactive `bake dev` startup (default: `true`). */
+  /** Automatically open Chrome DevTools on interactive `bake dev` and `bake run` startup (default: `true`). */
   open?: boolean;
   /** Preferred loopback port for the CDP DevTools server (default: `8097`, `0` for any free port). */
   port?: number;
