@@ -1,5 +1,20 @@
 # @bake-native/testing-react
 
+## 0.2.1
+
+### Patch Changes
+
+- e580eab: `@bake-native/testing-react` and `@bake-native/testing-octane` now provide the native `requestAnimationFrame` and `cancelAnimationFrame` globals in Node.js, so components that animate with them render in tests as on device (the React blank starter threw `ReferenceError: requestAnimationFrame is not defined`). Frames run every 16 ms with a `performance.now()` timestamp, follow fake timers, and are cleared by `cleanup()`; an environment that already has `requestAnimationFrame` keeps its own. Both packages now ship a README.
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [95dabd7]
+- Updated dependencies [f6cd78e]
+- Updated dependencies [e580eab]
+  - @bake-native/core@0.8.1
+  - @bake-native/react@0.8.1
+
 ## 0.2.0
 
 ### Minor Changes

@@ -1,5 +1,27 @@
 # @bake-native/octane
 
+## 0.8.1
+
+### Patch Changes
+
+- Updated dependencies [5ceb4b7]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [a351b69]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [ea7c59a]
+- Updated dependencies [a32d9f0]
+- Updated dependencies [d4174e0]
+- Updated dependencies [3f519e5]
+- Updated dependencies [95dabd7]
+- Updated dependencies [f6cd78e]
+- Updated dependencies [9570a89]
+- Updated dependencies [e580eab]
+  - bake-native@0.8.1
+  - @bake-native/core@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes

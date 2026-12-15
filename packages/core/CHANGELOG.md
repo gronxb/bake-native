@@ -1,5 +1,19 @@
 # @bake-native/core
 
+## 0.8.1
+
+### Patch Changes
+
+- e580eab: Fix `bake dev` CSS-only saves (hot update level 0) on iOS, Android and macOS: they reported success but never restyled the app. Baked frames embedded `app.css` twice, and the native core stripped only one copy against the keyed `app.css` sheet, so a stale unkeyed copy shadowed every update. Frames now embed `app.css` once, and the core drops every repeat, so frames already built with 0.8.0 update too.
+- e580eab: Fix the `bake dev` error modal on Windows (#69):
+  
+  - The desktop host no longer cuts off the bottom of a `position: fixed` modal dialog. A modal covers the whole window, title bar included, but a fixed box was clipped to the page area below the title bar, so the modal's last 34px never painted. In the error modal that hid the Copy for AI, Reload and Dismiss buttons.
+  - The error modal no longer claims "App state kept" after a render error no error boundary caught. React unmounts the app in that case, so Dismiss shows an empty window. The modal now says "App unmounted" until an update renders the app again.
+- e580eab: Print JS errors and console output from release macOS and Windows apps. The desktop host kept every `console.*` line and uncaught error in memory, so a release app printed nothing and its crash stack could not reach `bake symbolicate`. It now writes them to stderr, and on macOS also writes errors to the unified log (`log stream --process <App>`), which catches apps started from Finder or `bake run mac --release`. A release core also logs unhandled promise rejections as `Uncaught (in promise) <stack>` on every platform, where before they were dropped.
+- 95dabd7: Add `Response.clone()` to `fetch` on native signal hosts (iOS, Android, macOS, Windows). Responses were plain objects without `clone()`, so `res.clone()` threw `TypeError`, and DevTools and `bake cdp network --body` never captured response bodies on native because the dev network recorder reads them from a clone. A clone now tees the body stream, so both copies read every chunk, including streaming responses.
+- f6cd78e: Paint `<BakeView>` HTML inside SwiftUI hosts (such as `ContextMenu.Trigger` and `ContextMenu.Preview`) on a cold launch from a baked first frame. Hermes mounts new portal views in place of the baked ones while the Host payload stays the same, and the nested SwiftUI slot now picks them up instead of staying blank until an HMR update.
+- e580eab: `@bake-native/testing-react` and `@bake-native/testing-octane` now provide the native `requestAnimationFrame` and `cancelAnimationFrame` globals in Node.js, so components that animate with them render in tests as on device (the React blank starter threw `ReferenceError: requestAnimationFrame is not defined`). Frames run every 16 ms with a `performance.now()` timestamp, follow fake timers, and are cleared by `cleanup()`; an environment that already has `requestAnimationFrame` keeps its own. Both packages now ship a README.
+
 ## 0.8.0
 
 ### Minor Changes

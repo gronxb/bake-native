@@ -1,5 +1,40 @@
 # bake-native
 
+## 0.8.1
+
+### Patch Changes
+
+- 5ceb4b7: Fix an Android crash (`DecorView contains null child at index 1 when traversal in dispatchGetDisplayList`) and dropped overlay taps when rendering `backdrop-filter` behind focused Dialog, Sheet, or Drawer overlays by suppressing foreground views at draw time without mutating `View.visibility` and deferring structural `DecorView` outer-scrim updates outside layout and draw passes.
+- e580eab: Fix `bake dev` CSS-only saves (hot update level 0) on iOS, Android and macOS: they reported success but never restyled the app. Baked frames embedded `app.css` twice, and the native core stripped only one copy against the keyed `app.css` sheet, so a stale unkeyed copy shadowed every update. Frames now embed `app.css` once, and the core drops every repeat, so frames already built with 0.8.0 update too.
+- a351b69: Package router apps for macOS and Windows with the prebuilt desktop host. An optional native module, such as the router's `BakeNativeScreen`, now needs a custom GPUI host build only when its `native/` folder has code for that desktop target (Swift on macOS, Rust on Windows). Before, any optional module the prebuilt host lacked made `bake run mac`/`windows` ask for `--bakenative <checkout>`.
+- e580eab: `bake package desktop` can now package again into the same output directory. Re-packaging a mac target with `dmg` set no longer fails with `ENOTDIR`, and re-packaging a Windows target with `msix` or `nsis` no longer fails with `EPERM`. The installers, the app (`.app` or `windows/`) and the update feed are now published together: if any step fails, the previous release stays as it was, so the feed's `sha256` always matches the published installer. Styled DMGs now mount under the system temp directory, so they also build when the project is on an external volume. The Finder layout step retries while Finder is still opening the window, instead of failing with `-1728` or `-10006`.
+- e580eab: Load custom and registry desktop native modules dynamically in prebuilt `bakenative-app` without requiring `--bakenative`, Hermes source builds, or GPUI host recompilation:
+  
+  - Add the `bake_desktop_plugin_v1` C ABI dynamic plugin loader to `bake-host-gpui` / `bakenative-app` (`--plugin`, `BAKE_DESKTOP_PLUGINS`, `.app/Contents/Frameworks/libBakeAppModules.dylib`, and sibling `bake_app_modules.dll`), plus dynamic FormatJS desktop Intl library loading in `bake_jsi`.
+  - Add `@bake-native/codegen` plugin generators (`desktopPluginFiles`) for self-contained macOS Swift `.dylib` plugins (compiled with `xcrun swiftc`, zero Rust/Cargo) and lightweight standalone Windows Rust `cdylib` plugins (zero `bake-host-gpui`/Hermes).
+  - Automatically compile, cache, load, stage, and code-sign desktop native module plugins in `bake dev`, `bake run`, `bake package desktop`, and `bake native link --target windows`.
+- ea7c59a: `bake build --target web` writes the documented hidden `.js.map` files to `dist/web/assets/` again (they were dropped from every build), so `bake symbolicate --target web` maps production stacks back to `src/` files. `sourcemap: false` / `--no-sourcemap` web builds no longer fail with "React native capability validation requires Vite source maps".
+- a32d9f0: Align the `scheme-auth` hero `<Image>` accessibility label and Holo Cards tap target with HTML-AAM and UIKit leaf hit-testing so iOS and Android Brownfield E2E verification stays green.
+- d4174e0: Keep the `bake dev` error modal open on native targets (iOS, Android, macOS, Windows) when a render error is followed by a save that runs no JavaScript, such as a stylesheet change or a save that changes nothing. Such a save used to close the modal and clear `/__bake/last-error.json` and `.bake/last-error.md`. The render error had already unmounted the app, so the window was left blank. A build error still closes on any round that builds, and a runtime error closes on a JavaScript patch or a reload.
+- 3f519e5: Native dev builds now accept the Tailwind CSS that `bake build` accepts, on iOS, Android, macOS and Windows:
+  
+  - `bake dev` no longer rejects Tailwind's `rounded-full` (`border-radius: calc(infinity * 1px)`). Tailwind folds that value to `2147483647px` only in a production build. The native CSS lowering now folds `calc(±infinity * <length>)` the same way.
+  - `bake run <native target>` and `bake dev --once` no longer hand the native check Tailwind's source (`@source`, `@custom-variant`, `@theme`) or an empty stylesheet. They build for production and for development in one process, and Tailwind's per-file cache returned the other mode's result. Each mode now reads its stylesheets as a separate cache entry.
+- 9570a89: Fix `@bake-native/testing` cloud RPC bridge (`buildCliArgs`) to pass `longpress` `durationMs` positionally instead of emitting an invalid `--duration-ms` CLI flag, and fix the Android `About` tab locator in `tests/e2e/catalog/context-menu.e2e.ts`.
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [3f519e5]
+- Updated dependencies [95dabd7]
+- Updated dependencies [f6cd78e]
+- Updated dependencies [e580eab]
+- Updated dependencies [738aed6]
+  - @bake-native/core@0.8.1
+  - @bake-native/codegen@0.8.1
+  - @bake-native/compiler@0.8.1
+  - @bake-native/bundler-vite@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes

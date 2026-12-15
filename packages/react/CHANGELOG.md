@@ -1,5 +1,28 @@
 # @bake-native/react
 
+## 0.8.1
+
+### Patch Changes
+
+- e580eab: Load `@bake-native/react/ui` in plain Node so `@bake-native/testing-react` renders the router starter's `<Header />` without a Vitest config. Under the `node` export condition the entry skips the `ui.css` import (bundlers still load it), and the components read the build target from `__BAKE_TARGET__` behind a `typeof` guard instead of `import.meta.env`, which Node leaves undefined. Native and web bundles are unchanged byte for byte.
+- Updated dependencies [5ceb4b7]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [a351b69]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [e580eab]
+- Updated dependencies [ea7c59a]
+- Updated dependencies [a32d9f0]
+- Updated dependencies [d4174e0]
+- Updated dependencies [3f519e5]
+- Updated dependencies [95dabd7]
+- Updated dependencies [f6cd78e]
+- Updated dependencies [9570a89]
+- Updated dependencies [e580eab]
+  - bake-native@0.8.1
+  - @bake-native/core@0.8.1
+
 ## 0.8.0
 
 ### Minor Changes
