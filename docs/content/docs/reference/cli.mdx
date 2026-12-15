@@ -75,6 +75,8 @@ On web, the browser opens unless you pass `--json`. Use `--port 0` for a free po
 For [phones and simulators](/docs/guides/run-mobile), use the device options for your platform.
 On [desktop](/docs/guides/desktop), `--host` selects an existing debug host for live updates and conflicts with `--release`.
 
+In the default mode, `bake run` takes the same [DevTools flags](/docs/guides/devtools#devtools) as `bake dev`. `--no-open-devtools` keeps Chrome DevTools closed. These flags are errors with `--release`, `--no-dev` or `--session`.
+
 ## Preview changes [#bake-dev]
 
 Use `bake dev` to preview changes with an existing host. Without `--target`, it chooses web if available, otherwise the first configured target.

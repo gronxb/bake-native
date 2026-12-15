@@ -45,11 +45,19 @@ Start `bake dev` (or `bake run`, which reads the same `bake.config.ts` and env s
 npx bake dev
 ```
 
-Every watching `bake dev` run starts the CDP server on port `8097` (falling back to a free port when busy, unless you set the port).
-Disable it with `bake dev` flags (`--once`, `--no-devtools`), `BAKE_NO_DEVTOOLS=1` or `devtools: false`.
+Every watching `bake dev` or `bake run` session starts the CDP server on port `8097`. When that port is busy, it falls back to a free one unless you set the port.
 
-Chrome DevTools opens automatically unless `CI` is set, `--json`/`--once`/`--no-open-devtools` is passed to `bake dev`, or `devtools.open` is `false`.
-On `bake dev`, pass `--devtools` or `--open-devtools` to re-enable them, or `--devtools-port <port>` to pick a port; set `BAKE_DEVTOOLS_BROWSER` for a custom Chromium executable.
+Disable it with `--no-devtools`, `BAKE_NO_DEVTOOLS=1` or `devtools: false`. `bake dev --once`, `bake run --release` and `bake run --no-dev` never start it.
+
+Chrome DevTools opens automatically. To keep it closed, for example when you start several apps in a row, pass `--no-open-devtools` to `bake dev` or `bake run`:
+
+```npm
+npx bake run mac --no-open-devtools
+```
+
+Press `j` in the terminal to open it later. To keep it closed on every run, set `devtools: { open: false }` in `bake.config.ts`. It also stays closed when `CI` is set or with `--json`.
+
+Pass `--devtools` or `--open-devtools` to override the config, or `--devtools-port <port>` to pick a port. Set `BAKE_DEVTOOLS_BROWSER` for a custom Chromium executable.
 
 | Key | Action |
 | --- | --- |
