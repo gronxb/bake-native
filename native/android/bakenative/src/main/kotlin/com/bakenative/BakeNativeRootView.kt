@@ -1407,7 +1407,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val wasTap = !tapMoved
             tapDownFocusedEdit = null
             tapMoved = false
-            if (wasTap && prevFocused != null && rootView?.findFocus() === prevFocused) {
+            // A press whose pointerdown default the page prevented keeps the focus where it is.
+            if (wasTap && prevFocused != null && rootView?.findFocus() === prevFocused &&
+                !host.pointerDownPrevented(ev.downTime)
+            ) {
                 prevFocused.getLocationOnScreen(tapHitLoc)
                 val rx = ev.rawX
                 val ry = ev.rawY

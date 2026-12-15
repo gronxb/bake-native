@@ -247,6 +247,49 @@ class SoftTextEditTest {
         assertEquals(listOf("D:Enter", "SUBMIT:", "U:Enter"), inputTrace)
     }
 
+    /** The return key ends editing in a single-line field, as the iOS field's does
+     *  (resignFirstResponder): the field blurs after submit and no other field takes the focus, so
+     *  the keyboard closes. Send, Go and Search, which Android's TextView leaves open, too. */
+    @Test
+    fun singleLineSubmitBlursTheFieldAndLeavesFocusNowhere() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val page = FrameLayout(activity)
+        val first = BakeTextInput(activity)
+        val field = BakeTextInput(activity)
+        val notes = BakeTextInput(activity, multiline = true)
+        for (v in listOf(first, field, notes)) page.addView(v)
+        activity.setContentView(page)
+        first.isFocusableInTouchMode = true
+
+        for (action in listOf(EditorInfo.IME_ACTION_SEND, EditorInfo.IME_ACTION_GO, EditorInfo.IME_ACTION_DONE)) {
+            val trace = ArrayList<String>()
+            field.setSubmitHandler { trace.add("submit:$it:${field.hasFocus()}") }
+            field.setText("Ada")
+            assertTrue(field.requestFocus())
+            field.onCreateInputConnection(EditorInfo())!!.performEditorAction(action)
+            assertEquals("action $action", listOf("submit:Ada:true"), trace)
+            assertFalse("action $action: the field blurs", field.hasFocus())
+            assertEquals("action $action: no field takes the focus", null, page.findFocus())
+        }
+
+        // The hardware Enter key submits the same way.
+        assertTrue(field.requestFocus())
+        field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+        field.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        assertFalse(field.hasFocus())
+
+        // A submit handler that moves focus on keeps it there.
+        field.setSubmitHandler { first.requestFocus() }
+        assertTrue(field.requestFocus())
+        field.onCreateInputConnection(EditorInfo())!!.performEditorAction(EditorInfo.IME_ACTION_SEND)
+        assertTrue(first.hasFocus())
+
+        // A multi-line field's return key is a line break: it keeps the focus.
+        assertTrue(notes.requestFocus())
+        notes.onCreateInputConnection(EditorInfo())!!.commitText("\n", 1)
+        assertTrue(notes.hasFocus())
+    }
+
     @Test
     fun keyboardTraitsApplyCorrectly() {
         val field = BakeTextInput(appContext())

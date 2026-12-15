@@ -6,6 +6,7 @@ import {
   useFocusedInput,
   useFocusedInputHandler,
   useKeyboardHandler,
+  TextInput,
   useKeyboardState,
 } from '@bake-native/react';
 import '../../src/styles.css';
@@ -32,6 +33,8 @@ export default function App() {
   const { target } = useFocusedInput();
   const [phases, setPhases] = useState({ starts: 0, animated: false, ends: 0, hides: 0 });
   const [typed, setTyped] = useState('');
+  const [message, setMessage] = useState('');
+  const [sent, setSent] = useState('');
   useKeyboardHandler({
     onStart: () => {
       const hiding = KeyboardController.state().state === 'willHide';
@@ -84,6 +87,17 @@ export default function App() {
             Dismiss
           </button>
         </div>
+        {/* The renderer TextInput: its send key runs onSubmitEditing and ends editing (blur). */}
+        <TextInput
+          className="input"
+          accessibilityLabel="Message"
+          placeholder="Message"
+          returnKeyType="send"
+          value={message}
+          onChangeText={setMessage}
+          onSubmitEditing={() => setSent(message)}
+        />
+        <span className="readout" data-testid="kb-sent">{`Sent: ${sent}`}</span>
       </div>
       <KeyboardAwareScrollView bottomOffset={BOTTOM_OFFSET} testID="form-scroll" contentContainerClassName="form">
         {FIELDS.map((f) => (

@@ -32,9 +32,13 @@
 /* Text sizes are in rem: they follow the system text size on native targets and the browser's
    font size on the web (16px = 1rem by default, so the default look is unchanged). The tab bar
    keeps px, as its fixed height does. */
+/* max-width: a label is never wider than its container, so a one-line or clamped label (in a
+   Column, whose children are only as wide as their content) ends in its ellipsis at the
+   container's edge, as a SwiftUI Text does, instead of running past it and being cut off. */
 :where(.bake-ui-text) {
   font-size: 0.9375rem;
   line-height: 1.25rem;
+  max-width: 100%;
 }
 :where(.bake-ui-text.bake-ui-line) {
   overflow: hidden;

@@ -66,36 +66,40 @@
       "page": "api-text-input",
       "platform": "android",
       "problem": "No Android clip: the keyboard stays open after the send key.",
-      "bug": "Renderer TextInput on Android keeps the keyboard open after onSubmitEditing.",
-      "status": "open",
-      "rerecord": "Typing Ada updates the greeting, the send key closes the keyboard and shows Sent: Ada."
+      "bug": "On Android a single-line field stayed focused after submit: Send, Go and Search leave TextView's keyboard open, and BakeTextInput did not end editing as the iOS field does (resignFirstResponder).",
+      "status": "fixed",
+      "rerecord": "Typing Ada updates the greeting, the send key closes the keyboard and shows Sent: Ada.",
+      "fixedIn": "fix/android-reference-bugs"
     },
     {
       "clip": null,
       "page": "ui-row",
       "platform": "android",
       "problem": "No Android clip: alignment has no visible effect.",
-      "bug": "Universal UI Row on Android gives a 48px child a layout box about as tall as a small one.",
-      "status": "open",
-      "rerecord": "The button moves min from the top of 12 to the middle, the bottom and back to the top."
+      "bug": "Text with only a textStyle fontSize kept the default 20px line, so a 48px label's box was as short as a small one and the alignment moved nothing (web and Windows too).",
+      "status": "fixed",
+      "rerecord": "The button moves min from the top of 12 to the middle, the bottom and back to the top.",
+      "fixedIn": "fix/android-reference-bugs"
     },
     {
       "clip": null,
       "page": "ui-text",
       "platform": "android",
       "problem": "No Android clip: numberOfLines={1} cuts the note without an ellipsis.",
-      "bug": "Universal UI Text on Android draws no ellipsis.",
-      "status": "open",
-      "rerecord": "The note ends in an ellipsis on one line, and Show more wraps it onto two lines."
+      "bug": "A Column's children are as wide as their content: the nowrap label grew past the Column and the screen, which cut it with no ellipsis (web and Windows too).",
+      "status": "fixed",
+      "rerecord": "The note ends in an ellipsis on one line, and Show more wraps it onto two lines.",
+      "fixedIn": "fix/android-reference-bugs"
     },
     {
       "clip": "apiKeyboardControllerAndroid",
       "page": "api-keyboard-controller",
       "platform": "android",
       "problem": "A Next with no field after it clears focus and closes the keyboard; the caption stops at No next field.",
-      "bug": "KeyboardController on Android clears focus when there is no next field.",
-      "status": "open",
-      "rerecord": "Next moves focus from Name to City, a second Next shows No next field with the keyboard still open, and Done closes it."
+      "bug": "The Android root view ended editing on any tap outside the focused field, also when the page had prevented the press's pointerdown default.",
+      "status": "fixed",
+      "rerecord": "Next moves focus from Name to City, a second Next shows No next field with the keyboard still open, and Done closes it.",
+      "fixedIn": "fix/android-reference-bugs"
     },
     {
       "clip": "apiLocaleIos",
