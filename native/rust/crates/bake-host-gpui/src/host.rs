@@ -8,6 +8,8 @@
 
 mod a11y_actions;
 mod a11y_click;
+mod a11y_context_menu;
+mod a11y_options;
 mod a11y_scroll;
 mod callbacks;
 mod commands;
@@ -82,6 +84,8 @@ pub struct BakeDesktopHost {
     /// The node the page was last told has focus (an address the report holds a reference on).
     focus_report: focus_report::FocusReport<usize>,
     pointer_down: bool,
+    /// The key of the select whose options menu assistive technology opened (0: none).
+    a11y_options_open: u64,
     /// The address of the nearest node with pointer handlers last reported under the mouse as
     /// `pointerover` (0: none). Compared only, never dereferenced.
     pointer_over: usize,

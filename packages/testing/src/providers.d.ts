@@ -13,6 +13,7 @@ export function bridgeCliArgs(
   request: { command: string; positionals?: readonly unknown[]; input?: any; flags?: Record<string, unknown> },
   sessionName: string,
 ): string[];
+export function sessionSetupCommands(platform: string, sessionName: string): string[][];
 export function buildCliArgs(
   command: string,
   positionals: readonly unknown[],

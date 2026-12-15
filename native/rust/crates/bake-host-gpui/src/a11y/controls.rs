@@ -35,6 +35,16 @@ pub fn select_shown_label(node: &bake_core::node::Node, value: &str) -> Option<S
     (!options.options.is_empty()).then(|| options.selected_label(value).to_owned())
 }
 
+/// The labels of a select's options, in order.
+pub fn select_option_labels(node: &bake_core::node::Node) -> Vec<String> {
+    node.custom
+        .as_ref()
+        .and_then(|c| c.payload.as_deref())
+        .and_then(bake_core::controls::SelectOptions::parse)
+        .map(|o| o.options.into_iter().map(|(_, label)| label).collect())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -95,6 +95,7 @@ c bake_core.h 92 #endif
 c bake_core.h 93 #endif /* BAKE_CORE_H */
 c bake_core.h bake_doc * bake_doc_new ( const bake_host * host , void * root_view )
 c bake_core.h bake_node * bake_doc_hit_test ( const bake_doc * doc , float x , float y )
+c bake_core.h bake_node * bake_doc_light_dismiss_target ( const bake_doc * doc , const bake_node * hit )
 c bake_core.h bake_node * bake_doc_root ( bake_doc * doc )
 c bake_core.h bake_node * bake_node_create ( bake_doc * doc , uint32_t kind )
 c bake_core.h bake_node * bake_node_create_custom ( bake_doc * doc , uint32_t custom_type_id )

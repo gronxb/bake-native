@@ -27,16 +27,42 @@ export function isWeb(platform: string): platform is 'web' {
 /**
  * The role to find a control by when its markup carries an ARIA role (`tab`, `switch`, `checkbox`,
  * `slider`). The web and the desktop host report that role itself (the DOM, UI Automation, AX);
- * iOS and Android report the trait of the native view that draws it, which the caller names:
+ * iOS and Android report the trait of the native view that draws it, which the caller names.
+ * macOS names a few ARIA roles after its own AX role, which the caller names as `macos`: an
+ * option is static text (the macOS engine reads no AX role as an option):
  *
  *   screen.getByRole(ariaRole(platform, 'tab', 'button'), 'Browse')
+ *   screen.getByRole(ariaRole(platform, 'option', 'button', 'text'), 'Banana')
  */
-export function ariaRole<const Aria extends string, const Mobile extends string>(
+export function ariaRole<const Aria extends string, const Mobile extends string, const Mac extends string = Aria>(
   platform: string,
   aria: Aria,
   mobile: Mobile,
-): Aria | Mobile {
-  return isMobile(platform) ? mobile : aria;
+  macos?: Mac,
+): Aria | Mobile | Mac {
+  if (isMobile(platform)) return mobile;
+  return platform === 'macos' && macos !== undefined ? macos : aria;
+}
+
+/**
+ * Whether the target's engine taps and drags at a point of the screen (`tapAt`, `swipe({ from,
+ * to })`). The macOS desktop engine does not: it acts through accessibility, and offers point input
+ * only with `physicalInput`, which drives the machine's real pointer. There a step presses the
+ * node under that point through its locator.
+ */
+export function tapsAtPoint(platform: string): boolean {
+  return platform !== 'macos';
+}
+
+/**
+ * The option `selectOption` picks from a select, which holds both its `label` and its `value`. A
+ * browser and UI Automation choose it by its value; the macOS desktop engine opens the select's
+ * pop-up menu and chooses the item by its title, the option's label.
+ *
+ *   await screen.getByRole('combobox', 'Status').selectOption(option(platform, 'Done', 'done'));
+ */
+export function option(platform: string, label: string, value: string): { label: string } | { value: string } {
+  return platform === 'macos' ? { label } : { value };
 }
 
 /**

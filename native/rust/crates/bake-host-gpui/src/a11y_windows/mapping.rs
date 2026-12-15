@@ -379,6 +379,7 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         scrolls_y: false,
         offscreen: false,
         text_selection: None,
+        options: Vec::new(),
         actions: Vec::new(),
         children: Vec::new(),
     }
