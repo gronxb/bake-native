@@ -112,7 +112,9 @@ constexpr std::string_view supported[] = {${link.locales.map((tag) => JSON.strin
 ${packTables(link, kinds, msvc)}
 }
 extern "C"
-#ifndef _MSC_VER
+#ifdef _MSC_VER
+__declspec(dllexport)
+#else
 __attribute__((visibility("default")))
 #endif
 void bake_app_install_intl(

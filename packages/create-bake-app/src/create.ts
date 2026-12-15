@@ -146,7 +146,7 @@ const TARGET_TEXT: Record<BakeTarget, TargetText> = {
     row: '| macOS | `pnpm mac` (macOS, Apple silicon) | Runs with HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
     prebuiltRow:
       '| macOS | `pnpm mac` (macOS, Apple silicon) | Runs with the prebuilt GPUI host and HMR (`pnpm mac -- --release` runs Release; `pnpm build:mac` packages `dist/standalone/__SWIFT_NAME__.app`). |',
-    layout: 'macos/             Optional Cargo GPUI host project (only needed for custom Rust desktop modules/views)',
+    layout: 'macos/             Optional Cargo GPUI host project (only needed for custom Rust GPUI views)',
     script: ['build:mac', 'bake package desktop --target mac --viewport 640x480__LINK_BAKENATIVE__'],
   },
   windows: {
@@ -154,7 +154,7 @@ const TARGET_TEXT: Record<BakeTarget, TargetText> = {
     row: '| Windows | `pnpm windows` (Windows x64) | Runs with HMR (`pnpm windows -- --release` runs Release; `pnpm build:windows` packages `dist/standalone/windows/__SWIFT_NAME__.exe`). |',
     prebuiltRow:
       '| Windows | `pnpm windows` (Windows x64) | Runs with the prebuilt GPUI host and HMR (`pnpm windows -- --release` runs Release; `pnpm build:windows` packages `dist/standalone/windows/__SWIFT_NAME__.exe`). |',
-    layout: 'windows/           Optional Cargo GPUI host project (only needed for custom Rust desktop modules/views)',
+    layout: 'windows/           Optional Cargo GPUI host project (only needed for custom Rust GPUI views)',
     script: ['build:windows', 'bake package desktop --target windows --viewport 640x480__LINK_BAKENATIVE__'],
   },
 };
@@ -263,7 +263,7 @@ function bakeNativeNote(targets: BakeTarget[], prebuilt: boolean) {
   const desktop = targets.filter((t) => t === 'mac' || t === 'windows');
   if (desktop.length)
     lines.push(
-      `The ${prose(desktop.map((t) => TARGET_TEXT[t].name))} ${desktop.length === 1 ? 'target runs and packages' : 'targets run and package'} with the prebuilt GPUI desktop host installed by \`bake-native\` (\`@bake-native/toolchain-darwin-arm64\` / \`@bake-native/toolchain-win32-x64\`): no BakeNative checkout, Rust or Hermes build is needed unless you add custom Rust desktop modules or views.`,
+      `The ${prose(desktop.map((t) => TARGET_TEXT[t].name))} ${desktop.length === 1 ? 'target runs and packages' : 'targets run and package'} with the prebuilt GPUI desktop host installed by \`bake-native\` (\`@bake-native/toolchain-darwin-arm64\` / \`@bake-native/toolchain-win32-x64\`): no BakeNative checkout or Hermes build is needed. Custom and registry desktop native modules compile automatically as dynamic plugins; a BakeNative checkout is only needed for custom Rust GPUI views.`,
     );
   return lines.join('\n\n');
 }

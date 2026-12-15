@@ -96,10 +96,10 @@ impl BakeDesktopHost {
         if self.runtime.is_some() {
             return Err("register modules before loading the bundle".into());
         }
-        if self.state.modules.contains_key(module.name) {
+        if self.state.modules.contains_key(module.name.as_ref()) {
             return Err(format!("duplicate native module: {}", module.name));
         }
-        self.state.modules.insert(module.name, module);
+        self.state.modules.insert(module.name.clone(), module);
         Ok(())
     }
 

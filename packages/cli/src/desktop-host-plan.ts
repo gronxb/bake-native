@@ -8,16 +8,19 @@ import { classify, desktopViewDefinition, targetFiles } from '@bake-native/codeg
 
 export type DesktopTarget = 'mac' | 'windows';
 
+/** Methods built directly into the prebuilt GPUI desktop host (`bakenative-app`, `builtin_modules.js`). */
+export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
+  Platform: new Set(['info', 'getOS']),
+  Clipboard: new Set(['writeText', 'readText', 'setString', 'getString']),
+  Linking: new Set(['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL']),
+  Share: new Set(['share']),
+  BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'pickImages']),
+  HttpStream: new Set(['open', 'abort']),
+  Storage: new Set(['set', 'setItem', 'get', 'getItem', 'keys']),
+};
+
 /** Modules built directly into the prebuilt GPUI desktop host (`bakenative-app`, `builtin_modules.js`). */
-export const GPUI_BUILTIN_MODULES = new Set([
-  'Platform',
-  'Clipboard',
-  'Linking',
-  'Share',
-  'BakeDialogs',
-  'HttpStream',
-  'Storage',
-]);
+export const GPUI_BUILTIN_MODULES = new Set(Object.keys(GPUI_BUILTIN_METHODS));
 
 /** Windows DLLs loaded by `bakenative-app.exe` and shipped in `@bake-native/toolchain-win32-x64/bin`. */
 export const WINDOWS_HERMES_DLLS = ['bakenative_hermes.dll', 'hermesvm.dll'] as const;
@@ -26,15 +29,25 @@ export const WINDOWS_VC_DLLS = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime14
 export interface DesktopCustomRequirements {
   needsSourceBuild: boolean;
   reasons: string[];
+  /** All non-builtin modules referenced by the bundle (plugin-backed + unimplemented). */
   customModules: string[];
+  /** Custom/registry modules with local desktop implementations compiled as dynamic plugins (no `--bakenative`). */
+  pluginModules: string[];
+  /** Required non-builtin modules without a standalone desktop plugin implementation (missing or unsupported). */
+  unimplementedModules: string[];
+  /** Subset of `unimplementedModules` with no local desktop implementation in `native/` at all. */
+  missingPluginModules?: string[];
   customViews: string[];
   hasIntl: boolean;
+  /** True when FormatJS desktop Intl can be compiled as a dynamic shared library for prebuilt `bakenative-app`. */
+  dynamicIntl: boolean;
 }
 
 export interface DesktopManifestSummary {
   requires?: {
     nativeModules?: string[];
     optionalNativeModules?: string[];
+    native?: Record<string, string>;
     views?: Record<string, string>;
   };
   intl?: unknown;
@@ -54,27 +67,44 @@ export interface DesktopAppModule {
 }
 
 /**
- * Inspect whether a desktop bundle requires compiling a custom GPUI host with Cargo.
- * General apps that only use built-in GPUI modules and have no custom Rust views or GPUI Intl
- * C++ extensions run on the prebuilt `bakenative-app` binary without `--bakenative` or Rust.
+ * Inspect whether a desktop bundle requires compiling a custom GPUI host with Cargo, or can run
+ * on the prebuilt `bakenative-app` binary (optionally paired with dynamically loaded native
+ * module / Intl plugins compiled without `--bakenative`, Cargo host rebuilds, or Hermes builds).
  *
- * A required module the prebuilt host lacks always needs a host build. An optional one needs it
- * only when its app folder has code the linker compiles into this target's host (`targetFiles`:
- * Swift on macOS, Rust on Windows); otherwise the host leaves it unregistered and the bundle
- * runs without it.
+ * A required module the prebuilt host lacks needs a local desktop plugin or a host build. An
+ * optional module needs a plugin (or host build if incompatible with standalone plugins) only
+ * when its app folder has code compiled for this target (`targetFiles`: Swift on macOS, Rust on
+ * Windows); otherwise the host leaves it unregistered and the bundle runs without it.
  */
 export function inspectDesktopCustomRequirements({
   target,
   manifest,
   appModules = [],
+  availablePluginModules,
+  unsupportedPluginModules = [],
   customViews = [],
+  supportsDynamicIntl = false,
 }: {
   target: DesktopTarget;
   manifest?: DesktopManifestSummary | null;
   appModules?: readonly DesktopAppModule[];
+  /** Module names that have desktop implementations in `native/` ready for dynamic plugin compilation. */
+  availablePluginModules?: readonly string[];
+  /** Modules that have desktop implementations in `native/` but cannot compile as standalone plugins (with reasons). */
+  unsupportedPluginModules?: readonly { module: string; reason: string }[];
   customViews?: readonly CustomViewCandidate[];
+  /** True when dynamic FormatJS desktop Intl library compilation is available for this host. */
+  supportsDynamicIntl?: boolean;
 }): DesktopCustomRequirements {
-  const required = new Set(manifest?.requires?.nativeModules ?? []);
+  const requiredModules = new Set<string>(manifest?.requires?.nativeModules ?? []);
+  const optionalModules = new Set<string>(manifest?.requires?.optionalNativeModules ?? []);
+  const availablePlugins = new Set<string>(availablePluginModules ?? []);
+  const unsupportedByModule = new Map(unsupportedPluginModules.map((u) => [u.module, u.reason]));
+
+  const customModules: string[] = [];
+  const pluginModules: string[] = [];
+  const unimplementedModules: string[] = [];
+
   const linksDesktopCode = (modName: string) =>
     appModules.some(
       (m) =>
@@ -82,9 +112,39 @@ export function inspectDesktopCustomRequirements({
         m.module === modName &&
         targetFiles(m.files ?? [], target).length > 0,
     );
-  const customModules = [...new Set([...required, ...(manifest?.requires?.optionalNativeModules ?? [])])]
-    .filter((modName) => !GPUI_BUILTIN_MODULES.has(modName) && (required.has(modName) || linksDesktopCode(modName)))
-    .sort();
+  // Detect calls to members of built-in modules not covered by GPUI's built-in subset (e.g. Linking.openSettings).
+  const extendedBuiltins = new Set<string>();
+  for (const key of Object.keys(manifest?.requires?.native ?? {})) {
+    const dot = key.indexOf('.');
+    if (dot <= 0) continue;
+    const modName = key.slice(0, dot);
+    const member = key.slice(dot + 1);
+    const builtinMembers = GPUI_BUILTIN_METHODS[modName];
+    if (builtinMembers && !builtinMembers.has(member)) {
+      extendedBuiltins.add(modName);
+    }
+  }
+  const allReferenced = new Set<string>([...requiredModules, ...optionalModules, ...extendedBuiltins]);
+
+  for (const modName of [...allReferenced].sort()) {
+    if (GPUI_BUILTIN_MODULES.has(modName) && !extendedBuiltins.has(modName)) continue;
+    const isRequired = requiredModules.has(modName) || extendedBuiltins.has(modName);
+    const hasPlugin = availablePlugins.has(modName);
+    if (hasPlugin) {
+      customModules.push(modName);
+      pluginModules.push(modName);
+    } else if (isRequired) {
+      customModules.push(modName);
+      unimplementedModules.push(modName);
+    } else if (unsupportedByModule.has(modName)) {
+      customModules.push(modName);
+      unimplementedModules.push(modName);
+    } else if (availablePluginModules === undefined && linksDesktopCode(modName)) {
+      // Backwards-compatible fallback when caller did not pre-resolve target plugin sources.
+      customModules.push(modName);
+      unimplementedModules.push(modName);
+    }
+  }
 
   const usedViews = new Set(Object.keys(manifest?.requires?.views ?? {}));
   const customViewsFound: string[] = [];
@@ -100,15 +160,25 @@ export function inspectDesktopCustomRequirements({
   }
   customViewsFound.sort();
 
+  const unsupportedUsed = unimplementedModules.filter((m) => unsupportedByModule.has(m));
+  const missingPluginModules = unimplementedModules.filter((m) => !unsupportedByModule.has(m));
   const hasIntl = Boolean(manifest?.intl);
+  const dynamicIntl = hasIntl && Boolean(supportsDynamicIntl);
   const reasons: string[] = [];
-  if (customModules.length) {
-    reasons.push(`custom desktop native module(s): ${customModules.join(', ')}`);
+  if (unsupportedUsed.length) {
+    reasons.push(
+      `desktop native module(s) incompatible with standalone plugins: ${unsupportedUsed.map((m) => `${m} (${unsupportedByModule.get(m)})`).join(', ')}`,
+    );
+  }
+  if (missingPluginModules.length) {
+    reasons.push(
+      `custom desktop native module(s) without a local desktop plugin implementation: ${missingPluginModules.join(', ')}`,
+    );
   }
   if (customViewsFound.length) {
     reasons.push(`custom Rust desktop view(s): ${customViewsFound.join(', ')}`);
   }
-  if (hasIntl) {
+  if (hasIntl && !dynamicIntl) {
     reasons.push('FormatJS desktop Intl C++ extensions (`locales` with Intl APIs)');
   }
 
@@ -116,8 +186,12 @@ export function inspectDesktopCustomRequirements({
     needsSourceBuild: reasons.length > 0,
     reasons,
     customModules,
+    pluginModules,
+    unimplementedModules,
+    missingPluginModules,
     customViews: customViewsFound,
     hasIntl,
+    dynamicIntl,
   };
 }
 
@@ -239,6 +313,8 @@ export type DesktopBuildPlan =
   | {
       mode: 'prebuilt';
       host: PrebuiltDesktopHost;
+      pluginModules: string[];
+      dynamicIntl: boolean;
     }
   | {
       mode: 'source';
@@ -293,27 +369,31 @@ export function decideDesktopBuildMode({
     return { mode: 'source', checkout: explicitCheckout, reason: '--bakenative was explicitly specified' };
   }
 
-  // Custom Rust desktop modules, custom Rust views, or GPUI FormatJS Intl require Cargo compilation.
+  // Custom Rust desktop views, or modules without a local desktop plugin implementation, require Cargo.
   if (customRequirements.needsSourceBuild) {
     const why = customRequirements.reasons.join('; ');
     if (repoCheckout && hasCheckoutCargo(repoCheckout) && hostDirHasCargo) {
       return { mode: 'source', checkout: repoCheckout, reason: why };
     }
+    const hasMissingLocalImpl = (customRequirements.missingPluginModules ?? customRequirements.unimplementedModules).length > 0;
+    const pluginHint = hasMissingLocalImpl
+      ? ` Add a ${osLabel} implementation in \`native/<name>/\` (or run \`bake add <name>\`) to load it dynamically on the prebuilt host without \`--bakenative\`, or`
+      : '';
     if (!hostDirHasCargo) {
       throw new Error(
         `${osLabel} packaging requires a Cargo host build because this app uses ${why}, ` +
-          `but ${hostDir}/Cargo.toml is missing. Generate the host with \`pnpm create bake-app --targets ${target}\` ` +
+          `but ${hostDir}/Cargo.toml is missing.${pluginHint} generate the host with \`pnpm create bake-app --targets ${target}\` ` +
           `and pass \`--bakenative <checkout>\`.`,
       );
     }
     throw new Error(
-      `${osLabel} packaging requires compiling a custom GPUI host because this app uses ${why}. ` +
-        `Pass \`--bakenative <checkout>\` pointing to a BakeNative source checkout with Rust and Hermes built, ` +
+      `${osLabel} packaging requires compiling a custom GPUI host because this app uses ${why}.${pluginHint} ` +
+        `pass \`--bakenative <checkout>\` pointing to a BakeNative source checkout with Rust and Hermes built, ` +
         `or remove those custom desktop native extensions to use the prebuilt ${toolchainPkg} host.`,
     );
   }
 
-  // General app: prebuilt desktop host is the first-class path.
+  // General app (including apps with local custom/registry desktop native modules): prebuilt host + dynamic plugins.
   if (prebuiltHost) {
     if (target === 'windows' && !prebuiltHost.dllDir) {
       throw new Error(
@@ -321,7 +401,12 @@ export function decideDesktopBuildMode({
           `Reinstall bake-native with optional dependencies (${toolchainPkg}) or set BAKE_HERMES_ARTIFACTS.`,
       );
     }
-    return { mode: 'prebuilt', host: prebuiltHost };
+    return {
+      mode: 'prebuilt',
+      host: prebuiltHost,
+      pluginModules: customRequirements.pluginModules,
+      dynamicIntl: customRequirements.dynamicIntl,
+    };
   }
 
   // Inside a monorepo checkout without a prebuilt binary staged yet, fall back to Cargo if the host project exists.

@@ -19,7 +19,7 @@ function tempDir(prefix: string) {
   return dir;
 }
 
-test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags custom modules, views, and Intl', () => {
+test('inspectDesktopCustomRequirements runs local custom/registry modules as dynamic plugins and flags unimplemented modules, views, and Intl', () => {
   const builtinOnly = inspectDesktopCustomRequirements({
     target: 'mac',
     manifest: {
@@ -27,22 +27,28 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
         nativeModules: ['Clipboard', 'Linking', 'Share', 'Platform', 'Storage', 'BakeDialogs', 'HttpStream'],
       },
     },
+    availablePluginModules: [],
   });
   assert.equal(builtinOnly.needsSourceBuild, false);
+  assert.deepEqual(builtinOnly.pluginModules, []);
   assert.deepEqual(builtinOnly.reasons, []);
 
-  // Registry modules not built into bakenative-app (such as Crypto) trigger a source Cargo build.
-  const registryCrypto = inspectDesktopCustomRequirements({
+  // Registry/custom modules with local desktop implementations run on prebuilt host via dynamic plugin (no --bakenative!).
+  const pluginCrypto = inspectDesktopCustomRequirements({
     target: 'mac',
     manifest: {
       requires: {
-        nativeModules: ['Crypto'],
+        nativeModules: ['Clipboard', 'Crypto'],
+        optionalNativeModules: ['Haptics'],
       },
     },
+    availablePluginModules: ['Crypto'],
   });
-  assert.equal(registryCrypto.needsSourceBuild, true);
-  assert.deepEqual(registryCrypto.customModules, ['Crypto']);
+  assert.equal(pluginCrypto.needsSourceBuild, false);
+  assert.deepEqual(pluginCrypto.pluginModules, ['Crypto']);
+  assert.deepEqual(pluginCrypto.unimplementedModules, []);
 
+  // Required module with no desktop plugin implementation still fails closed to source build guidance.
   const customMod = inspectDesktopCustomRequirements({
     target: 'mac',
     manifest: {
@@ -50,10 +56,12 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
         nativeModules: ['Clipboard', 'Greeting'],
       },
     },
+    availablePluginModules: [],
   });
   assert.equal(customMod.needsSourceBuild, true);
   assert.deepEqual(customMod.customModules, ['Greeting']);
-  assert.match(customMod.reasons.join('; '), /custom desktop native module\(s\): Greeting/);
+  assert.deepEqual(customMod.unimplementedModules, ['Greeting']);
+  assert.match(customMod.reasons.join('; '), /Greeting/);
 
   const customView = inspectDesktopCustomRequirements({
     target: 'mac',
@@ -62,6 +70,7 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
         views: { MapBox: 'deadbeef' },
       },
     },
+    availablePluginModules: [],
     customViews: [
       {
         name: 'map-box',
@@ -89,10 +98,65 @@ test('inspectDesktopCustomRequirements allows built-in GPUI modules and flags cu
     manifest: {
       intl: { locales: ['en', 'ko'], apis: ['DateTimeFormat'] },
     },
+    availablePluginModules: [],
   });
   assert.equal(withIntl.needsSourceBuild, true);
   assert.equal(withIntl.hasIntl, true);
+  assert.equal(withIntl.dynamicIntl, false);
   assert.match(withIntl.reasons.join('; '), /FormatJS desktop Intl/);
+
+  const withDynamicIntl = inspectDesktopCustomRequirements({
+    target: 'mac',
+    manifest: {
+      intl: { locales: ['en', 'ko'], apis: ['PluralRules'] },
+    },
+    availablePluginModules: [],
+    supportsDynamicIntl: true,
+  });
+  assert.equal(withDynamicIntl.needsSourceBuild, false);
+  assert.equal(withDynamicIntl.dynamicIntl, true);
+
+  // Calling a member of a built-in module not covered by GPUI's built-in subset (e.g. Linking.openSettings)
+  // promotes that module to a dynamic plugin when available locally.
+  const extendedLinking = inspectDesktopCustomRequirements({
+    target: 'mac',
+    manifest: {
+      requires: {
+        nativeModules: ['Linking'],
+        native: { 'Linking.openSettings': 'sig1' },
+      },
+    },
+    availablePluginModules: ['Linking'],
+  });
+  assert.equal(extendedLinking.needsSourceBuild, false);
+  assert.deepEqual(extendedLinking.pluginModules, ['Linking']);
+
+  // Unsupported plugin modules (e.g. macOS SwiftPM packages) surface their exact reason without a misleading "Add a macOS implementation" hint.
+  const spmMod = inspectDesktopCustomRequirements({
+    target: 'mac',
+    manifest: {
+      requires: { nativeModules: ['SpmMod'] },
+    },
+    availablePluginModules: [],
+    unsupportedPluginModules: [{ module: 'SpmMod', reason: 'requires Apple SwiftPM/XCFramework dependencies (Pkg)' }],
+  });
+  assert.equal(spmMod.needsSourceBuild, true);
+  assert.deepEqual(spmMod.missingPluginModules, []);
+  assert.match(spmMod.reasons.join('; '), /SpmMod \(requires Apple SwiftPM\/XCFramework dependencies \(Pkg\)\)/);
+  assert.throws(
+    () =>
+      decideDesktopBuildMode({
+        target: 'mac',
+        hostDir: '/app/macos',
+        hostDirHasCargo: true,
+        customRequirements: spmMod,
+        prebuiltHost: { binary: '/tc/bin/bakenative-app', toolchainDir: '/tc', source: 'toolchain' },
+        repoCheckout: null,
+      }),
+    (err: Error) =>
+      /SpmMod \(requires Apple SwiftPM\/XCFramework dependencies \(Pkg\)\)/.test(err.message) &&
+      !/Add a macOS implementation/.test(err.message),
+  );
 });
 
 test('inspectDesktopCustomRequirements builds from source only for desktop code the app links', () => {
@@ -229,7 +293,16 @@ test('resolvePrebuiltDesktopHost resolves explicit, env, toolchain, and checkout
 });
 
 test('decideDesktopBuildMode chooses prebuilt by default and falls back or fails closed accurately', () => {
-  const noCustom = { needsSourceBuild: false, reasons: [], customModules: [], customViews: [], hasIntl: false };
+  const noCustom = {
+    needsSourceBuild: false,
+    reasons: [],
+    customModules: [],
+    pluginModules: [],
+    unimplementedModules: [],
+    customViews: [],
+    hasIntl: false,
+    dynamicIntl: false,
+  };
   const prebuiltMac = { binary: '/tc/bin/bakenative-app', toolchainDir: '/tc', source: 'toolchain' as const };
 
   // 1. General app + prebuilt host => prebuilt mode (no Cargo.toml or --bakenative needed!)
@@ -243,6 +316,23 @@ test('decideDesktopBuildMode chooses prebuilt by default and falls back or fails
   });
   assert.equal(plan1.mode, 'prebuilt');
   assert.equal(plan1.host.binary, '/tc/bin/bakenative-app');
+  assert.deepEqual(plan1.pluginModules, []);
+
+  // 1b. App with local custom desktop native modules => prebuilt mode + dynamic plugin (no --bakenative!)
+  const plan1b = decideDesktopBuildMode({
+    target: 'mac',
+    hostDir: '/app/macos',
+    hostDirHasCargo: false,
+    customRequirements: {
+      ...noCustom,
+      customModules: ['Crypto'],
+      pluginModules: ['Crypto'],
+    },
+    prebuiltHost: prebuiltMac,
+    repoCheckout: null,
+  });
+  assert.equal(plan1b.mode, 'prebuilt');
+  assert.deepEqual(plan1b.pluginModules, ['Crypto']);
 
   // 2. Explicit --bakenative => source mode
   const plan2 = decideDesktopBuildMode({
@@ -258,7 +348,7 @@ test('decideDesktopBuildMode chooses prebuilt by default and falls back or fails
   assert.equal(plan2.mode, 'source');
   assert.equal(plan2.checkout, '/checkout');
 
-  // 3. Custom Rust module without checkout => fail closed naming the module and --bakenative
+  // 3. Unimplemented custom module without checkout => fail closed naming native/ plugin option and --bakenative
   assert.throws(
     () =>
       decideDesktopBuildMode({
@@ -266,29 +356,28 @@ test('decideDesktopBuildMode chooses prebuilt by default and falls back or fails
         hostDir: '/app/macos',
         hostDirHasCargo: true,
         customRequirements: {
+          ...noCustom,
           needsSourceBuild: true,
-          reasons: ['custom desktop native module(s): MyNative'],
+          reasons: ['custom desktop native module(s) without a local desktop plugin implementation: MyNative'],
           customModules: ['MyNative'],
-          customViews: [],
-          hasIntl: false,
+          unimplementedModules: ['MyNative'],
         },
         prebuiltHost: prebuiltMac,
         repoCheckout: null,
       }),
-    /custom desktop native module\(s\): MyNative[\s\S]*--bakenative <checkout>/,
+    /MyNative[\s\S]*native\/<name>\/[\s\S]*--bakenative <checkout>/,
   );
 
-  // 4. Custom Rust module inside checkout => automatic source mode
+  // 4. Custom Rust view inside checkout => automatic source mode
   const plan4 = decideDesktopBuildMode({
     target: 'mac',
     hostDir: '/app/macos',
     hostDirHasCargo: true,
     customRequirements: {
+      ...noCustom,
       needsSourceBuild: true,
-      reasons: ['custom desktop native module(s): MyNative'],
-      customModules: ['MyNative'],
-      customViews: [],
-      hasIntl: false,
+      reasons: ['custom Rust desktop view(s): MapBox'],
+      customViews: ['MapBox'],
     },
     prebuiltHost: prebuiltMac,
     repoCheckout: '/repo',

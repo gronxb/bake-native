@@ -245,7 +245,7 @@ const packageDesktop = command(
     ),
     bakenative: optional(
       option('--bakenative', path, {
-        description: message`BakeNative source checkout (only needed for custom Rust desktop modules/views or source builds).`,
+        description: message`BakeNative source checkout (only needed for custom Rust desktop views or source builds).`,
       }),
     ),
     noSign: withDefault(

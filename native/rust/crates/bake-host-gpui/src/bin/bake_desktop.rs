@@ -18,7 +18,11 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Instant;
 
-use bake_host_gpui::{DesktopAppConfig, run_desktop_window};
+use bake_host_gpui::{
+    DesktopAppConfig,
+    plugin::{discover_plugin_paths, load_plugin_modules},
+    run_desktop_window,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 struct ShellConfig {
@@ -164,6 +168,7 @@ fn main() {
     let mut height = shell.height;
     let mut dev_server = env::var("BAKE_DEV_SERVER").ok().filter(|s| !s.trim().is_empty());
     let mut launch_report: Option<PathBuf> = None;
+    let mut explicit_plugins: Vec<PathBuf> = Vec::new();
 
     let mut i = 1;
     while i < args.len() {
@@ -202,6 +207,10 @@ fn main() {
             }
             "--launch-report" if i + 1 < args.len() => {
                 launch_report = Some(PathBuf::from(&args[i + 1]));
+                i += 2;
+            }
+            "--plugin" if i + 1 < args.len() => {
+                explicit_plugins.push(PathBuf::from(&args[i + 1]));
                 i += 2;
             }
             other if bundle_arg.is_empty() && !other.starts_with("--") => {
@@ -277,6 +286,25 @@ fn main() {
         None
     };
 
+    let current_exe = env::current_exe().ok();
+    let env_plugins = env::var("BAKE_DESKTOP_PLUGINS").ok();
+    let plugin_paths = discover_plugin_paths(
+        &explicit_plugins,
+        env_plugins.as_deref(),
+        current_exe.as_deref(),
+        cfg!(target_os = "macos"),
+    );
+    let mut modules = Vec::new();
+    for plugin_path in &plugin_paths {
+        match load_plugin_modules(plugin_path) {
+            Ok(loaded) => modules.extend(loaded),
+            Err(err) => {
+                eprintln!("bake_desktop error: {err}");
+                process::exit(1);
+            }
+        }
+    }
+
     if let Err(err) = run_desktop_window(DesktopAppConfig {
         title,
         width,
@@ -285,6 +313,7 @@ fn main() {
         source_url: bundle_path,
         baked_bytes,
         bundle_dir,
+        modules,
         screen,
         screen_params,
         show_titlebar: shell.show_titlebar,
