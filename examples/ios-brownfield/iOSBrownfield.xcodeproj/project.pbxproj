@@ -30,9 +30,11 @@
 		2F9AE21002C3D4709F489812 /* PermissionsSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96BE9F5111BE87BFC2261357 /* PermissionsSpec.swift */; };
 		398A570578D561F396325B61 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A6E6A448FFFD3E7D8593742B /* UIKit.framework */; };
 		3DDA95B7AAF2213CDE756ABB /* ShellApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9E0BA61CB29C51E397B1B61 /* ShellApp.swift */; };
+		3F5052F2C3B9FA5C631BCF67 /* SystemLayout.ios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1ED1007F5078F18C23DECA3A /* SystemLayout.ios.swift */; };
 		416F2141599D41F47A6F5637 /* Biometrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C2221A9B858232B13B72B94 /* Biometrics.swift */; };
 		41770CD20B4FDB411CB6EEFF /* WebKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA4E852AC524224297E8D4CC /* WebKit.framework */; };
 		4448470FDE1FE2B5F41C66A2 /* HapticsSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 328CC3B537D8EE6E9CC34947 /* HapticsSpec.swift */; };
+		465C506D9E7171C73A02E01D /* Hinge.ios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5FFB7E1B0D14BC87B7F6B5 /* Hinge.ios.swift */; };
 		475F2F63809AF35173C33D28 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F8904102B594BD87F54769B8 /* SwiftUI.framework */; };
 		4AB7E12E75F1770FE7B6CAD0 /* PerfOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10FD80578E29CB7E27BAC958 /* PerfOverlay.swift */; };
 		4C0AC4EA4FC192BB0533C3ED /* AudioSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 359B07CFF4FF5AC0386D6219 /* AudioSpec.swift */; };
@@ -49,12 +51,14 @@
 		760CAFE4F6AF5D444D4BFC0A /* Share.ios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 678446016EECC190C70DF69F /* Share.ios.swift */; };
 		79F8EEEA799BF81B2445C15A /* RelayPush.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FA17DE8FA1EE5DDE49FECD6 /* RelayPush.swift */; };
 		7ABEC8E3C357CEAAC22D3CEE /* Notifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9D565A20917BEA0AA9927E /* Notifications.swift */; };
+		7E3A0F8486CAFCDCEB14C150 /* ArrangementView.ios.swift in Sources */ = {isa = PBXBuildFile; fileRef = 353C881ED3E46BE280DEFDEA /* ArrangementView.ios.swift */; };
 		7F3DE0A55C96DF472FA56503 /* NetworkSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56148EDB9F0AEBA4B76F21F7 /* NetworkSpec.swift */; };
 		82C445CC06AE0A4B47335DC5 /* OctaneBundle in Resources */ = {isa = PBXBuildFile; fileRef = 78A61BFE2B040B9365170144 /* OctaneBundle */; };
 		84E552C3BEDAC473DAF0C6A4 /* NativeStarter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C13EA1C907056E1BC00FA62 /* NativeStarter.swift */; };
 		8529E228D686AD3761CEF1E1 /* LinkingSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26E1D3CD0EAE794F85F7761C /* LinkingSpec.swift */; };
 		98C4DA0C18126006A1DA19AA /* FileSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD89536238655558121B38BE /* FileSystem.swift */; };
 		A00717FCEFA2587A1673AD94 /* LocationSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53E3BC028B50D8666552BF2F /* LocationSpec.swift */; };
+		A43A0C10491715843A917A02 /* HingeSpec.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51BC4FF9A0ECFF356068B47B /* HingeSpec.swift */; };
 		A4B3278320C12DBF785D0630 /* BakePerfWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D43514823E1223D3E0C9F269 /* BakePerfWindow.swift */; };
 		A60546B703E8766039143B9E /* ReactBundle in Resources */ = {isa = PBXBuildFile; fileRef = E5A8AD934EB1E393FEDEEC25 /* ReactBundle */; };
 		AC406EEC624DE47EAC0AD292 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 8E8BDD94899CF561B1C0E7E0 /* AVFoundation.framework */; };
@@ -99,10 +103,12 @@
 		104A2DD9D4F8FE27FD3926F8 /* APNsRegistration.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APNsRegistration.ios.swift; sourceTree = "<group>"; };
 		10FD80578E29CB7E27BAC958 /* PerfOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerfOverlay.swift; sourceTree = "<group>"; };
 		1CA7A707974C49D2913B91C9 /* ScreenUtils.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenUtils.ios.swift; sourceTree = "<group>"; };
+		1ED1007F5078F18C23DECA3A /* SystemLayout.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemLayout.ios.swift; sourceTree = "<group>"; };
 		26E1D3CD0EAE794F85F7761C /* LinkingSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkingSpec.swift; sourceTree = "<group>"; };
 		29A38121E80699127FCCC150 /* iOSBrownfield.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = iOSBrownfield.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		303C724CDECC7D4A5BC58848 /* Lifecycle.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lifecycle.ios.swift; sourceTree = "<group>"; };
 		328CC3B537D8EE6E9CC34947 /* HapticsSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticsSpec.swift; sourceTree = "<group>"; };
+		353C881ED3E46BE280DEFDEA /* ArrangementView.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArrangementView.ios.swift; sourceTree = "<group>"; };
 		359B07CFF4FF5AC0386D6219 /* AudioSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioSpec.swift; sourceTree = "<group>"; };
 		3B865807603FEC372B584059 /* ChangeCue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChangeCue.swift; sourceTree = "<group>"; };
 		3F42C1BBCBF5C6D9ADE29162 /* AppInfo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppInfo.swift; sourceTree = "<group>"; };
@@ -112,6 +118,7 @@
 		4B57F5955AAAFF9E91E89683 /* Crypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Crypto.swift; sourceTree = "<group>"; };
 		4B9211A5CB312F5DD870895B /* NotificationsSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationsSpec.swift; sourceTree = "<group>"; };
 		4BA60D2AA5662B92B8D3969E /* CatalogViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogViewController.swift; sourceTree = "<group>"; };
+		51BC4FF9A0ECFF356068B47B /* HingeSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HingeSpec.swift; sourceTree = "<group>"; };
 		53E3BC028B50D8666552BF2F /* LocationSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocationSpec.swift; sourceTree = "<group>"; };
 		56148EDB9F0AEBA4B76F21F7 /* NetworkSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkSpec.swift; sourceTree = "<group>"; };
 		5C2221A9B858232B13B72B94 /* Biometrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Biometrics.swift; sourceTree = "<group>"; };
@@ -123,6 +130,7 @@
 		685FC586DDC6CBC6E61DA0CD /* ActivityResultSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityResultSpec.swift; sourceTree = "<group>"; };
 		6AEC97D62AB2F8FCDC905CB7 /* ActivityResult.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityResult.ios.swift; sourceTree = "<group>"; };
 		6C13EA1C907056E1BC00FA62 /* NativeStarter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeStarter.swift; sourceTree = "<group>"; };
+		6E5FFB7E1B0D14BC87B7F6B5 /* Hinge.ios.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Hinge.ios.swift; sourceTree = "<group>"; };
 		7271996D2DF688AF6A656CE4 /* StoreReviewSpec.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreReviewSpec.swift; sourceTree = "<group>"; };
 		738B179FA199138F3180E63E /* Location.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Location.swift; sourceTree = "<group>"; };
 		73AA06AB3EFF50E121A63626 /* CatalogModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogModel.swift; sourceTree = "<group>"; };
@@ -298,6 +306,8 @@
 				DF7AD83C8A030F10367E26D5 /* FileSystemSpec.swift */,
 				7C104124FBF94F083BC28AD6 /* Haptics.ios.swift */,
 				328CC3B537D8EE6E9CC34947 /* HapticsSpec.swift */,
+				6E5FFB7E1B0D14BC87B7F6B5 /* Hinge.ios.swift */,
+				51BC4FF9A0ECFF356068B47B /* HingeSpec.swift */,
 				303C724CDECC7D4A5BC58848 /* Lifecycle.ios.swift */,
 				04BFFC90F32BC51B3A946E15 /* LifecycleSpec.swift */,
 				FDD62F429391C42B8DA51D67 /* Linking.ios.swift */,
@@ -333,6 +343,7 @@
 				78A61BFE2B040B9365170144 /* OctaneBundle */,
 				E5A8AD934EB1E393FEDEEC25 /* ReactBundle */,
 				8EFCB1A9D4B0AA8990AB67D8 /* App */,
+				E4A90B1C3C3BCDBB586D6018 /* arrangement-view */,
 				0C53F29A862632B4BC6A489C /* enriched-markdown */,
 				8ACF1CC00F31076B1FE37F71 /* fonts */,
 				4C15381E68EBD72D1BF993C6 /* Modules */,
@@ -343,6 +354,16 @@
 				F15DAC06ECB548E536641CF7 /* Frameworks */,
 				162FA63037D793324A5092A2 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		E4A90B1C3C3BCDBB586D6018 /* arrangement-view */ = {
+			isa = PBXGroup;
+			children = (
+				353C881ED3E46BE280DEFDEA /* ArrangementView.ios.swift */,
+				1ED1007F5078F18C23DECA3A /* SystemLayout.ios.swift */,
+			);
+			name = "arrangement-view";
+			path = "../../registry/modules/arrangement-view";
 			sourceTree = "<group>";
 		};
 		F15DAC06ECB548E536641CF7 /* Frameworks */ = {
@@ -444,7 +465,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 				};
 			};
@@ -537,6 +558,8 @@
 				6FB0017FFC184BC800C6CD97 /* FileSystemSpec.swift in Sources */,
 				E45D4EEC17D921445ACD3BD0 /* Haptics.ios.swift in Sources */,
 				4448470FDE1FE2B5F41C66A2 /* HapticsSpec.swift in Sources */,
+				465C506D9E7171C73A02E01D /* Hinge.ios.swift in Sources */,
+				A43A0C10491715843A917A02 /* HingeSpec.swift in Sources */,
 				F776E55E1FFEB51FCC9D5517 /* Lifecycle.ios.swift in Sources */,
 				E4CAE86E2EC5590A66E6ADC2 /* LifecycleSpec.swift in Sources */,
 				2EBC5660CD43088306D4FCC8 /* Linking.ios.swift in Sources */,
@@ -570,6 +593,7 @@
 			files = (
 				D8BA39EA5EDFBE123617F473 /* AppDelegate.swift in Sources */,
 				B8AD5C8EE50F596A4B7B39D5 /* AppFont.swift in Sources */,
+				7E3A0F8486CAFCDCEB14C150 /* ArrangementView.ios.swift in Sources */,
 				A4B3278320C12DBF785D0630 /* BakePerfWindow.swift in Sources */,
 				F4728AEBEBC294F3F2AB8933 /* CatalogModel.swift in Sources */,
 				EA1FE657473A506BC11ABC3F /* CatalogViewController.swift in Sources */,
@@ -583,6 +607,7 @@
 				79F8EEEA799BF81B2445C15A /* RelayPush.swift in Sources */,
 				0BDFF7E9A1164A11EC9E2996 /* ScreenLauncherViewController.swift in Sources */,
 				1DB07C6C1291FF461BF9D396 /* ScreenViewController.swift in Sources */,
+				3F5052F2C3B9FA5C631BCF67 /* SystemLayout.ios.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
