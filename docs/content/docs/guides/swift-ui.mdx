@@ -131,7 +131,6 @@ Use a [dialog](/docs/guides/styling-and-controls#controls) for a desktop overlay
 React requires a fallback on web. Octane offers a web preview. Android and Windows builds reject SwiftUI components they render (`ui-swift-ui-target`).
 
 For an iOS-only control, branch on `import.meta.env.BAKE_TARGET` and use [Universal UI](/docs/guides/ui) elsewhere.
-`bake dev` and `bake build` accept the same branches.
 
 In a React component, switch between the two hosts like this.
 
@@ -166,6 +165,7 @@ export function App() {
 ```
 
 In Octane, write the same branch as `@if (IS_APPLE) { <AppleMenu /> }`.
+`bake dev` reports the same `ui-swift-ui-target` findings as `bake build`. The error names the SwiftUI file, so look for a render outside the branch.
 
 - **Size `<Host>` with CSS:** Use `class`/`style` (e.g., `height: '100vh'` for `TabView`), `matchContents` (`true` or `{ vertical: true }`), and `colorScheme`. Do not pass `ignoreSafeArea` on `Host` (`ui-swift-ui-prop`) — use the `ignoresSafeArea()` modifier inside.
 
