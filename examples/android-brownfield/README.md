@@ -181,10 +181,11 @@ opened, Appearance at once.
 
 ## E2E host
 
-The app users run is the app the Android e2e tests run, as `examples/ios-brownfield` is on iOS
-(`tests/e2e/e2e.android-brownfield.config.ts`, helpers in `tests/e2e/android-brownfield/host.ts`).
-The host is `com.bakenative.examples.brownfield`: every test here and the Galaxy A18 first-frame
-gate open its Octane rows; `tests/e2e/react-shadcn/native.e2e.ts` opens a React row.
+The app users run is the app the Android E2E suite runs (`pnpm e2e:android`, every catalog screen),
+as `examples/ios-brownfield` is on iOS. `node tests/e2e/prepare.ts android` builds it. The host is
+`com.bakenative.examples.brownfield`. The measurements below (first open, tap to first frame,
+video) are a separate pipeline on the same app (`tests/e2e/pipeline.android-brownfield.config.ts`,
+helpers in `tests/e2e/android-brownfield/host.ts`). The Galaxy A18 first-frame gate opens its rows too.
 
 - **Screens**: `am start -n com.bakenative.examples.brownfield/com.bakenative.examples.brownfield.CatalogActivity --es open <name>` opens
   a screen as a tap on its row does (`--es open react/<name>`: a React row; a bare name is the
@@ -202,16 +203,16 @@ gate open its Octane rows; `tests/e2e/react-shadcn/native.e2e.ts` opens a React 
   with the catalog's, so its registry modules (`native/<name>/*.kt`) are compiled into
   `:bakenative-app-modules`, and a test opens it with `--es open <name>`. What it writes stays in
   the git-ignored `build/` and `.bake/`. With `--only <name>` the catalog's bundles of a previous
-  build are reused. The registry modules e2e:
+  build are reused. The registry modules screen is part of the catalog, so the E2E suite checks it:
 
   ```sh
-  node examples/android-brownfield/make.ts --abis arm64-v8a,x86_64
-  E2E_ANDROID_SERIAL=<serial> pnpm --filter @bake-native/e2e-tests e2e:registry-modules:android
+  node tests/e2e/prepare.ts android --abis arm64-v8a,x86_64
+  E2E_ANDROID_SERIAL=<serial> pnpm e2e:android scenarios/registry-modules platform/registry-modules
   ```
 
 ```sh
 E2E_ANDROID_SERIAL=<adb serial> E2E_ANDROID_DEVICE=<agent-device name> \
-  pnpm --filter @bake-native/e2e-tests e2e:android-brownfield
+  pnpm --filter @bake-native/e2e-tests pipeline:android-brownfield
 ```
 
 | Test | Checks |
@@ -230,7 +231,7 @@ worktree, build the Release APK and run the standard catalog taps.
 ```sh
 node examples/android-brownfield/make.ts --no-run
 BAKE_BROWNFIELD_SKIP_BUILD=1 BROWNFIELD_TAP_SCREENS=stress-views \
-  pnpm --filter @bake-native/e2e-tests e2e:android-brownfield tap-first-frame.e2e.ts
+  pnpm --filter @bake-native/e2e-tests pipeline:android-brownfield tap-first-frame.e2e.ts
 ```
 
 The runtime can adopt the packaged snapshot without writing a cache entry. To measure an
@@ -248,7 +249,7 @@ rm "$stage/app.baked"
 jq 'del(.frame, .files["app.baked"])' "$backup/manifest.json" > "$stage/manifest.json"
 node examples/android-brownfield/make.ts --no-run --skip-bundles --skip-rust
 BAKE_BROWNFIELD_SKIP_BUILD=1 BROWNFIELD_TAP_SCREENS=stress-views BROWNFIELD_STRESS_CACHE=1 \
-  pnpm --filter @bake-native/e2e-tests e2e:android-brownfield tap-first-frame.e2e.ts
+  pnpm --filter @bake-native/e2e-tests pipeline:android-brownfield tap-first-frame.e2e.ts
 cp "$backup/manifest.json" "$backup/app.baked" "$stage/"
 cp "$backup/app-release.apk" "$apk"
 ```
