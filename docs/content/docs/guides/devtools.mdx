@@ -71,7 +71,7 @@ npm install -D @bake-native/plugin-rozenite @rozenite/controls-plugin
 ```
 
 Register `pluginRozenite()` in `bake.config.ts`.
-It finds installed packages that ship `dist/rozenite.json` and adds their panels to Chrome DevTools.
+It finds packages listed in your `package.json` that ship `dist/rozenite.json` and adds their panels to Chrome DevTools.
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
