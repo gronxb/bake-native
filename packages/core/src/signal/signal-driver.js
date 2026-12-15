@@ -207,7 +207,11 @@ export function createSignalSession(bn, opts = {}) {
     syncMixedLabelAttr,
     applyProps,
     applySimpleStyleDirect,
-  } = createPropertyWriter(bn, store.bindToggle, subtrees);
+  } = createPropertyWriter(bn, store.bindToggle, subtrees, (rec, open) => {
+    // An open <bake-modal> takes Android's back and Escape (events.js, `overlay` close entries).
+    if (open) events.api.pushCloseEntry({ kind: 'overlay', id: rec.id });
+    else events.api.removeCloseEntry({ kind: 'overlay', id: rec.id });
+  });
   // Fail closed on what the core cannot lay out or the hosts cannot draw as Chromium does
   // (`Doc::unsupported_reason` in bake-core: a <fieldset>'s groove border or a box painted under
   // its rendered <legend>; a <table>'s separate borders, baseline cells, rowspan, ...). Only the

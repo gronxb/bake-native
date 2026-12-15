@@ -1,8 +1,10 @@
 // Shared React Native-compatible platform APIs for both `@bake-native/react` and `@bake-native/octane`.
 
+import { float32Decimal, hostViewport } from './host-metrics.js';
+
 function getScale() {
   const vp = globalThis.__bnViewport;
-  if (vp && typeof vp.scale === 'number' && vp.scale > 0) return vp.scale;
+  if (vp && typeof vp.scale === 'number' && vp.scale > 0) return float32Decimal(vp.scale);
   if (typeof globalThis.window !== 'undefined' && typeof globalThis.window.devicePixelRatio === 'number') {
     return globalThis.window.devicePixelRatio || 1;
   }
@@ -39,7 +41,7 @@ export const Platform = {
 const dimListeners = new Set();
 
 function readDimensions() {
-  const vp = globalThis.__bnViewport ?? null;
+  const vp = globalThis.__bnViewport ? hostViewport(globalThis.__bnViewport) : null;
   const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
   const width = vp?.width ?? (win ? win.innerWidth : 390);
   const height = vp?.height ?? (win ? win.innerHeight : 844);

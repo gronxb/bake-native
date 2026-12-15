@@ -176,7 +176,8 @@ export function resetHandleProps(rec) {
   rec.toggleLabelHandle = null;
 }
 
-export function createPropertyWriter(bn, bindToggle, subtrees) {
+/** `onModalOpen(rec, open)`: a `<bake-modal>` opened or closed (its close-request entry). */
+export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = null) {
   const dirtySelects = new Set();
 
   function collectPickerOptions(children, options) {
@@ -627,7 +628,11 @@ export function createPropertyWriter(bn, bindToggle, subtrees) {
           continue;
         const isPresentationalDimAttr =
           (k === 'width' || k === 'height') &&
-          (rec.type === 'canvas' || rec.type === 'svg' || rec.type === 'img' || rec.type === 'Image' || rec.type === 'bake-image');
+          (rec.type === 'canvas' ||
+            rec.type === 'svg' ||
+            rec.type === 'img' ||
+            rec.type === 'Image' ||
+            rec.type === 'bake-image');
         if (!isPresentationalDimAttr && !PASSTHROUGH_ATTRS.has(k) && !k.startsWith('aria-') && !k.startsWith('data-'))
           continue;
         const v = props[k];
@@ -665,6 +670,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees) {
       rec.modalOpen = Boolean(props.open ?? props.visible);
       if (rec.modalOpen && typeof bn.showModal === 'function') bn.showModal(h);
       else if (!rec.modalOpen && typeof bn.hideOverlay === 'function') bn.hideOverlay(h);
+      onModalOpen?.(rec, rec.modalOpen);
     }
 
     // Inline text prop (some compiled templates pass `text` directly)

@@ -4,9 +4,10 @@ import CoreText
 import Foundation
 import QuartzCore
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Closure-backed selector trampoline for UIKit / QuartzCore APIs that accept only target + selector
-/// (`CADisplayLink`, `UITapGestureRecognizer`).
+/// (`CADisplayLink`, `UIGestureRecognizer`).
 final class BakeNativeTargetAction: NSObject {
   private let body: @MainActor (AnyObject) -> Void
 
@@ -49,15 +50,18 @@ public final class BakeNativeDisplayLink {
   }
 }
 
-/// A tap gesture recognizer that invokes a main-actor closure and retains its own trampoline.
-class BakeNativeTapGesture: UITapGestureRecognizer {
+/// A press recognizer that invokes a main-actor closure and retains its own trampoline. It lands
+/// on lift however long the finger was held (`BakePressTracker`), as the web's `click` does; a
+/// `UITapGestureRecognizer` fails a held press, so a long press never reached `onPress` on iOS.
+class BakeNativeTapGesture: UIGestureRecognizer {
   private let trampoline: BakeNativeTargetAction
-  private let body: @MainActor (UITapGestureRecognizer) -> Void
+  private let body: @MainActor (UIGestureRecognizer) -> Void
+  private var press = BakePressTracker()
 
-  init(_ body: @escaping @MainActor (UITapGestureRecognizer) -> Void) {
+  init(_ body: @escaping @MainActor (UIGestureRecognizer) -> Void) {
     self.body = body
     let t = BakeNativeTargetAction { sender in
-      if let g = sender as? UITapGestureRecognizer { body(g) }
+      if let g = sender as? UIGestureRecognizer { body(g) }
     }
     trampoline = t
     super.init(target: t, action: BakeNativeTargetAction.selector)
@@ -66,13 +70,43 @@ class BakeNativeTapGesture: UITapGestureRecognizer {
   @MainActor func invoke() {
     body(self)
   }
+
+  override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesBegan(touches, with: event)
+    for touch in touches {
+      press.began(at: touch.location(in: nil), fingers: numberOfTouches)
+    }
+    if press.failed, state == .possible { state = .failed }
+  }
+
+  override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesMoved(touches, with: event)
+    guard state == .possible, let touch = touches.first else { return }
+    if !press.moved(to: touch.location(in: nil)) { state = .failed }
+  }
+
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesEnded(touches, with: event)
+    guard state == .possible, let touch = touches.first else { return }
+    state = press.ended(at: touch.location(in: nil)) ? .ended : .failed
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    super.touchesCancelled(touches, with: event)
+    if state == .possible { state = .failed }
+  }
+
+  override func reset() {
+    super.reset()
+    press = BakePressTracker()
+  }
 }
 
 /// Non-cancelling simultaneous tap gesture that dismisses an active text input when tapping outside
 /// text fields/areas without blocking buttons or scrolling the page.
 @MainActor
 final class BakeDismissKeyboardTapGesture: BakeNativeTapGesture, UIGestureRecognizerDelegate {
-  override init(_ body: @escaping @MainActor (UITapGestureRecognizer) -> Void) {
+  override init(_ body: @escaping @MainActor (UIGestureRecognizer) -> Void) {
     super.init(body)
     cancelsTouchesInView = false
     delaysTouchesBegan = false

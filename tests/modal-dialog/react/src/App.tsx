@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Modal, Text, View } from '@bake-native/react';
 
 type DialogHandle = HTMLDialogElement & {
   requestClose?: (returnValue?: string) => void;
@@ -35,6 +36,16 @@ export default function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetCloses, setSheetCloses] = useState(0);
   const [sheetFrame, setSheetFrame] = useState('0x0@0,0');
+
+  // React Native's Modal: Android's back reaches onRequestClose. The first request is kept open,
+  // as an app asking to confirm would; the second hides it.
+  const [rnOpen, setRnOpen] = useState(false);
+  const [rnRequests, setRnRequests] = useState(0);
+  const requestCloseRn = () => {
+    const n = rnRequests + 1;
+    setRnRequests(n);
+    if (n % 2 === 0) setRnOpen(false);
+  };
 
   const measureFull = () => {
     const dlg = fullRef.current;
@@ -146,6 +157,17 @@ export default function App() {
       <p className="status">{`sheet closes: ${sheetCloses}`}</p>
       <p className="status">{`full frame: ${fullFrame}`}</p>
       <p className="status">{`sheet frame: ${sheetFrame}`}</p>
+      <button className="action" onClick={() => setRnOpen(true)}>
+        Open RN modal
+      </button>
+      <p className="status">{`rn modal requests: ${rnRequests}`}</p>
+
+      <Modal visible={rnOpen} onRequestClose={requestCloseRn}>
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+          <Text>RN modal open</Text>
+          <Text testID="rn-requests">{`rn modal requests: ${rnRequests}`}</Text>
+        </View>
+      </Modal>
 
       <dialog ref={fullRef} className="full-modal">
         <div className="full-inner">

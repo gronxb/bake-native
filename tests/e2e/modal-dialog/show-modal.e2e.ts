@@ -161,3 +161,23 @@ test(
     }
   },
 );
+
+test(
+  "Android's back reaches a React Native Modal's onRequestClose until the app hides it",
+  { tags: scenarioTags('modal-dialog'), platforms: ['android'] },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    await screen.getByRole('button', 'Open RN modal').tap();
+    await expect(screen.getByText('RN modal open')).toBeVisible();
+
+    // The first request is kept open by the app: the modal stays, and back does not leave the screen.
+    await device!.back();
+    await expect(screen.getByTestId('rn-requests')).toHaveText('rn modal requests: 1');
+    await expect(screen.getByText('RN modal open')).toBeVisible();
+
+    // The second request hides it.
+    await device!.back();
+    await expect(screen.getByText('RN modal open')).not.toBeVisible();
+    await expect(screen.getByText('rn modal requests: 2')).toBeVisible();
+  },
+);

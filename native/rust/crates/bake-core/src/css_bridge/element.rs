@@ -43,7 +43,15 @@ impl CssElement for NodeCssHandle {
                 }
                 return Some(Cow::Owned(n.classes.join(" ")));
             }
-            n.get_attr(name).map(Cow::Borrowed)
+            match n.get_attr(name) {
+                Some(v) => Some(Cow::Borrowed(v)),
+                // A Switch is the web's `<input type="checkbox" role="switch">`: without its own
+                // `type` it matches checkbox rules, not a text field's.
+                None if n.kind == Tag::Switch && name.eq_ignore_ascii_case("type") => {
+                    Some(Cow::Borrowed("checkbox"))
+                }
+                None => None,
+            }
         }
     }
 

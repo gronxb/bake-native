@@ -1857,6 +1857,103 @@ test('signal-driver unified LIFO closeStack interleaves CloseWatcher, modal <dia
   assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 0);
 });
 
+test('moving focus from JS tells the focus listener even when the host sends no focus event', () => {
+  // macOS / Windows (GPUI) focus a field without echoing a focus event: KeyboardController's
+  // next field is found from the field the listener last heard of.
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const heard = [];
+  session.setFocusChangeListener((id) => heard.push(id));
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'input', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'create', id: 2, type: 'input', props: {} },
+        { op: 'insert', id: 2, parent: null },
+      ],
+    },
+    null,
+    null,
+  );
+  session.focus(1);
+  session.focus(2);
+  session.focus(2);
+  assert.deepEqual(heard, [1, 2]);
+  assert.equal(session.activeElementId, 2);
+});
+
+test('an open <bake-modal> (React Native Modal) takes close requests until it is hidden', () => {
+  // Android's back and Escape reach a Modal's onRequestClose (React: requestclose, Octane: close),
+  // newest close entry first; the modal stays open until the app hides it, as in React Native.
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const g = {};
+  const closeRequestFallback = installCloseWatcher(g, null, session);
+  const events = [];
+  const elementFn = (id) => ({ id });
+  const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
+  const closeRequest = () =>
+    session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, '');
+
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-modal', props: { visible: true, open: true } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 1, type: 'requestclose', listener: { id: 301 } },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  const watcher = new g.CloseWatcher();
+  watcher.onclose = () => events.push('watcher:close');
+
+  // The newer watcher first, then the modal, which keeps taking requests while it is open.
+  assert.equal(closeRequest(), 1);
+  assert.deepEqual(events, ['watcher:close']);
+  events.length = 0;
+  assert.equal(closeRequest(), 1);
+  assert.equal(closeRequest(), 1);
+  assert.deepEqual(events, ['301:requestclose', '301:requestclose']);
+
+  // Hidden by the app: back goes on to the host again.
+  events.length = 0;
+  session.applyBatch({ commands: [{ op: 'update', id: 1, props: { visible: false, open: false } }] }, root, elementFn);
+  assert.equal(closeRequest(), 0);
+  assert.deepEqual(events, []);
+
+  // Shown again, then removed from the tree.
+  session.applyBatch({ commands: [{ op: 'update', id: 1, props: { visible: true, open: true } }] }, root, elementFn);
+  assert.equal(closeRequest(), 1);
+  session.applyBatch({ commands: [{ op: 'remove', id: 1 }] }, root, elementFn);
+  events.length = 0;
+  assert.equal(closeRequest(), 0);
+  assert.deepEqual(events, []);
+});
+
+test('an open Octane <bake-modal> gets the close request as close', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const events = [];
+  const elementFn = (id) => ({ id });
+  const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-modal', props: { visible: true, open: true } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 1, type: 'close', listener: { id: 302 } },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.equal(session.dispatchFromNative(root, elementFn, null, 0, 'closerequest', 0, ''), 1);
+  assert.deepEqual(events, ['302:close']);
+});
+
 test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition*, capture JSX listeners, and preventDefault bitmask', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);

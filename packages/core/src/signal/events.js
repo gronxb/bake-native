@@ -139,7 +139,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
-  const closeStack = []; // unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover', ... }
+  // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
+  // `<dialog>` from showModal(), `overlay` an open `<bake-modal>` (React Native's Modal).
+  const closeStack = [];
   let externalRefListenerRunner = null;
   let boundMediaApi = null;
   let boundRoot = null;
@@ -224,8 +226,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   function focusNode(id) {
     const rec = nodes.get(id);
+    const moved = activeElementId !== id;
     activeElementId = id;
     if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
+    // Not every host echoes a focus event (macOS / Windows do not): say it here.
+    if (moved) focusChangeListener?.(id);
   }
 
   // Resolve the live association after listeners run. A press on an interactive descendant
@@ -255,7 +260,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   function pushCloseEntry(entry) {
     if (!entry) return;
-    if (entry.kind === 'modal' || entry.kind === 'popover') {
+    if (entry.kind === 'modal' || entry.kind === 'popover' || entry.kind === 'overlay') {
       for (let i = closeStack.length - 1; i >= 0; i--) {
         if (closeStack[i].kind === entry.kind && closeStack[i].id === entry.id) {
           closeStack.splice(i, 1);
@@ -295,7 +300,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   function removeCloseForNode(id) {
     for (let i = closeStack.length - 1; i >= 0; i--) {
       const e = closeStack[i];
-      if ((e.kind === 'modal' || e.kind === 'popover') && e.id === id) {
+      if ((e.kind === 'modal' || e.kind === 'popover' || e.kind === 'overlay') && e.id === id) {
         closeStack.splice(i, 1);
       }
     }
@@ -714,6 +719,19 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             }
             requestCloseDialog(top.id);
             // ALWAYS consumed by the open modal even if onCancel called preventDefault()
+            handledClose = true;
+            return;
+          }
+          if (top.kind === 'overlay') {
+            // React Native's Modal: the request goes to onRequestClose (React's `requestclose`,
+            // Octane's `close`) and the modal stays on the stack until the app hides it.
+            const rec = nodes.get(top.id);
+            if (!rec || rec.destroyed || !rec.parent || !rec.modalOpen) {
+              closeStack.pop();
+              continue;
+            }
+            const type = rec.listeners?.get('requestclose')?.size ? 'requestclose' : 'close';
+            dispatchSyntheticEvent(root || boundRoot, elementFn || boundElementFn, rec, type, { cancelable: false });
             handledClose = true;
             return;
           }
