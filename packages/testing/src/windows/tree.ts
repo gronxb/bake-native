@@ -1,6 +1,7 @@
 // The probe's `uia-tree` (the window's UI Automation control view) as an observation.
 import { OBSERVED_NAME_LIMIT, OBSERVED_TEXT_LIMIT } from '@e2e-dev/core/engine';
 import { type Rect, type Size, viewportFrame } from './geometry.ts';
+import { joinPieces, type Piece, pieceOf } from './text-runs.ts';
 
 /** The id of the observation root: the window, the same across observations and launches. */
 export const ROOT_ID = 'root';
@@ -131,14 +132,15 @@ export function uiaToSemantic(uia: any, { revision = '', whole = false, client }
     });
 
     const children: any[] = [];
-    const inside: string[] = [];
+    const inside: Piece[] = [];
     (n.children ?? []).forEach((child: any, index: number) => {
       if (isRoot && child.type === 'TitleBar') return;
       const projected = project(child, [...path, index], id);
       children.push(projected.node);
-      if (projected.text !== undefined) inside.push(projected.text.trim());
+      const piece = pieceOf(child, projected.node.role, projected.text);
+      if (piece) inside.push(piece);
     });
-    const text = isRoot ? undefined : (shown(inside.join(' ')) ?? (role && LABELLED.has(role) ? undefined : name));
+    const text = isRoot ? undefined : (shown(joinPieces(inside)) ?? (role && LABELLED.has(role) ? undefined : name));
 
     const states: Record<string, boolean> = {};
     if (n.disabled) states.disabled = true;

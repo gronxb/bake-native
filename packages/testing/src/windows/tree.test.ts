@@ -261,6 +261,103 @@ describe('the UI Automation tree as an observation', () => {
   });
 });
 
+describe('the text of runs and boxes', () => {
+  // Boxes as the desktop host reports the enriched-markdown screen.
+  const box = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+  const run = (name: string, rect: object, aria = 'text') => ({ type: 'Text', aria, name, rect });
+  const textOf = (children: object[], aria = 'paragraph') =>
+    (uiaToSemantic({ type: 'Document', children: [{ type: 'Group', aria, name: '', children }] }).root as any)
+      .children[0].text;
+
+  test('inline runs on one line read as rendered: nothing at a run boundary the content does not have', () => {
+    const quote = [
+      run('Quoted block with ', box(43, 677, 115, 20)),
+      run('emphasis', box(158, 676, 63, 21)),
+      run(' and ', box(222, 677, 29, 20)),
+      run('code', box(251, 678, 39, 19)),
+      run('.', box(289, 677, 4, 20)),
+    ];
+    // Not `code .`: the period follows the code run on its line.
+    expect(textOf(quote)).toBe('Quoted block with emphasis and code.');
+    // An inline code chip's padding leaves a gap between the boxes, not a space in the text.
+    expect(
+      textOf([
+        run('☑ Native ', box(51, 494, 69, 17)),
+        run('NSAttributedString', box(124, 495, 139, 17)),
+        run(' / ', box(266, 494, 4, 17)),
+      ]),
+    ).toBe('☑ Native NSAttributedString /');
+    // Korean particles attach to the run before them; a link is a run too.
+    expect(
+      textOf([
+        run('스트리밍 기술 스택', box(31, 385, 136, 21)),
+        run('과 ', box(167, 386, 19, 20)),
+        run('기울임', box(186, 385, 48, 21)),
+        run(' 그리고 ', box(127, 408, 53, 20)),
+        run('BakeNative Docs', box(179, 407, 112, 21), 'link'),
+      ]),
+    ).toBe('스트리밍 기술 스택과 기울임 그리고 BakeNative Docs');
+  });
+
+  test('spaces in the content stay, and a run that wraps to the next line keeps the space it wrapped at', () => {
+    expect(
+      textOf([
+        run(', ', box(289, 386, 8, 20)),
+        run('inlineCode()', box(31, 409, 96, 19)),
+        run(' 그리고', box(127, 408, 53, 20)),
+      ]),
+    ).toBe(', inlineCode() 그리고');
+    // A nameless run with a box is the whitespace the host trimmed out of its name.
+    expect(textOf([run('a', box(0, 0, 8, 20)), run('', box(8, 0, 4, 20)), run('b', box(12, 0, 8, 20))])).toBe('a b');
+  });
+
+  test('a run on the last line of a run of two lines continues it', () => {
+    expect(textOf([run('Semantic HT', box(154, 807, 93, 40)), run('ML', box(154, 827, 20, 20))])).toBe('Semantic HTML');
+    // A run that starts on a run's line and wraps: its box starts at the left of the lines.
+    expect(textOf([run('Auto-', box(154, 807, 40, 20)), run('Height wraps', box(154, 807, 93, 40))])).toBe(
+      'Auto-Height wraps',
+    );
+  });
+
+  test('block siblings on lines of their own are apart, however wide their boxes', () => {
+    const status = [
+      run('Link: none', box(27, 61, 348, 16)),
+      run('Selectable: on', box(27, 81, 348, 16)),
+      run('StreamH: 30', box(27, 101, 348, 16)),
+    ];
+    expect(textOf(status, 'generic')).toBe('Link: none Selectable: on StreamH: 30');
+    // Stacked with no gap at all, the next one still starts on a new line.
+    expect(textOf([run('Bloom identity', box(69, 417, 97, 20)), run('Brand', box(69, 437, 33, 16))])).toBe(
+      'Bloom identity Brand',
+    );
+  });
+
+  test('boxes side by side are apart: a gap of half a line, a box with content of its own, a box with no text role', () => {
+    expect(textOf([run('Mon', box(126, 775, 24, 16)), run('Tue', box(179, 775, 19, 16))], 'img')).toBe('Mon Tue');
+    const button = (name: string, x: number) => ({
+      type: 'Button',
+      aria: 'button',
+      name,
+      rect: box(x, 315, 51, 36),
+      children: [run(name, box(x + 8, 323, 35, 20))],
+    });
+    expect(textOf([button('All', 16), button('Saved', 67)], 'group')).toBe('All Saved');
+    expect(
+      textOf([
+        run('Price:', box(0, 0, 40, 20)),
+        { type: 'Button', aria: 'button', name: '$5', rect: box(40, 0, 20, 20) },
+      ]),
+    ).toBe('Price: $5');
+    // Without boxes nothing says two runs share a line.
+    expect(
+      textOf([
+        { type: 'Text', name: 'code' },
+        { type: 'Text', name: '.' },
+      ]),
+    ).toBe('code .');
+  });
+});
+
 describe('the viewport', () => {
   const client = { width: 402, height: 908 };
   const save = (seen: any) => seen.root.children[0].children.find((n: any) => n.name === 'Save');

@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
 
 test(
   'EnrichedMarkdown renders full GFM, preserves Korean inline bold spans, intercepts link taps, toggles selection, and auto-grows height during streaming',
@@ -11,7 +12,7 @@ test(
     await expect(screen.getByTestId('md-streaming')).toBeVisible();
 
     // 1. Full GFM content rendered cleanly.
-    if (platform === 'web') {
+    if (!isMobile(platform)) {
       const gfm = screen.getByTestId('md-gfm');
       await expect(gfm).toBeVisible();
       await expect(gfm).toContainText('EnrichedMarkdown E2E');
@@ -70,7 +71,7 @@ test(
     const h3 = await waitForStreamHeight((h) => h > h2);
     expect(h3).toBeGreaterThan(h2);
 
-    if (platform === 'web') {
+    if (!isMobile(platform)) {
       await expect(screen.getByTestId('md-streaming')).toContainText('fetch("/v1/runs/stream")');
       await screen.getByText('BakeNative Streaming').tap();
       await expect(screen.getByTestId('last-link-url')).toContainText('Link: https://bake-native.com/streaming');
