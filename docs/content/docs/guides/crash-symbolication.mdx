@@ -45,6 +45,60 @@ Archive `dist/symbols/<target>/` with your CI release artifacts so you can symbo
   `bake build --target web` writes hidden `.js.map` files under `dist/web/assets/` without `symbols.json`; exclude `*.map` when deploying `dist/web/`. `bake dev` keeps inline Hermes debug info for live [error modals](/docs/guides/devtools#error-modal).
 </Callout>
 
+## Capture the raw stack [#capture-stack]
+
+A release app logs every error that no JS code caught, with its raw Hermes stack.
+Unhandled promise rejections read `Uncaught (in promise) Error: …`. Save that text to a file for `bake symbolicate`.
+
+The file may also hold console output: `bake symbolicate` maps only the stack frames.
+
+<Tabs items={['macOS', 'Windows', 'iOS', 'Android']}>
+<Tab value="macOS">
+
+```sh
+# Started from a terminal: errors and console output go to stderr
+./dist/standalone/MyApp.app/Contents/MacOS/MyApp 2> crash.txt
+
+# Started from Finder or `bake run mac --release`: errors go to the unified log
+log show --last 10m --style compact --predicate 'process == "MyApp"' \
+  | sed -E 's/^.* MyApp\[[0-9a-f:]+\] //' > crash.txt
+```
+
+A long stack spans several log entries. The `sed` step removes each entry's header so every frame stays readable.
+
+</Tab>
+<Tab value="Windows">
+
+```bat
+cmd /c "dist\standalone\windows\MyApp.exe 2> crash.txt"
+```
+
+Errors and console output go only to stderr. An app started from Explorer or `bake run windows --release` has no stderr, so start it from a terminal as above.
+
+</Tab>
+<Tab value="iOS">
+
+```sh
+# Simulator
+xcrun simctl spawn booted log show --last 10m --predicate 'process == "MyApp"' > crash.txt
+```
+
+On a device, open Console.app, select the device and filter for `[BakeNative]`.
+The unified log can cut a deep stack after about 1 KB. `BakeNativeRootView.onUncaughtError` receives the whole message, so use it to send errors to your own reporter.
+
+</Tab>
+<Tab value="Android">
+
+```sh
+# After the crash: dump the buffer and exit
+adb logcat -d -v raw -s bn:E > crash.txt
+```
+
+Each error line starts with `[JS] `.
+
+</Tab>
+</Tabs>
+
 ## Symbolicate a stack trace with the CLI [#bake-symbolicate]
 
 Pass a crash log file, redirect stdin, or pass `--stack` directly.
