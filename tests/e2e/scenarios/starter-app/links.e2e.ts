@@ -12,6 +12,8 @@ const CARDS = [
   ['TSRX vs TSX', 'What the .tsrx dialect adds on top of ordinary JSX.'],
 ] as const;
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 test(
   'starter app link cards show their titles and descriptions in order',
   { tags: scenarioTags('starter-app') },
@@ -19,6 +21,17 @@ test(
     await openScenario({ app, device, platform }, 'starter-app');
     const titles = [];
     for (const [title, body] of CARDS) {
+      if (platform === 'ios') {
+        // UIKit makes a link one accessibility element: its name is the title, then the
+        // description, and its box is the card's.
+        const card = screen.getByRole('link', new RegExp(`^${escapeRegExp(title)} ${escapeRegExp(body)}$`));
+        await expect(card).toBeVisible();
+        const box = (await card.boundingBox())!;
+        expect(box.width, `${title} has a width`).toBeGreaterThan(50);
+        expect(box.height, `${title} has a height`).toBeGreaterThan(10);
+        titles.push(box);
+        continue;
+      }
       const heading = screen.getByText(title, { exact: true });
       const description = screen.getByText(body, { exact: true });
       await expect(heading).toBeVisible();
