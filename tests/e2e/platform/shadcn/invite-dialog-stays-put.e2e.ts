@@ -2,6 +2,7 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
 import { keyboardTop } from '../../support/keyboard/frame.ts';
+import { reachAboveKeyboard } from '../../support/keyboard/reach.ts';
 import { only } from '../../support/platform.ts';
 
 // A text field inside a fixed Dialog and the soft keyboard on an iPhone (examples/shadcn in the
@@ -94,12 +95,7 @@ test(
     await field.tap();
     await keyboard(true);
     const again = await keyboardTop(device!);
-    let reach = await atRest(send);
-    if (reach.y + reach.height > again) {
-      const x = '50%' as const;
-      await screen.swipe({ from: { x, y: again - 120 }, to: { x, y: again - 320 }, duration: 900 });
-      reach = await atRest(send);
-    }
+    const reach = await reachAboveKeyboard(screen, send, again, { from: again - 120, to: again - 320 });
     expect(reach.y + reach.height, `Send invite is above the keyboard (top ${again})`).toBeLessThanOrEqual(again);
     await send.tap();
     await expect(screen.getByText(EMAIL + ' joins as member.').first()).toBeVisible();
