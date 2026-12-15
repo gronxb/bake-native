@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { createContext, runInContext } from 'node:vm';
 import { describe, test } from 'vitest';
+import { renderAgainAfterUpdate } from '../src/dev-render-again.ts';
 import { createWebDevClientSource } from '../src/dev-web-client.ts';
 
 /** A stand-in for any DOM node the overlay builds: every property and call returns another one. */
@@ -95,6 +96,21 @@ function runPage({ renderApp = true, fails = () => false } = {}) {
   return { root, calls, crash, applied, flush, update };
 }
 
+describe('renderAgainAfterUpdate', () => {
+  const root = (empty: boolean) => ({ hasChildNodes: () => !empty });
+  test('an empty root renders again, or the page loads again without a way to render it', () => {
+    assert.equal(renderAgainAfterUpdate({ root: root(true), crashedSinceUpdate: false, canRender: true }), 'render');
+    assert.equal(renderAgainAfterUpdate({ root: root(true), crashedSinceUpdate: false, canRender: false }), 'reload');
+  });
+  test('a mounted app, a page without the root, or a new error since the update: nothing', () => {
+    for (const canRender of [true, false]) {
+      assert.equal(renderAgainAfterUpdate({ root: root(false), crashedSinceUpdate: false, canRender }), 'none');
+      assert.equal(renderAgainAfterUpdate({ root: null, crashedSinceUpdate: false, canRender }), 'none');
+      assert.equal(renderAgainAfterUpdate({ root: root(true), crashedSinceUpdate: true, canRender }), 'none');
+    }
+  });
+});
+
 describe('web dev client after a render error', () => {
   test('a JavaScript update renders an app the error unmounted again, once', () => {
     const page = runPage();
@@ -115,7 +131,7 @@ describe('web dev client after a render error', () => {
     assert.equal(page.calls.renders, 1);
   });
 
-  test('an app the renderer already rendered again (React refresh) is not rendered again', () => {
+  test('an app on its root (React refresh rendered it again, or an event handler threw) is left alone', () => {
     const page = runPage();
     page.crash();
     page.root.empty = false;
@@ -145,15 +161,6 @@ describe('web dev client after a render error', () => {
     assert.equal(page.calls.renders, 0);
     page.update('js-update /src/App.tsx');
     assert.equal(page.calls.renders, 1, 'the next JavaScript update still renders the app again');
-  });
-
-  test('an error with the app still mounted (an event handler threw) renders nothing again', () => {
-    const page = runPage();
-    page.crash();
-    page.root.empty = false;
-    page.update('js-update /src/App.tsrx');
-    page.update('js-update /src/App.tsrx');
-    assert.equal(page.calls.renders, 0);
   });
 
   test('a page without a way to render the app again loads again', () => {

@@ -6,6 +6,7 @@
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
 import { appUnmountedFrom, WEB_APP_ROOT_ID } from './dev-overlay-app-state.ts';
 import { hotUpdateRunsScript, overlayDismissalTable, SERVER_ERROR_CLOSES_AS } from './dev-overlay-dismissal.ts';
+import { renderAgainAfterUpdate } from './dev-render-again.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
 export interface WebDevClientOptions {
@@ -1174,24 +1175,30 @@ if (import.meta.hot) {
       void symbolicateAndShow('hmr', error, SERVER_ERROR_CLOSES_AS);
     }
   });
-  // A render error nothing caught unmounts the whole app and leaves its root empty. React's refresh
-  // renders such a root again after a JavaScript update; a renderer that only updates the components
-  // still mounted (Octane) has none left. So once new JavaScript ran and no new error came, an app
-  // still gone from its root renders again (the generated web entry's \`__bakeRenderApp\`), or the
-  // page loads again if nothing can render it.
+  // An app a render error unmounted renders again once new JavaScript ran (dev-render-again.ts),
+  // through the generated web entry's \`__bakeRenderApp\`.
+  const renderAgainAfterUpdate = ${renderAgainAfterUpdate.toString()};
   let crashed = false;
   addEventListener('error', () => {
     crashed = true;
   });
+  addEventListener('unhandledrejection', () => {
+    crashed = true;
+  });
   const renderAgain = () => {
-    const root = document.getElementById('root');
-    if (crashed || !root || root.hasChildNodes()) return;
-    if (typeof window.__bakeRenderApp !== 'function') return location.reload();
-    try {
-      window.__bakeRenderApp();
-    } catch (e) {
-      crashed = true;
-      void symbolicateAndShow('runtime', e);
+    const action = renderAgainAfterUpdate({
+      root: document.getElementById('root'),
+      crashedSinceUpdate: crashed,
+      canRender: typeof window.__bakeRenderApp === 'function',
+    });
+    if (action === 'reload') location.reload();
+    else if (action === 'render') {
+      try {
+        window.__bakeRenderApp();
+      } catch (e) {
+        crashed = true;
+        void symbolicateAndShow('runtime', e);
+      }
     }
   };
   import.meta.hot.on('vite:afterUpdate', (data) => {
