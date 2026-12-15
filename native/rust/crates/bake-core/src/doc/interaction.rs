@@ -72,37 +72,15 @@ impl Doc {
         mark_rec(self.root, &mut self.layout, &mut self.layout_state);
     }
 
+    /// The mounted view of the first live node, in document order, whose `id` (else `data-testid`) is `id`.
     pub fn view_by_id(&self, id: &str) -> *mut c_void {
-        if id.is_empty() || self.root.is_null() {
-            return std::ptr::null_mut();
-        }
-        unsafe fn find_rec(n: *const Node, id: &str, match_testid: bool) -> *mut c_void {
-            if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
-                return std::ptr::null_mut();
-            }
-            let matches = if match_testid {
-                (*n).get_attr("data-testid") == Some(id)
-            } else {
-                (*n).id.as_deref() == Some(id)
-            };
-            if matches && !(*n).view.is_null() {
-                return (*n).view;
-            }
-            for &c in &(*n).children {
-                let hit = find_rec(c, id, match_testid);
-                if !hit.is_null() {
-                    return hit;
-                }
-            }
-            std::ptr::null_mut()
-        }
-        unsafe {
-            let direct = find_rec(self.root, id, false);
-            if !direct.is_null() {
-                return direct;
-            }
-            find_rec(self.root, id, true)
-        }
+        unsafe { view_of(find_by_id(self.root, id)) }
+    }
+
+    /// Like [`Doc::view_by_id`], but only inside the subtree of the node whose `id` (else `data-testid`)
+    /// is `scope`. Screens that reuse one id, such as a same-id zoom, resolve to their own element.
+    pub fn view_by_id_within(&self, scope: &str, id: &str) -> *mut c_void {
+        unsafe { view_of(find_by_id(find_by_id(self.root, scope), id)) }
     }
 
     pub unsafe fn node_rect(&self, node: *const Node) -> Frame {
@@ -164,5 +142,46 @@ impl Doc {
         }
         out.push('}');
         out
+    }
+}
+
+unsafe fn view_of(n: *const Node) -> *mut c_void {
+    if n.is_null() {
+        std::ptr::null_mut()
+    } else {
+        (*n).view
+    }
+}
+
+/// A live, visible, mounted node under `root` (inclusive) whose `id`, else `data-testid`, is `id`.
+unsafe fn find_by_id(root: *const Node, id: &str) -> *const Node {
+    unsafe fn find_rec(n: *const Node, id: &str, match_testid: bool) -> *const Node {
+        if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
+            return std::ptr::null();
+        }
+        let matches = if match_testid {
+            (*n).get_attr("data-testid") == Some(id)
+        } else {
+            (*n).id.as_deref() == Some(id)
+        };
+        if matches && !(*n).view.is_null() {
+            return n;
+        }
+        for &c in &(*n).children {
+            let hit = find_rec(c, id, match_testid);
+            if !hit.is_null() {
+                return hit;
+            }
+        }
+        std::ptr::null()
+    }
+    if id.is_empty() || root.is_null() {
+        return std::ptr::null();
+    }
+    let direct = find_rec(root, id, false);
+    if direct.is_null() {
+        find_rec(root, id, true)
+    } else {
+        direct
     }
 }

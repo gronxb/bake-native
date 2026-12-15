@@ -88,6 +88,8 @@ internal class BakeScreenStack(
     private val onBackToFirstTab: (() -> Boolean)? = null,
     private val onStackChanged: () -> Unit = {},
     private val onSyncPageHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null,
+    /** Looks an id up inside the screen whose key is the first argument, so screens can reuse one id. */
+    private val findWithin: (scope: String, id: String) -> View? = { _, id -> find(id) },
 ) {
     private val transitions = BakeScreenTransition.builtIns + templates
     private val tabs = if (tab == null) {
@@ -102,6 +104,7 @@ internal class BakeScreenStack(
             onTabBarHostChanged,
             onBackToFirstTab,
             onSyncPageHeader,
+            findWithin,
         )
     } else null
     private val entries = mutableListOf<BakePageFragment>()
@@ -361,10 +364,14 @@ internal class BakeScreenStack(
                         manager.popBackStack()
                     }
                     val transaction = manager.beginTransaction().setReorderingAllowed(true)
-                    val source = if (transition.sharedElement != null) sourceId?.let(find) else null
+                    // Screens may reuse one id (a same-id zoom), so look in the outgoing screen first.
+                    val fromKey = if (from.tag == FIRST) tab?.rootKey ?: FIRST else from.tag
+                    val source = if (transition.sharedElement != null) {
+                        sourceId?.let { id -> fromKey?.let { findWithin(it, id) } ?: find(id) }
+                    } else null
                     if (source != null && source.isShown && source.width > 0 && source.height > 0) {
                         source.transitionName = sourceId
-                        next.sharedElementEnterTransition = transition.sharedElement
+                        next.sharedElementEnterTransition = transition.sharedElement?.showsSourceWhenDone(source)
                         next.sharedElementReturnTransition = transition.sharedElementReturn
                         transaction.addSharedElement(source, key)
                     }
@@ -387,7 +394,7 @@ internal class BakeScreenStack(
             if (held || !page.isAttachedToWindow || page.width == 0 || page.height == 0) return
             // A lazy screen may only have its shared image at the final layout before entry.
             if (destination?.sharedElementEnterTransition != null) {
-                val target = targetId?.let(find)
+                val target = targetId?.let { findWithin(key, it) }
                 var node = target
                 while (node != null && node !== page) node = node.parent as? View
                 if (node === page && target != null) {

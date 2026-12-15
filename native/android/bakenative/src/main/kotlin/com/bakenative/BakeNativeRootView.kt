@@ -980,6 +980,13 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return nativeViewById(h, id)
     }
 
+    /** [transitionSource] limited to the screen whose key is [scope], so screens can reuse an id. */
+    internal fun transitionSourceWithin(scope: String, id: String): View? {
+        val h = nativeHandle
+        if (h == 0L || scope.isEmpty() || id.isEmpty()) return null
+        return nativeViewByIdWithin(h, scope, id)
+    }
+
     private fun scheduleIntrinsicCommit() {
         if (intrinsicCommitPending) return
         intrinsicCommitPending = true
@@ -3713,6 +3720,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeClearModalViewport(handle: Long)
     private external fun nativeDismissTopOverlay(handle: Long): Boolean
     private external fun nativeViewById(handle: Long, id: String): View?
+    private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     private external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
     private external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
     private external fun nativeSetScreen(handle: Long, screen: String?)

@@ -42,6 +42,7 @@ object BakeNativeScreen {
             onTabBarHostChanged = root::setTabBarHostView,
             onBackToFirstTab = root::selectFirstTab,
             onSyncPageHeader = root::syncPageHeader,
+            findWithin = root::transitionSourceWithin,
         )
         root.screenStack = stack
         root.registerModule("BakeNativeScreen", stack::call)

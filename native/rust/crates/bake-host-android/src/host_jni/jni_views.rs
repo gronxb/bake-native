@@ -434,11 +434,37 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewB
         return std::ptr::null_mut();
     }
     let inst = &*(handle as usize as *const AndroidDirectInstance);
-    let Ok(jstr) = env.get_string(&id) else {
+    let Ok(id) = env.get_string(&id).map(String::from) else {
         return std::ptr::null_mut();
     };
-    let s: String = jstr.into();
-    let view = inst.doc.view_by_id(&s);
+    view_local_ref(&mut env, inst.doc.view_by_id(&id))
+}
+
+/// `nativeViewById` limited to the subtree of the node whose id is `scope` (a screen's key).
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    scope: JString<'local>,
+    id: JString<'local>,
+) -> jobject {
+    if handle == 0 || scope.is_null() || id.is_null() {
+        return std::ptr::null_mut();
+    }
+    let inst = &*(handle as usize as *const AndroidDirectInstance);
+    let (Ok(scope), Ok(id)) = (
+        env.get_string(&scope).map(String::from),
+        env.get_string(&id).map(String::from),
+    ) else {
+        return std::ptr::null_mut();
+    };
+    view_local_ref(&mut env, inst.doc.view_by_id_within(&scope, &id))
+}
+
+unsafe fn view_local_ref(env: &mut JNIEnv, view: *mut std::ffi::c_void) -> jobject {
     if view.is_null() {
         return std::ptr::null_mut();
     }

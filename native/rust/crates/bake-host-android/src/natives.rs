@@ -69,6 +69,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView();
     fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewById();
+    fn Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin();
     fn Java_com_bakenative_BakeNativeRootView_nativeViewForNode();
 }
 
@@ -130,6 +131,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeTopOverlayView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeTopOverlayView),
             (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
+            (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),
         ],
     },

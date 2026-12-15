@@ -3046,3 +3046,40 @@ fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
         assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 300.0, true)));
     }
 }
+
+#[test]
+fn view_lookup_scoped_to_a_page_finds_its_own_same_id_element() {
+    let mut fh = FullHost::default();
+    let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);
+    unsafe {
+        doc.load_stylesheet(".page { width: 200px; height: 200px; } .tile { width: 40px; height: 40px; }");
+        let mut page = |key: &str| {
+            let page = doc.create_node(Tag::Div);
+            doc.set_attr(page, "id", Some(key));
+            doc.set_class_list(page, "page");
+            doc.insert_node(doc.root, page, std::ptr::null_mut());
+            let tile = doc.create_node(Tag::Div);
+            doc.set_attr(tile, "id", Some("tile-same"));
+            doc.set_class_list(tile, "tile");
+            doc.insert_node(page, tile, std::ptr::null_mut());
+            let probe = doc.create_node(Tag::Div);
+            doc.set_attr(probe, "data-testid", Some("probe"));
+            doc.set_class_list(probe, "tile");
+            doc.insert_node(page, probe, std::ptr::null_mut());
+            (page, tile, probe)
+        };
+        let (_, lab_tile, lab_probe) = page("lab");
+        let (detail, detail_tile, detail_probe) = page("detail");
+        doc.commit(390.0, 844.0);
+
+        // Document order: an unscoped lookup returns the source screen's element.
+        assert_eq!(doc.view_by_id("tile-same"), (*lab_tile).view);
+        assert_eq!(doc.view_by_id_within("lab", "tile-same"), (*lab_tile).view);
+        assert_eq!(doc.view_by_id_within("detail", "tile-same"), (*detail_tile).view);
+        assert_eq!(doc.view_by_id_within("lab", "probe"), (*lab_probe).view);
+        assert_eq!(doc.view_by_id_within("detail", "probe"), (*detail_probe).view);
+        assert_eq!(doc.view_by_id_within("detail", "detail"), (*detail).view);
+        assert!(doc.view_by_id_within("missing", "tile-same").is_null());
+        assert!(doc.view_by_id_within("detail", "missing").is_null());
+    }
+}
