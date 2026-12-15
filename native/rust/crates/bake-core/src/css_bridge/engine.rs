@@ -9,6 +9,7 @@ use bake_css::{
 
 use super::convert::{len_to_dim, overflow_to_u8, rgba_to_argb};
 use super::element::NodeCssHandle;
+use super::scope::{Built, ScopeEntry, StyleContext};
 use crate::node::Node;
 use crate::style::Dim;
 
@@ -30,17 +31,18 @@ impl SheetEntry {
     }
 }
 
-/// Manages author stylesheets and the lazily rebuilt `bake-css` `StyleResolver`.
+/// Manages author stylesheets and the lazily rebuilt `bake-css` `StyleResolver`s: the
+/// document's, in the window's environment and the modal layer's, and each style scope's
+/// ([`super::scope`]).
 pub struct CssEngine {
     pub(super) sheets: Vec<SheetEntry>,
     has_style_attrs: bool,
     relational_keys_stale: bool,
-    pub(super) resolver: Option<StyleResolver>,
-    root_style: Option<Arc<CssComputed>>,
+    pub(super) window: Option<Built>,
     env: MediaEnvironment,
-    pub(super) modal_resolver: Option<StyleResolver>,
-    modal_root_style: Option<Arc<CssComputed>>,
+    pub(super) modal: Option<Built>,
     modal_env: Option<MediaEnvironment>,
+    pub(super) scopes: Vec<ScopeEntry>,
 }
 
 impl Default for CssEngine {
@@ -55,12 +57,11 @@ impl CssEngine {
             sheets: Vec::new(),
             has_style_attrs: false,
             relational_keys_stale: false,
-            resolver: None,
-            root_style: None,
+            window: None,
             env: MediaEnvironment::new(ColorScheme::Light, 0.0, 0.0),
-            modal_resolver: None,
-            modal_root_style: None,
+            modal: None,
             modal_env: None,
+            scopes: Vec::new(),
         }
     }
 
@@ -100,11 +101,15 @@ impl CssEngine {
             self.env.safe_area = next;
             // Window attachment can supply the first nonzero insets after layout. Keep
             // styles that never read them, but let future matches see the new values.
-            if self.modal_resolver.is_none()
-                && !self.resolver.as_ref().is_some_and(StyleResolver::reads_safe_area)
+            let reads_safe_area = |b: &Option<Built>| b.as_ref().is_some_and(|b| b.resolver.reads_safe_area());
+            if self.modal.is_none()
+                && !reads_safe_area(&self.window)
+                && !self.scopes.iter().any(|s| reads_safe_area(&s.window))
             {
-                if let Some(resolver) = self.resolver.as_mut() {
-                    resolver.environment.safe_area = next;
+                for b in std::iter::once(&mut self.window).chain(self.scopes.iter_mut().map(|s| &mut s.window)) {
+                    if let Some(b) = b.as_mut() {
+                        b.resolver.environment.safe_area = next;
+                    }
                 }
                 return false;
             }
@@ -175,15 +180,19 @@ impl CssEngine {
 
     /// Drop every resolver built from the stylesheets or the environment.
     fn invalidate_resolvers(&mut self) {
-        self.resolver = None;
-        self.root_style = None;
+        self.window = None;
+        for scope in &mut self.scopes {
+            scope.window = None;
+        }
         self.invalidate_modal_resolver();
     }
 
     pub fn invalidate_modal_resolver(&mut self) {
-        self.modal_resolver = None;
-        self.modal_root_style = None;
+        self.modal = None;
         self.modal_env = None;
+        for scope in &mut self.scopes {
+            scope.modal = None;
+        }
     }
 
     pub(crate) fn ensure_modal_resolver(
@@ -203,15 +212,16 @@ impl CssEngine {
             bottom: bottom as f64,
             left: left as f64,
         };
-        if self.modal_resolver.is_some() && self.modal_env == Some(env) {
-            return;
+        if self.modal_env != Some(env) {
+            self.invalidate_modal_resolver();
+            self.modal_env = Some(env);
         }
-        let refs = self.sheet_refs();
-        let resolver = StyleResolver::new(&refs, env);
-        let root = Arc::new(resolver.root_style().clone());
-        self.modal_resolver = Some(resolver);
-        self.modal_root_style = Some(root);
-        self.modal_env = Some(env);
+        if self.modal.is_none() {
+            self.modal = Some(Built::new(&self.sheets, None, env));
+        }
+        for scope in self.scopes.iter_mut().filter(|s| s.modal.is_none()) {
+            scope.modal = Some(Built::new(&self.sheets, Some(&scope.key), env));
+        }
     }
 
     pub(crate) fn observe_inline_style(&mut self) {
@@ -219,25 +229,31 @@ impl CssEngine {
     }
 
     pub fn ensure_resolver(&mut self) {
-        if self.resolver.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
-            let refs = self.sheet_refs();
-            let resolver = StyleResolver::new(&refs, self.env);
-            let root = Arc::new(resolver.root_style().clone());
-            self.resolver = Some(resolver);
-            self.root_style = Some(root);
+        if self.window.is_none() && (!self.sheets.is_empty() || self.has_style_attrs) {
+            self.window = Some(Built::new(&self.sheets, None, self.env));
         }
+        for scope in self.scopes.iter_mut().filter(|s| s.window.is_none()) {
+            scope.window = Some(Built::new(&self.sheets, Some(&scope.key), self.env));
+        }
+    }
+
+    fn resolver(&self) -> Option<&StyleResolver> {
+        self.window.as_ref().map(|b| &b.resolver)
     }
 
     /// A new set of sheets requires rebuilding relational keys before incremental invalidation.
     pub(crate) fn begin_invalidation(&mut self) -> Option<(&bake_css::InvalidationIndex, bool)> {
-        let index = self.resolver.as_ref()?.invalidation();
+        let index = self.window.as_ref()?.resolver.invalidation();
         Some((index, std::mem::take(&mut self.relational_keys_stale)))
     }
 
     /// True when any active stylesheet rule is inside an `@container` block.
     pub fn has_container_queries(&self) -> bool {
-        self.resolver.as_ref().is_some_and(|r| r.has_container_queries())
-            || self.modal_resolver.as_ref().is_some_and(|r| r.has_container_queries())
+        let scoped = self.scopes.iter().flat_map(|s| [&s.window, &s.modal]);
+        std::iter::once(&self.window)
+            .chain(std::iter::once(&self.modal))
+            .chain(scoped)
+            .any(|b| b.as_ref().is_some_and(|b| b.resolver.has_container_queries()))
     }
 
     /// Resolve a node's `bake-css` style under `parent_css` (using style-sharing when possible),
@@ -247,22 +263,20 @@ impl CssEngine {
         node: *const Node,
         parent_css: Option<&Arc<CssComputed>>,
     ) -> Option<Arc<CssComputed>> {
-        self.resolve_node_ex(node, parent_css, false)
+        self.resolve_node_ex(node, parent_css, StyleContext::default())
     }
 
-    /// Resolve a node's `bake-css` style, optionally using the modal viewport / safe-area resolver.
+    /// Resolve a node's `bake-css` style with the resolver for `cx`: the document's or a style
+    /// scope's, in the window's environment or the modal layer's. With no `parent_css` the node
+    /// inherits from that resolver's root.
     pub fn resolve_node_ex(
         &self,
         node: *const Node,
         parent_css: Option<&Arc<CssComputed>>,
-        use_modal_env: bool,
+        cx: StyleContext,
     ) -> Option<Arc<CssComputed>> {
-        let (resolver, root_style) = if use_modal_env && self.modal_resolver.is_some() {
-            (self.modal_resolver.as_ref()?, self.modal_root_style.as_ref())
-        } else {
-            (self.resolver.as_ref()?, self.root_style.as_ref())
-        };
-        let parent = parent_css.or(root_style)?;
+        let (resolver, root_style) = self.pick(cx)?;
+        let parent = parent_css.unwrap_or(root_style);
         let handle = NodeCssHandle(node);
         let inline_attr = unsafe { (*node).get_attr("style") };
         if let Some(style_str) = inline_attr {
@@ -277,7 +291,7 @@ impl CssEngine {
     }
 
     pub fn root_style(&self) -> Option<&CssComputed> {
-        self.root_style.as_deref()
+        self.window.as_ref().map(|b| &*b.root)
     }
 
     /// The background the author gave the page (ARGB, or 0 when html and body have none):
@@ -303,7 +317,7 @@ impl CssEngine {
     }
 
     fn with_resolver<T>(&self, f: impl FnOnce(&StyleResolver) -> T) -> T {
-        match self.resolver.as_ref() {
+        match self.resolver() {
             Some(resolver) => f(resolver),
             None => {
                 let refs = self.sheet_refs();
@@ -316,7 +330,7 @@ impl CssEngine {
     /// it. The document root stands for the viewport and `body` together, so it lays its
     /// children out inside these, where Chromium puts `body`'s content.
     pub fn body_margin(&self) -> Option<[Dim; 4]> {
-        let resolver = self.resolver.as_ref()?;
+        let resolver = self.resolver()?;
         let m = resolver.body_style().margin;
         let d = |l| len_to_dim(l, Dim::Point(0.0));
         Some([d(m.top), d(m.right), d(m.bottom), d(m.left)])
@@ -324,7 +338,7 @@ impl CssEngine {
 
     /// Return `Some(1)` (`hidden`) if `body` or `html` sets `overflow-y: hidden|clip`.
     pub fn root_overflow_y(&self) -> Option<u8> {
-        let resolver = self.resolver.as_ref()?;
+        let resolver = self.resolver()?;
         let body_ov = overflow_to_u8(resolver.body_style().overflow_y);
         let html_ov = overflow_to_u8(resolver.html_style().overflow_y);
         if body_ov == 1 || html_ov == 1 {
@@ -336,7 +350,7 @@ impl CssEngine {
 
     /// Resolved document `direction` (`0 = ltr`, `1 = rtl`) from `html` / `body`.
     pub fn root_direction(&self) -> u8 {
-        let Some(resolver) = self.resolver.as_ref() else {
+        let Some(resolver) = self.resolver() else {
             return 0;
         };
         if resolver.html_style().direction == CssDirection::Rtl
@@ -348,14 +362,10 @@ impl CssEngine {
         }
     }
 
-    /// True when any active stylesheet defines a `::before` / `::after` / `::backdrop` rule.
-    pub fn has_pseudo_rules(&self, use_modal: bool) -> bool {
-        let resolver = if use_modal {
-            self.modal_resolver.as_ref().or(self.resolver.as_ref())
-        } else {
-            self.resolver.as_ref()
-        };
-        resolver.is_some_and(|r| r.has_pseudo_rules())
+    /// True when any stylesheet `cx` resolves with defines a `::before` / `::after` /
+    /// `::backdrop` rule.
+    pub fn has_pseudo_rules(&self, cx: StyleContext) -> bool {
+        self.pick(cx).is_some_and(|(r, _)| r.has_pseudo_rules())
     }
 
     /// Resolve a pseudo-element's full `CssComputed` style (`::before`, `::after`) inheriting
@@ -365,16 +375,12 @@ impl CssEngine {
         node: *const Node,
         pe: PseudoElement,
         base_style: &CssComputed,
-        use_modal: bool,
+        cx: StyleContext,
     ) -> Option<Arc<CssComputed>> {
         if node.is_null() {
             return None;
         }
-        let resolver = if use_modal {
-            self.modal_resolver.as_ref().or(self.resolver.as_ref())
-        } else {
-            self.resolver.as_ref()
-        }?;
+        let (resolver, _) = self.pick(cx)?;
         if !resolver.has_pseudo_rules() {
             return None;
         }
@@ -389,9 +395,7 @@ impl CssEngine {
         }
         let handle = NodeCssHandle(node);
         let resolve_with = |resolver: &StyleResolver| -> Option<u32> {
-            let base_style = unsafe { (*node).css_computed.as_deref() }
-                .or(self.root_style.as_deref())
-                .unwrap_or_else(|| resolver.root_style());
+            let base_style = unsafe { (*node).css_computed.as_deref() }.unwrap_or_else(|| resolver.root_style());
             let pseudo = resolver.resolve_pseudo(&handle, pe, base_style)?;
             if let Some(bg) = pseudo.background_color {
                 Some(rgba_to_argb(bg))
@@ -401,15 +405,13 @@ impl CssEngine {
                 None
             }
         };
-        let is_modal = unsafe { (*node).element_state.contains(ElementState::MODAL) };
-        if is_modal {
-            if let Some(resolver) = self.modal_resolver.as_ref() {
-                return resolve_with(resolver);
-            }
-        }
-        if let Some(resolver) = self.resolver.as_ref() {
+        let cx = StyleContext {
+            modal: unsafe { (*node).element_state.contains(ElementState::MODAL) },
+            scope: unsafe { self.scope_of(node) },
+        };
+        if let Some((resolver, _)) = self.pick(cx) {
             resolve_with(resolver)
-        } else if !self.sheets.is_empty() {
+        } else if cx.scope.is_none() && !self.sheets.is_empty() {
             let refs = self.sheet_refs();
             let resolver = StyleResolver::new(&refs, self.env);
             resolve_with(&resolver)
@@ -435,6 +437,6 @@ mod tests {
         engine.add_stylesheet(".a { width: 10px; }");
         engine.ensure_resolver();
         assert!(!engine.set_safe_area(44.0, 0.0, 34.0, 0.0));
-        assert!(engine.resolver.is_some());
+        assert!(engine.window.is_some());
     }
 }

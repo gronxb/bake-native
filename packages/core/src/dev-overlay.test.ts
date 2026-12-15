@@ -103,9 +103,13 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
     assert.equal(bn._stats.showModalCalls, 1);
     const all = walkNodes(bn._root);
+    // The modal is a style scope of its own sheet, so the app's CSS cannot reach it.
+    const dialog = all.find((n) => n.className === 'bake-err-dialog');
+    assert.equal(dialog?.attrs.get('data-bake-style-scope'), '__bake_dev_overlay__');
     // Regression: bake-core skips CSS selector matching on `data-bake-text` nodes (`is_text_run()`),
     // so every styled text block must put its class on a wrapper element instead of the text leaf.
-    const styledTextLeaves = all.filter((n) => n.attrs['data-bake-text'] === '1' && n.className !== '');
+    assert.ok(all.some((n) => n.attrs.get('data-bake-text') === '1'));
+    const styledTextLeaves = all.filter((n) => n.attrs.get('data-bake-text') === '1' && n.className !== '');
     assert.equal(styledTextLeaves.length, 0);
     assert.match(devOverlayCode, /max-width:\s*none;\s*max-height:\s*none;/);
     assert.match(devOverlayCode, /env\(safe-area-inset-top/);

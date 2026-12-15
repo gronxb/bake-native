@@ -603,6 +603,9 @@
     var meta = categoryMeta(active.category || (singleItem ? payload.category : undefined), payload.kind);
 
     var dialog = createEl(bn, 'dialog', 29, 'bake-err-dialog');
+    // A style scope: only OVERLAY_CSS styles the modal and it inherits nothing from the app, so
+    // the app's CSS (a Preflight reset, a page font) cannot change it. Older hosts ignore this.
+    if (typeof bn.attr === 'function') bn.attr(dialog, 'data-bake-style-scope', SHEET_KEY);
     var card = append(bn, dialog, createEl(bn, 'div', 11, 'bake-err-card'));
 
     // 3px semantic top rail

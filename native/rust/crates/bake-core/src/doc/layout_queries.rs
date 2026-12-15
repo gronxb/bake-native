@@ -79,6 +79,7 @@ impl Doc {
             let parent_inh = (*c).computed.inherited;
             let parent_css = (*c).css_computed.clone();
             let in_modal = self.overlays.is_modal(c);
+            let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
             for kid in kids {
                 if !kid.is_null() && !(*kid).removed {
@@ -88,6 +89,7 @@ impl Doc {
                         parent_css.as_ref(),
                         true,
                         in_modal,
+                        scope,
                         vw,
                         vh,
                         &mut dummy_stats,

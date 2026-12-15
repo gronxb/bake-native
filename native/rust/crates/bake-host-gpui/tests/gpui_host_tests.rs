@@ -1865,6 +1865,114 @@ fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
     assert_eq!(bar.bounds.y, TITLEBAR_HEIGHT, "the top bar starts below the title bar: {:?}", bar.bounds);
 }
 
+/// App CSS in the form `bake build` emits it: cascade layers lowered to ID specificity
+/// (`:not(#_#_#_)`), so a reset outranks any class selector. It reaches the dev overlay through
+/// every channel: a reset of what the overlay declares, inherited text properties set on the
+/// page, and properties the overlay never declares.
+const HOSTILE_APP_CSS: &str = r#"
+*:not(#_#_#_), :not(#_#_#_)::before, :not(#_#_#_)::after, :not(#_#_#_)::backdrop {
+  box-sizing: content-box; margin: 7px; padding: 0; border: 0 solid; border-color: #ff00ff;
+}
+html:not(#_#_#_), body:not(#_#_#_) {
+  line-height: 1.5; color: #00ff00; letter-spacing: 0.2em; text-transform: uppercase;
+  font-size: 20px; font-family: serif; font-weight: 900; text-align: center; white-space: nowrap;
+}
+div:not(#_#_#_#_#_#_), span:not(#_#_#_#_#_#_), button:not(#_#_#_#_#_#_) {
+  background-color: #0000ff; border-radius: 0; gap: 40px; opacity: 0.5; min-height: 60px;
+}
+dialog:not(#_#_#_#_#_#_) { max-width: 50%; max-height: 50%; inset: 40px; background-color: #ffffff; }
+.app:not(#_#_#_#_#_#_) { padding: 30px; }
+"#;
+
+/// What the dev overlay looks like: each node's class, frame and computed style, and each modal
+/// paint record's box, background and border, with `app_css` loaded before it.
+fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
+    use bake_core::node::Node;
+    use bake_host_gpui::{TITLEBAR_HEIGHT, desktop_modal_insets};
+    let overlay = include_str!("../../../../../packages/core/src/dev-overlay.js");
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    if !app_css.is_empty() {
+        host.load_stylesheet(app_css);
+    }
+    let js = format!(
+        r#"
+        var app = __bn.create({div});
+        __bn.className(app, "app");
+        __bn.insert(__bn.root(), app, null);
+        __bn.commit();
+        {overlay}
+        __bakeDevOverlay.show({{
+          kind: 'runtime', title: 'Error: boom', message: 'boom from the button', target: 'macos', build: 3,
+          hint: 'Check the handler.',
+          codeFrame: {{ file: 'src/App.tsx', line: 3, column: 9, lines: [
+            {{ line: 2, text: 'function onClick() {{', highlight: false, tokens: [{{ t: 'kw', v: 'function' }}, {{ t: 'pl', v: ' onClick() {{' }}] }},
+            {{ line: 3, text: '  throw new Error("boom")', highlight: true }},
+          ] }},
+          frames: [
+            {{ functionName: 'onClick', file: 'src/App.tsx', line: 3, column: 9, isApp: true }},
+            {{ functionName: 'dispatch', file: 'node_modules/react-dom.js', line: 1, column: 1, isApp: false }},
+          ],
+        }});
+        "#,
+        div = Tag::Div as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "dev_overlay.js").expect("eval dev-overlay.js");
+    host.set_modal_insets(desktop_modal_insets(true));
+    host.build_scene_split(1024.0, 768.0, 1.0, false);
+    let scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
+
+    unsafe fn walk(n: *mut Node, depth: usize, out: &mut Vec<String>, topbar: &mut usize) {
+        let node = unsafe { &*n };
+        if node.classes.iter().any(|c| c == "bake-err-topbar") {
+            *topbar = n as usize;
+        }
+        let family = node.css_computed.as_ref().map(|c| c.font_family.join(","));
+        out.push(format!(
+            "{}{:?}.{} {:?} {:?} family={family:?} {:?}",
+            "  ".repeat(depth),
+            node.kind,
+            node.classes.join("."),
+            node.text.as_deref().unwrap_or(""),
+            node.applied.frame,
+            node.computed,
+        ));
+        for &c in &node.children {
+            unsafe { walk(c, depth + 1, out, topbar) };
+        }
+    }
+    let dialog = unsafe { (*host.doc.root).children.iter().copied().find(|&c| (*c).kind == Tag::Dialog) }
+        .expect("the overlay mounts a dialog in the root");
+    let mut out = Vec::new();
+    let mut topbar = 0;
+    unsafe { walk(dialog, 0, &mut out, &mut topbar) };
+    let mut topbar_y = f32::NAN;
+    for r in &scene.records {
+        if r.node_ptr == topbar {
+            topbar_y = r.bounds.y;
+        }
+        out.push(format!(
+            "paint {:?} {:?} bg={:08x} radius={:?} border={:?}/{:?}/{} opacity={}",
+            r.tag, r.bounds, r.bg_argb, r.radius, r.border_widths, r.border_colors, r.border_style, r.opacity,
+        ));
+    }
+    (out, topbar_y)
+}
+
+#[test]
+fn gpui_dev_overlay_looks_the_same_whatever_css_the_app_ships() {
+    use bake_host_gpui::TITLEBAR_HEIGHT;
+    let (bare, bare_topbar_y) = render_dev_overlay("");
+    let (styled, styled_topbar_y) = render_dev_overlay(HOSTILE_APP_CSS);
+    // Below the 3px rail, clear of the title bar (#122), in both.
+    assert_eq!(bare_topbar_y, TITLEBAR_HEIGHT + 3.0, "the top bar starts below the title bar");
+    assert_eq!(styled_topbar_y, bare_topbar_y, "the app's CSS moves the top bar");
+    assert!(bare.iter().any(|l| l.contains("bake-err-topbar")), "the overlay rendered: {bare:#?}");
+    for (i, (b, s)) in bare.iter().zip(&styled).enumerate() {
+        assert_eq!(s, b, "line {i} of the overlay changes under the app's CSS");
+    }
+    assert_eq!(styled.len(), bare.len(), "the app's CSS changes the overlay's nodes or paint records");
+}
+
 #[test]
 fn gpui_inner_scroller_sticky_bottom_and_z_order() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 2.0);

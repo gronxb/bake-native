@@ -1,6 +1,6 @@
 //! SVG descendants share one native view. Resolve their author colors before
 //! sending XML to the host, keeping the original payload for theme changes.
-use super::{CssComputed, CssElement, CssEngine, rgba_to_argb};
+use super::{CssComputed, CssElement, CssEngine, StyleContext, rgba_to_argb};
 use roxmltree::{Document, Node};
 use std::borrow::Cow;
 use std::fmt::Write;
@@ -31,11 +31,11 @@ impl CssElement for Part<'_, '_> {
 }
 
 impl CssEngine {
-    pub(crate) fn svg_colors(&self, xml: &str, root: &Arc<CssComputed>, modal: bool) -> Option<Box<str>> {
+    pub(crate) fn svg_colors(&self, xml: &str, root: &Arc<CssComputed>, cx: StyleContext) -> Option<Box<str>> {
         if !xml.contains("currentColor") || !xml.contains("class=") {
             return None;
         }
-        let resolver = if modal { self.modal_resolver.as_ref() } else { None }.or(self.resolver.as_ref())?;
+        let (resolver, _) = self.pick(cx)?;
         let doc = Document::parse(xml).ok()?;
         let svg = doc.root_element();
         let mut ancestors = vec![(svg, root.clone())];

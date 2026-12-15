@@ -59,18 +59,18 @@ impl Doc {
         &mut self,
         node: *mut Node,
         base_css: &CssComputed,
-        use_modal: bool,
+        cx: StyleContext,
     ) -> bool {
         if !can_host_pseudos(&*node) {
             return false;
         }
         let has_existing_generated = (*node).children.iter().any(|&c| (*c).is_generated());
-        if !self.css.has_pseudo_rules(use_modal) && !has_existing_generated {
+        if !self.css.has_pseudo_rules(cx) && !has_existing_generated {
             return false;
         }
 
         let resolve_slot = |pe: PseudoElement| -> Option<(Arc<CssComputed>, String)> {
-            let cs = self.css.resolve_pseudo_style(node, pe, base_css, use_modal)?;
+            let cs = self.css.resolve_pseudo_style(node, pe, base_css, cx)?;
             if cs.display == CssDisplay::None {
                 return None;
             }
