@@ -272,8 +272,15 @@ export interface HostItemResult {
 }
 
 const describe = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const failed = (job: Job, outcome: Outcome) =>
-  `${job.command} ${job.args.join(' ')} failed (${outcome.error ?? `exit ${outcome.code}`})`;
+
+/** Why a job failed, in one line. A command that is not installed says so, not `spawn cargo ENOENT`. */
+export function failed(job: Job, outcome: Outcome): string {
+  if (outcome.code === null && outcome.error?.includes('ENOENT')) {
+    const hint = job.command === 'cargo' ? ' (install Rust with rustup, or add ~/.cargo/bin to PATH)' : '';
+    return `${job.command} is not on PATH, so ${job.id} did not start${hint}`;
+  }
+  return `${job.command} ${job.args.join(' ')} failed (${outcome.error ?? `exit ${outcome.code}`})`;
+}
 
 async function stageItem(item: HostItem, deps: HostDeps): Promise<HostItemResult> {
   const result = (error?: string, staged: string[] = []): HostItemResult => ({

@@ -14,6 +14,7 @@ import {
   linksHermesFramework,
   macAppLayout,
   plist,
+  failed,
 } from './desktop-host.ts';
 import type { Job } from './run.ts';
 
@@ -187,6 +188,31 @@ describe('the macos host plan', () => {
       args: ['-add_rpath', '@executable_path/../Frameworks', `${app}/Contents/MacOS/bakenative-app`],
     });
     expect(plan.app?.codesign).toMatchObject({ command: 'codesign', args: ['--force', '--deep', '--sign', '-', app] });
+  });
+});
+
+describe('a failed command', () => {
+  const cargo: Job = { id: 'cargo build -p bake-host-gpui', command: 'cargo', args: ['build', '-p', 'bake-host-gpui'] };
+
+  it('names the command and how it ended', () => {
+    expect(failed(cargo, { code: 101, output: '' })).toBe('cargo build -p bake-host-gpui failed (exit 101)');
+    expect(failed(cargo, { code: null, output: '', error: 'stopped by SIGTERM' })).toBe(
+      'cargo build -p bake-host-gpui failed (stopped by SIGTERM)',
+    );
+  });
+
+  it('says a command that is not installed is not on PATH', () => {
+    expect(failed(cargo, { code: null, output: '', error: 'spawn cargo ENOENT' })).toBe(
+      'cargo is not on PATH, so cargo build -p bake-host-gpui did not start (install Rust with rustup, or add ~/.cargo/bin to PATH)',
+    );
+    const sign: Job = { id: 'codesign', command: 'codesign', args: ['--sign', '-', 'A.app'] };
+    expect(failed(sign, { code: null, output: '', error: 'spawn codesign ENOENT' })).toBe(
+      'codesign is not on PATH, so codesign did not start',
+    );
+    // A command that ran and printed the word is a failure of its own.
+    expect(failed(sign, { code: 1, output: '', error: 'ENOENT in a log line' })).toBe(
+      'codesign --sign - A.app failed (ENOENT in a log line)',
+    );
   });
 });
 
