@@ -1,7 +1,7 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
-import { isMobile, isWeb } from '../../support/platform.ts';
+import { isMobile, isWeb, MACOS_NO_POINTER_GESTURE, only } from '../../support/platform.ts';
 
 // A modal locks the page behind it (examples/shadcn): while a Dialog or a Sheet is open the page
 // does not scroll under a scroll on its scrim, and a tap on the scrim closes it. The example locks
@@ -101,7 +101,7 @@ async function lockedWhileOpen(
 
 test(
   "a modal's scrim does not scroll the page behind it, and a tap there closes it",
-  { tags: scenarioTags('shadcn'), timeout: 240000 },
+  { tags: scenarioTags('shadcn'), timeout: 240000, ...only(['ios', 'android', 'web', 'windows'], MACOS_NO_POINTER_GESTURE) },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ app, device, platform }, 'shadcn');
     // The Dialog: centered, 1 rem from the sides; the scrim's left margin, at the opener's height (on
