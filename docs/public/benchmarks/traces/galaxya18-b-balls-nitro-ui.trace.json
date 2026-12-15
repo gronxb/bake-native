@@ -15,9 +15,15 @@
     "model": "SM-A185N",
     "os": "Android 17, arm64-v8a Release",
     "refreshHz": 90,
-    "recordedAt": "2026-12-12T00:00:00.000Z",
-    "traceSource": "reconstructed",
-    "ballCount": 675
+    "recordedAt": "2026-12-15T05:09:05.655Z",
+    "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+    "traceSource": "telemetry",
+    "ballCount": 700,
+    "rawLines": [
+      "BENCH_COLD label=bench-B-nitro-ui-057c08a8-ee61-4b7c-b679-4d5bfa33d767 mode=balls processToFirstContentMs=243 matchedViews=700 totalViews=0 loadedImages=0 rawDrawableImages=0 memAtFirstMb=73.00 pssKb=74747 procStart=259451111 drawAt=259451354 imgSample=none",
+      "BENCH_COLD_POST label=bench-B-nitro-ui-057c08a8-ee61-4b7c-b679-4d5bfa33d767 mode=balls postOnAnimMs=289 matchedViews=700 totalViews=0 loadedImages=0",
+      "BENCH_BALLS label=bench-B-nitro-ui-057c08a8-ee61-4b7c-b679-4d5bfa33d767 balls=700 visibleCircles=700 frames=706 elapsedS=8.01 fps=88.17 p50Ms=11.10 p95Ms=11.19 p99Ms=22.20 drops16=15 drops25=0 cpuMsPerSec=940.28 pssMb=101.66 pssKb=104099 rateText=87 rAF/s"
+    ]
   },
   "traceEvents": [
     {
@@ -85,25 +91,52 @@
       "s": "p"
     },
     {
+      "name": "first_content",
+      "cat": "render",
+      "ph": "i",
+      "ts": 243000,
+      "pid": 1,
+      "tid": 1,
+      "s": "p",
+      "args": {
+        "matchedViews": 700,
+        "totalViews": 0,
+        "loadedImages": 0,
+        "amStartMs": 352,
+        "memAtFirstMb": 73
+      }
+    },
+    {
+      "name": "memory_mb",
+      "cat": "metric",
+      "ph": "C",
+      "ts": 243000,
+      "pid": 1,
+      "tid": 4,
+      "args": {
+        "memAtFirstMb": 73
+      }
+    },
+    {
       "name": "balls_window",
       "cat": "window",
       "ph": "X",
       "ts": 2000000,
-      "dur": 8000000,
+      "dur": 8010000,
       "pid": 1,
       "tid": 3,
       "args": {
-        "count": 675,
-        "fps": 88.12,
+        "count": 700,
+        "fps": 88.17,
         "rafPerSec": 87,
-        "renderedBalls": 675,
-        "movedBalls": 675,
-        "p50Ms": 11.06,
-        "p95Ms": 11.14,
-        "p99Ms": 22.12,
+        "rateText": "87 rAF/s",
+        "renderedBalls": 700,
+        "p50Ms": 11.1,
+        "p95Ms": 11.19,
+        "p99Ms": 22.2,
         "drops25": 0,
-        "cpuMsPerSec": 932.44,
-        "memEndMb": 99.97
+        "cpuMsPerSec": 940.28,
+        "memEndMb": 101.66
       }
     }
   ]

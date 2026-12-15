@@ -15,9 +15,15 @@
     "model": "SM-A185N",
     "os": "Android 17, arm64-v8a Release",
     "refreshHz": 90,
-    "recordedAt": "2026-12-12T00:00:00.000Z",
-    "traceSource": "reconstructed",
-    "ballCount": 1925
+    "recordedAt": "2026-12-15T05:10:48.281Z",
+    "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+    "traceSource": "telemetry",
+    "ballCount": 1975,
+    "rawLines": [
+      "BENCH_HYDRATED label=bench-B-bakenative-octane-35e69f1c-7018-4f1e-9851-71c749945153 mode=balls baked=true viewsBeforeHermes=113 viewsCreatedOnAdopt=0 adoptedNodes=113 firstCommitMs=15.867 hermesCreateMs=25.111 evalMs=1.970 processToHydratedMs=213.85",
+      "BENCH_COLD label=bench-B-bakenative-octane-35e69f1c-7018-4f1e-9851-71c749945153 mode=balls processToFirstContentMs=185.60 matchedViews=100 totalViews=120 loadedImages=0 memMb=61.65",
+      "BENCH_BALLS label=bench-B-bakenative-octane-35e69f1c-7018-4f1e-9851-71c749945153 balls=1975 visibleCircles=1975 renderedBalls=1975 movedBalls=1975 frames=707 elapsedS=8.00 fps=88.37 p50Ms=11.10 p95Ms=11.20 p99Ms=22.21 drops16=13 drops25=0 cpuMsPerSec=1366.11 rateText=87 rAF/s"
+    ]
   },
   "traceEvents": [
     {
@@ -85,6 +91,79 @@
       "s": "p"
     },
     {
+      "name": "snapshot_decode_commit",
+      "cat": "baked",
+      "ph": "X",
+      "ts": 169733,
+      "dur": 15867,
+      "pid": 1,
+      "tid": 1,
+      "args": {
+        "bakedLoaded": true,
+        "viewsBeforeHermes": 113
+      }
+    },
+    {
+      "name": "first_content",
+      "cat": "render",
+      "ph": "i",
+      "ts": 185600,
+      "pid": 1,
+      "tid": 1,
+      "s": "p",
+      "args": {
+        "matchedViews": 100,
+        "totalViews": 120,
+        "loadedImages": 0,
+        "amStartMs": 264,
+        "memAtFirstMb": 61.65
+      }
+    },
+    {
+      "name": "memory_mb",
+      "cat": "metric",
+      "ph": "C",
+      "ts": 185600,
+      "pid": 1,
+      "tid": 4,
+      "args": {
+        "memAtFirstMb": 61.65
+      }
+    },
+    {
+      "name": "hermes_init",
+      "cat": "hermes",
+      "ph": "X",
+      "ts": 186769,
+      "dur": 25111,
+      "pid": 1,
+      "tid": 2
+    },
+    {
+      "name": "boot_eval",
+      "cat": "hermes",
+      "ph": "X",
+      "ts": 211880,
+      "dur": 1970,
+      "pid": 1,
+      "tid": 2
+    },
+    {
+      "name": "js_ready",
+      "cat": "hermes",
+      "ph": "i",
+      "ts": 213850,
+      "pid": 1,
+      "tid": 2,
+      "s": "p",
+      "args": {
+        "viewsCreatedOnAdopt": 0,
+        "adoptedNodes": 113,
+        "viewsBeforeHermes": 113,
+        "firstCommitMs": 15.867
+      }
+    },
+    {
       "name": "balls_window",
       "cat": "window",
       "ph": "X",
@@ -93,17 +172,19 @@
       "pid": 1,
       "tid": 3,
       "args": {
-        "count": 1925,
-        "fps": 87.12,
-        "rafPerSec": 88,
-        "renderedBalls": 1925,
-        "movedBalls": 1925,
-        "p50Ms": 11.06,
-        "p95Ms": 11.18,
-        "p99Ms": 22.15,
+        "count": 1975,
+        "fps": 88.37,
+        "rafPerSec": 87,
+        "rateText": "87 rAF/s",
+        "renderedBalls": 1975,
+        "movedBalls": 1975,
+        "p50Ms": 11.1,
+        "p95Ms": 11.2,
+        "p99Ms": 22.21,
         "drops25": 0,
-        "cpuMsPerSec": 1392.07,
-        "memEndMb": 162.79
+        "cpuMsPerSec": 1366.11,
+        "memEndMb": 153.34,
+        "viewsCreatedOnAdopt": 0
       }
     }
   ]

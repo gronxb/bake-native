@@ -244,10 +244,10 @@
       "armId": "bakenative-octane",
       "shortName": "Bake Native (Octane)",
       "platform": "android",
-      "traceSource": "reconstructed",
-      "recordedAt": "2026-12-12T00:00:00.000Z",
-      "commitSha": null,
-      "eventCount": 7
+      "traceSource": "telemetry",
+      "recordedAt": "2026-12-15T05:10:48.281Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+      "eventCount": 13
     },
     {
       "file": "/benchmarks/traces/galaxya18-b-balls-bakenative-react.trace.json",
@@ -257,10 +257,10 @@
       "armId": "bakenative-react",
       "shortName": "Bake Native (React)",
       "platform": "android",
-      "traceSource": "reconstructed",
-      "recordedAt": "2026-12-12T00:00:00.000Z",
-      "commitSha": null,
-      "eventCount": 7
+      "traceSource": "telemetry",
+      "recordedAt": "2026-12-15T05:09:39.761Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+      "eventCount": 13
     },
     {
       "file": "/benchmarks/traces/galaxya18-b-balls-nitro-ui.trace.json",
@@ -270,10 +270,10 @@
       "armId": "nitro-ui",
       "shortName": "Nitro UI (ViewRef)",
       "platform": "android",
-      "traceSource": "reconstructed",
-      "recordedAt": "2026-12-12T00:00:00.000Z",
-      "commitSha": null,
-      "eventCount": 7
+      "traceSource": "telemetry",
+      "recordedAt": "2026-12-15T05:09:05.655Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+      "eventCount": 9
     },
     {
       "file": "/benchmarks/traces/galaxya18-b-balls-react-native.trace.json",
@@ -283,9 +283,9 @@
       "armId": "react-native",
       "shortName": "RN + Reanimated",
       "platform": "android",
-      "traceSource": "reconstructed",
-      "recordedAt": "2026-12-12T00:00:00.000Z",
-      "commitSha": null,
+      "traceSource": "telemetry",
+      "recordedAt": "2026-12-15T05:38:53.055Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
       "eventCount": 7
     },
     {
@@ -661,8 +661,8 @@
       "shortName": "Bake Native (Octane QRL)",
       "platform": "android",
       "traceSource": "native",
-      "recordedAt": "2026-12-12T04:49:31.703Z",
-      "commitSha": "d141affaf7710d2598cea6745d5a23639f80efff",
+      "recordedAt": "2026-12-15T04:50:43.402Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
       "eventCount": 20
     },
     {
@@ -674,8 +674,8 @@
       "shortName": "Bake Native (React Resumable)",
       "platform": "android",
       "traceSource": "native",
-      "recordedAt": "2026-12-12T04:49:37.442Z",
-      "commitSha": "d141affaf7710d2598cea6745d5a23639f80efff",
+      "recordedAt": "2026-12-15T04:50:53.176Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
       "eventCount": 20
     },
     {
@@ -687,8 +687,8 @@
       "shortName": "Nitro UI (Static Hermes)",
       "platform": "android",
       "traceSource": "native",
-      "recordedAt": "2026-12-12T04:48:22.545Z",
-      "commitSha": "d141affaf7710d2598cea6745d5a23639f80efff",
+      "recordedAt": "2026-12-15T04:52:18.503Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
       "eventCount": 15
     },
     {
@@ -700,8 +700,8 @@
       "shortName": "RN (Fabric)",
       "platform": "android",
       "traceSource": "native",
-      "recordedAt": "2026-12-12T04:49:05.271Z",
-      "commitSha": "d141affaf7710d2598cea6745d5a23639f80efff",
+      "recordedAt": "2026-12-15T04:50:33.304Z",
+      "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
       "eventCount": 15
     },
     {

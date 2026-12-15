@@ -5,7 +5,7 @@ Latest trace-backed measurements organized by benchmark variable (**A · 20 Hz C
 
 Only the latest measurements are kept in this document. Re-run and refresh automatically against whichever physical iOS or Android device is connected via `pnpm bench:run` (powered by `e2e`).
 
-- **Updated:** `2026-12-12`
+- **Updated:** `2026-12-15`
 - **Source of truth:** [`benchmarks/results/latest.json`](./latest.json)
 - **Perfetto traces:** [`benchmarks/results/traces/`](./traces/)
 - **Automated runner:** `pnpm bench:run` (`tests/e2e/e2e.bench.config.ts` → `benchmarks/render-results.ts`)
@@ -19,7 +19,7 @@ Only the latest measurements are kept in this document. Re-run and refresh autom
 | **A · 20 Hz CoinList · iPhone 12** | **Bake Native (Octane)** (`60.00 FPS`, `238 ms/s`, `33.5 MiB`) | **Nitro UI (List)** (`59.99 FPS`, `254 ms/s`, `34.1 MiB`) | **Bake Native (React)** (`60.00 FPS`, `287 ms/s`, `32.8 MiB`) | **RN + LegendList** (`60.00 FPS`, `466 ms/s`, `53.5 MiB`) | App CPU: 237.7 vs 254.1 ms/s |
 | **A · 20 Hz CoinList · Galaxy A18** | **Bake Native (Octane)** (`89.92 FPS`, `765 ms/s`, `121.5 MB`) | **Nitro UI (List)** (`89.95 FPS`, `799 ms/s`, `123.6 MB`) | **Bake Native (React)** (`89.76 FPS`, `806 ms/s`, `117.6 MB`) | **RN + LegendList** (`89.59 FPS`, `1399 ms/s`, `217.3 MB`) | **Close** · App CPU: 764.5 vs 798.6 ms/s |
 | **B · Bouncing Balls capacity · iPhone 12** | **Bake Native (React)** (`10,250 balls`, `59 rAF/s`, `910.9 ms/s`, `174.79 MiB`) | **Bake Native (Octane)** (`10,050 balls`, `58 rAF/s`, `911.9 ms/s`, `321.65 MiB`) | **Nitro UI (ViewRef)** (`5,600 balls`, `59 rAF/s`, `848.9 ms/s`, `39.83 MiB`) | **RN + Reanimated** (`900 balls`, `59 rAF/s`, `988.8 ms/s`, `94.64 MiB`) | Sustained balls: 10,250 vs 5,600 balls |
-| **B · Bouncing Balls capacity · Galaxy A18** | **Bake Native (Octane)** (`1,925 balls`, `88 rAF/s`, `1,392.1 ms/s`, `162.79 MB`) | **Bake Native (React)** (`1,875 balls`, `89 rAF/s`, `1,326.6 ms/s`, `128.12 MB`) | **Nitro UI (ViewRef)** (`675 balls`, `87 rAF/s`, `932.4 ms/s`, `99.97 MB`) | **RN + Reanimated** (`100 balls`, `90 rAF/s`, `1,331.2 ms/s`, `149.01 MB`) | Sustained balls: 1,925 vs 675 balls |
+| **B · Bouncing Balls capacity · Galaxy A18** | **Bake Native (Octane)** (`1,975 balls`, `88 rAF/s`, `1,393.5 ms/s`, `153.32 MB`) | **Bake Native (React)** (`1,950 balls`, `87 rAF/s`, `1,386.4 ms/s`, `120.99 MB`) | **Nitro UI (ViewRef)** (`700 balls`, `87 rAF/s`, `944.0 ms/s`, `100.44 MB`) | **RN + Reanimated** (`100 balls`, `90 rAF/s`, `1,331.8 ms/s`, `150.18 MB`) | Sustained balls: 1,975 vs 700 balls |
 | **C · Norrow cold start · iPhone 12** | **Bake Native (Octane)** (`77.51 ms`, `12.94 MiB`) | **Bake Native (React)** (`78.98 ms`, `13.47 MiB`) | **Nitro UI (Static Hermes)** (`82.73 ms`, `12.75 MiB`) | **RN (Fabric)** (`143.81 ms`, `32.00 MiB`) | **Close** · First content: 77.5 vs 82.7 ms |
 | **C · Norrow cold start · Galaxy A18** | **Bake Native (Octane)** (`191.00 ms`, `91.72 MB`) | **Bake Native (React)** (`195.00 ms`, `89.95 MB`) | **Nitro UI (Static Hermes)** (`215.00 ms`, `100.12 MB`) | **RN (Fabric)** (`410.00 ms`, `135.62 MB`) | First content: 191.0 vs 215.0 ms |
 
@@ -138,39 +138,40 @@ Shared deterministic physics (`examples/bouncing-balls/src/motion.js`, safe-area
 
 #### Samsung Galaxy A18 (`SM-A185N`, 90 Hz, Android 17, arm64-v8a Release)
 
-Shared deterministic physics (`examples/bouncing-balls/src/motion.js`, safe-area stage above the 48 pt/dp controls, 2 s warm-up + 8 s steady-state measurement). Tested counts: `100 → 125 → 150 → 200 → 300 → 500 → 625 → 675 → 700 → 750 → 1,000 → 1,500 → 1,750 → 1,875 → 1,900 → 1,925 → 1,950 → 2,000`.
+Shared deterministic physics (`examples/bouncing-balls/src/motion.js`, safe-area stage above the 48 pt/dp controls, 2 s warm-up + 8 s steady-state measurement). Tested counts: `100 → 125 → 150 → 200 → 300 → 500 → 625 → 675 → 700 → 725 → 750 → 1,000 → 1,500 → 1,750 → 1,875 → 1,925 → 1,950 → 1,975 → 2,000`.
 
 **Sustained ball-count ranking (90 Hz target)**
 
 | Rank | Framework / Stack | Sustained Balls | Verified Rendered / Moved | Rate @ Sustained | Drops >25 ms | App CPU (ms/s) | End Memory (MB) |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| **#1** | **Bake Native (Octane + `ViewRef.setTransform`)** | **1,925 (fail @ 1,950)** | 1,925 / 1,925 | 87.12 (`88 rAF/s`) | 0 | **1,392.1** | 162.8 MB |
-| **#2** | **Bake Native (React + `ViewRef.setTransform`)** | 1,875 (fail @ 1,900) | 1,875 / 1,875 | 88.01 (`89 rAF/s`) | 0 | 1,326.6 | 128.1 MB |
-| **#3** | **Nitro UI (`0.6.1`, Static Hermes + `ViewRef.setTranslation`)** | 675 (fail @ 700) | 675 / 675 | 88.12 (`87 rAF/s`) | 0 | 932.4 | 100.0 MB |
-| **#4** | **React Native (`0.88.1`, Fabric + `Reanimated`)** | 100 (fail @ 125) | 100 / 100 | 88.71 (`90 rAF/s`) | 1 | 1,331.2 | 149.0 MB |
+| **#1** | **Bake Native (Octane + `ViewRef.setTransform`)** | **1,975 (fail @ 2,000)** | 1,975 / 1,975 | 88.45 (`88 rAF/s`) | 0 | **1,393.5** | 153.3 MB |
+| **#2** | **Bake Native (React + `ViewRef.setTransform`)** | 1,950 (fail @ 1,975) | 1,950 / 1,950 | 87.31 (`87 rAF/s`) | 0 | 1,386.4 | 121.0 MB |
+| **#3** | **Nitro UI (`0.6.1`, Static Hermes + `ViewRef.setTranslation`)** | 700 (fail @ 725) | 700 / — | 88.17 (`87 rAF/s`) | 0 | 944.0 | 100.4 MB |
+| **#4** | **React Native (`0.89.0`, Fabric + `Reanimated`)** | 100 (fail @ 125) | 100 / 100 | 89.42 (`90 rAF/s`) | 0 | 1,331.8 | 150.2 MB |
 
 **Results by ball count**
 
 | Balls | Bake Native (Octane) | Bake Native (React) | Nitro UI (ViewRef) | RN + Reanimated |
 | ---: | --- | --- | --- | --- |
-| **100** | **#2** · Pass · 90.3 FPS (`0`) · 755.8 ms/s · 78.4 MB | **#1** · Pass · 90.3 FPS (`0`) · **709.5 ms/s** · 75.2 MB | **#3** · Pass · 90.3 FPS (`0`) · 804.4 ms/s · 87.4 MB | **#4** · Pass · 88.7 FPS (`1`) · 1,331.2 ms/s · 149.0 MB |
-| **125** | — | — | — | **#1** · Fail · 78.8 FPS (82 rAF/s) · **1,366.2 ms/s** · 153.3 MB |
-| **150** | — | — | — | **#1** · Fail · 67.4 FPS (71 rAF/s) · **1,345.5 ms/s** · 159.1 MB |
-| **200** | **#3** · Pass · 90.3 FPS (`0`) · 849.4 ms/s · 85.0 MB | **#1** · Pass · 90.3 FPS (`0`) · **844.2 ms/s** · 80.2 MB | **#2** · Pass · 90.3 FPS (`0`) · 844.2 ms/s · 91.0 MB | **#4** · Fail · 52.7 FPS (55 rAF/s) · 1,319.4 ms/s · 169.2 MB |
-| **300** | **#1** · Pass · 90.3 FPS (`0`) · **888.3 ms/s** · 87.7 MB | **#2** · Pass · 90.3 FPS (`0`) · 889.4 ms/s · 85.3 MB | **#3** · Pass · 90.3 FPS (`0`) · 938.5 ms/s · 91.8 MB | **#4** · Fail · 36.6 FPS (38 rAF/s) · 1,248.8 ms/s · 179.1 MB |
-| **500** | **#3** · Pass · 90.3 FPS (`0`) · 875.4 ms/s · 97.1 MB | **#1** · Pass · 90.3 FPS (`0`) · **846.8 ms/s** · 87.4 MB | **#2** · Pass · 90.3 FPS (`0`) · 860.5 ms/s · 93.7 MB | **#4** · Fail · 25.5 FPS (27 rAF/s) · 1,227.7 ms/s · 206.6 MB |
-| **625** | — | — | **#1** · Pass · 90.3 FPS (`0`) · **897.5 ms/s** · 97.8 MB | — |
-| **675** | — | — | **#1** · Pass · 88.1 FPS (`0`) · **932.4 ms/s** · 100.0 MB | — |
-| **700** | — | — | **#1** · Fail · 86.7 FPS (85 rAF/s) · **934.0 ms/s** · 100.7 MB | — |
-| **750** | — | — | **#1** · Fail · 81.5 FPS (78 rAF/s) · **956.4 ms/s** · 101.0 MB | — |
-| **1,000** | **#1** · Pass · 90.3 FPS (`0`) · **926.7 ms/s** · 121.9 MB | **#2** · Pass · 90.4 FPS (`0`) · 966.2 ms/s · 100.0 MB | **#3** · Fail · 62.2 FPS (59 rAF/s) · 962.3 ms/s · 109.8 MB | **#4** · Fail · 13.4 FPS (14 rAF/s) · 1,213.5 ms/s · 273.3 MB |
-| **1,500** | **#1** · Pass · 90.3 FPS (`0`) · **1,020.7 ms/s** · 142.2 MB | **#2** · Pass · 90.4 FPS (`0`) · 1,072.3 ms/s · 116.4 MB | — | — |
-| **1,750** | **#1** · Pass · 89.1 FPS (`0`) · **1,310.8 ms/s** · 154.2 MB | **#2** · Pass · 88.7 FPS (`0`) · 1,348.4 ms/s · 124.2 MB | — | — |
-| **1,875** | **#2** · Pass · 88.7 FPS (`0`) · 1,391.5 ms/s · 158.4 MB | **#1** · Pass · 88.0 FPS (`0`) · **1,326.6 ms/s** · 128.1 MB | — | — |
-| **1,900** | — | **#1** · Fail · 86.5 FPS (`0`) · **1,356.2 ms/s** · 128.0 MB | — | — |
-| **1,925** | **#1** · Pass · 87.1 FPS (`0`) · 1,392.1 ms/s · 162.8 MB | **#2** · Fail · 84.6 FPS (84 rAF/s) · **1,375.3 ms/s** · 128.4 MB | — | — |
-| **1,950** | **#1** · Fail · 86.7 FPS (86 rAF/s) · **1,367.5 ms/s** · 163.0 MB | — | — | — |
-| **2,000** | **#1** · Fail · 85.2 FPS (83 rAF/s) · **1,372.7 ms/s** · 165.1 MB | **#2** · Fail · 83.2 FPS (79 rAF/s) · 1,379.0 ms/s · 129.2 MB | — | — |
+| **100** | **#1** · Pass · 90.0 FPS (`0`) · **763.4 ms/s** · 81.6 MB | **#2** · Pass · 90.0 FPS (`0`) · 781.5 ms/s · 79.9 MB | **#3** · Pass · 90.0 FPS (`0`) · 816.9 ms/s · 85.1 MB | **#4** · Pass · 89.4 FPS (`0`) · 1,331.8 ms/s · 150.2 MB |
+| **125** | — | — | — | **#1** · Fail · 79.7 FPS (82 rAF/s) · **1,398.0 ms/s** · 155.3 MB |
+| **150** | — | — | — | **#1** · Fail · 67.6 FPS (69 rAF/s) · **1,365.0 ms/s** · 156.3 MB |
+| **200** | **#1** · Pass · 90.0 FPS (`0`) · **839.8 ms/s** · 83.2 MB | **#2** · Pass · 90.0 FPS (`0`) · 840.4 ms/s · 78.2 MB | **#3** · Pass · 90.0 FPS (`0`) · 855.4 ms/s · 86.0 MB | **#4** · Fail · 50.1 FPS (48 rAF/s) · 1,288.8 ms/s · 164.0 MB |
+| **300** | **#3** · Pass · 90.0 FPS (`0`) · 900.9 ms/s · 88.0 MB | **#2** · Pass · 89.9 FPS (`0`) · 880.6 ms/s · 82.2 MB | **#1** · Pass · 90.0 FPS (`0`) · **870.5 ms/s** · 88.4 MB | — |
+| **500** | **#3** · Pass · 90.0 FPS (`0`) · 922.2 ms/s · 96.0 MB | **#1** · Pass · 90.0 FPS (`0`) · **893.3 ms/s** · 85.8 MB | **#2** · Pass · 90.0 FPS (`0`) · 916.6 ms/s · 93.4 MB | — |
+| **625** | — | — | **#1** · Pass · 90.0 FPS (`0`) · **904.6 ms/s** · 96.4 MB | — |
+| **675** | — | — | **#1** · Pass · 89.5 FPS (`0`) · **917.0 ms/s** · 99.5 MB | — |
+| **700** | — | — | **#1** · Pass · 88.2 FPS (`0`) · **944.0 ms/s** · 100.4 MB | — |
+| **725** | — | — | **#1** · Fail · 86.4 FPS (85 rAF/s) · **965.3 ms/s** · 100.4 MB | — |
+| **750** | — | — | **#1** · Fail · 83.8 FPS (81 rAF/s) · **969.6 ms/s** · 102.5 MB | — |
+| **1,000** | **#1** · Pass · 90.0 FPS (`0`) · **928.6 ms/s** · 117.4 MB | **#2** · Pass · 90.0 FPS (`0`) · 977.2 ms/s · 98.1 MB | **#3** · Fail · 63.7 FPS (61 rAF/s) · 988.6 ms/s · 112.0 MB | — |
+| **1,500** | **#2** · Pass · 89.9 FPS (`0`) · 1,047.6 ms/s · 133.8 MB | **#1** · Pass · 90.0 FPS (`0`) · **1,044.9 ms/s** · 110.4 MB | — | — |
+| **1,750** | **#1** · Pass · 89.7 FPS (`0`) · **1,328.0 ms/s** · 145.1 MB | **#2** · Pass · 89.5 FPS (`0`) · 1,367.4 ms/s · 116.0 MB | — | — |
+| **1,875** | **#2** · Pass · 88.6 FPS (`0`) · 1,382.8 ms/s · 149.7 MB | **#1** · Pass · 89.0 FPS (`0`) · **1,370.0 ms/s** · 119.0 MB | — | — |
+| **1,925** | **#1** · Pass · 87.6 FPS (`0`) · **1,390.5 ms/s** · 150.1 MB | **#2** · Pass · 88.4 FPS (`0`) · 1,401.5 ms/s · 119.4 MB | — | — |
+| **1,950** | **#1** · Pass · 87.8 FPS (`0`) · **1,375.8 ms/s** · 152.7 MB | **#2** · Pass · 87.3 FPS (`0`) · 1,386.4 ms/s · 121.0 MB | — | — |
+| **1,975** | **#1** · Pass · 88.5 FPS (`0`) · **1,393.5 ms/s** · 153.3 MB | **#2** · Fail · 85.4 FPS (`0`) · 1,411.5 ms/s · 121.7 MB | — | — |
+| **2,000** | **#1** · Fail · 86.3 FPS (86 rAF/s) · 1,413.1 ms/s · 154.6 MB | **#2** · Fail · 85.8 FPS (84 rAF/s) · **1,410.7 ms/s** · 122.2 MB | — | — |
 
 ---
 
@@ -345,10 +346,10 @@ Shared 20-screen workload (~2 MiB JS, 1,200 indexed catalog items per screen, 5 
 
 | Rank | Configuration | First Frame | Time to First Interaction (0 ms tap) | Tap latency | Pre-Hermes Queued | Warm 2nd Tap | Memory @ First | Memory After Tap | Trace |
 | :---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | :---: |
-| **#1** | **Bake Native (Octane QRL)** | **157.65 ms** | **206.73 ms** | 49.00 ms | 100% | 11.06 ms | 61.00 MB | 72.99 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json) |
-| **#2** | **Bake Native (React Resumable)** | 171.08 ms | 220.90 ms | 49.72 ms | 100% | 8.28 ms | **60.67 MB** | 73.29 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json) |
-| **#3** | **Nitro UI (Static Hermes)** | 300.51 ms | 306.44 ms | 10.30 ms | 0% | 4.05 ms | 94.90 MB | 96.78 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-nitro-ui.trace.json) |
-| **#4** | **RN (Fabric)** | 491.75 ms | 516.18 ms | 24.08 ms | 0% | 15.87 ms | 103.77 MB | 104.08 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-react-native.trace.json) |
+| **#1** | **Bake Native (Octane QRL)** | **182.36 ms** | **215.18 ms** | 34.31 ms | 100% | 5.62 ms | 62.12 MB | 67.62 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json) |
+| **#2** | **Bake Native (React Resumable)** | 186.75 ms | 254.77 ms | 67.88 ms | 100% | 11.21 ms | **61.88 MB** | 74.35 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json) |
+| **#3** | **Nitro UI (Static Hermes)** | 289.47 ms | 296.56 ms | 7.00 ms | 0% | 7.89 ms | 92.52 MB | 94.08 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-nitro-ui.trace.json) |
+| **#4** | **RN (Fabric)** | 432.33 ms | 457.27 ms | 25.26 ms | 0% | 17.90 ms | 99.78 MB | 100.47 MB | [Trace](/benchmarks/traces/galaxya18-e-large20-react-native.trace.json) |
 
 Cold OS-process Hermes + Rolldown + pre-baked snapshot measurements (15 runs, 2 warm-up, updated `2026-12-12`). Every arm's timings are derived from a Perfetto-compatible execution trace.
 
