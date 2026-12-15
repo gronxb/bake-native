@@ -64,7 +64,7 @@ test('Studio kit picks a project in the command dialog', options, async ({ app, 
   await screen.getByRole('button', 'Find project').tap();
   const dialog = isMobile(platform) ? screen.getByText('Projects') : screen.getByRole('dialog', 'Projects');
   await expect(dialog).toBeVisible(wait);
-  await screen.getByRole(ariaRole(platform, 'option', 'button'), 'Orbit player').tap();
+  await screen.getByRole(ariaRole(platform, 'option', 'button', 'text') as 'option', 'Orbit player').tap();
   await screen.getByRole('button', 'Done').tap();
   await expect(dialog).not.toBeVisible(wait);
   await expect(screen.getByText(/^Orbit player/)).toBeVisible(wait);

@@ -1,6 +1,6 @@
 import { expect, type Screen, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isDesktop, isMobile } from '../../support/platform.ts';
+import { isDesktop, isMobile, option } from '../../support/platform.ts';
 
 // event.currentTarget on every host: the React app tests/event-current-target/react checks each
 // event in its handler and shows "<name> ok" when currentTarget was the element whose handler ran
@@ -42,7 +42,7 @@ test(
     if (isMobile(platform)) {
       await screen.getByTestId('select').tap();
       await screen.getByText('Banana').tap();
-    } else await screen.getByTestId('select').selectOption({ value: 'b' });
+    } else await screen.getByTestId('select').selectOption(option(platform, 'Banana', 'b'));
     await expect(ok(screen, 'select')).toBeVisible();
   },
 );
