@@ -121,7 +121,7 @@ impl BakeDesktopHost {
         0
     }
 
-    unsafe fn hit_test_desktop(&self, x: f32, y: f32) -> *mut Node {
+    pub(super) unsafe fn hit_test_desktop(&self, x: f32, y: f32) -> *mut Node {
         let hit = self.doc.hit_test(x, y);
         if self.virtual_lists.is_empty() {
             return hit;
@@ -198,7 +198,7 @@ impl BakeDesktopHost {
         x >= nx && y >= ny && x <= nx + f.w && y <= ny + f.h
     }
 
-    unsafe fn is_descendant_of(mut node: *const Node, ancestor: *const Node) -> bool {
+    pub(super) unsafe fn is_descendant_of(mut node: *const Node, ancestor: *const Node) -> bool {
         while !node.is_null() {
             if node == ancestor {
                 return true;
@@ -288,7 +288,7 @@ impl BakeDesktopHost {
         CursorStyle::Arrow
     }
 
-    unsafe fn nearest_focusable_ancestor(&self, mut cur: *mut Node) -> *mut Node {
+    pub(super) unsafe fn nearest_focusable_ancestor(&self, mut cur: *mut Node) -> *mut Node {
         while !cur.is_null() {
             if !(*cur).removed && !(*cur).computed.is_hidden() {
                 let disabled = (*cur).a11y.disabled
@@ -605,6 +605,10 @@ impl BakeDesktopHost {
                             rt.dispatch_event(top.node, "dismiss", 0.0, None);
                         }
                         self.commit_current();
+                        // Light dismiss closes the popover and the click still reaches what is
+                        // under it (HTML's popover light dismiss), as the page is after the close.
+                        let hit = unsafe { self.hit_test_desktop(x, y) };
+                        self.dispatch_click_on_hit(hit, x, y);
                         return true;
                     }
                 }
