@@ -12,6 +12,7 @@ final class BakeUIKitTests: XCTestCase {
     var customTypeId: UInt16 = 0
     var styles: [(UInt16, UInt8, Double)] = []
     var text: String = ""
+    var payload: String = ""
     var children: [BakedNodeSpec] = []
   }
 
@@ -35,6 +36,8 @@ final class BakeUIKitTests: XCTestCase {
       var customTypeId: UInt16
       var textOff: UInt32
       var textLen: UInt32
+      var payloadOff: UInt32
+      var payloadLen: UInt32
     }
     var rows: [Row] = []
     var styles: [(UInt16, UInt8, Double)] = []
@@ -54,6 +57,7 @@ final class BakeUIKitTests: XCTestCase {
       let sorted = n.styles.sorted { $0.0 < $1.0 }
       styles.append(contentsOf: sorted)
       let (tOff, tLen) = pushStr(n.text)
+      let (pOff, pLen) = pushStr(n.payload)
       rows.append(Row(
         kind: n.kind,
         handlers: n.handlers,
@@ -62,7 +66,9 @@ final class BakeUIKitTests: XCTestCase {
         styleCount: UInt16(sorted.count),
         customTypeId: n.customTypeId,
         textOff: tOff,
-        textLen: tLen
+        textLen: tLen,
+        payloadOff: pOff,
+        payloadLen: pLen
       ))
       for c in n.children {
         visit(c, parent: myRow)
@@ -131,6 +137,8 @@ final class BakeUIKitTests: XCTestCase {
       putU16(o + 14, r.customTypeId)
       putU32(o + 16, r.textOff)
       putU32(o + 20, r.textLen)
+      putU32(o + 40, r.payloadOff)
+      putU32(o + 44, r.payloadLen)
     }
 
     for (i, s) in styles.enumerated() {
@@ -152,11 +160,13 @@ final class BakeUIKitTests: XCTestCase {
     static let text: UInt8 = 1
     static let list: UInt8 = 4
     static let chart: UInt8 = 65
+    static let swiftUI: UInt8 = 68
   }
 
   private enum BakeKey {
     static let width: UInt16 = 3
     static let height: UInt16 = 4
+    static let position: UInt16 = 34
     static let flexDirection: UInt16 = 14
     static let bg: UInt16 = 50
     static let color: UInt16 = 95
@@ -223,6 +233,82 @@ final class BakeUIKitTests: XCTestCase {
     let label = root.pageContentViewForTesting.subviews.first?.subviews.first as? UILabel
     XCTAssertEqual(label?.text, "Updated iOS!")
     root.destroy()
+  }
+
+  /// A `<ContextMenu.Trigger><BakeView>` host on a cold start (dogfood of 0.8.0): Hermes adopts the
+  /// baked SwiftUI host, whose payload does not change, but the renderer mounts new `<BakeView>`
+  /// portal views in place of the baked ones (packages/core/src/signal/signal-driver.js
+  /// `materializePortal`). The new portal must reach the SwiftUI slot nested in the trigger, or the
+  /// card stays blank until an HMR update changes the host payload.
+  @MainActor
+  func testColdStartBakeViewPortalReplacedOnAdoptionPaintsInNestedSwiftUISlot() throws {
+    let hostJSON = """
+      {"id":1,"kind":"host","props":{"matchContents":true},"text":"","children":[
+        {"id":2,"kind":"contextmenu","props":{},"text":"","children":[
+          {"id":3,"kind":"contextmenutrigger","props":{},"text":"","children":[
+            {"id":4,"kind":"bakeview","props":{},"text":"","children":[]}]},
+          {"id":5,"kind":"contextmenuitems","props":{},"text":"","children":[
+            {"id":6,"kind":"button","props":{"label":"Share"},"text":"","children":[]}]}]}]}
+      """
+    let bundle = Data("""
+      var tree = __bn.takeHydrationTree();
+      var root = __bn.root();
+      __bn.remove(root, tree.children[1].h);
+      var portalRoot = __bn.create(0);
+      __bn.style(portalRoot, 34, 1, 0);
+      __bn.style(portalRoot, 3, 100, 1);
+      __bn.style(portalRoot, 4, 0, 0);
+      __bn.customPayload(portalRoot, "bake-portal-root");
+      __bn.insert(root, portalRoot, null);
+      var portal = __bn.create(0);
+      __bn.style(portal, 34, 1, 0);
+      __bn.customPayload(portal, "bake-portal:1:4");
+      var card = __bn.create(0);
+      __bn.style(card, 3, 260, 0);
+      __bn.style(card, 4, 80, 0);
+      __bn.insert(portal, card, null);
+      __bn.insert(portalRoot, portal, null);
+      __bn.commit();
+      """.utf8)
+    let card = BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.width, 0, 260), (BakeKey.height, 0, 80)])
+    let baked = encodeBaked(
+      roots: [
+        BakedNodeSpec(kind: BakeTag.swiftUI, customTypeId: 5, payload: hostJSON),
+        BakedNodeSpec(
+          kind: BakeTag.view,
+          styles: [(BakeKey.width, 1, 100), (BakeKey.height, 0, 0), (BakeKey.position, 0, 1)],
+          payload: "bake-portal-root",
+          children: [
+            BakedNodeSpec(kind: BakeTag.view, styles: [(BakeKey.position, 0, 1)], payload: "bake-portal:1:4", children: [card]),
+          ]
+        ),
+      ],
+      bundleBytes: bundle,
+      w: 390,
+      h: 844
+    )
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    let root = BakeNativeRootView(frame: owner.view.bounds)
+    owner.view.addSubview(root)
+    defer { root.destroy() }
+    // The baked frame paints (SwiftUI attaches the baked portal) before Hermes adopts it.
+    root.loadBundle(baked: baked, bundle: bundle, initialSize: root.bounds.size, deferHermes: true)
+    XCTAssertTrue(root.metrics.bakedLoaded)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+    root.startHermesIfNeeded()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+
+    func slots(in view: UIView) -> [SUIPortalSlotView] {
+      ((view as? SUIPortalSlotView).map { [$0] } ?? []) + view.subviews.flatMap(slots(in:))
+    }
+    let slot = try XCTUnwrap(slots(in: root).first, "the trigger's BakeView has a SwiftUI slot")
+    let portal = try XCTUnwrap(slot.subviews.first, "the slot holds the portal Hermes mounted")
+    XCTAssertNotNil(portal.window)
+    XCTAssertEqual(portal.subviews.first?.bounds.size, CGSize(width: 260, height: 80), "the card paints at its CSS size")
   }
 
   @MainActor

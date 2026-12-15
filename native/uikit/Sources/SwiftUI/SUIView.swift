@@ -15,7 +15,8 @@ import SwiftUI
   /// True during off-screen `SUIMeasure` passes so `SUIBakeView` queries sizes without stealing
   /// live portal `UIView`s from the mounted `UIHostingController`.
   package var isMeasuring: Bool = false
-  /// Bumped per BakeView when its content size changes, so SwiftUI measures it again.
+  /// Bumped per BakeView when its portal view or content size changes, so SwiftUI attaches and
+  /// measures it again (`SUIBakeViewSlot` observes it).
   @Published package var portalVersions: [Int: Int] = [:]
 
   package func portalChanged(_ id: Int) { portalVersions[id, default: 0] += 1 }
@@ -242,12 +243,7 @@ struct SUIElement: View {
     case .toolbaritem:
       EmptyView()  // collected by the enclosing NavigationStack
     case .bakeview:
-      SUIBakeView(
-        id: node.id,
-        version: model.portalVersions[node.id] ?? 0,
-        measuring: model.isMeasuring,
-        provider: model.portals
-      )
+      SUIBakeViewSlot(id: node.id, model: model)
     case .bottomsheet:
       SUIBottomSheet(node: node, model: model)
     case .tabview:

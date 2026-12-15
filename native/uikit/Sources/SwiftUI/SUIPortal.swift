@@ -25,6 +25,24 @@ extension SUIPortalProvider {
   package func hasExplicitPortalWidth(_ id: Int) -> Bool { false }
 }
 
+/// A `BakeView` node of the Host tree. It observes the model itself: the views above it take the
+/// model as a plain reference, so SwiftUI skips their bodies while their nodes are unchanged, and
+/// a portal view replaced under the same id (Hermes adopting a baked frame mounts new portal views
+/// into an unchanged Host) would otherwise never reach `SUIBakeView`.
+struct SUIBakeViewSlot: View {
+  let id: Int
+  @ObservedObject var model: SUIModel
+
+  var body: some View {
+    SUIBakeView(
+      id: id,
+      version: model.portalVersions[id] ?? 0,
+      measuring: model.isMeasuring,
+      provider: model.portals
+    )
+  }
+}
+
 /// A `BakeView` in the SwiftUI tree: hosts the renderer's native HTML/CSS container view inside
 /// SwiftUI (`ContextMenu.Trigger`, `ContextMenu.Preview`, `BottomSheet`, `ScrollView`, stacks)
 /// at the exact size its CSS content measures for the proposed width.
