@@ -268,15 +268,40 @@ function camelToKebab(key: string): string {
   return key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
 }
 
-function buildCliArgs(
+export function buildCliArgs(
   command: string,
   positionals: readonly unknown[],
   flags: Record<string, unknown> | undefined,
   sessionName: string,
 ): string[] {
-  const args: string[] = [command.replace(/_/g, '-')];
+  const normalizedCommand = command.replace(/_/g, '-');
+  const args: string[] = [normalizedCommand];
+  const nonNullPositionals: string[] = [];
   for (const p of positionals) {
-    if (p !== undefined && p !== null) args.push(String(p));
+    if (p !== undefined && p !== null) {
+      const value = String(p);
+      nonNullPositionals.push(value);
+      args.push(value);
+    }
+  }
+  // `agent-device longpress` accepts duration only as a trailing positional argument
+  // (`longpress <x y|@ref|selector> [durationMs]`) and rejects `--duration-ms`.
+  if (
+    normalizedCommand === 'longpress' &&
+    flags?.durationMs !== undefined &&
+    flags.durationMs !== null &&
+    flags.durationMs !== false
+  ) {
+    const isCoordPair =
+      nonNullPositionals.length === 2 &&
+      /^-?\d+(\.\d+)?$/.test(nonNullPositionals[0]) &&
+      /^-?\d+(\.\d+)?$/.test(nonNullPositionals[1]);
+    const hasPositionalDuration =
+      nonNullPositionals.length >= 3 ||
+      (nonNullPositionals.length === 2 && !isCoordPair && /^\d+(\.\d+)?$/.test(nonNullPositionals[1]));
+    if (!hasPositionalDuration) {
+      args.push(String(flags.durationMs));
+    }
   }
   const skipFlags = new Set([
     'session',
@@ -298,6 +323,7 @@ function buildCliArgs(
   ]);
   for (const [k, v] of Object.entries(flags ?? {})) {
     if (skipFlags.has(k) || v === undefined || v === null || v === false) continue;
+    if (normalizedCommand === 'longpress' && k === 'durationMs') continue;
     if (command === 'snapshot' && (k === 'snapshotInteractiveOnly' || k === 'interactiveOnly')) {
       if (v) args.push('-i');
       continue;

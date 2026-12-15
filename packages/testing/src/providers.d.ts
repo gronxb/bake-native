@@ -9,6 +9,12 @@ export const PC_ANDROID_DEFAULTS: {
 };
 export const AGENT_DEVICE_RPC_PROTOCOL: number;
 export function resolveCloudBinary(explicit: string | undefined, env: Record<string, string | undefined>): string;
+export function buildCliArgs(
+  command: string,
+  positionals: readonly unknown[],
+  flags: Record<string, unknown> | undefined,
+  sessionName: string,
+): string[];
 export function isTailnetHost(hostname: string): boolean;
 export function checkDaemonUrl(url: string): URL;
 

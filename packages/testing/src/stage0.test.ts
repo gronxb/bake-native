@@ -11,6 +11,7 @@ import { ParityError, expectParity, verdictOf } from './parity.ts';
 import {
   AGENT_DEVICE_RPC_PROTOCOL,
   agentDeviceCloud,
+  buildCliArgs,
   checkDaemonUrl,
   findAgentDeviceCloudSession,
   isTailnetHost,
@@ -456,4 +457,55 @@ test('cloud commands launch npm and pnpm Windows shims through Node without shel
     );
   }
   assert.deepEqual(cloudCommand('agent-device', args), { file: 'agent-device', args });
+});
+
+test('buildCliArgs passes longpress durationMs positionally without --duration-ms', () => {
+  // SDK daemonWriter sends durationMs in both positionals and flags.
+  assert.deepEqual(buildCliArgs('longpress', ['@e9', '1000'], { durationMs: 1000, settle: true }, 'ios-1'), [
+    'longpress',
+    '@e9',
+    '1000',
+    '--settle',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  assert.deepEqual(buildCliArgs('longpress', ['120', '340', '800'], { durationMs: 800 }, 'ios-1'), [
+    'longpress',
+    '120',
+    '340',
+    '800',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  // If positionals omitted durationMs, append it positionally before flags.
+  assert.deepEqual(buildCliArgs('longpress', ['@e9'], { durationMs: 1000, settle: true }, 'ios-1'), [
+    'longpress',
+    '@e9',
+    '1000',
+    '--settle',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  assert.deepEqual(buildCliArgs('longpress', ['120', '340'], { durationMs: 800 }, 'ios-1'), [
+    'longpress',
+    '120',
+    '340',
+    '800',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
+  // Commands that accept --duration-ms keep the flag unchanged.
+  assert.deepEqual(buildCliArgs('scroll', ['down'], { durationMs: 50 }, 'ios-1'), [
+    'scroll',
+    'down',
+    '--duration-ms',
+    '50',
+    '--session',
+    'ios-1',
+    '--json',
+  ]);
 });
