@@ -106,7 +106,7 @@ export default function App() {
         id: 'bump',
         type: 'button',
         title: 'Increment',
-        text: '+1 now',
+        actionLabel: '+1 now',
         onPress: () => setCount((c) => c + 1),
       }],
     }],
@@ -118,7 +118,11 @@ export default function App() {
 
 Start the app with `npx bake run web`, [iOS Simulator or Android](/docs/guides/run-mobile), or [macOS or Windows](/docs/guides/desktop), then press `j` to open Chrome DevTools.
 Plugin panels appear in a **Rozenite** tab.
-With `pluginRozenite({ pluginDisplay: 'tabs' })`, each panel gets its own top-level tab, such as **Controls**.
+With `pluginRozenite({ pluginDisplay: 'tabs' })`, each panel gets its own top-level tab named after the panel, such as **Controls**.
+
+| Default (`'sidebar'`) | `pluginDisplay: 'tabs'` |
+| --- | --- |
+| ![Chrome DevTools on macOS with the Rozenite tab showing the Live Controls section of a BakeNative web app](/images/dev-rozenite-sidebar.png) | ![Chrome DevTools on macOS with a top-level Controls tab showing the same Live Controls section](/images/dev-rozenite-tabs.png) |
 
 No `react-native` runtime is required.
 If your app also installs `@rozenite/middleware`, the plugin delegates `/rozenite` routes to it.
