@@ -3237,10 +3237,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    private fun applyImeWindowInsets(insets: WindowInsets) {
+    /**
+     * The keyboard's height in this view's window. A host whose window fits the system windows
+     * (decorFitsSystemWindows, the default before Android 15's edge-to-edge) consumes the ime
+     * insets in its decor, so they reach this view as 0 and no insets animation runs; the
+     * window's own insets still say how tall the keyboard is.
+     */
+    private fun windowImeBottomPx(): Int =
+        if (Build.VERSION.SDK_INT >= 30) rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0 else 0
+
+    private fun applyImeWindowInsets(insets: WindowInsets, rootImePx: Int = 0) {
         if (Build.VERSION.SDK_INT < 30) return
         val prevIme = imeBottomInsetPx
-        imeBottomInsetPx = insets.getInsets(WindowInsets.Type.ime()).bottom
+        imeBottomInsetPx = maxOf(insets.getInsets(WindowInsets.Type.ime()).bottom, rootImePx)
         val nextIme = imeBottomInsetPx
         if (!imeInsetsGate.reportsChange(prevIme, nextIme)) return
         // A non-animated IME resize (e.g. numeric to text) delivers insets before
@@ -3342,7 +3351,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
-        applyImeWindowInsets(insets)
+        applyImeWindowInsets(insets, rootImePx = windowImeBottomPx())
         if (isContainerMounted) mountedInsets = insets
         if (updateWindowSafeArea(insets) && !fitsContent && !ignoresSafeArea) {
             screenStack?.syncPageHeaders()

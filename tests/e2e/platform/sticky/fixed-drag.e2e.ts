@@ -38,12 +38,15 @@ test(
     const footerBefore = await footer.boundingBox();
     const rowBefore = await screen.getByText('Row A1').boundingBox();
     // A phone's screen has a height to pin the footer against, below it the home indicator.
+    // The margins are CSS px; boxes and the viewport are in layout units (device pixels on
+    // Android): the level bar is 200 CSS px wide.
+    const unit = (await level.boundingBox()).width / 200;
     const pinnedToTheScreen = async (box: { y: number; height: number }) => {
       if (!isMobile(platform)) return;
       const viewport = await device!.viewport();
-      const maxBottomMargin = hasFooter ? 48 : 56;
+      const maxBottomMargin = (hasFooter ? 48 : 56) * unit;
       expect(box.y + box.height).toBeGreaterThanOrEqual(viewport.height - maxBottomMargin);
-      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 2);
+      expect(box.y + box.height).toBeLessThanOrEqual(viewport.height + 2 * unit);
     };
     await pinnedToTheScreen(footerBefore);
 

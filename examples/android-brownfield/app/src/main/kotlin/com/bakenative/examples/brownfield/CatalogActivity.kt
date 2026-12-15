@@ -311,6 +311,15 @@ class CatalogActivity : ComponentActivity() {
                             items(rows, key = { it.ref }) { e ->
                                 CatalogItem(if (renderer != null) e.title else e.renderer.label, e.subtitle) { openExample(e) }
                             }
+                            // Each renderer tab lists the photo library too (a native host demo of
+                            // neither renderer), as on iOS.
+                            if (renderer != null) catalog.firstOrNull { it.gallery }?.let { gallery ->
+                                item(key = "gallery") {
+                                    CatalogItem("BakeNative Navigation", "Open a photo library with native zoom") {
+                                        launchWithOptions(ExampleActivity.galleryIntent(this@CatalogActivity, gallery, "gallery"))
+                                    }
+                                }
+                            }
                         }
                         if (root && testBundles.isNotEmpty()) {
                             item(key = "test-bundles-header") {

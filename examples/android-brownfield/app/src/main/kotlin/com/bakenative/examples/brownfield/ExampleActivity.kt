@@ -107,6 +107,12 @@ class ExampleActivity : FragmentActivity() {
             enableEdgeToEdge(statusBarStyle = overPhoto, navigationBarStyle = overPhoto)
         } else if (edgeToEdge) {
             enableEdgeToEdge()
+        } else if (Build.VERSION.SDK_INT >= 30) {
+            // The window lays out behind the system bars on every API level, as Android 15 enforces
+            // for this targetSdk; the container pads the bars below. Fitting them in the decor
+            // instead (the default before Android 15) consumes the keyboard's insets there, so the
+            // BakeNative view would see no keyboard animation on Android 11 to 14.
+            window.setDecorFitsSystemWindows(false)
         }
         if (edgeToEdge && Build.VERSION.SDK_INT >= 28) {
             window.attributes = window.attributes.apply {

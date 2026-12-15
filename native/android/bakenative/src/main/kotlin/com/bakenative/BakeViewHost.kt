@@ -1440,6 +1440,16 @@ class BakeViewHost(
                 super.onInitializeAccessibilityNodeInfo(host, info)
                 if (host !is BakeView) restoreOverflowBounds(host, info)
                 val nonLeafTextNow = (role == 3) && host !is BakeText && (host !is ViewGroup || host.childCount > 0)
+                // A heading that holds a control (an accordion's trigger: <h3><button>) is a heading
+                // around that control, as in Chromium, not one text element whose name swallows it:
+                // it keeps the heading flag and leaves the name to the control.
+                if (isHeading && headingHoldsControl(host)) {
+                    info.contentDescription = null
+                    info.text = null
+                    if (Build.VERSION.SDK_INT >= 28) info.isHeading = true
+                    info.isEnabled = !isDisabled
+                    return
+                }
                 if (mappedClassName != null && !nonLeafTextNow) {
                     info.className = mappedClassName
                 }
@@ -1485,6 +1495,17 @@ class BakeViewHost(
                 }
             }
         }
+    }
+
+    /** Whether a heading's subtree holds a control assistive technology presses (a button, a link). */
+    private fun headingHoldsControl(host: View): Boolean {
+        if (host !is ViewGroup) return false
+        for (i in 0 until host.childCount) {
+            val child = host.getChildAt(i)
+            if (child.visibility != View.VISIBLE) continue
+            if (child.isClickable || headingHoldsControl(child)) return true
+        }
+        return false
     }
 
     fun setFocus(view: View, focused: Boolean) {

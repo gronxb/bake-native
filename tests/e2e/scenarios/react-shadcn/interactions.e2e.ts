@@ -85,7 +85,8 @@ test(
     const question = (name: string, id: string) =>
       platform === 'ios'
         ? screen.getByTestId(id)
-        : screen.getByRole(platform === 'android' ? 'heading' : 'button', name);
+        : // Android, like Chromium, exposes the trigger as a button inside its heading.
+          screen.getByRole('button', name);
     const returns = question('What is your return policy?', 'returns-trigger');
     const support = question('How can I contact customer support?', 'support-trigger');
     const answer = screen.getByText(/Returns are accepted within 30 days/).first();
