@@ -52,7 +52,10 @@ test('validateRunOptions rejects cross-platform and conflicting flags fail-close
 
   assert.doesNotThrow(() => validateRunOptions('mac', { openDevtools: false, devtoolsPort: 9100 }));
   assert.doesNotThrow(() => validateRunOptions('ios', { devtoolsServer: false }));
-  assert.throws(() => validateRunOptions('mac', { openDevtools: false, release: true }), /--no-open-devtools.*--release/);
+  // Opting out is a no-op on one-shot runs, so a script can pass it to every run.
+  assert.doesNotThrow(() => validateRunOptions('mac', { openDevtools: false, release: true }));
+  assert.doesNotThrow(() => validateRunOptions('ios', { devtoolsServer: false, session: 's1' }));
+  assert.throws(() => validateRunOptions('mac', { openDevtools: true, release: true }), /--open-devtools.*--release/);
   assert.throws(() => validateRunOptions('web', { devtoolsPort: 9100, noDev: true }), /--devtools-port.*--no-dev/);
   assert.throws(() => validateRunOptions('android', { devtoolsServer: true, session: 's1' }), /--devtools.*--session/);
 
@@ -365,8 +368,8 @@ test('bake run CLI validates desktop and web targets and macos alias before buil
     // bake run takes bake dev's DevTools flags: these parse, then fail on the unrelated --port.
     ['run macos --no-open-devtools --devtools-port 9100 --no-devtools --port 5180', /--port only applies/],
     ['run windows --open-devtools --devtools --port 5180', /--port only applies/],
-    ['run mac --no-open-devtools --release', /--no-open-devtools only applies .*--release/],
-    ['run web --no-devtools --no-dev', /--no-devtools only applies .*--no-dev/],
+    ['run mac --open-devtools --release', /--open-devtools only applies .*--release/],
+    ['run web --devtools --no-dev', /--devtools only applies .*--no-dev/],
     ['run macos', process.platform === 'darwin' ? /Prebuilt macOS desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on macOS/],
     ['run windows', process.platform === 'win32' ? /Prebuilt Windows desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on Windows/],
   ] as const;

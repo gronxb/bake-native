@@ -29,10 +29,13 @@ export interface RunOptionValidationInput {
   devtoolsPort?: number;
 }
 
-/** The DevTools flag the user typed, for error messages. */
+/**
+ * The DevTools flag the user typed that asks for DevTools, for error messages.
+ * `--no-devtools` / `--no-open-devtools` ask for nothing, so scripts may pass them to every run.
+ */
 function devtoolsFlag(input: RunOptionValidationInput): string | undefined {
-  if (input.openDevtools !== undefined) return input.openDevtools ? '--open-devtools' : '--no-open-devtools';
-  if (input.devtoolsServer !== undefined) return input.devtoolsServer ? '--devtools' : '--no-devtools';
+  if (input.openDevtools) return '--open-devtools';
+  if (input.devtoolsServer) return '--devtools';
   if (input.devtoolsPort !== undefined) return '--devtools-port';
   return undefined;
 }
