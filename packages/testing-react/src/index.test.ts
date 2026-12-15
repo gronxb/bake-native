@@ -241,3 +241,27 @@ test('throws helpful error with rendered tree when query fails and restores stat
   cleanup();
   assert.throws(() => screen.getByText('Save'), /called before render\(\) or after cleanup\(\)/);
 });
+
+test('provides the native requestAnimationFrame / cancelAnimationFrame globals the starter app animates with', async () => {
+  const cancelled: number[] = [];
+  function Logo() {
+    const [lifted, setLifted] = useState(false);
+    useEffect(() => {
+      const frame = requestAnimationFrame((time) => setLifted(typeof time === 'number'));
+      const pending = requestAnimationFrame(() => setLifted(false));
+      cancelAnimationFrame(pending);
+      return () => {
+        cancelAnimationFrame(frame);
+        cancelled.push(frame);
+      };
+    }, []);
+    return h(Text, null, lifted ? 'lifted' : 'resting');
+  }
+
+  const view = render(h(Logo));
+  assert.ok(view.getByText('resting'));
+  assert.ok(await view.findByText('lifted'));
+  view.unmount();
+  assert.equal(cancelled.length, 1);
+  assert.equal(typeof cancelled[0], 'number');
+});
