@@ -1187,7 +1187,7 @@ if (import.meta.hot) {
   });
   const renderAgain = () => {
     const action = renderAgainAfterUpdate({
-      root: document.getElementById('root'),
+      root: document.getElementById(APP_ROOT_ID),
       crashedSinceUpdate: crashed,
       canRender: typeof window.__bakeRenderApp === 'function',
     });

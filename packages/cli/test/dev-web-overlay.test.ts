@@ -32,7 +32,7 @@ function runWebDevClient() {
   const overlays: unknown[] = [];
   const created: any[] = [];
   const hot = new Map<string, (data: any) => void>();
-  const windowListeners = new Map<string, (event: any) => void>();
+  const windowListeners = new Map<string, ((event: any) => void)[]>();
   // The generated web entry mounts the app, whichever renderer it uses, into <div id="root">.
   const root = { childNodes: [{}] as unknown[], textContent: '', hasChildNodes: () => root.childNodes.length > 0 };
   const rootObservers = new Set<{ notify: () => void }>();
@@ -75,7 +75,8 @@ function runWebDevClient() {
     document,
     HTMLElement: class {},
     MutationObserver,
-    addEventListener: (event: string, fn: (event: any) => void) => windowListeners.set(event, fn),
+    addEventListener: (event: string, fn: (event: any) => void) =>
+      windowListeners.set(event, [...(windowListeners.get(event) ?? []), fn]),
     removeEventListener() {},
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: () => 0,
@@ -106,7 +107,8 @@ function runWebDevClient() {
   });
   /** An uncaught error reaches the page the way the browser reports it; resolves once the overlay shows. */
   const throwError = async (message: string) => {
-    windowListeners.get('error')!({ error: new Error(message), message });
+    const event = { error: new Error(message), message };
+    for (const listener of windowListeners.get('error') ?? []) listener(event);
     await new Promise((done) => setImmediate(done));
   };
   /** The text of the state chip in the overlay on screen. */
