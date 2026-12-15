@@ -946,6 +946,19 @@ pub unsafe extern "C" fn bake_doc_a11y_json(doc: *const Doc) -> *mut c_char {
     }
 }
 
+/// The error message of an invalid field (`aria-errormessage` while `aria-invalid` is true): the
+/// text of the elements it names, owned (free with `bake_core_string_free`), or null when it has
+/// none. The same text ends the field's accessible description; a host that shows an error
+/// apart from the description (UIKit, where an empty field's value speaks it) reads it here.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_a11y_error_message(node: *const Node) -> *mut c_char {
+    let text = crate::a11y::name::error_message_text(node);
+    if text.is_empty() {
+        return std::ptr::null_mut();
+    }
+    std::ffi::CString::new(text).map_or(std::ptr::null_mut(), |cs| cs.into_raw())
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_core_string_free(ptr: *mut c_char) {
     if !ptr.is_null() {

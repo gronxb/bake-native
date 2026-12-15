@@ -216,7 +216,7 @@
       "shape-rendering": { "why": "SVG shapes are always anti-aliased", "instead": "remove it" },
       "shapeRendering": { "why": "SVG shapes are always anti-aliased", "instead": "remove it" }
     },
-    "aria-unsupported": { "why": "the core's semantic tree reads only aria-label, aria-labelledby, aria-describedby, aria-description, aria-hidden, aria-live, aria-atomic, aria-expanded, aria-checked, aria-selected, aria-disabled, aria-pressed, aria-level, aria-valuenow, aria-valuemin, aria-valuemax, aria-valuetext, aria-modal, aria-current, aria-required, aria-readonly, aria-haspopup, aria-controls, aria-busy, aria-orientation, aria-activedescendant, aria-invalid and aria-roledescription (aria-errormessage is accepted, but no host exposes the error it names yet)", "instead": "one of those" }
+    "aria-unsupported": { "why": "the core's semantic tree reads only aria-label, aria-labelledby, aria-describedby, aria-description, aria-hidden, aria-live, aria-atomic, aria-expanded, aria-checked, aria-selected, aria-disabled, aria-pressed, aria-level, aria-valuenow, aria-valuemin, aria-valuemax, aria-valuetext, aria-modal, aria-current, aria-required, aria-readonly, aria-haspopup, aria-controls, aria-busy, aria-orientation, aria-activedescendant, aria-invalid, aria-errormessage and aria-roledescription", "instead": "one of those" }
   },
   "svg": {
     "$comment": "CSS properties that apply to SVG content but are not drawn. On an SVG element (its style, or an app rule that matches it in the first commit) a value other than none / normal / auto (or a CSS-wide keyword) is a build error. Equal to bake_svg::UNSUPPORTED_CSS_PROPERTIES (bake-core test).",

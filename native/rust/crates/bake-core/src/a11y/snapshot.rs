@@ -1,7 +1,8 @@
 //! Applied native a11y computation and full subtree accessibility snapshots.
 
 use super::name::{
-    collect_descendant_text, effective_expanded, effective_role, find_node_by_id, is_grid_row,
+    collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
+    is_grid_row,
     label_element_name, resolve_labelled_by, root_of,
 };
 use super::role::{heading_level_for_tag, role_name_from_author_only, AxRole, TriState};
@@ -183,6 +184,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         label,
         value,
         test_id,
+        error: error_message_text(node),
     }
 }
 
@@ -337,6 +339,14 @@ pub unsafe fn build_a11y_snapshot(
                 }
             }
         }
+    }
+    // An invalid field's error is part of its description, after any other (Chromium).
+    let error = error_message_text(node);
+    if !error.is_empty() {
+        if !hint.is_empty() {
+            hint.push(' ');
+        }
+        hint.push_str(&error);
     }
     let is_range_ctrl = n.control.as_ref().is_some_and(|c| {
         matches!(

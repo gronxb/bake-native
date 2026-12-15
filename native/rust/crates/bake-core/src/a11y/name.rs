@@ -61,6 +61,26 @@ unsafe fn collect_text_ex(
     }
 }
 
+/// The error message of an invalid field: the text of the elements its `aria-errormessage`
+/// names, while `aria-invalid` is true (Chromium exposes it only then). Empty otherwise.
+pub unsafe fn error_message_text(node: *const Node) -> String {
+    let mut out = String::new();
+    if node.is_null() || !(*node).a11y.invalid {
+        return out;
+    }
+    let Some(ids) = (*node).a11y.error_message.as_deref() else {
+        return out;
+    };
+    let root = root_of(node);
+    for id in ids.split_whitespace() {
+        let target = find_node_by_id(root, id);
+        if !target.is_null() {
+            collect_descendant_text(target, &mut out);
+        }
+    }
+    out
+}
+
 pub(super) unsafe fn root_of(mut node: *const Node) -> *const Node {
     while !node.is_null() && !(*node).parent.is_null() {
         node = (*node).parent;
