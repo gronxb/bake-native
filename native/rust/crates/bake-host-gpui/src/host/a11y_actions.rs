@@ -58,6 +58,7 @@ impl BakeDesktopHost {
         }
         match action {
             "showOptions" => self.a11y_show_options(target),
+            "showMenu" => self.a11y_context_menu(target),
             "focus" => {
                 self.set_focus_with_events(target, true);
                 self.commit_current();

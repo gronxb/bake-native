@@ -8,6 +8,7 @@
 
 mod a11y_actions;
 mod a11y_click;
+mod a11y_context_menu;
 mod a11y_options;
 mod a11y_scroll;
 mod callbacks;

@@ -389,13 +389,17 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 if d.disabled {
                     return NO;
                 }
-                if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
-                    let action = if d.select { "showOptions" } else { "invoke" };
-                    d.host_handle.perform_a11y_action(d.node_key, action, None);
-                    YES
+                // A control that pops a menu up opens it; any other node opens its context
+                // menu, as a secondary click on it does.
+                let action = if d.select {
+                    "showOptions"
+                } else if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
+                    "invoke"
                 } else {
-                    NO
-                }
+                    "showMenu"
+                };
+                d.host_handle.perform_a11y_action(d.node_key, action, None);
+                YES
             }
         }
 
