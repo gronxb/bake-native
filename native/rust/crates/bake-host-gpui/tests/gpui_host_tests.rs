@@ -3446,3 +3446,95 @@ fn gpui_dedicated_worker_round_trip_updates_ui() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    let js = format!(
+        r#"
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            if (type === "headeritem" || type === "tabselect") {{
+                console.log("evt:" + type + ":" + (extra || ""));
+            }}
+            return true;
+        }};
+        var root = __bn.root();
+        var hdr = __bn.create({header});
+        __bn.customPayload(hdr, JSON.stringify({{
+            title: "Mail",
+            leftItems: [{{ id: "back", title: "Back" }}],
+            rightItems: [{{ id: "compose", title: "Compose", disabled: false }}, {{ id: "off", title: "Off", disabled: true }}]
+        }}));
+        __bn.insert(root, hdr, null);
+        var tabbar = __bn.create({tabbar});
+        __bn.customPayload(tabbar, JSON.stringify({{
+            selected: "inbox",
+            tabs: [
+                {{ id: "inbox", title: "Inbox", icon: "home" }},
+                {{ id: "settings", title: "Settings", icon: "settings", badge: 2 }},
+                {{ id: "locked", title: "Locked", disabled: true }}
+            ]
+        }}));
+        __bn.insert(root, tabbar, null);
+        __bn.commit();
+        "#,
+        header = Tag::NativeHeader as u32,
+        tabbar = Tag::NativeTabBar as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_a11y_chrome.js")
+        .expect("eval chrome a11y test");
+
+    let tree = host.a11y_tree().expect("a11y tree");
+
+    // Tab bar: a tablist whose tabs carry name, selected/disabled state and the painted slot frames.
+    let tablist = tree.find_by_role("tablist", None).into_iter().next().expect("tablist");
+    let tabs: Vec<_> = tablist.children.iter().filter(|c| c.role == "tab").collect();
+    assert_eq!(
+        tabs.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
+        ["Inbox", "Settings", "Locked"],
+        "tablist must expose its host-painted tabs, got {tablist:#?}"
+    );
+    assert_eq!(tabs.iter().map(|t| t.selected).collect::<Vec<_>>(), [true, false, false]);
+    assert_eq!(tabs.iter().map(|t| t.disabled).collect::<Vec<_>>(), [false, false, true]);
+    assert!(tabs[0].actions.contains(&"invoke") && tabs[2].actions.is_empty());
+    let painted = host.chrome_tab_bars().remove(0);
+    for (tab, item) in tabs.iter().zip(&painted.items) {
+        assert_eq!(tab.frame, item.hit_bounds, "tab frame must match the painted slot");
+    }
+    assert!(tablist.frame.y + tablist.frame.h <= 480.0 && tablist.frame.y >= 400.0);
+
+    // Header: the title is readable text and the bar buttons are buttons.
+    let title = tree.find_by_role("text", Some("Mail")).into_iter().next().expect("header title");
+    assert!(title.frame.w > 0.0 && title.frame.y < 60.0);
+    let back = tree.find_by_role("button", Some("Back")).into_iter().next().expect("back button");
+    let compose = tree.find_by_role("button", Some("Compose")).into_iter().next().expect("compose");
+    let off = tree.find_by_role("button", Some("Off")).into_iter().next().expect("off");
+    assert!(back.frame.x < compose.frame.x && off.disabled);
+
+    // Synthetic keys are unique, distinct from every real node and exact in JSON (< 2^53).
+    let mut keys = Vec::new();
+    fn collect(n: &bake_host_gpui::DesktopA11yNode, out: &mut Vec<u64>) {
+        out.push(n.node_key);
+        n.children.iter().for_each(|c| collect(c, out));
+    }
+    collect(&tree, &mut keys);
+    let unique: std::collections::HashSet<_> = keys.iter().collect();
+    assert_eq!(unique.len(), keys.len(), "a11y node keys must be unique");
+    assert!(keys.iter().all(|&k| k < (1u64 << 53)));
+
+    // Press actions reach the same events a click on the painted chrome sends.
+    let (settings_key, locked_key) = (tabs[1].node_key, tabs[2].node_key);
+    let (compose_key, off_key, title_key) = (compose.node_key, off.node_key, title.node_key);
+    assert!(host.a11y_perform_action(settings_key, "invoke", None));
+    assert!(host.a11y_perform_action(compose_key, "invoke", None));
+    assert!(!host.a11y_perform_action(locked_key, "invoke", None));
+    assert!(!host.a11y_perform_action(off_key, "invoke", None));
+    assert!(!host.a11y_perform_action(title_key, "invoke", None));
+    let events: Vec<_> = host
+        .logs()
+        .iter()
+        .filter(|(_, m)| m.starts_with("evt:"))
+        .map(|(_, m)| m.clone())
+        .collect();
+    assert_eq!(events, ["evt:tabselect:settings", "evt:headeritem:compose"]);
+}

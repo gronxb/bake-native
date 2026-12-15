@@ -538,13 +538,7 @@ impl BakeDesktopHost {
             for hdr in headers {
                 for item in hdr.left_items.into_iter().chain(hdr.right_items.into_iter()) {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(hdr.node_ptr as *mut Node, "headeritem", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.dispatch_chrome_item(hdr.node_ptr, "headeritem", item.id);
                     }
                 }
             }
@@ -552,13 +546,7 @@ impl BakeDesktopHost {
             for tb in tabbars {
                 for item in tb.items {
                     if !item.disabled && inside(item.hit_bounds) {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(item.id.clone());
-                            let ok = rt.dispatch_event(tb.node_ptr as *mut Node, "tabselect", 0.0, Some(&extra));
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
+                        return self.dispatch_chrome_item(tb.node_ptr, "tabselect", item.id);
                     }
                 }
             }
@@ -583,6 +571,17 @@ impl BakeDesktopHost {
         }
 
         self.dispatch_click_on_hit(hit, x, y)
+    }
+
+    /// Send a host-painted chrome item press (`headeritem` / `tabselect` with the item id) to its
+    /// `<Header>` / `<TabBar>` node: what a click on the item and an accessibility press both do.
+    pub(crate) fn dispatch_chrome_item(&mut self, node_ptr: usize, event: &str, id: String) -> bool {
+        let Some(rt) = &self.runtime else {
+            return false;
+        };
+        let ok = rt.dispatch_event(node_ptr as *mut Node, event, 0.0, Some(&JsiValue::String(id)));
+        self.commit_current();
+        ok
     }
 
     fn dispatch_click_on_hit(&mut self, hit: *mut Node, x: f32, y: f32) -> bool {

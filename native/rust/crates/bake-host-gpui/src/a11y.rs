@@ -332,7 +332,8 @@ impl DesktopA11yNode {
 }
 
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with
-/// placeholder fallback to match Web / UIA / VoiceOver accessible name computation.
+/// placeholder fallback to match Web / UIA / VoiceOver accessible name computation, and adding
+/// the host-painted header and tab bar items under their chrome nodes.
 pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
     let snap = unsafe { doc.a11y_snapshot()? };
     let mut tree = DesktopA11yNode::from_snapshot(&snap);
@@ -355,6 +356,8 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     fill_placeholders(doc, &mut tree);
+    let (headers, tabbars) = unsafe { crate::scene::collect_chrome_from_doc(doc) };
+    crate::a11y_chrome::attach_chrome_nodes(&mut tree, &headers, &tabbars);
     Some(tree)
 }
 

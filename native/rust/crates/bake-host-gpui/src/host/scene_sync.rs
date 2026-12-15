@@ -439,6 +439,16 @@ impl BakeDesktopHost {
         action: &str,
         value: Option<&str>,
     ) -> bool {
+        if crate::a11y_chrome::is_chrome_item_key(node_key) {
+            if !matches!(action, "invoke" | "toggle") {
+                return false;
+            }
+            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
+            return match crate::a11y_chrome::resolve_chrome_press(node_key, &headers, &tabbars) {
+                Some(press) => self.dispatch_chrome_item(press.node_ptr, press.event, press.id),
+                None => false,
+            };
+        }
         let target = unsafe {
             find_live_node(self.doc.root, |n| (n as *const Node as u64) & 0x0000_FFFF_FFFF_FFFF == node_key)
         };

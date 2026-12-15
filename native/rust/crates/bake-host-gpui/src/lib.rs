@@ -5,6 +5,7 @@
 //! identical layout geometry across iOS, Android, macOS, Windows, and Web.
 
 pub mod a11y;
+mod a11y_chrome;
 pub mod a11y_macos;
 pub mod a11y_windows;
 mod backdrop;
