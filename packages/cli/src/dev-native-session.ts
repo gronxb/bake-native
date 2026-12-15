@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks';
 import { errorLines, type NativeDevResult, type NativeDevState } from './build.ts';
 import { createNativeCdpBridge, DEV_EVENT_PREFIX, type NativeCdpBridge, parseNativeDevEvent } from './dev-native-bridge.ts';
 import type { DevControlServer } from './dev-protocol.ts';
+import { overlayClosesOn } from './dev-overlay-dismissal.ts';
 import { type DevErrorPayload, DevSourceMapIndex, formatSymbolicatedError, symbolicateError } from './dev-symbolicate.ts';
 import type { DevToolsServer } from './devtools/cdp-server.ts';
 import { openFileInEditor } from './devtools/open-editor.ts';
@@ -313,7 +314,7 @@ export function nativeSession(
             });
             return false;
           }
-          if (overlayKind && (overlayKind === 'build' || result.kind === 'patch')) {
+          if (overlayKind && overlayClosesOn(overlayKind, result.kind === 'patch' ? 'script' : 'build')) {
             overlayKind = null;
             await bridge.hideErrorOverlay();
             extras.onClearError?.();

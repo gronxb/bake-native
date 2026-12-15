@@ -4,6 +4,7 @@
 //   3. Shadow-DOM StyleSeed Swiss Diagnostic Ledger (`<bake-error-overlay>`) for syntax, fail-closed,
 //      build, HMR, runtime, and unhandled rejection errors (all dynamic text via textContent — no HTML injection)
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
+import { hotUpdateRunsScript, overlayDismissalTable } from './dev-overlay-dismissal.ts';
 import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
 
 export interface WebDevClientOptions {
@@ -36,6 +37,10 @@ const OVERLAY_TAG = 'bake-error-overlay';
 let build = window.__bakeBuild;
 let overlayTheme = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 let activeOverlayState = null;
+// The kind of error the overlay shows, and the kinds each passing round closes (see dev-overlay-dismissal.ts).
+let overlayKind = null;
+const OVERLAY_CLOSED_BY = ${JSON.stringify(overlayDismissalTable())};
+const hotUpdateRunsScript = ${hotUpdateRunsScript.toString()};
 let pendingMountListener = null;
 let previousFocusedEl = null;
 
@@ -994,6 +999,7 @@ function buildOverlayElement(payload) {
 
 function hideErrorOverlay() {
   activeOverlayState = null;
+  overlayKind = null;
   if (pendingMountListener) {
     removeEventListener('DOMContentLoaded', pendingMountListener);
     pendingMountListener = null;
@@ -1005,8 +1011,13 @@ function hideErrorOverlay() {
   previousFocusedEl = null;
 }
 
+function closeErrorOverlayOn(event) {
+  if (overlayKind && OVERLAY_CLOSED_BY[event].includes(overlayKind)) hideErrorOverlay();
+}
+
 function showErrorOverlay(payload) {
   hideErrorOverlay();
+  overlayKind = OVERLAY_CLOSED_BY.script.includes(payload.kind) ? payload.kind : 'runtime';
   const mount = () => {
     pendingMountListener = null;
     previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -1117,7 +1128,7 @@ if (import.meta.hot) {
     applied = 0;
     released = null;
     clearTimeout(timer);
-    hideErrorOverlay();
+    closeErrorOverlayOn('build');
   });
   import.meta.hot.on('bake:error', (payload) => {
     showErrorOverlay(payload);
@@ -1128,7 +1139,8 @@ if (import.meta.hot) {
       void symbolicateAndShow('hmr', Object.assign(new Error(err.message || 'HMR Error'), { stack: err.stack || '' }));
     }
   });
-  import.meta.hot.on('vite:afterUpdate', () => {
+  import.meta.hot.on('vite:afterUpdate', (data) => {
+    if (data?.updates?.some(hotUpdateRunsScript)) closeErrorOverlayOn('script');
     applied++;
     settle();
   });
