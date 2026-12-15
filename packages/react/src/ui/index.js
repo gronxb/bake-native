@@ -1,7 +1,10 @@
 import * as elements from './elements.js';
 import * as swift from './swift-host.js';
 
-const apple = import.meta.env.BAKE_TARGET === 'ios' || import.meta.env.BAKE_TARGET === 'mac';
+// bake build defines __BAKE_TARGET__ and drops the other branch; Node (component tests) gets the
+// Universal elements.
+const target = typeof __BAKE_TARGET__ === 'undefined' ? undefined : __BAKE_TARGET__;
+const apple = target === 'ios' || target === 'mac';
 export const Host = apple ? swift.Host : elements.Host;
 export const BottomSheet = apple ? swift.BottomSheet : elements.BottomSheet;
 export const Column = apple ? swift.Column : elements.Column;

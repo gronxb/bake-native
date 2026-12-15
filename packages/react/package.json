@@ -24,7 +24,8 @@
     "./compiler": "./dist/compiler.js",
     "./ui": {
       "types": "./src/ui/index.d.ts",
-      "default": "./src/ui/index.js"
+      "node": "./src/ui/index.js",
+      "default": "./src/ui/styled.js"
     },
     "./ui/swift-ui": {
       "types": "./src/ui/swift-ui/index.d.ts",
