@@ -10,6 +10,7 @@
 
 - **ECMAScript**: **58 / 60** (RN 59 / Bake 60)
 - **Web / JS Standard APIs**: supported **35** · planned **12** · untriaged **0** · wontfix **23** *(RN 61 / Bake 37)*
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **30** (`bake-jsi` **15**, `bake-jsi+js` **1**, `bake-js` **14**) · **partial spec coverage: 31**
 - **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **11** · planned **19** *(total 34)*
 - **Drifts**: **4**
 
@@ -59,64 +60,102 @@
 | `[ ]` planned | `P2` | `performance.getEntriesByName` | performance member | ✅ | — | Query Performance Timeline entries by name |
 | `[ ]` planned | `P2` | `performance.getEntriesByType` | performance member | ✅ | — | Query Performance Timeline entries by type |
 
+## BakeNative Custom Implementations & Partial Spec Coverage
+
+Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runtime (`bake-js`), or partial engine subsets (`Intl`). Being present at runtime (`[x]`) does not imply full WHATWG/W3C spec conformance.
+
+| Global | Provider | Spec | Sources | Known Scope / Caveats |
+| --- | --- | --- | --- | --- |
+| `alert` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<void> instead of blocking synchronously as on the web. |
+| `Blob` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/web-files.js` | In-memory Blob (size, type, slice, text, arrayBuffer, bytes); no Blob.stream(). |
+| `CloseWatcher` | `bake-js` | `partial` | `packages/core/src/close-watcher.js` | Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped. |
+| `confirm` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
+| `File` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory File subclass of Blob (name, lastModified); no webkitRelativePath or stream(). |
+| `FileReader` | `bake-js` | `partial` | `packages/core/src/file-reader.js` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events; UTF-8 text decoding subset. |
+| `FormData` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory multipart key/value & Blob/File entries; no HTMLFormElement constructor binding. |
+| `getComputedStyle` | `bake-js` | `partial` | `packages/core/src/element-api.js` | Answers only the allowlisted properties in native-support.json (element.computedStyle) plus CSS custom properties (--*); no pseudoElement argument. |
+| `Headers` | `bake-js` | `partial` | `packages/core/src/web-fetch.js` | Core Fetch Headers API (append/delete/get/getSetCookie/has/set/iterators); simplified guard modes. |
+| `prompt` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<string \| null> instead of synchronous string \| null. |
+| `Request` | `bake-js` | `partial` | `packages/core/src/web-fetch.js` | Buffered BodyInit request subset; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
+| `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js` | Supports text/json/arrayBuffer/bytes/blob/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
+| `visualViewport` | `bake-js` | `partial` | `packages/core/src/visual-viewport.js` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
+| `WebSocket` | `bake-js` | `partial` | `packages/core/src/web-socket.js` | Native host WebSocket transport with binaryType "blob"\|"arraybuffer"; simplified EventTarget listener options. |
+| `AbortController` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Supports signal + abort(reason); signal does not inherit from a global EventTarget yet. |
+| `AbortSignal` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Supports abort(), timeout(), any(), throwIfAborted(), onabort, add/removeEventListener("abort"); no EventTarget base class. |
+| `cancelAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Cancels pending rAF IDs in the JSI host map. |
+| `clearInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Shares numeric timer table with clearTimeout. |
+| `clearTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Numeric timer IDs scheduled by BakeNative JSI timers. |
+| `console` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h` | Only log, info, warn, error registered at runtime (missing debug, assert, time/timeEnd, trace, group*, count*, table). |
+| `crypto` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-crypto.js` | OS CSPRNG getRandomValues() and randomUUID() only; no crypto.subtle. |
+| `DOMException` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | Subset of standard error names/legacy codes (ABORT_ERR, TIMEOUT_ERR, DataCloneError, etc.). |
+| `performance` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Only performance.now() is implemented (no timeOrigin, mark, measure, getEntries*, PerformanceObserver). |
+| `requestAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Driven by host frame clock; non-function callbacks return 0 instead of throwing TypeError. |
+| `setInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
+| `setTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
+| `URL` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Rust-backed URL parser with parse()/canParse() and searchParams; no createObjectURL()/revokeObjectURL(). |
+| `URLSearchParams` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Core WHATWG URLSearchParams methods (size, append, delete, get, getAll, has, set, sort, iterators). |
+| `Worker` | `bake-jsi` | `partial` | `native/jsi/bake_worker.cpp`, `native/jsi/bake_clone.cpp` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
+| `fetch` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-fetch.js` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
+| `Intl` | `hermes` | `partial` | `native/jsi/bake_intl.h`, `packages/core/src/locale.js` | Hermes ICU subset only: Collator, DateTimeFormat, NumberFormat, getCanonicalLocales (no PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat). |
+
 ## Standard Web / JS Runtime Globals
 
 ### Timers & Scheduling (11)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `cancelAnimationFrame` | ✅ `native` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `cancelAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Cancels pending rAF IDs in the JSI host map. |
 | `[ ]` planned | `cancelIdleCallback` | ✅ `setup-env` | — | `unlisted` | Cancels a callback scheduled with requestIdleCallback |
 | `[-]` wontfix | `clearImmediate` | ✅ `setup-env` | — | `unlisted` | Non-standard timer — Instead: clearTimeout |
-| `[x]` supported | `clearInterval` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `clearTimeout` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `queueMicrotask` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `requestAnimationFrame` | ✅ `native` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `clearInterval` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Shares numeric timer table with clearTimeout. |
+| `[x]` supported | `clearTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Numeric timer IDs scheduled by BakeNative JSI timers. |
+| `[x]` supported | `queueMicrotask` | ✅ `setup-env` | ✅ `hermes` · `engine` | `allowed` |  |
+| `[x]` supported | `requestAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Driven by host frame clock; non-function callbacks return 0 instead of throwing TypeError. |
 | `[ ]` planned | `requestIdleCallback` | ✅ `setup-env` | — | `unlisted` | Standard idle-period scheduling API |
 | `[-]` wontfix | `setImmediate` | ✅ `setup-env` | — | `unsupported` | Non-standard timer (React Native shims it over queueMicrotask) — Instead: queueMicrotask or setTimeout(fn, 0) |
-| `[x]` supported | `setInterval` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `setTimeout` | ✅ `native` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `setInterval` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
+| `[x]` supported | `setTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
 
 ### Encoding & URL (6)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `TextDecoder` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `TextEncoder` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `atob` | ✅ `native` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `btoa` | ✅ `native` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `TextDecoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
+| `[x]` supported | `TextEncoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
+| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Rust-backed URL parser with parse()/canParse() and searchParams; no createObjectURL()/revokeObjectURL(). |
+| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Core WHATWG URLSearchParams methods (size, append, delete, get, getAll, has, set, sort, iterators). |
+| `[x]` supported | `atob` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
+| `[x]` supported | `btoa` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 
 ### Network, Streams & Files (12)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `Blob` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `File` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `FileReader` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `FormData` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `Headers` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `Request` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `WebSocket` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
+| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Supports signal + abort(reason); signal does not inherit from a global EventTarget yet. |
+| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Supports abort(), timeout(), any(), throwIfAborted(), onabort, add/removeEventListener("abort"); no EventTarget base class. |
+| `[x]` supported | `Blob` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory Blob (size, type, slice, text, arrayBuffer, bytes); no Blob.stream(). |
+| `[x]` supported | `File` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory File subclass of Blob (name, lastModified); no webkitRelativePath or stream(). |
+| `[x]` supported | `FileReader` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events; UTF-8 text decoding subset. |
+| `[x]` supported | `FormData` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory multipart key/value & Blob/File entries; no HTMLFormElement constructor binding. |
+| `[x]` supported | `Headers` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Core Fetch Headers API (append/delete/get/getSetCookie/has/set/iterators); simplified guard modes. |
+| `[x]` supported | `Request` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Buffered BodyInit request subset; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
+| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports text/json/arrayBuffer/bytes/blob/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
+| `[x]` supported | `WebSocket` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Native host WebSocket transport with binaryType "blob"\|"arraybuffer"; simplified EventTarget listener options. |
 | `[-]` wontfix | `XMLHttpRequest` | ✅ `setup-env` | — | `unsupported` | Legacy networking API — Instead: fetch |
-| `[x]` supported | `fetch` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `fetch` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
 
 ### Error, Crypto & Concurrency (4)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `DOMException` | — | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `Worker` | — | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `crypto` | — | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `DOMException` | — | ✅ `bake-jsi` · `partial` | `allowed` | Subset of standard error names/legacy codes (ABORT_ERR, TIMEOUT_ERR, DataCloneError, etc.). |
+| `[x]` supported | `Worker` | — | ✅ `bake-jsi` · `partial` | `allowed` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
+| `[x]` supported | `crypto` | — | ✅ `bake-jsi` · `partial` | `allowed` | OS CSPRNG getRandomValues() and randomUUID() only; no crypto.subtle. |
 | `[ ]` planned | `structuredClone` | — | — | `unsupported` | Standard deep-clone global; can reuse the Worker structured-clone engine (native/jsi/bake_clone.cpp) — Instead: JSON.parse(JSON.stringify(x)) or a copy function |
 
 ### Events (3)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
 | `[ ]` planned | `CustomEvent` | ✅ `setup-env` | — | `unsupported` | Standard CustomEvent companion to Event — Instead: plain callbacks |
 | `[ ]` planned | `Event` | ✅ `setup-env` | — | `unsupported` | Standard Web Event constructor needed by third-party JS/Web SDKs — Instead: plain callbacks |
@@ -124,7 +163,7 @@
 
 ### Console & Performance (13)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
 | `[-]` wontfix | `EventCounts` | ✅ `setup-env` | — | `unlisted` | Browser/RN Event Timing map |
 | `[ ]` planned | `Performance` | ✅ `setup-env` | — | `unlisted` | Expose alongside User Timing API support |
@@ -137,32 +176,32 @@
 | `[ ]` planned | `PerformanceObserverEntryList` | ✅ `setup-env` | — | `unlisted` | Callback list argument for PerformanceObserver |
 | `[-]` wontfix | `PerformanceResourceTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN-specific Resource Timing entry |
 | `[-]` wontfix | `TaskAttributionTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN Long Task attribution type |
-| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
-| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bare` | `allowed` |  |
+| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Only log, info, warn, error registered at runtime (missing debug, assert, time/timeEnd, trace, group*, count*, table). |
+| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Only performance.now() is implemented (no timeOrigin, mark, measure, getEntries*, PerformanceObserver). |
 
 ### UI, Dialogs & Viewport (6)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `CloseWatcher` | — | ✅ `minimal` | `allowed` |  |
-| `[x]` supported | `alert` | ✅ `setup-env` | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `confirm` | — | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `getComputedStyle` | — | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `prompt` | — | ✅ `on-demand` | `allowed` |  |
-| `[x]` supported | `visualViewport` | — | ✅ `on-demand` | `allowed` |  |
+| `[x]` supported | `CloseWatcher` | — | ✅ `bake-js` · `partial` | `allowed` | Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped. |
+| `[x]` supported | `alert` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<void> instead of blocking synchronously as on the web. |
+| `[x]` supported | `confirm` | — | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
+| `[x]` supported | `getComputedStyle` | — | ✅ `bake-js` · `partial` | `allowed` | Answers only the allowlisted properties in native-support.json (element.computedStyle) plus CSS custom properties (--*); no pseudoElement argument. |
+| `[x]` supported | `prompt` | — | ✅ `bake-js` · `partial` | `allowed` | Non-blocking native dialog returning Promise<string \| null> instead of synchronous string \| null. |
+| `[x]` supported | `visualViewport` | — | ✅ `bake-js` · `partial` | `allowed` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
 
 ### Global Aliases & Env (4)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[-]` wontfix | `navigator` | ✅ `setup-env` | ✅ `canvas-only` | `unsupported` | Unsupported in general native bundles (currently set to { gpu } only in canvas.js when __BAKE_CANVAS__ is enabled) — Instead: import.meta.env.BAKE_TARGET or a native module |
+| `[-]` wontfix | `navigator` | ✅ `setup-env` | ✅ `canvas-only` · `partial` | `unsupported` | Injected only when __BAKE_CANVAS__ is enabled; blocked in general native bundles. — Instead: import.meta.env.BAKE_TARGET or a native module |
 | `[-]` wontfix | `process` | ✅ `native` | — | `unsupported` | Node.js process global — Instead: import.meta.env |
-| `[-]` wontfix | `self` | ✅ `setup-env` | ✅ `canvas-only` | `unsupported` | Unsupported in general native bundles (currently set only in canvas.js when __BAKE_CANVAS__ is enabled) — Instead: globalThis |
+| `[-]` wontfix | `self` | ✅ `setup-env` | ✅ `canvas-only` · `partial` | `unsupported` | Injected only when __BAKE_CANVAS__ is enabled; blocked in general native bundles. — Instead: globalThis |
 | `[-]` wontfix | `window` | ✅ `setup-env` | — | `unsupported` | Native targets have no DOM window — Instead: globalThis |
 
 ### DOM & Geometry (11)
 
-| Status | Global | RN | Bake (Layer) | native-support | Note / Instead |
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
 | `[-]` wontfix | `CharacterData` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM node hierarchy |
 | `[-]` wontfix | `DOMRect` | ✅ `setup-env` | — | `unlisted` | BakeNative returns plain BakeRect objects from getBoundingClientRect() — Instead: ref.getBoundingClientRect() |

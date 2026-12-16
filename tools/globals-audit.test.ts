@@ -320,6 +320,71 @@ describe('globals-audit', () => {
     expect(normalizeDesignDocForCheck(pending)).toBe(normalizeDesignDocForCheck(verified));
   });
 
+  test('buildSupportListJsonObject separates Hermes built-ins from BakeNative JSI/JS partial implementations', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    bake.bare = makeSnapshot('bake-bare', [...bake.bare.ownNames, 'atob'], {
+      console: bake.bare.entries.console.subKeys!,
+      performance: bake.bare.entries.performance.subKeys!,
+      Intl: bake.bare.entries.Intl.subKeys!,
+      crypto: bake.bare.entries.crypto.subKeys!,
+    });
+    bake.minimal = makeSnapshot('bake-min', [...bake.minimal.ownNames, 'atob'], {
+      console: bake.minimal.entries.console.subKeys!,
+      performance: bake.minimal.entries.performance.subKeys!,
+      Intl: bake.minimal.entries.Intl.subKeys!,
+      crypto: bake.minimal.entries.crypto.subKeys!,
+    });
+    bake.full = makeSnapshot('bake-full', [...bake.full.ownNames, 'atob', 'Headers'], {
+      console: bake.full.entries.console.subKeys!,
+      performance: bake.full.entries.performance.subKeys!,
+      Intl: bake.full.entries.Intl.subKeys!,
+      crypto: bake.full.entries.crypto.subKeys!,
+    });
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: {
+        ...SAMPLE_SUPPORT,
+        hermes: [...SAMPLE_SUPPORT.hermes, 'atob'],
+        bundles: { ...SAMPLE_SUPPORT.bundles, webFetch: [...SAMPLE_SUPPORT.bundles.webFetch, 'Headers'] },
+      },
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+    const json = buildSupportListJsonObject(report);
+
+    expect(json.bakeNative.webStandardByProvider.hermes).toEqual(['atob']);
+    expect(json.bakeNative.webStandardByProvider.bakeJsi).toEqual(['console', 'crypto', 'performance', 'setTimeout']);
+    expect(json.bakeNative.webStandardByProvider.bakeJsiAndJs).toEqual(['fetch']);
+    expect(json.bakeNative.webStandardByProvider.bakeJs).toEqual(['Headers']);
+    expect(json.bakeNative.implementations.crypto.provider).toBe('bake-jsi');
+    expect(json.bakeNative.implementations.crypto.specCoverage).toBe('partial');
+    expect(json.bakeNative.implementations.Intl.provider).toBe('hermes');
+    expect(json.bakeNative.implementations.Intl.specCoverage).toBe('partial');
+    expect(json.bakeNative.implementations.atob).toBeUndefined();
+  });
+
+  test('detectDrifts flags an unregistered custom global with custom-global-missing-spec-metadata', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    bake.full = makeSnapshot('bake-full', [...bake.full.ownNames, 'CustomWebApi'], {
+      console: bake.full.entries.console.subKeys!,
+      performance: bake.full.entries.performance.subKeys!,
+      Intl: bake.full.entries.Intl.subKeys!,
+      crypto: bake.full.entries.crypto.subKeys!,
+    });
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: { ...SAMPLE_SUPPORT, runtime: [...SAMPLE_SUPPORT.runtime, 'CustomWebApi'] },
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+
+    expect(
+      report.drifts.some((d) => d.id === 'custom-global-missing-spec-metadata' && d.target === 'CustomWebApi'),
+    ).toBe(true);
+  });
+
   test('probe-script extracts serialized dump payload cleanly from noisy host logs', () => {
     const script = buildBakeBareProbeScript('test-bare');
     expect(script).toContain('__auditInspectGlobal');

@@ -2,7 +2,7 @@
   "format": 1,
   "runtime": "bakenative",
   "platform": "macos",
-  "capturedAt": "2026-12-16T01:08:32.143Z",
+  "capturedAt": "2026-12-16T01:28:27.376Z",
   "bare": {
     "label": "bake-bare",
     "hermesVersion": {

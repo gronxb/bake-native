@@ -49,15 +49,33 @@ export function buildSupportListJsonObject(report: AuditReport) {
   const rnMembers = membersByObject(report.memberRows, 'rn');
 
   const bakeEs = report.bakeClassified.ecmascript;
-  const bakeWebOfficial = report.webRows
-    .filter((r) => r.inBake && r.bakeLayer !== 'canvas-only')
-    .map((r) => r.name)
-    .sort();
+  const bakeWebOfficialRows = report.webRows.filter((r) => r.inBake && r.bakeLayer !== 'canvas-only');
+  const bakeWebOfficial = bakeWebOfficialRows.map((r) => r.name).sort();
   const bakeWebCanvasOnly = report.webRows
     .filter((r) => r.inBake && r.bakeLayer === 'canvas-only')
     .map((r) => r.name)
     .sort();
   const bakeMembers = membersByObject(report.memberRows, 'bake');
+
+  const implementations: Record<
+    string,
+    { provider: string; specCoverage: string; sources: string[]; specNotes: string | null }
+  > = {};
+  for (const r of [...report.ecmascriptRows, ...report.webRows]
+    .filter(
+      (row) =>
+        row.inBake &&
+        row.bakeLayer !== 'canvas-only' &&
+        (row.bakeProvider !== 'hermes' || row.specCoverage !== 'engine'),
+    )
+    .sort((a, b) => a.name.localeCompare(b.name))) {
+    implementations[r.name] = {
+      provider: r.bakeProvider,
+      specCoverage: r.specCoverage,
+      sources: r.implementationSources,
+      specNotes: r.specNotes,
+    };
+  }
 
   const priorityRank = (p: string | null) => (p === 'p0' ? 0 : p === 'p1' ? 1 : p === 'p2' ? 2 : 3);
   const allStandardRows = [...report.ecmascriptRows, ...report.webRows];
@@ -165,6 +183,14 @@ export function buildSupportListJsonObject(report: AuditReport) {
         onDemand: report.webRows.filter((r) => r.bakeLayer === 'on-demand').map((r) => r.name),
         canvasOnly: bakeWebCanvasOnly,
       },
+      webStandardByProvider: {
+        hermes: bakeWebOfficialRows.filter((r) => r.bakeProvider === 'hermes').map((r) => r.name),
+        bakeJsi: bakeWebOfficialRows.filter((r) => r.bakeProvider === 'bake-jsi').map((r) => r.name),
+        bakeJsiAndJs: bakeWebOfficialRows.filter((r) => r.bakeProvider === 'bake-jsi+js').map((r) => r.name),
+        bakeJs: bakeWebOfficialRows.filter((r) => r.bakeProvider === 'bake-js').map((r) => r.name),
+        unverified: bakeWebOfficialRows.filter((r) => r.specCoverage === 'unverified').map((r) => r.name),
+      },
+      implementations,
       compileTimeRewrites: report.compileTimeRewrites,
       members: bakeMembers,
       excluded: {
@@ -252,6 +278,7 @@ export function formatSupportListMarkdown(report: AuditReport): string {
   const s = report.summary;
   const out: string[] = [];
 
+  const customTotal = s.bakeJsiImplemented + s.bakeJsiAndJsImplemented + s.bakeJsImplemented;
   out.push(
     '# BakeNative Global Support List (RN vs BakeNative)',
     '',
@@ -265,6 +292,7 @@ export function formatSupportListMarkdown(report: AuditReport): string {
     '',
     `- **ECMAScript**: **${s.ecmascriptSupported} / ${s.ecmascriptTotal}** (RN ${s.rnEcmascript} / Bake ${s.bakeEcmascript})`,
     `- **Web / JS Standard APIs**: supported **${s.webSupported}** · planned **${s.webPlanned}** · untriaged **${s.webUnclassified}** · wontfix **${s.webWontfix}** *(RN ${s.rnWebStandard} / Bake ${s.bakeWebStandard})*`,
+    `- **BakeNative Implementation Provenance**: Hermes built-in **${s.bakeHermesBuiltin}** (incl. partial \`Intl\`) · BakeNative custom **${customTotal}** (\`bake-jsi\` **${s.bakeJsiImplemented}**, \`bake-jsi+js\` **${s.bakeJsiAndJsImplemented}**, \`bake-js\` **${s.bakeJsImplemented}**) · **partial spec coverage: ${s.bakePartialSpec}**`,
     `- **Key Object Members (\`console\`, \`performance\`, \`Intl\`, \`crypto\`)**: supported **${s.memberSupported}** · planned **${s.memberPlanned}** *(total ${s.memberTotal})*`,
     `- **Drifts**: **${s.driftCount}**`,
     '',
@@ -325,6 +353,32 @@ export function formatSupportListMarkdown(report: AuditReport): string {
     );
   }
 
+  const customImplRows = [...report.ecmascriptRows, ...report.webRows]
+    .filter(
+      (r) => r.inBake && r.bakeLayer !== 'canvas-only' && (r.bakeProvider !== 'hermes' || r.specCoverage !== 'engine'),
+    )
+    .sort((a, b) => a.bakeProvider.localeCompare(b.bakeProvider) || a.name.localeCompare(b.name));
+
+  if (customImplRows.length > 0) {
+    out.push(
+      '## BakeNative Custom Implementations & Partial Spec Coverage',
+      '',
+      'Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runtime (`bake-js`), or partial engine subsets (`Intl`). Being present at runtime (`[x]`) does not imply full WHATWG/W3C spec conformance.',
+      '',
+      mdTable(
+        ['Global', 'Provider', 'Spec', 'Sources', 'Known Scope / Caveats'],
+        customImplRows.map((r) => [
+          `\`${r.name}\``,
+          `\`${r.bakeProvider}\``,
+          `\`${r.specCoverage}\``,
+          r.implementationSources.map((src) => `\`${src}\``).join(', ') || '—',
+          esc(r.specNotes),
+        ]),
+      ),
+      '',
+    );
+  }
+
   out.push('## Standard Web / JS Runtime Globals', '');
   for (const domain of DOMAIN_ORDER) {
     const domainRows = report.webRows.filter((r) => r.domain === domain);
@@ -333,14 +387,14 @@ export function formatSupportListMarkdown(report: AuditReport): string {
       `### ${DOMAIN_LABELS[domain]} (${domainRows.length})`,
       '',
       mdTable(
-        ['Status', 'Global', 'RN', 'Bake (Layer)', 'native-support', 'Note / Instead'],
+        ['Status', 'Global', 'RN', 'Bake (Provider / Spec)', 'native-support', 'Note / Instead'],
         domainRows.map((r) => [
           checkbox(r),
           `\`${r.name}\``,
           r.inRn ? `✅ \`${r.rnStage}\`` : '—',
-          r.inBake ? `✅ \`${r.bakeLayer}\`` : '—',
+          r.inBake ? `✅ \`${r.bakeProvider}\` · \`${r.specCoverage}\`` : '—',
           `\`${r.inNativeSupport}\``,
-          esc([r.note, r.instead ? `Instead: ${r.instead}` : null].filter(Boolean).join(' — ')),
+          esc([r.specNotes ?? r.note, r.instead ? `Instead: ${r.instead}` : null].filter(Boolean).join(' — ')),
         ]),
       ),
       '',
@@ -413,6 +467,19 @@ export interface DesignDocSeenMap {
  * `seen` defaults every proof row to `⏳` so regenerating the doc never fabricates `✅` marks
  * for checks that were not executed.
  */
+function summarizeDomainProviders(rows: GlobalAuditRow[]): string {
+  const bakeRows = rows.filter((r) => r.inBake && r.bakeLayer !== 'canvas-only');
+  if (bakeRows.length === 0) return '0';
+  const counts: Array<[string, number]> = [
+    ['Hermes', bakeRows.filter((r) => r.bakeProvider === 'hermes').length],
+    ['JSI', bakeRows.filter((r) => r.bakeProvider === 'bake-jsi').length],
+    ['JSI+JS', bakeRows.filter((r) => r.bakeProvider === 'bake-jsi+js').length],
+    ['JS', bakeRows.filter((r) => r.bakeProvider === 'bake-js').length],
+  ];
+  const parts = counts.filter(([, n]) => n > 0).map(([label, n]) => `${n} ${label}`);
+  return `${bakeRows.length} (${parts.join(', ')})`;
+}
+
 export function formatDesignDocMarkdown(
   report: AuditReport,
   opts?: { date?: string; seen?: DesignDocSeenMap; testCount?: number },
@@ -420,7 +487,7 @@ export function formatDesignDocMarkdown(
   const s = report.summary;
   const date = opts?.date ?? report.bakeMeta.capturedAt.slice(0, 10);
   const seen = opts?.seen ?? {};
-  const testCount = opts?.testCount ?? 8;
+  const testCount = opts?.testCount ?? 10;
   const jsonObj = buildSupportListJsonObject(report);
 
   const rnVer = report.rnMeta?.rnVersion ?? '0.88';
@@ -428,13 +495,14 @@ export function formatDesignDocMarkdown(
   const canvasOnlyList = jsonObj.bakeNative.webStandardByLayer.canvasOnly;
   const esDiff = jsonObj.comparison.ecmascript;
   const webDiff = jsonObj.comparison.webStandard;
+  const customTotal = s.bakeJsiImplemented + s.bakeJsiAndJsImplemented + s.bakeJsImplemented;
 
   // Build compact domain-level comparison rows
   const domainComparisonRows: string[][] = [
     [
       'ECMAScript (262/402)',
       String(s.rnEcmascript),
-      String(s.bakeEcmascript),
+      `${s.bakeEcmascript} (Hermes; Intl partial)`,
       summarizeCodeList(esDiff.onlyRn),
       summarizeCodeList(esDiff.onlyBake),
     ],
@@ -465,7 +533,7 @@ export function formatDesignDocMarkdown(
     domainComparisonRows.push([
       domainShortLabels[domain],
       String(rnInDomain.length),
-      String(bakeInDomain.length),
+      summarizeDomainProviders(rows),
       summarizeCodeList(onlyRn, 5),
       summarizeCodeList(onlyBake, 5),
     ]);
@@ -493,46 +561,52 @@ export function formatDesignDocMarkdown(
   const plannedGlobalsCount = jsonObj.checklist.plannedGlobals.length;
   const plannedMembersCount = jsonObj.checklist.plannedMembers.length;
 
+  const provenanceLine = `BakeNative separates ${s.bakeHermesBuiltin} Hermes built-ins from ${customTotal} custom implementations (${s.bakeJsiImplemented} \`bake-jsi\`, ${s.bakeJsiAndJsImplemented} \`bake-jsi+js\`, ${s.bakeJsImplemented} \`bake-js\`), all marked \`partial\` spec coverage (${s.bakePartialSpec} total incl. \`Intl\`).`;
   const canvasNote =
     canvasOnlyList.length > 0
-      ? `BakeNative counts exclude ${canvasOnlyList.length} \`canvas-only\` (\`__BAKE_CANVAS__\`) globals (${canvasOnlyList.map((n) => `\`${n}\``).join(', ')}); they live under \`bakeNative.webStandardByLayer.canvasOnly\` and appear in drifts.`
+      ? `Counts exclude ${canvasOnlyList.length} \`canvas-only\` globals (${canvasOnlyList.map((n) => `\`${n}\``).join(', ')}), kept under \`canvasOnly\` and flagged as drifts.`
       : '';
 
   const out: string[] = [
     '# Global API Support Matrix (RN vs BakeNative)',
     '',
-    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against the saved RN ${rnVer} snapshot (\`--refresh-rn\` re-probes RN on iOS). It strips internals and regenerates JSON, checklist, and this matrix: RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} standard globals (${plannedGlobalsCount} globals, ${plannedMembersCount} members planned).`,
+    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against the saved RN ${rnVer} snapshot (\`--refresh-rn\` re-probes RN on iOS). It separates Hermes built-ins (${s.bakeHermesBuiltin}) from BakeNative JSI/JS partial implementations (${customTotal}) across RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} standard globals.`,
     '',
     `Status: Accepted · Owner: gronxb · Date: ${date} · Type: reference`,
     '',
     '## Problem',
     '',
     'React Native and BakeNative both run on Hermes, yet their `globalThis` surfaces expose different Web and JS APIs.',
-    'Hand-maintained comparison tables drift from the real runtime and `packages/core/src/native-support.json`.',
-    'We need a mechanical script that strips framework internals and keeps a fillable support list in sync.',
+    'Presence on `globalThis` also hides whether an API is a Hermes built-in or a partial BakeNative JSI/JS implementation.',
+    'We need a mechanical script that tracks provenance, partial-spec limits, and fillable gaps in sync.',
     '',
     '## Decision',
     '',
     'We run `node tools/globals-audit.ts` (`pnpm globals:audit`) to probe Hermes and regenerate three synced outputs.',
-    'Full machine-readable arrays live in [support-list.json](../../tools/globals-audit/support-list.json) and the standard checklist lives in [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).',
+    'Full arrays and per-API `implementations` caveats live in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).',
     '',
     '### Standard Global Comparison (Framework Internals Excluded)',
     '',
-    mdTable(['Domain', `RN ${rnVer}`, 'BakeNative', 'Only in RN (Gap)', 'Only in BakeNative'], domainComparisonRows),
+    mdTable(
+      ['Domain', `RN ${rnVer}`, 'BakeNative (Origin)', 'Only in RN (Gap)', 'Only in BakeNative'],
+      domainComparisonRows,
+    ),
     '',
-    ...(canvasNote ? [canvasNote, ''] : []),
+    provenanceLine,
+    ...(canvasNote ? [canvasNote] : []),
+    '',
     '### Key Global Object Member Differences',
     '',
     mdTable(['Object', `RN ${rnVer}`, 'BakeNative', 'Only in RN (Gap)', 'Only in BakeNative'], memberComparisonRows),
     '',
     `Detected runtime-to-spec drifts (${s.driftCount}): ${driftSummary}.`,
-    `Across standard Web APIs, ${webDiff.both.length} match, ${webDiff.onlyRn.length} exist only in RN, and ${webDiff.onlyBake.length} exist only in BakeNative.`,
+    `Across standard Web APIs, ${webDiff.both.length} match, ${webDiff.onlyRn.length} exist only in RN, and ${webDiff.onlyBake.length} exist only in BakeNative (${plannedGlobalsCount} globals, ${plannedMembersCount} members planned).`,
     '',
     'Follow these steps to fill items one by one:',
     '',
-    '1. Track items as `planned`, `supported`, or `wontfix` in [decisions.json](../../tools/globals-audit/decisions.json) (use `--no-probe` for decisions-only edits).',
+    '1. Track items in [decisions.json](../../tools/globals-audit/decisions.json) (`--no-probe` for decisions-only edits) and record provider/spec caveats in [implementations.ts](../../tools/globals-audit/implementations.ts).',
     '2. Implement the API in `native/jsi/bake_jsi.cpp` or `packages/core/src/`, register it in `packages/core/src/native-support.json`, and run `pnpm support-list`.',
-    '3. After C++ JSI edits, rebuild `bake_gpui_check` (`cargo build --manifest-path native/rust/Cargo.toml --release -p bake-host-gpui --bin bake_gpui_check`), then run `pnpm globals:audit`.',
+    '3. After C++ JSI edits, rebuild `bake_gpui_check` (`cargo build --manifest-path native/rust/Cargo.toml --release -p bake-host-gpui --bin bake_gpui_check`), then run `pnpm globals:audit` (or `-- --verify` to refresh `Seen` dates).',
     '4. When React Native upgrades, refresh the baseline on iOS Simulator with `pnpm globals:audit -- --refresh-rn --rn-root RN_DIR --rn-app BUNDLE_ID`.',
     '',
     '## Expected result',
@@ -549,16 +623,16 @@ export function formatDesignDocMarkdown(
         ],
         [
           'E2',
-          'Classification, diff, drift, and formatter unit tests pass',
+          'Classification, provenance, drift, and formatter unit tests pass',
           '`pnpm exec vitest run tools/globals-audit.test.ts`',
           `${testCount} passed, 0 failed`,
           seen.E2 ?? '⏳',
         ],
         [
           'E3',
-          'Offline JSON stdout has clean `rn` and `bakeNative` lists',
+          'Offline JSON stdout has `rn`, `bakeNative.webStandardByProvider`, and `implementations`',
           '`node tools/globals-audit.ts --no-probe --stdout`',
-          `valid JSON with rn.webStandard (${s.rnWebStandard}) and bakeNative.webStandard (${bakeWebOfficialCount})`,
+          `valid JSON with rn.webStandard (${s.rnWebStandard}), bakeNative.webStandard (${bakeWebOfficialCount}), and ${Object.keys(jsonObj.bakeNative.implementations).length} implementation entries`,
           seen.E3 ?? '⏳',
         ],
         [
@@ -587,8 +661,8 @@ export function formatDesignDocMarkdown(
     '',
     '## Not doing',
     '',
-    `- Listing all ${s.rnTotal} RN and ${s.bakeTotal} BakeNative keys inline: keep full inventories in [support-list.json](../../tools/globals-audit/support-list.json) and the standard checklist in [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).`,
-    '- Mixing RN/Metro (`RN$*`, `__fb*`) or BakeNative (`__bn*`, `__bake*`) internals into standard counts: keep them isolated under JSON `excluded`.',
+    `- Listing all ${s.rnTotal} RN and ${s.bakeTotal} BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).`,
+    '- Treating custom JSI/JS globals as `full` spec conformance without proof: custom implementations default to `partial` until verified.',
     '',
     '## Risks',
     '',
@@ -596,9 +670,9 @@ export function formatDesignDocMarkdown(
       ['Risk', 'Signal', 'Response'],
       [
         [
-          'RN baseline falls behind newer releases',
-          '`rn.version` lags target RN release',
-          'Re-capture on iOS Simulator with `--refresh-rn` and commit snapshots',
+          'Custom JSI/JS global added without spec caveats',
+          '`custom-global-missing-spec-metadata` drift (`--strict-drift` exits 1)',
+          'Add `provider`, `specCoverage`, `sources`, and `specNotes` in `implementations.ts`',
         ],
         [
           'New global lands without updating `decisions.json`',
