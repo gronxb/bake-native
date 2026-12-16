@@ -143,14 +143,23 @@ export function globalMemberIssues(
   const unsupportedMeta: Record<string, { why: string; instead: string }> = SUPPORT.globals.memberUnsupported ?? {};
   const unsupportedGlobals: Record<string, { why: string; instead: string }> = SUPPORT.globals.unsupported ?? {};
 
-  const bindings = buildConstBindings(program, dead, scopes);
   const freeNodesByName = new Map<string, Set<any>>();
+  let hasRelevantRef = false;
   for (const r of refs) {
+    if (
+      r.name === '__bakeDocument' ||
+      (r.name !== 'document' && Object.hasOwn(membersMap, r.name) && (!onlyGlobals || onlyGlobals.has(r.name)))
+    ) {
+      hasRelevantRef = true;
+    }
     if (r.member) continue;
     let set = freeNodesByName.get(r.name);
     if (!set) freeNodesByName.set(r.name, (set = new Set()));
     set.add(r.node);
   }
+  if (!hasRelevantRef) return [];
+
+  const bindings = buildConstBindings(program, dead, scopes);
 
   const targetGlobalName = (expr: any): string | null => {
     const cur = resolveConstChain(expr, scopes, bindings);
@@ -353,6 +362,7 @@ export function timerStringIssues(program: any, dead: Set<any>, refs: FreeRefere
   const timerNodes = new Set(
     refs.filter((r) => r.name === 'setTimeout' || r.name === 'setInterval').map((r) => r.node),
   );
+  if (!timerNodes.size) return [];
   const out: any[] = [];
   walkLive(
     program,
@@ -387,6 +397,7 @@ export function timerStringIssues(program: any, dead: Set<any>, refs: FreeRefere
 /** Rejects `new FormData(formElement)`: native FormData has no HTMLFormElement binding. */
 export function formDataArgIssues(program: any, dead: Set<any>, refs: FreeReference[]): any[] {
   const fdNodes = new Set(refs.filter((r) => r.name === 'FormData').map((r) => r.node));
+  if (!fdNodes.size) return [];
   const out: any[] = [];
   walkLive(
     program,
@@ -433,6 +444,16 @@ export function fetchAndBodyIssues(
   const blobNodes = freeByName('Blob');
   const fileNodes = freeByName('File');
   const workerNodes = freeByName('Worker');
+  if (
+    !fetchNodes.size &&
+    !requestNodes.size &&
+    !responseNodes.size &&
+    !blobNodes.size &&
+    !fileNodes.size &&
+    !workerNodes.size
+  ) {
+    return [];
+  }
 
   const isCallee = (c: any, set: Set<any>): boolean => {
     const u = unwrap(c);
@@ -622,9 +643,13 @@ export function apiEventListenerIssues(
   const eventsByApi: Record<string, string[]> = SUPPORT.globals.eventsByApi ?? {};
   const ctorNames = ['CloseWatcher', 'WebSocket', 'FileReader', 'Worker', 'AbortController', 'AbortSignal'] as const;
   const freeSets = new Map<string, Set<any>>();
+  let anyCtor = false;
   for (const name of ctorNames) {
-    freeSets.set(name, new Set(refs.filter((r) => r.name === name).map((r) => r.node)));
+    const s = new Set(refs.filter((r) => r.name === name).map((r) => r.node));
+    if (s.size) anyCtor = true;
+    freeSets.set(name, s);
   }
+  if (!anyCtor) return [];
 
   const isFree = (c: any, name: string): boolean => {
     const u = unwrap(c);

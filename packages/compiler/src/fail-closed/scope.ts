@@ -1,6 +1,6 @@
 // Lexical scope analysis: pattern binding extraction, polarity-aware feature-guard analysis,
 // globalThis alias tracking, and free global reference discovery.
-import { FUNCTION_TYPES, walkAst } from './ast-utils.ts';
+import { FUNCTION_TYPES, VISITOR_KEYS, walkAst } from './ast-utils.ts';
 
 export function patternNames(p: any, out: string[] = []): string[] {
   if (!p) return out;
@@ -24,17 +24,52 @@ export function patternNames(p: any, out: string[] = []): string[] {
   return out;
 }
 
-/** var / function declarations hoisted to a function body (not into nested functions). */
+/** var declarations hoisted to a function body (only descends into statement containers, never expressions). */
 function hoistVars(node: any, vars: string[], imported?: Set<any>): void {
   if (!node || typeof node.type !== 'string') return;
-  if (node.type === 'VariableDeclaration' && node.kind === 'var')
-    for (const d of node.declarations) if (!imported?.has(d.id)) patternNames(d.id, vars);
-  if (FUNCTION_TYPES.has(node.type) || node.type === 'ClassBody') return;
-  for (const k in node) {
-    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-    const v = node[k];
-    if (Array.isArray(v)) for (const c of v) hoistVars(c, vars, imported);
-    else if (v && typeof v.type === 'string') hoistVars(v, vars, imported);
+  switch (node.type) {
+    case 'VariableDeclaration':
+      if (node.kind === 'var') {
+        for (const d of node.declarations) if (!imported?.has(d.id)) patternNames(d.id, vars);
+      }
+      return;
+    case 'Program':
+    case 'BlockStatement':
+    case 'StaticBlock':
+      for (const s of node.body) hoistVars(s, vars, imported);
+      return;
+    case 'IfStatement':
+      hoistVars(node.consequent, vars, imported);
+      hoistVars(node.alternate, vars, imported);
+      return;
+    case 'ForStatement':
+      hoistVars(node.init, vars, imported);
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      hoistVars(node.left, vars, imported);
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+    case 'LabeledStatement':
+    case 'WithStatement':
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'SwitchStatement':
+      for (const c of node.cases) for (const s of c.consequent) hoistVars(s, vars, imported);
+      return;
+    case 'TryStatement':
+      hoistVars(node.block, vars, imported);
+      if (node.handler) hoistVars(node.handler.body, vars, imported);
+      hoistVars(node.finalizer, vars, imported);
+      return;
+    case 'ExportNamedDeclaration':
+      hoistVars(node.declaration, vars, imported);
+      return;
+    default:
+      return;
   }
 }
 
@@ -269,10 +304,18 @@ export function freeReferences(
   imported?: Set<any>,
   bindingScopes?: WeakMap<any, Set<string> | undefined>,
   guardedPaths?: WeakMap<any, Set<string>>,
+  predeclared?: Iterable<string>,
 ): FreeReference[] {
   const found: FreeReference[] = [];
   const scopes: Set<string>[] = [];
   const scopeMaps: Map<string, any>[] = [];
+  if (predeclared) {
+    const pre = new Set(predeclared);
+    if (pre.size) {
+      scopes.push(pre);
+      scopeMaps.push(new Map());
+    }
+  }
   const scopeOf = (name: string): Set<string> | undefined =>
     (scopes as Set<string>[] & { findLast(p: (s: Set<string>) => boolean): Set<string> | undefined }).findLast((s) =>
       s.has(name),
@@ -645,10 +688,21 @@ export function freeReferences(
         visit(node.declaration, node, 'declaration');
         return;
     }
+    const keys = VISITOR_KEYS[node.type];
+    if (keys !== undefined) {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const v = node[k];
+        if (!v) continue;
+        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) visit(v[j], node, k);
+        else if (typeof v.type === 'string') visit(v, node, k);
+      }
+      return;
+    }
     for (const k in node) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
       const v = node[k];
-      if (Array.isArray(v)) for (const c of v) visit(c, node, k);
+      if (Array.isArray(v)) for (let j = 0; j < v.length; j++) visit(v[j], node, k);
       else if (v && typeof v.type === 'string') visit(v, node, k);
     }
   }

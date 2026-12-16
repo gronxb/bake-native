@@ -910,6 +910,11 @@ async function viewImports(context: any, wrappers: any) {
   return imports;
 }
 
+const reactCheckSourceCache = new Map<
+  string,
+  { errors: any[]; styles: any[]; views: string[]; events: string[]; viewLocations: [string, any][] }
+>();
+
 export function reactChecks(root, target, catalog = []) {
   root = realpathSync(root);
   const recognizeView = reactViewWrapper(root, catalog);
@@ -1194,17 +1199,40 @@ export function reactChecks(root, target, catalog = []) {
               target !== 'web' && /['"]radix-ui['"]/.test(source)
                 ? await radixNamespaceExports(this, path, radixCache)
                 : undefined;
-            checkSource(
-              source,
-              relative(root, path).replaceAll('\\', '/'),
-              target,
-              live,
-              result,
-              adapterUI,
-              imports.get(normalized),
-              undefined,
-              radix,
-            );
+            const relFile = relative(root, path).replaceAll('\\', '/');
+            const viewImportsMap = imports.get(normalized);
+            const checkKey = createHash('sha256')
+              .update(
+                `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
+                  viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
+                }\0${radix ? [...radix.entries()].map(([k, v]) => `${k}:${[...v].join(';')}`).join(',') : ''}`,
+              )
+              .digest('hex');
+            let cached = reactCheckSourceCache.get(checkKey);
+            if (!cached) {
+              const local = {
+                errors: [] as any[],
+                styles: [] as any[],
+                views: new Set<string>(),
+                events: new Set<string>(),
+                viewLocations: new Map<string, any>(),
+              };
+              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap, undefined, radix);
+              cached = {
+                errors: local.errors,
+                styles: local.styles,
+                views: [...local.views],
+                events: [...local.events],
+                viewLocations: [...local.viewLocations.entries()],
+              };
+              if (reactCheckSourceCache.size >= 4000) reactCheckSourceCache.clear();
+              reactCheckSourceCache.set(checkKey, cached);
+            }
+            for (const e of cached.errors) result.errors.push(e);
+            for (const s of cached.styles) result.styles.push(s);
+            for (const v of cached.views) result.views.add(v);
+            for (const ev of cached.events) result.events.add(ev);
+            for (const [k, locVal] of cached.viewLocations) result.viewLocations.set(k, locVal);
           }
         }
       }

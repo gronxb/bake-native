@@ -248,7 +248,18 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
 export function markupIssues(
   program: any,
   target: string,
+  opts?: { code?: string; renderer?: string },
 ): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
+  const code = opts?.code;
+  const hasScrollWrite = !code || code.includes('scrollTop') || code.includes('scrollLeft');
+  const hasBakeList = !code || code.includes('bake-list');
+  if (opts?.renderer === 'react') {
+    const out: any[] = [];
+    const dead = hasScrollWrite ? deadBranches(program) : new Set<any>();
+    if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
+    if (hasBakeList) out.push(...listIssues(program));
+    return { issues: out, styles: [], events: new Set<string>(), views: new Set<string>() };
+  }
   const plans = new Map<string, { plan: any; node: any }>();
   const uses = new Map<string, any[]>();
   const refs = new Map<string, number>();
@@ -494,9 +505,9 @@ export function markupIssues(
     if (live || (refs.get(plan) ?? 0) > inside) views.add(tag);
   }
   out.push(
-    ...elementScrollWrites(program, dead, hostRefs),
+    ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
     ...(hostRefs.length ? elementRefIssues(program, dead, hostRefs) : []),
-    ...listIssues(program),
+    ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle),
   );
   return { issues: out, styles, events, views };

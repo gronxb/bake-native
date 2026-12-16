@@ -7,7 +7,7 @@ export {
   pageElementIssues,
   timerStringIssues,
 } from './api-rules.ts';
-export { styleCss } from './ast-utils.ts';
+export { styleCss, VISITOR_KEYS } from './ast-utils.ts';
 export { componentDeclarations, deadBranches, liveReferences } from './dead-branches.ts';
 export { allowed, refineLine } from './escape-hatch.ts';
 export { dialogWarnings, usesCustomProperties, usesVisibility } from './globals-rules.ts';
@@ -18,6 +18,7 @@ export {
   globalUsage,
   POPOVER_MEMBERS,
   runtimeGlobals,
+  scanBundleCapabilities,
   usesElementApi,
   usesPageElements,
   usesPopover,

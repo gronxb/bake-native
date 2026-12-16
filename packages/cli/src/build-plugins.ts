@@ -360,32 +360,51 @@ export function nodeBuiltinImports(root: string) {
 /**
  * Captures the reverse module importer graph (`file -> importers[]`, relative to `root`)
  * from Rolldown/Vite's built-in module graph during `generateBundle`, with zero extra disk reads.
- * Used to annotate post-bundle `node_modules/` findings with the app import chain that pulled them in.
+ * Normalization (`realpathSync`) is deferred lazily until `getImportersOf()` is called (i.e. only
+ * when at least one post-bundle finding originates in `node_modules/`), and memoized per module ID.
  */
 export function moduleGraphPlugin(root: string) {
-  const realRoot = realpathOr(root);
-  const importersOf = new Map<string, string[]>();
-  const norm = (id: string): string => {
-    const clean = id.split('?')[0];
-    if (clean.startsWith('\0')) return clean;
-    return relative(realRoot, realpathOr(clean)).replaceAll('\\', '/');
-  };
+  const rawGraph = new Map<string, string[]>();
+  let normalized: Map<string, string[]> | null = null;
   const plugin = {
     name: 'bake-module-graph',
     generateBundle(this: any) {
-      importersOf.clear();
+      rawGraph.clear();
+      normalized = null;
       if (typeof this.getModuleIds !== 'function') return;
       for (const id of this.getModuleIds()) {
         if (typeof id !== 'string' || id.startsWith('\0')) continue;
         const info = this.getModuleInfo?.(id);
-        const imps = [...(info?.importers ?? []), ...(info?.dynamicImporters ?? [])]
-          .filter((x: any): x is string => typeof x === 'string' && !x.startsWith('\0'))
-          .map(norm);
-        if (imps.length) importersOf.set(norm(id), imps);
+        const imps = info?.importers;
+        const dyn = info?.dynamicImporters;
+        if (!imps?.length && !dyn?.length) continue;
+        const list: string[] = [];
+        if (imps) for (const x of imps) if (typeof x === 'string' && !x.startsWith('\0')) list.push(x);
+        if (dyn) for (const x of dyn) if (typeof x === 'string' && !x.startsWith('\0')) list.push(x);
+        if (list.length) rawGraph.set(id, list);
       }
     },
   };
-  return { plugin, importersOf };
+  const getImportersOf = (): Map<string, string[]> => {
+    if (normalized) return normalized;
+    const realRoot = realpathOr(root);
+    const normCache = new Map<string, string>();
+    const norm = (id: string): string => {
+      let cached = normCache.get(id);
+      if (cached !== undefined) return cached;
+      const clean = id.split('?')[0];
+      cached = clean.startsWith('\0') ? clean : relative(realRoot, realpathOr(clean)).replaceAll('\\', '/');
+      normCache.set(id, cached);
+      return cached;
+    };
+    const out = new Map<string, string[]>();
+    for (const [id, imps] of rawGraph) {
+      out.set(norm(id), imps.map(norm));
+    }
+    normalized = out;
+    return out;
+  };
+  return { plugin, getImportersOf };
 }
 
 /**

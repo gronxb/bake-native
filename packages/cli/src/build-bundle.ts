@@ -10,16 +10,7 @@ import {
 import { directReport } from '@bake-native/compiler';
 import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
-import {
-  globalUsage,
-  markupIssues,
-  usesCustomProperties,
-  usesElementApi,
-  usesPageElements,
-  usesPopover,
-  usesViewRef,
-  usesVisibility,
-} from '@bake-native/compiler';
+import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { formatjsEnabled, intlPlan } from '@bake-native/compiler';
 import { platformFiles, withPlatformFindings } from './platform-files.ts';
@@ -187,6 +178,8 @@ export function nativeDefines(
   };
 }
 
+const lastCheckCapsByRoot = new Map<string, NativeCapabilities>();
+
 /** Run the native bundler passes. Only the final pass contributes assets and module findings. */
 export async function bundleNative(
   opts: Record<string, any>,
@@ -307,8 +300,11 @@ export async function bundleNative(
   };
 
   const forced = process.env.BAKE_WEB_FETCH;
-  // In bake dev, start pass 1 with the previous round's capabilities so rebuilds don't pay for a 2nd Rolldown pass.
-  const prevCaps: NativeCapabilities | undefined = hmr?.prev?.capabilities;
+  // In bake dev or checkOnly, seed Pass 1 with the previous round's capabilities so rebuilds and
+  // subsequent targets skip a redundant 2nd Rolldown pass. Production `bake build` stays exact.
+  const rootKey = realpathOr(opts.root);
+  const prevCaps: NativeCapabilities | undefined =
+    hmr?.prev?.capabilities ?? (opts.checkOnly ? lastCheckCapsByRoot.get(rootKey) : undefined);
   const startWebFetch = forced === '1' || (forced !== '0' && Boolean(prevCaps?.webFetch));
   const startCaps: NativeCapabilities = {
     webFetch: startWebFetch,
@@ -332,24 +328,19 @@ export async function bundleNative(
   const initialChunks = outputs.filter((o: any) => o.type === 'chunk');
   const initialOutputs = outputs;
   const programs = initialChunks.map((o: any) => parseAst(o.code));
-  // Discover both optional element APIs in one walk per chunk.
+  // Discover optional element APIs in one pass: React already reports `<canvas>`/`<video>` via `jsx.views`.
   const renderedViews = new Set(jsx?.views);
-  for (const program of programs) {
-    if (renderedViews.has('canvas') && renderedViews.has('video')) break;
-    for (const view of markupIssues(program, target).views) renderedViews.add(view);
+  if (!react) {
+    for (const program of programs) {
+      if (renderedViews.has('canvas') && renderedViews.has('video')) break;
+      for (const view of markupIssues(program, target).views) renderedViews.add(view);
+    }
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('video');
-  const elementApi = startCaps.elementApi || canvas || programs.some(usesElementApi);
-  // document.documentElement / document.body (page-elements.js) only when the bundle names one.
-  const pageElements = startCaps.pageElements || programs.some(usesPageElements);
-  // The Popover API's handle members (showPopover, ...) only when the bundle names one.
-  const popover = startCaps.popover || programs.some(usesPopover);
-  // Include native View refs only when the bundle calls setTransform or setOpacity.
-  const viewRef = startCaps.viewRef || programs.some(usesViewRef);
   // Decode a source map only when the renderer asks where a global came from.
   const positions: ReturnType<typeof sourcePosition>[] = [];
-  const usage = globalUsage(programs, (ref, i) => {
+  const scanned = scanBundleCapabilities(programs, (ref, i) => {
     if (!react) return true;
     const chunk = initialChunks[i];
     return react.needsWebGlobal(ref, (offset: number) => {
@@ -361,14 +352,19 @@ export async function bundleNative(
       return locate(offset);
     });
   });
+  const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
+  const pageElements = startCaps.pageElements || scanned.pageElements;
+  const popover = startCaps.popover || scanned.popover;
+  const viewRef = startCaps.viewRef || scanned.viewRef;
+  const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
   if (webSocket) webFetch = true; // WebSocket shares URL, DOMException and Blob with fetch.
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
   const visualViewport = startCaps.visualViewport || usage.bundles.has('visualViewport');
-  const visibility = startCaps.visibility || programs.some(usesVisibility);
-  const customProperties = programs.some(usesCustomProperties);
+  const visibility = startCaps.visibility || scanned.visibility;
+  const customProperties = scanned.customProperties;
   const finalCaps: NativeCapabilities = {
     webFetch,
     elementApi,
@@ -383,6 +379,7 @@ export async function bundleNative(
     visibility,
     visualViewport,
   };
+  if (opts.checkOnly) lastCheckCapsByRoot.set(rootKey, finalCaps);
   if (
     webFetch !== startWebFetch ||
     elementApi !== startCaps.elementApi ||
@@ -449,9 +446,14 @@ export async function bundleNative(
       });
     });
   }
+  const parsedPrograms =
+    outputs === initialOutputs
+      ? new Map<string, any>(initialChunks.map((ch: any, i: number) => [ch.fileName, programs[i]]))
+      : undefined;
   return {
     outputs,
     workerChunks,
+    parsedPrograms,
     intl: extensions
       ? intlPlan(
           outputs === initialOutputs
@@ -469,7 +471,7 @@ export async function bundleNative(
     direct,
     loadedModules,
     moduleImports,
-    importersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.importersOf,
+    getImportersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.getImportersOf,
     webFetch,
     binaryFetch: webFetch && usage.names.has('fetch'),
     elementApi,

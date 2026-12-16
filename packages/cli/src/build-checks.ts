@@ -208,19 +208,24 @@ export function lintCSS({ sources, target, androidMinSdk }: any): any[] {
   return JSON.parse(out);
 }
 
-/** offset in `chunk.code` -> { file, line, column, abs } in the sources, through `chunk.map` (sources relative to `mapDir`). */
+/** offset in `chunk.code` -> { file, line, column, abs } in the sources, through `chunk.map` (sources relative to `mapDir`).
+ *  Decodes VLQ mappings and line starts lazily on first lookup so clean chunks pay zero source-map decoding cost. */
 export function sourcePosition(chunk: any, root: string, mapDir: string): (offset: number) => SourcePos {
-  root = realpathOr(root);
+  let realRoot: string | undefined;
   const map = chunk.map;
-  const decoded = map ? decodeMappings(map) : [];
+  let decoded: ReturnType<typeof decodeMappings> | undefined;
+  let starts: number[] | undefined;
   const paths = new Map<string, { abs: string; file: string }>();
-  const starts = lineStartsOf(chunk.code);
   return (offset: number): SourcePos => {
-    const pos = map && originalPosition(map, decoded, starts, offset);
+    if (!map) return { file: chunk.fileName ?? 'app.js', line: 1, column: 1 };
+    if (!decoded) decoded = decodeMappings(map);
+    if (!starts) starts = lineStartsOf(chunk.code);
+    const pos = originalPosition(map, decoded, starts, offset);
     if (!pos) return { file: chunk.fileName ?? 'app.js', line: 1, column: 1 };
     if (!paths.has(pos.source)) {
+      if (!realRoot) realRoot = realpathOr(root);
       const abs = realpathOr(resolve(mapDir, pos.source));
-      const file = existsSync(abs) ? relative(root, abs) : pos.source;
+      const file = existsSync(abs) ? relative(realRoot, abs) : pos.source;
       paths.set(pos.source, { abs, file: file.replaceAll('\\', '/') });
     }
     return { ...paths.get(pos.source)!, line: pos.line, column: pos.column + 1 };
@@ -406,22 +411,30 @@ export function prepareBundleCheck(
   factory: boolean | 'cjs' = false,
   registryChunks?: Set<string>,
   nativeApiAt: (at: any) => any = nativeApiLookup(),
+  preparsedProgram?: any,
 ): PreparedBundleCheck {
   // A bake dev module or split CJS chunk is checked as the factory it runs in: its parameters
-  // (require, module, exports, …) are not globals.
-  const head = factory === true ? DEV_FACTORY_HEAD : factory === 'cjs' ? CJS_FACTORY_HEAD : '';
-  const program = parseAst(head ? head + chunk.code + DEV_FACTORY_TAIL : chunk.code);
+  // (require, module, exports, …) are not globals. For split CJS chunks, reuse an already-parsed
+  // AST when provided by predeclaring `require`, `module`, `exports` directly in scope analysis.
+  const canReuseCjs = Boolean(preparsedProgram) && factory === 'cjs';
+  const head = canReuseCjs ? '' : factory === true ? DEV_FACTORY_HEAD : factory === 'cjs' ? CJS_FACTORY_HEAD : '';
+  const predeclared = canReuseCjs ? ['require', 'module', 'exports'] : undefined;
+  const program = canReuseCjs ? preparsedProgram : parseAst(head ? head + chunk.code + DEV_FACTORY_TAIL : chunk.code);
   // Sources are relative to the (unwritten) output directory, Vite's default <root>/dist.
   const inChunk = sourcePosition(chunk, root, dirname(resolve(root, 'dist', chunk.fileName)));
   const where = (offset: number) => inChunk(Math.max(0, offset - head.length));
   const errors: BuildFinding[] = [];
-  for (const i of globalIssues(program, renderer)) errors.push({ ...where(i.start), ...i });
-  const warnings = dialogWarnings(program).map((i: any) => {
-    const w = where(i.start);
-    return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
-  });
-  for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
-  const { issues, styles, events, views } = markupIssues(program, target);
+  for (const i of globalIssues(program, renderer, predeclared)) errors.push({ ...where(i.start), ...i });
+  const warnings = chunk.code.includes('alert')
+    ? dialogWarnings(program).map((i: any) => {
+        const w = where(i.start);
+        return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
+      })
+    : [];
+  if (chunk.code.includes('icon')) {
+    for (const i of headerIconIssues(program, target)) errors.push({ ...where(i.start), ...i });
+  }
+  const { issues, styles, events, views } = markupIssues(program, target, { code: chunk.code, renderer });
   for (const i of issues) {
     const w = where(i.start);
     let text = '';
@@ -433,11 +446,13 @@ export function prepareBundleCheck(
   }
   // @bake-native/octane/ui/swift-ui components read by app code in live code (see swiftUiTarget).
   const inLib = (w: SourcePos) => /(^|\/)swift-ui\/index\.tsrx$/.test(w.file);
-  const components = new Set<string>(
-    componentDeclarations(program)
-      .filter((d: any) => inLib(where(d.start)))
-      .map((d: any) => d.name),
-  );
+  const components = chunk.code.includes('defineUniversalComponent')
+    ? new Set<string>(
+        componentDeclarations(program)
+          .filter((d: any) => inLib(where(d.start)))
+          .map((d: any) => d.name),
+      )
+    : new Set<string>();
   const swiftUses = components.size
     ? liveReferences(program, components)
         .map((r: any) => ({ ...where(r.start), name: r.name }))
@@ -545,13 +560,22 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   return keep;
 }
 
-/** `p` as a real path, or `p` itself when it does not exist. */
+const realpathCache = new Map<string, string>();
+const MAX_REALPATH_CACHE = 20_000;
+
+/** `p` as a real path, or `p` itself when it does not exist (memoized across the build). */
 export function realpathOr(p: string): string {
+  const hit = realpathCache.get(p);
+  if (hit !== undefined) return hit;
+  let resolved: string;
   try {
-    return realpathSync(p);
+    resolved = realpathSync(p);
   } catch {
-    return p;
+    resolved = p;
   }
+  if (realpathCache.size >= MAX_REALPATH_CACHE) realpathCache.clear();
+  realpathCache.set(p, resolved);
+  return resolved;
 }
 
 export function throwErrors(errors: BuildFinding[], target: string): void {
