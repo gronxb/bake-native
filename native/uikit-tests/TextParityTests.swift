@@ -170,8 +170,8 @@ final class TextParityTests: XCTestCase {
           ? c.insets.top + CGFloat(m.ascent)
           : c.insets.top + blinkBaseline(font: font, lineHeight: CGFloat(c.lineHeight), scale: Double(scale))
 
-        let gotY = try inkCentroidY(size: c.boxSize, scale: scale) { _ in
-          label.draw(label.bounds)
+        let gotY = try inkCentroidY(size: c.boxSize, scale: scale) { ctx in
+          label.layer.render(in: ctx)
         }
         let wantY = try blinkReferenceCentroidY(
           text: c.text,
@@ -350,8 +350,8 @@ final class TextParityTests: XCTestCase {
         CTLineDraw(line, ctx)
         ctx.restoreGState()
       }
-      let got = try inkCentroid(size: boxSize, scale: scale) { _ in
-        label.draw(label.bounds)
+      let got = try inkCentroid(size: boxSize, scale: scale) { ctx in
+        label.layer.render(in: ctx)
       }
       XCTAssertEqual(
         got.x,
@@ -391,7 +391,7 @@ final class TextParityTests: XCTestCase {
           ctx.textPosition = CGPoint(x: align == 1 ? remaining / 2 : remaining, y: 4)
           CTLineDraw(line, ctx)
         }
-        let got = try inkCentroid(size: box.size, scale: scale) { _ in label.draw(box) }
+        let got = try inkCentroid(size: box.size, scale: scale) { ctx in label.layer.render(in: ctx) }
         XCTAssertEqual(got.x, want.x, accuracy: 0.08, text)
       }
     }
