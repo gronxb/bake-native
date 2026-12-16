@@ -1101,7 +1101,7 @@ export function reactChecks(root, target, catalog = []) {
               .update(
                 `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
                   viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
-                }\0${radix ? [...radix.entries()].map(([k, v]) => `${k}:${[...v].join(';')}`).join(',') : ''}`,
+                }\0${radix ? JSON.stringify([...radix]) : ''}`,
               )
               .digest('hex');
             let cached = reactCheckSourceCache.get(checkKey);
