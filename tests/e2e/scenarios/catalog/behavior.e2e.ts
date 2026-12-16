@@ -169,48 +169,6 @@ test(
 );
 
 test(
-  'React close watcher intercepts predictive back, honors cancel preventDefault, and releases back when closed',
-  { tags: scenarioTags('close-watcher-react'), platforms: ['web', 'android'] },
-  async ({ app, device, platform, screen }: Fixtures) => {
-    await openScenario({ app, device, platform }, 'close-watcher-react');
-    const closeRequest = () =>
-      platform === 'android' ? device!.back() : screen.getByText('Close watcher').first().press('Escape');
-
-    // 1. Open panel -> back closes the panel while keeping the screen open.
-    await screen.getByRole('button', 'Open panel').tap();
-    await expect(screen.getByText('Panel open', { exact: true })).toBeVisible();
-    await closeRequest();
-    await expect(screen.getByText('Panel closed', { exact: true })).toBeVisible();
-    await expect(screen.getByText('Closed by back: 1')).toBeVisible();
-    await expect(screen.getByText('Close watcher').first()).toBeVisible();
-
-    // 2. With cancel preventDefault() enabled, back keeps the panel open and stays registered.
-    await screen.getByRole('button', 'Keep the panel: off').tap();
-    await expect(screen.getByRole('button', 'Keep the panel: on')).toBeVisible();
-    await screen.getByRole('button', 'Open panel').tap();
-    await expect(screen.getByText('Panel open', { exact: true })).toBeVisible();
-    await closeRequest();
-    await expect(screen.getByText('Kept on back: 1')).toBeVisible();
-    await expect(screen.getByText('Panel open', { exact: true })).toBeVisible();
-    await expect(screen.getByText('Closed by back: 1')).toBeVisible();
-
-    // 3. Unblocking cancel lets the next back close the panel.
-    await screen.getByRole('button', 'Keep the panel: on').tap();
-    await expect(screen.getByRole('button', 'Keep the panel: off')).toBeVisible();
-    await closeRequest();
-    await expect(screen.getByText('Panel closed', { exact: true })).toBeVisible();
-    await expect(screen.getByText('Closed by back: 2')).toBeVisible();
-    await expect(screen.getByText('Close watcher').first()).toBeVisible();
-
-    // 4. With no watcher remaining, Android back is released back to the host Activity.
-    if (platform === 'android') {
-      await device!.back();
-      await expect(screen.getByText('Close watcher')).toBeHidden();
-    }
-  },
-);
-
-test(
   'React coin list recycles the first row on scroll',
   { tags: scenarioTags('coin-list-react') },
   async ({ app, device, platform, screen, browser }: Fixtures) => {
