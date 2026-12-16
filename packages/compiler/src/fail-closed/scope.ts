@@ -373,26 +373,29 @@ export function freeReferences(
 
   // Statement lists being visited, innermost last: a local alias of a global (`const r = globalThis.reportError`)
   // counts as a feature test when its own block tests it with `typeof r === ...`.
+  // Memoized per block so checking N aliases in a large bundle stays O(N) instead of O(N^2).
   const blocks: any[] = [];
+  const blockTypeofNames = new WeakMap<object, Set<string>>();
   const aliasTested = (name: string): boolean => {
-    let hit = false;
     const block = blocks.at(-1);
-    const root = (n: any): any => {
-      while (n && (n.type === 'ChainExpression' || n.type === 'MemberExpression'))
-        n = n.type === 'ChainExpression' ? n.expression : n.object;
-      return n;
-    };
-    if (block)
+    if (!block) return false;
+    let names = blockTypeofNames.get(block);
+    if (!names) {
+      names = new Set<string>();
+      const root = (n: any): any => {
+        while (n && (n.type === 'ChainExpression' || n.type === 'MemberExpression'))
+          n = n.type === 'ChainExpression' ? n.expression : n.object;
+        return n;
+      };
       walkAst(block, (n) => {
-        if (
-          n.type === 'UnaryExpression' &&
-          n.operator === 'typeof' &&
-          root(n.argument)?.type === 'Identifier' &&
-          root(n.argument).name === name
-        )
-          hit = true;
+        if (n.type === 'UnaryExpression' && n.operator === 'typeof') {
+          const r = root(n.argument);
+          if (r?.type === 'Identifier') names!.add(r.name);
+        }
       });
-    return hit;
+      blockTypeofNames.set(block, names);
+    }
+    return names.has(name);
   };
 
   const isCondition = (parent: any, key: string | null, inTest: boolean): boolean =>

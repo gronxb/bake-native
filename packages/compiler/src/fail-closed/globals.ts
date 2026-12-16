@@ -215,7 +215,12 @@ export function globalAllowed(name: string): boolean {
 }
 
 /** Global findings of a program: [{ id, subject, message, start }]. Intl is the Intl lint's. */
-export function globalIssues(program: any, renderer = 'octane', predeclared?: Iterable<string>): any[] {
+export function globalIssues(
+  program: any,
+  renderer = 'octane',
+  predeclared?: Iterable<string>,
+  outRefs?: FreeReference[],
+): any[] {
   const g = SUPPORT.globals;
   const out: any[] = [];
   const dead = deadBranches(program);
@@ -224,6 +229,7 @@ export function globalIssues(program: any, renderer = 'octane', predeclared?: It
   const scopes = new WeakMap<any, Set<string> | undefined>();
   const guardedPaths = new WeakMap<any, Set<string>>();
   const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);
+  if (outRefs) outRefs.push(...refs);
   const refNames = new Set<string>();
   for (const r of refs) {
     refNames.add(r.name);
@@ -244,7 +250,7 @@ export function globalIssues(program: any, renderer = 'octane', predeclared?: It
       start: r.node.start,
     });
   }
-  if (refNames.has('getComputedStyle')) out.push(...computedStyleIssues(program, dead));
+  if (refNames.has('getComputedStyle')) out.push(...computedStyleIssues(program, dead, refs));
   out.push(...globalMemberIssues(program, dead, refs, scopes, guardedPaths));
   if (refNames.has('__bakePageHtml') || refNames.has('__bakePageBody')) {
     out.push(...pageElementIssues(program, dead, scopes, guardedPaths));
@@ -255,9 +261,9 @@ export function globalIssues(program: any, renderer = 'octane', predeclared?: It
   out.push(...apiEventListenerIssues(program, dead, refs, scopes));
   if (refNames.has('__bakeActiveElement')) out.push(...elementRefIssues(program, dead, [], scopes, guardedPaths));
   if (refNames.has('alert') || refNames.has('confirm') || refNames.has('prompt')) {
-    out.push(...dialogIssues(program, isDead));
+    out.push(...dialogIssues(program, isDead, refs));
   }
   if (refNames.has('__bakeDocument')) out.push(...documentEventIssues(program, isDead));
-  if (refNames.has('visualViewport')) out.push(...visualViewportEventIssues(program, isDead));
+  if (refNames.has('visualViewport')) out.push(...visualViewportEventIssues(program, isDead, refs));
   return out;
 }

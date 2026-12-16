@@ -172,7 +172,7 @@ export function rewriteWorkerConstructors(
   registry: Map<string, DiscoveredWorker>,
 ): { code: string; changed: boolean; errors: BuildFinding[] } {
   const errors: BuildFinding[] = [];
-  if (!code.includes('Worker')) {
+  if (!code.includes('import.meta.url') || !/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(code)) {
     return { code, changed: false, errors };
   }
 
@@ -272,45 +272,66 @@ export function rewriteWorkerConstructors(
  * a bundled `chunks/worker-*.hbc` chunk (or placeholder). Dead `BAKE_TARGET === 'web'` branches
  * have already been eliminated, so web-only `new Worker(URL.createObjectURL(...))` never false-fails.
  */
+/**
+ * Validates surviving unshadowed `new Worker(...)` calls in an already-parsed chunk AST,
+ * reusing `freeRefs` when available so zero extra `parseAst` or `freeReferences` pass is needed.
+ */
+export function validateWorkerProgram(
+  program: any,
+  code: string,
+  fileName: string,
+  locate?: (offset: number) => { file: string; line: number; column: number } | null,
+  freeRefs?: { name: string; node: any }[],
+): BuildFinding[] {
+  if (!/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(code)) return [];
+  const unshadowed = freeRefs
+    ? new Set(freeRefs.filter((r) => r.name === 'Worker').map((r) => r.node))
+    : unshadowedWorkerCalleeNodes(program);
+  if (unshadowed.size === 0) return [];
+  const errors: BuildFinding[] = [];
+  walkAst(program, (node) => {
+    if (node.type !== 'NewExpression') return;
+    if (!isUnshadowedWorkerCallee(node.callee, unshadowed)) return;
+
+    const arg0 = node.arguments?.[0];
+    const lit0 = stringLiteral(arg0);
+    if (lit0 && (lit0.startsWith('chunks/worker-') || lit0.startsWith('__BAKE_WORKER_'))) {
+      return;
+    }
+
+    const mapped = typeof node.start === 'number' ? locate?.(node.start) : null;
+    const fallback = lineColAt(code, node.start ?? 0);
+    errors.push({
+      file: mapped?.file ?? fileName,
+      line: mapped?.line ?? fallback.line,
+      column: mapped?.column ?? fallback.column,
+      id: 'worker-specifier',
+      message:
+        "Native targets bundle Dedicated Workers ahead of time: pass `new Worker(new URL('./my.worker.ts', import.meta.url), { type: 'module' })` with a static relative path (worker-specifier).",
+    });
+  });
+  return errors;
+}
+
 export function validateNativeWorkerCalls(
   chunks: { code: string; fileName: string }[],
   parseAst: (code: string) => any,
   locate?: (chunkIndex: number, offset: number) => { file: string; line: number; column: number } | null,
+  preparsed?: ReadonlyMap<string, any>,
 ): BuildFinding[] {
   const errors: BuildFinding[] = [];
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    if (!chunk.code.includes('Worker')) continue;
-    let ast: any;
-    try {
-      ast = parseAst(chunk.code);
-    } catch {
-      continue;
-    }
-    const unshadowed = unshadowedWorkerCalleeNodes(ast);
-    if (unshadowed.size === 0) continue;
-
-    walkAst(ast, (node) => {
-      if (node.type !== 'NewExpression') return;
-      if (!isUnshadowedWorkerCallee(node.callee, unshadowed)) return;
-
-      const arg0 = node.arguments?.[0];
-      const lit0 = stringLiteral(arg0);
-      if (lit0 && (lit0.startsWith('chunks/worker-') || lit0.startsWith('__BAKE_WORKER_'))) {
-        return;
+    if (!/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(chunk.code)) continue;
+    let ast: any = preparsed?.get(chunk.fileName);
+    if (!ast) {
+      try {
+        ast = parseAst(chunk.code);
+      } catch {
+        continue;
       }
-
-      const mapped = typeof node.start === 'number' ? locate?.(i, node.start) : null;
-      const fallback = lineColAt(chunk.code, node.start ?? 0);
-      errors.push({
-        file: mapped?.file ?? chunk.fileName,
-        line: mapped?.line ?? fallback.line,
-        column: mapped?.column ?? fallback.column,
-        id: 'worker-specifier',
-        message:
-          "Native targets bundle Dedicated Workers ahead of time: pass `new Worker(new URL('./my.worker.ts', import.meta.url), { type: 'module' })` with a static relative path (worker-specifier).",
-      });
-    });
+    }
+    errors.push(...validateWorkerProgram(ast, chunk.code, chunk.fileName, (off) => locate?.(i, off) ?? null));
   }
   return errors;
 }

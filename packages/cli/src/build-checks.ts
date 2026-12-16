@@ -25,6 +25,7 @@ import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
 import { isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
+import { validateWorkerProgram } from './native-workers.ts';
 
 export interface BuildFinding {
   file: string;
@@ -424,9 +425,13 @@ export function prepareBundleCheck(
   const inChunk = sourcePosition(chunk, root, dirname(resolve(root, 'dist', chunk.fileName)));
   const where = (offset: number) => inChunk(Math.max(0, offset - head.length));
   const errors: BuildFinding[] = [];
-  for (const i of globalIssues(program, renderer, predeclared)) errors.push({ ...where(i.start), ...i });
-  const warnings = chunk.code.includes('alert')
-    ? dialogWarnings(program).map((i: any) => {
+  const freeRefs: any[] = [];
+  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) errors.push({ ...where(i.start), ...i });
+  if (freeRefs.some((r) => r.name === 'Worker')) {
+    errors.push(...validateWorkerProgram(program, chunk.code, chunk.fileName, where, freeRefs));
+  }
+  const warnings = freeRefs.some((r) => r.name === 'alert')
+    ? dialogWarnings(program, freeRefs).map((i: any) => {
         const w = where(i.start);
         return `${w.file}:${w.line}:${w.column}: warning: ${i.message}`;
       })

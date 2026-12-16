@@ -20,7 +20,6 @@ import {
   bundleNativeWorkers,
   checkWorkerChunkGlobals,
   nativeWorkersPlugin,
-  validateNativeWorkerCalls,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
 import { failClosed, throwErrors, type BuildFinding, sourcePosition, realpathOr } from './build-checks.ts';
@@ -409,19 +408,6 @@ export async function bundleNative(
   ];
   const finalChunks = outputs.filter((o) => o.type === 'chunk');
   errors.push(...builtins!.survivingErrors(finalChunks));
-  // Post-tree-shaking fail-closed validation for surviving invalid `new Worker(...)` calls.
-  const workerLocators: (ReturnType<typeof sourcePosition> | undefined)[] = [];
-  errors.push(
-    ...validateNativeWorkerCalls(finalChunks, parseAst, (idx, offset) => {
-      const ch = finalChunks[idx];
-      const locate = (workerLocators[idx] ??= sourcePosition(
-        ch,
-        opts.root,
-        dirname(resolve(opts.root, 'dist', ch.fileName)),
-      ));
-      return locate(offset);
-    }),
-  );
   // Only bundle workers whose placeholders survived dead-code elimination (e.g. skip dead web branches).
   const activeWorkers = [...workers.registry.values()].filter((w) =>
     finalChunks.some((ch: any) => ch.code.includes(w.placeholder)),

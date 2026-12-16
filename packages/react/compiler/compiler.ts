@@ -1080,11 +1080,12 @@ export function reactChecks(root, target, catalog = []) {
         const view = recognizeView(id, code);
         if (view) wrappers.set(id, view);
         const path = id.replaceAll('\\', '/');
+        const isJsxFile = /\.[jt]sx$/.test(path);
         if (
           target === 'web' ||
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||
-          !/\.\.\.|cloneElement|createElement|jsx/.test(code)
+          !(/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...')))
         )
           return;
         if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
@@ -1158,10 +1159,12 @@ export function reactChecks(root, target, catalog = []) {
         for (const [id, points] of bySource) {
           const source = map.sourcesContent?.[id],
             path = resolve(dirname(join(options.dir, chunk.fileName)), map.sources[id]);
+          const isJsxFile = /\.[jt]sx$/.test(path);
           if (
             !source ||
             !/\.[cm]?[jt]sx?$/.test(path) ||
-            !/<|createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source)
+            !(/createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
+              (isJsxFile && /<[A-Za-z_>$/]/.test(source)))
           )
             continue;
           const normalized = path.replaceAll('\\', '/');
