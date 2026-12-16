@@ -159,7 +159,7 @@ export function ScrollView(props) @{
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle(
-    [{ flex: 1, overflow: 'scroll', flexDirection: dir }, props.style],
+    [{ flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: dir }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
   const cls = props.class ?? props.className;
@@ -234,6 +234,8 @@ export function TextInput(props) @{
         placeholder={props.placeholder}
         disabled={!editable ? true : undefined}
         maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
         onInput={onInput}
         readOnly={props.readOnly ? true : undefined}
         autoFocus={props.autoFocus ? true : undefined}
@@ -254,6 +256,8 @@ export function TextInput(props) @{
         placeholder={props.placeholder}
         disabled={!editable ? true : undefined}
         maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
         onInput={onInput}
         autoFocus={props.autoFocus ? true : undefined}
         onKeyDown={props.onKeyDown}
@@ -275,6 +279,8 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
@@ -297,6 +303,8 @@ export function TextInput(props) @{
       secureTextEntry={props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect}
       placeholderTextColor={props.placeholderTextColor}
       numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}

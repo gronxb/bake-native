@@ -2291,7 +2291,11 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                 val prefix = layoutText.substring(0, lineStart)
                 var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
                 val limitW = effW.toFloat()
-                while (last.isNotEmpty() && paint.measureText(last + "…") > limitW) {
+                val rtl = textDirection == 1
+                while (last.isNotEmpty()) {
+                    val candidate = "$last…"
+                    val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+                    if (adv <= limitW) break
                     last = last.dropLast(1)
                 }
                 buildLayout(prefix + last + "…", clampLines, false)

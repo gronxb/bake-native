@@ -304,7 +304,10 @@ export function writeMobileApp(dir: string, target: Target, app: Resolved, permi
       'settings.yml',
       json({
         targetTemplates: {
-          BakeNativeBranding: { settings: { base: settings }, info: { properties: { UILaunchScreen: launch } } },
+          BakeNativeBranding: {
+            settings: { base: settings },
+            info: { properties: { UILaunchScreen: launch, ...(permissions?.iosInfoPlist ?? {}) } },
+          },
         },
       }),
     );

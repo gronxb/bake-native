@@ -24,6 +24,7 @@ import { installCloseWatcher } from './close-watcher.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
 import { transformFunctions, unitOpacity } from './view-ref.js';
 import { bakeProps, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
+import { syncDimensions } from './platform.js';
 
 // Lightweight polyfill for Intl.NumberFormat `notation: 'compact'` and `formatToParts` on
 // Hermes iOS/Foundation runtimes where either is missing or ignored. Never runs during baking.
@@ -428,6 +429,7 @@ if (signalSession) {
   const prevBnHostEvent = globalThis.__bnHostEvent;
   globalThis.__bnHostEvent = (name, payload) => {
     if (name === 'resize' || name === 'orientationchange') {
+      syncDimensions();
       signalSession.flushLayoutListeners(mountedRoot);
     }
     if (typeof prevBnHostEvent === 'function') prevBnHostEvent(name, payload);

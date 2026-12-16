@@ -129,7 +129,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   const tag = isNativeHost() ? 'bake-scroll' : 'div';
   const hostProps = buildHostProps('ScrollView', scrollKind, props, innerRef, {
     marker: 'bake-view',
-    extraStyle: { flex: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
+    extraStyle: { flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
   if (onScroll) hostProps.onScroll = onScroll;
   if (contentContainerStyle) {
@@ -165,6 +165,8 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     maxLength,
     keyboardType,
     returnKeyType,
+    autoCapitalize,
+    autoCorrect,
     numberOfLines,
     autoFocus,
     readOnly,
@@ -179,6 +181,10 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   if (readOnly) hostProps.readOnly = true;
   if (secureTextEntry && !multiline) hostProps.type = 'password';
   if (maxLength !== undefined) hostProps.maxLength = maxLength;
+  if (autoCapitalize !== undefined) hostProps.autoCapitalize = autoCapitalize;
+  if (autoCorrect !== undefined) {
+    hostProps.autoCorrect = isNative ? autoCorrect : autoCorrect ? 'on' : 'off';
+  }
   if (autoFocus) hostProps.autoFocus = true;
   if (onFocus) hostProps.onFocus = onFocus;
   if (onBlur) hostProps.onBlur = onBlur;
@@ -360,6 +366,10 @@ export function defineCustomView(spec) {
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));
   useEffect(() => {
+    const current = Dimensions.get('window');
+    setDims((prev) =>
+      prev.width === current.width && prev.height === current.height && prev.scale === current.scale ? prev : current,
+    );
     const sub = Dimensions.addEventListener('change', ({ window: w }) => setDims(w));
     return () => sub.remove();
   }, []);

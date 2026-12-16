@@ -64,7 +64,56 @@ function stageResources(host: string, bundle: string, artifacts?: Record<string,
   }
 }
 
-export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, work: string) {
+type GreenfieldAppleDeps = {
+  packages?: Array<{ identity: string; url: string; exact?: string; from?: string; products: string[] }>;
+  binaryTargets?: Array<{ name: string; path: string }>;
+  frameworks?: string[];
+};
+
+function readGreenfieldAppleDeps(root: string): GreenfieldAppleDeps | null {
+  const file = join(root, '.bake/native/ios/greenfield/deps.json');
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8')) as GreenfieldAppleDeps;
+  } catch {
+    return null;
+  }
+}
+
+function isStaticXcframework(xcframeworkPath: string): boolean {
+  const plistPath = join(xcframeworkPath, 'Info.plist');
+  if (!existsSync(plistPath)) return false;
+  const text = readFileSync(plistPath, 'utf8');
+  return text.includes('<key>LibraryPath</key>') && !text.includes('.framework</string>');
+}
+
+function isUploadExportOptions(plistPath: string): boolean {
+  if (!existsSync(plistPath)) return false;
+  const text = readFileSync(plistPath, 'utf8');
+  return /<key>\s*destination\s*<\/key>\s*<string>\s*upload\s*<\/string>/i.test(text);
+}
+
+function authKeyArgs(opts: MobileBuildOptions, env: NodeJS.ProcessEnv): string[] {
+  const keyPath = opts.authKeyPath ?? env.APP_STORE_CONNECT_API_KEY_PATH;
+  const keyId = opts.authKeyId ?? env.APP_STORE_CONNECT_API_KEY_ID;
+  const issuerId = opts.authKeyIssuerId ?? env.APP_STORE_CONNECT_API_KEY_ISSUER_ID;
+  if (!keyPath && !keyId && !issuerId) return [];
+  if (!keyPath || !keyId || !issuerId) {
+    throw new Error(
+      'App Store Connect API key signing requires all three of --auth-key-path, --auth-key-id, and --auth-key-issuer-id (or APP_STORE_CONNECT_API_KEY_PATH/ID/ISSUER_ID).',
+    );
+  }
+  return [
+    '-authenticationKeyPath',
+    resolve(keyPath),
+    '-authenticationKeyID',
+    keyId,
+    '-authenticationKeyIssuerID',
+    issuerId,
+  ];
+}
+
+export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, work: string, dest?: string) {
   if (tools.platform !== 'darwin') throw new Error('Building iOS apps requires macOS with Xcode and XcodeGen.');
   const { root, ipa, exportOptions } = opts;
   const host = join(root, 'ios');
@@ -82,13 +131,38 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
   const name = project.name;
   const derived = join(root, '.bake/ios/DerivedData');
   const spec = join(work, 'project.json');
+  const greenfieldDeps = readGreenfieldAppleDeps(root);
+  const packages: Record<string, Record<string, string>> = { BakeNative: { path: checkout } };
+  const extraDeps: Array<Record<string, unknown>> = [];
+  for (const pkg of greenfieldDeps?.packages ?? []) {
+    packages[pkg.identity] = {
+      url: pkg.url,
+      ...(pkg.exact ? { exactVersion: pkg.exact } : pkg.from ? { from: pkg.from } : {}),
+    };
+    for (const product of pkg.products) {
+      extraDeps.push({ package: pkg.identity, product });
+    }
+  }
+  for (const bin of greenfieldDeps?.binaryTargets ?? []) {
+    const resolvedBin = resolve(root, bin.path);
+    extraDeps.push({
+      framework: resolvedBin,
+      ...(isStaticXcframework(resolvedBin) ? { embed: false } : {}),
+    });
+  }
+  for (const fw of greenfieldDeps?.frameworks ?? []) {
+    extraDeps.push({ sdk: fw.endsWith('.framework') ? fw : `${fw}.framework` });
+  }
   // XcodeGen merges the config with the user's spec, leaving the source spec untouched.
+  // Appending module dependencies on the BakeNativeBranding target template preserves any
+  // target-level dependencies already declared in ios/project.yml.
   writeFileSync(
     spec,
     JSON.stringify({
       include: [{ path: 'project.yml', relativePaths: false }],
-      packages: { BakeNative: { path: checkout } },
+      packages,
       options: opts.iosMinimumOSVersion ? { deploymentTarget: { iOS: opts.iosMinimumOSVersion } } : undefined,
+      ...(extraDeps.length > 0 ? { targetTemplates: { BakeNativeBranding: { dependencies: extraDeps } } } : {}),
       targets: { [name]: { info: { properties: opts.permissions?.iosInfoPlist ?? {} } } },
     }),
   );
@@ -99,6 +173,7 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
   const destination =
     opts.deviceId && !ipa ? `platform=${platform},id=${opts.deviceId}` : `generic/platform=${platform}`;
   const team = opts.team || tools.env.DEVELOPMENT_TEAM;
+  const authArgs = device ? authKeyArgs(opts, tools.env) : [];
   const args = [
     '-quiet',
     '-project',
@@ -112,7 +187,9 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
     '-derivedDataPath',
     derived,
     ...(opts.run && device && opts.deviceId ? ['-allowProvisioningDeviceRegistration'] : []),
-    ...(device ? ['-allowProvisioningUpdates', ...(team ? [`DEVELOPMENT_TEAM=${team}`] : [])] : ['ARCHS=arm64']),
+    ...(device
+      ? ['-allowProvisioningUpdates', ...authArgs, ...(team ? [`DEVELOPMENT_TEAM=${team}`] : [])]
+      : ['ARCHS=arm64']),
   ];
   if (!ipa) {
     tools.exec('xcodebuild', [...args, 'build'], { cwd: host });
@@ -130,21 +207,36 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
 <key>signingStyle</key><string>automatic</string></dict></plist>\n`,
     );
   tools.exec('xcodebuild', [...args, '-archivePath', archive, 'archive'], { cwd: host });
-  tools.exec(
-    'xcodebuild',
-    [
-      '-exportArchive',
-      '-archivePath',
-      archive,
-      '-exportPath',
-      exported,
-      '-exportOptionsPlist',
-      plist,
-      '-allowProvisioningUpdates',
-    ],
-    { cwd: host },
-  );
-  const files = readdirSync(exported).filter((file) => file.endsWith('.ipa'));
+  try {
+    tools.exec(
+      'xcodebuild',
+      [
+        '-exportArchive',
+        '-archivePath',
+        archive,
+        '-exportPath',
+        exported,
+        '-exportOptionsPlist',
+        plist,
+        '-allowProvisioningUpdates',
+        ...authArgs,
+      ],
+      { cwd: host },
+    );
+  } catch (error) {
+    if (dest && existsSync(archive)) {
+      const savedArchive = join(dest, `${name}.xcarchive`);
+      rmSync(savedArchive, { recursive: true, force: true });
+      cpSync(archive, savedArchive, { recursive: true, verbatimSymlinks: true });
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new Error(`${msg}\nArchive preserved at ${savedArchive}`, { cause: error });
+    }
+    throw error;
+  }
+  if (isUploadExportOptions(plist)) {
+    return archive;
+  }
+  const files = existsSync(exported) ? readdirSync(exported).filter((file) => file.endsWith('.ipa')) : [];
   if (files.length !== 1) throw new Error(`Expected a single exported IPA, found ${files.length}.`);
   return join(exported, files[0]);
 }

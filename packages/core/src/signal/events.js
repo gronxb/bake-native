@@ -17,6 +17,7 @@ import {
   HANDLER_WHEEL,
 } from './style-keys.js';
 import { dispatchDocumentPointerDown, hasDocumentPointerDown } from '../document-pointer.js';
+import { syncDimensions } from '../platform.js';
 import { applyInputPropsPayload, isTextFieldRec } from './input-props.js';
 import { popoverInvocation } from './popover-target.js';
 
@@ -824,8 +825,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       return handledClose ? 1 : 0;
     }
 
-    // Host-level resize/orientation change notification re-checks layout listeners
+    // Host-level resize/orientation change notification re-checks layout listeners and Dimensions
     if ((type === 'resize' || type === 'layout') && key === 0) {
+      if (type === 'resize') syncDimensions();
       flushLayoutListeners(root);
       return 1;
     }

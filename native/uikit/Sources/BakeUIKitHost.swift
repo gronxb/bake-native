@@ -1450,6 +1450,10 @@ final class BakeUIKitHost {
     onRequestCommit?()
   }
 
+  var hasSafeAreaSwiftUIScene: Bool {
+    swiftUiHostsById.values.contains { $0.host?.superview != nil && $0.host?.wantsSafeAreaRegions == true }
+  }
+
   private func registerSwiftUIHost(_ sui: BakeSwiftUIHostView, id hostId: Int) {
     let key = ObjectIdentifier(sui)
     if let oldId = swiftUiHostIdByView[key], oldId != hostId, swiftUiHostsById[oldId]?.host === sui {
@@ -2249,6 +2253,42 @@ final class BakeUIKitHost {
         let val = alert?.textFields?.first?.text ?? ""
         self?.onSettlePromise?(reqId, true, val, nil)
       })
+      topVC.present(alert, animated: true)
+      return .asyncPending
+
+    case "BakeDialogs.showAlert":
+      let raw = (args.first as? String) ?? ""
+      guard rootView?.window != nil, let topVC = BakeResourceLoader.topViewController(from: rootView) else {
+        DispatchQueue.main.async { [weak self] in
+          self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no window to present from")
+        }
+        return .asyncPending
+      }
+      let parsed = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]) ?? [:]
+      let title = (parsed["title"] as? String) ?? ""
+      let message = (parsed["message"] as? String) ?? ""
+      let buttons = (parsed["buttons"] as? [[String: Any]]) ?? []
+      let alert = UIAlertController(
+        title: title.isEmpty ? nil : title,
+        message: message.isEmpty ? nil : message,
+        preferredStyle: .alert
+      )
+      if buttons.isEmpty {
+        alert.addAction(UIAlertAction(title: "OK", style: .default) { [weak self] _ in
+          self?.onSettlePromise?(reqId, true, 0, nil)
+        })
+      } else {
+        for (index, btn) in buttons.enumerated() {
+          let label = (btn["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "OK"
+          let styleStr = (btn["style"] as? String) ?? "default"
+          let style: UIAlertAction.Style = styleStr == "cancel"
+            ? .cancel
+            : styleStr == "destructive" ? .destructive : .default
+          alert.addAction(UIAlertAction(title: label, style: style) { [weak self] _ in
+            self?.onSettlePromise?(reqId, true, index, nil)
+          })
+        }
+      }
       topVC.present(alert, animated: true)
       return .asyncPending
 

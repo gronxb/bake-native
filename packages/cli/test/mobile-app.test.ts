@@ -348,3 +348,73 @@ test('a stale source runtime is rebuilt before invoking XcodeGen and reused once
   assert.ok(existsSync(join(opts.root, 'ios/App/Bundle/fonts/font.ttf')));
   assert.deepEqual(commands, ['sh', 'xcodegen', 'xcodebuild', 'xcodegen', 'xcodebuild']);
 });
+
+test('iOS greenfield build links module packages, binaryTargets, frameworks, ASC API key, upload export, and keeps archive on export failure', () => {
+  const opts = fixture('ios');
+  const xcfw = join(opts.root, 'native/client/Client.xcframework');
+  put(join(xcfw, 'Info.plist'), '<plist><dict><key>LibraryPath</key><string>libclient.a</string></dict></plist>');
+  put(
+    join(opts.root, '.bake/native/ios/greenfield/deps.json'),
+    JSON.stringify({
+      packages: [
+        { identity: 'revenuecat', url: 'https://example.com/rc.git', exact: '5.0.0', products: ['RevenueCat'] },
+      ],
+      binaryTargets: [{ name: 'Client', path: 'native/client/Client.xcframework' }],
+      frameworks: ['SystemConfiguration'],
+    }),
+  );
+  const uploadPlist = join(opts.root, 'ExportUpload.plist');
+  put(
+    uploadPlist,
+    '<plist><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string></dict></plist>',
+  );
+
+  let specJson: any = null;
+  const xcodeArgs: string[][] = [];
+  const tools = fakeTools((file, args) => {
+    if (file === 'xcodegen') {
+      const specIdx = args.indexOf('--spec');
+      specJson = JSON.parse(readFileSync(args[specIdx + 1]!, 'utf8'));
+    }
+    if (file === 'xcodebuild') {
+      xcodeArgs.push(args);
+      const archIdx = args.indexOf('-archivePath');
+      if (args.includes('archive') && archIdx !== -1) put(join(args[archIdx + 1]!, 'Info.plist'), 'archive');
+    }
+    return '';
+  });
+
+  const uploaded = buildMobileApp(
+    {
+      ...opts,
+      ipa: true,
+      exportOptions: uploadPlist,
+      authKeyPath: join(opts.root, 'AuthKey.p8'),
+      authKeyId: 'KEY123',
+      authKeyIssuerId: 'ISSUER456',
+    },
+    tools,
+  );
+  assert.equal(specJson.packages.revenuecat.exactVersion, '5.0.0');
+  assert.deepEqual(specJson.targetTemplates.BakeNativeBranding.dependencies, [
+    { package: 'revenuecat', product: 'RevenueCat' },
+    { framework: xcfw, embed: false },
+    { sdk: 'SystemConfiguration.framework' },
+  ]);
+  assert.ok(xcodeArgs[0]!.includes('-authenticationKeyID'));
+  assert.ok(xcodeArgs[1]!.includes('-authenticationKeyIssuerID'));
+  assert.ok(uploaded.output.endsWith('Sample.xcarchive'));
+  assert.ok(existsSync(uploaded.output));
+
+  // Export failure preserves .xcarchive in the output directory.
+  const failTools = fakeTools((file, args) => {
+    if (file === 'xcodebuild') {
+      const archIdx = args.indexOf('-archivePath');
+      if (args.includes('archive') && archIdx !== -1) put(join(args[archIdx + 1]!, 'Info.plist'), 'archive');
+      if (args.includes('-exportArchive')) throw new Error('export failed');
+    }
+    return '';
+  });
+  assert.throws(() => buildMobileApp({ ...opts, ipa: true }, failTools), /Archive preserved at .*Sample\.xcarchive/);
+  assert.ok(existsSync(join(opts.out, 'standalone/ios-device/Sample.xcarchive')));
+});

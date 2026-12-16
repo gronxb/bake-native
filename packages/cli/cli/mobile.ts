@@ -16,7 +16,9 @@ const targetOptions = {
   ),
 };
 const runTargetOptions = {
-  platform: optional(argument(runPlatform, { description: message`Choose ios, android, mac (or macos), windows, or web.` })),
+  platform: optional(
+    argument(runPlatform, { description: message`Choose ios, android, mac (or macos), windows, or web.` }),
+  ),
   target: optional(
     option('-t', '--target', runPlatform, { description: message`Platform instead of a positional argument.` }),
   ),
@@ -82,6 +84,21 @@ export const iosOptions = {
   ),
   ipa: withDefault(flag('--ipa', { description: message`Archive and export a signed iOS app.` }), false),
   exportOptions: optional(option('--export-options', text('PLIST'))),
+  authKeyPath: optional(
+    option('--auth-key-path', text('PATH'), {
+      description: message`App Store Connect API key (.p8) path for xcodebuild.`,
+    }),
+  ),
+  authKeyId: optional(
+    option('--auth-key-id', text('ID'), {
+      description: message`App Store Connect API key ID for xcodebuild.`,
+    }),
+  ),
+  authKeyIssuerId: optional(
+    option('--auth-key-issuer-id', text('UUID'), {
+      description: message`App Store Connect API issuer ID for xcodebuild.`,
+    }),
+  ),
   embedRuntime: withDefault(
     flag('--embed-runtime', { description: message`Build a SwiftPM package with the runtime inside the feature.` }),
     false,

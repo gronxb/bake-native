@@ -376,6 +376,7 @@ extension UIView {
       addGestureRecognizer(rec)
       bakeAuxState(for: self, create: true)?.pointerRecognizer = rec
       isUserInteractionEnabled = true
+      isMultipleTouchEnabled = true
     }
   }
 
@@ -1648,6 +1649,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isOpaque = false
+    isMultipleTouchEnabled = true
   }
 
   @available(*, unavailable)
@@ -2328,6 +2330,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isOpaque = false
+    isMultipleTouchEnabled = true
     lineBreakMode = .byWordWrapping
     lineBreakStrategy = []
   }
@@ -3148,20 +3151,26 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: str
-       ),
-       let built = BakeFontFaceRegistry.shared.buildAttributedString(
-         text: str,
-         familiesCSV: customFontFamilyCSV,
-         size: CGFloat(meta.font_size),
-         weight: meta.weight,
-         italic: meta.italic != 0,
-         synthesis: fontSynthesis,
-         fallbackFont: fallbackFont as CTFont,
-         extraAttrs: [.foregroundColor: baseAttrs[.foregroundColor] ?? resolvedTextColor]
        )
     {
-      resolvedFontFamily = built.primaryFamily
-      return (built.attributed, built.primaryFont, true)
+      var extraAttrs = baseAttrs
+      extraAttrs.removeValue(forKey: .font)
+      if extraAttrs[.foregroundColor] == nil {
+        extraAttrs[.foregroundColor] = resolvedTextColor
+      }
+      if let built = BakeFontFaceRegistry.shared.buildAttributedString(
+        text: str,
+        familiesCSV: customFontFamilyCSV,
+        size: CGFloat(meta.font_size),
+        weight: meta.weight,
+        italic: meta.italic != 0,
+        synthesis: fontSynthesis,
+        fallbackFont: fallbackFont as CTFont,
+        extraAttrs: extraAttrs
+      ) {
+        resolvedFontFamily = built.primaryFamily
+        return (built.attributed, built.primaryFont, true)
+      }
     }
     return (NSAttributedString(string: str, attributes: baseAttrs), fallbackFont as CTFont, false)
   }
@@ -3377,8 +3386,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     guard let prefixStr = clampedPrefix,
           let f = font,
           let meta = lastMeta,
-          let ctx = UIGraphicsGetCurrentContext(),
-          let (ellFont, ellGlyph, ellAdv) = Self.cmapEllipsisGlyph(for: f as CTFont)
+          let ctx = UIGraphicsGetCurrentContext()
     else { return false }
 
     let color = resolvedTextColor
@@ -3390,12 +3398,14 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if (meta.text_decoration & 2) != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
     if abs(meta.letter_spacing) > 0.01 { attrs[.tracking] = CGFloat(meta.letter_spacing) }
 
+    let (attrStr, primaryCTFont, _) = makeCoreTextAttributedString(prefixStr, meta: meta, fallbackFont: f, baseAttrs: attrs)
+    guard let (ellFont, ellGlyph, ellAdv) = Self.cmapEllipsisGlyph(for: primaryCTFont) else { return false }
+
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
-    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(font: f, meta: meta, scale: scale)
+    let (firstBaselineY, lineH) = blinkFirstLineBaselineY(ctFont: primaryCTFont, meta: meta, scale: scale)
 
     let maxLines = max(1, Int(lastMaxLines))
-    let attrStr = NSAttributedString(string: prefixStr, attributes: attrs)
     var lines: [CTLine] = []
     if maxLines == 1 || !prefixStr.contains("\n") && CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attrStr), nil, nil, nil) <= Double(availW) + 0.5 {
       lines = [CTLineCreateWithAttributedString(attrStr)]
@@ -3543,7 +3553,14 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
     let nsStr = str as NSString
     let totalLen = nsStr.length
-    let attr = NSAttributedString(string: str, attributes: measureAttrs)
+    let makeAttr: (String) -> (NSAttributedString, CTFont) = { s in
+      if let meta = self.lastMeta {
+        let res = self.makeCoreTextAttributedString(s, meta: meta, fallbackFont: font, baseAttrs: measureAttrs)
+        return (res.attr, res.primaryFont)
+      }
+      return (NSAttributedString(string: s, attributes: measureAttrs), font as CTFont)
+    }
+    let (attr, primaryCTFont) = makeAttr(str)
     // Layout rounds box edges to the device pixel grid (`round(x + w) - round(x)`), which can
     // narrow a content-sized label's `bounds.width` by up to ~0.5 pt relative to the unrounded
     // CoreText advance measured during layout. Check whether the full text fits within `maxLines`
@@ -3565,7 +3582,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         let remLen = totalLen - lineStart
         let remStr = nsStr.substring(with: NSRange(location: lineStart, length: remLen))
         if !remStr.contains("\n") {
-          let remLine = CTLineCreateWithAttributedString(NSAttributedString(string: remStr, attributes: measureAttrs))
+          let remLine = CTLineCreateWithAttributedString(makeAttr(remStr).0)
           if CTLineGetTypographicBounds(remLine, nil, nil, nil) <= Double(availWidth) + snapTolerance {
             return (str, nil)
           }
@@ -3586,14 +3603,14 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     while last.hasSuffix("\n") || last.hasSuffix("\r") {
       last.removeLast()
     }
-    let ellAdv: Double = Self.cmapEllipsisGlyph(for: font as CTFont).map { Double($0.2) }
+    let ellAdv: Double = Self.cmapEllipsisGlyph(for: primaryCTFont).map { Double($0.2) }
       ?? CTLineGetTypographicBounds(
-        CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: font])),
+        CTLineCreateWithAttributedString(NSAttributedString(string: "…", attributes: [.font: primaryCTFont])),
         nil, nil, nil
       )
     let limit = Double(availWidth) + 0.01
     while !last.isEmpty {
-      let line = CTLineCreateWithAttributedString(NSAttributedString(string: last, attributes: measureAttrs))
+      let line = CTLineCreateWithAttributedString(makeAttr(last).0)
       let w = CTLineGetTypographicBounds(line, nil, nil, nil) + ellAdv
       if w <= limit { break }
       last.removeLast()
@@ -3915,6 +3932,7 @@ final class BakeSvgView: UIView, BakeFramedView, BakePressableView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isOpaque = false
+    isMultipleTouchEnabled = true
     imageView.contentMode = .scaleAspectFit
     imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     addSubview(imageView)
@@ -4086,6 +4104,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   override init(frame: CGRect) {
     super.init(frame: frame)
     isOpaque = false
+    isMultipleTouchEnabled = true
     clipsToBounds = true
     contentClipView.clipsToBounds = true
     contentClipView.isUserInteractionEnabled = false

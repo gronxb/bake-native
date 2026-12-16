@@ -74,8 +74,13 @@ export interface AlertButton {
   style?: 'default' | 'cancel' | 'destructive';
 }
 
+export interface AlertOptions {
+  cancelable?: boolean;
+  onDismiss?: () => void;
+}
+
 export interface AlertStatic {
-  alert(title: string, message?: string, buttons?: readonly AlertButton[]): void;
+  alert(title: string, message?: string, buttons?: readonly AlertButton[], options?: AlertOptions): void;
 }
 
 export const Alert: AlertStatic;

@@ -1048,6 +1048,21 @@ final class BakeUIKitTests: XCTestCase {
       "scrollsPage = true should re-attach the outer UIScrollView"
     )
 
+    // Without explicitly overriding scrollsPage, a SwiftUI NavigationStack scene automatically
+    // avoids the wrapping UIScrollView so toolbars respect display cutouts.
+    let autoRoot = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 951, height: 669))
+    autoRoot.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 951, height: 669), deferHermes: false)
+    autoRoot.layoutIfNeeded()
+    let autoHosts = findDescendants(in: autoRoot) { String(describing: type(of: $0)) == "BakeSwiftUIHostView" }
+    XCTAssertEqual(autoHosts.count, 1)
+    if let autoHost = autoHosts.first {
+      XCTAssertFalse(
+        hasScrollViewAncestor(autoHost, stoppingAt: autoRoot),
+        "SwiftUI NavigationStack scene must auto-unwrap UIScrollView when scrollsPage is not explicitly overridden"
+      )
+    }
+    autoRoot.destroy()
+
     root.destroy()
   }
 
@@ -1225,6 +1240,13 @@ final class BakeUIKitTests: XCTestCase {
     // Calibration: a second finger on the same view is a third pointer.
     recognizers[0].touchesBegan([FakeTouch(stick)], with: FakeEvent())
     XCTAssertEqual(Set(downs.map(\.1)).count, 3)
+    XCTAssertTrue(stick.isMultipleTouchEnabled, "bakeSetPointerHandler must enable UIKit multi-touch")
+    XCTAssertTrue(fire.isMultipleTouchEnabled, "bakeSetPointerHandler must enable UIKit multi-touch")
+    XCTAssertTrue(BakeView().isMultipleTouchEnabled, "BakeView must allow simultaneous touches")
+    XCTAssertTrue(BakeText().isMultipleTouchEnabled, "BakeText must allow simultaneous touches")
+    XCTAssertTrue(BakeImageView().isMultipleTouchEnabled, "BakeImageView must allow simultaneous touches")
+    XCTAssertTrue(BakeSvgView().isMultipleTouchEnabled, "BakeSvgView must allow simultaneous touches")
+    XCTAssertTrue(BakeNativeRootView().isMultipleTouchEnabled, "BakeNativeRootView must allow simultaneous touches")
   }
 
   /// A virtualized List's slot is where its row is in the core's page coordinates (client rects,

@@ -1963,6 +1963,68 @@ class BakeViewHost(
                     }
                     arrayOf(2, null)
                 }
+                "BakeDialogs.showAlert" -> {
+                    val raw = argString(args, 0)
+                    val act = hostActivity()
+                    if (act == null || act.isFinishing || act.isDestroyed) {
+                        return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
+                    }
+                    mainHandler.post {
+                        var settled = false
+                        fun done(index: Int) {
+                            if (!settled) {
+                                settled = true
+                                onSettlePromise?.invoke(reqId.toLong(), true, index)
+                            }
+                        }
+                        try {
+                            val parsed = if (raw.isNotEmpty()) JSONObject(raw) else JSONObject()
+                            val title = parsed.optString("title", "")
+                            val message = parsed.optString("message", "")
+                            val cancelable = parsed.optBoolean("cancelable", false)
+                            val buttonsArr = parsed.optJSONArray("buttons")
+                            val buttonLabels = mutableListOf<String>()
+                            if (buttonsArr != null) {
+                                for (i in 0 until buttonsArr.length()) {
+                                    val obj = buttonsArr.optJSONObject(i)
+                                    val label = obj?.optString("text", "")?.ifEmpty { "OK" } ?: "OK"
+                                    buttonLabels.add(label)
+                                }
+                            }
+                            val builder = AlertDialog.Builder(act)
+                            if (title.isNotEmpty()) builder.setTitle(title)
+                            if (message.isNotEmpty()) builder.setMessage(message)
+                            // React Native's Android slot order:
+                            // 0 buttons -> default OK; 1 -> positive; 2 -> negative, positive;
+                            // 3+ -> neutral, negative, positive (up to 3 buttons in AlertDialog).
+                            when (buttonLabels.size) {
+                                0 -> builder.setPositiveButton(android.R.string.ok) { _, _ -> done(0) }
+                                1 -> builder.setPositiveButton(buttonLabels[0]) { _, _ -> done(0) }
+                                2 -> {
+                                    builder.setNegativeButton(buttonLabels[0]) { _, _ -> done(0) }
+                                    builder.setPositiveButton(buttonLabels[1]) { _, _ -> done(1) }
+                                }
+                                else -> {
+                                    builder.setNeutralButton(buttonLabels[0]) { _, _ -> done(0) }
+                                    builder.setNegativeButton(buttonLabels[1]) { _, _ -> done(1) }
+                                    builder.setPositiveButton(buttonLabels[2]) { _, _ -> done(2) }
+                                }
+                            }
+                            builder.setCancelable(cancelable)
+                            builder.setOnCancelListener { done(-1) }
+                            builder.setOnDismissListener { done(-1) }
+                            val dialog = builder.create()
+                            dialog.setCanceledOnTouchOutside(cancelable)
+                            dialog.show()
+                        } catch (_: Throwable) {
+                            if (!settled) {
+                                settled = true
+                                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
+                            }
+                        }
+                    }
+                    arrayOf(2, null)
+                }
                 else -> invokeBuiltinModuleTyped(module, method, args)
             }
         } catch (error: BakeNativeModuleError) {
