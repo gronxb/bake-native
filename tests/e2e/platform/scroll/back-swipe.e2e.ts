@@ -4,6 +4,7 @@ import { type App, expect, type Screen, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { atRest } from '../../support/at-rest.ts';
+import { osMajor } from '../../support/os-version.ts';
 import { only } from '../../support/platform.ts';
 
 // The system back swipes over an Octane screen pushed on a UINavigationController
@@ -16,6 +17,10 @@ import { only } from '../../support/platform.ts';
 //   a swipe that starts on the strip scrolls the strip, even at the strip's start, and never pops.
 //   Elsewhere the content swipe pops, as the system does.
 // - The edge swipe pops with the content swipe off.
+// - Before iOS 26 there is no content swipe (`interactiveContentPopGestureRecognizer` is an iOS 26
+//   API): the setting shows "iOS 26 or later" instead of a switch, and only the edge swipe pops.
+//   The tests read the device's iOS version and assert that instead, so the result does not depend
+//   on which simulator a farm hands out.
 //
 // The strip is one accessibility node whatever its offset, so whether it scrolled is read from
 // screenshot pixels inside its box. The edge swipe is agent-device's `gesture swipe right-edge`
@@ -36,14 +41,23 @@ const options = {
   ),
 };
 
-/** The catalog's Developer settings > "Full-width back swipe" (a UISwitch, kept in UserDefaults). */
-async function setFullWidth(device: Device, screen: Screen, on: boolean) {
+/** The first iOS release with the content back swipe and the setting that turns it on. */
+const CONTENT_SWIPE_IOS = 26;
+
+/** The catalog's Developer settings > "Full-width back swipe" (a UISwitch, kept in UserDefaults).
+ *  Before iOS 26 the row offers no switch: it says so, and nothing is set. */
+async function setFullWidth(device: Device, screen: Screen, on: boolean, contentSwipe: boolean) {
   await device.openApp(BUNDLES.iosBrownfield, { relaunch: true });
   await screen.getByTestId('dev-settings').tap();
   const toggle = screen.getByTestId('full-width-back-swipe');
-  await expect(toggle).toBeVisible();
-  if (on) await toggle.check();
-  else await toggle.uncheck();
+  if (contentSwipe) {
+    await expect(toggle).toBeVisible();
+    if (on) await toggle.check();
+    else await toggle.uncheck();
+  } else {
+    await expect(screen.getByText(`iOS ${CONTENT_SWIPE_IOS} or later`)).toBeVisible();
+    await expect(toggle).toHaveCount(0);
+  }
   await screen.getByRole('button', 'Done').tap();
   await expect(toggle).toBeHidden();
 }
@@ -124,8 +138,9 @@ test(
   'back swipe: edge only by default, never on the strip',
   options,
   async ({ app, device, platform, screen }: Fixtures) => {
+    const contentSwipe = (await osMajor(device!.unstable_raw)) >= CONTENT_SWIPE_IOS;
     // The default, also after an earlier run that stopped with the setting on.
-    await setFullWidth(device!, screen, false);
+    await setFullWidth(device!, screen, false, contentSwipe);
     await openInnerScroll({ app, device, platform, screen });
     const titleY = await headerY(screen);
 
@@ -151,9 +166,19 @@ test(
   'back swipe: full width on, horizontal content keeps its swipe',
   options,
   async ({ app, device, platform, screen }: Fixtures) => {
-    await setFullWidth(device!, screen, true);
+    const contentSwipe = (await osMajor(device!.unstable_raw)) >= CONTENT_SWIPE_IOS;
+    await setFullWidth(device!, screen, true, contentSwipe);
     try {
       await openInnerScroll({ app, device, platform, screen });
+      if (!contentSwipe) {
+        // No content swipe to turn on: a swipe across the header row is not a back swipe, the edge is.
+        const hy = await headerY(screen);
+        await screen.swipe({ from: { x: 120, y: hy }, to: { x: 390, y: hy }, duration: 250 });
+        await expectCatalog(screen, false);
+        await edgeSwipe(device!);
+        await expectCatalog(screen, true);
+        return;
+      }
       const box = await screen.getByTestId('strip').boundingBox();
       const y = box.y + box.height / 2;
       const start = await stripPixels(app, device!, box);
@@ -177,7 +202,7 @@ test(
       await expectCatalog(screen, true);
     } finally {
       // UserDefaults outlive the run: back to the default.
-      await setFullWidth(device!, screen, false);
+      await setFullWidth(device!, screen, false, contentSwipe);
     }
   },
 );
