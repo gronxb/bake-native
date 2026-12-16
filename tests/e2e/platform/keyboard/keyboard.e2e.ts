@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags, type ScenarioId } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
+import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // examples/keyboard (Octane) and examples/keyboard/react: the keyboard
 // APIs of @bake-native/core, /react and /octane on one profile form.
@@ -87,8 +88,13 @@ for (const [renderer, id] of RENDERERS) {
       expect(name!.width, 'Name input spans the form').toBeGreaterThan(form!.width * 0.85);
       expect(name!.y, 'Name input below its label').toBeGreaterThanOrEqual(nameLabel!.y + nameLabel!.height);
 
-      // Postal code sits low on the screen: the keyboard would cover it.
+      // Postal code sits low on the screen: the keyboard would cover it. On a short phone the Message
+      // field above the form pushes it just below the bottom edge, so it is brought on first.
       const postal = screen.getByRole('textbox', 'Postal code');
+      await scrollPageUntilVisible(screen, true, postal);
+      // The scroll position the keyboard must give back once it is dismissed.
+      const nameTop = async () => (await screen.getByRole('textbox', 'Name').boundingBox())?.y;
+      const originalTop = (await nameTop())!;
       await postal.tap();
       await expect(screen.getByText(/^Keyboard: shown \d+ · hides 0$/)).toBeVisible();
       await expect(focused(screen, 'zip')).toBeVisible();
@@ -132,8 +138,6 @@ for (const [renderer, id] of RENDERERS) {
       await expect(screen.getByText(`Phases: ${settled + 1} start, ${settled + 1} end, animated`)).toBeVisible();
 
       // Reopening after a full dismissal must start at the original scroll position.
-      const originalTop = name!.y;
-      const nameTop = async () => (await screen.getByRole('textbox', 'Name').boundingBox())?.y;
       await expect.poll(nameTop).toBeCloseTo(originalTop, 0);
       await postal.tap();
       await expect(screen.getByText(/^Keyboard: shown \d+ · hides 1$/)).toBeVisible();
@@ -173,7 +177,9 @@ for (const [renderer, id] of RENDERERS) {
 
       // Next walks Postal code to Notes, the last field; a second Next finds no field after it
       // (setFocusTo returns false) and leaves the focus in Notes.
-      await screen.getByRole('textbox', 'Postal code').tap();
+      const postal = screen.getByRole('textbox', 'Postal code');
+      await scrollPageUntilVisible(screen, true, postal);
+      await postal.tap();
       await expect(focused(screen, 'zip')).toBeVisible();
       await screen.getByTestId('focus-next').tap();
       await expect(focused(screen, 'notes')).toBeVisible();
