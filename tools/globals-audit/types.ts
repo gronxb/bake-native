@@ -99,6 +99,17 @@ export interface ClassifiedRuntime {
 
 export type BakeLayer = 'bare' | 'minimal' | 'on-demand' | 'canvas-only' | 'absent';
 
+export type BakeProvider = 'hermes' | 'bake-jsi' | 'bake-jsi+js' | 'bake-js' | 'canvas-only' | 'absent';
+
+export type SpecCoverage = 'engine' | 'partial' | 'full' | 'unverified' | 'absent';
+
+export interface BakeImplementationMeta {
+  provider: 'hermes' | 'bake-jsi' | 'bake-jsi+js' | 'bake-js';
+  specCoverage: 'engine' | 'partial' | 'full';
+  sources: string[];
+  specNotes: string | null;
+}
+
 export interface GlobalAuditRow {
   name: string;
   category: 'ecmascript' | 'web-standard';
@@ -107,6 +118,10 @@ export interface GlobalAuditRow {
   rnStage: 'native' | 'setup-env' | 'mount' | 'absent';
   inBake: boolean;
   bakeLayer: BakeLayer;
+  bakeProvider: BakeProvider;
+  specCoverage: SpecCoverage;
+  implementationSources: string[];
+  specNotes: string | null;
   inNativeSupport: 'allowed' | 'hermesInternal' | 'unsupported' | 'unlisted';
   decision: DecisionStatus;
   priority: DecisionPriority | null;
@@ -134,7 +149,8 @@ export interface DriftIssue {
     | 'ecmascript-classified-as-internal'
     | 'unsupported-global-leaked-at-runtime'
     | 'supported-decision-missing-at-runtime'
-    | 'planned-already-live';
+    | 'planned-already-live'
+    | 'custom-global-missing-spec-metadata';
   target: string;
   message: string;
 }
@@ -150,6 +166,11 @@ export interface AuditSummary {
   bakeWebStandard: number;
   bakeEngineInternal: number;
   bakeFrameworkInternal: number;
+  bakeHermesBuiltin: number;
+  bakeJsiImplemented: number;
+  bakeJsiAndJsImplemented: number;
+  bakeJsImplemented: number;
+  bakePartialSpec: number;
   standardUnionTotal: number;
   ecmascriptSupported: number;
   ecmascriptTotal: number;

@@ -1,8 +1,10 @@
+import { resolveBakeImplementation } from './implementations.ts';
 import type {
   AuditReport,
   AuditSummary,
   BakeLatestDump,
   BakeLayer,
+  BakeProvider,
   ClassifiedRuntime,
   DecisionRecord,
   DecisionsFile,
@@ -13,6 +15,7 @@ import type {
   NativeSupportGlobalsSpec,
   RnBaselineDump,
   RuntimeSnapshot,
+  SpecCoverage,
   WebDomain,
 } from './types.ts';
 
@@ -386,6 +389,27 @@ export function buildAuditReport(opts: {
     const readyToGraduate =
       decision === 'planned' && inBake && bakeLayer !== 'canvas-only' && supportStatus === 'allowed';
 
+    const impl = resolveBakeImplementation(name, category, inBake, bakeLayer === 'canvas-only');
+    let bakeProvider: BakeProvider = 'absent';
+    let specCoverage: SpecCoverage = 'absent';
+    let implementationSources: string[] = [];
+    let specNotes: string | null = null;
+    if (bakeLayer === 'canvas-only') {
+      bakeProvider = 'canvas-only';
+      specCoverage = 'partial';
+      implementationSources = ['packages/core/src/signal/canvas.js'];
+      specNotes = 'Injected only when __BAKE_CANVAS__ is enabled; blocked in general native bundles.';
+    } else if (impl) {
+      bakeProvider = impl.provider;
+      specCoverage = impl.specCoverage;
+      implementationSources = impl.sources;
+      specNotes = impl.specNotes;
+    } else if (inBake) {
+      // Live in BakeNative without a registered Hermes or custom JSI/JS provider entry
+      bakeProvider = bakeLayer === 'bare' ? 'bake-jsi' : 'bake-js';
+      specCoverage = 'unverified';
+    }
+
     return {
       name,
       category,
@@ -394,6 +418,10 @@ export function buildAuditReport(opts: {
       rnStage,
       inBake,
       bakeLayer,
+      bakeProvider,
+      specCoverage,
+      implementationSources,
+      specNotes,
       inNativeSupport: supportStatus,
       decision,
       priority: explicit?.priority ?? null,
@@ -447,6 +475,8 @@ export function buildAuditReport(opts: {
 
   const drifts = detectDrifts({ ecmascriptRows, webRows, memberRows, bake, nativeSupport });
 
+  const allOfficialBakeRows = [...ecmascriptRows, ...webRows].filter((r) => r.inBake && r.bakeLayer !== 'canvas-only');
+
   const summary: AuditSummary = {
     rnTotal: rnClassified?.total ?? 0,
     rnEcmascript: rnClassified?.ecmascript.length ?? 0,
@@ -458,6 +488,11 @@ export function buildAuditReport(opts: {
     bakeWebStandard: bakeClassified.webStandard.length,
     bakeEngineInternal: bakeClassified.engineInternal.length,
     bakeFrameworkInternal: bakeClassified.frameworkInternal.length,
+    bakeHermesBuiltin: allOfficialBakeRows.filter((r) => r.bakeProvider === 'hermes').length,
+    bakeJsiImplemented: allOfficialBakeRows.filter((r) => r.bakeProvider === 'bake-jsi').length,
+    bakeJsiAndJsImplemented: allOfficialBakeRows.filter((r) => r.bakeProvider === 'bake-jsi+js').length,
+    bakeJsImplemented: allOfficialBakeRows.filter((r) => r.bakeProvider === 'bake-js').length,
+    bakePartialSpec: allOfficialBakeRows.filter((r) => r.specCoverage === 'partial').length,
     standardUnionTotal: ecmascriptRows.length + webRows.length,
     ecmascriptSupported: ecmascriptRows.filter((r) => r.decision === 'supported' && r.inBake).length,
     ecmascriptTotal: ecmascriptRows.length,
@@ -600,6 +635,17 @@ export function detectDrifts(opts: {
         id: 'planned-already-live',
         target: `${m.object}.${m.member}`,
         message: `${m.object}.${m.member} is now present in live BakeNative — ready to promote from planned to supported in decisions.json.`,
+      });
+    }
+  }
+
+  // 6. Custom BakeNative globals missing explicit provider / spec-coverage metadata
+  for (const r of [...ecmascriptRows, ...webRows]) {
+    if (r.inBake && r.bakeLayer !== 'canvas-only' && r.specCoverage === 'unverified') {
+      drifts.push({
+        id: 'custom-global-missing-spec-metadata',
+        target: r.name,
+        message: `${r.name} is live in BakeNative (${r.bakeLayer}) but missing provider/specCoverage metadata in tools/globals-audit/implementations.ts.`,
       });
     }
   }
