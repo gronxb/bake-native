@@ -262,7 +262,9 @@ const packageDesktop = command(
       false,
     ),
   }),
-  { brief: message`Package a standalone macOS or Windows desktop app using the prebuilt GPUI host (or Cargo when needed).` },
+  {
+    brief: message`Package a standalone macOS or Windows desktop app using the prebuilt GPUI host (or Cargo when needed).`,
+  },
 );
 
 type BuildLikeInput = InferValue<
@@ -390,9 +392,7 @@ async function resolveBuildOptions(input: BuildLikeInput) {
   const configFields = configBuildFields(config);
   const { resumable, resumableWake } = configFields;
   if (resumable && configFields.unbaked && targets.some((t) => t !== 'web')) {
-    throw new Error(
-      'resumable in bake.config.ts requires a baked first screen and conflicts with bake: false.',
-    );
+    throw new Error('resumable in bake.config.ts requires a baked first screen and conflicts with bake: false.');
   }
 
   const embedRuntime = 'embedRuntime' in input && input.embedRuntime;
@@ -509,7 +509,7 @@ const parser = or(
   view,
   native,
   command('inspect', object({ command: constant('inspect'), request: inspectParser }), {
-    brief: message`Query a running debug app.`,
+    brief: message`Query a running debug app or inspect offline .baked snapshots.`,
   }),
   command('cdp', object({ command: constant('cdp'), request: cdpParser }), {
     brief: message`Inspect live app state (network, console, eval, sources, memory, profile, raw CDP) via Chrome DevTools Protocol.`,

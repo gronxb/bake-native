@@ -46,6 +46,13 @@ export {
   computeHbcIdentity,
   encodeBaked,
 } from './signal/baked-format.js';
+export {
+  ATTR_ROW_SIZE,
+  BAKED_ERROR,
+  BakedDecodeError,
+  decodeBaked,
+  extractBakedParams,
+} from './signal/baked-decode.js';
 export { createMockHost } from './signal/mock-host.js';
 export { composeBakeTransformMatrix, createSignalSession } from './signal/signal-driver.js';
 export * from './signal/style-keys.js';
