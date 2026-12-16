@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 import { expectRaisedOverlay, overlayPosition } from '../../support/keyboard/overlay.ts';
 import { isMobile, isWeb } from '../../support/platform.ts';
 
@@ -18,8 +19,11 @@ for (const id of ['universal-ui', 'universal-ui-react'] as const) {
       else await expect(screen.getByRole('dialog', 'Edit name')).toBeVisible();
       const before = await overlayPosition(field, done);
       await field.tap();
-      if (isMobile(platform)) await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(true);
-      else await expect(field).toBeFocused();
+      if (isMobile(platform)) {
+        await expect.poll(() => device!.isKeyboardShown(), { timeout: 15000 }).toBe(true);
+        // The sheet rides up with the keyboard; type once it has stopped, so the field is not moving.
+        await atRest(field);
+      } else await expect(field).toBeFocused();
       await field.fill('Seoul');
       await expect(field).toHaveValue('Seoul');
       if (isMobile(platform)) await expectRaisedOverlay(device!, field, done, before);
