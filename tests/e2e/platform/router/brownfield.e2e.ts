@@ -2,6 +2,10 @@ import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { only } from '../../support/platform.ts';
 
+// The native back button leads the header bar. iOS 26 names it `BackButton`; earlier releases give it
+// no identifier, so it is found by its place.
+const iosBack = (screen: Fixtures['screen']) => screen.getByRole('navigation').getByRole('button').first();
+
 async function expectCatalog(screen: Fixtures['screen'], platform: Fixtures['platform']) {
   const catalog = platform === 'ios' ? screen.getByTestId('dev-settings') : screen.getByText('Browse by interest');
   await expect(catalog).toBeVisible();
@@ -24,7 +28,7 @@ for (const id of ['router', 'router-react'] as const) {
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id, { clearScreen: true });
       await expect(screen.getByText('Trips opened 0')).toBeVisible();
-      if (platform === 'ios') await screen.getByTestId('BackButton').tap();
+      if (platform === 'ios') await iosBack(screen).tap();
       else await screen.getByRole('button', 'Navigate up').tap();
       await expectCatalog(screen, platform);
     },
@@ -38,7 +42,7 @@ for (const id of ['router', 'router-react'] as const) {
         async function back() {
           if (input === 'button') {
             if (platform === 'android') await device!.back();
-            else await screen.getByTestId('BackButton').tap();
+            else await iosBack(screen).tap();
           } else {
             // Start at the physical left edge so UIKit and Android receive a system back gesture.
             await device!.unstable_raw.client.interactions.gesture({ kind: 'swipe', preset: 'right-edge' });
