@@ -26,6 +26,7 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkAndroidSerial, createAdb } from './adb.ts';
 import { cloudCommand } from './cloud-command.ts';
+import { withIosLaunchRetry } from './ios-launch-retry.ts';
 import { type CliOutcome, withRelaunchFenceRetry } from './relaunch-fence.ts';
 import { simctlScreenshot } from './simctl.ts';
 
@@ -601,10 +602,12 @@ async function startCloudRpcBridge({
         res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, data: { path } } }));
         return;
       }
-      const result = await withRelaunchFenceRetry(
-        { platform, command: cmd, flags: params.flags },
-        () => runCli(binary, cliArgs, env),
-        { log: (line) => console.error(`agentDeviceCloud[${sessionName}]: ${line}`) },
+      const log = (line: string) => console.error(`agentDeviceCloud[${sessionName}]: ${line}`);
+      const request = { platform, command: cmd, flags: params.flags };
+      const result = await withIosLaunchRetry(
+        request,
+        () => withRelaunchFenceRetry(request, () => runCli(binary, cliArgs, env), { log }),
+        { log },
       );
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
