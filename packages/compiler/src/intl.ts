@@ -1,3 +1,4 @@
+import { isFeatureTestPosition } from './fail-closed/binding-utils.ts';
 import { deadBranches, walkLive } from './fail-closed/dead-branches.ts';
 import { freeReferences, staticPropName } from './fail-closed/scope.ts';
 
@@ -90,10 +91,7 @@ export function intlUses(program: any, includeBuiltins = false): { name: string;
   };
 
   const isGuarded = (node: any, parent: any, name: string): boolean => {
-    if (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') return true;
-    if (parent?.type === 'BinaryExpression' && parent.operator === 'in') return true;
-    if (parent?.type === 'CallExpression' && parent.optional && parent.callee === node) return true;
-    if (parent?.type === 'MemberExpression' && parent.optional && parent.object === node) return true;
+    if (isFeatureTestPosition(node, parent)) return true;
     if (guardedPaths.get(node)?.has(`Intl.${name}`)) return true;
     return false;
   };
