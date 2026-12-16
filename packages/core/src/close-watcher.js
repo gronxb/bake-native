@@ -71,6 +71,7 @@ export function installCloseWatcher(global, post, signalSession = null) {
         s.entry = {
           kind: 'watcher',
           id: s.id,
+          isActive: () => s.active,
           onRequestClose: () => {
             if (!s.active) return false;
             this.requestClose();

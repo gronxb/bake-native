@@ -242,6 +242,7 @@ class BakeViewHost(
     internal var onDrainWorkerEvents: (() -> Unit)? = null
     internal var onDispatchEventFlags: ((nodePtr: Long, type: String, payload: Double, extra: Any?) -> Int)? = null
     internal var onKeyboardCommand: ((method: String, args: List<Any?>) -> Any?)? = null
+    internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
 
     private fun encodeStorageDiskValue(value: Any?): String = when (value) {
         null -> "null"
@@ -2105,6 +2106,11 @@ class BakeViewHost(
             "Crypto.aesGcmDecrypt" -> aesGcmDecryptTyped(args)
             "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight", "Keyboard.setAvoidanceMode" -> {
                 arrayOf(1, onKeyboardCommand?.invoke(method, args))
+            }
+            "BakeCloseRequest.setHasTargets" -> {
+                val hasTargets = args.firstOrNull() as? Boolean ?: false
+                onCloseTargetsChanged?.invoke(hasTargets)
+                arrayOf(1, null)
             }
             "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt" ->
                 arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")

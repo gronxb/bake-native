@@ -232,7 +232,7 @@ export function createSignalSession(bn, opts = {}) {
   const { scheduleDirectCommit, markDirty, hasPendingChanges } = scheduler;
 
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
-  const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
+  const { layoutListeners, ariaModalNodes, removeCloseForNode, syncCloseTargets } = events;
   const unwatchPointerDown = watchDocumentPointerDown(() => updateHandlerMask(rootRec));
   if (hasDocumentPointerDown()) updateHandlerMask(rootRec);
 
@@ -626,6 +626,7 @@ export function createSignalSession(bn, opts = {}) {
         const before = c.before != null ? nodes.get(c.before) : null;
         if (!child) break;
         attachSubtree(parent, child, before);
+        if (child.modalOpen) syncCloseTargets();
         break;
       }
       case 'remove': {
@@ -640,6 +641,7 @@ export function createSignalSession(bn, opts = {}) {
           if (idx >= 0) siblings.splice(idx, 1);
         }
         child.parent = null;
+        if (child.modalOpen) syncCloseTargets();
         if (child.handle && parent.handle && !child.portalHost) {
           bn.remove(parent.handle, child.handle);
           unmountPortalsInSubtree(child);

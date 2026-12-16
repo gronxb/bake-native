@@ -40,6 +40,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toolbar
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.annotation.MainThread
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.FragmentActivity
@@ -839,6 +840,25 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private var pinnedTabBar: BakeTabBarView? = null
     private var tabBarHostView: ViewGroup? = null
     private val scrimView = BakeOverlayScrimView(context)
+    internal var backPressOverrideForTest: (() -> Boolean)? = null
+    internal val backDispatcher = BakeBackDispatcher(
+        invokedDispatcherProvider = {
+            if (Build.VERSION.SDK_INT >= 33) {
+                findOnBackInvokedDispatcher() ?: hostActivity()?.onBackInvokedDispatcher
+            } else {
+                null
+            }
+        },
+        pressedDispatcherProvider = {
+            (hostActivity() as? OnBackPressedDispatcherOwner)?.onBackPressedDispatcher
+        },
+        onBackInvoked = {
+            backPressOverrideForTest?.invoke() ?: handleBackPress()
+        },
+        onUnhandledFallback = {
+            hostActivity()?.finishAfterTransition()
+        },
+    )
 
     init {
         if (!skipNativeInitForTest) {
@@ -910,6 +930,13 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         host.onKeyboardCommand = { method, args ->
             handleKeyboardModuleCallTyped(method, args)
+        }
+        host.onCloseTargetsChanged = { hasTargets ->
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                backDispatcher.setHasTargets(hasTargets)
+            } else {
+                mainHandler.post { backDispatcher.setHasTargets(hasTargets) }
+            }
         }
         host.onSetIntrinsicSize = { nodePtr, view, wDp, hDp ->
             val h = nativeHandle
@@ -3638,6 +3665,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             globalFocusChangeListener = focusListener
             viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
         }
+        backDispatcher.onAttached()
         if (syncsHostWindowChrome && lastSyncedPageBg != 0) {
             syncSystemBarsToPageBackground(lastSyncedPageBg)
         }
@@ -3668,6 +3696,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     override fun onDetachedFromWindow() {
+        backDispatcher.onDetached()
         restoreWindowChrome()
         unregisterLifecycleAndImeObservers()
         super.onDetachedFromWindow()
@@ -3818,6 +3847,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var screenStack: BakeScreenStack? = null
 
     private fun releaseDocumentChrome() {
+        backDispatcher.setHasTargets(false)
         screenStack?.dispose()
         dismissModalDialog(clearNativeViewport = false)
         dismissSheetDialog(notifyJs = false)
@@ -3852,6 +3882,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     }
 
     fun destroy() {
+        backDispatcher.dispose()
         pendingMount = null
         mountedInsets = null
         restoreWindowChrome()
