@@ -1,0 +1,330 @@
+import { describe, expect, test } from 'vitest';
+import { buildAuditReport, classifyGlobal, classifyRuntimeSnapshot } from './globals-audit/classify.ts';
+import {
+  buildSupportListJsonObject,
+  formatDesignDocMarkdown,
+  formatSupportListMarkdown,
+  normalizeDesignDocForCheck,
+} from './globals-audit/format.ts';
+import {
+  buildBakeBareProbeScript,
+  extractDumpFromLog,
+  GLOBAL_DUMP_BEGIN,
+  GLOBAL_DUMP_END,
+} from './globals-audit/probe-script.ts';
+import type {
+  BakeLatestDump,
+  DecisionsFile,
+  NativeSupportGlobalsSpec,
+  RnBaselineDump,
+  RuntimeSnapshot,
+} from './globals-audit/types.ts';
+import { lintDoc } from './doc-page.ts';
+
+function makeSnapshot(
+  label: string,
+  names: string[],
+  subKeys: Record<string, { own: string[]; proto: string[] }> = {},
+): RuntimeSnapshot {
+  const entries: RuntimeSnapshot['entries'] = {};
+  for (const name of names) {
+    entries[name] = {
+      type: 'object',
+      ctor: null,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+      accessor: false,
+      subKeys: subKeys[name] ?? null,
+    };
+  }
+  return {
+    label,
+    hermesVersion: { 'OSS Release Version': '260318099.0.0', 'Bytecode Version': 100 },
+    count: names.length,
+    ownNames: [...names].sort(),
+    ownSymbols: [],
+    protoChain: [],
+    entries,
+  };
+}
+
+const SAMPLE_SUPPORT: NativeSupportGlobalsSpec = {
+  hermes: ['Object', 'Array', 'console', 'Intl'],
+  hermesInternal: ['HermesInternal', 'eval', 'Float16Array'],
+  console: ['log', 'debug', 'info', 'warn', 'error'],
+  runtime: ['setTimeout', 'performance', 'native'],
+  bundles: {
+    webFetch: ['fetch'],
+    webCrypto: ['crypto'],
+  },
+  crypto: ['getRandomValues', 'randomUUID'],
+  unsupported: {
+    XMLHttpRequest: { why: 'no XHR on native', instead: 'fetch' },
+    self: { why: 'no DOM window', instead: 'globalThis' },
+  },
+};
+
+function makeFixtures(): { rn: RnBaselineDump; bake: BakeLatestDump; decisions: DecisionsFile } {
+  const rnSub = {
+    console: { own: ['log', 'info', 'warn', 'error', 'debug', 'assert', '_isPolyfilled'], proto: [] },
+    performance: { own: ['now'], proto: ['mark', 'rnStartupTiming'] },
+    Intl: { own: ['Collator', 'DateTimeFormat', 'NumberFormat', 'getCanonicalLocales'], proto: [] },
+  };
+  const bakeSub = {
+    console: { own: ['log', 'info', 'warn', 'error'], proto: [] },
+    performance: { own: ['now'], proto: [] },
+    Intl: { own: ['Collator', 'DateTimeFormat', 'NumberFormat', 'getCanonicalLocales'], proto: [] },
+    crypto: { own: [], proto: ['getRandomValues', 'randomUUID'] },
+  };
+
+  const rnBefore = makeSnapshot('rn-before', [
+    'Object',
+    'Array',
+    'Intl',
+    'eval',
+    'HermesInternal',
+    'RN$Bridgeless',
+    'setTimeout',
+  ]);
+  const rnAfter = makeSnapshot(
+    'rn-after',
+    [
+      'Object',
+      'Array',
+      'Intl',
+      'eval',
+      'HermesInternal',
+      'RN$Bridgeless',
+      '__fbBatchedBridge',
+      'ErrorUtils',
+      'setTimeout',
+      'fetch',
+      'XMLHttpRequest',
+      'Event',
+      'console',
+      'performance',
+    ],
+    rnSub,
+  );
+
+  const bakeBare = makeSnapshot(
+    'bake-bare',
+    [
+      'Object',
+      'Array',
+      'Intl',
+      'eval',
+      'Float16Array',
+      'HermesInternal',
+      'native',
+      '__bn',
+      'setTimeout',
+      'console',
+      'performance',
+      'crypto',
+    ],
+    bakeSub,
+  );
+  const bakeMin = makeSnapshot('bake-min', [...bakeBare.ownNames, '__bakeTimer'], bakeSub);
+  const bakeFull = makeSnapshot('bake-full', [...bakeMin.ownNames, 'fetch', 'self'], bakeSub);
+
+  return {
+    rn: {
+      format: 1,
+      runtime: 'react-native',
+      rnVersion: '0.88.1',
+      platform: 'ios',
+      capturedAt: '2026-12-16T00:00:00.000Z',
+      before: rnBefore,
+      afterSetupEnv: rnAfter,
+      afterMount: rnAfter,
+    },
+    bake: {
+      format: 1,
+      runtime: 'bakenative',
+      platform: 'macos',
+      capturedAt: '2026-12-16T00:00:00.000Z',
+      bare: bakeBare,
+      minimal: bakeMin,
+      full: bakeFull,
+    },
+    decisions: {
+      format: 1,
+      globals: {
+        Event: { status: 'planned', priority: 'p1', note: 'Web SDK event primitive' },
+        Float16Array: { status: 'planned', priority: 'p0', note: 'Promote from hermesInternal' },
+        structuredClone: { status: 'planned', priority: 'p1', note: 'Reuse bake_clone.cpp' },
+      },
+      members: {
+        console: {
+          debug: { status: 'planned', priority: 'p0', note: 'Wire console.debug in bake_jsi.cpp' },
+          assert: { status: 'planned', priority: 'p1' },
+        },
+        performance: {
+          mark: { status: 'planned', priority: 'p1' },
+        },
+      },
+    },
+  };
+}
+
+describe('globals-audit', () => {
+  test('classifyGlobal separates ECMAScript, standard Web, Hermes engine, and framework internals', () => {
+    expect(classifyGlobal('Promise', 'react-native')).toBe('ecmascript');
+    expect(classifyGlobal('Float16Array', 'bakenative')).toBe('ecmascript');
+    expect(classifyGlobal('fetch', 'react-native')).toBe('web-standard');
+    expect(classifyGlobal('Event', 'react-native')).toBe('web-standard');
+    expect(classifyGlobal('HermesInternal', 'react-native')).toBe('engine-internal');
+    expect(classifyGlobal('Collator', 'bakenative')).toBe('engine-internal');
+    expect(classifyGlobal('RN$Bridgeless', 'react-native')).toBe('framework-internal');
+    expect(classifyGlobal('__fbBatchedBridge', 'react-native')).toBe('framework-internal');
+    expect(classifyGlobal('ErrorUtils', 'react-native')).toBe('framework-internal');
+    expect(classifyGlobal('__bn', 'bakenative')).toBe('framework-internal');
+    expect(classifyGlobal('__bakeTimer', 'bakenative')).toBe('framework-internal');
+    expect(classifyGlobal('native', 'bakenative')).toBe('framework-internal');
+  });
+
+  test('classifyRuntimeSnapshot accounts for every global with zero drops', () => {
+    const { rn, bake } = makeFixtures();
+    const rnClass = classifyRuntimeSnapshot(rn.afterMount, 'react-native');
+    const bakeClass = classifyRuntimeSnapshot(bake.full, 'bakenative');
+
+    expect(
+      rnClass.ecmascript.length +
+        rnClass.webStandard.length +
+        rnClass.engineInternal.length +
+        rnClass.frameworkInternal.length,
+    ).toBe(rnClass.total);
+    expect(
+      bakeClass.ecmascript.length +
+        bakeClass.webStandard.length +
+        bakeClass.engineInternal.length +
+        bakeClass.frameworkInternal.length,
+    ).toBe(bakeClass.total);
+    expect(rnClass.frameworkInternal).toEqual(['ErrorUtils', 'RN$Bridgeless', '__fbBatchedBridge']);
+    expect(bakeClass.frameworkInternal).toEqual(['__bakeTimer', '__bn', 'native']);
+  });
+
+  test('buildAuditReport detects console.debug, Float16Array, and leaked unsupported globals drifts', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: SAMPLE_SUPPORT,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+
+    const driftKeys = report.drifts.map((d) => `${d.id}:${d.target}`);
+    expect(driftKeys).toContain('declared-console-missing-at-runtime:console.debug');
+    expect(driftKeys).toContain('ecmascript-classified-as-internal:Float16Array');
+    expect(driftKeys).toContain('unsupported-global-leaked-at-runtime:self');
+    // Float16Array is still hermesInternal in native-support, so it should not falsely claim ready-to-graduate
+    expect(driftKeys).not.toContain('planned-already-live:Float16Array');
+  });
+
+  test('buildAuditReport flags planned global as ready-to-graduate once live and allowed', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    bake.full = makeSnapshot(
+      'bake-full',
+      [...bake.full.ownNames, 'Event'],
+      bake.full.entries.console.subKeys
+        ? {
+            console: bake.full.entries.console.subKeys,
+            performance: bake.full.entries.performance.subKeys!,
+            Intl: bake.full.entries.Intl.subKeys!,
+            crypto: bake.full.entries.crypto.subKeys!,
+          }
+        : {},
+    );
+    const supportWithEvent: NativeSupportGlobalsSpec = {
+      ...SAMPLE_SUPPORT,
+      runtime: [...SAMPLE_SUPPORT.runtime, 'Event'],
+    };
+
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: supportWithEvent,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+
+    expect(report.drifts.some((d) => d.id === 'planned-already-live' && d.target === 'Event')).toBe(true);
+  });
+
+  test('buildSupportListJsonObject outputs clean rn/bakeNative lists stripped of framework internals', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: SAMPLE_SUPPORT,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+    const json = buildSupportListJsonObject(report);
+
+    expect(json.rn?.webStandard).toEqual(['Event', 'XMLHttpRequest', 'console', 'fetch', 'performance', 'setTimeout']);
+    expect(json.bakeNative.webStandard).toEqual(['console', 'crypto', 'fetch', 'performance', 'setTimeout']);
+    expect(json.bakeNative.webStandardByLayer.canvasOnly).toEqual(['self']);
+    expect(json.comparison.webStandard.both).toEqual(['console', 'fetch', 'performance', 'setTimeout']);
+    expect(json.comparison.webStandard.onlyRn).toEqual(['Event', 'XMLHttpRequest']);
+    expect(json.comparison.webStandard.onlyBake).toEqual(['crypto']);
+    expect(json.comparison.members.console.onlyRn).toEqual(['assert', 'debug']);
+    expect(json.checklist.plannedGlobals.map((p) => p.api)).toEqual(['Float16Array', 'Event', 'structuredClone']);
+  });
+
+  test('formatDesignDocMarkdown generates a one-page doc that passes tools/doc-page.ts lintDoc and defaults Seen to pending', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: SAMPLE_SUPPORT,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+    const doc = formatDesignDocMarkdown(report, { date: '2026-12-16' });
+    const findings = lintDoc(doc, { kind: 'design' });
+    expect(findings).toEqual([]);
+    expect(doc).toContain('| ⏳ |');
+    expect(doc).not.toContain('| ✅');
+    expect(doc).toContain('canvas-only');
+
+    const checklistMd = formatSupportListMarkdown(report);
+    expect(checklistMd).toContain('`Event`');
+    expect(checklistMd).toContain('`console.debug`');
+  });
+
+  test('normalizeDesignDocForCheck ignores Seen stamps while preserving proof expectations', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: SAMPLE_SUPPORT,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+    const pending = formatDesignDocMarkdown(report, { date: '2026-12-16' });
+    const verified = formatDesignDocMarkdown(report, {
+      date: '2026-12-16',
+      seen: {
+        E1: '✅ 2026-12-16',
+        E2: '✅ 2026-12-16',
+        E3: '✅ 2026-12-16',
+        E4: '✅ 2026-12-16',
+        E5: '✅ 2026-12-16',
+        E6: '✅ 2026-12-16',
+      },
+    });
+    expect(normalizeDesignDocForCheck(pending)).toBe(normalizeDesignDocForCheck(verified));
+  });
+
+  test('probe-script extracts serialized dump payload cleanly from noisy host logs', () => {
+    const script = buildBakeBareProbeScript('test-bare');
+    expect(script).toContain('__auditInspectGlobal');
+    const payload = { ok: true, count: 42 };
+    const log = `{"ok":true}\nconsole[0]: ${GLOBAL_DUMP_BEGIN}${JSON.stringify(payload)}${GLOBAL_DUMP_END}\ndone\n`;
+    expect(extractDumpFromLog(log)).toEqual(payload);
+  });
+});

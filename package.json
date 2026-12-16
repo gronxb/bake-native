@@ -34,6 +34,7 @@
     "check:targets": "node tools/check-targets.ts",
     "check:support": "node tools/native-support.ts --check",
     "support-list": "node tools/native-support.ts",
+    "globals:audit": "node tools/globals-audit.ts",
     "bench:run": "node benchmarks/run.ts",
     "bench:video": "node benchmarks/video/capture.ts",
     "bench:render": "node benchmarks/render-results.ts",
