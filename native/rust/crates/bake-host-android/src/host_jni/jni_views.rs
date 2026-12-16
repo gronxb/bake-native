@@ -423,6 +423,34 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDismi
     }
 }
 
+/// A tap at viewport `(x, y)` (CSS px) outside the top auto popover and outside the element that
+/// showed it light-dismisses that popover, as on the web: hides it and returns `true`. The core
+/// decides which popover (`Doc::light_dismiss_target` over its own hit test), as the desktop host
+/// does; the tap still goes on to what is under it.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeLightDismissAt<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    x: jfloat,
+    y: jfloat,
+) -> jboolean {
+    if handle == 0 {
+        return JNI_FALSE;
+    }
+    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+    let hit = inst.doc.hit_test(x, y);
+    match inst.doc.light_dismiss_target(hit) {
+        Some(popover) => {
+            inst.doc.hide_overlay(popover);
+            JNI_TRUE
+        }
+        None => JNI_FALSE,
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewById<'local>(
     mut env: JNIEnv<'local>,

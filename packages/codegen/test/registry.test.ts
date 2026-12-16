@@ -51,6 +51,15 @@ describe('registry and module operations', () => {
       role: 'impl',
       platforms: ['web', 'ios', 'android', 'mac', 'windows'],
     });
+    // A fallback written with renderer elements (JSX) implements the view on every target too.
+    assert.deepEqual(classify('markdown.portable.tsx', 'view'), {
+      role: 'impl',
+      platforms: ['web', 'ios', 'android', 'mac', 'windows'],
+    });
+    assert.deepEqual(classify('markdown.portable.tsx'), {
+      role: 'client',
+      platforms: ['web', 'ios', 'android', 'mac', 'windows'],
+    });
     assert.deepEqual(
       platformsOf([
         { role: 'impl', platforms: ['android'] },
@@ -60,7 +69,16 @@ describe('registry and module operations', () => {
       ['web', 'android'],
     );
     assert.equal(specName([{ path: 'Echo.native.ts' }]), 'Echo');
-    assert.equal(filesFor([{ role: 'impl', platforms: ['ios'] }, { role: 'spec', platforms: ['web', 'ios'] }], ['web']).length, 1);
+    assert.equal(
+      filesFor(
+        [
+          { role: 'impl', platforms: ['ios'] },
+          { role: 'spec', platforms: ['web', 'ios'] },
+        ],
+        ['web'],
+      ).length,
+      1,
+    );
 
     assert.equal(compareVersions('1.2.3', '1.2.4') < 0, true);
     assert.equal(satisfies('0.7.2', '^0.7.0'), true);

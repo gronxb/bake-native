@@ -10,7 +10,8 @@ use bake_core::style::Frame;
 use objc::runtime::{BOOL, Class, Object, Sel, YES};
 use objc::{Encode, Encoding, class, msg_send, sel, sel_impl};
 
-use super::mapping::{view_local_y, view_point_y_top_left};
+use super::element::AxElementCache;
+use super::mapping::{AxTextField, view_local_y, view_point_y_top_left};
 use crate::a11y::DesktopA11yNode;
 use crate::host::DesktopHostHandle;
 
@@ -33,6 +34,20 @@ pub(super) struct NSSize {
 pub(super) struct NSRect {
     pub origin: NSPoint,
     pub size: NSSize,
+}
+
+/// `NSRange`: a location and a length, in UTF-16 units of a string.
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct NSRange {
+    pub location: usize,
+    pub length: usize,
+}
+
+unsafe impl Encode for NSRange {
+    fn encode() -> Encoding {
+        unsafe { Encoding::from_str("{_NSRange=QQ}") }
+    }
 }
 
 unsafe impl Encode for NSPoint {
@@ -67,11 +82,18 @@ unsafe extern "C" {
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {
     pub(super) fn NSAccessibilityPostNotification(element: *mut Object, notification: *mut Object);
+    /// AppKit's words for a role and subrole (`"button"`, `"switch"`); `subrole` may be nil.
+    pub(super) fn NSAccessibilityRoleDescription(
+        role: *mut Object,
+        subrole: *mut Object,
+    ) -> *mut Object;
     pub(super) fn NSAccessibilityPostNotificationWithUserInfo(
         element: *mut Object,
         notification: *mut Object,
         user_info: *mut Object,
     );
+    /// AppKit's words for an action (`"press"`); nil for one it does not know.
+    pub(super) fn NSAccessibilityActionDescription(action: *mut Object) -> *mut Object;
 }
 
 pub(super) struct AxElementData {
@@ -99,6 +121,13 @@ pub(super) struct AxElementData {
     pub range_min: Option<f64>,
     pub range_max: Option<f64>,
     pub range_now: Option<f64>,
+    pub scrolls_x: bool,
+    pub scrolls_y: bool,
+    /// A text field's text and selection, for AppKit's text attributes.
+    pub text_field: Option<AxTextField>,
+    /// A native select: a pop-up button whose options a press shows, and whose value is chosen
+    /// from them, never typed.
+    pub select: bool,
     pub children: Vec<usize>,
     pub host_handle: DesktopHostHandle,
 }
@@ -108,26 +137,52 @@ pub(super) struct ViewA11yState {
     pub content_y_offset: f32,
     pub host_handle: DesktopHostHandle,
     pub tree: Option<DesktopA11yNode>,
-    pub cached_roots: Vec<usize>,
-    pub focused_element: usize,
+    /// The elements that stand for `tree`, once `dirty` is cleared.
+    pub elements: AxElementCache,
     pub dirty: bool,
 }
 
 impl ViewA11yState {
-    pub(super) unsafe fn clear_cached(&mut self) {
-        for ptr in self.cached_roots.drain(..) {
-            if ptr != 0 {
-                let _: () = msg_send![ptr as *mut Object, release];
-            }
+    /// Brings the elements up to date with the tree, when it changed since they were built.
+    pub(super) unsafe fn ensure_elements(&mut self) {
+        if !self.dirty {
+            return;
         }
-        self.focused_element = 0;
+        self.dirty = false;
+        self.elements.rebuild(
+            self.tree.as_ref(),
+            self.ns_view,
+            self.content_y_offset,
+            &self.host_handle,
+        );
     }
 }
 
-impl Drop for ViewA11yState {
-    fn drop(&mut self) {
-        unsafe { self.clear_cached() };
+/// Brings the elements of the view `ns_view` up to date with its tree. Nothing happens for a view
+/// that is gone, or while this thread is already at work on that view's elements.
+pub(super) unsafe fn refresh_view_elements(ns_view: usize) {
+    let state = registry().lock().ok().and_then(|views| views.get(&ns_view).cloned());
+    if let Some(state) = state {
+        if let Ok(mut st) = state.try_lock() {
+            st.ensure_elements();
+        }
     }
+}
+
+/// An `NSString` as text.
+pub(super) unsafe fn ns_string_text(string: *mut Object) -> Option<String> {
+    if string.is_null() {
+        return None;
+    }
+    let is_string: BOOL = msg_send![string, isKindOfClass: class!(NSString)];
+    if is_string != YES {
+        return None;
+    }
+    let utf8: *const c_char = msg_send![string, UTF8String];
+    if utf8.is_null() {
+        return None;
+    }
+    Some(std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned())
 }
 
 pub(super) fn registry() -> &'static Mutex<HashMap<usize, Arc<Mutex<ViewA11yState>>>> {

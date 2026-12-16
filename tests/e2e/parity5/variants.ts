@@ -1193,5 +1193,5 @@ export const WINDOWS_NOT_APPLICABLE = ALL.filter((v) => ['swiftUI', 'tabBar'].in
 export const WINDOWS_VARIANTS = ALL.filter(
   (v) => !WINDOWS_NOT_APPLICABLE.includes(v) && onTarget(v, 'windows') && !VARIANTS[v].a11yOnly,
 );
-/** The screens the Windows UI Automation test (a11y/windows.e2e.ts) opens in the parity5 host. */
+/** The screens the Windows UI Automation test (a11y/windows.e2e.ts) opens in the desktop host. */
 export const A11Y_VARIANTS = ['app-a11y', 'app-controls-sheet'];

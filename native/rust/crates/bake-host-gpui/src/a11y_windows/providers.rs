@@ -27,7 +27,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_HeadingLevelPropertyId, UIA_HelpTextPropertyId,
     UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
     UIA_IsDataValidForFormPropertyId, UIA_IsDialogPropertyId, UIA_IsEnabledPropertyId,
-    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsRequiredForFormPropertyId, UIA_LandmarkTypePropertyId, UIA_LiveSettingPropertyId,
     UIA_NamePropertyId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UiaAppendRuntimeId,
     UiaHostProviderFromHwnd, UiaRect,
@@ -36,10 +36,11 @@ use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinResult, implement};
 
 use super::mapping::{
-    UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, dpi_to_scale, format_uia_range_value,
-    frame_to_client_rect_px, uia_control_type_id, uia_expand_collapse_state, uia_heading_level_id,
-    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_runtime_id_parts,
-    uia_supports_pattern, uia_toggle_state,
+    UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, content_area_px, dpi_to_scale,
+    format_uia_range_value, frame_to_client_rect_px, uia_control_type_id,
+    uia_expand_collapse_state, uia_heading_level_id, uia_is_focusable, uia_landmark_type_id,
+    uia_live_setting, uia_name, uia_range_large_change, uia_range_small_change,
+    uia_runtime_id_parts, uia_supports_pattern, uia_toggle_state,
 };
 use super::tree::FlattenedUiaTree;
 use crate::a11y::DesktopA11yNode;
@@ -87,13 +88,16 @@ impl WinA11yShared {
         let hwnd = self.hwnd();
         let mut cr = RECT::default();
         let _ = unsafe { GetClientRect(hwnd, &mut cr) };
-        let mut tl = POINT {
-            x: cr.left,
-            y: cr.top,
-        };
+        // The page's area: the host's title strip above it is not the page.
+        let (left, top, right, bottom) = content_area_px(
+            (cr.left, cr.top, cr.right, cr.bottom),
+            self.content_y_offset,
+            self.effective_scale(),
+        );
+        let mut tl = POINT { x: left, y: top };
         let mut br = POINT {
-            x: cr.right,
-            y: cr.bottom,
+            x: right,
+            y: bottom,
         };
         let _ = unsafe { ClientToScreen(hwnd, &mut tl) };
         let _ = unsafe { ClientToScreen(hwnd, &mut br) };
@@ -313,13 +317,10 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
         };
         match propertyid {
             UIA_ControlTypePropertyId => Ok(VARIANT::from(uia_control_type_id(node.role))),
-            UIA_NamePropertyId => {
-                if node.label.is_empty() {
-                    Ok(VARIANT::default())
-                } else {
-                    Ok(VARIANT::from(BSTR::from(node.label.as_str())))
-                }
-            }
+            UIA_NamePropertyId => match uia_name(&node) {
+                "" => Ok(VARIANT::default()),
+                name => Ok(VARIANT::from(BSTR::from(name))),
+            },
             UIA_AutomationIdPropertyId => {
                 if node.test_id.is_empty() {
                     Ok(VARIANT::default())
@@ -342,12 +343,15 @@ impl IRawElementProviderSimple_Impl for BakeUiaNodeProvider_Impl {
                 Ok(VARIANT::from(true))
             }
             UIA_IsOffscreenPropertyId => {
-                Ok(VARIANT::from(node.frame.w <= 0.0 || node.frame.h <= 0.0))
+                Ok(VARIANT::from(
+                    node.offscreen || node.frame.w <= 0.0 || node.frame.h <= 0.0,
+                ))
             }
             UIA_IsDialogPropertyId => Ok(VARIANT::from(
                 node.modal || matches!(node.role, "dialog" | "alertdialog"),
             )),
             UIA_IsRequiredForFormPropertyId => Ok(VARIANT::from(node.required)),
+            UIA_IsPasswordPropertyId => Ok(VARIANT::from(node.secure)),
             UIA_IsDataValidForFormPropertyId => Ok(VARIANT::from(!node.invalid)),
             UIA_LandmarkTypePropertyId => match uia_landmark_type_id(node.role) {
                 Some(lm) => Ok(VARIANT::from(lm)),
@@ -552,11 +556,11 @@ impl IRangeValueProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn LargeChange(&self) -> WinResult<f64> {
-        Ok(10.0)
+        Ok(self.snapshot().map_or(10.0, |n| uia_range_large_change(&n)))
     }
 
     fn SmallChange(&self) -> WinResult<f64> {
-        Ok(1.0)
+        Ok(self.snapshot().map_or(1.0, |n| uia_range_small_change(&n)))
     }
 }
 
@@ -568,6 +572,7 @@ impl IValueProvider_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn Value(&self) -> WinResult<BSTR> {
+        // A password field's value is its mask: the tree never holds its text.
         let val = self.snapshot().map(|n| n.value).unwrap_or_default();
         Ok(BSTR::from(val.as_str()))
     }

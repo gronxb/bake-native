@@ -13,7 +13,7 @@ import { classifyDesktopReference } from './reference-raster.ts';
 import { snapPage } from './web.ts';
 import { ALL, ANDROID_NOT_APPLICABLE, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './variants.ts';
 
-// parity5, Android leg (e2e.android.config.ts on this machine's emulator, e2e.pc-android.config.ts
+// parity5, Android leg (pipeline.android-legs.config.ts on this machine's emulator, pipeline.android-legs-pc.config.ts
 // for the PC's): every test variant (swift-ui is n/a: SwiftUI is Apple only) in the parity5
 // Android test host (native/android/bakenative-demo `Parity5Activity`, debug APK built by
 // `node tests/e2e/parity5/build.ts --targets web,android`), light and dark, at the size classes

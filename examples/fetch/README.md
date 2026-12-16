@@ -34,11 +34,8 @@ $(swift build -c release --package-path tools/bake-mac --show-bin-path)/bake-mac
 
 Android (`HttpURLConnection`, `native/android/bakenative/.../BakeNet.kt`): the app uses `http://10.0.2.2:8787` there (the
 emulator's address of the machine's loopback); `examples/android`'s debug build allows cleartext
-to it (`app/src/debug/res/xml/network_security_config.xml`). With the server running:
-
-```sh
-cd tests/e2e && E2E_ANDROID_SERIAL=<emulator> pnpm exec e2e run --config e2e.android-app.config.ts --grep "android net: fetch"   # builds, installs, taps, screenshots
-```
+to it (`app/src/debug/res/xml/network_security_config.xml`). No E2E test covers this example on
+Android today; with the server running, open the app and press each button by hand.
 
 Same results as the table above. A stopped server is `TypeError: Failed to fetch: cannot connect (...)`
 on a device; on the emulator it is `TypeError: Failed to fetch: timed out (failed to connect to

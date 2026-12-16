@@ -20,6 +20,7 @@ use crate::text_edit::{
 
 use super::BakeDesktopHost;
 use super::text::estimate_text_width;
+use super::text_commit::commit_value;
 
 impl BakeDesktopHost {
     pub(super) unsafe fn is_text_control(node: *const Node) -> bool {
@@ -34,60 +35,26 @@ impl BakeDesktopHost {
 
     /// Transition focus with proper `blur`, `change` (when text changed while focused), and `focus` events.
     pub fn set_focus_with_events(&mut self, next: *mut Node, focus_visible: bool) {
-        let prev = self.doc.input.focused;
-        if prev == next {
-            if !next.is_null() {
-                unsafe { self.doc.focus_node(next, focus_visible) };
-            }
-            return;
-        }
-        if !prev.is_null() && unsafe { !(*prev).removed } {
-            if let Some(ed) = self.text_edits.get_mut(&(prev as usize)) {
-                ed.unmark_text();
-            }
-            if let Some((entry_ptr, entry_val)) = self.focused_value_on_entry.take() {
-                if entry_ptr == prev as usize {
-                    let cur_val = unsafe {
-                        (*prev)
-                            .control
-                            .as_ref()
-                            .map(|c| c.value.clone())
-                            .unwrap_or_default()
-                    };
-                    if cur_val != entry_val {
-                        if let Some(rt) = &self.runtime {
-                            let extra = JsiValue::String(cur_val);
-                            rt.dispatch_event(prev, "change", 0.0, Some(&extra));
-                        }
-                    }
-                }
-            }
-            if let Some(rt) = &self.runtime {
-                rt.dispatch_event(prev, "blur", 0.0, None);
-            }
-        }
+        // A move the page made since is heard first, so this one blurs what has focus now.
+        self.report_focus();
         unsafe { self.doc.focus_node(next, focus_visible) };
-        if !next.is_null() && unsafe { !(*next).removed } {
-            if unsafe { Self::is_text_control(next) } {
-                let val = unsafe {
-                    (*next)
-                        .control
-                        .as_ref()
-                        .map(|c| c.value.clone())
-                        .unwrap_or_default()
-                };
-                self.focused_value_on_entry = Some((next as usize, val.clone()));
-                self.text_edits
-                    .entry(next as usize)
-                    .or_insert_with(|| TextEditState::at_end(&val))
-                    .clamp_to(&val);
-                self.sync_control_selection(next);
-            } else {
-                self.focused_value_on_entry = None;
-            }
-            if let Some(rt) = &self.runtime {
-                rt.dispatch_event(next, "focus", 0.0, None);
-            }
+        self.report_focus();
+    }
+
+    /// Focus is leaving the field `prev`: it sends `change` when it was edited since its last
+    /// commit, and no field's committed value is tracked until the next one takes focus.
+    pub(super) fn commit_field_on_blur(&mut self, prev: *mut Node) {
+        let current = unsafe {
+            (*prev)
+                .control
+                .as_ref()
+                .map(|c| c.value.clone())
+                .unwrap_or_default()
+        };
+        let edited = commit_value(&mut self.focused_value_on_entry, prev as usize, &current);
+        self.focused_value_on_entry = None;
+        if let (Some(value), Some(rt)) = (edited, &self.runtime) {
+            rt.dispatch_event(prev, "change", 0.0, Some(&JsiValue::String(value)));
         }
     }
 

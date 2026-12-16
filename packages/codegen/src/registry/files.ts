@@ -20,7 +20,7 @@ export function classify(path: string, kind: RegistryKind = 'module'): Classifie
   const base = path.split('/').pop()!;
   if (/\.native\.ts$/.test(base)) return { role: 'spec', platforms: [...ALL_TARGETS] };
   // A view can implement its fallback using renderer primitives on every target.
-  if (kind === 'view' && /\.portable\.ts$/.test(base)) return { role: 'impl', platforms: [...ALL_TARGETS] };
+  if (kind === 'view' && /\.portable\.tsx?$/.test(base)) return { role: 'impl', platforms: [...ALL_TARGETS] };
   const test =
     /(Tests?\.swift|Test\.kt|_test\.rs|\.test\.[cm]?[jt]sx?)$/.test(base) || path.split('/').includes('tests');
   const lang = /\.web\.[cm]?[jt]sx?$/.test(base)

@@ -247,6 +247,8 @@ override fun com.bakenative.BakeChart.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeChart.onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int): Unit
 override fun com.bakenative.BakeControlView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeControlView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeControlView.dispatchDraw(canvas: Canvas): Unit
+override fun com.bakenative.BakeControlView.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeHeaderView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeHeaderView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeImageView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
@@ -272,13 +274,21 @@ override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
+override fun com.bakenative.BakeScroll.computeHorizontalScrollExtent(): Int
+override fun com.bakenative.BakeScroll.computeHorizontalScrollOffset(): Int
+override fun com.bakenative.BakeScroll.computeHorizontalScrollRange(): Int
+override fun com.bakenative.BakeScroll.computeVerticalScrollExtent(): Int
+override fun com.bakenative.BakeScroll.computeVerticalScrollOffset(): Int
+override fun com.bakenative.BakeScroll.computeVerticalScrollRange(): Int
 override fun com.bakenative.BakeScroll.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeScroll.onDetachedFromWindow(): Unit
 override fun com.bakenative.BakeScroll.onDraw(canvas: Canvas): Unit
+override fun com.bakenative.BakeScroll.onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo): Unit
 override fun com.bakenative.BakeScroll.onInterceptTouchEvent(ev: MotionEvent): Boolean
 override fun com.bakenative.BakeScroll.onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int): Unit
 override fun com.bakenative.BakeScroll.onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int): Unit
 override fun com.bakenative.BakeScroll.onTouchEvent(ev: MotionEvent): Boolean
+override fun com.bakenative.BakeScroll.performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean
 override fun com.bakenative.BakeSvgView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeSvgView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeSvgView.onDraw(canvas: Canvas): Unit
@@ -300,6 +310,7 @@ override fun com.bakenative.BakeTextInput.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeVideoView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeVideoView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeVideoView.onDetachedFromWindow(): Unit
+override fun com.bakenative.BakeView.addChildrenForAccessibility(outChildren: ArrayList<View>): Unit
 override fun com.bakenative.BakeView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit

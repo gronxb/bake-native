@@ -3,7 +3,7 @@
 # simulator and macOS. One command:
 #   pnpm --filter @bake-native/e2e-tests parity5
 # Steps: build the test variants (web, iOS brownfield Debug, macOS host Debug), run the iOS cells
-# (e2e.parity5.config.ts: it checks the simulator is free and stops its XCUITest runner at the end;
+# (pipeline.parity5-ios.config.ts: it checks the simulator is free and stops its XCUITest runner at the end;
 # `pnpm parity5:ios` runs that leg alone), run the macOS cells, write the summary
 # (.e2e/parity5/summary.md).
 #   E2E_IOS_DEVICE=<udid>     simulator to use (required for ios; must already exist and be
@@ -13,7 +13,7 @@
 #                             the e2e target windows-parity5 (`pnpm parity5:windows`, which
 #                             needs no POSIX shell);
 #                             android: E2E_ANDROID_SERIAL=<an emulator you booted>, never
-#                             emulator-5554/5556/5558; the e2e cells of e2e.android.config.ts)
+#                             emulator-5554/5556/5558; the e2e cells of pipeline.android-legs.config.ts)
 #   PARITY5_SKIP_BUILD=1      reuse the built variants and the installed app
 #   PARITY5_IOS_ARGS='-BakeAppleSharedBoxes 1 -BakeAppleSharedSVG 1'  extra launch arguments (iOS)
 #   PARITY5_UPDATE_BASELINES=1  re-record the per-device platform UI baselines
@@ -42,9 +42,9 @@ if [ -z "${PARITY5_SKIP_BUILD:-}" ]; then
   node parity5/build.ts --targets "web,$targets"
 fi
 status=0
-case "$targets" in *ios*) npx e2e run --config e2e.parity5.config.ts || status=1 ;; esac
+case "$targets" in *ios*) npx e2e run --config pipeline.parity5-ios.config.ts || status=1 ;; esac
 case "$targets" in *mac*) node parity5/mac.ts || status=1 ;; esac
-case "$targets" in *windows*) npx e2e run --config e2e.windows.config.ts --target windows-parity5 || status=1 ;; esac
-case "$targets" in *android*) npx e2e run --config e2e.android.config.ts --grep 'parity5 android' || status=1 ;; esac
+case "$targets" in *windows*) npx e2e run --config pipeline.windows.config.ts --target windows-parity5 || status=1 ;; esac
+case "$targets" in *android*) npx e2e run --config pipeline.android-legs.config.ts --grep 'parity5 android' || status=1 ;; esac
 node parity5/report.ts
 exit $status

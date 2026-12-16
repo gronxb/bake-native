@@ -1,15 +1,14 @@
 //! Viewport sync, media/image decode coordination, commit & virtual-list sync, scene building,
-//! accessibility tree/actions, timers/rAFs/motion ticks, and diagnostics.
+//! accessibility tree, timers/rAFs/motion ticks, and diagnostics.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use bake_core::controls::ControlKind;
 use bake_core::doc::CommitStats;
-use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
-use bake_core::style_keys::{HANDLER_LOAD, HANDLER_PRESS};
+use bake_core::node::Node;
+use bake_core::style_keys::HANDLER_LOAD;
 use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST};
 use bake_jsi::JsiValue;
 
@@ -26,7 +25,6 @@ use crate::virtual_list::GpuiVirtualListState;
 
 use super::BakeDesktopHost;
 use super::handle::ImageEvent;
-use super::test_bridge::find_live_node;
 
 impl BakeDesktopHost {
     pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
@@ -304,6 +302,17 @@ impl BakeDesktopHost {
             }
         }
         self.clamp_root_scroll();
+        // Handing focus back runs the page's blur and focus handlers, which may change the page.
+        if self.return_focus_after_sheet() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            self.sync_virtual_lists();
+        }
+        // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
+        // reaches its blur and focus handlers too, which may change the page.
+        if self.report_focus() {
+            last_stats = unsafe { self.doc.commit(w, h) };
+            self.sync_virtual_lists();
+        }
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);
         }
@@ -417,7 +426,36 @@ impl BakeDesktopHost {
 
     /// Build the current desktop semantic accessibility tree.
     pub fn a11y_tree(&self) -> Option<DesktopA11yNode> {
-        unsafe { build_desktop_a11y_tree(&self.doc) }
+        let mut tree = unsafe { build_desktop_a11y_tree(&self.doc) }?;
+        if self.a11y_options_open != 0 {
+            crate::a11y::select_menu::attach_options_menu(&mut tree, self.a11y_options_open);
+        }
+        Some(tree)
+    }
+
+    /// The accessibility tree as a window shows it with the page `page_top` below the window's
+    /// top (a title strip above it). A modal dialog, and what is shown above it, is drawn in a
+    /// layer of its own over the whole window, from the window's top
+    /// ([`Self::separate_modal_layer`]): those nodes are moved so that, placed like the page's,
+    /// they are where that layer shows them.
+    pub fn a11y_tree_in_window(&self, page_top: f32) -> Option<DesktopA11yNode> {
+        let mut tree = self.a11y_tree()?;
+        if self.separate_modal_layer() && page_top != 0.0 {
+            let entries = &self.doc.overlays.entries;
+            let first_modal = entries
+                .iter()
+                .position(|e| e.is_modal)
+                .unwrap_or(entries.len());
+            for entry in &entries[first_modal..] {
+                crate::a11y::sheet::move_subtree_by(
+                    &mut tree,
+                    crate::a11y::node_key_of(entry.node as usize),
+                    0.0,
+                    -page_top,
+                );
+            }
+        }
+        Some(tree)
     }
 
     /// Serialize the current desktop accessibility tree as JSON.
@@ -430,141 +468,6 @@ impl BakeDesktopHost {
     /// Recorded `aria-live` announcements observed across commits.
     pub fn a11y_announcements(&self) -> &[A11yAnnouncement] {
         &self.a11y_tracker.announcements
-    }
-
-    /// Perform a semantic accessibility action (`"invoke"`, `"toggle"`, `"focus"`, `"setValue"`)
-    /// on a live node identified by its `node_key` from [`Self::a11y_tree`].
-    pub fn a11y_perform_action(
-        &mut self,
-        node_key: u64,
-        action: &str,
-        value: Option<&str>,
-    ) -> bool {
-        if crate::a11y_chrome::is_chrome_item_key(node_key) {
-            if !matches!(action, "invoke" | "toggle") {
-                return false;
-            }
-            let (headers, tabbars) = unsafe { collect_chrome_from_doc(&self.doc) };
-            return match crate::a11y_chrome::resolve_chrome_press(node_key, &headers, &tabbars) {
-                Some(press) => self.dispatch_chrome_item(press.node_ptr, press.event, press.id),
-                None => false,
-            };
-        }
-        let target = unsafe {
-            find_live_node(self.doc.root, |n| (n as *const Node as u64) & 0x0000_FFFF_FFFF_FFFF == node_key)
-        };
-        if target.is_null() {
-            return false;
-        }
-        if unsafe { (*target).a11y.disabled || (*target).control.as_ref().is_some_and(|c| c.disabled) } {
-            return false;
-        }
-        match action {
-            "focus" => {
-                self.set_focus_with_events(target, true);
-                self.commit_current();
-                true
-            }
-            "setValue" => {
-                let text = value.unwrap_or("");
-                self.set_focus_with_events(target, false);
-                let ctrl_kind = unsafe { (*target).control.as_ref().map(|c| c.kind) };
-                match ctrl_kind {
-                    Some(ControlKind::Slider) => {
-                        if let Ok(num) = text.trim().parse::<f64>() {
-                            unsafe {
-                                if let Some(ctrl) = &mut (*target).control {
-                                    let clamped = num.clamp(ctrl.min, ctrl.max);
-                                    ctrl.numeric_value = clamped;
-                                    let s = if clamped.fract() == 0.0 {
-                                        format!("{}", clamped as i64)
-                                    } else {
-                                        format!("{clamped}")
-                                    };
-                                    ctrl.value = s.clone();
-                                    mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                                    if let Some(rt) = &self.runtime {
-                                        let extra = JsiValue::String(s);
-                                        rt.dispatch_event(target, "input", clamped, Some(&extra));
-                                        rt.dispatch_event(target, "change", clamped, Some(&extra));
-                                    }
-                                    self.commit_current();
-                                    return true;
-                                }
-                            }
-                        }
-                        false
-                    }
-                    Some(ControlKind::Select) => {
-                        unsafe {
-                            if let Some(ctrl) = &mut (*target).control {
-                                ctrl.value = text.to_owned();
-                                mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                                if let Some(rt) = &self.runtime {
-                                    let extra = JsiValue::String(text.to_owned());
-                                    rt.dispatch_event(target, "change", 0.0, Some(&extra));
-                                }
-                                self.commit_current();
-                                return true;
-                            }
-                        }
-                        false
-                    }
-                    _ => self.handle_text_input(text),
-                }
-            }
-            "toggle" => {
-                unsafe {
-                    if let Some(ctrl) = &mut (*target).control {
-                        if matches!(
-                            ctrl.kind,
-                            ControlKind::Checkbox | ControlKind::Radio | ControlKind::Toggle
-                        ) {
-                            let next = match ctrl.kind {
-                                ControlKind::Radio => true,
-                                _ => !ctrl.checked,
-                            };
-                            ctrl.checked = next;
-                            mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                            if let Some(rt) = &self.runtime {
-                                let s = JsiValue::String(if next { "true" } else { "false" }.to_owned());
-                                rt.dispatch_event(
-                                    target,
-                                    "change",
-                                    if next { 1.0 } else { 0.0 },
-                                    Some(&s),
-                                );
-                            }
-                            self.commit_current();
-                            return true;
-                        }
-                    }
-                }
-                if let Some(rt) = &self.runtime {
-                    let ok = rt.dispatch_event(target, "press", 0.0, None);
-                    self.commit_current();
-                    return ok;
-                }
-                false
-            }
-            "invoke" => {
-                self.set_focus_with_events(target, false);
-                let mut cur = target;
-                while !cur.is_null() {
-                    if (unsafe { (*cur).handlers } & HANDLER_PRESS) != 0 {
-                        if let Some(rt) = &self.runtime {
-                            let ok = rt.dispatch_event(cur, "press", 0.0, None);
-                            self.commit_current();
-                            return ok;
-                        }
-                        return false;
-                    }
-                    cur = unsafe { (*cur).parent };
-                }
-                false
-            }
-            _ => false,
-        }
     }
 
     // ---- Timers, rAFs, CSS motion & diagnostics ----

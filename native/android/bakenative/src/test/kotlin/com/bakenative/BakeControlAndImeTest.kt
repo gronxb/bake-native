@@ -12,6 +12,7 @@ import android.widget.RadioButton
 import android.widget.Spinner
 import android.widget.TextView
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -129,6 +130,71 @@ class BakeControlAndImeTest {
         assertEquals("Todo", (spinner.selectedView as TextView).text.toString())
         main.idle()
         assertEquals(listOf("done", "todo"), changes)
+    }
+
+    @Test
+    fun aButtonThePageFocusedKeepsItsTapsOnceItLosesFocus() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val cancel = BakeView(activity)
+        val field = EditText(activity)
+        activity.setContentView(FrameLayout(activity).apply {
+            addView(cancel, FrameLayout.LayoutParams(100, 40))
+            addView(field, FrameLayout.LayoutParams(100, 40))
+        })
+        val host = host()
+        shadowOf(Looper.getMainLooper()).idle()
+
+        // element.focus() on a button: it takes focus, and keeps its taps while it holds it.
+        host.setFocus(cancel, true)
+        assertTrue(cancel.isFocused)
+        assertTrue(cancel.isFocusableInTouchMode)
+        // Focus goes elsewhere without the page asking: a tap on the button is a click again,
+        // not one Android spends on giving it focus (a view not focusable in touch mode).
+        field.requestFocus()
+        assertEquals(false, cancel.isFocused)
+        assertEquals(false, cancel.isFocusableInTouchMode)
+        // A focused button moved to another parent (a modal is hoisted into its dialog's window)
+        // loses focus on the way, and its taps with it.
+        val page = cancel.parent as FrameLayout
+        host.setFocus(cancel, true)
+        assertTrue(cancel.isFocused)
+        page.removeView(cancel)
+        page.addView(cancel, FrameLayout.LayoutParams(100, 40))
+        assertEquals(false, cancel.isFocused)
+        assertEquals(false, cancel.isFocusableInTouchMode)
+        // A text field stays focusable in touch mode: a tap on it is how it takes focus.
+        host.setFocus(field, true)
+        cancel.requestFocus()
+        assertTrue(field.isFocusableInTouchMode)
+    }
+
+    @Test
+    fun aTransparentSelectStaysVisibleToAccessibilityAndDrawsNothing() {
+        val host = host()
+        val view = host.createView(8) as BakeControlView
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        activity.setContentView(FrameLayout(activity).apply { addView(view, FrameLayout.LayoutParams(180, 36)) })
+        view.applyFrame(0, 0, 180, 36)
+        host.setCustomPayload(view, 4, """{"options":[{"value":"a","label":"Apple"}],"value":"a"}""")
+        shadowOf(Looper.getMainLooper()).idle()
+        val spinner = view.getChildAt(0) as Spinner
+
+        // CSS `opacity: 0`, as a <select> laid over a drawn field has: Chromium keeps it in the
+        // accessibility tree, and Android keeps only a view above alpha 0 there.
+        view.applyVisual(0xFF0000FF.toInt(), 0f, 0f, 0f, 0f, 0f, 0, 0f, false, 0f, 0, 0)
+        assertEquals(1f, view.alpha)
+        assertTrue(view.drawsNothing)
+        assertTrue(spinner.isShown && spinner.alpha > 0f && view.alpha > 0f)
+        val bitmap = android.graphics.Bitmap.createBitmap(180, 36, android.graphics.Bitmap.Config.ARGB_8888)
+        view.draw(android.graphics.Canvas(bitmap))
+        assertEquals(0, (0 until 180).count { bitmap.getPixel(it, 18) != 0 })
+
+        // Visible again at any other opacity, with the alpha it asks for.
+        view.applyVisual(0, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f, 0, 0)
+        assertEquals(0.5f, view.alpha)
+        assertEquals(false, view.drawsNothing)
+        assertEquals(true, BakeControlView.drawsNothingAt(0f))
+        assertEquals(false, BakeControlView.drawsNothingAt(0.01f))
     }
 
     @Test
@@ -271,5 +337,33 @@ class BakeControlAndImeTest {
             ),
             calls,
         )
+    }
+
+    @Test
+    fun aPageOpenedAfterKeyInputFocusesNoTextField() {
+        // Out of touch mode a new window gives its focus to its default view: the root (the
+        // page's body), not the first text field, so no keyboard opens on a page that focused nothing.
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().visible().get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        activity.setContentView(root)
+        val field = EditText(activity)
+        root.pageScrollView.addView(field)
+        root.layout(0, 0, 400, 800)
+        field.layout(0, 0, 400, 80)
+        assertTrue(field.isFocusable)
+        shadowOf(Looper.getMainLooper()).idle()
+        // Key input left touch mode (the window's attach info; Robolectric cannot send key input).
+        val attachInfo = View::class.java.getDeclaredField("mAttachInfo").apply { isAccessible = true }.get(root)
+        attachInfo.javaClass.getDeclaredField("mInTouchMode").apply { isAccessible = true }.setBoolean(attachInfo, false)
+        assertFalse(root.isInTouchMode)
+        root.rootView.restoreDefaultFocus()
+        assertTrue(root.isFocused)
+        assertFalse(field.isFocused)
+        assertFalse(root.isFocusableInTouchMode)
     }
 }

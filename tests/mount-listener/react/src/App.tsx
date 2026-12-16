@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 // it. React runs the first render's mount effects in the same JS entry as the render, before the
 // core's first commit and, on a baked first screen, before the screen is adopted: the runtime
 // queues the registration behind the batch that creates the button. The button has no onClick:
-// only the ref listener counts its taps. tests/e2e/mount-listener drives the app on each host.
+// only the ref listener counts its taps. tests/e2e/scenarios/mount-listener drives the app on each host.
 export default function App() {
   const button = useRef<HTMLButtonElement>(null);
   const [taps, setTaps] = useState(0);

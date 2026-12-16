@@ -101,17 +101,22 @@ test('third-party notices: shipped crates, packages and the notices tool run the
 test('Android / Windows e2e tests: the e2e helpers and kotlin-api, no Apple stage', () => {
   for (const f of [
     'tests/e2e/flicker/android.e2e.ts',
-    'tests/e2e/flicker/windows.e2e.ts',
+    'tests/e2e/parity5/windows.e2e.ts',
     'tests/e2e/parity5/android-host.ts',
     'tests/e2e/a11y/android-tree.ts',
     'tests/e2e/android/fixtures.ts',
     'tests/e2e/android-app/net.e2e.ts',
-    'tests/e2e/e2e.android.config.ts',
-    'tests/e2e/e2e.windows.config.ts',
+    'tests/e2e/pipeline.android-legs.config.ts',
+    'tests/e2e/pipeline.android-legs-pc.config.ts',
+    'tests/e2e/pipeline.windows.config.ts',
     'tests/e2e/android-runtime-aar/consumer.e2e.ts',
-    'tests/e2e/e2e.android-aar.config.ts',
+    'tests/e2e/pipeline.android-aar.config.ts',
   ]) {
     assert.deepEqual(classify(f).areas, ['otherhost', 'e2e'], f);
+  }
+  // The one E2E config and the pipelines of other hosts run the wider JS set.
+  for (const f of ['tests/e2e/e2e.config.ts', 'tests/e2e/pipeline.parity5-ios.config.ts']) {
+    assert.deepEqual(classify(f).areas, ['js'], f);
   }
   assert.deepEqual(ran(['tests/e2e/parity5/android.e2e.ts']), [
     'js-build',

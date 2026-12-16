@@ -74,6 +74,9 @@ pub struct DesktopAppConfig {
     /// The `bake dev` server to connect to (`host:port`): it sends changed stylesheets, JS
     /// patches and new builds, which the window applies in place. `None`: no dev connection.
     pub dev_server: Option<String>,
+    /// Forget what earlier launches of this bundle saved on this machine before loading it, so
+    /// the app starts as it does on a first launch.
+    pub fresh_state: bool,
 }
 
 impl Default for DesktopAppConfig {
@@ -97,6 +100,7 @@ impl Default for DesktopAppConfig {
             module_handler: None,
             on_window_ready: None,
             dev_server: None,
+            fresh_state: false,
         }
     }
 }
@@ -120,6 +124,7 @@ impl fmt::Debug for DesktopAppConfig {
             .field("has_module_handler", &self.module_handler.is_some())
             .field("has_on_window_ready", &self.on_window_ready.is_some())
             .field("dev_server", &self.dev_server)
+            .field("fresh_state", &self.fresh_state)
             .finish()
     }
 }
@@ -591,7 +596,15 @@ impl Render for BakeGpuiView {
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();
             let a11y_payload = if self.a11y_bridge.is_some() || self.win_a11y_bridge.is_some() {
-                Some((h.a11y_tree(), h.a11y_announcements().to_vec()))
+                let page_top = if self.show_titlebar {
+                    TITLEBAR_HEIGHT
+                } else {
+                    0.0
+                };
+                Some((
+                    h.a11y_tree_in_window(page_top),
+                    h.a11y_announcements().to_vec(),
+                ))
             } else {
                 None
             };
@@ -805,6 +818,9 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     // Connected before the bundle runs, so the dev server sees its first console lines.
     if let Some(addr) = config.dev_server.as_deref() {
         host.connect_dev_server(addr, dev_build_number(bundle_dir.as_deref()));
+    }
+    if let Some(dir) = bundle_dir.as_deref().filter(|_| config.fresh_state) {
+        BakeDesktopHost::clear_persisted_state(dir);
     }
     host.load_bundle(&BundleSource {
         bundle_bytes: std::mem::take(&mut config.bundle_bytes),

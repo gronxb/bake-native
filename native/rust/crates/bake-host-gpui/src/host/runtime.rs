@@ -22,7 +22,7 @@ use crate::platform::platform_os_name;
 
 use super::BakeDesktopHost;
 use super::callbacks::{
-    default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
+    clear_persisted_state, default_screen_group_store_path, dev_platform_name, gpui_cancel_raf, gpui_cancel_timeout,
     gpui_console_log, gpui_create_custom_view, gpui_create_view, gpui_fetch_cancel,
     gpui_fetch_start, gpui_invoke_module, gpui_load_chunk, gpui_now_ms, gpui_on_commit,
     gpui_request_raf, gpui_schedule_timeout, gpui_set_screen_group, gpui_wake_main, read_persisted_screen_group,
@@ -64,7 +64,10 @@ impl BakeDesktopHost {
             text_edits: HashMap::new(),
             focused_value_on_entry: None,
             a11y_tracker: A11yLiveTracker::default(),
+            sheet_focus: Default::default(),
+            focus_report: Default::default(),
             pointer_down: false,
+            a11y_options_open: 0,
             pointer_over: 0,
             touch_action_lock: 0,
             visibility_sent: true,
@@ -145,6 +148,8 @@ impl BakeDesktopHost {
     /// Drop the JS runtime and the document, and everything this host holds about them.
     fn reset_document(&mut self) {
         self.runtime = None;
+        // The node the focus report holds belongs to the document going away.
+        self.forget_focus_report();
 
         let st = &mut *self.state;
         for module in st.modules.values_mut() {
@@ -186,7 +191,9 @@ impl BakeDesktopHost {
         self.text_edits.clear();
         self.focused_value_on_entry = None;
         self.a11y_tracker = A11yLiveTracker::default();
+        self.sheet_focus = Default::default();
         self.pointer_down = false;
+        self.a11y_options_open = 0;
         self.pointer_over = 0;
         self.touch_action_lock = 0;
         self.visibility_sent = true;
@@ -318,6 +325,12 @@ impl BakeDesktopHost {
 
     pub fn active_screen_params_json(&self) -> Option<&str> {
         self.active_screen_params_json.as_deref()
+    }
+
+    /// Forget what earlier launches of the bundle in `bundle_dir` saved on this machine, so the
+    /// next `load_bundle` starts as a first launch does. Module storage is not on disk.
+    pub fn clear_persisted_state(bundle_dir: &Path) {
+        clear_persisted_state(bundle_dir);
     }
 
     pub fn set_screen_group_store_path(&mut self, path: PathBuf) {

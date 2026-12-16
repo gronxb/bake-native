@@ -199,12 +199,43 @@ pub fn uia_supported_patterns(node: &DesktopA11yNode) -> Vec<i32> {
         .collect()
 }
 
-/// Whether a node is keyboard-focusable in UIA.
+/// The UIA `Name` of a node: its accessible name, else the text it holds when no pattern reads
+/// that text. A paragraph or a status line is not named by its content and has no `Value`
+/// pattern, so a screen reader would otherwise find nothing to say for it.
+pub fn uia_name(node: &DesktopA11yNode) -> &str {
+    if node.label.is_empty() && uia_supported_patterns(node).is_empty() {
+        &node.value
+    } else {
+        &node.label
+    }
+}
+
+/// The UIA `SmallChange` of a range control: its step, and 1 when it states none.
+pub fn uia_range_small_change(node: &DesktopA11yNode) -> f64 {
+    node.range_step
+        .filter(|step| step.is_finite() && *step > 0.0)
+        .unwrap_or(1.0)
+}
+
+/// The UIA `LargeChange` of a range control: ten small changes, no more than the whole range
+/// and no less than one small change.
+pub fn uia_range_large_change(node: &DesktopA11yNode) -> f64 {
+    let small = uia_range_small_change(node);
+    let span = match (node.range_min, node.range_max) {
+        (Some(min), Some(max)) if max > min => max - min,
+        _ => f64::INFINITY,
+    };
+    (small * 10.0).min(span).max(small)
+}
+
+/// Whether a node is keyboard-focusable in UIA: what the core can focus (a `tabindex` of 0
+/// or more included, as on a resizable panel's separator), and the controls by role.
 pub fn uia_is_focusable(node: &DesktopA11yNode) -> bool {
     if node.disabled {
         return false;
     }
     node.focused
+        || node.focusable
         || matches!(
             node.role,
             "button"
@@ -264,6 +295,20 @@ pub(super) fn frame_to_client_rect_px(
     (left, top, width, height)
 }
 
+/// The part of a client area `(left, top, right, bottom)` (device pixels) the page is shown
+/// in: below the host's own title strip, `content_y_offset` logical pixels tall.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(super) fn content_area_px(
+    client: (i32, i32, i32, i32),
+    content_y_offset: f32,
+    scale: f64,
+) -> (i32, i32, i32, i32) {
+    let (left, top, right, bottom) = client;
+    let strip = (content_y_offset.max(0.0) as f64 * scale).round() as i32;
+    let top = (top + strip).min(bottom);
+    (left, top, right.max(left), bottom)
+}
+
 #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub(super) fn client_point_to_logical(
     px: i32,
@@ -312,11 +357,13 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         },
         disabled: false,
         focused: false,
+        focusable: false,
         selected: false,
         modal: false,
         busy: false,
         invalid: false,
         required: false,
+        secure: false,
         has_popup: None,
         checked: None,
         checked_mixed: false,
@@ -327,6 +374,12 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
         range_min: None,
         range_max: None,
         range_now: None,
+        range_step: None,
+        scrolls_x: false,
+        scrolls_y: false,
+        offscreen: false,
+        text_selection: None,
+        options: Vec::new(),
         actions: Vec::new(),
         children: Vec::new(),
     }
@@ -334,7 +387,72 @@ pub(super) fn test_node(key: u64, role: &'static str) -> DesktopA11yNode {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_page_area_is_the_client_area_below_the_title_strip() {
+        // 402x908 client at 1x with a 34 strip: the page is 402x874 from y 34.
+        assert_eq!(
+            content_area_px((0, 0, 402, 908), 34.0, 1.0),
+            (0, 34, 402, 908)
+        );
+        // At 150%: the strip is 51 device pixels.
+        assert_eq!(
+            content_area_px((0, 0, 603, 1362), 34.0, 1.5),
+            (0, 51, 603, 1362)
+        );
+        // No strip, and a client area shorter than the strip.
+        assert_eq!(
+            content_area_px((0, 0, 402, 874), 0.0, 1.0),
+            (0, 0, 402, 874)
+        );
+        assert_eq!(
+            content_area_px((0, 0, 402, 20), 34.0, 1.0),
+            (0, 20, 402, 20)
+        );
+    }
+
     use super::*;
+
+    #[test]
+    fn a_node_the_core_can_focus_is_keyboard_focusable_whatever_its_role() {
+        // A resizable panel's separator: tabindex=0, stepped by the arrow keys.
+        let mut separator = test_node(1, "separator");
+        assert!(!uia_is_focusable(&separator));
+        separator.focusable = true;
+        assert!(uia_is_focusable(&separator));
+        separator.disabled = true;
+        assert!(!uia_is_focusable(&separator));
+        assert!(uia_is_focusable(&test_node(2, "button")));
+    }
+
+    #[test]
+    fn uia_name_is_the_label_else_the_text_no_pattern_reads() {
+        let mut status = test_node(1, "status");
+        assert_eq!(uia_name(&status), "");
+        status.value = "2 of 4 shipped".into();
+        assert_eq!(uia_name(&status), "2 of 4 shipped");
+        status.label = "Progress".into();
+        assert_eq!(uia_name(&status), "Progress");
+
+        let mut paragraph = test_node(2, "paragraph");
+        paragraph.value = "Sprint 08".into();
+        assert_eq!(uia_name(&paragraph), "Sprint 08");
+
+        // A control's value is read through its pattern and never becomes its name.
+        let mut field = test_node(3, "textbox");
+        field.value = "a@b.c".into();
+        assert_eq!(uia_name(&field), "");
+        let mut slider = test_node(4, "slider");
+        slider.value = "4".into();
+        assert_eq!(uia_name(&slider), "");
+        let mut checkbox = test_node(5, "checkbox");
+        checkbox.value = "on".into();
+        assert_eq!(uia_name(&checkbox), "");
+        let mut disclosure = test_node(6, "group");
+        disclosure.value = "Details".into();
+        disclosure.expanded = Some(false);
+        assert_eq!(uia_name(&disclosure), "");
+    }
 
     #[test]
     fn uia_control_types_and_landmarks_match_core_aam_and_e2e_contract() {
@@ -414,6 +532,34 @@ mod tests {
             uia_supported_patterns(&tab),
             vec![UIA_SELECTIONITEM_PATTERN]
         );
+    }
+
+    #[test]
+    fn range_changes_follow_the_step_and_stay_within_the_range() {
+        /// (SmallChange, LargeChange).
+        fn changes(node: &DesktopA11yNode) -> (f64, f64) {
+            (uia_range_small_change(node), uia_range_large_change(node))
+        }
+        let mut slider = test_node(1, "slider");
+        // No step stated (a slider that is only a role): one, and ten.
+        assert_eq!(changes(&slider), (1.0, 10.0));
+        slider.range_min = Some(0.0);
+        slider.range_max = Some(100.0);
+        assert_eq!(changes(&slider), (1.0, 10.0));
+        slider.range_step = Some(0.25);
+        assert_eq!(changes(&slider), (0.25, 2.5));
+        // Ten steps would pass the end of a short range.
+        slider.range_min = Some(0.5);
+        slider.range_max = Some(2.0);
+        assert_eq!(changes(&slider), (0.25, 1.5));
+        // A step wider than the range is still one step.
+        slider.range_step = Some(25.0);
+        assert_eq!(changes(&slider), (25.0, 25.0));
+        // A step that is no positive number is no step.
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            slider.range_step = Some(bad);
+            assert_eq!(uia_range_small_change(&slider), 1.0);
+        }
     }
 
     #[test]

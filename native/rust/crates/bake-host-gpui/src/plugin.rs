@@ -196,6 +196,9 @@ pub(crate) fn base64_decode(input: &str) -> Option<Vec<u8>> {
 ///    on Windows (only when the file exists on disk).
 ///
 /// Untrusted bundle / OTA update directories are never auto-loaded as native libraries.
+///
+/// `is_macos` picks the packaged layout only. `$BAKE_DESKTOP_PLUGINS` is a path list of the
+/// system the host runs on, read by [`split_plugin_list`].
 pub fn discover_plugin_paths(
     explicit: &[PathBuf],
     env_list: Option<&str>,
@@ -220,9 +223,8 @@ pub fn discover_plugin_paths(
         }
 
         if let Some(raw) = env_list {
-            let sep = if is_macos { ':' } else { ';' };
-            for entry in raw.split(sep).map(str::trim).filter(|s| !s.is_empty()) {
-                push_unique(PathBuf::from(entry));
+            for entry in split_plugin_list(raw) {
+                push_unique(entry);
             }
         }
     }
@@ -253,6 +255,18 @@ pub fn discover_plugin_paths(
     }
 
     paths
+}
+
+/// The entries of a `$BAKE_DESKTOP_PLUGINS` value, split as the running system splits `PATH`
+/// (`;` on Windows, `:` elsewhere), so a Windows path keeps its drive letter (`C:\...`). Blank
+/// entries and the spaces around an entry are dropped.
+pub fn split_plugin_list(raw: &str) -> Vec<PathBuf> {
+    std::env::split_paths(raw)
+        .filter_map(|entry| {
+            let trimmed = entry.to_str()?.trim();
+            (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+        })
+        .collect()
 }
 
 // --------------------------------------------------------------------------- Manifest schema
@@ -730,15 +744,69 @@ mod tests {
         assert_eq!(auto, vec![frameworks_dylib.clone()]);
 
         // Explicit/env override suppresses packaged auto-load (prevents duplicate module crash).
-        let env_str = format!("{}:{}", override_dylib.display(), override_dylib.display());
-        let overridden = discover_plugin_paths(&[], Some(&env_str), Some(&exe), true);
-        assert_eq!(overridden, vec![override_dylib]);
+        // The list is joined as this system joins `PATH`, whichever layout is asked for.
+        let env_str = path_list(&[&override_dylib, &override_dylib]);
+        for is_macos in [true, false] {
+            let overridden = discover_plugin_paths(&[], Some(&env_str), Some(&exe), is_macos);
+            assert_eq!(overridden, vec![override_dylib.clone()]);
+        }
 
         // Explicit empty BAKE_DESKTOP_PLUGINS="" suppresses stale packaged plugin during dev watch.
         let disabled = discover_plugin_paths(&[], Some(""), Some(&exe), true);
         assert!(disabled.is_empty());
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    fn path_list(paths: &[&Path]) -> String {
+        std::env::join_paths(paths).unwrap().into_string().unwrap()
+    }
+
+    #[test]
+    fn discover_plugin_paths_finds_the_plugin_beside_a_windows_executable() {
+        let tmp = std::env::temp_dir().join(format!("bn-plugin-win-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let exe = tmp.join("App.exe");
+        assert!(discover_plugin_paths(&[], None, Some(&exe), false).is_empty());
+
+        let packaged = tmp.join(WINDOWS_PLUGIN_FILENAME);
+        std::fs::write(&packaged, b"").unwrap();
+        assert_eq!(
+            discover_plugin_paths(&[], None, Some(&exe), false),
+            vec![packaged]
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn split_plugin_list_keeps_whole_paths_and_drops_blank_entries() {
+        let first = std::env::temp_dir().join("one").join(MAC_PLUGIN_FILENAME);
+        let second = std::env::temp_dir()
+            .join("two")
+            .join(WINDOWS_PLUGIN_FILENAME);
+        let separator = if cfg!(windows) { ';' } else { ':' };
+
+        assert_eq!(
+            split_plugin_list(&path_list(&[&first, &second])),
+            vec![first.clone(), second.clone()]
+        );
+        // Spaces around an entry and empty entries are not paths.
+        let padded = format!(
+            " {} {separator}{separator} {} ",
+            first.display(),
+            second.display()
+        );
+        assert_eq!(split_plugin_list(&padded), vec![first.clone(), second]);
+        assert!(split_plugin_list("").is_empty());
+        assert!(split_plugin_list(&format!(" {separator} ")).is_empty());
+        // A Windows path's drive letter is part of the path, not a separator.
+        #[cfg(windows)]
+        assert_eq!(
+            split_plugin_list(r"C:\plugins\a.dll"),
+            vec![PathBuf::from(r"C:\plugins\a.dll")]
+        );
     }
 
     #[test]

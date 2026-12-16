@@ -3,9 +3,11 @@ name: e2e-qa
 description: >-
   Interactively QA any BakeNative feature or brownfield catalog screen using the
   project's `e2e` MCP server (`.mcp.json` / `tests/e2e/mcp.ts`) across web,
+  Windows, macOS,
   Android, and iOS, visually inspect screenshots, fix real core/host/runtime
-  bugs first, and lock in cross-platform regression tests in
-  `tests/e2e/scenarios.ts` and `tests/e2e/e2e.scenarios.config.ts`. Use whenever
+  bugs first, and lock in five-platform regression tests under
+  `tests/e2e/scenarios/` (registered in `tests/e2e/scenarios.ts`, run with
+  `pnpm e2e:<platform>`). Use whenever
   asked to write E2E tests for a feature, QA a catalog app or component library,
   reproduce a device bug, or prevent interaction, keyboard, accessibility, or
   visual regressions.
@@ -16,17 +18,23 @@ description: >-
 Use this workflow whenever asked to QA a feature or write E2E tests for BakeNative.
 The goal is a **closed loop**: interactively walk the real app via `e2e` MCP, visually
 inspect every state, fix any underlying core/host bugs cleanly, and commit deterministic
-cross-platform E2E regression tests under the single scenario config.
+E2E regression tests that run on all five platforms (`pnpm e2e:ios|android|web|macos|windows`).
 
 ---
 
 ## 1. Non-Negotiable Rules
 
-1. **Single scenario config rule (enforced by `tools/check-repo-rules.ts`):**
-   - **Never** create new `tests/e2e/e2e.*.config.ts` files.
-   - Always register new scenarios in `tests/e2e/scenarios.ts` (`SCENARIOS`) and add
-     their `*.e2e.ts` globs to `tests/e2e/e2e.scenarios.config.ts`.
-   - Open screens inside specs via `openScenario({ app, device, platform }, '<id>')`.
+1. **One config, five commands (enforced by `tools/check-repo-rules.ts`):**
+   - **Never** create another `tests/e2e/e2e*.config.*` file or `e2e:*` script. The only config is
+     `tests/e2e/e2e.config.ts`; it collects `scenarios/**` and `platform/**` by itself.
+   - Register new screens in `tests/e2e/scenarios.ts` (`SCENARIOS`). Open them in specs with
+     `openScenario({ app, device, platform }, '<id>')` and tag with `scenarioTags('<id>')`.
+   - Put the test in `tests/e2e/scenarios/<feature>/`: it declares no platform and must pass on
+     all five. Only when a difference is the platform's nature, put it in
+     `tests/e2e/platform/<feature>/` with `...only(['ios', 'android'], 'why')` from
+     `tests/e2e/support/platform.ts`. A common test failing on one platform is a product gap to fix,
+     not a reason to move it.
+   - `pipeline.*.config.ts` files are measurement pipelines, not E2E: never add screen checks there.
 2. **Fix core/host root causes — never paper over bugs:**
    - When QA uncovers broken rendering, clipping, transforms, accessibility roles,
      focus, or IME/keyboard handling, fix the real cause in BakeNative core or the
@@ -51,14 +59,16 @@ The repository ships a default `e2e` MCP server:
 - Launcher: `tests/e2e/mcp.ts`
   - Invokes `e2e mcp` directly via Node (no `pnpm` stdout banner noise that corrupts JSON-RPC).
   - Prepends `tests/e2e/node_modules/.bin` to `PATH` so `agent-device` resolves reliably.
-  - Defaults `--config` to `tests/e2e/e2e.scenarios.config.ts`.
+  - Defaults `--config` to `tests/e2e/e2e.config.ts`.
   - Auto-detects a single attached non-reserved Android device via `adb devices -l` and sets
     `E2E_ANDROID_SERIAL` + `E2E_ANDROID_DEVICE` when unset.
 
 If the `e2e` MCP server is available in your tool list, drive the app live:
 
 1. **Open a session:**
-   - `open_session({ config: "e2e.scenarios.config.ts", target: "web" })` (or `target: "android-cloud"` / `"ios-cloud"` for leased sessions).
+   - `open_session({ target: "web" })` (or `"windows"`, `"macos"`, `"ios"`, `"android"`). A mobile target uses the
+     control layer's device: start the MCP server with `E2E_IOS_CLOUD_SESSIONS` / `E2E_ANDROID_CLOUD_SESSIONS`
+     (leased sessions) or `E2E_IOS_DEVICE` / `E2E_ANDROID_SERIAL` (local devices) set.
    - For debugging an existing failing test, pass `test: "<path>:<line>"` so the session stops on the failing screen.
 2. **Inspect & explore:**
    - `call({ tool: "observe" })` to read the live semantic tree and node roles/names.
@@ -81,31 +91,37 @@ If the `e2e` MCP server is available in your tool list, drive the app live:
    ```ts
    'my-feature': scenario('react/my-feature'),
    ```
-2. Add the test glob to `tests` in `tests/e2e/e2e.scenarios.config.ts`:
-   ```ts
-   'my-feature/*.e2e.ts',
-   ```
-3. Pass `{ tags: scenarioTags(id) }` to the test and open the same id with `openScenario`.
-   Assert an observable state change on iOS and Android. Check selection with
-   `pnpm test:brownfield:list --tag input`. Run `pnpm test:brownfield` with the two installed
-   app sessions in `E2E_IOS_CLOUD_SESSIONS` and `E2E_ANDROID_CLOUD_SESSIONS`. Use `--tag input`
-   for a category or `--tag react/my-feature` for one screen. Group dedicated accessibility
-   examples under `a11y`. For a test in another app that verifies accessible names, roles,
-   states or focus restoration, use `[...scenarioTags(id), 'a11y']` to include it once in both
-   selections. Keep agent QA and dedicated visual checks tagged `parity`. Run Chromium reference
-   comparisons separately with `parity5`.
+2. Write `tests/e2e/scenarios/my-feature/<name>.e2e.ts` (no config edit: `e2e.config.ts` collects it).
+   Pass `{ tags: scenarioTags(id) }` to the test and open the same id with `openScenario`.
+   Assert an observable state change. Branch with `isMobile` / `isDesktop` / `isWeb` only where the
+   input or the platform's role name differs, never to assert less.
+3. Check the gate (layout and coverage of every catalog screen on all five targets, no device):
+   `pnpm exec vitest run tests/e2e/scenarios.test.ts`. See what a target would run with
+   `pnpm --filter @bake-native/e2e-tests exec e2e list --target ios --tag react/my-feature`.
+4. Use `--tag input` for a category or `--tag react/my-feature` for one screen. For a test that
+   verifies accessible names, roles, states or focus restoration, use `[...scenarioTags(id), 'a11y']`
+   so `--tag a11y` collects it. Model QA goes under `tests/e2e/agent-qa/` (`E2E_AGENT_QA=1`). Run
+   Chromium reference comparisons separately with `parity5`.
 
 ### Step B — Build and run on Web first (fast feedback)
 
 1. Build the example's web output:
    ```bash
-   node packages/core/dist/bake.js build --root <example-dir> --target web
+   node tests/e2e/prepare.ts web --only examples/my-feature
    ```
-   *(On Windows, if `bake-css-lint` needs rebuilding and `link.exe` is missing, load portable MSVC first: `D:\toolchains\msvc\setup_x64.bat`.)*
 2. Run the scenario on Web:
    ```bash
-   pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.scenarios.config.ts --target web <scenario-path>
+   pnpm e2e:web scenarios/my-feature --reporter list
    ```
+3. Then the desktop targets on matching machines (Windows PC, Mac):
+   ```bash
+   node tests/e2e/prepare.ts windows --only examples/my-feature   # needs Hermes: BAKE_HERMES_ARTIFACTS or pnpm hermes:windows
+   pnpm e2e:windows scenarios/my-feature --reporter list
+   node tests/e2e/prepare.ts macos --only examples/my-feature
+   pnpm e2e:macos scenarios/my-feature --reporter list
+   ```
+   When several runs share one checkout, give each `--output .e2e/<name>/<platform>`, and for a
+   desktop target also `E2E_DESKTOP_RUN=<name>`.
 
 ### Step C — Android device assignment
 
@@ -130,17 +146,17 @@ If the `e2e` MCP server is available in your tool list, drive the app live:
    `E2E_ADB_SERVER_SOCKET` and `ADB_SERVER_SOCKET` to `tcp:127.0.0.1:<port>` using this
    worker's `~/.simlock/adb-server.json`. Confirm the leased device and APK before capture.
    If remote `device.exec` is forbidden, run on the lease host without changing permissions.
-4. For Brownfield, build once with `node examples/android-brownfield/make.ts --e2e --no-run --abis <abi>`
-   for the leased device's ABI. Reuse unchanged stages with `--skip-rust`, `--skip-bundles`
-   or `--only <bundle-name>` only after a full build. On Windows load MSVC before Git Bash
-   for Rust builds. Install with
-   `agent-device install com.bakenative.examples.brownfield <apk> --session <session>`.
-   From `tests/e2e`, run `pnpm exec e2e run --config e2e.scenarios.config.ts --target android-cloud --workers 1 --exclude-tag parity`.
-   Add `--tag <category>` for one category.
+4. For Brownfield, build once with `node tests/e2e/prepare.ts android --abis <abi>` for the leased
+   device's ABI (it runs `examples/android-brownfield/make.ts --e2e --no-run`; reuse unchanged
+   stages with that script's `--skip-rust`, `--skip-bundles` or `--only <bundle-name>` only after a
+   full build). On Windows load MSVC before Git Bash for Rust builds. The run installs the APK where
+   it is missing. From the repository root run
+   `E2E_ANDROID_CLOUD_SESSIONS=<session> pnpm e2e:android`, and add `--tag <category>` for one category.
 5. For parity5, set `BAKE_ANDROID_ABIS` for the lease and run
    `node tests/e2e/parity5/build.ts --targets web,android`. Install `com.bakenative.demo`
    with the same session. In `tests/e2e` run
-   `pnpm exec e2e run --config e2e.android.config.ts --target android-cloud --workers 1 --grep 'parity5 android: .*' --output .e2e/<run>`.
+   `pnpm exec e2e run --config pipeline.android-legs.config.ts --grep 'parity5 android: .*' --output .e2e/<run>`
+   (a measurement pipeline, not E2E; one leased session in `E2E_ANDROID_CLOUD_SESSIONS` and its `E2E_ANDROID_SERIAL`).
    With two workers, give each its own checkout or artifact directory and lease. Split by
    replacing the grep pattern with one per worker, keeping `PARITY5_ONLY` unset.
 
@@ -154,11 +170,16 @@ If the `e2e` MCP server is available in your tool list, drive the app live:
 
 ### Step D — Run on iOS
 
-Use the same Simlock session lifecycle with `--platform ios`, the installed iOS Brownfield
-app and `E2E_IOS_CLOUD_SESSIONS=<session>`. When the leased simulator lives on the local host
-(verify `data.device_udid` is listed by `xcrun simctl --set <data.ios_simulator_device_set> list devices`),
-also set `E2E_IOS_DEVICE` and `E2E_IOS_DEVICE_SET` so screenshots use local `simctl` without
-proxy artifact downloads. Run the scenario command with `--target ios-cloud`.
+On a Mac, build the host with `node tests/e2e/prepare.ts ios`. Use the same Simlock session
+lifecycle with `--platform ios` and run `E2E_IOS_CLOUD_SESSIONS=<session> pnpm e2e:ios` (the run
+installs the build where it is missing). With a local simulator, set `E2E_IOS_DEVICE=<udid>` instead.
+
+### Step E — Hosted devices (CI)
+
+`E2E_CONTROL=expo` swaps only the control layer: the same `pnpm e2e:ios` / `pnpm e2e:android` run on
+Expo-hosted devices with `EXPO_TOKEN`, `E2E_EXPO_PROJECT_ID` and `E2E_IOS_BUILD_ID` /
+`E2E_ANDROID_BUILD_ID`. `.github/workflows/e2e.yml` runs all five commands by hand; see
+`tests/e2e/README.md`.
 
 ---
 
@@ -168,12 +189,13 @@ proxy artifact downloads. Run the scenario command with `--target ios-cloud`.
    - **Web**: full ARIA roles (`button`, `checkbox`, `switch`, `radio`, `tab`, `option`, `combobox`, `menuitem`, `menuitemradio`, `menuitemcheckbox`, `textbox`).
    - **Android**: `checkbox`, `switch`, `radio`, `textbox`, `menuitem` (via `roleDescription = "menu item"` for `menuitem`, `menuitemcheckbox`, `menuitemradio`); `tab` and `option` expose as `button`.
    - **iOS (UIKit)**: `checkbox`, `switch`, `tab`, `option` expose as `button`; `menuitem*` exposes as `menuitem`.
-   - Use a small `control(screen, platform, role, name)` helper (see `tests/e2e/react-shadcn/interactions.e2e.ts`) instead of duplicating test bodies per platform.
+   - **macOS / Windows (desktop host)**: report the ARIA role itself, like the web.
+   - Use `ariaRole(platform, aria, mobile)` from `tests/e2e/support/platform.ts`, or a small `control(screen, platform, role, name)` helper (see `tests/e2e/scenarios/react-shadcn/interactions.e2e.ts`), instead of duplicating test bodies per platform.
 2. **Mobile soft keyboard & IME inputs:**
    - Whenever testing forms/inputs on mobile, cover real `inputMode` (`email`, `search`, `numeric`, `tel`), `type="password"`, `enterKeyHint` (`next`, `done`, `search` — note `previous` is unsupported on iOS in `packages/core/native-support.json`), Enter-key focus chaining/submit, and keyboard dismissal.
    - After `.fill(...)` on native, the soft keyboard can cover controls below the focused input. Call:
      ```ts
-     if (platform !== 'web' && typeof device?.dismissKeyboard === 'function') {
+     if (isMobile(platform) && typeof device?.dismissKeyboard === 'function') {
        await device.dismissKeyboard();
      }
      ```
@@ -190,7 +212,9 @@ proxy artifact downloads. Run the scenario command with `--target ios-cloud`.
 
 ## 5. Verification Checklist Before Finishing
 
-1. Run the new/updated `.e2e.ts` specs on **Web** and every available native target (**Android** / **iOS**).
+1. Run the new/updated `.e2e.ts` specs with `pnpm e2e:<platform>` on **Web** and every platform you can reach
+   (**Windows**, **macOS**, **Android**, **iOS**); say in your report which ones you could not run.
+   Check the gate: `pnpm exec vitest run tests/e2e/scenarios.test.ts`.
 2. Run native unit tests if you edited host/core code:
    - Android: `cd native/android && ./gradlew :bakenative:testDebugUnitTest`
    - Rust: `cargo test --manifest-path native/rust/Cargo.toml --release -p bake-core`
@@ -200,4 +224,4 @@ proxy artifact downloads. Run the scenario command with `--target ios-cloud`.
    pnpm exec oxfmt --write <files>
    pnpm exec oxlint <files>
    ```
-4. Run repository checks (`pnpm check` or `node tools/check.ts --base HEAD --only js-build,rules,brownfield,names,kotlin-api,e2e-helpers`) and confirm zero errors (especially `single-end-to-end-config`).
+4. Run repository checks (`pnpm check` or `node tools/check.ts --base HEAD --only js-build,rules,brownfield,names,kotlin-api,e2e-helpers`) and confirm zero errors (especially `single-end-to-end-config`, `pipeline-config-list` and `end-to-end-script-names`).

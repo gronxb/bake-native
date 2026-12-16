@@ -710,6 +710,7 @@ const STEPS = {
       'run',
       'packages/testing/src/index.test.ts',
       'packages/testing/src/windows-engine.test.ts',
+      'packages/testing/src/windows/',
       'packages/testing/src/stage0.test.ts',
       'packages/testing/src/simctl.test.ts',
       'tests/e2e/scenarios.test.ts',

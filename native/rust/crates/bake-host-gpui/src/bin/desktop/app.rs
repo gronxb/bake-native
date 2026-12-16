@@ -11,6 +11,13 @@
 // `--dev-server <host:port>` (else `$BAKE_DEV_SERVER`) connects to `bake dev`, which then sends
 // changed stylesheets, JS patches and new builds to this window instead of restarting it.
 // `--launch-report <file.json>` writes when the first screen was shown, once it is.
+// `--args-file <file.json>` reads more arguments from a JSON array of strings, in its place on
+// the command line: a launcher that can only start a fixed command rewrites the file instead.
+// `--fresh-state` forgets what earlier launches of this bundle saved (its screen group).
+// Cocoa defaults arguments (`-ApplePersistenceIgnoreState YES`) are left to AppKit.
+
+#[path = "args.rs"]
+mod args;
 
 use std::env;
 use std::fs;
@@ -106,8 +113,19 @@ fn bundle_in(path: &Path) -> Option<String> {
         .map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Discover `frame.baked` or `app.baked` inside `bundle_dir` when `--baked` was not passed.
+/// The first frame to show from `bundle_dir` when `--baked` was not passed: its `frame.baked`
+/// or `app.baked`. A build with a `manifest.json` names a frame per screen, so none is picked
+/// here: the host resolves the launch screen (the one asked for, the saved screen group's, or the
+/// default) and loads that screen's frame.
 fn discover_baked_in(bundle_dir: &Path) -> Option<PathBuf> {
+    if bundle_dir.join("manifest.json").is_file() {
+        return None;
+    }
+    baked_frame_in(bundle_dir)
+}
+
+/// The `frame.baked` or `app.baked` inside `bundle_dir`.
+fn baked_frame_in(bundle_dir: &Path) -> Option<PathBuf> {
     ["frame.baked", "app.baked"]
         .iter()
         .map(|name| bundle_dir.join(name))
@@ -147,7 +165,11 @@ fn resolve_bundle_path(
 fn main() {
     bake_host_gpui::console::attach_parent_console();
     let started = Instant::now();
-    let args: Vec<String> = env::args().collect();
+    let args: Vec<String> = env::args().skip(1).collect();
+    let options = args::parse_args(&args, &|path| fs::read_to_string(path)).unwrap_or_else(|err| {
+        eprintln!("bake_desktop error: {err}");
+        process::exit(2);
+    });
 
     let (embedded_shell, embedded_bundle_dir) = env::current_exe()
         .ok()
@@ -160,67 +182,25 @@ fn main() {
         .map(|text| parse_shell_config(&text))
         .unwrap_or_default();
 
-    let mut bundle_arg = String::new();
-    let mut baked_path: Option<String> = None;
-    let mut screen: Option<String> = None;
-    let mut screen_params: Option<String> = None;
-    let mut title = shell.title;
-    let mut width = shell.width;
-    let mut height = shell.height;
-    let mut dev_server = env::var("BAKE_DEV_SERVER").ok().filter(|s| !s.trim().is_empty());
-    let mut launch_report: Option<PathBuf> = None;
-    let mut explicit_plugins: Vec<PathBuf> = Vec::new();
-
-    let mut i = 1;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--bundle" if i + 1 < args.len() => {
-                bundle_arg = args[i + 1].clone();
-                i += 2;
-            }
-            "--baked" if i + 1 < args.len() => {
-                baked_path = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--screen" if i + 1 < args.len() => {
-                screen = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--params" if i + 1 < args.len() => {
-                screen_params = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--title" if i + 1 < args.len() => {
-                title = args[i + 1].clone();
-                i += 2;
-            }
-            "--width" if i + 1 < args.len() => {
-                width = args[i + 1].parse().unwrap_or(width);
-                i += 2;
-            }
-            "--height" if i + 1 < args.len() => {
-                height = args[i + 1].parse().unwrap_or(height);
-                i += 2;
-            }
-            "--dev-server" if i + 1 < args.len() => {
-                dev_server = Some(args[i + 1].clone());
-                i += 2;
-            }
-            "--launch-report" if i + 1 < args.len() => {
-                launch_report = Some(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            "--plugin" if i + 1 < args.len() => {
-                explicit_plugins.push(PathBuf::from(&args[i + 1]));
-                i += 2;
-            }
-            other if bundle_arg.is_empty() && !other.starts_with("--") => {
-                bundle_arg = other.to_owned();
-                i += 1;
-            }
-            _ => i += 1,
-        }
-    }
+    let args::Options {
+        bundle,
+        baked: baked_path,
+        screen,
+        params: screen_params,
+        title,
+        width,
+        height,
+        dev_server,
+        launch_report,
+        plugins: explicit_plugins,
+        fresh_state,
+    } = options;
+    let bundle_arg = bundle.unwrap_or_default();
+    let title = title.unwrap_or(shell.title);
+    let width = width.unwrap_or(shell.width);
+    let height = height.unwrap_or(shell.height);
+    let dev_server =
+        dev_server.or_else(|| env::var("BAKE_DEV_SERVER").ok().filter(|s| !s.trim().is_empty()));
 
     let env_bundle = env::var_os("BAKE_BUNDLE").map(PathBuf::from);
     let env_update_dir = env::var_os("BAKE_UPDATE_DIR").map(PathBuf::from);
@@ -236,7 +216,7 @@ fn main() {
             process::exit(1);
         }
         Err(_) => {
-            eprintln!("usage: bake_desktop --bundle <app.hbc|app.js> [--baked <frame.baked>] [--screen <name>] [--params <json>] [--title <t>] [--width <w>] [--height <h>] [--dev-server <host:port>] [--launch-report <file.json>]\n       (without --bundle: $BAKE_BUNDLE, $BAKE_UPDATE_DIR, or embedded standalone Resources/Bundle | bundle)");
+            eprintln!("usage: bake_desktop --bundle <app.hbc|app.js|dir> [--baked <frame.baked>] [--screen <name>] [--params <json>] [--title <t>] [--width <w>] [--height <h>] [--dev-server <host:port>] [--launch-report <file.json>] [--plugin <library>] [--fresh-state] [--args-file <file.json>]\n       (without --bundle: $BAKE_BUNDLE, $BAKE_UPDATE_DIR, or embedded standalone Resources/Bundle | bundle)\n       --args-file reads more arguments from a JSON array of strings; --fresh-state forgets what earlier launches saved");
             process::exit(2);
         }
     };
@@ -265,7 +245,8 @@ fn main() {
 
     // The window opens with the bundle's first screen committed: the baked frame adopted by JS,
     // or the tree JS mounted. `bake dev` reads this to time a launch.
-    let snapshot = baked_bytes.is_some();
+    let snapshot =
+        baked_bytes.is_some() || bundle_dir.as_deref().and_then(baked_frame_in).is_some();
     let emit_stderr = dev_bundle_override && dev_server.is_none();
     let on_window_ready = if launch_report.is_some() || emit_stderr {
         let report_dir = bundle_dir.clone().unwrap_or_else(|| PathBuf::from("."));
@@ -321,6 +302,7 @@ fn main() {
         start_visible: shell.start_visible,
         on_window_ready,
         dev_server,
+        fresh_state,
         ..Default::default()
     }) {
         eprintln!("bake_desktop error: {err}");
@@ -397,6 +379,11 @@ mod tests {
         assert_eq!(PathBuf::from(&p), embedded.join("app.hbc"));
         assert!(!is_dev);
         assert_eq!(discover_baked_in(&embedded), Some(embedded.join("frame.baked")));
+        // A build with a manifest has a frame per screen: the host resolves which one.
+        fs::write(update.join("frame.baked"), b"bn2b").unwrap();
+        fs::write(update.join("manifest.json"), b"{}").unwrap();
+        assert_eq!(discover_baked_in(&update), None);
+        assert_eq!(baked_frame_in(&update), Some(update.join("frame.baked")));
 
         // OTA update overrides embedded, falls back if update dir lacks bundle
         let (p, is_dev) = resolve_bundle_path("", None, Some(&update), Some(&embedded)).unwrap();

@@ -4,8 +4,10 @@
 // Each rule names the files it reads, the pattern that breaks it and the fix. Exit 1 on any match,
 // with path:line:col [rule] and the fix. A new rule goes into RULES with a test in
 // tools/check-repo-rules.test.ts (one fixture that breaks it, one look-alike that does not).
+// The run over the whole repository also fails on an entry of a closed list (the E2E config, the
+// legacy configs, the pipelines) that names no tracked file.
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -32,62 +34,90 @@ const BUILD_FILES =
   /(\.mjs|\.cjs|\.js|\.ts|\.sh|\.ps1|\.py|CMakeLists\.txt|\.cmake|\.gradle|\.gradle\.kts|Package\.swift|\.toml|\.json)$/;
 const RENDERER_SOURCES = /^packages\/[^/]+\/(?!.*\.test\.)[^]*\.(ts|tsx|tsrx|mjs|js|d\.ts)$/;
 
+/** The one E2E config: its five targets are the standard host of each platform. */
+export const E2E_CONFIG = 'tests/e2e/e2e.config.ts';
+
+/** The five commands that run it, in the root package.json. No other script is named `e2e:*`. */
+export const E2E_SCRIPTS = new Set(['e2e:ios', 'e2e:android', 'e2e:web', 'e2e:macos', 'e2e:windows']);
+
 /**
  * Frozen, shrink-only allowlist of pre-existing `tests/e2e/e2e.*.config.ts` files.
- * Never add to this set: register new Brownfield scenarios in `tests/e2e/scenarios.ts` and add
- * their `*.e2e.ts` globs to `tests/e2e/e2e.scenarios.config.ts` instead of creating a new config.
+ * Never add to this set: the only E2E config is `tests/e2e/e2e.config.ts`. Register a new screen in
+ * `tests/e2e/scenarios.ts` and put its spec under `tests/e2e/scenarios/` (every platform) or
+ * `tests/e2e/platform/` (bound to some platforms) instead of creating a new config.
+ * Remove an entry in the change that deletes or renames its file: an entry without a file fails
+ * the check (listEntriesWithoutFile), so a config that is gone cannot come back unnoticed.
  */
-export const LEGACY_E2E_CONFIGS = new Set([
-  'tests/e2e/e2e.a11y-overlays.config.ts',
-  'tests/e2e/e2e.anchor-popover.config.ts',
-  'tests/e2e/e2e.android.config.ts',
-  'tests/e2e/e2e.android-aar.config.ts',
-  'tests/e2e/e2e.android-brownfield.config.ts',
-  'tests/e2e/e2e.bench.config.ts',
-  'tests/e2e/e2e.clock.config.ts',
-  'tests/e2e/e2e.close-watcher.config.ts',
-  'tests/e2e/e2e.controls.config.ts',
-  'tests/e2e/e2e.dialog-clicks.config.ts',
-  'tests/e2e/e2e.element-api.config.ts',
-  'tests/e2e/e2e.event-current-target.config.ts',
-  'tests/e2e/e2e.field-focus-value.config.ts',
-  'tests/e2e/e2e.first-frame.config.ts',
-  'tests/e2e/e2e.first-screen.config.ts',
-  'tests/e2e/e2e.flicker.config.ts',
-  'tests/e2e/e2e.heading-button.config.ts',
-  'tests/e2e/e2e.holo-cards.config.ts',
-  'tests/e2e/e2e.holo-cards-brownfield.config.ts',
-  'tests/e2e/e2e.holo-creatures.config.ts',
-  'tests/e2e/e2e.inspect.config.ts',
-  'tests/e2e/e2e.intl-format.config.ts',
-  'tests/e2e/e2e.label-activation.config.ts',
-  'tests/e2e/e2e.locales.config.ts',
-  'tests/e2e/e2e.mount-listener.config.ts',
-  'tests/e2e/e2e.native-view.config.ts',
-  'tests/e2e/e2e.parity5.config.ts',
-  'tests/e2e/e2e.pc-android.config.ts',
-  'tests/e2e/e2e.popover-backdrop.config.ts',
-  'tests/e2e/e2e.pretext-chat.config.ts',
-  'tests/e2e/e2e.react-bouncing-balls.config.ts',
-  'tests/e2e/e2e.react-coin-list.config.ts',
-  'tests/e2e/e2e.react-layout.config.ts',
-  'tests/e2e/e2e.react-ports.config.ts',
-  'tests/e2e/e2e.react-shadcn.config.ts',
-  'tests/e2e/e2e.react-shadcn-native.config.ts',
-  'tests/e2e/e2e.rejudge.config.ts',
-  'tests/e2e/e2e.safe-area.config.ts',
-  'tests/e2e/e2e.safe-area-js.config.ts',
-  'tests/e2e/e2e.scenarios.config.ts',
-  'tests/e2e/e2e.screens.config.ts',
-  'tests/e2e/e2e.shadcn.config.ts',
-  'tests/e2e/e2e.showcase.config.ts',
-  'tests/e2e/e2e.soft-keyboard.config.ts',
-  'tests/e2e/e2e.text-onchange.config.ts',
-  'tests/e2e/e2e.text-onchange-octane.config.ts',
-  'tests/e2e/e2e.ui-sdk-showcase.config.ts',
-  'tests/e2e/e2e.view-defaults.config.ts',
-  'tests/e2e/e2e.web-crypto.config.ts',
-  'tests/e2e/e2e.windows.config.ts',
+export const LEGACY_E2E_CONFIGS = new Set<string>([]);
+
+/**
+ * Closed list of measurement pipelines: runner configs that borrow the e2e runner as a harness to
+ * measure something or to check an artifact, on a host or with tooling the E2E suite does not use.
+ * They are not E2E. A check of what a screen does belongs in the E2E suite (E2E_CONFIG), and no
+ * `e2e:*` or `test:*` script runs a pipeline. Each entry says in one line what the pipeline measures
+ * or which artifact it checks. An entry without a file fails the check (listEntriesWithoutFile).
+ */
+export const PIPELINE_CONFIGS = new Map([
+  [
+    'tests/e2e/pipeline.android-aar.config.ts',
+    'the packaged Android runtime AAR, in a consumer app that depends on the AAR alone',
+  ],
+  [
+    'tests/e2e/pipeline.android-brownfield.config.ts',
+    'OS frames, logcat timings and checked-in screenshots of the Android Brownfield app',
+  ],
+  [
+    'tests/e2e/pipeline.android-legs.config.ts',
+    "the Android legs of parity5, flicker, accessibility trees, locales and the debug error overlay in the demo app's test hosts",
+  ],
+  [
+    'tests/e2e/pipeline.android-legs-pc.config.ts',
+    "the same Android legs on the Windows PC's emulator through its agent-device proxy, with lane timings",
+  ],
+  [
+    'tests/e2e/pipeline.bench.config.ts',
+    'benchmark numbers (frame times, cold start, first interaction) on attached physical devices',
+  ],
+  [
+    'tests/e2e/pipeline.clock.config.ts',
+    'the driven clock: every capture of repeated showcase runs equals the first run',
+  ],
+  [
+    'tests/e2e/pipeline.first-frame.config.ts',
+    "tap to first frame of heavy screens, from the device's own screen recording",
+  ],
+  [
+    'tests/e2e/pipeline.first-screen.config.ts',
+    'layout shift from the first screen to the first commit and to the settled update',
+  ],
+  [
+    'tests/e2e/pipeline.flicker-ios.config.ts',
+    'iOS frames from the baked first screen to the hydrated one (no flicker)',
+  ],
+  [
+    'tests/e2e/pipeline.holo-cards-android.config.ts',
+    'pixel scans of the standalone Holo Cards app on Android: printed colors after flips, no seam on a tilted card',
+  ],
+  [
+    'tests/e2e/pipeline.inspect.config.ts',
+    'the inspect transport of debug hosts: driven clock, mocked network, perf snapshot',
+  ],
+  ['tests/e2e/pipeline.locales.config.ts', 'the first screen of each locale and its adoption report'],
+  [
+    'tests/e2e/pipeline.native-view.config.ts',
+    'an app-declared native view, in hosts built with it (the stock hosts do not contain it)',
+  ],
+  ['tests/e2e/pipeline.parity5-ios.config.ts', 'parity5 cells of the iOS Brownfield app against Chromium'],
+  [
+    'tests/e2e/pipeline.pretext-chat-ios.config.ts',
+    "empty bands of the pretext 10k chat in the iOS Brownfield app's own captures after flings and a jump to the end",
+  ],
+  ['tests/e2e/pipeline.parity5-rejudge.config.ts', 'parity5 verdicts recomputed over saved cells, with no device'],
+  [
+    'tests/e2e/pipeline.showcase.config.ts',
+    'the showcase recordings under docs/public/videos (nothing is asserted about them)',
+  ],
+  ['tests/e2e/pipeline.windows.config.ts', 'parity5 cells and UI Automation trees on the Windows parity host'],
 ]);
 
 export const RULES = [
@@ -152,14 +182,44 @@ export const RULES = [
   },
   {
     id: 'single-end-to-end-config',
-    files: /^tests\/e2e\/e2e\..+\.config\.(ts|mts|js|mjs)$/,
+    // tests/e2e/**/e2e*.config.*: every file named like an E2E config, in any folder, any extension.
+    files: /^tests\/e2e\/(?:.+\/)?e2e[^/]*\.config\.[^/]+$/,
     pattern: /^/g,
     firstLineOnly: true,
-    allow: (path: string) => LEGACY_E2E_CONFIGS.has(path),
+    allow: (path: string) => path === E2E_CONFIG || LEGACY_E2E_CONFIGS.has(path),
     fix:
-      'Never create additional e2e.*.config.ts files: register new scenarios in tests/e2e/scenarios.ts and ' +
-      'add their *.e2e.ts globs to tests/e2e/e2e.scenarios.config.ts (run with `e2e run --config ' +
-      'e2e.scenarios.config.ts --target web <scenario>/`).',
+      'The only E2E config is tests/e2e/e2e.config.ts: never create another e2e*.config.* file under tests/e2e. ' +
+      'Register the screen in tests/e2e/scenarios.ts and put its spec under tests/e2e/scenarios/ (runs on every ' +
+      'platform) or tests/e2e/platform/ (declared with only([...], reason)), then run it with ' +
+      '`pnpm e2e:<platform>` (ios, android, web, macos, windows). A run that measures something or checks an ' +
+      'artifact is a pipeline, not E2E: see [pipeline-config-list]. When a config on LEGACY_E2E_CONFIGS is ' +
+      'deleted or renamed, remove its entry in the same change.',
+  },
+  {
+    id: 'pipeline-config-list',
+    // tests/e2e/**/pipeline*.config.*: only the files PIPELINE_CONFIGS names.
+    files: /^tests\/e2e\/(?:.+\/)?pipeline[^/]*\.config\.[^/]+$/,
+    pattern: /^/g,
+    firstLineOnly: true,
+    allow: (path: string) => PIPELINE_CONFIGS.has(path),
+    fix:
+      'A measurement pipeline is tests/e2e/pipeline.<name>.config.ts and is named in PIPELINE_CONFIGS ' +
+      '(tools/check-repo-rules.ts) with one line saying what it measures or which artifact it checks; remove ' +
+      'the entry in the change that deletes the file. A pipeline is not E2E: a check of what a screen does ' +
+      'goes into the E2E suite (tests/e2e/scenarios/ or tests/e2e/platform/, run with `pnpm e2e:<platform>`), ' +
+      'so add a pipeline only for a measurement or an artifact the suite cannot hold.',
+  },
+  {
+    id: 'end-to-end-script-names',
+    files: /(^|\/)package\.json$/,
+    // A script named e2e or test that runs a pipeline config, then any key named e2e:*.
+    pattern: /"(?:e2e|test)(?::[^"\n]*)?"\s*:\s*"[^\n]*\bpipeline\.[\w-]+\.config\b|"(e2e:[^"\n]*)"\s*:/g,
+    allowMatch: (path: string, match: RegExpMatchArray) => path === 'package.json' && E2E_SCRIPTS.has(match[1]),
+    fix:
+      'E2E runs only through the five scripts of the root package.json (e2e:ios, e2e:android, e2e:web, ' +
+      'e2e:macos, e2e:windows), all on tests/e2e/e2e.config.ts: no other script in any package.json is named ' +
+      'e2e:*, and no e2e or test script runs a pipeline config. Name the script of a measurement pipeline ' +
+      'after what it measures (parity5:ios, flicker, pipeline:android-legs).',
   },
 ];
 
@@ -174,11 +234,32 @@ export function findViolations(file, text, rules = RULES) {
     if (rule.allow?.(path)) continue;
     const limit = rule.firstLineOnly ? Math.min(1, lines.length) : lines.length;
     for (let i = 0; i < limit; i++) {
-      for (const m of lines[i].matchAll(rule.pattern))
+      for (const m of lines[i].matchAll(rule.pattern)) {
+        if (rule.allowMatch?.(path, m)) continue;
         out.push({ rule: rule.id, line: i + 1, column: m.index + 1, match: m[0] || path });
+      }
     }
   }
   return out;
+}
+
+/**
+ * Entries of the closed lists that name no file in `files` (the tracked files that exist):
+ * [{ file, rule, line, column, match }]. The lists are only as closed as they are current: an entry
+ * left behind would let its file come back unnoticed.
+ */
+export function listEntriesWithoutFile(files) {
+  const present = new Set(files.map((file) => file.replaceAll('\\', '/')));
+  const lists = [
+    { rule: 'single-end-to-end-config', name: 'the E2E config', paths: [E2E_CONFIG] },
+    { rule: 'single-end-to-end-config', name: 'listed in LEGACY_E2E_CONFIGS', paths: [...LEGACY_E2E_CONFIGS] },
+    { rule: 'pipeline-config-list', name: 'listed in PIPELINE_CONFIGS', paths: [...PIPELINE_CONFIGS.keys()] },
+  ];
+  return lists.flatMap(({ rule, name, paths }) =>
+    paths
+      .filter((path) => !present.has(path))
+      .map((file) => ({ file, rule, line: 1, column: 1, match: `${name}, but no such tracked file` })),
+  );
 }
 
 export const isBinary = (bytes) => bytes.subarray(0, 8192).includes(0);
@@ -212,6 +293,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const root = args.length ? process.cwd() : repo;
   const files = args.length ? args : trackedFiles();
   const issues = checkFiles(files, root);
+  // Over the whole repository only: a run over named files cannot tell which listed file is missing.
+  if (!args.length) issues.push(...listEntriesWithoutFile(files.filter((file) => existsSync(join(root, file)))));
   const fixes = new Map(RULES.map((r) => [r.id, r.fix]));
   for (const v of issues) console.error(`${v.file}:${v.line}:${v.column}: [${v.rule}] ${v.match}`);
   if (issues.length) {

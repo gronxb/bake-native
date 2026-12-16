@@ -10,7 +10,7 @@ export function greenfieldDesktopViewFiles(views: readonly AppModuleSource[]) {
     const rust = view.files.filter((f) => f.path.endsWith('.rs') && classify(f.path).role === 'impl');
     const entry = rust.find((file) => desktopViewDefinition(file.text));
     if (!entry) {
-      if (view.files.some((file) => file.path.endsWith('.portable.ts'))) continue;
+      if (view.files.some((file) => /\.portable\.tsx?$/.test(file.path))) continue;
       console.warn(`native/${view.name}: no Rust pub fn definition() -> ViewDefinition, skipping desktop registration`);
       continue;
     }

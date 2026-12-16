@@ -15,8 +15,8 @@ import {
 import { makeVariant, out, repo } from '../parity5/variants.ts';
 import { androidLines, openSheet, parseUiautomator, providerVisibility, rangeProblems } from './android-tree.ts';
 
-// a11y on the Android host (e2e.android.config.ts on this machine's emulator,
-// e2e.pc-android.config.ts for the PC's): the AccessibilityNodeInfo tree the host builds from the
+// a11y on the Android host (pipeline.android-legs.config.ts on this machine's emulator,
+// pipeline.android-legs-pc.config.ts for the PC's): the AccessibilityNodeInfo tree the host builds from the
 // core's semantic tree (what TalkBack reads: `uiautomator dump`) must hold the core's roles, names
 // and reading order (`inspect a11y`, which the parity5 host writes with its own provider tree).
 //

@@ -2,7 +2,7 @@
   "name": "@bake-native/test-mount-listener",
   "private": true,
   "type": "module",
-  "description": "A React screen whose mount effect adds a ref listener with addEventListener, in the first render's entry (before the first commit, and before a baked first screen is adopted). tests/e2e/mount-listener drives it on every host.",
+  "description": "A React screen whose mount effect adds a ref listener with addEventListener, in the first render's entry (before the first commit, and before a baked first screen is adopted). tests/e2e/scenarios/mount-listener drives it on every host.",
   "dependencies": {
     "@bake-native/react": "*",
     "react": "*",

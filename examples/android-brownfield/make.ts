@@ -26,6 +26,7 @@ import {
   exceptions,
   rows as catalogRows,
 } from '../brownfield-catalog.ts';
+import { paddedApp } from '../../tools/perf/hbc-pad.ts';
 import { extraValues, parseExtras, withExtraRows } from './extra-rows.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -109,22 +110,8 @@ if (!flag('--skip-bundles')) {
 function buildBundle(app, r, out) {
   const done = step(`bake build --target android --bake ${r.dir} (${app}: ${r.name})`);
   const project = r.project;
-  if (r.pad) {
-    const padHelper = join(root, 'tools/perf/hbc-pad.ts');
-    if (existsSync(padHelper)) {
-      run(process.execPath, [
-        padHelper,
-        '--from',
-        resolve(root, r.dir),
-        '--to',
-        project,
-        '--statements',
-        String(r.pad),
-      ]);
-    } else {
-      cpSync(resolve(root, r.dir), project, { recursive: true });
-    }
-  }
+  // The row's example copied with app.hbc padded by code that never runs (tools/perf/hbc-pad.ts).
+  if (r.pad) paddedApp({ from: resolve(root, r.dir), to: project, statements: r.pad });
   const style = [];
   if (r.fonts.geist) {
     const geistCss = join(root, 'packages/core/fonts/geist.css');

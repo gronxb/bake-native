@@ -1,44 +1,33 @@
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { expect, test } from 'e2e';
 import { out } from '../parity5/variants.ts';
 
-// UI Automation on the Windows host (e2e.windows.config.ts, target `windows-a11y`, run on the PC):
-// the parity5 test host shows an a11y variant (parity5/screens/A11y.tsrx; app-controls-sheet:
-// the Controls screen with its sheet open) and holds it; the engine reads the window's UIA tree
-// (COM IUIAutomation, control view, as Narrator reads it) and drives the nodes' patterns.
+// UI Automation on the Windows host (pipeline.windows.config.ts, target `windows-a11y`, run on the
+// PC): the desktop host (bake-host-gpui's bakenative-app.exe) shows an a11y variant
+// (parity5/screens/A11y.tsrx; app-controls-sheet: the Controls screen with its sheet open); the
+// engine reads the window's UIA tree (COM IUIAutomation, control view, as Narrator reads it) and
+// drives the nodes' patterns.
 //   - the tree: control types, names (accname: aria-labelledby, aria-label, a wrapping label,
 //     placeholder, content), AutomationId from data-testid, AriaRole, HelpText from
 //     aria-describedby, heading level, landmark type, live setting, patterns;
 //   - the patterns: Invoke, Toggle (aria-pressed button, checkbox), ExpandCollapse (aria-expanded
 //     button), SelectionItem (tabs), RangeValue (range inputs), Value (select, text field),
-//     SetFocus;
-//   - the events (focus changed, property changed, LiveRegionChanged, notification): one step,
-//     examples/windows bakenative-uia-check against the host this test opened.
-// Build: node tests/e2e/parity5/build.ts --targets web,windows (the variants and the host) and
-// node examples/windows/windows.ts --debug --e2e --no-run (the probe and bakenative-uia-check).
+//     SetFocus.
+// The events the host raises (focus changed, property changed, LiveRegionChanged, notification)
+// are not checked here: the client that listened for them (bakenative-uia-check) went with the
+// host it was built for.
+// Build: node tests/e2e/parity5/build.ts --targets web,windows (the variants) and
+// node tests/e2e/prepare.ts windows --only app-starter (the desktop host and the probe).
 
-const here = dirname(fileURLToPath(import.meta.url));
-const uiaCheck = resolve(here, '../../../examples/windows/dist/BakeNative/bakenative-uia-check.exe');
-const artifacts = join(here, '../.e2e/a11y/windows');
-
-/** Opens `variant` in the parity5 host, held for the UIA client (`--a11y-only --hold`). */
+/** Opens `variant` in the desktop host at the phone size, with nothing kept from earlier launches. */
 async function open(app: any, variant: string) {
-  const raw = join(artifacts, variant, 'raw');
-  rmSync(raw, { recursive: true, force: true });
-  mkdirSync(raw, { recursive: true });
   const query = new URLSearchParams({
     bundle: join(out, 'variants', variant, 'dist/windows'),
-    size: '390x844',
-    scheme: 'light',
-    out: raw,
-    'a11y-only': '',
-    hold: '600000',
+    width: '390',
+    height: '844',
+    'fresh-state': '',
   });
   await app.open(`a11y?${query}`);
-  return raw;
 }
 
 const opts = { platforms: ['windows-a11y'], timeout: 120000, video: 'off' } as const;
@@ -81,7 +70,7 @@ test('UIA tree: roles, names, AutomationIds, landmarks, live region (app-a11y)',
   const bold = screen.getByTestId('bold');
   await expect(bold).toHaveAccessibleName('Bold');
   await expect(bold).toHaveAttribute('patterns', /(^|,)Toggle(,|$)/);
-  await expect(bold).toHaveAttribute('helpText', 'Toggles bold text');
+  await expect(bold).toHaveAttribute('hint', 'Toggles bold text');
   const more = screen.getByTestId('more');
   await expect(more).toHaveAccessibleName('More options');
   await expect(more).toHaveAttribute('patterns', /(^|,)ExpandCollapse(,|$)/);
@@ -132,32 +121,6 @@ test("UIA RangeValue of the sheet's Rating slider is 4 (app-controls-sheet)", op
   const rating = screen.getByRole('slider', { name: 'Rating' });
   await expect(rating).toHaveAttribute('patterns', /(^|,)RangeValue(,|$)/);
   await expect(rating).toHaveValue('4');
-  await expect(rating).toHaveAttribute('rangeMin', '1');
-  await expect(rating).toHaveAttribute('rangeMax', '5');
+  await expect(rating).toHaveAttribute('min', '1');
+  await expect(rating).toHaveAttribute('max', '5');
 });
-
-test(
-  'UIA events: focus, property changed, LiveRegionChanged, notification (bakenative-uia-check)',
-  opts,
-  async ({ app, host }: any) => {
-    await open(app, 'app-a11y');
-    if (!existsSync(uiaCheck))
-      throw new Error(`${uiaCheck} missing: node examples/windows/windows.ts --debug --e2e --no-run`);
-    const dir = join(artifacts, 'app-a11y', 'events');
-    const pid: number = await host.pid();
-    try {
-      execFileSync(uiaCheck, ['--pid', String(pid), '--out', dir], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 90000,
-      });
-    } catch (e: any) {
-      const lines = String(e.stdout ?? '')
-        .split('\n')
-        .filter((l) => /^(FAIL|n\/a)/.test(l));
-      throw new Error(
-        `bakenative-uia-check failed (${dir}):\n  ${lines.join('\n  ') || String(e.stderr || e.message).trim()}`,
-      );
-    }
-  },
-);

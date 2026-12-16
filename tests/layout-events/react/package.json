@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-layout-events-react",
+  "private": true,
+  "type": "module",
+  "description": "A React Pressable whose onLayout reads its border box relative to its parent, inside two scrolling boxes: the reading and the number of events are on screen. tests/e2e/scenarios/layout-events checks them on every host; tests/e2e/platform/layout-events drives the browser's implementation through the DOM.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

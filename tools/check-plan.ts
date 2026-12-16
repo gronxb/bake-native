@@ -15,7 +15,8 @@
 //              video tools): the quick rules only (tracker ids, imports)
 //   e2e        the e2e regression tests' helpers (packages/testing) and their Android /
 //              Windows legs (tests/e2e: android/, android-app/, */android*, */windows*, the
-//              android, android-app, pc-android and windows configs): unit tests and self-tests
+//              android-legs, android-legs-pc, android-aar and windows pipeline configs): unit
+//              tests and self-tests
 //   licenses   the runtime builds that write notices into app outputs (the AAR's Gradle file,
 //              tools/build-xcframework): the third-party notices check (the js, rust and
 //              rust-otherhost areas run it too)
@@ -166,9 +167,10 @@ export const RULES = [
     areas: ['js', 'otherhost'],
     why: 'Android runtime AAR',
   },
-  // The Android and Windows legs of the e2e regression tests: they drive those hosts only.
+  // The Android and Windows legs of the measurement pipelines on the e2e runner (tests/e2e
+  // pipeline.*.config.ts): they drive those hosts only.
   {
-    test: /^tests\/e2e\/(android|android-app|android-runtime-aar)\/|^tests\/e2e\/[^/]+\/(android|windows)(\.e2e\.ts|-[\w-]+\.ts)$|^tests\/e2e\/e2e\.(android|android-app|android-aar|pc-android|windows)\.config\.ts$/,
+    test: /^tests\/e2e\/(android|android-app|android-runtime-aar)\/|^tests\/e2e\/[^/]+\/(android|windows)(\.e2e\.ts|-[\w-]+\.ts)$|^tests\/e2e\/pipeline\.(android-legs|android-legs-pc|android-aar|windows)\.config\.ts$/,
     areas: ['otherhost', 'e2e'],
     why: 'Android / Windows e2e tests',
   },

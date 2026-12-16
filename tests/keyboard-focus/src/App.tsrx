@@ -1,4 +1,4 @@
-// Text fields and the soft keyboard (tests/e2e/tests/keyboard-focus.e2e.ts, Android and iOS): the
+// Text fields and the soft keyboard (tests/e2e/scenarios/keyboard-focus/keyboard-focus.e2e.ts, every platform): the
 // keyboard is up while a text field has focus and down otherwise, whichever way the field loses
 // it: a tap on the button (which still acts), a tap on an area that takes no focus, the field
 // unmounted by a screen change (Enter in the first field), the field hidden (Enter in the second

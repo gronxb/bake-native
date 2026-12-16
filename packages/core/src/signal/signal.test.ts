@@ -493,6 +493,38 @@ test('a label focuses a text field and toggles a native checkbox without overwri
   ]);
 });
 
+// A text field whose value no `value` prop sets (a SwiftUI field's `text`, an uncontrolled input's
+// `defaultValue`) keeps what the user put in it when its owner renders again, as a browser does.
+test("an input event does not leave a value the next render's attribute diff removes", () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent: () => {} };
+  const element = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, element);
+  const input = (id, text) =>
+    session.dispatchFromNative(root, element, null, session.getHandle(id)._key, 'input', 0, text);
+  apply(
+    { op: 'create', id: 1, type: 'swiftui-textfield', props: { text: 'Ada', placeholder: 'Name' } },
+    { op: 'create', id: 2, type: 'input', props: { defaultValue: '', placeholder: 'Notes' } },
+    ...[1, 2].map((id) => ({ op: 'insert', id, parent: null })),
+    { op: 'event', id: 1, type: 'input', listener: { id: 3 } },
+    { op: 'event', id: 2, type: 'input', listener: { id: 4 } },
+  );
+  input(1, 'Daegu');
+  apply({ op: 'update', id: 1, props: { text: 'Daegu', placeholder: 'Name' } });
+  assert.equal(session.getHandle(1).attrs.get('value'), 'Daegu', 'the SwiftUI field shows its new text');
+  // The host holds what was typed into an uncontrolled input: the render must not clear it.
+  const cleared = [];
+  const attr = bn.attr;
+  bn.attr = (h, name, value) => {
+    if (name === 'value' && value == null) cleared.push(h);
+    return attr.call(bn, h, name, value);
+  };
+  input(2, 'hi');
+  apply({ op: 'update', id: 2, props: { defaultValue: '', placeholder: 'Notes!' } });
+  assert.deepEqual(cleared, [], 'the uncontrolled input keeps what was typed');
+});
+
 // A <label> names its control through `for` (React: htmlFor); bake-core reads either spelling.
 test("signal-driver forwards a label's htmlFor / for, so the core can name the control it points at", () => {
   const bn = createMockHost();
@@ -930,6 +962,42 @@ test('signal-driver defers onLayout, aria-modal focus, and popover toggle to mic
   assert.equal(events.length, 0);
   await Promise.resolve();
   assert.equal(events.filter((e) => e.lid === 103 && e.ev.newState === 'open').length, 1);
+});
+
+test('a popover shown from a source hands the host that source, which light dismiss spares', () => {
+  const shows = [];
+  const bn = { ...createMockHost(), showPopover: (h, ld, source) => shows.push([h._key, ld, source?._key ?? null]) };
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'create', id: 2, type: 'button', props: {} },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'create', id: 3, type: 'div', props: { popover: 'auto' } },
+        { op: 'insert', id: 3, parent: 1 },
+      ],
+    },
+    root,
+    (id) => ({ id }),
+  );
+  const [trigger, menu] = [session.getHandle(2)._key, session.getHandle(3)._key];
+  session.showPopover(3, true, 2);
+  session.hideOverlay(3);
+  session.togglePopover(3, true, true, 2);
+  session.hideOverlay(3);
+  // No source, or one that is not a node of the page: none.
+  session.showPopover(3, true);
+  session.hideOverlay(3);
+  session.togglePopover(3, true, true, 99);
+  assert.deepEqual(shows, [
+    [menu, true, trigger],
+    [menu, true, trigger],
+    [menu, true, null],
+    [menu, true, null],
+  ]);
 });
 
 test('a list requests only bind events until an unbind listener is installed', () => {
