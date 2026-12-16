@@ -70,7 +70,7 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
     [
       ':where(bake-container, .bake-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
-      ':where(.bake-textinput)',
+      ':where(bake-textinput, .bake-textinput)',
       ':where(.bake-view[data-bake-virtual])::after',
     ],
   );
@@ -85,7 +85,7 @@ test('primitives.css gives View, Text and TextInput their defaults with no speci
   ]);
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
-  assert.deepEqual(rules.get(':where(.bake-textinput)'), [
+  assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [
     'border-style:solid',
     'border-width:0',
     'box-sizing:border-box',

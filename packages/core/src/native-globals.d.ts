@@ -206,12 +206,18 @@ interface BakeElement {
   readonly clientLeft: number; readonly clientTop: number; readonly clientWidth: number; readonly clientHeight: number;
   readonly scrollLeft: number; readonly scrollTop: number; readonly scrollWidth: number; readonly scrollHeight: number;
   focus(): void; blur(): void; contains(other: BakeElement | null): boolean;
+  setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; hasPointerCapture(pointerId: number): boolean;
   addEventListener(type: string, listener: (event: any) => void, options?: boolean | BakeEventListenerOptions): void;
   removeEventListener(type: string, listener: (event: any) => void, options?: boolean | BakeEventListenerOptions): void;
   readonly ownerDocument: { readonly activeElement: BakeElement | null };
 }
+interface Element {
+  getBoundingClientRect(): BakeRect; getClientRects(): BakeRect[];
+  focus(): void; blur(): void; contains(other: Element | null): boolean;
+  setPointerCapture(pointerId: number): void; releasePointerCapture(pointerId: number): void; hasPointerCapture(pointerId: number): boolean;
+}
 type BakeComputedStyle = { readonly [K in 'display' | 'position' | 'visibility' | 'opacity' | 'overflow' | 'overflowX' | 'overflowY' | 'pointerEvents' | 'zIndex' | 'transform' | 'animationName' | 'animationDuration' | 'animationDelay' | 'animationIterationCount' | 'animationFillMode' | 'animationDirection' | 'transitionProperty' | 'transitionDuration' | 'transitionDelay' | 'width' | 'height' | 'boxSizing' | 'direction' | 'borderTopWidth' | 'borderRightWidth' | 'borderBottomWidth' | 'borderLeftWidth' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'translate' | 'scale' | 'rotate' | 'perspective' | 'containerType' | 'backdropFilter' | 'willChange' | 'contain']: string } & { getPropertyValue(name: string): string };
-declare function getComputedStyle(element: BakeElement): BakeComputedStyle;
+declare function getComputedStyle(element: BakeElement | Element): BakeComputedStyle;
 interface BakeStyleDeclaration {
   [property: string]: any;
   cssText: string;

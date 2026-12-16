@@ -93,6 +93,8 @@ export interface TextInputProps extends Omit<ViewProps, 'children' | 'ref' | 'ar
   secureTextEntry?: boolean;
   keyboardType?: string;
   returnKeyType?: string;
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
+  autoCorrect?: boolean;
   maxLength?: number;
   onChangeText?: (text: string) => void;
   onChange?: (event: unknown) => void;

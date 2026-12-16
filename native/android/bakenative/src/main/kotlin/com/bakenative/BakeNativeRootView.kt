@@ -16,6 +16,7 @@ import android.graphics.RectF
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Debug
@@ -40,6 +41,8 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.Toolbar
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.OnBackPressedDispatcherOwner
 import androidx.annotation.MainThread
 import androidx.core.view.OneShotPreDrawListener
 import androidx.fragment.app.FragmentActivity
@@ -547,6 +550,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private val visibilityTracker = BakeVisibilityTracker()
     private var activityLifecycleCallbacks: Application.ActivityLifecycleCallbacks? = null
     private var registeredLifecycleApp: Application? = null
+    private var displayListener: DisplayManager.DisplayListener? = null
+    private var lastDisplayRotation: Int = -1
+    private var backPressedCallback: OnBackPressedCallback? = null
     private var imeBottomInsetPx: Int = 0
     private var imePanOffsetPx: Float = 0f
     private var keyboardAvoidanceMode: String = "auto"
@@ -1800,7 +1806,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 Share: { share: 1 },
                 Storage: { get: 1, getItem: 1, set: 1, setItem: 1, remove: 1, removeItem: 1, clear: 1, keys: 1 },
                 Platform: { delay: 1 },
-                BakeDialogs: { alert: 1, confirm: 1, prompt: 1 }
+                BakeDialogs: { alert: 1, confirm: 1, prompt: 1, showAlert: 1 }
               };
               var wrapped = {};
               globalThis.native = new Proxy(rawNative, {
@@ -2311,12 +2317,21 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return intArrayOf(top, right, bottom, left)
     }
 
-    private fun updateModalViewport(wPx: Int, hPx: Int, insets: WindowInsets?) {
+    private fun updateModalViewport(
+        wPx: Int,
+        hPx: Int,
+        insets: WindowInsets?,
+        forceSyncCommit: Boolean = false,
+    ) {
         val h = nativeHandle
         if (h == 0L || wPx <= 0 || hPx <= 0) return
         val wDp = wPx.toFloat() / density
         val hDp = hPx.toFloat() / density
-        val insPx = extractSafeAreaInsetsPx(insets)
+        val insPx = when {
+            insets != null -> extractSafeAreaInsetsPx(insets)
+            else -> hostActivity()?.window?.decorView?.rootWindowInsets?.let(::extractSafeAreaInsetsPx)
+                ?: intArrayOf(windowSafeTopPx, windowSafeRightPx, windowSafeBottomPx, windowSafeLeftPx)
+        }
         val topDp = insPx[0].toFloat() / density
         val rightDp = insPx[1].toFloat() / density
         val bottomDp = insPx[2].toFloat() / density
@@ -2342,7 +2357,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                     onAfterNativeMutation()
                 }
             }
-            if (syncingOverlay) {
+            if (syncingOverlay && !forceSyncCommit) {
                 post { commit() }
             } else {
                 commit()
@@ -2470,10 +2485,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             dlg = newDialog
             container = newContainer
             backdrop = newBackdrop
-            act.window?.decorView?.let { decor ->
-                if (decor.width > 0 && decor.height > 0) {
-                    updateModalViewport(decor.width, decor.height, decor.rootWindowInsets)
-                }
+            val decor = act.window?.decorView
+            val seedW = if (decor != null && decor.width > 0) decor.width else width
+            val seedH = if (decor != null && decor.height > 0) decor.height else height
+            if (seedW > 0 && seedH > 0) {
+                updateModalViewport(seedW, seedH, decor?.rootWindowInsets, forceSyncCommit = true)
             }
             newDialog.show()
             newContainer.requestApplyInsets()
@@ -3354,13 +3370,24 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
         applyImeWindowInsets(insets)
         if (isContainerMounted) mountedInsets = insets
-        if (updateWindowSafeArea(insets) && !fitsContent && !ignoresSafeArea) {
-            screenStack?.syncPageHeaders()
-            requestLayout()
-            if (width > 0 && height > 0) {
-                layoutRootChildren(width, height)
-                syncViewportForSize(width, height)
+        val safeChanged = updateWindowSafeArea(insets)
+        if (safeChanged && !fitsContent) {
+            var notified = false
+            if (!ignoresSafeArea) {
+                screenStack?.syncPageHeaders()
+                requestLayout()
+                if (width > 0 && height > 0) {
+                    layoutRootChildren(width, height)
+                    val prevW = viewportWDp
+                    val prevH = viewportHDp
+                    syncViewportForSize(width, height)
+                    notified = prevW != viewportWDp || prevH != viewportHDp
+                }
             }
+            if (!notified) {
+                notifyJsViewportChange()
+            }
+            sendEvent("safeArea", null)
         }
         emitVisualViewportIfChanged()
         return super.onApplyWindowInsets(insets)
@@ -3449,6 +3476,46 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             globalFocusChangeListener = focusListener
             viewTreeObserver.addOnGlobalFocusChangeListener(focusListener)
         }
+        if (backPressedCallback == null) {
+            val owner = act as? OnBackPressedDispatcherOwner
+            if (owner != null) {
+                val cb = object : OnBackPressedCallback(true) {
+                    override fun handleOnBackPressed() {
+                        if (handleBackPress()) return
+                        isEnabled = false
+                        try {
+                            owner.onBackPressedDispatcher.onBackPressed()
+                        } finally {
+                            if (isAttachedToWindow && backPressedCallback === this) isEnabled = true
+                        }
+                    }
+                }
+                backPressedCallback = cb
+                owner.onBackPressedDispatcher.addCallback(cb)
+            }
+        }
+        if (displayListener == null) {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            if (dm != null) {
+                lastDisplayRotation = display?.rotation ?: -1
+                val listener = object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) {}
+                    override fun onDisplayRemoved(displayId: Int) {}
+                    override fun onDisplayChanged(displayId: Int) {
+                        val currentDisplay = display ?: return
+                        if (currentDisplay.displayId != displayId) return
+                        val nextRotation = currentDisplay.rotation
+                        if (nextRotation != lastDisplayRotation) {
+                            lastDisplayRotation = nextRotation
+                            // A 180-degree landscape flip keeps width/height equal while moving the cutout.
+                            requestApplyInsets()
+                        }
+                    }
+                }
+                displayListener = listener
+                dm.registerDisplayListener(listener, mainHandler)
+            }
+        }
         if (syncsHostWindowChrome && lastSyncedPageBg != 0) {
             syncSystemBarsToPageBackground(lastSyncedPageBg)
         }
@@ -3470,6 +3537,14 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             }
         }
         globalLayoutListener = null
+        backPressedCallback?.remove()
+        backPressedCallback = null
+        displayListener?.let { listener ->
+            (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
+                ?.unregisterDisplayListener(listener)
+        }
+        displayListener = null
+        lastDisplayRotation = -1
         globalFocusChangeListener?.let { listener ->
             if (viewTreeObserver.isAlive) {
                 viewTreeObserver.removeOnGlobalFocusChangeListener(listener)

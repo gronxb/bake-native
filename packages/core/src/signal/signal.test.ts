@@ -1632,6 +1632,16 @@ test('inline accent colors reach native controls from React and CSS declarations
   }
 });
 
+test('inline fontFamily reaches native text views from React and CSS declarations', () => {
+  for (const style of [{ fontFamily: 'monospace' }, { 'font-family': 'monospace' }, 'font-family: monospace']) {
+    assert.equal(encodeExtraInlineCss(style), 'font-family:monospace;');
+  }
+  assert.equal(
+    encodeExtraInlineCss({ fontFamily: 'JetBrainsMono, monospace' }),
+    'font-family:JetBrainsMono, monospace;',
+  );
+});
+
 test('style-keys expands multi-value CSS margin, padding, and inset shorthands (e.g. margin: "0 auto")', () => {
   const m = encodePropsStyles({
     style: {

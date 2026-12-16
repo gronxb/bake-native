@@ -83,6 +83,8 @@ export const primitiveProps = {
     'maxLength',
     'keyboardType',
     'returnKeyType',
+    'autoCapitalize',
+    'autoCorrect',
     'autoFocus',
     'readOnly',
   ],

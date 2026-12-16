@@ -196,7 +196,7 @@ bake package check: --json --root
 bake package desktop: --bakenative --hermesc --hermesc-flags --host --json --no-notarize --no-sign --no-sourcemap --no-strict-aot --out --root --sourcemap --strict-aot --style --target --viewport -t
 bake package host-check: --json --provide --target -t
 bake package ios,android: --embedded --hermesc --hermesc-flags --json --name --no-sourcemap --no-strict-aot --out --root --runtime --sourcemap --strict-aot --style --viewport
-bake package ios: --bakenative --device --embed-runtime --embedded --export-options --hermesc --hermesc-flags --ipa --json --name --no-sourcemap --no-strict-aot --out --release --root --runtime --simulator --sourcemap --standalone --strict-aot --style --team --viewport
+bake package ios: --auth-key-id --auth-key-issuer-id --auth-key-path --bakenative --device --embed-runtime --embedded --export-options --hermesc --hermesc-flags --ipa --json --name --no-sourcemap --no-strict-aot --out --release --root --runtime --simulator --sourcemap --standalone --strict-aot --style --team --viewport
 bake package spm: --embed-runtime --hermesc --hermesc-flags --json --name --no-sourcemap --no-strict-aot --out --remote-url --root --runtime --sourcemap --strict-aot --style --viewport
 bake registry
 bake registry build: --check --dir --json
@@ -246,7 +246,7 @@ usage bake package android [--root PATH] [--out PATH] [--hermesc PATH] [--hermes
 usage bake package check [--root PATH] [--json] AAR
 usage bake package desktop [-t/--target TARGET] [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [--host PATH] [--bakenative PATH] [--no-sign] [--no-notarize]
 usage bake package host-check [--provide NAME=VERSION...] [-t/--target TARGET] [--json] PACKAGE...
-usage bake package ios [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [--embedded] [--name PRODUCT] [--standalone] [--release] [--bakenative PATH] [--device] [--team TEAM] [--simulator] [--ipa] [--export-options PLIST] [--embed-runtime] [--runtime PATH]
+usage bake package ios [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [--embedded] [--name PRODUCT] [--standalone] [--release] [--bakenative PATH] [--device] [--team TEAM] [--simulator] [--ipa] [--export-options PLIST] [--auth-key-path PATH] [--auth-key-id ID] [--auth-key-issuer-id UUID] [--embed-runtime] [--runtime PATH]
 usage bake package ios,android [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [--embedded] [--name PRODUCT] [--runtime PATH]
 usage bake package spm [--root PATH] [--out PATH] [--hermesc PATH] [--hermesc-flags FLAGS] [--json] [--style STYLESHEET...] [(--strict-aot | --no-strict-aot)] [(--sourcemap | --no-sourcemap)] [--viewport WIDTHxHEIGHT] [--name PRODUCT] [--embed-runtime] [--runtime PATH] [--remote-url URL]
 usage bake registry build [--dir PATH] [--check] [--json]

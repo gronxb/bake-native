@@ -585,6 +585,10 @@ struct SUIBottomSheet: View {
     }
   }
 
+  private var effectiveColorScheme: String? {
+    node.string("colorScheme") ?? model.root.string("colorScheme")
+  }
+
   @ViewBuilder var body: some View {
     #if os(iOS)
     if node.bool("fullScreen") == true {
@@ -593,6 +597,7 @@ struct SUIBottomSheet: View {
         .suiOnChange(of: node) { syncFrozenChildren() }
         .fullScreenCover(isPresented: presented, onDismiss: handleDismiss) {
           SUIChildren(nodes: activeChildren, model: model)
+            .modifier(SUIColorScheme(scheme: effectiveColorScheme))
             .onAppear { syncFrozenChildren() }
         }
     } else {
@@ -618,6 +623,7 @@ struct SUIBottomSheet: View {
       .suiOnChange(of: node) { syncFrozenChildren() }
       .sheet(isPresented: presented, onDismiss: handleDismiss) {
         let content = SUIChildren(nodes: activeChildren, model: model)
+          .modifier(SUIColorScheme(scheme: effectiveColorScheme))
           .onAppear { syncFrozenChildren() }
         if node.bool("fitToContents") == true {
           content

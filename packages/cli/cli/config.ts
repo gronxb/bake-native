@@ -533,7 +533,11 @@ export function validateConfig(
   validateLocales(config.locales, declared, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail);
   validateBake(config.bake, text, fail);
-  const resumable = validateResumable(config.resumable === undefined ? config.bake !== false : config.resumable, text, fail);
+  const resumable = validateResumable(
+    config.resumable === undefined ? config.bake !== false : config.resumable,
+    text,
+    fail,
+  );
   if (config.bake === false && resumable.enabled) {
     fail(
       locate(text, 'resumable') || locate(text, 'bake'),
@@ -618,11 +622,7 @@ export interface ResolvedDevtoolsConfig {
   port?: number;
 }
 
-function validateSourcemap(
-  value: unknown,
-  text: string,
-  fail: (where: string, what: string) => never,
-): boolean {
+function validateSourcemap(value: unknown, text: string, fail: (where: string, what: string) => never): boolean {
   if (value === undefined || value === true || value === 'hidden') return true;
   if (value === false) return false;
   fail(locate(text, 'sourcemap'), 'sourcemap must be true, false, or "hidden"');
@@ -1279,10 +1279,7 @@ function validateMsix(
   let identityName: string | undefined;
   if (obj.identityName !== undefined) {
     if (typeof obj.identityName !== 'string' || !isValidMsixIdentityName(obj.identityName)) {
-      fail(
-        where,
-        `${fieldPrefix}.msix.identityName must be 3-50 ASCII letters, digits, dots, or hyphens`,
-      );
+      fail(where, `${fieldPrefix}.msix.identityName must be 3-50 ASCII letters, digits, dots, or hyphens`);
     }
     identityName = obj.identityName;
   }
@@ -1382,6 +1379,7 @@ function validateDesktopUpdates(
 }
 
 const IDENTIFIER_KEY_RE = /^[A-Za-z0-9._-]+$/;
+const IOS_INFO_PLIST_KEY_RE = /^[A-Za-z0-9._~-]+$/;
 
 function validatePermissionsConfig(
   raw: unknown,
@@ -1473,7 +1471,7 @@ function validateIosInfoPlist(
   }
   const out: Record<string, string | boolean | string[]> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!IDENTIFIER_KEY_RE.test(key)) {
+    if (!IOS_INFO_PLIST_KEY_RE.test(key)) {
       fail(where, `${fieldPrefix}.infoPlist: invalid Info.plist key "${key}"`);
     }
     if (typeof val === 'string' || typeof val === 'boolean') {

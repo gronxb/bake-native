@@ -6,7 +6,7 @@ use bake_css::ElementState;
 use crate::doc::has_fixed_cb_ancestor;
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
-use crate::style::Frame;
+use crate::style::{Frame, Transform2D};
 use crate::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
 // The host owns payloads and checks node liveness immediately before each replay.
@@ -423,20 +423,96 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
     (x, y)
 }
 
+/// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
+#[inline]
+fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
+    let tf = n.direct_transform.unwrap_or(n.computed.transform);
+    if tf.is_identity() {
+        return Transform2D::IDENTITY;
+    }
+    let (opx, opy) = n.computed.transform_origin_pct(w, h);
+    let px = w * opx / 100.0;
+    let py = h * opy / 100.0;
+    let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
+    Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py)))
+}
+
+/// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into root logical coordinates,
+/// including ancestor and self 2D affine transforms (`rotate()`, `scale()`, `skew()`, `translate()`),
+/// scroll offsets, sticky offsets, virtualized list slot offsets, top-layer popovers, and fixed positioning.
+unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
+    let f = (*node).applied.frame.unwrap_or_default();
+    let (sdx, sdy) = sticky_offset_for_node(node);
+    let (lx, ly) = crate::node::list_slot_offset(node);
+    let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
+
+    let mut m = Transform2D::multiply(
+        at(f.x + sdx + lx, f.y + sdy + ly),
+        node_local_transform(&*node, f.w, f.h),
+    );
+
+    let mut in_top_layer = (*node).element_state.contains(ElementState::POPOVER_OPEN);
+    let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
+    let mut cur = (*node).parent;
+    while !cur.is_null() {
+        let cf = (*cur).applied.frame.unwrap_or_default();
+        if in_top_layer {
+            m = Transform2D::multiply(at(cf.x, cf.y), m);
+        } else {
+            let (csdx, csdy) = if viewport_fixed { (0.0, 0.0) } else { sticky_offset_for_node(cur) };
+            let (clx, cly) = crate::node::list_slot_offset(cur);
+            let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
+            let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
+            if sx != 0.0 || sy != 0.0 {
+                m = Transform2D::multiply(at(-sx, -sy), m);
+            }
+            let cur_tf = node_local_transform(&*cur, cf.w, cf.h);
+            if !cur_tf.is_identity() {
+                m = Transform2D::multiply(cur_tf, m);
+            }
+            m = Transform2D::multiply(at(cf.x + csdx + clx, cf.y + csdy + cly), m);
+            in_top_layer = (*cur).element_state.contains(ElementState::POPOVER_OPEN);
+        }
+        if !viewport_fixed
+            && (*cur).computed.position == crate::sticky::POSITION_FIXED
+            && !has_fixed_cb_ancestor(cur)
+        {
+            viewport_fixed = true;
+        }
+        cur = (*cur).parent;
+    }
+    m
+}
+
 /// Absolute bounding rect of `node` in root logical coordinates (`getBoundingClientRect`).
 pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
     if node.is_null() {
         return Frame::default();
     }
-    let (ox, oy) = absolute_origin(node);
-    let (sdx, sdy) = sticky_offset_for_node(node);
-    let (lx, ly) = crate::node::list_slot_offset(node);
     let f = (*node).applied.frame.unwrap_or_default();
+    let m = local_to_root_transform(node);
+    // Fast path for pure translation (including identity).
+    if (m.a - 1.0).abs() <= f32::EPSILON
+        && m.b.abs() <= f32::EPSILON
+        && m.c.abs() <= f32::EPSILON
+        && (m.d - 1.0).abs() <= f32::EPSILON
+    {
+        return Frame {
+            x: m.tx,
+            y: m.ty,
+            w: f.w,
+            h: f.h,
+        };
+    }
+    let pts = [(0.0f32, 0.0f32), (f.w, 0.0), (0.0, f.h), (f.w, f.h)]
+        .map(|(px, py)| (m.a * px + m.c * py + m.tx, m.b * px + m.d * py + m.ty));
+    let (x0, x1) = pts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
+    let (y0, y1) = pts.iter().fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
     Frame {
-        x: ox + f.x + sdx + lx + (*node).computed.transform.tx,
-        y: oy + f.y + sdy + ly + (*node).computed.transform.ty,
-        w: f.w,
-        h: f.h,
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
     }
 }
 
@@ -596,5 +672,83 @@ mod pre_hermes_tests {
         assert!(can_replay_pre_hermes(0));
         assert!(!can_replay_pre_hermes(-1));
         assert!(!can_replay_pre_hermes(1));
+    }
+
+    fn test_node(is_root: bool) -> Node {
+        Node::new(
+            std::ptr::null_mut(),
+            std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+            Tag::View,
+            is_root,
+            taffy::NodeId::from(0u64),
+            1,
+            true,
+        )
+    }
+
+    #[test]
+    fn bounding_client_rect_applies_ancestor_rotate_transform() {
+        let mut root = test_node(true);
+        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+        let mut parent = test_node(false);
+        parent.parent = &mut root as *mut Node;
+        parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+        // 90deg clockwise rotation around default 50% 50% origin (local (100, 50), root (200, 250))
+        parent.computed.has_transform = true;
+        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+        let mut child = test_node(false);
+        child.parent = &mut parent as *mut Node;
+        child.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 50.0, h: 20.0 });
+
+        let rect = unsafe { bounding_client_rect(&child as *const Node) };
+        assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
+        assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
+        assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
+        assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
+    }
+
+    #[test]
+    fn bounding_client_rect_applies_self_rotate_and_scale_around_origin() {
+        let mut root = test_node(true);
+        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+        let mut child = test_node(false);
+        child.parent = &mut root as *mut Node;
+        child.applied.frame = Some(Frame { x: 100.0, y: 100.0, w: 80.0, h: 40.0 });
+        child.computed.has_transform = true;
+        // Scale 2x around center (140, 120) -> 160x80 centered at (140, 120) => x=60, y=80
+        child.computed.transform = Transform2D { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
+
+        let rect = unsafe { bounding_client_rect(&child as *const Node) };
+        assert!((rect.x - 60.0).abs() < 1e-3, "expected x=60, got {}", rect.x);
+        assert!((rect.y - 80.0).abs() < 1e-3, "expected y=80, got {}", rect.y);
+        assert!((rect.w - 160.0).abs() < 1e-3, "expected w=160, got {}", rect.w);
+        assert!((rect.h - 80.0).abs() < 1e-3, "expected h=80, got {}", rect.h);
+    }
+
+    #[test]
+    fn bounding_client_rect_applies_ancestor_scroll_before_ancestor_rotation() {
+        let mut root = test_node(true);
+        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+        let mut parent = test_node(false);
+        parent.parent = &mut root as *mut Node;
+        parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+        parent.scroll_y = 10.0;
+        parent.computed.has_transform = true;
+        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+        let mut child = test_node(false);
+        child.parent = &mut parent as *mut Node;
+        child.applied.frame = Some(Frame { x: 0.0, y: 10.0, w: 50.0, h: 20.0 });
+
+        // With scroll_y = 10 and child.y = 10, child is at scrolled local (0, 0) before rotation
+        let rect = unsafe { bounding_client_rect(&child as *const Node) };
+        assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
+        assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
+        assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
+        assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
     }
 }

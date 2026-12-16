@@ -5,10 +5,28 @@ import { deadBranches } from './dead-branches.ts';
 import { freeReferences } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
+/** Collects identifier names bound by a destructuring/identifier pattern. */
+function collectPatternNames(pattern: any, out: string[]): void {
+  if (!pattern || typeof pattern.type !== 'string') return;
+  if (pattern.type === 'Identifier') {
+    out.push(pattern.name);
+  } else if (pattern.type === 'RestElement') {
+    collectPatternNames(pattern.argument, out);
+  } else if (pattern.type === 'AssignmentPattern') {
+    collectPatternNames(pattern.left, out);
+  } else if (pattern.type === 'ArrayPattern') {
+    for (const el of pattern.elements ?? []) collectPatternNames(el, out);
+  } else if (pattern.type === 'ObjectPattern') {
+    for (const prop of pattern.properties ?? []) {
+      collectPatternNames(prop.type === 'RestElement' ? prop.argument : prop.value, out);
+    }
+  }
+}
+
 /** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, or through a
- *  `const` it was stored in) and `getPropertyValue('<literal>')` (the camelCase name, or a
- *  custom property `--name` as written, also when only its `--` start is literal), plus calls on
- *  the page's `<html>` / `<body>`. */
+ *  `const` it was stored in within lexical scope) and `getPropertyValue('<literal>')` (the camelCase
+ *  name, or a custom property `--name` as written, also when only its `--` start is literal), plus
+ *  calls on the page's `<html>` / `<body>`. */
 function computedStyleReads(
   program: any,
   dead: Set<any>,
@@ -20,13 +38,15 @@ function computedStyleReads(
   );
   const isCall = (n: any): boolean =>
     n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
-  const stored = new Set<string>();
-  walkAst(program, (n) => {
-    if (n.type === 'VariableDeclaration' && n.kind === 'const') {
-      for (const d of n.declarations) if (d.id.type === 'Identifier' && isCall(d.init)) stored.add(d.id.name);
+  const scopes: Map<string, boolean>[] = [new Map()];
+  const isStoredStyle = (name: string): boolean => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      const hit = scopes[i]!.get(name);
+      if (hit !== undefined) return hit;
     }
-  });
-  const isStyle = (n: any): boolean => isCall(n) || (n?.type === 'Identifier' && stored.has(n.name));
+    return false;
+  };
+  const isStyle = (n: any): boolean => isCall(n) || (n?.type === 'Identifier' && isStoredStyle(n.name));
   const camel = (name: string): string => name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
   const pageElement = (n: any): string | null =>
     n?.type === 'MemberExpression' &&
@@ -38,6 +58,30 @@ function computedStyleReads(
       : null;
   const reads: { name: string; node: any }[] = [];
   const page: { which: string; node: any }[] = [];
+  const bindStmtList = (stmts: any[], scope: Map<string, boolean>): void => {
+    for (const stmt of stmts) {
+      if (!stmt || typeof stmt.type !== 'string' || dead.has(stmt)) continue;
+      if (stmt.type === 'FunctionDeclaration' && stmt.id?.type === 'Identifier') {
+        scope.set(stmt.id.name, false);
+      } else if (stmt.type === 'ClassDeclaration' && stmt.id?.type === 'Identifier') {
+        scope.set(stmt.id.name, false);
+      } else if (stmt.type === 'ImportDeclaration') {
+        for (const spec of stmt.specifiers ?? []) {
+          if (spec.local?.type === 'Identifier') scope.set(spec.local.name, false);
+        }
+      } else if (stmt.type === 'VariableDeclaration') {
+        for (const d of stmt.declarations ?? []) {
+          if (stmt.kind === 'const' && d.id?.type === 'Identifier' && isCall(d.init)) {
+            scope.set(d.id.name, true);
+          } else {
+            const names: string[] = [];
+            collectPatternNames(d.id, names);
+            for (const name of names) scope.set(name, false);
+          }
+        }
+      }
+    }
+  };
   const walk = (node: any): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
     if (isCall(node) && pageElement(node.arguments[0]))
@@ -64,12 +108,49 @@ function computedStyleReads(
         reads.push({ name: literalPrefix(arg), node: arg });
       }
     }
+    let pushed = false;
+    if (node.type === 'Program') {
+      bindStmtList(node.body ?? [], scopes[scopes.length - 1]!);
+    } else if (node.type === 'BlockStatement') {
+      const scope = new Map<string, boolean>();
+      bindStmtList(node.body ?? [], scope);
+      scopes.push(scope);
+      pushed = true;
+    } else if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression'
+    ) {
+      const scope = new Map<string, boolean>();
+      if (node.id?.type === 'Identifier') scope.set(node.id.name, false);
+      const paramNames: string[] = [];
+      for (const p of node.params ?? []) collectPatternNames(p, paramNames);
+      for (const name of paramNames) scope.set(name, false);
+      scopes.push(scope);
+      pushed = true;
+    } else if (node.type === 'CatchClause') {
+      const scope = new Map<string, boolean>();
+      const names: string[] = [];
+      collectPatternNames(node.param, names);
+      for (const name of names) scope.set(name, false);
+      scopes.push(scope);
+      pushed = true;
+    } else if (node.type === 'ForStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement') {
+      const init = node.type === 'ForStatement' ? node.init : node.left;
+      if (init?.type === 'VariableDeclaration') {
+        const scope = new Map<string, boolean>();
+        bindStmtList([init], scope);
+        scopes.push(scope);
+        pushed = true;
+      }
+    }
     for (const k in node) {
       if (k === 'type' || k === 'start' || k === 'end') continue;
       const v = node[k];
       if (Array.isArray(v)) v.forEach(walk);
       else if (v && typeof v.type === 'string') walk(v);
     }
+    if (pushed) scopes.pop();
   };
   walk(program);
   return { reads, page };

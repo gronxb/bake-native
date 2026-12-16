@@ -141,11 +141,13 @@ final class BakeDismissKeyboardTapGesture: BakeNativeTapGesture, UIGestureRecogn
 final class BakeBackSwipeGuard: UIGestureRecognizer {
   private weak var edge: UIGestureRecognizer?
   private weak var content: UIGestureRecognizer?
+  private var activeTouches = Set<ObjectIdentifier>()
 
   override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
   override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    for t in touches { activeTouches.insert(ObjectIdentifier(t)) }
     guard let page = view, let touch = touches.first, edge == nil, content == nil else { return }
     let blocksEdge = !bakeEffectiveTouchActionAxes(from: touch.view, stopAt: page).allowX
     var current = touch.view
@@ -176,11 +178,19 @@ final class BakeBackSwipeGuard: UIGestureRecognizer {
     if edge == nil && content == nil { state = .failed }
   }
 
-  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
-  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+  override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+    for t in touches { activeTouches.remove(ObjectIdentifier(t)) }
+    if activeTouches.isEmpty { state = .failed }
+  }
+
+  override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+    for t in touches { activeTouches.remove(ObjectIdentifier(t)) }
+    if activeTouches.isEmpty { state = .failed }
+  }
 
   override func reset() {
     super.reset()
+    activeTouches.removeAll()
     edge?.isEnabled = true
     content?.isEnabled = true
     edge = nil

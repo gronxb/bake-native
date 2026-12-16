@@ -56,6 +56,9 @@ android {
 
     sourceSets.getByName("main").res.directories += nativeAppDir.resolve("res").path
     sourceSets.getByName("main").kotlin.directories += registryDir.canonicalPath
+    registryDir.resolve("jni-libs.txt").takeIf { it.isFile }?.forEachLine { dir ->
+        if (dir.isNotBlank()) sourceSets.getByName("main").jniLibs.directories += dir.trim()
+    }
     sourceSets.getByName("main").assets.directories += bundleAssets.get().asFile.path
 
     // Only an explicit local release run may fall back to the debug key.

@@ -77,6 +77,11 @@ final class BakePageController: UIViewController {
     if isMovingFromParent { updateBar(nil, animated: animated) }
   }
 
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    view.setNeedsLayout()
+  }
+
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
     // UIKit sizes the transition surface. The renderer still owns the page's CSS box.

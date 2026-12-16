@@ -21,6 +21,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
   private var lastIntrinsicSize: CGSize = .zero
   private var lastMeasuredWidth: CGFloat?
   private var matchContentsHorizontal: Bool = false
+  private(set) var wantsSafeAreaRegions: Bool = false
 
   private var explicitWidthPortalIds: Set<Int> = []
   private var shrinkWrappedPortalIds: Set<Int> = []
@@ -66,8 +67,9 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
     let (mcActive, mcHoriz, _) = Self.parseMatchContents(root)
     matchContentsHorizontal = mcHoriz
 
+    wantsSafeAreaRegions = !mcActive && Self.wantsSafeArea(root)
     if #available(iOS 16.4, *) {
-      let targetRegions: SafeAreaRegions = (!mcActive && Self.wantsSafeArea(root)) ? .all : []
+      let targetRegions: SafeAreaRegions = wantsSafeAreaRegions ? .all : []
       if hosting.safeAreaRegions != targetRegions {
         hosting.safeAreaRegions = targetRegions
       }
