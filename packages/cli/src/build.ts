@@ -21,7 +21,16 @@
 // --embed-runtime compiles the runtime into <Product>.xcframework instead (one binary, no
 // BakeNative.xcframework): simplest for a single feature, but every embedded feature carries its own
 // copy of the runtime and Hermes.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -36,6 +45,7 @@ import { unavailableModules } from './build-checks.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
+import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { BUILD_FAVICON_FILE, withFavicon } from './web-favicon.ts';
 import { buildNative } from './build-native.ts';
@@ -79,6 +89,7 @@ export interface BuildReport {
   compileMs: number;
   aot?: any;
   aotText?: string;
+  typecheck?: TypecheckResult;
   packages?: Record<string, any>;
   standalone?: string;
   standaloneMode?: 'prebuilt' | 'source';
@@ -629,22 +640,34 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
   return { report, opts, tools, gen };
 }
 
-/** A target's result for the error `e` its build threw: the lines to print, and the findings by rule. */
+/** A target's result for the error `e` its build threw: the lines to print, and the findings by rule & category. */
 export function failureResult(e: any, ms: number): TargetResult {
+  const errors = (e.errors ?? [])
+    .filter((x: any) => x.rule)
+    .map((x: any) => ({
+      id: x.rule,
+      ...(x.category ? { category: x.category } : {}),
+      ...(x.severity ? { severity: x.severity } : {}),
+      ...(x.docs ? { docs: x.docs } : {}),
+      ...(x.subject !== undefined ? { subject: x.subject } : {}),
+      ...(x.importedVia ? { importedVia: x.importedVia } : {}),
+      file: x.loc?.file,
+      line: x.loc?.line,
+      column: (x.loc?.column ?? 0) + 1,
+      message: x.message,
+    }));
+  const byCategory: Record<string, number> = {};
+  const byRule: Record<string, number> = {};
+  for (const item of errors) {
+    if (item.category) byCategory[item.category] = (byCategory[item.category] ?? 0) + 1;
+    byRule[item.id] = (byRule[item.id] ?? 0) + 1;
+  }
   return {
     ok: false,
     ms,
     diagnostics: errorLines(e),
-    // The rule ids of the messages, for tools.
-    errors: (e.errors ?? [])
-      .filter((x: any) => x.rule)
-      .map((x: any) => ({
-        id: x.rule,
-        file: x.loc?.file,
-        line: x.loc?.line,
-        column: (x.loc?.column ?? 0) + 1,
-        message: x.message,
-      })),
+    errors,
+    ...(errors.length ? { summary: { total: errors.length, byCategory, byRule } } : {}),
   };
 }
 
@@ -773,6 +796,8 @@ export async function checkCommand({
   unbaked,
   config,
   from,
+  verbose = false,
+  typecheck = false,
 }: Record<string, any>): Promise<void> {
   const out = mkdtempSync(join(tmpdir(), 'bake-check-'));
   try {
@@ -812,6 +837,11 @@ export async function checkCommand({
       ),
     );
     report.config = config;
+    if (typecheck) {
+      const tc = runAppTypecheck(root);
+      report.typecheck = tc;
+      if (!tc.ok) report.ok = false;
+    }
     // Nothing was written: no output directory to report (the web build's was temporary).
     for (const r of Object.values(report.targets))
       if (r.ok) {
@@ -819,7 +849,7 @@ export async function checkCommand({
         delete r.entry;
         r.checked = true;
       }
-    printReport(report, ui, json, heading);
+    printReport(report, ui, json, heading, { root, verbose });
     process.exitCode = report.ok ? 0 : 1;
   } finally {
     rmSync(out, { recursive: true, force: true });

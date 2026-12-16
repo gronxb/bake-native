@@ -1,5 +1,6 @@
 // Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
 import { checkElement, issue } from '@bake-native/core/host';
+import { elementRefIssues } from './api-rules.ts';
 import {
   FUNCTION_TYPES,
   isPlanCall,
@@ -347,13 +348,30 @@ export function markupIssues(
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false): void => {
+    const visitHost = (h: any, inSvg = false, parentTag?: string): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg));
+        h.forEach((c) => visitHost(c, inSvg, parentTag));
         return;
       }
       if (h.kind === 'host') {
+        if (h.type === 'tr' && parentTag === 'table') {
+          const typeProp = node.properties.find((p: any) => (p.key.name ?? p.key.value) === 'type');
+          const at = values[0]?.start ?? typeProp?.start ?? node.start;
+          out.push({
+            ...issue(
+              'element-table-tr-parent',
+              'tr',
+              '<tr> directly inside <table>',
+              null,
+              'a row outside <thead>, <tbody> or <tfoot> inherits vertical-align: baseline and fails closed at render time',
+              'wrap <tr> rows inside <tbody>, <thead>, or <tfoot>',
+            ),
+            start: at,
+            tag: 'tr',
+            nth: ordinal.get('tr') ?? 0,
+          });
+        }
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -458,7 +476,8 @@ export function markupIssues(
         }
       }
       const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under);
+      const nextParent = h.kind === 'host' ? h.type : parentTag;
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, nextParent);
     };
     visitHost(plan);
   }
@@ -476,6 +495,7 @@ export function markupIssues(
   }
   out.push(
     ...elementScrollWrites(program, dead, hostRefs),
+    ...(hostRefs.length ? elementRefIssues(program, dead, hostRefs) : []),
     ...listIssues(program),
     ...octanePrimitiveIssues(program, dead, addStyle),
   );

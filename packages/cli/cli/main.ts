@@ -262,7 +262,9 @@ const packageDesktop = command(
       false,
     ),
   }),
-  { brief: message`Package a standalone macOS or Windows desktop app using the prebuilt GPUI host (or Cargo when needed).` },
+  {
+    brief: message`Package a standalone macOS or Windows desktop app using the prebuilt GPUI host (or Cargo when needed).`,
+  },
 );
 
 type BuildLikeInput = InferValue<
@@ -390,9 +392,7 @@ async function resolveBuildOptions(input: BuildLikeInput) {
   const configFields = configBuildFields(config);
   const { resumable, resumableWake } = configFields;
   if (resumable && configFields.unbaked && targets.some((t) => t !== 'web')) {
-    throw new Error(
-      'resumable in bake.config.ts requires a baked first screen and conflicts with bake: false.',
-    );
+    throw new Error('resumable in bake.config.ts requires a baked first screen and conflicts with bake: false.');
   }
 
   const embedRuntime = 'embedRuntime' in input && input.embedRuntime;
@@ -493,6 +493,34 @@ const parser = or(
         false,
       ),
       direct: withDefault(flag('--direct', { hidden: true }), false),
+      listRules: withDefault(
+        flag('--list-rules', {
+          description: message`Print the fail-closed rule catalog grouped by category and exit.`,
+        }),
+        false,
+      ),
+      explain: optional(
+        option('--explain', string({ metavar: 'RULE' }), {
+          description: message`Explain a fail-closed rule ID, including its why, fix, and supported allow-list.`,
+        }),
+      ),
+      category: optional(
+        option('--category', string({ metavar: 'CATEGORY' }), {
+          description: message`Filter --list-rules output to a single category (e.g. globals, global-members, dom-elements).`,
+        }),
+      ),
+      verbose: withDefault(
+        flag('-v', '--verbose', {
+          description: message`Include source code frames with carets for fail-closed findings.`,
+        }),
+        false,
+      ),
+      typecheck: withDefault(
+        flag('--typecheck', {
+          description: message`Run TypeScript (--noEmit) on app source files (excluding node_modules) alongside fail-closed checks.`,
+        }),
+        false,
+      ),
       json: withDefault(flag('--json', { description: message`Print the report as JSON.` }), false),
       strictAot: strictAotFlag(
         message`Fail on AOT fast-path findings (the default; overrides "bakenative": { "strictAot": false }).`,
@@ -577,6 +605,16 @@ export async function main() {
       return opts.embedRuntime ? pipeline.buildCommand(opts) : pipeline.packageCommand(opts);
     }
     case 'check': {
+      if (input.listRules) {
+        const { formatRuleCatalog } = await import('@bake-native/compiler');
+        console.log(formatRuleCatalog({ category: input.category, json: input.json }));
+        return;
+      }
+      if (input.explain) {
+        const { formatRuleExplanation } = await import('@bake-native/compiler');
+        console.log(formatRuleExplanation(input.explain, { json: input.json }));
+        return;
+      }
       if (input.direct && !input.aot) throw new Error('bake check --direct requires --aot.');
       const root = resolve(input.root);
       const config = await loadBakeConfig(root);
@@ -602,6 +640,8 @@ export async function main() {
         targets,
         styles: input.styles.map((s) => resolveStyleArg(root, s)),
         json: input.json,
+        verbose: input.verbose,
+        typecheck: input.typecheck,
         strictAot: input.strictAot,
         ...configBuildFields(config),
         config: config ? config.name : null,

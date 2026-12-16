@@ -1,4 +1,5 @@
-import { freeReferences } from './fail-closed/scope.ts';
+import { deadBranches, walkLive } from './fail-closed/dead-branches.ts';
+import { freeReferences, staticPropName } from './fail-closed/scope.ts';
 
 // The Intl of every Hermes target (iOS, macOS, Android, Windows): the members lib/VM/JSLib/Intl.cpp
 // defines. iOS and macOS format through Foundation, Android and Windows through the platform's ICU
@@ -31,56 +32,92 @@ export function intlMessage(name: string, target: string): string {
 }
 
 const GLOBALS = new Set(['globalThis', 'global', 'self', 'window']);
-const literalKey = (node: any): string | null =>
-  node?.type === 'Literal' && typeof node.value === 'string' ? node.value : null;
 
 /**
  * Finds global Intl members in a transformed program, excluding Hermes built-ins by default:
- * `Intl.PluralRules`, `Intl['Segmenter']` and `const { ListFormat } = Intl`. Feature detection
- * (`typeof Intl.PluralRules`, `'Segmenter' in Intl`) is not a use. Returns { name, start } per
- * finding, `name` being the member.
+ * `Intl.PluralRules`, `Intl['Segmenter']`, `const { ListFormat } = Intl`, and `const i = Intl; i.PluralRules`.
+ * Feature detection (`typeof Intl.PluralRules`, `'Segmenter' in Intl`, and positive polarity guards
+ * like `if (typeof Intl.PluralRules !== 'undefined')`) and dead template branches are respected.
+ * Returns { name, start } per finding, `name` being the member.
  */
 export function intlUses(program: any, includeBuiltins = false): { name: string; start: number }[] {
   const found: { name: string; start: number }[] = [];
-  let free: Set<number> | undefined;
-  function isGlobal(node: any) {
-    free ??= new Set(
-      freeReferences(program)
-        .filter((r) => !r.member)
-        .map((r) => r.node.start),
-    );
-    return free.has(node.start);
-  }
-  // `Intl` or `globalThis.Intl` (`global`, `self`, `window`).
-  const isIntl = (node: any): boolean =>
-    (node?.type === 'Identifier' && node.name === 'Intl' && isGlobal(node)) ||
-    (node?.type === 'MemberExpression' &&
-      !node.computed &&
-      node.property?.name === 'Intl' &&
-      node.object?.type === 'Identifier' &&
-      GLOBALS.has(node.object.name) &&
-      isGlobal(node.object));
-  const visit = (node: any, parent: any): void => {
-    if (!node || typeof node.type !== 'string') return;
-    if (node.type === 'MemberExpression' && isIntl(node.object)) {
-      const name = node.computed ? literalKey(node.property) : node.property?.name;
-      const guarded = parent?.type === 'UnaryExpression' && parent.operator === 'typeof';
-      if (name && (includeBuiltins || !HERMES_INTL.has(name)) && !guarded)
-        found.push({ name, start: node.property.start });
-    }
-    if (node.type === 'VariableDeclarator' && isIntl(node.init) && node.id?.type === 'ObjectPattern') {
-      for (const p of node.id.properties) {
-        const name = p.type === 'Property' ? (p.computed ? literalKey(p.key) : p.key?.name) : null;
-        if (name && (includeBuiltins || !HERMES_INTL.has(name))) found.push({ name, start: p.key.start });
+  const dead = deadBranches(program);
+  const scopes = new WeakMap<any, Set<string> | undefined>();
+  const guardedPaths = new WeakMap<any, Set<string>>();
+  const freeRefs = freeReferences(program, undefined, scopes, guardedPaths);
+  const free = new Set(freeRefs.filter((r) => !r.member).map((r) => r.node.start));
+
+  const constBindings = new Map<Set<string>, Map<string, any>>();
+  walkLive(
+    program,
+    (n, parent) => {
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && parent?.kind === 'const') {
+        const s = scopes.get(n.id);
+        if (!s) return;
+        if (!constBindings.has(s)) constBindings.set(s, new Map());
+        constBindings.get(s)!.set(n.id.name, n.init);
       }
+    },
+    dead,
+  );
+
+  const resolve = (node: any): any => {
+    let cur = node;
+    const seen = new Set<any>();
+    while (cur?.type === 'Identifier' && !seen.has(cur)) {
+      seen.add(cur);
+      const s = scopes.get(cur);
+      const next = s ? constBindings.get(s)?.get(cur.name) : undefined;
+      if (!next) break;
+      cur = next;
     }
-    for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc') continue;
-      const v = node[k];
-      if (Array.isArray(v)) for (const c of v) visit(c, node);
-      else if (v && typeof v === 'object' && typeof v.type === 'string') visit(v, node);
-    }
+    return cur;
   };
-  visit(program, null);
+
+  // `Intl`, `globalThis.Intl` (`global`, `self`, `window`), or a `const` alias of `Intl`.
+  const isIntl = (rawNode: any): boolean => {
+    const node = resolve(rawNode);
+    return (
+      (node?.type === 'Identifier' && node.name === 'Intl' && free.has(node.start)) ||
+      (node?.type === 'MemberExpression' &&
+        !node.computed &&
+        node.property?.name === 'Intl' &&
+        node.object?.type === 'Identifier' &&
+        GLOBALS.has(node.object.name) &&
+        free.has(node.object.start))
+    );
+  };
+
+  const isGuarded = (node: any, parent: any, name: string): boolean => {
+    if (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') return true;
+    if (parent?.type === 'BinaryExpression' && parent.operator === 'in') return true;
+    if (parent?.type === 'CallExpression' && parent.optional && parent.callee === node) return true;
+    if (parent?.type === 'MemberExpression' && parent.optional && parent.object === node) return true;
+    if (guardedPaths.get(node)?.has(`Intl.${name}`)) return true;
+    return false;
+  };
+
+  walkLive(
+    program,
+    (node, parent) => {
+      if (node.type === 'MemberExpression' && isIntl(node.object)) {
+        const name = staticPropName(node.property, node.computed);
+        if (name && (includeBuiltins || !HERMES_INTL.has(name)) && !isGuarded(node, parent, name)) {
+          found.push({ name, start: node.property.start });
+        }
+      }
+      if (node.type === 'VariableDeclarator' && isIntl(node.init) && node.id?.type === 'ObjectPattern') {
+        for (const p of node.id.properties) {
+          if (p.type !== 'Property' || p.value?.type === 'AssignmentPattern') continue;
+          const name = staticPropName(p.key, p.computed);
+          if (name && (includeBuiltins || !HERMES_INTL.has(name)) && !guardedPaths.get(node)?.has(`Intl.${name}`)) {
+            found.push({ name, start: p.key.start });
+          }
+        }
+      }
+    },
+    dead,
+  );
   return found;
 }

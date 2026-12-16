@@ -12,6 +12,7 @@ import {
   headerIconIssues,
   lineStartsOf,
   liveReferences,
+  lookupFailClosedRule,
   markupIssues,
   originalPosition,
   refineLine,
@@ -558,10 +559,18 @@ export function throwErrors(errors: BuildFinding[], target: string): void {
   const err: Error & { errors?: any[] } = new Error(
     `${errors.length} ${errors.length === 1 ? 'input is' : 'inputs are'} not supported on ${target}`,
   );
-  err.errors = errors.map((d) => ({
-    message: d.message,
-    rule: d.id,
-    loc: { file: d.file, line: d.line, column: d.column - 1 },
-  }));
+  err.errors = errors.map((d) => {
+    const spec = lookupFailClosedRule(d.id);
+    return {
+      message: d.message,
+      rule: d.id,
+      category: spec.category,
+      severity: spec.severity,
+      docs: spec.docs,
+      subject: d.subject,
+      ...(d.importedVia ? { importedVia: d.importedVia } : {}),
+      loc: { file: d.file, line: d.line, column: d.column - 1 },
+    };
+  });
   throw err;
 }

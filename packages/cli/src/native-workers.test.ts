@@ -65,7 +65,10 @@ test('shadowed Worker classes are ignored and surviving dynamic new Worker calls
 
     const missingSrc = "const c = new Worker(new URL('./missing.worker.ts', import.meta.url));";
     const missingRes = rewriteWorkerConstructors(missingSrc, appFile, dir, parseAst, registry);
-    assert.deepEqual(missingRes.errors.map((e) => e.id), ['worker-missing']);
+    assert.deepEqual(
+      missingRes.errors.map((e) => e.id),
+      ['worker-missing'],
+    );
 
     const dynamicChunk = [
       'const u = "./dyn.ts";',
@@ -73,7 +76,10 @@ test('shadowed Worker classes are ignored and surviving dynamic new Worker calls
       'const b = new globalThis.Worker("https://example.com/w.js");',
     ].join('\n');
     const findings = validateNativeWorkerCalls([{ code: dynamicChunk, fileName: 'app.js' }], parseAst);
-    assert.deepEqual(findings.map((e) => e.id), ['worker-specifier', 'worker-specifier']);
+    assert.deepEqual(
+      findings.map((e) => e.id),
+      ['worker-specifier', 'worker-specifier'],
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -98,11 +104,33 @@ test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
       code: 'self.onmessage = () => { document.title = "x"; fetch("https://a.test"); native.Storage.get("k"); new Worker("nested.js"); };',
     };
     const errs = checkWorkerChunkGlobals(badWorker, parseAst, dir);
-    assert.equal(errs.every((e) => e.id === 'worker-global'), true);
-    assert.deepEqual(
-      errs.map((e) => e.message.match(/`([^`]+)`/)?.[1]).sort(),
-      ['Worker', 'document', 'fetch', 'native'],
+    assert.equal(
+      errs.every((e) => e.id === 'worker-global'),
+      true,
     );
+    assert.deepEqual(errs.map((e) => e.message.match(/`([^`]+)`/)?.[1]).sort(), [
+      'Worker',
+      'document',
+      'fetch',
+      'native',
+    ]);
+
+    const memberBadWorker = {
+      ...okWorker,
+      code: 'self.onmessage = () => { importScripts("a.js"); performance.mark("x"); URL.createObjectURL(b); console.table([]); crypto.subtle; setTimeout("1", 10); new Intl.PluralRules("en"); };',
+    };
+    const memberIds = new Set(checkWorkerChunkGlobals(memberBadWorker, parseAst, dir, 'ios').map((e) => e.id));
+    for (const id of [
+      'worker-import-scripts',
+      'global-performance',
+      'global-url-member',
+      'global-console',
+      'global-crypto-subtle',
+      'global-timer-string',
+      'intl-unsupported',
+    ]) {
+      assert.ok(memberIds.has(id), `expected worker rule ${id} in ${[...memberIds].join(', ')}`);
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

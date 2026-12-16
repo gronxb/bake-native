@@ -1,3 +1,12 @@
+export {
+  apiEventListenerIssues,
+  elementRefIssues,
+  fetchAndBodyIssues,
+  formDataArgIssues,
+  globalMemberIssues,
+  pageElementIssues,
+  timerStringIssues,
+} from './api-rules.ts';
 export { styleCss } from './ast-utils.ts';
 export { componentDeclarations, deadBranches, liveReferences } from './dead-branches.ts';
 export { allowed, refineLine } from './escape-hatch.ts';
@@ -16,11 +25,53 @@ export {
   VIEW_REF_MEMBERS,
 } from './globals.ts';
 export { HEADER_ICONS, headerIconIssues } from './header-icons.ts';
+export {
+  annotateVendorFindings,
+  findImportChain,
+  formatImportChain,
+  isVendorPath,
+  packageNameFromPath,
+} from './import-chain.ts';
+export {
+  isNodeBuiltin,
+  NODE_BUILTINS,
+  nodeBuiltinIssue,
+  REACT_DOM_EXPORTS,
+  REACT_DOM_UNSUPPORTED_SUBPATHS,
+  reactDomImportIssues,
+  reactDomSubpathIssue,
+} from './imports.ts';
 export { constNumber, LIST_RULES, listIssues } from './list.ts';
 export { markupIssues, rootPropParams } from './markup.ts';
 export { nativeGlobalsDts } from './native-globals-dts.ts';
 export { checkImageSourceSyntax, checkSafeAreaEdgesSyntax } from './octane-primitives.ts';
-export { freeReferences, patternNames, type FreeReference } from './scope.ts';
+export {
+  formatCodeFrame,
+  formatDiagnosticSummary,
+  runDiagnosticPipeline,
+  type DiagnosticPipelineResult,
+  type FailClosedDiagnostic,
+  type RawFailClosedFinding,
+  type SuppressedDiagnostic,
+} from './pipeline.ts';
+export {
+  FAIL_CLOSED_CATEGORIES,
+  FAIL_CLOSED_RULES,
+  formatRuleCatalog,
+  formatRuleExplanation,
+  lookupFailClosedRule,
+  type FailClosedCategory,
+  type FailClosedRuleSpec,
+} from './rules.ts';
+export {
+  alwaysExits,
+  conditionGuards,
+  freeReferences,
+  patternNames,
+  staticPropName,
+  type FreeReference,
+  type GuardSets,
+} from './scope.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
 export {
   checkElement,

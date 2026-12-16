@@ -3,16 +3,21 @@ import { issue } from '@bake-native/core/host';
 import { lit, literalPrefix, walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
 import { freeReferences } from './scope.ts';
+import { staticPropName } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
-/** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, or through a
- *  `const` it was stored in) and `getPropertyValue('<literal>')` (the camelCase name, or a
- *  custom property `--name` as written, also when only its `--` start is literal), plus calls on
- *  the page's `<html>` / `<body>`. */
+/** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, computed literal,
+ *  destructured, or through a `const` it was stored in) and `getPropertyValue('<literal>')` (the
+ *  camelCase name, or a custom property `--name` as written, also when only its `--` start is
+ *  literal), plus calls on the page's `<html>` / `<body>` and unsupported pseudoElement arguments. */
 function computedStyleReads(
   program: any,
   dead: Set<any>,
-): { reads: { name: string; node: any }[]; page: { which: string; node: any }[] } {
+): {
+  reads: { name: string; node: any }[];
+  page: { which: string; node: any }[];
+  pseudo: { value: string; node: any }[];
+} {
   const isFree = new Set(
     freeReferences(program)
       .filter((r) => r.name === 'getComputedStyle' && !r.member)
@@ -38,17 +43,35 @@ function computedStyleReads(
       : null;
   const reads: { name: string; node: any }[] = [];
   const page: { which: string; node: any }[] = [];
+  const pseudo: { value: string; node: any }[] = [];
   const walk = (node: any): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
-    if (isCall(node) && pageElement(node.arguments[0]))
-      page.push({ which: pageElement(node.arguments[0])!, node: node.arguments[0] });
-    if (
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      node.property.type === 'Identifier' &&
-      isStyle(node.object)
-    ) {
-      if (node.property.name !== 'getPropertyValue') reads.push({ name: node.property.name, node: node.property });
+    if (isCall(node)) {
+      if (pageElement(node.arguments[0]))
+        page.push({ which: pageElement(node.arguments[0])!, node: node.arguments[0] });
+      const pseudoArg = node.arguments[1];
+      if (pseudoArg) {
+        const pv = lit(pseudoArg);
+        const isNullish =
+          pv === null ||
+          pv === '' ||
+          (pseudoArg.type === 'Identifier' && pseudoArg.name === 'undefined') ||
+          (pseudoArg.type === 'UnaryExpression' && pseudoArg.operator === 'void');
+        if (!isNullish) {
+          pseudo.push({ value: typeof pv === 'string' ? pv : 'pseudo-element', node: pseudoArg });
+        }
+      }
+    }
+    if (node.type === 'MemberExpression' && isStyle(node.object)) {
+      const prop = staticPropName(node.property, node.computed);
+      if (prop && prop !== 'getPropertyValue') reads.push({ name: prop, node: node.property });
+    }
+    if (node.type === 'VariableDeclarator' && node.id?.type === 'ObjectPattern' && isStyle(node.init)) {
+      for (const p of node.id.properties) {
+        if (p.type !== 'Property') continue;
+        const prop = staticPropName(p.key, p.computed);
+        if (prop && prop !== 'getPropertyValue') reads.push({ name: prop, node: p.key });
+      }
     }
     if (
       node.type === 'CallExpression' &&
@@ -72,13 +95,13 @@ function computedStyleReads(
     }
   };
   walk(program);
-  return { reads, page };
+  return { reads, page, pseudo };
 }
 
 /** `getComputedStyle(el)` reads outside the properties native elements answer. */
 export function computedStyleIssues(program: any, dead: Set<any>): any[] {
   const supported = new Set<string>(SUPPORT.element.computedStyle);
-  const { reads, page } = computedStyleReads(program, dead);
+  const { reads, page, pseudo } = computedStyleReads(program, dead);
   const out: any[] = [];
   for (const { name, node } of reads) {
     if (name.startsWith('--') || supported.has(name)) continue;
@@ -104,6 +127,19 @@ export function computedStyleIssues(program: any, dead: Set<any>): any[] {
         null,
         'native targets compute styles only for elements the app renders',
         "an element from a ref: custom properties set on :root inherit to it, so getComputedStyle(ref.current).getPropertyValue('--name') reads them",
+      ),
+      start: node.start,
+    });
+  }
+  for (const { value, node } of pseudo) {
+    out.push({
+      ...issue(
+        'element-computed-style-pseudo',
+        value,
+        `getComputedStyle(el, ${JSON.stringify(value)})`,
+        null,
+        'native getComputedStyle does not compute pseudo-element styles (the second argument is ignored)',
+        'read styles from an element ref without a pseudo-element argument, or branch on import.meta.env.BAKE_TARGET',
       ),
       start: node.start,
     });

@@ -97,4 +97,23 @@ describe('fail-closed/scope and dead-branches', () => {
     assert.deepEqual(live(['Inner', 'AppleMenu', 'Loop']), []);
     assert.deepEqual(live(['Shown', 'App']), ['Shown@6', 'App@7']);
   });
+
+  test('guards chained logical feature probes and globalThis delete, while keeping value-position reads unguarded', () => {
+    const ast = parseAst(`
+      function check(allow, Local) {
+        const g = globalThis;
+        const ok = allow && g.__bnScreenParams && typeof g.__bnScreenParams === 'object' ? g.__bnScreenParams : null;
+        if (globalThis.OffscreenCanvas === Local) delete globalThis.OffscreenCanvas;
+        const leaked = allow && g.LeakedGlobal;
+        const leakedArg = allow && fn(allow && g.LeakedInCall) ? 1 : 0;
+        return [ok, leaked, leakedArg];
+      }
+    `);
+    const refs = freeReferences(ast);
+    const unguarded = refs.filter((r) => !r.guarded).map((r) => `${r.member ? 'member:' : ''}${r.name}`);
+    assert.ok(!unguarded.includes('member:__bnScreenParams'));
+    assert.ok(!unguarded.includes('member:OffscreenCanvas'));
+    assert.ok(unguarded.includes('member:LeakedGlobal'));
+    assert.ok(unguarded.includes('member:LeakedInCall'));
+  });
 });

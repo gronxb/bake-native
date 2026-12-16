@@ -38,8 +38,10 @@ import {
   appViews,
   builtInViews,
   directExclude,
+  moduleGraphPlugin,
   movedModules,
   nativeSpecModules,
+  nodeBuiltinImports,
   octaneRenderer,
   pureModules,
   REMOVED_MODULES,
@@ -56,6 +58,7 @@ export {
   directExclude,
   movedModules,
   nativeSpecModules,
+  nodeBuiltinImports,
   octaneRenderer,
   pureModules,
   REMOVED_MODULES,
@@ -204,6 +207,8 @@ export async function bundleNative(
   // includes it, =0 never).
   let images = imageAssets(opts.root, target);
   let modules: ReturnType<typeof movedModules> | null = null;
+  let builtins: ReturnType<typeof nodeBuiltinImports> | null = null;
+  let moduleGraph: ReturnType<typeof moduleGraphPlugin> | null = null;
   let loadedModules = new Set<string>();
   // bake dev: each loaded module's static and dynamic imports (swift-ui-dev.ts reaching).
   let moduleImports = new Map<string, string[]>();
@@ -228,6 +233,8 @@ export async function bundleNative(
 
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
+    builtins = nodeBuiltinImports(opts.root);
+    moduleGraph = moduleGraphPlugin(opts.root);
     platform = platformFiles(opts.root, target);
     workers = nativeWorkersPlugin(opts.root, parseAst);
     loadedModules = new Set<string>();
@@ -290,6 +297,8 @@ export async function bundleNative(
               ...(!isHmr ? [lazyRouteScreensPlugin(parseAst)] : []),
               ...(hostCalls ? [hostCalls()] : []),
               ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
+              builtins!.plugin,
+              moduleGraph!.plugin,
             ],
             define: nativeDefines(target, opts, caps, direct, isHmr),
           }),
@@ -402,6 +411,7 @@ export async function bundleNative(
     ...workers.errors,
   ];
   const finalChunks = outputs.filter((o) => o.type === 'chunk');
+  errors.push(...builtins!.survivingErrors(finalChunks));
   // Post-tree-shaking fail-closed validation for surviving invalid `new Worker(...)` calls.
   const workerLocators: (ReturnType<typeof sourcePosition> | undefined)[] = [];
   errors.push(
@@ -428,7 +438,7 @@ export async function bundleNative(
       plugins: [tsconfigPathsPlugin(opts.root), platform!.plugin, removed.plugin],
     });
     for (const w of workerChunks) {
-      errors.push(...checkWorkerChunkGlobals(w, parseAst, opts.root));
+      errors.push(...checkWorkerChunkGlobals(w, parseAst, opts.root, target));
     }
     outputs = outputs.map((o: any) => {
       if (o.type !== 'chunk' || typeof o.code !== 'string') return o;
@@ -459,6 +469,7 @@ export async function bundleNative(
     direct,
     loadedModules,
     moduleImports,
+    importersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.importersOf,
     webFetch,
     binaryFetch: webFetch && usage.names.has('fetch'),
     elementApi,

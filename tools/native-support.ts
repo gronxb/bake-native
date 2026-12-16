@@ -239,6 +239,36 @@ export function supportMarkdown(css) {
     'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
     '',
   );
+  if (s.globals.members) {
+    out.push('### Partial global member allow-lists', '');
+    out.push(
+      'Native globals with partial spec coverage fail closed on unlisted members (dot reads, computed literal keys, destructuring, and `const` aliases) unless guarded with a positive `typeof` check:',
+      '',
+    );
+    out.push(
+      table(
+        ['Global', 'Allowed members'],
+        Object.entries<string[]>(s.globals.members).map(([g, members]) => [
+          code(g),
+          members
+            .filter((m) => m !== 'prototype')
+            .map(code)
+            .join(', '),
+        ]),
+      ),
+      '',
+    );
+  }
+  if (s.globals.eventsByApi) {
+    out.push('### Web API event listener allow-lists', '');
+    out.push(
+      table(
+        ['API', 'Supported events'],
+        Object.entries<string[]>(s.globals.eventsByApi).map(([api, evs]) => [code(api), evs.map(code).join(', ')]),
+      ),
+      '',
+    );
+  }
   out.push(
     table(
       ['Global', 'Why', 'Instead'],
@@ -265,17 +295,23 @@ export function supportMarkdown(css) {
     '',
   );
   out.push(
-    `${code('addEventListener')} takes ${s.element.events.map(code).join(', ')}; any other event throws ${code('E_UNSUPPORTED')} (use the JSX handler).`,
+    `${code('addEventListener')} takes ${s.element.events.map(code).join(', ')}; any other event is a build error (${code('element-ref-event')}) and throws ${code('E_UNSUPPORTED')} otherwise (use the JSX handler).`,
     '',
   );
+  if (s.element.pageMembers) {
+    out.push(
+      `${code('document.documentElement')} and ${code('document.body')} support ${s.element.pageMembers.map(code).join(', ')}; any other member fails closed (${code('page-element-member')}).`,
+      '',
+    );
+  }
 
   out.push('## System modules', '');
   out.push(
     'Install [Clipboard, Linking, Share and Haptics](/docs/modules/system) with `bake add`. A required call without a target implementation fails the build (`module-<name>`).',
     '',
-    "Use [an optional lookup](/docs/modules/system#optional) if the host may omit a module. Specs can also [skip unsupported calls](/docs/modules/system#unsupported), as Haptics does on Windows.",
+    'Use [an optional lookup](/docs/modules/system#optional) if the host may omit a module. Specs can also [skip unsupported calls](/docs/modules/system#unsupported), as Haptics does on Windows.',
     '',
-    "The old import paths below fail the build. When an app calls a module by name without its own copy, the framework can supply it on the listed targets.",
+    'The old import paths below fail the build. When an app calls a module by name without its own copy, the framework can supply it on the listed targets.',
     '',
   );
   out.push(

@@ -3,12 +3,15 @@ import { issue } from '@bake-native/core/host';
 import { walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
 import {
-  computedStyleIssues,
-  cryptoIssues,
-  dialogIssues,
-  documentEventIssues,
-  visualViewportEventIssues,
-} from './globals-rules.ts';
+  apiEventListenerIssues,
+  elementRefIssues,
+  fetchAndBodyIssues,
+  formDataArgIssues,
+  globalMemberIssues,
+  pageElementIssues,
+  timerStringIssues,
+} from './api-rules.ts';
+import { computedStyleIssues, dialogIssues, documentEventIssues, visualViewportEventIssues } from './globals-rules.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
@@ -149,7 +152,10 @@ export function globalIssues(program: any, renderer = 'octane'): any[] {
   const dead = deadBranches(program);
   const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);
   const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
-  for (const r of freeReferences(program)) {
+  const scopes = new WeakMap<any, Set<string> | undefined>();
+  const guardedPaths = new WeakMap<any, Set<string>>();
+  const refs = freeReferences(program, undefined, scopes, guardedPaths);
+  for (const r of refs) {
     if (isDead(r.node.start)) continue;
     if (r.guarded || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
@@ -168,39 +174,15 @@ export function globalIssues(program: any, renderer = 'octane'): any[] {
     });
   }
   out.push(...computedStyleIssues(program, dead));
-  out.push(...cryptoIssues(program, isDead));
+  out.push(...globalMemberIssues(program, dead, refs, scopes, guardedPaths));
+  out.push(...pageElementIssues(program, dead, scopes, guardedPaths));
+  out.push(...timerStringIssues(program, dead, refs));
+  out.push(...formDataArgIssues(program, dead, refs));
+  out.push(...fetchAndBodyIssues(program, dead, refs, scopes));
+  out.push(...apiEventListenerIssues(program, dead, refs, scopes));
+  out.push(...elementRefIssues(program, dead, [], scopes, guardedPaths));
   out.push(...dialogIssues(program, isDead));
   out.push(...documentEventIssues(program, isDead));
   out.push(...visualViewportEventIssues(program, isDead));
-  // console.* beyond what the native bridge installs.
-  const walk = (node: any): void => {
-    if (!node || typeof node.type !== 'string' || dead.has(node)) return;
-    if (
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      node.object.type === 'Identifier' &&
-      node.object.name === 'console' &&
-      !g.console.includes(node.property.name)
-    ) {
-      out.push({
-        ...issue(
-          'global-console',
-          `console.${node.property.name}`,
-          `console.${node.property.name}`,
-          null,
-          `the native console has only ${g.console.join(', ')}`,
-          'console.log',
-        ),
-        start: node.property.start,
-      });
-    }
-    for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end') continue;
-      const v = node[k];
-      if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v.type === 'string') walk(v);
-    }
-  };
-  walk(program);
   return out;
 }
