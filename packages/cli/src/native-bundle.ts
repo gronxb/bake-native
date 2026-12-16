@@ -1,12 +1,36 @@
 // Classify actual call sites after target branches have been tree-shaken. The renderer bundles
 // imports into local declarations; use their original source to distinguish them from shadows.
 import { posix } from 'node:path';
-import { deadBranches, freeReferences } from '@bake-native/compiler';
+import { deadBranches, freeReferences, VISITOR_KEYS } from '@bake-native/compiler';
 
-const children = (node: any): any[] =>
-  Object.values(node)
-    .flatMap((v) => (Array.isArray(v) ? v : [v]))
-    .filter((n: any) => n?.type);
+const children = (node: any): any[] => {
+  if (!node || typeof node.type !== 'string') return [];
+  const out: any[] = [];
+  const keys = VISITOR_KEYS[node.type];
+  if (keys !== undefined) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = node[keys[i]];
+      if (!v) continue;
+      if (Array.isArray(v)) {
+        for (let j = 0; j < v.length; j++) if (v[j]?.type) out.push(v[j]);
+      } else if (v.type) {
+        out.push(v);
+      }
+    }
+    return out;
+  }
+  for (const k in node) {
+    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+    const v = node[k];
+    if (!v) continue;
+    if (Array.isArray(v)) {
+      for (let j = 0; j < v.length; j++) if (v[j]?.type) out.push(v[j]);
+    } else if (v.type) {
+      out.push(v);
+    }
+  }
+  return out;
+};
 const literal = (n: any): string | undefined =>
   n?.type === 'TemplateLiteral' && n.expressions.length === 0
     ? n.quasis[0].value.cooked

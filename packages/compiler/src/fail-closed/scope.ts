@@ -1,5 +1,9 @@
-// Lexical scope analysis: pattern binding extraction and free global reference discovery.
-import { FUNCTION_TYPES, walkAst } from './ast-utils.ts';
+// Lexical scope analysis: pattern binding extraction, globalThis alias tracking,
+// and free global reference discovery. Polarity-aware guard extraction lives in `./guards.ts`.
+import { VISITOR_KEYS, walkAst } from './ast-utils.ts';
+import { alwaysExits, conditionGuards, staticPropName, unwrapExpr, type GuardSets } from './guards.ts';
+
+export { alwaysExits, conditionGuards, staticPropName, type GuardSets };
 
 export function patternNames(p: any, out: string[] = []): string[] {
   if (!p) return out;
@@ -23,17 +27,52 @@ export function patternNames(p: any, out: string[] = []): string[] {
   return out;
 }
 
-/** var / function declarations hoisted to a function body (not into nested functions). */
+/** var declarations hoisted to a function body (only descends into statement containers, never expressions). */
 function hoistVars(node: any, vars: string[], imported?: Set<any>): void {
   if (!node || typeof node.type !== 'string') return;
-  if (node.type === 'VariableDeclaration' && node.kind === 'var')
-    for (const d of node.declarations) if (!imported?.has(d.id)) patternNames(d.id, vars);
-  if (FUNCTION_TYPES.has(node.type) || node.type === 'ClassBody') return;
-  for (const k in node) {
-    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-    const v = node[k];
-    if (Array.isArray(v)) for (const c of v) hoistVars(c, vars, imported);
-    else if (v && typeof v.type === 'string') hoistVars(v, vars, imported);
+  switch (node.type) {
+    case 'VariableDeclaration':
+      if (node.kind === 'var') {
+        for (const d of node.declarations) if (!imported?.has(d.id)) patternNames(d.id, vars);
+      }
+      return;
+    case 'Program':
+    case 'BlockStatement':
+    case 'StaticBlock':
+      for (const s of node.body) hoistVars(s, vars, imported);
+      return;
+    case 'IfStatement':
+      hoistVars(node.consequent, vars, imported);
+      hoistVars(node.alternate, vars, imported);
+      return;
+    case 'ForStatement':
+      hoistVars(node.init, vars, imported);
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      hoistVars(node.left, vars, imported);
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+    case 'LabeledStatement':
+    case 'WithStatement':
+      hoistVars(node.body, vars, imported);
+      return;
+    case 'SwitchStatement':
+      for (const c of node.cases) for (const s of c.consequent) hoistVars(s, vars, imported);
+      return;
+    case 'TryStatement':
+      hoistVars(node.block, vars, imported);
+      if (node.handler) hoistVars(node.handler.body, vars, imported);
+      hoistVars(node.finalizer, vars, imported);
+      return;
+    case 'ExportNamedDeclaration':
+      hoistVars(node.declaration, vars, imported);
+      return;
+    default:
+      return;
   }
 }
 
@@ -59,81 +98,115 @@ export interface FreeReference {
 }
 
 /**
- * Free references of a program: [{ name, node, parent, guarded }] for identifiers no scope
- * declares (`guarded`: the operand of `typeof`), and `globalThis.X` member reads as
- * { name: X, node, member: true, guarded } (guarded: typeof, a condition, or an assignment target).
+ * Free references of a program: [{ name, node, member, guarded }] for identifiers no scope
+ * declares (`guarded`: the operand of `typeof` or inside a positive polarity guard), and
+ * `globalThis.X` (plus `const g = globalThis; g.X`) member reads as
+ * `{ name: X, node, member: true, guarded }`.
+ *
+ * Optionally records `guardedPaths`: a WeakMap from AST node -> Set of positively guarded feature
+ * paths (such as `'performance.mark'`, `'Intl.PluralRules'`, `'window'`) active at that node.
  */
 export function freeReferences(
   program: any,
   imported?: Set<any>,
   bindingScopes?: WeakMap<any, Set<string> | undefined>,
+  guardedPaths?: WeakMap<any, Set<string>>,
+  predeclared?: Iterable<string>,
 ): FreeReference[] {
   const found: FreeReference[] = [];
   const scopes: Set<string>[] = [];
+  const scopeMaps: Map<string, any>[] = [];
+  if (predeclared) {
+    const pre = new Set(predeclared);
+    if (pre.size) {
+      scopes.push(pre);
+      scopeMaps.push(new Map());
+    }
+  }
   const scopeOf = (name: string): Set<string> | undefined =>
     (scopes as Set<string>[] & { findLast(p: (s: Set<string>) => boolean): Set<string> | undefined }).findLast((s) =>
       s.has(name),
     );
-  const globalObject = (node: any) =>
-    node?.type === 'Identifier' && node.name === 'globalThis' && !scopeOf('globalThis');
-  const staticName = (key: any, computed: boolean): string | undefined => {
-    if (!computed && key.type === 'Identifier') return key.name;
-    if (key.type === 'Literal' && typeof key.value === 'string') return key.value;
-    if (key.type === 'TemplateLiteral' && !key.expressions.length) return key.quasis[0].value.cooked;
+  const bindingInitOf = (name: string): any => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      if (scopes[i].has(name)) return scopeMaps[i]?.get(name);
+    }
+    return undefined;
   };
-  // Names a condition tested (typeof X, globalThis.X, 'X' in globalThis): guarded in its branches.
-  const tested: Set<string>[] = [];
-  const isTested = (name: string): boolean => tested.some((s) => s.has(name));
-  const testedNames = (test: any): Set<string> => {
-    const names = new Set<string>();
-    walkAst(test, (n) => {
-      if (n.type === 'UnaryExpression' && n.operator === 'typeof' && n.argument.type === 'Identifier')
-        names.add(n.argument.name);
-      if (n.type === 'MemberExpression' && globalObject(n.object)) {
-        const name = staticName(n.property, n.computed);
-        if (name) names.add(name);
-      }
-      if (n.type === 'BinaryExpression' && n.operator === 'in' && globalObject(n.right)) {
-        const name = staticName(n.left, true);
-        if (name) names.add(name);
-      }
-    });
-    return names;
+  const isGlobalAlias = (name: string, depth = 0): boolean => {
+    if (depth > 4) return false;
+    const init = unwrapExpr(bindingInitOf(name));
+    if (!init || init.type !== 'Identifier') return false;
+    if (init.name === 'globalThis' && !scopeOf('globalThis')) return true;
+    return isGlobalAlias(init.name, depth + 1);
   };
-  const guardedVisit = (test: { node: any; key: string }, branches: [any, string][], node: any): void => {
-    visit(test.node, node, test.key);
-    tested.push(testedNames(test.node));
-    for (const [b, k] of branches) visit(b, node, k);
-    tested.pop();
+  const globalObject = (node: any): boolean => {
+    const u = unwrapExpr(node);
+    if (u?.type !== 'Identifier') return false;
+    if (u.name === 'globalThis' && !scopeOf('globalThis')) return true;
+    return isGlobalAlias(u.name);
   };
-  const push = (names: string[]): number => scopes.push(new Set(names));
-  const pop = (): Set<string> | undefined => scopes.pop();
-  // The statement lists being visited, innermost last: a local alias of a global
-  // counts as a feature test when its own block tests it with `typeof`.
-  const blocks: any[] = [];
-  const aliasTested = (name: string): boolean => {
-    let hit = false;
-    const block = blocks.at(-1);
-    const root = (n: any): any => {
-      while (n && (n.type === 'ChainExpression' || n.type === 'MemberExpression'))
-        n = n.type === 'ChainExpression' ? n.expression : n.object;
-      return n;
-    };
-    if (block)
-      walkAst(block, (n) => {
-        if (
-          n.type === 'UnaryExpression' &&
-          n.operator === 'typeof' &&
-          root(n.argument)?.type === 'Identifier' &&
-          root(n.argument).name === name
-        )
-          hit = true;
-      });
-    return hit;
+  const resolveConstAlias = (id: any): any => {
+    if (id?.type !== 'Identifier') return undefined;
+    return bindingInitOf(id.name);
   };
 
-  const isCondition = (parent: any, key: string | null): boolean =>
-    (parent?.type === 'LogicalExpression' && key === 'left') ||
+  // Positively guarded feature names/paths active at the current AST node.
+  const tested: Set<string>[] = [];
+  const isTested = (name: string): boolean => tested.some((s) => s.has(name));
+  const snapshotGuards = (): Set<string> | null => {
+    let out: Set<string> | null = null;
+    for (const s of tested) {
+      if (!s.size) continue;
+      if (!out) out = new Set();
+      for (const x of s) out.add(x);
+    }
+    return out;
+  };
+
+  const push = (names: string[]): number => {
+    scopeMaps.push(new Map());
+    return scopes.push(new Set(names));
+  };
+  const pop = (): Set<string> | undefined => {
+    scopeMaps.pop();
+    return scopes.pop();
+  };
+  const recordConstInit = (id: any, init: any): void => {
+    if (id?.type !== 'Identifier' || !init) return;
+    const cur = scopeMaps.at(-1);
+    if (cur) cur.set(id.name, init);
+  };
+
+  // Statement lists being visited, innermost last: a local alias of a global (`const r = globalThis.reportError`)
+  // counts as a feature test when its own block tests it with `typeof r === ...`.
+  // Memoized per block so checking N aliases in a large bundle stays O(N) instead of O(N^2).
+  const blocks: any[] = [];
+  const blockTypeofNames = new WeakMap<object, Set<string>>();
+  const aliasTested = (name: string): boolean => {
+    const block = blocks.at(-1);
+    if (!block) return false;
+    let names = blockTypeofNames.get(block);
+    if (!names) {
+      names = new Set<string>();
+      const root = (n: any): any => {
+        while (n && (n.type === 'ChainExpression' || n.type === 'MemberExpression'))
+          n = n.type === 'ChainExpression' ? n.expression : n.object;
+        return n;
+      };
+      walkAst(block, (n) => {
+        if (n.type === 'UnaryExpression' && n.operator === 'typeof') {
+          const r = root(n.argument);
+          if (r?.type === 'Identifier') names!.add(r.name);
+        }
+      });
+      blockTypeofNames.set(block, names);
+    }
+    return names.has(name);
+  };
+
+  const isCondition = (parent: any, key: string | null, inTest: boolean): boolean =>
+    (parent?.type === 'LogicalExpression' && (key === 'left' || inTest)) ||
     (parent?.type === 'ConditionalExpression' && key === 'test') ||
     (parent?.type === 'IfStatement' && key === 'test') ||
     (parent?.type === 'UnaryExpression' && parent.operator === '!') ||
@@ -159,6 +232,25 @@ export function freeReferences(
     else visit(p, parent, 'left');
   };
 
+  /** Visit a list of statements, propagating early-exit guards (`if (typeof X === 'undefined') return; X();`). */
+  const visitStatements = (stmts: any[], parent: any, key: string): void => {
+    let pushedCount = 0;
+    for (const s of stmts) {
+      visit(s, parent, key);
+      if (s?.type === 'IfStatement') {
+        const g = conditionGuards(s.test, globalObject, resolveConstAlias);
+        if (alwaysExits(s.consequent) && g.whenFalse.size) {
+          tested.push(g.whenFalse);
+          pushedCount++;
+        } else if (s.alternate && alwaysExits(s.alternate) && g.whenTrue.size) {
+          tested.push(g.whenTrue);
+          pushedCount++;
+        }
+      }
+    }
+    while (pushedCount-- > 0) tested.pop();
+  };
+
   const visitFunction = (fn: any): void => {
     const names = ['arguments'];
     if (fn.type === 'FunctionExpression' && fn.id) names.push(fn.id.name);
@@ -170,38 +262,42 @@ export function freeReferences(
     push(names);
     blocks.push(fn.body);
     for (const p of fn.params) visitPattern(p, fn);
-    if (fn.body.type === 'BlockStatement') for (const s of fn.body.body) visit(s, fn.body, 'body');
+    if (fn.body.type === 'BlockStatement') visitStatements(fn.body.body, fn.body, 'body');
     else visit(fn.body, fn, 'body');
     blocks.pop();
     pop();
   };
 
-  function visit(node: any, parent: any, key: string | null): void {
+  function visit(node: any, parent: any, key: string | null, inTest = false): void {
     if (!node || typeof node.type !== 'string') return;
+    if (guardedPaths) {
+      const snap = snapshotGuards();
+      if (snap) guardedPaths.set(node, snap);
+    }
     switch (node.type) {
       case 'Identifier': {
         const scope = scopeOf(node.name);
         if (scope) bindingScopes?.set(node, scope);
-        else {
-          if (node.name === 'globalThis') {
-            const pattern = parent?.type === 'VariableDeclarator' ? parent.id : parent?.left;
-            if (pattern?.type === 'ObjectPattern') {
-              for (const prop of pattern.properties) {
-                if (prop.type === 'RestElement') continue;
-                const name = staticName(prop.key, prop.computed);
-                if (name)
-                  found.push({
-                    name,
-                    node: prop.key,
-                    member: true,
-                    guarded: isTested(name) || prop.value.type === 'AssignmentPattern',
-                  });
-              }
-            } else if (parent?.operator === 'in' && key === 'right') {
-              const name = staticName(parent.left, true);
-              if (name) found.push({ name, node: parent.left, member: true, guarded: true });
+        if (globalObject(node)) {
+          const pattern = parent?.type === 'VariableDeclarator' ? parent.id : parent?.left;
+          if (pattern?.type === 'ObjectPattern') {
+            for (const prop of pattern.properties) {
+              if (prop.type === 'RestElement') continue;
+              const name = staticPropName(prop.key, prop.computed);
+              if (name)
+                found.push({
+                  name,
+                  node: prop.key,
+                  member: true,
+                  guarded: isTested(name) || prop.value.type === 'AssignmentPattern',
+                });
             }
+          } else if (parent?.operator === 'in' && key === 'right') {
+            const name = staticPropName(parent.left, true);
+            if (name) found.push({ name, node: parent.left, member: true, guarded: true });
           }
+        }
+        if (!scope) {
           found.push({
             name: node.name,
             node,
@@ -214,11 +310,11 @@ export function freeReferences(
         visit(node.object, node, 'object');
         if (node.computed) visit(node.property, node, 'property');
         if (globalObject(node.object)) {
-          const name = staticName(node.property, node.computed);
+          const name = staticPropName(node.property, node.computed);
           if (!name) return;
           const guarded =
-            (parent?.type === 'UnaryExpression' && parent.operator === 'typeof') ||
-            isCondition(parent, key) ||
+            (parent?.type === 'UnaryExpression' && (parent.operator === 'typeof' || parent.operator === 'delete')) ||
+            isCondition(parent, key, inTest) ||
             isTested(name) ||
             (parent?.type === 'MemberExpression' && parent.optional && key === 'object') ||
             (parent?.type === 'CallExpression' && parent.optional && key === 'callee') ||
@@ -251,7 +347,7 @@ export function freeReferences(
             hoistVars(m, names);
             lexical(m.body, names);
             push(names);
-            for (const s of m.body) visit(s, m, 'body');
+            visitStatements(m.body, m, 'body');
             pop();
           }
         }
@@ -266,7 +362,7 @@ export function freeReferences(
         lexical(node.body, names, imported);
         push(names);
         blocks.push(node);
-        for (const s of node.body) visit(s, node, 'body');
+        visitStatements(node.body, node, 'body');
         blocks.pop();
         pop();
         return;
@@ -278,7 +374,7 @@ export function freeReferences(
         push(names);
         for (const c of node.cases) {
           visit(c.test, c, 'test');
-          for (const s of c.consequent) visit(s, c, 'consequent');
+          visitStatements(c.consequent, c, 'consequent');
         }
         pop();
         return;
@@ -312,34 +408,69 @@ export function freeReferences(
         pop();
         return;
       }
+      case 'VariableDeclaration': {
+        for (const d of node.declarations) {
+          if (node.kind === 'const' && d.id?.type === 'Identifier' && d.init) {
+            recordConstInit(d.id, d.init);
+          }
+          visit(d, node, 'declarations');
+        }
+        return;
+      }
       case 'VariableDeclarator':
         if (node.id.type === 'Identifier') bindingScopes?.set(node.id, scopeOf(node.id.name));
         visitPattern(node.id, node);
         visit(node.init, node, 'init');
         return;
-      case 'ConditionalExpression':
-        guardedVisit(
-          { node: node.test, key: 'test' },
-          [
-            [node.consequent, 'consequent'],
-            [node.alternate, 'alternate'],
-          ],
-          node,
-        );
+      case 'ConditionalExpression': {
+        visit(node.test, node, 'test', true);
+        const g = conditionGuards(node.test, globalObject, resolveConstAlias);
+        tested.push(g.whenTrue);
+        visit(node.consequent, node, 'consequent');
+        tested.pop();
+        tested.push(g.whenFalse);
+        visit(node.alternate, node, 'alternate');
+        tested.pop();
         return;
-      case 'IfStatement':
-        guardedVisit(
-          { node: node.test, key: 'test' },
-          [
-            [node.consequent, 'consequent'],
-            [node.alternate, 'alternate'],
-          ],
-          node,
-        );
+      }
+      case 'IfStatement': {
+        visit(node.test, node, 'test', true);
+        const g = conditionGuards(node.test, globalObject, resolveConstAlias);
+        tested.push(g.whenTrue);
+        visit(node.consequent, node, 'consequent');
+        tested.pop();
+        if (node.alternate) {
+          tested.push(g.whenFalse);
+          visit(node.alternate, node, 'alternate');
+          tested.pop();
+        }
         return;
-      case 'LogicalExpression':
-        guardedVisit({ node: node.left, key: 'left' }, [[node.right, 'right']], node);
+      }
+      case 'LogicalExpression': {
+        visit(node.left, node, 'left', true);
+        const g = conditionGuards(node.left, globalObject, resolveConstAlias);
+        const branchGuard = node.operator === '&&' ? g.whenTrue : g.whenFalse;
+        tested.push(branchGuard);
+        visit(node.right, node, 'right', inTest);
+        tested.pop();
         return;
+      }
+      case 'WhileStatement': {
+        visit(node.test, node, 'test', true);
+        const g = conditionGuards(node.test, globalObject, resolveConstAlias);
+        tested.push(g.whenTrue);
+        visit(node.body, node, 'body');
+        tested.pop();
+        return;
+      }
+      case 'UnaryExpression': {
+        visit(node.argument, node, 'argument', node.operator === '!');
+        return;
+      }
+      case 'ParenthesizedExpression': {
+        visit(node.expression, node, 'expression', inTest);
+        return;
+      }
       case 'AssignmentExpression':
         visitPattern(node.left, node);
         visit(node.right, node, 'right');
@@ -367,10 +498,21 @@ export function freeReferences(
         visit(node.declaration, node, 'declaration');
         return;
     }
+    const keys = VISITOR_KEYS[node.type];
+    if (keys !== undefined) {
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i];
+        const v = node[k];
+        if (!v) continue;
+        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) visit(v[j], node, k);
+        else if (typeof v.type === 'string') visit(v, node, k);
+      }
+      return;
+    }
     for (const k in node) {
       if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
       const v = node[k];
-      if (Array.isArray(v)) for (const c of v) visit(c, node, k);
+      if (Array.isArray(v)) for (let j = 0; j < v.length; j++) visit(v[j], node, k);
       else if (v && typeof v.type === 'string') visit(v, node, k);
     }
   }

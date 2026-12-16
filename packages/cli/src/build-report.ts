@@ -1,8 +1,16 @@
-import { relative } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
+import { FAIL_CLOSED_CATEGORIES, formatCodeFrame, type FailClosedCategory } from '@bake-native/compiler';
 import type { BuildReport } from './build.ts';
 import type { Reporter } from './terminal.ts';
 
-export function printReport(report: BuildReport, ui: Reporter, json: boolean, check?: string) {
+export function printReport(
+  report: BuildReport,
+  ui: Reporter,
+  json: boolean,
+  check?: string,
+  opts: { root?: string; verbose?: boolean } = {},
+) {
   if (json) {
     const { aotText, ...data } = report;
     const { compiled, ...checked } = data;
@@ -13,13 +21,44 @@ export function printReport(report: BuildReport, ui: Reporter, json: boolean, ch
   if (report.aotText && report.aot?.errors) console.error(report.aotText + '\n');
   else if (report.aotText && report.aot?.warnings) console.log(report.aotText + '\n');
   if (check && !ui.rich) console.log(check);
+  const sourceCache = new Map<string, string>();
+  const readSource = (file: string): string => {
+    if (!opts.root || !file) return '';
+    if (!sourceCache.has(file)) {
+      let text = '';
+      try {
+        text = readFileSync(resolve(opts.root, file), 'utf8');
+      } catch {}
+      sourceCache.set(file, text);
+    }
+    return sourceCache.get(file)!;
+  };
   for (const [t, r] of Object.entries(report.targets)) {
     const where = r.dir ? relative(process.cwd(), r.dir) : '';
     const plain = `${r.ok ? '✓' : '✗'} ${t.padEnd(8)} ${r.ms.toFixed(0).padStart(5)} ms${check ? '' : '  ' + where}`;
     const result = [t, r.bundler, r.ms.toFixed(0) + ' ms', where].filter(Boolean).join(' · ');
     ui.line(r.ok ? 'success' : 'error', result, plain, r.ok ? process.stdout : process.stderr);
     const say = r.ok ? console.log : console.error;
+    if (!r.ok && r.summary?.byCategory && Object.keys(r.summary.byCategory).length) {
+      const cats = Object.entries<number>(r.summary.byCategory)
+        .sort(
+          ([a], [b]) =>
+            (FAIL_CLOSED_CATEGORIES[a as FailClosedCategory]?.order ?? 99) -
+            (FAIL_CLOSED_CATEGORIES[b as FailClosedCategory]?.order ?? 99),
+        )
+        .map(([cat, count]) => `${FAIL_CLOSED_CATEGORIES[cat as FailClosedCategory]?.label ?? cat}: ${count}`)
+        .join(' · ');
+      say(`    summary: ${r.summary.total} ${r.summary.total === 1 ? 'error' : 'errors'} (${cats})`);
+    }
     for (const d of [...(r.diagnostics ?? []), ...(r.warnings ?? [])]) say('    ' + d);
+    if (!r.ok && opts.verbose && opts.root && r.errors?.length) {
+      for (const err of r.errors) {
+        const frame = formatCodeFrame(readSource(err.file), err.line, err.column, err.subject);
+        if (!frame) continue;
+        say(`    ${err.file}:${err.line}:${err.column} [${err.id}]`);
+        for (const fl of frame.split('\n')) say('      ' + fl);
+      }
+    }
     if (r.webOnly)
       console.log(
         `    web-only CSS left out (css.webOnly): ${r.webOnly.map((w) => `${w.entry}${w.css.length > 1 ? ` ×${w.css.length}` : ''}`).join(', ')}`,
@@ -32,6 +71,26 @@ export function printReport(report: BuildReport, ui: Reporter, json: boolean, ch
       console.log(
         `    modules: ${[...g.modules, ...g.appModules].join(', ') || 'none'} -> ${relative(process.cwd(), g.dir)}${g.written.length ? '' : ' (unchanged)'}`,
       );
+  }
+  if (report.typecheck) {
+    const tc = report.typecheck;
+    if (tc.skipped) {
+      ui.line('info', `typecheck · skipped (${tc.reason})`, `- typecheck  skipped (${tc.reason})`);
+    } else {
+      const plain = `${tc.ok ? '✓' : '✗'} ${'typecheck'.padEnd(8)} ${tc.ms.toFixed(0).padStart(5)} ms${tc.tool ? '  ' + tc.tool : ''}`;
+      const rich = ['typecheck', tc.tool, tc.ms.toFixed(0) + ' ms'].filter(Boolean).join(' · ');
+      ui.line(tc.ok ? 'success' : 'error', rich, plain, tc.ok ? process.stdout : process.stderr);
+      const say = tc.ok ? console.log : console.error;
+      for (const d of tc.diagnostics) say('    ' + d);
+      if (!tc.ok && opts.verbose && opts.root && tc.errors.length) {
+        for (const err of tc.errors) {
+          const frame = formatCodeFrame(readSource(err.file), err.line, err.column);
+          if (!frame) continue;
+          say(`    ${err.file}:${err.line}:${err.column} [${err.code}]`);
+          for (const fl of frame.split('\n')) say('      ' + fl);
+        }
+      }
+    }
   }
   const success = (message: string) => ui.line('success', message, '✓ ' + message);
   const appPackages = report.appPackages ?? {};

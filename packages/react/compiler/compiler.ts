@@ -12,6 +12,7 @@ import {
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
   decodeMappings,
+  elementRefIssues,
   lineStartsOf,
   parseSync,
   patternNames,
@@ -26,6 +27,7 @@ import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
+import { createReactDomStubs } from './react-dom-stubs.ts';
 export * from '../src/primitives.contract.js';
 
 export const firstFramePolicy = {
@@ -430,6 +432,7 @@ function checkSource(
     result.errors.push({ ...loc(file, source, node.start), id, subject, message });
   const native = target !== 'web',
     apple = target === 'ios' || target === 'mac';
+  const hostRefs: any[] = [];
   function checkStyle(node, component, at) {
     for (const val of alternatives(node, scope)) {
       if (val?.type === 'Literal' && !val.value) continue;
@@ -654,6 +657,7 @@ function checkSource(
             }
         }
       } else if (intrinsic && key !== 'children') {
+        if (key === 'ref' && value?.type === 'Identifier') hostRefs.push(value);
         const prop = key === 'className' ? 'class' : key;
         props.push([prop, typeof v === 'string' ? v : null]);
         if (/^on[A-Z]/.test(key)) {
@@ -721,6 +725,22 @@ function checkSource(
     scope = index.at(n);
     if (n.type === 'JSXElement' && live(n.openingElement.start, n.openingElement.end)) {
       const opening = n.openingElement;
+      if (native && opening.name?.type === 'JSXIdentifier' && opening.name.name === 'table') {
+        for (const child of n.children) {
+          if (
+            child.type === 'JSXElement' &&
+            child.openingElement?.name?.type === 'JSXIdentifier' &&
+            child.openingElement.name.name === 'tr'
+          ) {
+            report(
+              child.openingElement,
+              'element-table-tr-parent',
+              '<tr> directly inside <table> is not supported on native targets: a row outside <thead>, <tbody> or <tfoot> inherits vertical-align: baseline and fails closed at render time. Instead: wrap <tr> rows inside <tbody>, <thead>, or <tfoot> (element-table-tr-parent).',
+              'tr',
+            );
+          }
+        }
+      }
       const attrs = opening.attributes.flatMap((a) => {
         if (a.type !== 'JSXSpreadAttribute')
           return [
@@ -783,6 +803,13 @@ function checkSource(
       }
     } else checkTag(tag, attrs, n);
   });
+  if (native && hostRefs.length) {
+    for (const i of elementRefIssues(program, new Set(), hostRefs)) {
+      if (live(i.start, i.start + 1)) {
+        result.errors.push({ ...loc(file, source, i.start), id: i.id, subject: i.subject, message: i.message });
+      }
+    }
+  }
 }
 
 // The umbrella exports module namespaces, not components. Read its resolved ESM entry and ask
@@ -881,6 +908,11 @@ async function viewImports(context: any, wrappers: any) {
   return imports;
 }
 
+const reactCheckSourceCache = new Map<
+  string,
+  { errors: any[]; styles: any[]; views: string[]; events: string[]; viewLocations: [string, any][] }
+>();
+
 export function reactChecks(root, target, catalog = []) {
   root = realpathSync(root);
   const recognizeView = reactViewWrapper(root, catalog);
@@ -888,19 +920,30 @@ export function reactChecks(root, target, catalog = []) {
   const wrappers = new Map();
   const standsInFor = new Map(),
     moduleErrors = [];
+  const isReactInternal = (p: string) =>
+    ownModule(p) || /\/node_modules\/(?:react|react-dom|react-reconciler|scheduler)\//.test(p);
+  const reactDomStubs = createReactDomStubs({ root, adapter, isInternal: isReactInternal });
   const plugin = {
     name: 'bake-react-capabilities',
     enforce: 'pre',
     async resolveId(id, importer, options) {
       if (!importer) return;
       if (target === 'web') return;
+      const subpathStub = reactDomStubs.resolveSubpath(id, importer);
+      if (subpathStub) return subpathStub;
       // A stand-in imports what the package it replaces depends on, from that package's install.
       const replaced = standsInFor.get(importer.replaceAll('\\', '/'));
       const native = NATIVE_MODULES[id];
       if (!native)
         return replaced && /^[^./]/.test(id) ? this.resolve(id, replaced, { ...options, skipSelf: true }) : undefined;
       const file = `${adapter}/${native.file}`;
-      if (native.major === undefined) return file;
+      if (native.major === undefined) {
+        if (id === 'react-dom') {
+          const namedStub = reactDomStubs.resolveRootNamed(importer);
+          if (namedStub) return namedStub;
+        }
+        return file;
+      }
       const published = await this.resolve(id, replaced ?? importer, { ...options, skipSelf: true });
       if (!published) return;
       const version = packageVersion(published.id, id);
@@ -919,6 +962,9 @@ export function reactChecks(root, target, catalog = []) {
       standsInFor.set(file, published.id);
       return file;
     },
+    load(id) {
+      return reactDomStubs.load(id);
+    },
     transform: {
       order: 'pre' as const,
       filter: {
@@ -931,11 +977,12 @@ export function reactChecks(root, target, catalog = []) {
         const view = recognizeView(id, code);
         if (view) wrappers.set(id, view);
         const path = id.replaceAll('\\', '/');
+        const isJsxFile = /\.[jt]sx$/.test(path);
         if (
           target === 'web' ||
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||
-          !/\.\.\.|cloneElement|createElement|jsx/.test(code)
+          !(/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...')))
         )
           return;
         if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
@@ -989,6 +1036,7 @@ export function reactChecks(root, target, catalog = []) {
       const radixCache = new Map();
       const nativeOnlyOnWeb = new Set<any>();
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
+      result.errors.push(...reactDomStubs.survivingFindings(chunks));
       // A bundle of one chunk per module (bake dev) has chunks with no source: the bundler's own helpers.
       if (chunks.length && !chunks.some((chunk) => chunk.map))
         throw new Error('React native capability validation requires Vite source maps. Build with the Bake CLI.');
@@ -1004,10 +1052,12 @@ export function reactChecks(root, target, catalog = []) {
         for (const [id, points] of bySource) {
           const source = map.sourcesContent?.[id],
             path = resolve(dirname(join(options.dir, chunk.fileName)), map.sources[id]);
+          const isJsxFile = /\.[jt]sx$/.test(path);
           if (
             !source ||
             !/\.[cm]?[jt]sx?$/.test(path) ||
-            !/<|createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source)
+            !(/createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
+              (isJsxFile && /<[A-Za-z_>$/]/.test(source)))
           )
             continue;
           const normalized = path.replaceAll('\\', '/');
@@ -1045,17 +1095,40 @@ export function reactChecks(root, target, catalog = []) {
               target !== 'web' && /['"]radix-ui['"]/.test(source)
                 ? await radixNamespaceExports(this, path, radixCache)
                 : undefined;
-            checkSource(
-              source,
-              relative(root, path).replaceAll('\\', '/'),
-              target,
-              live,
-              result,
-              adapterUI,
-              imports.get(normalized),
-              undefined,
-              radix,
-            );
+            const relFile = relative(root, path).replaceAll('\\', '/');
+            const viewImportsMap = imports.get(normalized);
+            const checkKey = createHash('sha256')
+              .update(
+                `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${
+                  viewImportsMap ? [...viewImportsMap.entries()].map(([k, v]) => `${k}:${v}`).join(',') : ''
+                }\0${radix ? [...radix.entries()].map(([k, v]) => `${k}:${[...v].join(';')}`).join(',') : ''}`,
+              )
+              .digest('hex');
+            let cached = reactCheckSourceCache.get(checkKey);
+            if (!cached) {
+              const local = {
+                errors: [] as any[],
+                styles: [] as any[],
+                views: new Set<string>(),
+                events: new Set<string>(),
+                viewLocations: new Map<string, any>(),
+              };
+              checkSource(source, relFile, target, live, local, adapterUI, viewImportsMap, undefined, radix);
+              cached = {
+                errors: local.errors,
+                styles: local.styles,
+                views: [...local.views],
+                events: [...local.events],
+                viewLocations: [...local.viewLocations.entries()],
+              };
+              if (reactCheckSourceCache.size >= 4000) reactCheckSourceCache.clear();
+              reactCheckSourceCache.set(checkKey, cached);
+            }
+            for (const e of cached.errors) result.errors.push(e);
+            for (const s of cached.styles) result.styles.push(s);
+            for (const v of cached.views) result.views.add(v);
+            for (const ev of cached.events) result.events.add(ev);
+            for (const [k, locVal] of cached.viewLocations) result.viewLocations.set(k, locVal);
           }
         }
       }

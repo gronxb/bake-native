@@ -1,23 +1,29 @@
 // Specific global API rules: getComputedStyle, crypto, visualViewport, document events, and dialogs.
 import { issue } from '@bake-native/core/host';
-import { lit, literalPrefix, walkAst } from './ast-utils.ts';
+import { lit, literalPrefix, VISITOR_KEYS, walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
-import { freeReferences } from './scope.ts';
+import { freeReferences, staticPropName, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
-/** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, or through a
- *  `const` it was stored in) and `getPropertyValue('<literal>')` (the camelCase name, or a
- *  custom property `--name` as written, also when only its `--` start is literal), plus calls on
- *  the page's `<html>` / `<body>`. */
+/** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, computed literal,
+ *  destructured, or through a `const` it was stored in) and `getPropertyValue('<literal>')` (the
+ *  camelCase name, or a custom property `--name` as written, also when only its `--` start is
+ *  literal), plus calls on the page's `<html>` / `<body>` and unsupported pseudoElement arguments. */
 function computedStyleReads(
   program: any,
   dead: Set<any>,
-): { reads: { name: string; node: any }[]; page: { which: string; node: any }[] } {
+  refs?: FreeReference[],
+): {
+  reads: { name: string; node: any }[];
+  page: { which: string; node: any }[];
+  pseudo: { value: string; node: any }[];
+} {
   const isFree = new Set(
-    freeReferences(program)
+    (refs ?? freeReferences(program))
       .filter((r) => r.name === 'getComputedStyle' && !r.member)
       .map((r) => r.node),
   );
+  if (!isFree.size) return { reads: [], page: [], pseudo: [] };
   const isCall = (n: any): boolean =>
     n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
   const stored = new Set<string>();
@@ -38,17 +44,35 @@ function computedStyleReads(
       : null;
   const reads: { name: string; node: any }[] = [];
   const page: { which: string; node: any }[] = [];
+  const pseudo: { value: string; node: any }[] = [];
   const walk = (node: any): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
-    if (isCall(node) && pageElement(node.arguments[0]))
-      page.push({ which: pageElement(node.arguments[0])!, node: node.arguments[0] });
-    if (
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      node.property.type === 'Identifier' &&
-      isStyle(node.object)
-    ) {
-      if (node.property.name !== 'getPropertyValue') reads.push({ name: node.property.name, node: node.property });
+    if (isCall(node)) {
+      if (pageElement(node.arguments[0]))
+        page.push({ which: pageElement(node.arguments[0])!, node: node.arguments[0] });
+      const pseudoArg = node.arguments[1];
+      if (pseudoArg) {
+        const pv = lit(pseudoArg);
+        const isNullish =
+          pv === null ||
+          pv === '' ||
+          (pseudoArg.type === 'Identifier' && pseudoArg.name === 'undefined') ||
+          (pseudoArg.type === 'UnaryExpression' && pseudoArg.operator === 'void');
+        if (!isNullish) {
+          pseudo.push({ value: typeof pv === 'string' ? pv : 'pseudo-element', node: pseudoArg });
+        }
+      }
+    }
+    if (node.type === 'MemberExpression' && isStyle(node.object)) {
+      const prop = staticPropName(node.property, node.computed);
+      if (prop && prop !== 'getPropertyValue') reads.push({ name: prop, node: node.property });
+    }
+    if (node.type === 'VariableDeclarator' && node.id?.type === 'ObjectPattern' && isStyle(node.init)) {
+      for (const p of node.id.properties) {
+        if (p.type !== 'Property') continue;
+        const prop = staticPropName(p.key, p.computed);
+        if (prop && prop !== 'getPropertyValue') reads.push({ name: prop, node: p.key });
+      }
     }
     if (
       node.type === 'CallExpression' &&
@@ -64,21 +88,31 @@ function computedStyleReads(
         reads.push({ name: literalPrefix(arg), node: arg });
       }
     }
+    const keys = VISITOR_KEYS[node.type];
+    if (keys !== undefined) {
+      for (let i = 0; i < keys.length; i++) {
+        const v = node[keys[i]];
+        if (!v) continue;
+        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
+        else if (typeof v.type === 'string') walk(v);
+      }
+      return;
+    }
     for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end') continue;
+      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
       const v = node[k];
-      if (Array.isArray(v)) v.forEach(walk);
+      if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
       else if (v && typeof v.type === 'string') walk(v);
     }
   };
   walk(program);
-  return { reads, page };
+  return { reads, page, pseudo };
 }
 
 /** `getComputedStyle(el)` reads outside the properties native elements answer. */
-export function computedStyleIssues(program: any, dead: Set<any>): any[] {
+export function computedStyleIssues(program: any, dead: Set<any>, refs?: FreeReference[]): any[] {
   const supported = new Set<string>(SUPPORT.element.computedStyle);
-  const { reads, page } = computedStyleReads(program, dead);
+  const { reads, page, pseudo } = computedStyleReads(program, dead, refs);
   const out: any[] = [];
   for (const { name, node } of reads) {
     if (name.startsWith('--') || supported.has(name)) continue;
@@ -104,6 +138,19 @@ export function computedStyleIssues(program: any, dead: Set<any>): any[] {
         null,
         'native targets compute styles only for elements the app renders',
         "an element from a ref: custom properties set on :root inherit to it, so getComputedStyle(ref.current).getPropertyValue('--name') reads them",
+      ),
+      start: node.start,
+    });
+  }
+  for (const { value, node } of pseudo) {
+    out.push({
+      ...issue(
+        'element-computed-style-pseudo',
+        value,
+        `getComputedStyle(el, ${JSON.stringify(value)})`,
+        null,
+        'native getComputedStyle does not compute pseudo-element styles (the second argument is ignored)',
+        'read styles from an element ref without a pseudo-element argument, or branch on import.meta.env.BAKE_TARGET',
       ),
       start: node.start,
     });
@@ -163,12 +210,17 @@ export function cryptoIssues(program: any, isDead: (pos: number) => boolean): an
 
 /** `visualViewport.addEventListener('<type>', ...)` for a type other than resize or scroll:
  *  visualViewport dispatches only those two (visual-viewport-event). */
-export function visualViewportEventIssues(program: any, isDead: (pos: number) => boolean): any[] {
+export function visualViewportEventIssues(
+  program: any,
+  isDead: (pos: number) => boolean,
+  refs?: FreeReference[],
+): any[] {
   const free = new Set(
-    freeReferences(program)
+    (refs ?? freeReferences(program))
       .filter((r) => r.name === 'visualViewport' && !r.member)
       .map((r) => r.node),
   );
+  if (!free.size) return [];
   const isVisualViewport = (o: any): boolean =>
     (o?.type === 'Identifier' && free.has(o)) ||
     (o?.type === 'MemberExpression' &&
@@ -248,12 +300,18 @@ export function documentEventIssues(program: any, isDead: (pos: number) => boole
 
 /** Calls of the global `name` (`name(...)`, `globalThis.name(...)`) with their ancestors, innermost
  *  first, outside dead branches. */
-function globalCalls(program: any, name: string, isDead: (pos: number) => boolean): { node: any; ancestors: any[] }[] {
+function globalCalls(
+  program: any,
+  name: string,
+  isDead: (pos: number) => boolean,
+  refs?: FreeReference[],
+): { node: any; ancestors: any[] }[] {
   const callees = new Set(
-    freeReferences(program)
+    (refs ?? freeReferences(program))
       .filter((r) => r.name === name)
       .map((r) => r.node),
   );
+  if (!callees.size) return [];
   const out: { node: any; ancestors: any[] }[] = [];
   const stack: any[] = [];
   const walk = (node: any): void => {
@@ -268,11 +326,21 @@ function globalCalls(program: any, name: string, isDead: (pos: number) => boolea
       }
     }
     stack.push(node);
-    for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end') continue;
-      const v = node[k];
-      if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v.type === 'string') walk(v);
+    const keys = VISITOR_KEYS[node.type];
+    if (keys !== undefined) {
+      for (let i = 0; i < keys.length; i++) {
+        const v = node[keys[i]];
+        if (!v) continue;
+        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
+        else if (typeof v.type === 'string') walk(v);
+      }
+    } else {
+      for (const k in node) {
+        if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
+        const v = node[k];
+        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
+        else if (v && typeof v.type === 'string') walk(v);
+      }
     }
     stack.pop();
   };
@@ -290,7 +358,7 @@ function callParent(node: any, ancestors: any[]): [any, any] {
 }
 
 /** Native dialogs return a Promise (dialogs.js), the web's return the result itself. */
-export function dialogIssues(program: any, isDead: (pos: number) => boolean): any[] {
+export function dialogIssues(program: any, isDead: (pos: number) => boolean, refs?: FreeReference[]): any[] {
   const out: any[] = [];
   const isPromiseResolve = (n: any): boolean =>
     n?.type === 'CallExpression' &&
@@ -300,7 +368,7 @@ export function dialogIssues(program: any, isDead: (pos: number) => boolean): an
     n.callee.object.name === 'Promise' &&
     n.callee.property.name === 'resolve';
   for (const name of ['alert', 'confirm', 'prompt']) {
-    for (const { node, ancestors } of globalCalls(program, name, isDead)) {
+    for (const { node, ancestors } of globalCalls(program, name, isDead, refs)) {
       const [p, child] = callParent(node, ancestors);
       if (
         p?.type === 'MemberExpression' &&
@@ -349,12 +417,12 @@ const ENDS_BLOCK = new Set(['EmptyStatement', 'BreakStatement', 'ContinueStateme
  * Warnings (not errors) for `alert(x);` followed by more code in the same block: on native the
  * dialog does not block, so the code after it runs while it is shown. [{ id, message, start }].
  */
-export function dialogWarnings(program: any): { id: string; start: number; message: string }[] {
+export function dialogWarnings(program: any, refs?: FreeReference[]): { id: string; start: number; message: string }[] {
   const dead = deadBranches(program);
-  const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);
-  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
+  const deadRanges: [number, number][] = dead.size ? [...dead].map((d) => [d.start, d.end]) : [];
+  const isDead = (pos: number): boolean => deadRanges.length > 0 && deadRanges.some(([a, b]) => pos >= a && pos < b);
   const out: { id: string; start: number; message: string }[] = [];
-  for (const { node, ancestors } of globalCalls(program, 'alert', isDead)) {
+  for (const { node, ancestors } of globalCalls(program, 'alert', isDead, refs)) {
     const statement = ancestors[0];
     const block = ancestors[1];
     if (statement?.type !== 'ExpressionStatement') continue;

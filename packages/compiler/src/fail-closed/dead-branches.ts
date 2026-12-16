@@ -1,6 +1,9 @@
 // Dead template branch detection and live AST traversal.
-import { walkAst } from './ast-utils.ts';
+import { VISITOR_KEYS, walkAst } from './ast-utils.ts';
 import { patternNames } from './scope.ts';
+
+const deadBranchCache = new WeakMap<object, Set<any>>();
+const EMPTY_DEAD = new Set<any>();
 
 /**
  * Template branches that are dead for this target. A JS branch on import.meta.env.BAKE_TARGET is
@@ -10,6 +13,10 @@ import { patternNames } from './scope.ts';
  * Returns the set of dead function nodes.
  */
 export function deadBranches(program: any): Set<any> {
+  if (program && typeof program === 'object') {
+    const cached = deadBranchCache.get(program);
+    if (cached) return cached;
+  }
   const consts = new Map<string, boolean | string>();
   const evaluate = (n: any, depth = 0): any => {
     if (!n || depth > 8) return undefined;
@@ -35,25 +42,6 @@ export function deadBranches(program: any): Set<any> {
     }
     return undefined;
   };
-  // Bindings never written after their declaration (the bundle turns module consts into `var`),
-  // in source order: a const of a const resolves.
-  const written = new Set<string>();
-  walkAst(program, (n) => {
-    if (n.type === 'AssignmentExpression') for (const name of patternNames(n.left)) written.add(name);
-    if (n.type === 'UpdateExpression' && n.argument.type === 'Identifier') written.add(n.argument.name);
-  });
-  walkAst(program, (n, parent) => {
-    if (
-      n.type === 'VariableDeclarator' &&
-      n.id.type === 'Identifier' &&
-      parent?.type === 'VariableDeclaration' &&
-      (parent.kind === 'const' || !written.has(n.id.name))
-    ) {
-      const v = evaluate(n.init);
-      if (typeof v === 'boolean' || typeof v === 'string') consts.set(n.id.name, v);
-    }
-  });
-  const dead = new Set<any>();
   const isFn = (n: any): boolean => n?.type === 'ArrowFunctionExpression' || n?.type === 'FunctionExpression';
   const calleeName = (callee: any): string | null => {
     while (callee && (callee.type === 'ParenthesizedExpression' || callee.type === 'SequenceExpression'))
@@ -63,16 +51,48 @@ export function deadBranches(program: any): Set<any> {
       return callee.property.name;
     return null;
   };
-  walkAst(program, (n) => {
-    if (n.type !== 'CallExpression') return;
-    const name = calleeName(n.callee);
-    if (!name || !/universalIf/i.test(name)) return;
+
+  // Single AST pass collects `universalIf` calls, mutated names, and candidate const declarators.
+  // Bundles with no `universalIf` calls (e.g. all React apps) exit immediately without evaluating consts.
+  const written = new Set<string>();
+  const decls: { name: string; init: any; isConst: boolean }[] = [];
+  const calls: any[] = [];
+  walkAst(program, (n, parent) => {
+    if (n.type === 'CallExpression') {
+      const name = calleeName(n.callee);
+      if (name && /universalIf/i.test(name)) calls.push(n);
+    } else if (n.type === 'AssignmentExpression') {
+      for (const name of patternNames(n.left)) written.add(name);
+    } else if (n.type === 'UpdateExpression' && n.argument.type === 'Identifier') {
+      written.add(n.argument.name);
+    } else if (
+      n.type === 'VariableDeclarator' &&
+      n.id.type === 'Identifier' &&
+      n.init &&
+      parent?.type === 'VariableDeclaration'
+    ) {
+      decls.push({ name: n.id.name, init: n.init, isConst: parent.kind === 'const' });
+    }
+  });
+  if (!calls.length) {
+    if (program && typeof program === 'object') deadBranchCache.set(program, EMPTY_DEAD);
+    return EMPTY_DEAD;
+  }
+  for (const d of decls) {
+    if (d.isConst || !written.has(d.name)) {
+      const v = evaluate(d.init);
+      if (typeof v === 'boolean' || typeof v === 'string') consts.set(d.name, v);
+    }
+  }
+  const dead = new Set<any>();
+  for (const n of calls) {
     const [cond, then, otherwise] = n.arguments;
     const v = evaluate(cond);
-    if (typeof v !== 'boolean') return;
+    if (typeof v !== 'boolean') continue;
     if (!v && isFn(then)) dead.add(then);
     if (v && isFn(otherwise)) dead.add(otherwise);
-  });
+  }
+  if (program && typeof program === 'object') deadBranchCache.set(program, dead);
   return dead;
 }
 
@@ -83,12 +103,25 @@ export function walkLive(
   dead: Set<any>,
   parent: any = null,
 ): void {
-  if (!node || typeof node.type !== 'string' || dead.has(node)) return;
+  if (!node || typeof node.type !== 'string' || (dead.size > 0 && dead.has(node))) return;
   if (visit(node, parent) === false) return;
+  const keys = VISITOR_KEYS[node.type];
+  if (keys !== undefined) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = node[keys[i]];
+      if (!v) continue;
+      if (Array.isArray(v)) {
+        for (let j = 0; j < v.length; j++) walkLive(v[j], visit, dead, node);
+      } else if (typeof v.type === 'string') {
+        walkLive(v, visit, dead, node);
+      }
+    }
+    return;
+  }
   for (const k in node) {
-    if (k === 'type' || k === 'start' || k === 'end') continue;
+    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
     const v = node[k];
-    if (Array.isArray(v)) for (const c of v) walkLive(c, visit, dead, node);
+    if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walkLive(v[j], visit, dead, node);
     else if (v && typeof v.type === 'string') walkLive(v, visit, dead, node);
   }
 }

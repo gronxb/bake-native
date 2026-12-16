@@ -3,12 +3,15 @@ import { issue } from '@bake-native/core/host';
 import { walkAst } from './ast-utils.ts';
 import { deadBranches } from './dead-branches.ts';
 import {
-  computedStyleIssues,
-  cryptoIssues,
-  dialogIssues,
-  documentEventIssues,
-  visualViewportEventIssues,
-} from './globals-rules.ts';
+  apiEventListenerIssues,
+  elementRefIssues,
+  fetchAndBodyIssues,
+  formDataArgIssues,
+  globalMemberIssues,
+  pageElementIssues,
+  timerStringIssues,
+} from './api-rules.ts';
+import { computedStyleIssues, dialogIssues, documentEventIssues, visualViewportEventIssues } from './globals-rules.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
@@ -36,6 +39,75 @@ export function globalUsage(programs: any[], include?: (ref: FreeReference, chun
     }
   }
   return { bundles, names };
+}
+
+/**
+ * Single-pass capability scanner for native bundle Pass 1: computes `elementApi`, `pageElements`,
+ * `popover`, `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
+ * + one `walkAst` per chunk instead of seven separate full-bundle AST traversals.
+ */
+export function scanBundleCapabilities(
+  programs: any[],
+  include?: (ref: FreeReference, chunk: number) => boolean,
+) {
+  const bundles = new Set<string>();
+  const names = new Set<string>();
+  let elementApi = false;
+  let pageElements = false;
+  let popover = false;
+  let viewRef = false;
+  let visibility = false;
+  let customProperties = false;
+
+  for (let i = 0; i < programs.length; i++) {
+    const program = programs[i];
+    for (const ref of freeReferences(program)) {
+      const rname = ref.name;
+      if (rname === '__bakePageHtml' || rname === '__bakePageBody') pageElements = true;
+      else if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
+      else if (rname === '__bakeDocument') visibility = true;
+      const bundle = bundleByGlobal.get(rname);
+      if (bundle && (!include || include(ref, i))) {
+        bundles.add(bundle);
+        names.add(rname);
+      }
+    }
+    if (elementApi && popover && viewRef && customProperties) continue;
+    walkAst(program, (n) => {
+      if (n.type === 'MemberExpression' && !n.computed && n.property?.type === 'Identifier') {
+        const m = n.property.name;
+        if (!elementApi && ELEMENT_API_MEMBERS.has(m)) elementApi = true;
+        if (!popover && POPOVER_MEMBERS.has(m)) popover = true;
+        if (!viewRef && VIEW_REF_MEMBERS.has(m)) viewRef = true;
+      } else if (
+        !customProperties &&
+        n.type === 'CallExpression' &&
+        n.callee?.type === 'MemberExpression' &&
+        !n.callee.computed &&
+        n.callee.property?.type === 'Identifier' &&
+        n.callee.property.name === 'getPropertyValue'
+      ) {
+        const arg = n.arguments?.[0];
+        const s =
+          arg?.type === 'Literal' && typeof arg.value === 'string'
+            ? arg.value
+            : arg?.type === 'TemplateLiteral'
+              ? arg.quasis?.[0]?.value?.cooked
+              : undefined;
+        if (s === undefined || s.startsWith('--')) customProperties = true;
+      }
+    });
+  }
+
+  return {
+    elementApi,
+    pageElements,
+    popover,
+    viewRef,
+    visibility,
+    customProperties,
+    usage: { bundles, names },
+  };
 }
 
 /** Members of element handles (element-api.js) and the globals it installs. */
@@ -143,13 +215,24 @@ export function globalAllowed(name: string): boolean {
 }
 
 /** Global findings of a program: [{ id, subject, message, start }]. Intl is the Intl lint's. */
-export function globalIssues(program: any, renderer = 'octane'): any[] {
+export function globalIssues(
+  program: any,
+  renderer = 'octane',
+  predeclared?: Iterable<string>,
+  outRefs?: FreeReference[],
+): any[] {
   const g = SUPPORT.globals;
   const out: any[] = [];
   const dead = deadBranches(program);
-  const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);
-  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
-  for (const r of freeReferences(program)) {
+  const deadRanges: [number, number][] = dead.size ? [...dead].map((d) => [d.start, d.end]) : [];
+  const isDead = (pos: number): boolean => deadRanges.length > 0 && deadRanges.some(([a, b]) => pos >= a && pos < b);
+  const scopes = new WeakMap<any, Set<string> | undefined>();
+  const guardedPaths = new WeakMap<any, Set<string>>();
+  const refs = freeReferences(program, undefined, scopes, guardedPaths, predeclared);
+  if (outRefs) outRefs.push(...refs);
+  const refNames = new Set<string>();
+  for (const r of refs) {
+    refNames.add(r.name);
     if (isDead(r.node.start)) continue;
     if (r.guarded || r.name === 'Intl' || globalAllowed(r.name)) continue;
     const e = g.unsupported[r.name];
@@ -167,40 +250,20 @@ export function globalIssues(program: any, renderer = 'octane'): any[] {
       start: r.node.start,
     });
   }
-  out.push(...computedStyleIssues(program, dead));
-  out.push(...cryptoIssues(program, isDead));
-  out.push(...dialogIssues(program, isDead));
-  out.push(...documentEventIssues(program, isDead));
-  out.push(...visualViewportEventIssues(program, isDead));
-  // console.* beyond what the native bridge installs.
-  const walk = (node: any): void => {
-    if (!node || typeof node.type !== 'string' || dead.has(node)) return;
-    if (
-      node.type === 'MemberExpression' &&
-      !node.computed &&
-      node.object.type === 'Identifier' &&
-      node.object.name === 'console' &&
-      !g.console.includes(node.property.name)
-    ) {
-      out.push({
-        ...issue(
-          'global-console',
-          `console.${node.property.name}`,
-          `console.${node.property.name}`,
-          null,
-          `the native console has only ${g.console.join(', ')}`,
-          'console.log',
-        ),
-        start: node.property.start,
-      });
-    }
-    for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end') continue;
-      const v = node[k];
-      if (Array.isArray(v)) v.forEach(walk);
-      else if (v && typeof v.type === 'string') walk(v);
-    }
-  };
-  walk(program);
+  if (refNames.has('getComputedStyle')) out.push(...computedStyleIssues(program, dead, refs));
+  out.push(...globalMemberIssues(program, dead, refs, scopes, guardedPaths));
+  if (refNames.has('__bakePageHtml') || refNames.has('__bakePageBody')) {
+    out.push(...pageElementIssues(program, dead, scopes, guardedPaths));
+  }
+  if (refNames.has('setTimeout') || refNames.has('setInterval')) out.push(...timerStringIssues(program, dead, refs));
+  if (refNames.has('FormData')) out.push(...formDataArgIssues(program, dead, refs));
+  out.push(...fetchAndBodyIssues(program, dead, refs, scopes));
+  out.push(...apiEventListenerIssues(program, dead, refs, scopes));
+  if (refNames.has('__bakeActiveElement')) out.push(...elementRefIssues(program, dead, [], scopes, guardedPaths));
+  if (refNames.has('alert') || refNames.has('confirm') || refNames.has('prompt')) {
+    out.push(...dialogIssues(program, isDead, refs));
+  }
+  if (refNames.has('__bakeDocument')) out.push(...documentEventIssues(program, isDead));
+  if (refNames.has('visualViewport')) out.push(...visualViewportEventIssues(program, isDead, refs));
   return out;
 }
