@@ -1,4 +1,4 @@
-// Offline `.baked` (`BN2B`) snapshot inspector, diagnostics, and report formatter.
+// Offline binary `.baked` snapshot inspector, diagnostics, and report formatter.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import {
@@ -706,7 +706,7 @@ export function formatFileReport(report: BakedFileReport, opts: InspectBakedOpti
   const h = report.header;
   const s = report.sections;
   lines.push(
-    `${report.file}  (${formatBytes(h.totalBytes)} · ${h.magic} format ${h.version} · style ${h.styleSchema} · kind ${h.kindTable})`,
+    `${report.file}  (${formatBytes(h.totalBytes)} · binary .baked format ${h.version} · style ${h.styleSchema} · kind ${h.kindTable})`,
   );
 
   const pairingNotes: string[] = [];

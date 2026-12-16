@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Generates identical BN2B `.baked` + `.js`/`.hbc` (+ optional `--web-out` HTML) dark-theme
+// Generates identical binary `.baked` + `.js`/`.hbc` (+ optional `--web-out` HTML) dark-theme
 // CoinList showcase & benchmark payload for Web, macOS/Windows GPUI, iOS Signal UIKit, and Android.
 //
 // Usage:
@@ -276,7 +276,7 @@ if (hermesc && fs.existsSync(hermesc)) {
   bundleBytes = fs.readFileSync(hbcPath);
 }
 
-// 2. Build matching BN2B `.baked` tree
+// 2. Build matching binary `.baked` tree
 const bakedTree = {
   kind: Tag.View,
   styles: [

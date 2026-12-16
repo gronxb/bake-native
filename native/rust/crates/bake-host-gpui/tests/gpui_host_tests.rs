@@ -59,7 +59,7 @@ fn gpui_cold_start_baked_adopt_zero_views_and_scene_build() {
     );
     let js_bytes = js.as_bytes();
 
-    // 1. Produce a BN2B `.baked` payload matching `js_bytes`
+    // 1. Produce a binary `.baked` payload matching `js_bytes`
     let baked = unsafe {
         let mut build_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
         let box_n = build_doc.create_node(Tag::View);

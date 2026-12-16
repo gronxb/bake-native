@@ -23,7 +23,7 @@ function writeFakeBundle(dir: string, extraRequires: Record<string, unknown> = {
   const manifestJson = join(dir, 'manifest.json');
   writeFileSync(appHbc, 'fake-hbc');
   writeFileSync(appCss, 'body { color: #000; }');
-  writeFileSync(frameBaked, 'BN2B');
+  writeFileSync(frameBaked, 'baked');
   writeFileSync(
     manifestJson,
     JSON.stringify({
@@ -66,7 +66,13 @@ function writeFakeToolchain(dir: string, target: 'mac' | 'windows') {
   const exe = target === 'windows' ? 'bakenative-app.exe' : 'bakenative-app';
   writeFileSync(join(bin, exe), 'fake-gpui-binary');
   if (target === 'windows') {
-    for (const dll of ['hermesvm.dll', 'bakenative_hermes.dll', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
+    for (const dll of [
+      'hermesvm.dll',
+      'bakenative_hermes.dll',
+      'msvcp140.dll',
+      'vcruntime140.dll',
+      'vcruntime140_1.dll',
+    ]) {
       writeFileSync(join(bin, dll), `fake-${dll}`);
     }
   }
@@ -263,10 +269,11 @@ test('desktopPackager re-packages a macOS .app + .dmg + feed in place, and the f
   await assert.rejects(packageOnce(), /simulated/);
   assert.equal(feedMatchesDmg(second), 'dmg-build-2');
   assert.ok(existsSync(join(second.output, 'Contents/MacOS/ReceiptsApp')));
-  assert.deepEqual(
-    readdirSync(join(out, 'standalone')).sort(),
-    ['ReceiptsApp.app', 'ReceiptsApp_1.2.3_aarch64.dmg', 'latest-mac.json'],
-  );
+  assert.deepEqual(readdirSync(join(out, 'standalone')).sort(), [
+    'ReceiptsApp.app',
+    'ReceiptsApp_1.2.3_aarch64.dmg',
+    'latest-mac.json',
+  ]);
 });
 
 test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + update manifest without Cargo or --bakenative', async () => {
@@ -687,7 +694,9 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   // Cargo compiled only the lightweight plugin crate, not a GPUI host.
   const cargoCalls = calls.filter((c) => c.cmd === 'cargo');
   assert.equal(cargoCalls.length, 1);
-  assert.ok(cargoCalls[0]!.args.some((a) => a.includes('plugin/crate/Cargo.toml') || a.includes('plugin\\crate\\Cargo.toml')));
+  assert.ok(
+    cargoCalls[0]!.args.some((a) => a.includes('plugin/crate/Cargo.toml') || a.includes('plugin\\crate\\Cargo.toml')),
+  );
   // Plugin DLL, main exe, and NSIS setup installer are signed.
   const signCalls = calls.filter((c) => c.cmd === 'signtool');
   assert.equal(signCalls.length, 3);

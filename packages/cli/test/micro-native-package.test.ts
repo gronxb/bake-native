@@ -149,8 +149,8 @@ test(
       mkdirSync(join(bundleDir, 'fonts'), { recursive: true });
       writeFileSync(join(root, 'package.json'), JSON.stringify({ name: slug, version: '1.0.0' }));
       writeFileSync(join(bundleDir, 'app.hbc'), Buffer.from('HBC_FAKE_BYTES'));
-      writeFileSync(join(bundleDir, 'frame.baked'), Buffer.from('BN2B_FAKE'));
-      writeFileSync(join(bundleDir, 'frame.ko-KR.baked'), Buffer.from('BN2B_TRANSLATED'));
+      writeFileSync(join(bundleDir, 'frame.baked'), Buffer.from('BAKED_FAKE'));
+      writeFileSync(join(bundleDir, 'frame.ko-KR.baked'), Buffer.from('BAKED_TRANSLATED'));
       writeFileSync(join(bundleDir, 'app.css'), '.card { padding: 12px; }\n');
       writeFileSync(join(bundleDir, 'assets/logo.png'), Buffer.from([137, 80, 78, 71]));
       writeFileSync(join(bundleDir, 'fonts/inter.ttf'), Buffer.from('TTF'));
@@ -203,7 +203,7 @@ test(
     assert.ok(entries.has('proguard.txt'));
     assert.ok(entries.has('assets/bakenative/com.acme.checkout/app.hbc'));
     assert.ok(entries.has('assets/bakenative/com.acme.checkout/frame.baked'));
-    assert.equal(entries.get('assets/bakenative/com.acme.checkout/frame.ko-KR.baked')?.toString(), 'BN2B_TRANSLATED');
+    assert.equal(entries.get('assets/bakenative/com.acme.checkout/frame.ko-KR.baked')?.toString(), 'BAKED_TRANSLATED');
     assert.ok(entries.has('assets/bakenative/com.acme.checkout/manifest.json'));
     assert.ok(entries.has('assets/bakenative/com.acme.checkout/BakeNativePackage.json'));
     assert.ok(entries.has('assets/bakenative/com.acme.checkout/assets/logo.png'));

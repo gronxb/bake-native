@@ -7,7 +7,7 @@
 //                             -> dist/<target>/{app.js, app.hbc, app.css, manifest.json}
 //
 // --bake previews each target's bundle in a Node VM with the Signal mock host. encodeBaked
-// writes the node tree, styles and CSS as BN2B, leaving layout to the device. The snapshot
+// writes the node tree, styles and CSS as a binary `.baked`, leaving layout to the device. The snapshot
 // carries the identity of that target's app.hbc. The manifest records each baked screen under
 // frames/ and pairs the baked default screen with frame.baked. A dynamic default has no frame.
 //
@@ -540,7 +540,7 @@ export async function preflight(opts: Record<string, any>, cached?: Preflight | 
           : {}),
       });
     }
-    // Signal Engine bakes BN2B `frame.baked` in-process.
+    // Signal Engine bakes the binary `frame.baked` in-process.
   } catch (e: any) {
     report.ok = false;
     for (const target of opts.targets) report.targets[target] = { ok: false, ms: 0, diagnostics: errorLines(e) };

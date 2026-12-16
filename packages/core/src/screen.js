@@ -66,7 +66,9 @@ export function parseRoutePath(rawPath, contextLabel = 'route(path)') {
     throw new RangeError(`${contextLabel}: path must be a non-empty string starting with "/"`);
   }
   if (!rawPath.startsWith('/')) {
-    throw new RangeError(`${contextLabel}: path ${JSON.stringify(rawPath)} must start with "/" (e.g. "/login" or "/thread/$id")`);
+    throw new RangeError(
+      `${contextLabel}: path ${JSON.stringify(rawPath)} must start with "/" (e.g. "/login" or "/thread/$id")`,
+    );
   }
   if (rawPath === '/') {
     return { path: '/', segments: [], paramNames: [], structuralKey: '/' };
@@ -277,7 +279,9 @@ export function route(path, options) {
   const hasLazy = typeof options.lazy === 'function';
   const hasLoad = typeof options.__bnLoad === 'function';
   if (!hasComponent && !hasLazy && !hasLoad) {
-    throw new TypeError(`route(${JSON.stringify(path)}): options.component must be a component (or provide options.lazy)`);
+    throw new TypeError(
+      `route(${JSON.stringify(path)}): options.component must be a component (or provide options.lazy)`,
+    );
   }
   const component = hasComponent ? options.component : null;
   const lazy = hasLazy ? options.lazy : null;
@@ -500,7 +504,10 @@ export function resolveScreen(explicit, savedGroupOrManifest, maybeManifest) {
     typeof manifest?.defaultScreen === 'string' && manifest.defaultScreen.length > 0
       ? manifest.defaultScreen
       : (screenNames[0] ?? null);
-  if (defaultScreen && (screenNames.length === 0 || Object.prototype.hasOwnProperty.call(screenEntries, defaultScreen))) {
+  if (
+    defaultScreen &&
+    (screenNames.length === 0 || Object.prototype.hasOwnProperty.call(screenEntries, defaultScreen))
+  ) {
     return { kind: 'screen', screen: defaultScreen, group: activeGroup, allowParams: false, pathParams: {} };
   }
   return failOrNotFound('no-default-screen');
@@ -512,7 +519,8 @@ function syncRegisteredGlobal() {
   const groupNames = Array.from(registeredGroups.keys());
   registeredGroupNamesCache = Object.freeze(groupNames);
   const defGroup = registeredDefaultGroup ?? groupNames[0] ?? null;
-  const def = registeredDefault ?? (defGroup ? registeredGroups.get(defGroup)?.defaultScreen : null) ?? names[0] ?? null;
+  const def =
+    registeredDefault ?? (defGroup ? registeredGroups.get(defGroup)?.defaultScreen : null) ?? names[0] ?? null;
   if (!names.length) {
     globalThis.__bnRegisteredScreens = null;
     return;
@@ -648,7 +656,9 @@ export function __configureScreenRouter(options) {
  */
 export function normalizeScreensConfig(entriesArg, optionsArg) {
   if (!Array.isArray(entriesArg) || entriesArg.length === 0) {
-    throw new TypeError('createRouter(entries, options?): entries must be a non-empty array of route(...) / group(...)');
+    throw new TypeError(
+      'createRouter(entries, options?): entries must be a non-empty array of route(...) / group(...)',
+    );
   }
   const options = optionsArg === undefined || optionsArg === null ? {} : optionsArg;
   if (!isPlainObject(options)) {
@@ -775,9 +785,7 @@ export function normalizeScreensConfig(entriesArg, optionsArg) {
       groupMap[gSpec.name] = gInfo;
       groupManifestEntries[gSpec.name] = { default: gDefault };
     } else {
-      throw new TypeError(
-        `createRouter: entries[${i}] must be created with route(path, ...) or group(name, [...])`,
-      );
+      throw new TypeError(`createRouter: entries[${i}] must be created with route(path, ...) or group(name, [...])`);
     }
   }
 
@@ -1120,7 +1128,7 @@ export function resolveActiveScreen(normalized) {
 
 /**
  * Build the scoped `route.params` (path `$param` segments) object for a route in `createRouter`.
- * - During bake preview: emits namespaced BN2B sentinel tokens (`params.<key>`).
+ * - During bake preview: emits namespaced baked-param sentinel tokens (`params.<key>`).
  * - At runtime with `allowParams = true`: reads `pathParams[k]`, then `globalThis.__bnScreenParams["params." + k]`, else `defaultParams[k]`.
  * - At runtime with `allowParams = false`: returns only `defaultParams`.
  */
@@ -1146,7 +1154,11 @@ export function buildRouteParams(defaultParams, allowParams, pathParams) {
     const nsKey = `params.${k}`;
     if (pParams && Object.prototype.hasOwnProperty.call(pParams, k) && pParams[k] != null) {
       out[k] = String(pParams[k]);
-    } else if (nativeParams && Object.prototype.hasOwnProperty.call(nativeParams, nsKey) && nativeParams[nsKey] != null) {
+    } else if (
+      nativeParams &&
+      Object.prototype.hasOwnProperty.call(nativeParams, nsKey) &&
+      nativeParams[nsKey] != null
+    ) {
       out[k] = String(nativeParams[nsKey]);
     } else {
       out[k] = String(defaultParams[k]);
@@ -1157,7 +1169,7 @@ export function buildRouteParams(defaultParams, allowParams, pathParams) {
 
 /**
  * Build the scoped `route.search` (query string parameters) object for a route in `createRouter`.
- * - During bake preview: emits namespaced BN2B sentinel tokens (`search.<key>`).
+ * - During bake preview: emits namespaced baked-param sentinel tokens (`search.<key>`).
  * - At runtime with `allowParams = true`: reads `globalThis.__bnScreenParams["search." + k]` (or unprefixed native key),
  *   then web query `?k=...`, else `defaultSearch[k]`.
  * - At runtime with `allowParams = false`: returns only `defaultSearch`.

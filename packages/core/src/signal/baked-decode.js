@@ -1,4 +1,4 @@
-// Binary `.baked` (`BN2B`) fail-closed decoder.
+// Binary `.baked` fail-closed decoder.
 // Matches `native/rust/crates/bake-core/src/baked.rs` validation and layout.
 
 import { BAKED_PARAM_END, BAKED_PARAM_SEP, BAKED_PARAM_START } from '../screen.js';
@@ -157,7 +157,7 @@ export function extractBakedParams(str) {
 }
 
 /**
- * Fail-closed decoder for `.baked` (`BN2B`) binary buffers.
+ * Fail-closed decoder for binary `.baked` buffers.
  * Validates header, alignment, bounds, UTF-8, tag kinds, parent order, style keys/units, and attrs.
  */
 export function decodeBaked(input, options = {}) {
@@ -397,7 +397,7 @@ export function decodeBaked(input, options = {}) {
 
   return {
     header: {
-      magic: 'BN2B',
+      magic,
       version,
       flags,
       nodeCount,

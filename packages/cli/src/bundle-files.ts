@@ -5,11 +5,10 @@
 import { createHash } from 'node:crypto';
 import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync } from 'node:fs';
 import { extname, join } from 'node:path';
+import { BAKED_MAGIC, computeHbcIdentity } from '@bake-native/core/host';
 
 /** Little-endian legacy `.baked` magic number (bake-core v3/v4 `OFRM`). */
 const FRAME_MAGIC = 0x4d52464f;
-/** Little-endian Signal Engine `.baked` magic number (bake-core `baked.rs` `BAKED_MAGIC`, `"BN2B"`). */
-const BN2B_MAGIC = 0x42324e42;
 /** Launch screen identifier regex matching `packages/cli/cli/config.ts` and `bake-core/src/screen.rs`. */
 const SCREEN_ID_RE = /^[a-z0-9][a-z0-9_-]*$/;
 /** Hermes `BytecodeFileHeader.magic` (bake-core frame.rs `HBC_MAGIC`). */
@@ -45,18 +44,12 @@ export function hbcIdentity(path: string): bigint {
   return fnv1a64(readFileSync(path));
 }
 
-/** Signal Engine `compute_hbc_identity`: FNV-1a 64 of the last 20 bytes (matching baked-format.js & baked.rs). */
-function bn2bHbcIdentity(bytes: Uint8Array): bigint {
-  if (bytes.length < HBC_FOOTER_SIZE) return 0n;
-  return fnv1a64(bytes.subarray(bytes.length - HBC_FOOTER_SIZE));
-}
-
-/** The `hbcHash` a BN2B (v2) or legacy frame (v3/v4) header carries; null when invalid. */
+/** The `hbcHash` a binary `.baked` (format 2) or legacy frame (v3/v4) header carries; null when invalid. */
 export function bakedHbcHash(bytes: Buffer): bigint | null {
   if (bytes.length < 6) return null;
   const magic = bytes.readUInt32LE(0);
   const version = bytes.readUInt16LE(4);
-  if (magic === BN2B_MAGIC) {
+  if (magic === BAKED_MAGIC) {
     if (version === 2 && bytes.length >= 80) return bytes.readBigUInt64LE(16);
     return null;
   }
@@ -122,10 +115,10 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
   const hbc = join(dir, 'app.hbc');
   const defaultScreenUnbaked = Boolean(
     manifest?.screens &&
-      typeof manifest.screens === 'object' &&
-      !Array.isArray(manifest.screens) &&
-      typeof manifest.defaultScreen === 'string' &&
-      manifest.screens[manifest.defaultScreen]?.baked === false,
+    typeof manifest.screens === 'object' &&
+    !Array.isArray(manifest.screens) &&
+    typeof manifest.defaultScreen === 'string' &&
+    manifest.screens[manifest.defaultScreen]?.baked === false,
   );
   const defaultFile = manifest?.frame ? manifest.frame.file : 'app.baked';
   const frames = new Set<string>();
@@ -224,7 +217,9 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
             !Array.isArray(entry.params) ||
             !entry.params.every((k: any) => typeof k === 'string' && /^[A-Za-z0-9_.-]+$/.test(k))
           ) {
-            reasons.push(`manifest.json screens[${JSON.stringify(screenName)}].params: expected string[] of valid param keys`);
+            reasons.push(
+              `manifest.json screens[${JSON.stringify(screenName)}].params: expected string[] of valid param keys`,
+            );
           }
         }
         if (entry?.search !== undefined) {
@@ -232,7 +227,9 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
             !Array.isArray(entry.search) ||
             !entry.search.every((k: any) => typeof k === 'string' && /^[A-Za-z0-9_.-]+$/.test(k))
           ) {
-            reasons.push(`manifest.json screens[${JSON.stringify(screenName)}].search: expected string[] of valid search keys`);
+            reasons.push(
+              `manifest.json screens[${JSON.stringify(screenName)}].search: expected string[] of valid search keys`,
+            );
           }
         }
         if (entry?.group !== undefined && entry?.group !== null) {
@@ -289,7 +286,7 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
       }
     }
   }
-  let identity: bigint | undefined, fullHash: bigint | undefined, bn2bHash: bigint | undefined;
+  let identity: bigint | undefined, fullHash: bigint | undefined, bakedHash: bigint | undefined;
   for (const name of frames) {
     const frame = join(dir, name);
     if (!existsSync(frame)) {
@@ -308,7 +305,7 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
       existsSync(hbc) &&
       baked !== (identity ??= hbcIdentity(hbc)) &&
       baked !== (fullHash ??= fnv1a64(readFileSync(hbc))) &&
-      baked !== (bn2bHash ??= bn2bHbcIdentity(readFileSync(hbc)))
+      baked !== (bakedHash ??= computeHbcIdentity(readFileSync(hbc)))
     ) {
       reasons.push(
         `${name} was baked from another app.hbc: the device would not show it (ship the app.hbc and ${name} of one build)`,

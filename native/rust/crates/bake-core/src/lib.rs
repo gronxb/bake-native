@@ -5,7 +5,7 @@
 //! - Vendored Taffy 0.16.0 layout (`disable_rounding()`, 13 Blink patches) + fixed-box `<Text>` skip
 //! - Numeric `StyleKey` fast path (RN + Web) + zero-clone `bake-css` cascade (inline wins)
 //! - Extensible `CustomView(type_id)` registry (charts, video, SVG, controls, native views)
-//! - Binary `.baked` (`BN2B`) fail-closed reader/writer
+//! - Binary `.baked` fail-closed reader/writer
 //! - Controls, popovers/dialogs/anchor positioning, sticky, a11y, motion, 2D hit-testing & focus
 
 #![allow(unsafe_op_in_unsafe_fn)]

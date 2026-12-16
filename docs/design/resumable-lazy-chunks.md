@@ -6,7 +6,7 @@ Status: Done (Phase 1 + Phase 2) · Owner: gronxb · Date: 2026-12-12 · Type: e
 
 ## Problem
 
-`frame.baked` (BN2B) draws native views before Hermes boots, but the first touch still waited. Between Frame 0 and the first working tap (the dead-zone) three costs remained:
+`frame.baked` (the binary first-screen snapshot) draws native views before Hermes boots, but the first touch still waited. Between Frame 0 and the first working tap (the dead-zone) three costs remained:
 
 | Cost | Before |
 |---|---|

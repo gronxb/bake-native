@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { test } from 'vitest';
 import {
   BAKED_ERROR,
+  BAKED_MAGIC,
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
@@ -79,7 +80,7 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
   });
 
   const decoded = decodeBaked(bytes, { expectedHbcIdentity: hbcIdentity });
-  assert.equal(decoded.header.magic, 'BN2B');
+  assert.equal(decoded.header.magic, BAKED_MAGIC);
   assert.equal(decoded.header.version, 2);
   assert.equal(decoded.header.flags, 3);
   assert.equal(decoded.header.nodeCount, 5);
@@ -205,7 +206,7 @@ test('decodes checked-in Bake Studio .baked sample files', () => {
   for (const samplePath of samples) {
     if (!existsSync(samplePath)) continue;
     const decoded = decodeBaked(readFileSync(samplePath));
-    assert.equal(decoded.header.magic, 'BN2B');
+    assert.equal(decoded.header.magic, BAKED_MAGIC);
     assert.ok(decoded.nodes.length > 0, `${samplePath} should contain nodes`);
     assert.ok(decoded.roots.length > 0, `${samplePath} should contain root nodes`);
   }

@@ -336,7 +336,7 @@ test('CLI end to end: bake inspect baked inspects offline snapshots without a ru
 
     const ok = run(['baked', validPath]);
     assert.equal(ok.status, 0, ok.stderr);
-    assert.match(ok.stdout, /BN2B format 2/);
+    assert.match(ok.stdout, /binary \.baked format 2/);
     assert.match(ok.stdout, /#0 View \.root/);
     assert.match(ok.stdout, /#1 Text "Hello Baked"/);
 

@@ -564,7 +564,7 @@ void JsiBridge::ensureBakedIndex() {
   baked_key_to_idx_.clear();
   bake_node *root = bake_doc_root(doc_);
   if (!root) return;
-  // Walk baked tree in exact BN2B DFS pre-order so indices match baked row indices 1:1.
+  // Walk baked tree in exact `.baked` row (DFS pre-order) order so indices match baked row indices 1:1.
   std::vector<bake_node *> stack;
   auto pushChildren = [&stack](bake_node *parent) {
     const size_t start = stack.size();

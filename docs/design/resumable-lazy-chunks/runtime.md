@@ -17,7 +17,7 @@ The JSI primitives live in `native/jsi/bake_jsi.cpp` (C ABI: `bake_jsi_c.{h,cpp}
 | `__bn.evalChunk(chunkId)` | Calls the host `load_chunk`, evaluates the buffer in the live runtime, and caches the ID: a second call returns at once. A failed evaluation is removed from the cache. Zero-copy when the host sets `out_release`; otherwise the bytes are copied. |
 | chunk ID check | Before the host is called, it throws on: empty, over 256 chars, a leading or trailing `/`, an empty, `.` or `..` segment, or any char outside `A-Z a-z 0-9 . _ -` (so `\`). `/` separates segments. |
 | `__bn.hasBakedTree()` | `true` iff the doc root has a baked child and `takeHydrationTree()` has not run. A shell that sees `false` wakes `app-main` at once. |
-| `__bn.bakedNodeIndex(key)` | Builds, on first use, an index of baked nodes in BN2B DFS pre-order; returns the row index for an event key, or `-1` if unknown or already hydrated. |
+| `__bn.bakedNodeIndex(key)` | Builds, on first use, an index of baked nodes in `.baked` row (DFS pre-order) order; returns the row index for an event key, or `-1` if unknown or already hydrated. |
 | `__bn.bakedNode(index)` | A borrowed handle (`is_root = true`, never released by JS) for that row, so `__bn.text`, `__bn.className` and `__bn.commit()` patch it. `null` out of range or after `takeHydrationTree()`, which clears the index. |
 
 Host loaders, each with a `.js` fallback when the `.hbc` is missing:

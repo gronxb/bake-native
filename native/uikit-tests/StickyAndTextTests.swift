@@ -642,7 +642,7 @@ final class StickyAndTextTests: XCTestCase {
     root.destroy()
   }
 
-  /// Minimal BN2B `.baked` payload with an embedded stylesheet so `bake_doc_root_bg_argb(doc)`
+  /// Minimal binary `.baked` payload with an embedded stylesheet so `bake_doc_root_bg_argb(doc)`
   /// resolves synchronously on frame 0 before Hermes boots.
   private func makeBakedDarkFrame(css: String, bundleBytes: Data, w: Float = 390, h: Float = 844) -> Data {
     func align4(_ n: Int) -> Int { (n + 3) & ~3 }
@@ -678,7 +678,7 @@ final class StickyAndTextTests: XCTestCase {
       var le = v.littleEndian
       withUnsafeBytes(of: &le) { out.replaceSubrange(off..<(off + 8), with: $0) }
     }
-    putU32(0, 0x4232_4E42) // "BN2B"
+    putU32(0, 0x4232_4E42) // BAKED_MAGIC
     putU16(4, 2)           // version = 2
     putU16(6, 0)           // flags
     putU32(8, 1)           // node_count = 1

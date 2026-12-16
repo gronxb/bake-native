@@ -998,7 +998,7 @@ pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
   - iPhone QA (MacBook Air): `b683c562`·`e86ea9cd` (QA1 하단 full-bleed safe-area, QA2 다크 페이지 헤더), `80932764` (QA6 입력 caret 콘텐츠 박스), `db39fb73` (QA7 키보드 회피 + `visualViewport.offsetTop`), `e45da9ef` (QA8 `visibility: hidden` 페인트 차단).
   - Mac mini parity5: `14f11200` (iOS 3x half-leading 디바이스 px floor), 물리 iPhone 12 (`<ios-udid>`) 최신 Brownfield 앱(React 33 + Octane 27) 설치·실행.
   - MacBook Air shadcn compat: `12b1e685` (`drawer`/`vaul`, 45/52), `0b972e09` (`resizable`/`react-resizable-panels`, 46/52), `af2cbb5a` (`input-otp`, 47/52), `091d6f0c` (`command`/`cmdk`, 48/52), `dc68b5a5` (`carousel`/`embla-carousel-react`, 49/52).
-  - Windows host (Core + Android + CSS): `e7a210bf` (BN2B `.baked` 스냅샷에 노드 속성 테이블 보존 — 프레임 0↔하이드레이션 플리커 해소), `f0ffabb4` (Android `nowrap` 비말줄임 클립 + 단어 경계 `line-clamp` + `ShadowSpec` JNI 그림자 페인트 + 웹 `shadowOpacity`), `3ca7f6b9` (Android 다중 줄 Chromium 베이스라인·명시적 하이픈 줄바꿈·`BakeTextInput` `setText` 인셋 + `bake-core` `layout_dump_json`의 `data-bake-text` 폴딩 HTML 요소 `role: "text"`·`lines` 보고).
+  - Windows host (Core + Android + CSS): `e7a210bf` (바이너리 `.baked` 스냅샷에 노드 속성 테이블 보존 — 프레임 0↔하이드레이션 플리커 해소), `f0ffabb4` (Android `nowrap` 비말줄임 클립 + 단어 경계 `line-clamp` + `ShadowSpec` JNI 그림자 페인트 + 웹 `shadowOpacity`), `3ca7f6b9` (Android 다중 줄 Chromium 베이스라인·명시적 하이픈 줄바꿈·`BakeTextInput` `setText` 인셋 + `bake-core` `layout_dump_json`의 `data-bake-text` 폴딩 HTML 요소 `role: "text"`·`lines` 보고).
 - **Machines**: Windows host (Windows 코디네이터·Core·Android A18 실기기), MacBook Air (iPhone QA 5건 + shadcn 44→49/52), Mac mini (iPhone QA 4건 + iOS 3x half-leading + iPhone 12 실기기 배포 + macOS GPUI parity5 개선 진행 중).
 - **Metric Deltas**:
   - **shadcn CLI 무수정**: `44/52 → 49/52` (북극성 목표 `48+` 초과 달성!).

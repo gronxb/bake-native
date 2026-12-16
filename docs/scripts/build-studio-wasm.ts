@@ -12,7 +12,8 @@ const repoDir = join(docsDir, '..');
 // Dynamic runtime import keeps untyped JS files under packages/core/src/signal out of docs's strict TS graph.
 const bakedFormatUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'baked-format.js')).href;
 const styleKeysUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'style-keys.js')).href;
-const { encodeBaked } = (await import(bakedFormatUrl)) as {
+const { BAKED_MAGIC, encodeBaked } = (await import(bakedFormatUrl)) as {
+  BAKED_MAGIC: number;
   encodeBaked: (
     rootNode: unknown,
     options?: { cssSource?: string; flags?: number; hbcIdentity?: bigint; refWidth?: number; refHeight?: number },
@@ -118,7 +119,9 @@ function buildWasm() {
   );
 
   // CARGO_TARGET_DIR (pnpm check gives it a directory no long cargo run holds) or the workspace's.
-  const targetDir = process.env.CARGO_TARGET_DIR ? resolve(repoDir, process.env.CARGO_TARGET_DIR) : join(rustDir, 'target');
+  const targetDir = process.env.CARGO_TARGET_DIR
+    ? resolve(repoDir, process.env.CARGO_TARGET_DIR)
+    : join(rustDir, 'target');
   const built = join(targetDir, 'wasm32-unknown-unknown', 'release', 'bake_wasm.wasm');
   if (!existsSync(built)) {
     throw new Error(`Expected built wasm at ${built}`);
@@ -553,7 +556,6 @@ function buildSwiftUiSample(): Uint8Array {
 }
 
 interface ParsedBakedHeader {
-  magic: string;
   version: number;
   nodeCount: number;
   styleSchema: number;
@@ -563,8 +565,7 @@ interface ParsedBakedHeader {
 
 function parseBakedHeader(buf: Buffer): ParsedBakedHeader | null {
   if (buf.byteLength < 80) return null;
-  const magic = buf.subarray(0, 4).toString('ascii');
-  if (magic !== 'BN2B') return null;
+  if (buf.readUInt32LE(0) !== BAKED_MAGIC) return null;
   const version = buf.readUInt16LE(4);
   const nodeCount = buf.readUInt32LE(8);
   const styleSchema = buf.readUInt16LE(12);
@@ -576,7 +577,7 @@ function parseBakedHeader(buf: Buffer): ParsedBakedHeader | null {
     const k = buf[nodesOffset + i * 48]!;
     if (k > maxKind) maxKind = k;
   }
-  return { magic, version, nodeCount, styleSchema, kindTable, maxKind };
+  return { version, nodeCount, styleSchema, kindTable, maxKind };
 }
 
 function isStrictCurrentBaked(buf: Buffer): boolean {

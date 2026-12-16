@@ -161,7 +161,8 @@ export declare const NO_PARENT: number;
 export declare function computeHbcIdentity(hbcBytes: Uint8Array): bigint;
 export declare function encodeBaked(rootNode: unknown, options?: Record<string, unknown>): Uint8Array;
 export interface BakedHeader {
-  magic: string;
+  /** The little-endian file magic (always `BAKED_MAGIC`). */
+  magic: number;
   version: number;
   flags: number;
   nodeCount: number;

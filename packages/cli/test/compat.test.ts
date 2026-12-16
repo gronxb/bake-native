@@ -133,7 +133,7 @@ const buildWithoutCargo = (cssLint: string) => {
   return { r, root };
 };
 
-test('Signal Engine bake build succeeds without cargo on PATH and emits BN2B frame.baked', (t) => {
+test('Signal Engine bake build succeeds without cargo on PATH and emits a binary frame.baked', (t) => {
   const { r, root } = buildWithoutCargo(nativeTool('bake-css-lint'));
   if (/hermesc/.test(r.stderr)) return t.skip('no hermesc on this machine');
   assert.equal(r.status, 0, r.stdout + r.stderr);

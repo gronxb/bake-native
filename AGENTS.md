@@ -3,6 +3,9 @@
 BakeNative runs React and Octane apps on web, iOS, Android, macOS and Windows. Before you finish,
 run `pnpm check` (it picks the checks your change needs; `--quick` runs the fast ones) and fix what it reports.
 
+Call the first-screen snapshot a binary `.baked` file and its magic number `BAKED_MAGIC`. Never use the
+magic's four ASCII letters as a name in code, comments, tests, output or docs (`tools/check-legacy-names.ts`).
+
 ## Code structure (modular, unit-testable by default)
 
 - **Do not cram code into a single file.** Split non-trivial features into small, cohesive modules organized by responsibility instead of growing monolithic files.

@@ -128,7 +128,7 @@ test('validateConfig: screens rejects invalid ids, duplicates, empty lists, mult
   }
 });
 
-test('bundleFilesCheck validates BN2B multi-screen bundles, per-screen baked: false opt-out, and terminal notFound', () => {
+test('bundleFilesCheck validates binary .baked multi-screen bundles, per-screen baked: false opt-out, and terminal notFound', () => {
   const dir = makeTempApp({});
   const hbcA = Buffer.alloc(64, 0xaa);
   const hbcB = Buffer.alloc(64, 0xbb);

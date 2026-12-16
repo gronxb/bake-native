@@ -5,7 +5,7 @@ import UIKit
 import XCTest
 
 final class BakeUIKitTests: XCTestCase {
-  // Minimal BN2B binary encoder in Swift for self-contained iOS unit & real-device bench tests.
+  // Minimal binary `.baked` encoder in Swift for self-contained iOS unit & real-device bench tests.
   private struct BakedNodeSpec {
     var kind: UInt8
     var handlers: UInt16 = 0
@@ -106,8 +106,8 @@ final class BakeUIKitTests: XCTestCase {
       putU64(off, v.bitPattern)
     }
 
-    // Header (80 bytes, matching BN2B in bake-core/src/baked.rs)
-    putU32(0, 0x4232_4E42) // "BN2B"
+    // Header (80 bytes, matching the binary `.baked` header in bake-core/src/baked.rs)
+    putU32(0, 0x4232_4E42) // BAKED_MAGIC
     putU16(4, 2)           // version = 2
     putU16(6, 0)           // flags
     putU32(8, UInt32(rows.count))
