@@ -230,6 +230,12 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
           boxRef.current.getBoundingClientRect();
           boxRef.current.focus();
           boxRef.current.addEventListener('click', () => {});
+          boxRef.current.addEventListener('cancel', () => {});
+          boxRef.current.addEventListener('close', () => {});
+          boxRef.current.addEventListener('toggle', () => {});
+          boxRef.current.removeEventListener('cancel', () => {});
+          boxRef.current.removeEventListener('close', () => {});
+          boxRef.current.removeEventListener('toggle', () => {});
           canvasRef.current.getContext('webgpu');
           boxRef.current.querySelector('.child');
           const el = boxRef.current;
@@ -260,6 +266,9 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
     assert.ok(!subjects.has('getBoundingClientRect'));
     assert.ok(!subjects.has('focus'));
     assert.ok(!subjects.has('webgpu'));
+    assert.ok(!subjects.has('element:cancel'));
+    assert.ok(!subjects.has('element:close'));
+    assert.ok(!subjects.has('element:toggle'));
   });
 
   test('hardens Intl detection for dead branches, polarity guards, and const aliases', () => {
