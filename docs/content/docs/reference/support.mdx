@@ -132,6 +132,17 @@ Not supported (a build error; any other attribute is `attribute-unknown`, an unr
 | `lang` | the document language does not change shaping or :lang() on native targets | remove it |
 | `title` | there are no tooltips on native targets | visible text or aria-label |
 | `srcset` | responsive image candidate selection (srcset) is not implemented on native targets | src on &lt;img> |
+| `srcSet` | responsive image candidate selection (srcSet) is not implemented on native targets | src on &lt;img> |
+| `dangerouslySetInnerHTML` | there is no HTML parser or DOM innerHTML on native targets | render JSX elements directly |
+| `formAction` | there is no form submission on native targets | handle onClick and call fetch() |
+| `noValidate` | there is no form validation on native targets | validate in JS |
+| `encType` | there is no form submission on native targets | build a FormData object and pass it to fetch() |
+| `crossOrigin` | native targets have no browser CORS mode on HTML elements | remove it |
+| `referrerPolicy` | native targets send no Referer headers on HTML elements | remove it |
+| `allowFullScreen` | fullscreen API is not supported on native targets | a modal or full-viewport layout |
+| `srcDoc` | native targets cannot embed HTML documents | render native JSX elements |
+| `sandbox` | native targets cannot embed sandboxed documents | a native module |
+| `accessKey` | accessKey shortcuts are not supported on native targets | onKeyDown |
 | `readonly` | read-only text fields are not implemented | disabled, or render the value as text |
 | `readOnly` | read-only text fields are not implemented | disabled, or render the value as text |
 | `required` | there is no form validation on native targets | validate in JS |
@@ -250,6 +261,36 @@ From BakeNative: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `
 
 Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
 
+### Partial global member allow-lists
+
+Native globals with partial spec coverage fail closed on unlisted members (dot reads, computed literal keys, destructuring, and `const` aliases) unless guarded with a positive `typeof` check:
+
+| Global | Allowed members |
+| --- | --- |
+| `console` | `log`, `debug`, `info`, `warn`, `error` |
+| `performance` | `now` |
+| `crypto` | `getRandomValues`, `randomUUID` |
+| `URL` | `parse`, `canParse` |
+| `AbortSignal` | `abort`, `timeout`, `any` |
+| `Response` | `error`, `json`, `redirect` |
+| `WebSocket` | `CONNECTING`, `OPEN`, `CLOSING`, `CLOSED` |
+| `FileReader` | `EMPTY`, `LOADING`, `DONE` |
+| `DOMException` | `ABORT_ERR`, `TIMEOUT_ERR`, `NETWORK_ERR`, `TYPE_MISMATCH_ERR`, `QUOTA_EXCEEDED_ERR` |
+| `visualViewport` | `width`, `height`, `offsetLeft`, `offsetTop`, `pageLeft`, `pageTop`, `scale`, `onresize`, `onscroll`, `addEventListener`, `removeEventListener` |
+| `document` | `visibilityState`, `hidden`, `addEventListener`, `removeEventListener` |
+
+### Web API event listener allow-lists
+
+| API | Supported events |
+| --- | --- |
+| `document` | `visibilitychange`, `pointerdown` |
+| `visualViewport` | `resize`, `scroll` |
+| `CloseWatcher` | `cancel`, `close` |
+| `AbortSignal` | `abort` |
+| `WebSocket` | `open`, `message`, `error`, `close` |
+| `FileReader` | `loadstart`, `progress`, `load`, `error`, `abort`, `loadend` |
+| `Worker` | `message`, `messageerror`, `error` |
+
 | Global | Why | Instead |
 | --- | --- | --- |
 | `document` | there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange and pointerdown events, and the class, id, attributes and inline style of document.documentElement and document.body, are supported | element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code |
@@ -294,7 +335,9 @@ The `ref` of the built-in `View` (`@bake-native/react`, `@bake-native/octane`) i
 
 `getComputedStyle(element)` answers `display`, `position`, `visibility`, `opacity`, `overflow`, `overflowX`, `overflowY`, `pointerEvents`, `zIndex`, `transform`, `animationName`, `animationDuration`, `animationDelay`, `animationIterationCount`, `animationFillMode`, `animationDirection`, `transitionProperty`, `transitionDuration`, `transitionDelay`, `width`, `height`, `boxSizing`, `direction`, `borderTopWidth`, `borderRightWidth`, `borderBottomWidth`, `borderLeftWidth`, `paddingTop`, `paddingRight`, `paddingBottom`, `paddingLeft`, `translate`, `scale`, `rotate`, `perspective`, `containerType`, `backdropFilter`, `willChange`, `contain`, and custom properties through `getPropertyValue('--name')` (with `env()` replaced, as in Chromium); any other property is a build error where the name is written out (`element-computed-style`) and throws `E_UNSUPPORTED` otherwise.
 
-`addEventListener` takes `click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `gotpointercapture`, `lostpointercapture`, `mousedown`, `mouseup`, `mousemove`, `mouseover`, `mouseout`, `mouseenter`, `mouseleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `animationstart`, `animationiteration`, `animationend`, `animationcancel`, `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`; any other event throws `E_UNSUPPORTED` (use the JSX handler).
+`addEventListener` takes `click`, `change`, `pointerdown`, `pointerup`, `pointermove`, `pointercancel`, `pointerover`, `pointerout`, `pointerenter`, `pointerleave`, `gotpointercapture`, `lostpointercapture`, `mousedown`, `mouseup`, `mousemove`, `mouseover`, `mouseout`, `mouseenter`, `mouseleave`, `keydown`, `keyup`, `beforeinput`, `focus`, `blur`, `focusin`, `focusout`, `wheel`, `animationstart`, `animationiteration`, `animationend`, `animationcancel`, `transitionrun`, `transitionstart`, `transitionend`, `transitioncancel`; any other event is a build error (`element-ref-event`) and throws `E_UNSUPPORTED` otherwise (use the JSX handler).
+
+`document.documentElement` and `document.body` support `tagName`, `id`, `className`, `classList`, `style`, `setAttribute`, `getAttribute`, `hasAttribute`, `removeAttribute`; any other member fails closed (`page-element-member`).
 
 ## System modules
 

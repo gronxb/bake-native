@@ -8,7 +8,7 @@ use std::ffi::{CStr, c_void};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bake_core::doc::{Doc, HostCallbacks};
-use bake_core::ffi::{bake_core_string_free, bake_doc_a11y_json};
+use bake_core::ffi::{bake_core_string_free, bake_doc_a11y_json, bake_node_a11y_error_message};
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -274,5 +274,53 @@ fn html_aam_section_img_svg_paragraph_details_and_native_inputs_match_chromium()
 
         assert!(json.contains("{\"role\":\"generic\",\"testId\":\"nhdr\""), "NativeHeader must not emit ghost banner: {json}");
         assert!(json.contains("{\"role\":\"banner\",\"testId\":\"hhdr\""), "HTML <header> must stay banner: {json}");
+    }
+}
+
+unsafe fn error_message(node: *const Node) -> Option<String> {
+    let p = bake_node_a11y_error_message(node);
+    if p.is_null() {
+        return None;
+    }
+    let s = CStr::from_ptr(p).to_str().unwrap().to_owned();
+    bake_core_string_free(p);
+    Some(s)
+}
+
+/// `aria-errormessage` (Chromium): while the field is `aria-invalid`, the text of the element it
+/// names ends the field's description and is its error; a valid field has neither.
+#[test]
+fn an_invalid_fields_error_message_is_its_description() {
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks { create_view: Some(create_view), ..Default::default() }, 1 as *mut c_void);
+        doc.load_stylesheet("input, p { display: block; width: 200px; height: 20px; }");
+        let root = doc.root;
+        let field = el(
+            &mut doc,
+            root,
+            Tag::Input,
+            &[("aria-label", "Username"), ("aria-describedby", "h"), ("aria-errormessage", "e")],
+            None,
+        );
+        el(&mut doc, root, Tag::P, &[("id", "h")], Some("Your public name."));
+        el(&mut doc, root, Tag::P, &[("id", "e")], Some("Username must be at least 2 characters."));
+        doc.commit(390.0, 844.0);
+        let json = a11y_json(&doc);
+        assert!(json.contains("\"name\":\"Username\",\"description\":\"Your public name.\","), "{json}");
+        assert_eq!(error_message(field), None);
+
+        doc.set_attr(field, "aria-invalid", Some("true"));
+        doc.commit(390.0, 844.0);
+        let json = a11y_json(&doc);
+        assert!(
+            json.contains("\"description\":\"Your public name. Username must be at least 2 characters.\","),
+            "{json}"
+        );
+        assert_eq!(error_message(field).as_deref(), Some("Username must be at least 2 characters."));
+
+        doc.set_attr(field, "aria-invalid", Some("false"));
+        doc.commit(390.0, 844.0);
+        assert_eq!(error_message(field), None);
+        assert_eq!(error_message(std::ptr::null()), None);
     }
 }

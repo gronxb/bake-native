@@ -5,7 +5,7 @@ import { test } from '../android/fixtures.ts';
 import { diffPNG } from './pixels.ts';
 
 // Android: a first screen nobody can see change, on large and resized screens
-// (e2e.android.config.ts on this machine's emulator, e2e.pc-android.config.ts for the PC's).
+// (pipeline.android-legs.config.ts on this machine's emulator, pipeline.android-legs-pc.config.ts for the PC's).
 // Uses the parity5 Android test host (Parity5Activity, debug APK) and the parity5 variants
 // (frozen clock, no animations: the screen does not change by itself), built by
 // `node tests/e2e/parity5/build.ts --targets web,android`. The device is driven through the

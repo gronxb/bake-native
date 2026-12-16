@@ -1,5 +1,6 @@
 // Bundle markup analysis: host plans, root prop params, scroll writes, row record styles, and markupIssues.
 import { checkElement, issue } from '@bake-native/core/host';
+import { elementRefIssues } from './api-rules.ts';
 import {
   FUNCTION_TYPES,
   isPlanCall,
@@ -247,7 +248,18 @@ function rowRecordStyles(component: any, possibleLoops: Set<any>, dead: Set<any>
 export function markupIssues(
   program: any,
   target: string,
+  opts?: { code?: string; renderer?: string },
 ): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
+  const code = opts?.code;
+  const hasScrollWrite = !code || code.includes('scrollTop') || code.includes('scrollLeft');
+  const hasBakeList = !code || code.includes('bake-list');
+  if (opts?.renderer === 'react') {
+    const out: any[] = [];
+    const dead = hasScrollWrite ? deadBranches(program) : new Set<any>();
+    if (hasScrollWrite) out.push(...elementScrollWrites(program, dead, []));
+    if (hasBakeList) out.push(...listIssues(program));
+    return { issues: out, styles: [], events: new Set<string>(), views: new Set<string>() };
+  }
   const plans = new Map<string, { plan: any; node: any }>();
   const uses = new Map<string, any[]>();
   const refs = new Map<string, number>();
@@ -347,13 +359,30 @@ export function markupIssues(
     if (!refs.get(name)) continue;
     const values = uses.get(name) ?? [];
     const ordinal = new Map<string, number>();
-    const visitHost = (h: any, inSvg = false): void => {
+    const visitHost = (h: any, inSvg = false, parentTag?: string): void => {
       if (!h || typeof h !== 'object') return;
       if (Array.isArray(h)) {
-        h.forEach((c) => visitHost(c, inSvg));
+        h.forEach((c) => visitHost(c, inSvg, parentTag));
         return;
       }
       if (h.kind === 'host') {
+        if (h.type === 'tr' && parentTag === 'table') {
+          const typeProp = node.properties.find((p: any) => (p.key.name ?? p.key.value) === 'type');
+          const at = values[0]?.start ?? typeProp?.start ?? node.start;
+          out.push({
+            ...issue(
+              'element-table-tr-parent',
+              'tr',
+              '<tr> directly inside <table>',
+              null,
+              'a row outside <thead>, <tbody> or <tfoot> inherits vertical-align: baseline and fails closed at render time',
+              'wrap <tr> rows inside <tbody>, <thead>, or <tfoot>',
+            ),
+            start: at,
+            tag: 'tr',
+            nth: ordinal.get('tr') ?? 0,
+          });
+        }
         if (h.type === 'bake-image') views.add(h.type);
         const hostStyles = styles.length;
         const nth = ordinal.get(h.type) ?? 0;
@@ -458,7 +487,8 @@ export function markupIssues(
         }
       }
       const under = inSvg || (h.kind === 'host' && h.type === 'svg');
-      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under);
+      const nextParent = h.kind === 'host' ? h.type : parentTag;
+      for (const v of Object.values(h)) if (v && typeof v === 'object') visitHost(v, under, nextParent);
     };
     visitHost(plan);
   }
@@ -475,8 +505,9 @@ export function markupIssues(
     if (live || (refs.get(plan) ?? 0) > inside) views.add(tag);
   }
   out.push(
-    ...elementScrollWrites(program, dead, hostRefs),
-    ...listIssues(program),
+    ...(hasScrollWrite ? elementScrollWrites(program, dead, hostRefs) : []),
+    ...(hostRefs.length ? elementRefIssues(program, dead, hostRefs) : []),
+    ...(hasBakeList ? listIssues(program) : []),
     ...octanePrimitiveIssues(program, dead, addStyle),
   );
   return { issues: out, styles, events, views };

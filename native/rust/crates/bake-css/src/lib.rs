@@ -37,6 +37,12 @@ pub use media::flatten_media;
 mod motion;
 mod nesting;
 mod properties;
+
+/// A CSS `font-family` list as the cascade parses it (quotes removed, unquoted names' words
+/// joined by one space), or None when the value is no family list.
+pub fn parse_font_family_list(value: &str) -> Option<Vec<String>> {
+    properties::font_family(value)
+}
 mod rare;
 pub use rare::{Rare, RareGroup};
 mod resolver;

@@ -3,7 +3,7 @@ import { useState } from 'octane';
 // The Octane version of ../react/src/App.tsx. Octane's handlers are the DOM's: onInput runs on
 // every edit (the mirror lines), onChange on a commit: Return in the field, or focus leaving a
 // field edited since it got focus (the counts, with the committed value).
-// tests/e2e/text-onchange drives it on each host.
+// tests/e2e/scenarios/text-onchange drives it on each host.
 export function App() @{
   const [field, setField] = useState('');
   const [area, setArea] = useState('');

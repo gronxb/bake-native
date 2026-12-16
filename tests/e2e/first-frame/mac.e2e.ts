@@ -6,7 +6,7 @@ import { analyzeFirstFrame } from '@bake-native/testing/first-frame';
 import { STALE_ROWS } from './stale-fixture.ts';
 
 // first-frame.e2e.ts and stale-snapshot.e2e.ts on macOS (target `macos`,
-// e2e.first-frame.config.ts): FirstFrameMac (first-frame/mac) shows its catalog list; the test
+// pipeline.first-frame.config.ts): FirstFrameMac (first-frame/mac) shows its catalog list; the test
 // starts the window's recording (ScreenCaptureKit, the window server's pixels), sends the click
 // 600 ms in (`macHost.open()`), and reads the recording as on iOS: no blank frame between the
 // list and the screen, tap -> content within the budget, and for the stale pair no frame of

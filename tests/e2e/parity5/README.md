@@ -275,7 +275,7 @@ frame (pixels against Chromium), `notifyutil -p com.bakenative.hydrate`, dump th
 snapshot frame has no live tree, so its structure is bridged by the adoption check.
 macOS (`mac.ts`, `mac/` test host): the hydrated screen (AppKit has no on-device frame cache,
 and the build-time bake runs without the test face).
-Windows (`windows.e2e.ts`, `examples/windows/src/bin/parity5.rs`): the snapshot frame (`app.baked`,
+Windows (`windows.e2e.ts`, bake-host-gpui's `src/bin/bakenative_parity5.rs`): the snapshot frame (`app.baked`,
 hydration held), then `hydrate()` and the hydrated screen; snapshot vs Chromium (pixels), snapshot
 vs hydrated (exact) and the core's adoption check, as on iOS.
 Scrolled cells (`<variant>-scrolled-*`): a variant with `innerScroll` in `variants.ts`
@@ -374,20 +374,20 @@ leg): their symbols may come from another face. Results: `.e2e/parity5-web/`, a 
 ## Windows
 
 ```powershell
-node examples/windows/windows.ts --debug --e2e --no-run  # the e2e engine's probe (once)
 pnpm --filter @bake-native/e2e-tests parity5:windows          # build.ts --targets web,windows, then
-                                                          # e2e run --config e2e.windows.config.ts
+                                                          # e2e run --config pipeline.windows.config.ts
                                                           # --target windows-parity5 (summary at exit)
 $env:PARITY5_ONLY='app-starter'; $env:PARITY5_SKIP_BUILD='1'; pnpm --filter @bake-native/e2e-tests parity5:windows
 ```
 
 The cells are e2e tests (`parity5/windows.e2e.ts`) on the Windows engine server
 (`packages/testing/windows-engine.ts`, target `windows-parity5` in
-`e2e.windows.config.ts`): each cell opens the test host through a link (its query is the host's
+`pipeline.windows.config.ts`, a measurement pipeline): each cell opens the test host through a link (its query is the host's
 arguments) with `--external-capture`, the engine takes the snapshot frame and the two hydrated
 captures (`app.screenshot`: the probe's PrintWindow of the window cropped to the view, the capture
-the host used), and `expectParity` judges the cell with this comparator. `pnpm e2e:pc` runs them
-with the other Windows legs (counter, error overlay, UI Automation).
+the host used), and `expectParity` judges the cell with this comparator. The same config's
+`windows-a11y` target checks the desktop host's UI Automation trees
+(`pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.windows.config.ts --target windows-a11y`).
 
 Needs `pnpm hermes` (`native/hermes/artifacts/windows/x64`, built from the same checkout: an older
 `bakenative_hermes.dll` fails with "expected a renderer ArrayBuffer"), MSVC (`cl` on `PATH`, or
@@ -397,7 +397,8 @@ Chromium (`npx playwright install chromium chromium-headless-shell`) and an inte
 output goes to `tests/e2e/.out/parity5/` (`variants/<name>/dist/windows`, `windows-host/`).
 From a POSIX shell, `PARITY5_TARGETS=windows sh parity5/run.sh` runs the same steps.
 
-- Test host: `bakenative-parity5.exe` (`examples/windows/src/bin/parity5.rs`), one bundle in an
+- Test host: `bakenative-parity5.exe` (bake-host-gpui's `src/bin/bakenative_parity5.rs`, staged with
+  the engine's probe `bakenative-win-probe.exe` by `build.ts`), one bundle in an
   `BakeNativeWindow` at the cell's client size (DIPs) and forced scheme, with every
   `<bundle>/fonts/*.ttf` registered with DirectWrite for the process (`ViewOptions::font_files`).
 - Dump: the core's `inspect {"query":"layout"}` (bake-runtime: element paths, tags, roles,
@@ -932,8 +933,8 @@ E2E_ANDROID_SERIAL=emulator-5580 PARITY5_SKIP_BUILD=1 PARITY5_ONLY=app-starter \
 --bake`, + `fonts/`) and assembles the bakenative-demo debug APK (`libbakenative.so` from
 `native/android/bakenative/build-rust.sh` when it is missing; gradle `install*` / `connected*` tasks
 are never run: the runner installs on the serial it was given). The cells are e2e tests
-(`parity5/android.e2e.ts` in `e2e.android.config.ts`, or `e2e.pc-android.config.ts` for the PC's
-emulator from another machine) that drive the device through the `adb` fixture
+(`parity5/android.e2e.ts` in `pipeline.android-legs.config.ts`, or `pipeline.android-legs-pc.config.ts`
+for the PC's emulator from another machine) that drive the device through the `adb` fixture
 (`tests/e2e/android/fixtures.ts`, `parity5/android-host.ts`) and judge with `expectParity`. The
 fixture refuses the reserved serials, the test sets the display per size class (`wm size` / `wm
 density`, reset when the worker ends, also on a failure) and runs each cell twice (a warm

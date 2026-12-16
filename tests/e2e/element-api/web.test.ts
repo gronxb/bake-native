@@ -1,6 +1,7 @@
 // node --test tests/e2e/element-api    (pnpm --filter @bake-native/e2e-tests element-api)
 //
-// examples/element-api on the web (the same checks as element-api/ios.ts on native):
+// examples/element-api on the web (the E2E suite checks the same on every host:
+// scenarios/element-api, scenarios/catalog and platform/element-api):
 // - the Dialog moves focus to its first button, keeps Tab inside (the page behind is inert, Tab
 //   loops at the ends), returns focus to the trigger on close and unmounts after its exit animation;
 // - @floating-ui/core popovers: below the anchor where they fit, flipped above at the bottom

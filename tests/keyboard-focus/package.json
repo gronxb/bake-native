@@ -2,7 +2,7 @@
   "name": "@bake-native/keyboard-focus-fixture",
   "private": true,
   "type": "module",
-  "description": "Text fields and the soft keyboard: a field, a second field, a button, an area that takes no focus, and a screen change on Enter in the first field, the second hidden on Enter in it (tests/e2e/tests/keyboard-focus.e2e.ts, Android and iOS)",
+  "description": "Text fields and the soft keyboard: a field, a second field, a button, an area that takes no focus, and a screen change on Enter in the first field, the second hidden on Enter in it (tests/e2e/scenarios/keyboard-focus/keyboard-focus.e2e.ts, every platform)",
   "scripts": {
     "build": "bake build --target web,ios,mac,windows,android"
   },

@@ -1,0 +1,55 @@
+import { expect, test } from 'e2e';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+
+// The documentation cards of the starter page (examples/app, src/Starter.tsrx): each
+// <a class="link"> holds a title and a description in two spans. No card is blank: every title and
+// its description is on the screen with a box of its own, the description under its title, the
+// cards in document order.
+
+const CARDS = [
+  ['Quick start', 'Scaffold an app, mount a component, and the .tsrx essentials.'],
+  ['Core APIs', 'State, events, context, effects, async UI, and server rendering.'],
+  ['TSRX vs TSX', 'What the .tsrx dialect adds on top of ordinary JSX.'],
+] as const;
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+test(
+  'starter app link cards show their titles and descriptions in order',
+  { tags: scenarioTags('starter-app') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'starter-app');
+    const titles = [];
+    for (const [title, body] of CARDS) {
+      if (platform === 'ios') {
+        // UIKit makes a link one accessibility element: its name is the title, then the
+        // description, and its box is the card's.
+        const card = screen.getByRole('link', new RegExp(`^${escapeRegExp(title)} ${escapeRegExp(body)}$`));
+        await expect(card).toBeVisible();
+        const box = (await card.boundingBox())!;
+        expect(box.width, `${title} has a width`).toBeGreaterThan(50);
+        expect(box.height, `${title} has a height`).toBeGreaterThan(10);
+        titles.push(box);
+        continue;
+      }
+      const heading = screen.getByText(title, { exact: true });
+      const description = screen.getByText(body, { exact: true });
+      await expect(heading).toBeVisible();
+      await expect(description).toBeVisible();
+      const box = (await heading.boundingBox())!;
+      expect(box.width, `${title} has a width`).toBeGreaterThan(50);
+      expect(box.height, `${title} has a height`).toBeGreaterThan(10);
+      const text = (await description.boundingBox())!;
+      expect(text.y, `${title}: the description starts under the title's top`).toBeGreaterThan(box.y);
+      titles.push(box);
+    }
+    // Document order: left to right inside a row of the grid, top to bottom between rows.
+    for (let i = 1; i < titles.length; i++) {
+      const [previous, card] = [titles[i - 1], titles[i]];
+      const sameRow = Math.abs(card.y - previous.y) < 2;
+      expect(sameRow ? card.x > previous.x : card.y > previous.y, `${CARDS[i][0]} follows ${CARDS[i - 1][0]}`).toBe(
+        true,
+      );
+    }
+  },
+);

@@ -1,6 +1,6 @@
 # Tap → first frame
 
-`first-frame.e2e.ts` (`e2e.first-frame.config.ts`) taps a catalog row and reads the device's own
+`first-frame.e2e.ts` (`pipeline.first-frame.config.ts`, a measurement pipeline) taps a catalog row and reads the device's own
 screen recording (`app.startRecording`: simctl on iOS, screenrecord on Android), not the app's
 report. `@bake-native/testing/first-frame` (`analyzeFirstFrame`, ffmpeg) finds in it:
 
@@ -35,7 +35,7 @@ white blank frame both read as a change; the window's title bar is outside the c
 
 ```sh
 node tests/e2e/first-frame/build.ts --target mac          # bundles (900x700, baked) + FirstFrameMac
-pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.first-frame.config.ts --target macos
+pnpm --filter @bake-native/e2e-tests exec e2e run --config pipeline.first-frame.config.ts --target macos
 ```
 
 MacBook Air (2x), macOS 27.2.1, Debug host, 1-minute load 8 to 12, `FIRST_FRAME_REPEAT=3`: every

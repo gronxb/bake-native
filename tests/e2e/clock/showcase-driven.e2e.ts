@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'e2e';
 
-// The showcase on a driven clock (e2e.clock.config.ts: web, macOS, iOS simulator): the app opened
+// The showcase on a driven clock (pipeline.clock.config.ts: web, macOS, iOS simulator): the app opened
 // fresh RUNS times, the same clicks and clock steps each time, one capture per step. Every run
 // must draw what the first run drew, byte for byte; each capture must stay the same while real
 // time passes and the clock stands still; and motion must follow the clock (captures at different

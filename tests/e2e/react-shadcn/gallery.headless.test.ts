@@ -397,6 +397,13 @@ describe.skipIf(!desktopTarget)('shadcn components on the headless desktop host'
     }
   });
 
+  test('Input OTP takes a value set through accessibility, as a screen reader or a test fills it', async () => {
+    const page = openPage('Input OTP', 'Enter your one-time password.');
+    const set = (value: string) => ({ op: 'a11yAction', role: 'textbox', name: 'One-time password', action: 'setValue', value });
+    const filled = await run(bin, dist, [...page, set('123'), waitText('Entered 123'), set('123456'), waitText('Entered 123456')]);
+    assert.ok(find(filled, (n) => n.role === 'status' && n.value === 'Entered 123456'), 'the status reads the whole code');
+  });
+
   test('Command filters items by typed search and shows Empty when nothing matches', async () => {
     const page = openPage('Command', 'Suggestions');
     const before = await run(bin, dist, page);

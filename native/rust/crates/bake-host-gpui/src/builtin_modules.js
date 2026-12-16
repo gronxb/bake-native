@@ -5,7 +5,7 @@
   const installed = Object.create(null);
   installed.$views = bridge.$views;
   const modules = {
-    Platform: ['info', 'getOS'],
+    Platform: ['info', 'getOS', 'delay'],
     Clipboard: ['writeText', 'readText', 'setString', 'getString'],
     Linking: ['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL'],
     Share: ['share'],

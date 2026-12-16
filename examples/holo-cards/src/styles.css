@@ -9,7 +9,9 @@ body { margin: 0; background: #111018; color: #fff8ed; font-family: system-ui, s
 .binder-mast, .caption, .name-row, .card-hud { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
 .binder-mast { margin: 0 21px; min-height: 38px; }
 .turn { border: 0; background: transparent; padding: 0; }
-.card-room { height: 57vh; min-height: 300px; max-height: 620px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
+/* No text selection: with a mouse, a drag over the card would select its text, and the next drag would
+   move that selection, which cancels the pointer that tilts and flips the card. */
+.card-room { height: 57vh; min-height: 300px; max-height: 620px; position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; }
 .playing-card { position: relative; height: 88%; aspect-ratio: 0.7168; border-radius: 14px; pointer-events: none; }
 .print-tile { position: absolute; width: 50%; height: 50%; overflow: hidden; pointer-events: none; }
 .diagonal-clip { position: absolute; left: -100%; top: -100%; width: 300%; height: 300%; overflow: hidden; }

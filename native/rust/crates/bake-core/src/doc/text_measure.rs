@@ -451,6 +451,20 @@ impl Doc {
         }
     }
 
+    /// One line of `text` in the CSS family list `families` (as the `font` shorthand writes it)
+    /// at `font_size` / `weight` / `italic`: its width, measured as the core lays text in that
+    /// font out (the host's styled measure, which inline layout uses). Canvas `measureText` and
+    /// Pretext rely on it: a width taken in another font breaks lines where the page does not.
+    /// Without a styled measure, or with no family list, the host's default font.
+    pub unsafe fn measure_font_text(&self, families: &str, italic: bool, text: &str, font_size: f32, weight: u16) -> f32 {
+        if let (Some(measure), Some(families)) = (self.styled_measure, bake_css::parse_font_family_list(families.trim())) {
+            if let Some((w, _)) = measure(self.host.ctx, &families, text, font_size, weight, italic, 1, f32::INFINITY, 0) {
+                return w;
+            }
+        }
+        self.measure_text_raw(text, font_size, weight, 1, f32::INFINITY).0
+    }
+
     /// How far a paragraph's strut reaches above and below its inline boxes on the first line:
     /// (room above the boxes' highest baseline, room below their lowest descent), each at least
     /// 0. None without font metrics. Each inline box is taken as one line of its own font and

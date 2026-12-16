@@ -64,7 +64,7 @@ The contract, the Hermes build and the no-provider fallbacks are in [provider.md
 | E3 | Android and Windows Hermes build our backend | `git grep -n HERMES_INTL_BACKEND_SOURCES -- tools/build-hermes/android.sh tools/build-hermes/windows.ps1` | `android.sh:123`, `windows.ps1:137` | ✅ 2026-12-12 |
 | E4 | No Android code installs a provider | `git grep -n bake_intl_install -- native ':!native/hermes'` | no output, exit 1 | ✅ 2026-12-12 |
 | E5 | An unsupported member fails the build at its line | `tests/fail-closed/fail-closed.test.ts:257` | `src/App.tsrx` line 5 column 24; message starts "`Intl.PluralRules` is not supported on ios" | ⏳ the suite runs cargo builds |
-| E6 | Every host shows Chromium's strings | `tests/e2e/intl-format/format.e2e.ts` per `e2e.intl-format.config.ts` | all rows equal `EXPECTED` on web, ios and windows; android fails until a provider returns | ⏳ needs built apps and devices |
+| E6 | Every host shows Chromium's strings | `tests/e2e/scenarios/intl-format/` with `pnpm e2e:<platform>` | all rows equal `EXPECTED` on web, ios and windows; android fails until a provider returns | ⏳ needs built apps and devices |
 
 ## Not doing
 

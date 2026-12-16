@@ -1,4 +1,4 @@
-// Builds what e2e.clock.config.ts runs: examples/showcase for web (dist/web) and, on a Mac, the
+// Builds what pipeline.clock.config.ts runs: examples/showcase for web (dist/web) and, on a Mac, the
 // debug macOS host (Parity5Mac --serve) and dist/mac. The iOS app: BAKE_APP=examples/showcase
 // examples/ios-brownfield/build-octane.sh, then build and install examples/ios-brownfield (Debug).
 import { execFileSync } from 'node:child_process';

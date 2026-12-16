@@ -246,6 +246,30 @@ final class BackgroundClipTests: XCTestCase {
     }
   }
 
+  /// `opacity: 0` on a select (Universal UI's Picker lays one over its drawn field): nothing of it
+  /// is drawn, but a finger and accessibility still reach it, as in Chromium.
+  func testATransparentSelectIsInvisibleButTappableAndAccessible() throws {
+    let host = UIView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+    let select = BakeControlContainer(frame: .zero)
+    select.applyControl(kind: 4, value: "", checked: false, disabled: false, numericValue: 0)
+    select.applyFrame(CGRect(x: 0, y: 0, width: 40, height: 40))
+    var v = visual(clip: 0, border: 0)
+    v.opacity = 0
+    select.applyVisual(v)
+    host.addSubview(select)
+    let img = try render(host)
+    for (x, y) in [(20, 20), (2, 2), (38, 38)] {
+      XCTAssertTrue(isWhite(pixel(img, x, y)), "transparent select pixel (\(x),\(y)) is \(pixel(img, x, y))")
+    }
+    let hit = host.hitTest(CGPoint(x: 20, y: 20), with: nil)
+    XCTAssertTrue(hit != nil && hit !== host && hit!.isDescendant(of: select), "a tap reaches the select, not \(String(describing: hit))")
+    XCTAssertGreaterThanOrEqual(select.alpha, 0.01, "UIKit keeps it in the accessibility tree")
+    // Calibration: opacity back to 1 draws it again.
+    v.opacity = 1
+    select.applyVisual(v)
+    XCTAssertFalse(isWhite(pixel(try render(host), 20, 20)), "an opaque select is drawn")
+  }
+
   /// Chromium paints a meter's and a spinner's (a span on the web) background behind the control:
   /// the corner of the box, outside the platform control, is the background.
   func testMeterAndSpinnerPaintTheirBackground() throws {

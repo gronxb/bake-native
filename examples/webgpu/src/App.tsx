@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { launchClock } from './clock';
 import { feedback } from './feedback';
 import { frames } from './frames';
 import { active, look, player, type Player } from './game';
@@ -32,7 +33,8 @@ function hud(p: Player) {
   };
 }
 
-export default function App() {
+/** `clock`: a test's slower game clock (src/clock.ts); the web reads it from the query instead. */
+export default function App({ clock = '' }: { clock?: string } = {}) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [p] = useState(player);
   const loop = useRef<ReturnType<typeof frames> | null>(null);
@@ -62,6 +64,8 @@ export default function App() {
       view?.resize();
       loop.current?.wake();
     };
+    // Read after the first commit: the baked first screen renders without the host's props.
+    const rate = launchClock(clock, import.meta.env.BAKE_TARGET === 'web' ? (globalThis.location?.search ?? '') : '');
     function fail(error: unknown) {
       if (!closed) setStatus(String(error));
     }
@@ -92,6 +96,7 @@ export default function App() {
             }
           },
           feedback,
+          rate,
         );
         if (typeof visualViewport !== 'undefined') visualViewport?.addEventListener('resize', resize);
         setStatus('');
@@ -105,7 +110,7 @@ export default function App() {
       loop.current = null;
       view?.dispose();
     };
-  }, [p]);
+  }, [p, clock]);
 
   function down(e: PointerEvent<HTMLElement>) {
     if (!enabled || drag.current) return;

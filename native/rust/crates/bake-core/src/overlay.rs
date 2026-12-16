@@ -16,6 +16,10 @@ pub struct TopLayerEntry {
     pub is_modal: bool,
     pub light_dismiss: bool,
     pub prev_focus: *mut Node,
+    /// The element that showed the popover (`showPopover({ source })`, a `popovertarget`
+    /// button), or null. A press inside it does not light-dismiss the popover: its own handler
+    /// toggles it, as on the web.
+    pub source: *mut Node,
 }
 
 /// Modal geometry always comes from one window. Use either both overrides or neither.
@@ -53,7 +57,7 @@ impl OverlayStack {
         changed
     }
 
-    pub fn show_popover(&mut self, node: *mut Node, light_dismiss: bool, prev_focus: *mut Node) {
+    pub fn show_popover(&mut self, node: *mut Node, light_dismiss: bool, prev_focus: *mut Node, source: *mut Node) {
         if node.is_null() {
             return;
         }
@@ -67,8 +71,27 @@ impl OverlayStack {
                 is_modal: false,
                 light_dismiss,
                 prev_focus,
+                source,
             });
         }
+    }
+
+    /// The popover a press on `hit` (null: on nothing) light-dismisses, if any: the top entry
+    /// when it is an auto popover, no modal is open, and `hit` is neither inside the popover nor
+    /// inside the element that showed it (HTML's light dismiss, where the invoker counts as part
+    /// of its popover). `within(node, ancestor)` says whether `node` is `ancestor` or inside it.
+    pub fn light_dismiss_target(
+        &self,
+        hit: *const Node,
+        within: impl Fn(*const Node, *const Node) -> bool,
+    ) -> Option<*mut Node> {
+        if self.has_modal() {
+            return None;
+        }
+        let top = self.entries.last().filter(|t| t.light_dismiss && !t.node.is_null())?;
+        let inside = !hit.is_null()
+            && (within(hit, top.node) || (!top.source.is_null() && within(hit, top.source)));
+        (!inside).then_some(top.node)
     }
 
     pub fn show_modal(&mut self, node: *mut Node, prev_focus: *mut Node) {
@@ -81,6 +104,7 @@ impl OverlayStack {
                 is_modal: true,
                 light_dismiss: false,
                 prev_focus,
+                source: std::ptr::null_mut(),
             });
         }
     }
@@ -146,6 +170,11 @@ impl OverlayStack {
 
     pub fn remove_node(&mut self, node: *mut Node) {
         self.entries.retain(|e| e.node != node);
+        for e in &mut self.entries {
+            if e.source == node {
+                e.source = std::ptr::null_mut();
+            }
+        }
     }
 }
 
@@ -208,5 +237,72 @@ pub fn position_anchored(
         y,
         flipped_block,
         flipped_inline,
+    }
+}
+
+#[cfg(test)]
+mod light_dismiss_tests {
+    use super::*;
+
+    // Nodes are only compared here, never read: small addresses stand for them, and `PARENT`
+    // gives the tree (child, parent): the trigger 3 sits in its anchor 2 in the page 1; the
+    // popover 4 holds the item 5; 6 is another button in the page.
+    const PARENT: [(usize, usize); 4] = [(2, 1), (3, 2), (5, 4), (6, 1)];
+
+    fn n(id: usize) -> *mut Node {
+        id as *mut Node
+    }
+
+    fn within(node: *const Node, ancestor: *const Node) -> bool {
+        let mut cur = node as usize;
+        loop {
+            if cur == ancestor as usize {
+                return true;
+            }
+            match PARENT.iter().find(|(c, _)| *c == cur) {
+                Some(&(_, p)) => cur = p,
+                None => return false,
+            }
+        }
+    }
+
+    fn shown(light_dismiss: bool, source: *mut Node) -> OverlayStack {
+        let mut stack = OverlayStack::default();
+        stack.show_popover(n(4), light_dismiss, std::ptr::null_mut(), source);
+        stack
+    }
+
+    #[test]
+    fn a_press_inside_the_popover_or_its_source_keeps_it_open() {
+        let stack = shown(true, n(2));
+        assert_eq!(stack.light_dismiss_target(n(5), within), None, "inside the popover");
+        assert_eq!(stack.light_dismiss_target(n(2), within), None, "on the source");
+        assert_eq!(stack.light_dismiss_target(n(3), within), None, "inside the source");
+    }
+
+    #[test]
+    fn a_press_anywhere_else_dismisses_the_top_auto_popover() {
+        let stack = shown(true, n(2));
+        assert_eq!(stack.light_dismiss_target(n(6), within), Some(n(4)));
+        assert_eq!(stack.light_dismiss_target(n(1), within), Some(n(4)), "the source's ancestor");
+        assert_eq!(stack.light_dismiss_target(std::ptr::null(), within), Some(n(4)), "nothing");
+        // Without a source the trigger is outside like any other node.
+        assert_eq!(shown(true, std::ptr::null_mut()).light_dismiss_target(n(3), within), Some(n(4)));
+    }
+
+    #[test]
+    fn manual_popovers_and_open_modals_are_never_light_dismissed() {
+        assert_eq!(shown(false, n(2)).light_dismiss_target(n(6), within), None);
+        let mut stack = shown(true, n(2));
+        stack.show_modal(n(7), std::ptr::null_mut());
+        assert_eq!(stack.light_dismiss_target(n(6), within), None);
+    }
+
+    #[test]
+    fn a_removed_source_no_longer_shields_its_old_address() {
+        let mut stack = shown(true, n(2));
+        stack.remove_node(n(2));
+        assert_eq!(stack.entries[0].source, std::ptr::null_mut());
+        assert_eq!(stack.light_dismiss_target(n(3), within), Some(n(4)));
     }
 }

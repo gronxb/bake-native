@@ -63,7 +63,7 @@ pnpm vitest run examples/codex-relay/src/
 node tests/e2e/parity5/headless.ts \
   --only codex-relay-pair,codex-relay-chat,codex-relay-settings,codex-relay-preview,codex-relay-editor
 
-# End-to-end Chromium user journey
-pnpm --filter @bake-native/e2e-tests exec e2e run \
-  --config e2e.scenarios.config.ts --target web codex-relay/
+# End-to-end Chromium user journey (tests/e2e/platform/codex-relay)
+node tests/e2e/prepare.ts web --only examples/codex-relay
+pnpm e2e:web platform/codex-relay
 ```

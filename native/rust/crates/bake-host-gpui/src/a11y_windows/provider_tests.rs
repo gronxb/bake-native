@@ -1,0 +1,228 @@
+//! What a UI Automation client reads from the COM providers for a password field, a range
+//! input's step and a native header, on a live document.
+
+use bake_core::tags::Tag;
+use windows::Win32::System::Variant::VT_BSTR;
+use windows::Win32::UI::Accessibility::{
+    IInvokeProvider, IRangeValueProvider, IRawElementProviderFragment,
+    IRawElementProviderFragmentRoot, IRawElementProviderSimple, IValueProvider,
+    NavigateDirection_FirstChild, NavigateDirection_NextSibling, UIA_AriaRolePropertyId,
+    UIA_HeadingLevelPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
+    UIA_IsPasswordPropertyId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_RangeValuePatternId,
+    UIA_ValuePatternId,
+};
+use windows_core::{BSTR, Interface};
+
+use super::providers::test_root_provider;
+use super::tree::FlattenedUiaTree;
+use crate::host::BakeDesktopHost;
+
+fn providers(host: &BakeDesktopHost) -> IRawElementProviderFragmentRoot {
+    let tree = host.a11y_tree().expect("a live tree");
+    test_root_provider(FlattenedUiaTree::from_root(&tree), host.host_handle())
+}
+
+/// A text property, or the empty string when the provider gives none.
+fn text(node: &IRawElementProviderSimple, property: UIA_PROPERTY_ID) -> String {
+    let value = unsafe { node.GetPropertyValue(property) }.unwrap();
+    unsafe {
+        let inner = &value.Anonymous.Anonymous;
+        if inner.vt == VT_BSTR {
+            inner.Anonymous.bstrVal.to_string()
+        } else {
+            String::new()
+        }
+    }
+}
+
+fn flag(node: &IRawElementProviderSimple, property: UIA_PROPERTY_ID) -> bool {
+    bool::try_from(&unsafe { node.GetPropertyValue(property) }.unwrap()).unwrap()
+}
+
+/// Every node under the root, in document order.
+fn all_nodes(root: &IRawElementProviderFragmentRoot) -> Vec<IRawElementProviderSimple> {
+    fn walk(node: IRawElementProviderFragment, out: &mut Vec<IRawElementProviderSimple>) {
+        out.push(node.cast().unwrap());
+        let mut child = unsafe { node.Navigate(NavigateDirection_FirstChild) }.ok();
+        while let Some(c) = child {
+            child = unsafe { c.Navigate(NavigateDirection_NextSibling) }.ok();
+            walk(c, out);
+        }
+    }
+    let root: IRawElementProviderFragment = root.cast().unwrap();
+    let mut out = Vec::new();
+    let mut child = unsafe { root.Navigate(NavigateDirection_FirstChild) }.ok();
+    while let Some(c) = child {
+        child = unsafe { c.Navigate(NavigateDirection_NextSibling) }.ok();
+        walk(c, &mut out);
+    }
+    out
+}
+
+fn named(nodes: &[IRawElementProviderSimple], role: &str, name: &str) -> IRawElementProviderSimple {
+    let found: Vec<_> = nodes
+        .iter()
+        .filter(|n| text(n, UIA_AriaRolePropertyId) == role && text(n, UIA_NamePropertyId) == name)
+        .collect();
+    assert_eq!(found.len(), 1, "one {role} named {name}");
+    found[0].clone()
+}
+
+#[test]
+fn a_password_field_says_it_is_one_and_never_gives_its_text() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    unsafe {
+        let root = host.doc.root;
+        for (kind, label, value) in [
+            ("password", "Password", "hunter2"),
+            ("text", "Email", "a@b.c"),
+        ] {
+            let field = host.doc.create_node(Tag::Input);
+            host.doc.set_attr(field, "type", Some(kind));
+            host.doc.set_attr(field, "aria-label", Some(label));
+            host.doc.set_attr(field, "value", Some(value));
+            host.doc.insert_node(root, field, std::ptr::null_mut());
+        }
+    }
+    host.commit_current();
+    let nodes = all_nodes(&providers(&host));
+
+    let password = named(&nodes, "textbox", "Password");
+    assert!(flag(&password, UIA_IsPasswordPropertyId));
+    let value: IValueProvider = unsafe { password.GetPatternProvider(UIA_ValuePatternId) }
+        .unwrap()
+        .cast()
+        .unwrap();
+    let shown = unsafe { value.Value() }.unwrap().to_string();
+    assert_eq!(shown, "\u{2022}".repeat(7));
+    for node in &nodes {
+        assert!(!text(node, UIA_NamePropertyId).contains("hunter2"));
+    }
+
+    let email = named(&nodes, "textbox", "Email");
+    assert!(!flag(&email, UIA_IsPasswordPropertyId));
+    let value: IValueProvider = unsafe { email.GetPatternProvider(UIA_ValuePatternId) }
+        .unwrap()
+        .cast()
+        .unwrap();
+    assert_eq!(unsafe { value.Value() }.unwrap().to_string(), "a@b.c");
+
+    // A value set through the pattern is typed into the field, and still not readable.
+    let value: IValueProvider = unsafe { password.GetPatternProvider(UIA_ValuePatternId) }
+        .unwrap()
+        .cast()
+        .unwrap();
+    unsafe { value.SetValue(&BSTR::from("pw")) }.unwrap();
+    host.drain_host_commands();
+    let tree = host.a11y_tree().unwrap();
+    let field = tree.find_by_role("textbox", Some("Password"))[0];
+    assert!(field.secure);
+    assert_eq!(field.value, "\u{2022}\u{2022}");
+    let typed = unsafe {
+        (*host.doc.input.focused)
+            .control
+            .as_ref()
+            .unwrap()
+            .value
+            .clone()
+    };
+    assert_eq!(typed, "pw");
+}
+
+#[test]
+fn a_range_input_reports_its_step_as_the_small_change() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    unsafe {
+        let root = host.doc.root;
+        for (label, step) in [
+            ("Speed", Some("0.5")),
+            ("Volume", None),
+            ("Zoom", Some("any")),
+        ] {
+            let slider = host.doc.create_node(Tag::Input);
+            host.doc.set_attr(slider, "type", Some("range"));
+            host.doc.set_attr(slider, "aria-label", Some(label));
+            host.doc.set_attr(slider, "min", Some("0"));
+            host.doc.set_attr(slider, "max", Some("4"));
+            host.doc.set_attr(slider, "step", step);
+            host.doc.set_attr(slider, "value", Some("2"));
+            host.doc.insert_node(root, slider, std::ptr::null_mut());
+        }
+    }
+    host.commit_current();
+    let nodes = all_nodes(&providers(&host));
+    let range = |name: &str| -> IRangeValueProvider {
+        let node = named(&nodes, "slider", name);
+        unsafe { node.GetPatternProvider(UIA_RangeValuePatternId) }
+            .unwrap()
+            .cast()
+            .unwrap()
+    };
+    let read = |r: &IRangeValueProvider| unsafe {
+        (
+            r.Minimum().unwrap(),
+            r.Maximum().unwrap(),
+            r.Value().unwrap(),
+            r.SmallChange().unwrap(),
+            r.LargeChange().unwrap(),
+        )
+    };
+    assert_eq!(read(&range("Speed")), (0.0, 4.0, 2.0, 0.5, 4.0));
+    assert_eq!(read(&range("Volume")), (0.0, 4.0, 2.0, 1.0, 4.0));
+    assert_eq!(read(&range("Zoom")), (0.0, 4.0, 2.0, 1.0, 4.0));
+}
+
+#[test]
+fn a_native_header_gives_its_title_as_a_heading_and_its_buttons_invoke() {
+    let mut host = BakeDesktopHost::new(400.0, 800.0, 1.0);
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var header = __bn.create({header});
+        __bn.customPayload(header, JSON.stringify({{
+            title: "Contacts",
+            rightItems: [
+                {{ id: "star", systemImage: "star.fill" }},
+                {{ id: "add", systemImage: "plus", disabled: true }}
+            ]
+        }}));
+        __bn.insert(root, header, null);
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            console.log("ev=" + type + ":" + extra);
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        header = Tag::NativeHeader as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "uia_header.js")
+        .expect("eval");
+    host.build_scene(400.0, 800.0, 1.0);
+    let nodes = all_nodes(&providers(&host));
+
+    let title = named(&nodes, "heading", "Contacts");
+    let level =
+        i32::try_from(&unsafe { title.GetPropertyValue(UIA_HeadingLevelPropertyId) }.unwrap())
+            .unwrap();
+    assert_eq!(level, 80051, "HeadingLevel1");
+    assert!(!flag(
+        &named(&nodes, "button", "add"),
+        UIA_IsEnabledPropertyId
+    ));
+
+    let star = named(&nodes, "button", "star");
+    assert!(flag(&star, UIA_IsEnabledPropertyId));
+    let invoke: IInvokeProvider = unsafe { star.GetPatternProvider(UIA_InvokePatternId) }
+        .unwrap()
+        .cast()
+        .unwrap();
+    unsafe { invoke.Invoke() }.unwrap();
+    let (processed, _) = host.drain_host_commands();
+    assert_eq!(processed, 1);
+    let events: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("ev="))
+        .collect();
+    assert_eq!(events, ["headeritem:star"]);
+}

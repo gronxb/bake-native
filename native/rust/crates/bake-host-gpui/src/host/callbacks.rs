@@ -139,6 +139,12 @@ pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
     let _ = std::fs::write(path, trimmed);
 }
 
+/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: today, the
+/// screen group it last chose.
+pub(super) fn clear_persisted_state(bundle_dir: &Path) {
+    write_persisted_screen_group(&default_screen_group_store_path(bundle_dir), "");
+}
+
 pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *const c_char) {
     let st = &mut *(ctx as *mut SharedHostState);
     let val = if group.is_null() {
@@ -501,6 +507,16 @@ pub(super) unsafe extern "C" fn gpui_invoke_module(
         }
     }
 
+    // A promise the host settles after a wait, as the iOS and Android hosts do.
+    if m == "Platform" && f == "delay" {
+        st.host_handle.settle_after(
+            req_id,
+            crate::platform::platform_delay(args),
+            crate::platform::platform_delay_elapsed,
+        );
+        return 2;
+    }
+
     if m == "HttpStream" || m == "WebSocket" {
         let result = if m == "WebSocket" {
             Some(crate::websocket::invoke(&mut st.sockets, &f, args, st.host_handle.clone()))
@@ -538,12 +554,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn platform_delay_resolves_after_the_wait_without_blocking_the_page() {
+        let mut host = crate::host::BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.boot_hermes_and_eval(
+            br#"
+            native.Platform.delay(30).then(
+                function (ms) { console.log("waited=" + (ms >= 25)); },
+                function (e) { console.log("rejected=" + e); });
+            console.log("after the call");
+            "#,
+            "platform_delay.js",
+        )
+        .expect("eval");
+        let logged = |host: &crate::host::BakeDesktopHost, what: &str| {
+            host.logs().iter().any(|(_, m)| m == what)
+        };
+        assert!(logged(&host, "after the call"), "the call returns a promise at once");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !logged(&host, "waited=true") && std::time::Instant::now() < deadline {
+            host.drain_host_commands();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(logged(&host, "waited=true"), "logs: {:?}", host.logs());
+    }
+
+    #[test]
     fn screen_group_persistence_roundtrip_and_clear() {
         let path = std::env::temp_dir().join(format!("bn-screen-group-test-{}.txt", std::process::id()));
         write_persisted_screen_group(&path, "  auth  ");
         assert_eq!(read_persisted_screen_group(&path).as_deref(), Some("auth"));
         write_persisted_screen_group(&path, "   ");
         assert_eq!(read_persisted_screen_group(&path), None);
+    }
+
+    #[test]
+    fn clear_persisted_state_forgets_the_saved_screen_group_of_that_bundle_only() {
+        let root = std::env::temp_dir().join(format!("bn-fresh-state-test-{}", std::process::id()));
+        let (cleared, kept) = (root.join("cleared"), root.join("kept"));
+        let (cleared_path, kept_path) =
+            (default_screen_group_store_path(&cleared), default_screen_group_store_path(&kept));
+        write_persisted_screen_group(&cleared_path, "auth");
+        write_persisted_screen_group(&kept_path, "main");
+
+        clear_persisted_state(&cleared);
+        assert_eq!(read_persisted_screen_group(&cleared_path), None);
+        assert!(!cleared_path.exists());
+        assert_eq!(read_persisted_screen_group(&kept_path).as_deref(), Some("main"));
+
+        // Clearing a bundle that saved nothing is not an error.
+        clear_persisted_state(&cleared);
+        clear_persisted_state(&kept);
+        assert!(!kept_path.exists());
     }
 
     #[test]

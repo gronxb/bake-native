@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { expect, test } from 'e2e';
 
-// One file, four targets (e2e.inspect.config.ts): examples/inspect on web, Windows, macOS and the
+// One file, four targets (pipeline.inspect.config.ts): examples/inspect on web, Windows, macOS and the
 // iOS simulator. Time
 // moves only when the test says so (clock), the API answer is the test's (net), and the result
 // is read from the screen like any e2e test. @bake-native/testing gives both targets the same

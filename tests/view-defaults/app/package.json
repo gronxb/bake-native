@@ -2,7 +2,7 @@
   "name": "@bake-native/test-view-defaults",
   "private": true,
   "type": "module",
-  "description": "React View and Text with class rules that set properties the primitives default (position, border, display, font): each must render as the same class on a div or span. Also a View with aria-hidden. tests/e2e/view-defaults checks it on every host against Chromium.",
+  "description": "React View and Text with class rules that set properties the primitives default (position, border, display, font): each must render as the same class on a div or span. Also a View with aria-hidden. tests/e2e/scenarios/view-defaults checks it on every host against Chromium.",
   "dependencies": {
     "@bake-native/react": "*",
     "react": "*",

@@ -3661,8 +3661,10 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
     }
     assert!(tablist.frame.y + tablist.frame.h <= 480.0 && tablist.frame.y >= 400.0);
 
-    // Header: the title is readable text and the bar buttons are buttons.
-    let title = tree.find_by_role("text", Some("Mail")).into_iter().next().expect("header title");
+    // Header: a banner whose title is a level 1 heading and whose bar buttons are buttons.
+    assert_eq!(tree.find_by_role("banner", None).len(), 1, "the header is a banner");
+    let title = tree.find_by_role("heading", Some("Mail")).into_iter().next().expect("header title");
+    assert_eq!(title.heading_level, 1);
     assert!(title.frame.w > 0.0 && title.frame.y < 60.0);
     let back = tree.find_by_role("button", Some("Back")).into_iter().next().expect("back button");
     let compose = tree.find_by_role("button", Some("Compose")).into_iter().next().expect("compose");

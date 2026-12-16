@@ -67,7 +67,13 @@ export function createMockHost(options = {}) {
     platform: options.platform,
 
     evalChunk(chunkId) {
-      if (typeof chunkId !== 'string' || !chunkId || chunkId.startsWith('/') || chunkId.includes('..') || chunkId.includes('\\')) {
+      if (
+        typeof chunkId !== 'string' ||
+        !chunkId ||
+        chunkId.startsWith('/') ||
+        chunkId.includes('..') ||
+        chunkId.includes('\\')
+      ) {
         throw new Error(`__bn.evalChunk: invalid chunkId '${chunkId}'`);
       }
       if (evaluatedChunks.has(chunkId)) return true;
@@ -299,10 +305,11 @@ export function createMockHost(options = {}) {
       }
     },
 
-    showPopover(h, lightDismiss) {
+    showPopover(h, lightDismiss, source) {
       if (h) {
         h.popoverOpen = true;
         h.popoverLightDismiss = lightDismiss;
+        h.popoverSource = source ?? null;
       }
     },
 

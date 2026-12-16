@@ -311,6 +311,15 @@ class CatalogActivity : ComponentActivity() {
                             items(rows, key = { it.ref }) { e ->
                                 CatalogItem(if (renderer != null) e.title else e.renderer.label, e.subtitle) { openExample(e) }
                             }
+                            // Each renderer tab lists the photo library too (a native host demo of
+                            // neither renderer), as on iOS.
+                            if (renderer != null) catalog.firstOrNull { it.gallery }?.let { gallery ->
+                                item(key = "gallery") {
+                                    CatalogItem("BakeNative Navigation", "Open a photo library with native zoom") {
+                                        launchWithOptions(ExampleActivity.galleryIntent(this@CatalogActivity, gallery, "gallery"))
+                                    }
+                                }
+                            }
                         }
                         if (root && testBundles.isNotEmpty()) {
                             item(key = "test-bundles-header") {
@@ -465,9 +474,12 @@ class CatalogActivity : ComponentActivity() {
             return
         }
         val moduleSlug = intent.getStringExtra("BakeModule") ?: intent.getStringExtra("BakeE2EModule")
-        val initialPropsJson = moduleSlug?.takeIf { it.isNotBlank() }?.let {
-            JSONObject().put("module", it).toString()
-        }
+        // Root props a test gives the example (`--es BakeE2EProps <percent-encoded JSON object>`).
+        val initialProps = intent.getStringExtra("BakeE2EProps")
+            ?.let { runCatching { JSONObject(android.net.Uri.decode(it)) }.getOrNull() }
+            ?: JSONObject()
+        moduleSlug?.takeIf { it.isNotBlank() }?.let { initialProps.put("module", it) }
+        val initialPropsJson = initialProps.takeIf { it.length() > 0 }?.toString()
         val target = ExampleActivity.intent(this, row, initialPropsJson)
         if (bundleRelDir != null) {
             target.putExtra(ExampleActivity.EXTRA_BUNDLE, bundleRelDir)

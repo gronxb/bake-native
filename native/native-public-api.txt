@@ -95,6 +95,7 @@ c bake_core.h 92 #endif
 c bake_core.h 93 #endif /* BAKE_CORE_H */
 c bake_core.h bake_doc * bake_doc_new ( const bake_host * host , void * root_view )
 c bake_core.h bake_node * bake_doc_hit_test ( const bake_doc * doc , float x , float y )
+c bake_core.h bake_node * bake_doc_light_dismiss_target ( const bake_doc * doc , const bake_node * hit )
 c bake_core.h bake_node * bake_doc_root ( bake_doc * doc )
 c bake_core.h bake_node * bake_node_create ( bake_doc * doc , uint32_t kind )
 c bake_core.h bake_node * bake_node_create_custom ( bake_doc * doc , uint32_t custom_type_id )
@@ -102,6 +103,7 @@ c bake_core.h bake_node * bake_node_first_child ( const bake_node * node )
 c bake_core.h bake_node * bake_node_next_sibling ( const bake_node * node )
 c bake_core.h char * bake_doc_a11y_json ( const bake_doc * doc )
 c bake_core.h char * bake_doc_layout_dump_json ( bake_doc * doc )
+c bake_core.h char * bake_node_a11y_error_message ( const bake_node * node )
 c bake_core.h const char * bake_baked_error_str ( int err )
 c bake_core.h const char * bake_style_key_name ( uint16_t key )
 c bake_core.h const char * bake_tag_name ( uint32_t tag )
@@ -158,6 +160,7 @@ c bake_core.h void bake_doc_clear_modal_viewport ( bake_doc * doc )
 c bake_core.h void bake_doc_commit ( bake_doc * doc , float w , float h , bake_commit_stats * out )
 c bake_core.h void bake_doc_commit_current ( bake_doc * doc , bake_commit_stats * out )
 c bake_core.h void bake_doc_free ( bake_doc * doc )
+c bake_core.h void bake_doc_measure_font_text ( const bake_doc * doc , const char * families_utf8 , size_t families_len , uint8_t italic , const char * utf8 , size_t len , float font_size , uint16_t weight , float * out_w )
 c bake_core.h void bake_doc_measure_text ( const bake_doc * doc , const char * utf8 , size_t len , float font_size , uint16_t weight , uint8_t max_lines , float max_w , float * out_w , float * out_h )
 c bake_core.h void bake_doc_set_canvas_presenter ( bake_doc * doc , void ( * present ) ( void * , void * , uint32_t , uint32_t , const uint8_t * ) )
 c bake_core.h void bake_doc_set_environment ( bake_doc * doc , uint8_t dark_mode , float dpr , uint8_t rtl , const char * locale , size_t locale_len )
@@ -191,6 +194,7 @@ c bake_core.h void bake_node_set_text ( bake_node * node , const char * utf8 , s
 c bake_core.h void bake_node_set_transform_direct ( bake_node * node , float a , float b , float c , float d , float tx , float ty )
 c bake_core.h void bake_node_show_modal ( bake_node * node )
 c bake_core.h void bake_node_show_popover ( bake_node * node , uint8_t light_dismiss )
+c bake_core.h void bake_node_show_popover_from ( bake_node * node , uint8_t light_dismiss , bake_node * source )
 c bake_jsi_c.h 00 #ifndef BAKE_JSI_C_H
 c bake_jsi_c.h 01 #define BAKE_JSI_C_H
 c bake_jsi_c.h 02 #include <stddef.h>

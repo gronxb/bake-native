@@ -15,7 +15,7 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { lowerCss, withoutSourceMarks } from '@bake-native/compiler';
+import { annotateVendorFindings, isVendorPath, lowerCss, withoutSourceMarks } from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -168,7 +168,17 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     }
   }
   const prepared = uncachedChunks.map(({ chunk }) =>
-    prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, dev ? true : 'cjs', registryChunks),
+    prepareBundleCheck(
+      chunk,
+      opts.root,
+      target,
+      parseAst,
+      opts.renderer,
+      dev ? true : 'cjs',
+      registryChunks,
+      undefined,
+      bundle.parsedPrograms?.get(chunk.fileName),
+    ),
   );
   linkNativeImports(prepared);
   for (let i = 0; i < prepared.length; i++) {
@@ -325,7 +335,9 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const files = suspects.map((f) => realpathOr(resolve(opts.root, f)).replaceAll('\\', '/'));
     swiftUiReach = [...reaching(bundle.moduleImports, files)];
   }
-  throwErrors([...support.errors, ...failClosed(errors, opts.root)], target);
+  const hasVendorFinding = errors.some((e) => e.file && (isVendorPath(e.file) || e.file.startsWith('..')));
+  const annotated = hasVendorFinding ? annotateVendorFindings(errors, bundle.getImportersOf?.()) : errors;
+  throwErrors([...support.errors, ...failClosed(annotated, opts.root)], target);
   // The native dependencies of the app modules and views the bundle uses (<Name>.native.json): a
   // problem fails the build at its key (native-deps), bake check included.
   const { linkedViews, nativeDeps } = withDepsFindings(target, () => {

@@ -16,7 +16,7 @@ import {
   writeTraceFile,
 } from '../../../benchmarks/trace.ts';
 import { captureAndComposeSection } from '../../../benchmarks/video/capture.ts';
-import type config from '../e2e.bench.config';
+import type config from '../pipeline.bench.config';
 import type { ConnectedBenchDevice } from './device-detect';
 import {
   type BenchArmSpec,

@@ -95,7 +95,10 @@ describe('native linking and greenfield generation', () => {
         locked: true,
         files: [
           { path: 'Demo.swift', text: 'public final class DemoModule: DemoSpec { func ping() -> String { "ok" } }' },
-          { path: 'Demo.kt', text: 'package com.example\nclass DemoModule : DemoSpec() { override fun ping() = "ok" }' },
+          {
+            path: 'Demo.kt',
+            text: 'package com.example\nclass DemoModule : DemoSpec() { override fun ping() = "ok" }',
+          },
           { path: 'demo.rs', text: 'pub struct DemoModule;\nimpl DemoSpec for DemoModule {}' },
         ],
       },
@@ -173,6 +176,15 @@ describe('native linking and greenfield generation', () => {
     ]);
     const viewsRs = desktopViews.find((f) => f.path === 'gpui/views.rs')!;
     assert.match(viewsRs.text, /view_0::definition\(\)/);
+    // A view that renders with renderer elements on the desktop registers no Rust view there.
+    const portable = greenfieldDesktopViewFiles([
+      { name: 'markdown', module: 'Markdown', files: [{ path: 'markdown.portable.tsx', text: '' }] },
+    ]);
+    assert.deepEqual(
+      portable.map((f) => f.path),
+      ['gpui/views.rs'],
+    );
+    assert.doesNotMatch(portable[0]!.text, /definition/);
     assert.equal(readFileSync(join(root, 'ios/project.yml'), 'utf8').includes('greenfield'), true);
   });
 
@@ -259,7 +271,11 @@ export interface Box extends NativeView { ping(): Promise<void>; }\n`,
       () =>
         appViewUnit(
           root,
-          { source: 'app', file: 'native/views/Box.native.ts', build: { android: { path: 'native/views/box/android' } } },
+          {
+            source: 'app',
+            file: 'native/views/Box.native.ts',
+            build: { android: { path: 'native/views/box/android' } },
+          },
           'android',
         ),
       /app-declared Android native views cannot declare commands/,
@@ -320,6 +336,8 @@ export interface Box extends NativeView { ping(): Promise<void>; }\n`,
     ]);
     const winFiles = greenfieldWindowsFiles(winUnits, specs);
     assert.ok(winFiles.some((f) => f.path === 'gpui/demo_spec.rs' && f.text.includes('pub trait DemoSpec')));
-    assert.ok(winFiles.some((f) => f.path === 'gpui/registry.rs' && f.text.includes('app_demo::DemoModule::default()')));
+    assert.ok(
+      winFiles.some((f) => f.path === 'gpui/registry.rs' && f.text.includes('app_demo::DemoModule::default()')),
+    );
   });
 });

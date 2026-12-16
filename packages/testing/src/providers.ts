@@ -26,6 +26,8 @@ import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
 import { checkAndroidSerial, createAdb } from './adb.ts';
 import { cloudCommand } from './cloud-command.ts';
+import { withIosLaunchRetry } from './ios-launch-retry.ts';
+import { type CliOutcome, withRelaunchFenceRetry } from './relaunch-fence.ts';
 import { simctlScreenshot } from './simctl.ts';
 
 const exec = promisify(execFile);
@@ -174,6 +176,44 @@ export function resolveCloudBinary(explicit: string | undefined, env: Record<str
   // `node_modules/.bin/agent-device` placed ahead on PATH by `pnpm exec`.
   const globalBin = candidates.find((p) => !p.includes(`${join('node_modules', '.bin')}`));
   return globalBin ?? candidates[0] ?? 'agent-device';
+}
+
+/**
+ * The device a leased session's screenshots are captured from on this machine, without the
+ * farm's artifact download, or undefined to capture through agent-device.
+ *   iOS      E2E_IOS_DEVICE_SET (the local device set the farm keeps its simulators in), and
+ *            E2E_IOS_DEVICE: that one simulator, which must be the session's. Without
+ *            E2E_IOS_DEVICE, each session's own simulator when the set on this machine holds it,
+ *            so several leased sessions (one per worker) each capture their own.
+ *   Android  E2E_ADB_SERVER_SOCKET (the adb server of the machine hosting the leases) and
+ *            E2E_ANDROID_SERIAL, which must be the session's device. Without E2E_ANDROID_SERIAL,
+ *            each session's own emulator on that adb server, one per worker.
+ * Throws when a named device is not the session's.
+ */
+export function localCaptureDevice(
+  platform: string,
+  sessionName: string,
+  record: { deviceKey?: unknown } | null,
+  env: Record<string, string | undefined>,
+  exists: (path: string) => boolean = existsSync,
+): string | undefined {
+  const prefix = `${platform}:mobile:`;
+  const own =
+    typeof record?.deviceKey === 'string' && record.deviceKey.startsWith(prefix)
+      ? record.deviceKey.slice(prefix.length)
+      : undefined;
+  const named =
+    platform === 'ios'
+      ? env.E2E_IOS_DEVICE_SET && env.E2E_IOS_DEVICE
+      : env.E2E_ADB_SERVER_SOCKET && env.E2E_ANDROID_SERIAL;
+  if (named) {
+    if (named !== own) throw new Error(`Session ${sessionName} does not match the capture device ${named}`);
+    return named;
+  }
+  const set = env.E2E_IOS_DEVICE_SET;
+  if (platform === 'ios' && set && own && exists(join(set, own, 'device.plist'))) return own;
+  if (platform === 'android' && env.E2E_ADB_SERVER_SOCKET && own) return own;
+  return undefined;
 }
 
 function readJsonSafe(path: string): any {
@@ -384,6 +424,74 @@ export function buildCliArgs(
   return args;
 }
 
+/**
+ * The CLI commands that put a leased device in the state the specs assume before any app opens.
+ * An iOS simulator in the farm keeps whatever language it was last given (a Korean one shows a
+ * Korean software keyboard, so a key labelled "e" or "return" is not there); every session gets the
+ * en_US language and region, which also sets the default keyboard. Apps opened afterwards read it.
+ */
+export function sessionSetupCommands(platform: string, sessionName: string): string[][] {
+  if (platform !== 'ios') return [];
+  return [['settings', 'locale', 'en_US', '--session', sessionName, '--json']];
+}
+
+/**
+ * The CLI arguments for one daemon request the bridge receives. The mobile engine sends gestures and
+ * swipes as structured input; the CLI takes their kind and points positionally.
+ */
+export function bridgeCliArgs(
+  request: { command: string; positionals?: readonly unknown[]; input?: any; flags?: Record<string, unknown> },
+  sessionName: string,
+): string[] {
+  const { command, input, flags } = request;
+  const positionals = request.positionals ?? [];
+  if (command === 'gesture' && input?.kind === 'swipe' && input.preset) {
+    return buildCliArgs(command, ['swipe', input.preset], {}, sessionName);
+  }
+  if (command === 'gesture' && input?.kind === 'pan' && input.origin && input.delta) {
+    const { origin, delta } = input;
+    return buildCliArgs(command, ['pan', origin.x, origin.y, delta.x, delta.y, input.durationMs], {}, sessionName);
+  }
+  if (command === 'swipe' && positionals.length === 0 && input?.from && input?.to) {
+    const { from, to, count, pauseMs, pattern } = input;
+    return buildCliArgs(command, [from.x, from.y, to.x, to.y], { ...flags, count, pauseMs, pattern }, sessionName);
+  }
+  return buildCliArgs(command, positionals, flags, sessionName);
+}
+
+/** One agent-device CLI command, as the result its daemon would answer. */
+async function runCli(binary: string, cliArgs: string[], env: Record<string, string | undefined>): Promise<CliOutcome> {
+  try {
+    const { stdout } = await execFileAsync(binary, cliArgs, {
+      env,
+      timeout: 180_000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout.trim());
+    return parsed && typeof parsed === 'object' && 'success' in parsed
+      ? parsed.success
+        ? { ok: true, data: parsed.data ?? {} }
+        : { ok: false, error: parsed.error ?? { code: 'COMMAND_FAILED', message: 'command failed' } }
+      : { ok: true, data: parsed };
+  } catch (err: any) {
+    let parsedErr: any = null;
+    const rawOut = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
+    // --json prints one document, on one line or pretty-printed: the whole stdout first, then lines.
+    for (const line of [String(err?.stdout ?? '').trim(), ...rawOut.split('\n').reverse()]) {
+      try {
+        const j = JSON.parse(line);
+        if (j && typeof j === 'object') {
+          parsedErr = j.error ?? j;
+          break;
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    return { ok: false, error: parsedErr ?? { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } };
+  }
+}
+
 async function startCloudRpcBridge({
   binary,
   sessionName,
@@ -476,21 +584,7 @@ async function startCloudRpcBridge({
       );
       return;
     }
-    const input = params.input;
-    // The mobile engine sends structured gestures. The CLI takes the kind and its arguments positionally.
-    let cliArgs: string[];
-    if (cmd === 'gesture' && input?.kind === 'swipe' && input.preset) {
-      cliArgs = buildCliArgs(cmd, ['swipe', input.preset], {}, sessionName);
-    } else if (cmd === 'gesture' && input?.kind === 'pan' && input.origin && input.delta) {
-      cliArgs = buildCliArgs(
-        cmd,
-        ['pan', input.origin.x, input.origin.y, input.delta.x, input.delta.y, input.durationMs],
-        {},
-        sessionName,
-      );
-    } else {
-      cliArgs = buildCliArgs(cmd, positionals, params.flags, sessionName);
-    }
+    const cliArgs = bridgeCliArgs({ command: cmd, positionals, input: params.input, flags: params.flags }, sessionName);
     // The helper IME accepts text without displaying a keyboard or producing viewport insets.
     if (platform === 'android' && cmd === 'open' && !params.flags?.testIme) cliArgs.push('--no-test-ime');
     try {
@@ -508,43 +602,22 @@ async function startCloudRpcBridge({
         res.end(JSON.stringify({ jsonrpc: '2.0', id, result: { ok: true, data: { path } } }));
         return;
       }
-      const { stdout } = await execFileAsync(binary, cliArgs, {
-        env,
-        timeout: 180_000,
-        maxBuffer: 32 * 1024 * 1024,
-      });
-      const parsed = JSON.parse(stdout.trim());
-      const okResult =
-        parsed && typeof parsed === 'object' && 'success' in parsed
-          ? parsed.success
-            ? { ok: true, data: parsed.data ?? {} }
-            : { ok: false, error: parsed.error ?? { code: 'COMMAND_FAILED', message: 'command failed' } }
-          : { ok: true, data: parsed };
+      const log = (line: string) => console.error(`agentDeviceCloud[${sessionName}]: ${line}`);
+      const request = { platform, command: cmd, flags: params.flags };
+      const result = await withIosLaunchRetry(
+        request,
+        () => withRelaunchFenceRetry(request, () => runCli(binary, cliArgs, env), { log }),
+        { log },
+      );
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ jsonrpc: '2.0', id, result: okResult }));
+      res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
     } catch (err: any) {
-      let parsedErr: any = null;
-      const rawOut = `${err?.stdout ?? ''}\n${err?.stderr ?? ''}`.trim();
-      for (const line of rawOut.split('\n').reverse()) {
-        try {
-          const j = JSON.parse(line);
-          if (j && typeof j === 'object') {
-            parsedErr = j.error ?? j;
-            break;
-          }
-        } catch {
-          /* ignore */
-        }
-      }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(
         JSON.stringify({
           jsonrpc: '2.0',
           id,
-          result: {
-            ok: false,
-            error: parsedErr ?? { code: 'COMMAND_FAILED', message: String(err?.message ?? err) },
-          },
+          result: { ok: false, error: { code: 'COMMAND_FAILED', message: String(err?.message ?? err) } },
         }),
       );
     }
@@ -666,16 +739,13 @@ export function agentDeviceCloud({
       }
 
       const captureDevice = attached
-        ? request.platform === 'ios'
-          ? runEnv.E2E_IOS_DEVICE_SET && runEnv.E2E_IOS_DEVICE
-          : runEnv.E2E_ADB_SERVER_SOCKET && runEnv.E2E_ANDROID_SERIAL
+        ? localCaptureDevice(
+            request.platform,
+            sessionName,
+            readJsonSafe(join(rootDir, 'remote-connections', `${sessionName}.json`)),
+            runEnv,
+          )
         : undefined;
-      if (captureDevice) {
-        const record = readJsonSafe(join(rootDir, 'remote-connections', `${sessionName}.json`));
-        if (record?.deviceKey !== `${request.platform}:mobile:${captureDevice}`) {
-          throw new Error(`Session ${sessionName} does not match the capture device ${captureDevice}`);
-        }
-      }
 
       if (appPath && existsSync(appPath)) {
         let alreadyInstalled = false;
@@ -702,6 +772,10 @@ export function agentDeviceCloud({
             maxBuffer: 16 * 1024 * 1024,
           });
         }
+      }
+
+      for (const args of sessionSetupCommands(request.platform, sessionName)) {
+        await execFileAsync(cliBinary, args, { env: runEnv, timeout: 120_000, maxBuffer: 8 * 1024 * 1024 });
       }
 
       const bridge = await startCloudRpcBridge({

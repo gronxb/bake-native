@@ -2,7 +2,8 @@ import { active, advance, dodge, fire, type Player, type Shot } from './game';
 
 export type Feedback = Shot | 'dash' | 'hurt' | 'lost';
 
-export function frames(p: Player, draw: (p: Player) => void, feedback: (event: Feedback) => void) {
+/** `rate`: how fast the game's clock runs against the frames' (src/clock.ts). */
+export function frames(p: Player, draw: (p: Player) => void, feedback: (event: Feedback) => void, rate = 1) {
   const keys = new Set<string>();
   const stick = { x: 0, y: 0 };
   let shooting = false;
@@ -18,7 +19,7 @@ export function frames(p: Player, draw: (p: Player) => void, feedback: (event: F
   }
   function tick(time: number) {
     frame = undefined;
-    const dt = last === undefined ? 0 : (time - last) / 1000;
+    const dt = last === undefined ? 0 : ((time - last) / 1000) * rate;
     const running = active(p);
     if (running) {
       const shield = p.shield;

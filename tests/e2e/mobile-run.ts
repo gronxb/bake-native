@@ -10,10 +10,19 @@ export function selectedTargets(argv: string[] = process.argv): string[] {
   return names.filter(Boolean);
 }
 
-/** Only the main process starts a daemon, and only for a selected local mobile target. */
+/** Whether this invocation includes the target `name`: `--target` names it, or there is no `--target`. */
+export function targetSelected(name: string, argv: readonly string[] = process.argv): boolean {
+  const targets = selectedTargets([...argv]);
+  return !targets.length || targets.includes(name);
+}
+
+/**
+ * Only the main process starts a daemon, and only for a selected local mobile target. In the
+ * unified config (e2e.config.ts) the mobile targets are `ios` and `android`, whatever device the
+ * control layer gives them; a target on a leased device never asks.
+ */
 export function needsLocalDaemon(name: string, configured: boolean, argv: string[]) {
-  const targets = selectedTargets(argv);
-  if (targets.length && !targets.includes(name)) return false;
+  if (!targetSelected(name, argv)) return false;
   if (!argv.some((arg) => arg === 'run' || arg === 'doctor' || arg === 'mcp')) return false;
   return configured || argv.some((arg) => arg === '--device' || arg.startsWith('--device='));
 }

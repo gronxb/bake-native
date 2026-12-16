@@ -1,7 +1,15 @@
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { buildWorkerBundle } from '@bake-native/bundler-vite';
-import { freeReferences, SUPPORT } from '@bake-native/compiler';
+import {
+  deadBranches,
+  freeReferences,
+  globalMemberIssues,
+  intlMessage,
+  intlUses,
+  SUPPORT,
+  timerStringIssues,
+} from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import type { BuildFinding } from './build-checks.ts';
 
@@ -164,7 +172,7 @@ export function rewriteWorkerConstructors(
   registry: Map<string, DiscoveredWorker>,
 ): { code: string; changed: boolean; errors: BuildFinding[] } {
   const errors: BuildFinding[] = [];
-  if (!code.includes('Worker')) {
+  if (!code.includes('import.meta.url') || !/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(code)) {
     return { code, changed: false, errors };
   }
 
@@ -264,45 +272,66 @@ export function rewriteWorkerConstructors(
  * a bundled `chunks/worker-*.hbc` chunk (or placeholder). Dead `BAKE_TARGET === 'web'` branches
  * have already been eliminated, so web-only `new Worker(URL.createObjectURL(...))` never false-fails.
  */
+/**
+ * Validates surviving unshadowed `new Worker(...)` calls in an already-parsed chunk AST,
+ * reusing `freeRefs` when available so zero extra `parseAst` or `freeReferences` pass is needed.
+ */
+export function validateWorkerProgram(
+  program: any,
+  code: string,
+  fileName: string,
+  locate?: (offset: number) => { file: string; line: number; column: number } | null,
+  freeRefs?: { name: string; node: any }[],
+): BuildFinding[] {
+  if (!/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(code)) return [];
+  const unshadowed = freeRefs
+    ? new Set(freeRefs.filter((r) => r.name === 'Worker').map((r) => r.node))
+    : unshadowedWorkerCalleeNodes(program);
+  if (unshadowed.size === 0) return [];
+  const errors: BuildFinding[] = [];
+  walkAst(program, (node) => {
+    if (node.type !== 'NewExpression') return;
+    if (!isUnshadowedWorkerCallee(node.callee, unshadowed)) return;
+
+    const arg0 = node.arguments?.[0];
+    const lit0 = stringLiteral(arg0);
+    if (lit0 && (lit0.startsWith('chunks/worker-') || lit0.startsWith('__BAKE_WORKER_'))) {
+      return;
+    }
+
+    const mapped = typeof node.start === 'number' ? locate?.(node.start) : null;
+    const fallback = lineColAt(code, node.start ?? 0);
+    errors.push({
+      file: mapped?.file ?? fileName,
+      line: mapped?.line ?? fallback.line,
+      column: mapped?.column ?? fallback.column,
+      id: 'worker-specifier',
+      message:
+        "Native targets bundle Dedicated Workers ahead of time: pass `new Worker(new URL('./my.worker.ts', import.meta.url), { type: 'module' })` with a static relative path (worker-specifier).",
+    });
+  });
+  return errors;
+}
+
 export function validateNativeWorkerCalls(
   chunks: { code: string; fileName: string }[],
   parseAst: (code: string) => any,
   locate?: (chunkIndex: number, offset: number) => { file: string; line: number; column: number } | null,
+  preparsed?: ReadonlyMap<string, any>,
 ): BuildFinding[] {
   const errors: BuildFinding[] = [];
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
-    if (!chunk.code.includes('Worker')) continue;
-    let ast: any;
-    try {
-      ast = parseAst(chunk.code);
-    } catch {
-      continue;
-    }
-    const unshadowed = unshadowedWorkerCalleeNodes(ast);
-    if (unshadowed.size === 0) continue;
-
-    walkAst(ast, (node) => {
-      if (node.type !== 'NewExpression') return;
-      if (!isUnshadowedWorkerCallee(node.callee, unshadowed)) return;
-
-      const arg0 = node.arguments?.[0];
-      const lit0 = stringLiteral(arg0);
-      if (lit0 && (lit0.startsWith('chunks/worker-') || lit0.startsWith('__BAKE_WORKER_'))) {
-        return;
+    if (!/\bnew\s+(?:[A-Za-z_$][\w$]*\s*\.\s*)*Worker\b/.test(chunk.code)) continue;
+    let ast: any = preparsed?.get(chunk.fileName);
+    if (!ast) {
+      try {
+        ast = parseAst(chunk.code);
+      } catch {
+        continue;
       }
-
-      const mapped = typeof node.start === 'number' ? locate?.(i, node.start) : null;
-      const fallback = lineColAt(chunk.code, node.start ?? 0);
-      errors.push({
-        file: mapped?.file ?? chunk.fileName,
-        line: mapped?.line ?? fallback.line,
-        column: mapped?.column ?? fallback.column,
-        id: 'worker-specifier',
-        message:
-          "Native targets bundle Dedicated Workers ahead of time: pass `new Worker(new URL('./my.worker.ts', import.meta.url), { type: 'module' })` with a static relative path (worker-specifier).",
-      });
-    });
+    }
+    errors.push(...validateWorkerProgram(ast, chunk.code, chunk.fileName, (off) => locate?.(i, off) ?? null));
   }
   return errors;
 }
@@ -316,6 +345,7 @@ export function checkWorkerChunkGlobals(
   worker: CompiledWorkerChunk,
   parseAst: (code: string) => any,
   root: string,
+  target = 'native',
 ): BuildFinding[] {
   const errors: BuildFinding[] = [];
   let ast: any;
@@ -325,21 +355,71 @@ export function checkWorkerChunkGlobals(
     return errors;
   }
   const relFile = relative(realpathOr(root), realpathOr(worker.entryPath)).replaceAll('\\', '/');
+  const dead = deadBranches(ast);
+  const deadRanges: [number, number][] = [...dead].map((d) => [d.start, d.end]);
+  const isDead = (pos: number): boolean => deadRanges.some(([a, b]) => pos >= a && pos < b);
+  const scopes = new WeakMap<any, Set<string> | undefined>();
+  const guardedPaths = new WeakMap<any, Set<string>>();
+  const refs = freeReferences(ast, undefined, scopes, guardedPaths);
   const seen = new Set<string>();
-  for (const ref of freeReferences(ast)) {
-    if (ref.guarded) continue;
+  for (const ref of refs) {
+    if (ref.guarded || isDead(ref.node?.start ?? 0)) continue;
     const name = ref.name;
     if (WORKER_RUNTIME_GLOBALS.has(name)) continue;
     if (WORKER_PREFIXES.some((p) => name.startsWith(p))) continue;
     if (seen.has(name)) continue;
     seen.add(name);
     const pos = lineColAt(worker.code, ref.node?.start ?? 0);
+    if (name === 'importScripts') {
+      errors.push({
+        file: relFile,
+        line: pos.line,
+        column: pos.column,
+        id: 'worker-import-scripts',
+        subject: 'importScripts',
+        message:
+          '`importScripts` is not supported inside a BakeNative Dedicated Worker: worker scripts are bundled ahead of time into Hermes bytecode. Instead: use static ES `import` statements (worker-import-scripts).',
+      });
+      continue;
+    }
+    if (name === 'Worker') {
+      errors.push({
+        file: relFile,
+        line: pos.line,
+        column: pos.column,
+        id: 'worker-global',
+        subject: 'Worker',
+        message:
+          'Nested `Worker` creation is not supported inside a BakeNative Dedicated Worker (worker-global). Spawn workers from the main thread and coordinate via postMessage.',
+      });
+      continue;
+    }
     errors.push({
       file: relFile,
       line: pos.line,
       column: pos.column,
       id: 'worker-global',
+      subject: name,
       message: `\`${name}\` is not available inside a BakeNative Dedicated Worker (worker-global). Move UI/network/native-module calls to the main thread and communicate via postMessage.`,
+    });
+  }
+  const workerMemberGlobals = new Set(['console', 'performance', 'crypto', 'URL', 'DOMException']);
+  for (const finding of [
+    ...globalMemberIssues(ast, dead, refs, scopes, guardedPaths, workerMemberGlobals),
+    ...timerStringIssues(ast, dead, refs),
+  ]) {
+    const pos = lineColAt(worker.code, finding.start ?? 0);
+    errors.push({ file: relFile, line: pos.line, column: pos.column, ...finding });
+  }
+  for (const u of intlUses(ast)) {
+    const pos = lineColAt(worker.code, u.start ?? 0);
+    errors.push({
+      file: relFile,
+      line: pos.line,
+      column: pos.column,
+      id: 'intl-unsupported',
+      subject: `Intl.${u.name}`,
+      message: intlMessage(u.name, target),
     });
   }
   return errors;

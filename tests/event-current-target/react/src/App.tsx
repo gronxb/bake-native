@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 // Each handler checks the event it gets: while it runs, `currentTarget` is the element whose
 // handler it is (the target itself, or an ancestor the event reached), and once dispatch is over
 // it is null, as in the DOM and React DOM. A check shows "<name> ok" or what was wrong; a failure
-// stays. event-current-target.test.ts drives the native bundle; tests/e2e/event-current-target
+// stays. event-current-target.test.ts drives the native bundle; tests/e2e/scenarios/event-targets
 // drives the app on each host.
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 // `submit` is a native text field's commit (Return) when it has no onChange; the web has no such

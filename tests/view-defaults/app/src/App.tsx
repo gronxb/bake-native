@@ -3,7 +3,7 @@ import { Text, View } from '@bake-native/react';
 // A class that sets a property the primitives give a default (position, border-width,
 // flex-direction, font-size, white-space) wins over that default, as a class wins over a
 // browser's defaults: each View or Text renders as the same class on a div or span. Properties
-// no class sets keep the primitives' defaults. tests/e2e/view-defaults compares the boxes, the
+// no class sets keep the primitives' defaults. tests/e2e/scenarios/view-defaults compares the boxes, the
 // border pixels and the accessibility tree on web, iOS and Android (Brownfield row react/view-defaults).
 export default function App() {
   return (

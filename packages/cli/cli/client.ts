@@ -39,6 +39,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { connect as netConnect } from 'node:net';
 import { join } from 'node:path';
 
+import { formatBakedReport, inspectBakedPath, reportHasFailures, serializeBakedReport } from '../src/baked-inspect.ts';
 import { parseArgs, TARGETS } from './inspect.ts';
 export { parseArgs, parseRef, TARGETS } from './inspect.ts';
 
@@ -59,6 +60,7 @@ export const COMMANDS = [
   'capture',
   'hello',
   'list',
+  'baked',
 ];
 export const USAGE = `usage: bake inspect <${COMMANDS.join('|')}> [args] [--pid N] [-t/--target ${TARGETS.join('|')}] [--device ID] [--full]
        bake inspect --query '<json>' [--pid N] [-t/--target ${TARGETS.join('|')}] [--device ID] [--full]
@@ -330,6 +332,32 @@ export async function inspect(args: string[]) {
 }
 
 export async function inspectParsed({ query, opts }: { query: any; opts: any }) {
+  if (query.query === 'baked') {
+    try {
+      const report = inspectBakedPath(query.path, { hbc: query.hbc });
+      if (query.node != null && report.kind !== 'file') {
+        console.error('bake inspect baked: --node applies to a single .baked file, not a directory');
+        return 2;
+      }
+      const viewOpts = {
+        node: query.node ?? null,
+        styles: Boolean(query.styles),
+        attrs: Boolean(query.attrs),
+        css: Boolean(query.css),
+        depth: query.depth ?? null,
+        filter: query.filter ?? null,
+      };
+      if (query.json) {
+        process.stdout.write(JSON.stringify(serializeBakedReport(report, viewOpts), null, 2) + '\n');
+      } else {
+        process.stdout.write(formatBakedReport(report, viewOpts) + '\n');
+      }
+      return reportHasFailures(report, Boolean(query.strict)) ? 1 : 0;
+    } catch (e: any) {
+      console.error(`bake inspect baked: ${e.message}`);
+      return 2;
+    }
+  }
   if (query.query === 'list') {
     process.stdout.write(JSON.stringify(await list({ target: opts.target, device: opts.device }), null, 2) + '\n');
     return 0;

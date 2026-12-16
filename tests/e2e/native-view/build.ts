@@ -1,4 +1,4 @@
-// Builds what e2e.native-view.config.ts runs: examples/native-view for the web (dist/web) and, on a
+// Builds what pipeline.native-view.config.ts runs: examples/native-view for the web (dist/web) and, on a
 // Mac, the macOS example app (examples/mac) assembled with this example's bundle and its generated
 // registration package (.bake/native/mac: BakeNativeAppModules with the app's own Swatch view), in
 // tests/e2e/.e2e/native-view-mac (examples/mac itself is not touched).

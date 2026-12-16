@@ -4,7 +4,8 @@ The `bake inspect` example: a ticker on a 1 s interval, a greeting fetched from
 `https://api.example.com/greeting` (nothing answers there: tests mock it) and the app state
 exposed with `exposeState` from `@bake-native/octane/devtools`. One e2e.com test file,
 `tests/e2e/inspect/inspect.e2e.ts`, drives it on web and on the Windows app with the same
-`clock`, `net` and `perf` fixtures (the repository's internal test tool, `packages/testing`).
+`clock`, `net` and `perf` fixtures (the repository's internal test tool, `packages/testing`). It is a
+measurement pipeline (`tests/e2e/pipeline.inspect.config.ts`), not part of the E2E suite.
 
 ```powershell
 pnpm --filter @bake-native/e2e-tests inspect:build     # dist/web + the debug Windows exes

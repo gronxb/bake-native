@@ -4,6 +4,7 @@ import type { ChangeEvent, DragEvent } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   Cpu,
   FolderOpen,
   Grid,
@@ -15,6 +16,7 @@ import {
   Monitor,
   Moon,
   RotateCcw,
+  Share2,
   ShieldAlert,
   Smartphone,
   Sun,
@@ -23,6 +25,14 @@ import {
 } from 'lucide-react';
 import { LeftStudioPanel, RightInspectorPanel } from './inspector-panels';
 import { SceneStage } from './scene-stage';
+import {
+  buildStudioShareUrl,
+  decodeBakedBytes,
+  encodeBakedBytes,
+  filterNonEmptyParams,
+  parseStudioLocation,
+  type StudioShareViewState,
+} from './share-url';
 import { isHiddenSwiftUiSheet, parseSwiftUiPayload } from './swiftui-preview';
 import { formatBytes, type DevicePreset, type SampleEntry, type StudioSnapshot } from './types';
 import { BakeWasmEngine } from './wasm-engine';
@@ -63,13 +73,20 @@ export function BakeStudio() {
   const stageWrapRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const assetInputRef = useRef<HTMLInputElement | null>(null);
+  const customBakedBytesRef = useRef<Uint8Array | null>(null);
+  const encodedCustomBakedRef = useRef<string | null>(null);
+  const encodeSeqRef = useRef<number>(0);
+  const urlHydratedRef = useRef<boolean>(false);
+  const shareResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [engineReady, setEngineReady] = useState(false);
   const [engineError, setEngineError] = useState<string | null>(null);
   const [samples, setSamples] = useState<SampleEntry[]>([]);
   const [activeFileName, setActiveFileName] = useState<string>('');
   const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
+  const [encodedCustomBaked, setEncodedCustomBaked] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [shareStatus, setShareStatus] = useState<{ kind: 'copied' | 'error'; detail?: string } | null>(null);
 
   const [snapshot, setSnapshot] = useState<StudioSnapshot | null>(null);
   const [timing, setTiming] = useState<{ loadMs: number; commitMs: number }>({ loadMs: 0, commitMs: 0 });
@@ -163,61 +180,126 @@ export function BakeStudio() {
       bytes: Uint8Array,
       fileName: string,
       sampleId: string | null,
-      opts?: { assetsBaseUrl?: string; defaultPreset?: string },
+      opts?: {
+        assetsBaseUrl?: string;
+        defaultPreset?: string;
+        view?: StudioShareViewState;
+        preEncodedBaked?: string | null;
+      },
     ) => {
       const engine = engineRef.current;
-      if (!engine) return;
+      if (!engine) return false;
       setLoadError(null);
-      const res = engine.loadBaked(bytes);
+      const nextParams = filterNonEmptyParams(opts?.view?.params);
+      const paramsJson = Object.keys(nextParams).length > 0 ? JSON.stringify(nextParams) : undefined;
+      const res = engine.loadBaked(bytes, paramsJson);
       if (!res.ok) {
         setLoadError(`BakedError(${res.code}): ${res.message}`);
-        return;
+        return false;
       }
+
+      const seq = ++encodeSeqRef.current;
+      if (sampleId !== null) {
+        customBakedBytesRef.current = null;
+        encodedCustomBakedRef.current = null;
+        setEncodedCustomBaked(null);
+      } else {
+        customBakedBytesRef.current = bytes;
+        if (opts?.preEncodedBaked) {
+          encodedCustomBakedRef.current = opts.preEncodedBaked;
+          setEncodedCustomBaked(opts.preEncodedBaked);
+        } else {
+          encodedCustomBakedRef.current = null;
+          setEncodedCustomBaked(null);
+          void encodeBakedBytes(bytes).then((encoded) => {
+            if (encodeSeqRef.current === seq) {
+              encodedCustomBakedRef.current = encoded;
+              setEncodedCustomBaked(encoded);
+            }
+          });
+        }
+      }
+
       setActiveFileName(fileName);
       setActiveSampleId(sampleId);
       setSampleAssetsBaseUrl(opts?.assetsBaseUrl);
       setSelectedNodeId(null);
       setHoveredNodeId(null);
       setPreviewSwiftSheetId(null);
-      setParamValues({});
+      setParamValues(nextParams);
 
-      const presetOverride = opts?.defaultPreset ? STATIC_PRESETS.find((p) => p.id === opts.defaultPreset) : undefined;
+      const nextDark = opts?.view?.darkMode ?? darkMode;
+      const nextRtl = opts?.view?.rtl ?? rtl;
+      const nextSafeArea = opts?.view?.useSafeArea ?? useSafeArea;
+      const nextWireframe = opts?.view?.wireframe ?? wireframe;
+
+      if (opts?.view?.darkMode !== undefined) setDarkMode(nextDark);
+      if (opts?.view?.rtl !== undefined) setRtl(nextRtl);
+      if (opts?.view?.useSafeArea !== undefined) setUseSafeArea(nextSafeArea);
+      if (opts?.view?.wireframe !== undefined) setWireframe(nextWireframe);
+
+      // Peek refWidth/refHeight directly from the .baked header (offsets 24 and 28) so first commit uses exact ref viewport!
+      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      const refW = bytes.byteLength >= 32 ? Math.round(dv.getFloat32(24, true)) || 390 : 390;
+      const refH = bytes.byteLength >= 32 ? Math.round(dv.getFloat32(28, true)) || 844 : 844;
+
+      const requestedPreset = opts?.view?.preset ?? opts?.defaultPreset;
+      if (requestedPreset === 'custom') {
+        const w = opts?.view?.width ?? refW;
+        const h = opts?.view?.height ?? refH;
+        setPresetId('custom');
+        setCustomWidth(w);
+        setCustomHeight(h);
+        runCommit(w, h, nextDark, nextRtl, [0, 0, 0, 0], res.loadMs);
+        return true;
+      }
+
+      const presetOverride =
+        requestedPreset && requestedPreset !== 'ref'
+          ? STATIC_PRESETS.find((p) => p.id === requestedPreset)
+          : undefined;
 
       if (presetOverride) {
         setPresetId(presetOverride.id);
         setCustomWidth(presetOverride.width);
         setCustomHeight(presetOverride.height);
-        const insets: [number, number, number, number] = useSafeArea ? presetOverride.safeInsets : [0, 0, 0, 0];
-        runCommit(presetOverride.width, presetOverride.height, darkMode, rtl, insets, res.loadMs);
-        return;
+        const insets: [number, number, number, number] = nextSafeArea ? presetOverride.safeInsets : [0, 0, 0, 0];
+        runCommit(presetOverride.width, presetOverride.height, nextDark, nextRtl, insets, res.loadMs);
+        return true;
       }
 
       setPresetId('ref');
-      // Peek refWidth/refHeight directly from the .baked header (offsets 24 and 28) so first commit uses exact ref viewport!
-      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      const refW = bytes.byteLength >= 32 ? Math.round(dv.getFloat32(24, true)) || 390 : 390;
-      const refH = bytes.byteLength >= 32 ? Math.round(dv.getFloat32(28, true)) || 844 : 844;
       setCustomWidth(refW);
       setCustomHeight(refH);
 
       const chrome = inferRefChrome(refW, refH);
-      const insets: [number, number, number, number] = useSafeArea && chrome === 'ios' ? [47, 0, 34, 0] : [0, 0, 0, 0];
-      runCommit(refW, refH, darkMode, rtl, insets, res.loadMs);
+      const insets: [number, number, number, number] =
+        nextSafeArea && chrome === 'ios' ? [47, 0, 34, 0] : [0, 0, 0, 0];
+      runCommit(refW, refH, nextDark, nextRtl, insets, res.loadMs);
+      return true;
     },
-    [darkMode, rtl, useSafeArea, runCommit],
+    [darkMode, rtl, useSafeArea, wireframe, runCommit],
   );
 
   const loadSample = useCallback(
-    async (entry: SampleEntry) => {
+    async (entry: SampleEntry, viewOverride?: StudioShareViewState) => {
       try {
         setLoadError(null);
         const resp = await fetch(entry.url);
         if (!resp.ok) throw new Error(`Could not fetch ${entry.url} (${resp.status})`);
         const buf = new Uint8Array(await resp.arrayBuffer());
-        loadBakedBytes(buf, entry.url.split('/').pop() ?? `${entry.id}.baked`, entry.id, {
+        const ok = loadBakedBytes(buf, entry.url.split('/').pop() ?? `${entry.id}.baked`, entry.id, {
           assetsBaseUrl: entry.assetsBaseUrl,
           defaultPreset: entry.defaultPreset,
+          view: viewOverride,
         });
+        if (ok && typeof window !== 'undefined' && (window.location.hash || window.location.search)) {
+          const next = buildStudioShareUrl({
+            baseUrl: window.location.pathname,
+            sampleId: entry.id,
+          });
+          window.history.replaceState(null, '', next.url);
+        }
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : String(err));
       }
@@ -225,7 +307,31 @@ export function BakeStudio() {
     [loadBakedBytes],
   );
 
-  // Boot Rust WASM engine + load initial sample
+  const buildCurrentShareUrl = useCallback(
+    (encodedOverride?: string | null) => {
+      const baseUrl = typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+      const view: StudioShareViewState = {
+        preset: presetId,
+        width: presetId === 'custom' ? customWidth : undefined,
+        height: presetId === 'custom' ? customHeight : undefined,
+        darkMode,
+        rtl,
+        useSafeArea,
+        wireframe,
+        params: paramValues,
+      };
+      return buildStudioShareUrl({
+        baseUrl,
+        sampleId: activeSampleId,
+        encodedBaked: activeSampleId === null ? (encodedOverride ?? encodedCustomBakedRef.current) : null,
+        fileName: activeFileName,
+        view,
+      });
+    },
+    [presetId, customWidth, customHeight, darkMode, rtl, useSafeArea, wireframe, paramValues, activeSampleId, activeFileName],
+  );
+
+  // Boot Rust WASM engine + load initial shared URL or sample
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -251,47 +357,124 @@ export function BakeStudio() {
           setSamples(list);
         }
 
-        const params = new URLSearchParams(window.location.search);
-        const requested = params.get('sample');
-        const initial = (requested ? list.find((s) => s.id === requested) : null) ?? list[0];
-        if (initial) {
-          const resp = await fetch(initial.url);
-          if (resp.ok && !cancelled) {
-            const buf = new Uint8Array(await resp.arrayBuffer());
-            const r = engine.loadBaked(buf);
-            if (r.ok && !cancelled) {
-              const presetOverride = initial.defaultPreset
-                ? STATIC_PRESETS.find((p) => p.id === initial.defaultPreset)
-                : undefined;
-              const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
-              const refW = buf.byteLength >= 32 ? Math.round(dv.getFloat32(24, true)) || 390 : 390;
-              const refH = buf.byteLength >= 32 ? Math.round(dv.getFloat32(28, true)) || 844 : 844;
-              const initW = presetOverride?.width ?? refW;
-              const initH = presetOverride?.height ?? refH;
-              const isSiteDark = document.documentElement.classList.contains('dark');
-              setDarkMode(isSiteDark);
-              setPresetId(presetOverride ? presetOverride.id : 'ref');
-              setCustomWidth(initW);
-              setCustomHeight(initH);
-              setActiveFileName(initial.url.split('/').pop() ?? `${initial.id}.baked`);
-              setActiveSampleId(initial.id);
-              setSampleAssetsBaseUrl(initial.assetsBaseUrl);
-              const insets: [number, number, number, number] = presetOverride
-                ? presetOverride.safeInsets
+        const parsed = parseStudioLocation(window.location.search, window.location.hash);
+        const isSiteDark = document.documentElement.classList.contains('dark');
+        const initialView: StudioShareViewState = {
+          ...parsed.view,
+          darkMode: parsed.view.darkMode ?? isSiteDark,
+          rtl: parsed.view.rtl ?? false,
+          useSafeArea: parsed.view.useSafeArea ?? true,
+          wireframe: parsed.view.wireframe ?? false,
+        };
+
+        const bootWithBytes = (
+          buf: Uint8Array,
+          fileName: string,
+          sampleId: string | null,
+          opts?: { assetsBaseUrl?: string; defaultPreset?: string; preEncodedBaked?: string | null },
+        ) => {
+          const nextParams = filterNonEmptyParams(initialView.params);
+          const paramsJson = Object.keys(nextParams).length > 0 ? JSON.stringify(nextParams) : undefined;
+          const r = engine.loadBaked(buf, paramsJson);
+          if (cancelled) return;
+          if (!r.ok) {
+            setLoadError(`BakedError(${r.code}): ${r.message}`);
+            return;
+          }
+
+          if (sampleId === null) {
+            customBakedBytesRef.current = buf;
+            encodedCustomBakedRef.current = opts?.preEncodedBaked ?? null;
+            setEncodedCustomBaked(opts?.preEncodedBaked ?? null);
+          }
+
+          const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+          const refW = buf.byteLength >= 32 ? Math.round(dv.getFloat32(24, true)) || 390 : 390;
+          const refH = buf.byteLength >= 32 ? Math.round(dv.getFloat32(28, true)) || 844 : 844;
+          const requestedPreset = initialView.preset ?? opts?.defaultPreset;
+          const presetOverride =
+            requestedPreset && requestedPreset !== 'ref' && requestedPreset !== 'custom'
+              ? STATIC_PRESETS.find((p) => p.id === requestedPreset)
+              : undefined;
+
+          const initPresetId =
+            requestedPreset === 'custom' ? 'custom' : presetOverride ? presetOverride.id : 'ref';
+          const initW =
+            requestedPreset === 'custom'
+              ? (initialView.width ?? refW)
+              : (presetOverride?.width ?? refW);
+          const initH =
+            requestedPreset === 'custom'
+              ? (initialView.height ?? refH)
+              : (presetOverride?.height ?? refH);
+          const initDark = initialView.darkMode ?? isSiteDark;
+          const initRtl = initialView.rtl ?? false;
+          const initSafe = initialView.useSafeArea ?? true;
+          const initWireframe = initialView.wireframe ?? false;
+
+          setDarkMode(initDark);
+          setRtl(initRtl);
+          setUseSafeArea(initSafe);
+          setWireframe(initWireframe);
+          setPresetId(initPresetId);
+          setCustomWidth(initW);
+          setCustomHeight(initH);
+          setActiveFileName(fileName);
+          setActiveSampleId(sampleId);
+          setSampleAssetsBaseUrl(opts?.assetsBaseUrl);
+          setParamValues(nextParams);
+
+          const chrome = initPresetId === 'ref' ? inferRefChrome(refW, refH) : undefined;
+          const insets: [number, number, number, number] = !initSafe
+            ? [0, 0, 0, 0]
+            : presetOverride
+              ? presetOverride.safeInsets
+              : chrome === 'ios'
+                ? [47, 0, 34, 0]
                 : [0, 0, 0, 0];
-              const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 2));
-              const committed = engine.commit({
-                width: initW,
-                height: initH,
-                dpr,
-                darkMode: isSiteDark,
-                rtl: false,
-                safeInsets: insets,
+          const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 2));
+          const committed = engine.commit({
+            width: initW,
+            height: initH,
+            dpr,
+            darkMode: initDark,
+            rtl: initRtl,
+            safeInsets: insets,
+          });
+          setSnapshot(committed.snapshot);
+          setTiming({ loadMs: r.loadMs, commitMs: committed.commitMs });
+        };
+
+        if (parsed.source.kind === 'baked') {
+          try {
+            const bytes = await decodeBakedBytes(parsed.source.encoded);
+            if (!cancelled) {
+              bootWithBytes(bytes, parsed.source.fileName, null, {
+                preEncodedBaked: parsed.source.encoded,
               });
-              setSnapshot(committed.snapshot);
-              setTiming({ loadMs: r.loadMs, commitMs: committed.commitMs });
+            }
+          } catch (err) {
+            if (!cancelled) {
+              setLoadError(err instanceof Error ? err.message : String(err));
             }
           }
+        } else {
+          const requestedSample = parsed.source.kind === 'sample' ? parsed.source.sampleId : null;
+          const initial = (requestedSample ? list.find((s) => s.id === requestedSample) : null) ?? list[0];
+          if (initial) {
+            const resp = await fetch(initial.url);
+            if (resp.ok && !cancelled) {
+              const buf = new Uint8Array(await resp.arrayBuffer());
+              bootWithBytes(buf, initial.url.split('/').pop() ?? `${initial.id}.baked`, initial.id, {
+                assetsBaseUrl: initial.assetsBaseUrl,
+                defaultPreset: initial.defaultPreset,
+              });
+            }
+          }
+        }
+
+        if (!cancelled) {
+          urlHydratedRef.current = true;
         }
       } catch (err) {
         if (!cancelled) {
@@ -302,10 +485,101 @@ export function BakeStudio() {
 
     return () => {
       cancelled = true;
+      if (shareResetTimerRef.current) clearTimeout(shareResetTimerRef.current);
       engineRef.current?.dispose();
       engineRef.current = null;
     };
   }, []);
+
+  // Keep the URL hash automatically synced when inspecting a custom uploaded .baked snapshot
+  useEffect(() => {
+    if (!urlHydratedRef.current || activeSampleId !== null || !encodedCustomBaked) return;
+    const built = buildCurrentShareUrl(encodedCustomBaked);
+    if (!built.exceedsHistoryLimit && typeof window !== 'undefined') {
+      const targetRelative = `${window.location.pathname}${built.url.slice(window.location.origin.length + window.location.pathname.length)}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== targetRelative) {
+        window.history.replaceState(null, '', targetRelative);
+      }
+    }
+  }, [encodedCustomBaked, activeSampleId, buildCurrentShareUrl]);
+
+  // Support pasting or navigating to another #baked=... or #sample=... hash in the same tab
+  useEffect(() => {
+    if (!engineReady) return;
+    const onHashChange = () => {
+      const parsed = parseStudioLocation(window.location.search, window.location.hash);
+      const source = parsed.source;
+      if (source.kind === 'baked' && source.encoded !== encodedCustomBakedRef.current) {
+        void decodeBakedBytes(source.encoded)
+          .then((bytes) => {
+            loadBakedBytes(bytes, source.fileName, null, {
+              view: parsed.view,
+              preEncodedBaked: source.encoded,
+            });
+          })
+          .catch((err) => {
+            setLoadError(err instanceof Error ? err.message : String(err));
+          });
+      } else if (source.kind === 'sample') {
+        const chosen = samples.find((s) => s.id === source.sampleId);
+        if (chosen) void loadSample(chosen, parsed.view);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, [engineReady, loadBakedBytes, loadSample, samples]);
+
+  const handleCopyShareLink = useCallback(async () => {
+    if (shareResetTimerRef.current) {
+      clearTimeout(shareResetTimerRef.current);
+      shareResetTimerRef.current = null;
+    }
+    try {
+      let encoded = encodedCustomBakedRef.current;
+      if (activeSampleId === null && !encoded && customBakedBytesRef.current) {
+        encoded = await encodeBakedBytes(customBakedBytesRef.current);
+        encodedCustomBakedRef.current = encoded;
+        setEncodedCustomBaked(encoded);
+      }
+
+      const built = buildCurrentShareUrl(encoded);
+      if (!built.exceedsHistoryLimit && typeof window !== 'undefined') {
+        const relative = `${window.location.pathname}${built.url.slice(window.location.origin.length + window.location.pathname.length)}`;
+        window.history.replaceState(null, '', relative);
+      }
+
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(built.url);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = built.url;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+
+      const notes: string[] = [];
+      if (built.isLong) {
+        notes.push(`${formatBytes(built.length)} URL — some chat apps may truncate very long links`);
+      }
+      if (activeSampleId === null && Object.keys(localAssets).length > 0) {
+        notes.push('separately attached local Assets images are not embedded in the URL');
+      }
+      setShareStatus({ kind: 'copied', detail: notes.length > 0 ? notes.join('; ') : undefined });
+    } catch (err) {
+      setShareStatus({
+        kind: 'error',
+        detail: err instanceof Error ? err.message : 'Failed to copy share link',
+      });
+    } finally {
+      shareResetTimerRef.current = setTimeout(() => {
+        setShareStatus(null);
+      }, 4500);
+    }
+  }, [activeSampleId, buildCurrentShareUrl, localAssets]);
 
   // Re-commit in Rust WASM whenever viewport, dark mode, RTL, or safe-area changes
   useEffect(() => {
@@ -634,7 +908,7 @@ export function BakeStudio() {
           </button>
         </div>
 
-        {/* Zoom & Telemetry */}
+        {/* Zoom, Share & Telemetry */}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <div className="hidden items-center rounded-lg border border-[var(--studio-border)] bg-[var(--studio-bg)] p-0.5 md:flex">
             {(['fit', 0.75, 1, 1.25] as const).map((z) => {
@@ -656,6 +930,24 @@ export function BakeStudio() {
             })}
           </div>
 
+          <button
+            type="button"
+            data-testid="studio-share-button"
+            disabled={!snapshot}
+            title="Copy shareable URL with the current .baked snapshot and view settings"
+            onClick={() => void handleCopyShareLink()}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+              shareStatus?.kind === 'copied'
+                ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                : shareStatus?.kind === 'error'
+                  ? 'border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300'
+                  : 'border-[var(--studio-border)] bg-[var(--studio-bg)] text-[var(--studio-text)] hover:border-[#b4421c]/50 dark:hover:border-[#ff8956]/50'
+            }`}
+          >
+            {shareStatus?.kind === 'copied' ? <Check size={13} /> : <Share2 size={13} />}
+            <span>{shareStatus?.kind === 'copied' ? 'Copied' : 'Share'}</span>
+          </button>
+
           {/* Rust WASM Telemetry Badge */}
           <div
             data-testid="studio-telemetry"
@@ -672,6 +964,30 @@ export function BakeStudio() {
           </div>
         </div>
       </header>
+
+      {/* Share notice banner (long URL / unembedded local assets / clipboard error) */}
+      {shareStatus?.detail && (
+        <div
+          role="status"
+          className={`flex items-center justify-between gap-3 border-b px-4 py-1.5 text-xs ${
+            shareStatus.kind === 'error'
+              ? 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300'
+              : 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200'
+          }`}
+        >
+          <span>
+            {shareStatus.kind === 'copied' ? 'Share link copied: ' : ''}
+            {shareStatus.detail}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShareStatus(null)}
+            className="rounded px-2 py-0.5 text-[11px] font-medium underline"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* Error banner (fail-closed Rust BakedError or WASM init error) */}
       {(engineError || loadError) && (

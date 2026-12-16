@@ -27,6 +27,7 @@
     "packages/react/src/radix/*.oracle.test.ts",
     "packages/react/src/ui/**/*.ts",
     "packages/testing/src/*.ts",
+    "packages/testing/src/windows/*.ts",
     "tests/bake-config/*.ts",
     "tests/event-current-target/*.ts",
     "tests/fail-closed/*.ts",

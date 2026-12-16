@@ -334,6 +334,33 @@ pub unsafe extern "C" fn bake_doc_measure_text(
     }
 }
 
+/// One line of `utf8` in the CSS family list `families_utf8` at `font_size` / `weight` /
+/// `italic` (non-zero): its width, as the core lays text in that font out
+/// ([`Doc::measure_font_text`]). Canvas `measureText` (`__bakeMeasureText`) calls it.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_measure_font_text(
+    doc: *const Doc,
+    families_utf8: *const c_char,
+    families_len: usize,
+    italic: u8,
+    utf8: *const c_char,
+    len: usize,
+    font_size: f32,
+    weight: u16,
+    out_w: *mut f32,
+) {
+    let text = c_str_slice(utf8, len).unwrap_or("");
+    let families = c_str_slice(families_utf8, families_len).unwrap_or("");
+    let w = if doc.is_null() {
+        (text.chars().count() as f32) * font_size * 0.6
+    } else {
+        (*doc).measure_font_text(families, italic != 0, text, font_size, weight)
+    };
+    if !out_w.is_null() {
+        *out_w = w;
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_computed_style(
     node: *const Node,
@@ -429,6 +456,17 @@ pub unsafe extern "C" fn bake_doc_top_overlay_is_modal(doc: *const Doc) -> u8 {
         return 0;
     }
     u8::from((*doc).top_overlay_is_modal())
+}
+
+/// The popover a press on `hit` (null: on nothing) light-dismisses, or null: the top auto
+/// popover when no modal is open and `hit` is neither inside it nor inside the element that showed
+/// it (`Doc::light_dismiss_target`). The host hides it and lets the press go on to `hit`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_light_dismiss_target(doc: *const Doc, hit: *const Node) -> *mut Node {
+    if doc.is_null() {
+        return std::ptr::null_mut();
+    }
+    (*doc).light_dismiss_target(hit).unwrap_or(std::ptr::null_mut())
 }
 
 #[unsafe(no_mangle)]
@@ -721,6 +759,16 @@ pub unsafe extern "C" fn bake_node_show_popover(node: *mut Node, light_dismiss: 
     (*(*node).doc).show_popover(node, light_dismiss != 0);
 }
 
+/// `showPopover({ source })`: as `bake_node_show_popover`, and `source` (may be NULL) is the
+/// element that showed the popover. A press inside it does not light-dismiss the popover.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_show_popover_from(node: *mut Node, light_dismiss: u8, source: *mut Node) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    (*(*node).doc).show_popover_from(node, light_dismiss != 0, source);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_show_modal(node: *mut Node) {
     if node.is_null() || (*node).doc.is_null() {
@@ -896,6 +944,19 @@ pub unsafe extern "C" fn bake_doc_a11y_json(doc: *const Doc) -> *mut c_char {
         Ok(cs) => cs.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
+}
+
+/// The error message of an invalid field (`aria-errormessage` while `aria-invalid` is true): the
+/// text of the elements it names, owned (free with `bake_core_string_free`), or null when it has
+/// none. The same text ends the field's accessible description; a host that shows an error
+/// apart from the description (UIKit, where an empty field's value speaks it) reads it here.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_a11y_error_message(node: *const Node) -> *mut c_char {
+    let text = crate::a11y::name::error_message_text(node);
+    if text.is_empty() {
+        return std::ptr::null_mut();
+    }
+    std::ffi::CString::new(text).map_or(std::ptr::null_mut(), |cs| cs.into_raw())
 }
 
 #[unsafe(no_mangle)]

@@ -1368,6 +1368,21 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
         assert_eq!(bake_core::ffi::bake_doc_dismiss_top_overlay(doc_ptr), 0);
         doc.hide_overlay(manual_pop);
 
+        // A press light-dismisses an auto popover from outside it and outside the element that
+        // showed it; inside either, it does not. A manual popover is never light-dismissed.
+        doc.show_popover_from(pop, true, chat);
+        doc.commit(390.0, 844.0);
+        let target = |hit: *const bake_core::node::Node| bake_core::ffi::bake_doc_light_dismiss_target(doc_ptr, hit);
+        assert!(target(pop).is_null(), "inside the popover");
+        assert!(target(chat).is_null(), "on the element that showed it");
+        assert_eq!(target(doc.root), pop, "outside both");
+        assert_eq!(target(std::ptr::null()), pop, "on nothing");
+        doc.hide_overlay(pop);
+        doc.show_popover(manual_pop, false);
+        assert!(target(doc.root).is_null(), "a manual popover");
+        doc.hide_overlay(manual_pop);
+        doc.commit(390.0, 844.0);
+
         // Modal with custom ::backdrop color + root scroll lock
         doc.show_modal(styled_dlg);
         doc.commit(390.0, 844.0);
@@ -3044,6 +3059,40 @@ fn scroll_to_clamps_scroll_container_offset_on_native_scroll_hosts() {
         assert_eq!((*tall_scroller).scroll_x, 0.0);
         assert!(((*tall_scroller).scroll_y - 300.0).abs() < 0.5, "scroll_y={}", (*tall_scroller).scroll_y);
         assert_eq!(fh.scroll_tos.last().copied(), Some((0.0, 300.0, true)));
+    }
+}
+
+/// A styled measure whose width says which font it measured in: 10px a character in "Arial",
+/// 7px in any other family; italic adds 1px.
+unsafe fn family_width_measure(
+    _ctx: *mut c_void,
+    families: &[String],
+    text: &str,
+    _font_size: f32,
+    _weight: u16,
+    italic: bool,
+    _max_lines: u8,
+    _max_w: f32,
+    _word_break: u8,
+) -> Option<(f32, f32)> {
+    let per = if families.first().map(String::as_str) == Some("Arial") { 10.0 } else { 7.0 };
+    Some((text.chars().count() as f32 * per + if italic { 1.0 } else { 0.0 }, 20.0))
+}
+
+#[test]
+fn measure_font_text_measures_in_the_fonts_own_families() {
+    let mut rec = RecordingHost::default();
+    let mut doc = Doc::new(make_callbacks(&mut rec), 9999 as *mut c_void);
+    unsafe {
+        let default_w = doc.measure_text_raw("nice", 15.0, 400, 1, f32::INFINITY).0;
+        // No styled measure: the host's default font.
+        assert_eq!(doc.measure_font_text("Arial, sans-serif", false, "nice", 15.0, 400), default_w);
+        doc.styled_measure = Some(family_width_measure);
+        // Canvas measures with the family list the page lays the text out in.
+        assert_eq!(doc.measure_font_text(" Arial, sans-serif", false, "nice", 15.0, 400), 40.0);
+        assert_eq!(doc.measure_font_text("\"Helvetica Neue\", Arial", true, "nice", 15.0, 400), 29.0);
+        // No family list: the default font.
+        assert_eq!(doc.measure_font_text("", false, "nice", 15.0, 400), default_w);
     }
 }
 

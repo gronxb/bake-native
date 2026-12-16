@@ -156,9 +156,94 @@ export declare const BAKED_VERSION: number;
 export declare const HEADER_SIZE: number;
 export declare const NODE_ROW_SIZE: number;
 export declare const STYLE_ROW_SIZE: number;
+export declare const ATTR_ROW_SIZE: number;
 export declare const NO_PARENT: number;
-export declare function computeHbcIdentity(hbcBytes: Uint8Array): any;
+export declare function computeHbcIdentity(hbcBytes: Uint8Array): bigint;
 export declare function encodeBaked(rootNode: unknown, options?: Record<string, unknown>): Uint8Array;
+export interface BakedHeader {
+  magic: string;
+  version: number;
+  flags: number;
+  nodeCount: number;
+  styleSchema: number;
+  kindTable: number;
+  hbcIdentity: bigint;
+  hbcIdentityHex: string;
+  refWidth: number;
+  refHeight: number;
+  nodesOffset: number;
+  stylesOffset: number;
+  floatsOffset: number;
+  floatCount: number;
+  stringsOffset: number;
+  stringsLen: number;
+  styleCount: number;
+  cssOffset: number;
+  cssLen: number;
+  attrsOffset: number;
+  attrCount: number;
+  totalBytes: number;
+}
+export interface BakedStyleEntry {
+  key: number;
+  name: string;
+  unit: number;
+  unitName: string;
+  value: number;
+}
+export interface BakedDecodedNode {
+  index: number;
+  kind: number;
+  tag: string;
+  handlers: number;
+  handlerNames: string[];
+  parent: number | null;
+  customTypeId: number;
+  text: string | null;
+  className: string;
+  classList: string[];
+  payload: string | null;
+  floats: number[];
+  styles: BakedStyleEntry[];
+  attrs: Record<string, string>;
+  children: BakedDecodedNode[];
+}
+export interface BakedParamOccurrence {
+  key: string;
+  fallback: string;
+  nodeIndex: number;
+  field: string;
+}
+export interface BakedDecoded {
+  header: BakedHeader;
+  sections: {
+    header: { offset: number; bytes: number };
+    nodes: { offset: number; count: number; bytes: number };
+    styles: { offset: number; count: number; bytes: number };
+    floats: { offset: number; count: number; bytes: number };
+    strings: { offset: number; bytes: number };
+    css: { offset: number; bytes: number };
+    attrs: { offset: number; count: number; bytes: number };
+    paddingBytes: number;
+  };
+  nodes: BakedDecodedNode[];
+  roots: BakedDecodedNode[];
+  css: string;
+  params: BakedParamOccurrence[];
+}
+export declare const BAKED_ERROR: Readonly<
+  Record<string, Readonly<{ code: number; variant: string; message: string }>>
+>;
+export declare class BakedDecodeError extends Error {
+  code: number;
+  variant: string;
+  constructor(info: { code: number; variant: string; message: string }, detail?: string);
+}
+export declare function extractBakedParams(str: string): Array<{ key: string; fallback: string }>;
+export declare function decodeBaked(
+  input: ArrayBufferView | ArrayBufferLike,
+  options?: { expectedHbcIdentity?: bigint | number | null },
+): BakedDecoded;
 export declare const TAG_ID: Record<string, number>;
 export declare const TAG_NAMES: readonly string[];
 export declare const TEXT_TAG_SET: ReadonlySet<string>;
