@@ -91,15 +91,25 @@ export function conditionGuards(
     if (init) return conditionGuards(init, isGlobalObj, resolveAlias, depth + 1);
   }
 
-  const featurePath = (target: any): string | null => {
+  const featurePath = (target: any, aliasDepth = 0): string | null => {
     const t = unwrapExpr(target);
     if (!t) return null;
-    if (t.type === 'Identifier') return isGlobalObj(t) ? null : t.name;
+    if (t.type === 'Identifier') {
+      if (isGlobalObj(t)) return null;
+      if (resolveAlias && aliasDepth < 4) {
+        const init = resolveAlias(t);
+        if (init) {
+          const resolved = featurePath(init, aliasDepth + 1);
+          if (resolved) return resolved;
+        }
+      }
+      return t.name;
+    }
     if (t.type === 'MemberExpression') {
       const prop = staticPropName(t.property, t.computed);
       if (!prop) return null;
       if (isGlobalObj(t.object)) return prop;
-      const base = featurePath(t.object);
+      const base = featurePath(t.object, aliasDepth);
       return base ? `${base}.${prop}` : null;
     }
     return null;

@@ -25,10 +25,7 @@ describe('fail-closed/guards (isolated polarity and exit analysis)', () => {
     const inverted = conditionGuards(exprOf(`!(typeof crypto.subtle === 'undefined')`), isGlobal);
     expect([...inverted.whenTrue]).toEqual(['crypto.subtle']);
 
-    const conj = conditionGuards(
-      exprOf(`typeof window !== 'undefined' && 'mark' in performance`),
-      isGlobal,
-    );
+    const conj = conditionGuards(exprOf(`typeof window !== 'undefined' && 'mark' in performance`), isGlobal);
     expect([...conj.whenTrue].sort()).toEqual(['performance.mark', 'window']);
 
     const disj = conditionGuards(
@@ -40,6 +37,12 @@ describe('fail-closed/guards (isolated polarity and exit analysis)', () => {
 
     const chain = conditionGuards(exprOf(`globalThis.window?.innerHeight`), isGlobal);
     expect([...chain.whenTrue].sort()).toEqual(['window', 'window.innerHeight']);
+
+    const intlAliasInit = exprOf(`globalThis.Intl`);
+    const aliased = conditionGuards(exprOf(`intl?.Segmenter`), isGlobal, (id) =>
+      id?.name === 'intl' ? intlAliasInit : undefined,
+    );
+    expect([...aliased.whenTrue].sort()).toEqual(['Intl', 'Intl.Segmenter']);
   });
 
   it('detects unconditional control-flow exits and static property names', () => {
