@@ -34,7 +34,7 @@ struct BakeLightDismiss {
 
 /// A tap that sees every press in the page without taking it from the control under it.
 final class BakeLightDismissTapGesture: BakeNativeTapGesture, UIGestureRecognizerDelegate {
-  override init(_ body: @escaping @MainActor (UITapGestureRecognizer) -> Void) {
+  override init(_ body: @escaping @MainActor (UIGestureRecognizer) -> Void) {
     super.init(body)
     cancelsTouchesInView = false
     delaysTouchesBegan = false
