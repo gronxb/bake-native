@@ -40,6 +40,8 @@ import { connect as netConnect } from 'node:net';
 import { join } from 'node:path';
 
 import { formatBakedReport, inspectBakedPath, reportHasFailures, serializeBakedReport } from '../src/baked-inspect.ts';
+import { parseCliParamFlags } from '../src/baked-inspector-data.ts';
+import { startBakedInspectorServer } from '../src/baked-inspector-server.ts';
 import { parseArgs, TARGETS } from './inspect.ts';
 export { parseArgs, parseRef, TARGETS } from './inspect.ts';
 
@@ -333,6 +335,40 @@ export async function inspect(args: string[]) {
 
 export async function inspectParsed({ query, opts }: { query: any; opts: any }) {
   if (query.query === 'baked') {
+    if (query.ui || query.open) {
+      try {
+        const initialParams = parseCliParamFlags(query.params ?? []);
+        const handle = await startBakedInspectorServer({
+          targetPath: query.path,
+          port: query.port ?? null,
+          open: Boolean(query.open),
+          hbc: query.hbc ?? null,
+          initialParams,
+        });
+        const screenCount = handle.catalog.screens.length;
+        const engineLabel = handle.catalog.hasWasm
+          ? 'Rust WASM preview enabled'
+          : 'JS decode mode (bake-core.wasm not found)';
+        console.log(`Bake Inspector: ${handle.url}`);
+        console.log(
+          `  Source: ${handle.catalog.targetPath} (${screenCount} baked screen${screenCount === 1 ? '' : 's'} · ${engineLabel})`,
+        );
+        console.log('  Press Ctrl+C to stop.');
+        await new Promise<void>((resolveStop) => {
+          const stop = () => {
+            process.off('SIGINT', stop);
+            process.off('SIGTERM', stop);
+            void handle.close().finally(resolveStop);
+          };
+          process.on('SIGINT', stop);
+          process.on('SIGTERM', stop);
+        });
+        return 0;
+      } catch (e: any) {
+        console.error(`bake inspect baked: ${e.message}`);
+        return 2;
+      }
+    }
     try {
       const report = inspectBakedPath(query.path, { hbc: query.hbc });
       if (query.node != null && report.kind !== 'file') {

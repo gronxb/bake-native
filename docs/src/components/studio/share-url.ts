@@ -1,3 +1,5 @@
+import { parsePrefixedUrlParams } from './params-model';
+
 export const MAX_DECOMPRESSED_BAKED_BYTES = 16 * 1024 * 1024; // 16 MiB zip-bomb guard
 export const SHARE_URL_WARN_CHARS = 32_000;
 export const MAX_HISTORY_URL_CHARS = 200_000;
@@ -256,7 +258,11 @@ export function parseStudioLocation(search: string, hash: string): ParsedStudioL
   const rtl = parseBoolParam(get('rtl'));
   const useSafeArea = parseBoolParam(get('safe'));
   const wireframe = parseBoolParam(get('bounds'));
-  const params = parseParamsJson(get('params'));
+  const jsonParams = parseParamsJson(get('params'));
+  const prefixedSearch = parsePrefixedUrlParams(searchParams);
+  const prefixedHash = parsePrefixedUrlParams(hashParams);
+  const mergedParams = { ...prefixedSearch, ...prefixedHash, ...(jsonParams ?? {}) };
+  const params = Object.keys(mergedParams).length > 0 ? mergedParams : undefined;
 
   return {
     source,

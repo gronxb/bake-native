@@ -18,12 +18,14 @@ import {
   RotateCcw,
   Share2,
   ShieldAlert,
+  SlidersHorizontal,
   Smartphone,
   Sun,
   Tablet,
   Upload,
 } from 'lucide-react';
-import { LeftStudioPanel, RightInspectorPanel } from './inspector-panels';
+import { LeftStudioPanel, ParamsQueryBar, RightInspectorPanel } from './inspector-panels';
+import { resolveUrlQueryParamsForDetected } from './params-model';
 import { SceneStage } from './scene-stage';
 import {
   buildStudioShareUrl,
@@ -107,6 +109,7 @@ export function BakeStudio() {
   const [hoveredNodeId, setHoveredNodeId] = useState<number | null>(null);
   const [previewSwiftSheetId, setPreviewSwiftSheetId] = useState<number | null>(null);
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [showParamsBar, setShowParamsBar] = useState<boolean>(false);
   const [localAssets, setLocalAssets] = useState<Record<string, string>>({});
   const [sampleAssetsBaseUrl, setSampleAssetsBaseUrl] = useState<string | undefined>(undefined);
   const [isDragging, setIsDragging] = useState<boolean>(false);
@@ -255,9 +258,7 @@ export function BakeStudio() {
       }
 
       const presetOverride =
-        requestedPreset && requestedPreset !== 'ref'
-          ? STATIC_PRESETS.find((p) => p.id === requestedPreset)
-          : undefined;
+        requestedPreset && requestedPreset !== 'ref' ? STATIC_PRESETS.find((p) => p.id === requestedPreset) : undefined;
 
       if (presetOverride) {
         setPresetId(presetOverride.id);
@@ -273,8 +274,7 @@ export function BakeStudio() {
       setCustomHeight(refH);
 
       const chrome = inferRefChrome(refW, refH);
-      const insets: [number, number, number, number] =
-        nextSafeArea && chrome === 'ios' ? [47, 0, 34, 0] : [0, 0, 0, 0];
+      const insets: [number, number, number, number] = nextSafeArea && chrome === 'ios' ? [47, 0, 34, 0] : [0, 0, 0, 0];
       runCommit(refW, refH, nextDark, nextRtl, insets, res.loadMs);
       return true;
     },
@@ -328,7 +328,18 @@ export function BakeStudio() {
         view,
       });
     },
-    [presetId, customWidth, customHeight, darkMode, rtl, useSafeArea, wireframe, paramValues, activeSampleId, activeFileName],
+    [
+      presetId,
+      customWidth,
+      customHeight,
+      darkMode,
+      rtl,
+      useSafeArea,
+      wireframe,
+      paramValues,
+      activeSampleId,
+      activeFileName,
+    ],
   );
 
   // Boot Rust WASM engine + load initial shared URL or sample
@@ -397,16 +408,9 @@ export function BakeStudio() {
               ? STATIC_PRESETS.find((p) => p.id === requestedPreset)
               : undefined;
 
-          const initPresetId =
-            requestedPreset === 'custom' ? 'custom' : presetOverride ? presetOverride.id : 'ref';
-          const initW =
-            requestedPreset === 'custom'
-              ? (initialView.width ?? refW)
-              : (presetOverride?.width ?? refW);
-          const initH =
-            requestedPreset === 'custom'
-              ? (initialView.height ?? refH)
-              : (presetOverride?.height ?? refH);
+          const initPresetId = requestedPreset === 'custom' ? 'custom' : presetOverride ? presetOverride.id : 'ref';
+          const initW = requestedPreset === 'custom' ? (initialView.width ?? refW) : (presetOverride?.width ?? refW);
+          const initH = requestedPreset === 'custom' ? (initialView.height ?? refH) : (presetOverride?.height ?? refH);
           const initDark = initialView.darkMode ?? isSiteDark;
           const initRtl = initialView.rtl ?? false;
           const initSafe = initialView.useSafeArea ?? true;
@@ -441,6 +445,27 @@ export function BakeStudio() {
             rtl: initRtl,
             safeInsets: insets,
           });
+          // Also auto-fill any matching plain URL query parameters (e.g. ?tab=wear&id=42)
+          const detected = committed.snapshot.header?.detectedParams ?? [];
+          const resolvedParams = resolveUrlQueryParamsForDetected(window.location.search, detected, nextParams);
+          const hasExtraUrlParams = Object.keys(resolvedParams).length > Object.keys(nextParams).length;
+          if (hasExtraUrlParams) {
+            const reloaded = engine.setParams(JSON.stringify(resolvedParams));
+            if (reloaded.ok) {
+              const recommitted = engine.commit({
+                width: initW,
+                height: initH,
+                dpr,
+                darkMode: initDark,
+                rtl: initRtl,
+                safeInsets: insets,
+              });
+              setParamValues(resolvedParams);
+              setSnapshot(recommitted.snapshot);
+              setTiming({ loadMs: reloaded.loadMs, commitMs: recommitted.commitMs });
+              return;
+            }
+          }
           setSnapshot(committed.snapshot);
           setTiming({ loadMs: r.loadMs, commitMs: committed.commitMs });
         };
@@ -589,9 +614,8 @@ export function BakeStudio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activePreset.width, activePreset.height, darkMode, rtl, useSafeArea, activePreset.id]);
 
-  const handleChangeParam = useCallback(
-    (key: string, value: string) => {
-      const next = { ...paramValues, [key]: value };
+  const handleReplaceParams = useCallback(
+    (next: Record<string, string>) => {
       setParamValues(next);
       const engine = engineRef.current;
       if (!engine) return;
@@ -607,7 +631,14 @@ export function BakeStudio() {
       const insets: [number, number, number, number] = useSafeArea ? activePreset.safeInsets : [0, 0, 0, 0];
       runCommit(activePreset.width, activePreset.height, darkMode, rtl, insets, res.loadMs);
     },
-    [paramValues, useSafeArea, activePreset, darkMode, rtl, runCommit],
+    [useSafeArea, activePreset, darkMode, rtl, runCommit],
+  );
+
+  const handleChangeParam = useCallback(
+    (key: string, value: string) => {
+      handleReplaceParams({ ...paramValues, [key]: value });
+    },
+    [paramValues, handleReplaceParams],
   );
 
   const handleScrollContainer = useCallback((nodeId: number, sx: number, sy: number) => {
@@ -906,6 +937,32 @@ export function BakeStudio() {
             <Grid size={13} />
             <span className="hidden xl:inline">Bounds</span>
           </button>
+
+          <button
+            type="button"
+            data-testid="studio-params-toggle"
+            title="Edit query parameters and route launch params"
+            onClick={() => setShowParamsBar((v) => !v)}
+            className={`inline-flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition-colors ${
+              showParamsBar ||
+              (snapshot?.header?.detectedParams.length ?? 0) > 0 ||
+              Object.values(paramValues).some((v) => v !== '')
+                ? 'border-[#b4421c]/35 bg-[#b4421c]/10 text-[#b4421c] dark:border-[#ff8956]/35 dark:bg-[#ff8956]/12 dark:text-[#ff8956]'
+                : 'border-[var(--studio-border)] bg-[var(--studio-bg)] text-[var(--studio-muted)] hover:text-[var(--studio-text)]'
+            }`}
+          >
+            <SlidersHorizontal size={13} />
+            <span className="hidden xl:inline">Params</span>
+            {((snapshot?.header?.detectedParams.length ?? 0) > 0 ||
+              Object.values(paramValues).some((v) => v !== '')) && (
+              <span className="rounded bg-[#b4421c]/15 px-1 font-mono text-[10px] text-[#b4421c] dark:bg-[#ff8956]/20 dark:text-[#ff8956]">
+                {Math.max(
+                  snapshot?.header?.detectedParams.length ?? 0,
+                  Object.values(paramValues).filter((v) => v !== '').length,
+                )}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Zoom, Share & Telemetry */}
@@ -1011,6 +1068,20 @@ export function BakeStudio() {
         </div>
       )}
 
+      {/* Query & Route Parameters Bar */}
+      {snapshot &&
+        (showParamsBar ||
+          (snapshot.header?.detectedParams.length ?? 0) > 0 ||
+          Object.values(paramValues).some((v) => v !== '')) && (
+          <ParamsQueryBar
+            detectedParams={snapshot.header?.detectedParams ?? []}
+            paramValues={paramValues}
+            onChangeParam={handleChangeParam}
+            onReplaceParams={handleReplaceParams}
+            onClose={() => setShowParamsBar(false)}
+          />
+        )}
+
       {/* Main 3-Pane Studio Workspace */}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)_290px]">
         {/* Left: Node Tree / Binary Header / Embedded CSS */}
@@ -1026,6 +1097,7 @@ export function BakeStudio() {
               onHoverNode={setHoveredNodeId}
               onToggleSwiftSheet={(id) => setPreviewSwiftSheetId((prev) => (prev === id ? null : id))}
               onChangeParam={handleChangeParam}
+              onResetParams={() => handleReplaceParams({})}
             />
           ) : (
             <div className="h-full border-r border-[var(--studio-border)] bg-[var(--studio-surface)] p-4 text-xs text-[var(--studio-muted)]">
