@@ -1954,6 +1954,121 @@ test('an open Octane <bake-modal> gets the close request as close', () => {
   assert.deepEqual(events, ['302:close']);
 });
 
+test('Android predictive back: BakeCloseRequest.setHasTargets tracks CloseWatcher, auto popover, and <bake-modal> without blocking manual popovers', () => {
+  const calls = [];
+  const bn = createMockHost({ platform: 'android' });
+  bn.invokeModule = (mod, method, args) => {
+    calls.push([mod, method, ...args]);
+    return null;
+  };
+  const session = createSignalSession(bn);
+  const g = {};
+  const closeRequestFallback = installCloseWatcher(g, null, session);
+  const elementFn = (id) => ({ id });
+  const root = { dispatchEvent() {} };
+
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'div', props: { popover: 'auto' } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'create', id: 2, type: 'div', props: { popover: 'manual' } },
+        { op: 'insert', id: 2, parent: null },
+        { op: 'create', id: 3, type: 'bake-modal', props: { visible: false, open: false } },
+        { op: 'insert', id: 3, parent: null },
+      ],
+    },
+    root,
+    elementFn,
+  );
+  assert.deepEqual(calls, [], 'idle screen registers no back callback');
+
+  // Manual popover never enables back interception.
+  session.showPopover(2, false);
+  assert.deepEqual(calls, []);
+  session.hideOverlay(2);
+  assert.deepEqual(calls, []);
+
+  // CloseWatcher enables on open, stays enabled while cancel prevents default, and disables on close.
+  const w = new g.CloseWatcher();
+  let keep = true;
+  w.oncancel = (e) => {
+    if (keep) e.preventDefault();
+  };
+  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]]);
+
+  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
+  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]], 'kept watcher stays registered');
+
+  // Auto popover stacked on top does not redundantly re-register, and closing it leaves watcher registered.
+  session.showPopover(1, true);
+  assert.equal(calls.length, 1);
+  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
+  assert.equal(calls.length, 1, 'watcher is still on stack');
+
+  // Closing the last watcher immediately unregisters back interception.
+  keep = false;
+  assert.equal(session.dispatchFromNative(root, elementFn, closeRequestFallback, 0, 'closerequest', 0, ''), 1);
+  assert.deepEqual(calls, [
+    ['BakeCloseRequest', 'setHasTargets', true],
+    ['BakeCloseRequest', 'setHasTargets', false],
+  ]);
+
+  // React Native <Modal> (<bake-modal>) toggles registration on visible true/false and node removal.
+  calls.length = 0;
+  session.applyBatch({ commands: [{ op: 'update', id: 3, props: { visible: true, open: true } }] }, root, elementFn);
+  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]]);
+  session.applyBatch({ commands: [{ op: 'remove', id: 3 }] }, root, elementFn);
+  assert.deepEqual(calls, [
+    ['BakeCloseRequest', 'setHasTargets', true],
+    ['BakeCloseRequest', 'setHasTargets', false],
+  ]);
+
+  // dispose() clears any active target.
+  calls.length = 0;
+  new g.CloseWatcher();
+  assert.deepEqual(calls, [['BakeCloseRequest', 'setHasTargets', true]]);
+  session.dispose();
+  assert.deepEqual(calls, [
+    ['BakeCloseRequest', 'setHasTargets', true],
+    ['BakeCloseRequest', 'setHasTargets', false],
+  ]);
+});
+
+test('BakeCloseRequest.setHasTargets is skipped off Android and tolerates older Android hosts', () => {
+  const iosCalls = [];
+  const iosBn = createMockHost({ platform: 'ios' });
+  iosBn.invokeModule = (mod, method, args) => {
+    iosCalls.push([mod, method, ...args]);
+    return null;
+  };
+  const iosSession = createSignalSession(iosBn);
+  const iosG = {};
+  installCloseWatcher(iosG, null, iosSession);
+  const wIos = new iosG.CloseWatcher();
+  wIos.destroy();
+  assert.deepEqual(iosCalls, []);
+
+  // Older Android host that throws on unknown module must not break CloseWatcher.
+  const oldBn = createMockHost({ platform: 'android' });
+  oldBn.invokeModule = () => {
+    throw new Error('unknown Android module call: BakeCloseRequest.setHasTargets');
+  };
+  const oldSession = createSignalSession(oldBn);
+  const oldG = {};
+  const fallback = installCloseWatcher(oldG, null, oldSession);
+  const wOld = new oldG.CloseWatcher();
+  let closed = false;
+  wOld.onclose = () => {
+    closed = true;
+  };
+  assert.equal(
+    oldSession.dispatchFromNative({ dispatchEvent() {} }, (id) => ({ id }), fallback, 0, 'closerequest', 0, ''),
+    1,
+  );
+  assert.equal(closed, true);
+});
+
 test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition*, capture JSX listeners, and preventDefault bitmask', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);

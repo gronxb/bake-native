@@ -142,6 +142,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
   // `<dialog>` from showModal(), `overlay` an open `<bake-modal>` (React Native's Modal).
   const closeStack = [];
+  let reportedCloseTargets = false;
   let externalRefListenerRunner = null;
   let boundMediaApi = null;
   let boundRoot = null;
@@ -258,6 +259,36 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return rec.type !== 'a' && FOCUSABLE_TAGS.has(rec.type) && rec.props.type !== 'hidden';
   }
 
+  function hasLiveCloseTargets() {
+    for (let i = closeStack.length - 1; i >= 0; i--) {
+      const entry = closeStack[i];
+      if (entry.kind === 'watcher') {
+        if (typeof entry.isActive === 'function' ? entry.isActive() : true) return true;
+        continue;
+      }
+      const rec = nodes.get(entry.id);
+      if (!rec || rec.destroyed) continue;
+      if (entry.kind === 'modal' && rec.dialogModalOpen) return true;
+      if (entry.kind === 'overlay' && rec.parent && rec.modalOpen) return true;
+      if (entry.kind === 'popover' && rec.popoverOpen) return true;
+    }
+    return false;
+  }
+
+  function syncCloseTargets() {
+    const hasTargets = !disposed && hasLiveCloseTargets();
+    if (hasTargets === reportedCloseTargets) return;
+    reportedCloseTargets = hasTargets;
+    const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
+    if (platform === 'android' && typeof bn.invokeModule === 'function') {
+      try {
+        bn.invokeModule('BakeCloseRequest', 'setHasTargets', [hasTargets]);
+      } catch {
+        // Older Android hosts without BakeCloseRequest rely on KEYCODE_BACK on API <= 35.
+      }
+    }
+  }
+
   function pushCloseEntry(entry) {
     if (!entry) return;
     if (entry.kind === 'modal' || entry.kind === 'popover' || entry.kind === 'overlay') {
@@ -271,6 +302,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (idx >= 0) closeStack.splice(idx, 1);
     }
     closeStack.push(entry);
+    syncCloseTargets();
   }
 
   function removeCloseEntry(entry) {
@@ -278,6 +310,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const idx = closeStack.indexOf(entry);
     if (idx >= 0) {
       closeStack.splice(idx, 1);
+      syncCloseTargets();
       return;
     }
     if (entry.kind && entry.id != null) {
@@ -287,6 +320,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
       }
     }
+    syncCloseTargets();
   }
 
   function removeCloseByKindId(kind, id) {
@@ -295,6 +329,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         closeStack.splice(i, 1);
       }
     }
+    syncCloseTargets();
   }
 
   function removeCloseForNode(id) {
@@ -304,6 +339,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         closeStack.splice(i, 1);
       }
     }
+    syncCloseTargets();
   }
 
   function isDialogSheetOpen(rec) {
@@ -759,8 +795,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           handledClose = Boolean(closeRequestFn(numPayload));
         }
       };
-      if (root?.eventScope) root.eventScope('discrete', runClose);
-      else runClose();
+      try {
+        if (root?.eventScope) root.eventScope('discrete', runClose);
+        else runClose();
+      } finally {
+        syncCloseTargets();
+      }
       return handledClose ? 1 : 0;
     }
 
@@ -1363,11 +1403,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   return {
     dispose() {
       disposed = true;
+      closeStack.length = 0;
+      syncCloseTargets();
       unwatchViewport();
     },
     layoutListeners,
     ariaModalNodes,
     removeCloseForNode,
+    syncCloseTargets,
     schedulePostBatchFlush,
     get activeElementId() {
       return activeElementId;
