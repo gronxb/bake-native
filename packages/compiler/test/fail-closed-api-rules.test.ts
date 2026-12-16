@@ -270,11 +270,14 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       if (typeof Intl.ListFormat === 'undefined') { new Intl.ListFormat('en'); }
       const I = Intl;
       new I.RelativeTimeFormat('en');
+      const intl = globalThis.Intl;
+      const seg = intl?.Segmenter ? new intl.Segmenter(undefined, { granularity: 'word' }) : null;
+      if (!intl?.DurationFormat) { new intl.DurationFormat('en'); }
     `);
     const names = intlUses(ast)
       .map((u) => u.name)
       .sort();
-    assert.deepEqual(names, ['ListFormat', 'RelativeTimeFormat']);
+    assert.deepEqual(names, ['DurationFormat', 'ListFormat', 'RelativeTimeFormat']);
   });
 
   test('detects Node.js built-in imports and unsupported react-dom imports', () => {
