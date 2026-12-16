@@ -548,6 +548,148 @@ class BakeScreenStackTest {
         assertEquals("thumb", views["thumb"]?.transitionName)
     }
 
+    /**
+     * Records the size it last painted at. The hardware renderer repaints a view only when it is
+     * dirty and otherwise keeps showing its last recording, so [frame] paints only dirty views.
+     */
+    private class PaintedSize(context: android.content.Context) : BakeView(context) {
+        var painted: Pair<Int, Int>? = null
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            painted = width to height
+            super.onDraw(canvas)
+        }
+        fun frame() {
+            if (isDirty && width > 0 && height > 0) paint()
+        }
+        fun paint() = draw(android.graphics.Canvas(android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)))
+    }
+
+    /**
+     * Like the platform's return morph: the incoming source is hidden with transition visibility and
+     * repainted at the morph's size through its ghost, then laid out at its own size again while
+     * still hidden, so that layout does not invalidate it, and finally shown.
+     */
+    private class MorphsHiddenSource : androidx.transition.Transition() {
+        override fun captureStartValues(values: androidx.transition.TransitionValues) = Unit
+        override fun captureEndValues(values: androidx.transition.TransitionValues) {
+            val view = values.view as? PaintedSize ?: return
+            if (!view.isAttachedToWindow) return
+            val setTransitionVisibility = View::class.java.getDeclaredMethod("setTransitionVisibility", Int::class.javaPrimitiveType)
+            val (l, t, r, b) = listOf(view.left, view.top, view.right, view.bottom)
+            setTransitionVisibility.invoke(view, View.INVISIBLE)
+            view.layout(l, t, l + (r - l) * 5 / 2, t + (b - t) * 5 / 2)
+            view.paint()
+            view.layout(l, t, r, b)
+            setTransitionVisibility.invoke(view, View.VISIBLE)
+        }
+    }
+
+    @Test
+    fun theSourceIsRepaintedAtItsOwnSizeAfterTheZoomReturns() {
+        val zoomStack = BakeScreenStack(
+            activity, container, views::get, popped::add,
+            templates = mapOf(
+                "morphs" to { _ -> BakeScreenTransition(exit = null, sharedElement = Fade(), sharedElementReturn = MorphsHiddenSource()) },
+            ),
+        )
+        val lab = BakeView(activity).also { first.addView(it, FrameLayout.LayoutParams(400, 800)) }
+        lab.applyFrame(0, 0, 400, 800)
+        val tile = PaintedSize(activity).also { lab.addView(it) }
+        tile.applyVisual(0xff336699.toInt(), 8f, 8f, 8f, 8f, 0f, 0, 1f, false, 0f, 0, 0)
+        tile.applyFrame(20, 30, 80, 70)
+        views["thumb"] = tile
+        val photo = FrameLayout(activity).also { container.addView(it) }
+        views["photo"] = photo
+        views["hero"] = ImageView(activity).also { photo.addView(it, 300, 240) }
+        zoomStack.call("push", listOf("photo", "morphs", mapOf("context" to mapOf("sourceId" to "thumb", "destinationId" to "hero"))))
+        framesFor(1000, tile)
+        assertTrue(manager.findFragmentByTag("photo")?.isResumed == true)
+        zoomStack.call("pop", emptyList())
+        framesFor(1000, tile)
+        assertEquals(listOf("photo"), popped)
+        assertEquals(listOf(20, 30, 80, 70), listOf(tile.left, tile.top, tile.right, tile.bottom))
+        assertEquals(60 to 40, tile.painted)
+    }
+
+    private fun framesFor(ms: Long, view: PaintedSize) {
+        repeat((ms / 16).toInt()) {
+            main.idleFor(16, TimeUnit.MILLISECONDS)
+            view.frame()
+        }
+    }
+
+    /** Several screens reuse one id. [views] answers in document order, so the first screen wins. */
+    private fun sameIdStack(pages: MutableMap<String, MutableMap<String, View>>) = BakeScreenStack(
+        activity, container,
+        { id -> views[id] ?: pages.values.firstNotNullOfOrNull { it[id] } },
+        popped::add,
+        findWithin = { scope, id -> if (scope == id) views[id] else pages[scope]?.get(id) },
+    )
+
+    @Test
+    fun sameIdZoomMorphsIntoTheDestinationsOwnElement() {
+        val tile = ImageView(activity).also { first.addView(it, 60, 40) }
+        val pages = mutableMapOf("bn-screen-0" to mutableMapOf<String, View>("tile-same" to tile))
+        val sameId = sameIdStack(pages)
+        val detail = FrameLayout(activity).also { container.addView(it) }
+        views["detail"] = detail
+        val hero = ImageView(activity).also { detail.addView(it, 300, 240) }
+        pages["detail"] = mutableMapOf("tile-same" to hero)
+        sameId.call("push", listOf("detail", "zoom", mapOf("context" to mapOf("sourceId" to "tile-same"))))
+        main.idleFor(1, TimeUnit.SECONDS)
+        val fragment = requireNotNull(manager.findFragmentByTag("detail"))
+        assertTrue(fragment.isResumed)
+        assertTrue(fragment.sharedElementEnterTransition is TransitionSet)
+        assertEquals("tile-same", tile.transitionName)
+        assertEquals("detail", hero.transitionName)
+    }
+
+    @Test
+    fun sameIdZoomStartsFromTheOutgoingScreensElement() {
+        val labTile = ImageView(activity).also { first.addView(it, 60, 40) }
+        val pages = mutableMapOf("bn-screen-0" to mutableMapOf<String, View>("tile-same" to labTile))
+        val sameId = sameIdStack(pages)
+        for (key in listOf("one", "two")) {
+            val page = FrameLayout(activity).also { container.addView(it) }
+            views[key] = page
+            pages[key] = mutableMapOf("tile-same" to ImageView(activity).also { page.addView(it, 300, 240) })
+            sameId.call("push", listOf(key, "zoom", mapOf("context" to mapOf("sourceId" to "tile-same"))))
+            main.idleFor(1, TimeUnit.SECONDS)
+            assertTrue(manager.findFragmentByTag(key)?.isResumed == true)
+        }
+        val two = requireNotNull(manager.findFragmentByTag("two"))
+        assertTrue(two.sharedElementEnterTransition is TransitionSet)
+        assertEquals("tile-same", pages["one"]?.get("tile-same")?.transitionName)
+        assertEquals("two", pages["two"]?.get("tile-same")?.transitionName)
+    }
+
+    /** Like AndroidX ChangeTransform drawing a ghost: hides the outgoing shared element and leaves it hidden. */
+    private class HidesStartView : androidx.transition.Transition() {
+        override fun captureStartValues(values: androidx.transition.TransitionValues) {
+            if (values.view.isAttachedToWindow) values.view.transitionAlpha = 0f
+        }
+        override fun captureEndValues(values: androidx.transition.TransitionValues) = Unit
+    }
+
+    @Test
+    fun theSourceElementIsVisibleAgainOnceTheZoomEnds() {
+        val zoomStack = BakeScreenStack(
+            activity, container, views::get, popped::add,
+            templates = mapOf("hides" to { _ -> BakeScreenTransition(exit = null, sharedElement = HidesStartView()) }),
+        )
+        val thumb = ImageView(activity).also { first.addView(it, 60, 40) }
+        views["thumb"] = thumb
+        val photo = FrameLayout(activity).also { container.addView(it) }
+        views["photo"] = photo
+        views["hero"] = ImageView(activity).also { photo.addView(it, 300, 240) }
+        val context = mapOf("sourceId" to "thumb", "destinationId" to "hero")
+        zoomStack.call("push", listOf("photo", "hides", mapOf("context" to context)))
+        main.idleFor(1, TimeUnit.SECONDS)
+        assertTrue(manager.findFragmentByTag("photo")?.isResumed == true)
+        assertEquals("photo", views["hero"]?.transitionName)
+        assertEquals(1f, thumb.transitionAlpha)
+    }
+
     @Test
     fun lazyImageAppearingAfterTheFragmentMountsStillParticipatesInZoom() {
         val context = mapOf("sourceId" to "thumb", "destinationId" to "hero", "postpone" to true)

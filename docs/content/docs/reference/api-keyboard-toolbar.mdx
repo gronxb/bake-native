@@ -1,0 +1,98 @@
+---
+title: KeyboardToolbar
+description: Add a bar with previous, next and Done buttons on top of the on-screen keyboard.
+---
+
+<Availability scope="renderer" />
+
+`KeyboardToolbar` shows a bar on top of the keyboard while it is open. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). Place the toolbar once on the screen, next to your fields.
+
+<FrameworkTabs label="Toolbar">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { KeyboardToolbar } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+      <input aria-label="Name" placeholder="Name" />
+      <input aria-label="City" placeholder="City" />
+      <KeyboardToolbar />
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { KeyboardToolbar } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '24px' }}>
+    <input aria-label="Name" placeholder="Name" />
+    <input aria-label="City" placeholder="City" />
+    <KeyboardToolbar />
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Name**. The bar appears above the keyboard.
+2. Press **↓**. Focus moves to **City**, and **↓** turns dim because no field follows.
+3. Press **Done**. The keyboard and the bar close.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiKeyboardToolbarIos" caption="iOS 26, React: the down arrow moves focus from Name to City, then Done closes the keyboard." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiKeyboardToolbarAndroid" caption="Android 14, React: the down arrow moves focus from Name to City and dims, then Done closes the keyboard." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+<TypeTable id="keyboard-toolbar-props" type={{
+  showArrows: { type: 'boolean', default: 'true', description: 'Set to false to hide the previous and next arrows.' },
+  doneText: { type: 'string', default: "'Done'", description: 'Label of the button that closes the keyboard.' },
+  content: { type: 'node', description: 'Shown between the arrows and Done, such as the focused field’s name.' },
+  onPrevCallback: { type: '(event) => void', description: 'Runs before focus moves to the previous field. Call event.preventDefault() to stay.' },
+  onNextCallback: { type: '(event) => void', description: 'Runs before focus moves to the next field. Call event.preventDefault() to stay.' },
+  onDoneCallback: { type: '(event) => void', description: 'Runs before the keyboard closes. Call event.preventDefault() to keep it open.' },
+  offset: { type: '{ opened?: number }', default: '{ opened: 0 }', description: 'Pixels the bar sits lower than the top of the keyboard.' },
+  enabled: { type: 'boolean', default: 'true', description: 'Set to false to hide the bar.' },
+  style: { type: 'CSSProperties', description: 'Style merged into the bar.' },
+  className: { type: 'string', description: 'Class of the bar. Octane also accepts class.' },
+  testID: { type: 'string', default: "'keyboard-toolbar'", description: 'Test ID of the bar. Its buttons get <testID>-previous-field, -next-field and -done.' },
+}} />
+
+The arrows follow document order, like [KeyboardController](/docs/reference/api-keyboard-controller). An arrow is disabled when no field lies in its direction, or when no text field has focus.
+
+The bar is 44 pixels tall. Leave that much room with `bottomOffset` on a [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view).
+
+While enabled, the toolbar switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page. If your app called `Keyboard.setAvoidanceMode`, your choice wins instead.
+
+## Platform differences [#platforms]
+
+macOS and Windows report no keyboard, so the toolbar renders nothing.
+
+On the web, the bar appears only when the visual viewport shrinks for an on-screen keyboard, as in mobile browsers. Desktop browsers report no keyboard, so it renders nothing. See [Keyboard platform differences](/docs/reference/api-keyboard#platforms).
+
+<Cards>
+  <Card title="KeyboardController" href="/docs/reference/api-keyboard-controller" description="Build your own focus buttons." />
+  <Card title="KeyboardAwareScrollView" href="/docs/reference/api-keyboard-aware-scroll-view" description="Scroll a long form so the focused field stays visible." />
+  <Card title="KeyboardStickyView" href="/docs/reference/api-keyboard-sticky-view" description="Move a footer with the keyboard." />
+</Cards>

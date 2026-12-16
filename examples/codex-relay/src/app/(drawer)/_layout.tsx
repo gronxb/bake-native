@@ -1,16 +1,17 @@
-import type { ReactNode } from "react";
-import { Modal, Pressable, SafeAreaView, StyleSheet, useWindowDimensions, View } from "@bake-native/react";
-import { useRouter, useSafeAreaInsets } from "@/lib/app-router";
+import type { ReactNode } from 'react';
+import { Modal, Pressable, SafeAreaView, StyleSheet, View } from '@bake-native/react';
+import { useRouter, useSafeAreaInsets } from '@/lib/app-router';
 
-import { ThreadDrawerContent } from "@/components/chat/ThreadDrawerContent";
+import { ThreadDrawerContent } from '@/components/chat/ThreadDrawerContent';
 import {
   EXPANDED_DRAWER_BREAKPOINT,
   IpadSplitLayoutProvider,
   useIpadSplitLayout,
-} from "@/components/chat/ipad-split-layout";
-import { Icon, type AppIconName } from "@/components/ui/icon";
-import { Colors } from "@/constants/theme";
-import { hapticMediumImpact } from "@/lib/haptics";
+} from '@/components/chat/ipad-split-layout';
+import { Icon, type AppIconName } from '@/components/ui/icon';
+import { Colors } from '@/constants/theme';
+import { hapticMediumImpact } from '@/lib/haptics';
+import { useWindowSize } from '../../hooks/use-window-size';
 
 const COMPACT_DRAWER_WIDTH = 320;
 const COLLAPSED_DRAWER_WIDTH = 52;
@@ -24,11 +25,10 @@ export default function DrawerLayout({ children }: { children?: ReactNode }) {
 }
 
 function DrawerLayoutContent({ children }: { children?: ReactNode }) {
-  const { width } = useWindowDimensions();
+  const { width } = useWindowSize();
   const insets = useSafeAreaInsets();
   const { drawerOpen, closeDrawer } = useRouter();
-  const { beginSidebarResize, isSidebarVisible, resizeSidebar, setSidebarVisible, sidebarWidth } =
-    useIpadSplitLayout();
+  const { beginSidebarResize, isSidebarVisible, resizeSidebar, setSidebarVisible, sidebarWidth } = useIpadSplitLayout();
   const usesExpandedDrawer = width >= EXPANDED_DRAWER_BREAKPOINT;
 
   function expandSidebar() {
@@ -67,14 +67,11 @@ function DrawerLayoutContent({ children }: { children?: ReactNode }) {
 
       <Modal transparent visible={compactDrawerOpen} onRequestClose={closeDrawer}>
         <View style={styles.compactOverlay}>
-          <SafeAreaView
-            edges={["top", "left", "bottom"]}
-            style={[styles.compactDrawer, { width: compactDrawerWidth }]}
-          >
+          <SafeAreaView edges={['top', 'left', 'bottom']} style={[styles.compactDrawer, { width: compactDrawerWidth }]}>
             <ThreadDrawerContent
               navigation={{ closeDrawer }}
               state={{
-                history: drawerOpen ? [{ type: "drawer", status: "open" }] : [],
+                history: drawerOpen ? [{ type: 'drawer', status: 'open' }] : [],
               }}
             />
           </SafeAreaView>
@@ -92,7 +89,7 @@ function DrawerLayoutContent({ children }: { children?: ReactNode }) {
 
 function CollapsedThreadSidebarRail({ onExpand }: { onExpand: () => void }) {
   return (
-    <SafeAreaView edges={["top", "left", "bottom"]} style={styles.collapsedRail}>
+    <SafeAreaView edges={['top', 'left', 'bottom']} style={styles.collapsedRail}>
       <View style={styles.collapsedRailTop}>
         <CollapsedRailButton icon="sidebarShow" label="Show threads" onPress={onExpand} />
         <CollapsedRailButton icon="search" label="Open thread search" onPress={onExpand} />
@@ -103,15 +100,7 @@ function CollapsedThreadSidebarRail({ onExpand }: { onExpand: () => void }) {
   );
 }
 
-function CollapsedRailButton({
-  icon,
-  label,
-  onPress,
-}: {
-  icon: AppIconName;
-  label: string;
-  onPress: () => void;
-}) {
+function CollapsedRailButton({ icon, label, onPress }: { icon: AppIconName; label: string; onPress: () => void }) {
   return (
     <Pressable
       accessibilityLabel={label}
@@ -126,56 +115,56 @@ function CollapsedRailButton({
 
 const styles = StyleSheet.create({
   root: {
-    backgroundColor: "#191919",
+    backgroundColor: '#191919',
     flex: 1,
-    flexDirection: "row",
-    height: "100%",
-    width: "100%",
+    flexDirection: 'row',
+    height: '100%',
+    width: '100%',
   },
   permanentSidebar: {
-    backgroundColor: "#202222",
-    borderRightColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: '#202222',
+    borderRightColor: 'rgba(255, 255, 255, 0.08)',
     borderRightWidth: 1,
-    height: "100%",
+    height: '100%',
   },
   scene: {
-    backgroundColor: "#191919",
+    backgroundColor: '#191919',
     flex: 1,
-    height: "100%",
+    height: '100%',
     minWidth: 0,
   },
   compactOverlay: {
     flex: 1,
-    flexDirection: "row",
+    flexDirection: 'row',
   },
   compactDrawer: {
-    backgroundColor: "#202222",
-    height: "100%",
+    backgroundColor: '#202222',
+    height: '100%',
   },
   compactBackdrop: {
-    backgroundColor: "rgba(0, 0, 0, 0.28)",
+    backgroundColor: 'rgba(0, 0, 0, 0.28)',
     flex: 1,
   },
   collapsedRail: {
-    alignItems: "center",
-    backgroundColor: "#202222",
+    alignItems: 'center',
+    backgroundColor: '#202222',
     flex: 1,
-    justifyContent: "space-between",
+    justifyContent: 'space-between',
     paddingBottom: 10,
     paddingTop: 10,
   },
   collapsedRailButton: {
-    alignItems: "center",
+    alignItems: 'center',
     borderRadius: 9,
     height: 36,
-    justifyContent: "center",
+    justifyContent: 'center',
     width: 36,
   },
   collapsedRailTop: {
     gap: 8,
   },
   pressed: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     opacity: 0.72,
   },
 });

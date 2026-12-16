@@ -2,7 +2,7 @@
 // Imports philosophy-aligned primitives directly from `@bake-native/react` (no hidden `'react-native'`
 // auto-aliasing, BakeNative `<List>` for fixed-height rows), coexisting with Web `<div>` elements.
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -17,7 +17,6 @@ import {
   TextInput,
   TouchableOpacity,
   View,
-  useWindowDimensions,
 } from '@bake-native/react';
 
 const DATA = Array.from({ length: 5000 }, (_, i) => ({
@@ -28,8 +27,20 @@ const DATA = Array.from({ length: 5000 }, (_, i) => ({
   up: i % 2 === 0,
 }));
 
+// The baked first screen cannot know the device's window, so the width is read after the first
+// commit (first-screen-read). Until then the header uses its narrow layout.
+function useWindowWidth() {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    setWidth(Dimensions.get('window').width);
+    const sub = Dimensions.addEventListener('change', ({ window }) => setWidth(window.width));
+    return () => sub.remove();
+  }, []);
+  return width;
+}
+
 export default function App() {
-  const { width } = useWindowDimensions();
+  const width = useWindowWidth();
   const [query, setQuery] = useState('');
   const [onlyUp, setOnlyUp] = useState(false);
   const [selected, setSelected] = useState(null);
@@ -52,7 +63,7 @@ export default function App() {
         <View>
           <Text style={styles.title}>RN Drop-in Markets ({Platform.OS})</Text>
           <Text style={styles.subtitle}>
-            {filtered.length} assets • {Math.round(Dimensions.get('window').width)}dp
+            {filtered.length} assets • {Math.round(width)}dp
           </Text>
         </View>
         <View style={styles.switchRow}>

@@ -120,7 +120,9 @@ async function main() {
   }
 
   const { url, close } = await startStaticServer(distPublicDir);
-  const browser = await chromium.launch();
+  // The headless shell's out-of-process GPU never settles a media element on macOS 27, and a
+  // <video preload="auto"> delays `load`, so the landing page's goto would time out.
+  const browser = await chromium.launch({ args: ['--in-process-gpu'] });
   try {
     await checkLanding(browser, url);
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

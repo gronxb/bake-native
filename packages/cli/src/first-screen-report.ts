@@ -32,11 +32,13 @@ export interface FirstScreenError {
 
 /** The fix for a read of `what`: where its default goes, by kind. */
 export function fixFor(what: string, strong = false): string {
+  const out = 'or set bake: false in bake.config.ts (this app then has no baked first screen)';
+  if (/^(?:Dimensions\.get|PixelRatio\.)/.test(what))
+    return `fix: lay the first screen out with flex and percentages, which follow the device's window, and read ${what} (or useWindowDimensions()) only after the first commit, in an effect or an event handler; the bake renders in a made-up window, so the size it would read is not the device's${strong ? '' : `; ${out}`}`;
   if (strong)
     return what.startsWith('props.') || what === 'host.props'
       ? 'fix: read a named prop with a deterministic parameter default in a function root and use the host value after the first commit'
       : 'fix: render a deterministic initial value or a pending screen and read the runtime value in an effect after the first commit';
-  const out = 'or set bake: false in bake.config.ts (this app then has no baked first screen)';
   const key = /^(?:host\.)?props\.(.+)$/.exec(what)?.[1];
   if (key)
     return `fix: take it as a root component parameter with a default, export function App({ ${key} = … }): the host's value follows right after the first commit; ${out}`;
@@ -71,10 +73,13 @@ export function parseReads(text: unknown): any[] | null {
   }
 }
 
-/** Hermes / V8 stack lines: `at Name (app.js:12:34)` → { name, line, column }. */
+/** Hermes / V8 stack lines: `at Name (app.js:12:34)` → { name, line, column }. V8 names a method
+ *  called under another key `at Name [as key] (…)`. */
 export function stackFrames(stack: unknown): StackFrame[] {
   const frames: StackFrame[] = [];
-  for (const m of String(stack).matchAll(/at (?:([\w$.<>-]+) )?\(?(?:address at )?[^\s()]*?(?:app|chunks\/app-main)\.js:(\d+):(\d+)\)?/g)) {
+  for (const m of String(stack).matchAll(
+    /at (?:([\w$.<>-]+)(?: \[as [^\]\s]+\])? )?\(?(?:address at )?[^\s()]*?(?:app|chunks\/app-main)\.js:(\d+):(\d+)\)?/g,
+  )) {
     frames.push({ name: m[1] ?? '', line: Number(m[2]), column: Number(m[3]) });
   }
   return frames;

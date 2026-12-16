@@ -1,5 +1,32 @@
 # @bake-native/core
 
+## 0.9.0
+
+### Minor Changes
+
+- afad935: A native build now fails with `first-screen-read` when the first screen reads the window size or pixel ratio (`Dimensions.get`, `useWindowDimensions`, `PixelRatio`). The bake draws in a made-up 800 × 600 · 2x window, so the baked first screen used to show that size until the real one arrived. Lay the first screen out with flex, or read the size in an effect after the first commit. `StyleSheet.hairlineWidth` is not a read.
+
+### Patch Changes
+
+- 1ad7553: `ActivityIndicator` draws in its `color` on every target. iOS also follows `size`: a 36-point box shows the large system spinner. The web, macOS and Windows draw a turning ring where they drew nothing.
+- 3c4573d: The `bake dev` error screens (the native modal, the web overlay and the page a failed first web build shows) are easier to read. The error message is now the largest text, one color marks the kind of error and the failing line, and the brand bar, badges, boxed sections and orange "Copy for AI" button are gone. The three actions are now equal: Copy error (still copies a Markdown prompt for a coding agent), Reload and Dismiss. The web overlay follows the system light or dark setting and no longer has its own theme button.
+- 0c621fe: `bake dev` now reports the error a root component throws in its first render, with its file and line, instead of "The app produced no first commit."
+- 50aa659: Fix the `bake dev` error modal on iOS, Android, macOS and Windows in apps whose CSS resets every element, such as Tailwind's Preflight in shadcn/ui apps and `create-bake-app`'s shadcn templates. The app's CSS removed the modal's padding and changed its line height, so its layout collapsed. The modal now renders in its own style scope, the native counterpart of the shadow root it uses on the web: only its own stylesheet applies and it inherits nothing from the app, so it looks the same whatever CSS the app ships.
+- 2fe7de9: `Dimensions` and `PixelRatio` no longer report float32 noise on Android: a 1080px-wide screen at 2.625x is `1080 / 2.625` wide, not `411.4285583496094`.
+- 2fe7de9: `KeyboardController.setFocusTo('next')` moves on from the field it last focused on macOS and Windows. A second Next used to focus the same field again.
+- 6e52d40: Fix the first `KeyboardController.setFocusTo('next')` after launch doing nothing when a button press had already moved focus off the text field.
+- 2fe7de9: An open `Modal` now gets Android's Back, the Escape key and VoiceOver's escape as `onRequestClose`. It stays open until the app hides it, as in React Native.
+- 9c4677c: The native `bake dev` error modal no longer shows its file link, "Show internal frames" and Copy error / Reload / Dismiss as light-gray platform buttons with barely readable text.
+- 1ad7553: `TextInput` on the web no longer submits on the Enter that ends an IME word (Korean, Japanese, Chinese). Octane's `TextInput` now runs `onSubmitEditing` on the web, passes it `{ nativeEvent: { text } }` as React does, and forwards `readOnly`, `autoFocus`, `placeholderTextColor`, `numberOfLines` and `onChange`.
+- 1ad7553: A `View` style's `transform` takes a `transform()` value as well as a CSS string, in its types and at runtime.
+- 6e52d40: `hidden` now hides Universal UI elements on web, Android and Windows. Their own `display` rules used to win over it.
+- 1ad7553: Universal UI `Text` with `numberOfLines` ends in an ellipsis at its container's edge on web, Android and Windows. A one-line `Text` in a `Column` used to grow past the `Column` and the screen, so the text was cut off with no ellipsis.
+- 1ad7553: On the web, the Enter that runs `onSubmitEditing` no longer clicks the button that the submit focuses. Closing a `BottomSheet` from `onSubmitEditing` returned focus to the button that opened it, and the same Enter pressed that button and opened the sheet again. A `TextInput` now prevents the default of the Enter it submits, as React Native Web does.
+- cbb4d8d: Fix the `bake dev` error modal on desktop:
+  
+  - It now uses the system UI font (Segoe UI on Windows) instead of the platform default. On Windows the default is Times New Roman, so an app that sets no font on its root showed the modal in a serif font.
+  - It no longer covers the window's title bar. On Windows the title bar stays above the modal, so minimize, maximize and close keep working. A desktop modal now reads the title bar's height as `env(safe-area-inset-top)`, so the error modal's content starts below the title bar on Windows and below the traffic lights on macOS.
+
 ## 0.8.1
 
 ### Patch Changes

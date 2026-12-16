@@ -1,0 +1,124 @@
+---
+title: Header
+description: Show a screen title in the navigation bar and run an action when the user presses one of its buttons.
+---
+
+<Availability scope="renderer" />
+
+`Header` draws the navigation bar at the top of the screen, with a title and action buttons on each side. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it beside `Host`, not inside it.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The header’s two actions change a count shown below it.
+
+<FrameworkTabs label="Cart header">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Header, Host, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [count, setCount] = useState(0);
+  return (
+    <>
+      <Header // [!code ++]
+        title="Cart" // [!code ++]
+        leftItems={[{ id: 'clear', title: 'Clear' }]} // [!code ++]
+        rightItems={[{ id: 'add', title: 'Add', systemImage: 'plus' }]} // [!code ++]
+        onItemPress={(id) => setCount(id === 'add' ? count + 1 : 0)} // [!code ++]
+      />
+      <Host style={{ padding: '20px' }}>
+        <Text>{'Items: ' + count}</Text>
+      </Host>
+    </>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Header, Host, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [count, setCount] = useState(0);
+  <>
+    <Header // [!code ++]
+      title="Cart" // [!code ++]
+      leftItems={[{ id: 'clear', title: 'Clear' }]} // [!code ++]
+      rightItems={[{ id: 'add', title: 'Add', systemImage: 'plus' }]} // [!code ++]
+      onItemPress={(id) => setCount(id === 'add' ? count + 1 : 0)} // [!code ++]
+    />
+    <Host style={{ padding: '20px' }}>
+      <Text>{'Items: ' + count}</Text>
+    </Host>
+  </>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The bar shows **Clear**, **Cart** and a **+** button. The text reads **Items: 0**.
+2. Press **+** twice. `onItemPress` receives `'add'` each time and the text reads **Items: 2**.
+3. Press **Clear**. `onItemPress` receives `'clear'` and the text returns to **Items: 0**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiHeaderIos" caption="iOS 27, React: pressing + twice changes Items: 0 to Items: 2, and Clear resets it." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiHeaderAndroid" caption="Android 14, React: pressing + twice changes Items: 0 to Items: 2, and Clear resets it." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `title` | `string` | none | The screen name in the bar. |
+| `subtitle` | `string` | none | A second line where the host supports it. Web shows only the title. |
+| `leftItems`, `rightItems` | `HeaderItem[]` | `[]` | The action buttons on each side. |
+| `onItemPress` | `(id: string) => void` | none | Receives the `id` of the pressed action. |
+| `backTitle` | `string` | none | The back button text for the next screen in an iOS navigation stack. |
+| `largeTitle` | `boolean` | `false` | Asks for a large title. On iOS it collapses as you scroll. |
+| `transparent` | `boolean` | `false` | Shows content behind the bar. |
+| `blurEffect` | `string` | none | An iOS blur style, such as `'systemMaterial'`. |
+| `backgroundColor`, `titleColor`, `tintColor` | `string` | host default | The bar, title and action colors. |
+| `shadowVisible` | `boolean` | `true` | Set `false` to remove the separator line. |
+| `hidden` | `boolean` | `false` | Hides the bar. |
+
+[Compare large and transparent headers](/docs/guides/ui#header-tabbar) on iOS. In a [router stack](/docs/guides/ui#header-tabbar), give each screen its own `Header`.
+
+### Header actions [#items]
+
+Each entry of `leftItems` and `rightItems` is one button.
+
+| Field | Type | What it does |
+| --- | --- | --- |
+| `id` | `string` | A unique ID. `onItemPress` receives it. |
+| `title` | `string` | The button text, and its name for screen readers when it shows an icon. |
+| `systemImage` | `string` | An icon name. See [Icons](#icons). |
+| `badge` | `string \| number` | A small count or label on the button. |
+| `disabled` | `boolean` | Dims the button and ignores presses. |
+
+Try adding `badge: 3` to the **+** action, or `disabled: true` to **Clear**.
+
+## Icons [#icons]
+
+iOS draws every SF Symbol name in `systemImage`. The other targets draw a built-in set that includes `plus`, `trash`, `pencil`, `xmark`, `checkmark`, `magnifyingglass`, `gearshape`, `ellipsis`, `bell`, `person`, `bookmark` and `calendar`.
+
+Android, Windows and web reject an unsupported literal name at build time. macOS builds it and shows the action’s `title` instead, so always pass a `title` too.
+
+<Cards>
+  <Card title="TabBar" href="/docs/reference/ui-tab-bar" description="Switch between top-level screens from the bottom bar." />
+  <Card title="BottomSheet" href="/docs/reference/ui-bottom-sheet" description="Open a short task over the current screen." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Run an action from a button inside the screen." />
+</Cards>

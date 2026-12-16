@@ -75,6 +75,8 @@ fn resolve_dev_launch(default_bundle_dir: PathBuf) -> DevLaunch {
 }
 
 fn main() {
+    // A release build has no console window; keep stderr when started from a terminal.
+    bake_host_gpui::console::attach_parent_console();
     if let Err(err) = run() {
         eprintln!("BakeNative Windows host error: {err}");
         std::process::exit(1);

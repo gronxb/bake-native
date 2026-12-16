@@ -1,0 +1,141 @@
+---
+title: Text
+description: Show a string on a renderer screen and limit it to a number of lines.
+---
+
+<Availability scope="renderer" />
+
+`Text` is the renderer component for strings on a screen built with `View`. Import it from `@bake-native/react` or `@bake-native/octane`. For text inside a Universal UI `Host`, use the Universal UI [Text](/docs/reference/ui-text) instead.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component with this example. The paragraph shows two lines until you press **Show more**.
+
+<FrameworkTabs label="Show more">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, Text, View } from '@bake-native/react'; // [!code ++]
+
+const notes =
+  'This paragraph wraps to the width of its parent. ' +
+  'It stops after two lines and ends with an ellipsis ' +
+  'until you press Show more to read the rest of it.';
+
+export default function App() {
+  const [open, setOpen] = useState(false);
+  const lines = open ? 0 : 2; // [!code ++]
+  return (
+    <View style={{ padding: 24, gap: 16 }}>
+      <Text style={{ fontSize: 22, fontWeight: '700' }}>Release notes</Text>
+      <Text numberOfLines={lines} style={{ fontSize: 17 }}>{notes}</Text>
+      <Pressable onPress={() => setOpen(!open)}>
+        <Text style={{ color: '#0284c7' }}>{open ? 'Show less' : 'Show more'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane'; // [!code ++]
+
+const notes =
+  'This paragraph wraps to the width of its parent. ' +
+  'It stops after two lines and ends with an ellipsis ' +
+  'until you press Show more to read the rest of it.';
+
+export function App() @{
+  const [open, setOpen] = useState(false);
+  const lines = open ? 0 : 2; // [!code ++]
+  <View style={{ padding: 24, gap: 16 }}>
+    <Text style={{ fontSize: 22, fontWeight: '700' }}>Release notes</Text>
+    <Text numberOfLines={lines} style={{ fontSize: 17 }}>{notes}</Text>
+    <Pressable onPress={() => setOpen(!open)}>
+      <Text style={{ color: '#0284c7' }}>{open ? 'Show less' : 'Show more'}</Text>
+    </Pressable>
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The paragraph stops after two lines.
+2. Press **Show more**. `numberOfLines` becomes `0` and the whole paragraph appears.
+3. Press **Show less** to clamp it to two lines again.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiTextIos" caption="iOS 26, React: pressing Show more expands the two-line paragraph to its full length." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiTextAndroid" caption="Android 14, React: Show more expands the two-line paragraph to its full length, and Show less clamps it again." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+Text uses the system font at 14 points by default and keeps the line breaks in its string. Any style you set wins.
+
+<TypeTable id="text-props" type={{
+  children: {
+    type: 'ReactNode',
+    description: 'A string, a number or nested Text.',
+  },
+  style: {
+    type: 'StyleProp<TextStyle>',
+    description: 'Font, color, alignment and spacing, as an object or an array of objects.',
+  },
+  numberOfLines: {
+    type: 'number',
+    description: 'Limits the text to this many lines. 0 or no value shows every line.',
+  },
+  className: {
+    type: 'string',
+    description: 'CSS classes, for example Tailwind utilities. Octane also accepts class.',
+  },
+  testID: {
+    type: 'string',
+    description: 'Identifies the text in a UI test.',
+  },
+  nativeID: {
+    type: 'string',
+    description: 'Sets the id of the underlying element.',
+  },
+  accessibilityLabel: {
+    type: 'string',
+    description: 'Replaces the string that VoiceOver, TalkBack and screen readers announce.',
+  },
+  accessibilityRole: {
+    type: 'AccessibilityRole',
+    description: "Describes the text, for example 'header' for a title. role is the same prop.",
+  },
+}} />
+
+`Text` also takes the other accessibility props of [View](/docs/reference/api-view#props). It has no `onLayout`, `ref` or `onKeyDown`: wrap it in a `View` to measure or move it.
+
+## Nest text for inline styles [#nested]
+
+A `Text` inside a `Text` is an inline run. It keeps the outer line and adds its own style.
+
+```tsx
+<Text>
+  Order <Text style={{ fontWeight: '700' }}>#1042</Text> has shipped.
+</Text>
+```
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group and lay out text and other views." />
+  <Card title="TextInput" href="/docs/reference/api-text-input" description="Let the user edit text." />
+  <Card title="Universal UI Text" href="/docs/reference/ui-text" description="Native text inside a Host." />
+</Cards>

@@ -2,7 +2,7 @@
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
 import { useEffect, useRef, useState } from 'octane';
-import { customViewBindings } from '@bake-native/core/host';
+import { customViewBindings, spinWebElement, submitOnKey, viewRefCallback, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { Image, View } from './view.tsrx';
 import {
@@ -208,24 +208,60 @@ export function TextInput(props) @{
   const cls = props.class ?? props.className;
   const onInput = typeof props.onChangeText === 'function' ? (e) => props.onChangeText(e?.target?.value ?? '') : undefined;
   const inputType = props.secureTextEntry ? 'password' : 'text';
+  // As React's TextInput: onSubmitEditing gets { nativeEvent: { text } }. A native host sends
+  // `submit` for the return key; the web submits on an Enter that does not end an IME word.
+  const nativeSubmit = typeof props.onSubmitEditing === 'function'
+    ? (e) => props.onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } })
+    : undefined;
+  const webKeyDown = typeof props.onSubmitEditing === 'function'
+    ? (e) => {
+      props.onKeyDown?.(e);
+      submitOnKey(e, (text) => props.onSubmitEditing({ nativeEvent: { text } }));
+    }
+    : props.onKeyDown;
   @if (multiline) {
-    <textarea
-      class={cls}
-      style={style}
-      id={props.nativeID}
-      data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
-      value={props.value}
-      defaultValue={props.defaultValue}
-      placeholder={props.placeholder}
-      disabled={!editable ? true : undefined}
-      maxLength={props.maxLength}
-      onInput={onInput}
-      onKeyDown={props.onKeyDown}
-      onSubmit={props.onSubmitEditing}
-      onFocus={props.onFocus}
-      onBlur={props.onBlur}
-    />
+    // Native targets have no read-only text field (support list: attribute-readOnly), so only the
+    // web textarea takes readOnly; a native one carrying it would fail every build that has one.
+    @if (WEB) {
+      <textarea
+        class={cls}
+        style={style}
+        id={props.nativeID}
+        data-testid={props.testID}
+        aria-label={props.accessibilityLabel}
+        value={props.value}
+        defaultValue={props.defaultValue}
+        placeholder={props.placeholder}
+        disabled={!editable ? true : undefined}
+        maxLength={props.maxLength}
+        onInput={onInput}
+        readOnly={props.readOnly ? true : undefined}
+        autoFocus={props.autoFocus ? true : undefined}
+        onKeyDown={props.onKeyDown}
+        onChange={props.onChange}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
+      />
+    } @else {
+      <textarea
+        class={cls}
+        style={style}
+        id={props.nativeID}
+        data-testid={props.testID}
+        aria-label={props.accessibilityLabel}
+        value={props.value}
+        defaultValue={props.defaultValue}
+        placeholder={props.placeholder}
+        disabled={!editable ? true : undefined}
+        maxLength={props.maxLength}
+        onInput={onInput}
+        autoFocus={props.autoFocus ? true : undefined}
+        onKeyDown={props.onKeyDown}
+        onChange={props.onChange}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
+      />
+    }
   } @else if (WEB) {
     <input
       type={inputType}
@@ -239,8 +275,11 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
-      onKeyDown={props.onKeyDown}
+      onKeyDown={webKeyDown}
+      onChange={props.onChange}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -258,10 +297,15 @@ export function TextInput(props) @{
       secureTextEntry={props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
+      placeholderTextColor={props.placeholderTextColor}
+      numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
+      readOnly={props.readOnly ? true : undefined}
+      autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
+      onChange={props.onChange}
       onKeyDown={props.onKeyDown}
-      onSubmit={props.onSubmitEditing}
+      onSubmit={nativeSubmit}
       onFocus={props.onFocus}
       onBlur={props.onBlur}
     />
@@ -311,11 +355,15 @@ export function ActivityIndicator(props) @{
   const color = props.color ?? '#6b7280';
   const style = octaneStyle([{ width: dim, height: dim, color }, props.style]);
   const cls = props.class ?? props.className;
+  // The web has no spinner element: a ring in `color` that turns while it is shown.
+  const ring = useRef(null);
+  useEffect(() => (WEB && animating ? spinWebElement(ring.current) : undefined), [animating]);
   @if (animating) {
     @if (WEB) {
       <span
+        ref={ring}
         class={cls}
-        style={style}
+        style={{ ...webSpinnerStyle(dim), ...style }}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props.accessibilityLabel}
@@ -390,17 +438,27 @@ export function Modal(props) @{
   }
 }
 
+// As React's Chart: View's props (layout, accessibility, keys, onLayout, ref) plus points and lineColor.
+const CHART_OWN = new Set(['points', 'lineColor', 'style', 'children']);
 export function Chart(props) @{
-  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
-  const cls = props.class ?? props.className;
   @if (WEB) {
-    <div class={cls} style={style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
+    <View {...viewProps(props, CHART_OWN)} style={[WEB_VIEW_DEFAULTS, props.style]}>{props.children}</View>
   } @else {
+    const a11y = props.accessibilityState;
     <bake-chart
-      class={cls}
-      style={style}
+      ref={props.ref == null ? undefined : viewRefCallback(props.ref)}
+      class={props.class ?? props.className}
+      style={octaneStyle(props.style)}
       id={props.nativeID}
       data-testid={props.testID}
+      aria-label={props.accessibilityLabel}
+      aria-description={props.accessibilityHint}
+      role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
+      aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
+      aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
+      aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      onKeyDown={props.onKeyDown}
+      onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
       points={props.points}
       lineColor={props.lineColor}
     >{props.children}</bake-chart>
@@ -470,6 +528,15 @@ function readBasePaddingBottom(style) {
   return 0;
 }
 
+// Every View prop a keyboard view does not consume itself goes on to its View, as in React.
+const AVOIDING_OWN = new Set(['behavior', 'keyboardVerticalOffset', 'enabled', 'contentContainerStyle', 'style', 'children']);
+const STICKY_OWN = new Set(['offset', 'enabled', 'style', 'children']);
+function viewProps(props, own) {
+  const rest = {};
+  for (const key in props) if (!own.has(key)) rest[key] = props[key];
+  return rest;
+}
+
 export function KeyboardAvoidingView(props) @{
   const enabled = props.enabled !== false;
   const behavior = props.behavior ?? 'padding';
@@ -488,14 +555,8 @@ export function KeyboardAvoidingView(props) @{
       ? [props.contentContainerStyle, { transform: `translateY(${-pad}px)` }]
       : props.contentContainerStyle;
     <View
-      class={props.class}
-      className={props.className}
+      {...viewProps(props, AVOIDING_OWN)}
       style={props.style}
-      nativeID={props.nativeID}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityRole={props.accessibilityRole}
-      onLayout={props.onLayout}
     >
       <View style={innerStyle}>{props.children}</View>
     </View>
@@ -510,14 +571,8 @@ export function KeyboardAvoidingView(props) @{
           : [props.style, { paddingBottom: readBasePaddingBottom(props.style) + pad }]
         : props.style;
     <View
-      class={props.class}
-      className={props.className}
+      {...viewProps(props, AVOIDING_OWN)}
       style={mergedStyle}
-      nativeID={props.nativeID}
-      testID={props.testID}
-      accessibilityLabel={props.accessibilityLabel}
-      accessibilityRole={props.accessibilityRole}
-      onLayout={props.onLayout}
     >
       {props.children}
     </View>
@@ -538,14 +593,8 @@ export function KeyboardStickyView(props) @{
     : 0;
   const mergedStyle = translateY !== 0 ? [props.style, { transform: `translateY(${translateY}px)` }] : props.style;
   <View
-    class={props.class}
-    className={props.className}
+    {...viewProps(props, STICKY_OWN)}
     style={mergedStyle}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityRole={props.accessibilityRole}
-    onLayout={props.onLayout}
   >
     {props.children}
   </View>

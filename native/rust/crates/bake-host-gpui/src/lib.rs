@@ -13,6 +13,7 @@ mod dev_client;
 mod dev_tests;
 pub mod dialogs;
 pub mod element;
+pub mod console;
 mod control_paint;
 mod decorations;
 mod effects;
@@ -51,7 +52,7 @@ pub use scene::{BgImagePaint, HeaderItemPaint, HeaderPaint, OpacityGroup, PaintC
 pub use text_edit::TextEditState;
 pub use views::{ViewDefinition, ViewEvents};
 pub use virtual_list::{GpuiVirtualListState, SlotEvent};
-pub use window::{DesktopAppConfig, DesktopWindowKind, TITLEBAR_HEIGHT, run_desktop_window};
+pub use window::{DesktopAppConfig, DesktopWindowKind, TITLEBAR_HEIGHT, desktop_modal_insets, run_desktop_window};
 
 fn async_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
     static RUNTIME: std::sync::OnceLock<Result<tokio::runtime::Runtime, String>> = std::sync::OnceLock::new();

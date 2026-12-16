@@ -160,8 +160,8 @@ Set `devtools: false` to disable the server.
 
 | Field | Default | Effect |
 | --- | --- | --- |
-| `enabled` | `true` | Starts the Chrome DevTools (CDP) server during watching `bake dev` runs. |
-| `open` | `true` | Opens Chrome DevTools automatically on startup (skipped when `CI` is set, or with `--json` or `--once`). |
+| `enabled` | `true` | Starts the Chrome DevTools (CDP) server during watching `bake dev` and `bake run` sessions. |
+| `open` | `true` | Opens Chrome DevTools automatically on startup (skipped when `CI` is set, or with `--json` or `--once`). `--open-devtools` and `--no-open-devtools` on `bake dev` or `bake run` override it. |
 | `port` | `8097` | Loopback port for the DevTools server. The default falls back to a free port when busy; a set port fails instead, and `0` picks any free port. |
 
 Run `npx bake dev` and press `j` for Chrome DevTools. See [Error modal, DevTools and Rozenite](/docs/guides/devtools).

@@ -586,6 +586,47 @@ fn hermes_computed_style_and_bake_measure_text() {
 }
 
 #[test]
+fn console_formats_objects_arrays_and_errors_for_the_terminal() {
+    let mut env = TestEnv::default();
+    let (host, jsi_env) = make_hosts(&mut env);
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let doc_ptr: *mut Doc = &mut *doc;
+    let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
+
+    let js = br#"
+      console.log('worker reply', { digest: 'ab12', rounds: 3 });
+      console.log([1, 'x', [2, [3, [4]]]]);
+      var c = { name: 'c' }; c.self = c;
+      console.warn(c);
+      console.info(new Map([['k', 1]]), new Set([true]));
+      console.log({ get g() { throw new Error('getter ran'); } });
+      console.log('plain', 1234567, 0.1, -0, 10n, null, undefined, true);
+      console.error(new Error('boom'));
+      console.log('URL', new URL('https://bake.dev/a?b=1'), new URLSearchParams('a=1&a=2'));
+    "#;
+    rt.eval_bundle(js, "console_format.js").expect("console js runs cleanly");
+    let logs = &env.logs;
+    let expected = [
+        "worker reply { digest: 'ab12', rounds: 3 }",
+        "[ 1, 'x', [ 2, [ 3, [Array] ] ] ]",
+        "{ name: 'c', self: [Circular] }",
+        "Map(1) { 'k' => 1 } Set(1) { true }",
+        "{ g: [Getter] }",
+        "plain 1234567 0.1 -0 10n null undefined true",
+        "URL URL { href: 'https://bake.dev/a?b=1' } URLSearchParams { 'a' => '1', 'a' => '2' }",
+    ];
+    for line in expected {
+        assert!(logs.iter().any(|l| l == line), "missing {line:?} in {logs:?}");
+    }
+    assert!(
+        logs.iter().any(|l| l.starts_with("Error: boom\n") && l.contains("console_format.js")),
+        "expected the error's stack in {logs:?}"
+    );
+    assert!(!logs.iter().any(|l| l.contains("[object Object]")), "{logs:?}");
+    drop(rt);
+}
+
+#[test]
 fn hermes_dispatch_event_prevent_default_bitmask() {
     let mut env = TestEnv::default();
     let (host, jsi_env) = make_hosts(&mut env);

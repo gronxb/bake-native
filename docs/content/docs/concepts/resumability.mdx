@@ -3,6 +3,8 @@ title: Resumability
 description: Show the baked first screen from a few-kilobyte app.hbc, start the app right after it or on the first tap, queue early taps, and load local .hbc chunks on demand.
 ---
 
+<Availability scope="core" targets="ios android mac windows" />
+
 Painting `frame.baked` eliminates the white screen, but evaluating a monolithic `app.hbc` on a large app still leaves a **cold-start dead-zone** before the first tap responds.
 **BakeNative Resumability** shrinks startup `app.hbc` to 2.5–6.1 KiB (Octane up to 6.5 KiB) and loads local `.hbc` chunks on demand.
 

@@ -3,6 +3,8 @@ title: Instant first frame
 description: Prepare your first screen from a build-time snapshot and reuse the same views when JavaScript starts.
 ---
 
+<Availability scope="core" targets="ios android mac windows" />
+
 On **iOS and Android**, BakeNative can show your first screen before Hermes starts. JavaScript then attaches event handlers to the existing views (`viewsCreatedOnAdopt == 0`).
 
 On **macOS and Windows**, the host prepares the snapshot before Hermes starts and opens the window after the bundle runs. On **web**, JavaScript renders the screen in the browser.
@@ -52,7 +54,7 @@ Because `frame.baked` and JavaScript write to **one live `bake-core` tree**, Her
 ## 4. Keep the first render deterministic [#runtime-values]
 
 Like SSR on the web, your first live render must match the baked tree so zero views are recreated.
-Reading `Date.now()`, `new Date()`, `Math.random()`, `crypto`, un-defaulted host props, or native modules during first render fails the build with `first-screen-read`.
+Reading `Date.now()`, `new Date()`, `Math.random()`, `crypto`, un-defaulted host props, native modules, or the window size (`Dimensions`, `useWindowDimensions`, `PixelRatio`) during first render fails the build with `first-screen-read`.
 
 Keep a deterministic default in state and update it inside `useEffect`, or wrap async data in `<Suspense>` (React) or `@try ... @pending` (Octane).
 

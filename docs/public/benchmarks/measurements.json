@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-12",
+  "updatedAt": "2026-12-15",
   "devices": {
     "iphone12": {
       "name": "Apple iPhone 12",
@@ -6015,76 +6015,75 @@
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.32,
+              "fps": 89.96,
               "rafPerSec": 90,
               "renderedBalls": 100,
               "movedBalls": 100,
               "sustained": true,
-              "p50Ms": 11.05,
-              "p95Ms": 11.13,
-              "p99Ms": 11.2,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.28,
               "drops25": 0,
-              "cpuMsPerSec": 755.82,
-              "memEndMb": 78.39
+              "cpuMsPerSec": 763.37,
+              "memEndMb": 81.57
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.31,
+              "fps": 90.01,
               "rafPerSec": 90,
               "renderedBalls": 100,
               "movedBalls": 100,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.12,
-              "p99Ms": 11.17,
+              "p50Ms": 11.09,
+              "p95Ms": 11.21,
+              "p99Ms": 11.3,
               "drops25": 0,
-              "cpuMsPerSec": 709.52,
-              "memEndMb": 75.19
+              "cpuMsPerSec": 781.48,
+              "memEndMb": 79.88
             },
             {
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 90.3,
+              "fps": 90.04,
               "rafPerSec": 90,
               "renderedBalls": 100,
-              "movedBalls": 100,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.12,
-              "p99Ms": 11.16,
+              "p50Ms": 11.1,
+              "p95Ms": 11.19,
+              "p99Ms": 11.27,
               "drops25": 0,
-              "cpuMsPerSec": 804.37,
-              "memEndMb": 87.37
+              "cpuMsPerSec": 816.86,
+              "memEndMb": 85.13
             },
             {
               "id": "react-native",
               "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 88.71,
+              "version": "0.89.0",
+              "fps": 89.42,
               "rafPerSec": 90,
               "renderedBalls": 100,
               "movedBalls": 100,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.15,
-              "p99Ms": 16.66,
-              "drops25": 1,
-              "cpuMsPerSec": 1331.24,
-              "memEndMb": 149.01,
+              "p50Ms": 11.1,
+              "p95Ms": 11.19,
+              "p99Ms": 11.27,
+              "drops25": 0,
+              "cpuMsPerSec": 1331.83,
+              "memEndMb": 150.18,
               "traceSummary": {
-                "traceSource": "reconstructed",
+                "traceSource": "telemetry",
                 "traceFile": "/benchmarks/traces/galaxya18-b-balls-react-native.trace.json",
-                "totalMs": 10000,
+                "totalMs": 10010,
                 "spans": [
                   {
                     "name": "balls_window",
                     "label": "Balls steady-state",
                     "cat": "window",
                     "startMs": 2000,
-                    "durMs": 8000,
-                    "endMs": 10000,
+                    "durMs": 8010,
+                    "endMs": 10010,
                     "kind": "span"
                   }
                 ],
@@ -6096,100 +6095,99 @@
             {
               "id": "react-native",
               "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 78.78,
+              "version": "0.89.0",
+              "fps": 79.74,
               "rafPerSec": 82,
               "renderedBalls": 125,
               "movedBalls": 125,
               "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 22.13,
-              "p99Ms": 22.16,
+              "p50Ms": 11.1,
+              "p95Ms": 22.21,
+              "p99Ms": 22.27,
               "drops25": 0,
-              "cpuMsPerSec": 1366.23,
-              "memEndMb": 153.29
+              "cpuMsPerSec": 1398.05,
+              "memEndMb": 155.3
             }
           ],
           "150": [
             {
               "id": "react-native",
               "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 67.37,
-              "rafPerSec": 71,
+              "version": "0.89.0",
+              "fps": 67.57,
+              "rafPerSec": 69,
               "renderedBalls": 150,
               "movedBalls": 150,
               "sustained": false,
-              "p50Ms": 11.07,
-              "p95Ms": 22.15,
-              "p99Ms": 22.24,
+              "p50Ms": 11.12,
+              "p95Ms": 22.27,
+              "p99Ms": 22.38,
               "drops25": 0,
-              "cpuMsPerSec": 1345.5,
-              "memEndMb": 159.05
+              "cpuMsPerSec": 1365.04,
+              "memEndMb": 156.26
             }
           ],
           "200": [
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.29,
+              "fps": 90.04,
               "rafPerSec": 90,
               "renderedBalls": 200,
               "movedBalls": 200,
               "sustained": true,
-              "p50Ms": 11.05,
-              "p95Ms": 11.14,
-              "p99Ms": 11.22,
+              "p50Ms": 11.1,
+              "p95Ms": 11.2,
+              "p99Ms": 11.29,
               "drops25": 0,
-              "cpuMsPerSec": 844.2,
-              "memEndMb": 80.22
+              "cpuMsPerSec": 840.43,
+              "memEndMb": 78.2
             },
             {
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 90.29,
+              "fps": 90.04,
               "rafPerSec": 90,
               "renderedBalls": 200,
-              "movedBalls": 200,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.12,
-              "p99Ms": 11.17,
+              "p50Ms": 11.1,
+              "p95Ms": 11.17,
+              "p99Ms": 11.23,
               "drops25": 0,
-              "cpuMsPerSec": 844.23,
-              "memEndMb": 91.03
-            },
-            {
-              "id": "react-native",
-              "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 52.73,
-              "rafPerSec": 55,
-              "renderedBalls": 200,
-              "movedBalls": 200,
-              "sustained": false,
-              "p50Ms": 22.1,
-              "p95Ms": 22.22,
-              "p99Ms": 22.31,
-              "drops25": 2,
-              "cpuMsPerSec": 1319.41,
-              "memEndMb": 169.2
+              "cpuMsPerSec": 855.44,
+              "memEndMb": 85.99
             },
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.31,
+              "fps": 89.98,
               "rafPerSec": 90,
               "renderedBalls": 200,
               "movedBalls": 200,
               "sustained": true,
-              "p50Ms": 11.05,
-              "p95Ms": 11.15,
-              "p99Ms": 11.2,
+              "p50Ms": 11.09,
+              "p95Ms": 11.21,
+              "p99Ms": 11.3,
               "drops25": 0,
-              "cpuMsPerSec": 849.36,
-              "memEndMb": 85.01
+              "cpuMsPerSec": 839.83,
+              "memEndMb": 83.16
+            },
+            {
+              "id": "react-native",
+              "shortName": "RN + Reanimated",
+              "version": "0.89.0",
+              "fps": 50.08,
+              "rafPerSec": 48,
+              "renderedBalls": 200,
+              "movedBalls": 200,
+              "sustained": false,
+              "p50Ms": 22.19,
+              "p95Ms": 22.39,
+              "p99Ms": 33.31,
+              "drops25": 8,
+              "cpuMsPerSec": 1288.76,
+              "memEndMb": 163.98
             }
           ],
           "300": [
@@ -6197,127 +6195,93 @@
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 90.35,
+              "fps": 90.04,
               "rafPerSec": 90,
               "renderedBalls": 300,
-              "movedBalls": 300,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.12,
-              "p99Ms": 11.17,
+              "p50Ms": 11.1,
+              "p95Ms": 11.17,
+              "p99Ms": 11.22,
               "drops25": 0,
-              "cpuMsPerSec": 938.52,
-              "memEndMb": 91.79
-            },
-            {
-              "id": "react-native",
-              "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 36.59,
-              "rafPerSec": 38,
-              "renderedBalls": 300,
-              "movedBalls": 300,
-              "sustained": false,
-              "p50Ms": 32.88,
-              "p95Ms": 33.31,
-              "p99Ms": 33.51,
-              "drops25": 147,
-              "cpuMsPerSec": 1248.85,
-              "memEndMb": 179.09
+              "cpuMsPerSec": 870.45,
+              "memEndMb": 88.4
             },
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.33,
+              "fps": 89.97,
               "rafPerSec": 90,
               "renderedBalls": 300,
               "movedBalls": 300,
               "sustained": true,
-              "p50Ms": 11.05,
-              "p95Ms": 11.15,
-              "p99Ms": 11.23,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.27,
               "drops25": 0,
-              "cpuMsPerSec": 888.34,
-              "memEndMb": 87.73
+              "cpuMsPerSec": 900.93,
+              "memEndMb": 88
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.32,
+              "fps": 89.94,
               "rafPerSec": 90,
               "renderedBalls": 300,
               "movedBalls": 300,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.13,
-              "p99Ms": 11.19,
+              "p50Ms": 11.1,
+              "p95Ms": 11.19,
+              "p99Ms": 11.27,
               "drops25": 0,
-              "cpuMsPerSec": 889.44,
-              "memEndMb": 85.35
+              "cpuMsPerSec": 880.65,
+              "memEndMb": 82.18
             }
           ],
           "500": [
             {
-              "id": "react-native",
-              "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 25.48,
-              "rafPerSec": 27,
-              "renderedBalls": 500,
-              "movedBalls": 500,
-              "sustained": false,
-              "p50Ms": 44.02,
-              "p95Ms": 45.58,
-              "p99Ms": 55.56,
-              "drops25": 187,
-              "cpuMsPerSec": 1227.71,
-              "memEndMb": 206.58
-            },
-            {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.29,
+              "fps": 89.97,
               "rafPerSec": 90,
               "renderedBalls": 500,
               "movedBalls": 500,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.14,
-              "p99Ms": 11.21,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.26,
               "drops25": 0,
-              "cpuMsPerSec": 875.38,
-              "memEndMb": 97.12
+              "cpuMsPerSec": 922.24,
+              "memEndMb": 95.95
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.3,
+              "fps": 89.95,
               "rafPerSec": 90,
               "renderedBalls": 500,
               "movedBalls": 500,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.13,
-              "p99Ms": 11.2,
+              "p50Ms": 11.1,
+              "p95Ms": 11.2,
+              "p99Ms": 11.28,
               "drops25": 0,
-              "cpuMsPerSec": 846.79,
-              "memEndMb": 87.36
+              "cpuMsPerSec": 893.28,
+              "memEndMb": 85.79
             },
             {
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 90.3,
+              "fps": 90.04,
               "rafPerSec": 90,
               "renderedBalls": 500,
-              "movedBalls": 500,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.1,
-              "p99Ms": 11.15,
+              "p50Ms": 11.1,
+              "p95Ms": 11.15,
+              "p99Ms": 11.2,
               "drops25": 0,
-              "cpuMsPerSec": 860.55,
-              "memEndMb": 93.67
+              "cpuMsPerSec": 916.65,
+              "memEndMb": 93.39
             }
           ],
           "625": [
@@ -6325,17 +6289,16 @@
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 90.32,
+              "fps": 89.98,
               "rafPerSec": 90,
               "renderedBalls": 625,
-              "movedBalls": 625,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.11,
-              "p99Ms": 11.16,
+              "p50Ms": 11.1,
+              "p95Ms": 11.16,
+              "p99Ms": 11.19,
               "drops25": 0,
-              "cpuMsPerSec": 897.51,
-              "memEndMb": 97.82
+              "cpuMsPerSec": 904.58,
+              "memEndMb": 96.36
             }
           ],
           "675": [
@@ -6343,34 +6306,16 @@
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 88.12,
-              "rafPerSec": 87,
+              "fps": 89.54,
+              "rafPerSec": 90,
               "renderedBalls": 675,
-              "movedBalls": 675,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.14,
-              "p99Ms": 22.12,
+              "p50Ms": 11.1,
+              "p95Ms": 11.17,
+              "p99Ms": 11.24,
               "drops25": 0,
-              "cpuMsPerSec": 932.44,
-              "memEndMb": 99.97,
-              "traceSummary": {
-                "traceSource": "reconstructed",
-                "traceFile": "/benchmarks/traces/galaxya18-b-balls-nitro-ui.trace.json",
-                "totalMs": 10000,
-                "spans": [
-                  {
-                    "name": "balls_window",
-                    "label": "Balls steady-state",
-                    "cat": "window",
-                    "startMs": 2000,
-                    "durMs": 8000,
-                    "endMs": 10000,
-                    "kind": "span"
-                  }
-                ],
-                "milestones": {}
-              }
+              "cpuMsPerSec": 916.98,
+              "memEndMb": 99.54
             }
           ],
           "700": [
@@ -6378,17 +6323,64 @@
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 86.66,
-              "rafPerSec": 85,
+              "fps": 88.17,
+              "rafPerSec": 87,
               "renderedBalls": 700,
-              "movedBalls": 700,
-              "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 11.18,
-              "p99Ms": 22.13,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.19,
+              "p99Ms": 22.21,
               "drops25": 0,
-              "cpuMsPerSec": 934.02,
-              "memEndMb": 100.73
+              "cpuMsPerSec": 944.03,
+              "memEndMb": 100.44,
+              "traceSummary": {
+                "traceSource": "telemetry",
+                "traceFile": "/benchmarks/traces/galaxya18-b-balls-nitro-ui.trace.json",
+                "totalMs": 10010,
+                "spans": [
+                  {
+                    "name": "first_content",
+                    "label": "First content",
+                    "cat": "render",
+                    "startMs": 243,
+                    "durMs": 0,
+                    "endMs": 243,
+                    "kind": "milestone"
+                  },
+                  {
+                    "name": "balls_window",
+                    "label": "Balls steady-state",
+                    "cat": "window",
+                    "startMs": 2000,
+                    "durMs": 8010,
+                    "endMs": 10010,
+                    "kind": "span"
+                  }
+                ],
+                "milestones": {
+                  "first_content": 243
+                },
+                "counters": {
+                  "memAtFirstMb": 73
+                }
+              }
+            }
+          ],
+          "725": [
+            {
+              "id": "nitro-ui",
+              "shortName": "Nitro UI (ViewRef)",
+              "version": "0.6.1",
+              "fps": 86.36,
+              "rafPerSec": 85,
+              "renderedBalls": 725,
+              "sustained": false,
+              "p50Ms": 11.1,
+              "p95Ms": 11.3,
+              "p99Ms": 22.23,
+              "drops25": 0,
+              "cpuMsPerSec": 965.28,
+              "memEndMb": 100.44
             }
           ],
           "750": [
@@ -6396,233 +6388,273 @@
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 81.53,
-              "rafPerSec": 78,
+              "fps": 83.8,
+              "rafPerSec": 81,
               "renderedBalls": 750,
-              "movedBalls": 750,
               "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 22.13,
-              "p99Ms": 22.17,
+              "p50Ms": 11.1,
+              "p95Ms": 22.2,
+              "p99Ms": 22.24,
               "drops25": 0,
-              "cpuMsPerSec": 956.37,
-              "memEndMb": 101.01
+              "cpuMsPerSec": 969.61,
+              "memEndMb": 102.51
             }
           ],
           "1000": [
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.3,
+              "fps": 89.99,
               "rafPerSec": 90,
               "renderedBalls": 1000,
               "movedBalls": 1000,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.13,
-              "p99Ms": 11.18,
+              "p50Ms": 11.1,
+              "p95Ms": 11.2,
+              "p99Ms": 11.26,
               "drops25": 0,
-              "cpuMsPerSec": 926.72,
-              "memEndMb": 121.94
+              "cpuMsPerSec": 928.65,
+              "memEndMb": 117.41
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.37,
+              "fps": 89.98,
               "rafPerSec": 90,
               "renderedBalls": 1000,
               "movedBalls": 1000,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.13,
-              "p99Ms": 11.17,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.26,
               "drops25": 0,
-              "cpuMsPerSec": 966.2,
-              "memEndMb": 99.99
+              "cpuMsPerSec": 977.24,
+              "memEndMb": 98.11
             },
             {
               "id": "nitro-ui",
               "shortName": "Nitro UI (ViewRef)",
               "version": "0.6.1",
-              "fps": 62.16,
-              "rafPerSec": 59,
+              "fps": 63.69,
+              "rafPerSec": 61,
               "renderedBalls": 1000,
-              "movedBalls": 1000,
               "sustained": false,
-              "p50Ms": 11.12,
-              "p95Ms": 22.15,
-              "p99Ms": 22.28,
-              "drops25": 1,
-              "cpuMsPerSec": 962.28,
-              "memEndMb": 109.81
-            },
-            {
-              "id": "react-native",
-              "shortName": "RN + Reanimated",
-              "version": "0.88.1",
-              "fps": 13.44,
-              "rafPerSec": 14,
-              "renderedBalls": 1000,
-              "movedBalls": 1000,
-              "sustained": false,
-              "p50Ms": 77.56,
-              "p95Ms": 88.89,
-              "p99Ms": 99.45,
-              "drops25": 101,
-              "cpuMsPerSec": 1213.54,
-              "memEndMb": 273.33
+              "p50Ms": 11.15,
+              "p95Ms": 22.22,
+              "p99Ms": 22.3,
+              "drops25": 0,
+              "cpuMsPerSec": 988.65,
+              "memEndMb": 111.99
             }
           ],
           "1500": [
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 90.36,
+              "fps": 90.01,
               "rafPerSec": 90,
               "renderedBalls": 1500,
               "movedBalls": 1500,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.13,
-              "p99Ms": 11.18,
+              "p50Ms": 11.1,
+              "p95Ms": 11.16,
+              "p99Ms": 11.21,
               "drops25": 0,
-              "cpuMsPerSec": 1072.29,
-              "memEndMb": 116.42
+              "cpuMsPerSec": 1044.93,
+              "memEndMb": 110.36
             },
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 90.33,
+              "fps": 89.9,
               "rafPerSec": 90,
               "renderedBalls": 1500,
               "movedBalls": 1500,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.11,
-              "p99Ms": 11.15,
+              "p50Ms": 11.1,
+              "p95Ms": 11.17,
+              "p99Ms": 11.22,
               "drops25": 0,
-              "cpuMsPerSec": 1020.73,
-              "memEndMb": 142.24
+              "cpuMsPerSec": 1047.6,
+              "memEndMb": 133.77
             }
           ],
           "1750": [
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 88.73,
-              "rafPerSec": 90,
-              "renderedBalls": 1750,
-              "movedBalls": 1750,
-              "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.14,
-              "p99Ms": 22.12,
-              "drops25": 0,
-              "cpuMsPerSec": 1348.38,
-              "memEndMb": 124.17
-            },
-            {
-              "id": "bakenative-octane",
-              "shortName": "Bake Native (Octane)",
-              "fps": 89.06,
+              "fps": 89.54,
               "rafPerSec": 89,
               "renderedBalls": 1750,
               "movedBalls": 1750,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.14,
-              "p99Ms": 22.11,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.26,
               "drops25": 0,
-              "cpuMsPerSec": 1310.84,
-              "memEndMb": 154.16
+              "cpuMsPerSec": 1367.41,
+              "memEndMb": 116.01
+            },
+            {
+              "id": "bakenative-octane",
+              "shortName": "Bake Native (Octane)",
+              "fps": 89.72,
+              "rafPerSec": 90,
+              "renderedBalls": 1750,
+              "movedBalls": 1750,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 11.25,
+              "drops25": 0,
+              "cpuMsPerSec": 1327.96,
+              "memEndMb": 145.13
             }
           ],
           "1875": [
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 88.71,
+              "fps": 88.61,
               "rafPerSec": 89,
               "renderedBalls": 1875,
               "movedBalls": 1875,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.15,
-              "p99Ms": 22.1,
+              "p50Ms": 11.1,
+              "p95Ms": 11.2,
+              "p99Ms": 22.17,
               "drops25": 0,
-              "cpuMsPerSec": 1391.5,
-              "memEndMb": 158.45
+              "cpuMsPerSec": 1382.83,
+              "memEndMb": 149.74
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 88.01,
-              "rafPerSec": 89,
+              "fps": 88.98,
+              "rafPerSec": 88,
               "renderedBalls": 1875,
               "movedBalls": 1875,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.17,
-              "p99Ms": 22.12,
-              "drops25": 0,
-              "cpuMsPerSec": 1326.62,
-              "memEndMb": 128.12,
-              "traceSummary": {
-                "traceSource": "reconstructed",
-                "traceFile": "/benchmarks/traces/galaxya18-b-balls-bakenative-react.trace.json",
-                "totalMs": 10000,
-                "spans": [
-                  {
-                    "name": "balls_window",
-                    "label": "Balls steady-state",
-                    "cat": "window",
-                    "startMs": 2000,
-                    "durMs": 8000,
-                    "endMs": 10000,
-                    "kind": "span"
-                  }
-                ],
-                "milestones": {}
-              }
-            }
-          ],
-          "1900": [
-            {
-              "id": "bakenative-react",
-              "shortName": "Bake Native (React)",
-              "fps": 86.48,
-              "rafPerSec": 87,
-              "renderedBalls": 1900,
-              "movedBalls": 1900,
-              "sustained": false,
-              "p50Ms": 11.06,
+              "p50Ms": 11.1,
               "p95Ms": 11.18,
-              "p99Ms": 22.15,
+              "p99Ms": 16.73,
               "drops25": 0,
-              "cpuMsPerSec": 1356.22,
-              "memEndMb": 127.96
+              "cpuMsPerSec": 1369.99,
+              "memEndMb": 119
             }
           ],
           "1925": [
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 87.12,
-              "rafPerSec": 88,
+              "fps": 87.56,
+              "rafPerSec": 89,
               "renderedBalls": 1925,
               "movedBalls": 1925,
               "sustained": true,
-              "p50Ms": 11.06,
-              "p95Ms": 11.18,
-              "p99Ms": 22.15,
+              "p50Ms": 11.1,
+              "p95Ms": 11.2,
+              "p99Ms": 22.22,
               "drops25": 0,
-              "cpuMsPerSec": 1392.07,
-              "memEndMb": 162.79,
+              "cpuMsPerSec": 1390.45,
+              "memEndMb": 150.11
+            },
+            {
+              "id": "bakenative-react",
+              "shortName": "Bake Native (React)",
+              "fps": 88.37,
+              "rafPerSec": 90,
+              "renderedBalls": 1925,
+              "movedBalls": 1925,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.18,
+              "p99Ms": 22.17,
+              "drops25": 0,
+              "cpuMsPerSec": 1401.45,
+              "memEndMb": 119.36
+            }
+          ],
+          "1950": [
+            {
+              "id": "bakenative-octane",
+              "shortName": "Bake Native (Octane)",
+              "fps": 87.76,
+              "rafPerSec": 90,
+              "renderedBalls": 1950,
+              "movedBalls": 1950,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.21,
+              "p99Ms": 22.2,
+              "drops25": 0,
+              "cpuMsPerSec": 1375.76,
+              "memEndMb": 152.65
+            },
+            {
+              "id": "bakenative-react",
+              "shortName": "Bake Native (React)",
+              "fps": 87.31,
+              "rafPerSec": 87,
+              "renderedBalls": 1950,
+              "movedBalls": 1950,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.22,
+              "p99Ms": 22.23,
+              "drops25": 0,
+              "cpuMsPerSec": 1386.4,
+              "memEndMb": 120.99,
               "traceSummary": {
-                "traceSource": "reconstructed",
-                "traceFile": "/benchmarks/traces/galaxya18-b-balls-bakenative-octane.trace.json",
+                "traceSource": "telemetry",
+                "traceFile": "/benchmarks/traces/galaxya18-b-balls-bakenative-react.trace.json",
                 "totalMs": 10000,
                 "spans": [
+                  {
+                    "name": "snapshot_decode_commit",
+                    "label": "Baked snapshot commit",
+                    "cat": "baked",
+                    "startMs": 150.885,
+                    "durMs": 16.655,
+                    "endMs": 167.54,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "first_content",
+                    "label": "First content",
+                    "cat": "render",
+                    "startMs": 167.54,
+                    "durMs": 0,
+                    "endMs": 167.54,
+                    "kind": "milestone"
+                  },
+                  {
+                    "name": "hermes_init",
+                    "label": "Hermes VM init",
+                    "cat": "hermes",
+                    "startMs": 168.647,
+                    "durMs": 23.269,
+                    "endMs": 191.916,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "boot_eval",
+                    "label": "Boot bundle eval",
+                    "cat": "hermes",
+                    "startMs": 191.916,
+                    "durMs": 1.854,
+                    "endMs": 193.77,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "js_ready",
+                    "label": "JS ready",
+                    "cat": "hermes",
+                    "startMs": 193.77,
+                    "durMs": 0,
+                    "endMs": 193.77,
+                    "kind": "milestone"
+                  },
                   {
                     "name": "balls_window",
                     "label": "Balls steady-state",
@@ -6633,72 +6665,146 @@
                     "kind": "span"
                   }
                 ],
-                "milestones": {}
+                "milestones": {
+                  "first_content": 167.54,
+                  "js_ready": 193.77
+                },
+                "counters": {
+                  "memAtFirstMb": 61.67
+                }
+              }
+            }
+          ],
+          "1975": [
+            {
+              "id": "bakenative-octane",
+              "shortName": "Bake Native (Octane)",
+              "fps": 88.45,
+              "rafPerSec": 88,
+              "renderedBalls": 1975,
+              "movedBalls": 1975,
+              "sustained": true,
+              "p50Ms": 11.1,
+              "p95Ms": 11.19,
+              "p99Ms": 22.2,
+              "drops25": 0,
+              "cpuMsPerSec": 1393.55,
+              "memEndMb": 153.32,
+              "traceSummary": {
+                "traceSource": "telemetry",
+                "traceFile": "/benchmarks/traces/galaxya18-b-balls-bakenative-octane.trace.json",
+                "totalMs": 10000,
+                "spans": [
+                  {
+                    "name": "snapshot_decode_commit",
+                    "label": "Baked snapshot commit",
+                    "cat": "baked",
+                    "startMs": 169.733,
+                    "durMs": 15.867,
+                    "endMs": 185.6,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "first_content",
+                    "label": "First content",
+                    "cat": "render",
+                    "startMs": 185.6,
+                    "durMs": 0,
+                    "endMs": 185.6,
+                    "kind": "milestone"
+                  },
+                  {
+                    "name": "hermes_init",
+                    "label": "Hermes VM init",
+                    "cat": "hermes",
+                    "startMs": 186.769,
+                    "durMs": 25.111,
+                    "endMs": 211.88,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "boot_eval",
+                    "label": "Boot bundle eval",
+                    "cat": "hermes",
+                    "startMs": 211.88,
+                    "durMs": 1.97,
+                    "endMs": 213.85,
+                    "kind": "span"
+                  },
+                  {
+                    "name": "js_ready",
+                    "label": "JS ready",
+                    "cat": "hermes",
+                    "startMs": 213.85,
+                    "durMs": 0,
+                    "endMs": 213.85,
+                    "kind": "milestone"
+                  },
+                  {
+                    "name": "balls_window",
+                    "label": "Balls steady-state",
+                    "cat": "window",
+                    "startMs": 2000,
+                    "durMs": 8000,
+                    "endMs": 10000,
+                    "kind": "span"
+                  }
+                ],
+                "milestones": {
+                  "first_content": 185.6,
+                  "js_ready": 213.85
+                },
+                "counters": {
+                  "memAtFirstMb": 61.65
+                }
               }
             },
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 84.6,
-              "rafPerSec": 84,
-              "renderedBalls": 1925,
-              "movedBalls": 1925,
+              "fps": 85.38,
+              "rafPerSec": 87,
+              "renderedBalls": 1975,
+              "movedBalls": 1975,
               "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 22.09,
-              "p99Ms": 22.17,
+              "p50Ms": 11.1,
+              "p95Ms": 16.72,
+              "p99Ms": 22.24,
               "drops25": 0,
-              "cpuMsPerSec": 1375.32,
-              "memEndMb": 128.42
-            }
-          ],
-          "1950": [
-            {
-              "id": "bakenative-octane",
-              "shortName": "Bake Native (Octane)",
-              "fps": 86.74,
-              "rafPerSec": 86,
-              "renderedBalls": 1950,
-              "movedBalls": 1950,
-              "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 11.18,
-              "p99Ms": 22.15,
-              "drops25": 0,
-              "cpuMsPerSec": 1367.53,
-              "memEndMb": 163.01
+              "cpuMsPerSec": 1411.47,
+              "memEndMb": 121.67
             }
           ],
           "2000": [
             {
               "id": "bakenative-react",
               "shortName": "Bake Native (React)",
-              "fps": 83.19,
-              "rafPerSec": 79,
+              "fps": 85.81,
+              "rafPerSec": 84,
               "renderedBalls": 2000,
               "movedBalls": 2000,
               "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 22.11,
-              "p99Ms": 22.2,
+              "p50Ms": 11.1,
+              "p95Ms": 16.72,
+              "p99Ms": 22.24,
               "drops25": 0,
-              "cpuMsPerSec": 1379,
-              "memEndMb": 129.19
+              "cpuMsPerSec": 1410.73,
+              "memEndMb": 122.16
             },
             {
               "id": "bakenative-octane",
               "shortName": "Bake Native (Octane)",
-              "fps": 85.15,
-              "rafPerSec": 83,
+              "fps": 86.34,
+              "rafPerSec": 86,
               "renderedBalls": 2000,
               "movedBalls": 2000,
               "sustained": false,
-              "p50Ms": 11.06,
-              "p95Ms": 22.09,
-              "p99Ms": 22.17,
+              "p50Ms": 11.1,
+              "p95Ms": 16.69,
+              "p99Ms": 22.22,
               "drops25": 0,
-              "cpuMsPerSec": 1372.67,
-              "memEndMb": 165.12
+              "cpuMsPerSec": 1413.09,
+              "memEndMb": 154.58
             }
           ]
         }
@@ -9824,326 +9930,326 @@
           {
             "id": "bakenative-octane",
             "shortName": "Bake Native (Octane QRL)",
-            "memEndMb": 72.99,
-            "firstContentMs": 157.65,
-            "memAtFirstMb": 61,
-            "jsReadyMs": 183.72,
-            "firstSuccessfulInteractionMs": 206.73,
-            "firstTapLatencyMs": 49,
+            "memEndMb": 67.62,
+            "firstContentMs": 182.36,
+            "memAtFirstMb": 62.12,
+            "jsReadyMs": 210.42,
+            "firstSuccessfulInteractionMs": 215.18,
+            "firstTapLatencyMs": 34.31,
             "earlyTapSuccessRate": 100,
             "preHermesQueuedRate": 100,
-            "secondTapLatencyMs": 11.06,
+            "secondTapLatencyMs": 5.62,
             "firstContentRuns": [
-              176.98,
-              191.85,
-              148.95,
-              149.59,
-              157.65
+              209.26,
+              187.14,
+              182.36,
+              177.65,
+              175.75
             ],
             "interactionRuns": [
-              226.47,
-              240.42,
-              198.22,
-              200.94,
-              206.73
+              251.87,
+              221.58,
+              215.18,
+              209.99,
+              213.34
             ],
             "traceSummary": {
               "traceSource": "native",
               "traceFile": "/benchmarks/traces/galaxya18-e-large20-bakenative-octane.trace.json",
-              "totalMs": 598.828,
+              "totalMs": 606.269,
               "spans": [
                 {
                   "name": "native_init",
                   "label": "Native init",
                   "cat": "lifecycle",
                   "startMs": 0,
-                  "durMs": 42.681,
-                  "endMs": 42.681,
+                  "durMs": 64.922,
+                  "endMs": 64.922,
                   "kind": "span"
                 },
                 {
                   "name": "snapshot_decode_commit",
                   "label": "Baked snapshot commit",
                   "cat": "baked",
-                  "startMs": 63.617,
-                  "durMs": 12.202,
-                  "endMs": 75.819,
+                  "startMs": 81.191,
+                  "durMs": 11.258,
+                  "endMs": 92.449,
                   "kind": "span"
                 },
                 {
                   "name": "first_content",
                   "label": "First content",
                   "cat": "render",
-                  "startMs": 157.653,
+                  "startMs": 182.355,
                   "durMs": 0,
-                  "endMs": 157.653,
+                  "endMs": 182.355,
                   "kind": "milestone"
                 },
                 {
                   "name": "first_user_input",
                   "label": "First user input",
                   "cat": "interaction",
-                  "startMs": 157.921,
+                  "startMs": 182.486,
                   "durMs": 0,
-                  "endMs": 157.921,
+                  "endMs": 182.486,
                   "kind": "milestone"
                 },
                 {
                   "name": "event_queued",
                   "label": "Pre-Hermes event queued",
                   "cat": "interaction",
-                  "startMs": 157.921,
+                  "startMs": 182.486,
                   "durMs": 0,
-                  "endMs": 157.921,
+                  "endMs": 182.486,
                   "kind": "milestone"
                 },
                 {
                   "name": "hermes_init",
                   "label": "Hermes VM init",
                   "cat": "hermes",
-                  "startMs": 161.74,
-                  "durMs": 20.434,
-                  "endMs": 182.174,
+                  "startMs": 185.359,
+                  "durMs": 23.487,
+                  "endMs": 208.846,
                   "kind": "span"
                 },
                 {
                   "name": "boot_eval",
                   "label": "Boot bundle eval",
                   "cat": "hermes",
-                  "startMs": 182.174,
-                  "durMs": 1.55,
-                  "endMs": 183.724,
+                  "startMs": 208.846,
+                  "durMs": 1.569,
+                  "endMs": 210.415,
                   "kind": "span"
                 },
                 {
                   "name": "js_ready",
                   "label": "JS ready",
                   "cat": "hermes",
-                  "startMs": 183.724,
+                  "startMs": 210.415,
                   "durMs": 0,
-                  "endMs": 183.724,
+                  "endMs": 210.415,
                   "kind": "milestone"
                 },
                 {
                   "name": "handler_exec",
                   "label": "Handler & UI commit",
                   "cat": "interaction",
-                  "startMs": 183.724,
-                  "durMs": 23.001,
-                  "endMs": 206.725,
+                  "startMs": 210.415,
+                  "durMs": 4.76,
+                  "endMs": 215.175,
                   "kind": "span"
                 },
                 {
                   "name": "first_interaction_presented",
                   "label": "First interaction presented",
                   "cat": "interaction",
-                  "startMs": 206.725,
+                  "startMs": 215.175,
                   "durMs": 0,
-                  "endMs": 206.725,
+                  "endMs": 215.175,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_user_input",
                   "label": "Second user input",
                   "cat": "interaction",
-                  "startMs": 587.765,
+                  "startMs": 594.097,
                   "durMs": 0,
-                  "endMs": 587.765,
+                  "endMs": 594.097,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_handler_exec",
                   "label": "Second tap handler",
                   "cat": "interaction",
-                  "startMs": 587.765,
-                  "durMs": 11.063,
-                  "endMs": 598.828,
+                  "startMs": 594.097,
+                  "durMs": 12.172,
+                  "endMs": 606.269,
                   "kind": "span"
                 },
                 {
                   "name": "second_interaction_presented",
                   "label": "Second interaction presented",
                   "cat": "interaction",
-                  "startMs": 598.828,
+                  "startMs": 606.269,
                   "durMs": 0,
-                  "endMs": 598.828,
+                  "endMs": 606.269,
                   "kind": "milestone"
                 }
               ],
               "milestones": {
-                "first_content": 157.653,
-                "first_user_input": 157.921,
-                "event_queued": 157.921,
-                "js_ready": 183.724,
-                "first_interaction_presented": 206.725,
-                "second_user_input": 587.765,
-                "second_interaction_presented": 598.828
+                "first_content": 182.355,
+                "first_user_input": 182.486,
+                "event_queued": 182.486,
+                "js_ready": 210.415,
+                "first_interaction_presented": 215.175,
+                "second_user_input": 594.097,
+                "second_interaction_presented": 606.269
               },
               "counters": {
-                "memAtFirstMb": 60.85
+                "memAtFirstMb": 61.5
               }
             }
           },
           {
             "id": "bakenative-react",
             "shortName": "Bake Native (React Resumable)",
-            "memEndMb": 73.29,
-            "firstContentMs": 171.08,
-            "memAtFirstMb": 60.67,
-            "jsReadyMs": 196.95,
-            "firstSuccessfulInteractionMs": 220.9,
-            "firstTapLatencyMs": 49.72,
+            "memEndMb": 74.35,
+            "firstContentMs": 186.75,
+            "memAtFirstMb": 61.88,
+            "jsReadyMs": 215.8,
+            "firstSuccessfulInteractionMs": 254.77,
+            "firstTapLatencyMs": 67.88,
             "earlyTapSuccessRate": 100,
             "preHermesQueuedRate": 100,
-            "secondTapLatencyMs": 8.28,
+            "secondTapLatencyMs": 11.21,
             "firstContentRuns": [
-              191.09,
-              192.34,
-              161.32,
-              163.24,
-              171.08
+              168.41,
+              187.98,
+              186.75,
+              206.64,
+              170.48
             ],
             "interactionRuns": [
-              240.77,
-              243.96,
-              211.13,
-              215.16,
-              220.9
+              249.77,
+              261.33,
+              254.77,
+              270.72,
+              237.89
             ],
             "traceSummary": {
               "traceSource": "native",
               "traceFile": "/benchmarks/traces/galaxya18-e-large20-bakenative-react.trace.json",
-              "totalMs": 608.465,
+              "totalMs": 644.069,
               "spans": [
                 {
                   "name": "native_init",
                   "label": "Native init",
                   "cat": "lifecycle",
                   "startMs": 0,
-                  "durMs": 57.814,
-                  "endMs": 57.814,
+                  "durMs": 64.552,
+                  "endMs": 64.552,
                   "kind": "span"
                 },
                 {
                   "name": "snapshot_decode_commit",
                   "label": "Baked snapshot commit",
                   "cat": "baked",
-                  "startMs": 74.565,
-                  "durMs": 9.048,
-                  "endMs": 83.613,
+                  "startMs": 86.915,
+                  "durMs": 11.032,
+                  "endMs": 97.947,
                   "kind": "span"
                 },
                 {
                   "name": "first_content",
                   "label": "First content",
                   "cat": "render",
-                  "startMs": 171.076,
+                  "startMs": 186.748,
                   "durMs": 0,
-                  "endMs": 171.076,
+                  "endMs": 186.748,
                   "kind": "milestone"
                 },
                 {
                   "name": "first_user_input",
                   "label": "First user input",
                   "cat": "interaction",
-                  "startMs": 171.177,
+                  "startMs": 186.893,
                   "durMs": 0,
-                  "endMs": 171.177,
+                  "endMs": 186.893,
                   "kind": "milestone"
                 },
                 {
                   "name": "event_queued",
                   "label": "Pre-Hermes event queued",
                   "cat": "interaction",
-                  "startMs": 171.177,
+                  "startMs": 186.893,
                   "durMs": 0,
-                  "endMs": 171.177,
+                  "endMs": 186.893,
                   "kind": "milestone"
                 },
                 {
                   "name": "hermes_init",
                   "label": "Hermes VM init",
                   "cat": "hermes",
-                  "startMs": 174.232,
-                  "durMs": 21.17,
-                  "endMs": 195.402,
+                  "startMs": 190.245,
+                  "durMs": 23.87,
+                  "endMs": 214.115,
                   "kind": "span"
                 },
                 {
                   "name": "boot_eval",
                   "label": "Boot bundle eval",
                   "cat": "hermes",
-                  "startMs": 195.402,
-                  "durMs": 1.543,
-                  "endMs": 196.945,
+                  "startMs": 214.115,
+                  "durMs": 1.684,
+                  "endMs": 215.799,
                   "kind": "span"
                 },
                 {
                   "name": "js_ready",
                   "label": "JS ready",
                   "cat": "hermes",
-                  "startMs": 196.945,
+                  "startMs": 215.799,
                   "durMs": 0,
-                  "endMs": 196.945,
+                  "endMs": 215.799,
                   "kind": "milestone"
                 },
                 {
                   "name": "handler_exec",
                   "label": "Handler & UI commit",
                   "cat": "interaction",
-                  "startMs": 196.945,
-                  "durMs": 23.95,
-                  "endMs": 220.895,
+                  "startMs": 215.799,
+                  "durMs": 38.974,
+                  "endMs": 254.773,
                   "kind": "span"
                 },
                 {
                   "name": "first_interaction_presented",
                   "label": "First interaction presented",
                   "cat": "interaction",
-                  "startMs": 220.895,
+                  "startMs": 254.773,
                   "durMs": 0,
-                  "endMs": 220.895,
+                  "endMs": 254.773,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_user_input",
                   "label": "Second user input",
                   "cat": "interaction",
-                  "startMs": 601.592,
+                  "startMs": 638.206,
                   "durMs": 0,
-                  "endMs": 601.592,
+                  "endMs": 638.206,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_handler_exec",
                   "label": "Second tap handler",
                   "cat": "interaction",
-                  "startMs": 601.592,
-                  "durMs": 6.873,
-                  "endMs": 608.465,
+                  "startMs": 638.206,
+                  "durMs": 5.863,
+                  "endMs": 644.069,
                   "kind": "span"
                 },
                 {
                   "name": "second_interaction_presented",
                   "label": "Second interaction presented",
                   "cat": "interaction",
-                  "startMs": 608.465,
+                  "startMs": 644.069,
                   "durMs": 0,
-                  "endMs": 608.465,
+                  "endMs": 644.069,
                   "kind": "milestone"
                 }
               ],
               "milestones": {
-                "first_content": 171.076,
-                "first_user_input": 171.177,
-                "event_queued": 171.177,
-                "js_ready": 196.945,
-                "first_interaction_presented": 220.895,
-                "second_user_input": 601.592,
-                "second_interaction_presented": 608.465
+                "first_content": 186.748,
+                "first_user_input": 186.893,
+                "event_queued": 186.893,
+                "js_ready": 215.799,
+                "first_interaction_presented": 254.773,
+                "second_user_input": 638.206,
+                "second_interaction_presented": 644.069
               },
               "counters": {
-                "memAtFirstMb": 60.12
+                "memAtFirstMb": 61.58
               }
             }
           },
@@ -10151,115 +10257,115 @@
             "id": "nitro-ui",
             "shortName": "Nitro UI (Static Hermes)",
             "version": "0.6.1",
-            "memEndMb": 96.78,
-            "firstContentMs": 300.51,
-            "memAtFirstMb": 94.9,
-            "firstSuccessfulInteractionMs": 306.44,
-            "firstTapLatencyMs": 10.3,
+            "memEndMb": 94.08,
+            "firstContentMs": 289.47,
+            "memAtFirstMb": 92.52,
+            "firstSuccessfulInteractionMs": 296.56,
+            "firstTapLatencyMs": 7,
             "earlyTapSuccessRate": 100,
             "preHermesQueuedRate": 0,
-            "secondTapLatencyMs": 4.05,
+            "secondTapLatencyMs": 7.89,
             "firstContentRuns": [
-              300.51,
-              300.77,
-              305.42,
-              281.14,
-              291.4
+              300.91,
+              287.86,
+              290.6,
+              286.16,
+              289.47
             ],
             "interactionRuns": [
-              306.44,
-              311.28,
-              313.05,
-              292.5,
-              302.58
+              314.63,
+              294.22,
+              304.4,
+              290.71,
+              296.56
             ],
             "traceSummary": {
               "traceSource": "native",
               "traceFile": "/benchmarks/traces/galaxya18-e-large20-nitro-ui.trace.json",
-              "totalMs": 693.634,
+              "totalMs": 685.016,
               "spans": [
                 {
                   "name": "native_init",
                   "label": "Native init",
                   "cat": "lifecycle",
                   "startMs": 0,
-                  "durMs": 77.585,
-                  "endMs": 77.585,
+                  "durMs": 62.39,
+                  "endMs": 62.39,
                   "kind": "span"
                 },
                 {
                   "name": "first_content",
                   "label": "First content",
                   "cat": "render",
-                  "startMs": 300.511,
+                  "startMs": 289.469,
                   "durMs": 0,
-                  "endMs": 300.511,
+                  "endMs": 289.469,
                   "kind": "milestone"
                 },
                 {
                   "name": "first_user_input",
                   "label": "First user input",
                   "cat": "interaction",
-                  "startMs": 300.775,
+                  "startMs": 289.564,
                   "durMs": 0,
-                  "endMs": 300.775,
+                  "endMs": 289.564,
                   "kind": "milestone"
                 },
                 {
                   "name": "handler_exec",
                   "label": "Handler & UI commit",
                   "cat": "interaction",
-                  "startMs": 300.775,
-                  "durMs": 5.668,
-                  "endMs": 306.443,
+                  "startMs": 289.564,
+                  "durMs": 6.998,
+                  "endMs": 296.562,
                   "kind": "span"
                 },
                 {
                   "name": "first_interaction_presented",
                   "label": "First interaction presented",
                   "cat": "interaction",
-                  "startMs": 306.443,
+                  "startMs": 296.562,
                   "durMs": 0,
-                  "endMs": 306.443,
+                  "endMs": 296.562,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_user_input",
                   "label": "Second user input",
                   "cat": "interaction",
-                  "startMs": 689.582,
+                  "startMs": 679.539,
                   "durMs": 0,
-                  "endMs": 689.582,
+                  "endMs": 679.539,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_handler_exec",
                   "label": "Second tap handler",
                   "cat": "interaction",
-                  "startMs": 689.582,
-                  "durMs": 4.051,
-                  "endMs": 693.633,
+                  "startMs": 679.539,
+                  "durMs": 5.477,
+                  "endMs": 685.016,
                   "kind": "span"
                 },
                 {
                   "name": "second_interaction_presented",
                   "label": "Second interaction presented",
                   "cat": "interaction",
-                  "startMs": 693.634,
+                  "startMs": 685.016,
                   "durMs": 0,
-                  "endMs": 693.634,
+                  "endMs": 685.016,
                   "kind": "milestone"
                 }
               ],
               "milestones": {
-                "first_content": 300.511,
-                "first_user_input": 300.775,
-                "first_interaction_presented": 306.443,
-                "second_user_input": 689.582,
-                "second_interaction_presented": 693.634
+                "first_content": 289.469,
+                "first_user_input": 289.564,
+                "first_interaction_presented": 296.562,
+                "second_user_input": 679.539,
+                "second_interaction_presented": 685.016
               },
               "counters": {
-                "memAtFirstMb": 94.9
+                "memAtFirstMb": 92.63
               }
             }
           },
@@ -10267,115 +10373,115 @@
             "id": "react-native",
             "shortName": "RN (Fabric)",
             "version": "0.88.1",
-            "memEndMb": 104.08,
-            "firstContentMs": 491.75,
-            "memAtFirstMb": 103.77,
-            "firstSuccessfulInteractionMs": 516.18,
-            "firstTapLatencyMs": 24.08,
+            "memEndMb": 100.47,
+            "firstContentMs": 432.33,
+            "memAtFirstMb": 99.78,
+            "firstSuccessfulInteractionMs": 457.27,
+            "firstTapLatencyMs": 25.26,
             "earlyTapSuccessRate": 100,
             "preHermesQueuedRate": 0,
-            "secondTapLatencyMs": 15.87,
+            "secondTapLatencyMs": 17.9,
             "firstContentRuns": [
-              528.21,
-              488.04,
-              491.75,
-              483.6,
-              497.33
+              413.57,
+              437.7,
+              432.33,
+              424.53,
+              433.12
             ],
             "interactionRuns": [
-              556.85,
-              513.5,
-              516.18,
-              503.38,
-              520.73
+              431.43,
+              457.27,
+              463.46,
+              449.95,
+              460.04
             ],
             "traceSummary": {
               "traceSource": "native",
               "traceFile": "/benchmarks/traces/galaxya18-e-large20-react-native.trace.json",
-              "totalMs": 913.354,
+              "totalMs": 869.75,
               "spans": [
                 {
                   "name": "native_init",
                   "label": "Native init",
                   "cat": "lifecycle",
                   "startMs": 0,
-                  "durMs": 128.651,
-                  "endMs": 128.651,
+                  "durMs": 109.143,
+                  "endMs": 109.143,
                   "kind": "span"
                 },
                 {
                   "name": "first_content",
                   "label": "First content",
                   "cat": "render",
-                  "startMs": 491.746,
+                  "startMs": 437.701,
                   "durMs": 0,
-                  "endMs": 491.746,
+                  "endMs": 437.701,
                   "kind": "milestone"
                 },
                 {
                   "name": "first_user_input",
                   "label": "First user input",
                   "cat": "interaction",
-                  "startMs": 492.095,
+                  "startMs": 437.857,
                   "durMs": 0,
-                  "endMs": 492.095,
+                  "endMs": 437.857,
                   "kind": "milestone"
                 },
                 {
                   "name": "handler_exec",
                   "label": "Handler & UI commit",
                   "cat": "interaction",
-                  "startMs": 492.095,
-                  "durMs": 24.082,
-                  "endMs": 516.177,
+                  "startMs": 437.857,
+                  "durMs": 19.41,
+                  "endMs": 457.267,
                   "kind": "span"
                 },
                 {
                   "name": "first_interaction_presented",
                   "label": "First interaction presented",
                   "cat": "interaction",
-                  "startMs": 516.177,
+                  "startMs": 457.267,
                   "durMs": 0,
-                  "endMs": 516.177,
+                  "endMs": 457.267,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_user_input",
                   "label": "Second user input",
                   "cat": "interaction",
-                  "startMs": 898.032,
+                  "startMs": 851.846,
                   "durMs": 0,
-                  "endMs": 898.032,
+                  "endMs": 851.846,
                   "kind": "milestone"
                 },
                 {
                   "name": "second_handler_exec",
                   "label": "Second tap handler",
                   "cat": "interaction",
-                  "startMs": 898.032,
-                  "durMs": 15.321,
-                  "endMs": 913.353,
+                  "startMs": 851.846,
+                  "durMs": 17.904,
+                  "endMs": 869.75,
                   "kind": "span"
                 },
                 {
                   "name": "second_interaction_presented",
                   "label": "Second interaction presented",
                   "cat": "interaction",
-                  "startMs": 913.354,
+                  "startMs": 869.75,
                   "durMs": 0,
-                  "endMs": 913.354,
+                  "endMs": 869.75,
                   "kind": "milestone"
                 }
               ],
               "milestones": {
-                "first_content": 491.746,
-                "first_user_input": 492.095,
-                "first_interaction_presented": 516.177,
-                "second_user_input": 898.032,
-                "second_interaction_presented": 913.354
+                "first_content": 437.701,
+                "first_user_input": 437.857,
+                "first_interaction_presented": 457.267,
+                "second_user_input": 851.846,
+                "second_interaction_presented": 869.75
               },
               "counters": {
-                "memAtFirstMb": 103.77
+                "memAtFirstMb": 100.6
               }
             }
           }

@@ -296,6 +296,57 @@ fn worker_timers_crypto_url_console_events_and_self_close() {
 }
 
 #[test]
+fn worker_console_formats_objects_for_the_terminal() {
+    let worker_src = r#"
+        console.log("IN_WORKER", { digest: "ab12", rounds: [1, 2] });
+        console.log("W_URL", new URL("https://bake.dev/a?b=1"), new URLSearchParams("a=1&a=2"));
+        self.postMessage({ digest: "ab12", rounds: 3 });
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-fmt.hbc", worker_src)]);
+    let main_js = r#"
+        const w = new Worker("chunks/worker-fmt.hbc");
+        w.onmessage = (e) => console.log("worker reply", e.data);
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m.starts_with("worker reply"))
+    });
+    for line in [
+        "IN_WORKER { digest: 'ab12', rounds: [ 1, 2 ] }",
+        "worker reply { digest: 'ab12', rounds: 3 }",
+        "W_URL URL { href: 'https://bake.dev/a?b=1' } URLSearchParams { 'a' => '1', 'a' => '2' }",
+    ] {
+        assert!(
+            env.logs.iter().any(|(_, m)| m == line),
+            "missing {line:?} in {:?}",
+            env.logs
+        );
+    }
+}
+
+#[test]
+fn worker_terminate_interrupts_a_loop_that_logs_objects() {
+    let worker_src = r#"
+        self.postMessage("RUNNING");
+        for (;;) console.log({ a: [1, 2, 3], m: new Map([["k", { deep: { er: 1 } }]]) });
+    "#;
+    let (env, _doc, rt) = setup(&[("chunks/worker-log-loop.hbc", worker_src)]);
+    let main_js = r#"
+        globalThis.__w = new Worker("chunks/worker-log-loop.hbc");
+        globalThis.__w.onmessage = function(ev) { console.log("STATE:" + ev.data); };
+    "#;
+    rt.eval_bundle(main_js.as_bytes(), "main.js").unwrap();
+    drain_until(&rt, &env, Duration::from_secs(5), |e| {
+        e.logs.iter().any(|(_, m)| m == "STATE:RUNNING")
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    let t0 = Instant::now();
+    rt.eval_bundle(b"globalThis.__w.terminate();", "terminate.js").unwrap();
+    let elapsed = t0.elapsed();
+    assert!(elapsed < Duration::from_secs(2), "terminate() took {elapsed:?} while the worker logged objects");
+}
+
+#[test]
 fn worker_terminate_interrupts_infinite_loop_fast() {
     let worker_src = r#"
         self.postMessage("RUNNING");

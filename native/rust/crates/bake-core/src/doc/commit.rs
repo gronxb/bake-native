@@ -39,7 +39,7 @@ impl Doc {
         if self.rtl {
             root_inherited.direction = 1;
         }
-        self.restyle_and_sync_layout(root, root_inherited, None, false, false, w, h, &mut stats);
+        self.restyle_and_sync_layout(root, root_inherited, None, false, false, None, w, h, &mut stats);
         // After the restyle, which can show or hide a label.
         if self.labels_dirty {
             self.labels_dirty = false;
@@ -194,6 +194,7 @@ impl Doc {
         parent_css: Option<&Arc<CssComputed>>,
         force_inherit: bool,
         in_modal: bool,
+        scope: Option<u16>,
         w: f32,
         h: f32,
         stats: &mut CommitStats,
@@ -209,6 +210,12 @@ impl Doc {
         let (eff_w, eff_h) = modal.map_or((w, h), |vp| vp.size);
         let eff_safe_insets = modal.map_or(self.safe_insets, |vp| vp.insets);
         let use_modal_css = modal.is_some();
+        // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
+        let scope_root = self.css.scope_root(node);
+        let scope = scope_root.or(scope);
+        let (parent_inherited, parent_css) =
+            if scope_root.is_some() { (InheritedStyle::default(), None) } else { (parent_inherited, parent_css) };
+        let cx = StyleContext { modal: use_modal_css, scope };
 
         let mut propagate_inherit = force_inherit || (dirty & DIRTY_RESTYLE_SUBTREE) != 0;
         let has_css = !self.css.is_empty();
@@ -290,7 +297,7 @@ impl Doc {
                         }
                         Some(crate::node::GeneratedKind::AnonymousText) => None,
                         None => {
-                            let resolved = self.css.resolve_node_ex(node, parent_css, use_modal_css);
+                            let resolved = self.css.resolve_node_ex(node, parent_css, cx);
                             (*node).css_computed = resolved.clone();
                             resolved
                         }
@@ -755,7 +762,7 @@ impl Doc {
             None => None,
         };
         if let Some(ref base_css) = my_css {
-            if self.sync_pseudos(node, base_css, use_modal_css) {
+            if self.sync_pseudos(node, base_css, cx) {
                 dirty_children = true;
             }
         }
@@ -764,7 +771,7 @@ impl Doc {
         {
             if let Some(custom) = (*node).custom.as_mut() {
                 let styled = custom.payload.as_deref().zip(my_css.as_ref())
-                    .and_then(|(xml, root)| self.css.svg_colors(xml, root, use_modal_css));
+                    .and_then(|(xml, root)| self.css.svg_colors(xml, root, cx));
                 if styled != custom.styled_svg {
                     custom.styled_svg = styled;
                     (*node).dirty |= DIRTY_CUSTOM;
@@ -781,6 +788,7 @@ impl Doc {
                     my_css.as_ref(),
                     propagate_inherit,
                     in_modal,
+                    scope,
                     w,
                     h,
                     stats,

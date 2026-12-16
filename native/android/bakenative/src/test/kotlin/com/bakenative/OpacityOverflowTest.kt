@@ -39,4 +39,26 @@ class OpacityOverflowTest {
             assertEquals(if (clip) Color.WHITE else overlap, pixels.getPixel(20, 45))
         }
     }
+
+    @Test
+    fun groupBecomesOpaqueAgainWhenAFadeEndsAtFullTransitionAlpha() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = BakeView(context)
+        val group = BakeView(context)
+        root.addView(group)
+        root.applyFrame(0, 0, 80, 80)
+        group.applyFrame(10, 10, 50, 40)
+        group.applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f, 0, 0)
+        val pixels = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888)
+
+        // A Fade (zoom's enter) starts at transitionAlpha 0, and View reports it to onSetAlpha.
+        group.transitionAlpha = 0f
+        root.draw(Canvas(pixels))
+        // It ends with setTransitionAlpha(1). On device the RenderNode path then records the group with
+        // draw(Canvas) alone, and View never reports 255 to onSetAlpha again.
+        group.transitionAlpha = 1f
+        pixels.eraseColor(Color.WHITE)
+        group.draw(Canvas(pixels))
+        assertEquals(Color.RED, pixels.getPixel(5, 5))
+    }
 }

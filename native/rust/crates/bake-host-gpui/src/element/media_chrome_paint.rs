@@ -207,6 +207,23 @@ pub(super) fn paint_bg_image(
     });
 }
 
+/// The width of a chart's line and the diameter of its end dot, as the iOS and Android hosts draw
+/// them.
+const CHART_LINE_WIDTH: f32 = 1.5;
+const CHART_DOT_SIZE: f32 = 6.0;
+
+/// A chart's line, in points from its box's top-left corner: the flat `x, y` pairs as they are
+/// (no scaling, `y` grows downward), and the last pair, where the end dot goes. None for fewer
+/// than two numbers or an odd count, which draw nothing.
+pub(super) fn chart_line(points: &[f32]) -> Option<(Vec<(f32, f32)>, (f32, f32))> {
+    if points.len() < 2 || points.len() % 2 != 0 {
+        return None;
+    }
+    let line: Vec<(f32, f32)> = points.chunks_exact(2).map(|p| (p[0], p[1])).collect();
+    let end = *line.last()?;
+    Some((line, end))
+}
+
 pub(super) fn paint_chart_content(
     rec: &PaintRecord,
     bounds: Bounds<Pixels>,
@@ -214,51 +231,46 @@ pub(super) fn paint_chart_content(
     line_color_argb: u32,
     window: &mut Window,
 ) {
-    if points.len() >= 4 && points.len() % 2 == 0 && rec.bounds.w > 1.0 && rec.bounds.h > 1.0 {
-        let mut max_x = 1.0f32;
-        let mut max_y = 1.0f32;
-        for pair in points.chunks_exact(2) {
-            max_x = max_x.max(pair[0]);
-            max_y = max_y.max(pair[1]);
-        }
-        let sx = rec.bounds.w / max_x.max(96.0);
-        let sy = rec.bounds.h / max_y.max(32.0);
-        let mut pb = PathBuilder::stroke(px(2.0));
-        for (i, pair) in points.chunks_exact(2).enumerate() {
-            let px_x = bounds.origin.x + px(pair[0] * sx);
-            let px_y = bounds.origin.y + px(pair[1] * sy);
-            if i == 0 {
-                pb.move_to(point(px_x, px_y));
-            } else {
-                pb.line_to(point(px_x, px_y));
-            }
+    let Some((line, (ex, ey))) = chart_line(points) else { return };
+    let color = argb_to_hsla(line_color_argb, rec.opacity);
+    let at = |(x, y): (f32, f32)| point(bounds.origin.x + px(x), bounds.origin.y + px(y));
+    if line.len() > 1 {
+        let mut pb = PathBuilder::stroke(px(CHART_LINE_WIDTH));
+        pb.move_to(at(line[0]));
+        for &p in &line[1..] {
+            pb.line_to(at(p));
         }
         if let Ok(path) = pb.build() {
-            window.paint_path(path, argb_to_hsla(line_color_argb, rec.opacity));
+            window.paint_path(path, color);
         }
-    } else if points.len() >= 2 && rec.bounds.w > 1.0 && rec.bounds.h > 1.0 {
-        let mut min_v = f32::INFINITY;
-        let mut max_v = f32::NEG_INFINITY;
-        for &v in points {
-            min_v = min_v.min(v);
-            max_v = max_v.max(v);
-        }
-        let span = (max_v - min_v).max(1e-5);
-        let mut pb = PathBuilder::stroke(px(2.0));
-        let step_x = rec.bounds.w / (points.len() - 1) as f32;
-        for (i, &v) in points.iter().enumerate() {
-            let px_x = bounds.origin.x + px(i as f32 * step_x);
-            let norm = (v - min_v) / span;
-            let px_y = bounds.origin.y + px(rec.bounds.h * (1.0 - norm));
-            if i == 0 {
-                pb.move_to(point(px_x, px_y));
-            } else {
-                pb.line_to(point(px_x, px_y));
-            }
-        }
-        if let Ok(path) = pb.build() {
-            window.paint_path(path, argb_to_hsla(line_color_argb, rec.opacity));
-        }
+    }
+    let r = CHART_DOT_SIZE / 2.0;
+    window.paint_quad(quad(
+        Bounds { origin: at((ex - r, ey - r)), size: size(px(CHART_DOT_SIZE), px(CHART_DOT_SIZE)) },
+        Corners::all(px(r)),
+        color,
+        Edges::all(px(0.0)),
+        gpui::transparent_black(),
+        BorderStyle::Solid,
+    ));
+}
+
+#[cfg(test)]
+mod chart_tests {
+    use super::chart_line;
+
+    #[test]
+    fn a_chart_draws_its_pairs_as_given_and_ends_in_a_dot_on_the_last() {
+        let (line, end) = chart_line(&[0.0, 40.0, 50.0, 10.0, 300.0, 90.0]).unwrap();
+        assert_eq!(line, vec![(0.0, 40.0), (50.0, 10.0), (300.0, 90.0)]);
+        assert_eq!(end, (300.0, 90.0));
+    }
+
+    #[test]
+    fn fewer_than_two_numbers_or_an_odd_count_draws_nothing() {
+        assert_eq!(chart_line(&[]), None);
+        assert_eq!(chart_line(&[4.0]), None);
+        assert_eq!(chart_line(&[0.0, 1.0, 2.0]), None);
     }
 }
 

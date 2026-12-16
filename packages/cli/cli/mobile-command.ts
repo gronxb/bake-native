@@ -4,6 +4,7 @@ import type { BuildOptions } from './main.ts';
 import { selectSigningTeam } from '../src/mobile-signing.ts';
 import { sessionLauncher } from '../src/mobile-session.ts';
 import type { runMobileDev } from './dev.ts';
+import { runDevtools } from './run-command.ts';
 import { Worker } from 'node:worker_threads';
 import { reporter } from '../src/terminal.ts';
 import { buildMobileApp, type MobileBuildOptions } from '../src/mobile-app.ts';
@@ -93,5 +94,6 @@ export async function mobileCommand(opts: Input, target: MobileTarget, startDev:
     styles: opts.styles,
     hermescFlags: run.hermescFlags,
     viewport: opts.viewport,
+    ...runDevtools(run),
   });
 }

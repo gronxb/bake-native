@@ -6,6 +6,8 @@ import { test } from 'vitest';
 import './bake-prelude.js';
 import { installBakeTraps, recordRead, throwIfRead } from './first-screen.js';
 import { invoke, NativeModuleRegistry } from './native.js';
+import { Dimensions, PixelRatio } from './platform.js';
+import { createStyleEngine } from './style.js';
 
 const { FirstScreenReads } = globalThis.__bakeBake;
 
@@ -38,6 +40,17 @@ test('a required handle is safe to import, but availability and calls depend on 
 test('invoke records the native member instead of calling it during a bake', () => {
   baking(() => assert.equal(invoke('Greeting', 'hello'), undefined));
   assert.throws(throwIfRead, (e) => e instanceof FirstScreenReads && e.reads[0].what === 'native.Greeting.hello');
+});
+
+test('a render that throws after its reads fails with them, and the error it threw as their cause', () => {
+  const thrown = new Error('first render crash');
+  baking(() => Date.now());
+  assert.throws(
+    () => throwIfRead(thrown),
+    (e) => e instanceof FirstScreenReads && e.reads[0].what === 'Date.now()' && e.cause === thrown,
+  );
+  // No reads: nothing to throw, whatever the render threw.
+  throwIfRead(thrown);
 });
 
 test('time, randomness and Intl are recorded while baking, then fail it together', () => {
@@ -164,4 +177,37 @@ test('a bake without the prelude fails closed; outside a bake nothing is recorde
     delete globalThis.__bakeBaking;
     globalThis.__bakeBake = prelude;
   }
+});
+
+test('the window size and pixel ratio are first-screen reads; outside a bake they are not', () => {
+  assert.equal(typeof Dimensions.get('window').width, 'number');
+  assert.equal(typeof PixelRatio.get(), 'number');
+  throwIfRead();
+  baking(() => {
+    Dimensions.get('window');
+    Dimensions.get('screen');
+    PixelRatio.get();
+    PixelRatio.getPixelSizeForLayoutSize(10);
+    PixelRatio.roundToNearestPixel(1.3);
+  });
+  assert.throws(
+    throwIfRead,
+    (e) =>
+      assert.deepEqual(
+        e.reads.map((r) => r.what),
+        [
+          "Dimensions.get('window')",
+          "Dimensions.get('screen')",
+          'PixelRatio.get()',
+          'PixelRatio.getPixelSizeForLayoutSize()',
+          'PixelRatio.roundToNearestPixel()',
+        ],
+      ) ?? true,
+  );
+});
+
+test('StyleSheet.hairlineWidth is not a first-screen read', () => {
+  const { StyleSheet } = createStyleEngine(false);
+  baking(() => assert.ok(StyleSheet.hairlineWidth > 0));
+  throwIfRead();
 });

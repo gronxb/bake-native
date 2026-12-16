@@ -57,6 +57,27 @@ export declare function flushMicrotasks(turns?: number): Promise<void>;
 export declare function within(node: import('./test-harness/types.js').TestNode): import('./test-harness/types.js').TestQueries;
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
+/** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
+export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+/** Turns `el` once every 0.8 s; the result stops it. */
+export declare function spinWebElement(el: unknown): () => void;
+/**
+ * For a keydown that submits a single-line field (Enter, not ending an IME composition, not
+ * prevented): prevents the key's default, so no keypress clicks whatever the submit focuses, and
+ * calls `submit` with the field's text. True when it submitted.
+ */
+export declare function submitOnKey(
+  e: {
+    key?: string;
+    keyCode?: number;
+    isComposing?: boolean;
+    defaultPrevented?: boolean;
+    preventDefault(): void;
+    currentTarget?: unknown;
+    target?: unknown;
+  } | null | undefined,
+  submit: (text: string) => void,
+): boolean;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
 export declare const safeAreaEdgesGuide: string;
 export declare function safeAreaStyle(style: unknown, edges?: readonly string[]): unknown;

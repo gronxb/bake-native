@@ -1,0 +1,95 @@
+---
+title: useFocusedInputHandler
+description: Receive the text of whichever field has focus on every edit, without wiring each field.
+---
+
+<Availability scope="renderer" />
+
+`useFocusedInputHandler` is a hook that calls `onChangeText` each time the focused text field changes its text. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). Neither field has its own handler, yet the text above them follows both.
+
+<FrameworkTabs label="Focused field text">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { useFocusedInputHandler } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const [typed, setTyped] = useState('');
+  useFocusedInputHandler({ // [!code ++]
+    onChangeText: ({ text }) => setTyped(text), // [!code ++]
+  }); // [!code ++]
+
+  return (
+    <div>
+      <p>{'Typed: ' + typed}</p>
+      <input aria-label="Name" placeholder="Name" />
+      <input aria-label="City" placeholder="City" />
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { useFocusedInputHandler } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const [typed, setTyped] = useState('');
+  useFocusedInputHandler({ // [!code ++]
+    onChangeText: ({ text }) => setTyped(text), // [!code ++]
+  }); // [!code ++]
+
+  <div>
+    <p>{'Typed: ' + typed}</p>
+    <input aria-label="Name" placeholder="Name" />
+    <input aria-label="City" placeholder="City" />
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). It shows **Typed:** with nothing after it.
+2. Tap **Name** and type `Ada`. The text reads **Typed: Ada**.
+3. Tap **City** and type `Oslo`. The handler now follows City and the text reads **Typed: Oslo**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseFocusedInputHandlerIos" caption="iOS 26, React: typing Ada in Name shows Typed: Ada, then typing Oslo in City shows Typed: Oslo." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseFocusedInputHandlerAndroid" caption="Android 14, React: typing Ada in Name shows Typed: Ada, then typing Oslo in City shows Typed: Oslo." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+```ts
+useFocusedInputHandler(handlers, deps?)
+```
+
+| Option | Type | What it does |
+| --- | --- | --- |
+| `handlers.onChangeText` | `({ text, target }) => void` | Called on each edit. `text` is the field's whole value and `target` is the focused field. |
+| `deps` | `unknown[]` | Values that make the hook subscribe again when they change. Optional. |
+
+The hook calls the latest `onChangeText` you pass, so you rarely need `deps`. It listens to one field at a time and moves to the next field when focus changes.
+
+<Cards>
+  <Card title="useFocusedInput" href="/docs/reference/api-use-focused-input" description="Know which field has focus and where it is on screen." />
+  <Card title="FocusedInput" href="/docs/reference/api-focused-input" description="Read or watch the focused field without a hook." />
+  <Card title="TextInput" href="/docs/reference/api-text-input" description="Give one field its own onChangeText handler." />
+</Cards>

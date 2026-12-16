@@ -10,6 +10,11 @@ import { startWebPreviewServer } from '../src/web-preview.ts';
 
 type RunInput = Extract<BuildOptions, { command: 'run' }>;
 
+/** The DevTools flags `bake run` hands to the dev runner unchanged. */
+export function runDevtools(opts: Pick<RunInput, 'devtoolsServer' | 'openDevtools' | 'devtoolsPort'>) {
+  return { devtoolsServer: opts.devtoolsServer, openDevtools: opts.openDevtools, devtoolsPort: opts.devtoolsPort };
+}
+
 export function openBrowser(url: string): void {
   const [cmd, args]: [string, string[]] =
     process.platform === 'win32'
@@ -97,6 +102,7 @@ export async function runWebCommand(
       json: opts.json,
       strictAot: opts.strictAot,
       styles: opts.styles,
+      ...runDevtools(opts),
     });
   }
 
@@ -176,6 +182,7 @@ export async function runDesktopCommand(
       strictAot: opts.strictAot,
       styles: opts.styles,
       viewport: opts.viewport,
+      ...runDevtools(opts),
     });
   }
 
@@ -240,5 +247,6 @@ export async function runDesktopCommand(
     strictAot: opts.strictAot,
     styles: opts.styles,
     viewport: opts.viewport,
+    ...runDevtools(opts),
   });
 }

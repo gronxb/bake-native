@@ -10,6 +10,7 @@ mod convert;
 mod element;
 mod engine;
 mod merge;
+mod scope;
 mod svg;
 
 #[cfg(test)]
@@ -26,5 +27,6 @@ pub(crate) use convert::{
 };
 pub use element::NodeCssHandle;
 pub use engine::CssEngine;
+pub use scope::{STYLE_SCOPE_ATTR, StyleContext};
 pub(crate) use merge::{inherit_inline_style, inherit_motion_color};
 pub use merge::merge_css_and_inline;

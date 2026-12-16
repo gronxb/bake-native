@@ -32,6 +32,7 @@ import type { ResumableWake } from '../src/native-chunks.ts';
 import { configFonts } from './fonts.js';
 import { appEntries, type NoticeComponent } from '../src/notices.ts';
 import { standaloneApp } from './standalone-app.js';
+import { webIconPath } from '../src/web-favicon.ts';
 import { COMPAT } from '../src/compat.js';
 import { type BakePlugin, type BakePluginLogger, type BakePluginOption, resolvePlugins } from '../src/plugin.ts';
 import type {
@@ -174,6 +175,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     sourcemap: config?.sourcemap ?? true,
     devtools: config?.devtools,
     plugins: config?.plugins ?? [],
+    webIcon: webIconPath(config),
   };
 }
 

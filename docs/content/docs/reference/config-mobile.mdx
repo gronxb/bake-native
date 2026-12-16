@@ -35,6 +35,12 @@ export default defineConfig({
 Use `name` for the display name and your own reverse-DNS `appId` for the installed app.
 Each declared native target needs an ID when `app` is present. Override `appId` or `icon` in `app.ios` or `app.android` as needed.
 
+On the web, the shared `app.icon` (not a platform override) becomes the browser tab icon.
+`bake dev` serves it. `bake build` copies it into `dist/web/assets/` with a hashed name and links it from `index.html`.
+
+Without `icon`, the web page declares an empty icon, so the browser does not request `/favicon.ico`.
+A web-only project cannot set `app.icon`, because `app` needs a native target.
+
 Android masks the adaptive foreground over the opaque background. Supply both fields or omit `adaptiveIcon`.
 [Run the mobile app](/docs/guides/run-mobile#app-icon-and-splash-screen) and check the name and icon on the home screen.
 

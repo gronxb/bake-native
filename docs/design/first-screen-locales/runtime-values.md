@@ -19,6 +19,7 @@ We will refuse the read at bake time and name both ways out: a default in the co
 | Randomness: `Math.random()`, `crypto.getRandomValues()`, `crypto.randomUUID()` | the call |
 | Locale: every `Intl` member, `toLocaleString` / `toLocaleDateString` / `toLocaleTimeString`, `localeCompare`, `toLocaleUpperCase` / `toLocaleLowerCase` | `Intl.NumberFormat`, the method |
 | Host: `host.props`, a native member, `hasNative()`, `Reflect.ownKeys(native)`, `alert()` | `host.props.name`, `native.X.y` |
+| Window: `Dimensions.get()` (and `useWindowDimensions()`), `PixelRatio.get()` / `getPixelSizeForLayoutSize()` / `roundToNearestPixel()`; not `StyleSheet.hairlineWidth` | `Dimensions.get('window')`, `PixelRatio.get()` |
 
 Effects, events and timers do not run in the bake and may read anything.
 Strong mode (`compiler.strong`) also traps module initialization and props presence checks (`packages/core/first-screen-bake.test.ts:100`).
@@ -46,6 +47,7 @@ src/Feed.tsrx:2:18: error: the first render reads Date.now() [en, ko]
 | A host prop | a root parameter default, `App({ userName = '' })` | take it as a parameter with a default |
 | Async data (fetch, an async native member) | an Octane `@pending` branch (`<Suspense fallback>` in `.tsx`) | none of its own: the time row's second way (fetch is not trapped) |
 | Time, randomness, Intl, a native member | a state's initial value set from an effect | `useState(…)` plus `useEffect`, or make it async with an `@pending` branch |
+| The window size or pixel ratio | flex and percentages; a size in state set from an effect | lay out with flex, read the size after the first commit |
 | The language | `locale()`, a bake per locale | none: it is known |
 
 ```tsx

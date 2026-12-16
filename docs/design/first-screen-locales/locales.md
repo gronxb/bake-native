@@ -53,5 +53,4 @@ The web sets `<html dir>` before the first render (`packages/core/src/build.ts:3
 
 | Risk | Signal | Response |
 |---|---|---|
-| The check after a Strong bake expects `frames` | Strong with `locales` fails: `does not pair frame.baked with this bundle for en` | fill `frames` when per-locale baking returns (`packages/core/src/build.ts:2026-2043`) |
-| Two names for locale files | `packages/core/bundle-files.ts:144-146` and e2e expect `app.<tag>.baked`; `packages/core/src/build.ts:1801` lists `frame.<tag>.baked` | pick one with the rebuild |
+| Two names for locale files | `packages/core/bundle-files.ts:144-146` and e2e expect `app.<tag>.baked`; the build bakes only `frame.baked` in `locales[0]` (`packages/cli/src/build-frames.ts`) | pick one with the rebuild |

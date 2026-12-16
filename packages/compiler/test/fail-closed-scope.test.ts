@@ -73,4 +73,28 @@ describe('fail-closed/scope and dead-branches', () => {
       ['MyComp'],
     );
   });
+
+  test('reads inside a component count only when something live reaches that component', () => {
+    // Bundled modules keep a component that only a dead template branch renders (defineUniversalComponent
+    // is pure, but the dead branch still names it): its reads are as dead as the branch.
+    const ast = parseAst(`
+      const APPLE = false;
+      const Host = defineUniversalComponent('native', () => null);
+      const Inner = defineUniversalComponent('native', () => universalComponent('native', Host, []));
+      const AppleMenu = defineUniversalComponent('native', () => universalComponent('native', Inner, []));
+      const Loop = defineUniversalComponent('native', () => universalComponent('native', Loop, [Host]));
+      const Shown = defineUniversalComponent('native', () => universalComponent('native', Host, []));
+      const App = defineUniversalComponent('native', () => [
+        universalIf(APPLE, () => universalComponent('native', AppleMenu, [])),
+        universalComponent('native', Shown, []),
+      ]);
+      exports.App = App;
+    `);
+    const live = (names: string[]) =>
+      liveReferences(ast, new Set(names)).map((r) => `${r.name}@${ast.body.findIndex((s: any) => s.start <= r.start && r.start < s.end)}`);
+    // Host is read live only in Shown (statement 5); AppleMenu and Inner hang off the dead branch, Loop only off itself.
+    assert.deepEqual(live(['Host']), ['Host@5']);
+    assert.deepEqual(live(['Inner', 'AppleMenu', 'Loop']), []);
+    assert.deepEqual(live(['Shown', 'App']), ['Shown@6', 'App@7']);
+  });
 });

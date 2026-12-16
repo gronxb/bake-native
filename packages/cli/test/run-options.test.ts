@@ -50,6 +50,15 @@ test('validateRunOptions rejects cross-platform and conflicting flags fail-close
   assert.doesNotThrow(() => validateRunOptions('ios', { device: true, team: 'ABC123' }));
   assert.doesNotThrow(() => validateRunOptions('android', { emulator: 'Pixel_8' }));
 
+  assert.doesNotThrow(() => validateRunOptions('mac', { openDevtools: false, devtoolsPort: 9100 }));
+  assert.doesNotThrow(() => validateRunOptions('ios', { devtoolsServer: false }));
+  // Opting out is a no-op on one-shot runs, so a script can pass it to every run.
+  assert.doesNotThrow(() => validateRunOptions('mac', { openDevtools: false, release: true }));
+  assert.doesNotThrow(() => validateRunOptions('ios', { devtoolsServer: false, session: 's1' }));
+  assert.throws(() => validateRunOptions('mac', { openDevtools: true, release: true }), /--open-devtools.*--release/);
+  assert.throws(() => validateRunOptions('web', { devtoolsPort: 9100, noDev: true }), /--devtools-port.*--no-dev/);
+  assert.throws(() => validateRunOptions('android', { devtoolsServer: true, session: 's1' }), /--devtools.*--session/);
+
   assert.throws(() => validateRunOptions('web', { bakenative: '/tmp/bn' }), /--bakenative/);
   assert.throws(() => validateRunOptions('web', { hermesc: '/bin/hermesc' }), /--hermesc/);
   assert.throws(() => validateRunOptions('web', { hermescFlags: '-O' }), /--hermesc-flags/);
@@ -132,6 +141,8 @@ test('runWebCommand delegates HMR dev mode and serves production output in relea
       json: false,
       styles: [],
       strictAot: true,
+      openDevtools: false,
+      devtoolsPort: 9100,
     } as any,
     (async (input: unknown) => {
       devCalledWith = input;
@@ -144,6 +155,9 @@ test('runWebCommand delegates HMR dev mode and serves production output in relea
     json: false,
     strictAot: true,
     styles: [],
+    devtoolsServer: undefined,
+    openDevtools: false,
+    devtoolsPort: 9100,
   });
 
   const controller = new AbortController();
@@ -240,6 +254,7 @@ test('runDesktopCommand builds debug host for HMR dev and release host for one-s
       styles: [],
       strictAot: true,
       viewport: '800x600',
+      openDevtools: false,
       desktop: { app: { appId: 'com.example.demo' } },
     } as any,
     'mac',
@@ -259,6 +274,7 @@ test('runDesktopCommand builds debug host for HMR dev and release host for one-s
   assert.equal(packagerInput.skipInstaller, true);
   assert.equal(devInput.target, 'mac');
   assert.equal(devInput.host, appBundle);
+  assert.equal(devInput.openDevtools, false);
 
   // Release mode: builds release host (`release: true`), launches once, and never starts HMR dev.
   let launched: [string, string, string] | undefined;
@@ -349,6 +365,11 @@ test('bake run CLI validates desktop and web targets and macos alias before buil
     ['run mac --host /tmp/App.app --release', /--host with --release/],
     ['run windows --device', /--device/],
     ['run macos -t mac', /platform once/],
+    // bake run takes bake dev's DevTools flags: these parse, then fail on the unrelated --port.
+    ['run macos --no-open-devtools --devtools-port 9100 --no-devtools --port 5180', /--port only applies/],
+    ['run windows --open-devtools --devtools --port 5180', /--port only applies/],
+    ['run mac --open-devtools --release', /--open-devtools only applies .*--release/],
+    ['run web --devtools --no-dev', /--devtools only applies .*--no-dev/],
     ['run macos', process.platform === 'darwin' ? /Prebuilt macOS desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on macOS/],
     ['run windows', process.platform === 'win32' ? /Prebuilt Windows desktop host|bakenative-app|Missing the standalone GPUI host/ : /runs on Windows/],
   ] as const;
@@ -362,3 +383,26 @@ test('bake run CLI validates desktop and web targets and macos alias before buil
   }
   assert.equal(existsSync(join(root, 'dist')), false);
 }, 30_000);
+
+test('bake run hands its DevTools flags to the dev runner, which resolves them as bake dev does', async () => {
+  const { resolveDevOptions, runDevInput } = await import('../cli/dev.ts');
+  const root = tempDir('bake-run-devtools-');
+  writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['web', 'mac'] };");
+  const base = { root, targets: ['mac'] as const, json: false };
+
+  const quiet = await resolveDevOptions(runDevInput({ ...base, openDevtools: false, devtoolsPort: 9100 }));
+  assert.equal(quiet.devtoolsEnabled, true);
+  assert.equal(quiet.openDevtools, false);
+  assert.equal(quiet.devtoolsPort, 9100);
+  assert.equal(quiet.devtoolsPortExplicit, true);
+
+  const off = await resolveDevOptions(runDevInput({ ...base, devtoolsServer: false }));
+  assert.equal(off.devtoolsEnabled, false);
+  assert.equal(off.openDevtools, false);
+
+  // Calibration: without flags the defaults still open DevTools on 8097.
+  const defaults = await resolveDevOptions(runDevInput(base));
+  assert.equal(defaults.openDevtools, true);
+  assert.equal(defaults.devtoolsPort, 8097);
+  assert.equal(defaults.devtoolsPortExplicit, false);
+});

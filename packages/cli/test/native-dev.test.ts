@@ -25,7 +25,7 @@ const hermesc = defaultHermesc();
 const skip = !hermesc && 'no hermesc';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function tempApp(files: Record<string, string>) {
+function tempApp(files: Record<string, string>, { bake = false } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'bake-native-dev-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
@@ -51,7 +51,7 @@ function tempApp(files: Record<string, string>) {
           hermesc,
           hermescFlags: '-O0',
           aotCheck: true,
-          bake: false,
+          bake,
           viewport: '800x600',
           json: true,
           locales: [],
@@ -285,6 +285,42 @@ for (const [renderer, file, app] of [
       assert.ok(reloaded.logs.includes('rect 6'));
     },
   );
+
+// A baked dev round runs the first render on the bake's traps. React's development build reads the
+// clock there (devOnlyRead): those reads are not the app's, so a root that throws in its first render
+// fails with its own error at its own place, as `bake build` reports it.
+const crash = `if (globalThis) throw new Error('first render crash');`;
+for (const [renderer, file, at, app] of [
+  [
+    'react',
+    'src/App.tsx',
+    '4:25',
+    `import { Text } from '@bake-native/react';
+
+export function App() {
+  ${crash}
+  return <Text>ok</Text>;
+}
+`,
+  ],
+  [
+    'octane',
+    'src/App.tsrx',
+    '2:25',
+    `export function App() @{
+  ${crash}
+  <div>{'ok'}</div>
+}
+`,
+  ],
+] as const)
+  test(`${renderer}: a dev round whose root throws in its first render reports the error`, { skip }, async () => {
+    const project = tempApp({ [file]: app }, { bake: true });
+    await assert.rejects(
+      () => project.round(),
+      (e: any) => e.message.endsWith(`\n${file}:${at}: could not evaluate the initial native bundle for the layout check: first render crash`),
+    );
+  });
 
 test('octane dev build skips dead web branches in @bake-native/octane/ui Header', { skip }, async () => {
   const project = tempApp({

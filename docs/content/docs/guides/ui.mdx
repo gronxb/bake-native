@@ -100,7 +100,7 @@ On iOS, use `largeTitle` for a title that collapses as you scroll. Use `transpar
 </Tab>
 </Tabs>
 
-Replace the header above with this one. The `plus` icon works across targets. For Apple-only symbols, omit `systemImage` elsewhere and pass just the title.
+Replace the header above with this one. The `plus` icon works across targets. For iOS-only symbols, omit `systemImage` elsewhere and pass just the title.
 
 ```tsx
 <Header
@@ -124,7 +124,7 @@ Pass the ID to `selected` and update it in `onSelect`. Render the matching conte
 />
 ```
 
-Use the same `TabBar` on all five platforms. It uses platform controls on iOS, Android and macOS, and CSS on Windows and web.
+Use the same `TabBar` on all five platforms. The native host draws it on iOS, Android and macOS, and CSS draws it on Windows and web.
 
 Start with the **router** template in [Quick start](/docs/quick-start) for a working three-tab app.
 

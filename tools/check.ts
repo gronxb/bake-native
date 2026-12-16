@@ -489,6 +489,7 @@ const STEPS = {
       'packages/react/src/primitives.release.test.ts',
       'packages/react/src/host-calls.test.ts',
       'packages/react/src/list.test.ts',
+      'packages/react/src/ui/elements.test.ts',
       'packages/react/src/ui/swift-ui/index.test.ts',
       'tests/parity/shadcn-burndown.test.ts',
       'tests/parity/fail-closed-regression.test.ts',

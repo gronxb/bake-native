@@ -201,6 +201,7 @@ pub(super) fn paint_control_content(p: &ControlPaintParams<'_>, window: &mut Win
                 }
             }
         }
+        ControlKind::Spinner => paint_spinner(p, window),
         _ => paint_text_control(p, ctrl_opacity, window, cx),
     }
 
@@ -507,9 +508,77 @@ fn paint_text_control(
     });
 }
 
+/// One turn of a spinner, in seconds.
+const SPINNER_TURN_SECS: f64 = 0.8;
+
+/// A spinner's arc at `t_secs`: three quarters of a circle in a `side`-point square, inset by half
+/// its stroke, starting where one turn every SPINNER_TURN_SECS has brought it. Points are from
+/// the square's top-left corner; the second value is the stroke width.
+pub(super) fn spinner_arc(side: f32, t_secs: f64) -> (Vec<(f32, f32)>, f32) {
+    const SEGMENTS: usize = 24;
+    let stroke = (side / 10.0).max(1.5);
+    let r = (side - stroke) / 2.0;
+    let c = side / 2.0;
+    let start = ((t_secs / SPINNER_TURN_SECS).fract() * std::f64::consts::TAU) as f32;
+    let sweep = std::f32::consts::TAU * 0.75;
+    let arc = (0..=SEGMENTS)
+        .map(|i| {
+            let a = start + sweep * i as f32 / SEGMENTS as f32;
+            (c + r * a.cos(), c + r * a.sin())
+        })
+        .collect();
+    (arc, stroke)
+}
+
+/// RN ActivityIndicator on macOS and Windows: an arc in the spinner's CSS `color`, turning.
+fn paint_spinner(p: &ControlPaintParams<'_>, window: &mut Window) {
+    let side = p.rec.bounds.w.min(p.rec.bounds.h);
+    if side <= 2.0 || p.color_argb >> 24 == 0 {
+        return;
+    }
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    let (arc, stroke) = spinner_arc(side, t);
+    let ox = p.bounds.origin.x + px((p.rec.bounds.w - side) / 2.0);
+    let oy = p.bounds.origin.y + px((p.rec.bounds.h - side) / 2.0);
+    let mut pb = PathBuilder::stroke(px(stroke));
+    for (i, &(x, y)) in arc.iter().enumerate() {
+        let at = point(ox + px(x), oy + px(y));
+        if i == 0 {
+            pb.move_to(at);
+        } else {
+            pb.line_to(at);
+        }
+    }
+    if let Ok(path) = pb.build() {
+        window.paint_path(path, argb_to_hsla(p.color_argb, p.rec.opacity));
+    }
+    window.request_animation_frame();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_spinner_arc_is_three_quarters_of_a_circle_inside_its_box_and_turns() {
+        let (arc, stroke) = spinner_arc(20.0, 0.0);
+        assert_eq!(stroke, 2.0);
+        let r = 9.0;
+        for &(x, y) in &arc {
+            let d = ((x - 10.0).powi(2) + (y - 10.0).powi(2)).sqrt();
+            assert!((d - r).abs() < 1e-4, "on the circle: {d}");
+        }
+        assert!((arc[0].0 - 19.0).abs() < 1e-4 && (arc[0].1 - 10.0).abs() < 1e-4, "starts at 3 o'clock");
+        let end = *arc.last().unwrap();
+        assert!((end.0 - 10.0).abs() < 1e-4 && (end.1 - 1.0).abs() < 1e-4, "ends at 12 o'clock");
+        // A quarter turn later it starts at 6 o'clock; a whole turn later it is back.
+        let quarter = spinner_arc(20.0, SPINNER_TURN_SECS / 4.0).0[0];
+        assert!((quarter.0 - 10.0).abs() < 1e-3 && (quarter.1 - 19.0).abs() < 1e-3);
+        assert_eq!(spinner_arc(20.0, SPINNER_TURN_SECS).0[0], arc[0]);
+        assert_eq!(spinner_arc(36.0, 0.0).1, 3.6);
+    }
 
     #[test]
     fn map_display_utf8_offset_maps_plain_and_secure_bullets() {

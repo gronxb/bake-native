@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.content.Context
 import android.content.res.AssetManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -1706,6 +1707,18 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         groupAlpha = alpha
         updateWillNotDraw()
         return true
+    }
+
+    // View reports alpha × transitionAlpha to onSetAlpha only while it is below 1, and never
+    // reports it again when the transition alpha returns to 1: a Fade would leave the group
+    // composited at its first frame's alpha (a blank screen after zoom).
+    override fun setTransitionAlpha(alpha: Float) {
+        super.setTransitionAlpha(alpha)
+        val restingAlpha = (this.alpha * 255).roundToInt()
+        if (alpha >= 1f && groupAlpha != 255 && groupAlpha != restingAlpha) {
+            onSetAlpha(restingAlpha)
+            invalidate()
+        }
     }
 
     override fun draw(canvas: Canvas) {
@@ -3673,24 +3686,27 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
             submitPending = true
             postDelayed({ flushPendingSubmit() }, 300L)
         } else {
-            val cur = text?.toString() ?: ""
-            if (cur != lastCommittedValue) {
-                lastCommittedValue = cur
-                onChangeListener?.invoke(cur)
-            }
-            onSubmitListener?.invoke(cur)
+            submit()
         }
     }
 
     private fun flushPendingSubmit() {
         if (!submitPending) return
         submitPending = false
+        submit()
+    }
+
+    /** Sends change (if the value moved) and submit, then ends editing as the iOS field's return
+     *  key does (resignFirstResponder): a single-line field blurs and closes the keyboard whatever
+     *  its enterKeyHint, unless the submit handler has already moved focus to another view. */
+    private fun submit() {
         val cur = text?.toString() ?: ""
         if (cur != lastCommittedValue) {
             lastCommittedValue = cur
             onChangeListener?.invoke(cur)
         }
         onSubmitListener?.invoke(cur)
+        if (!isMultiline && hasFocus()) endEditing(this)
     }
 
     private fun dispatchSoftEvent(type: String, payload: Double, extra: Any?): Int {
@@ -4388,6 +4404,17 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     internal var authorLabel: BakeText? = null
         private set
 
+    /** The spinner's CSS `color` (RN ActivityIndicator `color`), kept for a spinner made after it arrives. */
+    private var spinnerArgb = 0
+
+    /** Tints the spinner in its CSS `color`, which the core sends as a text meta with no text. */
+    internal fun applySpinnerColor(argb: Int) {
+        spinnerArgb = argb
+        val bar = childControl as? ProgressBar ?: return
+        if (!bar.isIndeterminate) return
+        bar.indeterminateTintList = if (argb ushr 24 == 0) null else ColorStateList.valueOf(argb)
+    }
+
     private var onToggleListener: ((Boolean) -> Unit)? = null
     private var onSliderInputListener: ((Double) -> Unit)? = null
     private var onSliderChangeListener: ((Double) -> Unit)? = null
@@ -4630,6 +4657,7 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
             }
             KIND_SPINNER -> ProgressBar(context).apply {
                 isIndeterminate = true
+                if (spinnerArgb ushr 24 != 0) indeterminateTintList = ColorStateList.valueOf(spinnerArgb)
             }
             else -> Switch(context).apply {
                 setOnCheckedChangeListener { _, isChecked ->
@@ -5851,9 +5879,18 @@ class BakeScroll(context: Context) : BakeView(context) {
  * drags a scrollable container or taps outside the field (matching Chromium/mobile behavior).
  */
 internal fun dismissKeyboardForUserInteraction(source: View) {
-    val root = source.rootView
-    val focused = root?.findFocus() as? EditText ?: return
+    val focused = source.rootView?.findFocus() as? EditText ?: return
     if (focused === source) return
+    endEditing(focused, source)
+}
+
+/**
+ * Clears [focused]'s focus and hides the soft keyboard. In touch mode a plain clearFocus() hands
+ * focus to the first focusable view, often another field that keeps the keyboard up; the root
+ * blocks its descendants while the focus clears so nothing takes it.
+ */
+internal fun endEditing(focused: EditText, source: View = focused) {
+    val root = source.rootView
     val rootGroup = root as? ViewGroup
     val prevFocusability = rootGroup?.descendantFocusability
     if (rootGroup != null) {

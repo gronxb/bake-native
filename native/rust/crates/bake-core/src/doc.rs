@@ -40,7 +40,7 @@ use crate::a11y::{
     build_a11y_snapshot, compute_applied_a11y, AxNodeSnapshot, AxRole, BakeA11yProps, TriState,
 };
 use crate::controls::{ControlKind, ControlState};
-use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngine};
+use crate::css_bridge::{extract_background_image, merge_css_and_inline, CssEngine, StyleContext, STYLE_SCOPE_ATTR};
 use crate::custom_view::{
     CustomViewData, CustomViewRegistry, CustomViewTypeId, CUSTOM_TYPE_AUTHOR_CONTROL, CUSTOM_TYPE_CHART,
     CUSTOM_TYPE_CONTROL,

@@ -25,7 +25,7 @@ import { writeMobileApp } from './standalone-app.js';
 import { desktopPackager } from './desktop-app.js';
 import { native, view, nativeLink, nativeGen, nativeNew, nativeTypes, nativeViewGen } from './native.js';
 import { createView } from './views.js';
-import { dev, resolveDevOptions, runDesktopDev, runMobileDev, runWebDev } from './dev.js';
+import { dev, devtoolsOptions, resolveDevOptions, runDesktopDev, runMobileDev, runWebDev } from './dev.js';
 import { defaultRunViewport, resolveRunTarget, validateRunOptions } from '../src/run-options.ts';
 import { release, releaseCommand } from './release.js';
 import { packageCheck, packageCheckCommand, packageHostCheck, packageHostCheckCommand } from './package.js';
@@ -160,6 +160,7 @@ const appRun = command(
       }),
     ),
     ...runOptions,
+    ...devtoolsOptions,
   }),
   {
     brief: message`Build and launch an app on web, iOS, Android, macOS or Windows. Watches with HMR unless --no-dev or --release is set.`,

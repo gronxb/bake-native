@@ -205,6 +205,8 @@ export async function bundleNative(
   let images = imageAssets(opts.root, target);
   let modules: ReturnType<typeof movedModules> | null = null;
   let loadedModules = new Set<string>();
+  // bake dev: each loaded module's static and dynamic imports (swift-ui-dev.ts reaching).
+  let moduleImports = new Map<string, string[]>();
   // Screen.<platform>.tsx before Screen.tsx (platform-files.ts); fresh for each bundle pass.
   let platform: ReturnType<typeof platformFiles> | null = null;
   let workers = nativeWorkersPlugin(opts.root, parseAst);
@@ -229,6 +231,7 @@ export async function bundleNative(
     platform = platformFiles(opts.root, target);
     workers = nativeWorkersPlugin(opts.root, parseAst);
     loadedModules = new Set<string>();
+    moduleImports = new Map<string, string[]>();
     return withPlatformFindings(
       platform,
       (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
@@ -269,9 +272,16 @@ export async function bundleNative(
                 ? [
                     {
                       name: 'bake-hmr-loaded-modules',
-                      moduleParsed(info: { id?: string }) {
+                      moduleParsed(info: { id?: string; importedIds?: string[]; dynamicallyImportedIds?: string[] }) {
                         if (info.id && !info.id.startsWith('\0')) {
-                          loadedModules.add(realpathOr(info.id.split('?')[0]).replaceAll('\\', '/'));
+                          const real = (id: string) => realpathOr(id.split('?')[0]).replaceAll('\\', '/');
+                          loadedModules.add(real(info.id));
+                          moduleImports.set(
+                            real(info.id),
+                            [...(info.importedIds ?? []), ...(info.dynamicallyImportedIds ?? [])]
+                              .filter((id) => !id.startsWith('\0'))
+                              .map(real),
+                          );
                         }
                       },
                     },
@@ -448,6 +458,7 @@ export async function bundleNative(
     capabilities: finalCaps,
     direct,
     loadedModules,
+    moduleImports,
     webFetch,
     binaryFetch: webFetch && usage.names.has('fetch'),
     elementApi,

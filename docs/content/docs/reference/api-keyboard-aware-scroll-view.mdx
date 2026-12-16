@@ -1,0 +1,110 @@
+---
+title: KeyboardAwareScrollView
+description: Scroll a long form so the focused field stays above the on-screen keyboard.
+---
+
+<Availability scope="renderer" />
+
+`KeyboardAwareScrollView` is a vertical scroll view that scrolls the focused field above the keyboard. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). Ten fields fill the screen.
+
+<FrameworkTabs label="Long form">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { KeyboardAwareScrollView } from '@bake-native/react'; // [!code ++]
+
+const FIELDS = ['Name', 'Email', 'Phone', 'Company', 'Street', 'City', 'Region', 'Postal code', 'Country', 'Notes'];
+
+export default function App() {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+      <KeyboardAwareScrollView
+        bottomOffset={24} // [!code ++]
+        contentContainerStyle={{ gap: '16px', padding: '16px' }}
+      >
+        {FIELDS.map(label => (
+          <input key={label} aria-label={label} placeholder={label} style={{ height: '56px' }} />
+        ))}
+      </KeyboardAwareScrollView>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { KeyboardAwareScrollView } from '@bake-native/octane'; // [!code ++]
+
+const FIELDS = ['Name', 'Email', 'Phone', 'Company', 'Street', 'City', 'Region', 'Postal code', 'Country', 'Notes'];
+
+export function App() @{
+  <div style={{ display: 'flex', flexDirection: 'column', height: '100vh' }}>
+    <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ gap: '16px', padding: '16px' }}>
+      @for (const label of FIELDS; key label) {
+        <input aria-label={label} placeholder={label} style={{ height: '56px' }} />
+      }
+    </KeyboardAwareScrollView>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and tap **Country** near the bottom.
+2. The form scrolls until **Country** sits 24 pixels above the keyboard.
+3. Press the return key (✓ on iOS) to close the keyboard. The form scrolls back to where it was.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiKeyboardAwareScrollViewIos" caption="iOS 26, React: tapping Country scrolls it above the keyboard, and Return scrolls the form back." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiKeyboardAwareScrollViewAndroid" caption="Android 14, React: tapping Country scrolls it above the keyboard, and Return scrolls the form back." />
+
+</Tab>
+</Tabs>
+
+When focus moves to another field, the view scrolls again so that field stays visible.
+
+## Props [#props]
+
+<TypeTable id="keyboard-aware-scroll-view-props" type={{
+  bottomOffset: { type: 'number', default: '0', description: 'Gap in pixels between the focused field and the top of the keyboard.' },
+  extraKeyboardSpace: { type: 'number', default: '0', description: 'Extra bottom space in pixels added to the content while the keyboard shows.' },
+  disableScrollOnKeyboardHide: { type: 'boolean', default: 'false', description: 'Keep the scroll position when the keyboard closes instead of scrolling back.' },
+  enabled: { type: 'boolean', default: 'true', description: 'Set to false to stop reacting to the keyboard.' },
+  style: { type: 'CSSProperties', description: 'Style of the scroll view.' },
+  contentContainerStyle: { type: 'CSSProperties', description: 'Style of the inner content box, such as gap and padding.' },
+  className: { type: 'string', description: 'Class of the scroll view. Octane also accepts class.' },
+  contentContainerClassName: { type: 'string', description: 'Class of the content box. Octane also accepts contentContainerClass.' },
+  testID: { type: 'string', description: 'Identify the scroll view in a UI test.' },
+}} />
+
+In React, a `ref` reaches the scroll view's element.
+
+While the keyboard shows, the content gets bottom padding equal to the keyboard height plus `bottomOffset` and `extraKeyboardSpace`. That lets the last field scroll above the keyboard.
+While enabled, the view switches the host to [manual keyboard avoidance](/docs/reference/api-keyboard#avoidance), so the host does not also move the page.
+
+If your app called `Keyboard.setAvoidanceMode`, your choice wins instead. When the view unmounts or is disabled, and no other keyboard helper still needs manual avoidance, the host goes back to automatic avoidance.
+
+## Platform differences [#platforms]
+
+macOS and Windows report no keyboard, so the view scrolls like an ordinary scroll view.
+
+On the web, the keyboard height is estimated from `visualViewport`, so only mobile browsers report it. Desktop browsers report no keyboard.
+
+<Cards>
+  <Card title="KeyboardAvoidingView" href="/docs/reference/api-keyboard-avoiding-view" description="Keep a short form above the keyboard." />
+  <Card title="KeyboardToolbar" href="/docs/reference/api-keyboard-toolbar" description="Add previous, next and Done buttons above the keyboard." />
+  <Card title="FocusedInput" href="/docs/reference/api-focused-input" description="Read and watch the focused text field." />
+</Cards>

@@ -1815,6 +1815,164 @@ fn gpui_fixed_modal_paints_to_the_bottom_of_the_window() {
     assert!(host.logs().iter().any(|(_, m)| m == "dock_pressed"), "logs={:?}", host.logs());
 }
 
+/// The modal layer covers the whole window, title bar included, but the title bar keeps its window
+/// controls (Windows paints its min / max / close there, macOS its traffic lights). A full-window
+/// modal that pads by `env(safe-area-inset-top)` (the dev error modal) must start its content below
+/// the title bar, as an iOS modal starts below the status bar. With insets of 0 the error modal's
+/// top bar sat under the controls, and on Windows it painted over them (Windows dogfood 0.8.1).
+#[test]
+fn gpui_full_window_modal_keeps_clear_of_the_title_bar() {
+    use bake_host_gpui::{TITLEBAR_HEIGHT, desktop_modal_insets};
+    assert_eq!(desktop_modal_insets(false), [0.0; 4], "a frameless window has no title bar to keep clear of");
+
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    host.load_stylesheet(
+        r#"
+        dialog.full { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+          box-sizing: border-box; margin: 0; border: none; display: flex; flex-direction: column;
+          padding-top: env(safe-area-inset-top, 0px); }
+        .topbar { height: 30px; flex-shrink: 0; background-color: #151413; }
+        "#,
+    );
+    let js = format!(
+        r#"
+        var dlg = __bn.create({dialog});
+        __bn.className(dlg, "full");
+        var bar = __bn.create({div});
+        __bn.className(bar, "topbar");
+        __bn.insert(dlg, bar, null);
+        __bn.insert(__bn.root(), dlg, null);
+        __bn.showModal(dlg);
+        __bn.commit();
+        "#,
+        div = Tag::Div as u32,
+        dialog = Tag::Dialog as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "titlebar_modal.js")
+        .expect("eval titlebar_modal");
+    // What the desktop window does for a window with a title bar.
+    host.set_modal_insets(desktop_modal_insets(true));
+    host.build_scene_split(1024.0, 768.0, 1.0, false);
+    let scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
+
+    let dialog = scene.records.iter().find(|r| r.tag == Tag::Dialog).expect("dialog record");
+    assert_eq!((dialog.bounds.y, dialog.bounds.h), (0.0, 768.0 + TITLEBAR_HEIGHT), "the modal still covers the window: {:?}", dialog.bounds);
+    let bar = scene
+        .records
+        .iter()
+        .find(|r| r.tag == Tag::Div && r.bounds.h == 30.0)
+        .expect("top bar record");
+    assert_eq!(bar.bounds.y, TITLEBAR_HEIGHT, "the top bar starts below the title bar: {:?}", bar.bounds);
+}
+
+/// App CSS in the form `bake build` emits it: cascade layers lowered to ID specificity
+/// (`:not(#_#_#_)`), so a reset outranks any class selector. It reaches the dev overlay through
+/// every channel: a reset of what the overlay declares, inherited text properties set on the
+/// page, and properties the overlay never declares.
+const HOSTILE_APP_CSS: &str = r#"
+*:not(#_#_#_), :not(#_#_#_)::before, :not(#_#_#_)::after, :not(#_#_#_)::backdrop {
+  box-sizing: content-box; margin: 7px; padding: 0; border: 0 solid; border-color: #ff00ff;
+}
+html:not(#_#_#_), body:not(#_#_#_) {
+  line-height: 1.5; color: #00ff00; letter-spacing: 0.2em; text-transform: uppercase;
+  font-size: 20px; font-family: serif; font-weight: 900; text-align: center; white-space: nowrap;
+}
+div:not(#_#_#_#_#_#_), span:not(#_#_#_#_#_#_), button:not(#_#_#_#_#_#_) {
+  background-color: #0000ff; border-radius: 0; gap: 40px; opacity: 0.5; min-height: 60px;
+}
+dialog:not(#_#_#_#_#_#_) { max-width: 50%; max-height: 50%; inset: 40px; background-color: #ffffff; }
+.app:not(#_#_#_#_#_#_) { padding: 30px; }
+"#;
+
+/// What the dev overlay looks like: each node's class, frame and computed style, and each modal
+/// paint record's box, background and border, with `app_css` loaded before it.
+fn render_dev_overlay(app_css: &str) -> (Vec<String>, f32) {
+    use bake_core::node::Node;
+    use bake_host_gpui::{TITLEBAR_HEIGHT, desktop_modal_insets};
+    let overlay = include_str!("../../../../../packages/core/src/dev-overlay.js");
+    let mut host = BakeDesktopHost::new(1024.0, 768.0, 1.0);
+    if !app_css.is_empty() {
+        host.load_stylesheet(app_css);
+    }
+    let js = format!(
+        r#"
+        var app = __bn.create({div});
+        __bn.className(app, "app");
+        __bn.insert(__bn.root(), app, null);
+        __bn.commit();
+        {overlay}
+        __bakeDevOverlay.show({{
+          kind: 'runtime', title: 'Error: boom', message: 'boom from the button', target: 'macos', build: 3,
+          hint: 'Check the handler.',
+          codeFrame: {{ file: 'src/App.tsx', line: 3, column: 9, lines: [
+            {{ line: 2, text: 'function onClick() {{', highlight: false, tokens: [{{ t: 'kw', v: 'function' }}, {{ t: 'pl', v: ' onClick() {{' }}] }},
+            {{ line: 3, text: '  throw new Error("boom")', highlight: true }},
+          ] }},
+          frames: [
+            {{ functionName: 'onClick', file: 'src/App.tsx', line: 3, column: 9, isApp: true }},
+            {{ functionName: 'dispatch', file: 'node_modules/react-dom.js', line: 1, column: 1, isApp: false }},
+          ],
+        }});
+        "#,
+        div = Tag::Div as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "dev_overlay.js").expect("eval dev-overlay.js");
+    host.set_modal_insets(desktop_modal_insets(true));
+    host.build_scene_split(1024.0, 768.0, 1.0, false);
+    let scene = host.build_modal_scene(1024.0, 768.0 + TITLEBAR_HEIGHT);
+
+    unsafe fn walk(n: *mut Node, depth: usize, out: &mut Vec<String>, topbar: &mut usize) {
+        let node = unsafe { &*n };
+        if node.classes.iter().any(|c| c == "bake-err-topbar") {
+            *topbar = n as usize;
+        }
+        let family = node.css_computed.as_ref().map(|c| c.font_family.join(","));
+        out.push(format!(
+            "{}{:?}.{} {:?} {:?} family={family:?} {:?}",
+            "  ".repeat(depth),
+            node.kind,
+            node.classes.join("."),
+            node.text.as_deref().unwrap_or(""),
+            node.applied.frame,
+            node.computed,
+        ));
+        for &c in &node.children {
+            unsafe { walk(c, depth + 1, out, topbar) };
+        }
+    }
+    let dialog = unsafe { (*host.doc.root).children.iter().copied().find(|&c| (*c).kind == Tag::Dialog) }
+        .expect("the overlay mounts a dialog in the root");
+    let mut out = Vec::new();
+    let mut topbar = 0;
+    unsafe { walk(dialog, 0, &mut out, &mut topbar) };
+    let mut topbar_y = f32::NAN;
+    for r in &scene.records {
+        if r.node_ptr == topbar {
+            topbar_y = r.bounds.y;
+        }
+        out.push(format!(
+            "paint {:?} {:?} bg={:08x} radius={:?} border={:?}/{:?}/{} opacity={}",
+            r.tag, r.bounds, r.bg_argb, r.radius, r.border_widths, r.border_colors, r.border_style, r.opacity,
+        ));
+    }
+    (out, topbar_y)
+}
+
+#[test]
+fn gpui_dev_overlay_looks_the_same_whatever_css_the_app_ships() {
+    use bake_host_gpui::TITLEBAR_HEIGHT;
+    let (bare, bare_topbar_y) = render_dev_overlay("");
+    let (styled, styled_topbar_y) = render_dev_overlay(HOSTILE_APP_CSS);
+    // Clear of the title bar (#122), in both.
+    assert_eq!(bare_topbar_y, TITLEBAR_HEIGHT, "the top bar starts below the title bar");
+    assert_eq!(styled_topbar_y, bare_topbar_y, "the app's CSS moves the top bar");
+    assert!(bare.iter().any(|l| l.contains("bake-err-topbar")), "the overlay rendered: {bare:#?}");
+    for (i, (b, s)) in bare.iter().zip(&styled).enumerate() {
+        assert_eq!(s, b, "line {i} of the overlay changes under the app's CSS");
+    }
+    assert_eq!(styled.len(), bare.len(), "the app's CSS changes the overlay's nodes or paint records");
+}
+
 #[test]
 fn gpui_inner_scroller_sticky_bottom_and_z_order() {
     let mut host = BakeDesktopHost::new(400.0, 800.0, 2.0);
@@ -3445,4 +3603,98 @@ fn gpui_dedicated_worker_round_trip_updates_ui() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    let js = format!(
+        r#"
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            if (type === "headeritem" || type === "tabselect") {{
+                console.log("evt:" + type + ":" + (extra || ""));
+            }}
+            return true;
+        }};
+        var root = __bn.root();
+        var hdr = __bn.create({header});
+        __bn.customPayload(hdr, JSON.stringify({{
+            title: "Mail",
+            leftItems: [{{ id: "back", title: "Back" }}],
+            rightItems: [{{ id: "compose", title: "Compose", disabled: false }}, {{ id: "off", title: "Off", disabled: true }}]
+        }}));
+        __bn.insert(root, hdr, null);
+        var tabbar = __bn.create({tabbar});
+        __bn.customPayload(tabbar, JSON.stringify({{
+            selected: "inbox",
+            tabs: [
+                {{ id: "inbox", title: "Inbox", icon: "home" }},
+                {{ id: "settings", title: "Settings", icon: "settings", badge: 2 }},
+                {{ id: "locked", title: "Locked", disabled: true }}
+            ]
+        }}));
+        __bn.insert(root, tabbar, null);
+        __bn.commit();
+        "#,
+        header = Tag::NativeHeader as u32,
+        tabbar = Tag::NativeTabBar as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_a11y_chrome.js")
+        .expect("eval chrome a11y test");
+
+    let tree = host.a11y_tree().expect("a11y tree");
+
+    // Tab bar: a tablist whose tabs carry name, selected/disabled state and the painted slot frames.
+    let tablist = tree.find_by_role("tablist", None).into_iter().next().expect("tablist");
+    let tabs: Vec<_> = tablist.children.iter().filter(|c| c.role == "tab").collect();
+    assert_eq!(
+        tabs.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
+        ["Inbox", "Settings", "Locked"],
+        "tablist must expose its host-painted tabs, got {tablist:#?}"
+    );
+    assert_eq!(tabs.iter().map(|t| t.selected).collect::<Vec<_>>(), [true, false, false]);
+    assert_eq!(tabs.iter().map(|t| t.disabled).collect::<Vec<_>>(), [false, false, true]);
+    assert!(tabs[0].actions.contains(&"invoke") && tabs[2].actions.is_empty());
+    let painted = host.chrome_tab_bars().remove(0);
+    for (tab, item) in tabs.iter().zip(&painted.items) {
+        assert_eq!(tab.frame, item.hit_bounds, "tab frame must match the painted slot");
+    }
+    assert!(tablist.frame.y + tablist.frame.h <= 480.0 && tablist.frame.y >= 400.0);
+
+    // Header: a banner whose title is a level 1 heading and whose bar buttons are buttons.
+    assert_eq!(tree.find_by_role("banner", None).len(), 1, "the header is a banner");
+    let title = tree.find_by_role("heading", Some("Mail")).into_iter().next().expect("header title");
+    assert_eq!(title.heading_level, 1);
+    assert!(title.frame.w > 0.0 && title.frame.y < 60.0);
+    let back = tree.find_by_role("button", Some("Back")).into_iter().next().expect("back button");
+    let compose = tree.find_by_role("button", Some("Compose")).into_iter().next().expect("compose");
+    let off = tree.find_by_role("button", Some("Off")).into_iter().next().expect("off");
+    assert!(back.frame.x < compose.frame.x && off.disabled);
+
+    // Synthetic keys are unique, distinct from every real node and exact in JSON (< 2^53).
+    let mut keys = Vec::new();
+    fn collect(n: &bake_host_gpui::DesktopA11yNode, out: &mut Vec<u64>) {
+        out.push(n.node_key);
+        n.children.iter().for_each(|c| collect(c, out));
+    }
+    collect(&tree, &mut keys);
+    let unique: std::collections::HashSet<_> = keys.iter().collect();
+    assert_eq!(unique.len(), keys.len(), "a11y node keys must be unique");
+    assert!(keys.iter().all(|&k| k < (1u64 << 53)));
+
+    // Press actions reach the same events a click on the painted chrome sends.
+    let (settings_key, locked_key) = (tabs[1].node_key, tabs[2].node_key);
+    let (compose_key, off_key, title_key) = (compose.node_key, off.node_key, title.node_key);
+    assert!(host.a11y_perform_action(settings_key, "invoke", None));
+    assert!(host.a11y_perform_action(compose_key, "invoke", None));
+    assert!(!host.a11y_perform_action(locked_key, "invoke", None));
+    assert!(!host.a11y_perform_action(off_key, "invoke", None));
+    assert!(!host.a11y_perform_action(title_key, "invoke", None));
+    let events: Vec<_> = host
+        .logs()
+        .iter()
+        .filter(|(_, m)| m.starts_with("evt:"))
+        .map(|(_, m)| m.clone())
+        .collect();
+    assert_eq!(events, ["evt:tabselect:settings", "evt:headeritem:compose"]);
 }

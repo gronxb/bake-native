@@ -1,0 +1,94 @@
+---
+title: transform
+description: Build a CSS transform from numbers to move, rotate or scale a view.
+---
+
+<Availability scope="core" />
+
+`transform()` starts an empty transform. Chain `translate`, `rotate` and `scale` onto it, then use it as a view's `transform` style. Import it from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component of a [starter app](/docs/quick-start).
+
+<FrameworkTabs label="transform">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { transform } from '@bake-native/core'; // [!code ++]
+
+export default function App() {
+  const [moved, setMoved] = useState(false);
+  const offset = moved ? transform().translate(24).rotate(5).toString() : 'none'; // [!code ++]
+  return (
+    <div style={{ padding: '24px' }}>
+      <div style={{ width: '120px', padding: '12px', backgroundColor: '#fde68a', transform: offset }}>
+        Hello
+      </div>
+      <button onClick={() => setMoved(!moved)}>{moved ? 'Reset' : 'Move'}</button>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { transform } from '@bake-native/core'; // [!code ++]
+
+export function App() @{
+  const [moved, setMoved] = useState(false);
+  const offset = moved ? transform().translate(24).rotate(5).toString() : 'none'; // [!code ++]
+  <div style={{ padding: '24px' }}>
+    <div style={{ width: '120px', padding: '12px', backgroundColor: '#fde68a', transform: offset }}>
+      Hello
+    </div>
+    <button onClick={() => setMoved(!moved)}>{moved ? 'Reset' : 'Move'}</button>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and press **Move**. The yellow box moves 24 pixels right and turns 5 degrees.
+2. Press **Reset**. The box returns to its place.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiTransformIos" caption="iOS 26, React: Move shifts the Hello box right and tilts it, and Reset puts it back." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiTransformAndroid" caption="Android 14, React: Move shifts the Hello box right and tilts it, and Reset puts it back." />
+
+</Tab>
+</Tabs>
+
+`toString()` turns the chain into CSS text: here `translate(24px, 0px) rotate(5deg)`.
+
+## API [#api]
+
+| Method | What it appends |
+| --- | --- |
+| `translate(x, y)` | A move by `x` and `y` pixels. `y` defaults to `0`. |
+| `rotate(degrees)` | A rotation in degrees. |
+| `scale(x, y)` | A scale. Pass one factor for both axes, or `x` and `y` separately. |
+| `toString()` | Returns the CSS text in chain order, or `none` for an empty chain. |
+
+On native, a style can also take the object itself as `transform`, which skips building and parsing CSS text. TypeScript's style types accept only the string, so the example calls `toString()`.
+
+Each method changes the same object and returns it. Call `transform()` again for every change, and do not change a value after you set it.
+
+To move a view many times a second without a render, pass the transform object to [`setTransform` on a view ref](/docs/concepts/one-engine#move-a-view-without-a-render).
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group and lay out children, and move them through a ref." />
+  <Card title="measureText" href="/docs/reference/api-measure-text" description="Measure a label before you lay it out." />
+  <Card title="Built-in APIs" href="/docs/reference/built-in-apis" description="Find the other built-in APIs." />
+</Cards>

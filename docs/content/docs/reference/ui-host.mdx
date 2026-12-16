@@ -1,0 +1,113 @@
+---
+title: Host
+description: Wrap a group of Universal UI controls in a box you size with CSS and draw in a light or dark scheme.
+---
+
+<Availability scope="renderer" />
+
+`Host` is the root of every Universal UI tree. Put `Column`, `Text`, `Switch` and the other controls inside it. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component. The switch chooses the scheme the `Host` draws its controls in.
+
+<FrameworkTabs label="Host color scheme">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Column, Host, Switch, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [dark, setDark] = useState(false);
+  return (
+    <Host // [!code ++]
+      colorScheme={dark ? 'dark' : 'light'} // [!code ++]
+      style={{ // [!code ++]
+        padding: '20px',
+        color: 'light-dark(#000000, #ffffff)',
+        backgroundColor: 'light-dark(#ffffff, #1c1c1e)',
+      }}
+    >
+      <Column spacing={12}>
+        <Switch label="Dark" value={dark} onValueChange={setDark} />
+        <Text>{dark ? 'Dark scheme' : 'Light scheme'}</Text>
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Column, Host, Switch, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [dark, setDark] = useState(false);
+  <Host // [!code ++]
+    colorScheme={dark ? 'dark' : 'light'} // [!code ++]
+    style={{ // [!code ++]
+      padding: '20px',
+      color: 'light-dark(#000000, #ffffff)',
+      backgroundColor: 'light-dark(#ffffff, #1c1c1e)',
+    }}
+  >
+    <Column spacing={12}>
+      <Switch label="Dark" value={dark} onValueChange={setDark} />
+      <Text>{dark ? 'Dark scheme' : 'Light scheme'}</Text>
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The box is white and reads **Light scheme**.
+2. Turn on **Dark**. The box turns dark, its text turns white and the label reads **Dark scheme**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiHostIos" caption="iOS 26, React: turning on Dark draws the Host dark with white text, and turning it off returns to light." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiHostAndroid" caption="Android 14, React: turning on Dark draws the Host dark with white text and the label reads Dark scheme." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `children` | elements | none | The Universal UI controls to draw. |
+| `style` | CSS style object | none | Sizes and places the `Host` box with ordinary CSS. |
+| `matchContents` | `boolean` | `false` | Sizes the box to its content instead of its CSS box. |
+| `colorScheme` | `'light' \| 'dark'` | inherited | Draws the content in one scheme. Omit it to follow the surrounding scheme. |
+| `hidden` | `boolean` | `false` | Hides the `Host` and everything in it. |
+| `testID` | `string` | none | Finds the `Host` in [app tests](/docs/testing). |
+
+On every target, `colorScheme` sets the CSS `color-scheme` of the `Host` box. On iOS it also switches the scheme SwiftUI draws the controls in. The box's own `color` and `backgroundColor` still need `light-dark()`, as in the example.
+
+## Style the children [#children]
+
+The `Host`’s own `style` is CSS on every target. Inside the `Host`, iOS and macOS build the controls from SwiftUI elements ([how each host draws them](/docs/reference/universal-ui#platforms)), so a child’s `style` takes fewer keys.
+
+<Callout title="Styling children on iOS and macOS">
+  Pass props explicitly and use a literal `style` object with pixel lengths on children inside `Host`.
+  Supported keys include `padding` and its four sides, `width`, `height`, their minimum and maximum sizes, `opacity`, `backgroundColor` and `borderRadius`.
+</Callout>
+
+The build checks prop names and literal values. It rejects spread props such as `<Column {...layout} />`.
+
+<Cards>
+  <Card title="Column" href="/docs/reference/ui-column" description="Stack controls top to bottom with even spacing." />
+  <Card title="Text" href="/docs/reference/ui-text" description="Style a label and limit it to a number of lines." />
+  <Card title="Switch" href="/docs/reference/ui-switch" description="Keep an on or off value in state." />
+</Cards>

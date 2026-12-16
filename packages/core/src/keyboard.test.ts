@@ -124,10 +124,12 @@ function fakeTextFields(ids: number[]) {
   const handles = new Map(ids.map((id) => [id, { id, focus() {}, blur() {} }]));
   const watchers = new Set<(el: unknown) => void>();
   let active: number | null = null;
+  let last: number | null = null;
   const focused: number[] = [];
   const bridge = {
     order: () => ids.map((id) => handles.get(id)),
     active: () => (active == null ? null : handles.get(active)),
+    last: () => (last == null ? null : handles.get(last)),
     isTextField: (el: { id: number } | null) => el != null && handles.has(el.id),
     focus: (el: { id: number }) => {
       focused.push(el.id);
@@ -141,6 +143,7 @@ function fakeTextFields(ids: number[]) {
   /** The host reports focus on `id` (null: blur), as signal-driver's focus change listener does. */
   function move(id: number | null) {
     active = id;
+    if (id != null) last = id;
     for (const fn of [...watchers]) fn(id == null ? { id: 999 } : handles.get(id));
   }
   (globalThis as Record<string, unknown>).__bakeTextFields = bridge;
@@ -168,6 +171,17 @@ test('KeyboardController.setFocusTo walks text fields in tree order and refocuse
   assert.deepEqual(seen, [20, 30, 20, null, 20]);
   assert.throws(() => KeyboardController.setFocusTo('down' as never), TypeError);
   sub.remove();
+});
+
+test('KeyboardController.setFocusTo moves from a field focused before any keyboard API was used', () => {
+  const { handles, move, focused } = fakeTextFields([10, 20, 30]);
+  // A tap focuses Name, then pressing a Next button moves the host's focus off the field,
+  // before anything has read FocusedInput.
+  move(10);
+  move(null);
+  assert.equal(KeyboardController.setFocusTo('next'), true);
+  assert.deepEqual(focused, [20]);
+  assert.equal(FocusedInput.current(), handles.get(20));
 });
 
 test('keyboardPhaseListener runs start, each move, then end, and synthesizes start for end-only platforms', () => {

@@ -94,6 +94,7 @@ import {
   WINDOWS_DESKTOP_PLUGIN_FILE,
 } from './desktop-plugin-build.ts';
 import { pruneDevBuilds } from './dev-builds.ts';
+import { desktopLaunch } from './desktop-launch.ts';
 import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
 import { androidLauncher, androidTool } from './mobile-android.ts';
 import { type DevControlServer, devControlServer } from './dev-protocol.ts';
@@ -115,6 +116,7 @@ import {
 import { type DevRunner, type DevTiming, type EmitFn, type NativeSession, nativeSession } from './dev-native-session.ts';
 import { createWebDevClientSource } from './dev-web-client.ts';
 import { renderWebWaitingPage } from './dev-web-waiting.ts';
+import { DEV_FAVICON_URL, withFavicon } from './web-favicon.ts';
 import {
   formatShortcutsHelp,
   formatShortcutsHint,
@@ -855,6 +857,7 @@ async function webRunner(
     },
   });
 
+  const favicon = opts.webIcon && DEV_FAVICON_URL;
   const assetOf = (name: string) => {
     for (const e of plugins?.images.assets.values() ?? []) if (e.file === name) return e;
     return null;
@@ -1015,6 +1018,15 @@ async function webRunner(
       return;
     }
     const path = decodeURIComponent(url.pathname);
+    // The app icon its pages link (web-favicon.ts); /favicon.ico for a browser that asks anyway.
+    if (path === DEV_FAVICON_URL || path === '/favicon.ico') {
+      if (!opts.webIcon) return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
+      res.writeHead(200, { 'content-type': TYPES['.png'], 'cache-control': 'no-store' });
+      createReadStream(opts.webIcon)
+        .on('error', () => res.destroy())
+        .pipe(res);
+      return;
+    }
     // The images the app's modules name (assets.ts): `bake build` copies them next to the page.
     if (path.startsWith('/assets/')) {
       const asset = assetOf(path.slice('/assets/'.length));
@@ -1031,13 +1043,16 @@ async function webRunner(
       const headers = { 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
       // Before the first round that passes: a page that loads again once there is one.
       if (!devSession || !build) {
-        res.writeHead(200, headers).end(renderWebWaitingPage(failurePayload, failure, failureSeq));
+        res.writeHead(200, headers).end(withFavicon(renderWebWaitingPage(failurePayload, failure, failureSeq), favicon));
         return;
       }
-      const html = `<!doctype html>
+      const html = withFavicon(
+        `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
 <body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
-`;
+`,
+        favicon,
+      );
       devSession.transformIndexHtml('/', html).then(
         (page: string) => res.writeHead(200, headers).end(page),
         (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),
@@ -1391,30 +1406,6 @@ export function windowsHost(opts: { root: string; host?: string }): string {
   return copy;
 }
 
-/** How a desktop host is told its bundle and bake dev's control server: arguments, and the environment. */
-function desktopLaunch(
-  dir: string,
-  timing: DevTiming,
-  address: string | undefined,
-  extraEnv?: Record<string, string | undefined>,
-) {
-  const bundle = [join(dir, 'app.hbc'), join(dir, 'app.js')].find((p) => existsSync(p)) ?? join(dir, 'app.hbc');
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    BAKE_BUNDLE: resolve(dir),
-    ...(address && { BAKE_DEV_SERVER: address, BAKE_DEV_BUILD: String(timing.build) }),
-  };
-  if (extraEnv) {
-    for (const [k, v] of Object.entries(extraEnv)) {
-      if (v !== undefined) env[k] = v;
-    }
-  }
-  return {
-    args: ['--bundle', bundle, ...(address ? ['--dev-server', address] : [])],
-    env,
-  };
-}
-
 function readDesktopDevManifest(dir: string): {
   intl?: any;
   requires?: {
@@ -1445,7 +1436,7 @@ function desktopRunner(
   if (!win && process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
   const normal = (extraEnv?: Record<string, string | undefined>) =>
     win
-      ? gpuiRunner(target, windowsHost(opts), emit, address, log, extraEnv)
+      ? gpuiRunner(target, windowsHost(opts), emit, address, log, opts.appName, extraEnv)
       : macRunner(opts, emit, address, log, extraEnv);
   if (opts.host && !opts.managedPlugins) return normal();
 
@@ -1578,7 +1569,7 @@ function desktopRunner(
               );
               if (gen !== loadGen) return false;
               const exe = join(targetDir, 'release', win ? 'bakenative-app.exe' : 'bakenative-app');
-              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, extraEnv);
+              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, opts.appName, extraEnv);
             }
           }
           if (gen !== loadGen) {
@@ -1619,6 +1610,7 @@ function gpuiRunner(
   emit: EmitFn,
   address: string | undefined,
   log: (line: string) => void,
+  title: string | undefined,
   extraEnv?: Record<string, string | undefined>,
 ): DevRunner {
   emit({ event: 'notice', message: `${target}  host ${exe}` });
@@ -1645,7 +1637,7 @@ function gpuiRunner(
       const report = join(dir, 'launch-report.json');
       rmSync(report, { force: true });
       const spawnAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
+      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title, env: process.env, extraEnv });
       const c = spawn(exe, [...args, '--launch-report', report], {
         cwd: dir,
         env: { ...env, BAKE_NO_DIALOGS: '1' },
@@ -1901,7 +1893,7 @@ function macRunner(
       watch?.cancel();
       await stopChild();
       const startAt = performance.now();
-      const { args, env } = desktopLaunch(dir, timing, address, extraEnv);
+      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title: opts.appName, env: process.env, extraEnv });
       const c = spawn(exe, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
       child = c;
       const w = (watch = shownWatch('mac', dir, timing, startAt, emit, { restart: 'restart', event: { pid: c.pid } }));

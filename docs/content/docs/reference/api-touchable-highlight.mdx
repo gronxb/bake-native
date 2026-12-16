@@ -1,0 +1,139 @@
+---
+title: TouchableHighlight
+description: Make a button or list row that changes its background color while it is pressed.
+---
+
+<Availability scope="renderer" />
+
+`TouchableHighlight` is a [Pressable](/docs/reference/api-pressable) that changes its background color while pressed. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace your [starter app’s](/docs/quick-start) root component with this example. Each drink row turns light blue while pressed, and a press selects it.
+
+<FrameworkTabs label="Drink list">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Text, TouchableHighlight, View } from '@bake-native/react'; // [!code ++]
+
+const drinks = ['Coffee', 'Tea', 'Water'];
+
+export default function App() {
+  const [drink, setDrink] = useState('none');
+  return (
+    <View style={{ padding: 24, gap: 8 }}>
+      <Text style={{ marginBottom: 8 }}>{'Selected: ' + drink}</Text>
+      {drinks.map((name) => (
+        <TouchableHighlight
+          key={name}
+          accessibilityLabel={name}
+          underlayColor="#bae6fd" // [!code ++]
+          onPress={() => setDrink(name)} // [!code ++]
+          style={{ height: 52, justifyContent: 'center', paddingLeft: 16, borderRadius: 8, backgroundColor: '#f1f5f9' }}
+        >
+          <Text>{name}</Text>
+        </TouchableHighlight>
+      ))}
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Text, TouchableHighlight, View } from '@bake-native/octane'; // [!code ++]
+
+const drinks = ['Coffee', 'Tea', 'Water'];
+
+export function App() @{
+  const [drink, setDrink] = useState('none');
+  <View style={{ padding: 24, gap: 8 }}>
+    <Text style={{ marginBottom: 8 }}>{'Selected: ' + drink}</Text>
+    @for (const name of drinks; key name) {
+      <TouchableHighlight
+        accessibilityLabel={name}
+        underlayColor="#bae6fd" // [!code ++]
+        onPress={() => setDrink(name)} // [!code ++]
+        style={{ height: 52, justifyContent: 'center', paddingLeft: 16, borderRadius: 8, backgroundColor: '#f1f5f9' }}
+      >
+        <Text>{name}</Text>
+      </TouchableHighlight>
+    }
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). The text reads **Selected: none**.
+2. Press and hold **Tea**. Its row turns light blue while your finger is down.
+3. Lift your finger. The row turns gray again and the text reads **Selected: Tea**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiTouchableHighlightIos" caption="iOS 26, React: holding Tea turns its row light blue, and pressing it shows Selected: Tea." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiTouchableHighlightAndroid" caption="Android 14, React: holding Tea turns its row light blue, and lifting the finger shows Selected: Tea." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+<TypeTable id="touchable-highlight-props" type={{
+  underlayColor: {
+    type: 'string',
+    default: "'#e5e7eb'",
+    description: 'The background color of the button while pressed.',
+  },
+  onPress: {
+    type: '(event: PressEvent) => void',
+    description: 'Runs when a press ends on the button.',
+  },
+  onPressIn: {
+    type: '(event) => void',
+    description: 'Runs when a finger or pointer goes down.',
+  },
+  onPressOut: {
+    type: '(event) => void',
+    description: 'Runs when the finger or pointer goes up.',
+  },
+  disabled: {
+    type: 'boolean',
+    default: 'false',
+    description: 'Stops onPress and skips the press feedback.',
+  },
+  style: {
+    type: 'StyleProp<ViewStyle>',
+    description: 'The button’s style. The press feedback is applied on top of it.',
+  },
+  children: {
+    type: 'ReactNode',
+    description: 'The content of the button.',
+  },
+  accessibilityLabel: {
+    type: 'string',
+    description: 'Names the button for VoiceOver, TalkBack and screen readers.',
+  },
+}} />
+
+
+It also takes `testID`, `nativeID` and `onLayout`. It takes the accessibility props of [View](/docs/reference/api-view#props) too.
+
+The underlay replaces the background color of `style` only while pressed.
+
+<Cards>
+  <Card title="Pressable" href="/docs/reference/api-pressable" description="Choose any style while pressed." />
+  <Card title="TouchableOpacity" href="/docs/reference/api-touchable-opacity" description="Dim the content while pressed." />
+  <Card title="Text" href="/docs/reference/api-text" description="Label the row." />
+</Cards>

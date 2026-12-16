@@ -1,0 +1,125 @@
+---
+title: BottomSheet
+description: Open a short task in a sheet over the current screen and keep its open state in sync with your app.
+---
+
+<Availability scope="renderer" targets="ios android windows web" />
+
+`BottomSheet` presents its children in a content-sized modal sheet. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui`, keep it inside `Host` and change `isPresented` to show or hide it.
+
+On macOS, use a [dialog](/docs/guides/styling-and-controls#controls) instead. The desktop host cannot present a SwiftUI sheet inside `Host`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). The parent holds both the name and the open state.
+
+<FrameworkTabs label="Edit a name">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/react/ui';
+
+export default function App() {
+  const [name, setName] = useState('Ada');
+  const [open, setOpen] = useState(false); // [!code ++]
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={12}>
+        <Text>{'Hello, ' + name}</Text>
+        <Button label="Edit name" onPress={() => setOpen(true)} />
+      </Column>
+      <BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit name">
+        <Column spacing={12}>
+          <Text>Display name</Text>
+          <TextInput accessibilityLabel="Display name" value={name} onChangeText={setName} />
+          <Button label="Done" onPress={() => setOpen(false)} />
+        </Column>
+      </BottomSheet>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { BottomSheet, Button, Column, Host, Text, TextInput } from '@bake-native/octane/ui';
+
+export function App() @{
+  const [name, setName] = useState('Ada');
+  const [open, setOpen] = useState(false); // [!code ++]
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={12}>
+      <Text>{'Hello, ' + name}</Text>
+      <Button label="Edit name" onPress={() => setOpen(true)} />
+    </Column>
+    <BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit name">
+      <Column spacing={12}>
+        <Text>Display name</Text>
+        <TextInput accessibilityLabel="Display name" value={name} onChangeText={setName} />
+        <Button label="Done" onPress={() => setOpen(false)} />
+      </Column>
+    </BottomSheet>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and press **Edit name**. The field starts with **Ada**.
+2. Replace it with **Sam**. On iOS and Android, the field and **Done** stay above the software keyboard.
+3. Press **Done**. The greeting reads **Hello, Sam**. Reopen the sheet to see **Sam** in the field.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiSheetIos" caption="iOS 26, React: Ada becomes Sam in the sheet, Done closes it on Hello, Sam, and the reopened field still reads Sam." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiBottomSheetAndroid" caption="Android 14, React: Ada becomes Sam above the keyboard, Done closes it on Hello, Sam, and the reopened field still reads Sam." />
+
+</Tab>
+</Tabs>
+
+The [text input](/docs/reference/ui-text-input) updates the name on every edit, so dismissing the sheet keeps those edits.
+For a Cancel action, edit a separate draft and copy it to the greeting only on **Done**.
+
+## Props [#props]
+
+| Prop | Type | Required | What it does |
+| --- | --- | --- | --- |
+| `isPresented` | `boolean` | yes | Opens the sheet when `true`. Start with `false`. |
+| `onIsPresentedChange` | `(isPresented: boolean) => void` | yes | Receives `false` when the user dismisses the sheet. Store it so the open state stays in sync. |
+| `accessibilityLabel` | `string` | no | Names the sheet. Label its fields separately. |
+| `children` | elements | no | The form and its actions. The sheet sizes itself to its content. |
+
+`BottomSheet` doesn't accept `snapPoints`, `style`, `testID` or `onDismiss`.
+For custom heights or a callback after the dismissal animation on iOS, use the [SwiftUI sheet](/docs/guides/swift-ui).
+
+<Callout title="Check system dismissal">
+  On iOS, swipe the sheet down. On Android, press Back with the keyboard closed. On web or Windows, press Escape.
+
+  Press **Edit name** again to check that the sheet reopens.
+</Callout>
+
+## Platform differences [#platforms]
+
+| Target | How the sheet appears |
+| --- | --- |
+| iOS | A SwiftUI sheet sized to its content. |
+| Android | A dialog anchored to the bottom edge. Back or a tap outside closes it. |
+| Windows | A dialog centered in the window. |
+| Web | A modal dialog. Focus returns to the trigger when it closes. |
+| macOS | Not available. Use a [dialog](/docs/guides/styling-and-controls#controls). |
+
+<Cards>
+  <Card title="TextInput" href="/docs/reference/ui-text-input" description="Accept text inside the sheet." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Open and close the sheet from a press." />
+  <Card title="Host" href="/docs/reference/ui-host" description="Wrap Universal UI components in a native host." />
+</Cards>

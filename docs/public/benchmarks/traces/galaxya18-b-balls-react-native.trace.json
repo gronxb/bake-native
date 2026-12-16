@@ -7,7 +7,7 @@
     "section": "B",
     "workload": "ballsRef",
     "armId": "react-native",
-    "armName": "React Native (`0.88.1`, Fabric + `Reanimated`)",
+    "armName": "React Native (`0.89.0`, Fabric + `Reanimated`)",
     "shortName": "RN + Reanimated",
     "platform": "android",
     "deviceKey": "galaxyA18",
@@ -15,9 +15,14 @@
     "model": "SM-A185N",
     "os": "Android 17, arm64-v8a Release",
     "refreshHz": 90,
-    "recordedAt": "2026-12-12T00:00:00.000Z",
-    "traceSource": "reconstructed",
-    "ballCount": 100
+    "recordedAt": "2026-12-15T05:38:53.055Z",
+    "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
+    "traceSource": "telemetry",
+    "trialIndex": 1,
+    "ballCount": 100,
+    "rawLines": [
+      "BENCH_BALLS label=rn-reanim-B-100-583ead23-0c32-49e7-8d1d-a2c21ca06e16 balls=100 visibleCircles=100 renderedBalls=100 movedBalls=100 frames=718 elapsedS=8.01 fps=89.64 p50Ms=11.10 p95Ms=11.19 p99Ms=11.28 drops16=3 drops25=0 cpuMsPerSec=1327.06 rateText=90 rAF/s"
+    ]
   },
   "traceEvents": [
     {
@@ -89,21 +94,22 @@
       "cat": "window",
       "ph": "X",
       "ts": 2000000,
-      "dur": 8000000,
+      "dur": 8010000,
       "pid": 1,
       "tid": 3,
       "args": {
         "count": 100,
-        "fps": 88.71,
+        "fps": 89.64,
         "rafPerSec": 90,
+        "rateText": "90 rAF/s",
         "renderedBalls": 100,
         "movedBalls": 100,
-        "p50Ms": 11.06,
-        "p95Ms": 11.15,
-        "p99Ms": 16.66,
-        "drops25": 1,
-        "cpuMsPerSec": 1331.24,
-        "memEndMb": 149.01
+        "p50Ms": 11.1,
+        "p95Ms": 11.19,
+        "p99Ms": 11.28,
+        "drops25": 0,
+        "cpuMsPerSec": 1327.06,
+        "memEndMb": 151.64
       }
     }
   ]

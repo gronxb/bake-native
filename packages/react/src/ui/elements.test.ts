@@ -1,0 +1,49 @@
+// The Universal UI elements that web, Android and Windows draw with ui.css
+// (packages/core/src/ui/ui.css). iOS and macOS draw SwiftUI instead (swift-host.js).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createElement as h } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { test } from 'vitest';
+import { Text } from './elements.js';
+
+const css = readFileSync(new URL('../../../core/src/ui/ui.css', import.meta.url), 'utf8');
+const rule = (selector: string) => {
+  const at = css.indexOf(selector + ' {');
+  assert.ok(at >= 0, `ui.css has ${selector}`);
+  return css.slice(at, css.indexOf('}', at));
+};
+
+test('a Text with only a fontSize gets a line that grows with it, so a Row can align its box', () => {
+  // The default label is 15px on a 20px line (ui.css). A 48px label on that fixed 20px line had a
+  // box as short as a small label beside it: Row alignment had nothing to move (ui-row example).
+  assert.match(rule(':where(.bake-ui-text)'), /font-size: 0\.9375rem;\s+line-height: 1\.25rem;/);
+  assert.equal(
+    renderToStaticMarkup(h(Text, { textStyle: { fontSize: 48, fontWeight: 'bold' } }, '12')),
+    `<div style="font-size:3rem;font-weight:bold;line-height:4rem" class="bake-ui-text">12</div>`,
+  );
+  // An explicit lineHeight wins; no textStyle keeps the stylesheet's default line.
+  assert.equal(
+    renderToStaticMarkup(h(Text, { textStyle: { fontSize: 22, lineHeight: 28 } }, 'Settings')),
+    '<div style="font-size:1.375rem;line-height:1.75rem" class="bake-ui-text">Settings</div>',
+  );
+  assert.equal(renderToStaticMarkup(h(Text, null, 'min')), '<div class="bake-ui-text">min</div>');
+});
+
+test('a Text never grows past its container, so numberOfLines ends in an ellipsis at its edge', () => {
+  // A Column's children are as wide as their content: a nowrap label was wider than the Column and
+  // its ellipsis fell past the screen's edge, where the Host cut the text (ui-text example).
+  assert.match(rule(':where(.bake-ui-text)'), /max-width: 100%;/);
+  assert.match(
+    rule(':where(.bake-ui-text.bake-ui-line)'),
+    /overflow: hidden;\s+white-space: nowrap;\s+text-overflow: ellipsis;/,
+  );
+  assert.equal(
+    renderToStaticMarkup(h(Text, { numberOfLines: 1 }, 'Leave the parcel')),
+    '<div class="bake-ui-text bake-ui-line">Leave the parcel</div>',
+  );
+  assert.equal(
+    renderToStaticMarkup(h(Text, { numberOfLines: 2 }, 'Leave the parcel')),
+    '<div style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden" class="bake-ui-text">Leave the parcel</div>',
+  );
+});

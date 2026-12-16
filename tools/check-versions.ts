@@ -5,7 +5,8 @@
 //                                                   passes the pushed tag)
 // - @bake-native/core's version, the runtime version (Swift BakeNativeRuntime.version) and every
 //   @bake-native/toolchain-* package move together; @bake-native/core lists each toolchain package as an
-//   optional dependency, each package's os / cpu match its key and its "files" are its
+//   optional dependency, each package's publishConfig os / cpu match its key (publishConfig, so pnpm
+//   install does not warn on other hosts; `pnpm pack` writes them into the tarball) and its "files" are its
 //   THIRD_PARTY_NOTICES.txt and the table's
 //   tools, apps and libraries (bin/) and Apple runtime (apple/, a macOS on Apple silicon package
 //   only), and a macOS or Linux package names its tools as executable files for `pnpm pack`;
@@ -105,8 +106,13 @@ export function versionIssues({ tag }: { tag?: any } = {}) {
     expect(`${key} toolchain package`, name, `@bake-native/toolchain-${key}`);
     expect(`${dir} name`, pkg.name, name);
     expect(`${name} version`, pkg.version, v);
-    expect(`${name} os`, JSON.stringify(pkg.os), JSON.stringify([os]));
-    expect(`${name} cpu`, JSON.stringify(pkg.cpu), JSON.stringify([cpu]));
+    expect(`${name} publishConfig.os`, JSON.stringify(pkg.publishConfig?.os), JSON.stringify([os]));
+    expect(`${name} publishConfig.cpu`, JSON.stringify(pkg.publishConfig?.cpu), JSON.stringify([cpu]));
+    for (const field of ['os', 'cpu', 'libc'])
+      if (pkg[field] !== undefined)
+        issues.push(
+          `${name} declares ${field} at the top level: move it to publishConfig (pnpm install warns on other hosts)`,
+        );
     expect(
       `${name} files`,
       JSON.stringify(pkg.files),

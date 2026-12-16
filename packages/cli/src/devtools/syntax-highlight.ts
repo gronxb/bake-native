@@ -20,37 +20,37 @@ export interface SyntaxToken {
   v: string;
 }
 
-/** StyleSeed Swiss dark syntax palette (Catppuccin Mocha / Signal Coral, >= 5:1 on #11100f). */
+/** Dark syntax palette for the error overlays: a few quiet hues on neutral gray, so the error line stays the loudest thing. */
 export const SYNTAX_COLORS_DARK: Record<SyntaxTokenType, string> = {
-  kw: '#cba6f7',
-  str: '#a6e3a1',
-  num: '#fab387',
-  cmt: '#7f849c',
-  fn: '#89b4fa',
-  ty: '#f9e2af',
-  tag: '#ff7b54',
-  attr: '#94e2d5',
-  op: '#d8dee9',
-  punc: '#9399b2',
-  pl: '#e5e9f0',
+  kw: '#c4a1ff',
+  str: '#a3d39c',
+  num: '#e6c384',
+  cmt: '#6e6e6e',
+  fn: '#8ab4f8',
+  ty: '#e6c384',
+  tag: '#8ab4f8',
+  attr: '#c4a1ff',
+  op: '#a3a3a3',
+  punc: '#8c8c8c',
+  pl: '#d4d4d4',
 };
 
-/** StyleSeed Swiss light syntax palette (Catppuccin Latte / Signal Coral, >= 4.5:1 on #ffffff). */
+/** Light syntax palette (each color >= 4.5:1 on #f5f5f5). */
 export const SYNTAX_COLORS_LIGHT: Record<SyntaxTokenType, string> = {
-  kw: '#8839ef',
-  str: '#1f7a3e',
-  num: '#c84b00',
-  cmt: '#7c7571',
-  fn: '#1e66f5',
-  ty: '#9e5700',
-  tag: '#bd3400',
-  attr: '#0f767e',
-  op: '#4c4f69',
-  punc: '#6c6f85',
-  pl: '#2e3244',
+  kw: '#6f42c1',
+  str: '#1a7f37',
+  num: '#995000',
+  cmt: '#6a6a6a',
+  fn: '#005cc5',
+  ty: '#995000',
+  tag: '#005cc5',
+  attr: '#6f42c1',
+  op: '#454545',
+  punc: '#5c5c5c',
+  pl: '#1f1f1f',
 };
 
-/** Default syntax color table (dark instrument theme, backward compatible). */
+/** Default syntax color table (dark). */
 export const SYNTAX_COLORS: Record<SyntaxTokenType, string> = SYNTAX_COLORS_DARK;
 
 const JS_KEYWORDS = new Set([

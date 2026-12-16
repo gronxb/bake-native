@@ -503,7 +503,8 @@ impl Doc {
             } else {
                 None
             };
-            if vk == VIEW_KIND_CONTROL && select_label.is_none() {
+            let spinner = (*node).kind == Tag::ActivityIndicator;
+            if vk == VIEW_KIND_CONTROL && select_label.is_none() && !spinner {
                 (*node).applied.text_meta = None;
                 (*node).applied.text_applied = false;
             }
@@ -548,7 +549,9 @@ impl Doc {
             // A text field draws its text and caret in its content box, in its text style, as
             // Chromium does: the host gets them as a text view's meta. Its value goes with
             // set_control, so the text is empty.
-            if matches!(vk, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) {
+            // A spinner (RN ActivityIndicator) draws in its CSS `color`, inherited as text's is:
+            // the host gets it the same way, as a text view's meta with no text.
+            if matches!(vk, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA) || spinner {
                 let meta = build_applied_text_meta(&*node, insets);
                 if (*node).applied.text_meta != Some(meta) {
                     if let Some(f) = self.host.set_text {

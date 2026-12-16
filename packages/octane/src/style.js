@@ -99,11 +99,13 @@ export function octaneStyle(style, defaults) {
   if (!Array.isArray(style) && !defaults && isPlainObject(style) && !needsTransform(style)) {
     return style;
   }
-  const flat = {};
-  if (defaults) Object.assign(flat, defaults);
-  flattenLoose(style, flat);
+  const own = {};
+  flattenLoose(style, own);
+  const flat = defaults ? Object.assign({}, defaults, own) : own;
   const result = {};
-  let hasSpacing = false;
+  // A default edge (Pressable zeroes each padding edge) yields to any padding or margin the style sets.
+  let hasSpacing =
+    defaults !== undefined && (own.padding != null || own.margin != null);
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
@@ -151,10 +153,10 @@ export function octaneStyle(style, defaults) {
     for (const prefix of ['margin', 'padding']) {
       for (let i = 0; i < 4; i++) {
         const edge = prefix + EDGES[i];
-        const v = flat[edge] ?? flat[prefix + AXES[i]] ?? flat[prefix];
+        const v = own[edge] ?? own[prefix + AXES[i]] ?? own[prefix] ?? defaults?.[edge];
         if (v !== undefined && v !== null) result[edge] = v;
       }
-      if (flat[prefix + 'Horizontal'] !== undefined || flat[prefix + 'Vertical'] !== undefined) {
+      if (own[prefix + 'Horizontal'] != null || own[prefix + 'Vertical'] != null || defaults?.[prefix + 'Top'] != null) {
         delete result[prefix];
       }
     }

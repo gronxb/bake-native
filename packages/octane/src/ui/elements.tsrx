@@ -1,4 +1,5 @@
 import { createContext, useContext, useLayoutEffect, useRef } from 'octane';
+import { submitOnKey } from '@bake-native/core/host';
 import { useKeyboardState } from '../hooks.tsrx';
 import '@bake-native/core/ui.css';
 
@@ -15,6 +16,10 @@ const px = (n) => (typeof n === 'number' ? n + 'px' : n);
 // Font sizes in numbers follow the system text size as React Native's do: 16 is 1rem, which the
 // user's text size setting scales on native targets (and the browser's font size on the web).
 const rem = (n) => (typeof n === 'number' ? n / 16 + 'rem' : n);
+// A textStyle that sets only fontSize gets a line 4/3 of that size, as the default label has (15px
+// on a 20px line), not the default's fixed 20px: a large label's box then fits its text, and a Row
+// can line it up with its siblings.
+const lineHeight = (t) => rem(t.lineHeight ?? (t.fontSize != null ? (t.fontSize * 4) / 3 : undefined));
 const cls = (...names) => names.filter(Boolean).join(' ');
 
 // ---------------------------------------------------------------- layout
@@ -82,7 +87,7 @@ export function Text(props) @{
     class={cls('bake-ui-text', lines === 1 ? 'bake-ui-line' : '')}
     style={{
       color: t.color, fontFamily: t.fontFamily, fontSize: rem(t.fontSize), fontWeight: t.fontWeight,
-      letterSpacing: px(t.letterSpacing), lineHeight: rem(t.lineHeight), textAlign: t.textAlign,
+      letterSpacing: px(t.letterSpacing), lineHeight: lineHeight(t), textAlign: t.textAlign,
       ...(lines > 1 ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: lines, overflow: 'hidden' } : null), /* bake-allow aot-static-style -- the line clamp keys are literal; numberOfLines picks them */
       ...props.style,
     }}
@@ -213,9 +218,13 @@ Picker.Item = PickerItem;
  * `secureTextEntry` hides the text.
  */
 export function TextInput(props) @{
+  // Native hosts send `submit` for the keyboard's return key and a hardware Enter, also while an
+  // IME word is unfinished (Android sends keydown as `Process` then); the web has keydown.
+  const web = import.meta.env.BAKE_TARGET === 'web';
   const submit = (e) => {
-    if (e.key === 'Enter') props.onSubmitEditing?.({ text: e.target.value });
+    if (props.onSubmitEditing) submitOnKey(e, (text) => props.onSubmitEditing({ text }));
   };
+  const nativeSubmit = (e) => props.onSubmitEditing?.({ text: e?.target?.value ?? e?.nativeEvent?.text ?? '' });
   @if (props.multiline) {
     <textarea
       class="bake-ui-textinput"
@@ -255,7 +264,8 @@ export function TextInput(props) @{
       hidden={props.hidden}
       data-testid={props.testID}
       onInput={(e) => props.onChangeText?.(e.target.value)}
-      onKeyDown={submit}
+      onKeyDown={web ? submit : undefined}
+      onSubmit={web || !props.onSubmitEditing ? undefined : nativeSubmit}
       onFocus={() => props.onFocus?.()}
       onBlur={() => props.onBlur?.()}
     />

@@ -18,7 +18,9 @@ what is on the page and what the repository says.
    understanding or where a wall of text / cramped table hurts readability.
 3. Check every fact against the repository with Read, Grep, Glob. Paths, names, numbers, commands,
    flags, and **every label or metric inside referenced diagram components** (`docs/src/components/...`)
-   must exist and match the repo.
+   must exist and match the repo. Open every image a page embeds and the poster of every
+   `<TeaserVideo>` (`docs/src/components/demo-clips.ts` and `teaser-video.tsx` map a key to its files)
+   and compare what is on screen with the page's code.
 4. For internal design docs (`docs/design/*.md`), run the cheap proofs in `Expected result` (read-only
    commands ending in about a minute: a test file, a lint, a `--help`, a grep). Do not run builds,
    device sessions, installs, network calls or anything that writes. Compare with Expect, and with Seen.
@@ -42,10 +44,11 @@ what is on the page and what the repository says.
 | R9 | A real alternative was weighed, or the doc is plainly not a decision | design | MAJOR |
 | R10 | A new reader/engineer could act on it without asking the author | all | MAJOR when a step is missing, else MINOR |
 | R11 | Each sentence earns its place: no restating, no hedging where clarity is due | all | MINOR |
-| R12 | Developer-friendly clarity: public concept docs use color-coded diagrams/cards; public guides lead with multi-line copy-pasteable code using `// [!code ++]` on key added lines, attach a recorded `<TeaserVideo>` demo whenever an interactive/motion UI feature can be recorded (else real screenshots, never placeholder media), give multi-preset APIs per-preset options + usage + demos, show both sides of paired flows inline (never buried in `<Accordion>` or download links), split built-in usage from custom native host authoring onto separate pages, and avoid prose walls, internal CLI proof tables, or wide overflowing code cells | public | MAJOR |
+| R12 | Developer-friendly clarity: public concept docs use color-coded diagrams/cards; public guides lead with multi-line copy-pasteable code using `// [!code ++]` on key added lines, give multi-preset APIs per-preset options + usage + demos, show both sides of paired flows inline (never buried in `<Accordion>` or download links), split built-in usage from custom native host authoring onto separate pages, and avoid prose walls, internal CLI proof tables, or wide overflowing code cells | public | MAJOR |
 | R13 | A reader can find the task under a clear category and title. Prerequisites come first, one page owns the procedure and other entry points link to it. | public | MAJOR |
 | R14 | A shared example identifies what runs across platforms and gives a native launch path or links to one. Screenshots identify the actual host, and any platform limits are explicit. | public cross-platform tasks | MAJOR |
-| R15 | Feature guides, API references and catalog entries show the applicable platforms and version source. Verify generated labels, minimum OS versions and limitations against the implementation, including unavailable methods and placeholder files. | public API, module and feature docs | MAJOR |
+| R15 | Every page that documents a feature shows the applicable platforms and version source before its first example, including concept pages and tooling guides. Verify generated labels, minimum OS versions and limitations against the implementation, including unavailable methods and placeholder files. | public | MAJOR |
+| R16 | A page whose example draws or changes something on screen shows that example working: a recorded `<TeaserVideo>` of the interaction, a real screenshot of a static result, or a `<…Motion />` graphic when it cannot be recorded or a rule needs explaining. Open each poster and screenshot with Read and each motion component’s source: what they show must be this page’s code (same labels, same values, same result as the prose), the caption must name the host and renderer, and a motion graphic must keep a readable final state under reduced motion. Borrowed, placeholder or mismatched media fails. | public pages with UI | MAJOR, BLOCKER when the media contradicts the page |
 
 Style the gate already checks (length, sections, filler) is out of scope. Do not invent findings to look
 thorough: a reviewer asked for problems always finds something. Report what would change a reader's

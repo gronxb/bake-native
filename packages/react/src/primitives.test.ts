@@ -7,7 +7,14 @@ import { transform } from '@bake-native/core';
 import { createSignalViewRefs } from '../../core/src/signal/view-ref.js';
 import { reactRenderer } from './native-reconciler.js';
 import { Pressable, Text, View } from './primitives.js';
-import { Modal, TextInput, defineCustomView } from './components.js';
+import {
+  ActivityIndicator,
+  Modal,
+  TextInput,
+  TouchableHighlight,
+  TouchableOpacity,
+  defineCustomView,
+} from './components.js';
 import { customViewTypeId } from '@bake-native/core';
 import { StyleSheet } from './style.js';
 
@@ -195,6 +202,11 @@ test('View takes a CSS transform string of the functions the core draws', () => 
   );
 });
 
+test('View takes a transform() value as its transform style', () => {
+  const html = renderToStaticMarkup(h(View, { style: { transform: transform().translate(4, 8).rotate(45) } }));
+  assert.match(html, /transform:translate\(4px, 8px\) rotate\(45deg\)/);
+});
+
 test('a measured Pressable replaces the baked placeholder and stops listening when pressed', () => {
   const batches = [];
   const received = [];
@@ -316,6 +328,16 @@ test('only View takes a ref; the web markup of a written View isolates it', () =
     /Unsupported Text prop "ref"\. Wrap the Text in a View and put the ref on that View\./,
   );
   assert.throws(() => renderToStaticMarkup(h(Pressable, { ref })), /Unsupported Pressable prop "ref"/);
+  assert.throws(() => renderToStaticMarkup(h(TouchableOpacity, { ref })), /Unsupported TouchableOpacity prop "ref"/);
+  assert.throws(
+    () => renderToStaticMarkup(h(TouchableHighlight, { ref })),
+    /Unsupported TouchableHighlight prop "ref"/,
+  );
+  assert.throws(() => renderToStaticMarkup(h(Modal, { visible: true, ref })), /Unsupported Modal prop "ref"/);
+  assert.throws(
+    () => renderToStaticMarkup(h(Modal, { visible: true, onLayout() {} })),
+    /Unsupported Modal prop "onLayout"/,
+  );
   assert.throws(() => renderToStaticMarkup(h(View, { ref: 'ball' })), /ref must be a ref object or a callback/);
 });
 
@@ -338,4 +360,21 @@ test('Modal fills the viewport via position:fixed regardless of nesting', () => 
   assert.match(html, /bottom:0/);
   assert.match(html, /left:0/);
   assert.match(html, /right:0/);
+});
+
+test('ActivityIndicator on the web is a ring in its color at its size, not an empty span', () => {
+  const html = renderToStaticMarkup(h(ActivityIndicator, { color: '#dc2626', size: 'large' }));
+  assert.match(html, /^<span [^>]*role="progressbar"/);
+  for (const part of [
+    'width:36px',
+    'height:36px',
+    'border-radius:50%',
+    'border-width:3.6px',
+    'border-color:currentColor',
+    'border-right-color:transparent',
+    'color:#dc2626',
+  ]) {
+    assert.ok(html.includes(part), `${part} in ${html}`);
+  }
+  assert.equal(renderToStaticMarkup(h(ActivityIndicator, { animating: false })), '');
 });

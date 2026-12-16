@@ -1,0 +1,114 @@
+---
+title: Chart
+description: Draw a simple line chart from a list of points and update it when the data changes.
+---
+
+<Availability scope="renderer" targets="ios android mac windows" />
+
+`Chart` draws a line through the points you pass, with a dot on the last point. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The button switches the chart between two data sets.
+
+<FrameworkTabs label="Line chart">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Chart, Pressable, Text, View } from '@bake-native/react';
+
+// x, y pairs in points, measured from the chart's top-left corner
+const week = [0, 70, 40, 50, 80, 60, 120, 30, 160, 40, 200, 15, 240, 25];
+const month = [0, 20, 40, 35, 80, 30, 120, 60, 160, 55, 200, 80, 240, 90];
+
+export default function App() {
+  const [range, setRange] = useState('week');
+  return (
+    <View style={{ paddingTop: 120, alignItems: 'center', gap: 16 }}>
+      <Chart // [!code ++]
+        points={range === 'week' ? week : month} // [!code ++]
+        lineColor="#0284c7" // [!code ++]
+        style={{ width: 240, height: 100 }} // [!code ++]
+      />
+      <Pressable onPress={() => setRange(range === 'week' ? 'month' : 'week')}>
+        <Text>{range === 'week' ? 'Show month' : 'Show week'}</Text>
+      </Pressable>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Chart, Pressable, View } from '@bake-native/octane';
+
+// x, y pairs in points, measured from the chart's top-left corner
+const week = [0, 70, 40, 50, 80, 60, 120, 30, 160, 40, 200, 15, 240, 25];
+const month = [0, 20, 40, 35, 80, 30, 120, 60, 160, 55, 200, 80, 240, 90];
+
+export function App() @{
+  const [range, setRange] = useState('week');
+  <View style={{ paddingTop: 120, alignItems: 'center', gap: 16 }}>
+    <Chart // [!code ++]
+      points={range === 'week' ? week : month} // [!code ++]
+      lineColor="#0284c7" // [!code ++]
+      style={{ width: 240, height: 100 }} // [!code ++]
+    />
+    <Pressable
+      onPress={() => setRange(range === 'week' ? 'month' : 'week')}
+      children={range === 'week' ? 'Show month' : 'Show week'}
+    />
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+In Octane, pass the label as `children` so `Pressable` receives a string.
+
+1. [Run the app](/docs/quick-start#run-the-counter). A blue line rises from left to right.
+2. Press **Show month**. The line redraws with the month data, which falls from left to right.
+3. Press **Show week** to switch back.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiChartIos" caption="iOS 26, React: pressing Show month redraws the rising week line as the falling month line." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiChartAndroid" caption="Android 14, React: pressing Show month redraws the rising week line as the falling month line, and Show week switches back." />
+
+</Tab>
+</Tabs>
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `points` | `number[] \| Float32Array` | none | Flat `x, y` pairs: `[x0, y0, x1, y1, …]`. |
+| `lineColor` | `string` | `'#16a34a'` | The color of the line and the end dot. |
+| `style` | `object` | none | Give the chart a `width` and a `height`. |
+
+`Chart` also takes the other [View props](/docs/reference/api-view#props).
+
+- Coordinates are in points from the chart's top-left corner, and `y` grows downward. Scale your data to the chart size yourself.
+- Nothing is drawn for fewer than two numbers or an odd count.
+- A new array draws the new line. Pass the same array to skip the redraw.
+
+<Callout title="Web draws nothing">
+  On the web, `Chart` renders an empty container of the size you set, without the line.
+  Draw web charts with SVG or a canvas instead.
+</Callout>
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />
+  <Card title="ActivityIndicator" href="/docs/reference/api-activity-indicator" description="Show a spinner while work is in progress." />
+  <Card title="Dimensions" href="/docs/reference/api-dimensions" description="Read the window size to scale your data." />
+</Cards>

@@ -2,8 +2,8 @@
 // `@bake-native/octane`). All components share `@bake-native/core/host` (`hostStyle`) and
 // strict fail-closed prop validation (`primitives.contract.js`) across web and native targets.
 
-import { createElement, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { customViewBindings } from '@bake-native/core/host';
+import { createElement, forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { customViewBindings, spinWebElement, submitOnKey, webSpinnerStyle } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
@@ -65,7 +65,8 @@ export const ImageBackground = forwardRef(function ImageBackground(props, ref) {
   );
 });
 
-export const TouchableOpacity = forwardRef(function TouchableOpacity(props, ref) {
+// Only a View takes a ref (as Pressable): a ref here fails in checked builds, not silently dropped.
+export function TouchableOpacity(props) {
   validateComponentProps('TouchableOpacity', props);
   const { activeOpacity = 0.2, style, disabled, onPress, children, ...rest } = props;
   return createElement(
@@ -78,9 +79,10 @@ export const TouchableOpacity = forwardRef(function TouchableOpacity(props, ref)
     },
     children,
   );
-});
+}
 
-export const TouchableHighlight = forwardRef(function TouchableHighlight(props, ref) {
+// Only a View takes a ref (as Pressable): a ref here fails in checked builds, not silently dropped.
+export function TouchableHighlight(props) {
   validateComponentProps('TouchableHighlight', props);
   const { underlayColor = '#e5e7eb', style, disabled, onPress, children, ...rest } = props;
   return createElement(
@@ -93,7 +95,7 @@ export const TouchableHighlight = forwardRef(function TouchableHighlight(props, 
     },
     children,
   );
-});
+}
 
 export const ScrollView = forwardRef(function ScrollView(props, ref) {
   validateComponentProps('ScrollView', props);
@@ -115,7 +117,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         if (!node || typeof node.scrollTo !== 'function') return;
         const behavior = options?.animated === false ? 'auto' : 'smooth';
         const left = horizontal ? (typeof node.scrollWidth === 'number' ? node.scrollWidth : 1e6) : 0;
-        const top = horizontal ? 0 : (typeof node.scrollHeight === 'number' ? node.scrollHeight : 1e6);
+        const top = horizontal ? 0 : typeof node.scrollHeight === 'number' ? node.scrollHeight : 1e6;
         node.scrollTo({ left, top, behavior });
       },
       getScrollableNode() {
@@ -189,7 +191,8 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     if (onChange) hostProps.onChange = onChange;
     if (onKeyDown) hostProps.onKeyDown = onKeyDown;
     if (onSubmitEditing) {
-      hostProps.onSubmit = (e) => onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
+      hostProps.onSubmit = (e) =>
+        onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
     }
   } else {
     if (onChangeText) hostProps.onChange = (e) => onChangeText(e.target.value);
@@ -197,9 +200,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     if (onKeyDown || onSubmitEditing) {
       hostProps.onKeyDown = (e) => {
         if (onKeyDown) onKeyDown(e);
-        if (onSubmitEditing && !e.defaultPrevented && e.key === 'Enter' && !multiline) {
-          onSubmitEditing({ nativeEvent: { text: e.currentTarget.value } });
-        }
+        if (onSubmitEditing && !multiline) submitOnKey(e, (text) => onSubmitEditing({ nativeEvent: { text } }));
       };
     }
   }
@@ -209,17 +210,33 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
 export const ActivityIndicator = forwardRef(function ActivityIndicator(props, ref) {
   validateComponentProps('ActivityIndicator', props);
   const { animating = true, size = 'small', color = '#6b7280' } = props;
-  if (!animating) return null;
+  const native = isNativeHost();
   const dim = typeof size === 'number' ? size : size === 'large' ? 36 : 20;
-  const tag = isNativeHost() ? 'bake-spinner' : 'span';
-  const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, ref, {
+  // The web has no spinner element: a ring in `color` that turns while it is mounted.
+  const spinRef = useCallback(
+    (el) => {
+      const stop = spinWebElement(el);
+      setRef(ref, el);
+      return () => {
+        stop();
+        setRef(ref, null);
+      };
+    },
+    [ref],
+  );
+  if (!animating) return null;
+  const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, native ? ref : spinRef, {
     extraStyle: { width: dim, height: dim },
   });
   hostProps.role = hostProps.role ?? 'progressbar';
-  if (hostProps.style) hostProps.style = { ...hostProps.style, color };
-  else hostProps.style = { color };
-  return createElement(tag, hostProps);
+  hostProps.style = native ? { ...hostProps.style, color } : { ...webSpinnerStyle(dim), ...hostProps.style, color };
+  return createElement(native ? 'bake-spinner' : 'span', hostProps);
 });
+
+function setRef(ref, value) {
+  if (typeof ref === 'function') ref(value);
+  else if (ref) ref.current = value;
+}
 
 export const Switch = forwardRef(function Switch(props, ref) {
   validateComponentProps('Switch', props);
@@ -245,17 +262,16 @@ export const Switch = forwardRef(function Switch(props, ref) {
   return createElement(tag, hostProps);
 });
 
-export const Modal = forwardRef(function Modal(props, ref) {
+// Only a View takes a ref: a ref on a Modal fails in checked builds.
+export function Modal(props) {
   validateComponentProps('Modal', props);
   const { visible = false, transparent = false, onRequestClose, onKeyDown, children } = props;
   if (!visible) return null;
   const isNative = isNativeHost();
   const tag = isNative ? 'bake-modal' : 'div';
-  const hostProps = buildHostProps('Modal', modalKind, props, ref, {
+  const hostProps = buildHostProps('Modal', modalKind, props, null, {
     marker: 'bake-view',
-    extraStyle: [
-      transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' },
-    ],
+    extraStyle: [transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' }],
   });
   hostProps.style = {
     ...hostProps.style,
@@ -282,7 +298,7 @@ export const Modal = forwardRef(function Modal(props, ref) {
     if (onRequestClose) hostProps.onRequestClose = onRequestClose;
   }
   return createElement(tag, hostProps, children);
-});
+}
 
 export const Chart = forwardRef(function Chart(props, ref) {
   const isNative = isNativeHost();
@@ -370,15 +386,7 @@ function readBasePaddingBottom(style) {
 }
 
 export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
-  {
-    behavior = 'padding',
-    keyboardVerticalOffset = 0,
-    enabled = true,
-    contentContainerStyle,
-    style,
-    children,
-    ...rest
-  },
+  { behavior = 'padding', keyboardVerticalOffset = 0, enabled = true, contentContainerStyle, style, children, ...rest },
   ref,
 ) {
   const kb = useKeyboardState();
@@ -387,20 +395,14 @@ export const KeyboardAvoidingView = forwardRef(function KeyboardAvoidingView(
     return Keyboard._acquireManualAvoidance();
   }, [enabled]);
 
-  const offset = typeof keyboardVerticalOffset === 'number' && Number.isFinite(keyboardVerticalOffset)
-    ? keyboardVerticalOffset
-    : 0;
+  const offset =
+    typeof keyboardVerticalOffset === 'number' && Number.isFinite(keyboardVerticalOffset) ? keyboardVerticalOffset : 0;
   const pad = enabled ? Math.max(0, Math.round((kb.height - offset) * 100) / 100) : 0;
 
   if (behavior === 'position') {
-    const innerStyle = pad > 0
-      ? [contentContainerStyle, { transform: `translateY(${-pad}px)` }]
-      : contentContainerStyle;
-    return createElement(
-      View,
-      { ...rest, ref, style },
-      createElement(View, { style: innerStyle }, children),
-    );
+    const innerStyle =
+      pad > 0 ? [contentContainerStyle, { transform: `translateY(${-pad}px)` }] : contentContainerStyle;
+    return createElement(View, { ...rest, ref, style }, createElement(View, { style: innerStyle }, children));
   }
 
   let mergedStyle = style;

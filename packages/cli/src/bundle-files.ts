@@ -67,6 +67,15 @@ export function bakedHbcHash(bytes: Buffer): bigint | null {
 }
 
 /**
+ * Whether `path` is the JS source of a `.hbc` beside it (`app.js`, `chunks/*.js`). Hosts load the bytecode,
+ * lazy chunks and worker scripts alike, and symbolication reads `dist/symbols`, so a packaged app
+ * leaves these out. A `.js` with no `.hbc` (a build without hermesc) is the code itself and ships.
+ */
+export function isCompiledJsSource(path: string): boolean {
+  return path.endsWith('.js') && existsSync(`${path.slice(0, -3)}.hbc`);
+}
+
+/**
  * Whether the bundle directory holds one build's files: each file manifest.json `files` names is
  * there with the build's SHA-256 (app.hbc, app.baked, app.css, app.js), and app.baked was baked from
  * this app.hbc. Returns the reasons it is not (empty: one build).

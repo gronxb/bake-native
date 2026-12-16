@@ -170,6 +170,8 @@ class BakeViewHost(
     // The last pointerdown an element's listener sent: (eventTime, pointerId).
     private var elementDownTime = Long.MIN_VALUE
     private var elementDownPointer = -1
+    // The eventTime of the last pointerdown whose default a listener prevented.
+    private var preventedDownTime = Long.MIN_VALUE
     private val viewsById = ArrayList<View?>(128)
     private val freeViewIds = ArrayList<Int>(32)
 
@@ -751,6 +753,11 @@ class BakeViewHost(
             )
             return
         }
+        // A spinner: its color (RN ActivityIndicator `color`); it has no text.
+        if (view is BakeControlView && view.authorLabel == null) {
+            view.applySpinnerColor(argb)
+            return
+        }
         // A select whose box is the author's: its selected option's label, drawn as text.
         ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.let { tv ->
             tv.bundleAssetPrefix = bundleAssetPrefix
@@ -964,8 +971,22 @@ class BakeViewHost(
             "pointerType" to "touch",
             "timeStamp" to ev.eventTime.toDouble(),
         )
-        onDispatchEvent(node, "pointerdown", pointerId.toDouble(), extra)
+        dispatchPointerDown(node, pointerId, extra, ev.eventTime)
     }
+
+    private fun dispatchPointerDown(node: Long, pointerId: Int, extra: Any?, eventTime: Long) {
+        if ((dispatchEventFlags(node, "pointerdown", pointerId.toDouble(), extra) and 2) != 0) {
+            preventedDownTime = eventTime
+        }
+    }
+
+    /**
+     * Whether a listener prevented the default of the press that went down at [downTime]. As in a
+     * browser, such a press does not move focus: a tap outside the focused field keeps it (and the
+     * keyboard), so a button can act on the field (KeyboardController.setFocusTo) without taking
+     * the focus first.
+     */
+    internal fun pointerDownPrevented(downTime: Long): Boolean = preventedDownTime == downTime
 
     // The node with pointer handlers last reported under the hovering mouse (0: none).
     private var hoverPointerNode = 0L
@@ -1190,7 +1211,11 @@ class BakeViewHost(
                                 "pointermove" -> if (!pointerMoves.moved(pointerId, cx, cy)) continue
                                 else -> pointerMoves.ended(pointerId)
                             }
-                            onDispatchEvent(nodePtr, evType, pointerId.toDouble(), extra)
+                            if (evType == "pointerdown") {
+                                dispatchPointerDown(nodePtr, pointerId, extra, ev.eventTime)
+                            } else {
+                                onDispatchEvent(nodePtr, evType, pointerId.toDouble(), extra)
+                            }
                         }
                     }
                 }

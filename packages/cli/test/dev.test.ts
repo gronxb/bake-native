@@ -4,7 +4,8 @@
 //   web       a headless Chrome / Edge ($BAKE_TEST_BROWSER) opens the dev server; after a saved
 //             change the page's report must carry the new text, from the same page load (a hot
 //             update: `hmr`, and the same `page`) with the state its component had. Octane and
-//             React. A new file loads the page again. Skipped without a browser.
+//             React. A new file loads the page again, and a save that fixes a render crash renders
+//             the app again in the same page load. Skipped without a browser.
 //   windows   the host exe ($BAKE_WINDOWS_HOST, else the staged examples/windows app) shows the new
 //             bundle, whose top-level console.log must appear in its log: a host that connects to
 //             bake dev's control server takes it in the running app (`hmr`, a level), an older one
@@ -347,6 +348,65 @@ for (const renderer of ['octane', 'react'])
       assert.equal(r5.hmr, false);
       assert.notEqual(r5.page, first.page, 'the page loaded again');
       assert.equal(dev.events.filter((e) => e.event === 'build').length, 5, 'one build per save');
+    },
+  );
+
+/**
+ * An app that throws while it renders: `mounted` once an effect ran (the app mounted, then a render
+ * error nothing catches unmounts it and leaves the page blank), `always` on every render, or never.
+ */
+const crashing = {
+  octane: {
+    file: 'src/App.tsrx',
+    app: (label, crash) => `import { useEffect, useState } from 'octane';
+
+export function App() @{
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
+  <div>{'${label} rendered'}</div>
+}
+`,
+  },
+  react: {
+    file: 'src/App.tsx',
+    app: (label, crash) => `import { useEffect, useState } from 'react';
+
+export function App() {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (${crash === 'always'} || (${crash === 'mounted'} && mounted)) throw new Error('render crash ${label}');
+  return <div>${label} rendered</div>;
+}
+`,
+  },
+};
+
+for (const renderer of ['octane', 'react'])
+  test(
+    `web (${renderer}): a save that fixes a render crash renders the app again`,
+    { skip: !browser() && 'no Chrome / Edge (set BAKE_TEST_BROWSER)', timeout: 180_000 },
+    async (t) => {
+      const { file, app } = crashing[renderer];
+      const root = tempApp(t, app('v1', 'mounted'), file);
+      const write = (text) => writeFileSync(join(root, file), text);
+      const dev = startDev(t, root, ['-t', 'web', '--port', '0']);
+      const { url } = await dev.next((e) => e.event === 'serve', 'the server');
+      openPage(url);
+      const first = await dev.next(shown('web', 1), 'the first page load');
+      assert.equal(first.text, '', 'the render crash unmounted the app');
+
+      // A save that still crashes: the new code runs into a render error again.
+      const still = dev.next(shown('web', 2), 'the save that still crashes');
+      write(app('v2', 'always'));
+      assert.equal((await still).text, '', 'the new code ran into the same crash');
+
+      // A save that fixes it: the same page load renders the app again.
+      const fixed = dev.next(shown('web', 3), 'the save that fixes the crash');
+      write(app('v3', 'never'));
+      const r3 = await fixed;
+      assert.equal(r3.text, 'v3 rendered', 'the fixed app is on the page');
+      assert.equal(r3.page, first.page, 'the page did not load again');
     },
   );
 

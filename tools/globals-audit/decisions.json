@@ -1,0 +1,296 @@
+{
+  "$comment": "Maintainer decisions for RN-independent standard globals and key object members. Statuses: supported | planned | wontfix. Run `pnpm globals:audit` after editing to regenerate support-list.json, SUPPORT-LIST.md, and docs/design/globals-support.md.",
+  "format": 1,
+  "globals": {
+    "Float16Array": {
+      "status": "planned",
+      "priority": "p0",
+      "note": "Built into BakeNative Hermes (bytecode v100); promote from hermesInternal to hermes in native-support.json"
+    },
+    "eval": {
+      "status": "wontfix",
+      "note": "Blocked intentionally for static bundle analysis, security, and AOT checks (hermesInternal)"
+    },
+    "Event": {
+      "status": "planned",
+      "priority": "p1",
+      "note": "Standard Web Event constructor needed by third-party JS/Web SDKs"
+    },
+    "CustomEvent": {
+      "status": "planned",
+      "priority": "p1",
+      "note": "Standard CustomEvent companion to Event"
+    },
+    "EventTarget": {
+      "status": "planned",
+      "priority": "p1",
+      "note": "Shared base for Event, AbortSignal, WebSocket, CloseWatcher, and external JS SDKs"
+    },
+    "structuredClone": {
+      "status": "planned",
+      "priority": "p1",
+      "note": "Standard deep-clone global; can reuse the Worker structured-clone engine (native/jsi/bake_clone.cpp)"
+    },
+    "requestIdleCallback": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Standard idle-period scheduling API"
+    },
+    "cancelIdleCallback": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Cancels a callback scheduled with requestIdleCallback"
+    },
+    "setImmediate": {
+      "status": "wontfix",
+      "note": "Non-standard timer (React Native shims it over queueMicrotask)",
+      "instead": "queueMicrotask or setTimeout(fn, 0)"
+    },
+    "clearImmediate": {
+      "status": "wontfix",
+      "note": "Non-standard timer",
+      "instead": "clearTimeout"
+    },
+    "XMLHttpRequest": {
+      "status": "wontfix",
+      "note": "Legacy networking API",
+      "instead": "fetch"
+    },
+    "window": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM window",
+      "instead": "globalThis"
+    },
+    "self": {
+      "status": "wontfix",
+      "note": "Unsupported in general native bundles (currently set only in canvas.js when __BAKE_CANVAS__ is enabled)",
+      "instead": "globalThis"
+    },
+    "navigator": {
+      "status": "wontfix",
+      "note": "Unsupported in general native bundles (currently set to { gpu } only in canvas.js when __BAKE_CANVAS__ is enabled)",
+      "instead": "import.meta.env.BAKE_TARGET or a native module"
+    },
+    "process": {
+      "status": "wontfix",
+      "note": "Node.js process global",
+      "instead": "import.meta.env"
+    },
+    "Performance": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Expose alongside User Timing API support"
+    },
+    "PerformanceEntry": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Base entry type for performance.mark and performance.measure"
+    },
+    "PerformanceMark": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "User Timing mark entry"
+    },
+    "PerformanceMeasure": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "User Timing measure entry"
+    },
+    "PerformanceObserver": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Performance Timeline observer"
+    },
+    "PerformanceObserverEntryList": {
+      "status": "planned",
+      "priority": "p2",
+      "note": "Callback list argument for PerformanceObserver"
+    },
+    "PerformanceEventTiming": {
+      "status": "wontfix",
+      "note": "Browser/RN-specific Event Timing entry"
+    },
+    "PerformanceLongTaskTiming": {
+      "status": "wontfix",
+      "note": "Browser/RN-specific Long Task entry"
+    },
+    "PerformanceResourceTiming": {
+      "status": "wontfix",
+      "note": "Browser/RN-specific Resource Timing entry"
+    },
+    "EventCounts": {
+      "status": "wontfix",
+      "note": "Browser/RN Event Timing map"
+    },
+    "TaskAttributionTiming": {
+      "status": "wontfix",
+      "note": "Browser/RN Long Task attribution type"
+    },
+    "DOMRect": {
+      "status": "wontfix",
+      "note": "BakeNative returns plain BakeRect objects from getBoundingClientRect()",
+      "instead": "ref.getBoundingClientRect()"
+    },
+    "DOMRectReadOnly": {
+      "status": "wontfix",
+      "note": "BakeNative uses plain BakeRect objects"
+    },
+    "DOMRectList": {
+      "status": "wontfix",
+      "note": "BakeNative getClientRects() returns BakeRect[]"
+    },
+    "Node": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM Node class hierarchy",
+      "instead": "BakeElement ref handles"
+    },
+    "Element": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM Element constructor",
+      "instead": "BakeElement ref handles"
+    },
+    "HTMLElement": {
+      "status": "wontfix",
+      "note": "Native targets have no HTMLElement constructor",
+      "instead": "BakeElement ref handles"
+    },
+    "Document": {
+      "status": "wontfix",
+      "note": "Native targets have no Document constructor (supported members use compile-time rewrites)",
+      "instead": "document.visibilityState / activeElement / body / documentElement"
+    },
+    "CharacterData": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM node hierarchy"
+    },
+    "Text": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM Text node constructor"
+    },
+    "NodeList": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM collections"
+    },
+    "HTMLCollection": {
+      "status": "wontfix",
+      "note": "Native targets have no DOM collections"
+    }
+  },
+  "members": {
+    "console": {
+      "debug": {
+        "status": "planned",
+        "priority": "p0",
+        "note": "Already declared in native-support.json and native-globals.d.ts; register in native/jsi/bake_jsi.cpp"
+      },
+      "assert": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Standard Console API assertion method"
+      },
+      "time": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Standard Console timer start"
+      },
+      "timeEnd": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Standard Console timer end"
+      },
+      "trace": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Standard Console stack trace logging"
+      },
+      "group": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console group start"
+      },
+      "groupCollapsed": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console collapsed group start"
+      },
+      "groupEnd": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console group end"
+      },
+      "count": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console counter"
+      },
+      "countReset": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console counter reset"
+      },
+      "table": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Standard Console tabular output"
+      },
+      "timeStamp": {
+        "status": "wontfix",
+        "note": "DevTools timeline hook"
+      },
+      "createTask": {
+        "status": "wontfix",
+        "note": "Chromium/RN async stack DevTools hook"
+      }
+    },
+    "performance": {
+      "timeOrigin": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "HR-Time standard origin timestamp"
+      },
+      "mark": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "User Timing mark"
+      },
+      "measure": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "User Timing measure"
+      },
+      "clearMarks": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Clear User Timing marks"
+      },
+      "clearMeasures": {
+        "status": "planned",
+        "priority": "p1",
+        "note": "Clear User Timing measures"
+      },
+      "getEntries": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Query Performance Timeline entries"
+      },
+      "getEntriesByName": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Query Performance Timeline entries by name"
+      },
+      "getEntriesByType": {
+        "status": "planned",
+        "priority": "p2",
+        "note": "Query Performance Timeline entries by type"
+      },
+      "eventCounts": {
+        "status": "wontfix",
+        "note": "Browser/RN Event Timing map"
+      },
+      "memory": {
+        "status": "wontfix",
+        "note": "Non-standard Chromium/RN memory object"
+      }
+    }
+  }
+}

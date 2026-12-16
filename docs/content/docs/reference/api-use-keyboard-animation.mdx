@@ -1,0 +1,95 @@
+---
+title: useKeyboardAnimation
+description: Read the keyboard's height and progress on each frame to animate your own UI.
+---
+
+<Availability scope="renderer" />
+
+`useKeyboardAnimation` is a hook that returns the keyboard's current `height` and `progress` while it opens and closes. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in your [starter app](/docs/quick-start). A blue bar grows with `progress` while the numbers update.
+
+<FrameworkTabs label="Keyboard progress bar">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardAnimation } from '@bake-native/react'; // [!code ++]
+
+export default function App() {
+  const { height, progress } = useKeyboardAnimation(); // [!code ++]
+  return (
+    <div>
+      <input aria-label="Message" placeholder="Message" />
+      <p>{'Height: ' + Math.round(height)}</p>
+      <p>{'Progress: ' + progress.toFixed(2)}</p>
+      <div style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
+      <button onClick={() => Keyboard.dismiss()}>Done</button>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { Keyboard } from '@bake-native/core';
+import { useKeyboardAnimation } from '@bake-native/octane'; // [!code ++]
+
+export function App() @{
+  const { height, progress } = useKeyboardAnimation(); // [!code ++]
+  <div>
+    <input aria-label="Message" placeholder="Message" />
+    <p>{'Height: ' + Math.round(height)}</p>
+    <p>{'Progress: ' + progress.toFixed(2)}</p>
+    <div style={{ width: progress * 100 + '%', height: '8px', backgroundColor: '#0a84ff' }} />
+    <button onClick={() => Keyboard.dismiss()}>{'Done'}</button>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). It shows **Height: 0**, **Progress: 0.00** and no bar.
+2. Tap **Message**. While the keyboard slides up, the bar grows to the full width and **Progress** climbs to **1.00**.
+3. Tap **Done**. The bar shrinks back as the keyboard closes.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiUseKeyboardAnimationIos" caption="iOS 26, React: the bar grows with the keyboard to Height: 335 and Progress: 1.00, then shrinks back after Done." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiUseKeyboardAnimationAndroid" caption="Android 14, React: the bar grows with the keyboard to Height: 312 and Progress: 1.00, then shrinks back after Done." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+`useKeyboardAnimation()` takes no arguments. It re-renders the component on every keyboard update the host sends.
+
+| Field | Type | What it holds |
+| --- | --- | --- |
+| `height` | `number` | How far the keyboard overlaps the window now, in layout units. `0` while hidden. |
+| `progress` | `number` | From `0` (hidden) to `1` (fully shown). |
+
+For the phase, target height and duration, use [`useKeyboardState`](/docs/reference/api-use-keyboard-state). It returns both fields with the rest of the snapshot.
+
+## Platform differences [#platforms]
+
+- iOS and Android send updates during the animation, so `progress` passes through values between `0` and `1`.
+- Mobile browsers report only the final value: `progress` jumps between `0` and `1`. Desktop browsers report no keyboard, so both fields stay `0`.
+- On macOS and Windows no keyboard is reported: both fields stay `0`.
+
+<Cards>
+  <Card title="useKeyboardState" href="/docs/reference/api-use-keyboard-state" description="Read the full keyboard snapshot, including its phase." />
+  <Card title="useKeyboardHandler" href="/docs/reference/api-use-keyboard-handler" description="Run code when the keyboard starts, moves and stops." />
+  <Card title="KeyboardStickyView" href="/docs/reference/api-keyboard-sticky-view" description="Move a footer with the keyboard without writing the animation." />
+</Cards>

@@ -1,0 +1,4 @@
+{
+  "$comment": "Reference-page demo clips (docs/src/components/demo-clips.ts) that a BakeNative bug made wrong or impossible to record. Keep an entry until the clip is re-recorded from the fixed build, then delete it. clip: the demo-clips.ts key (null when the clip was never recorded). page: docs/content/docs/reference/<page>.mdx. problem: what the clip shows, or why it is missing. bug: the cause. status: fixed (in the PR named by fixedIn, clip not re-recorded yet) or open (the bug is not fixed). rerecord: what the new clip must show. Recording: see the doc-page skill (Show the example working) and the Simlock farm notes in AGENTS.md.",
+  "clips": []
+}

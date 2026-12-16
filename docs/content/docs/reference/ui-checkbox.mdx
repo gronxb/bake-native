@@ -1,0 +1,93 @@
+---
+title: Checkbox
+description: Let the user opt in to an optional choice and keep the boolean in state.
+---
+
+<Availability scope="renderer" />
+
+`Checkbox` is a labeled box the user ticks for an optional choice. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it inside a [`Host`](/docs/reference/ui-host).
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). Gift wrap adds $5 to a $20 order.
+
+<FrameworkTabs label="Gift wrap">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Checkbox, Column, Host, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [wrap, setWrap] = useState(false); // [!code ++]
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={12}>
+        <Checkbox label="Gift wrap" value={wrap} onValueChange={setWrap} />
+        <Text>{'Total $' + (wrap ? 25 : 20)}</Text>
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Checkbox, Column, Host, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [wrap, setWrap] = useState(false); // [!code ++]
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={12}>
+      <Checkbox label="Gift wrap" value={wrap} onValueChange={setWrap} />
+      <Text>{'Total $' + (wrap ? 25 : 20)}</Text>
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). **Gift wrap** is off and the text reads **Total $20**.
+2. Turn on **Gift wrap**. `onValueChange` passes `true` to `setWrap`, and the text reads **Total $25**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiCheckboxIos" caption="iOS 26, React: inside Host the checkbox draws as a switch; turning on Gift wrap changes Total $20 to Total $25." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiCheckboxAndroid" caption="Android 14, React: the checkbox draws as a box with a check mark; turning on Gift wrap changes Total $20 to Total $25." />
+
+</Tab>
+</Tabs>
+
+Store the value from `onValueChange` in state and pass it back as `value`, as the example does. Then the checkbox and the rest of the screen agree on every platform.
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `value` | `boolean` | `false` | Whether the box is ticked. |
+| `onValueChange` | `(value: boolean) => void` | none | Receives the next value when the user taps the checkbox. |
+| `label` | `string` | none | Describes the choice. It is also the checkbox’s accessible name. |
+| `disabled` | `boolean` | `false` | Dims the checkbox and ignores changes. |
+| `testID` | `string` | none | Finds the checkbox in [app tests](/docs/testing). |
+
+`Checkbox` does not accept `style` or `hidden`. To hide it, leave it out of the render.
+
+## Platform differences [#platforms]
+
+Inside `Host` on iOS and macOS, a checkbox looks like a [switch](/docs/reference/ui-switch). Android, Windows and web draw a box with a check mark, followed by the label.
+
+<Cards>
+  <Card title="Switch" href="/docs/reference/ui-switch" description="Turn a setting on or off." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Run an action when the user presses a button." />
+  <Card title="Picker" href="/docs/reference/ui-picker" description="Choose one of several named options." />
+</Cards>

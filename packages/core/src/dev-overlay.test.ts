@@ -103,14 +103,18 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.equal(ctx.__bakeDevOverlay.isOpen(), true);
     assert.equal(bn._stats.showModalCalls, 1);
     const all = walkNodes(bn._root);
+    // The modal is a style scope of its own sheet, so the app's CSS cannot reach it.
+    const dialog = all.find((n) => n.className === 'bake-err-dialog');
+    assert.equal(dialog?.attrs.get('data-bake-style-scope'), '__bake_dev_overlay__');
     // Regression: bake-core skips CSS selector matching on `data-bake-text` nodes (`is_text_run()`),
     // so every styled text block must put its class on a wrapper element instead of the text leaf.
-    const styledTextLeaves = all.filter((n) => n.attrs['data-bake-text'] === '1' && n.className !== '');
+    assert.ok(all.some((n) => n.attrs.get('data-bake-text') === '1'));
+    const styledTextLeaves = all.filter((n) => n.attrs.get('data-bake-text') === '1' && n.className !== '');
     assert.equal(styledTextLeaves.length, 0);
     assert.match(devOverlayCode, /max-width:\s*none;\s*max-height:\s*none;/);
     assert.match(devOverlayCode, /env\(safe-area-inset-top/);
     const allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /HMR ERROR/);
+    assert.match(allText, /Hot update error/);
     assert.match(allText, /ReferenceError: foo is not defined/);
     assert.match(allText, /src\/App\.tsx:12:9/);
     assert.match(allText, /return/);
@@ -119,12 +123,12 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.ok(all.some((n) => n.className === 'bake-tok-kw'));
     assert.ok(all.some((n) => n.className === 'bake-tok-fn'));
 
-    // Click Copy for AI button -> emits copyForAgent with full agentPrompt and updates label
-    const copyAiText = all.find((n) => n.text === 'Copy for AI');
+    // Click Copy error -> emits copyForAgent with full agentPrompt and updates label
+    const copyAiText = all.find((n) => n.text === 'Copy error');
     assert.ok(copyAiText?.parent);
     ctx.__bnDispatch(copyAiText.parent._key, 'click', 0, '{}');
     assert.ok(devEvents.some((e) => e.type === 'copyForAgent' && /ReferenceError: foo is not defined/.test(e.text)));
-    assert.equal(copyAiText.text, 'Copied for AI \u2713');
+    assert.equal(copyAiText.text, 'Copied');
 
     // Click Reload button (button wraps a child Text node) -> emits reloadRequest without falling through to app dispatch
     const reloadText = all.find((n) => n.text === 'Reload');
@@ -164,6 +168,75 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
     assert.ok(errEv);
     assert.equal(errEv.kind, 'unhandledRejection');
     assert.match(errEv.stack, /app\.js:42:7/);
+  });
+
+  test('every text in the modal names its font family instead of falling back to the serif default', () => {
+    // A family list that is empty or names no installed family falls back to the platform's
+    // default font: Times New Roman on Windows (Chromium's standard font). The modal lives in the
+    // app's root, so it must not depend on what (if anything) the app sets there.
+    const { ctx, bn } = createDevVm();
+    ctx.__bakeReportError({ kind: 'render', name: 'Error', message: 'Boom', stack: 'Error: Boom\n    at App (app.js:3:9)' });
+    const css: string = bn._stats.stylesheets.find((s: string) => s.includes('.bake-err-dialog'));
+    const families = new Map<string, string>();
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      const family = /font-family:\s*([^;]+)/.exec(body)?.[1].trim();
+      if (!family) continue;
+      for (const sel of selectors.split(',')) {
+        const cls = /^\.([\w-]+)$/.exec(sel.trim())?.[1];
+        if (cls) families.set(cls, family);
+      }
+    }
+    const familyOf = (node: any): string | undefined => {
+      for (let n = node; n; n = n.parent)
+        for (const cls of String(n.className ?? '').split(/\s+/)) if (families.has(cls)) return families.get(cls);
+      return undefined;
+    };
+    const texts = walkNodes(bn._root).filter((n) => typeof n.text === 'string' && n.text.trim());
+    assert.ok(texts.length > 5, 'the modal rendered its texts');
+    const generic = /(^|,)\s*(system-ui|sans-serif|monospace|ui-monospace)\s*(,|$)/;
+    for (const n of texts) {
+      const family = familyOf(n);
+      assert.ok(family, `"${n.text}" has no font-family, so Windows draws it in Times New Roman`);
+      assert.match(family, generic, `"${n.text}" ends in a generic family: ${family}`);
+      assert.doesNotMatch(family, /(^|,)\s*serif\s*(,|$)/, `"${n.text}" asks for serif: ${family}`);
+    }
+    // Windows resolves system-ui to Segoe UI and monospace to Consolas; name them for clarity.
+    assert.match(familyOf(texts.find((n) => n.text === 'Runtime error'))!, /Segoe UI/);
+  });
+
+  test('every button in the modal paints its own background and border, not the platform button', () => {
+    // The user-agent sheet gives <button> `background-color: buttonface; border: 2px outset buttonborder`
+    // (as Chromium does). A modal button whose rule sets neither shows a light-gray bordered box
+    // behind its light text on the dark card.
+    const { ctx, bn } = createDevVm();
+    ctx.__bakeDevOverlay.show({
+      kind: 'runtime',
+      title: 'Error: Boom',
+      message: 'Boom',
+      codeFrame: { file: 'src/App.tsx', line: 2, column: 3, lines: [{ line: 2, text: 'boom()', highlight: true, tokens: [{ t: 'pl', v: 'boom()' }] }] },
+      frames: [
+        { functionName: 'App', file: 'src/App.tsx', line: 2, column: 3, isApp: true },
+        { functionName: 'renderWithHooks', file: 'node_modules/react/index.js', line: 9, column: 1, isApp: false },
+      ],
+    });
+    const css: string = bn._stats.stylesheets.find((s: string) => s.includes('.bake-err-dialog'));
+    const rules = new Map<string, string>();
+    for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+      for (const sel of selectors.split(',')) {
+        const cls = /^\.([\w-]+)$/.exec(sel.trim())?.[1];
+        if (cls) rules.set(cls, (rules.get(cls) ?? '') + body);
+      }
+    }
+    const buttons = walkNodes(bn._root).filter((n) => n.kind === 53);
+    const labels = buttons.map((b) => walkNodes(b).map((n) => n.text).join('').trim());
+    for (const label of ['src/App.tsx:2:3', 'Show 1 internal frame', 'Reload', 'Dismiss']) {
+      assert.ok(labels.includes(label), `the modal has a "${label}" button`);
+    }
+    buttons.forEach((button, i) => {
+      const body = String(button.className).split(/\s+/).map((c: string) => rules.get(c) ?? '').join(';');
+      assert.match(body, /background(-color)?\s*:/, `"${labels[i]}" (${button.className}) keeps the platform button face`);
+      assert.match(body, /(^|[;\s])border(-style)?\s*:/, `"${labels[i]}" (${button.className}) keeps the platform button border`);
+    });
   });
 
   test('claims "App state kept" only while the app is still mounted', () => {
@@ -372,11 +445,11 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
 
     let all = walkNodes(bn._root);
     let allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /SYNTAX ERROR/);
+    assert.match(allText, /Syntax error/);
     assert.match(allText, /PARSE_ERROR/);
-    assert.match(allText, /01 Checkout\.tsx/);
-    assert.match(allText, /02 Search\.tsx/);
-    assert.ok(!allText.includes('HINT'), 'plain syntax error without hint renders no empty Hint block');
+    assert.match(allText, /Checkout\.tsx:24/);
+    assert.match(allText, /Search\.tsx:9/);
+    assert.ok(!allText.includes('Hint:'), 'plain syntax error without hint renders no empty Hint block');
     assert.ok(
       all.some((n) => n.className === 'bake-err-caret'),
       'renders exact column caret line',
@@ -392,15 +465,15 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       ),
     );
 
-    // Switch to tab 02 -> renders Fail-Closed rule + optional Hint
-    const tab2Text = all.find((n) => n.text === '02 Search.tsx');
+    // Switch to the second tab -> renders the fail-closed rule + optional Hint
+    const tab2Text = all.find((n) => n.text === 'Search.tsx:9');
     assert.ok(tab2Text?.parent);
     ctx.__bnDispatch(tab2Text.parent._key, 'click', 0, '{}');
     all = walkNodes(bn._root);
     allText = all.map((n) => n.text).join('\n');
-    assert.match(allText, /FAIL-CLOSED/);
+    assert.match(allText, /Fail-closed check/);
     assert.match(allText, /global-document/);
-    assert.match(allText, /HINT/);
+    assert.match(allText, /Hint:/);
     assert.match(allText, /Use useRef instead of document\.querySelector/);
 
     // Runtime error with app + internal frames -> internal frames collapsed by default, toggleable
@@ -490,7 +563,7 @@ describe('dev-overlay.js + hmr-runtime.js', () => {
       ],
       frames: [],
     });
-    const tabB = walkNodes(bn._root).find((n) => n.text === '02 B.tsx');
+    const tabB = walkNodes(bn._root).find((n) => n.text === 'B.tsx');
     assert.ok(tabB?.parent);
     ctx.__bnDispatch(tabB.parent._key, 'click', 0, '{}');
     all = walkNodes(bn._root);

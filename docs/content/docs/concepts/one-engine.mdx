@@ -3,6 +3,8 @@ title: One engine, native views
 description: One Chromium-modeled Rust engine sits directly between Hermes and real OS views—no bridge, zero-wrapper built-in fast paths, and fail-closed builds.
 ---
 
+<Availability scope="core" targets="ios android mac windows" />
+
 Cross-platform UI usually forces a bad choice: separate OS layout engines drift, bridges add latency, and custom canvases break native inputs and screen readers.
 **BakeNative runs one shared Rust engine (`bake-core`) directly between Hermes and thin OS views**, keeping layout identical across five platforms without losing real native controls.
 

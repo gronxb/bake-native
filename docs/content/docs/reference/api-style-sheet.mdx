@@ -1,0 +1,114 @@
+---
+title: StyleSheet
+description: Name reusable styles, check them while you develop and combine them with a condition.
+---
+
+<Availability scope="renderer" />
+
+`StyleSheet` gives your style objects names, so a component can pick and combine them. Import it from `@bake-native/react` or `@bake-native/octane`.
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). Pressing the card adds the `selected` style on top of `card`.
+
+<FrameworkTabs label="Named styles">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from '@bake-native/react';
+
+const styles = StyleSheet.create({ // [!code ++]
+  screen: { paddingTop: 120, paddingHorizontal: 24 }, // [!code ++]
+  card: { padding: 24, borderRadius: 12, backgroundColor: '#e0f2fe' }, // [!code ++]
+  selected: { backgroundColor: '#0284c7' }, // [!code ++]
+  label: { fontSize: 20, color: '#0c4a6e' }, // [!code ++]
+  selectedLabel: { color: 'white' }, // [!code ++]
+}); // [!code ++]
+
+export default function App() {
+  const [selected, setSelected] = useState(false);
+  return (
+    <View style={styles.screen}>
+      <Pressable
+        onPress={() => setSelected(!selected)}
+        style={[styles.card, selected && styles.selected]} // [!code ++]
+      >
+        <Text style={[styles.label, selected && styles.selectedLabel]}>
+          {selected ? 'Selected' : 'Tap to select'}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, StyleSheet, View } from '@bake-native/octane';
+
+const styles = StyleSheet.create({ // [!code ++]
+  screen: { paddingTop: 120, paddingHorizontal: 24 }, // [!code ++]
+  card: { padding: 24, borderRadius: 12, backgroundColor: '#e0f2fe', fontSize: 20, color: '#0c4a6e' }, // [!code ++]
+  selected: { backgroundColor: '#0284c7', color: 'white' }, // [!code ++]
+}); // [!code ++]
+
+export function App() @{
+  const [selected, setSelected] = useState(false);
+  <View style={styles.screen}>
+    <Pressable
+      onPress={() => setSelected(!selected)}
+      style={[styles.card, selected && styles.selected]} // [!code ++]
+      children={selected ? 'Selected' : 'Tap to select'}
+    />
+  </View>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+The Octane example has no `Text`: the label is `Pressable`'s `children`, so its text styles sit on `Pressable`.
+
+1. [Run the app](/docs/quick-start#run-the-counter). A light blue card reads **Tap to select**.
+2. Press it. The card turns dark blue and reads **Selected** in white.
+3. Press it again to go back to the light card.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiStyleSheetIos" caption="iOS 26, React: pressing the card applies the selected style, and pressing again removes it." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiStyleSheetAndroid" caption="Android 14, React: pressing the card applies the selected style, and pressing again removes it." />
+
+</Tab>
+</Tabs>
+
+A `style` array merges from left to right, so later entries win. `false`, `null`, `undefined`, `0` and `''` are skipped. That is why `selected && styles.selected` adds the style only while `selected` is true.
+
+## API [#api]
+
+| Member | What it does |
+| --- | --- |
+| `StyleSheet.create(styles)` | Returns the same object, with each style frozen. While you develop, an unsupported property throws an error that says what to write instead. |
+| `StyleSheet.flatten(style)` | Merges a style or a nested array into one object. Returns `undefined` for `null`, `false` or another skipped value. |
+| `StyleSheet.compose(a, b)` | Returns `[a, b]`, or whichever one is set when the other is empty. |
+| `StyleSheet.hairlineWidth` | The width of one device pixel, `1 / PixelRatio.get()`. Use it for thin borders. |
+| `StyleSheet.absoluteFill` | A frozen `{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }` that covers the parent. |
+| `StyleSheet.absoluteFillObject` | The same object as `absoluteFill`. Spread it to change a side: `{ ...StyleSheet.absoluteFillObject, top: 40 }`. |
+
+`StyleSheet.create` checks styles in `bake dev` and while `bake build` renders the first screen. A release build on a device skips the runtime check and leaves out a property it cannot read. `bake build` still checks property names and literal values in your source, in release as in dev.
+
+To read the device pixel ratio yourself, see [PixelRatio](/docs/reference/api-pixel-ratio).
+
+<Cards>
+  <Card title="View" href="/docs/reference/api-view" description="Group children and lay them out with flexbox." />
+  <Card title="Text" href="/docs/reference/api-text" description="Show a string and style it." />
+  <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Read the pixel density of the screen." />
+</Cards>

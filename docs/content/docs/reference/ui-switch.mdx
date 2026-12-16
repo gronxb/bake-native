@@ -1,0 +1,94 @@
+---
+title: Switch
+description: Turn a setting on or off and keep its boolean in state.
+---
+
+<Availability scope="renderer" />
+
+`Switch` shows an on/off control with a label. Import it from `@bake-native/react/ui` or `@bake-native/octane/ui` and place it inside a [`Host`](/docs/reference/ui-host).
+
+## Usage [#usage]
+
+Replace the root component in a [starter app](/docs/quick-start). The switch and the text share one boolean.
+
+<FrameworkTabs label="Order alerts">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Column, Host, Switch, Text } from '@bake-native/react/ui'; // [!code ++]
+
+export default function App() {
+  const [alerts, setAlerts] = useState(true); // [!code ++]
+  return (
+    <Host style={{ padding: '20px' }}>
+      <Column spacing={12}>
+        <Switch label="Order alerts" value={alerts} onValueChange={setAlerts} />
+        <Text>{alerts ? 'We will text you' : 'No texts'}</Text>
+      </Column>
+    </Host>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Column, Host, Switch, Text } from '@bake-native/octane/ui'; // [!code ++]
+
+export function App() @{
+  const [alerts, setAlerts] = useState(true); // [!code ++]
+  <Host style={{ padding: '20px' }}>
+    <Column spacing={12}>
+      <Switch label="Order alerts" value={alerts} onValueChange={setAlerts} />
+      <Text>{alerts ? 'We will text you' : 'No texts'}</Text>
+    </Column>
+  </Host>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter). **Order alerts** is on and the text reads **We will text you**.
+2. Turn off **Order alerts**. `onValueChange` passes `false` to `setAlerts`, and the text reads **No texts**.
+3. Turn it on again to bring back **We will text you**.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="uiSwitchIos" caption="iOS 26, React: turning Order alerts off shows No texts, and turning it on shows We will text you." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="uiSwitchAndroid" caption="Android 14, React: turning Order alerts off shows No texts, and turning it on shows We will text you." />
+
+</Tab>
+</Tabs>
+
+Store the value from `onValueChange` in state and pass it back as `value`, as the example does. Then the switch and the rest of the screen agree on every platform.
+
+## Props [#props]
+
+| Prop | Type | Default | What it does |
+| --- | --- | --- | --- |
+| `value` | `boolean` | `false` | Whether the switch is on. |
+| `onValueChange` | `(value: boolean) => void` | none | Receives the next value when the user flips the switch. |
+| `label` | `string` | none | Describes the setting. It is also the switch’s accessible name. |
+| `disabled` | `boolean` | `false` | Dims the switch and ignores changes. |
+| `testID` | `string` | none | Finds the switch in [app tests](/docs/testing). |
+
+`Switch` does not accept `style` or `hidden`. To hide it, leave it out of the render.
+
+## Platform differences [#platforms]
+
+Inside `Host`, iOS draws a SwiftUI switch and macOS draws the desktop host’s switch. Android, Windows and web draw the label first and the switch after it.
+
+<Cards>
+  <Card title="Checkbox" href="/docs/reference/ui-checkbox" description="Let the user opt in to a choice." />
+  <Card title="Slider" href="/docs/reference/ui-slider" description="Choose a number by dragging along a track." />
+  <Card title="Button" href="/docs/reference/ui-button" description="Run an action when the user presses a button." />
+</Cards>

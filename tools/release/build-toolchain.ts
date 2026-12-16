@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { HERMES_TOOLS, windowsAppFeatures } from './third-party.ts';
+import { assertWindowsGuiApp } from './windows-subsystem.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const compat = JSON.parse(readFileSync(join(repo, 'packages/core/compat.json'), 'utf8'));
@@ -118,6 +119,8 @@ for (const name of entry.apps ?? []) {
     manifest: 'native/rust/Cargo.toml',
     pkg: 'bake-host-gpui',
   });
+  // A packaged app is this exe renamed: a console-subsystem build opens a console window beside it.
+  if (win) assertWindowsGuiApp(name, readFileSync(built));
   copy(built, exe(name));
 }
 

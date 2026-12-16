@@ -22,6 +22,8 @@ Copy this checklist into your work and tick it off:
 [ ]   Placement public pages: choose a reader task, sidebar category and page or section before drafting
 [ ] 2 Facts     probe the repo; every claim, number, and diagram label has a file:line or command you ran
 [ ] 3 Draft     design mode: fill template.md · public mode: build/use visual diagrams + crisp plain-English prose
+[ ]   Evidence  public pages: <Availability> says where the feature runs; the page's own example is shown
+                working in a recorded <TeaserVideo>, or in a <…Motion /> graphic when it cannot be recorded
 [ ] 4 Proof     design mode: run Expected result rows · public mode: verify every number, API, and snippet directly
 [ ] 5 Gate      node tools/doc-page.ts <path>  → exit 0
 [ ] 6 Review    new reviewer subagent; fix; repeat (max 3 rounds)
@@ -67,14 +69,52 @@ Public pages are read by developers learning BakeNative, not reviewers grading a
 - **No internal proof tables on public pages:** Never put `## Expected result` or `| # | Check | How | Expect | Seen |` tables or wide `node -e "..."` shell commands in tables on `bake-native.com`. Keep verification commands in tests, `docs/design/`, or collapsed `<details>` when needed.
 - **Human headings and plain language:** Use natural topic headings (`## How it works`, `## React vs. Octane`), frontmatter `title:` + `description:` (never a duplicate `# H1` in the body), short sentences (≤ 25 words), short paragraphs (≤ 3 sentences), and narrow readable tables (≤ 4 columns, inline code in table cells ≤ 90 chars).
 - **Use Fumadocs hierarchy:** Pair diagrams with `<Callout>`, `<Tabs>`, `<Steps>`, `<Files>`, `<TypeTable>`, and `<Cards>` for next steps. Hide low-level binary/internal details inside `<Accordions>` or link to reference pages.
-- **Attach real demo videos whenever recordable (else real screenshots):** For any interactive UI, gesture, animation, overlay, sheet, context menu, navigation, or platform feature that can be recorded on a simulator, device, or browser, record a focused, trimmed real demo video under `docs/public/videos/` with a poster image under `docs/public/images/`, register it in `docs/src/components/teaser-video.tsx`, and embed it with `<TeaserVideo>` (visually verify frames before committing). When motion/interaction does not apply or recording is unavailable, include real screenshots under `docs/public/images/` (e.g. `![iOS preview](/images/shadcn-ios-dark.jpg)` — automatically click-to-zoom via Fumadocs `<ImageZoom>`). Never use placeholder or fabricated media.
+- **Show it working, on every page that puts something on screen:** follow [Show the example working](#show-the-example-working) below. A reader who has never run the code cannot picture it.
 
 ## Show platform and version support
 
-- Put a standalone `<Availability scope="core" />` before the first example in an API reference or feature guide. Use `renderer`, `router` or `cli` for the corresponding package family. Set `targets="ios android"` when the example covers a subset of `ios android mac windows web`. Label narrower operations beside their examples.
+- **Every public page states where its feature runs.** Put a standalone `<Availability scope="core" />` at the top level, before the first example. Use `renderer`, `router` or `cli` for the corresponding package family. Set `targets="ios android"` when the page covers a subset of `ios android mac windows web`. This covers concept pages and tooling guides too. The only pages without one document no feature: `NO_FEATURE_PAGES` in `tools/doc-evidence.ts`.
+- Label narrower operations beside their examples: a section that needs a registry module gets `<Availability module="web-view" />` under its heading, and a prop that one platform ignores gets a sentence next to it.
 - Put `<Availability module="location" />` below each catalog heading. Fumadocs expands it for the site and Markdown. Read the version, Bake compatibility and implementation targets from the latest registry release. Never infer a first supported version from the current version.
 - Verify actual behavior in the host and browser. A placeholder, an unavailable result or a rejected call does not establish support. For exceptions, document the module's type export in `registry/availability.d.ts` with one JSDoc tag per target, such as `@platform windows unavailable`, `@platform ios 17+` or `@platform web React`. The AST reader attaches tags to the exported spec. Keep immutable registry releases intact.
 - Explain permissions, hardware, fallback behavior and method-level limits near the call. Check minimum OS versions against host settings or implementation guards. Verify the generated support line in the site and copied Markdown. Use platform tabs for different steps and a callout for exceptions.
+
+## Show the example working
+
+A page that draws or changes something on screen shows its **own example** doing it. The gate requires this on every page of the sidebar categories in `DEMO_CATEGORIES` (`tools/doc-evidence.ts`: Built-in APIs, Universal UI components). Do the same on any other page with UI, a gesture, an overlay or navigation.
+
+| The example… | Show | With |
+|---|---|---|
+| reacts to a tap, typing, a drag or a hold | A recording of that interaction on a real host | `<TeaserVideo video="…" caption="…" />` |
+| only draws a static screen | A real screenshot, plus a motion graphic for the rule behind it | `![alt](/images/…)` and `<…Motion />` |
+| needs a host you cannot run, or happens where no camera sees it | A motion graphic of how it works | `<…Motion />` |
+| has several presets or variants | One recording per variant, beside its code | one `<TeaserVideo>` per `###` section |
+
+Never use placeholder, fabricated or borrowed media. A clip of another app’s similar screen is not this page’s demo.
+
+### Record a demo
+
+1. **Run the page’s code, unchanged.** Scaffold a scratch starter outside the repo (`create-bake-app --bakenative <repo>`), paste each example file exactly as the page prints it, and build it (`bake package ios --standalone --simulator`, or the Android and desktop equivalents). If the example fails to build or misbehaves, that is a finding: fix the page, or report the product bug. Never record a different example in its place.
+2. **Use a leased device.** Follow the workspace’s device rules for simulators and emulators. Install the build and drive it with `agent-device` (`press`, `longpress`, `type`, `gesture pan`). Prefer labels to coordinates.
+3. **Keep the screen clean.** English keyboard and locale unless the page is about another one, no personal data, no debug overlays. Rehearse the steps once before recording.
+4. **Record 4–12 seconds:** the starting state, the interaction, and the result held long enough to read.
+5. **Encode and register:** `node tools/doc-demo.ts <raw.mp4> <group>/<page>-<platform> --label "…" --poster <seconds>` writes the 720-pixel clip and its poster under `docs/public/` and prints the entry. Paste it into `docs/src/components/demo-clips.ts`. Choose a poster frame that shows the result.
+6. **Look at it.** Open the poster and a contact sheet of the clip (`ffmpeg -i clip.mp4 -vf "fps=2,scale=200:-2,tile=12x1" sheet.jpg`). Check that every frame is the page’s example and that the result is the one the prose promises.
+7. **Embed it after the sentence that tells the reader what to do.** The caption names the host and renderer, then what happens: `caption="iOS 26, React: choosing Large changes Size 1 to Size 2."` When iOS and Android were both recorded, use `<Tabs items={['iOS', 'Android']}>` with one clip per tab. A clip from one platform is fine when the caption says which.
+
+When the recording shows a value the prose guessed (a window size, a measured width), put the real value in the caption and correct the prose if it claimed otherwise.
+
+### Explain with a motion graphic
+
+Use one when no recording can show the idea: data crossing from a native host into JavaScript, the rule that decides a layout, the order of a launch.
+
+- Build it as a component named `<Something>Motion` in `docs/src/components/motion/`, inside `MotionFigure`, and register it in `docs/src/components/mdx.tsx`. `HostEventsMotion` and `StackSpacingMotion` are the models.
+- Pure CSS keyframes in one `<style>` string, so it renders on the server. One loop of 5–9 seconds that ends on the final state.
+- Copy every label from the page’s code: names, values, button text. The reviewer checks them against the page and the repository.
+- Under `prefers-reduced-motion`, show the final state. The numbered `steps` under the figure say the same sequence in words.
+- Use the docs card style (`bg-fd-card`, `border-fd-border`, `sky`, `emerald`, `amber`, `rose` accents). Never draw it to pass for a device recording.
+- Look at the built page before you ship it: 390, 768 and 1100 pixels wide, light and dark, one frame per step. In a headless browser, `document.getAnimations()` pauses the loop and seeks it to each step. No label may wrap, truncate or leave its box.
+- Lay it out by the figure’s own width (`@lg:` inside `MotionFigure`), never the viewport’s: beside the sidebar a 768-pixel screen leaves the figure about 420 pixels. Stack the sides in a narrow figure rather than shorten a name.
 
 ## Converting an existing doc
 
@@ -104,7 +144,7 @@ Public pages are read by developers learning BakeNative, not reviewers grading a
 
 ## 5 Gate
 
-Run `node tools/doc-page.ts <path>` and fix every line it prints. It auto-detects `docs/content/docs/**/*.mdx` as `public` mode and everything else as `design` mode. For public pages, also run `node tools/doc-category.ts --strict` to catch missing pages, duplicates and broken links.
+Run `node tools/doc-page.ts <path>` and fix every line it prints. It auto-detects `docs/content/docs/**/*.mdx` as `public` mode and everything else as `design` mode. For a public page it also reads the sidebar: `[availability]` means the page does not say where its feature runs, and `[demo]` means a page of a demo category shows no recording or motion graphic. For public pages, also run `node tools/doc-category.ts --strict` to catch missing pages, duplicates, broken links, and clips or motion graphics that do not exist.
 Check the actual category fit and reading order separately. Start review once the applicable checks pass.
 
 ## 6 Adversarial review (always a subagent, a new one every round)

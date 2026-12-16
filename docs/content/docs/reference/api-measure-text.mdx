@@ -1,0 +1,128 @@
+---
+title: measureText
+description: Measure how wide a string is on one line in a given font, before you lay it out.
+---
+
+<Availability scope="core" />
+
+`measureText(text, font)` returns the width of `text` on one line, in pixels. It uses the same text system that draws your app. Import it from `@bake-native/core`.
+
+## Usage [#usage]
+
+Replace the root component of a [starter app](/docs/quick-start).
+
+<FrameworkTabs label="measureText">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { measureText } from '@bake-native/core'; // [!code ++]
+
+export default function App() {
+  const [width, setWidth] = useState('');
+  const measure = () => {
+    const px = measureText('Hello', '16px system-ui'); // [!code ++]
+    setWidth(Math.round(px) + ' px');
+  };
+  return (
+    <div>
+      <div style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</div>
+      <button onClick={measure}>Measure</button>
+      <p>{width}</p>
+    </div>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { measureText } from '@bake-native/core'; // [!code ++]
+
+export function App() @{
+  const [width, setWidth] = useState('');
+  const measure = () => {
+    const px = measureText('Hello', '16px system-ui'); // [!code ++]
+    setWidth(Math.round(px) + ' px');
+  };
+  <div>
+    <div style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</div>
+    <button onClick={measure}>Measure</button>
+    <p>{width}</p>
+  </div>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
+
+1. [Run the app](/docs/quick-start#run-the-counter) and press **Measure**.
+2. The text below the button shows the rounded width of **Hello** in pixels. The value depends on the platform's font.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiMeasureTextIos" caption="iOS 26, React: Measure reports that Hello is 37 px wide in 16px system-ui." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiMeasureTextAndroid" caption="Android 14, React: Measure reports that Hello is 37 px wide in 16px system-ui." />
+
+</Tab>
+</Tabs>
+
+<Callout type="warn" title="Measure after the first render">
+  Call `measureText` in an event handler or an effect. Measuring during the build-time snapshot throws, because the snapshot has no text system.
+</Callout>
+
+## Measure several labels in one font [#measure-context]
+
+`createMeasureContext()` returns a context shaped like Canvas 2D. Set its `font` once, then measure each label. In `src/App.tsx` or `src/App.tsrx`, replace `measureText` with `createMeasureContext` in the import, then replace the `measure` function:
+
+```tsx
+import { measureText } from '@bake-native/core'; // [!code --]
+import { createMeasureContext } from '@bake-native/core'; // [!code ++]
+
+const measure = () => {
+  const context = createMeasureContext(); // [!code ++]
+  context.font = '16px system-ui'; // [!code ++]
+  const widths = ['Hello', '안녕하세요'].map(text => context.measureText(text).width);
+  setWidth(Math.ceil(Math.max(...widths)) + ' px');
+};
+```
+
+Press **Measure** again. The result is the smallest whole-pixel width that fits either label on one line.
+
+<Tabs items={['iOS', 'Android']}>
+<Tab value="iOS">
+
+<TeaserVideo video="apiMeasureContextIos" caption="iOS 26, React: Measure reports 70 px, the width that fits both Hello and 안녕하세요." />
+
+</Tab>
+<Tab value="Android">
+
+<TeaserVideo video="apiMeasureContextAndroid" caption="Android 14, React: Measure reports 74 px, the width that fits both Hello and 안녕하세요." />
+
+</Tab>
+</Tabs>
+
+## API [#api]
+
+| Function | Returns | What it does |
+| --- | --- | --- |
+| `measureText(text, font)` | `number` | Width of `text` on one line in a CSS `font`, such as `16px Inter`. On iOS, Android, macOS and Windows, throws for a font the CSS `font` shorthand rejects. On the web, Canvas ignores that font and measures in the last valid one. |
+| `createMeasureContext()` | `MeasureContext` | A measuring context with `font`, `fontKerning` and `measureText(text)`, which returns `{ width }`. |
+| `installMeasureOnlyCanvas()` | `() => void` | Defines `OffscreenCanvas` on native platforms for libraries that create one. Call it before the library creates a canvas, and call the returned function when you are done to remove it. |
+
+- A new context's `font` is `10px sans-serif`. On native targets, setting a font the CSS shorthand rejects keeps the old one, as Canvas does. On the web, `font` reads back the rejected string.
+- `fontKerning` exists for Canvas compatibility and has no effect.
+- `installMeasureOnlyCanvas` does nothing on the web or where `OffscreenCanvas` already exists. Its canvas returns a measuring context for `getContext('2d')` and throws for any other type. It cannot draw.
+
+<Cards>
+  <Card title="transform" href="/docs/reference/api-transform" description="Move, rotate or scale a view with a CSS transform." />
+  <Card title="locale" href="/docs/reference/api-locale" description="Read the app language before you choose a label." />
+  <Card title="Built-in APIs" href="/docs/reference/built-in-apis" description="Find the other built-in APIs." />
+</Cards>

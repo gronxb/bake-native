@@ -58,6 +58,7 @@ internal class BakeTabStacks(
     private val onTabBarHostChanged: (ViewGroup?) -> Unit = {},
     private val onBackToFirstTab: (() -> Boolean)? = null,
     private val onSyncPageHeader: ((BakePageContainer, View, Boolean) -> Unit)? = null,
+    private val findWithin: (scope: String, id: String) -> View? = { _, id -> find(id) },
 ) {
     private val manager = activity.supportFragmentManager
     private class Tab(val host: BakeTabFragment) {
@@ -143,7 +144,8 @@ internal class BakeTabStacks(
             syncBackCallback()
         }, host.childFragmentManager, host, onTabBarHostChanged = { hostView ->
             if (active == id) onTabBarHostChanged(hostView)
-        }, isActive = { active == id }, onStackChanged = ::syncBackCallback, onSyncPageHeader = onSyncPageHeader)
+        }, isActive = { active == id }, onStackChanged = ::syncBackCallback, onSyncPageHeader = onSyncPageHeader,
+            findWithin = findWithin)
         tabs[id] = tab
         return tab
     }

@@ -15,15 +15,15 @@
     "model": "SM-A185N",
     "os": "Android 17, arm64-v8a Release",
     "refreshHz": 90,
-    "recordedAt": "2026-12-12T04:48:22.545Z",
-    "commitSha": "d141affaf7710d2598cea6745d5a23639f80efff",
+    "recordedAt": "2026-12-15T04:52:18.503Z",
+    "commitSha": "c916ca0357ddb202426743b01f6958d29d81378c",
     "traceSource": "native",
-    "trialIndex": 0,
+    "trialIndex": 4,
     "tapDelayMs": 0,
     "rawLines": [
-      "BENCH_COLD label=bench-E-nitro-ui-b639bcef-d05a-47b9-a675-c8fdbb28cec8 mode=large20 processToFirstContentMs=300.51 matchedViews=33 totalViews=33 loadedImages=0 memMb=94.90",
-      "BENCH_INTERACTION label=bench-E-nitro-ui-b639bcef-d05a-47b9-a675-c8fdbb28cec8 mode=large20 tapDelayMs=0 firstContentMs=300.51 firstInputMs=300.78 firstInteractionMs=306.44 firstTapLatencyMs=5.67 earlyTapCaptured=true eventQueuedBeforeJs=false secondInputMs=689.58 secondInteractionMs=693.63 secondTapLatencyMs=4.05 memMb=96.76",
-      "BENCH_TRACE label=bench-E-nitro-ui-b639bcef-d05a-47b9-a675-c8fdbb28cec8 {\"events\":[{\"name\":\"process_start\",\"cat\":\"lifecycle\",\"ph\":\"i\",\"tsUs\":0,\"tid\":1},{\"name\":\"native_init\",\"cat\":\"lifecycle\",\"ph\":\"X\",\"tsUs\":0,\"durUs\":77585,\"tid\":1},{\"name\":\"first_user_input\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":300775,\"tid\":1,\"args\":{\"tapDelayMs\":0,\"target\":\"Increment\"}},{\"name\":\"handler_exec\",\"cat\":\"interaction\",\"ph\":\"X\",\"tsUs\":300775,\"durUs\":5668,\"tid\":2},{\"name\":\"first_interaction_presented\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":306443,\"tid\":1,\"args\":{\"tapDelayMs\":0,\"firstContentMs\":300.511237,\"firstInputMs\":300.775006,\"firstTapLatencyMs\":5.667576999999994,\"earlyTapCaptured\":true,\"eventQueuedBeforeJs\":false,\"memMb\":96.7568359375}},{\"name\":\"first_content\",\"cat\":\"render\",\"ph\":\"i\",\"tsUs\":300511,\"tid\":1,\"args\":{\"matchedViews\":33,\"totalViews\":33,\"loadedImages\":0,\"memAtFirstMb\":94.90234375}},{\"name\":\"second_user_input\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":689582,\"tid\":1,\"args\":{\"target\":\"Increment\"}},{\"name\":\"second_handler_exec\",\"cat\":\"interaction\",\"ph\":\"X\",\"tsUs\":689582,\"durUs\":4051,\"tid\":2},{\"name\":\"second_interaction_presented\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":693634,\"tid\":1,\"args\":{\"secondTapLatencyMs\":4.05103900000006}}]}"
+      "BENCH_COLD label=bench-E-nitro-ui-0fbf3dd2-ac55-45af-82a5-0b3ba4498f6c mode=large20 processToFirstContentMs=289.47 matchedViews=33 totalViews=33 loadedImages=0 memMb=92.63",
+      "BENCH_INTERACTION label=bench-E-nitro-ui-0fbf3dd2-ac55-45af-82a5-0b3ba4498f6c mode=large20 tapDelayMs=0 firstContentMs=289.47 firstInputMs=289.56 firstInteractionMs=296.56 firstTapLatencyMs=7.00 earlyTapCaptured=true eventQueuedBeforeJs=false secondInputMs=679.54 secondInteractionMs=685.02 secondTapLatencyMs=5.48 memMb=94.08",
+      "BENCH_TRACE label=bench-E-nitro-ui-0fbf3dd2-ac55-45af-82a5-0b3ba4498f6c {\"events\":[{\"name\":\"process_start\",\"cat\":\"lifecycle\",\"ph\":\"i\",\"tsUs\":0,\"tid\":1},{\"name\":\"native_init\",\"cat\":\"lifecycle\",\"ph\":\"X\",\"tsUs\":0,\"durUs\":62390,\"tid\":1},{\"name\":\"first_user_input\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":289564,\"tid\":1,\"args\":{\"tapDelayMs\":0,\"target\":\"Increment\"}},{\"name\":\"handler_exec\",\"cat\":\"interaction\",\"ph\":\"X\",\"tsUs\":289564,\"durUs\":6998,\"tid\":2},{\"name\":\"first_interaction_presented\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":296562,\"tid\":1,\"args\":{\"tapDelayMs\":0,\"firstContentMs\":289.469183,\"firstInputMs\":289.564298,\"firstTapLatencyMs\":6.99769299999997,\"earlyTapCaptured\":true,\"eventQueuedBeforeJs\":false,\"memMb\":94.0751953125}},{\"name\":\"first_content\",\"cat\":\"render\",\"ph\":\"i\",\"tsUs\":289469,\"tid\":1,\"args\":{\"matchedViews\":33,\"totalViews\":33,\"loadedImages\":0,\"memAtFirstMb\":92.6279296875}},{\"name\":\"second_user_input\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":679539,\"tid\":1,\"args\":{\"target\":\"Increment\"}},{\"name\":\"second_handler_exec\",\"cat\":\"interaction\",\"ph\":\"X\",\"tsUs\":679539,\"durUs\":5477,\"tid\":2},{\"name\":\"second_interaction_presented\",\"cat\":\"interaction\",\"ph\":\"i\",\"tsUs\":685016,\"tid\":1,\"args\":{\"secondTapLatencyMs\":5.477460999999948}}]}"
     ]
   },
   "traceEvents": [
@@ -96,26 +96,15 @@
       "cat": "lifecycle",
       "ph": "X",
       "ts": 0,
-      "dur": 77585,
+      "dur": 62390,
       "pid": 1,
       "tid": 1
-    },
-    {
-      "name": "memory_mb",
-      "cat": "metric",
-      "ph": "C",
-      "ts": 300510,
-      "pid": 1,
-      "tid": 4,
-      "args": {
-        "memAtFirstMb": 94.9
-      }
     },
     {
       "name": "first_content",
       "cat": "render",
       "ph": "i",
-      "ts": 300511,
+      "ts": 289469,
       "pid": 1,
       "tid": 1,
       "s": "p",
@@ -123,15 +112,26 @@
         "matchedViews": 33,
         "totalViews": 33,
         "loadedImages": 0,
-        "amStartMs": 369,
-        "memAtFirstMb": 94.90234375
+        "amStartMs": 368,
+        "memAtFirstMb": 92.6279296875
+      }
+    },
+    {
+      "name": "memory_mb",
+      "cat": "metric",
+      "ph": "C",
+      "ts": 289470,
+      "pid": 1,
+      "tid": 4,
+      "args": {
+        "memAtFirstMb": 92.63
       }
     },
     {
       "name": "first_user_input",
       "cat": "interaction",
       "ph": "i",
-      "ts": 300775,
+      "ts": 289564,
       "pid": 1,
       "tid": 1,
       "s": "p",
@@ -144,8 +144,8 @@
       "name": "handler_exec",
       "cat": "interaction",
       "ph": "X",
-      "ts": 300775,
-      "dur": 5668,
+      "ts": 289564,
+      "dur": 6998,
       "pid": 1,
       "tid": 2
     },
@@ -153,26 +153,26 @@
       "name": "first_interaction_presented",
       "cat": "interaction",
       "ph": "i",
-      "ts": 306443,
+      "ts": 296562,
       "pid": 1,
       "tid": 1,
       "s": "p",
       "args": {
         "tapDelayMs": 0,
-        "firstContentMs": 300.511237,
-        "firstInputMs": 300.775006,
-        "firstTapLatencyMs": 5.667576999999994,
+        "firstContentMs": 289.469183,
+        "firstInputMs": 289.564298,
+        "firstTapLatencyMs": 6.99769299999997,
         "earlyTapCaptured": true,
         "eventQueuedBeforeJs": false,
-        "secondTapLatencyMs": 4.05,
-        "memMb": 96.7568359375
+        "secondTapLatencyMs": 5.48,
+        "memMb": 94.0751953125
       }
     },
     {
       "name": "second_user_input",
       "cat": "interaction",
       "ph": "i",
-      "ts": 689582,
+      "ts": 679539,
       "pid": 1,
       "tid": 1,
       "s": "p",
@@ -184,8 +184,8 @@
       "name": "second_handler_exec",
       "cat": "interaction",
       "ph": "X",
-      "ts": 689582,
-      "dur": 4051,
+      "ts": 679539,
+      "dur": 5477,
       "pid": 1,
       "tid": 2
     },
@@ -193,12 +193,12 @@
       "name": "second_interaction_presented",
       "cat": "interaction",
       "ph": "i",
-      "ts": 693634,
+      "ts": 685016,
       "pid": 1,
       "tid": 1,
       "s": "p",
       "args": {
-        "secondTapLatencyMs": 4.05103900000006
+        "secondTapLatencyMs": 5.477460999999948
       }
     }
   ]

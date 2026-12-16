@@ -62,6 +62,7 @@ import { platformFiles, withPlatformFindings } from './platform-files.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { linkNativeImports } from './native-bundle.ts';
 import { type IncrementalCssResult, rebuildNativeCssIncremental } from './native-hmr-css.ts';
+import { swiftUiSuspects } from './swift-ui-dev.ts';
 
 export type ModuleExportKind = 'cjs-wrapped' | 'esm';
 
@@ -108,6 +109,9 @@ export interface NativeHmrGraph {
   viewTags: Set<string>;
   /** Real absolute paths of React custom native view wrappers discovered in the full build. */
   customViewWrappers: Set<string>;
+  /** Real absolute paths of the modules that reach SwiftUI on a target it does not draw on
+   *  (swift-ui-dev.ts): `bake build` decided their findings, which a patch cannot. */
+  swiftUiReach: Set<string>;
   hasIntl: boolean;
   hasWorkers: boolean;
   /** Existing image asset realpaths so unchanged image imports aren't treated as new assets. */
@@ -238,6 +242,7 @@ export function createNativeHmrGraph(params: {
   nativeModuleNames: Iterable<string>;
   viewTags: Iterable<string>;
   customViewWrappers?: Iterable<string>;
+  swiftUiReach?: Iterable<string>;
   hasIntl: boolean;
   hasWorkers: boolean;
   assetEntries: Map<string, { file: string }>;
@@ -354,6 +359,7 @@ export function createNativeHmrGraph(params: {
     customViewWrappers: new Set(
       [...(params.customViewWrappers ?? [])].map((p) => realpathOr(p.split('?')[0]).replaceAll('\\', '/')),
     ),
+    swiftUiReach: new Set(params.swiftUiReach),
     hasIntl: params.hasIntl,
     hasWorkers: params.hasWorkers,
     assetPaths,
@@ -650,6 +656,8 @@ export async function tryIncrementalNativeHmr(
     }
     const contentHash = sha256(source);
     if (contentHash !== f.contentHash) {
+      // An edit here can render (or stop guarding) SwiftUI that `bake build` decided on.
+      if (graph.swiftUiReach.has(f.abs)) return fallback(`swift-ui-reach:${f.id}`);
       changedEntries.push({ id: f.id, abs: f.abs, contentHash, source });
     }
   }
@@ -808,6 +816,11 @@ export async function tryIncrementalNativeHmr(
         // React custom native view wrappers require full `reactChecks` `viewImports` prop/value validation.
         if (graph.customViewWrappers.has(realId)) {
           needsFullBuildReason = `custom-view-wrapper:${source}`;
+        }
+
+        // A new import of a module that reaches SwiftUI `bake build` decided on (swift-ui-dev.ts).
+        if (graph.swiftUiReach.has(realId)) {
+          needsFullBuildReason = `swift-ui-reach:${source}`;
         }
 
         // Existing CSS side-effect import (`import './index.css'`): already in app.css!
@@ -1025,6 +1038,8 @@ export async function tryIncrementalNativeHmr(
     ...platform.errors,
     ...workers.errors,
   ];
+  // SwiftUI on a target it does not draw on is decided on the whole app (swift-ui-dev.ts).
+  if (swiftUiSuspects(target, pluginErrors, ui.swiftImports).length) return fallback('swift-ui-target');
   if (pluginErrors.length) {
     throwErrors(failClosed(pluginErrors, opts.root), target);
   }
