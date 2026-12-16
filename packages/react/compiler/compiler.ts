@@ -16,9 +16,6 @@ import {
   lineStartsOf,
   parseSync,
   patternNames,
-  REACT_DOM_UNSUPPORTED_SUBPATHS,
-  reactDomImportIssues,
-  reactDomSubpathIssue,
   styleCss,
   SUPPORT,
   UI_COMPONENTS,
@@ -30,6 +27,7 @@ import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
+import { createReactDomStubs } from './react-dom-stubs.ts';
 export * from '../src/primitives.contract.js';
 
 export const firstFramePolicy = {
@@ -922,106 +920,27 @@ export function reactChecks(root, target, catalog = []) {
   const wrappers = new Map();
   const standsInFor = new Map(),
     moduleErrors = [];
-  const reactDomStubs = new Map<string, { baseDom: boolean; defaultMarker?: string; named: Map<string, string> }>();
-  const reactDomFindings: { marker: string; finding: any }[] = [];
-  const reactDomVidByKey = new Map<string, string>();
-  let reactDomSeq = 0;
   const isReactInternal = (p: string) =>
     ownModule(p) || /\/node_modules\/(?:react|react-dom|react-reconciler|scheduler)\//.test(p);
+  const reactDomStubs = createReactDomStubs({ root, adapter, isInternal: isReactInternal });
   const plugin = {
     name: 'bake-react-capabilities',
     enforce: 'pre',
     async resolveId(id, importer, options) {
       if (!importer) return;
       if (target === 'web') return;
-      const normImporter = importer.replaceAll('\\', '/');
-      if (REACT_DOM_UNSUPPORTED_SUBPATHS.has(id) && !isReactInternal(normImporter)) {
-        const cleanImporter = importer.split('?')[0];
-        const rel = relative(root, cleanImporter).replaceAll('\\', '/');
-        const key = `${rel}\0${id}`;
-        let vid = reactDomVidByKey.get(key);
-        if (!vid) {
-          const seq = ++reactDomSeq;
-          vid = `\0bake-react-dom-unsupported:${seq}:${id}`;
-          reactDomVidByKey.set(key, vid);
-          const marker = `__bakeReactDomStub_${seq}`;
-          const source = existsSync(cleanImporter) ? readFileSync(cleanImporter, 'utf8') : '';
-          const named = new Map<string, string>();
-          const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          for (const m of source.matchAll(new RegExp(`import\\s+(?!type\\b)\\{([^}]*)\\}\\s*from\\s*['"]${esc}['"]`, 'g'))) {
-            for (const part of m[1].split(',')) {
-              const cleaned = part.trim();
-              if (!cleaned || /^type\s+/.test(cleaned)) continue;
-              const name = /^([A-Za-z_$][\w$]*)/.exec(cleaned)?.[1];
-              if (name && name !== 'default') named.set(name, marker);
-            }
-          }
-          reactDomStubs.set(vid, { baseDom: false, defaultMarker: marker, named });
-          const issues = reactDomImportIssues(source, rel).filter((i) => i.subject === id);
-          if (issues.length) {
-            for (const issue of issues) {
-              reactDomFindings.push({
-                marker,
-                finding: {
-                  file: rel,
-                  line: issue.line,
-                  column: issue.column,
-                  id: issue.id,
-                  subject: issue.subject,
-                  message: issue.message,
-                },
-              });
-            }
-          } else {
-            const offset = Math.max(0, source.indexOf(id));
-            reactDomFindings.push({
-              marker,
-              finding: { ...loc(rel, source, offset), ...reactDomSubpathIssue(id) },
-            });
-          }
-        }
-        return vid;
-      }
+      const subpathStub = reactDomStubs.resolveSubpath(id, importer);
+      if (subpathStub) return subpathStub;
       // A stand-in imports what the package it replaces depends on, from that package's install.
-      const replaced = standsInFor.get(normImporter);
+      const replaced = standsInFor.get(importer.replaceAll('\\', '/'));
       const native = NATIVE_MODULES[id];
       if (!native)
         return replaced && /^[^./]/.test(id) ? this.resolve(id, replaced, { ...options, skipSelf: true }) : undefined;
       const file = `${adapter}/${native.file}`;
       if (native.major === undefined) {
-        if (id === 'react-dom' && !isReactInternal(normImporter)) {
-          const cleanImporter = importer.split('?')[0];
-          const source = existsSync(cleanImporter) ? readFileSync(cleanImporter, 'utf8') : '';
-          const rel = relative(root, cleanImporter).replaceAll('\\', '/');
-          const bad = reactDomImportIssues(source, rel).filter((i) => i.subject.startsWith('react-dom:'));
-          if (bad.length) {
-            const key = `${rel}\0react-dom`;
-            let vid = reactDomVidByKey.get(key);
-            if (!vid) {
-              const seq = ++reactDomSeq;
-              vid = `\0bake-react-dom-unsupported:${seq}:react-dom`;
-              reactDomVidByKey.set(key, vid);
-              const named = new Map<string, string>();
-              for (const i of bad) {
-                const name = i.subject.slice('react-dom:'.length);
-                const marker = `__bakeReactDomStub_${seq}_${name.replace(/[^A-Za-z0-9_$]/g, '_')}`;
-                named.set(name, marker);
-                reactDomFindings.push({
-                  marker,
-                  finding: {
-                    file: rel,
-                    line: i.line,
-                    column: i.column,
-                    id: i.id,
-                    subject: i.subject,
-                    message: i.message,
-                  },
-                });
-              }
-              reactDomStubs.set(vid, { baseDom: true, named });
-            }
-            return vid;
-          }
+        if (id === 'react-dom') {
+          const namedStub = reactDomStubs.resolveRootNamed(importer);
+          if (namedStub) return namedStub;
         }
         return file;
       }
@@ -1044,29 +963,7 @@ export function reactChecks(root, target, catalog = []) {
       return file;
     },
     load(id) {
-      if (!id.startsWith('\0bake-react-dom-unsupported:')) return;
-      const stub = reactDomStubs.get(id);
-      if (!stub) return;
-      const lines: string[] = [];
-      if (stub.baseDom) {
-        lines.push(
-          `export * from ${JSON.stringify(`${adapter}/dom.js`)};`,
-          `export { default } from ${JSON.stringify(`${adapter}/dom.js`)};`,
-        );
-        for (const [name, marker] of stub.named) {
-          lines.push(`export const ${name} = globalThis.${marker};`);
-        }
-      } else {
-        lines.push(`const __s = globalThis.${stub.defaultMarker};`, 'export default __s;');
-        for (const name of stub.named.keys()) {
-          lines.push(`export const ${name} = __s;`);
-        }
-      }
-      return {
-        code: lines.join('\n') + '\n',
-        map: null,
-        moduleSideEffects: false,
-      };
+      return reactDomStubs.load(id);
     },
     transform: {
       order: 'pre' as const,
@@ -1139,11 +1036,7 @@ export function reactChecks(root, target, catalog = []) {
       const radixCache = new Map();
       const nativeOnlyOnWeb = new Set<any>();
       const chunks = Object.values<any>(bundle).filter((chunk) => chunk.type === 'chunk');
-      for (const entry of reactDomFindings) {
-        if (chunks.some((chunk) => typeof chunk.code === 'string' && chunk.code.includes(entry.marker))) {
-          result.errors.push(entry.finding);
-        }
-      }
+      result.errors.push(...reactDomStubs.survivingFindings(chunks));
       // A bundle of one chunk per module (bake dev) has chunks with no source: the bundler's own helpers.
       if (chunks.length && !chunks.some((chunk) => chunk.map))
         throw new Error('React native capability validation requires Vite source maps. Build with the Bake CLI.');
