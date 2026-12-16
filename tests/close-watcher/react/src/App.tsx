@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 // so Android's back, Escape and Windows' Browser Back reach it instead of leaving the screen. With
 // "Keep the panel" on, its `cancel` is canceled: back keeps the panel (an app asking before it
 // drops unsaved work). Closed, no watcher is left and back is the host's again (Android: the
-// Activity finishes). tests/e2e/close-watcher drives the app on each host.
+// Activity finishes). tests/e2e/platform/close-watcher drives the app on each host.
 export default function App() {
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(false);

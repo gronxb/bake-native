@@ -1,6 +1,6 @@
 import { useState } from 'octane';
 
-// A button inside a heading (tests/e2e/heading-button) is a button that assistive technology finds
+// A button inside a heading (tests/e2e/scenarios/heading-button) is a button that assistive technology finds
 // and presses, as in Chromium: an accordion's trigger is a button in an <h3> (Radix' Accordion,
 // shadcn/ui's Accordion).
 export function App() @{

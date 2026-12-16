@@ -1,0 +1,21 @@
+import { expect, test } from 'e2e';
+import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { launch } from '../../support/product-detail.ts';
+
+// A swipe across the photos is in platform/product-detail/photo-swipe.e2e.ts.
+test(
+  'fetches the linked product and pages through its photos with its buttons',
+  { tags: scenarioTags('product-detail') },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'product-detail', launch);
+    await expect(screen.getByText('Huawei Matebook X Pro')).toBeVisible({ timeout: 15000 });
+    await expect(screen.getByText('$1399.99')).toBeVisible();
+    await expect(screen.getByText('Loading details…')).toBeHidden();
+    await expect(screen.getByText('Weekend offer')).toBeHidden();
+    await expect(screen.getByText('1 / 3')).toBeVisible();
+    await screen.getByRole('button', 'Next').tap();
+    await expect(screen.getByText('2 / 3')).toBeVisible();
+    await screen.getByRole('button', 'Previous').tap();
+    await expect(screen.getByText('1 / 3')).toBeVisible();
+  },
+);

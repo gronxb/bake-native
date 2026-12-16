@@ -333,9 +333,17 @@ void    *bake_doc_open_sheet_view(const bake_doc *doc);
 void     bake_doc_set_modal_viewport(bake_doc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_doc_clear_modal_viewport(bake_doc *doc);
 uint8_t  bake_doc_dismiss_top_overlay(bake_doc *doc);
+/* The popover a press on hit (NULL: on nothing) light-dismisses, or NULL: the top auto popover
+   when no modal is open and hit is neither inside it nor inside the element that showed it. */
+bake_node *bake_doc_light_dismiss_target(const bake_doc *doc, const bake_node *hit);
 void     bake_doc_measure_text(const bake_doc *doc, const char *utf8, size_t len,
                              float font_size, uint16_t weight, uint8_t max_lines,
                              float max_w, float *out_w, float *out_h);
+/* One line of utf8 in a CSS font-family list (families_utf8, as the font shorthand writes it) at
+   font_size / weight / italic, measured as the core lays text in that font out: its width. */
+void     bake_doc_measure_font_text(const bake_doc *doc, const char *families_utf8,
+                                    size_t families_len, uint8_t italic, const char *utf8,
+                                    size_t len, float font_size, uint16_t weight, float *out_w);
 float    bake_node_content_height(const bake_doc *doc);
 void     bake_doc_commit(bake_doc *doc, float w, float h, bake_commit_stats *out);
 void     bake_doc_commit_current(bake_doc *doc, bake_commit_stats *out);
@@ -370,6 +378,9 @@ void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);
 void     bake_node_show_popover(bake_node *node, uint8_t light_dismiss);
+/* showPopover({ source }): source (may be NULL) showed the popover; a press inside it does not
+ * light-dismiss the popover. */
+void     bake_node_show_popover_from(bake_node *node, uint8_t light_dismiss, bake_node *source);
 void     bake_node_show_modal(bake_node *node);
 void     bake_node_hide_overlay(bake_node *node);
 void     bake_node_get_rect(const bake_node *node, bake_frame *out);
@@ -400,6 +411,8 @@ char       *bake_doc_layout_dump_json(bake_doc *doc);
 /* The accessibility tree as JSON: {"root": {role, name, description, value, testId, level, rect,
    states, range, children}}. Free with bake_core_string_free. */
 char       *bake_doc_a11y_json(const bake_doc *doc);
+/* The error an invalid field names (aria-errormessage while aria-invalid), owned; null if none. */
+char       *bake_node_a11y_error_message(const bake_node *node);
 void        bake_core_string_free(char *ptr);
 int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 const char *explicit_screen, const char *saved_group,

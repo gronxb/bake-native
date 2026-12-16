@@ -55,7 +55,7 @@ if (!env.E2E_ANDROID_SERIAL && !env.E2E_ANDROID_DEVICE) {
 
 const userArgs = process.argv.slice(2);
 const hasConfig = userArgs.includes('--config') || userArgs.some((a) => a.startsWith('--config='));
-const args = [e2eBin, 'mcp', ...(hasConfig ? [] : ['--config', resolve(here, 'e2e.scenarios.config.ts')]), ...userArgs];
+const args = [e2eBin, 'mcp', ...(hasConfig ? [] : ['--config', resolve(here, 'e2e.config.ts')]), ...userArgs];
 
 const child = spawn(process.execPath, args, {
   cwd: here,

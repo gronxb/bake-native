@@ -35,7 +35,8 @@ We will keep every rule in the core or the bundle; a host adds only the platform
 | Tests | `tests/locale/cases.json` (`resolve`, `saved`) through the host's path |
 
 The e2e gates set the app's own language, never the device's.
-Android uses `cmd locale set-app-locales` (`tests/e2e/locales/android.e2e.ts:13`); Windows uses `BAKE_APP_LANGUAGE` (`tests/e2e/e2e.windows.config.ts:150`).
+Android uses `cmd locale set-app-locales` (`tests/e2e/locales/android.e2e.ts:13`).
+Windows has no locale gate now: its test was removed in ee5ec49de.
 
 Order of work, with what holds today:
 

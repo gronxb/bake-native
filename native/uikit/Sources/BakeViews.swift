@@ -4606,6 +4606,17 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     accessibilityLabel = explicitA11yLabel ?? placeholder
   }
 
+  /// The core's error message while the field is invalid (BakeFieldError).
+  var a11yError: String?
+  override var accessibilityValue: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: super.accessibilityValue).value }
+    set { super.accessibilityValue = newValue }
+  }
+  override var accessibilityHint: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: nil).hint ?? super.accessibilityHint }
+    set { super.accessibilityHint = newValue }
+  }
+
   /// The field's content box: its text, placeholder and caret are laid out there, after the
   /// border and the padding, as Chromium draws them.
   private var contentInsets = UIEdgeInsets.zero
@@ -4862,6 +4873,17 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     accessibilityLabel = explicitA11yLabel ?? placeholderLabel.text
   }
 
+  /// The core's error message while the field is invalid (BakeFieldError).
+  var a11yError: String?
+  override var accessibilityValue: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: super.accessibilityValue).value }
+    set { super.accessibilityValue = newValue }
+  }
+  override var accessibilityHint: String? {
+    get { BakeFieldError.exposed(text: text ?? "", error: a11yError, value: nil).hint ?? super.accessibilityHint }
+    set { super.accessibilityHint = newValue }
+  }
+
   /// The field's text style and content-box insets from the core (set_text's meta): the text,
   /// placeholder and caret start at the content box's edge, as Chromium's do.
   func applyTextStyle(_ meta: bake_text_meta) {
@@ -5026,6 +5048,9 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
 // MARK: - BakeControlContainer (Switch/Checkbox/Radio, Slider, Select/Picker, Spinner, Progress/Meter)
 
 @MainActor
+/// A mask with no content: what it masks is not drawn, but stays hit-testable and accessible.
+final class BakeTransparentMask: CALayer {}
+
 final class BakeControlContainer: UIView, BakeFramedView {
   private enum ActiveKind: Equatable {
     case toggle
@@ -5102,6 +5127,16 @@ final class BakeControlContainer: UIView, BakeFramedView {
   /// progress bar), as on Android (BakeControlView) and the GPUI host.
   func applyVisual(_ visual: bake_applied_visual) {
     applyCommonVisual(self, visual)
+    // `opacity: 0` hides a control from sight only: Chromium still hit-tests it and exposes it to
+    // accessibility (a transparent <select> laid over a drawn field opens the platform's menu).
+    // UIKit drops a view under 0.01 alpha from both, so the control is drawn through an empty
+    // mask instead.
+    if visual.opacity < 0.01 {
+      alpha = 1
+      if !(layer.mask is BakeTransparentMask) { layer.mask = BakeTransparentMask() }
+    } else if layer.mask is BakeTransparentMask {
+      layer.mask = nil
+    }
   }
 
   func applyA11y(
@@ -5120,7 +5155,9 @@ final class BakeControlContainer: UIView, BakeFramedView {
   }
 
   private func syncControlA11y() {
-    if activeKind == .radio {
+    // A radio or a checkbox is the container, not its UIButton: XCTest and the accessibility
+    // inspector type an element by its class, and a UIButton always reads as a button.
+    if activeKind == .radio || activeKind == .checkbox {
       isAccessibilityElement = true
       if let sub = activeSubview() {
         sub.isAccessibilityElement = false
@@ -5130,7 +5167,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
       var traits = a11yTraits ?? (isChecked ? [.selected] : [])
       traits.remove(.button)
       accessibilityTraits = traits
-      accessibilityValue = a11yValue ?? (isChecked ? "radio button, checked" : "radio button, unchecked")
+      let role = activeKind == .radio ? "radio button" : "checkbox"
+      accessibilityValue = a11yValue ?? "\(role), \(isChecked ? "checked" : "unchecked")"
       return
     }
     isAccessibilityElement = false
@@ -5296,6 +5334,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
     case .checkbox:
       isChecked = checked
       updateCheckboxAppearance()
+      syncControlA11y()
     case .radio:
       isChecked = checked
       updateRadioAppearance()

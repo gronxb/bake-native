@@ -240,6 +240,41 @@ pub fn open_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// `Share.share(data)` (registry/modules/share/Share.native.ts): the content is its `text` and
+/// `url`; a title alone is a mail subject, not content, so nothing to share rejects with
+/// E_ARGUMENT, as on the other platforms and in the module's own `share.rs`.
+fn share(data: Option<&JsiValue>) -> Result<JsiValue, String> {
+    let has_content = ["text", "url"].iter().any(|key| {
+        data.and_then(|d| d.get(key))
+            .and_then(JsiValue::as_str)
+            .is_some_and(|s| !s.is_empty())
+    });
+    if !has_content {
+        return Err("E_ARGUMENT: Share.share: nothing to share (give text or url)".to_owned());
+    }
+    Ok(JsiValue::Object(vec![(
+        "action".to_owned(),
+        JsiValue::String("shared".to_owned()),
+    )]))
+}
+
+/// How long `Platform.delay(ms)` waits, as the iOS and Android hosts read it: `ms` when it is a
+/// finite number, never less than zero, else no wait.
+pub fn platform_delay(args: &[JsiValue]) -> std::time::Duration {
+    let ms = args
+        .first()
+        .and_then(JsiValue::as_f64)
+        .filter(|ms| ms.is_finite())
+        .unwrap_or(0.0)
+        .max(0.0);
+    std::time::Duration::from_secs_f64(ms / 1000.0)
+}
+
+/// What `Platform.delay` resolves with: the milliseconds it waited, to two decimals.
+pub fn platform_delay_elapsed(elapsed: std::time::Duration) -> JsiValue {
+    JsiValue::Number((elapsed.as_secs_f64() * 1000.0 * 100.0).round() / 100.0)
+}
+
 /// Handle built-in native module calls (`Platform`, `Linking`, `Clipboard`, `Share`, `BakeDialogs`, `Storage`)
 /// directly on desktop hosts (macOS & Windows) using typed `JsiValue` (zero JSON).
 pub fn invoke_builtin_module(
@@ -287,10 +322,7 @@ pub fn invoke_builtin_module(
             open_url(&url)?;
             Ok(JsiValue::Null)
         }
-        ("Share", "share") => Ok(JsiValue::Object(vec![(
-            "action".to_owned(),
-            JsiValue::String("shared".to_owned()),
-        )])),
+        ("Share", "share") => share(args.first()),
         ("BakeDialogs", "alert" | "confirm" | "prompt") => {
             Err(crate::dialogs::ERR_NO_WINDOW.to_owned())
         }
@@ -319,5 +351,64 @@ pub fn invoke_builtin_module(
             Ok(JsiValue::Array(keys))
         }
         _ => Err(format!("unknown desktop module call: {module}.{method}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn content(pairs: &[(&str, &str)]) -> JsiValue {
+        JsiValue::Object(
+            pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), JsiValue::String((*v).to_owned())))
+                .collect(),
+        )
+    }
+
+    fn call_share(args: &[JsiValue]) -> Result<JsiValue, String> {
+        invoke_builtin_module("Share", "share", args, &mut Default::default(), &mut String::new())
+    }
+
+    #[test]
+    fn share_with_nothing_to_share_rejects_with_e_argument() {
+        for args in [
+            vec![],
+            vec![JsiValue::Undefined],
+            vec![content(&[])],
+            vec![content(&[("title", "Subject"), ("text", ""), ("url", "")])],
+        ] {
+            let err = call_share(&args).expect_err("rejected");
+            assert!(err.starts_with("E_ARGUMENT: "), "{err}");
+        }
+    }
+
+    #[test]
+    fn platform_delay_waits_the_milliseconds_given_and_never_less_than_none() {
+        use std::time::Duration;
+        assert_eq!(platform_delay(&[JsiValue::Number(20.0)]), Duration::from_millis(20));
+        assert_eq!(platform_delay(&[JsiValue::Number(1.5)]), Duration::from_micros(1500));
+        for args in [
+            vec![],
+            vec![JsiValue::Number(-5.0)],
+            vec![JsiValue::Number(f64::NAN)],
+            vec![JsiValue::Number(f64::INFINITY)],
+            vec![JsiValue::String("20".to_owned())],
+        ] {
+            assert_eq!(platform_delay(&args), Duration::ZERO, "{args:?}");
+        }
+        assert_eq!(
+            platform_delay_elapsed(Duration::from_micros(20_123_456)).as_f64(),
+            Some(20123.46)
+        );
+    }
+
+    #[test]
+    fn share_with_text_or_url_resolves_shared() {
+        for args in [content(&[("text", "hi")]), content(&[("url", "https://a.b/")])] {
+            let out = call_share(&[args]).expect("shared");
+            assert_eq!(out.get("action").and_then(JsiValue::as_str), Some("shared"));
+        }
     }
 }

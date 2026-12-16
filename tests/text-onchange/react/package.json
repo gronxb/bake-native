@@ -2,7 +2,7 @@
   "name": "@bake-native/test-text-onchange",
   "private": true,
   "type": "module",
-  "description": "A controlled React input and textarea whose onChange mirrors each keystroke, as React DOM's does. tests/e2e/text-onchange drives it on every host.",
+  "description": "A controlled React input and textarea whose onChange mirrors each keystroke, as React DOM's does. tests/e2e/scenarios/text-onchange drives it on every host.",
   "dependencies": {
     "@bake-native/react": "*",
     "react": "*",

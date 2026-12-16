@@ -6,7 +6,7 @@ import { expect } from 'e2e';
 import { test } from '../android/fixtures.ts';
 import { CATALOG, PKG, apk, repo } from './host.ts';
 
-// The first open of an Octane screen in examples/android-brownfield (e2e.android-brownfield.config.ts).
+// The first open of an Octane screen in examples/android-brownfield (pipeline.android-brownfield.config.ts).
 // For each screen: a cold process with the device's frame cache cleared, the catalog shown (its
 // rows prewarm their screens, as a user's tap finds them), then the screen opened; then a second
 // open in the same process. The app's OpenProbe logs one line per open (tag BrownfieldOpen):

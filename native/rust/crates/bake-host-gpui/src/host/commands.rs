@@ -303,9 +303,11 @@ impl BakeDesktopHost {
                         action,
                         value,
                     } => {
-                        if self.a11y_perform_action(node_key, &action, value.as_deref()) {
-                            pass_processed += 1;
-                        }
+                        // Counted whether or not the page handled it: a press on what takes no
+                        // press still moves focus, and the window must show (and tell assistive
+                        // technology) what changed.
+                        self.a11y_perform_action(node_key, &action, value.as_deref());
+                        pass_processed += 1;
                     }
                     HostCommand::Quit => {
                         should_quit = true;
@@ -369,5 +371,46 @@ impl BakeDesktopHost {
     pub fn set_environment(&mut self, dark: bool, dpr: f32, rtl: bool, locale: &str) {
         bake_text::TextSystem::set_device_scale(f64::from(dpr));
         unsafe { self.doc.set_environment(dark, dpr, rtl, locale) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bake_core::tags::Tag;
+
+    use crate::host::BakeDesktopHost;
+
+    #[test]
+    fn a_press_the_page_does_not_handle_still_counts_when_it_moves_focus() {
+        let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var field = __bn.create({input});
+            __bn.attr(field, "aria-label", "Search");
+            __bn.insert(root, field, null);
+            var blank = __bn.create({div});
+            __bn.insert(root, blank, null);
+            __bn.text(blank, "Nothing to focus here");
+            globalThis.__bnDispatch = function() {{ return 0; }};
+            __bn.commit();
+            "#,
+            input = Tag::Input as u32,
+            div = Tag::Div as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "commands_a11y.js").expect("eval");
+        host.build_scene(400.0, 600.0, 1.0);
+        let tree = host.a11y_tree().expect("a tree");
+        let field = tree.find_by_role("textbox", Some("Search"))[0].node_key;
+        let text = tree.children.iter().find(|n| n.label == "Nothing to focus here").expect("the text").node_key;
+        let handle = host.host_handle();
+
+        handle.perform_a11y_action(field, "focus", None);
+        assert_eq!(host.drain_host_commands().0, 1);
+        assert!(!host.doc.input.focused.is_null());
+
+        handle.perform_a11y_action(text, "invoke", None);
+        assert_eq!(host.drain_host_commands().0, 1, "the window is told to show the focus move");
+        assert!(host.doc.input.focused.is_null(), "the field lost focus");
     }
 }

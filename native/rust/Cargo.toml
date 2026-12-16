@@ -10,6 +10,7 @@ default-members = [
     "crates/bake-svg",
     "crates/bake-text",
     "crates/bake-text-windows",
+    "crates/bake-win-probe",
 ]
 # Vendored third-party crates are path patches, not workspace members.
 exclude = ["vendor/taffy"]

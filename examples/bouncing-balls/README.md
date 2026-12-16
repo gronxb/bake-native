@@ -55,14 +55,14 @@ host the core reports 100 bound views, 200 after +100 and 100 after −100, with
 The Galaxy A18 and iPhone 12 numbers below, including the December 3, 2026 runs, were measured with
 the HTML balls and Nitro UI 0.2.0.
 
-Build the React web target of the default and the [ref variant](#ref-variant), then run the web
-e2e. It checks motion and count changes in both.
+Build the React web target, then run the web E2E test
+(`tests/e2e/platform/bouncing-balls/motion.e2e.ts`). It checks that the balls move and that a count
+change keeps the balls that were already there. It covers the default build only: check the
+[ref variant](#ref-variant) by hand.
 
 ```sh
-node packages/core/bake.ts build --root examples/bouncing-balls/react --target web
-VITE_BAKE_VIEW_REF=1 node packages/core/bake.ts build --root examples/bouncing-balls/react \
-  --target web --out dist/refs
-pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-bouncing-balls.config.ts
+node tests/e2e/prepare.ts web --only examples/bouncing-balls/react
+pnpm e2e:web platform/bouncing-balls
 ```
 
 For Nitro UI use a scratch copy of the platform's Nitro UI 0.3.0 standalone app from the [coin benchmark](../../benchmarks/crypto-list/README.md). Replace its `src/App.tsx` with [nitro/App.tsx](nitro/App.tsx), and place [motion.js](src/motion.js) beside it. Its existing entry registers the exported App. Build Release with the existing app's toolchain. Record both app binary hashes and the shared motion file hash.

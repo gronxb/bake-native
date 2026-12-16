@@ -9,6 +9,11 @@ export const PC_ANDROID_DEFAULTS: {
 };
 export const AGENT_DEVICE_RPC_PROTOCOL: number;
 export function resolveCloudBinary(explicit: string | undefined, env: Record<string, string | undefined>): string;
+export function bridgeCliArgs(
+  request: { command: string; positionals?: readonly unknown[]; input?: any; flags?: Record<string, unknown> },
+  sessionName: string,
+): string[];
+export function sessionSetupCommands(platform: string, sessionName: string): string[][];
 export function buildCliArgs(
   command: string,
   positionals: readonly unknown[],
@@ -110,4 +115,11 @@ export function findAgentDeviceCloudSession(
   deadlineAt?: string;
 } | null;
 
+export function localCaptureDevice(
+  platform: string,
+  sessionName: string,
+  record: { deviceKey?: unknown } | null,
+  env: Record<string, string | undefined>,
+  exists?: (path: string) => boolean,
+): string | undefined;
 export function agentDeviceCloud(options?: AgentDeviceCloudOptions): AgentDeviceCloudProvider;

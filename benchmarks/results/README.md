@@ -8,7 +8,7 @@ Only the latest measurements are kept in this document. Re-run and refresh autom
 - **Updated:** `2026-12-15`
 - **Source of truth:** [`benchmarks/results/latest.json`](./latest.json)
 - **Perfetto traces:** [`benchmarks/results/traces/`](./traces/)
-- **Automated runner:** `pnpm bench:run` (`tests/e2e/e2e.bench.config.ts` → `benchmarks/render-results.ts`)
+- **Automated runner:** `pnpm bench:run` (`tests/e2e/pipeline.bench.config.ts` → `benchmarks/render-results.ts`)
 
 ---
 

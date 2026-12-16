@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from '../android/fixtures.ts';
 import { PKG, apk, buildBundle, openScreen, pushBundle, repo } from './host.ts';
 
-// The built-in <video> in the Brownfield app (examples/android-brownfield, e2e.android-brownfield.config.ts):
+// The built-in <video> in the Brownfield app (examples/android-brownfield, pipeline.android-brownfield.config.ts):
 // the scenario of android-app/video.e2e.ts on the app users run. The test builds examples/video
 // with its 12 s clip under a filename unique to the pushed test bundle (no network)
 // and opens it through the catalog's test entry (--es open video --es bundle e2e/video). Then:

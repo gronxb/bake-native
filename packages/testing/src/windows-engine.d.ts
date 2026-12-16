@@ -1,58 +1,94 @@
-import type { EngineHandle } from '@e2e-dev/core/engine';
-import type { EngineTransport } from '@e2e-dev/core/engine';
-import type { BakeWindowsFixtures } from './index';
+import type { EngineHandle, EngineTransport } from '@e2e-dev/core/engine';
 
-/** Options of the Windows engine server (JSON: they cross the protocol's `initialize`). */
-export interface WindowsEngineOptions {
-  /** The debug BakeNative exe (examples/windows `--debug`), relative to the project root. */
+/** The platform label of a Windows target: `windows`, or `windows-<leg>` in lower case. */
+export type WindowsPlatform = 'windows' | `windows-${string}`;
+
+/** Options of the Windows engine (JSON: they cross the protocol's `initialize`). */
+export interface WindowsEngineOptions<P extends WindowsPlatform = WindowsPlatform> {
+  /** The host's exe (`bakenative-app.exe`); a relative path is against the project root. */
   exe: string;
-  /** bakenative-win-probe.exe; default: next to `exe` (`windows.ts --e2e` stages it there). */
+  /** `bakenative-win-probe.exe`; default: next to `exe`. */
   probe?: string;
-  args?: string[];
-  env?: Record<string, string>;
-  /** BAKE_CLOCK=driven (default false: the real clock). */
-  driven?: boolean;
-  launchTimeoutMs?: number;
-  /** Where locators resolve: the core's view tree (default, debug core) or UI Automation. */
-  tree?: 'core' | 'uia';
   /**
-   * How actions reach the app: posted window messages (default: taps, keys, wheel scrolling),
-   * `bake inspect act`, or the UIA node's patterns (tap = Invoke, check / uncheck = Toggle or
-   * ExpandCollapse, selectOption = SelectionItem, fill = Value or RangeValue, focus = SetFocus).
+   * The arguments of every launch, such as `['--args-file', file]`. On a target with
+   * `app.linkBase`, `app.open(path)` adds the link's query after them ({@link linkArguments}).
    */
-  input?: 'post' | 'core' | 'uia';
-  /** When the app starts: with each attempt (default), or on `app.open(path)` through the target's `app.linkBase` (the link's query becomes arguments). */
-  launch?: 'start' | 'link';
-  /** When a launched app is ready: `bake inspect tree` lists views (default), its window exists (optionally hidden), or a file exists (`{name}`: the link argument). */
-  ready?: 'inspect' | 'window' | 'hidden-window' | { file: string };
-  /** The platform label tests filter on with `platforms` (default 'windows'). */
-  platform?: string;
-  /** DIPs added to every posted tap (a deliberately broken hit test). */
-  tapOffset?: { x?: number; y?: number };
+  args?: string[];
+  /** Environment of the app, over the worker's own. */
+  env?: Record<string, string>;
+  /**
+   * When a launch is done. `content` (default): the window lists something of the app's in its
+   * accessibility tree. `window`: the window is up, for a host with no accessibility tree, which
+   * a test then only captures.
+   */
+  ready?: 'content' | 'window';
+  /**
+   * The platform label of the target, which a test's `platforms` names (default `windows`). A
+   * target that runs only the tests written for it takes a label of its own, such as
+   * `windows-parity5`: the tests of the E2E suite, which name `windows`, then skip it.
+   */
+  platform?: P;
+  /** How long a launch may take until it is ready (default 30000). */
+  launchTimeoutMs?: number;
 }
 
-/** The app process the server launched (spawn mode), for a tool run against it as a test step. */
-export interface HostFixture {
-  pid(): Promise<number>;
+/** {@link WindowsEngineOptions} with the defaults filled in. */
+export interface CheckedWindowsEngineOptions {
+  exe: string;
+  probe?: string;
+  args: string[];
+  env: Record<string, string>;
+  ready: 'content' | 'window';
+  platform: WindowsPlatform;
+  launchTimeoutMs: number;
 }
 
-/** The target's engine: connectEngine to the server (spawnTransport by default) plus the fixtures. */
-export function windowsEngine(
+/** What a launch runs: absolute paths, the arguments, and the app's whole environment. */
+export interface WindowsLaunchPlan {
+  exe: string;
+  probe: string;
+  args: string[];
+  env: Record<string, string>;
+  ready: 'content' | 'window';
+  launchTimeoutMs: number;
+}
+
+/**
+ * The target's engine: `connectEngine` to the server, which `transport` starts (by default this
+ * file in a Node process of its own). The platform is `windows` unless the options name another label; one worker.
+ */
+export function windowsEngine<P extends WindowsPlatform = 'windows'>(
+  options: WindowsEngineOptions<P>,
+  connection?: { transport?: EngineTransport },
+): EngineHandle<{}, P>;
+
+/** The engine the server serves (`serveEngine(bakeWindowsHost)`), also usable in this process. */
+export function bakeWindowsHost<P extends WindowsPlatform = 'windows'>(
+  options: WindowsEngineOptions<P>,
+): EngineHandle<{}, P>;
+
+/** The options as the engine uses them; a wrong or unknown one is a TypeError. */
+export function checkOptions(options: WindowsEngineOptions): CheckedWindowsEngineOptions;
+
+/**
+ * What a launch runs: `exe` and `probe` against `projectRoot` (the probe next to the exe by
+ * default), `args` as given, and `env` under the options' `env`.
+ */
+export function launchPlan(
   options: WindowsEngineOptions,
-  transport?: { transport?: EngineTransport },
-): EngineHandle<BakeWindowsFixtures & { host: HostFixture }>;
-/** Starts the native Windows probe used by the engine. */
+  projectRoot: string,
+  env?: Record<string, string | undefined>,
+): WindowsLaunchPlan;
+
+/**
+ * A link's query as the arguments `app.open(path)` adds to a launch, in the link's order:
+ * `bake-parity5://cell?size=390x844&hold` is `['--size', '390x844', '--hold']`. What comes
+ * before the query names the launch and is not passed.
+ */
+export function linkArguments(link: string): string[];
+
+/** Starts the native probe: one JSON request per line, answered by id. A failure rejects with an EngineError carrying the probe's `probeCode`. */
 export function startProbe(path: string): {
-  call(cmd: string, args?: Record<string, unknown>): Promise<Record<string, unknown>>;
+  call(cmd: string, args?: Record<string, unknown>): Promise<any>;
   close(): void;
 };
-/** A key of the contract grammar as a posted key: its virtual key and the character WM_CHAR carries. */
-export function keyMessage(key: string): { vk: number; char?: string };
-/** A link's query as arguments: `?size=390x844&hold` -> ['--size', '390x844', '--hold']. */
-export function linkArgs(link: string): string[];
-/** The engine the server serves (`serveEngine(bakeWindowsHost)`). */
-export function bakeWindowsHost(options: WindowsEngineOptions): EngineHandle;
-/** A UIA node from the probe as an e2e SemanticNode (refs are child-index paths: `u.0.2`). */
-export function uiaToSemantic(node: unknown, revision: string, path?: string): unknown;
-/** A loopback TCP listener serving one engine per connection (socketTransport). Draft. */
-export function listen(port: number, options?: { host?: string }): import('node:net').Server;

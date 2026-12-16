@@ -8,7 +8,7 @@
 //   - while a handler runs, currentTarget is its element: the target itself, or the ancestor a
 //     focus or key event bubbled to (whose target stays the field)
 //   - once dispatch is over, currentTarget is null
-// tests/e2e/event-current-target drives the same app on each host.
+// tests/e2e/scenarios/event-targets drives the same app on each host.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';

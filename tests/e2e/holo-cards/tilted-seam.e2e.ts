@@ -1,8 +1,12 @@
-import { createAdb } from '@bake-native/testing/adb';
-import { expect, test } from 'e2e';
+import { expect } from 'e2e';
 import { PNG } from 'pngjs';
-import { type Fixtures, openScenario, scenarioTags } from '../scenarios';
+import { test } from '../android/fixtures.ts';
 
+// A pixel check of the standalone Holo Cards app on Android, beside printed-card.e2e.ts: it holds
+// a touch down through adb and reads the screen while the card is tilted, which the `adb` fixture
+// does on the device the run was given. The pack's behavior on every platform is
+// scenarios/holo-cards/*.e2e.ts.
+//
 // Scans the upper and lower light card-stock strips along the vertical center seam (`u = 0.50`)
 // when a Holo Card is tilted hard toward a corner. Before full 2D affine shear transforms were
 // implemented on Android (`View.setAnimationMatrix`), dropping the shear term tore the 8
@@ -39,10 +43,12 @@ function darkPixelsAlongCenterSeam(png: PNG, card: { x: number; y: number; width
 
 test(
   'Holo Card tilts in perspective without splitting along tile seams',
-  { tags: [...scenarioTags('holo-cards'), 'parity'], platforms: ['web', 'ios', 'android'], timeout: 90000 },
-  async ({ app, device, platform, screen }: Fixtures) => {
-    await openScenario({ app, device, platform }, 'holo-cards');
-
+  {
+    platforms: ['android'],
+    timeout: 90000,
+  },
+  async ({ app, screen, adb }) => {
+    await app.open();
     await screen.getByRole('button', 'Tear seal').tap();
     await screen.getByRole('button', 'Draw cards').tap();
     const flip = screen.getByRole('button', 'Flip ↻');
@@ -57,44 +63,39 @@ test(
     await screen.getByRole('button', 'Helix').tap();
     await expect(screen.getByText('Helix').first()).toBeVisible();
 
-    if (platform === 'android') {
-      const serial = process.env.E2E_ANDROID_SERIAL;
-      if (!serial) throw new Error('E2E_ANDROID_SERIAL is required for Android seam verification');
-      const adb = createAdb({ serial });
-      const printBox = (await screen.getByTestId('card-print').boundingBox())!;
-      expect(printBox.width).toBeGreaterThan(100);
-      expect(printBox.height).toBeGreaterThan(150);
+    const printBox = (await screen.getByTestId('card-print').boundingBox())!;
+    expect(printBox.width).toBeGreaterThan(100);
+    expect(printBox.height).toBeGreaterThan(150);
 
-      // Android boundingBox is in physical pixels; confirm scale against screencap width.
-      const baseShot = PNG.sync.read(await adb.screencap());
-      const scale = printBox.width > baseShot.width * 0.4 ? 1 : baseShot.width / 402;
-      const card = {
-        x: printBox.x * scale,
-        y: printBox.y * scale,
-        width: printBox.width * scale,
-        height: printBox.height * scale,
-      };
+    // Android boundingBox is in physical pixels; confirm scale against screencap width.
+    const baseShot = PNG.sync.read(await adb.screencap());
+    const scale = printBox.width > baseShot.width * 0.4 ? 1 : baseShot.width / 402;
+    const card = {
+      x: printBox.x * scale,
+      y: printBox.y * scale,
+      width: printBox.width * scale,
+      height: printBox.height * scale,
+    };
 
-      const corners: [string, number, number][] = [
-        ['top-left', Math.round(card.x + card.width * 0.12), Math.round(card.y + card.height * 0.12)],
-        ['bottom-right', Math.round(card.x + card.width * 0.88), Math.round(card.y + card.height * 0.88)],
-      ];
+    const corners: [string, number, number][] = [
+      ['top-left', Math.round(card.x + card.width * 0.12), Math.round(card.y + card.height * 0.12)],
+      ['bottom-right', Math.round(card.x + card.width * 0.88), Math.round(card.y + card.height * 0.88)],
+    ];
 
-      for (const [label, tx, ty] of corners) {
-        await adb.shell(`input motionevent DOWN ${tx} ${ty}`);
-        try {
-          await new Promise((r) => setTimeout(r, 600));
-          const tilted = PNG.sync.read(await adb.screencap());
-          const { dark, total } = darkPixelsAlongCenterSeam(tilted, card);
-          // A split seam exposes a long continuous vertical strip of dark background (#111018).
-          expect(dark / Math.max(1, total), `${label} tilt must not split center seam (${dark}/${total})`).toBeLessThan(
-            0.12,
-          );
-        } finally {
-          await adb.shell(`input motionevent UP ${tx} ${ty}`);
-        }
-        await new Promise((r) => setTimeout(r, 250));
+    for (const [label, tx, ty] of corners) {
+      await adb.shell(`input motionevent DOWN ${tx} ${ty}`);
+      try {
+        await new Promise((r) => setTimeout(r, 600));
+        const tilted = PNG.sync.read(await adb.screencap());
+        const { dark, total } = darkPixelsAlongCenterSeam(tilted, card);
+        // A split seam exposes a long continuous vertical strip of dark background (#111018).
+        expect(dark / Math.max(1, total), `${label} tilt must not split center seam (${dark}/${total})`).toBeLessThan(
+          0.12,
+        );
+      } finally {
+        await adb.shell(`input motionevent UP ${tx} ${ty}`);
       }
+      await new Promise((r) => setTimeout(r, 250));
     }
   },
 );

@@ -1,5 +1,5 @@
 export default {
-  targets: ['web', 'mac'],
+  targets: ['web', 'ios', 'mac', 'android', 'windows'],
   // react-remove-scroll-bar (Radix Dialog's scroll lock) is MIT but ships no license file.
   notices: [
     {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Builds the brownfield app for the flicker run (Debug, every example bundled with its baked
 // app.baked: BAKE_FRAME=1 build-octane.sh) and installs it on E2E_IOS_DEVICE. The run itself is
-// e2e.flicker.config.ts, which checks the simulator and cleans up after it.
+// pipeline.flicker-ios.config.ts, which checks the simulator and cleans up after it.
 //   node tests/e2e/ios-build.ts          (pnpm --filter @bake-native/e2e-tests flicker runs it first)
 //   FLICKER_SKIP_BUILD=1                  do nothing (reuse the installed app)
 // Build output: tests/e2e/.out/ios-build (git-ignored).
@@ -20,12 +20,10 @@ checkFreeSimulator(udid);
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { stdio: 'inherit', env });
 
 // flicker/snapshot-hydration.e2e.ts also opens `controls` and `swift-ui`, which the app's
-// catalog no longer lists, and e2e.holo-cards-brownfield.config.ts the Octane Holo Cards next to
-// the React tab's row: bundled here as extra rows (BAKE_EXTRA_EXAMPLES).
+// catalog no longer lists: bundled here as extra rows (BAKE_EXTRA_EXAMPLES).
 const extra = [
   'controls|tests/controls|Native controls|class="native" buttons and fields, disabled states',
   'swift-ui|examples/swift-ui|SwiftUI components|Tab bar, Form, sheet, Liquid Glass (@bake-native/octane/ui/swift-ui)',
-  "holo-cards-octane|examples/holo-cards|Holo Cards (Octane)|The Octane original of the React tab's Holo Cards",
 ].join('\n');
 run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
   ...process.env,

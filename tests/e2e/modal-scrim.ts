@@ -2,8 +2,9 @@ import { expect } from 'e2e';
 import type { App, Screen } from 'e2e';
 import { expectDialogScrim, expectSheet, panelOf, shot } from './scrim-coverage';
 import type { Box } from './scrim-coverage';
+import { scrollPageUntilVisible } from './support/scroll.ts';
 
-// One modal scenario on any target (shadcn/modal-scrim.e2e.ts, ui-sdk-showcase/modal-scrim.e2e.ts):
+// One modal scenario on any target (platform/<feature>/modal-scrim.e2e.ts, platform/popover-backdrop):
 // open the modal, check its scrim (and a sheet's background) against the screen's edges and
 // corners in pixels, scroll on the scrim, and check the same again: a fixed scrim does not move
 // with the page behind it (scrim-coverage.ts).
@@ -32,7 +33,7 @@ export const drag: Scroll = (screen, x, y0, y1) =>
   screen.swipe({ from: { x, y: y0 }, to: { x, y: y1 }, duration: 400 });
 
 /** Wheel notches on web: the web engine's path swipe is a mouse drag, whose release on the scrim
- *  is a click that closes the modal (modal-scroll-lock.e2e.ts). */
+ *  is a click that closes the modal (scenarios/shadcn/modal-scroll-lock.e2e.ts). */
 export const wheel: Scroll = async (screen) => {
   await screen.swipe({ direction: 'up' });
   await settle();
@@ -61,9 +62,17 @@ export async function scrimStaysOverTheScreen(
   label: string,
 ) {
   const button = screen.getByRole('button', m.opener).first();
-  await screen.scrollUntilVisible(button, { direction: m.reveal });
+  // A finger drag means a phone: there the page is swiped at points (support/scroll.ts).
+  await scrollPageUntilVisible(screen, scroll === drag, button, { direction: m.reveal });
   await settle();
-  await button.tap();
+  if (scroll === drag) {
+    // A finger press at the opener's center. agent-device refuses a press on the located button in
+    // iOS landscape as "covered" by an element whose frame does not overlap it (the row above it,
+    // at the frame the screenshot draws it); a press at a point is its documented way past that
+    // check, and is the same press.
+    const box = (await button.boundingBox())!;
+    await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+  } else await button.tap();
   if (m.command) {
     // Typed into the palette's field and run with Enter (its first match): in landscape the
     // keyboard covers the list.

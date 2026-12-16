@@ -5,8 +5,9 @@
 //         self-test's mutated variants), installed on E2E_IOS_DEVICE
 //   mac   variants/<name>/dist/mac (+ fonts/) and the parity5 macOS host (swift build, Debug)
 //   windows  variants/<name>/dist/windows (app.hbc + baked app.baked, + fonts/; not swift-ui) and
-//         the parity5 Windows host (examples/windows bakenative-parity5, release), staged with the
-//         Hermes DLLs in windows-host/ (MSVC: cl on PATH or $BAKE_MSVC_ENV, e.g. env.ps1)
+//         the parity5 host (bake-host-gpui's bakenative-parity5, release), staged in windows-host/
+//         with the Hermes DLLs and the Windows engine's probe (bake-win-probe), which takes its
+//         captures (MSVC: cl on PATH or $BAKE_MSVC_ENV, e.g. env.ps1)
 //   android  variants/<name>/dist/android (baked, + fonts/; not swift-ui) and the bakenative-demo
 //         debug APK with Parity5Activity (libbakenative.so from native/android/bakenative/build-rust.sh
 //         when missing: BAKE_HERMES_ARTIFACTS must have android/<abi>); BAKE_ANDROID_ABIS picks the
@@ -164,13 +165,18 @@ if (targets.includes('windows')) {
       'bake-host-gpui',
       '--bin',
       'bakenative-parity5',
+      '-p',
+      'bake-win-probe',
+      '--bin',
+      'bakenative-win-probe',
     ],
     { env },
   );
   const stage = join(out, 'windows-host');
   rmSync(stage, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
-  cpSync(join(targetDir, 'release/bakenative-parity5.exe'), join(stage, 'bakenative-parity5.exe'));
+  for (const exe of ['bakenative-parity5.exe', 'bakenative-win-probe.exe'])
+    cpSync(join(targetDir, 'release', exe), join(stage, exe));
   const hermesDir = join(process.env.BAKE_HERMES_ARTIFACTS ?? join(repo, 'native/hermes/artifacts'), 'windows/x64');
   for (const f of ['bakenative_hermes.dll', 'hermesvm.dll']) {
     if (existsSync(join(hermesDir, f))) cpSync(join(hermesDir, f), join(stage, f));

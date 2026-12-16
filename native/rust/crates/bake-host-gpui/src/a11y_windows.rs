@@ -14,6 +14,8 @@
 #[cfg(target_os = "windows")]
 mod bridge;
 mod mapping;
+#[cfg(all(test, target_os = "windows"))]
+mod provider_tests;
 #[cfg(target_os = "windows")]
 mod providers;
 mod tree;
@@ -34,8 +36,8 @@ pub use mapping::{
     UIA_TAB_CONTROL_TYPE, UIA_TEXT_CONTROL_TYPE, UIA_TOGGLE_PATTERN, UIA_TOOLBAR_CONTROL_TYPE,
     UIA_TOOLTIP_CONTROL_TYPE, UIA_TREEITEM_CONTROL_TYPE, UIA_TREE_CONTROL_TYPE, UIA_VALUE_PATTERN,
     is_meaningful_uia_node, uia_control_type_id, uia_expand_collapse_state, uia_heading_level_id,
-    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_supported_patterns,
-    uia_supports_pattern, uia_toggle_state,
+    uia_is_focusable, uia_landmark_type_id, uia_live_setting, uia_range_large_change,
+    uia_range_small_change, uia_supported_patterns, uia_supports_pattern, uia_toggle_state,
 };
 
 #[cfg(target_os = "windows")]

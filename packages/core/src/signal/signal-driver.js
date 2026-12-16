@@ -32,6 +32,7 @@ import { createCommitScheduler } from './commit-scheduler.js';
 import { NO_DIRECT } from '../direct-style.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
 import { isTextFieldRec } from './input-props.js';
+import { isPopoverInvoker } from './popover-target.js';
 import { composeBakeTransformMatrix, parseCssInlineString } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
@@ -67,7 +68,7 @@ const LEAF_TEXT_TAGS = new Set([
 const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
 
 function defaultHandlers(rec) {
-  if (rec.type === 'label') return EVENT_TO_MASK.click;
+  if (rec.type === 'label' || isPopoverInvoker(rec)) return EVENT_TO_MASK.click;
   return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
 }
 
@@ -231,7 +232,7 @@ export function createSignalSession(bn, opts = {}) {
   const { scheduleDirectCommit, markDirty, hasPendingChanges } = scheduler;
 
   const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
-  const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
+  const { layoutListeners, ariaModalNodes, removeCloseForNode, syncCloseTargets } = events;
   const unwatchPointerDown = watchDocumentPointerDown(() => updateHandlerMask(rootRec));
   if (hasDocumentPointerDown()) updateHandlerMask(rootRec);
 
@@ -625,6 +626,7 @@ export function createSignalSession(bn, opts = {}) {
         const before = c.before != null ? nodes.get(c.before) : null;
         if (!child) break;
         attachSubtree(parent, child, before);
+        if (child.modalOpen) syncCloseTargets();
         break;
       }
       case 'remove': {
@@ -639,6 +641,7 @@ export function createSignalSession(bn, opts = {}) {
           if (idx >= 0) siblings.splice(idx, 1);
         }
         child.parent = null;
+        if (child.modalOpen) syncCloseTargets();
         if (child.handle && parent.handle && !child.portalHost) {
           bn.remove(parent.handle, child.handle);
           unmountPortalsInSubtree(child);
@@ -692,6 +695,8 @@ export function createSignalSession(bn, opts = {}) {
           if (nextProps['aria-modal'] === 'true' || nextProps['aria-modal'] === true) ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
           applyProps(rec, nextProps, false, adoption);
+          // A button that starts or stops naming a popover starts or stops hearing presses.
+          if (rec.type === 'button' || rec.type === 'input') updateHandlerMask(rec);
           if (rec.portalHost) {
             applyPortalContainerStyles(rec);
             subtrees.invalidate(rec.portalHost);

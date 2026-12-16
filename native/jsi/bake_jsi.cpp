@@ -414,7 +414,10 @@ jsi::Value valueToJsi(jsi::Runtime &rt, const bake_jsi_value *v) {
   return jsi::Value::undefined();
 }
 
-bool parseCssFontShorthand(const std::string &font, float *out_size, uint16_t *out_weight) {
+// A CSS `font` shorthand: its size, weight, whether it is italic, and its family list (the text
+// after the size and an optional line height, as written: the core parses the list).
+bool parseCssFontShorthand(const std::string &font, float *out_size, uint16_t *out_weight,
+                           bool *out_italic, std::string *out_families) {
   size_t a = 0;
   size_t b = font.size();
   while (a < b && std::isspace(static_cast<unsigned char>(font[a]))) ++a;
@@ -440,6 +443,7 @@ bool parseCssFontShorthand(const std::string &font, float *out_size, uint16_t *o
   uint16_t weight = 400;
   float size_px = 16.0f;
   bool found_size = false;
+  bool italic = false;
 
   auto nextToken = [&](std::string &tok) -> bool {
     while (i < n && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
@@ -493,7 +497,11 @@ bool parseCssFontShorthand(const std::string &font, float *out_size, uint16_t *o
       found_size = true;
       break;
     }
-    if (ltok == "italic" || ltok == "oblique" || ltok == "normal" || ltok == "small-caps") {
+    if (ltok == "italic" || ltok == "oblique") {
+      italic = true;
+      continue;
+    }
+    if (ltok == "normal" || ltok == "small-caps") {
       continue;
     }
     if (ltok == "bold" || ltok == "bolder") {
@@ -515,10 +523,19 @@ bool parseCssFontShorthand(const std::string &font, float *out_size, uint16_t *o
 
   if (!found_size) return false;
   while (i < n && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
+  // `15px / 20px Inter`: the line height written apart from the size.
+  if (i < n && t[i] == '/') {
+    ++i;
+    std::string line_height;
+    if (!nextToken(line_height)) return false;
+    while (i < n && std::isspace(static_cast<unsigned char>(t[i]))) ++i;
+  }
   if (i >= n) return false;
 
   *out_size = size_px > 0.0f ? size_px : 16.0f;
   *out_weight = weight;
+  *out_italic = italic;
+  *out_families = t.substr(i);
   return true;
 }
 
@@ -1449,12 +1466,14 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       jsi::Function::createFromHostFunction(
           rt_,
           jsi::PropNameID::forAscii(rt_, "showPopover"),
-          2,
+          3,
           [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count >= 1) {
               if (bake_node *node = unwrapNode(rt, args[0])) {
                 uint8_t ld = (count >= 2 && args[1].isBool() && !args[1].getBool()) ? 0 : 1;
-                bake_node_show_popover(node, ld);
+                // The third argument, the node that showed the popover (`{ source }`), if any.
+                bake_node *source = count >= 3 ? unwrapNode(rt, args[2]) : nullptr;
+                bake_node_show_popover_from(node, ld, source);
               }
             }
             return jsi::Value::undefined();
@@ -1875,7 +1894,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             std::string text = (count >= 2 && args[1].isString()) ? args[1].getString(rt).utf8(rt) : "";
             float font_size = 16.0f;
             uint16_t font_weight = 400;
-            if (!parseCssFontShorthand(font_str, &font_size, &font_weight)) {
+            bool italic = false;
+            std::string families;
+            if (!parseCssFontShorthand(font_str, &font_size, &font_weight, &italic, &families)) {
               throw jsi::JSError(
                   rt,
                   "measureText: \"" + font_str +
@@ -1884,18 +1905,19 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             if (text.empty()) {
               return jsi::Value(0.0);
             }
+            // In the font's own families, as the core lays the text out (Canvas measures with
+            // the font the page draws with).
             float out_w = 0.0f;
-            float out_h = 0.0f;
-            bake_doc_measure_text(
+            bake_doc_measure_font_text(
                 doc_,
+                families.data(),
+                families.size(),
+                italic ? 1 : 0,
                 text.data(),
                 text.size(),
                 font_size,
                 font_weight,
-                1,
-                std::numeric_limits<float>::infinity(),
-                &out_w,
-                &out_h);
+                &out_w);
             return jsi::Value(static_cast<double>(out_w));
           }));
 

@@ -1,0 +1,304 @@
+import assert from 'node:assert/strict';
+import { parseAst } from 'vite';
+import { describe, test } from 'vitest';
+import {
+  elementRefIssues,
+  freeReferences,
+  globalIssues,
+  intlUses,
+  isNodeBuiltin,
+  nodeBuiltinIssue,
+  reactDomImportIssues,
+} from '../src/index.ts';
+
+describe('fail-closed polarity-aware guards and globalThis aliases', () => {
+  test('enforces guard polarity for typeof, negation, logical operators, and early returns', () => {
+    const allowed = parseAst(`
+      if (typeof window !== 'undefined') { window.open(); }
+      if (typeof localStorage === 'object') { localStorage.getItem('k'); }
+      const isBrowser = typeof navigator !== 'undefined';
+      if (isBrowser) { navigator.userAgent; }
+      typeof history !== 'undefined' && history.back();
+      typeof location === 'undefined' || location.reload();
+      function earlyReturn() {
+        if (typeof sessionStorage === 'undefined') return;
+        sessionStorage.getItem('k');
+      }
+      function elseBranch() {
+        if (typeof indexedDB === 'undefined') {
+          return null;
+        } else {
+          return indexedDB.open('db');
+        }
+      }
+      const g = globalThis;
+      const lang = g.navigator?.languages?.length ? g.navigator.languages : [];
+      const h = globalThis.window?.innerHeight ? globalThis.window.innerHeight : 0;
+    `);
+    assert.deepEqual(globalIssues(allowed), []);
+
+    const bypassed = parseAst(`
+      if (typeof window === 'undefined') { window.open(); }
+      if (!globalThis.localStorage) { localStorage.getItem('k'); }
+      typeof navigator === 'undefined' && navigator.userAgent;
+      typeof history !== 'undefined' || history.back();
+      globalThis.location ?? location.reload();
+      const isServer = typeof sessionStorage === 'undefined';
+      if (isServer) { sessionStorage.getItem('k'); }
+      function badEarlyReturn() {
+        if (typeof indexedDB !== 'undefined') return;
+        indexedDB.open('db');
+      }
+      const g = globalThis;
+      g.XMLHttpRequest;
+    `);
+    const ids = new Set(globalIssues(bypassed).map((i) => i.id));
+    for (const expected of [
+      'global-window',
+      'global-localStorage',
+      'global-navigator',
+      'global-history',
+      'global-location',
+      'global-sessionStorage',
+      'global-indexedDB',
+      'global-XMLHttpRequest',
+    ]) {
+      assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
+    }
+  });
+});
+
+describe('fail-closed partial-spec global members & Web API call-sites', () => {
+  test('closes partial global members by default (dot, computed, destructuring, aliases, globalThis)', () => {
+    const ok = parseAst(`
+      performance.now();
+      URL.parse('https://example.com');
+      URL.canParse('https://example.com');
+      console.log('a');
+      console.warn('b');
+      crypto.randomUUID();
+      AbortSignal.timeout(100);
+      Response.json({ ok: true });
+      const s = WebSocket.OPEN;
+      const d = FileReader.DONE;
+      const e = DOMException.ABORT_ERR;
+      const w = visualViewport.width;
+      if (typeof performance.mark === 'function') { performance.mark('guarded'); }
+      performance.measure?.('optional');
+    `);
+    assert.deepEqual(globalIssues(ok), []);
+
+    const bad = parseAst(`
+      performance.mark('a');
+      performance['measure']('a', 'b');
+      const { timeOrigin } = performance;
+      const p = performance;
+      p.getEntries();
+      URL.createObjectURL(blob);
+      URL['revokeObjectURL'](u);
+      const { createObjectURL } = URL;
+      console['table']([]);
+      const { trace } = console;
+      globalThis.console.group('g');
+      crypto['subtle'];
+      const { subtle } = crypto;
+      const c = crypto;
+      c.subtle;
+      AbortSignal.nonexistent();
+      Response.nonexistent();
+      WebSocket.NONEXISTENT;
+      FileReader.NONEXISTENT;
+      DOMException.NONEXISTENT;
+      visualViewport.zoom;
+      if (typeof performance.mark === 'undefined') { performance.mark('inverted'); }
+    `);
+    const ids = new Set(globalIssues(bad).map((i) => i.id));
+    for (const expected of [
+      'global-performance',
+      'global-url-member',
+      'global-console',
+      'global-crypto-subtle',
+      'global-abort-signal-member',
+      'global-response-member',
+      'global-websocket-member',
+      'global-filereader-member',
+      'global-dom-exception-member',
+      'global-visual-viewport-member',
+    ]) {
+      assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
+    }
+  });
+
+  test('enforces closed allow-list on document.documentElement / document.body (__bakePageHtml / __bakePageBody)', () => {
+    const ok = parseAst(`
+      globalThis.__bakePageHtml.classList.add('dark');
+      globalThis.__bakePageBody.style.overflow = 'hidden';
+      globalThis.__bakePageBody.setAttribute('data-open', '1');
+      globalThis.__bakePageHtml.id = 'root';
+    `);
+    assert.deepEqual(globalIssues(ok), []);
+
+    const bad = parseAst(`
+      globalThis.__bakePageBody.appendChild(node);
+      globalThis.__bakePageHtml.querySelector('.foo');
+      const body = globalThis.__bakePageBody;
+      body.innerHTML = '<b>x</b>';
+      globalThis.__bakePageBody.classList.entries();
+    `);
+    const issues = globalIssues(bad).filter((i) => i.id === 'page-element-member');
+    assert.equal(issues.length, 4);
+  });
+
+  test('rejects timer string eval, FormData constructor args, unsupported fetch/Blob/File/Body/Worker/API events, and computedStyle pseudo', () => {
+    const ok = parseAst(`
+      setTimeout(() => {}, 10);
+      setInterval(() => {}, 10);
+      const fd = new FormData();
+      fd.append('k', 'v');
+      async function load() {
+        const res = await fetch('https://example.com/api', { redirect: 'follow' });
+        await res.json();
+      }
+      const b = new Blob(['hi']);
+      b.bytes();
+      const f = new File(['hi'], 'a.txt');
+      const n = f.name;
+      getComputedStyle(el).opacity;
+      getComputedStyle(el, null).opacity;
+      const cw = new CloseWatcher();
+      cw.addEventListener('cancel', () => {});
+      const ws = new WebSocket('wss://example.com');
+      ws.addEventListener('message', () => {});
+      const ac = new AbortController();
+      ac.signal.addEventListener('abort', () => {});
+      new Worker('./w.js', { type: 'module', name: 'w' });
+    `);
+    assert.deepEqual(
+      globalIssues(ok).filter((i) => i.id !== 'global-unknown'),
+      [],
+    );
+
+    const bad = parseAst(`
+      setTimeout('doSomething()', 10);
+      setInterval(\`tick()\`, 10);
+      new FormData(formEl);
+      fetch('file:///etc/passwd');
+      fetch('https://example.com', { redirect: 'manual' });
+      const b = new Blob(['hi']);
+      b.stream();
+      const f = new File(['hi'], 'a.txt');
+      f.webkitRelativePath;
+      async function load() {
+        const res = await fetch('https://example.com');
+        return res.formData();
+      }
+      getComputedStyle(el, '::before').opacity;
+      getComputedStyle(el)['boxShadow'];
+      const { filter } = getComputedStyle(el);
+      const cw = new CloseWatcher();
+      cw.addEventListener('click', () => {});
+      const ws = new WebSocket('wss://example.com');
+      ws.addEventListener('ping', () => {});
+      const ac = new AbortController();
+      ac.signal.addEventListener('close', () => {});
+      new Worker('./w.js', { credentials: 'include', type: 'weird' });
+    `);
+    const ids = new Set(globalIssues(bad).map((i) => i.id));
+    for (const expected of [
+      'global-timer-string',
+      'global-formdata-arg',
+      'global-fetch-scheme',
+      'global-fetch-option',
+      'global-blob-stream',
+      'global-file-member',
+      'global-body-formdata',
+      'element-computed-style-pseudo',
+      'element-computed-style',
+      'api-event-unsupported',
+      'worker-option',
+    ]) {
+      assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
+    }
+  });
+
+  test('enforces closed element handle members, ref events, and canvas context types', () => {
+    const ast = parseAst(`
+      function Comp() {
+        const boxRef = useRef(null);
+        const canvasRef = useRef(null);
+        function run() {
+          boxRef.current.getBoundingClientRect();
+          boxRef.current.focus();
+          boxRef.current.addEventListener('click', () => {});
+          canvasRef.current.getContext('webgpu');
+          boxRef.current.querySelector('.child');
+          const el = boxRef.current;
+          el.innerHTML = 'bad';
+          el.addEventListener('dblclick', () => {});
+          canvasRef.current.getContext('2d');
+          globalThis.__bakeActiveElement().getAttribute('id');
+        }
+        return [boxRef, canvasRef, run];
+      }
+    `);
+    const scopes = new WeakMap<any, Set<string> | undefined>();
+    const guards = new WeakMap<any, Set<string>>();
+    freeReferences(ast, undefined, scopes, guards);
+    const fn = (ast.body[0] as any).body.body;
+    const hostRefs = [fn[0].declarations[0].id, fn[1].declarations[0].id];
+    const issues = elementRefIssues(ast, new Set(), hostRefs, scopes, guards);
+    const ids = issues.map((i) => i.id);
+    assert.ok(ids.includes('element-ref-member'));
+    assert.ok(ids.includes('element-ref-event'));
+    assert.ok(ids.includes('canvas-context'));
+    const subjects = new Set(issues.map((i) => i.subject));
+    assert.ok(subjects.has('querySelector'));
+    assert.ok(subjects.has('innerHTML'));
+    assert.ok(subjects.has('getAttribute'));
+    assert.ok(subjects.has('element:dblclick'));
+    assert.ok(subjects.has('2d'));
+    assert.ok(!subjects.has('getBoundingClientRect'));
+    assert.ok(!subjects.has('focus'));
+    assert.ok(!subjects.has('webgpu'));
+  });
+
+  test('hardens Intl detection for dead branches, polarity guards, and const aliases', () => {
+    const ast = parseAst(`
+      const IS_WEB = false;
+      universalIf(IS_WEB, () => new Intl.PluralRules('en'), () => null);
+      if (typeof Intl.Segmenter !== 'undefined') { new Intl.Segmenter('en'); }
+      if (typeof Intl.ListFormat === 'undefined') { new Intl.ListFormat('en'); }
+      const I = Intl;
+      new I.RelativeTimeFormat('en');
+    `);
+    const names = intlUses(ast)
+      .map((u) => u.name)
+      .sort();
+    assert.deepEqual(names, ['ListFormat', 'RelativeTimeFormat']);
+  });
+
+  test('detects Node.js built-in imports and unsupported react-dom imports', () => {
+    assert.equal(isNodeBuiltin('node:fs'), true);
+    assert.equal(isNodeBuiltin('fs/promises'), true);
+    assert.equal(isNodeBuiltin('path'), true);
+    assert.equal(isNodeBuiltin('./fs'), false);
+    assert.equal(isNodeBuiltin('react'), false);
+    assert.equal(nodeBuiltinIssue('node:crypto').id, 'node-builtin-import');
+
+    const okReactDom = reactDomImportIssues(
+      `import { createPortal, flushSync } from 'react-dom';\nimport type { Root } from 'react-dom/client';`,
+      'src/App.tsx',
+    );
+    assert.deepEqual(okReactDom, []);
+
+    const badReactDom = reactDomImportIssues(
+      `import { createRoot } from 'react-dom/client';\nimport { findDOMNode, createPortal } from 'react-dom';\nimport { renderToString } from 'react-dom/server';`,
+      'src/App.tsx',
+    );
+    assert.equal(badReactDom.length, 3);
+    assert.deepEqual(
+      badReactDom.map((i) => i.subject),
+      ['react-dom/client', 'react-dom:findDOMNode', 'react-dom/server'],
+    );
+  });
+});

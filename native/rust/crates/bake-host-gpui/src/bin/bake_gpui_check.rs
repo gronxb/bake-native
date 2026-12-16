@@ -180,10 +180,13 @@ fn run_script(
                 pump_once(host);
             }
             "a11yAction" => {
+                // The node: its `testId`, or its `role` and exact `name`.
+                let by_role = step.get("role").and_then(|v| v.as_str());
                 let tid = step
                     .get("testId")
                     .and_then(|v| v.as_str())
-                    .ok_or_else(|| format!("step {idx}: a11yAction needs `testId`"))?;
+                    .or(by_role)
+                    .ok_or_else(|| format!("step {idx}: a11yAction needs `testId` or `role`"))?;
                 let action = step
                     .get("action")
                     .and_then(|v| v.as_str())
@@ -192,9 +195,15 @@ fn run_script(
                 let tree = host
                     .a11y_tree()
                     .ok_or_else(|| format!("step {idx}: no a11y tree"))?;
-                let node = tree
-                    .find_by_test_id(tid)
-                    .ok_or_else(|| format!("step {idx}: a11yAction testId {tid:?} not found"))?;
+                let name = step.get("name").and_then(|v| v.as_str());
+                let node = match by_role {
+                    Some(role) => tree
+                        .find_by_role(role, name)
+                        .into_iter()
+                        .find(|n| name.is_none_or(|name| n.label == name)),
+                    None => tree.find_by_test_id(tid),
+                }
+                .ok_or_else(|| format!("step {idx}: a11yAction {tid:?} {name:?} not found"))?;
                 if !host.a11y_perform_action(node.node_key, action, val) {
                     return Err(format!("step {idx}: a11yAction {action:?} failed on {tid:?}"));
                 }

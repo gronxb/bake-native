@@ -252,6 +252,8 @@ export function removedModules(root: string) {
   return { plugin, errors };
 }
 
+export { collectImportedNames, moduleGraphPlugin, nodeBuiltinImports } from './fail-closed-plugins.ts';
+
 /**
  * Module specs (`<Name>.native.ts` extending `NativeModule`):
  * - Production builds (`dev: false`): compile the real TypeScript (`export const <Name> =

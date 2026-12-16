@@ -220,27 +220,52 @@ export function TextInput(props) @{
     }
     : props.onKeyDown;
   @if (multiline) {
-    <textarea
-      class={cls}
-      style={style}
-      id={props.nativeID}
-      data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
-      value={props.value}
-      defaultValue={props.defaultValue}
-      placeholder={props.placeholder}
-      disabled={!editable ? true : undefined}
-      maxLength={props.maxLength}
-      autoCapitalize={props.autoCapitalize}
-      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
-      onInput={onInput}
-      readOnly={props.readOnly ? true : undefined}
-      autoFocus={props.autoFocus ? true : undefined}
-      onKeyDown={props.onKeyDown}
-      onChange={props.onChange}
-      onFocus={props.onFocus}
-      onBlur={props.onBlur}
-    />
+    // Native targets have no read-only text field (support list: attribute-readOnly), so only the
+    // web textarea takes readOnly; a native one carrying it would fail every build that has one.
+    @if (WEB) {
+      <textarea
+        class={cls}
+        style={style}
+        id={props.nativeID}
+        data-testid={props.testID}
+        aria-label={props.accessibilityLabel}
+        value={props.value}
+        defaultValue={props.defaultValue}
+        placeholder={props.placeholder}
+        disabled={!editable ? true : undefined}
+        maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
+        onInput={onInput}
+        readOnly={props.readOnly ? true : undefined}
+        autoFocus={props.autoFocus ? true : undefined}
+        onKeyDown={props.onKeyDown}
+        onChange={props.onChange}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
+      />
+    } @else {
+      <textarea
+        class={cls}
+        style={style}
+        id={props.nativeID}
+        data-testid={props.testID}
+        aria-label={props.accessibilityLabel}
+        value={props.value}
+        defaultValue={props.defaultValue}
+        placeholder={props.placeholder}
+        disabled={!editable ? true : undefined}
+        maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
+        onInput={onInput}
+        autoFocus={props.autoFocus ? true : undefined}
+        onKeyDown={props.onKeyDown}
+        onChange={props.onChange}
+        onFocus={props.onFocus}
+        onBlur={props.onBlur}
+      />
+    }
   } @else if (WEB) {
     <input
       type={inputType}
@@ -283,8 +308,6 @@ export function TextInput(props) @{
       placeholderTextColor={props.placeholderTextColor}
       numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
-      autoCapitalize={props.autoCapitalize}
-      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}

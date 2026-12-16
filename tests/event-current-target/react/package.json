@@ -2,7 +2,7 @@
   "name": "@bake-native/test-event-current-target",
   "private": true,
   "type": "module",
-  "description": "React handlers that check event.currentTarget for input, change, scroll, focus, key and submit events, at the target and from an ancestor. event-current-target.test.ts drives its native bundle; tests/e2e/event-current-target drives it on every host.",
+  "description": "React handlers that check event.currentTarget for input, change, scroll, focus, key and submit events, at the target and from an ancestor. event-current-target.test.ts drives its native bundle; tests/e2e/scenarios/event-targets drives it on every host.",
   "dependencies": {
     "@bake-native/react": "*",
     "react": "*",

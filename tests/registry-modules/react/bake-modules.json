@@ -264,15 +264,15 @@
     "share": {
       "registry": "bakenative",
       "module": "Share",
-      "version": "2.0.5",
-      "sha256": "d4151af185c193b84dde5e1e96c2bf1a858e7addc1a7256c0a0c214924cbaa08",
+      "version": "2.0.6",
+      "sha256": "65e4c8a2e0c09019e3ed02a88cb61b00618f4d80b78682e6c639ce28fbfa08e0",
       "files": {
         "Share.ios.swift": "eff7a908291d097f79cd615d08c271d3820f06bcab51b8984cb4f837a2e3122c",
         "Share.kt": "0edcafc22ebc41ed62392672f801e28eb64837984d81993cbe6bf8546f014ac0",
         "Share.mac.swift": "e4e4fab4e765e8026ca2f840fd691dab1c49051c40e13182c72636936028844c",
         "Share.native.ts": "476a77714bc103d01b27631a12b205481066356842787aaf9d77a38ef0ba58e7",
         "Share.web.ts": "d53c59139558296fdc7d94b74f889b105800d540b88fcfe85c8964ea32c8d9a5",
-        "share.rs": "fe8cff853e2439c9aaf3337a9b997a5db04329e3a0a7bb051157e36117c8f15f"
+        "share.rs": "a619acd751b4fdc42650d392e10221df831cdeec200f34c284af33bc2c241190"
       }
     },
     "sqlite": {

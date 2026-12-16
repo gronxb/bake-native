@@ -19,7 +19,7 @@ import { guardFocus } from '../android/focus.ts';
 //   cached     the screen opened once before, so the frame cache has its frame
 //   installed  the app installed again before each launch (FIRST_FRAME_APP: the .app / .apk):
 //              its first Octane screen after an install, when the OS caches hold none of it
-// Same test on iOS (examples/ios-brownfield) and Android (examples/android-brownfield), e2e.first-frame.config.ts.
+// Same test on iOS (examples/ios-brownfield) and Android (examples/android-brownfield), pipeline.first-frame.config.ts.
 
 const REPEAT = Number(process.env.FIRST_FRAME_REPEAT ?? 10);
 /** iOS simulator only: the app runs throttled (`taskpolicy -b`: background CPU and I/O) from

@@ -3,8 +3,8 @@ import { expect } from 'e2e';
 import type { App } from 'e2e';
 import { PNG } from 'pngjs';
 
-// An open modal's scrim, read from screenshots (shadcn/modal-scrim.e2e.ts,
-// ui-sdk-showcase/modal-scrim.e2e.ts).
+// An open modal's scrim, read from screenshots (platform/shadcn/modal-scrim.e2e.ts,
+// platform/ui-sdk-showcase/modal-scrim.e2e.ts, platform/element-api/modal-scrim.e2e.ts).
 //
 // A `fixed inset-0` scrim (a popover's `::backdrop`) covers the whole screen in Chromium and does
 // not move when the page behind it scrolls. A bottom sheet (`fixed`, `inset: auto 0 0 0`) sits on
@@ -93,11 +93,14 @@ export class Shot {
     return 0.299 * r + 0.587 * g + 0.114 * b < LIGHT;
   }
 
-  /** The light box around the screen's center: a dialog's card over the scrim. Its left and
-   *  right are the outermost undimmed points across the middle row (the card's padding: the page
-   *  under the scrim is dimmed), its top and bottom where its side padding meets the scrim. */
+  /** The light box of a dialog's card over the scrim, wherever the card is placed (its own CSS
+   *  can put it off the screen's center: a fixed `top` in landscape). Its row is the middle of the
+   *  longest undimmed run down the screen's middle column; its left and right are the outermost
+   *  undimmed points across that row (the card's padding: the page under the scrim is dimmed),
+   *  its top and bottom where its side padding meets the scrim. */
   centerCard(): Box | undefined {
-    const y = this.height / 2;
+    const y = cardRow((y) => this.dimAt(this.width / 2, y), this.height);
+    if (y === undefined) return undefined;
     let l = -1,
       r = -1;
     for (let x = 0; x < this.width; x++)
@@ -166,6 +169,22 @@ export async function shot(app: App, label: string, size: { width: number; heigh
   const rotate = landscape !== png.width > png.height ? 90 : 0;
   const scale = Math.max(png.width, png.height) / Math.max(size.width, size.height);
   return new Shot(png, scale, rotate);
+}
+
+/** The middle of the longest undimmed run among rows 0..height-1 (`dimmed(y)` reads one row's
+ *  point in the screen's middle column), or undefined when every row is dimmed. */
+export function cardRow(dimmed: (y: number) => boolean, height: number): number | undefined {
+  let best: [number, number] | undefined;
+  let start = -1;
+  for (let y = 0; y <= height; y++) {
+    const light = y < height && !dimmed(y);
+    if (light && start < 0) start = y;
+    if (!light && start >= 0) {
+      if (!best || y - start > best[1] - best[0]) best = [start, y];
+      start = -1;
+    }
+  }
+  return best && (best[0] + best[1] - 1) / 2;
 }
 
 const pct = (f: number) => `${(f * 100).toFixed(0)}%`;

@@ -6,7 +6,7 @@ import './styles.css';
 // centered by `transform: translate(-50%, -50%)`, so its buttons are drawn away from their
 // layout boxes. Each handler adds its name to the log; the overlay covers the page button
 // "Behind", which a click on it must not reach while the dialog is open (Chromium: the overlay
-// is the target). tests/e2e/dialog-clicks drives it on the web and on macOS.
+// is the target). tests/e2e/scenarios/dialog-clicks drives it on every host.
 export default function App() {
   const [log, setLog] = useState<string[]>([]);
   const [behind, setBehind] = useState(0);

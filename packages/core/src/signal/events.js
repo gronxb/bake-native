@@ -19,6 +19,7 @@ import {
 import { dispatchDocumentPointerDown, hasDocumentPointerDown } from '../document-pointer.js';
 import { syncDimensions } from '../platform.js';
 import { applyInputPropsPayload, isTextFieldRec } from './input-props.js';
+import { popoverInvocation } from './popover-target.js';
 
 export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
 
@@ -143,6 +144,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   // Unified LIFO stack of { kind: 'watcher' | 'modal' | 'popover' | 'overlay', ... }: `modal` is a
   // `<dialog>` from showModal(), `overlay` an open `<bake-modal>` (React Native's Modal).
   const closeStack = [];
+  let reportedCloseTargets = false;
   let externalRefListenerRunner = null;
   let boundMediaApi = null;
   let boundRoot = null;
@@ -259,6 +261,55 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return rec.type !== 'a' && FOCUSABLE_TAGS.has(rec.type) && rec.props.type !== 'hidden';
   }
 
+  function hasLiveCloseTargets() {
+    for (let i = closeStack.length - 1; i >= 0; i--) {
+      const entry = closeStack[i];
+      if (entry.kind === 'watcher') {
+        if (typeof entry.isActive === 'function' ? entry.isActive() : true) return true;
+        continue;
+      }
+      const rec = nodes.get(entry.id);
+      if (!rec || rec.destroyed) continue;
+      if (entry.kind === 'modal' && rec.dialogModalOpen) return true;
+      if (entry.kind === 'overlay' && rec.parent && rec.modalOpen) return true;
+      if (entry.kind === 'popover' && rec.popoverOpen) return true;
+    }
+    return false;
+  }
+
+  function syncCloseTargets() {
+    const hasTargets = !disposed && hasLiveCloseTargets();
+    if (hasTargets === reportedCloseTargets) return;
+    reportedCloseTargets = hasTargets;
+    const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
+    if (platform === 'android' && typeof bn.invokeModule === 'function') {
+      try {
+        bn.invokeModule('BakeCloseRequest', 'setHasTargets', [hasTargets]);
+      } catch {
+        // Older Android hosts without BakeCloseRequest rely on KEYCODE_BACK on API <= 35.
+      }
+    }
+  }
+
+  // The native node of a popover's source (`showPopover({ source })`), or null.
+  function popoverSource(sourceId) {
+    const source = sourceId == null ? undefined : nodes.get(sourceId);
+    return source?.handle && !source.destroyed ? source.handle : null;
+  }
+
+  // The connected element with this `id` attribute, first in tree order.
+  function elementById(id) {
+    const find = (parent) => {
+      for (const child of parent.children) {
+        if (child.destroyed) continue;
+        if (child.props?.id === id) return child;
+        const nested = find(child);
+        if (nested) return nested;
+      }
+    };
+    return find(rootRec);
+  }
+
   function pushCloseEntry(entry) {
     if (!entry) return;
     if (entry.kind === 'modal' || entry.kind === 'popover' || entry.kind === 'overlay') {
@@ -272,6 +323,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (idx >= 0) closeStack.splice(idx, 1);
     }
     closeStack.push(entry);
+    syncCloseTargets();
   }
 
   function removeCloseEntry(entry) {
@@ -279,6 +331,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const idx = closeStack.indexOf(entry);
     if (idx >= 0) {
       closeStack.splice(idx, 1);
+      syncCloseTargets();
       return;
     }
     if (entry.kind && entry.id != null) {
@@ -288,6 +341,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
       }
     }
+    syncCloseTargets();
   }
 
   function removeCloseByKindId(kind, id) {
@@ -296,6 +350,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         closeStack.splice(i, 1);
       }
     }
+    syncCloseTargets();
   }
 
   function removeCloseForNode(id) {
@@ -305,6 +360,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         closeStack.splice(i, 1);
       }
     }
+    syncCloseTargets();
   }
 
   function isDialogSheetOpen(rec) {
@@ -760,8 +816,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           handledClose = Boolean(closeRequestFn(numPayload));
         }
       };
-      if (root?.eventScope) root.eventScope('discrete', runClose);
-      else runClose();
+      try {
+        if (root?.eventScope) root.eventScope('discrete', runClose);
+        else runClose();
+      } finally {
+        syncCloseTargets();
+      }
       return handledClose ? 1 : 0;
     }
 
@@ -929,7 +989,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const v = isNumericSlider && !isInputJson && strPayload === '' ? String(numPayload) : inputValStr;
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetRec.attrs) targetRec.attrs.set('value', v);
+      // Only where a `value` prop is tracked: the next render's diff removes what its props do not set.
+      if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
       if (targetEl) setWritableProp(targetEl, 'value', v);
     }
     if (type === 'beforeinput') {
@@ -1325,6 +1386,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         handled = true;
       }
+      // A `popovertarget` button: its popover, shown from it.
+      const invoked = popoverInvocation(path, elementById);
+      if (invoked) {
+        togglePopover(invoked.target.id, invoked.force, undefined, invoked.source.id);
+        handled = true;
+      }
     }
     // Controlled text inputs: if onChange rejected or transformed the input without changing
     // props.value (e.g. numeric filtering or max-length slicing), snap the native control back
@@ -1348,7 +1415,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           if (targetEl) setWritableProp(targetEl, 'value', controlled);
           if (targetRec.handle && typeof bn.attr === 'function') {
             bn.attr(targetRec.handle, 'value', controlled);
-            if (targetRec.attrs) targetRec.attrs.set('value', controlled);
+            if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
           }
           targetRec.lastInputPayload = '';
           applyInputPropsPayload(bn, targetRec, p, false);
@@ -1362,14 +1429,58 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return (handled ? 1 : 0) | (event.defaultPrevented ? 2 : 0);
   }
 
+  function togglePopover(id, force, lightDismiss, sourceId) {
+    const rec = nodes.get(id);
+    if (!rec?.handle) return false;
+    const wantOpen = force === undefined ? !rec.popoverOpen : Boolean(force);
+    if (wantOpen) {
+      const ld = lightDismiss !== undefined ? Boolean(lightDismiss) : rec.props?.popover !== 'manual';
+      const wasOpen = !!rec.popoverOpen;
+      rec.popoverOpen = true;
+      if (ld) pushCloseEntry({ kind: 'popover', id });
+      if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld, popoverSource(sourceId));
+      scheduleDirectCommit();
+      if (!wasOpen) {
+        queueMicrotask(() => {
+          if (disposed || rec.destroyed) return;
+          syncAriaModalFocus(boundRoot, boundElementFn);
+          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
+            newState: 'open',
+            oldState: 'closed',
+          });
+        });
+      }
+      return true;
+    }
+    const wasOpen = !!rec.popoverOpen;
+    rec.popoverOpen = false;
+    removeCloseByKindId('popover', id);
+    if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
+    scheduleDirectCommit();
+    if (wasOpen) {
+      queueMicrotask(() => {
+        if (disposed || rec.destroyed) return;
+        syncAriaModalFocus(boundRoot, boundElementFn);
+        dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
+          newState: 'closed',
+          oldState: 'open',
+        });
+      });
+    }
+    return false;
+  }
+
   return {
     dispose() {
       disposed = true;
+      closeStack.length = 0;
+      syncCloseTargets();
       unwatchViewport();
     },
     layoutListeners,
     ariaModalNodes,
     removeCloseForNode,
+    syncCloseTargets,
     schedulePostBatchFlush,
     get activeElementId() {
       return activeElementId;
@@ -1432,14 +1543,16 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (activeElementId === id) activeElementId = null;
         if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
       },
-      showPopover(id, lightDismiss) {
+      // `sourceId`: the node that showed the popover (`showPopover({ source })`), if any. The
+      // host does not light-dismiss the popover on a press inside it.
+      showPopover(id, lightDismiss, sourceId) {
         const rec = nodes.get(id);
         if (!rec?.handle) return;
         const ld = lightDismiss !== undefined ? Boolean(lightDismiss) : rec.props?.popover !== 'manual';
         const wasOpen = !!rec.popoverOpen;
         rec.popoverOpen = true;
         if (ld) pushCloseEntry({ kind: 'popover', id });
-        if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld);
+        if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld, popoverSource(sourceId));
         scheduleDirectCommit();
         if (!wasOpen) {
           queueMicrotask(() => {
@@ -1480,46 +1593,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           });
         }
       },
-      togglePopover(id, force, lightDismiss) {
-        const rec = nodes.get(id);
-        if (!rec?.handle) return false;
-        const wantOpen = force === undefined ? !rec.popoverOpen : Boolean(force);
-        if (wantOpen) {
-          const ld = lightDismiss !== undefined ? Boolean(lightDismiss) : rec.props?.popover !== 'manual';
-          const wasOpen = !!rec.popoverOpen;
-          rec.popoverOpen = true;
-          if (ld) pushCloseEntry({ kind: 'popover', id });
-          if (typeof bn.showPopover === 'function') bn.showPopover(rec.handle, ld);
-          scheduleDirectCommit();
-          if (!wasOpen) {
-            queueMicrotask(() => {
-              if (disposed || rec.destroyed) return;
-              syncAriaModalFocus(boundRoot, boundElementFn);
-              dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-                newState: 'open',
-                oldState: 'closed',
-              });
-            });
-          }
-          return true;
-        }
-        const wasOpen = !!rec.popoverOpen;
-        rec.popoverOpen = false;
-        removeCloseByKindId('popover', id);
-        if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
-        scheduleDirectCommit();
-        if (wasOpen) {
-          queueMicrotask(() => {
-            if (disposed || rec.destroyed) return;
-            syncAriaModalFocus(boundRoot, boundElementFn);
-            dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'toggle', {
-              newState: 'closed',
-              oldState: 'open',
-            });
-          });
-        }
-        return false;
-      },
+      togglePopover,
     },
   };
 }

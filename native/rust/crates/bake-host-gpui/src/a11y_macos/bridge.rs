@@ -9,7 +9,7 @@ use objc::runtime::{BOOL, NO, Object, Sel};
 use objc::{class, msg_send, sel, sel_impl};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use super::element::build_ax_elements;
+use super::element::AxElementCache;
 use super::mapping::{announcement_priority, find_focused_key, point_in_frame};
 use super::objc_ffi::{
     AxElementData, NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
@@ -18,26 +18,6 @@ use super::objc_ffi::{
 };
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode};
 use crate::host::DesktopHostHandle;
-
-unsafe fn ensure_cached_elements(st: &mut ViewA11yState) {
-    if !st.dirty {
-        return;
-    }
-    st.clear_cached();
-    st.dirty = false;
-    if let Some(tree) = &st.tree {
-        let mut focused = 0usize;
-        st.cached_roots = build_ax_elements(
-            tree,
-            st.ns_view,
-            st.ns_view,
-            st.content_y_offset,
-            &st.host_handle,
-            &mut focused,
-        );
-        st.focused_element = focused;
-    }
-}
 
 extern "C" fn view_is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
     NO
@@ -57,11 +37,11 @@ extern "C" fn view_ax_children(this: &Object, _sel: Sel) -> *mut Object {
         let Ok(mut st) = state.lock() else {
             return msg_send![class!(NSArray), array];
         };
-        ensure_cached_elements(&mut st);
-        if st.cached_roots.is_empty() {
+        st.ensure_elements();
+        if st.elements.roots.is_empty() {
             return msg_send![class!(NSArray), array];
         }
-        let ptrs: Vec<*mut Object> = st.cached_roots.iter().map(|&p| p as *mut Object).collect();
+        let ptrs: Vec<*mut Object> = st.elements.roots.iter().map(|&p| p as *mut Object).collect();
         msg_send![class!(NSArray), arrayWithObjects: ptrs.as_ptr() count: ptrs.len()]
     }
 }
@@ -72,9 +52,9 @@ extern "C" fn view_ax_focused_element(this: &Object, _sel: Sel) -> *mut Object {
         let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
         if let Some(state) = state {
             if let Ok(mut st) = state.lock() {
-                ensure_cached_elements(&mut st);
-                if st.focused_element != 0 {
-                    return st.focused_element as *mut Object;
+                st.ensure_elements();
+                if st.elements.focused != 0 {
+                    return st.elements.focused as *mut Object;
                 }
             }
         }
@@ -86,24 +66,27 @@ extern "C" fn view_ax_hit_test(this: &Object, _sel: Sel, pt: NSPoint) -> *mut Ob
     unsafe {
         let key = this as *const Object as usize;
         let state = registry().lock().ok().and_then(|m| m.get(&key).cloned());
-        if let Some(state) = state {
-            if let Ok(mut st) = state.lock() {
-                ensure_cached_elements(&mut st);
-                if let Some((vx, vy)) =
-                    screen_point_to_view_top_left(this as *const Object as *mut Object, pt)
-                {
-                    for &root_ptr in st.cached_roots.iter().rev() {
-                        let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");
-                        if !raw.is_null() {
-                            let d = &*(raw as *const AxElementData);
-                            if point_in_frame(vx, vy, d.frame) {
-                                let hit: *mut Object =
-                                    msg_send![root_ptr as *mut Object, accessibilityHitTest: pt];
-                                if !hit.is_null() {
-                                    return hit;
-                                }
-                            }
-                        }
+        // The elements answer for themselves once the view's lock is let go: they take it too.
+        let roots = state.and_then(|state| {
+            let mut st = state.lock().ok()?;
+            st.ensure_elements();
+            Some(st.elements.roots.clone())
+        });
+        if let (Some(roots), Some((vx, vy))) = (
+            roots,
+            screen_point_to_view_top_left(this as *const Object as *mut Object, pt),
+        ) {
+            for &root_ptr in roots.iter().rev() {
+                let raw: *mut c_void = *(*(root_ptr as *const Object)).get_ivar("_data");
+                if raw.is_null() {
+                    continue;
+                }
+                let inside = point_in_frame(vx, vy, (*(raw as *const AxElementData)).frame);
+                if inside {
+                    let hit: *mut Object =
+                        msg_send![root_ptr as *mut Object, accessibilityHitTest: pt];
+                    if !hit.is_null() {
+                        return hit;
                     }
                 }
             }
@@ -182,8 +165,7 @@ impl MacA11yBridge {
             content_y_offset,
             host_handle,
             tree: None,
-            cached_roots: Vec::new(),
-            focused_element: 0,
+            elements: AxElementCache::default(),
             dirty: true,
         }));
         if let Ok(mut reg) = registry().lock() {
@@ -284,28 +266,25 @@ mod tests {
     use super::*;
     use crate::a11y_macos::mapping::test_node;
 
+    /// The elements of a tree outside any view.
     struct TestAxTree {
+        cache: AxElementCache,
         roots: Vec<usize>,
         focused: usize,
     }
 
     impl TestAxTree {
         fn build(tree: &DesktopA11yNode, host_handle: &DesktopHostHandle) -> Self {
-            let mut focused = 0usize;
-            let roots = unsafe { build_ax_elements(tree, 0, 0, 0.0, host_handle, &mut focused) };
-            Self { roots, focused }
+            let mut built = Self { cache: AxElementCache::default(), roots: Vec::new(), focused: 0 };
+            built.update(tree, host_handle);
+            built
         }
-    }
 
-    impl Drop for TestAxTree {
-        fn drop(&mut self) {
-            unsafe {
-                for ptr in self.roots.drain(..) {
-                    if ptr != 0 {
-                        let _: () = msg_send![ptr as *mut Object, release];
-                    }
-                }
-            }
+        /// The same elements, now for `tree`.
+        fn update(&mut self, tree: &DesktopA11yNode, host_handle: &DesktopHostHandle) {
+            unsafe { self.cache.rebuild(Some(tree), 0, 0.0, host_handle) };
+            self.roots = self.cache.roots.clone();
+            self.focused = self.cache.focused;
         }
     }
 
@@ -484,9 +463,17 @@ mod tests {
                     ns_str_to_option(msg_send![bold_el, accessibilityRole]).as_deref(),
                     Some("AXButton")
                 );
+                // A toggle button is a button on every platform: it says it toggles, and that it is on.
+                assert_eq!(ns_str_to_option(msg_send![bold_el, accessibilitySubrole]), None);
                 assert_eq!(
-                    ns_str_to_option(msg_send![bold_el, accessibilitySubrole]).as_deref(),
-                    Some("AXToggle")
+                    ns_str_to_option(msg_send![bold_el, accessibilityRoleDescription]).as_deref(),
+                    Some("toggle button")
+                );
+                let bold_selected: BOOL = msg_send![bold_el, isAccessibilitySelected];
+                assert_eq!(bold_selected, YES);
+                assert_eq!(
+                    ns_str_to_option(msg_send![h_el, accessibilityRoleDescription]).as_deref(),
+                    Some("heading")
                 );
                 assert_eq!(
                     ns_str_to_option(msg_send![bold_el, accessibilityHelp]).as_deref(),
@@ -596,6 +583,179 @@ mod tests {
             assert!(host.has_pending_host_commands());
             let (_drained, should_quit) = host.drain_host_commands();
             assert!(!should_quit);
+        });
+    }
+
+    /// The frame an element answers with, as the view shows it (no window in a test).
+    unsafe fn stored_frame(element: usize) -> bake_core::style::Frame {
+        let raw: *mut c_void = *(*(element as *const Object)).get_ivar("_data");
+        assert!(!raw.is_null(), "a live element has data");
+        (*(raw as *const AxElementData)).frame
+    }
+
+    unsafe fn action_names(element: usize) -> Vec<String> {
+        ns_array_objects(msg_send![element as *mut Object, accessibilityActionNames])
+            .into_iter()
+            .filter_map(|name| ns_str_to_option(name))
+            .collect()
+    }
+
+    unsafe fn perform(element: usize, action: &str) {
+        let _: () = msg_send![element as *mut Object, accessibilityPerformAction: ns_string(action)];
+    }
+
+    #[test]
+    fn a_select_is_a_pop_up_button_whose_value_cannot_be_typed() {
+        autoreleasepool(|| {
+            let host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            let handle = host.host_handle();
+            let mut root = test_node(1, "generic");
+            let mut select = test_node(2, "combobox");
+            select.options = vec!["Small".into(), "Medium".into()];
+            root.children = vec![select, test_node(3, "textbox")];
+            let ax = TestAxTree::build(&root, &handle);
+            let (select, field) = (ax.cache.element_of(2), ax.cache.element_of(3));
+            unsafe {
+                assert_eq!(
+                    ns_str_to_option(msg_send![select as *mut Object, accessibilityRole]).as_deref(),
+                    Some("AXPopUpButton")
+                );
+                let typed: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
+                assert_eq!(typed, NO, "AppKit reads a value without a setter as one that cannot be set");
+                let typed: BOOL = msg_send![field as *mut Object, respondsToSelector: sel!(setAccessibilityValue:)];
+                assert_eq!(typed, YES, "a text field still takes text");
+                let pressable: BOOL = msg_send![select as *mut Object, respondsToSelector: sel!(accessibilityPerformPress)];
+                assert_eq!(pressable, YES);
+            }
+        });
+    }
+
+    #[test]
+    fn an_element_stays_the_same_object_and_answers_with_the_latest_tree() {
+        autoreleasepool(|| {
+            let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            let button = unsafe {
+                let root = host.doc.root;
+                host.doc.set_stylesheet("page.css", "#gap { height: 300px } #tall { height: 2000px }");
+                for id in ["gap", "tall"] {
+                    let filler = host.doc.create_node(Tag::Div);
+                    host.doc.set_attr(filler, "id", Some(id));
+                    host.doc.insert_node(root, filler, std::ptr::null_mut());
+                }
+                let button = host.doc.create_node(Tag::Button);
+                host.doc.set_attr(button, "aria-label", Some("Save"));
+                host.doc.set_attr(button, "data-testid", Some("save"));
+                host.doc.insert_node(root, button, std::ptr::null_mut());
+                button
+            };
+            host.commit_current();
+            let handle = host.host_handle();
+            let tree = host.a11y_tree().expect("live a11y tree");
+            let save_key = tree.find_by_test_id("save").expect("the button").node_key;
+            let gap_key = tree.find_by_test_id("gap").expect("the gap").node_key;
+            let mut ax = TestAxTree::build(&tree, &handle);
+
+            // The page scrolls, so it is an element a client can scroll, with the page under it.
+            assert_eq!(ax.roots.len(), 1);
+            let page = ax.roots[0];
+            assert_eq!(page, ax.cache.element_of(tree.node_key));
+            let (save, gap) = (ax.cache.element_of(save_key), ax.cache.element_of(gap_key));
+            assert!(save != 0 && gap != 0);
+            unsafe {
+                assert_eq!(
+                    action_names(page),
+                    ["AXPress", "AXShowMenu", "AXScrollUpByPage", "AXScrollDownByPage", "AXScrollToVisible"]
+                );
+                assert_eq!(action_names(save), ["AXPress", "AXShowMenu", "AXScrollToVisible"]);
+                assert!(stored_frame(save).y > 844.0, "the button starts below the window");
+
+                // Asked to show itself, the element tells the host, and then says where it is now.
+                perform(save, "AXScrollToVisible");
+            }
+            assert_eq!(host.drain_host_commands().0, 1);
+            ax.update(&host.a11y_tree().expect("scrolled tree"), &handle);
+            assert_eq!(ax.cache.element_of(save_key), save, "the same element stands for the button");
+            assert_eq!(ax.roots, [page], "and the same one for the page");
+            let shown = unsafe { stored_frame(save) };
+            assert!(shown.y >= 0.0 && shown.y + shown.h <= 844.0, "in the window: {shown:?}");
+
+            // A page step on the page's element scrolls the page back.
+            let scrolled = unsafe { (*host.doc.root).scroll_y };
+            unsafe { perform(page, "AXScrollUpByPage") };
+            assert_eq!(host.drain_host_commands().0, 1);
+            assert!(unsafe { (*host.doc.root).scroll_y } < scrolled);
+
+            // An action an element does not know reaches nobody.
+            unsafe { perform(save, "AXNoSuchAction") };
+            assert_eq!(host.drain_host_commands().0, 0);
+
+            // A node that goes takes its element with it; the others stay who they were.
+            unsafe { host.doc.remove_node(host.doc.root, button) };
+            host.commit_current();
+            ax.update(&host.a11y_tree().expect("tree without the button"), &handle);
+            assert_eq!(ax.cache.element_of(save_key), 0);
+            assert_eq!(ax.cache.element_of(gap_key), gap);
+            assert_eq!(ax.roots, [page]);
+            unsafe {
+                let children = ns_array_objects(msg_send![page as *mut Object, accessibilityChildren]);
+                assert!(children.iter().all(|&child| child as usize != save));
+                assert!(children.iter().any(|&child| child as usize == gap));
+            }
+        });
+    }
+
+    #[test]
+    fn a_text_field_element_answers_the_text_attributes_and_a_button_has_none() {
+        use crate::a11y_macos::objc_ffi::NSRange;
+        autoreleasepool(|| {
+            let mut host = crate::host::BakeDesktopHost::new(390.0, 844.0, 1.0);
+            unsafe {
+                let root = host.doc.root;
+                let field = host.doc.create_node(Tag::Input);
+                host.doc.set_attr(field, "type", Some("text"));
+                host.doc.set_attr(field, "data-testid", Some("city"));
+                host.doc.set_attr(field, "value", Some("Seoul"));
+                host.doc.insert_node(root, field, std::ptr::null_mut());
+                let button = host.doc.create_node(Tag::Button);
+                host.doc.set_attr(button, "data-testid", Some("save"));
+                host.doc.insert_node(root, button, std::ptr::null_mut());
+            }
+            host.commit_current();
+            let handle = host.host_handle();
+            let tree = host.a11y_tree().expect("live a11y tree");
+            let city_key = tree.find_by_test_id("city").expect("the field").node_key;
+            let save_key = tree.find_by_test_id("save").expect("the button").node_key;
+            let ax = TestAxTree::build(&tree, &handle);
+            let (city, save) = (ax.cache.element_of(city_key), ax.cache.element_of(save_key));
+            unsafe {
+                let responds = |element: usize, selector: Sel| -> bool {
+                    let yes: BOOL = msg_send![element as *mut Object, respondsToSelector: selector];
+                    yes == YES
+                };
+                for selector in [
+                    sel!(accessibilityNumberOfCharacters),
+                    sel!(accessibilitySelectedTextRange),
+                    sel!(setAccessibilitySelectedTextRange:),
+                    sel!(accessibilitySelectedText),
+                    sel!(setAccessibilitySelectedText:),
+                ] {
+                    assert!(responds(city, selector), "the field answers {selector:?}");
+                    assert!(!responds(save, selector), "the button does not {selector:?}");
+                }
+                let count: isize = msg_send![city as *mut Object, accessibilityNumberOfCharacters];
+                assert_eq!(count, 5);
+
+                // Setting the selection and the selected text goes to the host, in that order.
+                let all = NSRange { location: 0, length: 5 };
+                let city = city as *mut Object;
+                let _: () = msg_send![city, setAccessibilitySelectedTextRange: all];
+                let _: () = msg_send![city, setAccessibilitySelectedText: ns_string("Busan")];
+            }
+            assert_eq!(host.drain_host_commands().0, 2);
+            let after = host.a11y_tree().expect("edited tree");
+            let city = after.find_by_test_id("city").expect("the field");
+            assert_eq!(city.value, "Busan");
+            assert_eq!(city.text_selection, Some((5, 5)));
         });
     }
 

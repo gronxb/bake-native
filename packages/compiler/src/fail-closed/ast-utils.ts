@@ -33,13 +33,123 @@ export function value(n: any): any {
   return undefined;
 }
 
+/** Static ESTree/TS/JSX child-key table avoiding polymorphic `for..in` enumeration during AST walks. */
+export const VISITOR_KEYS: Record<string, readonly string[]> = Object.freeze({
+  Program: ['body'],
+  BlockStatement: ['body'],
+  StaticBlock: ['body'],
+  ExpressionStatement: ['expression'],
+  EmptyStatement: [],
+  DebuggerStatement: [],
+  WithStatement: ['object', 'body'],
+  ReturnStatement: ['argument'],
+  LabeledStatement: ['body'],
+  BreakStatement: [],
+  ContinueStatement: [],
+  IfStatement: ['test', 'consequent', 'alternate'],
+  SwitchStatement: ['discriminant', 'cases'],
+  SwitchCase: ['test', 'consequent'],
+  ThrowStatement: ['argument'],
+  TryStatement: ['block', 'handler', 'finalizer'],
+  CatchClause: ['param', 'body'],
+  WhileStatement: ['test', 'body'],
+  DoWhileStatement: ['body', 'test'],
+  ForStatement: ['init', 'test', 'update', 'body'],
+  ForInStatement: ['left', 'right', 'body'],
+  ForOfStatement: ['left', 'right', 'body'],
+  FunctionDeclaration: ['id', 'params', 'body'],
+  FunctionExpression: ['id', 'params', 'body'],
+  ArrowFunctionExpression: ['params', 'body'],
+  VariableDeclaration: ['declarations'],
+  VariableDeclarator: ['id', 'init'],
+  ClassDeclaration: ['id', 'superClass', 'body'],
+  ClassExpression: ['id', 'superClass', 'body'],
+  ClassBody: ['body'],
+  MethodDefinition: ['key', 'value'],
+  PropertyDefinition: ['key', 'value'],
+  AccessorProperty: ['key', 'value'],
+  Identifier: [],
+  PrivateIdentifier: [],
+  Literal: [],
+  ThisExpression: [],
+  Super: [],
+  MetaProperty: [],
+  ArrayExpression: ['elements'],
+  ObjectExpression: ['properties'],
+  Property: ['key', 'value'],
+  SpreadElement: ['argument'],
+  SequenceExpression: ['expressions'],
+  UnaryExpression: ['argument'],
+  UpdateExpression: ['argument'],
+  BinaryExpression: ['left', 'right'],
+  AssignmentExpression: ['left', 'right'],
+  LogicalExpression: ['left', 'right'],
+  ConditionalExpression: ['test', 'consequent', 'alternate'],
+  CallExpression: ['callee', 'arguments'],
+  NewExpression: ['callee', 'arguments'],
+  MemberExpression: ['object', 'property'],
+  ChainExpression: ['expression'],
+  AwaitExpression: ['argument'],
+  YieldExpression: ['argument'],
+  TemplateLiteral: ['expressions'],
+  TaggedTemplateExpression: ['tag', 'quasi'],
+  TemplateElement: [],
+  ImportExpression: ['source', 'options'],
+  ParenthesizedExpression: ['expression'],
+  ObjectPattern: ['properties'],
+  ArrayPattern: ['elements'],
+  RestElement: ['argument'],
+  AssignmentPattern: ['left', 'right'],
+  ImportDeclaration: ['specifiers', 'source'],
+  ImportSpecifier: [],
+  ImportDefaultSpecifier: [],
+  ImportNamespaceSpecifier: [],
+  ExportNamedDeclaration: ['declaration', 'specifiers', 'source'],
+  ExportDefaultDeclaration: ['declaration'],
+  ExportAllDeclaration: ['source'],
+  ExportSpecifier: [],
+  JSXElement: ['openingElement', 'children', 'closingElement'],
+  JSXFragment: ['openingFragment', 'children', 'closingFragment'],
+  JSXOpeningElement: ['name', 'attributes'],
+  JSXClosingElement: ['name'],
+  JSXOpeningFragment: [],
+  JSXClosingFragment: [],
+  JSXAttribute: ['name', 'value'],
+  JSXSpreadAttribute: ['argument'],
+  JSXExpressionContainer: ['expression'],
+  JSXSpreadChild: ['expression'],
+  JSXText: [],
+  JSXEmptyExpression: [],
+  JSXIdentifier: [],
+  JSXMemberExpression: ['object', 'property'],
+  JSXNamespacedName: ['namespace', 'name'],
+  TSAsExpression: ['expression'],
+  TSSatisfiesExpression: ['expression'],
+  TSNonNullExpression: ['expression'],
+  TSTypeAssertion: ['expression'],
+  TSInstantiationExpression: ['expression'],
+});
+
 export function walkAst(node: any, visit: (node: any, parent: any) => void, parent: any = null): void {
   if (!node || typeof node.type !== 'string') return;
   visit(node, parent);
+  const keys = VISITOR_KEYS[node.type];
+  if (keys !== undefined) {
+    for (let i = 0; i < keys.length; i++) {
+      const v = node[keys[i]];
+      if (!v) continue;
+      if (Array.isArray(v)) {
+        for (let j = 0; j < v.length; j++) walkAst(v[j], visit, node);
+      } else if (typeof v.type === 'string') {
+        walkAst(v, visit, node);
+      }
+    }
+    return;
+  }
   for (const k in node) {
-    if (k === 'type' || k === 'start' || k === 'end') continue;
+    if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
     const v = node[k];
-    if (Array.isArray(v)) for (const c of v) walkAst(c, visit, node);
+    if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walkAst(v[j], visit, node);
     else if (v && typeof v.type === 'string') walkAst(v, visit, node);
   }
 }

@@ -6,17 +6,27 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+mod a11y_actions;
+mod a11y_click;
+mod a11y_context_menu;
+mod a11y_options;
+mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;
+mod focus_report;
 mod handle;
 mod ime;
 mod keyboard;
 mod pointer;
+mod pointer_stream;
 mod runtime;
 mod scene_sync;
+mod sheet_focus;
+mod slider_seek;
 mod test_bridge;
 mod text;
+mod text_commit;
 
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -31,18 +41,18 @@ use crate::images::SharedMediaCache;
 use crate::text_edit::TextEditState;
 use crate::virtual_list::GpuiVirtualListState;
 
-pub use handle::{
-    DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
-};
 pub use console_sink::{ConsoleSink, system_console_sink};
 pub(crate) use handle::BundleSource;
 #[cfg_attr(not(test), allow(unused_imports))]
 pub(crate) use handle::WakeSignal;
+pub use handle::{
+    DesktopHostHandle, DesktopModuleHandler, DesktopModuleResult, KeyDownOutcome, PendingTimer,
+};
+pub(crate) use text::wrap_paragraph_pub;
 pub use text::{
     estimate_text_width, ttf_cmap_glyph_id, wrap_text_lines, wrap_text_lines_ex,
     wrap_text_lines_styled,
 };
-pub(crate) use text::wrap_paragraph_pub;
 
 use handle::SharedHostState;
 
@@ -69,7 +79,13 @@ pub struct BakeDesktopHost {
     text_edits: HashMap<usize, TextEditState>,
     focused_value_on_entry: Option<(usize, String)>,
     a11y_tracker: A11yLiveTracker,
+    /// The presented sheet and what had focus when it opened (node addresses).
+    sheet_focus: sheet_focus::SheetFocus<usize>,
+    /// The node the page was last told has focus (an address the report holds a reference on).
+    focus_report: focus_report::FocusReport<usize>,
     pointer_down: bool,
+    /// The key of the select whose options menu assistive technology opened (0: none).
+    a11y_options_open: u64,
     /// The address of the nearest node with pointer handlers last reported under the mouse as
     /// `pointerover` (0: none). Compared only, never dereferenced.
     pointer_over: usize,

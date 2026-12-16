@@ -776,6 +776,9 @@ public final class BakeNativeRootView: UIView {
     addGestureRecognizer(backSwipe)
     addGestureRecognizer(dismissTap)
     dismissKeyboardTap = dismissTap
+    addGestureRecognizer(BakeLightDismissTapGesture { [weak self] tap in
+      self?.lightDismiss(at: tap.location(in: tap.view))
+    })
 
     // A hovering pointer (iPad trackpad or mouse, Mac Catalyst): the node under it, for the
     // boundary events. A touch has no hover; the renderer enters and leaves around its press.
@@ -2387,22 +2390,43 @@ public final class BakeNativeRootView: UIView {
       let v = Unmanaged<UIView>.fromOpaque(ptr).takeUnretainedValue()
       return host.findNode(for: v)
     }
-    let dismissed = bake_doc_dismiss_top_overlay(doc) != 0
-    if dismissed {
-      if let topNode {
-        host.onDispatchEvent?(topNode, "toggle", 0, ["newState": "closed", "oldState": "open"])
-        host.onDispatchEvent?(topNode, "dismiss", 0, nil)
-      }
-      var stats = bake_commit_stats()
-      bake_doc_commit_current(doc, &stats)
-      let settled = settlePendingLayoutUpdates(doc: doc)
-      metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
-      metrics.lastHostCalls = stats.host_calls + settled.host_calls
-      if !fitsContent && bake_doc_has_modal(doc) == 0 {
-        syncOpenSheet(doc: doc)
-      }
-      schedulePostCommitChromeSync()
+    if bake_doc_dismiss_top_overlay(doc) != 0 {
+      overlayDismissed(doc: doc, node: topNode)
     }
+  }
+
+  /// A press in the page outside a light-dismiss popover with no scrim (a transparent `::backdrop`
+  /// lets presses through): the popover the core names closes, and the press goes on.
+  private func lightDismiss(at point: CGPoint) {
+    guard let doc, bake_doc_top_overlay_view(doc) != nil, bake_doc_top_overlay_is_modal(doc) == 0 else { return }
+    let view = hitTest(point, with: nil)
+    // A press on the scrim is the scrim's (handleScrimTap).
+    if let view, let container = overlayContainerView, view.isDescendant(of: container) { return }
+    BakeLightDismiss(
+      node: { [host] in host.findNode(for: $0) },
+      target: { bake_doc_light_dismiss_target(doc, $0) },
+      dismiss: { [weak self] popover in
+        bake_node_hide_overlay(popover)
+        self?.overlayDismissed(doc: doc, node: popover)
+      }
+    ).press(on: view)
+  }
+
+  /// After a light dismiss: the page hears the popover close, and the screen commits without it.
+  private func overlayDismissed(doc: OpaquePointer, node: OpaquePointer?) {
+    if let node {
+      host.onDispatchEvent?(node, "toggle", 0, ["newState": "closed", "oldState": "open"])
+      host.onDispatchEvent?(node, "dismiss", 0, nil)
+    }
+    var stats = bake_commit_stats()
+    bake_doc_commit_current(doc, &stats)
+    let settled = settlePendingLayoutUpdates(doc: doc)
+    metrics.lastLayoutMs = stats.layout_ms + settled.layout_ms
+    metrics.lastHostCalls = stats.host_calls + settled.host_calls
+    if !fitsContent && bake_doc_has_modal(doc) == 0 {
+      syncOpenSheet(doc: doc)
+    }
+    schedulePostCommitChromeSync()
   }
 
   private func restoreHoistedOverlay() {

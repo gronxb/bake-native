@@ -179,6 +179,27 @@ impl DesktopHostHandle {
         }
     }
 
+    /// Settle a promise once `wait` has passed, with what `done` makes of the time actually waited,
+    /// without holding up the JS thread.
+    pub fn settle_after(
+        &self,
+        req_id: u32,
+        wait: std::time::Duration,
+        done: impl FnOnce(std::time::Duration) -> JsiValue + Send + 'static,
+    ) {
+        match crate::async_runtime() {
+            Ok(runtime) => {
+                let host = self.clone();
+                let start = std::time::Instant::now();
+                runtime.spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    host.settle_promise(req_id, Ok(done(start.elapsed())));
+                });
+            }
+            Err(error) => self.settle_promise(req_id, Err(error)),
+        }
+    }
+
     pub fn settle_promise(&self, req_id: u32, result: Result<JsiValue, String>) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(HostCommand::SettlePromise {

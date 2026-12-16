@@ -1,8 +1,10 @@
-import { BUNDLES } from '@bake-native/testing/targets';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
 import { load } from '../../examples/brownfield-catalog.ts';
+import { launch } from './support/launch.ts';
+import { type Platform, isPlatform } from './support/platform.ts';
+import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
 // The selected target contributes either a device or a browser.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
@@ -10,28 +12,50 @@ export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
 
 export type ScenarioSpec = {
   category: string;
-  /** Path under repo root served by `e2e.scenarios.config.ts`'s single web target. */
+  /** Path under the repo root, which the web target of `e2e.config.ts` serves. */
   webPath: string;
+  /** Catalog example directory from the repo root (`examples/router`): the desktop host opens its bundle. */
+  example: string;
   /** Brownfield catalog screen id (`octane/<id>` or `react/<id>`). */
   screen: string;
   /** Extra iOS launch arguments (e.g. `['-AppleLanguages', '(en)']`). */
   iosArgs?: string[];
+  /**
+   * Where the screen cannot exist, and why. Only for a screen that is bound to some platforms by
+   * nature: a missing test is a coverage gap, never a reason to list a platform here.
+   */
+  unavailable?: Partial<Record<Platform, string>>;
 };
 
+type ScenarioOptions = Pick<ScenarioSpec, 'iosArgs' | 'unavailable'>;
+
 const catalog = load().rows.filter((row) => !row.e2e);
-const english = ['-AppleLanguages', '(en)'];
-const animated = [...english, '-BakeE2EAnimations', '1'];
+const englishArgs = ['-AppleLanguages', '(en)'];
+const english: ScenarioOptions = { iosArgs: englishArgs };
+const animated: ScenarioOptions = { iosArgs: [...englishArgs, '-BakeE2EAnimations', '1'] };
+// An embedded row is a section inside a native screen of the Brownfield host (UIKit, SwiftUI,
+// Views or Compose around a BakeNative view). Only the two mobile hosts have those screens.
+const embeddedOnly = 'the screen is native Brownfield host UI around an embedded view: iOS and Android only';
+const embedded: ScenarioOptions = {
+  unavailable: { web: embeddedOnly, macos: embeddedOnly, windows: embeddedOnly },
+};
 
 // Use the same example directory as the native hosts. The gallery opens a route in an embedded bundle.
-function scenario(screen: string, iosArgs?: string[]): ScenarioSpec {
+function scenario(screen: string, options: ScenarioOptions = {}): ScenarioSpec {
   const row = catalog.find((entry) =>
     screen === 'gallery' ? entry.gallery : entry.renderer + '/' + entry.id === screen,
   );
   if (!row) throw new Error('Unknown Brownfield screen: ' + screen);
-  return { category: row.category, screen, webPath: '/' + row.example + '/dist/web/', iosArgs };
+  return {
+    category: row.category,
+    screen,
+    webPath: '/' + row.example + '/dist/web/',
+    example: row.example,
+    ...options,
+  };
 }
 
-/** Stable test ids for the catalog screens. Add the spec glob to e2e.scenarios.config.ts. */
+/** Stable test ids for the catalog screens. A spec under scenarios/ or platform/ is collected by e2e.config.ts. */
 export const SCENARIOS = {
   'starter-app': scenario('octane/app', english),
   showcase: scenario('octane/showcase'),
@@ -55,6 +79,7 @@ export const SCENARIOS = {
   'react-shadcn': scenario('react/react-shadcn', animated),
   'ui-sdk-showcase': scenario('octane/ui-sdk-showcase'),
   'ui-sdk-showcase-react': scenario('react/ui-sdk-showcase'),
+  'native-controls': scenario('octane/native-controls', english),
 
   keyboard: scenario('octane/keyboard', animated),
   'keyboard-react': scenario('react/keyboard', animated),
@@ -63,6 +88,7 @@ export const SCENARIOS = {
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
   'visual-viewport': scenario('react/visual-viewport', english),
+  'keyboard-focus': scenario('octane/keyboard-focus', english),
 
   scroll: scenario('octane/scroll'),
   'scroll-react': scenario('react/scroll'),
@@ -71,6 +97,7 @@ export const SCENARIOS = {
   'safe-area': scenario('octane/safe-area'),
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
+  'layout-events-react': scenario('react/layout-events', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
   'enriched-markdown': scenario('react/enriched-markdown'),
@@ -87,12 +114,17 @@ export const SCENARIOS = {
 
   'a11y-overlays': scenario('octane/a11y-overlays', english),
   'a11y-overlays-react': scenario('react/a11y-overlays', english),
+  'heading-button': scenario('octane/heading-button', english),
+  'label-activation': scenario('octane/label-activation', english),
 
   'element-api': scenario('octane/element-api'),
   'element-api-react': scenario('react/element-api', english),
   'native-dialogs': scenario('octane/native-dialogs', english),
   'modal-dialog': scenario('react/modal-dialog', english),
   'close-watcher-react': scenario('react/close-watcher'),
+  'anchor-popover': scenario('octane/anchor-popover', english),
+  'popover-backdrop': scenario('octane/popover-backdrop', english),
+  'dialog-clicks-react': scenario('react/dialog-clicks', english),
 
   images: scenario('octane/images'),
   'images-react': scenario('react/images'),
@@ -112,14 +144,15 @@ export const SCENARIOS = {
   'registry-modules-react': scenario('react/registry-modules', english),
   'system-modules': scenario('octane/system', english),
   'system-modules-react': scenario('react/system', english),
+  'web-crypto': scenario('octane/web-crypto', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
   'mount-listener-react': scenario('react/mount-listener'),
 
-  'order-embed': scenario('octane/order'),
-  'order-embed-react': scenario('react/order', english),
-  'home-embed': scenario('octane/home', english),
-  gallery: scenario('gallery'),
+  'order-embed': scenario('octane/order', embedded),
+  'order-embed-react': scenario('react/order', { ...english, ...embedded }),
+  'home-embed': scenario('octane/home', { ...english, ...embedded }),
+  gallery: scenario('gallery', embedded),
 };
 
 export type ScenarioId = keyof typeof SCENARIOS;
@@ -131,67 +164,37 @@ export function scenarioTags(id: ScenarioId) {
 }
 
 export type OpenScenarioOptions = {
-  /** Explicit launch screen override (`?screen=` on web, `-BakeE2EScreen` on iOS, `--es BakeE2EScreen` on Android). */
+  /**
+   * Explicit launch screen override (`?screen=` on web, `-BakeE2EScreen` on iOS, `--es BakeE2EScreen`
+   * on Android, `--screen` on the desktop host).
+   */
   screen?: string;
   /** Structured frame-0 string parameters bound into baked `bakedParam(...)` slots before Hermes boots. */
   screenParams?: Record<string, string>;
-  /** Clear default native KV store (`bakenative.kv.default`) / web storage before loading the screen. */
+  /** Clear what earlier launches saved (native KV store `bakenative.kv.default`, web storage) before loading the screen. */
   clearScreen?: boolean;
-  /** Hold Hermes hydration (`manual`) on native hosts so only frame-0 baked views render without JS. */
+  /**
+   * Hold Hermes hydration (`manual`) on the mobile hosts so only frame-0 baked views render without JS.
+   * The desktop host has no such switch: opening with it there is an error.
+   */
   holdHydration?: boolean;
+  /**
+   * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
+   * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and
+   * `--es BakeE2EProps` (Android), percent-encoded JSON. The desktop host gives the root no props:
+   * there the example opens as it does without them.
+   */
+  props?: Record<string, string>;
 };
 
+/** Opens a catalog screen on the running target. A platform this does not know is an error. */
 export async function openScenario(
   { app, device, platform }: Pick<Fixtures, 'platform' | 'device'> & Partial<Pick<Fixtures, 'app'>>,
   id: ScenarioId,
   options?: OpenScenarioOptions,
 ) {
-  const spec = SCENARIOS[id];
-  if (platform === 'web') {
-    if (options?.clearScreen && typeof app.clearState === 'function') {
-      await app.clearState();
-    }
-    const qs: string[] = [];
-    if (options?.screen) {
-      qs.push(`screen=${encodeURIComponent(options.screen)}`);
-    }
-    if (options?.screenParams) {
-      for (const [k, v] of Object.entries(options.screenParams)) {
-        qs.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
-      }
-    }
-    const url = qs.length ? `${spec.webPath}?${qs.join('&')}` : spec.webPath;
-    return app.open(url);
-  }
-  const paramsJson = options?.screenParams ? JSON.stringify(options.screenParams) : undefined;
-  // Escape the punctuation encodeURIComponent leaves outside the CLI’s plain-word alphabet.
-  const encodedParams =
-    paramsJson && encodeURIComponent(paramsJson).replace(/[!'()*]/g, (char) => '%' + char.charCodeAt(0).toString(16));
-  const launchArguments =
-    platform === 'ios'
-      ? [
-          '-BakeE2EOpen',
-          spec.screen,
-          ...(spec.iosArgs ?? []),
-          ...(options?.clearScreen ? ['-BakeE2EClearScreen', '1'] : []),
-          ...(options?.screen ? ['-BakeE2EScreen', options.screen] : []),
-          ...(encodedParams ? ['-BakeE2EScreenParamsEncoded', encodedParams] : []),
-          ...(options?.holdHydration ? ['-BakeHydration', 'manual'] : []),
-        ]
-      : [
-          '-e',
-          'BakeE2ENoTransitions',
-          '1',
-          '--es',
-          'open',
-          spec.screen,
-          ...(options?.clearScreen ? ['-e', 'BakeE2EClearScreen', '1'] : []),
-          ...(options?.screen ? ['--es', 'BakeE2EScreen', options.screen] : []),
-          ...(encodedParams ? ['--es', 'BakeE2EScreenParamsEncoded', encodedParams] : []),
-          ...(options?.holdHydration ? ['--es', 'BakeHydration', 'manual'] : []),
-        ];
-  await device.openApp(platform === 'ios' ? BUNDLES.iosBrownfield : BUNDLES.androidBrownfield, {
-    relaunch: true,
-    launchArguments,
-  });
+  const spec: ScenarioSpec = SCENARIOS[id];
+  const unavailable = isPlatform(platform) ? spec.unavailable?.[platform] : undefined;
+  if (unavailable) throw new Error(`Scenario ${id} does not exist on ${platform}: ${unavailable}`);
+  return launch({ app, device, platform }, scenarioLaunchPlan(spec, options));
 }

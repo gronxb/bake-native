@@ -211,6 +211,59 @@ const act = or(
   ),
 );
 
+const bakedNodeIndex: ValueParser<'sync', number> = {
+  mode: 'sync',
+  metavar: 'INDEX',
+  placeholder: 0,
+  parse(input) {
+    const digits = /^(?:#|@?e)?(\d+)$/.exec(input.trim());
+    if (!digits) return { success: false, error: message`Expected a node index (0, #0, or e0).` };
+    const idx = Number(digits[1]);
+    if (!Number.isSafeInteger(idx) || idx < 0)
+      return { success: false, error: message`Expected a non-negative node index.` };
+    return { success: true, value: idx };
+  },
+  format: (idx) => `#${idx}`,
+};
+
+const baked = object({
+  query: constant('baked' as const),
+  path: withDefault(
+    argument(string({ metavar: 'PATH' }), {
+      description: message`Path to a .baked file or built bundle directory (default: dist).`,
+    }),
+    'dist',
+  ),
+  node: optional(
+    option('--node', bakedNodeIndex, {
+      description: message`Show full details for one node row index (0, #0, or e0).`,
+    }),
+  ),
+  styles: withDefault(
+    flag('--styles', { description: message`Include decoded inline styles on each node in the tree.` }),
+    false,
+  ),
+  attrs: withDefault(flag('--attrs', { description: message`Include all node attributes in the tree.` }), false),
+  css: withDefault(flag('--css', { description: message`Print the embedded CSS section.` }), false),
+  depth: optional(
+    option('--depth', integer({ min: 1, max: 1000, metavar: 'N' }), {
+      description: message`Limit tree output to N levels deep.`,
+    }),
+  ),
+  filter: optional(
+    option('--filter', string({ metavar: 'QUERY' }), {
+      description: message`Only show branches matching tag, class, text, payload, or attribute.`,
+    }),
+  ),
+  hbc: optional(
+    option('--hbc', string({ metavar: 'PATH' }), {
+      description: message`Compare hbc_identity against a specific app.hbc file.`,
+    }),
+  ),
+  strict: withDefault(flag('--strict', { description: message`Exit non-zero on warnings as well as errors.` }), false),
+  json: withDefault(flag('--json', { description: message`Print the inspection report as JSON.` }), false),
+});
+
 const query = or(
   command('tree', constant({ query: 'tree' }), {
     brief: message`Every view, nested: ref, role, name, text, test id, rect, states and style.`,
@@ -242,6 +295,9 @@ const query = or(
       ),
       { brief: message`macOS and the iOS simulator: the root view at the clock's time; writes PNG when given.` },
     ),
+    command('baked', baked, {
+      brief: message`Inspect an offline .baked snapshot or built bundle directory (header, view tree, styles, CSS, HBC pairing).`,
+    }),
   ),
   command('style', constant({ query: 'style' }), { brief: message`Style-phase counters.` }),
   command('layout', constant({ query: 'layout' }), { brief: message`The laid-out element tree.` }),
@@ -368,6 +424,13 @@ export function inspectRequest({ query, ...opts }: InferValue<typeof inspectPars
     if (opts.pid !== null) throw new Error('bake inspect list does not take --pid');
     if (opts.pipe !== null) throw new Error('bake inspect list does not take --pipe');
     if (opts.full) throw new Error('bake inspect list does not take --full');
+  }
+  if (query.query === 'baked') {
+    if (opts.pid !== null) throw new Error('bake inspect baked does not take --pid');
+    if (opts.target !== null) throw new Error('bake inspect baked does not take --target');
+    if (opts.device !== null) throw new Error('bake inspect baked does not take --device');
+    if (opts.pipe !== null) throw new Error('bake inspect baked does not take --pipe');
+    if (opts.full) throw new Error('bake inspect baked does not take --full');
   }
   return { query, opts };
 }

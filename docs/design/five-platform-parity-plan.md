@@ -210,7 +210,7 @@ A1.6에서 3플랫폼 전체 기준선(macOS 387 + iOS 377 + Android 668 = 1,432
 $env:BAKE_HERMES_ARTIFACTS='<hermes-artifacts-dir>'; $env:ANDROID_NDK_ROOT="$env:LOCALAPPDATA\Android\Sdk\ndk\29.0.14206865"
 node tests/e2e/parity5/build.ts --targets android --variants react-view-defaults,rn-migration,rn-parity-suite,react-shadcn
 cd tests/e2e; $env:E2E_ANDROID_SERIAL='<android-serial>'; $env:E2E_ANDROID_DEVICE='SM A185N'
-pnpm exec e2e run --config e2e.android.config.ts --grep "(react-view-defaults|rn-migration|rn-parity-suite|react-shadcn)-(light|dark)-phone$|modal-open-light-phone$"
+pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-defaults|rn-migration|rn-parity-suite|react-shadcn)-(light|dark)-phone$|modal-open-light-phone$"
 ```
 결과: `tests/e2e/.e2e/parity5/android/<cell>/report.json`의 `failures`.
 
@@ -493,8 +493,8 @@ node tests/e2e/parity5/a11y.ts --only app-a11y,react-shadcn
 node tests/e2e/parity5/a11y-hosts.ts --selftest
 
 # 7. react-shadcn 기능 E2E
-pnpm --filter @bake-native/example-react-shadcn build
-pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.config.ts
+node tests/e2e/prepare.ts web --only examples/react-shadcn
+pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
 ```
 
 ---
@@ -827,7 +827,7 @@ pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.conf
 - **A1.6 진행 중** — Mac mini에서 `34add6bb4`로 `node tests/e2e/parity5/build.ts --targets web,mac`과 `node tests/e2e/parity5/mac.ts`를 실행했다. 일반 화면 385건 중 186건 일치, 199건 차이, 실행 오류 0건이었다. 라이트·다크에 주입한 차이 2건은 모두 검출했다.
 - **Web과 코어** — 글자 크기 20종과 줄 높이 배수 20종을 Chromium과 비교했다. `68f001f6d`로 줄 높이를 계산한 뒤 서로 다른 결과가 224/400에서 0/400으로 줄었다. `cargo test --manifest-path native/rust/Cargo.toml -p bake-core --tests`에서 182건이 통과했다.
 - **macOS 재검사** — GPUI가 인라인 글자의 줄 위아래 여백을 보존하도록 수정했다. 기존 번들로 `node tests/e2e/parity5/mac.ts --only app-layout-,app-stacking-,app-overlay-,norrow-orders-,norrow-shop-,norrow-browse-,app-starter+mutated`를 실행했다. 앞 세 예제의 통과 수가 0/18에서 16/18로 늘었다. `app-layout`의 태블릿 카드 테두리는 두 모드에서 차이가 남는다. 휴대폰 크기의 라이트 모드에서 Norrow 주문 화면은 76,427픽셀에서 233픽셀로, 상점은 154,195픽셀에서 719픽셀로 줄었지만 둘 다 실패했다.
-- **다음 A1.6** — 부분 검사와 전체 결과를 나눠 기록한다. iOS와 Android에서 `pnpm test:brownfield`의 각 대상과 별도 parity5를 재검사한다. Windows는 이번 세 플랫폼 비교 범위에 포함되지 않는다.
+- **다음 A1.6** — 부분 검사와 전체 결과를 나눠 기록한다. iOS와 Android에서 `pnpm e2e:ios`, `pnpm e2e:android`와 별도 parity5를 재검사한다. Windows는 이번 세 플랫폼 비교 범위에 포함되지 않는다.
 
 ### Iteration 24 — 2026-12-13 — 겹침 순서와 첫 화면 인계
 

@@ -58,12 +58,14 @@ Differences from a `shadcn init` project, all in the app's own files:
 ## Tests
 
 ```sh
-# Web (Chromium and WebKit): the settings dialog and every component's demo
-pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn.config.ts
+# On every platform: tests/e2e/scenarios/react-shadcn (all five) and tests/e2e/platform/react-shadcn
+node tests/e2e/prepare.ts web --only examples/react-shadcn
+pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
+pnpm e2e:windows scenarios/react-shadcn platform/react-shadcn   # after prepare.ts windows
+pnpm e2e:macos scenarios/react-shadcn platform/react-shadcn     # after prepare.ts macos
 # The shadcn/ui row of the Brownfield app's React tab (iOS simulator, Android device)
-E2E_IOS_DEVICE=<udid> pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn-native.config.ts --target ios
-E2E_ANDROID_SERIAL=<serial> E2E_ANDROID_DEVICE=<agent-device name> \
-  pnpm --filter @bake-native/e2e-tests exec e2e run --config e2e.react-shadcn-native.config.ts --target android
+E2E_IOS_DEVICE=<udid> pnpm e2e:ios scenarios/react-shadcn platform/react-shadcn
+E2E_ANDROID_SERIAL=<serial> pnpm e2e:android scenarios/react-shadcn platform/react-shadcn
 ```
 
 The web tests open the confirmation dialog, check its rendered placement, and
