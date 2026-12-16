@@ -310,6 +310,7 @@ override fun com.bakenative.BakeTextInput.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeVideoView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeVideoView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeVideoView.onDetachedFromWindow(): Unit
+override fun com.bakenative.BakeView.addChildrenForAccessibility(outChildren: ArrayList<View>): Unit
 override fun com.bakenative.BakeView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeView.dispatchDraw(canvas: Canvas): Unit

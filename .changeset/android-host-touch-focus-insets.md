@@ -11,6 +11,7 @@ Android behaves more like the web and iOS:
 - Scroll containers can be scrolled through accessibility.
 - A page opened after key input no longer focuses its first text field.
 - A heading that holds a button no longer takes the button's name.
+- Plain views with no text, role, name, test id, focus or handlers stay out of the accessibility tree, as in Chromium, even for tools that ask for every view. Reading the tree of a screen of 2,400 animated tiles takes under half a second instead of 20–30 seconds.
 - A drag on a modal's backdrop no longer closes it; only a tap does.
 - A bottom sheet's background reaches the bottom edge of the screen.
 - While the keyboard covers a scroll-locked page, a vertical drag moves the page above the keyboard.

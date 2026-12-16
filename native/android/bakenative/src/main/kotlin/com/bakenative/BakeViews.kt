@@ -1475,6 +1475,13 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         restoreOverflowBounds(this, info)
     }
 
+    // Leave generic views that expose nothing out of the tree, as Chromium does (BakeA11yPrune).
+    override fun addChildrenForAccessibility(outChildren: ArrayList<View>) {
+        val from = outChildren.size
+        super.addChildrenForAccessibility(outChildren)
+        BakeA11yPrune.dropInert(outChildren, from)
+    }
+
     private var overflowTarget: BakeView? = null
 
     // ViewGroup ignores touches outside a child's frame. If no regular child took
