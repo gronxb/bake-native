@@ -39,5 +39,6 @@ export default defineConfig({
   actionTimeout: 45000,
   workers: workerCount(process.env, control),
   fullyParallel: process.env.E2E_FULLY_PARALLEL === '1',
-  retries: 0,
+  // As the runner does in CI: one retry, and a test that passes only on it is reported as flaky.
+  retries: 1,
 });
