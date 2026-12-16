@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { encodeBaked, TAG_ID } from '@bake-native/core/host';
 import { connect, parseArgs, parseRef, pick, pickPipe, readDiscovery, selectOutput } from '../cli/client.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -100,6 +101,16 @@ test('queries from arguments', () => {
     id: 7,
     value: 'hello world',
   });
+  assert.deepEqual(q(['baked', 'dist/ios/frame.baked', '--node', '#2', '--styles', '--css', '--json']), {
+    query: 'baked',
+    path: 'dist/ios/frame.baked',
+    node: 2,
+    styles: true,
+    attrs: false,
+    css: true,
+    strict: false,
+    json: true,
+  });
   assert.deepEqual(q(['--query', '{"query":"node","id":3}']), { query: 'node', id: 3 });
   const { opts } = parseArgs(['tree', '--pid', '42', '--target', 'android', '--device', 'emulator-5554', '--full']);
   assert.deepEqual(opts, { pid: 42, target: 'android', device: 'emulator-5554', pipe: null, full: true });
@@ -109,6 +120,9 @@ test('misuse is refused with a clear message, never guessed', () => {
   const cases = [
     [[], /No matching command or argument/],
     [['bogus'], /Unexpected option or argument: "bogus"/],
+    [['baked', 'frame.baked', '--pid', '1'], /does not take --pid/],
+    [['baked', 'frame.baked', '--target', 'ios'], /does not take --target/],
+    [['baked', 'frame.baked', '--node', 'bad'], /Expected a node index/],
     [['perf', 'maybe'], /Expected one of "on" and "off"/],
     [['tree', 'on'], /Unexpected option or argument: "on"/],
     [['errors', 'all'], /Unexpected option or argument: "all"/],
@@ -293,6 +307,56 @@ test('Apple targets without a running app fail and say where they looked', async
       connect({ target: 'ios', pid: 5, env: { BAKE_INSPECT_DIR: dir } }),
       /no debug BakeNative app with pid 5/,
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI end to end: bake inspect baked inspects offline snapshots without a running app', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-inspect-baked-cli-'));
+  try {
+    const validPath = join(dir, 'frame.baked');
+    const badPath = join(dir, 'broken.baked');
+    writeFileSync(
+      validPath,
+      encodeBaked(
+        {
+          children: [
+            {
+              kind: TAG_ID.View,
+              className: 'root',
+              children: [{ kind: TAG_ID.Text, text: 'Hello Baked', children: [] }],
+            },
+          ],
+        },
+        { cssSource: '.root { flex: 1; }', hbcIdentity: 0x1234n, refWidth: 393, refHeight: 852 },
+      ),
+    );
+    writeFileSync(badPath, Buffer.from('not-a-baked-file'));
+
+    const ok = run(['baked', validPath]);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /BN2B format 2/);
+    assert.match(ok.stdout, /#0 View \.root/);
+    assert.match(ok.stdout, /#1 Text "Hello Baked"/);
+
+    const asJson = run(['baked', validPath, '--json']);
+    assert.equal(asJson.status, 0, asJson.stderr);
+    const parsed = JSON.parse(asJson.stdout);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.tree[0].children[0].text, 'Hello Baked');
+
+    const oneNode = run(['baked', validPath, '--node', '#1']);
+    assert.equal(oneNode.status, 0, oneNode.stderr);
+    assert.match(oneNode.stdout, /Node #1 <Text>/);
+
+    const invalid = run(['baked', badPath]);
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stdout, /TooShort/);
+
+    const missing = run(['baked', join(dir, 'nope.baked')]);
+    assert.equal(missing.status, 2);
+    assert.match(missing.stderr, /path not found/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

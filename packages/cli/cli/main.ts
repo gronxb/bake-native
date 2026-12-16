@@ -537,7 +537,7 @@ const parser = or(
   view,
   native,
   command('inspect', object({ command: constant('inspect'), request: inspectParser }), {
-    brief: message`Query a running debug app.`,
+    brief: message`Query a running debug app or inspect offline .baked snapshots.`,
   }),
   command('cdp', object({ command: constant('cdp'), request: cdpParser }), {
     brief: message`Inspect live app state (network, console, eval, sources, memory, profile, raw CDP) via Chrome DevTools Protocol.`,
