@@ -1,11 +1,19 @@
 name: CI
 
-# The regression gate (`pnpm check`, tools/check.ts) on a macOS runner.
-# Temporarily manual-only: the hosted xcode-27 runner runs out of disk space
-# (and hits the 30 min `rust` stage timeout even after freeing disk) when running
-# every stage in a single job. Re-enable push/pull_request triggers once split or
-# provisioned with sufficient disk/CPU.
+# The regression gate (`pnpm check`, tools/check.ts), split into isolated per-concern jobs so no
+# single runner holds Xcode + Android SDK + Playwright + multiple Rust target trees at once:
+#   - js-and-rules (ubuntu-latest): rules, deps (fail-closed, SSOT sync, oracles), names, brownfield,
+#     react, swift-api, e2e-helpers, licenses
+#   - android (ubuntu-latest): android-host, kotlin-api
+#   - web-and-docs (ubuntu-latest): web-virtual, docs (Playwright Chromium + WebKit, WASM)
+#   - signal-engine-and-rust (xcode-27): signal-engine (incl. live conformance:hermes), then rust
+#     (`--profile unit-perf`, no fat LTO) after cleaning debug/tools targets
+#   - apple-host (xcode-27): rust-apple -> reclaim apple-xcframework target -> apple-host, apple-text,
+#     and iOS Simulator xcodebuild test
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -17,12 +25,87 @@ permissions:
   contents: read
 
 env:
+  CARGO_INCREMENTAL: 0
   CARGO_TERM_COLOR: never
   # Caches that grow with every run (cargo target, SwiftPM .build) are saved by main and by manual
   # runs only; a PR restores main's and does not spend the repository's cache quota.
   SAVE_CACHES: ${{ github.event_name != 'pull_request' }}
 
 jobs:
+  js-and-rules:
+    name: JS, Rules, Fail-closed & Oracles (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache cargo (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
+        run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
+
+  android:
+    name: Android Host & Kotlin API (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: pnpm check (android-host, kotlin-api)
+        run: pnpm check --only android-host,kotlin-api --no-cache
+
+  web-and-docs:
+    name: Web Virtual & Docs (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Cache cargo (studio WASM)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-web-docs-wasm
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium --with-deps
+      - name: pnpm check (web-virtual, docs)
+        run: pnpm check --only web-virtual,docs --no-cache
+
   # Hermes VM + hermesc (and the static VM bake-jsi links), built from the commit pinned in the
   # build-hermes plugin. Built once per pin and plugin change; the other jobs restore it.
   hermes:
@@ -67,11 +150,57 @@ jobs:
           path: native/hermes/artifacts
           key: ${{ steps.key.outputs.key }}
 
-  check:
-    name: pnpm check (macOS)
+  signal-engine-and-rust:
+    name: Signal Engine, Hermes Conformance & Rust Workspace (macOS)
     needs: hermes
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Restore Hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ needs.hermes.outputs.key }}
+          fail-on-cache-miss: true
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          shared-key: ci-signal-rust
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: Cache Playwright Chromium (Bake Inspector)
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: pnpm check (signal-engine + live conformance:hermes)
+        run: pnpm check --only signal-engine --no-cache
+      - name: Reclaim debug/tools targets before Rust workspace tests
+        run: |
+          rm -rf native/rust/target/debug native/rust/target/tools docs/dist
+          df -h .
+      - name: pnpm check (rust workspace via unit-perf)
+        run: pnpm check --only rust --no-cache
+
+  apple-host:
+    name: Apple Host & iOS Simulator (macOS)
+    needs: hermes
+    runs-on: xcode-27
+    timeout-minutes: 60
     env:
       BAKE_RUST_SLICES: macos ios-sim
     steps:
@@ -86,7 +215,6 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-
       - name: Restore Hermes
         uses: actions/cache/restore@v4
         with:
@@ -94,15 +222,6 @@ jobs:
           key: ${{ needs.hermes.outputs.key }}
           fail-on-cache-miss: true
       - run: rustup target add aarch64-apple-ios-sim
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target
-          shared-key: check
-          cache-on-failure: true
-          save-if: ${{ env.SAVE_CACHES == 'true' }}
-      # SwiftPM's .build for the root package (Apple host tests).
-      # tools/check.ts cleans it itself when a C header changes.
       - name: Restore SwiftPM builds
         id: swiftpm
         uses: actions/cache/restore@v4
@@ -111,25 +230,14 @@ jobs:
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-${{ github.sha }}
           restore-keys: |
             swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}-
-
-      # WebKit for the List scrolling check, Chromium for the Bake Studio docs E2E check.
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: 'platforms;android-37.0 build-tools;37.0.0'
-      - name: pnpm check
-        run: pnpm check
-
+      - name: Build Rust Apple xcframework (rust-apple)
+        run: pnpm check --only rust-apple --no-cache
+      - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
+        run: |
+          rm -rf native/rust/target/apple-xcframework
+          df -h .
+      - name: pnpm check (apple-host, apple-text)
+        run: pnpm check --only apple-host,apple-text --no-cache
       - name: Apple host tests (iOS Simulator)
         shell: bash
         run: |
@@ -141,7 +249,6 @@ jobs:
           # A green build with UIKit compiled out must fail this gate.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e 'any(.. | objects; .name == "BakeUIKitTests" and .result == "Passed" and (.children | length) > 0)'
-
       - name: Save SwiftPM builds
         if: always() && env.SAVE_CACHES == 'true' && steps.swiftpm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
