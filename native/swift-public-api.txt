@@ -194,6 +194,7 @@ BakeNativeKit var BakeNativeRootView.onJsLog
 BakeNativeKit var BakeNativeRootView.onNeedsFullScreenTopLayout
 BakeNativeKit var BakeNativeRootView.onPreferredChromeStyleChanged
 BakeNativeKit var BakeNativeRootView.onPreparePrefetch
+BakeNativeKit var BakeNativeRootView.onPrepareRequest
 BakeNativeKit var BakeNativeRootView.onUncaughtError
 BakeNativeKit var BakeNativeRootView.preferredStatusBarStyle
 BakeNativeKit var BakeNativeRootView.scrollsPage

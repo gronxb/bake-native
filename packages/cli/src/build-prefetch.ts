@@ -19,6 +19,7 @@ import type { NativeSources } from './build-sources.ts';
 import { stackFrames } from './first-screen-report.ts';
 import {
   MAX_PREFETCHES_PER_SCREEN,
+  WEB_PROBE_ORIGIN,
   buildTemplateFromSpans,
   diffSlotInString,
   pickProbeValues,
@@ -119,12 +120,34 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
       : undefined,
   }) as any;
 
+  const readStorageKey = (fullKey: string): string | null => {
+    if (!fullKey) return null;
+    storageReads.add(fullKey);
+    return Object.hasOwn(storageValues, fullKey) ? storageValues[fullKey] : null;
+  };
   mockBn.fetchStart = () => new Promise(() => {});
   mockBn.invokeModule = (mod: string, method: string, args: any[] = []) => {
+    if (mod === 'KvStorage' && method === 'getString') {
+      const k = String(args[0] ?? '');
+      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
+      const id = typeof opts?.id === 'string' && opts.id ? opts.id : 'default';
+      return k ? readStorageKey(`kv:${id}/${k}`) : null;
+    }
+    if (mod === 'KvStorage' && method === 'contains') {
+      const k = String(args[0] ?? '');
+      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
+      const id = typeof opts?.id === 'string' && opts.id ? opts.id : 'default';
+      return k ? readStorageKey(`kv:${id}/${k}`) !== null : false;
+    }
+    if (mod === 'SecureStorage' && (method === 'getItemSync' || method === 'getItem')) {
+      const k = String(args[0] ?? '');
+      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
+      if (opts && (opts.service || opts.format || opts.accessGroup)) return null;
+      return k ? readStorageKey(`secure:${k}`) : null;
+    }
     if (mod === 'Storage' && (method === 'get' || method === 'getItem' || method === 'getItemSync')) {
       const key = String(args[0] ?? '');
-      if (key) storageReads.add(key);
-      return Object.hasOwn(storageValues, key) ? storageValues[key] : null;
+      return key ? readStorageKey(key) : null;
     }
     if (mod === 'HttpStream' && method === 'open') {
       return 1;
@@ -132,10 +155,15 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
     return null;
   };
   mockBn.invokeModuleAsync = (mod: string, method: string, args: any[] = []) => {
+    if (mod === 'SecureStorage' && method === 'getItem') {
+      const k = String(args[0] ?? '');
+      const opts = args[1] && typeof args[1] === 'object' ? args[1] : null;
+      if (opts && (opts.service || opts.format || opts.accessGroup)) return Promise.resolve(null);
+      return Promise.resolve(k ? readStorageKey(`secure:${k}`) : null);
+    }
     if (mod === 'Storage' && (method === 'get' || method === 'getItem')) {
       const key = String(args[0] ?? '');
-      if (key) storageReads.add(key);
-      return Promise.resolve(Object.hasOwn(storageValues, key) ? storageValues[key] : null);
+      return Promise.resolve(key ? readStorageKey(key) : null);
     }
     return Promise.resolve(null);
   };
@@ -159,12 +187,19 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
   const cancelledTimers = new Set<number>();
 
   context.__bakeRecordPrefetchProbe = (rec: CapturedFetch) => {
+    let rawUrl = String(rec.url || '');
+    if (input.webMode && rawUrl.startsWith(`${WEB_PROBE_ORIGIN}/`)) {
+      rawUrl = rawUrl.slice(WEB_PROBE_ORIGIN.length);
+    }
+    const bodyStr = typeof rec.body === 'string' && rec.body.length > 0 ? rec.body : null;
     fetches.push({
       method: String(rec.method || 'GET').toUpperCase(),
-      url: String(rec.url || ''),
+      url: rawUrl,
       headers: rec.headers && typeof rec.headers === 'object' ? { ...rec.headers } : {},
+      body: bodyStr,
       credentials: rec.credentials === 'include' || rec.credentials === 'omit' ? rec.credentials : 'same-origin',
-      hasBody: Boolean(rec.hasBody),
+      hasBody: Boolean(rec.hasBody || bodyStr !== null),
+      hasNonStringBody: Boolean(rec.hasNonStringBody),
       unsupportedReason: rec.unsupportedReason ?? null,
       stack: String(rec.stack || ''),
     });
@@ -218,6 +253,39 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
       if (typeof cb === 'function') Promise.resolve().then(cb).catch(() => {});
     };
     globalThis.__host = { post() {} };
+    // Internal host bridge table read by NativeModuleRegistry.get()/getEnforcing() in @bake-native/core.
+    // Expose only concrete storage/HTTP modules so NativeModuleRegistry.get('Unknown') stays null.
+    const hostNative = Object.create(null);
+    hostNative.KvStorage = {
+      getString(k, opts) { return globalThis.__bn.invokeModule('KvStorage', 'getString', [k, opts]); },
+      contains(k, opts) { return globalThis.__bn.invokeModule('KvStorage', 'contains', [k, opts]); },
+      set() {},
+      delete() {},
+      getAllKeys() { return []; },
+      clearAll() {},
+    };
+    hostNative.SecureStorage = {
+      getItem(k, opts) { return globalThis.__bn.invokeModuleAsync('SecureStorage', 'getItem', [k, opts]); },
+      getItemSync(k, opts) { return globalThis.__bn.invokeModule('SecureStorage', 'getItemSync', [k, opts]); },
+      setItem() { return Promise.resolve(); },
+      deleteItem() { return Promise.resolve(); },
+    };
+    hostNative.Storage = {
+      get(k) { return globalThis.__bn.invokeModule('Storage', 'get', [k]); },
+      getItem(k) { return globalThis.__bn.invokeModule('Storage', 'getItem', [k]); },
+      getItemSync(k) { return globalThis.__bn.invokeModule('Storage', 'getItemSync', [k]); },
+      set() {},
+      setItem() {},
+      remove() {},
+      removeItem() {},
+      clear() {},
+      keys() { return []; },
+    };
+    hostNative.HttpStream = {
+      open(u, o) { return globalThis.__bn.invokeModule('HttpStream', 'open', [u, o]); },
+      abort() {},
+    };
+    globalThis.native = hostNative;
 
     const RealDate = globalThis.Date;
     const CLOCK = ${input.clockMs};
@@ -264,6 +332,16 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
   );
 
   let error: SingleRunOutput['error'];
+  const onUnhandled = (reason: any) => {
+    if (!error) {
+      error = {
+        name: String(reason?.name ?? 'Error'),
+        message: String(reason?.message ?? reason),
+        stack: String(reason?.stack ?? ''),
+      };
+    }
+  };
+  process.on('unhandledRejection', onUnhandled);
   try {
     runInContext(input.code, context, { timeout: 3000, filename: 'app.js' });
     // Interleave microtask ticks and bounded delay<=0 macrotasks (React passive useEffect flush).
@@ -281,6 +359,8 @@ async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOutput> {
     for (let m = 0; m < 4; m++) await Promise.resolve();
   } catch (e: any) {
     error = { name: String(e?.name ?? 'Error'), message: String(e?.message ?? e), stack: String(e?.stack ?? '') };
+  } finally {
+    process.off('unhandledRejection', onUnhandled);
   }
 
   let registeredScreens: SingleRunOutput['registeredScreens'] = null;
@@ -318,16 +398,18 @@ function locateFromStack(
 
 function buildScreenParamsMap(slots: SlotDescriptor[], values: Record<string, string>): Record<string, string> {
   const out: Record<string, string> = {};
+  const paramKeys = new Set(slots.filter((s) => s.kind === 'param').map((s) => s.key));
+  const searchKeys = new Set(slots.filter((s) => s.kind === 'search').map((s) => s.key));
   for (const s of slots) {
     const id = slotId(s);
     const v = values[id];
     if (v === undefined) continue;
     if (s.kind === 'param') {
       out[`params.${s.key}`] = v;
-      out[s.key] = v;
+      if (!searchKeys.has(s.key)) out[s.key] = v;
     } else if (s.kind === 'search') {
       out[`search.${s.key}`] = v;
-      out[s.key] = v;
+      if (!paramKeys.has(s.key)) out[s.key] = v;
     }
   }
   return out;
@@ -350,7 +432,15 @@ function buildKindMap(
 function fetchesEqual(a: CapturedFetch[], b: CapturedFetch[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
-    if (a[i].method !== b[i].method || a[i].url !== b[i].url || a[i].credentials !== b[i].credentials) return false;
+    if (
+      a[i].method !== b[i].method ||
+      a[i].url !== b[i].url ||
+      a[i].credentials !== b[i].credentials ||
+      a[i].body !== b[i].body ||
+      Boolean(a[i].hasNonStringBody) !== Boolean(b[i].hasNonStringBody)
+    ) {
+      return false;
+    }
     const aKeys = Object.keys(a[i].headers).sort();
     const bKeys = Object.keys(b[i].headers).sort();
     if (aKeys.length !== bKeys.length) return false;
@@ -478,48 +568,61 @@ export async function probeScreenPrefetches(
   let allVals = buildAllFilledValues();
   let runA = await runWith(slots, allVals);
 
-  // If a Storage slot caused a JSON SyntaxError (e.g. persisted query cache blob) with no fetches, drop it.
-  if (runA.error && runA.fetches.length === 0 && slots.some((s) => s.kind === 'storage')) {
-    const nonStorage = slots.filter((s) => s.kind !== 'storage');
-    const storageSlots = slots.filter((s) => s.kind === 'storage');
-    const safeStorage: SlotDescriptor[] = [];
-    for (const st of storageSlots) {
-      const testSlots = [...nonStorage, st];
-      const testVals: Record<string, string> = {};
-      for (const s of testSlots) testVals[slotId(s)] = probeTable.get(slotId(s))!.a;
-      const r = await runWith(testSlots, testVals);
-      if (!r.error || r.fetches.length > 0) safeStorage.push(st);
+  const filterBrokenStorageAndUpgradeOrigins = async () => {
+    // If a Storage slot caused a JSON SyntaxError (e.g. persisted query cache blob) with no fetches, drop it.
+    if (runA.error && runA.fetches.length === 0 && slots.some((s) => s.kind === 'storage')) {
+      const nonStorage = slots.filter((s) => s.kind !== 'storage');
+      const storageSlots = slots.filter((s) => s.kind === 'storage');
+      const safeStorage: SlotDescriptor[] = [];
+      for (const st of storageSlots) {
+        const testSlots = [...nonStorage, st];
+        const testVals: Record<string, string> = {};
+        for (const s of testSlots) testVals[slotId(s)] = probeTable.get(slotId(s))!.a;
+        const r = await runWith(testSlots, testVals);
+        if (!r.error || r.fetches.length > 0) safeStorage.push(st);
+      }
+      slots = [...nonStorage, ...safeStorage];
+      rebuildTable();
+      allVals = buildAllFilledValues();
+      runA = await runWith(slots, allVals);
     }
-    slots = [...nonStorage, ...safeStorage];
-    rebuildTable();
-    allVals = buildAllFilledValues();
-    runA = await runWith(slots, allVals);
-  }
 
-  // Origin auto-upgrade: if a captured URL lacks http(s):// and begins with slot's `a` value,
-  // or if Run A threw `Invalid URL` while using a bare string for an empty-default slot, upgrade to origin.
-  let upgradedOrigin = false;
-  for (const s of slots) {
-    if (s.isOrigin) continue;
-    const aVal = probeTable.get(slotId(s))!.a;
-    const looksLikeOriginFetch = runA.fetches.some(
-      (f) =>
-        !/^https?:\/\//i.test(f.url) &&
-        (f.url === aVal || f.url.startsWith(`${aVal}/`) || f.url.startsWith(`${aVal}?`)),
-    );
-    const looksLikeInvalidUrlErr = Boolean(
-      runA.error && /Invalid URL/i.test(runA.error.message) && runA.fetches.length === 0,
-    );
-    if (looksLikeOriginFetch || looksLikeInvalidUrlErr) {
-      s.isOrigin = true;
-      upgradedOrigin = true;
+    // Origin auto-upgrade: upgrade only the specific slot(s) that appear at origin position or fix Invalid URL.
+    let upgradedOrigin = false;
+    for (const s of slots) {
+      if (s.isOrigin) continue;
+      const aVal = probeTable.get(slotId(s))!.a;
+      const looksLikeOriginFetch = runA.fetches.some(
+        (f) =>
+          !/^https?:\/\//i.test(f.url) &&
+          !f.url.startsWith('/') &&
+          (f.url === aVal || f.url.startsWith(`${aVal}/`) || f.url.startsWith(`${aVal}?`)),
+      );
+      if (looksLikeOriginFetch) {
+        s.isOrigin = true;
+        upgradedOrigin = true;
+      }
     }
-  }
-  if (upgradedOrigin) {
-    rebuildTable();
-    allVals = buildAllFilledValues();
-    runA = await runWith(slots, allVals);
-  }
+    if (!upgradedOrigin && runA.error && /Invalid URL/i.test(runA.error.message) && runA.fetches.length === 0) {
+      for (const s of slots) {
+        if (s.isOrigin) continue;
+        const testVals = { ...allVals, [slotId(s)]: 'https://alpha-origin.bake-probe.invalid' };
+        const probeRes = await runWith(slots, testVals);
+        if (probeRes.fetches.length > 0 || !probeRes.error || !/Invalid URL/i.test(probeRes.error.message)) {
+          s.isOrigin = true;
+          upgradedOrigin = true;
+          break;
+        }
+      }
+    }
+    if (upgradedOrigin) {
+      rebuildTable();
+      allVals = buildAllFilledValues();
+      runA = await runWith(slots, allVals);
+    }
+  };
+
+  await filterBrokenStorageAndUpgradeOrigins();
 
   // Pick up any secondary Storage/prop reads revealed only after Run A passed initial guards.
   let addedSecondary = false;
@@ -541,13 +644,26 @@ export async function probeScreenPrefetches(
       addedSecondary = true;
     }
   }
+  for (const k of runA.rootPropReads) {
+    if (k === 'route' || k === 'screen' || k === 'bakedParam') continue;
+    const id = `prop:${k}`;
+    if (!slotMap.has(id)) {
+      const s: SlotDescriptor = { kind: 'prop', key: k, source: 'rootProp' };
+      slotMap.set(id, s);
+      slots.push(s);
+      addedSecondary = true;
+    }
+  }
   if (addedSecondary) {
     rebuildTable();
     allVals = buildAllFilledValues();
     runA = await runWith(slots, allVals);
+    await filterBrokenStorageAndUpgradeOrigins();
   }
 
-  const baselineFetches = runA.fetches.length > 0 ? runA.fetches : run0.fetches;
+  const useRunA = runA.fetches.length > 0;
+  const baselineFetches = useRunA ? runA.fetches : run0.fetches;
+  const baselineVals = useRunA ? allVals : {};
   if (baselineFetches.length === 0) {
     return { specs: [], errors: [] };
   }
@@ -565,21 +681,21 @@ export async function probeScreenPrefetches(
     return { specs: [], errors };
   }
 
-  // 3. Run D (Clock/PRNG/UUID Perturbation around Run A)
-  const runD = await runWith(slots, allVals, {
+  // 3. Run D (Clock/PRNG/UUID Perturbation around the chosen baseline inputs)
+  const runD = await runWith(slots, baselineVals, {
     clockMs: 1_700_000_999_999,
     randVal: 0.876543,
     uuidVal: '22222222-2222-4222-8222-222222222222',
     randByte: 0x7a,
   });
-  const dynamicBase = runA.fetches.length > 0 ? runA.fetches : run0.fetches;
-  if (!fetchesEqual(dynamicBase, runD.fetches)) {
+  if (!fetchesEqual(baselineFetches, runD.fetches)) {
     const culprit =
-      dynamicBase.find((f, idx) => !runD.fetches[idx] || !fetchesEqual([f], [runD.fetches[idx]])) ?? dynamicBase[0];
+      baselineFetches.find((f, idx) => !runD.fetches[idx] || !fetchesEqual([f], [runD.fetches[idx]])) ??
+      baselineFetches[0];
     errors.push({
       ...locateFromStack(culprit.stack, where, fallbackFile),
       id: 'first-screen-fetch-dynamic',
-      message: `first-frame fetch() URL or headers depend on clock/random runtime values (Date.now(), Math.random(), or crypto.randomUUID/getRandomValues) and cannot match at hydration (${optOut})`,
+      message: `first-frame fetch() URL, headers, or body depend on clock/random runtime values (Date.now(), Math.random(), or crypto.randomUUID/getRandomValues) and cannot match at hydration (${optOut})`,
     });
     return { specs: [], errors };
   }
@@ -587,9 +703,11 @@ export async function probeScreenPrefetches(
   // 4. Run S_i (Per-Slot Perturbation around Run A)
   const urlReplacements: MultiSlotReplacement[][] = baselineFetches.map(() => []);
   const headerReplacements: Map<string, MultiSlotReplacement[]>[] = baselineFetches.map(() => new Map());
+  const bodyReplacements: MultiSlotReplacement[][] = baselineFetches.map(() => []);
   const usedSlotsPerFetch: Set<SlotDescriptor>[] = baselineFetches.map(() => new Set());
 
   for (const slot of slots) {
+    if (!useRunA) break;
     const id = slotId(slot);
     const pv = probeTable.get(id)!;
     const r1 = await runWith(slots, { ...allVals, [id]: pv.v1 });
@@ -616,11 +734,34 @@ export async function probeScreenPrefetches(
       }
       return rEnc;
     };
+    let rJson: SingleRunOutput | null = null;
+    const ensureJsonRun = async () => {
+      if (rJson === null && pv.vJson !== undefined) {
+        rJson = await runWith(slots, { ...allVals, [id]: pv.vJson });
+      }
+      return rJson;
+    };
 
     for (let i = 0; i < baselineFetches.length; i++) {
       const b = baselineFetches[i];
       const f1 = r1.fetches[i];
       const f2 = r2.fetches[i];
+
+      if (
+        f1.method !== b.method ||
+        f2.method !== b.method ||
+        f1.credentials !== b.credentials ||
+        f2.credentials !== b.credentials ||
+        Boolean(f1.hasNonStringBody) !== Boolean(b.hasNonStringBody) ||
+        Boolean(f2.hasNonStringBody) !== Boolean(b.hasNonStringBody)
+      ) {
+        errors.push({
+          ...locateFromStack(b.stack, where, fallbackFile),
+          id: 'first-screen-fetch-transformed',
+          message: `first-frame fetch() varies method, credentials, or body kind based on ${id}, which Frame 0 cannot express statically (${optOut})`,
+        });
+        return { specs: [], errors };
+      }
 
       if (f1.url !== b.url || f2.url !== b.url) {
         const encOut = await ensureEncRun();
@@ -628,7 +769,7 @@ export async function probeScreenPrefetches(
         const diff = diffSlotInString(b.url, pv.a, f1.url, pv.v1, f2.url, pv.v2, {
           sEnc: encUrl,
           vEnc: pv.vEnc,
-          isUrl: true,
+          kind: 'url',
         });
         if (diff.status === 'transformed') {
           errors.push({
@@ -658,7 +799,7 @@ export async function probeScreenPrefetches(
         const diff = diffSlotInString(bv, pv.a, v1h, pv.v1, v2h, pv.v2, {
           sEnc: encH,
           vEnc: pv.vEnc,
-          isUrl: false,
+          kind: 'header',
         });
         if (diff.status === 'transformed') {
           errors.push({
@@ -673,6 +814,43 @@ export async function probeScreenPrefetches(
           const list = headerReplacements[i].get(hk) ?? [];
           for (const sp of diff.spans) list.push({ ...sp, slot });
           headerReplacements[i].set(hk, list);
+        }
+      }
+
+      const bBody = b.body ?? '';
+      const b1 = f1.body ?? '';
+      const b2 = f2.body ?? '';
+      if (b1 !== bBody || b2 !== bBody) {
+        const jsonOut = await ensureJsonRun();
+        const jsonBody =
+          jsonOut && jsonOut.fetches.length === baselineFetches.length
+            ? (jsonOut.fetches[i].body ?? undefined)
+            : undefined;
+        const encOut = jsonBody === undefined ? await ensureEncRun() : null;
+        const encBody =
+          encOut && encOut.fetches.length === baselineFetches.length
+            ? (encOut.fetches[i].body ?? undefined)
+            : undefined;
+        const diff = diffSlotInString(bBody, pv.a, b1, pv.v1, b2, pv.v2, {
+          sJson: jsonBody,
+          vJson: pv.vJson,
+          sEnc: encBody,
+          vEnc: pv.vEnc,
+          kind: 'body',
+        });
+        if (diff.status === 'transformed') {
+          errors.push({
+            ...locateFromStack(b.stack, where, fallbackFile),
+            id: 'first-screen-fetch-transformed',
+            message: `first-frame fetch() transforms ${id} inside request body; only raw, JSON string, or encodeURIComponent() interpolation is supported (${optOut})`,
+          });
+          return { specs: [], errors };
+        }
+        if (diff.status === 'matched') {
+          usedSlotsPerFetch[i].add(slot);
+          for (const sp of diff.spans) {
+            bodyReplacements[i].push({ ...sp, slot });
+          }
         }
       }
     }
@@ -741,7 +919,20 @@ export async function probeScreenPrefetches(
       tplHeaders[hk] = th;
     }
 
-    const staticIssue = validatePrefetchCapture(b, tplUrl, tplHeaders, requiredPerFetch[i]);
+    const tplBody = b.body !== null ? buildTemplateFromSpans(b.body, bodyReplacements[i]) : null;
+    if (b.body !== null && tplBody === null) {
+      errors.push({
+        ...locateFromStack(b.stack, where, fallbackFile),
+        id: 'first-screen-fetch-transformed',
+        message: `first-frame fetch() has overlapping dynamic spans in request body (${optOut})`,
+      });
+      return { specs: [], errors };
+    }
+
+    const staticIssue = validatePrefetchCapture(b, tplUrl, tplHeaders, requiredPerFetch[i], {
+      templateBody: tplBody,
+      webMode: input.webMode,
+    });
     if (staticIssue) {
       errors.push({
         ...locateFromStack(b.stack, where, fallbackFile),
@@ -755,11 +946,19 @@ export async function probeScreenPrefetches(
     if (runJ && usedSlotsPerFetch[i].size > 0) {
       const jf = runJ.fetches[i];
       const renderedUrl = renderPrefetchTemplate(tplUrl, jointVals, true);
-      if (!jf || renderedUrl !== jf.url) {
+      if (!jf || jf.method !== b.method || jf.credentials !== b.credentials || renderedUrl !== jf.url) {
         errors.push({
           ...locateFromStack(b.stack, where, fallbackFile),
           id: 'first-screen-fetch-transformed',
           message: `first-frame fetch() URL failed joint multi-slot verification (${optOut})`,
+        });
+        return { specs: [], errors };
+      }
+      if (Object.keys(jf.headers).length !== Object.keys(tplHeaders).length) {
+        errors.push({
+          ...locateFromStack(b.stack, where, fallbackFile),
+          id: 'first-screen-fetch-transformed',
+          message: `first-frame fetch() headers changed shape during joint multi-slot verification (${optOut})`,
         });
         return { specs: [], errors };
       }
@@ -774,12 +973,24 @@ export async function probeScreenPrefetches(
           return { specs: [], errors };
         }
       }
+      if (tplBody !== null || jf.body !== null) {
+        const renderedBody = tplBody !== null ? renderPrefetchTemplate(tplBody, jointVals, false) : null;
+        if (renderedBody !== jf.body) {
+          errors.push({
+            ...locateFromStack(b.stack, where, fallbackFile),
+            id: 'first-screen-fetch-transformed',
+            message: `first-frame fetch() body failed joint multi-slot verification (${optOut})`,
+          });
+          return { specs: [], errors };
+        }
+      }
     }
 
     const spec: PrefetchSpec = {
-      method: b.method.toUpperCase() as 'GET' | 'HEAD',
+      method: b.method.toUpperCase() as 'GET' | 'HEAD' | 'POST',
       url: tplUrl,
       ...(Object.keys(tplHeaders).length > 0 ? { headers: tplHeaders } : {}),
+      ...(tplBody !== null && tplBody.length > 0 ? { body: tplBody } : {}),
       ...(requiredPerFetch[i].length > 0 ? { require: [...requiredPerFetch[i]].sort() } : {}),
       ...(b.credentials !== 'same-origin' ? { credentials: b.credentials } : {}),
     };

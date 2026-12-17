@@ -71,6 +71,12 @@ export const ALLOWED = [
     why: 'URLSessionWebSocketDelegate inherits NSObjectProtocol and reports the negotiated protocol and close handshake',
   },
   {
+    file: 'native/uikit/Sources/BakePrefetchStore.swift',
+    kind: 'nsobject',
+    symbol: 'BakePrefetchRedirectDelegate',
+    why: 'URLSessionTaskDelegate inherits NSObjectProtocol and intercepts HTTP redirects to enforce allowHttp, cross-origin credential stripping, and 301/302/303 POST-to-GET conversion',
+  },
+  {
     file: 'native/uikit/Sources/BakeCameraView.swift',
     kind: 'nsobject',
     symbol: 'MetadataDelegate',

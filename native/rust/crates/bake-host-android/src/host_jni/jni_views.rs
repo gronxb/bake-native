@@ -763,23 +763,33 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     storage_json: JString<'local>,
     allow_http: jboolean,
 ) -> jobject {
-    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Option<String> {
+    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Result<Option<String>, ()> {
         if js.is_null() {
-            None
+            Ok(None)
         } else {
-            env.get_string(js)
-                .ok()
-                .map(String::from)
-                .filter(|s| !s.is_empty())
+            match env.get_string(js) {
+                Ok(s) => {
+                    let st = String::from(s);
+                    Ok(if st.is_empty() { None } else { Some(st) })
+                }
+                Err(_) => {
+                    if env.exception_check().unwrap_or(false) {
+                        let _ = env.exception_clear();
+                    }
+                    Err(())
+                }
+            }
         }
     };
-    let Some(manifest_str) = get_opt(&mut env, &manifest_json) else {
+    let Ok(Some(manifest_str)) = get_opt(&mut env, &manifest_json) else {
         return std::ptr::null_mut();
     };
-    let screen = get_opt(&mut env, &resolved_screen);
-    let params = get_opt(&mut env, &frame_params_json);
-    let props = get_opt(&mut env, &initial_props_json);
-    let storage = get_opt(&mut env, &storage_json);
+    let Ok(screen) = get_opt(&mut env, &resolved_screen) else {
+        return std::ptr::null_mut();
+    };
+    let params = get_opt(&mut env, &frame_params_json).ok().flatten();
+    let props = get_opt(&mut env, &initial_props_json).ok().flatten();
+    let storage = get_opt(&mut env, &storage_json).ok().flatten();
     let items = bake_core::prefetch::resolve_prefetches(
         &manifest_str,
         screen.as_deref(),

@@ -763,6 +763,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var allowHttpPrefetch: Boolean = false
     /** Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip. */
     var onPreparePrefetch: ((BakePrefetchRequest) -> Boolean)? = null
+    /** Unified host request interceptor invoked on both Frame-0 prefetches and live JS `fetch()` requests. Return false to cancel/skip. */
+    var onPrepareRequest: ((BakePrefetchRequest) -> Boolean)? = null
+        set(value) {
+            field = value
+            host.onPrepareRequest = value
+        }
 
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
@@ -1682,7 +1688,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
-        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        if (resolved != null) {
+            startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        } else {
+            host.prefetchStore.cancelAll()
+            metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+        }
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1734,7 +1745,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
-        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        if (resolved != null) {
+            startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        } else {
+            host.prefetchStore.cancelAll()
+            metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+        }
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1756,6 +1772,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         resolvedParamsJson: String?,
     ) {
         host.prefetchStore.cancelAll()
+        metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
         if (manifestJson.isNullOrEmpty()) return
         val keysJson = nativePrefetchInputKeys(manifestJson, resolvedScreen) ?: return
         val keysObj = runCatching { JSONObject(keysJson) }.getOrNull() ?: return
@@ -1790,7 +1807,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (storageObj.length() > 0) storageObj.toString() else null,
             allowHttpPrefetch,
         ) ?: return
-        host.prefetchStore.startFromResolvedJson(resolvedJson, onPreparePrefetch)
+        host.onPrefetchClaimed = { count ->
+            metrics = metrics.copy(prefetchesClaimed = count)
+            onMetricsUpdated?.invoke(metrics)
+        }
+        host.prefetchStore.startFromResolvedJson(
+            resolvedJson,
+            onPrepare = { req -> (onPrepareRequest ?: onPreparePrefetch)?.invoke(req) ?: true },
+            allowHttp = allowHttpPrefetch,
+            onPersistStorage = { key, value -> host.writeStorageScalar(key, value) },
+        )
         metrics = metrics.copy(
             prefetchesStarted = host.prefetchStore.startedCount,
             prefetchesClaimed = host.prefetchStore.claimedCount,
@@ -1805,7 +1831,22 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         return when (cur) {
             is String -> cur
-            is Number, is Boolean -> cur.toString()
+            is Boolean -> cur.toString()
+            is Double -> {
+                if (cur.isFinite() && cur % 1.0 == 0.0 && cur >= Long.MIN_VALUE && cur <= Long.MAX_VALUE) {
+                    cur.toLong().toString()
+                } else {
+                    cur.toString()
+                }
+            }
+            is Float -> {
+                if (cur.isFinite() && cur % 1.0f == 0.0f && cur >= Long.MIN_VALUE && cur <= Long.MAX_VALUE) {
+                    cur.toLong().toString()
+                } else {
+                    cur.toString()
+                }
+            }
+            is Number -> cur.toString()
             else -> null
         }
     }

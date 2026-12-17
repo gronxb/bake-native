@@ -43,12 +43,18 @@ struct ParsedUrl {
 
 fn parse_url(raw: &str) -> Result<ParsedUrl, String> {
     let trimmed = raw.trim();
-    let (https, rest) = if let Some(r) = trimmed.strip_prefix("https://") {
-        (true, r)
-    } else if let Some(r) = trimmed.strip_prefix("http://") {
-        (false, r)
-    } else {
-        return Err(format!("unsupported URL scheme: {trimmed}"));
+    let sep = trimmed
+        .find("://")
+        .ok_or_else(|| format!("unsupported URL scheme: {trimmed}"))?;
+    let scheme_lower = trimmed[..sep].to_ascii_lowercase();
+    let (https, rest_with_frag) = match scheme_lower.as_str() {
+        "https" => (true, &trimmed[sep + 3..]),
+        "http" => (false, &trimmed[sep + 3..]),
+        _ => return Err(format!("unsupported URL scheme: {trimmed}")),
+    };
+    let rest = match rest_with_frag.find('#') {
+        Some(idx) => &rest_with_frag[..idx],
+        None => rest_with_frag,
     };
 
     let (authority, path_and_query) = match rest.find('/') {
@@ -95,10 +101,16 @@ fn parse_url(raw: &str) -> Result<ParsedUrl, String> {
 
 fn resolve_redirect(base: &ParsedUrl, location: &str) -> Result<String, String> {
     let loc = location.trim();
-    if loc.starts_with("http://") || loc.starts_with("https://") {
-        return Ok(loc.to_owned());
+    if let Some(sep) = loc.find("://") {
+        let s = loc[..sep].to_ascii_lowercase();
+        if s == "http" || s == "https" {
+            return Ok(loc.to_owned());
+        }
     }
     let scheme = if base.https { "https" } else { "http" };
+    if loc.starts_with("//") {
+        return Ok(format!("{scheme}:{loc}"));
+    }
     let host_port = if (base.https && base.port == 443) || (!base.https && base.port == 80) {
         if base.host.contains(':') {
             format!("[{}]", base.host)
@@ -112,8 +124,24 @@ fn resolve_redirect(base: &ParsedUrl, location: &str) -> Result<String, String> 
     };
     if loc.starts_with('/') {
         Ok(format!("{scheme}://{host_port}{loc}"))
+    } else if loc.starts_with('?') {
+        let base_path = base
+            .path_and_query
+            .split('?')
+            .next()
+            .unwrap_or("/");
+        Ok(format!("{scheme}://{host_port}{base_path}{loc}"))
     } else {
-        Ok(format!("{scheme}://{host_port}/{loc}"))
+        let base_path = base
+            .path_and_query
+            .split('?')
+            .next()
+            .unwrap_or("/");
+        let dir = match base_path.rfind('/') {
+            Some(idx) => &base_path[..=idx],
+            None => "/",
+        };
+        Ok(format!("{scheme}://{host_port}{dir}{loc}"))
     }
 }
 
@@ -364,11 +392,16 @@ fn send_and_read_headers(
     let mut wire = Vec::with_capacity(256 + body.len());
     let _ = write!(wire, "{} {} HTTP/1.1\r\n", verb, parsed.path_and_query);
     if !has_host {
+        let host_part = if parsed.host.contains(':') {
+            format!("[{}]", parsed.host)
+        } else {
+            parsed.host.clone()
+        };
         let host_hdr = if (parsed.https && parsed.port == 443) || (!parsed.https && parsed.port == 80)
         {
-            parsed.host.clone()
+            host_part
         } else {
-            format!("{}:{}", parsed.host, parsed.port)
+            format!("{host_part}:{}", parsed.port)
         };
         let _ = write!(wire, "Host: {host_hdr}\r\n");
     }
@@ -591,7 +624,51 @@ where
     FOpen: FnMut(i32, &HashMap<String, String>, &str, bool),
     FChunk: FnMut(&[u8]) -> bool,
 {
-    stream_request_with(&tls_client_config, url, method, headers, body, cancel, timeout, on_open, on_chunk)
+    stream_request_inner(
+        &tls_client_config,
+        url,
+        method,
+        headers,
+        body,
+        cancel,
+        timeout,
+        true,
+        &[],
+        on_open,
+        on_chunk,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stream_request_prefetch<FOpen, FChunk>(
+    url: &str,
+    method: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    cancel: &AtomicBool,
+    timeout: Duration,
+    allow_non_loopback_http: bool,
+    sensitive_headers: &[String],
+    on_open: FOpen,
+    on_chunk: FChunk,
+) -> Result<(), String>
+where
+    FOpen: FnMut(i32, &HashMap<String, String>, &str, bool),
+    FChunk: FnMut(&[u8]) -> bool,
+{
+    stream_request_inner(
+        &tls_client_config,
+        url,
+        method,
+        headers,
+        body,
+        cancel,
+        timeout,
+        allow_non_loopback_http,
+        sensitive_headers,
+        on_open,
+        on_chunk,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -603,6 +680,29 @@ fn stream_request_with<FOpen, FChunk>(
     body: &[u8],
     cancel: &AtomicBool,
     timeout: Duration,
+    on_open: FOpen,
+    on_chunk: FChunk,
+) -> Result<(), String>
+where
+    FOpen: FnMut(i32, &HashMap<String, String>, &str, bool),
+    FChunk: FnMut(&[u8]) -> bool,
+{
+    stream_request_inner(
+        tls, url, method, headers, body, cancel, timeout, true, &[], on_open, on_chunk,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stream_request_inner<FOpen, FChunk>(
+    tls: TlsSource,
+    url: &str,
+    method: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    cancel: &AtomicBool,
+    timeout: Duration,
+    allow_non_loopback_http: bool,
+    sensitive_headers: &[String],
     mut on_open: FOpen,
     mut on_chunk: FChunk,
 ) -> Result<(), String>
@@ -619,6 +719,12 @@ where
 
     for _hop in 0..=5 {
         let parsed = parse_url(&cur_url)?;
+        if !allow_non_loopback_http
+            && !parsed.https
+            && !bake_core::prefetch::is_loopback_host(&parsed.host)
+        {
+            return Err(format!("cleartext http prefetch blocked for host {}", parsed.host));
+        }
         let (status, resp_headers, mut reader) = send_and_read_headers(
             &parsed,
             cur_method,
@@ -632,18 +738,27 @@ where
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp_headers.get("location") {
                 let next_url = resolve_redirect(&parsed, loc)?;
-                if let Ok(next_parsed) = parse_url(&next_url) {
-                    let cross_origin = next_parsed.https != parsed.https
-                        || !next_parsed.host.eq_ignore_ascii_case(&parsed.host)
-                        || next_parsed.port != parsed.port;
-                    if cross_origin {
-                        cur_headers.to_mut().retain(|(name, _)| {
-                            !matches!(
-                                name.to_ascii_lowercase().as_str(),
-                                "authorization" | "cookie" | "proxy-authorization"
-                            )
-                        });
-                    }
+                let next_parsed = parse_url(&next_url)?;
+                if !allow_non_loopback_http
+                    && !next_parsed.https
+                    && !bake_core::prefetch::is_loopback_host(&next_parsed.host)
+                {
+                    return Err(format!(
+                        "cleartext http redirect blocked for host {}",
+                        next_parsed.host
+                    ));
+                }
+                let cross_origin = next_parsed.https != parsed.https
+                    || !next_parsed.host.eq_ignore_ascii_case(&parsed.host)
+                    || next_parsed.port != parsed.port;
+                if cross_origin {
+                    cur_headers.to_mut().retain(|(name, _)| {
+                        let lower = name.to_ascii_lowercase();
+                        !matches!(
+                            lower.as_str(),
+                            "authorization" | "cookie" | "proxy-authorization" | "host"
+                        ) && !sensitive_headers.iter().any(|sh| sh == &lower)
+                    });
                 }
                 cur_url = next_url;
                 redirected = true;

@@ -14,7 +14,7 @@ function normalizeHeaders(inputHeaders) {
     if (k == null || v === undefined) return;
     const key = String(k).trim().toLowerCase();
     if (!key) return;
-    const val = String(v);
+    const val = String(v).trim();
     out[key] = key in out ? `${out[key]}, ${val}` : val;
   };
   if (typeof inputHeaders.forEach === 'function' && typeof inputHeaders.get === 'function') {
@@ -488,8 +488,12 @@ export function installSignalFetch(g) {
         if (text.length > 0) ctrl.enqueue(encodeUtf8(text));
       }
 
-      function handleDone() {
+      function handleDone(ev) {
         if (finished) return;
+        if (ev?.aborted) {
+          handleError({ aborted: true, error: 'The operation was aborted.' });
+          return;
+        }
         if (!opened) handleOpen({ status: 200, headers: {} });
         finished = true;
         cleanup();
@@ -516,7 +520,7 @@ export function installSignalFetch(g) {
         if (Number(ev.id) !== Number(streamId)) return;
         if (kind === 'open') handleOpen(ev);
         else if (kind === 'chunk') handleChunk(ev);
-        else if (kind === 'done') handleDone();
+        else if (kind === 'done') handleDone(ev);
         else if (kind === 'error') handleError(ev);
       }
 
@@ -591,21 +595,30 @@ export function installSignalFetch(g) {
     if (typeof g.__bakeRecordPrefetchProbe === 'function') {
       let body;
       let unsupportedReason = null;
-      if (init.redirect === 'manual' || (isReq && input.redirect === 'manual')) {
-        unsupportedReason = "redirect: 'manual'";
+      const redirectMode = init.redirect !== undefined ? init.redirect : isReq ? input.redirect : 'follow';
+      if (redirectMode === 'manual' || redirectMode === 'error') {
+        unsupportedReason = `redirect: '${redirectMode}'`;
       }
       try {
         body = signalRequestBody(g, input, init, headersObj, method);
       } catch (error) {
         unsupportedReason = String(error?.message || error || 'unsupported request body');
       }
-      const hasBody = typeof body === 'string' ? body.length > 0 : body != null && (body.byteLength ?? 0) > 0;
+      const isStringBody = typeof body === 'string';
+      const hasNonStringBody = !isStringBody && body != null && (body.byteLength ?? 0) > 0;
+      const bodyStr = isStringBody && body.length > 0 ? body : null;
+      const hasBody = bodyStr !== null || hasNonStringBody;
+      if (hasNonStringBody && !unsupportedReason) {
+        unsupportedReason = 'binary or multipart request body';
+      }
       g.__bakeRecordPrefetchProbe({
         method,
         url,
         headers: headersObj,
+        body: bodyStr,
         credentials,
         hasBody,
+        hasNonStringBody,
         unsupportedReason,
         stack: String(new Error().stack ?? ''),
       });

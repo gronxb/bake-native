@@ -253,6 +253,13 @@ public final class BakeNativeRootView: UIView {
   public var allowHttpPrefetch: Bool = false
   /// Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip.
   public var onPreparePrefetch: ((BakePrefetchDescriptor, inout URLRequest) -> Bool)?
+  /// Optional Brownfield hook invoked before BOTH Frame-0 prefetches and runtime JS `fetch()`
+  /// requests (e.g. injecting live `Authorization` headers). Return false to cancel the request.
+  public var onPrepareRequest: ((inout URLRequest) -> Bool)? {
+    didSet {
+      host.onPrepareRequest = onPrepareRequest
+    }
+  }
   public var holdHydration: Bool = false
   public var isHydrated: Bool { hermesStarted }
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
@@ -1254,11 +1261,17 @@ public final class BakeNativeRootView: UIView {
     resolvedScreen = resolved.screen
     resolvedScreenGroup = resolved.group
     resolvedScreenParamsJson = resolved.paramsJson
-    startPrefetchesForManifest(
-      manifestData: manifestData,
-      resolvedScreen: resolved.screen,
-      resolvedParamsJson: resolved.paramsJson
-    )
+    if resolved.ok {
+      startPrefetchesForManifest(
+        manifestData: manifestData,
+        resolvedScreen: resolved.screen,
+        resolvedParamsJson: resolved.paramsJson
+      )
+    } else {
+      host.cancelPrefetchesIfLoaded()
+      metrics.prefetchesStarted = 0
+      metrics.prefetchesClaimed = 0
+    }
 
     var bakedData: Data? = nil
     var bakedFile = ""
@@ -1282,7 +1295,9 @@ public final class BakeNativeRootView: UIView {
     resolvedScreen: String?,
     resolvedParamsJson: String?
   ) {
-    host.prefetchStore.cancelAll()
+    host.cancelPrefetchesIfLoaded()
+    metrics.prefetchesStarted = 0
+    metrics.prefetchesClaimed = 0
     guard let manifestData, !manifestData.isEmpty else { return }
 
     let keysPtr: UnsafeMutablePointer<CChar>? = manifestData.withUnsafeBytes { raw in
@@ -1344,7 +1359,20 @@ public final class BakeNativeRootView: UIView {
     let resolvedJson = String(cString: resolvedPtr)
     bake_core_string_free(resolvedPtr)
 
-    host.prefetchStore.startFromResolvedJson(resolvedJson, onPrepare: onPreparePrefetch)
+    host.prefetchStore.onClaimed = { [weak self] count in
+      guard let self else { return }
+      self.metrics.prefetchesClaimed = count
+      self.onMetricsUpdated?(self.metrics)
+    }
+    host.prefetchStore.onPersistStorage = { [weak self] key, val in
+      self?.host.writeStorageScalar(key: key, value: val)
+    }
+    host.prefetchStore.startFromResolvedJson(
+      resolvedJson,
+      allowHttp: allowHttpPrefetch,
+      onPrepareRequest: onPrepareRequest,
+      onPrepare: onPreparePrefetch
+    )
     metrics.prefetchesStarted = host.prefetchStore.startedCount
     metrics.prefetchesClaimed = host.prefetchStore.claimedCount
   }
@@ -1357,8 +1385,17 @@ public final class BakeNativeRootView: UIView {
       cur = dict[p]
     }
     if let s = cur as? String { return s }
+    if let n = cur as? NSNumber {
+      if CFGetTypeID(n) == CFBooleanGetTypeID() {
+        return n.boolValue ? "true" : "false"
+      }
+      let d = n.doubleValue
+      if d.isFinite && d.truncatingRemainder(dividingBy: 1) == 0 && d >= Double(Int64.min) && d <= Double(Int64.max) {
+        return String(Int64(d))
+      }
+      return n.stringValue
+    }
     if let b = cur as? Bool { return b ? "true" : "false" }
-    if let n = cur as? NSNumber { return n.stringValue }
     return nil
   }
 
@@ -1377,7 +1414,7 @@ public final class BakeNativeRootView: UIView {
     explicitScreen: String?,
     savedGroup: String?,
     explicitParamsJson: String?
-  ) -> (screen: String?, group: String?, frameRelPath: String?, paramsJson: String?) {
+  ) -> (ok: Bool, screen: String?, group: String?, frameRelPath: String?, paramsJson: String?) {
     var screenBuf = [CChar](repeating: 0, count: 256)
     var groupBuf = [CChar](repeating: 0, count: 256)
     var frameBuf = [CChar](repeating: 0, count: 512)
@@ -1430,6 +1467,7 @@ public final class BakeNativeRootView: UIView {
     let frameStr = String(cString: frameBuf)
     let paramsStr = String(cString: paramsBuf)
     return (
+      ok: rc == 0,
       screen: (rc == 0 && !screenStr.isEmpty) ? screenStr : nil,
       group: !groupStr.isEmpty ? groupStr : nil,
       frameRelPath: (rc == 0 && !frameStr.isEmpty) ? frameStr : nil,
@@ -1707,9 +1745,9 @@ public final class BakeNativeRootView: UIView {
     metrics.hermesCreateMs = (t1 - t0) * 1000.0
     metrics.evalMs = (t2 - t1) * 1000.0
     metrics.viewsCreatedOnAdopt = host.viewsCreated - viewsBefore
-    metrics.prefetchesStarted = host.prefetchStore.startedCount
-    metrics.prefetchesClaimed = host.prefetchStore.claimedCount
-    host.prefetchStore.scheduleGraceCleanup(after: 3.0)
+    metrics.prefetchesStarted = host.prefetchStartedCount
+    metrics.prefetchesClaimed = host.prefetchClaimedCount
+    host.schedulePrefetchGraceCleanupIfLoaded(after: 3.0)
     #if DEBUG
     if metrics.bakedLoaded {
       metrics.firstCommitShift = Double(framesBefore.reduce(CGFloat(0)) { shift, entry in

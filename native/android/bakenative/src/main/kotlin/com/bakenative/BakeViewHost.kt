@@ -141,18 +141,85 @@ class BakeViewHost(
         val connRef: AtomicReference<HttpURLConnection?> = AtomicReference(null),
     )
     private val activeHttpStreams = ConcurrentHashMap<Int, ActiveHttpStream>()
+    internal var onPrefetchClaimed: ((Int) -> Unit)? = null
+    internal var onPrepareRequest: ((BakePrefetchRequest) -> Boolean)? = null
     internal val prefetchStore = BakePrefetchStore(
         postMain = { mainHandler.post(it) },
         dispatchEvent = { name, payload -> onDispatchHostEvent(name, payload) },
+        onClaimed = { count -> mainHandler.post { onPrefetchClaimed?.invoke(count) } },
     )
     private val prefs by lazy { context.getSharedPreferences("bakenative_storage", Context.MODE_PRIVATE) }
 
+    internal fun writeStorageScalar(key: String, value: String) {
+        if (key.startsWith("kv:")) {
+            val rest = key.substring(3)
+            val slash = rest.indexOf('/')
+            if (slash <= 0 || slash >= rest.length - 1) return
+            val storeId = rest.substring(0, slash)
+            val itemKey = rest.substring(slash + 1)
+            val handler = customModules["KvStorage"] ?: return
+            runCatching {
+                handler.invoke("set", listOf(itemKey, value, mapOf("id" to storeId)))
+            }
+            return
+        }
+        if (key.startsWith("secure:")) {
+            val itemKey = key.substring(7)
+            if (itemKey.isEmpty()) return
+            val asyncHandler = customAsyncModules["SecureStorage"]
+            if (asyncHandler != null) {
+                runCatching { asyncHandler.invoke("setItem", listOf(itemKey, value), {}, {}) }
+                return
+            }
+            val syncHandler = customModules["SecureStorage"]
+            if (syncHandler != null) {
+                runCatching { syncHandler.invoke("setItemSync", listOf(itemKey, value)) }
+            }
+            return
+        }
+        prefs.edit().putString(key, encodeStorageDiskValue(value)).apply()
+    }
+
     internal fun readStorageScalar(key: String): String? {
+        if (key.startsWith("kv:")) {
+            val rest = key.substring(3)
+            val slash = rest.indexOf('/')
+            if (slash <= 0 || slash >= rest.length - 1) return null
+            val storeId = rest.substring(0, slash)
+            val itemKey = rest.substring(slash + 1)
+            val handler = customModules["KvStorage"] ?: return null
+            return runCatching {
+                handler.invoke("getString", listOf(itemKey, mapOf("id" to storeId))) as? String
+            }.getOrNull()
+        }
+        if (key.startsWith("secure:")) {
+            val itemKey = key.substring(7)
+            if (itemKey.isEmpty()) return null
+            val handler = customModules["SecureStorage"] ?: return null
+            return runCatching {
+                handler.invoke("getItemSync", listOf(itemKey)) as? String
+            }.getOrNull()
+        }
         val raw = prefs.getString(key, null) ?: return null
         val decoded = decodeStorageDiskValue(raw) ?: return null
         return when (decoded) {
             is String -> decoded
-            is Number, is Boolean -> decoded.toString()
+            is Boolean -> decoded.toString()
+            is Double -> {
+                if (decoded.isFinite() && decoded % 1.0 == 0.0 && decoded >= Long.MIN_VALUE && decoded <= Long.MAX_VALUE) {
+                    decoded.toLong().toString()
+                } else {
+                    decoded.toString()
+                }
+            }
+            is Float -> {
+                if (decoded.isFinite() && decoded % 1.0f == 0.0f && decoded >= Long.MIN_VALUE && decoded <= Long.MAX_VALUE) {
+                    decoded.toLong().toString()
+                } else {
+                    decoded.toString()
+                }
+            }
+            is Number -> decoded.toString()
             else -> null
         }
     }
@@ -2289,18 +2356,29 @@ class BakeViewHost(
         val credentials = opts?.get("credentials")?.toString() ?: "same-origin"
 
         val streamId = nextHttpStreamId.getAndIncrement()
+        val isBinaryBody = body is ByteArray && body.isNotEmpty()
+        val stringBody = (body as? String)?.takeIf { it.isNotEmpty() }
         val bodyBytes = body as? ByteArray ?: (body as? String)?.toByteArray(Charsets.UTF_8)
-        if (bodyBytes == null || bodyBytes.isEmpty()) {
-            val normalizedHeaders = LinkedHashMap<String, String>()
-            if (headersMap != null) {
-                for ((kObj, vObj) in headersMap) {
-                    val k = kObj?.toString() ?: continue
-                    if (vObj != null) normalizedHeaders[k] = vObj.toString()
-                }
+        val mutableHeaders = LinkedHashMap<String, String>()
+        if (headersMap != null) {
+            for ((kObj, vObj) in headersMap) {
+                val k = kObj?.toString() ?: continue
+                if (vObj != null) mutableHeaders[k] = vObj.toString()
             }
-            if (prefetchStore.claim(streamId, httpMethod, urlStr, normalizedHeaders, credentials, binary)) {
+        }
+        if (!isBinaryBody) {
+            if (prefetchStore.claim(streamId, httpMethod, urlStr, mutableHeaders, credentials, binary, stringBody)) {
                 return arrayOf(1, streamId)
             }
+        }
+        var effectiveUrl = urlStr
+        val prepareHook = onPrepareRequest
+        if (prepareHook != null) {
+            val prepReq = BakePrefetchRequest(httpMethod, effectiveUrl, mutableHeaders, credentials, 0L)
+            if (!prepareHook(prepReq)) {
+                return arrayOf(-1, "Request cancelled by host")
+            }
+            effectiveUrl = prepReq.url
         }
         val handle = ActiveHttpStream()
         activeHttpStreams[streamId] = handle
@@ -2309,7 +2387,7 @@ class BakeViewHost(
             var status = 200
             var conn: HttpURLConnection? = null
             try {
-                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                conn = (URL(effectiveUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = httpMethod
                     connectTimeout = 15_000
                     readTimeout = if (streaming) 0 else 15_000
@@ -2317,14 +2395,9 @@ class BakeViewHost(
                 }
                 handle.connRef.set(conn)
                 var hasAcceptEncoding = false
-                if (headersMap != null) {
-                    for ((kObj, vObj) in headersMap) {
-                        val k = kObj?.toString() ?: continue
-                        if (vObj != null) {
-                            if (k.equals("accept-encoding", ignoreCase = true)) hasAcceptEncoding = true
-                            conn.setRequestProperty(k, vObj.toString())
-                        }
-                    }
+                for ((k, v) in mutableHeaders) {
+                    if (k.equals("accept-encoding", ignoreCase = true)) hasAcceptEncoding = true
+                    conn.setRequestProperty(k, v)
                 }
                 // Avoid transparent OkHttp gzip buffering on streaming/SSE responses.
                 if (streaming && !hasAcceptEncoding) {
@@ -2537,7 +2610,7 @@ class BakeViewHost(
             runCatching { handle.connRef.get()?.disconnect() }
         }
         activeHttpStreams.clear()
-        prefetchStore.shutdown()
+        prefetchStore.cancelAll()
         webSockets.cancelAll()
     }
 }
