@@ -114,11 +114,24 @@ class Inventory {
         }
     }
 
+    private static CompilerConfiguration newConfiguration() throws Exception {
+        try {
+            return (CompilerConfiguration) CompilerConfiguration.class.getMethod("create").invoke(null);
+        } catch (NoSuchMethodException ignored) {
+        }
+        try {
+            var companion = CompilerConfiguration.class.getField("Companion").get(null);
+            return (CompilerConfiguration) companion.getClass().getMethod("create").invoke(companion);
+        } catch (NoSuchFieldException | NoSuchMethodException ignored) {
+        }
+        return new CompilerConfiguration();
+    }
+
     public static void main(String[] roots) throws Exception {
         var disposable = Disposer.newDisposable();
         try {
             var environment = KotlinCoreEnvironment.createForProduction(
-                disposable, new CompilerConfiguration(), EnvironmentConfigFiles.JVM_CONFIG_FILES);
+                disposable, newConfiguration(), EnvironmentConfigFiles.JVM_CONFIG_FILES);
             var syntax = new KtPsiFactory(environment.getProject(), false);
             var lines = new TreeSet<String>();
             for (String root : roots) {

@@ -95,6 +95,8 @@ export const NODE_NON_STANDARD_MEMBERS: Readonly<Record<string, string>> = {
   'CustomEvent.prototype.isTrusted':
     'Inherited from Node.js Event.prototype.isTrusted; WHATWG DOM specifies [LegacyUnforgeable] own instance accessor',
   'Request.prototype.attribute': 'Node.js/undici non-standard undefined property not in WHATWG Fetch Request WebIDL',
+  'Blob.prototype.textStream': 'Node.js/undici extension not in W3C File API Blob WebIDL',
+  'File.prototype.textStream': 'Inherited from Node.js/undici Blob.prototype.textStream; not in W3C File API WebIDL',
 };
 
 /**
