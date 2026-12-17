@@ -116,15 +116,12 @@ class Inventory {
 
     private static CompilerConfiguration newConfiguration() throws Exception {
         try {
-            return (CompilerConfiguration) CompilerConfiguration.class.getMethod("create").invoke(null);
-        } catch (NoSuchMethodException ignored) {
-        }
-        try {
+            var factory = Class.forName("org.jetbrains.kotlin.cli.CompilerConfigurationCreationKt");
             var companion = CompilerConfiguration.class.getField("Companion").get(null);
-            return (CompilerConfiguration) companion.getClass().getMethod("create").invoke(companion);
-        } catch (NoSuchFieldException | NoSuchMethodException ignored) {
+            return (CompilerConfiguration) factory.getMethod("create", companion.getClass()).invoke(null, companion);
+        } catch (ClassNotFoundException | NoSuchFieldException | NoSuchMethodException ignored) {
+            return new CompilerConfiguration();
         }
-        return new CompilerConfiguration();
     }
 
     public static void main(String[] roots) throws Exception {
