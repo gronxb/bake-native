@@ -153,15 +153,27 @@ extension BakeUIKitHost {
         let unbind: @MainActor (Int) -> Void = { [weak self] slotIdx in
           self?.onDispatchEvent?(node, "unbind", Double(slotIdx), nil)
         }
+        let scroll: @MainActor (BakeListScrollEvent) -> Void = { [weak self] ev in
+          self?.onDispatchEvent?(node, "scroll", Double(ev.y), [
+            "x": Double(ev.x),
+            "y": Double(ev.y),
+            "contentWidth": Double(ev.contentWidth),
+            "contentHeight": Double(ev.contentHeight),
+            "viewportWidth": Double(ev.viewportWidth),
+            "viewportHeight": Double(ev.viewportHeight),
+            "isAtEnd": ev.isAtEnd,
+          ])
+        }
         list.setBindHandlers(
           onBind: { [weak self] slotIdx, pos in
             let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
             self?.onDispatchEvent?(node, "bind", packed, nil)
           },
-          onUnbind: flags.isListBindOnly ? nil : unbind
+          onUnbind: flags.isListBindOnly ? nil : unbind,
+          onScroll: flags.isListBindOnly ? nil : scroll
         )
       } else {
-        list.setBindHandlers(onBind: nil, onUnbind: nil)
+        list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {
       sv.nodePtr = node

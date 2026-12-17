@@ -229,8 +229,11 @@ unsafe extern "C" fn jsi_load_chunk(
 }
 
 unsafe extern "C" fn jsi_on_commit(ctx: *mut c_void, stats: CommitStats) {
-    let inst = &mut *(ctx as *mut AndroidDirectInstance);
-    inst.last_commit = stats;
+    {
+        let inst = &mut *(ctx as *mut AndroidDirectInstance);
+        inst.last_commit = stats;
+    }
+    let inst = &*(ctx as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
     if let Some(mut env) = inst.env() {
         if let Some(m) = METHODS.get() {

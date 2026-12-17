@@ -392,13 +392,21 @@ extension BakeNativeRootView {
     isSettlingLayoutUpdates = true
     defer { isSettlingLayoutUpdates = false }
     for _ in 0..<maxPasses {
-      guard host.flushPendingLayoutUpdates() else { break }
-      var pass = bake_commit_stats()
-      bake_doc_commit_current(doc, &pass)
-      total.nodes_visited += pass.nodes_visited
-      total.host_calls += pass.host_calls
-      total.layout_ms += pass.layout_ms
+      let flushedLayout = host.flushPendingLayoutUpdates()
+      if flushedLayout {
+        var pass = bake_commit_stats()
+        bake_doc_commit_current(doc, &pass)
+        total.nodes_visited += pass.nodes_visited
+        total.host_calls += pass.host_calls
+        total.layout_ms += pass.layout_ms
+      }
+      let flushedLists = host.flushPendingListUpdates()
+      if !flushedLayout && !flushedLists {
+        break
+      }
     }
+    _ = host.flushPendingListUpdates()
+    host.syncDynamicListSlotsAfterCommit()
     return total
   }
 

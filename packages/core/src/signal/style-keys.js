@@ -950,7 +950,7 @@ function encodePlainStyleObject(obj, map) {
 
 /**
  * Encode `props.style` (object OR nested RN style array) plus top-level style-like props
- * (`numberOfLines`, `lineColor`, `listItemCount`, `listItemHeight`, `listHorizontal`, `resizeMode`).
+ * (`numberOfLines`, `lineColor`, `listItemCount`, `listItemHeight`, `listHorizontal`, `listFlags`, `resizeMode`).
  */
 export function encodePropsStyles(props) {
   if (!props) return new Map();
@@ -965,7 +965,8 @@ export function encodePropsStyles(props) {
     props.resizeMode == null &&
     props.listItemCount == null &&
     props.listItemHeight == null &&
-    props.listHorizontal == null
+    props.listHorizontal == null &&
+    props.listFlags == null
   ) {
     let cached = frozenStyleMapCache.get(style);
     if (cached !== undefined) return cached;
@@ -998,6 +999,9 @@ export function encodePropsStyles(props) {
   }
   if (props.listHorizontal !== undefined && props.listHorizontal !== null) {
     map.set(STYLE_KEY.listHorizontal, { value: props.listHorizontal ? 1 : 0, unit: UNIT_POINT });
+  }
+  if (props.listFlags !== undefined && props.listFlags !== null) {
+    map.set(STYLE_KEY.listFlags, { value: Number(props.listFlags), unit: UNIT_POINT });
   }
   return map;
 }

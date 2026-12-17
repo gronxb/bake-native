@@ -455,6 +455,7 @@ pub struct StyleComputed {
     pub list_item_count: u32,
     pub list_item_height: f32,
     pub list_horizontal: bool,
+    pub list_flags: u32,
 }
 
 impl StyleComputed {
@@ -738,6 +739,9 @@ impl StyleComputed {
                 .unwrap_or(0),
             list_item_height: num_px(StyleKey::ListItemHeight, font_size).unwrap_or(0.0),
             list_horizontal: u8_val(StyleKey::ListHorizontal, 0) != 0,
+            list_flags: num_px(StyleKey::ListFlags, font_size)
+                .map(|v| v.max(0.0) as u32)
+                .unwrap_or(0),
         }
     }
 
@@ -969,7 +973,7 @@ pub struct Applied {
     pub custom_payload_applied: bool,
     pub chart_color: Option<u32>,
     pub payload_arg: Option<u32>,
-    pub list_config: Option<(u32, f32, bool)>,
+    pub list_config: Option<(u32, f32, bool, u32)>,
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,

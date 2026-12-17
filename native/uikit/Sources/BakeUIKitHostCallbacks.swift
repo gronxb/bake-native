@@ -54,6 +54,13 @@ extension BakeUIKitHost {
           }
           host.pendingIntrinsicSizes.removeValue(forKey: key)
           host.pendingPortalWidths.removeValue(forKey: key)
+          host.slotToList.removeValue(forKey: key)
+          host.pendingListConfigs.removeValue(forKey: key)
+          host.pendingListScrollTos.removeValue(forKey: key)
+          host.pendingSlotMeasurements.removeValue(forKey: key)
+          if let list = v as? BakeCollectionList {
+            host.trackedLists.remove(list)
+          }
           if v is BakeTabBarView {
             host.tabBarViewCount = max(0, host.tabBarViewCount - 1)
           } else if v is BakeHeaderView {
@@ -132,6 +139,13 @@ extension BakeUIKitHost {
         }
         if let sv = v.superview as? BakeScrollView {
           sv.markContentSizeDirty()
+        }
+        if let host, let list = host.slotToList[ObjectIdentifier(v)]?.list {
+          host.pendingSlotMeasurements[ObjectIdentifier(v)] = PendingSlotMeasurement(
+            listBox: WeakListBox(list),
+            slotBox: WeakViewBox(v),
+            size: rect.size
+          )
         }
       }
     }
@@ -282,11 +296,17 @@ extension BakeUIKitHost {
       }
     }
 
-    cb.set_list_config = { _, viewPtr, itemCount, itemHeight, horizontal in
-      guard let viewPtr else { return }
+    cb.set_list_config = { ctx, viewPtr, itemCount, itemHeight, horizontal in
+      guard let ctx, let viewPtr else { return }
       MainActor.assumeIsolated {
+        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
         guard let list = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue() as? BakeCollectionList else { return }
-        list.setListConfig(itemCount: Int(itemCount), itemHeight: CGFloat(itemHeight), horizontal: horizontal != 0)
+        host.pendingListConfigs[ObjectIdentifier(list)] = PendingListConfig(
+          box: WeakListBox(list),
+          itemCount: Int(itemCount),
+          itemHeight: CGFloat(itemHeight),
+          horizontal: horizontal != 0
+        )
       }
     }
 
@@ -299,12 +319,32 @@ extension BakeUIKitHost {
       }
     }
 
-    cb.set_scroll_to = { _, viewPtr, x, y, animated in
+    cb.set_scroll_to = { ctx, viewPtr, x, y, animated in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
         let rawView = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
         let sv: UIScrollView? = (rawView as? UIScrollView) ?? (rawView.superview as? UIScrollView)
         if let sv {
+          if rawView === sv, let list = sv as? BakeCollectionList {
+            // Never re-enter `bake_node_set_scroll_offset` or JS `"scroll"` synchronously
+            // while Rust `Doc::scroll_to(&mut self)` holds `&mut Doc`. Defer to post-commit flush
+            // (and schedule an async main-queue fallback for standalone `scrollTo` without commit).
+            if let ctx {
+              let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+              host.trackedLists.add(list)
+              host.pendingListScrollTos[ObjectIdentifier(list)] = PendingListScrollTo(
+                box: WeakListBox(list),
+                offset: CGPoint(x: CGFloat(x), y: CGFloat(y)),
+                animated: animated != 0
+              )
+              DispatchQueue.main.async { [weak host] in
+                MainActor.assumeIsolated {
+                  _ = host?.flushPendingListUpdates()
+                }
+              }
+            }
+            return
+          }
           // A scroll command can follow a change to the content frame in the same commit
           // (including RTL root horizontal overflow applied to `pageContentView` inside `pageScrollView`).
           if rawView === sv, let bsv = sv as? BakeScrollView {

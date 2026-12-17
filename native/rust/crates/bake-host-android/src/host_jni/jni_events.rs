@@ -52,7 +52,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     }
     #[cfg(feature = "hermes")]
     {
-        let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
         let Some(rt) = &inst.runtime else { return 0 };
         let Ok(ev_type) = env.get_string(&type_str) else { return 0 };
         let extra_val = if !extra_obj.is_null() {
@@ -89,7 +89,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
     }
     #[cfg(feature = "hermes")]
     {
-        let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
         let Some(rt) = &inst.runtime else { return JNI_FALSE };
         let Ok(ev_type) = env.get_string(&type_str) else { return JNI_FALSE };
         let extra_val = if !extra_obj.is_null() {
@@ -302,9 +302,12 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
         let w = inst.doc.viewport_w;
         let h = inst.doc.viewport_h;
         inst.doc.commit(w, h);
-        crate::css_extras::sync_android_css_extras(inst);
         (completions, inst.doc.host.on_motion_end, inst.doc.host.ctx)
     };
+    {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        crate::css_extras::sync_android_css_extras(inst);
+    }
     if let Some(cb) = on_end {
         for c in &completions {
             if !c.node.is_null() && !(*c.node).removed {

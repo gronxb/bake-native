@@ -680,12 +680,25 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private var isDispatchingDraw: Boolean = false
     private var lastOverlayBackdropArgb: Int = 0
 
+    private inline fun <T> withDeferredListSync(block: () -> T): T {
+        val prev = host.deferListSync
+        host.deferListSync = true
+        return try {
+            block()
+        } finally {
+            host.deferListSync = prev
+            if (!prev) {
+                host.flushPendingListUpdates()
+            }
+        }
+    }
+
     private val motionFrameCallback = Choreographer.FrameCallback { frameTimeNanos ->
         motionCallbackPosted = false
         val h = nativeHandle
         if (h == 0L) return@FrameCallback
         val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-        val remaining = nativeTickMotion(h, nowMs)
+        val remaining = withDeferredListSync { nativeTickMotion(h, nowMs) }
         updateFitsContentIfNeeded()
         if (remaining > 0) {
             if (decorOuterScrimView != null ||
@@ -821,7 +834,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val changed = syncEnvironmentFromContext()
             val h = nativeHandle
             if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                nativeCommit(h, viewportWDp, viewportHDp, density)
+                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
                 onAfterNativeMutation()
             }
         }
@@ -849,7 +862,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 if (!hermesStarted) {
                     queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
                 } else {
-                    nativeDispatchEvent(h, nodePtr, type, payload, extra)
+                    withDeferredListSync { nativeDispatchEvent(h, nodePtr, type, payload, extra) }
                     onAfterNativeMutation()
                 }
             }
@@ -857,19 +870,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onFireTimer = { timerId ->
             val h = nativeHandle
             if (h != 0L) {
-                nativeFireTimer(h, timerId)
+                withDeferredListSync { nativeFireTimer(h, timerId) }
             }
         },
         onFireRaf = { rafId, nowMs ->
             val h = nativeHandle
             if (h != 0L) {
-                nativeFireRaf(h, rafId, nowMs)
+                withDeferredListSync { nativeFireRaf(h, rafId, nowMs) }
             }
         },
         onResolveFetch = { reqId, status, headers, body, err ->
             val h = nativeHandle
             if (h != 0L) {
-                nativeResolveFetch(h, reqId, status, headers, body, err)
+                withDeferredListSync { nativeResolveFetch(h, reqId, status, headers, body, err) }
                 onAfterNativeMutation()
             }
         },
@@ -879,7 +892,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onDispatchHostEvent = { name, payload ->
             val h = nativeHandle
             if (h != 0L) {
-                nativeDispatchHostEvent(h, name, payload)
+                withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
                 onAfterNativeMutation()
             }
         },
@@ -892,6 +905,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         onSetListSlotRow = { listNodePtr, slotIndex, row ->
             if (listNodePtr != 0L) nativeSetListSlotRow(listNodePtr, slotIndex, row)
+        }
+        onSetListSlotLayout = { listNodePtr, slotIndex, row, xDp, yDp ->
+            if (listNodePtr != 0L) nativeSetListSlotLayout(listNodePtr, slotIndex, row, xDp, yDp)
+        }
+        onSetListContentSize = { listNodePtr, widthDp, heightDp ->
+            if (listNodePtr != 0L) nativeSetListContentSize(listNodePtr, widthDp, heightDp)
         }
     }
 
@@ -977,7 +996,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                     queuePreHermesEventIfEligible(nodePtr, type, payload, extra)
                     0
                 } else {
-                    val flags = nativeDispatchEventFlags(h, nodePtr, type, payload, extra)
+                    val flags = withDeferredListSync { nativeDispatchEventFlags(h, nodePtr, type, payload, extra) }
                     onAfterNativeMutation()
                     flags
                 }
@@ -991,7 +1010,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         host.onDrainWorkerEvents = {
             val h = nativeHandle
             if (h != 0L) {
-                if (nativeDrainWorkerEvents(h) > 0 && hermesStarted) {
+                if (withDeferredListSync { nativeDrainWorkerEvents(h) } > 0 && hermesStarted) {
                     onAfterNativeMutation()
                 }
             }
@@ -1034,7 +1053,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
         nativeSetEnvironment(h, dark, density, rtl, locale)
         val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
-        return nativeSetFontScale(h, fontScale)
+        return withDeferredListSync { nativeSetFontScale(h, fontScale) }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -1046,7 +1065,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         syncEnvironmentFromContext(newConfig)
         val h = nativeHandle
         if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-            nativeCommit(h, viewportWDp, viewportHDp, density)
+            withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
             onAfterNativeMutation()
         }
     }
@@ -1064,18 +1083,29 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Scrolls the page (`testId == null`) or an inner scroll container (`data-testid`) and returns `[xDp, yDp]`. */
     fun scrollContainerForTest(testId: String?, xDp: Float, yDp: Float): FloatArray? {
-        val target: BakeScroll = if (testId.isNullOrEmpty() || testId == "root") {
+        val targetView: View = if (testId.isNullOrEmpty() || testId == "root") {
             pageScrollView
         } else {
-            transitionSource(testId) as? BakeScroll ?: return null
+            transitionSource(testId) ?: return null
         }
-        target.scrollToDp(xDp, yDp, animated = false)
+        val result: FloatArray = when (targetView) {
+            is BakeScroll -> {
+                targetView.scrollToDp(xDp, yDp, animated = false)
+                floatArrayOf(targetView.scrollX.toFloat() / density, targetView.scrollY.toFloat() / density)
+            }
+            is BakeRecyclerList -> {
+                targetView.scrollToDp(xDp, yDp, animated = false)
+                val (sx, sy) = targetView.currentScrollOffsetDp()
+                floatArrayOf(sx, sy)
+            }
+            else -> return null
+        }
         val h = nativeHandle
         if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-            nativeCommit(h, viewportWDp, viewportHDp, density)
+            withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
             onAfterNativeMutation()
         }
-        return floatArrayOf(target.scrollX.toFloat() / density, target.scrollY.toFloat() / density)
+        return result
     }
 
     /** Dumps the laid-out document tree in `parity5` JSON format enriched with Android view metrics. */
@@ -1134,7 +1164,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             intrinsicCommitPending = false
             val h = nativeHandle
             if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                nativeCommit(h, viewportWDp, viewportHDp, density)
+                withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
                 onAfterNativeMutation()
             }
         }
@@ -1181,7 +1211,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             pendingHostEvents.enqueue(name, payload)
             return
         }
-        nativeDispatchHostEvent(h, name, payload)
+        withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
         onAfterNativeMutation()
     }
 
@@ -1214,7 +1244,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             // An earlier event may have removed or rebound the next target.
             val ptr = ev.target.nodePtr
             if (nativeHandle == 0L || host.handlerBinding(ptr) !== ev.target) continue
-            nativeDispatchEventFlags(nativeHandle, ptr, ev.type, ev.payload, ev.extra)
+            withDeferredListSync { nativeDispatchEventFlags(nativeHandle, ptr, ev.type, ev.payload, ev.extra) }
             onAfterNativeMutation()
         }
     }
@@ -1225,7 +1255,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val queued = pendingHostEvents.drain()
         if (queued.isEmpty()) return
         for ((name, payload) in queued) {
-            nativeDispatchHostEvent(h, name, payload)
+            withDeferredListSync { nativeDispatchHostEvent(h, name, payload) }
         }
         onAfterNativeMutation()
     }
@@ -1449,7 +1479,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         val h = nativeHandle
         if (h != 0L) {
-            nativeSettlePromise(h, promiseId, ok, value)
+            withDeferredListSync { nativeSettlePromise(h, promiseId, ok, value) }
             onAfterNativeMutation()
         }
     }
@@ -1458,7 +1488,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     fun evalScript(code: String, url: String = "eval.js") {
         val h = nativeHandle
         if (h != 0L) {
-            nativeEvalScript(h, code, url)
+            withDeferredListSync { nativeEvalScript(h, code, url) }
         }
     }
 
@@ -1481,7 +1511,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     fun handleBackPress(): Boolean {
         val h = nativeHandle
         if (h == 0L) return false
-        val flags = nativeDispatchEventFlags(h, 0L, "closerequest", 0.0, null)
+        val flags = withDeferredListSync { nativeDispatchEventFlags(h, 0L, "closerequest", 0.0, null) }
         if (flags != 0) {
             onAfterNativeMutation()
             return true
@@ -1493,7 +1523,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                     host.dispatchDismissForView(topView)
                 }
                 if (viewportWDp > 0f && viewportHDp > 0f) {
-                    nativeCommit(h, viewportWDp, viewportHDp, density)
+                    withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
                 }
                 onAfterNativeMutation()
                 return true
@@ -1713,7 +1743,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (h == 0L) return
         nativeSetInsets(h, topDp, rightDp, bottomDp, leftDp)
         if (viewportWDp > 0f && viewportHDp > 0f) {
-            nativeCommit(h, viewportWDp, viewportHDp, density)
+            withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
             onAfterNativeMutation()
         }
     }
@@ -1976,7 +2006,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
         if (bakedRc == 0) {
             val tCommit0 = SystemClock.elapsedRealtimeNanos()
-            val stats = nativeCommit(h, initialWidthDp, initialHeightDp, density)
+            val stats = withDeferredListSync { nativeCommit(h, initialWidthDp, initialHeightDp, density) }
             val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
             val now = SystemClock.uptimeMillis()
             val visited = stats?.getOrNull(0) ?: 0L
@@ -2213,7 +2243,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
               });
             })();
         """.trimIndent()
-        nativeEvalScript(handle, shim, "bake_native_modules_shim.js")
+        withDeferredListSync { nativeEvalScript(handle, shim, "bake_native_modules_shim.js") }
     }
 
     private fun startHermesIfNeeded() {
@@ -2232,11 +2262,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         Log.i(TAG, "hermesStart=$tStart")
         Log.d("BakeNative", "hermes: creating VM")
 
-        val res = nativeStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
+        val res = withDeferredListSync { nativeStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density) }
         hermesStarted = true
         hermesStarting = false
         // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
-        nativeDrainWorkerEvents(h)
+        withDeferredListSync { nativeDrainWorkerEvents(h) }
         // Seed visualViewport dedupe baseline from the exact initial viewport passed to Hermes so
         // hydration does not emit a redundant initial resize event.
         lastVvWidthDp = viewportWDp
@@ -2332,7 +2362,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private fun notifyJsViewportChange() {
         val h = nativeHandle
         if (!hermesStarted || h == 0L || viewportWDp <= 0f || viewportHDp <= 0f) return
-        nativeDispatchEvent(h, 0L, "resize", 0.0, null)
+        withDeferredListSync { nativeDispatchEvent(h, 0L, "resize", 0.0, null) }
         onAfterNativeMutation()
     }
 
@@ -2730,7 +2760,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             val commit = {
                 val cur = nativeHandle
                 if (cur != 0L && viewportWDp > 0f && viewportHDp > 0f) {
-                    nativeCommit(cur, viewportWDp, viewportHDp, density)
+                    withDeferredListSync { nativeCommit(cur, viewportWDp, viewportHDp, density) }
                     onAfterNativeMutation()
                 }
             }
@@ -3067,10 +3097,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private fun overlayDismissed(h: Long, topView: View?) {
         val dispatchedToView = if (topView != null) host.dispatchDismissForView(topView) else false
         if (!dispatchedToView) {
-            nativeDispatchEvent(h, 0L, "closerequest", 0.0, null)
+            withDeferredListSync { nativeDispatchEvent(h, 0L, "closerequest", 0.0, null) }
         }
         if (viewportWDp > 0f && viewportHDp > 0f) {
-            nativeCommit(h, viewportWDp, viewportHDp, density)
+            withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
         }
         onAfterNativeMutation()
     }
@@ -3640,7 +3670,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (!fitsContent) viewportHDp = hDp
             val handle = nativeHandle
             if (handle != 0L) {
-                nativeCommit(handle, viewportWDp, viewportHDp, density)
+                withDeferredListSync { nativeCommit(handle, viewportWDp, viewportHDp, density) }
                 onAfterNativeMutation()
                 notifyJsViewportChange()
             }
@@ -4017,7 +4047,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     private fun commitForDev(h: Long) {
         if (viewportWDp > 0f && viewportHDp > 0f) {
-            nativeCommit(h, viewportWDp, viewportHDp, density)
+            withDeferredListSync { nativeCommit(h, viewportWDp, viewportHDp, density) }
             onAfterNativeMutation()
         }
     }
@@ -4042,7 +4072,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                     client.send(BakeDevProtocol.error(frame.seq, "the JS runtime has not started", needsReload = true))
                     return
                 }
-                val error = nativeEvalPatch(h, frame.bytes, "hmr-${frame.seq}.hbc")
+                val error = withDeferredListSync { nativeEvalPatch(h, frame.bytes, "hmr-${frame.seq}.hbc") }
                 if (error != null) {
                     // What the patch did before it threw is in the document: show it.
                     commitForDev(h)
@@ -4191,6 +4221,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeSetScrollOffset(nodePtr: Long, x: Float, y: Float)
     private external fun nativeScrollLimit(nodePtr: Long, horizontal: Boolean): Float
     private external fun nativeSetListSlotRow(listNodePtr: Long, slotIndex: Int, row: Int)
+    private external fun nativeSetListSlotLayout(listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)
+    private external fun nativeSetListContentSize(listNodePtr: Long, widthDp: Float, heightDp: Float)
     private external fun nativeSetIntrinsicSize(nodePtr: Long, wDp: Float, hDp: Float)
     private external fun nativeSetViewIntrinsicSize(handle: Long, view: View, wDp: Float, hDp: Float)
     private external fun nativeDispatchHostEvent(handle: Long, name: String, payload: Any?)

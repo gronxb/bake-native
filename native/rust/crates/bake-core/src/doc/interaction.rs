@@ -1,14 +1,50 @@
 use super::*;
 
 impl Doc {
-    /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None`: the
-    /// slot's own index). Page coordinates (client rects, accessibility frames) place the slot at
-    /// that row; the host places the slot's view.
+    /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
+    /// the slot unbound/offscreen). Page coordinates (client rects, accessibility frames, layout
+    /// dump, hit-testing) place the slot at that row; the host places the slot's view.
     pub unsafe fn set_list_slot_row(&mut self, slot: *mut Node, row: Option<u32>) {
         if slot.is_null() || (*slot).removed {
             return;
         }
-        (*slot).list_slot_row = row;
+        (*slot).list_slot_binding = match row {
+            Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
+            None => crate::node::ListSlotBinding::Unbound,
+        };
+    }
+
+    /// The row and exact content-space origin `(x, y)` a virtualized `<List>`'s slot occupies
+    /// (`None` marks the slot unbound/offscreen). Non-finite coordinates fall back to `row * item_height`.
+    pub unsafe fn set_list_slot_layout(&mut self, slot: *mut Node, row: Option<u32>, x: f32, y: f32) {
+        if slot.is_null() || (*slot).removed {
+            return;
+        }
+        (*slot).list_slot_binding = match row {
+            Some(r) => crate::node::ListSlotBinding::Bound {
+                row: r,
+                offset: (x.is_finite() && y.is_finite()).then_some((x, y)),
+            },
+            None => crate::node::ListSlotBinding::Unbound,
+        };
+    }
+
+    /// Virtualized content extent `(width, height)` of a `<List>` scrollport reported by its host.
+    pub unsafe fn set_list_content_size(&mut self, list: *mut Node, width: f32, height: f32) {
+        if list.is_null() || (*list).removed {
+            return;
+        }
+        if width.is_finite() && height.is_finite() {
+            (*list).list_content_extent = Some((width.max(0.0), height.max(0.0)));
+        }
+    }
+
+    /// The `BAKE_LIST_FLAG_*` bitmask configured on a `<List>` node.
+    pub unsafe fn list_flags(&self, list: *const Node) -> u32 {
+        if list.is_null() || (*list).removed {
+            return 0;
+        }
+        (*list).computed.list_flags
     }
 
     pub unsafe fn set_scroll_offset(&mut self, node: *mut Node, x: f32, y: f32) {
@@ -28,13 +64,15 @@ impl Doc {
         // Native scroll views (UIScrollView / NestedScrollView) clamp `setContentOffset` without
         // emitting a scroll callback when already at the bound, so storing an unclamped offset
         // would leave `node.scroll_x/scroll_y` permanently out of sync with the painted view.
-        let (cx, cy) = if (*node).effective_view_kind() == VIEW_KIND_SCROLL {
+        let vk = (*node).effective_view_kind();
+        let is_scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST);
+        let (cx, cy) = if is_scrollport {
             let (_, (max_x, max_y)) = self.node_scroll_metrics(node);
             (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
         } else {
             (x, y)
         };
-        if self.host.set_scroll_to.is_none() && (*node).effective_view_kind() == VIEW_KIND_SCROLL {
+        if self.host.set_scroll_to.is_none() && is_scrollport {
             self.set_scroll_offset(node, cx, cy);
             return;
         }
@@ -93,7 +131,24 @@ impl Doc {
         if node.is_null() || (*node).removed {
             return ((0.0, 0.0), (0.0, 0.0));
         }
-        self.layout.scroll_metrics((*node).layout_id)
+        let n = &*node;
+        if n.effective_view_kind() == VIEW_KIND_LIST {
+            let f = n.applied.frame.unwrap_or_default();
+            let vw = f.w.max(0.0);
+            let vh = f.h.max(0.0);
+            let (cw, ch) = n.list_content_extent.unwrap_or_else(|| {
+                let total = n.computed.list_item_count as f32 * n.computed.list_item_height.max(0.0);
+                if n.computed.list_horizontal {
+                    (total.max(vw), vh)
+                } else {
+                    (vw, total.max(vh))
+                }
+            });
+            let sw = cw.max(vw);
+            let sh = ch.max(vh);
+            return ((sw, sh), ((sw - vw).max(0.0), (sh - vh).max(0.0)));
+        }
+        self.layout.scroll_metrics(n.layout_id)
     }
 
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
@@ -156,7 +211,11 @@ unsafe fn view_of(n: *const Node) -> *mut c_void {
 /// A live, visible, mounted node under `root` (inclusive) whose `id`, else `data-testid`, is `id`.
 unsafe fn find_by_id(root: *const Node, id: &str) -> *const Node {
     unsafe fn find_rec(n: *const Node, id: &str, match_testid: bool) -> *const Node {
-        if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
+        if n.is_null()
+            || (*n).removed
+            || (*n).computed.is_hidden()
+            || crate::node::is_list_slot_unbound(n)
+        {
             return std::ptr::null();
         }
         let matches = if match_testid {

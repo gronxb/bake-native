@@ -56,6 +56,8 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetGlobal();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetInsets();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset();
@@ -123,6 +125,8 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetGlobal", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetGlobal),
             (c"nativeSetInsets", c"(JFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetInsets),
             (c"nativeSetIntrinsicSize", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize),
+            (c"nativeSetListContentSize", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize),
+            (c"nativeSetListSlotLayout", c"(JIIFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout),
             (c"nativeSetListSlotRow", c"(JII)V", Java_com_bakenative_BakeNativeRootView_nativeSetListSlotRow),
             (c"nativeSetModalViewport", c"(JFFFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetModalViewport),
             (c"nativeSetRootScrollOffset", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetRootScrollOffset),

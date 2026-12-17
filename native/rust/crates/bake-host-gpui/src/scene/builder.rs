@@ -730,11 +730,15 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
     // Virtualized List: position each bound slot by its `GpuiVirtualListState` offset
     if vk == VIEW_KIND_LIST {
         if let Some(vl) = env.virtual_lists.get(&(node as usize)) {
-            let next_acc = (n.scroll_x, n.scroll_y);
+            let next_acc = (
+                st.acc_scroll.0 - sticky_dx + n.scroll_x,
+                st.acc_scroll.1 - sticky_dy + n.scroll_y,
+            );
             let next_nearest = (n.scroll_x, n.scroll_y);
             let next_nearest_vp = (raw_f.w, raw_f.h);
+            let vp_len = if vl.horizontal { raw_f.w } else { raw_f.h };
             for (slot_idx, &slot_child) in n.children.iter().enumerate() {
-                let Some((sx, sy)) = vl.slot_visual_offset(slot_idx) else {
+                let Some((sx, sy)) = vl.slot_visual_offset_in_viewport(slot_idx, vp_len) else {
                     continue;
                 };
                 let slot_frame = (*slot_child).applied.frame.unwrap_or_default();

@@ -179,7 +179,10 @@ test('a page list fills the native viewport before the first scroll and keeps it
     },
   });
   // Three visible rows, a viewport on either side, and two boundary rows.
-  assert.deepEqual([...seen], Array.from({ length: 11 }, (_, index) => index));
+  assert.deepEqual(
+    [...seen],
+    Array.from({ length: 11 }, (_, index) => index),
+  );
   seen.clear();
   commands.length = 0;
   scroll({ y: 160, height: 120 });
@@ -366,7 +369,8 @@ function modelHost(t, { handles: tracksHandles = true } = {}) {
     parent,
     render: (props) => within(() => root.render(List, props)),
     scroll: (y, height = 80) => within(() => root.runInput(() => screen.scroll({ y, height }))),
-    dispatch: (listener) => within(() => root.dispatchEvent(listener, {})),
+    dispatch: (listener, payload = {}) => within(() => root.dispatchEvent(listener, payload)),
+    run: (fn) => within(() => root.runInput(fn)),
     // The core's `layout` event: the List's box in the viewport (getBoundingClientRect).
     layout(rect) {
       const list = [...nodes.values()].find((n) => n.events.has('layout'));
@@ -667,7 +671,12 @@ test('on the web a List with a style is its own scrollport with that style, as o
 
   // Without a style it is still the page-scrolling list, as tall as its rows.
   const page = renderToStaticMarkup(
-    h(WebList, { data: rows, itemHeight: 36, initialCount: 3, renderItem: ({ item }: any) => h('span', null, item.id) }),
+    h(WebList, {
+      data: rows,
+      itemHeight: 36,
+      initialCount: 3,
+      renderItem: ({ item }: any) => h('span', null, item.id),
+    }),
   );
   assert.match(page, /height:360000px/, page);
 });
@@ -703,4 +712,176 @@ test('a layout event while the page is scrolled keeps the window on the rows in 
       `scrolled ${y}: rows ${firstVisible}-${lastVisible} in view, the window is ${shown[0]}-${shown.at(-1)}`,
     );
   }
+});
+
+test('native List passes listFlags and natural-height slots for dynamic chat timelines', (t) => {
+  const host = modelHost(t);
+  const scrollEvents: any[] = [];
+  host.render({
+    data: rows.slice(0, 5),
+    estimatedItemHeight: 72,
+    stickyToBottom: true,
+    alignToEnd: true,
+    inverted: true,
+    initialCount: 3,
+    recycleViews: false,
+    style: { flex: 1 },
+    onScroll: (ev: any) => scrollEvents.push(ev),
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  assert.ok(listNode, 'renders native bake-list even with recycleViews: false');
+  assert.equal(listNode.props.listItemCount, 5);
+  assert.equal(listNode.props.listItemHeight, 72);
+  // DYNAMIC_HEIGHT (1) | STICKY_BOTTOM (2) | ALIGN_END (4) | INVERTED (8) = 15
+  assert.equal(listNode.props.listFlags, 15);
+  assert.deepEqual(listNode.props.style, { flex: 1 });
+  const slotNodes = listNode.children;
+  assert.equal(slotNodes.length, 3);
+  for (const s of slotNodes) {
+    assert.equal(s.props.style.width, '100%');
+    assert.equal(s.props.style.height, undefined, 'dynamic slots use natural Taffy height');
+    assert.equal(s.props['data-bake-recycle'], 'off');
+  }
+  const scrollListenerId = listNode.events.get('scroll');
+  assert.ok(scrollListenerId, 'scroll listener registered on native bake-list');
+  host.dispatch(scrollListenerId, {
+    nativeEvent: {
+      contentOffset: { x: 0, y: 120 },
+      contentSize: { width: 390, height: 360 },
+      layoutMeasurement: { width: 390, height: 240 },
+      isAtEnd: true,
+    },
+  });
+  assert.deepEqual(scrollEvents, [{ scrollOffset: 120, contentHeight: 360, viewportHeight: 240, isAtEnd: true }]);
+});
+
+test('web dynamic & inverted List renders natural-height rows with unified top-down offsets', async () => {
+  vi.resetModules();
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  const { List: WebList } = await import('./list.js');
+  const sample = [{ id: 'newest' }, { id: 'older' }];
+  const html = renderToStaticMarkup(
+    h(WebList, {
+      data: sample,
+      estimatedItemHeight: 60,
+      stickyToBottom: true,
+      inverted: true,
+      style: { height: 300 },
+      renderItem: ({ item }: any) => h('span', null, item.id),
+    }),
+  );
+  assert.match(html, /^<div[^>]*role="list"[^>]*class="bake-view"/, html);
+  assert.match(html, /--bake-virtual-height:120px/, html);
+  assert.match(html, /top:60px/, html);
+  assert.match(html, /top:0px/, html);
+  // Dynamic rows must not lock height:60px inline
+  assert.doesNotMatch(html, /data-bake-slot="0"[^>]*height:60px/, html);
+});
+
+test('List fails closed on invalid dynamic and timeline prop combinations', () => {
+  assert.throws(
+    () =>
+      renderToStaticMarkup(
+        h(List as any, { data: rows.slice(0, 2), renderItem: ({ item }: any) => h('span', null, item.id) }),
+      ),
+    /itemHeight or estimatedItemHeight/,
+  );
+  assert.throws(
+    () =>
+      renderToStaticMarkup(
+        h(List as any, {
+          data: rows.slice(0, 2),
+          itemHeight: 40,
+          estimatedItemHeight: 40,
+          style: { height: 200 },
+          renderItem: ({ item }: any) => h('span', null, item.id),
+        }),
+      ),
+    /either itemHeight or estimatedItemHeight, not both/,
+  );
+  assert.throws(
+    () =>
+      renderToStaticMarkup(
+        h(List as any, {
+          data: rows.slice(0, 2),
+          estimatedItemHeight: 40,
+          renderItem: ({ item }: any) => h('span', null, item.id),
+        }),
+      ),
+    /requires an explicit style/,
+  );
+  assert.throws(
+    () =>
+      renderToStaticMarkup(
+        h(List as any, {
+          ref: { current: null },
+          data: rows.slice(0, 2),
+          itemHeight: 40,
+          renderItem: ({ item }: any) => h('span', null, item.id),
+        }),
+      ),
+    /requires an explicit style/,
+  );
+});
+
+test('native List clears stale slotPositions across empty->repopulate and emits prepend & scrollToIndex commands', (t) => {
+  const host = modelHost(t);
+  const listRef: { current: any } = { current: null };
+  const initial = rows.slice(0, 10);
+  host.render({
+    ref: listRef,
+    data: initial,
+    estimatedItemHeight: 60,
+    initialCount: 3,
+    style: { flex: 1 },
+    keyExtractor: (item: any) => item.id,
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  const bindId = listNode.events.get('bind');
+  // Simulate scrolled bind on slot 0 -> row 8, then empty the list, then re-populate with 2 items.
+  host.dispatch(bindId, { type: 'bind', slot: 0, position: 8 });
+  host.render({
+    ref: listRef,
+    data: [],
+    estimatedItemHeight: 60,
+    initialCount: 3,
+    style: { flex: 1 },
+    keyExtractor: (item: any) => item.id,
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const repopulated = [{ id: 'fresh-0' }, { id: 'fresh-1' }];
+  host.render({
+    ref: listRef,
+    data: repopulated,
+    estimatedItemHeight: 60,
+    initialCount: 3,
+    style: { flex: 1 },
+    keyExtractor: (item: any) => item.id,
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  assert.ok(host.find('fresh-0'), 'slot 0 renders fresh-0 instead of blank stale row 8');
+  assert.ok(host.find('fresh-1'));
+
+  // Prepend 2 items at index 0 -> emits data-bake-list-prepend="1:2".
+  const prepended = [{ id: 'older-1' }, { id: 'older-0' }, ...repopulated];
+  host.render({
+    ref: listRef,
+    data: prepended,
+    estimatedItemHeight: 60,
+    initialCount: 3,
+    style: { flex: 1 },
+    keyExtractor: (item: any) => item.id,
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  assert.equal(listNode.props['data-bake-list-prepend'], '1:2');
+
+  // scrollToIndex emits data-bake-scroll-index="1:2:1".
+  host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
+  assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
 });

@@ -489,6 +489,21 @@ extension BakeNativeRootView {
       target = usesPageScrollView ? pageScrollView : nil
     }
     guard let sv = target else { return nil }
+    if let list = sv as? BakeCollectionList {
+      host.clearPendingListScrollTo(for: list)
+      list.layoutIfNeeded()
+      let applied = list.scrollToProgrammatic(CGPoint(x: x, y: y), animated: false)
+      list.layoutIfNeeded()
+      if let doc {
+        var stats = bake_commit_stats()
+        bake_doc_commit_current(doc, &stats)
+        _ = settlePendingLayoutUpdates(doc: doc)
+        list.layoutIfNeeded()
+        host.syncCssExtras(doc: doc)
+        host.refreshBackdropBlurs(in: self)
+      }
+      return applied
+    }
     let maxX = max(0, sv.contentSize.width - sv.bounds.width + sv.adjustedContentInset.left + sv.adjustedContentInset.right)
     let maxY = max(0, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
     let cx = min(max(0, x), maxX)
@@ -500,6 +515,7 @@ extension BakeNativeRootView {
       }
       var stats = bake_commit_stats()
       bake_doc_commit_current(doc, &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
       host.syncCssExtras(doc: doc)
       host.refreshBackdropBlurs(in: self)
     }

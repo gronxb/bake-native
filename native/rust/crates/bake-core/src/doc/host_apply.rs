@@ -120,11 +120,15 @@ impl Doc {
         } else {
             let uf = (*node).applied.frame.unwrap_or_default();
             let sf = (*node).applied.snapped_frame.unwrap_or(uf);
-            let ax = doc_origin.0 + uf.x;
-            let ay = doc_origin.1 + uf.y;
-            let sx = snapped_origin.0 + sf.x;
-            let sy = snapped_origin.1 + sf.y;
-            (uf, (ax, ay), (sx, sy), sf)
+            if is_list_slot {
+                (uf, (0.0, 0.0), (0.0, 0.0), sf)
+            } else {
+                let ax = doc_origin.0 + uf.x;
+                let ay = doc_origin.1 + uf.y;
+                let sx = snapped_origin.0 + sf.x;
+                let sy = snapped_origin.1 + sf.y;
+                (uf, (ax, ay), (sx, sy), sf)
+            }
         };
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
@@ -633,8 +637,9 @@ impl Doc {
                     (*node).computed.list_item_count,
                     (*node).computed.list_item_height,
                     (*node).computed.list_horizontal,
+                    (*node).computed.list_flags,
                 );
-                if (*node).applied.list_config != Some(cfg) && cfg.0 > 0 && cfg.1 > 0.0 {
+                if (*node).applied.list_config != Some(cfg) && cfg.1 > 0.0 {
                     if let Some(f) = self.host.set_list_config {
                         f(self.host.ctx, view, cfg.0, cfg.1, u8::from(cfg.2));
                         stats.host_calls += 1;

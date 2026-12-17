@@ -286,10 +286,11 @@ unsafe fn hit_test_node(
     overlays: &OverlayStack,
 ) -> *mut Node {
     let n = &*node;
-    if n.removed || n.computed.is_hidden() {
+    if n.removed || n.computed.is_hidden() || crate::node::is_list_slot_unbound(node) {
         return std::ptr::null_mut();
     }
     let f = n.applied.frame.unwrap_or_default();
+    let (lx, ly) = crate::node::list_slot_offset(node);
     let is_vp_fixed = n.computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
     let (sticky_dx, sticky_dy) = if is_vp_fixed {
         (acc_sx, acc_sy)
@@ -297,10 +298,10 @@ unsafe fn hit_test_node(
         sticky_offset_for_node(node)
     };
 
-    // Inverse transform point relative to node frame (compensating sticky/fixed scroll offsets)
+    // Inverse transform point relative to node frame (compensating sticky/fixed/list-slot offsets)
     let tf = n.direct_transform.unwrap_or(n.computed.transform);
-    let rel_x = local_x - f.x - sticky_dx - tf.tx;
-    let rel_y = local_y - f.y - sticky_dy - tf.ty;
+    let rel_x = local_x - f.x - lx - sticky_dx - tf.tx;
+    let rel_y = local_y - f.y - ly - sticky_dy - tf.ty;
     let (px, py) = if !tf.is_identity() {
         let t = tf;
         let det = t.a * t.d - t.b * t.c;
@@ -322,7 +323,9 @@ unsafe fn hit_test_node(
     };
 
     let inside = px >= 0.0 && py >= 0.0 && px <= f.w && py <= f.h;
-    let clips = n.computed.overflow_x != 0 || n.computed.overflow_y != 0;
+    let clips = n.computed.overflow_x != 0
+        || n.computed.overflow_y != 0
+        || n.effective_view_kind() == VIEW_KIND_LIST;
     if clips && !inside && !n.is_root {
         return std::ptr::null_mut();
     }
@@ -522,7 +525,11 @@ pub unsafe fn bounding_client_rect(node: *const Node) -> Frame {
 
 /// Returns true if `node` is keyboard-focusable (button/input/link/pressable or tabindex >= 0).
 pub unsafe fn is_focusable(node: *const Node) -> bool {
-    if node.is_null() || (*node).removed || (*node).computed.is_hidden() {
+    if node.is_null()
+        || (*node).removed
+        || (*node).computed.is_hidden()
+        || crate::node::is_in_unbound_list_slot(node)
+    {
         return false;
     }
     let n = &*node;
@@ -557,7 +564,11 @@ pub unsafe fn collect_focus_order(scope: *mut Node) -> Vec<*mut Node> {
         zero: &mut Vec<*mut Node>,
         counter: &mut usize,
     ) {
-        if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
+        if n.is_null()
+            || (*n).removed
+            || (*n).computed.is_hidden()
+            || crate::node::is_list_slot_unbound(n)
+        {
             return;
         }
         if is_focusable(n) {
@@ -599,7 +610,11 @@ unsafe fn active_modal_focus_scope(
         cur = (*cur).parent;
     }
     unsafe fn find_topmost_aria_modal(n: *mut Node, best: &mut *mut Node) {
-        if n.is_null() || (*n).removed || (*n).computed.is_hidden() {
+        if n.is_null()
+            || (*n).removed
+            || (*n).computed.is_hidden()
+            || crate::node::is_list_slot_unbound(n)
+        {
             return;
         }
         if (*n).a11y.modal {

@@ -12,6 +12,21 @@ export { customViewBindings } from './views.js';
 export { imageFit, imageSource } from './image-props.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
+export {
+  LIST_FLAG_ALIGN_END,
+  LIST_FLAG_DYNAMIC_HEIGHT,
+  LIST_FLAG_INVERTED,
+  LIST_FLAG_STICKY_BOTTOM,
+  OCTANE_EXTRA_LIST_PROPS,
+  SHARED_LIST_PROPS,
+  STICKY_BOTTOM_THRESHOLD,
+  encodeListFlags,
+  requiredListProps,
+  usesTimelineScrollport,
+  validateListProp,
+  validateListProps,
+} from './list-contract.js';
+export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
 export { checkElement, issue, valueChecked } from './markup-support.js';
 export {
   BAKED_PARAM_END,

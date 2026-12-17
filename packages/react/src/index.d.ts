@@ -372,4 +372,4 @@ export function useWindowDimensions(): {
   readonly fontScale: number;
 };
 export { List } from './list.js';
-export type { ListProps, ListRenderItem } from './list.js';
+export type { ListHandle, ListProps, ListRenderItem, ListScrollEvent } from './list.js';

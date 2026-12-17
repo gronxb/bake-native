@@ -257,6 +257,7 @@
     "lineColor",
     "listItemCount",
     "listItemHeight",
-    "listHorizontal"
+    "listHorizontal",
+    "listFlags"
   ]
 }

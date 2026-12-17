@@ -12,7 +12,7 @@ export function useWindowDimensions(): {
   readonly fontScale: number;
 };
 
-export { List, type ListProps, type ListRenderItem } from './list.js';
+export { List, type ListHandle, type ListProps, type ListRenderItem, type ListScrollEvent } from './list.js';
 export {
   Image,
   SafeAreaView,

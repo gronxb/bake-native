@@ -478,6 +478,7 @@ extension BakeNativeRootView {
         #endif
         reportUncaughtError(msg)
       }
+      _ = settlePendingLayoutUpdates(doc: doc)
     }
     let t2 = CFAbsoluteTimeGetCurrent()
 

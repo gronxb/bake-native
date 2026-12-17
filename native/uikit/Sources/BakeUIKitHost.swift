@@ -47,6 +47,36 @@ final class BakeUIKitHost {
     init(_ host: BakeSwiftUIHostView) { self.host = host }
   }
 
+  final class WeakListBox {
+    weak var list: BakeCollectionList?
+    init(_ list: BakeCollectionList) { self.list = list }
+  }
+
+  struct PendingListConfig {
+    let box: WeakListBox
+    let itemCount: Int
+    let itemHeight: CGFloat
+    let horizontal: Bool
+  }
+
+  struct PendingSlotMeasurement {
+    let listBox: WeakListBox
+    let slotBox: WeakViewBox
+    let size: CGSize
+  }
+
+  struct PendingSlotUnregister {
+    let listBox: WeakListBox
+    let slotBox: WeakViewBox
+    let unboundSlotIndex: Int?
+  }
+
+  struct PendingListScrollTo {
+    let box: WeakListBox
+    let offset: CGPoint
+    let animated: Bool
+  }
+
   // Retaining a binding across boot distinguishes a reused address from the original target.
   final class HandlerBinding {
     let node: OpaquePointer
@@ -155,6 +185,12 @@ final class BakeUIKitHost {
   weak var portalRootView: UIView?
   var pendingIntrinsicSizes: [ObjectIdentifier: (box: WeakViewBox, size: CGSize)] = [:]
   var pendingPortalWidths: [ObjectIdentifier: (box: WeakViewBox, width: CGFloat)] = [:]
+  var slotToList: [ObjectIdentifier: WeakListBox] = [:]
+  let trackedLists = NSHashTable<BakeCollectionList>.weakObjects()
+  var pendingListConfigs: [ObjectIdentifier: PendingListConfig] = [:]
+  var pendingListScrollTos: [ObjectIdentifier: PendingListScrollTo] = [:]
+  var pendingSlotMeasurements: [ObjectIdentifier: PendingSlotMeasurement] = [:]
+  var pendingSlotUnregisters: [PendingSlotUnregister] = []
   static let widthStyleKey: UInt16? = {
     let count = bake_style_key_count()
     for k in 0..<count {

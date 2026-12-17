@@ -5,12 +5,12 @@ import { deadBranches, walkLive } from './dead-branches.ts';
 
 export const LIST_RULES: Record<string, [string, string]> = {
   'list-variable-height': [
-    'List lays out rows of one fixed height (rows of different heights land in the wrong place)',
-    'a number `itemHeight` known at build time and rows exactly that tall',
+    'List requires a build-time positive constant `itemHeight` (fixed rows) or `estimatedItemHeight` (dynamic rows, mutually exclusive)',
+    'a number `itemHeight` or `estimatedItemHeight` known at build time',
   ],
   'list-nested-scroll': [
-    'an unstyled List follows the page scroll (inside an inner scroll container it computes its window from the wrong offset and leaves rows blank)',
-    'give List its own height or remove the scrolling parent',
+    'an unstyled List follows the page scroll (inside an inner scroll container it computes its window from the wrong offset, and dynamic/timeline lists require an explicit scrollport style)',
+    'give List its own height/flex style or remove the scrolling parent',
   ],
   'list-grid': [
     'List lays out one column (a grid or a wrapped row list places its slots wrongly)',
@@ -18,7 +18,7 @@ export const LIST_RULES: Record<string, [string, string]> = {
   ],
   'list-prop-unknown': [
     'List does not support this prop',
-    'only data, itemHeight, renderItem, renderSlot, overscan, initialCount, poolSize, class, className, style',
+    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, onScroll, class, className, style, ref',
   ],
 };
 
@@ -27,18 +27,35 @@ const LIST_PROPS = new Set([
   'className',
   'poolSize',
   'itemHeight',
+  'estimatedItemHeight',
   'renderItem',
   'renderSlot',
+  'keyExtractor',
+  'recycleItems',
+  'recycleViews',
   'overscan',
   'initialCount',
+  'stickyToBottom',
+  'alignToEnd',
+  'inverted',
+  'onScroll',
   'class',
   'style',
+  'ref',
   'key',
 ]);
 
-// Props of other list APIs that mean a v0.1 limit, not a typo.
+const TIMELINE_SCROLLPORT_PROPS = new Set([
+  'estimatedItemHeight',
+  'stickyToBottom',
+  'alignToEnd',
+  'inverted',
+  'onScroll',
+  'ref',
+]);
+
+// Props of other list APIs that mean an unsupported list mode, not a typo.
 const LIST_LIMIT_PROPS: Record<string, string> = {
-  estimatedItemHeight: 'list-variable-height',
   getItemHeight: 'list-variable-height',
   itemSize: 'list-variable-height',
   getItemLayout: 'list-variable-height',
@@ -78,7 +95,7 @@ export function constNumber(n: any, initializer: (id: any) => any, depth = 0): n
   return undefined;
 }
 
-/** List uses of the bundle whose props break a v0.1 limit. */
+/** List uses of the bundle whose props break a build-time list contract. */
 export function listIssues(program: any): any[] {
   const lists = new Set<string>();
   const consts = new Map<string, any>();
@@ -113,6 +130,12 @@ export function listIssues(program: any): any[] {
       const call = n.arguments[2];
       if (!isPropsCall(call)) return;
       let height: any = null;
+      let estimatedHeight: any = null;
+      let hasData = false;
+      let hasRenderer = false;
+      let hasStyle = false;
+      let needsStyle = false;
+      const windowProps: Array<[string, any]> = [];
       for (const e of call.arguments[0].elements) {
         const [op, k, val] = e.elements;
         if (lit(op) === 'spread') {
@@ -133,38 +156,103 @@ export function listIssues(program: any): any[] {
         }
         const key = lit(k);
         if (typeof key !== 'string') continue;
+        if (key === 'data') hasData = true;
+        if (key === 'renderItem' || key === 'renderSlot') hasRenderer = true;
+        if (key === 'style') hasStyle = true;
         if (key === 'itemHeight') {
           height = val;
           continue;
+        }
+        if (key === 'estimatedItemHeight') {
+          estimatedHeight = val;
+          needsStyle = true;
+          continue;
+        }
+        if (key === 'overscan' || key === 'initialCount' || key === 'poolSize') {
+          windowProps.push([key, val]);
+        }
+        if (TIMELINE_SCROLLPORT_PROPS.has(key) && lit(val) !== false) {
+          needsStyle = true;
         }
         if (LIST_LIMIT_PROPS[key]) out.push(listIssue(LIST_LIMIT_PROPS[key], `\`${key}\` on <List>`, key, e.start));
         else if (!LIST_PROPS.has(key))
           out.push(listIssue('list-prop-unknown', `the prop \`${key}\` on <List>`, key, e.start));
       }
-      if (!height) {
-        out.push(listIssue('list-variable-height', 'a <List> without `itemHeight`', 'itemHeight', n.start));
-      } else if (FUNCTION_TYPES.has(height.type)) {
-        out.push(
-          listIssue(
-            'list-variable-height',
-            'a function `itemHeight` (a height per row) on <List>',
-            'itemHeight',
-            height.start,
-          ),
-        );
-      } else {
-        const v = constNumber(height, (id) => consts.get(id.name));
+      if (!hasData) {
+        out.push(listIssue('list-prop-unknown', 'a <List> missing required `data`', 'data', n.start));
+      }
+      if (!hasRenderer) {
+        out.push(listIssue('list-prop-unknown', 'a <List> missing required `renderItem`', 'renderItem', n.start));
+      }
+      for (const [wKey, wVal] of windowProps) {
+        const v = constNumber(wVal, (id) => consts.get(id.name));
+        const valid =
+          wKey === 'overscan'
+            ? v !== undefined && Number.isFinite(v) && v >= 0
+            : v !== undefined && Number.isSafeInteger(v) && v > 0;
+        if (!valid) {
+          out.push(
+            listIssue(
+              'list-prop-unknown',
+              `invalid build-time constant \`${wKey}\` on <List>`,
+              wKey,
+              wVal?.start ?? n.start,
+            ),
+          );
+        }
+      }
+      const checkHeightProp = (propName: string, expr: any) => {
+        if (FUNCTION_TYPES.has(expr.type)) {
+          out.push(
+            listIssue(
+              'list-variable-height',
+              `a function \`${propName}\` (a height per row) on <List>`,
+              propName,
+              expr.start,
+            ),
+          );
+          return;
+        }
+        const v = constNumber(expr, (id) => consts.get(id.name));
         if (v === undefined)
           out.push(
             listIssue(
               'list-variable-height',
-              'an `itemHeight` not known at build time on <List>',
-              'itemHeight',
-              height.start,
+              `an \`${propName}\` not known at build time on <List>`,
+              propName,
+              expr.start,
             ),
           );
         else if (!(Number.isFinite(v) && v > 0))
-          out.push(listIssue('list-variable-height', `\`itemHeight={${v}}\` on <List>`, 'itemHeight', height.start));
+          out.push(listIssue('list-variable-height', `\`${propName}={${v}}\` on <List>`, propName, expr.start));
+      };
+      if (!height && !estimatedHeight) {
+        out.push(
+          listIssue(
+            'list-variable-height',
+            'a <List> without `itemHeight` or `estimatedItemHeight`',
+            'itemHeight',
+            n.start,
+          ),
+        );
+      } else if (height && estimatedHeight) {
+        out.push(
+          listIssue(
+            'list-variable-height',
+            'both `itemHeight` and `estimatedItemHeight` on <List>',
+            'estimatedItemHeight',
+            estimatedHeight.start,
+          ),
+        );
+        checkHeightProp('itemHeight', height);
+        checkHeightProp('estimatedItemHeight', estimatedHeight);
+      } else if (height) {
+        checkHeightProp('itemHeight', height);
+      } else if (estimatedHeight) {
+        checkHeightProp('estimatedItemHeight', estimatedHeight);
+      }
+      if (needsStyle && !hasStyle) {
+        out.push(listIssue('list-nested-scroll', 'a dynamic or timeline <List> without `style`', 'style', n.start));
       }
     },
     deadBranches(program),

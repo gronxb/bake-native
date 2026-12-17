@@ -2872,6 +2872,143 @@ fn a_list_is_a_scroll_container_for_layout() {
 }
 
 #[test]
+fn list_dynamic_slot_layout_unbound_exclusion_hit_test_and_scroll_metrics() {
+    use bake_core::style_keys::{
+        BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_STICKY_BOTTOM,
+    };
+    let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    unsafe {
+        doc.load_stylesheet("body { margin: 0 }");
+        let list = doc.create_node(Tag::List);
+        doc.set_style(list, StyleKey::Height, 200.0, UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemCount, 5.0, UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemHeight, 50.0, UNIT_POINT);
+        let flags = BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM | BAKE_LIST_FLAG_ALIGN_END;
+        doc.set_style(list, StyleKey::ListFlags, flags as f64, UNIT_POINT);
+
+        let heights = [40.0, 90.0, 60.0];
+        let mut slots = Vec::new();
+        for (i, &h) in heights.iter().enumerate() {
+            let slot = doc.create_node(Tag::View);
+            doc.set_style(slot, StyleKey::Width, 390.0, UNIT_POINT);
+            doc.set_style(slot, StyleKey::Height, h, UNIT_POINT);
+            let label = doc.create_node(Tag::Text);
+            doc.set_text(label, &format!("Msg {i}"));
+            doc.insert_node(slot, label, std::ptr::null_mut());
+            doc.insert_node(list, slot, std::ptr::null_mut());
+            slots.push((slot, label));
+        }
+        doc.insert_node(doc.root, list, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        assert_eq!(doc.list_flags(list), flags);
+
+        // Host reports exact dynamic content-space offsets for slots 0 & 1 and marks slot 2 unbound.
+        doc.set_list_content_size(list, 390.0, 420.0);
+        doc.set_list_slot_layout(slots[0].0, Some(2), 0.0, 120.0);
+        doc.set_list_slot_layout(slots[1].0, Some(3), 0.0, 160.0);
+        doc.set_list_slot_layout(slots[2].0, None, 0.0, 0.0);
+        doc.scroll_to(list, 0.0, 9999.0, false); // Clamps to 420 - 200 = 220
+
+        let ((sw, sh), (max_x, max_y)) = doc.node_scroll_metrics(list);
+        assert_eq!((sw, sh), (390.0, 420.0));
+        assert_eq!((max_x, max_y), (0.0, 220.0));
+        assert_eq!((*list).scroll_y, 220.0);
+
+        // Set scroll_y = 100 so slot 0 sits at y=20..60 and slot 1 at y=60..150.
+        doc.scroll_to(list, 0.0, 100.0, false);
+        assert_eq!(doc.node_rect(slots[0].0).y, 20.0);
+        assert_eq!(doc.node_rect(slots[1].0).y, 60.0);
+
+        // Layout dump and a11y snapshot reflect exact dynamic offsets and omit unbound slot 2.
+        let dump = doc.layout_dump_json();
+        assert!(dump.contains("[0,20,390,40]"), "slot 0 dynamic rect missing: {dump}");
+        assert!(dump.contains("[0,60,390,90]"), "slot 1 dynamic rect missing: {dump}");
+        assert!(!dump.contains("Msg 2"), "unbound slot 2 leaked into layout dump: {dump}");
+
+        fn find_label(s: &bake_core::a11y::AxNodeSnapshot, label: &str) -> Option<bake_core::style::Frame> {
+            if s.label == label {
+                return Some(s.frame);
+            }
+            s.children.iter().find_map(|c| find_label(c, label))
+        }
+        let ax = doc.a11y_snapshot().unwrap();
+        assert_eq!(find_label(&ax, "Msg 0").expect("Msg 0").y, 20.0);
+        assert_eq!(find_label(&ax, "Msg 1").expect("Msg 1").y, 60.0);
+        assert!(find_label(&ax, "Msg 2").is_none(), "unbound slot 2 leaked into a11y tree");
+
+        // Hit-testing respects dynamic slot offsets, skips unbound slot 2, and clips to list viewport.
+        let hit0 = doc.hit_test(10.0, 35.0);
+        assert!(hit0 == slots[0].0 || hit0 == slots[0].1, "expected slot 0 hit at y=35");
+        let hit1 = doc.hit_test(10.0, 100.0);
+        assert!(hit1 == slots[1].0 || hit1 == slots[1].1, "expected slot 1 hit at y=100");
+        // Above slot 0 (y=5) hits the list background, NOT unbound slot 2 stacked at (0, 0).
+        assert_eq!(doc.hit_test(10.0, 5.0), list);
+        // Below the list viewport (y=250) is clipped and must not hit slots.
+        assert_ne!(doc.hit_test(10.0, 250.0), slots[1].0);
+
+        // H6: Keyboard focus order, is_focusable, and view_by_id must skip unbound slots and their descendants.
+        let btn_bound = doc.create_node(Tag::Button);
+        doc.set_attr(btn_bound, "id", Some("btn-bound"));
+        doc.insert_node(slots[0].0, btn_bound, std::ptr::null_mut());
+        let btn_unbound = doc.create_node(Tag::Button);
+        doc.set_attr(btn_unbound, "id", Some("btn-unbound"));
+        doc.insert_node(slots[2].0, btn_unbound, std::ptr::null_mut());
+        (*btn_bound).view = 101 as *mut c_void;
+        (*btn_unbound).view = 102 as *mut c_void;
+        doc.commit(390.0, 844.0);
+
+        assert!(bake_core::events::is_focusable(btn_bound));
+        assert!(!bake_core::events::is_focusable(btn_unbound));
+        let focus_order = bake_core::events::collect_focus_order(doc.root);
+        assert!(focus_order.contains(&btn_bound));
+        assert!(!focus_order.contains(&btn_unbound));
+        assert_eq!(doc.view_by_id("btn-bound"), 101 as *mut c_void);
+        assert!(doc.view_by_id("btn-unbound").is_null());
+    }
+}
+
+#[test]
+fn list_item_count_shrinking_to_zero_notifies_host() {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    static LAST_COUNT: AtomicU32 = AtomicU32::new(u32::MAX);
+    unsafe extern "C" fn on_list_cfg(
+        _ctx: *mut c_void,
+        _view: *mut c_void,
+        item_count: u32,
+        _item_height: f32,
+        _horizontal: u8,
+    ) {
+        CALLS.fetch_add(1, Ordering::SeqCst);
+        LAST_COUNT.store(item_count, Ordering::SeqCst);
+    }
+    unsafe extern "C" fn create_view(_ctx: *mut c_void, _kind: u32) -> *mut c_void {
+        1 as *mut c_void
+    }
+    CALLS.store(0, Ordering::SeqCst);
+    LAST_COUNT.store(u32::MAX, Ordering::SeqCst);
+    let mut cb = HostCallbacks::default();
+    cb.create_view = Some(create_view);
+    cb.set_list_config = Some(on_list_cfg);
+    let mut doc = Doc::new(cb, std::ptr::null_mut());
+    unsafe {
+        let list = doc.create_node(Tag::List);
+        doc.set_style(list, StyleKey::Height, 120.0, UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemCount, 10.0, UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemHeight, 40.0, UNIT_POINT);
+        doc.insert_node(doc.root, list, std::ptr::null_mut());
+        doc.commit(320.0, 480.0);
+        assert_eq!(LAST_COUNT.load(Ordering::SeqCst), 10);
+
+        doc.set_style(list, StyleKey::ListItemCount, 0.0, UNIT_POINT);
+        doc.commit(320.0, 480.0);
+        assert_eq!(LAST_COUNT.load(Ordering::SeqCst), 0);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+    }
+}
+
+#[test]
 fn fractional_safe_area_matches_computed_padding() {
     let mut fh = FullHost::default();
     let mut doc = Doc::new(make_full_callbacks(&mut fh), 9999 as *mut c_void);

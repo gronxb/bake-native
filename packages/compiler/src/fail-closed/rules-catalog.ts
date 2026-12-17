@@ -370,9 +370,9 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     id: 'list-variable-height',
     category: 'markup',
     severity: 'error',
-    summary: 'Require a build-time positive constant itemHeight on <List>',
-    why: 'Native virtualized List lays out fixed-height rows; dynamic or missing itemHeight causes blank or misaligned slots.',
-    fix: 'Pass a build-time positive number literal or `const` to `itemHeight`.',
+    summary: 'Require a build-time positive constant itemHeight or estimatedItemHeight on <List>',
+    why: 'Virtualized List requires either a fixed constant itemHeight or an initial estimatedItemHeight (mutually exclusive) so first-frame layout is deterministic.',
+    fix: 'Pass a build-time positive number literal or `const` to either `itemHeight` or `estimatedItemHeight`.',
     docs: '/docs/guides/lists',
   },
   {

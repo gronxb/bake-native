@@ -15,7 +15,10 @@ use bake_core::paint_effects::{
     BoxEffectSpec, EffectChildBox, effects_outsets_for_spec, needs_effects_or_complex_gradient,
     raster_box_effects_premul_rgba,
 };
-use bake_core::tags::{DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_TEXT, VIEW_KIND_VIEW};
+use bake_core::tags::{
+    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
+    VIEW_KIND_VIEW,
+};
 use bake_css::{CssFilterOp, CssOutlineStyle, CssShadow, Rgba};
 use jni::JNIEnv;
 use jni::objects::{JFloatArray, JObject, JValue};
@@ -138,6 +141,10 @@ unsafe fn walk_node(
         sync_text_extras(inst, env, node);
         sync_inline_fragments(inst, env, node);
         sync_backdrop_blur(inst, env, node);
+        if n.effective_view_kind() == VIEW_KIND_LIST {
+            sync_list_flags_for_view(inst, env, n.view, inst.doc.list_flags(node));
+            sync_list_commands_for_view(inst, env, node, n.view);
+        }
     }
 
     for &child in &n.children {
@@ -557,6 +564,102 @@ unsafe fn sync_backdrop_blur(
         cache.remove(&view_key);
     } else {
         cache.insert(view_key, bits);
+    }
+}
+
+pub(crate) unsafe fn sync_list_flags_for_view(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    view: *mut c_void,
+    flags: u32,
+) {
+    if view.is_null() {
+        return;
+    }
+    let view_key = view as usize;
+    {
+        let cache = inst.list_flags_cache.borrow();
+        match cache.get(&view_key).copied() {
+            Some(prev) if prev == flags => return,
+            None if flags == 0 => return,
+            _ => {}
+        }
+    }
+    let m = METHODS.get().unwrap();
+    let v = JObject::from_raw(view_obj(view));
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        m.set_list_flags,
+        ReturnType::Primitive(Primitive::Void),
+        &[
+            JValue::Object(&v).as_jni(),
+            JValue::Int(flags as jint).as_jni(),
+        ],
+    );
+    std::mem::forget(v);
+    let mut cache = inst.list_flags_cache.borrow_mut();
+    if flags == 0 {
+        cache.remove(&view_key);
+    } else {
+        cache.insert(view_key, flags);
+    }
+}
+
+unsafe fn sync_list_commands_for_view(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    node: *const Node,
+    view: *mut c_void,
+) {
+    if view.is_null() {
+        return;
+    }
+    let view_key = view as usize;
+    let m = METHODS.get().unwrap();
+    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
+        let prev = inst.list_prepend_seq_cache.borrow().get(&view_key).copied();
+        if prev != Some(seq) {
+            let v = JObject::from_raw(view_obj(view));
+            let _ = env.call_method_unchecked(
+                inst.host_ref.as_obj(),
+                m.apply_list_prepend,
+                ReturnType::Primitive(Primitive::Void),
+                &[
+                    JValue::Object(&v).as_jni(),
+                    JValue::Int(seq as jint).as_jni(),
+                    JValue::Int(delta as jint).as_jni(),
+                ],
+            );
+            std::mem::forget(v);
+            inst.list_prepend_seq_cache
+                .borrow_mut()
+                .insert(view_key, seq);
+        }
+    }
+    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+        let prev = inst
+            .list_scroll_index_seq_cache
+            .borrow()
+            .get(&view_key)
+            .copied();
+        if prev != Some(seq) {
+            let v = JObject::from_raw(view_obj(view));
+            let _ = env.call_method_unchecked(
+                inst.host_ref.as_obj(),
+                m.apply_list_scroll_to_index,
+                ReturnType::Primitive(Primitive::Void),
+                &[
+                    JValue::Object(&v).as_jni(),
+                    JValue::Int(seq as jint).as_jni(),
+                    JValue::Int(index as jint).as_jni(),
+                    JValue::Bool(if animated { JNI_TRUE } else { JNI_FALSE }).as_jni(),
+                ],
+            );
+            std::mem::forget(v);
+            inst.list_scroll_index_seq_cache
+                .borrow_mut()
+                .insert(view_key, seq);
+        }
     }
 }
 
