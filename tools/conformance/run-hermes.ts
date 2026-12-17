@@ -111,6 +111,50 @@ function bakeCheckEnv(): NodeJS.ProcessEnv {
   return env;
 }
 
+async function buildAndRunSuite(opts: {
+  bin: string;
+  workDir: string;
+  name: string;
+  entrySource: string;
+  scriptFile: string;
+}): Promise<HermesSuitePayload> {
+  const entryFile = join(opts.workDir, `${opts.name}-entry.js`);
+  const outDir = join(opts.workDir, `dist-${opts.name}`);
+  writeFileSync(entryFile, opts.entrySource, 'utf8');
+
+  await viteBuild({
+    configFile: false,
+    logLevel: 'silent',
+    define: makeFullBakeDefines(),
+    build: {
+      outDir,
+      emptyOutDir: true,
+      minify: false,
+      lib: {
+        entry: entryFile,
+        formats: ['iife'],
+        name: `BakeConformanceSuite_${opts.name}`,
+        fileName: () => 'bundle.js',
+      },
+    },
+  });
+
+  const bundlePath = join(outDir, 'bundle.js');
+  const res = spawnSync(opts.bin, ['--bundle', bundlePath, '--script', opts.scriptFile], {
+    encoding: 'utf8',
+    env: bakeCheckEnv(),
+    maxBuffer: 32 * 1024 * 1024,
+  });
+  const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
+  if (res.status !== 0 && !output.includes(CONFORMANCE_RESULT_BEGIN)) {
+    throw new Error(
+      `bake_gpui_check (${opts.name}) exited with status ${String(res.status)}:\n${output.slice(0, 2000)}`,
+    );
+  }
+
+  return extractConformancePayload(output);
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const bin = resolveBakeCheckBinary(repoRoot, args.bakeBin);
@@ -126,13 +170,16 @@ async function main(): Promise<void> {
 
   const workDir = mkdtempSync(join(tmpdir(), 'bake-conformance-hermes-'));
   try {
-    const entryFile = join(workDir, 'entry.js');
-    const outDir = join(workDir, 'dist');
     const scriptFile = join(workDir, 'pump.json');
+    // Pump Hermes timers and microtasks so async conformance tests settle and flush their report.
+    writeFileSync(scriptFile, JSON.stringify([{ op: 'wait', ms: args.waitMs }]), 'utf8');
 
-    writeFileSync(
-      entryFile,
-      [
+    const payload = await buildAndRunSuite({
+      bin,
+      workDir,
+      name: 'main',
+      scriptFile,
+      entrySource: [
         `import ${JSON.stringify(hostRuntimePath)};`,
         `import urltestdata from ${JSON.stringify(urltestdataPath)};`,
         `import settersTests from ${JSON.stringify(settersPath)};`,
@@ -141,52 +188,47 @@ async function main(): Promise<void> {
         `runConformanceSuites({ urltestdata, settersTests, toascii });`,
         '',
       ].join('\n'),
-      'utf8',
-    );
-
-    // Pump Hermes timers and microtasks so async conformance tests settle and flush their report.
-    writeFileSync(scriptFile, JSON.stringify([{ op: 'wait', ms: args.waitMs }]), 'utf8');
-
-    await viteBuild({
-      configFile: false,
-      logLevel: 'silent',
-      define: makeFullBakeDefines(),
-      build: {
-        outDir,
-        emptyOutDir: true,
-        minify: false,
-        lib: {
-          entry: entryFile,
-          formats: ['iife'],
-          name: 'BakeConformanceSuite',
-          fileName: () => 'bundle.js',
-        },
-      },
     });
 
-    const bundlePath = join(outDir, 'bundle.js');
-    const res = spawnSync(bin, ['--bundle', bundlePath, '--script', scriptFile], {
-      encoding: 'utf8',
-      env: bakeCheckEnv(),
-      maxBuffer: 32 * 1024 * 1024,
+    const barePayload = await buildAndRunSuite({
+      bin,
+      workDir,
+      name: 'bare',
+      scriptFile,
+      entrySource: [
+        `import urltestdata from ${JSON.stringify(urltestdataPath)};`,
+        `import settersTests from ${JSON.stringify(settersPath)};`,
+        `import toascii from ${JSON.stringify(toasciiPath)};`,
+        `import { runBareJsiParitySuites } from ${JSON.stringify(suitesPath)};`,
+        `runBareJsiParitySuites({ urltestdata, settersTests, toascii });`,
+        '',
+      ].join('\n'),
     });
-    const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
-    if (res.status !== 0 && !output.includes(CONFORMANCE_RESULT_BEGIN)) {
-      throw new Error(`bake_gpui_check exited with status ${String(res.status)}:\n${output.slice(0, 2000)}`);
-    }
 
-    const payload = extractConformancePayload(output);
     const audit = evaluateConformance(payload.results, xfailManifest.entries, BAKE_IMPLEMENTATIONS);
+    const bareFailures = barePayload.results.filter((r) => !r.passed);
+    const barePassed = barePayload.results.length - bareFailures.length;
+    const bareOk = bareFailures.length === 0;
+    const allOk = audit.ok && bareOk;
 
     if (args.json) {
       console.log(
         JSON.stringify(
           {
-            ok: audit.ok,
+            ok: allOk,
             hermesVersion: payload.hermesVersion,
             wptSummary: payload.wptSummary,
             audit,
             results: payload.results,
+            bareParity: {
+              ok: bareOk,
+              total: barePayload.results.length,
+              passed: barePassed,
+              failed: bareFailures.length,
+              wptSummary: barePayload.wptSummary,
+              failures: bareFailures,
+              results: barePayload.results,
+            },
           },
           null,
           2,
@@ -202,9 +244,25 @@ async function main(): Promise<void> {
       );
       console.log('');
       console.log(formatConformanceReport(audit, payload.results, xfailManifest.entries, BAKE_IMPLEMENTATIONS));
+
+      const { urltestdata: bu, setters: bs, toascii: ba } = barePayload.wptSummary;
+      const bareWptTotal = bu.total + bs.total + ba.total;
+      const bareWptPassed = bu.passed + bs.passed + ba.passed;
+      console.log('');
+      console.log(
+        `Live Hermes Bare JSI Parity (url_ffi + bake_clone): ${bareWptPassed}/${bareWptTotal} WPT URL ` +
+          `(urltestdata ${bu.passed}/${bu.total}, setters ${bs.passed}/${bs.total}, toascii ${ba.passed}/${ba.total}) | ` +
+          `${barePassed}/${barePayload.results.length} checks passed`,
+      );
+      if (bareFailures.length > 0) {
+        console.log('Bare JSI parity failures:');
+        for (const f of bareFailures) {
+          console.log(`  - [${f.api} / ${f.suite}] ${f.test}: ${f.error ?? 'failed'}`);
+        }
+      }
     }
 
-    process.exit(audit.ok ? 0 : 1);
+    process.exit(allOk ? 0 : 1);
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }

@@ -1,5 +1,6 @@
 #include "bake_worker.h"
 #include "bake_console_format.h"
+#include "bake_url_bootstrap.h"
 
 #include <algorithm>
 #include <chrono>
@@ -593,139 +594,7 @@ std::string workerBootstrapSource() {
         g.dispatchEvent(ev);
       };
     })(globalThis);
-  )JS") + R"JS(
-    (function(g) {
-      if (typeof g.URLSearchParams === 'undefined' && g.__bnWorkerUrl && typeof g.__bnWorkerUrl.formParse === 'function') {
-        var api = g.__bnWorkerUrl;
-        var US = Symbol('bake.worker.url');
-        var noUpdate = function() {};
-        class URLSearchParams {
-          constructor(init) {
-            if (init === undefined) init = '';
-            this[US] = { list: [], update: noUpdate };
-            if (init instanceof URLSearchParams) {
-              this[US].list = init[US].list.map(function(p) { return [p[0], p[1]]; });
-            } else if (init !== null && typeof init === 'object' && typeof init[Symbol.iterator] === 'function') {
-              for (var pair of init) {
-                var p = Array.from(pair);
-                if (p.length !== 2) throw new TypeError("URLSearchParams sequence initializer must contain pairs");
-                this[US].list.push([String(p[0]), String(p[1])]);
-              }
-            } else if (init !== null && typeof init === 'object') {
-              var keys = Object.keys(init);
-              for (var i = 0; i < keys.length; i++) this[US].list.push([String(keys[i]), String(init[keys[i]])]);
-            } else {
-              var s = String(init);
-              if (s.length > 0 && s[0] === '?') s = s.slice(1);
-              this[US].list = s.length > 0 ? api.formParse(s) : [];
-            }
-          }
-          get size() { return this[US].list.length; }
-          get(name) {
-            name = String(name);
-            for (var i = 0; i < this[US].list.length; i++) if (this[US].list[i][0] === name) return this[US].list[i][1];
-            return null;
-          }
-          getAll(name) {
-            name = String(name);
-            var out = [];
-            for (var i = 0; i < this[US].list.length; i++) if (this[US].list[i][0] === name) out.push(this[US].list[i][1]);
-            return out;
-          }
-          set(name, value) {
-            name = String(name); value = String(value);
-            var list = this[US].list, idx = -1;
-            for (var i = 0; i < list.length; i++) if (list[i][0] === name) { idx = i; break; }
-            if (idx < 0) list.push([name, value]);
-            else {
-              list[idx][1] = value;
-              this[US].list = list.filter(function(p, j) { return j <= idx || p[0] !== name; });
-            }
-            this[US].update();
-          }
-          append(name, value) { this[US].list.push([String(name), String(value)]); this[US].update(); }
-          has(name, value) {
-            name = String(name);
-            var hasVal = value !== undefined;
-            var val = hasVal ? String(value) : '';
-            return this[US].list.some(function(p) { return p[0] === name && (!hasVal || p[1] === val); });
-          }
-          delete(name, value) {
-            name = String(name);
-            var hasVal = value !== undefined;
-            var val = hasVal ? String(value) : '';
-            this[US].list = this[US].list.filter(function(p) { return p[0] !== name || (hasVal && p[1] !== val); });
-            this[US].update();
-          }
-          sort() {
-            this[US].list = this[US].list
-              .map(function(p, i) { return [p, i]; })
-              .sort(function(a, b) { return a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]; })
-              .map(function(x) { return x[0]; });
-            this[US].update();
-          }
-          forEach(fn, thisArg) {
-            var snap = this[US].list.slice();
-            for (var i = 0; i < snap.length; i++) fn.call(thisArg, snap[i][1], snap[i][0], this);
-          }
-          *entries() { for (var i = 0; i < this[US].list.length; i++) yield [this[US].list[i][0], this[US].list[i][1]]; }
-          *keys() { for (var i = 0; i < this[US].list.length; i++) yield this[US].list[i][0]; }
-          *values() { for (var i = 0; i < this[US].list.length; i++) yield this[US].list[i][1]; }
-          [Symbol.iterator]() { return this.entries(); }
-          toString() { return api.formEncode(this[US].list); }
-        }
-        class URL {
-          constructor(url, base) {
-            var uStr = url instanceof URL ? url.href : String(url);
-            var h = base === undefined ? api.urlParse(uStr) : api.urlParse(uStr, base instanceof URL ? base.href : String(base));
-            if (h === null) throw new TypeError("Invalid URL '" + uStr + "'");
-            var params = new URLSearchParams(api.urlGet(h, 9));
-            params[US].update = function() { api.urlSet(h, 9, params.toString()); };
-            this[US] = { h: h, params: params };
-          }
-          static canParse(url, base) { try { new URL(url, base); return true; } catch (_) { return false; } }
-          static parse(url, base) { try { return new URL(url, base); } catch (_) { return null; } }
-          get href() { return api.urlGet(this[US].h, 0); }
-          set href(v) {
-            var s = String(v);
-            if (!api.urlSet(this[US].h, 0, s)) throw new TypeError("Invalid URL '" + s + "'");
-            var q = api.urlGet(this[US].h, 9);
-            this[US].params[US].list = q.length > 1 ? api.formParse(q.slice(1)) : [];
-          }
-          get origin() { return api.urlGet(this[US].h, 1); }
-          get protocol() { return api.urlGet(this[US].h, 2); }
-          set protocol(v) { api.urlSet(this[US].h, 2, String(v)); }
-          get username() { return api.urlGet(this[US].h, 3); }
-          set username(v) { api.urlSet(this[US].h, 3, String(v)); }
-          get password() { return api.urlGet(this[US].h, 4); }
-          set password(v) { api.urlSet(this[US].h, 4, String(v)); }
-          get host() { return api.urlGet(this[US].h, 5); }
-          set host(v) { api.urlSet(this[US].h, 5, String(v)); }
-          get hostname() { return api.urlGet(this[US].h, 6); }
-          set hostname(v) { api.urlSet(this[US].h, 6, String(v)); }
-          get port() { return api.urlGet(this[US].h, 7); }
-          set port(v) { api.urlSet(this[US].h, 7, String(v)); }
-          get pathname() { return api.urlGet(this[US].h, 8); }
-          set pathname(v) { api.urlSet(this[US].h, 8, String(v)); }
-          get search() { return api.urlGet(this[US].h, 9); }
-          set search(v) {
-            var s = String(v);
-            api.urlSet(this[US].h, 9, s);
-            var trimmed = s.length > 0 && s[0] === '?' ? s.slice(1) : s;
-            this[US].params[US].list = trimmed.length > 0 ? api.formParse(trimmed) : [];
-          }
-          get searchParams() { return this[US].params; }
-          get hash() { return api.urlGet(this[US].h, 10); }
-          set hash(v) { api.urlSet(this[US].h, 10, String(v)); }
-          toString() { return this.href; }
-          toJSON() { return this.href; }
-        }
-        g.URLSearchParams = URLSearchParams;
-        g.URL = URL;
-        delete g.__bnWorkerUrl;
-      }
-    })(globalThis);
-  )JS";
+  )JS") + makeUrlBootstrapJs("globalThis.__bnWorkerUrl", /*delete_api_after_install=*/true);
 }
 
 } // namespace
