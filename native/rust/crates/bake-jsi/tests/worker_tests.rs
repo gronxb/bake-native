@@ -457,7 +457,7 @@ fn worker_clone_security_error_allowlist_dom_exception_proto_and_own_keys() {
     let worker_src = r#"
         self.onmessage = function(e) {
             const d = e.data;
-            const errOk = d.maliciousErr instanceof Error && d.maliciousErr.name === "Function" && d.maliciousErr.message === "globalThis.__pwned = true";
+            const errOk = d.maliciousErr instanceof Error && d.maliciousErr.name === "Error" && !Object.prototype.hasOwnProperty.call(d.maliciousErr, "name") && d.maliciousErr.message === "globalThis.__pwned = true";
             const domOk = d.domEx instanceof DOMException && d.domEx.name === "DataCloneError" && d.domEx.code === 25;
             const protoOk = Object.getPrototypeOf(d.protoObj) === Object.prototype && d.protoObj.polluted === undefined && Object.prototype.hasOwnProperty.call(d.protoObj, "__proto__") && d.protoObj.ok === 2;
             const ownOk = d.ownObj.own === 7 && d.ownObj.inherited === undefined && d.ownObj.protoMethod === undefined;
