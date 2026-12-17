@@ -4,6 +4,7 @@
 import { describe, expect, test } from 'vitest';
 import { DOMExceptionPolyfill } from './dom-exception.js';
 import { installStructuredClone, structuredClone as bakeStructuredClone } from './structured-clone.js';
+import { installWebFetch } from './web-fetch.js';
 
 describe('structuredClone: argument validation & installer', () => {
   test('throws TypeError when called with 0 arguments', () => {
@@ -831,5 +832,226 @@ describe('structuredClone: uncloneable values & Proxy behavior', () => {
     expect(cloned).toEqual({ a: 1, b: 'hello' });
     expect(cloned).not.toBe(target);
     expect(cloned).not.toBe(proxy);
+  });
+
+  test('Promise/WeakRef/FinalizationRegistry use intrinsic brand checks (prototypes and spoofed toStringTag clone)', () => {
+    expect(bakeStructuredClone(Promise.prototype)).toEqual({});
+    expect(bakeStructuredClone(Object.create(Promise.prototype))).toEqual({});
+    expect(bakeStructuredClone({ [Symbol.toStringTag]: 'Promise', a: 1 })).toEqual({ a: 1 });
+    const thenKey = 'th' + 'en';
+    expect(bakeStructuredClone(Object.defineProperty({ a: 1 }, thenKey, { value() {}, enumerable: false }))).toEqual({
+      a: 1,
+    });
+
+    if (typeof WeakRef === 'function') {
+      expect(bakeStructuredClone(WeakRef.prototype)).toEqual({});
+      expect(bakeStructuredClone({ [Symbol.toStringTag]: 'WeakRef', a: 2 })).toEqual({ a: 2 });
+      expect(() => bakeStructuredClone(new WeakRef({}))).toThrow(DOMException);
+    }
+    if (typeof FinalizationRegistry === 'function') {
+      expect(bakeStructuredClone(FinalizationRegistry.prototype)).toEqual({});
+      expect(bakeStructuredClone({ [Symbol.toStringTag]: 'FinalizationRegistry', a: 3 })).toEqual({ a: 3 });
+      expect(() => bakeStructuredClone(new FinalizationRegistry(() => {}))).toThrow(DOMException);
+    }
+  });
+});
+
+describe('structuredClone: SharedArrayBuffer, resizable buffers, Float16Array, getter mutations & Bake Blob/File', () => {
+  test('SharedArrayBuffer shares backing store directly and when nested (Bun structured-clone-shared-array-buffer.test.ts)', () => {
+    const sab = new SharedArrayBuffer(8);
+    const clone = bakeStructuredClone(sab);
+    expect(clone).toBeInstanceOf(SharedArrayBuffer);
+    expect(clone.byteLength).toBe(8);
+    new Uint8Array(sab)[0] = 42;
+    expect(new Uint8Array(clone)[0]).toBe(42);
+    new Uint8Array(clone)[1] = 7;
+    expect(new Uint8Array(sab)[1]).toBe(7);
+
+    const sab2 = new SharedArrayBuffer(4);
+    const out = bakeStructuredClone({ deep: [sab2] });
+    expect(out.deep[0]).toBeInstanceOf(SharedArrayBuffer);
+    new Uint8Array(sab2)[0] = 9;
+    expect(new Uint8Array(out.deep[0])[0]).toBe(9);
+  });
+
+  test('getter deleting a later own property does not resurrect it as undefined', () => {
+    const obj: any = {
+      get a() {
+        delete this.b;
+        return 1;
+      },
+      b: 2,
+      c: 3,
+    };
+    const cloned = bakeStructuredClone(obj);
+    expect(cloned).toEqual({ a: 1, c: 3 });
+    expect(Object.hasOwn(cloned, 'b')).toBe(false);
+
+    const arr: any[] = [1, 2, 3];
+    Object.defineProperty(arr, 0, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        delete arr[1];
+        return 10;
+      },
+    });
+    const clonedArr = bakeStructuredClone(arr);
+    expect(clonedArr[0]).toBe(10);
+    expect(1 in clonedArr).toBe(false);
+    expect(clonedArr[2]).toBe(3);
+  });
+
+  test('length-tracking resizable TypedArray and DataView track cloned ArrayBuffer growth', () => {
+    const rab = new ArrayBuffer(4, { maxByteLength: 16 });
+    new Uint8Array(rab).set([1, 2, 3, 4]);
+    const trackingU8 = new Uint8Array(rab);
+    const fixedU8 = new Uint8Array(rab, 0, 2);
+    const trackingDv = new DataView(rab);
+    const fixedDv = new DataView(rab, 0, 2);
+
+    const cloned = bakeStructuredClone({ rab, trackingU8, fixedU8, trackingDv, fixedDv });
+    expect(cloned.rab.resizable).toBe(true);
+    expect(cloned.rab.maxByteLength).toBe(16);
+    expect(cloned.trackingU8.length).toBe(4);
+    expect(cloned.fixedU8.length).toBe(2);
+    expect(cloned.trackingDv.byteLength).toBe(4);
+    expect(cloned.fixedDv.byteLength).toBe(2);
+
+    cloned.rab.resize(12);
+    expect(cloned.trackingU8.length).toBe(12);
+    expect(cloned.fixedU8.length).toBe(2);
+    expect(cloned.trackingDv.byteLength).toBe(12);
+    expect(cloned.fixedDv.byteLength).toBe(2);
+    expect([...cloned.trackingU8.slice(0, 4)]).toEqual([1, 2, 3, 4]);
+  });
+
+  test('Error with custom .name deserializes as plain Error with no own .name', () => {
+    const e1 = new Error('x');
+    e1.name = 'CustomErr';
+    const c1 = bakeStructuredClone(e1);
+    expect(c1).toBeInstanceOf(Error);
+    expect(c1.constructor).toBe(Error);
+    expect(c1.name).toBe('Error');
+    expect(Object.hasOwn(c1, 'name')).toBe(false);
+    expect(c1.message).toBe('x');
+
+    const e2 = new TypeError('y');
+    e2.name = 'CustomType';
+    const c2 = bakeStructuredClone(e2);
+    expect(c2.constructor).toBe(Error);
+    expect(c2.name).toBe('Error');
+    expect(Object.hasOwn(c2, 'name')).toBe(false);
+
+    const e3 = new Error('z');
+    e3.name = 'RangeError';
+    const c3 = bakeStructuredClone(e3);
+    expect(c3).toBeInstanceOf(RangeError);
+    expect(c3.name).toBe('RangeError');
+    expect(Object.hasOwn(c3, 'name')).toBe(false);
+  });
+
+  test('AggregateError.errors preserves shared object identity and array holes', () => {
+    const shared = { tag: 'shared' };
+    // eslint-disable-next-line no-sparse-arrays
+    const errs: any[] = [shared, , shared];
+    const agg = new AggregateError([], 'many');
+    agg.errors = errs;
+
+    const cloned = bakeStructuredClone({ agg, errs });
+    expect(cloned.agg).toBeInstanceOf(AggregateError);
+    expect(cloned.agg.errors).toBe(cloned.errs);
+    expect(cloned.agg.errors.length).toBe(3);
+    expect(cloned.agg.errors[0]).toBe(cloned.agg.errors[2]);
+    expect(cloned.agg.errors[0]).not.toBe(shared);
+    expect(1 in cloned.agg.errors).toBe(false);
+  });
+
+  test('Array.prototype[7] setter is never invoked during Array cloning', () => {
+    const input = [0, 1, 2, 3, 4, 5, 6, 'seven'];
+    let setterCalls = 0;
+    Object.defineProperty(Array.prototype, 7, {
+      set() {
+        setterCalls++;
+      },
+      configurable: true,
+    });
+    try {
+      const cloned = bakeStructuredClone(input);
+      expect(setterCalls).toBe(0);
+      expect(cloned[7]).toBe('seven');
+    } finally {
+      delete (Array.prototype as any)[7];
+    }
+  });
+
+  test('Float16Array clones accurately when available', () => {
+    const F16 = (globalThis as any).Float16Array;
+    if (typeof F16 !== 'function') return;
+    const f16 = new F16([1.5, -2.25, 0, Infinity]);
+    const cloned = bakeStructuredClone(f16);
+    expect(cloned).toBeInstanceOf(F16);
+    expect(cloned).not.toBe(f16);
+    expect([...cloned]).toEqual([...f16]);
+  });
+
+  test('shadowed own properties on DOMException, Blob, and File do not corrupt cloning', async () => {
+    const d = new DOMExceptionPolyfill('real msg', 'AbortError');
+    Object.defineProperty(d, 'name', { value: 'SpoofError', configurable: true });
+    Object.defineProperty(d, 'message', { value: 'spoof msg', configurable: true });
+    const g: Record<string, any> = {};
+    installStructuredClone(g);
+    const cd = g.structuredClone(d);
+    expect(cd).toBeInstanceOf(DOMExceptionPolyfill);
+    expect(cd.name).toBe('AbortError');
+    expect(cd.message).toBe('real msg');
+
+    const b = new Blob(['hi'], { type: 'text/plain' });
+    Object.defineProperty(b, 'type', { value: 'spoof/type', configurable: true });
+    const cb = bakeStructuredClone(b);
+    expect(cb.type).toBe('text/plain');
+    expect(await cb.text()).toBe('hi');
+
+    const f = new File(['hi'], 'real.txt', { type: 'text/plain', lastModified: 12345 });
+    Object.defineProperty(f, 'name', { value: 'spoof.txt', configurable: true });
+    Object.defineProperty(f, 'type', { value: 'spoof/type', configurable: true });
+    Object.defineProperty(f, 'lastModified', { value: 99999, configurable: true });
+    const cf = bakeStructuredClone(f);
+    expect(cf.name).toBe('real.txt');
+    expect(cf.type).toBe('text/plain');
+    expect(cf.lastModified).toBe(12345);
+    expect(await cf.text()).toBe('hi');
+  });
+
+  test('structuredClone works on BakeNative web-files.js Blob and File instances', async () => {
+    const sandbox: Record<string, any> = {};
+    installWebFetch(sandbox, null);
+    installStructuredClone(sandbox, { force: true });
+
+    const bakeBlob = new sandbox.Blob(['hello ', new Uint8Array([119, 111, 114, 108, 100])], {
+      type: 'text/plain',
+    });
+    Object.defineProperty(bakeBlob, 'type', { value: 'spoof/blob', configurable: true });
+    const clonedBlob = sandbox.structuredClone(bakeBlob);
+    expect(clonedBlob).toBeInstanceOf(sandbox.Blob);
+    expect(clonedBlob).not.toBe(bakeBlob);
+    expect(clonedBlob.type).toBe('text/plain');
+    expect(clonedBlob.size).toBe(11);
+    expect(await clonedBlob.text()).toBe('hello world');
+
+    const bakeFile = new sandbox.File(['file body'], 'notes.txt', {
+      type: 'text/markdown',
+      lastModified: 1700000000000,
+    });
+    Object.defineProperty(bakeFile, 'name', { value: 'spoof.txt', configurable: true });
+    Object.defineProperty(bakeFile, 'type', { value: 'spoof/file', configurable: true });
+    Object.defineProperty(bakeFile, 'lastModified', { value: 1, configurable: true });
+    const clonedFile = sandbox.structuredClone(bakeFile);
+    expect(clonedFile).toBeInstanceOf(sandbox.File);
+    expect(clonedFile).not.toBe(bakeFile);
+    expect(clonedFile.name).toBe('notes.txt');
+    expect(clonedFile.type).toBe('text/markdown');
+    expect(clonedFile.lastModified).toBe(1700000000000);
+    expect(await clonedFile.text()).toBe('file body');
   });
 });

@@ -365,7 +365,7 @@ bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
   jsi_env.cancel_timeout = c_cancel_timeout;
   jsi_env.request_raf = c_request_raf;
   jsi_env.cancel_raf = c_cancel_raf;
-  jsi_env.now_ms = c_now_ms;
+  jsi_env.now_ms = rt->env_c.now_ms ? c_now_ms : nullptr;
   jsi_env.console_log = c_console_log;
   jsi_env.on_commit = c_on_commit;
   jsi_env.fetch_start = rt->env_c.fetch_start ? c_fetch_start : nullptr;

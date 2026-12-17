@@ -1289,6 +1289,131 @@ describe('WPT toascii.json (all 87 cases) & WPT url-constructor IDNA/NFKC/base e
     u.href = 'http://other/';
     expect([u.href, String(u), JSON.stringify(u)]).toEqual(['http://other/', 'http://other/', '"http://other/"']);
   });
+
+  // Ported from Bun web/url/url.windows.test.js (all 6 file: URL cases)
+  test('Bun url.windows.test.js: all 6 Windows file: URL cases', () => {
+    const cases: [string, Record<string, string>][] = [
+      [
+        'file://C:/Users/windo/Code/Test/hello.mjs',
+        {
+          href: 'file:///C:/Users/windo/Code/Test/hello.mjs',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: '',
+          hostname: '',
+          port: '',
+          pathname: '/C:/Users/windo/Code/Test/hello.mjs',
+          search: '',
+          hash: '',
+        },
+      ],
+      [
+        'file:///C:/Users/windo/Code/Test/hello.mjs',
+        {
+          href: 'file:///C:/Users/windo/Code/Test/hello.mjs',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: '',
+          hostname: '',
+          port: '',
+          pathname: '/C:/Users/windo/Code/Test/hello.mjs',
+          search: '',
+          hash: '',
+        },
+      ],
+      [
+        'file:////C:/Users/windo/Code/Test/hello.mjs',
+        {
+          href: 'file:////C:/Users/windo/Code/Test/hello.mjs',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: '',
+          hostname: '',
+          port: '',
+          pathname: '//C:/Users/windo/Code/Test/hello.mjs',
+          search: '',
+          hash: '',
+        },
+      ],
+      [
+        'file:///C:/Users/windo\\Code//Test/hello.mjs',
+        {
+          href: 'file:///C:/Users/windo/Code//Test/hello.mjs',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: '',
+          hostname: '',
+          port: '',
+          pathname: '/C:/Users/windo/Code//Test/hello.mjs',
+          search: '',
+          hash: '',
+        },
+      ],
+      [
+        'file://server/share',
+        {
+          href: 'file://server/share',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: 'server',
+          hostname: 'server',
+          port: '',
+          pathname: '/share',
+          search: '',
+          hash: '',
+        },
+      ],
+      [
+        'file://server/share/etc',
+        {
+          href: 'file://server/share/etc',
+          origin: 'null',
+          protocol: 'file:',
+          username: '',
+          password: '',
+          host: 'server',
+          hostname: 'server',
+          port: '',
+          pathname: '/share/etc',
+          search: '',
+          hash: '',
+        },
+      ],
+    ];
+    for (const [input, spec] of cases) {
+      const url = new URL(input);
+      for (const [k, v] of Object.entries(spec)) {
+        expect((url as any)[k], `${input}.${k}`).toBe(v);
+      }
+    }
+  });
+
+  // Ported from Bun test-whatwg-url-custom-deepequal.js
+  test('test-whatwg-url-custom-deepequal: resolved relative URLs match direct URLs', () => {
+    const a1 = new URL('./foo', 'https://example.com/');
+    const b1 = new URL('https://example.com/foo');
+    assert.deepStrictEqual(a1, b1);
+    assert.strictEqual(a1.href, b1.href);
+    assert.strictEqual(a1.origin, b1.origin);
+    assert.strictEqual(a1.pathname, b1.pathname);
+
+    const a2 = new URL('./foo', 'https://user:pass@example.com/');
+    const b2 = new URL('https://user:pass@example.com/foo');
+    assert.deepStrictEqual(a2, b2);
+    assert.strictEqual(a2.href, b2.href);
+    assert.strictEqual(a2.username, b2.username);
+    assert.strictEqual(a2.password, b2.password);
+  });
 });
 
 // ------------------------------------------------------------------ Node-in-Bun WebCrypto tests (test-webcrypto-getRandomValues.js & test-webcrypto-random.js)

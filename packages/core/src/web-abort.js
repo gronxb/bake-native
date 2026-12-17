@@ -5,41 +5,130 @@ import { DOMExceptionPolyfill, installDOMException } from './dom-exception.js';
 import {
   ATTACH_ABORT_ALGORITHM,
   BakeEventTarget,
+  CHECK_ABORT_SIGNAL_BRAND,
   createTrustedEvent,
   dispatchTrustedEvent,
   getEventHandler,
   installWebEvents,
   setEventHandler,
+  setTargetGlobal,
+  setTargetListenerObserver,
 } from './web-events.js';
 
-const ABORT_STATE = Symbol('bake.abortSignal');
-const CONTROLLER_STATE = Symbol('bake.abortController');
+const SIGNAL_STATE = new WeakMap();
+const CTRL_STATE = new WeakMap();
 const SIGNAL_CONSTRUCT_KEY = Symbol('bake.abortSignal.construct');
-const TIMEOUT_SCHEDULER = Symbol('bake.abortSignal.timeoutScheduler');
 
 // Maximum signed 32-bit timer delay supported without overflow in Node/V8/Hermes timers.
 const MAX_TIMEOUT_CHUNK = 0x7fffffff;
 
+const HAS_WEAK_REF = typeof WeakRef === 'function';
+
+function resolveDOMException(g) {
+  if (g && typeof g.DOMException === 'function') return g.DOMException;
+  if (typeof globalThis.DOMException === 'function') return globalThis.DOMException;
+  return DOMExceptionPolyfill;
+}
+
 function isAbortSignal(value) {
-  return value != null && typeof value === 'object' && ABORT_STATE in value;
+  return SIGNAL_STATE.has(value);
 }
 
 function getAbortState(self) {
-  if (!isAbortSignal(self)) {
+  const st = SIGNAL_STATE.get(self);
+  if (!st) {
     throw new TypeError('Illegal invocation');
   }
-  return self[ABORT_STATE];
+  return st;
 }
 
 function getControllerState(self) {
-  if (self == null || typeof self !== 'object' || !(CONTROLLER_STATE in self)) {
+  const signal = CTRL_STATE.get(self);
+  if (!signal) {
     throw new TypeError('Illegal invocation');
   }
-  return self[CONTROLLER_STATE];
+  return signal;
+}
+
+function isObserved(st) {
+  return !st.aborted && (st.abortListenerCount > 0 || st.algorithms.size > 0 || st.dependentObserverCount > 0);
+}
+
+function updateTimerRef(st) {
+  const handle = st.timerHandle;
+  if (!handle) return;
+  if (isObserved(st)) {
+    if (!st.timerRefed) {
+      st.timerRefed = true;
+      if (typeof handle.ref === 'function') {
+        handle.ref();
+      }
+    }
+  } else if (st.timerRefed) {
+    st.timerRefed = false;
+    if (typeof handle.unref === 'function') {
+      handle.unref();
+    }
+  }
+}
+
+function syncObservation(st) {
+  updateTimerRef(st);
+  if (!st.dependent || !st.refEntry) return;
+  const nowObserved = isObserved(st);
+  if (st.refEntry.observed === nowObserved) return;
+  st.refEntry.observed = nowObserved;
+  if (!st.sourceSignals) return;
+  const delta = nowObserved ? 1 : -1;
+  for (const src of st.sourceSignals) {
+    const srcSt = SIGNAL_STATE.get(src);
+    if (!srcSt || srcSt.aborted) continue;
+    srcSt.dependentObserverCount = Math.max(0, srcSt.dependentObserverCount + delta);
+    updateTimerRef(srcSt);
+  }
+}
+
+const dependentRegistry =
+  HAS_WEAK_REF && typeof FinalizationRegistry === 'function'
+    ? new FinalizationRegistry((held) => {
+        const { sourceStates, refEntry } = held;
+        for (let i = 0; i < sourceStates.length; i++) {
+          const srcSt = sourceStates[i];
+          srcSt.dependentSignals.delete(refEntry);
+          if (refEntry.observed) {
+            srcSt.dependentObserverCount = Math.max(0, srcSt.dependentObserverCount - 1);
+            updateTimerRef(srcSt);
+          }
+        }
+      })
+    : null;
+
+function derefDependent(entry) {
+  return HAS_WEAK_REF ? entry.ref.deref() : entry.signal;
+}
+
+function clearSignalTimer(st) {
+  const handle = st.timerHandle;
+  if (!handle) return;
+  st.timerHandle = null;
+  st.timerRefed = false;
+  const g = st.globalObj;
+  const clearTimer =
+    g && typeof g.clearTimeout === 'function'
+      ? (id) => g.clearTimeout(id)
+      : typeof globalThis.clearTimeout === 'function'
+        ? (id) => globalThis.clearTimeout(id)
+        : null;
+  if (clearTimer) {
+    clearTimer(handle);
+  } else if (typeof handle.unref === 'function') {
+    handle.unref();
+  }
 }
 
 function runAbortSteps(signal) {
-  const st = signal[ABORT_STATE];
+  const st = SIGNAL_STATE.get(signal);
+  if (!st) return;
   if (st.algorithms.size > 0) {
     const algorithms = Array.from(st.algorithms);
     st.algorithms.clear();
@@ -58,11 +147,13 @@ function runAbortSteps(signal) {
 }
 
 function signalAbort(signal, reason) {
-  const st = signal[ABORT_STATE];
-  if (st.aborted) return;
+  const st = SIGNAL_STATE.get(signal);
+  if (!st || st.aborted) return;
 
-  const abortReason =
-    reason === undefined ? new DOMExceptionPolyfill('The operation was aborted.', 'AbortError') : reason;
+  clearSignalTimer(st);
+
+  const DOMEx = resolveDOMException(st.globalObj);
+  const abortReason = reason === undefined ? new DOMEx('The operation was aborted.', 'AbortError') : reason;
 
   st.aborted = true;
   st.reason = abortReason;
@@ -71,18 +162,35 @@ function signalAbort(signal, reason) {
   // (WHATWG DOM "signal abort" algorithm).
   const dependentSignalsToAbort = [];
   if (st.dependentSignals.size > 0) {
-    for (const dep of st.dependentSignals) {
-      const depSt = dep[ABORT_STATE];
-      if (depSt.aborted) continue;
+    for (const entry of st.dependentSignals) {
+      const dep = derefDependent(entry);
+      if (!dep) continue;
+      const depSt = SIGNAL_STATE.get(dep);
+      if (!depSt || depSt.aborted) continue;
       depSt.aborted = true;
       depSt.reason = abortReason;
+      if (dependentRegistry && depSt.unregisterToken) {
+        dependentRegistry.unregister(depSt.unregisterToken);
+        depSt.unregisterToken = null;
+      }
       if (depSt.sourceSignals) {
         for (const src of depSt.sourceSignals) {
           if (src !== signal) {
-            src[ABORT_STATE].dependentSignals.delete(dep);
+            const srcSt = SIGNAL_STATE.get(src);
+            if (srcSt) {
+              srcSt.dependentSignals.delete(depSt.refEntry);
+              if (depSt.refEntry && depSt.refEntry.observed) {
+                srcSt.dependentObserverCount = Math.max(0, srcSt.dependentObserverCount - 1);
+                updateTimerRef(srcSt);
+              }
+            }
           }
         }
         depSt.sourceSignals = null;
+      }
+      if (depSt.refEntry) {
+        depSt.refEntry.observed = false;
+        depSt.refEntry = null;
       }
       dependentSignalsToAbort.push(dep);
     }
@@ -96,20 +204,35 @@ function signalAbort(signal, reason) {
   }
 }
 
-function scheduleTimeout(signal, remainingMs, setTimer = globalThis.setTimeout) {
+function scheduleTimeout(signal, remainingMs) {
+  const st = SIGNAL_STATE.get(signal);
+  if (!st || st.aborted) return;
   const chunk = remainingMs > MAX_TIMEOUT_CHUNK ? MAX_TIMEOUT_CHUNK : remainingMs;
   const nextRemaining = remainingMs - chunk;
+  const g = st.globalObj;
+  const setTimer =
+    g && typeof g.setTimeout === 'function'
+      ? (fn, ms) => g.setTimeout(fn, ms)
+      : (fn, ms) => globalThis.setTimeout(fn, ms);
   const timer = setTimer(() => {
-    if (signal[ABORT_STATE].aborted) return;
+    st.timerHandle = null;
+    st.timerRefed = false;
+    if (st.aborted) return;
     if (nextRemaining > 0) {
-      scheduleTimeout(signal, nextRemaining, setTimer);
+      scheduleTimeout(signal, nextRemaining);
       return;
     }
-    signalAbort(signal, new DOMExceptionPolyfill('The operation timed out.', 'TimeoutError'));
+    const DOMEx = resolveDOMException(st.globalObj);
+    signalAbort(signal, new DOMEx('The operation timed out.', 'TimeoutError'));
   }, chunk);
-  // Prevent multi-week timeouts (e.g. Number.MAX_SAFE_INTEGER) from pinning the event loop.
-  if (remainingMs > MAX_TIMEOUT_CHUNK && timer && typeof timer.unref === 'function') {
-    timer.unref();
+  st.timerHandle = timer;
+  if (isObserved(st)) {
+    st.timerRefed = true;
+  } else {
+    st.timerRefed = false;
+    if (timer && typeof timer.unref === 'function') {
+      timer.unref();
+    }
   }
 }
 
@@ -132,11 +255,123 @@ function makeEnumerableMethods(obj, names) {
   }
 }
 
-function resolveSignalCtor(receiver) {
-  return typeof receiver === 'function' &&
-    (receiver === BakeAbortSignal || receiver.prototype instanceof BakeAbortSignal)
-    ? receiver
-    : BakeAbortSignal;
+function createSignalForGlobal(globalObj) {
+  const signal = new BakeAbortSignal(SIGNAL_CONSTRUCT_KEY);
+  const st = SIGNAL_STATE.get(signal);
+  const g = globalObj || globalThis;
+  st.globalObj = g;
+  setTargetGlobal(signal, g);
+  return signal;
+}
+
+function defineAbortSignalStatics(targetCtor, globalObj) {
+  const statics = {
+    abort(reason = undefined) {
+      const signal = createSignalForGlobal(globalObj);
+      const st = SIGNAL_STATE.get(signal);
+      const DOMEx = resolveDOMException(globalObj);
+      st.aborted = true;
+      st.reason = reason === undefined ? new DOMEx('The operation was aborted.', 'AbortError') : reason;
+      return signal;
+    },
+    timeout(milliseconds) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': 1 argument required, but only 0 present.");
+      }
+      // Unary + runs ECMAScript ToNumber (rejects Symbol and BigInt per WebIDL).
+      const num = +milliseconds;
+      if (!Number.isFinite(num)) {
+        throw new TypeError(
+          "Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.",
+        );
+      }
+      const ms = Math.trunc(num);
+      if (ms < 0 || ms > Number.MAX_SAFE_INTEGER) {
+        throw new TypeError(
+          "Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.",
+        );
+      }
+      const signal = createSignalForGlobal(globalObj);
+      scheduleTimeout(signal, ms === 0 ? 0 : ms);
+      return signal;
+    },
+    any(signals) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'any' on 'AbortSignal': 1 argument required, but only 0 present.");
+      }
+      // WebIDL sequence<T> rejects primitives (including strings like ""), null, and undefined
+      // before accessing Symbol.iterator.
+      if ((typeof signals !== 'object' && typeof signals !== 'function') || signals === null) {
+        throw new TypeError(
+          "Failed to execute 'any' on 'AbortSignal': The provided value cannot be converted to a sequence.",
+        );
+      }
+      if (typeof signals[Symbol.iterator] !== 'function') {
+        throw new TypeError(
+          "Failed to execute 'any' on 'AbortSignal': The provided value cannot be converted to a sequence.",
+        );
+      }
+
+      // Validate the entire sequence atomically BEFORE creating or wiring any dependent links.
+      const list = [];
+      for (const item of signals) {
+        if (!isAbortSignal(item)) {
+          throw new TypeError("Failed to execute 'any' on 'AbortSignal': Failed to convert value to 'AbortSignal'.");
+        }
+        list.push(item);
+      }
+
+      const result = createSignalForGlobal(globalObj);
+      const resSt = SIGNAL_STATE.get(result);
+
+      for (let i = 0; i < list.length; i++) {
+        const sSt = SIGNAL_STATE.get(list[i]);
+        if (sSt.aborted) {
+          resSt.aborted = true;
+          resSt.reason = sSt.reason;
+          return result;
+        }
+      }
+
+      resSt.dependent = true;
+      const sourceSignals = new Set();
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        const sSt = SIGNAL_STATE.get(s);
+        if (!sSt.dependent) {
+          sourceSignals.add(s);
+        } else if (sSt.sourceSignals) {
+          for (const src of sSt.sourceSignals) {
+            const srcSt = SIGNAL_STATE.get(src);
+            if (srcSt && !srcSt.aborted) {
+              sourceSignals.add(src);
+            }
+          }
+        }
+      }
+
+      resSt.sourceSignals = sourceSignals;
+      if (sourceSignals.size > 0) {
+        const refEntry = HAS_WEAK_REF
+          ? { ref: new WeakRef(result), observed: false }
+          : { signal: result, observed: false };
+        resSt.refEntry = refEntry;
+        const sourceStates = [];
+        for (const src of sourceSignals) {
+          const srcSt = SIGNAL_STATE.get(src);
+          srcSt.dependentSignals.add(refEntry);
+          sourceStates.push(srcSt);
+        }
+        if (dependentRegistry) {
+          resSt.unregisterToken = refEntry;
+          dependentRegistry.register(result, { sourceStates, refEntry }, refEntry);
+        }
+      }
+
+      return result;
+    },
+  };
+  Object.defineProperties(targetCtor, Object.getOwnPropertyDescriptors(statics));
 }
 
 export class BakeAbortSignal extends BakeEventTarget {
@@ -145,18 +380,26 @@ export class BakeAbortSignal extends BakeEventTarget {
       throw new TypeError('Illegal constructor');
     }
     super();
-    Object.defineProperty(this, ABORT_STATE, {
-      value: {
-        aborted: false,
-        reason: undefined,
-        algorithms: new Set(),
-        dependent: false,
-        sourceSignals: null,
-        dependentSignals: new Set(),
-      },
-      writable: false,
-      enumerable: false,
-      configurable: false,
+    const st = {
+      aborted: false,
+      reason: undefined,
+      algorithms: new Set(),
+      dependent: false,
+      sourceSignals: null,
+      dependentSignals: new Set(),
+      refEntry: null,
+      unregisterToken: null,
+      abortListenerCount: 0,
+      dependentObserverCount: 0,
+      timerHandle: null,
+      timerRefed: false,
+      globalObj: globalThis,
+    };
+    SIGNAL_STATE.set(this, st);
+    setTargetListenerObserver(this, (type, count) => {
+      if (type !== 'abort') return;
+      st.abortListenerCount = count;
+      syncObservation(st);
     });
   }
 
@@ -167,131 +410,41 @@ export class BakeAbortSignal extends BakeEventTarget {
     }
   }
 
+  [CHECK_ABORT_SIGNAL_BRAND]() {
+    return SIGNAL_STATE.has(this);
+  }
+
   [ATTACH_ABORT_ALGORITHM](fn) {
     const st = getAbortState(this);
     st.algorithms.add(fn);
+    syncObservation(st);
     return () => {
-      st.algorithms.delete(fn);
+      if (st.algorithms.delete(fn)) {
+        syncObservation(st);
+      }
     };
-  }
-
-  static abort(reason = undefined) {
-    const Ctor = resolveSignalCtor(this);
-    const signal = new Ctor(SIGNAL_CONSTRUCT_KEY);
-    const st = signal[ABORT_STATE];
-    st.aborted = true;
-    st.reason = reason === undefined ? new DOMExceptionPolyfill('The operation was aborted.', 'AbortError') : reason;
-    return signal;
-  }
-
-  static timeout(milliseconds) {
-    if (arguments.length < 1) {
-      throw new TypeError("Failed to execute 'timeout' on 'AbortSignal': 1 argument required, but only 0 present.");
-    }
-    // Unary + runs ECMAScript ToNumber (rejects Symbol and BigInt per WebIDL).
-    const num = +milliseconds;
-    if (!Number.isFinite(num)) {
-      throw new TypeError(
-        "Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.",
-      );
-    }
-    const ms = Math.trunc(num);
-    if (ms < 0 || ms > Number.MAX_SAFE_INTEGER) {
-      throw new TypeError(
-        "Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.",
-      );
-    }
-    const Ctor = resolveSignalCtor(this);
-    const signal = new Ctor(SIGNAL_CONSTRUCT_KEY);
-    const setTimer = (this && this[TIMEOUT_SCHEDULER]) || globalThis.setTimeout;
-    scheduleTimeout(signal, ms === 0 ? 0 : ms, setTimer);
-    return signal;
-  }
-
-  static any(signals) {
-    if (arguments.length < 1) {
-      throw new TypeError("Failed to execute 'any' on 'AbortSignal': 1 argument required, but only 0 present.");
-    }
-    if (signals == null || typeof signals[Symbol.iterator] !== 'function') {
-      throw new TypeError(
-        "Failed to execute 'any' on 'AbortSignal': The provided value cannot be converted to a sequence.",
-      );
-    }
-
-    // Validate the entire sequence first (WebIDL sequence conversion) before creating or wiring
-    // any dependent signal.
-    const list = [];
-    for (const item of signals) {
-      if (!isAbortSignal(item)) {
-        throw new TypeError("Failed to execute 'any' on 'AbortSignal': Failed to convert value to 'AbortSignal'.");
-      }
-      list.push(item);
-    }
-
-    const Ctor = resolveSignalCtor(this);
-    const result = new Ctor(SIGNAL_CONSTRUCT_KEY);
-    const resSt = result[ABORT_STATE];
-
-    for (let i = 0; i < list.length; i++) {
-      const sSt = list[i][ABORT_STATE];
-      if (sSt.aborted) {
-        resSt.aborted = true;
-        resSt.reason = sSt.reason;
-        return result;
-      }
-    }
-
-    resSt.dependent = true;
-    const sourceSignals = new Set();
-    for (let i = 0; i < list.length; i++) {
-      const s = list[i];
-      const sSt = s[ABORT_STATE];
-      if (!sSt.dependent) {
-        sourceSignals.add(s);
-      } else if (sSt.sourceSignals) {
-        for (const src of sSt.sourceSignals) {
-          if (!src[ABORT_STATE].aborted) {
-            sourceSignals.add(src);
-          }
-        }
-      }
-    }
-    resSt.sourceSignals = sourceSignals;
-    for (const src of sourceSignals) {
-      src[ABORT_STATE].dependentSignals.add(result);
-    }
-
-    return result;
   }
 }
 
+const AbortSignalAccessors = {
+  get aborted() {
+    return getAbortState(this).aborted;
+  },
+  get reason() {
+    return getAbortState(this).reason;
+  },
+  get onabort() {
+    getAbortState(this);
+    return getEventHandler(this, 'abort');
+  },
+  set onabort(value) {
+    getAbortState(this);
+    setEventHandler(this, 'abort', value);
+  },
+};
+
 Object.defineProperties(BakeAbortSignal.prototype, {
-  aborted: {
-    get() {
-      return getAbortState(this).aborted;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  reason: {
-    get() {
-      return getAbortState(this).reason;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  onabort: {
-    get() {
-      getAbortState(this);
-      return getEventHandler(this, 'abort');
-    },
-    set(value) {
-      getAbortState(this);
-      setEventHandler(this, 'abort', value);
-    },
-    enumerable: true,
-    configurable: true,
-  },
+  ...Object.getOwnPropertyDescriptors(AbortSignalAccessors),
   [Symbol.toStringTag]: {
     value: 'AbortSignal',
     writable: false,
@@ -301,20 +454,12 @@ Object.defineProperties(BakeAbortSignal.prototype, {
 });
 setWebIdlName(BakeAbortSignal, 'AbortSignal');
 makeEnumerableMethods(BakeAbortSignal.prototype, ['throwIfAborted']);
-makeEnumerableMethods(BakeAbortSignal, ['abort', 'timeout', 'any']);
+defineAbortSignalStatics(BakeAbortSignal, globalThis);
 
 export class BakeAbortController {
   constructor() {
-    const SignalCtor =
-      (new.target && new.target[SIGNAL_CONSTRUCT_KEY]) ||
-      (this.constructor && this.constructor[SIGNAL_CONSTRUCT_KEY]) ||
-      BakeAbortSignal;
-    Object.defineProperty(this, CONTROLLER_STATE, {
-      value: new SignalCtor(SIGNAL_CONSTRUCT_KEY),
-      writable: false,
-      enumerable: false,
-      configurable: false,
-    });
+    const signal = createSignalForGlobal(globalThis);
+    CTRL_STATE.set(this, signal);
   }
 
   abort(reason = undefined) {
@@ -323,14 +468,14 @@ export class BakeAbortController {
   }
 }
 
-Object.defineProperties(BakeAbortController.prototype, {
-  signal: {
-    get() {
-      return getControllerState(this);
-    },
-    enumerable: true,
-    configurable: true,
+const AbortControllerAccessors = {
+  get signal() {
+    return getControllerState(this);
   },
+};
+
+Object.defineProperties(BakeAbortController.prototype, {
+  ...Object.getOwnPropertyDescriptors(AbortControllerAccessors),
   [Symbol.toStringTag]: {
     value: 'AbortController',
     writable: false,
@@ -343,11 +488,13 @@ makeEnumerableMethods(BakeAbortController.prototype, ['abort']);
 
 /**
  * Install `AbortController` and `AbortSignal` (along with their `DOMException` and `EventTarget`
- * prerequisites) on `g` when missing (or `force: true`).
+ * prerequisites when missing) on `g` when missing (or `force: true`).
  */
 export function installWebAbort(g, { force = false } = {}) {
-  installDOMException(g, { force });
-  installWebEvents(g, { force });
+  // Never force-overwrite existing DOMException / EventTarget globals when installing Abort APIs.
+  installDOMException(g, { force: false });
+  installWebEvents(g, { force: false });
+
   const define = (name, value) => {
     if (force || typeof g[name] === 'undefined') {
       Object.defineProperty(g, name, {
@@ -358,22 +505,54 @@ export function installWebAbort(g, { force = false } = {}) {
       });
     }
   };
+
   let SignalCtor = BakeAbortSignal;
   let ControllerCtor = BakeAbortController;
-  if (g !== globalThis && typeof g.setTimeout === 'function' && g.setTimeout !== globalThis.setTimeout) {
-    class ScopedAbortSignal extends BakeAbortSignal {}
-    setWebIdlName(ScopedAbortSignal, 'AbortSignal');
-    Object.defineProperty(ScopedAbortSignal, TIMEOUT_SCHEDULER, {
-      value: (fn, ms) => g.setTimeout(fn, ms),
+
+  if (g !== globalThis) {
+    function ScopedAbortSignal() {
+      throw new TypeError('Illegal constructor');
+    }
+    Object.setPrototypeOf(ScopedAbortSignal, typeof g.EventTarget === 'function' ? g.EventTarget : BakeEventTarget);
+    Object.defineProperties(ScopedAbortSignal, {
+      name: {
+        value: 'AbortSignal',
+        writable: false,
+        enumerable: false,
+        configurable: true,
+      },
+      length: {
+        value: 0,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+      },
+      prototype: {
+        value: BakeAbortSignal.prototype,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+      },
     });
-    class ScopedAbortController extends BakeAbortController {}
-    setWebIdlName(ScopedAbortController, 'AbortController');
-    Object.defineProperty(ScopedAbortController, SIGNAL_CONSTRUCT_KEY, {
-      value: ScopedAbortSignal,
+    defineAbortSignalStatics(ScopedAbortSignal, g);
+
+    const ScopedAbortController = new Proxy(BakeAbortController, {
+      construct(_target, args, newTarget) {
+        const controller = Reflect.construct(BakeAbortController, args, newTarget);
+        const signal = CTRL_STATE.get(controller);
+        if (signal) {
+          const st = SIGNAL_STATE.get(signal);
+          if (st) st.globalObj = g;
+          setTargetGlobal(signal, g);
+        }
+        return controller;
+      },
     });
+
     SignalCtor = ScopedAbortSignal;
     ControllerCtor = ScopedAbortController;
   }
+
   define('AbortSignal', SignalCtor);
   define('AbortController', ControllerCtor);
   return {

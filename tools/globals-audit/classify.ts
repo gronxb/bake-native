@@ -457,7 +457,8 @@ export function buildAuditReport(opts: {
     for (const member of [...allMembers].sort()) {
       const inRn = rnMembers.has(member);
       const inBake = bakeMembers.has(member);
-      const inNativeSupport = specMembers.has(member) ? 'allowed' : 'unlisted';
+      const unsupportedMember = nativeSupport.memberUnsupported?.[objName]?.[member];
+      const inNativeSupport = specMembers.has(member) ? 'allowed' : unsupportedMember ? 'unsupported' : 'unlisted';
       const explicit = decisionMap[member];
       const decision = explicit?.status ?? (inBake ? 'supported' : 'unclassified');
       const readyToGraduate = decision === 'planned' && inBake;

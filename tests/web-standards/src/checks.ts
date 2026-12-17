@@ -24,6 +24,7 @@ export function runSyncSuites(): SuiteResult[] {
     runSuite('events', 'Events & DOMException', () => {
       assert(DOMException.INDEX_SIZE_ERR === 1 && DOMException.DATA_CLONE_ERR === 25, 'DOMException constants');
       assert(new DOMException('bad', 'DataCloneError').code === 25, 'DOMException code');
+      assert(new DOMException('bad', 'DOMStringSizeError').code === 0, 'DOMStringSizeError code 0');
 
       const target = new EventTarget();
       const seen: string[] = [];
@@ -34,6 +35,16 @@ export function runSyncSuites(): SuiteResult[] {
           const ce = ev as CustomEvent<{ v: number }>;
           seen.push(`fn:${ce.detail.v}`);
           ce.preventDefault();
+          let reentryErr: unknown = null;
+          try {
+            target.dispatchEvent(ev);
+          } catch (e) {
+            reentryErr = e;
+          }
+          assert(
+            reentryErr instanceof DOMException && reentryErr.name === 'InvalidStateError',
+            're-entrant dispatchEvent throws DOMException',
+          );
         },
         { signal: ac.signal },
       );
@@ -139,6 +150,9 @@ export function runSyncSuites(): SuiteResult[] {
       sp.delete('a', '1');
       sp.sort();
       assert(sp.toString() === 'a=3&b=2' && sp.has('a', '3') && !sp.has('a', '1'), 'URLSearchParams 2-arg');
+      assert(new URLSearchParams('??a=1').has('?a'), 'URLSearchParams preserves second ?');
+      assert(new FileReader() instanceof EventTarget, 'FileReader extends EventTarget');
+      assert(WebSocket.prototype instanceof EventTarget, 'WebSocket extends EventTarget');
 
       const bytes = crypto.getRandomValues(new Uint8Array(16));
       assert(bytes.length === 16, 'getRandomValues');
@@ -168,12 +182,18 @@ export function runSyncSuites(): SuiteResult[] {
       const cloned = structuredClone(cyclic);
       assert(cloned !== cyclic && cloned.self === cloned && cloned.n === 42, 'structuredClone cyclic');
       assert(cloned.arr.length === 4 && !(0 in cloned.arr) && cloned.arr[2] === 9, 'structuredClone sparse');
+      assert(structuredClone('\uD800') === '\uD800', 'structuredClone lone surrogate');
+      const clonedBlob = structuredClone(new Blob(['hi'], { type: 'text/plain' }));
+      assert(
+        clonedBlob instanceof Blob && clonedBlob.size === 2 && clonedBlob.type === 'text/plain',
+        'structuredClone Blob',
+      );
 
       let cloneErr = '';
       try {
         structuredClone(new WeakMap());
       } catch (e) {
-        cloneErr = (e as Error).name;
+        cloneErr = e instanceof DOMException ? e.name : `not-domex:${(e as Error).name}`;
       }
       assert(cloneErr === 'DataCloneError', `WeakMap got ${cloneErr}`);
 
@@ -204,6 +224,8 @@ export function runSyncSuites(): SuiteResult[] {
       console.count('ws-check');
       console.countReset('ws-check');
 
+      assert(performance instanceof EventTarget, 'performance extends EventTarget');
+      assert(!Object.keys(performance).includes('_listeners'), 'performance has no _listeners leak');
       assert(typeof performance.timeOrigin === 'number' && performance.timeOrigin > 0, 'timeOrigin');
       performance.clearMarks();
       performance.clearMeasures();

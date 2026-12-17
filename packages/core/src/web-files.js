@@ -1,9 +1,14 @@
 // WHATWG File API (Blob, File), XHR FormData, and Fetch multipart/urlencoded
 // serialization & parsing for native targets (Hermes-safe, zero Node built-ins).
-import { asciiLowercase, isValidHttpToken, toStr } from './web-headers.js';
+import { asciiLowercase, isValidHttpToken, makeEnumerableProps, toStr } from './web-headers.js';
 
 const ITERATOR_PROTO = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()));
-const NATIVE_EOL = typeof process !== 'undefined' && process && process.platform === 'win32' ? '\r\n' : '\n';
+const NATIVE_EOL =
+  (typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ === 'windows') ||
+  (typeof globalThis !== 'undefined' && globalThis.__bnPlatform === 'windows') ||
+  (typeof process !== 'undefined' && process?.platform === 'win32')
+    ? '\r\n'
+    : '\n';
 
 export function toUSVString(v) {
   const s = toStr(v);
@@ -51,14 +56,18 @@ export function isBufferSource(input) {
 
 export function bytesOf(input) {
   if (input instanceof ArrayBuffer || (typeof SharedArrayBuffer === 'function' && input instanceof SharedArrayBuffer)) {
+    if (input.detached || input.byteLength === 0) return new Uint8Array(0);
     return new Uint8Array(input);
   }
-  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  if (ArrayBuffer.isView(input)) {
+    if (input.buffer.detached || input.byteLength === 0) return new Uint8Array(0);
+    return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  }
   throw new TypeError('The provided value is not of type (ArrayBuffer or ArrayBufferView)');
 }
 
 function toClampedIndex(v, size) {
-  const num = Number(v);
+  const num = +v;
   if (Number.isNaN(num) || num === 0) return 0;
   if (num === Infinity) return size;
   if (num === -Infinity) return 0;
@@ -66,10 +75,18 @@ function toClampedIndex(v, size) {
   return i < 0 ? Math.max(size + i, 0) : Math.min(i, size);
 }
 
+const TWO_POW_63 = 9223372036854775808;
+const TWO_POW_64 = 18446744073709551616;
+
 function toLongLong(v) {
-  const num = Number(v);
+  const num = +v;
   if (!Number.isFinite(num) || num === 0) return 0;
-  return Math.trunc(num) || 0;
+  const t = Math.trunc(num);
+  if (t >= -TWO_POW_63 && t < TWO_POW_63) return t === 0 ? 0 : t;
+  let x = t % TWO_POW_64;
+  if (x < 0) x += TWO_POW_64;
+  if (x >= TWO_POW_63) x -= TWO_POW_64;
+  return x === 0 ? 0 : x;
 }
 
 function isObjectLike(v) {
@@ -97,16 +114,18 @@ export function installWebFiles(g, define, deps) {
       let endings = 'transparent';
       let type = '';
       if (options != null) {
-        if (options.endings !== undefined) {
-          endings = toStr(options.endings);
+        const optEndings = options.endings;
+        if (optEndings !== undefined) {
+          endings = toStr(optEndings);
           if (endings !== 'transparent' && endings !== 'native') {
             throw new TypeError(
               `Failed to construct 'Blob': The provided value '${endings}' is not a valid enum value of type EndingType.`,
             );
           }
         }
-        if (options.type !== undefined) {
-          type = normalizeBlobType(options.type);
+        const optType = options.type;
+        if (optType !== undefined) {
+          type = normalizeBlobType(optType);
         }
       }
 
@@ -191,6 +210,7 @@ export function installWebFiles(g, define, deps) {
       throw unsupported('Blob.stream() (ReadableStream)');
     }
   }
+  makeEnumerableProps(Blob.prototype);
   Object.defineProperty(Blob.prototype, Symbol.toStringTag, { value: 'Blob', configurable: true });
   define('Blob', Blob);
 
@@ -206,13 +226,32 @@ export function installWebFiles(g, define, deps) {
       if (arguments.length < 2) {
         throw new TypeError(`Failed to construct 'File': 2 arguments required, but only ${arguments.length} present.`);
       }
+      const fileName = toUSVString(name);
       if (options !== undefined && options !== null && !isObjectLike(options)) {
         throw new TypeError("Failed to construct 'File': The provided value is not of type 'FilePropertyBag'.");
       }
-      super(parts, options);
-      const fileName = toUSVString(name);
-      const lastModified =
-        options != null && options.lastModified !== undefined ? toLongLong(options.lastModified) : Date.now();
+      let normalizedOpts;
+      let lastModified;
+      if (options != null) {
+        let endings = 'transparent';
+        const optEndings = options.endings;
+        if (optEndings !== undefined) {
+          endings = toStr(optEndings);
+          if (endings !== 'transparent' && endings !== 'native') {
+            throw new TypeError(
+              `Failed to construct 'File': The provided value '${endings}' is not a valid enum value of type EndingType.`,
+            );
+          }
+        }
+        const optType = options.type;
+        const type = optType !== undefined ? normalizeBlobType(optType) : '';
+        const optLastModified = options.lastModified;
+        lastModified = optLastModified !== undefined ? toLongLong(optLastModified) : Date.now();
+        normalizedOpts = { endings, type };
+      } else {
+        lastModified = Date.now();
+      }
+      super(parts, normalizedOpts);
       this[FILE_S] = { name: fileName, lastModified };
     }
     get name() {
@@ -226,6 +265,7 @@ export function installWebFiles(g, define, deps) {
       return '';
     }
   }
+  makeEnumerableProps(File.prototype);
   Object.defineProperty(File.prototype, Symbol.toStringTag, { value: 'File', configurable: true });
   define('File', File);
 
@@ -236,9 +276,9 @@ export function installWebFiles(g, define, deps) {
     return self[FORM_S];
   }
 
-  function coerceEntry(value, filename, method) {
+  function coerceEntry(value, hasThirdArg, filename, method) {
     if (!(value instanceof g.Blob)) {
-      if (filename !== undefined) {
+      if (hasThirdArg) {
         throw new TypeError(`Failed to execute '${method}' on 'FormData': parameter 2 is not of type 'Blob'.`);
       }
       return toUSVString(value);
@@ -276,7 +316,10 @@ export function installWebFiles(g, define, deps) {
   }
 
   class FormData {
-    constructor() {
+    constructor(form = undefined) {
+      if (arguments.length > 0 && form !== undefined) {
+        throw new TypeError("Failed to construct 'FormData': parameter 1 is not of type 'HTMLFormElement'.");
+      }
       this[FORM_S] = { list: [] };
     }
     append(name, value, filename = undefined) {
@@ -286,7 +329,7 @@ export function installWebFiles(g, define, deps) {
           `Failed to execute 'append' on 'FormData': 2 arguments required, but only ${arguments.length} present.`,
         );
       }
-      state.list.push([toUSVString(name), coerceEntry(value, filename, 'append')]);
+      state.list.push([toUSVString(name), coerceEntry(value, arguments.length >= 3, filename, 'append')]);
     }
     set(name, value, filename = undefined) {
       const state = requireFormData(this, 'set');
@@ -296,7 +339,7 @@ export function installWebFiles(g, define, deps) {
         );
       }
       name = toUSVString(name);
-      const item = [name, coerceEntry(value, filename, 'set')];
+      const item = [name, coerceEntry(value, arguments.length >= 3, filename, 'set')];
       const list = state.list;
       const index = list.findIndex(([key]) => key === name);
       if (index < 0) list.push(item);
@@ -369,7 +412,13 @@ export function installWebFiles(g, define, deps) {
       }
     }
   }
-  FormData.prototype[Symbol.iterator] = FormData.prototype.entries;
+  makeEnumerableProps(FormData.prototype);
+  Object.defineProperty(FormData.prototype, Symbol.iterator, {
+    value: FormData.prototype.entries,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
   Object.defineProperty(FormData.prototype, Symbol.toStringTag, { value: 'FormData', configurable: true });
   define('FormData', FormData);
 }
@@ -424,46 +473,143 @@ function trimHttpWS(s) {
   return s.slice(start, end);
 }
 
-function parseMimeType(input) {
-  if (!input) return null;
+function isHttpQuotedStringTokenCodePoint(c) {
+  return c === 0x09 || (c >= 0x20 && c <= 0x7e) || (c >= 0x80 && c <= 0xff);
+}
+
+function hasOnlyHttpQuotedStringTokens(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (!isHttpQuotedStringTokenCodePoint(s.charCodeAt(i))) return false;
+  }
+  return true;
+}
+
+// WHATWG MIME Sniffing §4.4 "parse a MIME type".
+export function parseMimeType(input) {
+  if (input == null) return null;
   const s = trimHttpWS(String(input));
-  const semi = s.indexOf(';');
-  const essence = asciiLowercase(trimHttpWS(semi < 0 ? s : s.slice(0, semi)));
+  const slash = s.indexOf('/');
+  if (slash <= 0) return null;
+  const rawType = s.slice(0, slash);
+  if (!isValidHttpToken(rawType)) return null;
+  const semi = s.indexOf(';', slash + 1);
+  const rawSubtype = trimTrailingHttpWS(semi < 0 ? s.slice(slash + 1) : s.slice(slash + 1, semi));
+  if (!isValidHttpToken(rawSubtype)) return null;
+  const type = asciiLowercase(rawType);
+  const subtype = asciiLowercase(rawSubtype);
+  const essence = `${type}/${subtype}`;
   const params = new Map();
   if (semi >= 0) {
     let i = semi + 1;
     while (i < s.length) {
-      while (i < s.length && (s[i] === ' ' || s[i] === '\t' || s[i] === '\r' || s[i] === '\n')) i++;
+      while (i < s.length && isHttpWSChar(s.charCodeAt(i))) i++;
       if (i >= s.length) break;
-      const eq = s.indexOf('=', i);
-      const nextSemi = s.indexOf(';', i);
-      if (eq < 0 || (nextSemi >= 0 && nextSemi < eq)) {
-        if (nextSemi < 0) break;
-        i = nextSemi + 1;
+      const pStart = i;
+      while (i < s.length && s[i] !== ';' && s[i] !== '=') i++;
+      const name = asciiLowercase(s.slice(pStart, i));
+      if (i < s.length && s[i] === ';') {
+        i++;
         continue;
       }
-      const name = asciiLowercase(trimHttpWS(s.slice(i, eq)));
-      i = eq + 1;
+      if (i >= s.length) break;
+      i++; // skip '='
       let val = '';
       if (i < s.length && s[i] === '"') {
         i++;
         while (i < s.length) {
           const ch = s[i++];
           if (ch === '"') break;
-          if (ch === '\\' && i < s.length) val += s[i++];
-          else val += ch;
+          if (ch === '\\') {
+            if (i < s.length) val += s[i++];
+            else val += '\\';
+          } else {
+            val += ch;
+          }
         }
         const afterSemi = s.indexOf(';', i);
         i = afterSemi < 0 ? s.length : afterSemi + 1;
       } else {
+        const nextSemi = s.indexOf(';', i);
         const end = nextSemi < 0 ? s.length : nextSemi;
-        val = trimHttpWS(s.slice(i, end));
-        i = end + 1;
+        val = trimTrailingHttpWS(s.slice(i, end));
+        i = nextSemi < 0 ? s.length : nextSemi + 1;
+        if (val.length === 0) continue;
       }
-      if (name && !params.has(name)) params.set(name, val);
+      if (name.length > 0 && isValidHttpToken(name) && hasOnlyHttpQuotedStringTokens(val) && !params.has(name)) {
+        params.set(name, val);
+      }
     }
   }
-  return { essence, params };
+  return { type, subtype, essence, params };
+}
+
+function isHttpWSChar(c) {
+  return c === 0x09 || c === 0x0a || c === 0x0d || c === 0x20;
+}
+
+function trimTrailingHttpWS(s) {
+  let end = s.length;
+  while (end > 0 && isHttpWSChar(s.charCodeAt(end - 1))) end--;
+  return end === s.length ? s : s.slice(0, end);
+}
+
+// WHATWG Fetch §2.2.2 "get, decode, and split" on a combined header value string.
+function splitHeaderValues(raw) {
+  const out = [];
+  let start = 0;
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inQuotes) {
+      if (ch === '\\' && i + 1 < raw.length) {
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      out.push(trimHttpWS(raw.slice(start, i)));
+      start = i + 1;
+    }
+  }
+  out.push(trimHttpWS(raw.slice(start)));
+  return out;
+}
+
+// WHATWG Fetch §2.2.4 "extract a MIME type".
+export function extractMimeType(headerValue) {
+  if (headerValue == null || headerValue === '') return null;
+  const values = splitHeaderValues(String(headerValue));
+  let charset = null;
+  let essence = null;
+  let mimeType = null;
+  for (let i = 0; i < values.length; i++) {
+    const temporaryMimeType = parseMimeType(values[i]);
+    if (!temporaryMimeType || temporaryMimeType.essence === '*/*') continue;
+    mimeType = temporaryMimeType;
+    if (mimeType.essence !== essence) {
+      charset = mimeType.params.has('charset') ? mimeType.params.get('charset') : null;
+      essence = mimeType.essence;
+    } else if (!mimeType.params.has('charset') && charset !== null) {
+      mimeType.params.set('charset', charset);
+    }
+  }
+  return mimeType;
+}
+
+// WHATWG MIME Sniffing §4.5 "serialize a MIME type".
+export function serializeMimeType(mime) {
+  let out = mime.essence;
+  for (const [name, value] of mime.params) {
+    out += ';' + name + '=';
+    if (value.length === 0 || !isValidHttpToken(value)) {
+      out += '"' + value.replace(/["\\]/g, '\\$&') + '"';
+    } else {
+      out += value;
+    }
+  }
+  return out;
 }
 
 function unescapeFormParam(s) {
@@ -577,10 +723,10 @@ function parseContentDisposition(raw, utf8Decode) {
       }
     } else {
       const vStart = i;
-      while (i < len && raw[i] !== ';' && raw.charCodeAt(i) !== 0x20 && raw.charCodeAt(i) !== 0x09) i++;
-      val = raw.slice(vStart, i);
+      while (i < len && raw[i] !== ';') i++;
+      val = trimOWS(raw.slice(vStart, i));
     }
-    if (pName === 'filename*' && filenameStar === null) {
+    if (pName === 'filename*') {
       const decodedStar = decodeRfc5987(val, utf8Decode);
       if (decodedStar !== null) {
         filenameStar = decodedStar;
@@ -588,12 +734,10 @@ function parseContentDisposition(raw, utf8Decode) {
       }
     } else {
       const decoded = unescapeFormParam(val);
-      if (pName === 'name' && name === null) name = decoded;
-      else if (pName === 'filename' && !hasFilename) {
+      if (pName === 'name') name = decoded;
+      else if (pName === 'filename') {
         filename = decoded;
         hasFilename = true;
-      } else if (pName === 'filename' && filename === null) {
-        filename = decoded;
       }
     }
     skipOWS();
@@ -633,7 +777,7 @@ function asciiBytes(s) {
 function hasControlChar(s) {
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
-    if ((c < 0x20 && c !== 0x09) || c === 0x7f) return true;
+    if (c < 0x20 || c === 0x7f) return true;
   }
   return false;
 }
@@ -670,7 +814,7 @@ function decodeFormComponent(bytes, start, end, utf8Decode) {
 const CRLF2 = new Uint8Array([0x0d, 0x0a, 0x0d, 0x0a]);
 
 export function parseFormData(g, bytes, contentType, utf8Decode) {
-  const mime = parseMimeType(contentType);
+  const mime = extractMimeType(contentType);
   if (!mime) {
     throw new TypeError(
       'Failed to parse body as FormData: Content-Type is not supported on native targets (expected multipart/form-data or application/x-www-form-urlencoded).',
@@ -678,13 +822,8 @@ export function parseFormData(g, bytes, contentType, utf8Decode) {
   }
 
   if (mime.essence === 'application/x-www-form-urlencoded') {
-    // Strip at most one leading UTF-8 BOM (EF BB BF).
-    let start = 0;
-    if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-      start = 3;
-    }
     const form = new g.FormData();
-    let i = start;
+    let i = 0;
     while (i < bytes.length) {
       let amp = i;
       while (amp < bytes.length && bytes[amp] !== 0x26) amp++;
@@ -706,10 +845,7 @@ export function parseFormData(g, bytes, contentType, utf8Decode) {
     );
   }
 
-  let boundary = mime.params.get('boundary');
-  if (boundary !== undefined) {
-    while (boundary.endsWith(' ')) boundary = boundary.slice(0, -1);
-  }
+  const boundary = mime.params.get('boundary');
   if (!boundary || boundary.length > 70) {
     throw new TypeError('Failed to parse body as FormData: invalid or missing multipart boundary.');
   }

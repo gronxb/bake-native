@@ -506,3 +506,153 @@ describe('new WebSocket() with unreadable new.target.prototype (Bun websocket-ne
     });
   }
 });
+
+describe('WebSocket EventTarget inheritance, CloseEvent/MessageEvent, and WebIDL ordering', () => {
+  test('inherits EventTarget, supports dispatchEvent and { signal }, and dispatches trusted CloseEvent/MessageEvent', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/chat');
+    expect(ws instanceof g.EventTarget).toBe(true);
+    expect(() => (Object.create(ws) as any).readyState).toThrow(TypeError);
+
+    // dispatchEvent works with real Event instances (isTrusted === false)
+    const syntheticEvents: boolean[] = [];
+    const ac = new AbortController();
+    ws.addEventListener('open', (e: any) => syntheticEvents.push(e.isTrusted), { signal: ac.signal });
+    ws.dispatchEvent(new g.Event('open'));
+    expect(syntheticEvents).toEqual([false]);
+    ac.abort();
+    ws.dispatchEvent(new g.Event('open'));
+    expect(syntheticEvents).toEqual([false]);
+
+    // onopen vs addEventListener registration order
+    const openOrder: string[] = [];
+    ws.addEventListener('open', () => openOrder.push('before'));
+    ws.onopen = (e: any) => {
+      expect(e instanceof g.Event).toBe(true);
+      expect(e.isTrusted).toBe(true);
+      openOrder.push('onopen');
+    };
+    ws.addEventListener('open', () => openOrder.push('after'));
+    emit(1, 'open', '');
+    expect(openOrder).toEqual(['before', 'onopen', 'after']);
+
+    // MessageEvent fields
+    let msgEvent: any = null;
+    ws.onmessage = (e: any) => {
+      msgEvent = e;
+    };
+    emit(1, 'message', 'hello');
+    expect(msgEvent instanceof g.Event).toBe(true);
+    expect(msgEvent.isTrusted).toBe(true);
+    expect(Object.prototype.toString.call(msgEvent)).toBe('[object MessageEvent]');
+    expect(msgEvent.data).toBe('hello');
+    expect(msgEvent.origin).toBe('ws://127.0.0.1:8080');
+    expect(msgEvent.lastEventId).toBe('');
+    expect(msgEvent.source).toBeNull();
+    expect(msgEvent.ports).toEqual([]);
+
+    // Clean close without status code emits CloseEvent with code 1005 and wasClean true
+    let closeEvent: any = null;
+    ws.onclose = (e: any) => {
+      closeEvent = e;
+    };
+    emit(1, 'close');
+    expect(closeEvent instanceof g.Event).toBe(true);
+    expect(closeEvent.isTrusted).toBe(true);
+    expect(Object.prototype.toString.call(closeEvent)).toBe('[object CloseEvent]');
+    expect(closeEvent.code).toBe(1005);
+    expect(closeEvent.reason).toBe('');
+    expect(closeEvent.wasClean).toBe(true);
+  });
+
+  test('ws.close() with no arguments passes undefined code (not 1000) to transport', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open', '');
+    ws.close();
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, undefined, '']]);
+  });
+
+  test('unclean error close emits CloseEvent with code 1006 and wasClean false', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open', '');
+    let closeEv: any = null;
+    let errorEv: any = null;
+    ws.onerror = (e: any) => {
+      errorEv = e;
+    };
+    ws.onclose = (e: any) => {
+      closeEv = e;
+    };
+    emit(1, 'error');
+    expect(errorEv instanceof g.Event).toBe(true);
+    expect(errorEv.isTrusted).toBe(true);
+    expect(closeEv.code).toBe(1006);
+    expect(closeEv.wasClean).toBe(false);
+  });
+
+  test('WebIDL conversions: BigInt close code, send(Symbol) while CONNECTING, lone surrogate reason, single iterator read, OWS protocol trim', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+
+    // Single [Symbol.iterator] read on protocols
+    let iterGets = 0;
+    const protocols = {
+      get [Symbol.iterator]() {
+        iterGets++;
+        return function* () {
+          yield 'chat';
+        };
+      },
+    };
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/', protocols);
+    expect(iterGets).toBe(1);
+
+    // send(Symbol()) throws TypeError even while CONNECTING (WebIDL conversion before InvalidStateError)
+    expect(() => ws.send(Symbol('s'))).toThrow(TypeError);
+    expect(() =>
+      ws.send({
+        toString() {
+          throw new RangeError('custom-to-string');
+        },
+      }),
+    ).toThrow(RangeError);
+
+    // BigInt close code throws TypeError (unary + rejects BigInt)
+    expect(() => ws.close(1000n)).toThrow(TypeError);
+
+    // OWS (' ' and '\t') trimmed on negotiated protocol header
+    emit(1, 'open', ' \tchat\t ');
+    expect(ws.readyState).toBe(g.WebSocket.OPEN);
+    expect(ws.protocol).toBe('chat');
+
+    // Lone surrogate in close reason replaced with U+FFFD before byte-length check and transport call
+    ws.close(3000, 'a\uD800b');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, 3000, 'a\uFFFDb']]);
+  });
+
+  test('uses target global DOMException constructor for SyntaxError, InvalidAccessError, and InvalidStateError', () => {
+    const { g } = host({ useBakeUrl: true });
+    class CustomDOMException extends Error {
+      constructor(message: string, name: string) {
+        super(message);
+        this.name = name;
+      }
+    }
+    g.DOMException = CustomDOMException;
+
+    assert.throws(
+      () => new g.WebSocket('ftp://bad'),
+      (e: any) => e instanceof CustomDOMException && e.name === 'SyntaxError',
+    );
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    assert.throws(
+      () => ws.send('early'),
+      (e: any) => e instanceof CustomDOMException && e.name === 'InvalidStateError',
+    );
+    assert.throws(
+      () => ws.close(1006),
+      (e: any) => e instanceof CustomDOMException && e.name === 'InvalidAccessError',
+    );
+  });
+});

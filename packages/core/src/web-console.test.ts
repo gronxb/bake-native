@@ -167,6 +167,32 @@ describe('formatConsoleArgs: primitives, containers, cycles & specifiers (Bun co
     con.log('map:', map);
     expect(entries).toEqual([{ level: 'log', text: 'map: MyMap(0) {}' }]);
   });
+
+  test('sparse arrays format in O(present elements) with exact empty counts and no double-counting', () => {
+    expect(formatConsoleArgs([new Array(1024)])).toBe('[ <1024 empty items> ]');
+    const t0 = Date.now();
+    expect(formatConsoleArgs([new Array(1e9)])).toBe('[ <1000000000 empty items> ]');
+    expect(Date.now() - t0).toBeLessThan(200);
+
+    const mid = new Array(1e9);
+    mid[500_000_000] = 'mid';
+    expect(formatConsoleArgs([mid])).toBe("[ <500000000 empty items>, 'mid', <499999999 empty items> ]");
+  });
+
+  test('%s, %d, %i, %f safely handle Object.create(null) and throwing toString()', () => {
+    const nullProto = Object.create(null);
+    expect(formatConsoleArgs(['%s', nullProto])).toBe('[Object: null prototype] {}');
+    expect(formatConsoleArgs(['%d %i %f', nullProto, nullProto, nullProto])).toBe('NaN NaN NaN');
+
+    const badToString = {
+      a: 1,
+      toString() {
+        throw new Error('boom');
+      },
+    };
+    expect(formatConsoleArgs(['%s', badToString])).toBe('{ a: 1, toString: [Function: toString] }');
+    expect(formatConsoleArgs(['%d %f', badToString, badToString])).toBe('NaN NaN');
+  });
 });
 
 describe('WHATWG Console methods: assert, count, time, group, trace, dir, clear', () => {
@@ -196,7 +222,7 @@ describe('WHATWG Console methods: assert, count, time, group, trace, dir, clear'
     expect(entries).toEqual([
       { level: 'error', text: 'Assertion failed' },
       { level: 'error', text: 'Assertion failed: expected 42 got none' },
-      { level: 'error', text: 'Assertion failed: { x: 1 }' },
+      { level: 'error', text: 'Assertion failed { x: 1 }' },
     ]);
   });
 
@@ -264,6 +290,41 @@ describe('WHATWG Console methods: assert, count, time, group, trace, dir, clear'
       { level: 'warn', text: '    level 2' },
       { level: 'log', text: '  back to 1' },
       { level: 'log', text: 'back to root' },
+    ]);
+  });
+
+  test('group handles falsy labels and Unicode/special characters (Bun console-group.fixture.js)', () => {
+    const { con, entries } = makeRecordingConsole();
+    con.group(null);
+    con.group(undefined);
+    con.group(0);
+    con.group(false);
+    con.group('');
+    con.log('Inside falsy groups');
+    con.groupEnd();
+    con.groupEnd();
+    con.groupEnd();
+    con.groupEnd();
+    con.groupEnd();
+
+    con.group('🎉 Unicode!');
+    con.log('Inside unicode group');
+    con.group('Tab\tNewline\nQuote"Backslash');
+    con.log('Special chars');
+    con.groupEnd();
+    con.groupEnd();
+
+    expect(entries.map((e) => e.text)).toEqual([
+      'null',
+      '  undefined',
+      '    0',
+      '      false',
+      '        ',
+      '          Inside falsy groups',
+      '🎉 Unicode!',
+      '  Inside unicode group',
+      '  Tab\tNewline\n  Quote"Backslash',
+      '    Special chars',
     ]);
   });
 
@@ -403,6 +464,48 @@ describe('console.table (Bun console-table.test.ts)', () => {
     const stripAnsi = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
     const widths = lines.map((l) => stripAnsi(l).length);
     expect(new Set(widths).size).toBe(1);
+  });
+
+  test('table edge cases: single-line Error cells, non-tabular built-ins fallback, Values filter, revoked Proxy, own props only', () => {
+    // 1. Error cells stay single-line (no multiline stack trace breaking box borders)
+    const errTable = formatConsoleTable([{ err: new Error('cell boom') }])!;
+    const errLines = errTable.split('\n');
+    expect(errLines.length).toBe(5);
+    expect(errTable).toContain('[Error: cell boom]');
+    expect(new Set(errLines.map((l) => l.length)).size).toBe(1);
+
+    // 2. Non-tabular built-ins return null and fall back to console.log
+    for (const val of [new Date(0), /abc/g, new Error('top'), new Promise(() => {}), new WeakMap(), new WeakSet()]) {
+      expect(formatConsoleTable(val)).toBeNull();
+    }
+    const { con, entries } = makeRecordingConsole();
+    con.table(new Date(0));
+    con.table(/abc/g);
+    expect(entries.map((e) => e.text)).toEqual(['1970-01-01T00:00:00.000Z', '/abc/g']);
+
+    // 3. properties: ['Values'] populates Values column for arrays/maps of primitives
+    const valTable = formatConsoleTable([10, 20, 30], ['Values'])!;
+    expect(valTable).toContain('Values');
+    expect(valTable).toContain('10');
+    expect(valTable).toContain('20');
+    expect(valTable).toContain('30');
+
+    // 4. Revoked Proxy never crashes (top-level, row, or cell)
+    const rev = Proxy.revocable({ a: 1 }, {});
+    rev.revoke();
+    expect(formatConsoleTable(rev.proxy)).toBeNull();
+    const rowRevTable = formatConsoleTable([rev.proxy])!;
+    expect(rowRevTable).toContain('<Revoked Proxy>');
+    const cellRevTable = formatConsoleTable([{ p: rev.proxy }])!;
+    expect(cellRevTable).toContain('<Revoked Proxy>');
+
+    // 5. properties filter uses own properties only (no inherited prototype properties like toString)
+    const proto = { inherited: 'NO' };
+    const row = Object.assign(Object.create(proto), { own: 'YES' });
+    const ownTable = formatConsoleTable([row], ['own', 'inherited', 'toString'])!;
+    expect(ownTable).toContain("'YES'");
+    expect(ownTable).not.toContain('NO');
+    expect(ownTable).not.toContain('[Function: toString]');
   });
 });
 

@@ -1,14 +1,133 @@
-import { installDOMException } from './dom-exception.js';
+import { DOMExceptionPolyfill, installDOMException } from './dom-exception.js';
+import {
+  BakeEvent,
+  BakeEventTarget,
+  createTrustedEvent,
+  dispatchTrustedEvent,
+  getEventHandler,
+  installWebEvents,
+  setEventHandler,
+} from './web-events.js';
 
-const WS = Symbol('bake.websocket');
+const WS_STATE = new WeakMap();
+const CLOSE_EVENT_STATE = new WeakMap();
+const MESSAGE_EVENT_STATE = new WeakMap();
+const EMPTY_PORTS = Object.freeze([]);
 const TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const MAX_ERR_PROTOCOL_CHARS = 1024;
 
 function assertWebSocket(self) {
-  if (!self || typeof self !== 'object' || !self[WS]) {
+  const st = WS_STATE.get(self);
+  if (!st) {
     throw new TypeError('Illegal invocation');
   }
-  return self;
+  return st;
+}
+
+function getCloseEventState(self) {
+  const st = CLOSE_EVENT_STATE.get(self);
+  if (!st) throw new TypeError('Illegal invocation');
+  return st;
+}
+
+function getMessageEventState(self) {
+  const st = MESSAGE_EVENT_STATE.get(self);
+  if (!st) throw new TypeError('Illegal invocation');
+  return st;
+}
+
+const CloseEventProto = Object.create(BakeEvent.prototype, {
+  code: {
+    get() {
+      return getCloseEventState(this).code;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  reason: {
+    get() {
+      return getCloseEventState(this).reason;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  wasClean: {
+    get() {
+      return getCloseEventState(this).wasClean;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'CloseEvent',
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+});
+
+const MessageEventProto = Object.create(BakeEvent.prototype, {
+  data: {
+    get() {
+      return getMessageEventState(this).data;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  origin: {
+    get() {
+      return getMessageEventState(this).origin;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  lastEventId: {
+    get() {
+      return getMessageEventState(this).lastEventId;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  source: {
+    get() {
+      return getMessageEventState(this).source;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  ports: {
+    get() {
+      return getMessageEventState(this).ports;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'MessageEvent',
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+});
+
+function createCloseEvent(code, reason, wasClean) {
+  const event = createTrustedEvent('close');
+  Object.setPrototypeOf(event, CloseEventProto);
+  CLOSE_EVENT_STATE.set(event, { code, reason, wasClean });
+  return event;
+}
+
+function createMessageEvent(data, origin) {
+  const event = createTrustedEvent('message');
+  Object.setPrototypeOf(event, MessageEventProto);
+  MESSAGE_EVENT_STATE.set(event, {
+    data,
+    origin,
+    lastEventId: '',
+    source: null,
+    ports: EMPTY_PORTS,
+  });
+  return event;
 }
 
 // Counting must not allocate a second copy of a potentially multi-megabyte message.
@@ -22,9 +141,9 @@ function utf8Length(text) {
   return bytes;
 }
 
-// WebIDL unsigned short (ToUint16).
+// WebIDL unsigned short (ToUint16): unary + invokes ToNumber (rejects BigInt and Symbol).
 function toUint16(value) {
-  const n = Number(value);
+  const n = +value;
   if (!Number.isFinite(n) || n === 0) return 0;
   return ((Math.trunc(n) % 65536) + 65536) % 65536;
 }
@@ -48,18 +167,51 @@ function toDOMString(value) {
   return `${value}`;
 }
 
+function toUSVString(value) {
+  const s = `${value}`;
+  const len = s.length;
+  let out = '';
+  let last = 0;
+  for (let i = 0; i < len; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdfff) {
+      if (c <= 0xdbff && i + 1 < len) {
+        const d = s.charCodeAt(i + 1);
+        if (d >= 0xdc00 && d <= 0xdfff) {
+          i++;
+          continue;
+        }
+      }
+      out += s.slice(last, i) + '\ufffd';
+      last = i + 1;
+    }
+  }
+  return last === 0 ? s : out + s.slice(last);
+}
+
 function normalizeProtocols(protocols) {
   if (protocols === undefined) return [];
   if (typeof protocols === 'string') return [protocols];
-  if (protocols !== null && typeof protocols === 'object' && typeof protocols[Symbol.iterator] === 'function') {
-    return Array.from(protocols, toDOMString);
+  if (protocols !== null && (typeof protocols === 'object' || typeof protocols === 'function')) {
+    const iterMethod = protocols[Symbol.iterator];
+    if (iterMethod !== undefined && iterMethod !== null) {
+      if (typeof iterMethod !== 'function') {
+        throw new TypeError("Failed to construct 'WebSocket': The provided value is not iterable.");
+      }
+      const out = [];
+      for (const item of { [Symbol.iterator]: () => iterMethod.call(protocols) }) {
+        out.push(toDOMString(item));
+      }
+      return out;
+    }
   }
   return [toDOMString(protocols)];
 }
 
 // Host callbacks arrive on the runtime thread. One listener multiplexes the sockets of this root.
 export function installWebSocket(g, blobBytes) {
-  const DOMException = installDOMException(g);
+  installDOMException(g);
+  installWebEvents(g);
   const sockets = new Map();
   let nextId = 1;
   const invoke = (method, ...args) => {
@@ -70,10 +222,47 @@ export function installWebSocket(g, blobBytes) {
       return false;
     }
   };
-  const syntax = (message) => new DOMException(message, 'SyntaxError');
+  const makeDOMException = (message, name) => {
+    const Ctor = g.DOMException || DOMExceptionPolyfill;
+    return new Ctor(message, name);
+  };
+  const syntax = (message) => makeDOMException(message, 'SyntaxError');
 
-  class WebSocket {
+  function endSocket(ws, st, type, code, reason) {
+    if (st.deadline != null) {
+      g.clearTimeout(st.deadline);
+      st.deadline = null;
+    }
+    st.state = 3;
+    if (type === 'error') {
+      dispatchTrustedEvent(ws, createTrustedEvent('error'));
+      dispatchTrustedEvent(ws, createCloseEvent(1006, '', false));
+      return;
+    }
+    const finalCode = code === undefined || code === null ? 1005 : code;
+    const finalReason = reason === undefined || reason === null ? '' : String(reason);
+    const wasClean = finalCode !== 1006;
+    dispatchTrustedEvent(ws, createCloseEvent(finalCode, finalReason, wasClean));
+  }
+
+  function failSocket(ws, st) {
+    if (!sockets.delete(st.id)) return;
+    g.setTimeout(() => endSocket(ws, st, 'error', 1006, ''), 0);
+  }
+
+  function cancelSocket(ws, st) {
+    st.state = 2;
+    invoke('cancel', st.id);
+    failSocket(ws, st);
+  }
+
+  function finishClose(ws, st) {
+    if (!invoke('close', st.id, ...st.closeArgs)) cancelSocket(ws, st);
+  }
+
+  class WebSocket extends BakeEventTarget {
     constructor(url, protocols = []) {
+      super();
       if (!arguments.length) {
         throw new TypeError("Failed to construct 'WebSocket': 1 argument required, but only 0 present.");
       }
@@ -103,163 +292,129 @@ export function installWebSocket(g, blobBytes) {
         seen.add(key);
       }
 
-      this[WS] = true;
-      this._id = nextId++;
-      this._url = parsed.href;
-      this._origin = parsed.origin;
-      this._offered = offered;
-      this._state = 0;
-      this._protocol = '';
-      this._binaryType = 'blob';
-      this._buffered = 0;
-      this._pending = 0;
-      this._listeners = new Map();
-      this._handlers = Object.create(null);
-      sockets.set(this._id, this);
-      if (!invoke('open', this._id, this.url, offered)) this._fail();
+      const st = {
+        id: nextId++,
+        url: parsed.href,
+        origin: parsed.origin,
+        offered,
+        state: 0,
+        protocol: '',
+        binaryType: 'blob',
+        buffered: 0,
+        pending: 0,
+        deadline: null,
+        closeArgs: null,
+      };
+      WS_STATE.set(this, st);
+      sockets.set(st.id, this);
+      if (!invoke('open', st.id, st.url, offered)) failSocket(this, st);
     }
+
     get url() {
-      return assertWebSocket(this)._url;
+      return assertWebSocket(this).url;
     }
     get readyState() {
-      return assertWebSocket(this)._state;
+      return assertWebSocket(this).state;
     }
     get protocol() {
-      return assertWebSocket(this)._protocol;
+      return assertWebSocket(this).protocol;
     }
     get extensions() {
       assertWebSocket(this);
       return '';
     }
     get binaryType() {
-      return assertWebSocket(this)._binaryType;
+      return assertWebSocket(this).binaryType;
     }
     set binaryType(value) {
-      assertWebSocket(this);
+      const st = assertWebSocket(this);
       const next = toDOMString(value);
-      if (next === 'arraybuffer' || next === 'blob') this._binaryType = next;
+      if (next === 'arraybuffer' || next === 'blob') st.binaryType = next;
     }
     get bufferedAmount() {
-      return assertWebSocket(this)._buffered;
+      return assertWebSocket(this).buffered;
     }
 
     send(data) {
-      assertWebSocket(this);
+      const st = assertWebSocket(this);
       if (!arguments.length) {
         throw new TypeError("Failed to execute 'send' on 'WebSocket': 1 argument required, but only 0 present.");
       }
-      if (this._state === 0) {
-        throw new DOMException(
+      // WebIDL union conversion runs before the method body's CONNECTING state check.
+      const isBlob = Boolean(g.Blob && data instanceof g.Blob);
+      const isBinary = isBlob || data instanceof ArrayBuffer || ArrayBuffer.isView(data);
+      if (!isBinary) {
+        data = toUSVString(data);
+      }
+      if (st.state === 0) {
+        throw makeDOMException(
           "Failed to execute 'send' on 'WebSocket': Still in CONNECTING state.",
           'InvalidStateError',
         );
       }
-      if (g.Blob && data instanceof g.Blob) data = blobBytes(data);
-      else if (!(data instanceof ArrayBuffer || ArrayBuffer.isView(data))) data = toDOMString(data);
+      if (isBlob) data = blobBytes(data);
       const size = typeof data === 'string' ? utf8Length(data) : data.byteLength;
-      this._buffered += size;
-      if (this._state !== 1) return;
-      if (this._buffered > 16 * 1024 * 1024 || this._pending >= 16_384 || !invoke('send', this._id, data))
-        this._cancel();
-      else this._pending++;
+      st.buffered += size;
+      if (st.state !== 1) return;
+      if (st.buffered > 16 * 1024 * 1024 || st.pending >= 16_384 || !invoke('send', st.id, data)) {
+        cancelSocket(this, st);
+      } else {
+        st.pending++;
+      }
     }
-    _cancel() {
-      this._state = 2;
-      invoke('cancel', this._id);
-      this._fail();
-    }
-    _fail() {
-      if (!sockets.delete(this._id)) return;
-      g.setTimeout(() => this._end('error'), 0);
-    }
-    _end(type, code = 1006, reason = '') {
-      if (this._deadline != null) g.clearTimeout(this._deadline);
-      this._state = 3;
-      if (type === 'error') this._emit('error');
-      this._emit('close', { code, reason, wasClean: type === 'close' });
-    }
-    _finishClose() {
-      if (!invoke('close', this._id, ...this._closeArgs)) this._cancel();
-    }
+
     close(code = undefined, reason = '') {
-      assertWebSocket(this);
+      const st = assertWebSocket(this);
       let closeCode;
       if (code !== undefined) {
         closeCode = toUint16(code);
         if (closeCode !== 1000 && !(closeCode >= 3000 && closeCode <= 4999)) {
-          throw new DOMException(
+          throw makeDOMException(
             `Failed to execute 'close' on 'WebSocket': The close code must be either 1000, or between 3000 and 4999. Received ${closeCode}.`,
             'InvalidAccessError',
           );
         }
       }
-      reason = toDOMString(reason);
+      reason = toUSVString(reason);
       const reasonBytes = utf8Length(reason);
       if (reasonBytes > 123) {
         throw syntax(
           `Failed to execute 'close' on 'WebSocket': The message must not be greater than 123 UTF-8 bytes (received ${reasonBytes} bytes).`,
         );
       }
-      if (this._state >= 2 || !sockets.has(this._id)) return;
-      if (this._state === 0) return this._cancel();
-      this._state = 2;
+      if (st.state >= 2 || !sockets.has(st.id)) return;
+      if (st.state === 0) return cancelSocket(this, st);
+      st.state = 2;
       // URLSession cancels outstanding sends when asked to close. Drain them first.
       // Include the drain in the deadline, even if the peer stops reading.
-      this._deadline = g.setTimeout(() => this._cancel(), 30_000);
-      this._closeArgs = [closeCode ?? 1000, reason];
-      if (!this._pending) this._finishClose();
-    }
-    addEventListener(type, listener, options) {
-      assertWebSocket(this);
-      if (!listener) return;
-      let listeners = this._listeners.get(type);
-      if (!listeners) this._listeners.set(type, (listeners = new Map()));
-      if (!listeners.has(listener)) listeners.set(listener, { once: !!options?.once });
-    }
-    removeEventListener(type, listener) {
-      assertWebSocket(this);
-      this._listeners.get(type)?.delete(listener);
-    }
-    _emit(type, fields) {
-      const event = { type, target: this, currentTarget: this, ...fields };
-      const call = (fn) => {
-        try {
-          if (typeof fn === 'function') fn.call(this, event);
-          else fn?.handleEvent(event);
-        } catch (err) {
-          g.console?.error(err);
-        }
-      };
-      const listeners = this._listeners.get(type);
-      if (!listeners) return;
-      for (const [fn, entry] of Array.from(listeners)) {
-        if (listeners.get(fn) !== entry) continue;
-        if (entry.once) listeners.delete(fn);
-        call(fn);
-      }
+      st.deadline = g.setTimeout(() => cancelSocket(this, st), 30_000);
+      st.closeArgs = [closeCode, reason];
+      if (!st.pending) finishClose(this, st);
     }
   }
 
   function receive({ id, type, data, code, reason }) {
     const socket = sockets.get(id);
     if (!socket) return;
-    if (type === 'open' && socket._state === 0) {
-      const negotiated = typeof data === 'string' ? data : '';
+    const st = WS_STATE.get(socket);
+    if (!st) return;
+    if (type === 'open' && st.state === 0) {
+      const negotiated = typeof data === 'string' ? data.replace(/^[ \t]+|[ \t]+$/g, '') : '';
       // RFC 6455 §4.1: if subprotocols were offered, server MUST select exactly one of them;
       // if none were offered, server MUST NOT send a subprotocol header.
-      if (socket._offered.length > 0 ? !negotiated || !socket._offered.includes(negotiated) : negotiated !== '') {
-        socket._cancel();
+      if (st.offered.length > 0 ? !negotiated || !st.offered.includes(negotiated) : negotiated !== '') {
+        cancelSocket(socket, st);
         return;
       }
-      socket._protocol = negotiated;
-      socket._state = 1;
-      socket._emit('open');
+      st.protocol = negotiated;
+      st.state = 1;
+      dispatchTrustedEvent(socket, createTrustedEvent('open'));
     } else if (type === 'sent') {
-      socket._buffered = Math.max(0, socket._buffered - data);
-      if (--socket._pending === 0 && socket._closeArgs) socket._finishClose();
-    } else if (type === 'message' && socket._state === 1) {
+      st.buffered = Math.max(0, st.buffered - data);
+      if (--st.pending === 0 && st.closeArgs) finishClose(socket, st);
+    } else if (type === 'message' && st.state === 1) {
       if (typeof data !== 'string') {
-        if (socket._binaryType === 'blob') {
+        if (st.binaryType === 'blob') {
           data = new g.Blob([data]);
         } else {
           data =
@@ -268,34 +423,34 @@ export function installWebSocket(g, blobBytes) {
               : data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
         }
       }
-      socket._emit('message', { data, origin: socket._origin });
+      dispatchTrustedEvent(socket, createMessageEvent(data, st.origin));
     } else if (type === 'close' || type === 'error') {
       sockets.delete(id);
-      if (type === 'error') socket._end('error');
-      else socket._end('close', code, reason);
+      if (type === 'error') endSocket(socket, st, 'error', 1006, '');
+      else endSocket(socket, st, 'close', code, reason);
+    }
+  }
+
+  for (const key of Object.getOwnPropertyNames(WebSocket.prototype)) {
+    if (key === 'constructor') continue;
+    const desc = Object.getOwnPropertyDescriptor(WebSocket.prototype, key);
+    if (desc && !desc.enumerable) {
+      Object.defineProperty(WebSocket.prototype, key, { ...desc, enumerable: true });
     }
   }
 
   // Replacing an on* handler preserves its position among addEventListener registrations.
   for (const type of ['open', 'message', 'error', 'close']) {
-    function handler(event) {
-      this._handlers[type].call(this, event);
-    }
     Object.defineProperty(WebSocket.prototype, 'on' + type, {
       configurable: true,
       enumerable: true,
       get() {
-        return assertWebSocket(this)._handlers[type] ?? null;
+        assertWebSocket(this);
+        return getEventHandler(this, type);
       },
       set(fn) {
         assertWebSocket(this);
-        if (typeof fn === 'function') {
-          this._handlers[type] = fn;
-          this.addEventListener(type, handler);
-        } else {
-          delete this._handlers[type];
-          this.removeEventListener(type, handler);
-        }
+        setEventHandler(this, type, fn);
       },
     });
   }

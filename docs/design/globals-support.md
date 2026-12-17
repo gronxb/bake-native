@@ -1,6 +1,6 @@
 # Global API Support Matrix (RN vs BakeNative)
 
-> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against the saved RN 0.88.1 snapshot (`--refresh-rn` re-probes RN on iOS). It separates Hermes built-ins (65) from BakeNative JSI/JS partial implementations (42) across RN 120 vs BakeNative 107 standard globals.
+> **TL;DR** `pnpm globals:audit` probes live BakeNative Hermes against RN 0.88.1 (`--refresh-rn` updates RN). It separates Hermes built-ins (65) from custom JSI/JS APIs (42: 10 full, 33 partial) across RN 120 vs BakeNative 107 globals.
 
 Status: Accepted · Owner: gronxb · Date: 2026-12-17 · Type: reference
 
@@ -21,16 +21,16 @@ Full arrays and per-API `implementations` caveats live in [support-list.json](..
 | --- | --- | --- | --- | --- |
 | ECMAScript (262/402) | 59 | 60 (Hermes; Intl partial) | — | `Float16Array` |
 | Timers & Scheduling | 11 | 9 (1 Hermes, 6 JSI, 2 JS) | `clearImmediate`, `setImmediate` | — |
-| Encoding & URL | 6 | 6 (4 Hermes, 2 JSI) | — | — |
-| Network & Files | 12 | 11 (2 JSI, 1 JSI+JS, 8 JS) | `XMLHttpRequest` | — |
-| Error, Crypto & Worker | 0 | 4 (3 JSI, 1 JSI+JS) | — | `DOMException`, `Worker`, `crypto`, `structuredClone` |
+| Encoding & URL | 6 | 6 (4 Hermes, 2 JSI+JS) | — | — |
+| Network & Files | 12 | 11 (3 JSI+JS, 8 JS) | `XMLHttpRequest` | — |
+| Error, Crypto & Worker | 0 | 4 (2 JSI, 2 JSI+JS) | — | `DOMException`, `Worker`, `crypto`, `structuredClone` |
 | Events | 3 | 3 (3 JS) | — | — |
 | Console & Performance | 13 | 8 (2 JSI+JS, 6 JS) | `EventCounts`, `PerformanceEventTiming`, `PerformanceLongTaskTiming`, `PerformanceResourceTiming`, `TaskAttributionTiming` | — |
 | Dialogs, Viewport & Style | 1 | 6 (6 JS) | — | `CloseWatcher`, `confirm`, `getComputedStyle`, `prompt`, `visualViewport` |
 | Global Aliases & Env | 4 | 0 | `navigator`, `process`, `self`, `window` | — |
 | DOM & Geometry | 11 | 0 | `CharacterData`, `DOMRect`, `DOMRectList`, `DOMRectReadOnly`, `Document`, +6 | — |
 
-BakeNative separates 65 Hermes built-ins from 42 custom implementations (13 `bake-jsi`, 4 `bake-jsi+js`, 25 `bake-js`), all marked `partial` spec coverage (32 total incl. `Intl`).
+BakeNative separates 65 Hermes built-ins from 42 custom APIs (8 `bake-jsi`, 9 `bake-jsi+js`, 25 `bake-js`). Coverage marks 10 `full` and 33 `partial` (including `Intl`).
 Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvasOnly` and flagged as drifts.
 
 ### Key Global Object Member Differences
@@ -65,7 +65,7 @@ Follow these steps to fill items one by one:
 
 ## Not doing
 
-- Listing all 163 RN and 153 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
+- Listing all 163 RN and 152 BakeNative keys or full spec caveats inline: keep them in [support-list.json](../../tools/globals-audit/support-list.json) and [SUPPORT-LIST.md](../../tools/globals-audit/SUPPORT-LIST.md).
 - Treating custom JSI/JS globals as `full` spec conformance without proof: custom implementations default to `partial` until verified.
 
 ## Risks

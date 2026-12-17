@@ -25,6 +25,10 @@ const setForEach = Set.prototype.forEach;
 
 const weakMapHas = WeakMap.prototype.has;
 const weakSetHas = WeakSet.prototype.has;
+const promiseThen = Promise.prototype.then;
+const weakRefDeref = typeof WeakRef === 'function' ? WeakRef.prototype.deref : null;
+const frUnregister = typeof FinalizationRegistry === 'function' ? FinalizationRegistry.prototype.unregister : null;
+const NOOP = () => {};
 
 const abByteLengthGetter = getOwnPropDesc(ArrayBuffer.prototype, 'byteLength')?.get ?? null;
 const abMaxByteLengthGetter = getOwnPropDesc(ArrayBuffer.prototype, 'maxByteLength')?.get ?? null;
@@ -36,6 +40,10 @@ const abTransfer = typeof ArrayBuffer.prototype.transfer === 'function' ? ArrayB
 const sabByteLengthGetter =
   typeof SharedArrayBuffer === 'function'
     ? (getOwnPropDesc(SharedArrayBuffer.prototype, 'byteLength')?.get ?? null)
+    : null;
+const sabGrowableGetter =
+  typeof SharedArrayBuffer === 'function'
+    ? (getOwnPropDesc(SharedArrayBuffer.prototype, 'growable')?.get ?? null)
     : null;
 
 const dvBufferGetter = getOwnPropDesc(DataView.prototype, 'buffer')?.get ?? null;
@@ -121,6 +129,27 @@ function isDetachedArrayBuffer(ab) {
   } catch {
     return true;
   }
+}
+
+function isBufferResizableOrGrowable(buf) {
+  if (abResizableGetter) {
+    try {
+      return abResizableGetter.call(buf);
+    } catch {}
+  }
+  if (sabGrowableGetter) {
+    try {
+      return sabGrowableGetter.call(buf);
+    } catch {}
+  }
+  return false;
+}
+
+function getBufferByteLength(buf) {
+  if (isArrayBuffer(buf)) {
+    return abByteLengthGetter ? abByteLengthGetter.call(buf) : buf.byteLength;
+  }
+  return sabByteLengthGetter ? sabByteLengthGetter.call(buf) : buf.byteLength;
 }
 
 function isDataView(val) {
@@ -212,9 +241,22 @@ function isUncloneableBuiltin(val) {
     weakSetHas.call(val, UNCLONEABLE_PROBE);
     return 'WeakSet';
   } catch {}
-  if (val instanceof Promise || objToString.call(val) === '[object Promise]') return 'Promise';
-  if (typeof WeakRef === 'function' && val instanceof WeakRef) return 'WeakRef';
-  if (typeof FinalizationRegistry === 'function' && val instanceof FinalizationRegistry) return 'FinalizationRegistry';
+  try {
+    promiseThen.call(val, NOOP, NOOP);
+    return 'Promise';
+  } catch {}
+  if (weakRefDeref) {
+    try {
+      weakRefDeref.call(val);
+      return 'WeakRef';
+    } catch {}
+  }
+  if (frUnregister) {
+    try {
+      frUnregister.call(val, UNCLONEABLE_PROBE);
+      return 'FinalizationRegistry';
+    } catch {}
+  }
   return null;
 }
 
@@ -230,10 +272,22 @@ function hasGetterBrand(val, Ctor, prop) {
   }
 }
 
-function isDOMExceptionInstance(val, g) {
-  if (hasGetterBrand(val, DOMExceptionPolyfill, 'name')) return true;
+function readProtoGetter(val, Ctor, prop) {
+  let proto = Ctor?.prototype;
+  while (proto && proto !== Object.prototype) {
+    const getter = getOwnPropDesc(proto, prop)?.get;
+    if (typeof getter === 'function') {
+      return getter.call(val);
+    }
+    proto = Object.getPrototypeOf(proto);
+  }
+  return val[prop];
+}
+
+function findDOMExceptionCtor(val, g) {
+  if (hasGetterBrand(val, DOMExceptionPolyfill, 'name')) return DOMExceptionPolyfill;
   const gDOMEx = g?.DOMException;
-  if (gDOMEx && gDOMEx !== DOMExceptionPolyfill && hasGetterBrand(val, gDOMEx, 'name')) return true;
+  if (gDOMEx && gDOMEx !== DOMExceptionPolyfill && hasGetterBrand(val, gDOMEx, 'name')) return gDOMEx;
   const globalDOMEx = globalThis.DOMException;
   if (
     globalDOMEx &&
@@ -241,9 +295,9 @@ function isDOMExceptionInstance(val, g) {
     globalDOMEx !== gDOMEx &&
     hasGetterBrand(val, globalDOMEx, 'name')
   ) {
-    return true;
+    return globalDOMEx;
   }
-  return false;
+  return null;
 }
 
 function isErrorInstance(val) {
@@ -357,17 +411,10 @@ function readTransferList(options, g) {
   return items;
 }
 
-function selectErrorCtor(val, name) {
+function selectErrorCtor(name) {
   if (typeof name === 'string' && ERROR_CTORS[name]) {
     return ERROR_CTORS[name];
   }
-  if (typeof AggregateError === 'function' && val instanceof AggregateError) return AggregateError;
-  if (val instanceof EvalError) return EvalError;
-  if (val instanceof RangeError) return RangeError;
-  if (val instanceof ReferenceError) return ReferenceError;
-  if (val instanceof SyntaxError) return SyntaxError;
-  if (val instanceof TypeError) return TypeError;
-  if (val instanceof URIError) return URIError;
   return Error;
 }
 
@@ -384,7 +431,9 @@ function cloneError(val, memory, cloneInner) {
   const stackVal = val.stack;
   const hasStack = typeof stackVal === 'string';
 
-  const Ctor = selectErrorCtor(val, nameStr);
+  // Per HTML StructuredSerializeInternal: only the 8 standard Error names preserve their constructor;
+  // any custom .name serializes as 'Error' and deserializes as a plain Error with no own .name.
+  const Ctor = selectErrorCtor(nameStr);
   let clone;
   if (typeof AggregateError === 'function' && Ctor === AggregateError) {
     clone = hasOwnDataMessage ? new AggregateError([], messageStr) : new AggregateError([]);
@@ -395,14 +444,6 @@ function cloneError(val, memory, cloneInner) {
   // Register in memory before cloning nested cause/errors so cyclic references resolve.
   memory.set(val, clone);
 
-  if (hasOwn.call(val, 'name') && nameStr !== clone.name) {
-    Object.defineProperty(clone, 'name', {
-      value: nameStr,
-      writable: true,
-      enumerable: false,
-      configurable: true,
-    });
-  }
   if (hasStack) {
     Object.defineProperty(clone, 'stack', {
       value: stackVal,
@@ -412,8 +453,7 @@ function cloneError(val, memory, cloneInner) {
     });
   }
   if (typeof AggregateError === 'function' && Ctor === AggregateError && hasOwn.call(val, 'errors')) {
-    const rawErrors = val.errors;
-    const clonedErrors = Array.isArray(rawErrors) ? rawErrors.map((e) => cloneInner(e)) : cloneInner(rawErrors);
+    const clonedErrors = cloneInner(val.errors);
     Object.defineProperty(clone, 'errors', {
       value: clonedErrors,
       writable: true,
@@ -433,10 +473,12 @@ function cloneError(val, memory, cloneInner) {
   return clone;
 }
 
-function cloneDOMException(val, memory, cloneInner, g) {
+function cloneDOMException(val, MatchedCtor, memory, cloneInner, g) {
   const DOMEx = g?.DOMException ?? globalThis.DOMException ?? DOMExceptionPolyfill;
-  const nameStr = val.name === undefined ? 'Error' : toECMAString(val.name);
-  const msgStr = val.message === undefined ? '' : toECMAString(val.message);
+  const rawName = readProtoGetter(val, MatchedCtor, 'name');
+  const rawMsg = readProtoGetter(val, MatchedCtor, 'message');
+  const nameStr = rawName === undefined ? 'Error' : toECMAString(rawName);
+  const msgStr = rawMsg === undefined ? '' : toECMAString(rawMsg);
   const stackVal = val.stack;
   const clone = new DOMEx(msgStr, nameStr);
   memory.set(val, clone);
@@ -523,8 +565,11 @@ function runStructuredClone(value, options, g) {
         }
         const byteOffset = dvByteOffsetGetter.call(val);
         const byteLength = dvByteLengthGetter.call(val);
+        const lengthTracking = isBufferResizableOrGrowable(buf) && byteOffset + byteLength === getBufferByteLength(buf);
         const clonedBuf = cloneValue(buf);
-        const clone = new DataView(clonedBuf, byteOffset, byteLength);
+        const clone = lengthTracking
+          ? new DataView(clonedBuf, byteOffset)
+          : new DataView(clonedBuf, byteOffset, byteLength);
         memory.set(val, clone);
         return clone;
       }
@@ -539,8 +584,13 @@ function runStructuredClone(value, options, g) {
       }
       const byteOffset = taByteOffsetGetter.call(val);
       const length = taLengthGetter.call(val);
+      const bufByteLength = getBufferByteLength(buf);
+      const lengthTracking =
+        isBufferResizableOrGrowable(buf) &&
+        byteOffset <= bufByteLength &&
+        length === Math.floor((bufByteLength - byteOffset) / Ctor.BYTES_PER_ELEMENT);
       const clonedBuf = cloneValue(buf);
-      const clone = new Ctor(clonedBuf, byteOffset, length);
+      const clone = lengthTracking ? new Ctor(clonedBuf, byteOffset) : new Ctor(clonedBuf, byteOffset, length);
       memory.set(val, clone);
       return clone;
     }
@@ -597,8 +647,9 @@ function runStructuredClone(value, options, g) {
     }
 
     // 8. DOMException (must check before Error since DOMExceptionPolyfill extends Error)
-    if (isDOMExceptionInstance(val, g)) {
-      return cloneDOMException(val, memory, cloneValue, g);
+    const DOMExCtor = findDOMExceptionCtor(val, g);
+    if (DOMExCtor) {
+      return cloneDOMException(val, DOMExCtor, memory, cloneValue, g);
     }
 
     // 9. Error and built-in subclasses
@@ -609,10 +660,10 @@ function runStructuredClone(value, options, g) {
     // 10. File (must check before Blob since File extends Blob)
     const FileCtor = findFileCtor(val, g);
     if (FileCtor) {
-      const clone = new FileCtor([val], val.name, {
-        type: val.type,
-        lastModified: val.lastModified,
-      });
+      const name = readProtoGetter(val, FileCtor, 'name');
+      const type = readProtoGetter(val, FileCtor, 'type');
+      const lastModified = readProtoGetter(val, FileCtor, 'lastModified');
+      const clone = new FileCtor([val], name, { type, lastModified });
       memory.set(val, clone);
       return clone;
     }
@@ -620,7 +671,8 @@ function runStructuredClone(value, options, g) {
     // 11. Blob
     const BlobCtor = findBlobCtor(val, g);
     if (BlobCtor) {
-      const clone = new BlobCtor([val], { type: val.type });
+      const type = readProtoGetter(val, BlobCtor, 'type');
+      const clone = new BlobCtor([val], { type });
       memory.set(val, clone);
       return clone;
     }
@@ -645,6 +697,7 @@ function runStructuredClone(value, options, g) {
       const keys = Object.keys(val);
       for (let i = 0; i < keys.length; i++) {
         const key = keys[i];
+        if (!hasOwn.call(val, key)) continue;
         defineDataProp(clone, key, cloneValue(val[key]));
       }
       return clone;
@@ -664,6 +717,7 @@ function runStructuredClone(value, options, g) {
     memory.set(val, clone);
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
+      if (!hasOwn.call(val, key)) continue;
       defineDataProp(clone, key, cloneValue(val[key]));
     }
     return clone;
@@ -691,6 +745,8 @@ function runStructuredClone(value, options, g) {
       if (abTransfer) {
         // Throws TypeError for non-detachable buffers such as WebAssembly.Memory.prototype.buffer.
         abTransfer.call(ab, 0);
+      } else if (typeof g?.HermesInternal?.detachArrayBuffer === 'function') {
+        g.HermesInternal.detachArrayBuffer(ab);
       }
     }
   }

@@ -33,6 +33,8 @@ describe('installWebUrl & WebIDL metadata', () => {
     const sp = new URLSearchParams('a=1');
     expect(Object.prototype.toString.call(u)).toBe('[object URL]');
     expect(Object.prototype.toString.call(sp)).toBe('[object URLSearchParams]');
+    expect(URL.name).toBe('URL');
+    expect(URLSearchParams.name).toBe('URLSearchParams');
     expect(URL.length).toBe(1);
     expect(URL.canParse.length).toBe(1);
     expect(URL.parse.length).toBe(1);
@@ -43,6 +45,40 @@ describe('installWebUrl & WebIDL metadata', () => {
     expect(URLSearchParams.prototype.set.length).toBe(2);
     expect(URLSearchParams.prototype[Symbol.iterator]).toBe(URLSearchParams.prototype.entries);
 
+    // Prototype getters and methods are enumerable per WebIDL
+    for (const key of [
+      'href',
+      'origin',
+      'protocol',
+      'host',
+      'hostname',
+      'port',
+      'pathname',
+      'search',
+      'hash',
+      'toString',
+      'toJSON',
+    ]) {
+      expect(Object.getOwnPropertyDescriptor(URL.prototype, key)?.enumerable).toBe(true);
+    }
+    for (const key of [
+      'size',
+      'append',
+      'delete',
+      'get',
+      'getAll',
+      'has',
+      'set',
+      'sort',
+      'forEach',
+      'entries',
+      'keys',
+      'values',
+      'toString',
+    ]) {
+      expect(Object.getOwnPropertyDescriptor(URLSearchParams.prototype, key)?.enumerable).toBe(true);
+    }
+
     // Calling without new throws TypeError
     expect(() => (URL as any)('https://example.com')).toThrow(TypeError);
     expect(() => (URLSearchParams as any)('a=1')).toThrow(TypeError);
@@ -52,9 +88,81 @@ describe('installWebUrl & WebIDL metadata', () => {
     expect(() => (URL as any).canParse()).toThrow(TypeError);
     expect(() => (URL as any).parse()).toThrow(TypeError);
 
-    // Illegal invocation on wrong receiver
+    // WeakMap brand checks: no own symbol leakage, Object.create / spread cannot spoof
+    expect(Object.getOwnPropertySymbols(u)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(sp)).toEqual([]);
+    expect(Object.keys({ ...u })).toEqual([]);
+    expect(Object.keys({ ...sp })).toEqual([]);
     expect(() => Object.getOwnPropertyDescriptor(URL.prototype, 'href')!.get!.call({})).toThrow(TypeError);
+    expect(() => (Object.create(u) as any).href).toThrow(TypeError);
+    expect(() => (Object.create(u) as any).toString()).toThrow(TypeError);
     expect(() => URLSearchParams.prototype.get.call({}, 'a')).toThrow(TypeError);
+    expect(() => (Object.create(sp) as any).get('a')).toThrow(TypeError);
+    expect(() => (Object.create(sp) as any).size).toThrow(TypeError);
+    expect(() => new URLSearchParams(Object.create(sp))).toThrow(TypeError);
+    expect(() => (Object.create(sp.entries()) as any).next()).toThrow(TypeError);
+  });
+
+  test('URLSearchParams null/undefined, callable record, Symbol.iterator=null, and lone-surrogate key dedup', () => {
+    expect(new URLSearchParams(null as any).toString()).toBe('');
+    expect(new URLSearchParams(undefined).toString()).toBe('');
+
+    // Callable object is converted as a WebIDL record
+    const fn: any = () => {};
+    fn.a = '1';
+    fn.b = '2';
+    expect([...new URLSearchParams(fn)]).toEqual([
+      ['a', '1'],
+      ['b', '2'],
+    ]);
+
+    // [Symbol.iterator]: null / undefined falls through to record conversion per WebIDL GetMethod
+    const nonEnumNull: any = { a: '1' };
+    Object.defineProperty(nonEnumNull, Symbol.iterator, { value: null, enumerable: false });
+    expect([...new URLSearchParams(nonEnumNull)]).toEqual([['a', '1']]);
+
+    const nonEnumUndef: any = { a: '1' };
+    Object.defineProperty(nonEnumUndef, Symbol.iterator, { value: undefined, enumerable: false });
+    expect([...new URLSearchParams(nonEnumUndef)]).toEqual([['a', '1']]);
+
+    // Enumerable [Symbol.iterator]: null falls through to record conversion and throws TypeError on Symbol key
+    expect(() => new URLSearchParams({ [Symbol.iterator]: null, a: '1' } as any)).toThrow(TypeError);
+    expect(() => new URLSearchParams({ [Symbol.iterator]: 123, a: '1' } as any)).toThrow(TypeError);
+
+    // Custom iterable reads [Symbol.iterator] only once
+    let iterReads = 0;
+    const onceIterable = {
+      get [Symbol.iterator]() {
+        iterReads++;
+        return function* () {
+          yield ['k', 'v'];
+        };
+      },
+    };
+    expect([...new URLSearchParams(onceIterable as any)]).toEqual([['k', 'v']]);
+    expect(iterReads).toBe(1);
+
+    // Lone-surrogate record keys both map to U+FFFD and overwrite in-place per WebIDL record<USVString, USVString>
+    expect([...new URLSearchParams({ '\uD800': '1', '\uDC00': '2' })]).toEqual([['\uFFFD', '2']]);
+    expect([...new URLSearchParams({ '\uD800': '1', b: 'mid', '\uDC00': '2' })]).toEqual([
+      ['\uFFFD', '2'],
+      ['b', 'mid'],
+    ]);
+  });
+
+  test('UTS #46 case-folding (Greek iota subscript U+1F82/U+0345, sigma, Cherokee, Cyrillic Extended-C)', () => {
+    for (const host of [
+      '\u1F82.com',
+      '\u0345.com',
+      'a\u03A3.com',
+      'a\u03F2.com',
+      'a\u13A0.com',
+      'a\uAB70.com',
+      'a\u1C80.com',
+    ]) {
+      expect(new URL(`http://${host}`).hostname).toBe(new NativeURL(`http://${host}`).hostname);
+    }
+    expect(new URL('http://\u1F82.com').hostname).toBe('xn--uxa380l.com');
   });
 });
 
@@ -715,6 +823,62 @@ describe('Bun web/html/URLSearchParams.test.ts conformance', () => {
         expect(new URLSearchParams(text).get('a')).toBe(parts.map((it) => it.replaceAll('+', ' ')).join(decoded));
       }
     }
+  });
+
+  // Ported from Bun web/html/URLSearchParams.test.ts lines 560-572
+  test('encodes at any distance between escapes (0..139 sweep)', () => {
+    const actual: string[] = [];
+    const expected: string[] = [];
+    for (let length = 0; length < 140; length++) {
+      const plain = Buffer.alloc(length, 'ab').toString();
+      for (const escaped of [' ', '&', 'é', '€', '😀']) {
+        const value = [plain, plain, ''].join(escaped);
+        const pair = 'a=' + encodeURIComponent(value);
+        actual.push(new URLSearchParams({ a: value }).toString());
+        expected.push(pair.replaceAll('%20', '+'));
+      }
+    }
+    expect(actual).toEqual(expected);
+  });
+
+  // Ported from Bun web/html/URLSearchParams.test.ts lines 445-485
+  test('matches only identical code units and preserves wide/narrow keys up to 300 chars', () => {
+    const wide = (text: string) => Buffer.from(text, 'utf16le').toString('utf16le');
+    const letters = (length: number) => 'a'.repeat(length);
+
+    for (const length of [1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 32, 33, 128, 129, 200]) {
+      const name = letters(length);
+      for (const list of [new URLSearchParams([[name, '']]), new URLSearchParams([[wide(name), '']])]) {
+        expect([list.has(letters(length)), list.has(wide(name))]).toEqual([true, true]);
+        for (const unit of ['b', '\u0161', '\u6100']) {
+          const others = Array.from({ length }, (_, at) => name.slice(0, at) + unit + name.slice(at + 1));
+          expect(others.filter((other) => list.has(other) || list.has(wide(other)))).toEqual([]);
+        }
+      }
+    }
+
+    const texts = ['', 'a', '\xff', '\u0100', '\u3042', 'ab', '\u3042\u3044', letters(300)];
+    const pairs: [string, string][] = texts.flatMap((text) => [
+      [text, text],
+      [text + '=', wide(text)],
+    ]);
+    pairs.push([wide('b'), wide('c')]);
+    const list = new URLSearchParams(pairs);
+    const each: [string, string][] = [];
+    list.forEach((value, name) => each.push([name, value]));
+    expect({
+      get: pairs.map(([name]) => [list.get(name), list.get(name)]),
+      entries: [...list],
+      keys: [...list.keys()],
+      values: [...list.values()],
+      each,
+    }).toEqual({
+      get: pairs.map(([, value]) => [value, value]),
+      entries: pairs,
+      keys: pairs.map(([name]) => name),
+      values: pairs.map(([, value]) => value),
+      each: pairs,
+    });
   });
 });
 

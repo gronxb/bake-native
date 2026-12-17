@@ -4,6 +4,7 @@
 // - web/fetch/wpt/headers-basic.any.js
 import { describe, expect, test } from 'vitest';
 import { installWebFetch } from './web-fetch.js';
+import { installWebHeaders } from './web-headers.js';
 
 function createEnv() {
   const g: any = { console, setTimeout };
@@ -12,12 +13,40 @@ function createEnv() {
 }
 
 describe('Headers (WHATWG Fetch / WPT / Bun conformance)', () => {
-  test('metadata: name, toStringTag, Symbol.iterator identity', () => {
+  test('metadata: name, toStringTag, Symbol.iterator identity, enumerable prototype methods, WebIDL ToString order', () => {
     const { Headers } = createEnv();
     expect(Headers.name).toBe('Headers');
     expect(new Headers().toString()).toBe('[object Headers]');
     expect(Object.prototype.toString.call(new Headers())).toBe('[object Headers]');
     expect(Headers.prototype[Symbol.iterator]).toBe(Headers.prototype.entries);
+
+    // WebIDL prototype methods are enumerable; constructor and Symbol.iterator are not.
+    const keys = Object.keys(Headers.prototype);
+    for (const m of ['append', 'delete', 'get', 'getSetCookie', 'has', 'set', 'forEach', 'entries', 'keys', 'values']) {
+      expect(keys).toContain(m);
+    }
+    expect(Object.getOwnPropertyDescriptor(Headers.prototype, Symbol.iterator)!.enumerable).toBe(false);
+
+    // WebIDL ToString invokes toString() before valueOf(), and rejects Symbol.
+    const obj = {
+      toString() {
+        return 'from-toString';
+      },
+      valueOf() {
+        return 'from-valueOf';
+      },
+    };
+    const h = new Headers({ 'x-order': obj as any });
+    expect(h.get('x-order')).toBe('from-toString');
+    h.set(
+      {
+        toString: () => 'X-Name',
+        valueOf: () => 'bad name',
+      } as any,
+      obj as any,
+    );
+    expect(h.get('x-name')).toBe('from-toString');
+    expect(() => h.set('x-sym', Symbol() as any)).toThrow(TypeError);
   });
 
   describe('constructor', () => {
@@ -548,6 +577,47 @@ describe('Headers (WHATWG Fetch / WPT / Bun conformance)', () => {
         ]);
       }
 
+      // forEach stops immediately when callback throws.
+      {
+        const h = new Headers([
+          ['Accept', 'a'],
+          ['Content-Type', 'c'],
+          ['Host', 'h'],
+          ['X-Custom', 'x'],
+        ]);
+        const seen: string[] = [];
+        expect(() =>
+          h.forEach((_: string, k: string) => {
+            seen.push(k);
+            if (k === 'host') throw new RangeError('stop');
+          }),
+        ).toThrow(new RangeError('stop'));
+        expect(seen).toEqual(['accept', 'content-type', 'host']);
+      }
+
+      // Live Set-Cookie append and delete during iteration.
+      {
+        const h = new Headers([
+          ['Accept', 'a'],
+          ['Content-Type', 'c'],
+          ['Host', 'h'],
+          ['Set-Cookie', 'a=1'],
+          ['Set-Cookie', 'b=2'],
+          ['Set-Cookie', 'c=3'],
+          ['X-Custom', 'x'],
+        ]);
+        const it = h.values();
+        const seen: unknown[] = [];
+        // Lexicographical order: accept, content-type, host, set-cookie(a=1), set-cookie(b=2), set-cookie(c=3), x-custom
+        for (let i = 0; i < 4; i++) seen.push(it.next().value);
+        h.append('Set-Cookie', 'd=4');
+        seen.push(it.next().value); // b=2
+        h.delete('Set-Cookie');
+        // After deleting set-cookie, remaining list is [accept, content-type, host, x-custom] (length 4); index is 5 >= 4 -> done.
+        seen.push(it.next());
+        expect(seen).toEqual(['a', 'c', 'h', 'a=1', 'b=2', { value: undefined, done: true }]);
+      }
+
       // Done iterator stays done; iterator on empty headers sees additions before first next().
       {
         const h = new Headers({ a: '1' });
@@ -574,9 +644,105 @@ describe('Headers (WHATWG Fetch / WPT / Bun conformance)', () => {
         expect(second.value).toEqual(['content-type', 'text/plain']);
       }
     });
+
+    test('Bun sort matrix & ^/~ /b case-sensitivity differentiation', () => {
+      const { Headers } = createEnv();
+
+      // Names differing in ^, ~, b at every position (0x5e ^ and 0x7e ~ are 0x20 apart like A/a).
+      for (const length of [1, 2, 3, 4, 8, 16, 17]) {
+        const h = new Headers();
+        for (let at = 0; at < length; at++) {
+          for (const ch of ['^', '~', 'b']) {
+            const name = 'a'.repeat(at) + ch + 'a'.repeat(length - at - 1);
+            h.append(name, '');
+          }
+        }
+        expect([...h].length).toBe(3 * length);
+        for (const [name] of h) {
+          expect(h.has(name.toUpperCase())).toBe(true);
+        }
+      }
+
+      // Sort matrix across insertion orders (forward, reversed, custom-first, interleaved).
+      const known = [
+        'Accept',
+        'Accept-Encoding',
+        'Age',
+        'Cache-Control',
+        'Content-Length',
+        'Content-Type',
+        'Date',
+        'ETag',
+        'Host',
+        'TE',
+        'User-Agent',
+        'Vary',
+        'X-XSS-Protection',
+      ];
+      const custom = ['!', '0', 'A', 'Accept-', 'Dat', 'Date-', 'T', 'X-', 'X-Custom', 'Z', '_', '~'];
+      const all = [...known, ...custom];
+      const byCodeUnit = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+      const orders = [all, [...all].reverse(), [...custom, ...known], all.map((_, i) => all[(i * 7) % all.length])];
+      for (const order of orders) {
+        const h = new Headers();
+        for (const n of order) h.set(n, `v:${n}`);
+        const expected = order.map((n) => [n.toLowerCase(), `v:${n}`]).sort((a, b) => byCodeUnit(a[0], b[0]));
+        expect([...h]).toEqual(expected);
+        expect([...h.keys()]).toEqual(expected.map(([k]) => k));
+        expect([...h.values()]).toEqual(expected.map(([, v]) => v));
+      }
+    });
   });
 
   describe('guards (immutable, request, response)', () => {
+    test('request guard silently drops forbidden request headers while still validating names/values', () => {
+      const { Request } = createEnv();
+      const req = new Request('https://example.com/', {
+        headers: {
+          Cookie: 'sid=1',
+          Host: 'evil.example',
+          Origin: 'https://evil.example',
+          Referer: 'https://evil.example/',
+          'Proxy-Authorization': 'Basic abc',
+          'Sec-Fetch-Mode': 'cors',
+          'X-Allowed': 'yes',
+        },
+      });
+      expect([...req.headers]).toEqual([['x-allowed', 'yes']]);
+      req.headers.set('Cookie', 'sid=2');
+      req.headers.append('Sec-Custom', '1');
+      req.headers.delete('Host');
+      expect([...req.headers]).toEqual([['x-allowed', 'yes']]);
+      // Invalid header name/value still throws even on request-guarded headers.
+      expect(() => req.headers.set('bad name', '1')).toThrow(TypeError);
+      expect(() => req.headers.set('Cookie', 'bad\nval')).toThrow(TypeError);
+    });
+
+    test('response guard drops Set-Cookie and Set-Cookie2 while allowing other headers', () => {
+      const g: any = {};
+      const S = Symbol('test');
+      const { guarded } = installWebHeaders(
+        g,
+        (name: string, val: any) => {
+          g[name] = val;
+        },
+        S,
+      );
+      const h = guarded('response', [
+        ['Set-Cookie', 'a=1'],
+        ['Set-Cookie2', 'b=2'],
+        ['Content-Type', 'application/json'],
+      ]);
+      expect(h.has('set-cookie')).toBe(false);
+      expect(h.has('set-cookie2')).toBe(false);
+      expect(h.get('content-type')).toBe('application/json');
+      h.append('Set-Cookie', 'c=3');
+      h.set('Set-Cookie2', 'd=4');
+      h.delete('Set-Cookie');
+      expect(h.getSetCookie()).toEqual([]);
+      expect(() => h.set('Set-Cookie', 'bad\nval')).toThrow(TypeError);
+    });
+
     test('Response.error() and Response.redirect() headers are immutable', () => {
       const { Response } = createEnv();
       const err = Response.error();

@@ -202,14 +202,16 @@ interface WebSocketEvents {
 }
 type WebSocketListener<K extends keyof WebSocketEvents> = (this: WebSocket, event: WebSocketEvents[K] & { target: WebSocket; currentTarget: WebSocket }) => void;
 interface WebSocketStates { readonly CONNECTING: 0; readonly OPEN: 1; readonly CLOSING: 2; readonly CLOSED: 3 }
-interface WebSocket extends WebSocketStates {
+interface WebSocket extends EventTarget, WebSocketStates {
   readonly url: string; readonly readyState: number; readonly protocol: string; readonly extensions: string;
   readonly bufferedAmount: number; binaryType: 'blob' | 'arraybuffer';
   onopen: WebSocketListener<'open'> | null; onmessage: WebSocketListener<'message'> | null;
   onerror: WebSocketListener<'error'> | null; onclose: WebSocketListener<'close'> | null;
   send(data: string | ArrayBuffer | ArrayBufferView | Blob): void; close(code?: number, reason?: string): void;
-  addEventListener<K extends keyof WebSocketEvents>(type: K, listener: WebSocketListener<K>, options?: { once?: boolean }): void;
-  removeEventListener<K extends keyof WebSocketEvents>(type: K, listener: WebSocketListener<K>): void;
+  addEventListener<K extends keyof WebSocketEvents>(type: K, listener: WebSocketListener<K>, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  removeEventListener<K extends keyof WebSocketEvents>(type: K, listener: WebSocketListener<K>, options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
 }
 declare var WebSocket: WebSocketStates & { new (url: string | URL, protocols?: string | string[]): WebSocket; prototype: WebSocket };
 interface AbortSignal extends EventTarget {
@@ -242,7 +244,7 @@ interface DOMExceptionConstants {
   readonly DATA_CLONE_ERR: 25;
 }
 interface DOMException extends Error, DOMExceptionConstants { readonly name: string; readonly code: number }
-declare var DOMException: DOMExceptionConstants & { new (message?: string, name?: string): DOMException; prototype: DOMException };
+declare var DOMException: DOMExceptionConstants & { new (message?: string, options?: string | { name?: string; cause?: unknown }): DOMException; prototype: DOMException };
 interface URLSearchParams {
   readonly size: number; append(name: string, value: string): void; delete(name: string, value?: string): void;
   get(name: string): string | null; getAll(name: string): string[]; has(name: string, value?: string): boolean;
@@ -276,14 +278,16 @@ declare var FormData: { new (): FormData; prototype: FormData };
 type FileReaderEventType = 'loadstart' | 'progress' | 'load' | 'error' | 'abort' | 'loadend';
 type FileReaderListener = (event: { type: FileReaderEventType; target: FileReader; currentTarget: FileReader; loaded: number; total: number; lengthComputable: boolean }) => void;
 interface FileReaderStates { readonly EMPTY: 0; readonly LOADING: 1; readonly DONE: 2 }
-interface FileReader extends FileReaderStates {
+interface FileReader extends EventTarget, FileReaderStates {
   readonly readyState: 0 | 1 | 2; readonly result: string | ArrayBuffer | null; readonly error: Error | null;
   readAsArrayBuffer(blob: Blob): void; readAsText(blob: Blob, encoding?: string): void;
   readAsDataURL(blob: Blob): void; readAsBinaryString(blob: Blob): void; abort(): void;
   onloadstart: FileReaderListener | null; onprogress: FileReaderListener | null; onload: FileReaderListener | null;
   onerror: FileReaderListener | null; onabort: FileReaderListener | null; onloadend: FileReaderListener | null;
-  addEventListener(type: FileReaderEventType, listener: FileReaderListener, options?: { once?: boolean }): void;
-  removeEventListener(type: FileReaderEventType, listener: FileReaderListener): void;
+  addEventListener(type: FileReaderEventType, listener: FileReaderListener, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  removeEventListener(type: FileReaderEventType, listener: FileReaderListener, options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
 }
 declare var FileReader: FileReaderStates & { new (): FileReader; prototype: FileReader };
 
@@ -300,7 +304,7 @@ declare function prompt(message?: unknown, defaultValue?: unknown): Promise<stri
 
 // visualViewport (visual-viewport.js): the visible viewport (shrinking when the on-screen keyboard opens).
 interface VisualViewportEvent { readonly type: 'resize' | 'scroll'; readonly target: VisualViewport; readonly currentTarget: VisualViewport | null; readonly timeStamp: number }
-interface VisualViewport {
+interface VisualViewport extends EventTarget {
   readonly width: number;
   readonly height: number;
   readonly offsetLeft: number;
@@ -310,8 +314,10 @@ interface VisualViewport {
   readonly scale: number;
   onresize: ((event: VisualViewportEvent) => void) | null;
   onscroll: ((event: VisualViewportEvent) => void) | null;
-  addEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | { capture?: boolean; once?: boolean }): void;
-  removeEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | { capture?: boolean }): void;
+  addEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  removeEventListener(type: 'resize' | 'scroll', listener: (event: VisualViewportEvent) => void, options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
 }
 declare var visualViewport: VisualViewport;
 

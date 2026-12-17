@@ -246,6 +246,162 @@ describe('Request (WHATWG Fetch / Bun / Deno conformance)', () => {
     reads.method = 0;
     new Request(c, { headers: {}, method: 'POST' });
     expect(reads).toEqual({ headers: 0, method: 0 });
+
+    // Plain Request instances do not invoke prototype getters when copied.
+    const plain = new Request('http://h.example/plain', { method: 'POST', headers: { 'x-p': '1' } });
+    const copied = new Request(plain);
+    expect(copied.url).toBe('http://h.example/plain');
+    expect(copied.method).toBe('POST');
+    expect(copied.headers.get('x-p')).toBe('1');
+  });
+
+  test('WebIDL enum, referrer, window, and cross-field validation + enumerable prototype', () => {
+    const { g } = createEnv();
+    const { Request } = g;
+
+    // Enumerable prototype properties per WebIDL.
+    const reqKeys = Object.keys(Request.prototype);
+    for (const prop of [
+      'url',
+      'method',
+      'headers',
+      'signal',
+      'redirect',
+      'credentials',
+      'mode',
+      'cache',
+      'referrer',
+      'referrerPolicy',
+      'integrity',
+      'keepalive',
+      'destination',
+      'clone',
+      'body',
+      'bodyUsed',
+      'text',
+      'json',
+      'arrayBuffer',
+      'bytes',
+      'blob',
+      'formData',
+    ]) {
+      expect(reqKeys).toContain(prop);
+    }
+
+    // Valid & invalid enums.
+    for (const credentials of ['omit', 'same-origin', 'include']) {
+      expect(new Request('https://example.com/', { credentials }).credentials).toBe(credentials);
+    }
+    expect(() => new Request('https://example.com/', { credentials: 'invalid' })).toThrow(TypeError);
+
+    for (const mode of ['same-origin', 'no-cors', 'cors']) {
+      expect(new Request('https://example.com/', { mode }).mode).toBe(mode);
+    }
+    expect(() => new Request('https://example.com/', { mode: 'navigate' })).toThrow(TypeError);
+    expect(() => new Request('https://example.com/', { mode: 'invalid' })).toThrow(TypeError);
+
+    for (const cache of ['default', 'no-store', 'reload', 'no-cache', 'force-cache']) {
+      expect(new Request('https://example.com/', { cache }).cache).toBe(cache);
+    }
+    expect(new Request('https://example.com/', { cache: 'only-if-cached', mode: 'same-origin' }).cache).toBe(
+      'only-if-cached',
+    );
+    expect(() => new Request('https://example.com/', { cache: 'invalid' })).toThrow(TypeError);
+
+    for (const redirect of ['follow', 'error', 'manual']) {
+      expect(new Request('https://example.com/', { redirect }).redirect).toBe(redirect);
+    }
+    expect(() => new Request('https://example.com/', { redirect: 'invalid' })).toThrow(TypeError);
+
+    for (const referrerPolicy of [
+      '',
+      'no-referrer',
+      'no-referrer-when-downgrade',
+      'same-origin',
+      'origin',
+      'strict-origin',
+      'origin-when-cross-origin',
+      'strict-origin-when-cross-origin',
+      'unsafe-url',
+    ]) {
+      expect(new Request('https://example.com/', { referrerPolicy }).referrerPolicy).toBe(referrerPolicy);
+    }
+    expect(() => new Request('https://example.com/', { referrerPolicy: 'bogus' })).toThrow(TypeError);
+
+    // referrer normalization.
+    expect(new Request('https://example.com/', { referrer: '' }).referrer).toBe('');
+    expect(new Request('https://example.com/', { referrer: 'no-referrer' }).referrer).toBe('');
+    expect(new Request('https://example.com/', { referrer: 'client' }).referrer).toBe('about:client');
+    expect(new Request('https://example.com/', { referrer: 'about:client' }).referrer).toBe('about:client');
+    expect(new Request('https://example.com/', { referrer: 'https://ref.test/p' }).referrer).toBe('https://ref.test/p');
+
+    // Cross-field validation & window option.
+    expect(() => new Request('https://example.com/', { cache: 'only-if-cached' })).toThrow(TypeError);
+    expect(() => new Request('https://example.com/', { cache: 'only-if-cached', mode: 'cors' })).toThrow(TypeError);
+    expect(() => new Request('https://example.com/', { mode: 'no-cors', method: 'PUT' })).toThrow(TypeError);
+    expect(() => new Request('https://example.com/', { mode: 'no-cors', method: 'DELETE' })).toThrow(TypeError);
+    expect(new Request('https://example.com/', { mode: 'no-cors', method: 'POST', body: 'ok' }).mode).toBe('no-cors');
+    expect(new Request('https://example.com/', { window: null }).url).toBe('https://example.com/');
+    expect(() => new Request('https://example.com/', { window: {} })).toThrow(TypeError);
+    expect(() => new Request('https://example.com/', { window: 'client' })).toThrow(TypeError);
+  });
+
+  test('Request/Response/non-plain-object as init, header isolation, and mock-fetch signal overrides', async () => {
+    const { g, posts } = createEnv();
+    const { Request, Response, Headers, URL, Blob, AbortController, AbortSignal } = g;
+    class SubRequest extends Request {}
+    const input = () => new Request('http://h.example/x', { method: 'POST', headers: { 'x-a': '1' } });
+    const names = (r: any) => [...r.headers.keys()];
+
+    // Request, SubRequest, and empty Response as init replace headers.
+    expect(names(new Request(input(), new Request('http://h.example/y')))).toEqual([]);
+    expect(names(new Request(input(), new SubRequest('http://h.example/y')))).toEqual([]);
+    expect(names(new Request(input(), new Response(null)))).toEqual([]);
+
+    // Headers / URL / Blob / Map as init have no RequestInit members and preserve input.
+    const put = () => new Request('http://h.example/x', { method: 'PUT', body: 'a', headers: { 'x-k': '1' } });
+    for (const init of [
+      new Headers({ 'x-o': '3' }),
+      new URL('http://other.example/'),
+      new Blob(['zz']),
+      new Map([['method', 'DELETE']]),
+    ]) {
+      const r = new Request(put(), init);
+      expect(r.method).toBe('PUT');
+      expect(r.url).toBe('http://h.example/x');
+      expect(r.headers.get('x-k')).toBe('1');
+      expect(await r.text()).toBe('a');
+    }
+
+    // Header isolation between original, derived, and init Headers.
+    const original = input();
+    const initH = new Headers();
+    const derived = new Request(original, { headers: initH });
+    derived.headers.set('x-d', '1');
+    initH.set('x-h', '1');
+    expect([names(original), names(derived), [...initH.keys()]]).toEqual([['x-a'], ['x-d'], ['x-h']]);
+
+    // Mock-fetch signal overrides.
+    const okFetch = async (req: any, init?: any) => {
+      const p = g.fetch(req, init);
+      const id = posts.at(-1)![1].id;
+      g.__bakeNet(id, { type: 'head', status: 200, headers: [], body: { text: 'ok' } });
+      return p;
+    };
+
+    const ctl = new AbortController();
+    const orig = new Request('http://example.com/a', { signal: ctl.signal });
+    const bare = new Request(orig, { signal: null });
+    ctl.abort(new Error('orig aborted'));
+    expect(await (await okFetch(bare)).text()).toBe('ok');
+
+    const pre = new Request('http://example.com/b', { signal: AbortSignal.abort(new Error('pre')) });
+    expect(await (await okFetch(pre, { signal: null })).text()).toBe('ok');
+    await expect(g.fetch(pre, { signal: undefined })).rejects.toThrow('pre');
+    const other = new AbortController();
+    expect(await (await okFetch(pre, { signal: other.signal })).text()).toBe('ok');
+    await expect(g.fetch(pre, { signal: {} })).rejects.toThrow(TypeError);
+    await expect(g.fetch('http://example.com/c', { signal: '' })).rejects.toThrow(TypeError);
   });
 });
 
@@ -346,10 +502,139 @@ describe('Response (WHATWG Fetch / Bun / Deno conformance)', () => {
     for (const val of [undefined, Symbol('s'), () => {}, { toJSON() {} }, { toJSON: () => () => {} }, Date]) {
       expect(() => Response.json(val)).toThrow(TypeError);
     }
-    // Function/class with toJSON succeeds.
+    // Function/class with toJSON succeeds; callable Proxy without toJSON throws.
     expect(await Response.json(Object.assign(() => {}, { toJSON: () => ({ ok: true }) })).json()).toEqual({ ok: true });
-    // Null-body status rejects.
+    expect(await Response.json(Object.assign(class {}, { toJSON: () => ({ a: 1 }) })).text()).toBe('{"a":1}');
+    expect(() => Response.json(new Proxy(() => {}, {}))).toThrow(TypeError);
+
+    // BigInt with BigInt.prototype.toJSON succeeds.
+    Object.defineProperty(BigInt.prototype, 'toJSON', {
+      configurable: true,
+      value(this: bigint) {
+        return this.toString();
+      },
+    });
+    try {
+      expect(await Response.json(123n).text()).toBe('"123"');
+    } finally {
+      Reflect.deleteProperty(BigInt.prototype, 'toJSON');
+    }
+
+    // Null-body status rejects; Response.json WebIDL argument conversion order.
     expect(() => Response.json({}, { status: 204 })).toThrow(TypeError);
+    expect(() => Response.json(undefined, 0)).toThrow(TypeError);
+    expect(() => Response.json(undefined, { headers: null })).toThrow(TypeError);
+    expect(() => Response.json(undefined, { status: 100 })).toThrow(TypeError);
+  });
+
+  test('Response WebIDL order, redirect URL table, fragment stripping, MIME extraction, and enumerable prototype', async () => {
+    const { g, posts } = createEnv();
+    const { Response } = g;
+
+    // Enumerable prototype properties per WebIDL.
+    const resKeys = Object.keys(Response.prototype);
+    for (const prop of [
+      'type',
+      'url',
+      'redirected',
+      'status',
+      'ok',
+      'statusText',
+      'headers',
+      'clone',
+      'body',
+      'bodyUsed',
+      'text',
+      'json',
+      'arrayBuffer',
+      'bytes',
+      'blob',
+      'formData',
+    ]) {
+      expect(resKeys).toContain(prop);
+    }
+
+    // Response.redirect WebIDL argument conversion order (url -> status -> parse URL -> validate status).
+    const redirectOrder: string[] = [];
+    expect(() =>
+      Response.redirect(
+        {
+          toString() {
+            redirectOrder.push('url');
+            return 'not-a-url';
+          },
+        },
+        {
+          valueOf() {
+            redirectOrder.push('status');
+            return 200;
+          },
+        },
+      ),
+    ).toThrow(TypeError);
+    expect(redirectOrder).toEqual(['url', 'status']);
+
+    // Redirect URL serialization table (Bun response.test.ts).
+    for (const [input, expected] of [
+      ['http://example.com/a b', 'http://example.com/a%20b'],
+      ['http://x/é', 'http://x/%C3%A9'],
+      ['http://x/a\nb', 'http://x/ab'],
+      ['http://x/a\tb', 'http://x/ab'],
+      ['HTTP://U:P@EX.COM:80/p/../q', 'http://U:P@ex.com/q'],
+      ['http://example.com', 'http://example.com/'],
+      ['http://bücher.example/', 'http://xn--bcher-kva.example/'],
+    ]) {
+      expect(Response.redirect(input).headers.get('location')).toBe(expected);
+      expect(Response.redirect(input, 307).headers.get('location')).toBe(expected);
+    }
+
+    // new Response WebIDL order: HeadersInit conversion before status range; status range before header name / statusText.
+    expect(() => new Response(null, { status: 100, headers: null })).toThrow(TypeError);
+    expect(() => new Response(null, { status: 100, headers: { 'bad name': '1' } })).toThrow(RangeError);
+    expect(() => new Response(null, { status: 100, statusText: '\r' })).toThrow(RangeError);
+    expect(() => new Response('x', { status: 204, headers: { 'bad name': '1' } })).toThrow(TypeError);
+
+    // Mock-fetch strips #fragment from Response.url.
+    for (const [reqUrl, headUrl, expected] of [
+      ['https://example.com/p?q=1#frag', undefined, 'https://example.com/p?q=1'],
+      ['https://example.com/p%23a#b#c', undefined, 'https://example.com/p%23a'],
+      ['https://example.com/p#', undefined, 'https://example.com/p'],
+      ['https://example.com/redirect#frag', 'https://example.com/target#section', 'https://example.com/target'],
+    ] as const) {
+      const p = g.fetch(reqUrl);
+      const id = posts.at(-1)![1].id;
+      g.__bakeNet(id, { type: 'head', status: 200, url: headUrl, headers: [], body: { text: 'ok' } });
+      const res = await p;
+      expect(res.url).toBe(expected);
+    }
+
+    // WHATWG Fetch "extract a MIME type" in blob().
+    expect(
+      (
+        await new Response('hi', {
+          headers: [
+            ['content-type', 'text/plain'],
+            ['content-type', 'application/json'],
+          ],
+        }).blob()
+      ).type,
+    ).toBe('application/json');
+    expect((await new Response('hi', { headers: { 'content-type': 'not-a-mime' } }).blob()).type).toBe('');
+    expect((await new Response('hi', { headers: { 'content-type': 'text/plain, invalid' } }).blob()).type).toBe(
+      'text/plain',
+    );
+    expect(
+      (await new Response('hi', { headers: { 'content-type': 'text/plain; charset=utf-8, text/html' } }).blob()).type,
+    ).toBe('text/html');
+    expect(
+      (await new Response('hi', { headers: { 'content-type': 'text/plain; charset=utf-8, text/plain' } }).blob()).type,
+    ).toBe('text/plain;charset=utf-8');
+    expect((await new Response('hi', { headers: { 'content-type': 'application/json, */*' } }).blob()).type).toBe(
+      'application/json',
+    );
+    expect((await new Response('hi', { headers: { 'content-type': 'text/plain; foo="bar baz"' } }).blob()).type).toBe(
+      'text/plain;foo="bar baz"',
+    );
   });
 });
 
@@ -481,17 +766,22 @@ describe('Body mixin (consumption, clone, content-types, UTF-8 BOM, FormData)', 
     // bytes() preserves the UTF-8 BOM bytes!
     expect([...(await new Response('\uFEFFa').bytes())]).toEqual([...BOM, 0x61]);
 
-    // url-encoded formData() strips ONE leading BOM only at start of body.
+    // Uint8Array bodies strip one leading UTF-8 BOM in text() and json(), preserving bytes().
+    const bomJsonBytes = new Uint8Array([...BOM, ...new g.TextEncoder().encode(json)]);
+    expect(await new Response(bomJsonBytes).text()).toBe(json);
+    expect(await new Response(bomJsonBytes).json()).toEqual({ ok: '🌎' });
+    expect(await post(bomJsonBytes).text()).toBe(json);
+    expect(await post(bomJsonBytes).json()).toEqual({ ok: '🌎' });
+    expect([...(await new Response(bomJsonBytes).bytes())]).toEqual([...bomJsonBytes]);
+
+    // url-encoded formData() does NOT strip UTF-8 BOM (WHATWG URL §5.1 / Fetch §5.1).
     const urlHeaders = { 'content-type': 'application/x-www-form-urlencoded' };
-    expect([...(await new Response('\uFEFF', { headers: urlHeaders }).formData())]).toEqual([]);
-    expect([...(await new Response('\uFEFF\uFEFFa=1', { headers: urlHeaders }).formData())]).toEqual([
+    expect([...(await new Response('\uFEFF', { headers: urlHeaders }).formData())]).toEqual([['\uFEFF', '']]);
+    expect([...(await new Response('\uFEFFa=1&b=2', { headers: urlHeaders }).formData())]).toEqual([
       ['\uFEFFa', '1'],
+      ['b', '2'],
     ]);
-    expect([...(await new Response('\uFEFFa=\uFEFF1&\uFEFFb=2', { headers: urlHeaders }).formData())]).toEqual([
-      ['a', '\uFEFF1'],
-      ['\uFEFFb', '2'],
-    ]);
-    expect((await post('\uFEFFhello=world', urlHeaders).formData()).get('hello')).toBe('world');
+    expect((await post('\uFEFFhello=world', urlHeaders).formData()).get('\uFEFFhello')).toBe('world');
 
     // multipart/form-data PRESERVES leading BOM in part values and files!
     const sent = new FormData();
@@ -508,5 +798,22 @@ describe('Body mixin (consumption, clone, content-types, UTF-8 BOM, FormData)', 
     ]);
     const file = received.get('file');
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([...BOM, 0x41]);
+  });
+
+  test('detached ArrayBuffer and ArrayBufferView as BodyInit produce empty bytes', async () => {
+    const { g } = createEnv();
+    const { Request, Response } = g;
+
+    const ab1 = new ArrayBuffer(8);
+    new Uint8Array(ab1).fill(7);
+    ab1.transfer();
+    expect(await new Response(ab1).bytes()).toEqual(new Uint8Array(0));
+
+    const ab2 = new ArrayBuffer(8);
+    const view = new Uint8Array(ab2, 2, 4);
+    ab2.transfer();
+    const req = new Request('https://example.com/', { method: 'POST', body: view });
+    expect(await req.bytes()).toEqual(new Uint8Array(0));
+    expect(await new Response(view).arrayBuffer()).toEqual(new ArrayBuffer(0));
   });
 });

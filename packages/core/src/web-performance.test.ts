@@ -1,6 +1,7 @@
 // Conformance tests for BakeNative's Web Performance API (packages/core/src/web-performance.js),
 // ported from Deno's performance.test.ts and Bun's performance.test.js & performance-entries.test.ts.
 import { describe, expect, test } from 'vitest';
+import { BakeEvent, BakeEventTarget } from './web-events.js';
 import {
   BakePerformance,
   BakePerformanceEntry,
@@ -70,9 +71,10 @@ describe('Performance: timeOrigin, monotonic now(), illegal constructors, EventT
     expect(BakePerformanceObserverEntryList.length).toBe(0);
   });
 
-  test('performance is an EventTarget (Deno performanceIsEventTarget)', async () => {
+  test('performance is an EventTarget with no _listeners own-property leak (Deno performanceIsEventTarget)', async () => {
     const { performance } = createPerformance();
-    expect(performance).toBeInstanceOf(EventTarget);
+    expect(performance).toBeInstanceOf(BakeEventTarget);
+    expect(Object.keys(performance)).toEqual([]);
     let fired = false;
     performance.addEventListener(
       'test',
@@ -81,8 +83,50 @@ describe('Performance: timeOrigin, monotonic now(), illegal constructors, EventT
       },
       { once: true },
     );
-    performance.dispatchEvent(new Event('test'));
+    performance.dispatchEvent(new BakeEvent('test'));
     expect(fired).toBe(true);
+  });
+
+  test('constructor .name and enumerable readonly prototype getters match WebIDL', () => {
+    const kit = createPerformance({ now: () => 42 });
+    expect(kit.Performance.name).toBe('Performance');
+    expect(kit.PerformanceEntry.name).toBe('PerformanceEntry');
+    expect(kit.PerformanceMark.name).toBe('PerformanceMark');
+    expect(kit.PerformanceMeasure.name).toBe('PerformanceMeasure');
+    expect(kit.PerformanceObserver.name).toBe('PerformanceObserver');
+    expect(kit.PerformanceObserverEntryList.name).toBe('PerformanceObserverEntryList');
+
+    for (const prop of ['name', 'entryType', 'startTime', 'duration']) {
+      const desc = Object.getOwnPropertyDescriptor(kit.PerformanceEntry.prototype, prop);
+      expect(desc).toBeDefined();
+      expect(typeof desc!.get).toBe('function');
+      expect(desc!.set).toBeUndefined();
+      expect(desc!.enumerable).toBe(true);
+    }
+
+    const markDetailDesc = Object.getOwnPropertyDescriptor(kit.PerformanceMark.prototype, 'detail');
+    expect(markDetailDesc).toBeDefined();
+    expect(typeof markDetailDesc!.get).toBe('function');
+    expect(markDetailDesc!.set).toBeUndefined();
+    expect(markDetailDesc!.enumerable).toBe(true);
+
+    const measureDetailDesc = Object.getOwnPropertyDescriptor(kit.PerformanceMeasure.prototype, 'detail');
+    expect(measureDetailDesc).toBeDefined();
+    expect(typeof measureDetailDesc!.get).toBe('function');
+    expect(measureDetailDesc!.set).toBeUndefined();
+    expect(measureDetailDesc!.enumerable).toBe(true);
+
+    const timeOriginDesc = Object.getOwnPropertyDescriptor(kit.Performance.prototype, 'timeOrigin');
+    expect(timeOriginDesc).toBeDefined();
+    expect(typeof timeOriginDesc!.get).toBe('function');
+    expect(timeOriginDesc!.set).toBeUndefined();
+    expect(timeOriginDesc!.enumerable).toBe(true);
+
+    const mark = kit.performance.mark('m');
+    expect(Object.keys(mark)).toEqual([]);
+    expect(() => {
+      (mark as any).name = 'other';
+    }).toThrow(TypeError);
   });
 
   test('resource timing compatibility stubs (Bun performance.test.js)', () => {
@@ -266,6 +310,58 @@ describe('PerformanceMeasure & performance.measure() / clearMeasures()', () => {
     expect(err.name).toBe('SyntaxError');
   });
 
+  test('positional numeric startMark / endMark are WebIDL DOMStrings (look up marks "10" and "20")', () => {
+    const { performance } = createPerformance({ now: () => 500 });
+    expect(() => performance.measure('missing-num', 10 as any)).toThrow(DOMException);
+
+    performance.mark('10', { startTime: 100 });
+    performance.mark('20', { startTime: 250 });
+    const m = performance.measure('num-marks', 10 as any, 20 as any);
+    expect(m.startTime).toBe(100);
+    expect(m.duration).toBe(150);
+  });
+
+  test('measure() and mark() read each option getter exactly once', () => {
+    const { performance } = createPerformance({ now: () => 100 });
+    const markReads: string[] = [];
+    performance.mark('m-once', {
+      get startTime() {
+        markReads.push('startTime');
+        return 12;
+      },
+      get detail() {
+        markReads.push('detail');
+        return { k: 1 };
+      },
+    });
+    expect(markReads.filter((x) => x === 'startTime').length).toBe(1);
+    expect(markReads.filter((x) => x === 'detail').length).toBe(1);
+
+    const measureReads: string[] = [];
+    const m1 = performance.measure('meas-once', {
+      get start() {
+        measureReads.push('start');
+        return 10;
+      },
+      get duration() {
+        measureReads.push('duration');
+        return 25;
+      },
+      get end() {
+        measureReads.push('end');
+        return undefined;
+      },
+      get detail() {
+        measureReads.push('detail');
+        return { ok: true };
+      },
+    });
+    expect(m1.startTime).toBe(10);
+    expect(m1.duration).toBe(25);
+    expect(m1.detail).toEqual({ ok: true });
+    expect(measureReads).toEqual(['detail', 'start', 'duration', 'end']);
+  });
+
   test('getEntries() omits entries removed by clearMarks(name) and clearMeasures(name) (Bun)', () => {
     let clock = 1;
     const { performance } = createPerformance({ now: () => clock++ });
@@ -386,6 +482,11 @@ describe('PerformanceObserver & PerformanceObserverEntryList', () => {
     expect(() => obs.observe({} as any)).toThrow(TypeError);
     expect(() => obs.observe({ entryTypes: ['mark'], type: 'mark' } as any)).toThrow(TypeError);
     expect(() => obs.observe({ entryTypes: ['mark'], buffered: true } as any)).toThrow(TypeError);
+    // WebIDL sequence<DOMString> rejects strings, numbers, null, non-iterable objects
+    expect(() => obs.observe({ entryTypes: 'mark' } as any)).toThrow(TypeError);
+    expect(() => obs.observe({ entryTypes: 123 } as any)).toThrow(TypeError);
+    expect(() => obs.observe({ entryTypes: null } as any)).toThrow(TypeError);
+    expect(() => obs.observe({ entryTypes: {} } as any)).toThrow(TypeError);
 
     obs.observe({ entryTypes: ['mark'] });
     expect(() => obs.observe({ type: 'measure' })).toThrow(DOMException);
@@ -397,6 +498,52 @@ describe('PerformanceObserver & PerformanceObserverEntryList', () => {
     expect(() => obs.observe({ entryTypes: ['mark'] })).toThrow(DOMException);
     obs.disconnect();
   });
+
+  test('repeated observe({ type, buffered: true }) does not duplicate buffered entries', async () => {
+    const { performance, PerformanceObserver } = createPerformance({ now: () => 5 });
+    performance.mark('m1');
+    performance.mark('m2');
+
+    const delivered: string[] = [];
+    const obs = new PerformanceObserver((list: any) => {
+      for (const entry of list.getEntries()) delivered.push(entry.name);
+    });
+    obs.observe({ type: 'mark', buffered: true });
+    obs.observe({ type: 'mark', buffered: true });
+
+    await Promise.resolve();
+    expect(delivered).toEqual(['m1', 'm2']);
+
+    // Calling observe({ type: 'mark', buffered: true }) again after delivery still does not re-deliver
+    obs.observe({ type: 'mark', buffered: true });
+    await Promise.resolve();
+    expect(delivered).toEqual(['m1', 'm2']);
+    obs.disconnect();
+  });
+
+  test('disconnect() cancels already-queued microtask delivery (including across re-observe)', async () => {
+    const { performance, PerformanceObserver } = createPerformance({ now: () => 5 });
+    const batches: string[][] = [];
+    const obs = new PerformanceObserver((list: any) => {
+      batches.push(list.getEntries().map((e: any) => e.name));
+    });
+
+    obs.observe({ type: 'mark' });
+    performance.mark('dropped');
+    obs.disconnect();
+    await Promise.resolve();
+    expect(batches).toEqual([]);
+
+    // Re-observing synchronously after disconnect cancels the stale microtask cleanly
+    obs.observe({ type: 'mark' });
+    performance.mark('first');
+    obs.disconnect();
+    obs.observe({ type: 'mark' });
+    performance.mark('second');
+    await Promise.resolve();
+    expect(batches).toEqual([['second']]);
+    obs.disconnect();
+  });
 });
 
 describe('installWebPerformance', () => {
@@ -404,6 +551,7 @@ describe('installWebPerformance', () => {
     let ticks = 100;
     const g: Record<string, any> = {
       performance: {
+        timeOrigin: 1700000000000,
         now() {
           return ticks;
         },
@@ -411,11 +559,12 @@ describe('installWebPerformance', () => {
     };
     const perf = installWebPerformance(g);
     expect(perf).toBe(g.performance);
+    expect(perf).toBeInstanceOf(g.EventTarget);
+    expect(Object.keys(perf)).toEqual([]);
     expect(g.performance.now()).toBe(100);
     ticks = 142.5;
     expect(g.performance.now()).toBe(142.5);
-    expect(typeof g.performance.timeOrigin).toBe('number');
-    expect(Math.abs(g.performance.timeOrigin + 142.5 - Date.now())).toBeLessThan(1000);
+    expect(g.performance.timeOrigin).toBe(1700000000000);
 
     expect(typeof g.Performance).toBe('function');
     expect(typeof g.PerformanceEntry).toBe('function');
@@ -430,5 +579,13 @@ describe('installWebPerformance', () => {
 
     // Second install without force returns existing upgraded performance
     expect(installWebPerformance(g)).toBe(perf);
+
+    // Re-installing with force: true still preserves the underlying native clock & timeOrigin
+    const forced = installWebPerformance(g, { force: true });
+    expect(forced).not.toBe(perf);
+    expect(forced).toBeInstanceOf(g.EventTarget);
+    ticks = 200;
+    expect(forced.now()).toBe(200);
+    expect(forced.timeOrigin).toBe(1700000000000);
   });
 });

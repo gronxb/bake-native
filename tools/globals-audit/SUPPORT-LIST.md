@@ -10,7 +10,7 @@
 
 - **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
 - **Web / JS Standard APIs**: supported **47** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 49)*
-- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **42** (`bake-jsi` **13**, `bake-jsi+js` **4**, `bake-js` **25**) · **partial spec coverage: 32**
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **42** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **25**) · **partial spec coverage: 33**
 - **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **37** · planned **0** *(total 41)*
 - **Drifts**: **2**
 
@@ -34,7 +34,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `confirm` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
 | `CustomEvent` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent(). |
 | `Event` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted). |
-| `EventTarget` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, dispatchEvent). |
+| `EventTarget` | `bake-js` | `partial` | `packages/core/src/web-events.js` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, WeakMap brand checks, dispatchEvent); single-target only (no DOM ancestor tree / global reportError). |
 | `File` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory File subclass of Blob (name, lastModified, webkitRelativePath); no File.stream(). |
 | `FileReader` | `bake-js` | `partial` | `packages/core/src/file-reader.js` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events with self-contained base64; UTF-8 text decoding subset. |
 | `FormData` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory multipart/urlencoded FormData with live WebIDL iterators and Response/Request.formData() parsing; no HTMLFormElement constructor binding. |
@@ -48,27 +48,27 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `PerformanceObserverEntryList` | `bake-js` | `full` | `packages/core/src/web-performance.js` | W3C PerformanceObserverEntryList (getEntries, getEntriesByName, getEntriesByType). |
 | `prompt` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<string \| null> instead of synchronous string \| null. |
 | `Request` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/web-headers.js`, `packages/core/src/web-files.js` | Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
-| `requestIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | W3C Cooperative Scheduling requestIdleCallback with IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option. |
-| `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-files.js` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
+| `requestIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget). |
+| `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-files.js` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws). |
 | `visualViewport` | `bake-js` | `partial` | `packages/core/src/visual-viewport.js` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
 | `WebSocket` | `bake-js` | `partial` | `packages/core/src/web-socket.js` | Native host WebSocket transport with protocol/close-code validation and binaryType "blob"\|"arraybuffer". |
-| `AbortController` | `bake-jsi` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/web-fetch.js` | WHATWG DOM AbortController whose signal inherits from EventTarget with spec-compliant abort propagation. |
-| `AbortSignal` | `bake-jsi` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/web-fetch.js` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout(), any(), throwIfAborted(), and onabort. |
 | `cancelAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Cancels pending rAF IDs in the JSI host map. |
 | `clearInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Shares numeric timer table with clearTimeout. |
 | `clearTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Numeric timer IDs scheduled by BakeNative JSI timers. |
 | `crypto` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-crypto.js` | OS CSPRNG getRandomValues() (with 65536-byte QuotaExceededError and TypeMismatchError validation) and randomUUID() only; no crypto.subtle. |
-| `DOMException` | `bake-jsi` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | WHATWG WebIDL DOMException with all 25 standard legacy error code constants and name-to-code mapping. |
 | `requestAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Driven by host frame clock with strict function callback validation. |
 | `setInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
 | `setTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
-| `URL` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-url.js`, `packages/core/src/web-fetch.js` | WHATWG URL parser with IDNA/Punycode, IPv4/IPv6, parse()/canParse(), and live searchParams; no createObjectURL()/revokeObjectURL(). |
-| `URLSearchParams` | `bake-jsi` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-url.js`, `packages/core/src/web-fetch.js` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, iterators). |
 | `Worker` | `bake-jsi` | `partial` | `native/jsi/bake_worker.cpp`, `native/jsi/bake_clone.cpp` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
-| `console` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h`, `packages/core/src/web-console.js` | WHATWG Console (log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear) with %s/%d/%i/%f/%o/%O/%c formatting; no DevTools timeStamp/createTask. |
+| `AbortController` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/host-runtime.js` | WHATWG DOM AbortController whose signal inherits from EventTarget with WeakMap brand checks and spec-compliant abort propagation. |
+| `AbortSignal` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/host-runtime.js` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout() (unobserved timer unref), WeakRef-backed any(), throwIfAborted(), and onabort. |
+| `console` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h`, `packages/core/src/web-console.js` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
+| `DOMException` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension. |
 | `fetch` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-fetch.js` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
-| `performance` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-performance.js` | W3C HR-Time (now, timeOrigin, toJSON), User Timing Level 3 (mark, measure, clearMarks, clearMeasures), and Performance Timeline (getEntries*, PerformanceObserver); no Navigation/Resource/Event Timing or memory. |
-| `structuredClone` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_clone.cpp`, `packages/core/src/structured-clone.js` | WHATWG HTML structuredClone() backed by native/jsi/bake_clone.cpp and JS runtime fallback (cyclic/shared refs, ArrayBuffer transfer, TypedArrays, Date, RegExp, Map, Set, Error/AggregateError/DOMException, Blob/File); no MessagePort/ImageBitmap. |
+| `performance` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-performance.js` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
+| `structuredClone` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_clone.cpp`, `packages/core/src/structured-clone.js` | WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap. |
+| `URL` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/rust/crates/bake-core/src/url_ffi.rs`, `packages/core/src/web-url.js` | WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL(). |
+| `URLSearchParams` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `native/rust/crates/bake-core/src/url_ffi.rs`, `packages/core/src/web-url.js` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, live iterators, WeakMap brand checks). |
 | `Intl` | `hermes` | `partial` | `native/jsi/bake_intl.h`, `packages/core/src/locale.js` | Hermes ICU subset only: Collator, DateTimeFormat, NumberFormat, getCanonicalLocales (no PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat). |
 
 ## Standard Web / JS Runtime Globals
@@ -84,7 +84,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `clearTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Numeric timer IDs scheduled by BakeNative JSI timers. |
 | `[x]` supported | `queueMicrotask` | ✅ `setup-env` | ✅ `hermes` · `engine` | `allowed` |  |
 | `[x]` supported | `requestAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Driven by host frame clock with strict function callback validation. |
-| `[x]` supported | `requestIdleCallback` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | W3C Cooperative Scheduling requestIdleCallback with IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option. |
+| `[x]` supported | `requestIdleCallback` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget). |
 | `[-]` wontfix | `setImmediate` | ✅ `setup-env` | — | `unsupported` | Non-standard timer (React Native shims it over queueMicrotask) — Instead: queueMicrotask or setTimeout(fn, 0) |
 | `[x]` supported | `setInterval` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
 | `[x]` supported | `setTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
@@ -95,8 +95,8 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | --- | --- | --- | --- | --- | --- |
 | `[x]` supported | `TextDecoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 | `[x]` supported | `TextEncoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
-| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | WHATWG URL parser with IDNA/Punycode, IPv4/IPv6, parse()/canParse(), and live searchParams; no createObjectURL()/revokeObjectURL(). |
-| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bake-jsi` · `full` | `allowed` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, iterators). |
+| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL(). |
+| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, live iterators, WeakMap brand checks). |
 | `[x]` supported | `atob` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 | `[x]` supported | `btoa` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 
@@ -104,15 +104,15 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bake-jsi` · `full` | `allowed` | WHATWG DOM AbortController whose signal inherits from EventTarget with spec-compliant abort propagation. |
-| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bake-jsi` · `full` | `allowed` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout(), any(), throwIfAborted(), and onabort. |
+| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG DOM AbortController whose signal inherits from EventTarget with WeakMap brand checks and spec-compliant abort propagation. |
+| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout() (unobserved timer unref), WeakRef-backed any(), throwIfAborted(), and onabort. |
 | `[x]` supported | `Blob` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory Blob (size, type, endings, slice, text, arrayBuffer, bytes); no Blob.stream(). |
 | `[x]` supported | `File` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory File subclass of Blob (name, lastModified, webkitRelativePath); no File.stream(). |
 | `[x]` supported | `FileReader` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events with self-contained base64; UTF-8 text decoding subset. |
 | `[x]` supported | `FormData` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory multipart/urlencoded FormData with live WebIDL iterators and Response/Request.formData() parsing; no HTMLFormElement constructor binding. |
 | `[x]` supported | `Headers` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | WHATWG Fetch Headers with token/ByteString validation, live sorted pair iterators, getSetCookie(), and request/response/immutable guards. |
 | `[x]` supported | `Request` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
-| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
+| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws). |
 | `[x]` supported | `WebSocket` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Native host WebSocket transport with protocol/close-code validation and binaryType "blob"\|"arraybuffer". |
 | `[-]` wontfix | `XMLHttpRequest` | ✅ `setup-env` | — | `unsupported` | Legacy networking API — Instead: fetch |
 | `[x]` supported | `fetch` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
@@ -121,10 +121,10 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `DOMException` | — | ✅ `bake-jsi` · `full` | `allowed` | WHATWG WebIDL DOMException with all 25 standard legacy error code constants and name-to-code mapping. |
+| `[x]` supported | `DOMException` | — | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension. |
 | `[x]` supported | `Worker` | — | ✅ `bake-jsi` · `partial` | `allowed` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
 | `[x]` supported | `crypto` | — | ✅ `bake-jsi` · `partial` | `allowed` | OS CSPRNG getRandomValues() (with 65536-byte QuotaExceededError and TypeMismatchError validation) and randomUUID() only; no crypto.subtle. |
-| `[x]` supported | `structuredClone` | — | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG HTML structuredClone() backed by native/jsi/bake_clone.cpp and JS runtime fallback (cyclic/shared refs, ArrayBuffer transfer, TypedArrays, Date, RegExp, Map, Set, Error/AggregateError/DOMException, Blob/File); no MessagePort/ImageBitmap. |
+| `[x]` supported | `structuredClone` | — | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap. |
 
 ### Events (3)
 
@@ -132,7 +132,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | --- | --- | --- | --- | --- | --- |
 | `[x]` supported | `CustomEvent` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent(). |
 | `[x]` supported | `Event` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted). |
-| `[x]` supported | `EventTarget` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, dispatchEvent). |
+| `[x]` supported | `EventTarget` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, WeakMap brand checks, dispatchEvent); single-target only (no DOM ancestor tree / global reportError). |
 
 ### Console & Performance (13)
 
@@ -149,8 +149,8 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `PerformanceObserverEntryList` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | W3C PerformanceObserverEntryList (getEntries, getEntriesByName, getEntriesByType). |
 | `[-]` wontfix | `PerformanceResourceTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN-specific Resource Timing entry |
 | `[-]` wontfix | `TaskAttributionTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN Long Task attribution type |
-| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG Console (log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear) with %s/%d/%i/%f/%o/%O/%c formatting; no DevTools timeStamp/createTask. |
-| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | W3C HR-Time (now, timeOrigin, toJSON), User Timing Level 3 (mark, measure, clearMarks, clearMeasures), and Performance Timeline (getEntries*, PerformanceObserver); no Navigation/Resource/Event Timing or memory. |
+| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
+| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
 
 ### UI, Dialogs & Viewport (6)
 

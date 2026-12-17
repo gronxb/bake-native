@@ -12,10 +12,12 @@ import { createSignalSession } from './signal/signal-driver.js';
 import { installDOMException } from './dom-exception.js';
 import { installWebEvents } from './web-events.js';
 import { installWebAbort } from './web-abort.js';
+import { installWebUrl } from './web-url.js';
 import { installWebConsole } from './web-console.js';
 import { installWebPerformance } from './web-performance.js';
 import { installStructuredClone } from './structured-clone.js';
 import { installIdleCallback } from './idle-callback.js';
+import { installHostTimers } from './host-timers.js';
 import { blobBytes, installWebFetch } from './web-fetch.js';
 import { installWebSocket } from './web-socket.js';
 import { installSignalFetch } from './signal-fetch.js';
@@ -378,74 +380,30 @@ const report =
     reportError({ kind, message: String(e?.message ?? e), stack: String(e?.stack ?? ''), code: e?.code ?? null }));
 trackUnhandledRejections(globalThis, report);
 
-// --- timers (Signal Engine installs native setTimeout/setInterval/rAF directly in bake_jsi;
-// only install fallback shims when running without __bn) ---
-let nextTimer = 1;
-const timers = new Map();
-function schedule(fn, ms, args, repeat, frame = false) {
-  if (typeof fn !== 'function') throw new TypeError('Timer callback must be a function');
-  const id = nextTimer++;
-  const n = Number(ms);
-  ms = Number.isFinite(n) && n > 0 ? Math.min(Math.trunc(n), 0x7fffffff) : 0;
-  timers.set(id, { fn, args, ms, repeat, frame });
-  post('timer', JSON.stringify({ id, ms, frame }));
-  return id;
-}
-function cancel(id) {
-  if (id == null) return;
-  const num = Math.trunc(Number(id));
-  if (Number.isFinite(num)) timers.delete(num);
-}
-if (!signalSession || typeof globalThis.setTimeout !== 'function') {
-  globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms, args, false);
-  globalThis.setInterval = (fn, ms, ...args) => schedule(fn, ms, args, true);
-  globalThis.clearTimeout = globalThis.clearInterval = cancel;
-}
-globalThis.__bakeTimer = (id, time) => {
-  const t = timers.get(id);
-  if (!t) return;
-  if (t.repeat) post('timer', JSON.stringify({ id, ms: t.ms }));
-  else timers.delete(id);
-  if (t.frame) t.fn(time);
-  else t.fn(...t.args);
-};
-// Standard Web/JS runtime globals always available in both minimal and full builds:
-// DOMException (upgrades bare bake_jsi DOMException), Event / CustomEvent / EventTarget,
-// AbortController / AbortSignal (upgrades bare bake_jsi AbortSignal to inherit EventTarget),
-// console (WHATWG formatters & methods over the native sink), performance (Timeline & User Timing
-// over native performance.now(), skipped during first-screen baking so bake-prelude traps hold),
-// structuredClone, and requestIdleCallback / cancelIdleCallback.
-installDOMException(globalThis, { force: !globalThis.DOMException?.INDEX_SIZE_ERR });
-installWebEvents(globalThis);
-{
-  const abortProto = typeof globalThis.AbortSignal === 'function' ? globalThis.AbortSignal.prototype : null;
-  const abortParent = abortProto ? Object.getPrototypeOf(abortProto) : null;
-  const hasCompliantAbort =
-    abortProto !== null &&
-    typeof globalThis.AbortController === 'function' &&
-    ((typeof globalThis.EventTarget === 'function' && abortProto instanceof globalThis.EventTarget) ||
-      (abortParent !== null && abortParent !== Object.prototype && typeof abortParent.addEventListener === 'function'));
-  const needsAbortUpgrade =
-    (typeof globalThis.AbortSignal === 'function' || typeof globalThis.AbortController === 'function') &&
-    !hasCompliantAbort;
-  installWebAbort(globalThis, { force: needsAbortUpgrade });
-}
-installWebConsole(globalThis);
-if (!globalThis.__bakeBaking) {
-  installWebPerformance(globalThis);
-}
-installStructuredClone(globalThis);
-installIdleCallback(globalThis);
-// fetch, Request / Response / Headers, AbortController, URL, URLSearchParams, Blob, ...:
-// bake_jsi installs native URL/URLSearchParams/DOMException/AbortController/minimal fetch on
-// Signal Engine hosts. `installWebFetch` fills in any remaining Web globals (Headers, Request,
-// Response, Blob, ...), then `installSignalFetch` upgrades `fetch` on Signal Engine with full
-// Headers, AbortSignal, and real-time binary/SSE streaming over `native.HttpStream`.
+// --- timers & queueMicrotask ---
+installHostTimers(globalThis, { postFn: post, useNative: Boolean(signalSession) });
+
+// Standard Web/JS runtime globals always available in both minimal and full builds.
+// Always pass `{ force: true }` so live Hermes replaces bare C++ bootstrap stubs from
+// `bake_jsi.cpp` with our spec-compliant JS implementations in strict dependency order:
+// 1. DOMException -> 2. Event/EventTarget -> 3. AbortController/AbortSignal ->
+// 4. URL/URLSearchParams -> 5. Web Fetch (Headers/Request/Response/Blob/File/FormData/FileReader) ->
+// 6. structuredClone -> 7. Performance (preserving native monotonic clock) -> Console & IdleCallback.
+installDOMException(globalThis, { force: true });
+installWebEvents(globalThis, { force: true });
+installWebAbort(globalThis, { force: true });
+installWebUrl(globalThis, { force: true });
 if (__BAKE_WEB_FETCH__) {
   installWebFetch(globalThis, null);
   if (signalSession) installSignalFetch(globalThis);
   if (__BAKE_WEB_SOCKET__ && signalSession && !globalThis.WebSocket) installWebSocket(globalThis, blobBytes);
 }
+installStructuredClone(globalThis, { force: true });
+if (!globalThis.__bakeBaking) {
+  installWebPerformance(globalThis, { force: true });
+}
+installWebConsole(globalThis);
+installIdleCallback(globalThis);
 // CloseWatcher: Android's back, Escape and other close requests (close-watcher.js).
 const closeRequest = installCloseWatcher(globalThis, null, signalSession);
 // crypto.getRandomValues / randomUUID (bake_jsi installs native crypto on Signal Engine hosts).

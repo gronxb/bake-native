@@ -69,9 +69,10 @@ struct CloneNode {
   CloneKind kind = CloneKind::Undefined;
   bool boolean = false;
   double number = 0.0;
-  std::string str;
-  std::string str2; // RegExp flags, Error name, or DOMException name
-  std::string str3; // Error stack
+  std::u16string str;
+  std::u16string str2; // RegExp flags, Error name, or DOMException name
+  std::u16string str3; // Error or DOMException stack
+  std::string bigint_str; // BigInt decimal string (ASCII)
   uint32_t buffer_idx = 0;
   TypedArrayKind typed_kind = TypedArrayKind::Uint8;
   size_t byte_offset = 0;
@@ -83,7 +84,7 @@ struct CloneNode {
   bool has_errors = false;
   uint32_t errors_idx = 0;
   std::vector<uint32_t> children;
-  std::vector<std::pair<std::string, uint32_t>> props;
+  std::vector<std::pair<std::u16string, uint32_t>> props;
   std::vector<std::pair<uint32_t, uint32_t>> entries;
 };
 
@@ -102,7 +103,8 @@ struct CloneGraph {
 CloneGraph structuredCloneSerialize(
     facebook::jsi::Runtime &rt,
     const facebook::jsi::Value &value,
-    const facebook::jsi::Value *transfer_list = nullptr);
+    const facebook::jsi::Value *transfer_list = nullptr,
+    bool allow_array_transfer = true);
 
 /// Materialize a previously serialized structured-clone graph into `rt`.
 facebook::jsi::Value structuredCloneDeserialize(

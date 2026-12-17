@@ -184,22 +184,68 @@ function addProperties(parts, o, keys, depth, seen, st) {
 }
 
 function listItems(parts, v, length, depth, seen, st, checkHoles) {
-  const shown = Math.min(length, MAX_ITEMS);
-  for (let i = 0; i < shown; i++) {
-    if (checkHoles && !hasOwn.call(v, i)) {
-      let end = i;
-      while (end < length && !hasOwn.call(v, end)) end++;
-      const gap = end - i;
-      if (!pushPart(parts, `<${gap} empty item${gap > 1 ? 's' : ''}>`, st)) return;
-      i = end - 1;
-      continue;
+  if (length <= 0) return;
+  if (!checkHoles) {
+    const shown = Math.min(length, MAX_ITEMS);
+    for (let i = 0; i < shown; i++) {
+      if (!pushPart(parts, formatChild(v[i], depth, seen, st), st)) return;
     }
-    if (!pushPart(parts, formatChild(v[i], depth, seen, st), st)) return;
+    pushMore(parts, length - shown, 'item', 'items', st);
+    return;
   }
-  pushMore(parts, length - shown, 'item', 'items', st);
+
+  // Sparse-safe O(present elements) array traversal: avoids O(length) scans on e.g. `new Array(1e9)`
+  // and avoids double-counting empty runs with a trailing `... N more items`.
+  const ownKeys = Object.keys(v);
+  const indices = [];
+  let sorted = true;
+  let prevIdx = -1;
+  for (let k = 0; k < ownKeys.length; k++) {
+    const key = ownKeys[k];
+    if (!isArrayIndexKey(key)) continue;
+    const idx = Number(key);
+    if (idx < length) {
+      if (idx < prevIdx) sorted = false;
+      prevIdx = idx;
+      indices.push(idx);
+    }
+  }
+  if (!sorted) indices.sort((a, b) => a - b);
+
+  let cursor = 0;
+  let emitted = 0;
+  for (let k = 0; k < indices.length; k++) {
+    const idx = indices[k];
+    if (emitted >= MAX_ITEMS) {
+      pushMore(parts, length - cursor, 'item', 'items', st);
+      return;
+    }
+    if (idx > cursor) {
+      const gap = idx - cursor;
+      if (!pushPart(parts, `<${gap} empty item${gap > 1 ? 's' : ''}>`, st)) return;
+      emitted++;
+      cursor = idx;
+      if (emitted >= MAX_ITEMS) {
+        pushMore(parts, length - cursor, 'item', 'items', st);
+        return;
+      }
+    }
+    if (!pushPart(parts, formatChild(v[idx], depth, seen, st), st)) return;
+    emitted++;
+    cursor = idx + 1;
+  }
+
+  if (cursor < length) {
+    if (emitted >= MAX_ITEMS) {
+      pushMore(parts, length - cursor, 'item', 'items', st);
+    } else {
+      const gap = length - cursor;
+      pushPart(parts, `<${gap} empty item${gap > 1 ? 's' : ''}>`, st);
+    }
+  }
 }
 
-function formatWebValue(v, name, depth, st) {
+function formatWebValue(v, name, depth, seen, st) {
   if (name === 'URL' && typeof v.href === 'string') {
     return `URL { href: ${quoteString(v.href)} }`;
   }
@@ -212,6 +258,28 @@ function formatWebValue(v, name, depth, st) {
     });
     pushMore(parts, n - MAX_ITEMS, 'item', 'items', st);
     return wrapContainer('URLSearchParams', '{', parts, '}');
+  }
+  if (
+    (name === 'PerformanceEntry' || name === 'PerformanceMark' || name === 'PerformanceMeasure') &&
+    typeof v.toJSON === 'function'
+  ) {
+    if (depth > st.maxDepth) return `[${name}]`;
+    let json;
+    try {
+      json = v.toJSON();
+    } catch {
+      return null;
+    }
+    if (json && typeof json === 'object') {
+      const parts = [];
+      seen.push(v);
+      try {
+        addProperties(parts, json, ownEnumerableKeys(json), depth + 1, seen, st);
+      } finally {
+        seen.pop();
+      }
+      return wrapContainer(name, '{', parts, '}');
+    }
   }
   return null;
 }
@@ -280,7 +348,7 @@ function formatValue(v, depth, seen, st) {
     return `[${tag}]`;
   }
 
-  const web = formatWebValue(v, name, depth, st);
+  const web = formatWebValue(v, name, depth, seen, st);
   if (web !== null) return web;
 
   if (depth > st.maxDepth) {
@@ -382,14 +450,27 @@ function formatTopLevelArg(v, opts) {
 function formatSpecifier(spec, val, opts) {
   switch (spec) {
     case 's':
-      return typeof val === 'symbol' ? Symbol.prototype.toString.call(val) : String(val);
+      if (typeof val === 'symbol') return Symbol.prototype.toString.call(val);
+      try {
+        return String(val);
+      } catch {
+        return inspectValue(val, opts);
+      }
     case 'd':
     case 'i':
       if (typeof val === 'symbol') return 'NaN';
-      return String(parseInt(val, 10));
+      try {
+        return String(parseInt(val, 10));
+      } catch {
+        return 'NaN';
+      }
     case 'f':
       if (typeof val === 'symbol') return 'NaN';
-      return String(parseFloat(val));
+      try {
+        return String(parseFloat(val));
+      } catch {
+        return 'NaN';
+      }
     case 'o':
     case 'O':
       return inspectValue(val, opts);
@@ -463,43 +544,76 @@ function padCell(str, width) {
 
 function isExpandableTableRow(val) {
   if (val === null || typeof val !== 'object') return false;
-  if (Array.isArray(val)) return true;
-  const tag = toTag.call(val).slice(8, -1);
-  if (
-    tag === 'Date' ||
-    tag === 'RegExp' ||
-    tag === 'Map' ||
-    tag === 'Set' ||
-    tag === 'Promise' ||
-    tag === 'WeakMap' ||
-    tag === 'WeakSet' ||
-    tag === 'ArrayBuffer' ||
-    tag === 'SharedArrayBuffer' ||
-    tag === 'DataView' ||
-    tag === 'Error' ||
-    hasOwn.call(BOXED, tag) ||
-    ArrayBuffer.isView(val)
-  ) {
+  try {
+    if (Array.isArray(val)) return true;
+    const tag = toTag.call(val).slice(8, -1);
+    if (
+      tag === 'Date' ||
+      tag === 'RegExp' ||
+      tag === 'Map' ||
+      tag === 'Set' ||
+      tag === 'Promise' ||
+      tag === 'WeakMap' ||
+      tag === 'WeakSet' ||
+      tag === 'ArrayBuffer' ||
+      tag === 'SharedArrayBuffer' ||
+      tag === 'DataView' ||
+      tag === 'Error' ||
+      val instanceof Error ||
+      hasOwn.call(BOXED, tag) ||
+      ArrayBuffer.isView(val)
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
     return false;
   }
-  return true;
 }
 
 function formatTableCell(val) {
   if (val === undefined) return 'undefined';
+  if (val !== null && typeof val === 'object') {
+    try {
+      const tag = toTag.call(val).slice(8, -1);
+      if (tag === 'Error' || val instanceof Error) {
+        return errorText(val, false);
+      }
+    } catch (e) {
+      if (e instanceof TypeError && /revoked/i.test(e.message)) return '<Revoked Proxy>';
+    }
+  }
   return inspectValue(val, { depth: 0 });
 }
 
 /**
  * Formats tabular data into an aligned Unicode box-drawing table.
  * Reads every property/getter/iterator at most once.
- * Returns `null` when `tabularData` is a primitive (caller falls back to console.log).
+ * Returns `null` when `tabularData` is a primitive or non-tabular built-in (caller falls back to console.log).
  */
 export function formatConsoleTable(tabularData, properties) {
   if (properties !== undefined && !Array.isArray(properties)) {
     throw new TypeError('The "properties" argument must be an instance of Array.');
   }
   if (tabularData === null || typeof tabularData !== 'object') {
+    return null;
+  }
+
+  let topTag;
+  try {
+    topTag = toTag.call(tabularData).slice(8, -1);
+    if (
+      topTag === 'Date' ||
+      topTag === 'RegExp' ||
+      topTag === 'Error' ||
+      topTag === 'Promise' ||
+      topTag === 'WeakMap' ||
+      topTag === 'WeakSet' ||
+      tabularData instanceof Error
+    ) {
+      return null;
+    }
+  } catch {
     return null;
   }
 
@@ -521,7 +635,7 @@ export function formatConsoleTable(tabularData, properties) {
       if (filterCols !== null) {
         for (let i = 0; i < columns.length; i++) {
           const col = columns[i];
-          if (col in rowVal) {
+          if (hasOwn.call(rowVal, col)) {
             cells.set(col, formatTableCell(rowVal[col]));
           }
         }
@@ -533,7 +647,7 @@ export function formatConsoleTable(tabularData, properties) {
           cells.set(k, formatTableCell(rowVal[k]));
         }
       }
-    } else if (filterCols === null) {
+    } else if (filterCols === null || colSet.has('Values')) {
       ensureColumn('Values');
       cells.set('Values', formatTableCell(rowVal));
     }
@@ -756,7 +870,7 @@ export function createConsole(sink = {}, opts = {}) {
       const next = [`Assertion failed: ${data[0]}`, ...data.slice(1)];
       emitError(prefixLines(formatConsoleArgs(next)));
     } else {
-      emitError(prefixLines(`Assertion failed: ${formatConsoleArgs(data)}`));
+      emitError(prefixLines(`Assertion failed ${formatConsoleArgs(data)}`));
     }
   }
 

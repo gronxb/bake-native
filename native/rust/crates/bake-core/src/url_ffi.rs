@@ -175,6 +175,48 @@ fn is_special_scheme(scheme: &str) -> bool {
     matches!(scheme, "http" | "https" | "ws" | "wss" | "ftp" | "file")
 }
 
+fn is_valid_scheme(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic() {
+        return false;
+    }
+    bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+fn has_credentials_or_port(u: &Url) -> bool {
+    !u.username().is_empty() || u.password().is_some() || u.port().is_some()
+}
+
+fn set_non_special_empty_host(u: &mut Url) -> bool {
+    if has_credentials_or_port(u) {
+        return false;
+    }
+    if u.set_host(Some("")).is_ok() && u.has_host() {
+        return true;
+    }
+    let mut rebuilt = String::with_capacity(u.as_str().len() + 4);
+    rebuilt.push_str(u.scheme());
+    rebuilt.push_str("://");
+    rebuilt.push_str(u.path());
+    if let Some(q) = u.query() {
+        rebuilt.push('?');
+        rebuilt.push_str(q);
+    }
+    if let Some(f) = u.fragment() {
+        rebuilt.push('#');
+        rebuilt.push_str(f);
+    }
+    if let Ok(next) = Url::parse(&rebuilt) {
+        *u = next;
+        true
+    } else {
+        false
+    }
+}
+
 /// Parses `input` (optionally resolved against `base` when `has_base != 0`).
 /// Returns an owned `BakeUrl*` or null on invalid URL.
 #[unsafe(no_mangle)]
@@ -303,8 +345,49 @@ pub unsafe extern "C" fn bake_url_set(
         PART_PROTOCOL => {
             let cleaned = strip_ascii_tab_or_newline(&s);
             // WHATWG: parse up to first ':' (ignore anything after it).
-            let scheme = cleaned.split(':').next().unwrap_or("");
-            let _ = u.set_scheme(scheme);
+            let raw_scheme = cleaned.split(':').next().unwrap_or("");
+            if !is_valid_scheme(raw_scheme) {
+                return 1;
+            }
+            let new_scheme = raw_scheme.to_ascii_lowercase();
+            let old_scheme_len = u.scheme().len();
+            let old_is_special = is_special_scheme(u.scheme());
+            let old_is_file = u.scheme() == "file";
+            if u.scheme() == new_scheme {
+                return 1;
+            }
+            if old_is_special != is_special_scheme(&new_scheme) {
+                return 1;
+            }
+            if new_scheme == "file" {
+                // WHATWG scheme state: cannot switch to `file:` if url includes credentials or port.
+                if has_credentials_or_port(u) {
+                    return 1;
+                }
+                if u.set_scheme("file").is_err() {
+                    let rest = &u.as_str()[old_scheme_len + 1..];
+                    let rebuilt = format!("file:{rest}");
+                    if let Ok(next) = Url::parse(&rebuilt) {
+                        *u = next;
+                    }
+                }
+                return 1;
+            }
+            if old_is_file {
+                // WHATWG scheme state: cannot switch from `file:` if host is null or empty.
+                if matches!(u.host_str(), None | Some("")) {
+                    return 1;
+                }
+                if u.set_scheme(&new_scheme).is_err() {
+                    let rest = &u.as_str()[old_scheme_len + 1..];
+                    let rebuilt = format!("{new_scheme}:{rest}");
+                    if let Ok(next) = Url::parse(&rebuilt) {
+                        *u = next;
+                    }
+                }
+                return 1;
+            }
+            let _ = u.set_scheme(&new_scheme);
             1
         }
         PART_USERNAME => {
@@ -331,17 +414,25 @@ pub unsafe extern "C" fn bake_url_set(
                 .unwrap_or(cleaned.len());
             let authority = &cleaned[..end];
 
-            // For `file:` URLs, WHATWG `file host state` forbids ports and any `:` outside `[IPv6]`.
-            let (host_part, port_part) = if is_file {
+            // For `file:` URLs, WHATWG `file host state` forbids ports, any `:` outside `[IPv6]`,
+            // Windows drive letters, and normalizes `"localhost"` (case-insensitive) to empty host.
+            if is_file {
                 if let Some(rest) = authority.strip_prefix('[') {
                     if rest.find(']') != Some(rest.len().saturating_sub(1)) {
                         return 1;
                     }
-                } else if authority.contains(':') {
+                } else if authority.contains(':') || is_windows_drive_letter(authority) {
                     return 1;
                 }
-                (authority, None)
-            } else if let Some(rest) = authority.strip_prefix('[') {
+                if authority.is_empty() || authority.eq_ignore_ascii_case("localhost") {
+                    let _ = u.set_host(None);
+                } else {
+                    let _ = u.set_host(Some(authority));
+                }
+                return 1;
+            }
+
+            let (host_part, port_part) = if let Some(rest) = authority.strip_prefix('[') {
                 if let Some(close) = rest.find(']') {
                     let after = &rest[close + 1..];
                     if let Some(p) = after.strip_prefix(':') {
@@ -360,16 +451,16 @@ pub unsafe extern "C" fn bake_url_set(
                 (authority, None)
             };
 
-            if host_part.is_empty() && special && !is_file {
+            if host_part.is_empty() {
+                if special || port_part.is_some() || has_credentials_or_port(u) {
+                    return 1;
+                }
+                set_non_special_empty_host(u);
                 return 1;
             }
+
             let mut next = u.clone();
-            let host_ok = if host_part.is_empty() {
-                next.set_host(None).is_ok()
-            } else {
-                next.set_host(Some(host_part)).is_ok()
-            };
-            if !host_ok {
+            if next.set_host(Some(host_part)).is_err() {
                 return 1;
             }
             if let Some(p_str) = port_part {
@@ -391,6 +482,7 @@ pub unsafe extern "C" fn bake_url_set(
             }
             let cleaned = strip_ascii_tab_or_newline(&s);
             let special = is_special_scheme(u.scheme());
+            let is_file = u.scheme() == "file";
             let end = cleaned
                 .find(|c| c == '/' || c == '?' || c == '#' || (special && c == '\\'))
                 .unwrap_or(cleaned.len());
@@ -403,23 +495,37 @@ pub unsafe extern "C" fn bake_url_set(
             } else if host_part.contains(':') {
                 return 1;
             }
-            if host_part.is_empty() && special && u.scheme() != "file" {
+            if is_file {
+                if is_windows_drive_letter(host_part) {
+                    return 1;
+                }
+                if host_part.is_empty() || host_part.eq_ignore_ascii_case("localhost") {
+                    let _ = u.set_host(None);
+                } else {
+                    let _ = u.set_host(Some(host_part));
+                }
                 return 1;
             }
-            let _ = u.set_host(if host_part.is_empty() {
-                None
-            } else {
-                Some(host_part)
-            });
+            if host_part.is_empty() {
+                if special || has_credentials_or_port(u) {
+                    return 1;
+                }
+                set_non_special_empty_host(u);
+                return 1;
+            }
+            let _ = u.set_host(Some(host_part));
             1
         }
         PART_PORT => {
             if cannot_have_username_password_or_port(u) {
                 return 1;
             }
+            if s.is_empty() {
+                let _ = u.set_port(None);
+                return 1;
+            }
             let cleaned = strip_ascii_tab_or_newline(&s);
             if cleaned.is_empty() {
-                let _ = u.set_port(None);
                 return 1;
             }
             let digits_end = cleaned
@@ -504,8 +610,7 @@ pub unsafe extern "C" fn bake_url_form_parse(
     let bytes = if input.is_null() || input_len == 0 {
         &[][..]
     } else {
-        let raw = slice::from_raw_parts(input, input_len);
-        raw.strip_prefix(b"?").unwrap_or(raw)
+        slice::from_raw_parts(input, input_len)
     };
     let pairs: Vec<(String, String)> = form_urlencoded::parse(bytes)
         .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -783,6 +888,146 @@ mod tests {
             assert!(!lossy.is_null());
             assert_eq!(get_str(lossy, PART_PATHNAME), "/a%EF%BF%BDb");
             bake_url_free(lossy);
+        }
+    }
+
+    fn parse_form(input: &str) -> Vec<(String, String)> {
+        let mut buf = vec![0u8; 512];
+        let mut need = unsafe {
+            bake_url_form_parse(input.as_ptr(), input.len(), buf.as_mut_ptr(), buf.len())
+        };
+        if need > buf.len() {
+            buf.resize(need, 0);
+            need = unsafe {
+                bake_url_form_parse(input.as_ptr(), input.len(), buf.as_mut_ptr(), buf.len())
+            };
+        }
+        assert!(need >= 4);
+        let count = u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+        let mut off = 4usize;
+        let mut out = Vec::with_capacity(count);
+        for _ in 0..count {
+            let kl = u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as usize;
+            off += 4;
+            let k = String::from_utf8(buf[off..off + kl].to_vec()).unwrap();
+            off += kl;
+            let vl = u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]]) as usize;
+            off += 4;
+            let v = String::from_utf8(buf[off..off + vl].to_vec()).unwrap();
+            off += vl;
+            out.push((k, v));
+        }
+        out
+    }
+
+    #[test]
+    fn form_parse_preserves_leading_question_mark_after_caller_strip() {
+        // Callers (URLSearchParams / URL.search) strip at most one leading '?';
+        // bake_url_form_parse parses raw application/x-www-form-urlencoded bytes
+        // without stripping a second '?'.
+        assert_eq!(parse_form("?a"), vec![("?a".to_owned(), String::new())]);
+        assert_eq!(
+            parse_form("?a=1&b=2+3"),
+            vec![
+                ("?a".to_owned(), "1".to_owned()),
+                ("b".to_owned(), "2 3".to_owned()),
+            ]
+        );
+        assert_eq!(parse_form("a=1"), vec![("a".to_owned(), "1".to_owned())]);
+    }
+
+    #[test]
+    fn file_localhost_non_special_host_port_whitespace_and_protocol_file_switch() {
+        unsafe {
+            // file://localhost normalization on host & hostname setters
+            let f1 = parse_str("file://example.com/tmp/a");
+            set_str(f1, PART_HOST, "localhost");
+            assert_eq!(get_str(f1, PART_HREF), "file:///tmp/a");
+            assert_eq!(get_str(f1, PART_HOST), "");
+            assert_eq!(get_str(f1, PART_HOSTNAME), "");
+
+            set_str(f1, PART_HOST, "example.com");
+            assert_eq!(get_str(f1, PART_HREF), "file://example.com/tmp/a");
+            set_str(f1, PART_HOSTNAME, "LOCALHOST");
+            assert_eq!(get_str(f1, PART_HREF), "file:///tmp/a");
+            assert_eq!(get_str(f1, PART_HOSTNAME), "");
+
+            // Windows drive letter rejected on file: host/hostname
+            set_str(f1, PART_HOST, "c|");
+            assert_eq!(get_str(f1, PART_HREF), "file:///tmp/a");
+            set_str(f1, PART_HOSTNAME, "c|");
+            assert_eq!(get_str(f1, PART_HREF), "file:///tmp/a");
+            bake_url_free(f1);
+
+            // Non-special URLs: empty host keeps empty opaque host (foo:///path) when no creds/port,
+            // and is ignored when port or credentials are present.
+            let ns = parse_str("foo://host/path");
+            set_str(ns, PART_HOST, "");
+            assert_eq!(get_str(ns, PART_HREF), "foo:///path");
+            assert_eq!(get_str(ns, PART_HOST), "");
+            assert_eq!(get_str(ns, PART_HOSTNAME), "");
+            set_str(ns, PART_HOSTNAME, "newhost");
+            assert_eq!(get_str(ns, PART_HREF), "foo://newhost/path");
+            set_str(ns, PART_HOSTNAME, "");
+            assert_eq!(get_str(ns, PART_HREF), "foo:///path");
+            bake_url_free(ns);
+
+            let ns_port = parse_str("foo://host:80/path");
+            set_str(ns_port, PART_HOST, "");
+            assert_eq!(get_str(ns_port, PART_HREF), "foo://host:80/path");
+            set_str(ns_port, PART_HOSTNAME, "");
+            assert_eq!(get_str(ns_port, PART_HREF), "foo://host:80/path");
+            bake_url_free(ns_port);
+
+            let ns_user = parse_str("foo://user@host/path");
+            set_str(ns_user, PART_HOST, "");
+            assert_eq!(get_str(ns_user, PART_HREF), "foo://user@host/path");
+            set_str(ns_user, PART_HOSTNAME, "");
+            assert_eq!(get_str(ns_user, PART_HREF), "foo://user@host/path");
+            bake_url_free(ns_user);
+
+            // Hostless non-special URL gaining a host
+            let ns_hostless = parse_str("foo:/path");
+            set_str(ns_hostless, PART_HOST, "example.com");
+            assert_eq!(get_str(ns_hostless, PART_HREF), "foo://example.com/path");
+            bake_url_free(ns_hostless);
+
+            // PART_PORT whitespace-only ('   ' and '\t\n\r') must NOT clear port; '' DOES clear port
+            let up = parse_str("https://example.com:8080/a");
+            set_str(up, PART_PORT, "   ");
+            assert_eq!(get_str(up, PART_PORT), "8080");
+            set_str(up, PART_PORT, "\t\n\r");
+            assert_eq!(get_str(up, PART_PORT), "8080");
+            set_str(up, PART_PORT, " 90");
+            assert_eq!(get_str(up, PART_PORT), "8080");
+            set_str(up, PART_PORT, "");
+            assert_eq!(get_str(up, PART_PORT), "");
+            bake_url_free(up);
+
+            // PART_PROTOCOL switching http: <-> file:
+            let p1 = parse_str("http://example.com/a?q=1#h");
+            set_str(p1, PART_PROTOCOL, "file:");
+            assert_eq!(get_str(p1, PART_HREF), "file://example.com/a?q=1#h");
+            set_str(p1, PART_PROTOCOL, "https:");
+            assert_eq!(get_str(p1, PART_HREF), "https://example.com/a?q=1#h");
+            bake_url_free(p1);
+
+            // Blocked when port or credentials are present
+            let p2 = parse_str("http://example.com:8080/a");
+            set_str(p2, PART_PROTOCOL, "file:");
+            assert_eq!(get_str(p2, PART_HREF), "http://example.com:8080/a");
+            bake_url_free(p2);
+
+            let p3 = parse_str("http://user:pass@example.com/a");
+            set_str(p3, PART_PROTOCOL, "file:");
+            assert_eq!(get_str(p3, PART_HREF), "http://user:pass@example.com/a");
+            bake_url_free(p3);
+
+            // file:///tmp/a (empty host) cannot switch to http:
+            let p4 = parse_str("file:///tmp/a");
+            set_str(p4, PART_PROTOCOL, "http:");
+            assert_eq!(get_str(p4, PART_HREF), "file:///tmp/a");
+            bake_url_free(p4);
         }
     }
 }

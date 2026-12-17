@@ -85,6 +85,7 @@ export interface NativeSupportGlobalsSpec {
   bundles: Record<string, string[]>;
   crypto: string[];
   members?: Record<string, string[]>;
+  memberUnsupported?: Record<string, Record<string, { why?: string; instead?: string }>>;
   runtimePrefixes?: string[];
   intl?: { targets?: string[]; note?: string };
   unsupported: Record<string, { why?: string; instead?: string | Record<string, string> }>;
@@ -136,7 +137,7 @@ export interface MemberAuditRow {
   member: string;
   inRn: boolean;
   inBake: boolean;
-  inNativeSupport: 'allowed' | 'unlisted';
+  inNativeSupport: 'allowed' | 'unsupported' | 'unlisted';
   decision: DecisionStatus;
   priority: DecisionPriority | null;
   note: string | null;

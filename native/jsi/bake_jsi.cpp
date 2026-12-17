@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -97,24 +98,61 @@ uint64_t currentThreadHash() {
   return static_cast<uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()));
 }
 
-void fillRandomBytes(uint8_t *buf, size_t len) {
-  if (len == 0) return;
+bool fillRandomBytes(uint8_t *buf, size_t len) {
+  if (len == 0) return true;
 #if defined(__APPLE__)
   arc4random_buf(buf, len);
+  return true;
 #elif defined(_WIN32)
-  BCryptGenRandom(nullptr, buf, static_cast<ULONG>(len), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+  size_t off = 0;
+  while (off < len) {
+    ULONG chunk = static_cast<ULONG>(std::min<size_t>(len - off, 0x7fffffffUL));
+    NTSTATUS status = BCryptGenRandom(nullptr, buf + off, chunk, BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (!BCRYPT_SUCCESS(status)) {
+      return false;
+    }
+    off += chunk;
+  }
+  return true;
 #else
   size_t off = 0;
   while (off < len) {
     ssize_t n = getrandom(buf + off, len - off, 0);
     if (n > 0) {
       off += static_cast<size_t>(n);
+    } else if (n < 0 && errno == EINTR) {
+      continue;
     } else {
-      break;
+      return false;
     }
   }
+  return true;
 #endif
 }
+
+// Unforgeable internal brand attached exclusively to the Crypto instance.
+class CryptoBrandState final : public jsi::NativeState {};
+
+// Ensures microtasks still drain when a host-dispatched callback throws, while
+// preserving normal exception propagation on the non-throwing path.
+struct MicrotaskDrainGuard {
+  jsi::Runtime &rt;
+  bool drained = false;
+
+  ~MicrotaskDrainGuard() noexcept {
+    if (!drained) {
+      try {
+        rt.drainMicrotasks();
+      } catch (...) {
+      }
+    }
+  }
+
+  void drainNow() {
+    drained = true;
+    rt.drainMicrotasks();
+  }
+};
 
 class OwnedBuffer final : public jsi::Buffer {
 public:
@@ -228,11 +266,21 @@ jsi::JSError makeDOMException(jsi::Runtime &rt, const std::string &msg, const ch
   return jsi::JSError(rt, msg);
 }
 
-double toJsNumber(jsi::Runtime &rt, const jsi::Value &v) {
+double toJsNumber(jsi::Runtime &rt, const jsi::Value &v, jsi::Function *toNumberFn = nullptr) {
   if (v.isNumber()) return v.getNumber();
   if (v.isUndefined()) return std::numeric_limits<double>::quiet_NaN();
   if (v.isNull()) return 0.0;
   if (v.isBool()) return v.getBool() ? 1.0 : 0.0;
+  if (v.isBigInt()) {
+    throw makeTypeError(rt, "Cannot convert a BigInt value to a number");
+  }
+  if (v.isSymbol()) {
+    throw makeTypeError(rt, "Cannot convert a Symbol value to a number");
+  }
+  if (toNumberFn) {
+    jsi::Value coerced = toNumberFn->call(rt, v);
+    return coerced.isNumber() ? coerced.getNumber() : std::numeric_limits<double>::quiet_NaN();
+  }
   jsi::Function numFn = rt.global().getPropertyAsFunction(rt, "Number");
   jsi::Value coerced = numFn.call(rt, v);
   return coerced.isNumber() ? coerced.getNumber() : std::numeric_limits<double>::quiet_NaN();
@@ -1933,24 +1981,43 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             return jsi::Value(static_cast<double>(out_w));
           }));
 
+  // Capture ECMAScript ToNumber (`+x`) helper once at init so timers reject BigInt/Symbol
+  // (including boxed/valueOf BigInt) and resist globalThis.Number mutation.
+  std::shared_ptr<jsi::Function> toNumberFn;
+  {
+    jsi::Value fnVal = rt_.evaluateJavaScript(
+        std::make_shared<jsi::StringBuffer>("(function(x){return +x;})"), "bake_to_number.js");
+    if (fnVal.isObject() && fnVal.getObject(rt_).isFunction(rt_)) {
+      toNumberFn = std::make_shared<jsi::Function>(fnVal.getObject(rt_).getFunction(rt_));
+    }
+  }
+
   // Timers: setTimeout / clearTimeout / setInterval / clearInterval (with variadic ...args)
-  auto makeTimerSetter = [this](const char *name, bool repeat) {
+  auto makeTimerSetter = [this, toNumberFn](const char *name, bool repeat) {
+    std::string fnName(name);
     return jsi::Function::createFromHostFunction(
         rt_,
         jsi::PropNameID::forAscii(rt_, name),
-        2,
-        [this, repeat](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-          if (count < 1 || !args[0].isObject() || !args[0].getObject(rt).isFunction(rt)) {
-            return jsi::Value(0);
+        1,
+        [this, repeat, fnName, toNumberFn](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          if (count < 1) {
+            throw makeTypeError(
+                rt, "Failed to execute '" + fnName + "': 1 argument required, but only 0 present.");
+          }
+          if (!args[0].isObject() || !args[0].getObject(rt).isFunction(rt)) {
+            throw makeTypeError(
+                rt, "Failed to execute '" + fnName + "': parameter 1 is not of type 'Function'.");
           }
           double delay = 0.0;
           if (count >= 2 && !args[1].isUndefined()) {
-            double d = toJsNumber(rt, args[1]);
-            if (std::isfinite(d) && d > 0.0) {
+            double d = toJsNumber(rt, args[1], toNumberFn.get());
+            if (std::isfinite(d) && d > 0.0 && d <= 2147483647.0) {
               delay = d;
             }
           }
+          if (next_timer_id_ == 0) ++next_timer_id_;
           uint32_t id = next_timer_id_++;
+          if (next_timer_id_ == 0) ++next_timer_id_;
           TimerEntry entry;
           entry.fn = std::make_shared<jsi::Function>(args[0].getObject(rt).getFunction(rt));
           entry.repeat = repeat;
@@ -1967,11 +2034,12 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           return jsi::Value(static_cast<double>(id));
         });
   };
-  auto clearTimerFn = [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+  auto clearTimerFn = [this, toNumberFn](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
     if (count >= 1 && !args[0].isUndefined() && !args[0].isNull()) {
-      double d = toJsNumber(rt, args[0]);
+      double d = toJsNumber(rt, args[0], toNumberFn.get());
       if (std::isfinite(d) && d > 0.0 &&
-          d <= static_cast<double>(std::numeric_limits<uint32_t>::max())) {
+          d <= static_cast<double>(std::numeric_limits<uint32_t>::max()) &&
+          std::floor(d) == d) {
         uint32_t id = static_cast<uint32_t>(d);
         timers_.erase(id);
         if (env_.cancel_timeout) env_.cancel_timeout(env_.ctx, id);
@@ -1981,8 +2049,8 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
   };
   global.setProperty(rt_, "setTimeout", makeTimerSetter("setTimeout", false));
   global.setProperty(rt_, "setInterval", makeTimerSetter("setInterval", true));
-  global.setProperty(rt_, "clearTimeout", jsi::Function::createFromHostFunction(rt_, jsi::PropNameID::forAscii(rt_, "clearTimeout"), 1, clearTimerFn));
-  global.setProperty(rt_, "clearInterval", jsi::Function::createFromHostFunction(rt_, jsi::PropNameID::forAscii(rt_, "clearInterval"), 1, clearTimerFn));
+  global.setProperty(rt_, "clearTimeout", jsi::Function::createFromHostFunction(rt_, jsi::PropNameID::forAscii(rt_, "clearTimeout"), 0, clearTimerFn));
+  global.setProperty(rt_, "clearInterval", jsi::Function::createFromHostFunction(rt_, jsi::PropNameID::forAscii(rt_, "clearInterval"), 0, clearTimerFn));
 
   // requestAnimationFrame / cancelAnimationFrame
   global.setProperty(
@@ -2001,7 +2069,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
               throw makeTypeError(
                   rt, "Failed to execute 'requestAnimationFrame': parameter 1 is not of type 'Function'.");
             }
+            if (next_raf_id_ == 0) ++next_raf_id_;
             uint32_t id = next_raf_id_++;
+            if (next_raf_id_ == 0) ++next_raf_id_;
             rafs_[id] = std::make_shared<jsi::Function>(args[0].getObject(rt).getFunction(rt));
             if (env_.request_raf) env_.request_raf(env_.ctx, id);
             return jsi::Value(static_cast<double>(id));
@@ -2013,11 +2083,12 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           rt_,
           jsi::PropNameID::forAscii(rt_, "cancelAnimationFrame"),
           1,
-          [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          [this, toNumberFn](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count >= 1 && !args[0].isUndefined() && !args[0].isNull()) {
-              double d = toJsNumber(rt, args[0]);
+              double d = toJsNumber(rt, args[0], toNumberFn.get());
               if (std::isfinite(d) && d > 0.0 &&
-                  d <= static_cast<double>(std::numeric_limits<uint32_t>::max())) {
+                  d <= static_cast<double>(std::numeric_limits<uint32_t>::max()) &&
+                  std::floor(d) == d) {
                 uint32_t id = static_cast<uint32_t>(d);
                 rafs_.erase(id);
                 if (env_.cancel_raf) env_.cancel_raf(env_.ctx, id);
@@ -2027,8 +2098,11 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           }));
 
   // performance.now() and performance.timeOrigin
-  const double time_origin_ms = std::chrono::duration<double, std::milli>(
+  const double epoch_now_ms = std::chrono::duration<double, std::milli>(
       std::chrono::system_clock::now().time_since_epoch()).count();
+  const auto steady_origin = std::chrono::steady_clock::now();
+  const double initial_now_ms = env_.now_ms ? env_.now_ms(env_.ctx) : 0.0;
+  const double time_origin_ms = epoch_now_ms - initial_now_ms;
   jsi::Object perf(rt_);
   perf.setProperty(rt_, "timeOrigin", jsi::Value(time_origin_ms));
   perf.setProperty(
@@ -2038,8 +2112,12 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           rt_,
           jsi::PropNameID::forAscii(rt_, "now"),
           0,
-          [this](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-            double t = env_.now_ms ? env_.now_ms(env_.ctx) : 0.0;
+          [this, steady_origin](jsi::Runtime &, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
+            if (env_.now_ms) {
+              return jsi::Value(env_.now_ms(env_.ctx));
+            }
+            double t = std::chrono::duration<double, std::milli>(
+                std::chrono::steady_clock::now() - steady_origin).count();
             return jsi::Value(t);
           }));
   global.setProperty(rt_, "performance", std::move(perf));
@@ -2058,31 +2136,50 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
                   rt, "Failed to execute 'structuredClone': 1 argument required, but only 0 present.");
             }
             const jsi::Value *options = (count >= 2 && !args[1].isUndefined()) ? &args[1] : nullptr;
-            CloneGraph graph = structuredCloneSerialize(rt, args[0], options);
+            CloneGraph graph = structuredCloneSerialize(rt, args[0], options, /*allow_array_transfer=*/false);
             return structuredCloneDeserialize(rt, graph);
           }));
 
-  // Capture intrinsic %TypedArray%.prototype[Symbol.toStringTag] getter at init to prevent spoofing.
+  // Capture intrinsic %TypedArray%.prototype getters and ArrayBuffer.isView at init to prevent spoofing.
   jsi::Object objectCtor = global.getPropertyAsObject(rt_, "Object");
   jsi::Object symCtor = global.getPropertyAsObject(rt_, "Symbol");
   jsi::Value toStringTagSym = symCtor.getProperty(rt_, "toStringTag");
   std::shared_ptr<jsi::Function> typedArrayTagGetter;
-  if (toStringTagSym.isSymbol()) {
+  std::shared_ptr<jsi::Function> typedArrayByteLengthGetter;
+  std::shared_ptr<jsi::Function> typedArrayByteOffsetGetter;
+  std::shared_ptr<jsi::Function> typedArrayBufferGetter;
+  std::shared_ptr<jsi::Function> abIsViewFn;
+  {
+    jsi::Value abCtorVal = global.getProperty(rt_, "ArrayBuffer");
+    if (abCtorVal.isObject()) {
+      jsi::Value isViewVal = abCtorVal.getObject(rt_).getProperty(rt_, "isView");
+      if (isViewVal.isObject() && isViewVal.getObject(rt_).isFunction(rt_)) {
+        abIsViewFn = std::make_shared<jsi::Function>(isViewVal.getObject(rt_).getFunction(rt_));
+      }
+    }
     jsi::Value u8Ctor = global.getProperty(rt_, "Uint8Array");
     if (u8Ctor.isObject()) {
       jsi::Value u8Proto = u8Ctor.getObject(rt_).getProperty(rt_, "prototype");
       if (u8Proto.isObject()) {
         jsi::Value taProto = objectCtor.getPropertyAsFunction(rt_, "getPrototypeOf").call(rt_, u8Proto);
         if (taProto.isObject()) {
-          jsi::Value desc = objectCtor.getPropertyAsFunction(rt_, "getOwnPropertyDescriptor")
-              .call(rt_, taProto, toStringTagSym);
-          if (desc.isObject()) {
-            jsi::Value getter = desc.getObject(rt_).getProperty(rt_, "get");
-            if (getter.isObject() && getter.getObject(rt_).isFunction(rt_)) {
-              typedArrayTagGetter = std::make_shared<jsi::Function>(
-                  getter.getObject(rt_).getFunction(rt_));
+          jsi::Function gopd = objectCtor.getPropertyAsFunction(rt_, "getOwnPropertyDescriptor");
+          auto captureGetter = [&](const jsi::Value &key) -> std::shared_ptr<jsi::Function> {
+            jsi::Value desc = gopd.callWithThis(rt_, objectCtor, taProto, key);
+            if (desc.isObject()) {
+              jsi::Value getter = desc.getObject(rt_).getProperty(rt_, "get");
+              if (getter.isObject() && getter.getObject(rt_).isFunction(rt_)) {
+                return std::make_shared<jsi::Function>(getter.getObject(rt_).getFunction(rt_));
+              }
             }
+            return nullptr;
+          };
+          if (toStringTagSym.isSymbol()) {
+            typedArrayTagGetter = captureGetter(toStringTagSym);
           }
+          typedArrayByteLengthGetter = captureGetter(jsi::String::createFromAscii(rt_, "byteLength"));
+          typedArrayByteOffsetGetter = captureGetter(jsi::String::createFromAscii(rt_, "byteOffset"));
+          typedArrayBufferGetter = captureGetter(jsi::String::createFromAscii(rt_, "buffer"));
         }
       }
     }
@@ -2099,19 +2196,19 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           rt_,
           jsi::PropNameID::forAscii(rt_, "getRandomValues"),
           1,
-          [typedArrayTagGetter](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
-            jsi::Value gCrypto = rt.global().getProperty(rt, "crypto");
-            if (!thisVal.isObject() || !gCrypto.isObject() ||
-                !jsi::Object::strictEquals(rt, thisVal.getObject(rt), gCrypto.getObject(rt))) {
+          [typedArrayTagGetter, typedArrayByteLengthGetter, typedArrayByteOffsetGetter,
+           typedArrayBufferGetter, abIsViewFn](
+              jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+            if (!thisVal.isObject() || !thisVal.getObject(rt).hasNativeState<CryptoBrandState>(rt)) {
               throw makeTypeError(rt, "Illegal invocation");
             }
             if (count < 1) {
               throw makeTypeError(
                   rt, "Failed to execute 'getRandomValues' on 'Crypto': 1 argument required, but only 0 present.");
             }
-            jsi::Object abCtor = rt.global().getPropertyAsObject(rt, "ArrayBuffer");
-            jsi::Function isView = abCtor.getPropertyAsFunction(rt, "isView");
-            jsi::Value viewCheck = isView.callWithThis(rt, abCtor, args[0]);
+            jsi::Value viewCheck = abIsViewFn
+                ? abIsViewFn->call(rt, args[0])
+                : rt.global().getPropertyAsObject(rt, "ArrayBuffer").getPropertyAsFunction(rt, "isView").call(rt, args[0]);
             if (!viewCheck.isBool() || !viewCheck.getBool()) {
               throw makeTypeError(
                   rt, "Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.");
@@ -2133,20 +2230,42 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
                       kind + "', which is not an integer array type.",
                   "TypeMismatchError");
             }
-            size_t byte_len = static_cast<size_t>(view.getProperty(rt, "byteLength").getNumber());
-            if (byte_len > 65536) {
+            jsi::Value lenVal = typedArrayByteLengthGetter
+                ? typedArrayByteLengthGetter->callWithThis(rt, view)
+                : view.getProperty(rt, "byteLength");
+            if (!lenVal.isNumber() || !std::isfinite(lenVal.getNumber()) || lenVal.getNumber() < 0.0) {
+              throw makeTypeError(rt, "Failed to execute 'getRandomValues' on 'Crypto': invalid byteLength.");
+            }
+            double raw_len = lenVal.getNumber();
+            if (raw_len > 65536.0) {
               throw makeDOMException(
                   rt,
                   "Failed to execute 'getRandomValues' on 'Crypto': The ArrayBufferView's byte length (" +
-                      std::to_string(byte_len) +
+                      std::to_string(static_cast<uint64_t>(raw_len)) +
                       ") exceeds the number of bytes of entropy available via this API (65536).",
                   "QuotaExceededError");
             }
+            size_t byte_len = static_cast<size_t>(raw_len);
             if (byte_len > 0) {
-              jsi::ArrayBuffer ab = view.getProperty(rt, "buffer").getObject(rt).getArrayBuffer(rt);
-              size_t byte_off = static_cast<size_t>(view.getProperty(rt, "byteOffset").getNumber());
-              if (!ab.detached(rt) && byte_off + byte_len <= ab.size(rt)) {
-                fillRandomBytes(ab.data(rt) + byte_off, byte_len);
+              jsi::Value bufVal = typedArrayBufferGetter
+                  ? typedArrayBufferGetter->callWithThis(rt, view)
+                  : view.getProperty(rt, "buffer");
+              if (!bufVal.isObject() || !bufVal.getObject(rt).isArrayBuffer(rt)) {
+                throw makeTypeError(rt, "Failed to execute 'getRandomValues' on 'Crypto': invalid buffer.");
+              }
+              jsi::ArrayBuffer ab = bufVal.getObject(rt).getArrayBuffer(rt);
+              jsi::Value offVal = typedArrayByteOffsetGetter
+                  ? typedArrayByteOffsetGetter->callWithThis(rt, view)
+                  : view.getProperty(rt, "byteOffset");
+              if (!offVal.isNumber() || !std::isfinite(offVal.getNumber()) || offVal.getNumber() < 0.0) {
+                throw makeTypeError(rt, "Failed to execute 'getRandomValues' on 'Crypto': invalid byteOffset.");
+              }
+              size_t byte_off = static_cast<size_t>(offVal.getNumber());
+              size_t ab_size = ab.size(rt);
+              if (!ab.detached(rt) && byte_off <= ab_size && byte_len <= ab_size - byte_off) {
+                if (!fillRandomBytes(ab.data(rt) + byte_off, byte_len)) {
+                  throw jsi::JSError(rt, "Failed to execute 'getRandomValues' on 'Crypto': CSPRNG failure.");
+                }
               }
             }
             return jsi::Value(rt, view);
@@ -2159,13 +2278,13 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           jsi::PropNameID::forAscii(rt_, "randomUUID"),
           0,
           [](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *, size_t) -> jsi::Value {
-            jsi::Value gCrypto = rt.global().getProperty(rt, "crypto");
-            if (!thisVal.isObject() || !gCrypto.isObject() ||
-                !jsi::Object::strictEquals(rt, thisVal.getObject(rt), gCrypto.getObject(rt))) {
+            if (!thisVal.isObject() || !thisVal.getObject(rt).hasNativeState<CryptoBrandState>(rt)) {
               throw makeTypeError(rt, "Illegal invocation");
             }
             uint8_t b[16];
-            fillRandomBytes(b, 16);
+            if (!fillRandomBytes(b, 16)) {
+              throw jsi::JSError(rt, "Failed to execute 'randomUUID' on 'Crypto': CSPRNG failure.");
+            }
             b[6] = (b[6] & 0x0f) | 0x40;
             b[8] = (b[8] & 0x3f) | 0x80;
             char out[37];
@@ -2185,6 +2304,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
         .call(rt_, cryptoProto, toStringTagSym, tagDesc);
   }
   jsi::Object cryptoObj(rt_);
+  cryptoObj.setNativeState(rt_, std::make_shared<CryptoBrandState>());
   objectCtor.getPropertyAsFunction(rt_, "setPrototypeOf").call(rt_, cryptoObj, cryptoProto);
   global.setProperty(rt_, "crypto", std::move(cryptoObj));
 
@@ -2226,9 +2346,19 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
         }
       };
 
+      var hasOwn = Object.prototype.hasOwnProperty;
+
       if (typeof g.queueMicrotask !== 'function') {
-        g.queueMicrotask = function(fn) {
-          Promise.resolve().then(function() {
+        var resolvedPromise = Promise.resolve();
+        var promiseThen = Promise.prototype.then;
+        g.queueMicrotask = function queueMicrotask(fn) {
+          if (arguments.length < 1) {
+            throw new TypeError("Failed to execute 'queueMicrotask': 1 argument required, but only 0 present.");
+          }
+          if (typeof fn !== 'function') {
+            throw new TypeError("Failed to execute 'queueMicrotask': parameter 1 is not of type 'Function'.");
+          }
+          promiseThen.call(resolvedPromise, function() {
             try { fn(); } catch (e) { console.error('Uncaught', e && e.stack ? e.stack : String(e)); }
           });
         };
@@ -2255,27 +2385,49 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           ['QUOTA_EXCEEDED_ERR', 22], ['TIMEOUT_ERR', 23], ['INVALID_NODE_TYPE_ERR', 24],
           ['DATA_CLONE_ERR', 25]
         ];
+        var getDeState = function(self) {
+          if (self == null || typeof self !== 'object' || !hasOwn.call(self, DE)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return self[DE];
+        };
         class DOMException extends Error {
-          constructor(message, name) {
+          constructor(message = '', name = 'Error') {
+            var msg = `${message}`;
+            var errName = 'Error';
+            var hasCause = false;
+            var cause;
+            if (name !== null && typeof name === 'object') {
+              errName = name.name === undefined ? 'Error' : `${name.name}`;
+              if ('cause' in name) {
+                hasCause = true;
+                cause = name.cause;
+              }
+            } else {
+              errName = `${name}`;
+            }
             super();
-            this[DE] = {
-              message: message === undefined ? '' : String(message),
-              name: name === undefined ? 'Error' : String(name)
-            };
-          }
-          get name() {
-            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
-            return this[DE].name;
-          }
-          get message() {
-            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
-            return this[DE].message;
-          }
-          get code() {
-            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
-            return DOM_CODES[this[DE].name] || 0;
+            Object.defineProperty(this, DE, {
+              value: { message: msg, name: errName },
+              writable: false,
+              enumerable: false,
+              configurable: false
+            });
+            if (hasCause) {
+              Object.defineProperty(this, 'cause', {
+                value: cause,
+                writable: true,
+                enumerable: false,
+                configurable: true
+              });
+            }
           }
         }
+        Object.defineProperties(DOMException.prototype, {
+          name: { get: function() { return getDeState(this).name; }, enumerable: true, configurable: true },
+          message: { get: function() { return getDeState(this).message; }, enumerable: true, configurable: true },
+          code: { get: function() { return DOM_CODES[getDeState(this).name] || 0; }, enumerable: true, configurable: true }
+        });
         for (var ci = 0; ci < DOM_CONSTS.length; ci++) {
           var cd = { value: DOM_CONSTS[ci][1], enumerable: true, writable: false, configurable: false };
           Object.defineProperty(DOMException, DOM_CONSTS[ci][0], cd);
@@ -2386,203 +2538,266 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       }
   )JS") + R"JS(
       if (typeof g.URLSearchParams === 'undefined' && typeof g.__bn.formParse === 'function') {
-        var US = Symbol('bake.url');
+        var USP = Symbol('bake.urlSearchParams');
+        var URL_SYM = Symbol('bake.url');
         var noUpdate = function() {};
+        var getUsp = function(self) {
+          if (self == null || typeof self !== 'object' || !hasOwn.call(self, USP)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return self[USP];
+        };
+        var getUrl = function(self) {
+          if (self == null || typeof self !== 'object' || !hasOwn.call(self, URL_SYM)) {
+            throw new TypeError('Illegal invocation');
+          }
+          return self[URL_SYM];
+        };
         var usv = function(v) {
-          return String(v).replace(/[\ud800-\udbff](?![\udc00-\udfff])|(^|[^\ud800-\udbff])[\udc00-\udfff]/g, function(m) {
-            return m.replace(/[\ud800-\udfff]/, '\ufffd');
-          });
+          var s = `${v}`;
+          var out = '';
+          var start = 0;
+          for (var i = 0; i < s.length; i++) {
+            var c = s.charCodeAt(i);
+            if (c >= 0xD800 && c <= 0xDBFF) {
+              if (i + 1 < s.length) {
+                var next = s.charCodeAt(i + 1);
+                if (next >= 0xDC00 && next <= 0xDFFF) {
+                  i++;
+                  continue;
+                }
+              }
+              out += s.slice(start, i) + '\uFFFD';
+              start = i + 1;
+            } else if (c >= 0xDC00 && c <= 0xDFFF) {
+              out += s.slice(start, i) + '\uFFFD';
+              start = i + 1;
+            }
+          }
+          return start === 0 ? s : out + s.slice(start);
         };
         class URLSearchParams {
           constructor(init) {
             if (init === undefined || init === null) init = '';
-            this[US] = { list: [], update: noUpdate };
-            if (init instanceof URLSearchParams) {
-              this[US].list = init[US].list.map(function(p) { return [p[0], p[1]]; });
+            this[USP] = { list: [], update: noUpdate };
+            if (init !== null && typeof init === 'object' && hasOwn.call(init, USP)) {
+              this[USP].list = init[USP].list.map(function(p) { return [p[0], p[1]]; });
             } else if (init !== null && typeof init === 'object' && typeof init[Symbol.iterator] === 'function') {
               for (var pair of init) {
                 var p = Array.from(pair);
                 if (p.length !== 2) {
                   throw new TypeError("Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements");
                 }
-                this[US].list.push([usv(p[0]), usv(p[1])]);
+                this[USP].list.push([usv(p[0]), usv(p[1])]);
               }
             } else if (init !== null && typeof init === 'object') {
               var keys = Object.keys(init);
               for (var i = 0; i < keys.length; i++) {
-                this[US].list.push([usv(keys[i]), usv(init[keys[i]])]);
+                this[USP].list.push([usv(keys[i]), usv(init[keys[i]])]);
               }
             } else {
               var s = usv(init);
               if (s.length > 0 && s[0] === '?') s = s.slice(1);
-              this[US].list = s.length > 0 ? g.__bn.formParse(s) : [];
+              this[USP].list = s.length > 0 ? g.__bn.formParse(s) : [];
             }
           }
-          get size() { return this[US].list.length; }
+          get size() { return getUsp(this).list.length; }
           append(name, value) {
+            var st = getUsp(this);
             if (arguments.length < 2) {
               throw new TypeError("Failed to execute 'append' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
             }
-            this[US].list.push([usv(name), usv(value)]);
-            this[US].update();
+            st.list.push([usv(name), usv(value)]);
+            st.update();
           }
           delete(name, value) {
+            var st = getUsp(this);
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required, but only 0 present.");
             }
             name = usv(name);
             var hasVal = value !== undefined;
             var val = hasVal ? usv(value) : '';
-            this[US].list = this[US].list.filter(function(p) { return p[0] !== name || (hasVal && p[1] !== val); });
-            this[US].update();
+            st.list = st.list.filter(function(p) { return p[0] !== name || (hasVal && p[1] !== val); });
+            st.update();
           }
           get(name) {
+            var st = getUsp(this);
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required, but only 0 present.");
             }
             name = usv(name);
-            var list = this[US].list;
+            var list = st.list;
             for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1];
             return null;
           }
           getAll(name) {
+            var st = getUsp(this);
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required, but only 0 present.");
             }
             name = usv(name);
             var out = [];
-            var list = this[US].list;
+            var list = st.list;
             for (var i = 0; i < list.length; i++) if (list[i][0] === name) out.push(list[i][1]);
             return out;
           }
           has(name, value) {
+            var st = getUsp(this);
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required, but only 0 present.");
             }
             name = usv(name);
             var hasVal = value !== undefined;
             var val = hasVal ? usv(value) : '';
-            var list = this[US].list;
+            var list = st.list;
             for (var i = 0; i < list.length; i++) {
               if (list[i][0] === name && (!hasVal || list[i][1] === val)) return true;
             }
             return false;
           }
           set(name, value) {
+            var st = getUsp(this);
             if (arguments.length < 2) {
               throw new TypeError("Failed to execute 'set' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
             }
             name = usv(name);
             value = usv(value);
-            var list = this[US].list;
+            var list = st.list;
             var idx = -1;
             for (var i = 0; i < list.length; i++) if (list[i][0] === name) { idx = i; break; }
             if (idx < 0) list.push([name, value]);
             else {
               list[idx][1] = value;
-              this[US].list = list.filter(function(p, j) { return j <= idx || p[0] !== name; });
+              st.list = list.filter(function(p, j) { return j <= idx || p[0] !== name; });
             }
-            this[US].update();
+            st.update();
           }
           sort() {
-            this[US].list = this[US].list
+            var st = getUsp(this);
+            st.list = st.list
               .map(function(p, i) { return [p, i]; })
               .sort(function(a, b) { return a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]; })
               .map(function(x) { return x[0]; });
-            this[US].update();
+            st.update();
           }
           forEach(fn, thisArg) {
+            var st = getUsp(this);
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': 1 argument required, but only 0 present.");
             }
             if (typeof fn !== 'function') {
               throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': parameter 1 is not of type 'Function'.");
             }
-            var snap = this[US].list.slice();
+            var snap = st.list.slice();
             for (var i = 0; i < snap.length; i++) fn.call(thisArg, snap[i][1], snap[i][0], this);
           }
-          *entries() {
-            var list = this[US].list;
-            for (var i = 0; i < list.length; i++) yield [list[i][0], list[i][1]];
+          entries() {
+            var st = getUsp(this);
+            return (function*() {
+              var list = st.list;
+              for (var i = 0; i < list.length; i++) yield [list[i][0], list[i][1]];
+            })();
           }
-          *keys() {
-            var list = this[US].list;
-            for (var i = 0; i < list.length; i++) yield list[i][0];
+          keys() {
+            var st = getUsp(this);
+            return (function*() {
+              var list = st.list;
+              for (var i = 0; i < list.length; i++) yield list[i][0];
+            })();
           }
-          *values() {
-            var list = this[US].list;
-            for (var i = 0; i < list.length; i++) yield list[i][1];
+          values() {
+            var st = getUsp(this);
+            return (function*() {
+              var list = st.list;
+              for (var i = 0; i < list.length; i++) yield list[i][1];
+            })();
           }
           [Symbol.iterator]() { return this.entries(); }
-          toString() { return g.__bn.formEncode(this[US].list); }
+          toString() { return g.__bn.formEncode(getUsp(this).list); }
         }
         Object.defineProperty(URLSearchParams.prototype, Symbol.toStringTag, { value: 'URLSearchParams' });
         def('URLSearchParams', URLSearchParams);
 
+        var makeUrlFromHandle = function(target, h) {
+          var params = new URLSearchParams(g.__bn.urlGet(h, 9));
+          params[USP].update = function() {
+            g.__bn.urlSet(h, 9, params.toString());
+          };
+          target[URL_SYM] = { h: h, params: params };
+          return target;
+        };
         class URL {
           constructor(url, base) {
             if (arguments.length < 1) {
               throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.");
             }
-            var uStr = url instanceof URL ? url.href : String(url);
+            var uStr = usv(url);
             var h = base === undefined
               ? g.__bn.urlParse(uStr)
-              : g.__bn.urlParse(uStr, base instanceof URL ? base.href : String(base));
+              : g.__bn.urlParse(uStr, usv(base));
             if (h === null) {
               throw new TypeError("Failed to construct 'URL': Invalid URL '" + uStr + "'");
             }
-            var params = new URLSearchParams(g.__bn.urlGet(h, 9));
-            params[US].update = function() {
-              g.__bn.urlSet(h, 9, params.toString());
-            };
-            this[US] = { h: h, params: params };
+            makeUrlFromHandle(this, h);
           }
           static canParse(url, base) {
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'canParse' on 'URL': 1 argument required, but only 0 present.");
             }
-            try { new URL(url, base); return true; } catch (_) { return false; }
+            var uStr = usv(url);
+            var h = base === undefined
+              ? g.__bn.urlParse(uStr)
+              : g.__bn.urlParse(uStr, usv(base));
+            return h !== null;
           }
           static parse(url, base) {
             if (arguments.length < 1) {
               throw new TypeError("Failed to execute 'parse' on 'URL': 1 argument required, but only 0 present.");
             }
-            try { return new URL(url, base); } catch (_) { return null; }
+            var uStr = usv(url);
+            var h = base === undefined
+              ? g.__bn.urlParse(uStr)
+              : g.__bn.urlParse(uStr, usv(base));
+            if (h === null) return null;
+            return makeUrlFromHandle(Object.create(URL.prototype), h);
           }
-          get href() { return g.__bn.urlGet(this[US].h, 0); }
+          get href() { return g.__bn.urlGet(getUrl(this).h, 0); }
           set href(v) {
-            var s = String(v);
-            if (!g.__bn.urlSet(this[US].h, 0, s)) {
+            var st = getUrl(this);
+            var s = usv(v);
+            if (!g.__bn.urlSet(st.h, 0, s)) {
               throw new TypeError("Failed to set the 'href' property on 'URL': Invalid URL '" + s + "'");
             }
-            var q = g.__bn.urlGet(this[US].h, 9);
-            this[US].params[US].list = q.length > 1 ? g.__bn.formParse(q.slice(1)) : [];
+            var q = g.__bn.urlGet(st.h, 9);
+            st.params[USP].list = q.length > 1 ? g.__bn.formParse(q.slice(1)) : [];
           }
-          get origin() { return g.__bn.urlGet(this[US].h, 1); }
-          get protocol() { return g.__bn.urlGet(this[US].h, 2); }
-          set protocol(v) { g.__bn.urlSet(this[US].h, 2, String(v)); }
-          get username() { return g.__bn.urlGet(this[US].h, 3); }
-          set username(v) { g.__bn.urlSet(this[US].h, 3, String(v)); }
-          get password() { return g.__bn.urlGet(this[US].h, 4); }
-          set password(v) { g.__bn.urlSet(this[US].h, 4, String(v)); }
-          get host() { return g.__bn.urlGet(this[US].h, 5); }
-          set host(v) { g.__bn.urlSet(this[US].h, 5, String(v)); }
-          get hostname() { return g.__bn.urlGet(this[US].h, 6); }
-          set hostname(v) { g.__bn.urlSet(this[US].h, 6, String(v)); }
-          get port() { return g.__bn.urlGet(this[US].h, 7); }
-          set port(v) { g.__bn.urlSet(this[US].h, 7, String(v)); }
-          get pathname() { return g.__bn.urlGet(this[US].h, 8); }
-          set pathname(v) { g.__bn.urlSet(this[US].h, 8, String(v)); }
-          get search() { return g.__bn.urlGet(this[US].h, 9); }
+          get origin() { return g.__bn.urlGet(getUrl(this).h, 1); }
+          get protocol() { return g.__bn.urlGet(getUrl(this).h, 2); }
+          set protocol(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 2, usv(v)); }
+          get username() { return g.__bn.urlGet(getUrl(this).h, 3); }
+          set username(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 3, usv(v)); }
+          get password() { return g.__bn.urlGet(getUrl(this).h, 4); }
+          set password(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 4, usv(v)); }
+          get host() { return g.__bn.urlGet(getUrl(this).h, 5); }
+          set host(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 5, usv(v)); }
+          get hostname() { return g.__bn.urlGet(getUrl(this).h, 6); }
+          set hostname(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 6, usv(v)); }
+          get port() { return g.__bn.urlGet(getUrl(this).h, 7); }
+          set port(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 7, usv(v)); }
+          get pathname() { return g.__bn.urlGet(getUrl(this).h, 8); }
+          set pathname(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 8, usv(v)); }
+          get search() { return g.__bn.urlGet(getUrl(this).h, 9); }
           set search(v) {
-            var s = String(v);
-            g.__bn.urlSet(this[US].h, 9, s);
-            var q = g.__bn.urlGet(this[US].h, 9);
-            this[US].params[US].list = q.length > 1 ? g.__bn.formParse(q.slice(1)) : [];
+            var st = getUrl(this);
+            var s = usv(v);
+            g.__bn.urlSet(st.h, 9, s);
+            var q = g.__bn.urlGet(st.h, 9);
+            st.params[USP].list = q.length > 1 ? g.__bn.formParse(q.slice(1)) : [];
           }
-          get searchParams() { return this[US].params; }
-          get hash() { return g.__bn.urlGet(this[US].h, 10); }
-          set hash(v) { g.__bn.urlSet(this[US].h, 10, String(v)); }
+          get searchParams() { return getUrl(this).params; }
+          get hash() { return g.__bn.urlGet(getUrl(this).h, 10); }
+          set hash(v) { var st = getUrl(this); g.__bn.urlSet(st.h, 10, usv(v)); }
           toString() { return this.href; }
           toJSON() { return this.href; }
         }
@@ -2813,12 +3028,13 @@ void JsiBridge::fireTimer(uint32_t id) {
   if (!repeat) {
     timers_.erase(it);
   }
+  MicrotaskDrainGuard guard{rt_};
   if (argv.empty()) {
     fn->call(rt_);
   } else {
     fn->call(rt_, static_cast<const jsi::Value *>(argv.data()), argv.size());
   }
-  rt_.drainMicrotasks();
+  guard.drainNow();
 }
 
 void JsiBridge::fireRaf(uint32_t id, double timestamp_ms) {
@@ -2826,8 +3042,9 @@ void JsiBridge::fireRaf(uint32_t id, double timestamp_ms) {
   if (it == rafs_.end()) return;
   auto fn = it->second;
   rafs_.erase(it);
+  MicrotaskDrainGuard guard{rt_};
   fn->call(rt_, jsi::Value(timestamp_ms));
-  rt_.drainMicrotasks();
+  guard.drainNow();
 }
 
 void JsiBridge::settleFetch(

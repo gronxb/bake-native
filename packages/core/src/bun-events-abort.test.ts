@@ -1299,16 +1299,43 @@ describe('Bun web/web-globals.test.js (BakeNative DOMException/Events/Abort glob
       expect(sig).toBeInstanceOf(AbortSignal);
     });
 
-    it('converts arguments before reading new.target.prototype on DOMException and CustomEvent', () => {
-      const { CustomEvent, DOMException } = createSandbox();
+    it('converts arguments and init-dict getters before reading new.target.prototype on Event, CustomEvent, and DOMException', () => {
+      const { CustomEvent, DOMException, Event } = createSandbox();
       const badToString = {
         toString() {
           throw new RangeError('toString');
         },
       };
+      const badDict = (prop: string) => ({
+        get [prop]() {
+          throw new RangeError(prop);
+        },
+      });
+
+      // Missing required args & bad type ToString throw before new.target.prototype is read
+      expect(() => Reflect.construct(Event, [], unreadableNewTarget())).toThrow(TypeError);
+      expect(() => Reflect.construct(Event, [badToString], unreadableNewTarget())).toThrow(RangeError);
+      expect(() => Reflect.construct(Event, ['ok', 42], unreadableNewTarget())).toThrow(TypeError);
+      expect(() => Reflect.construct(Event, ['ok', badDict('bubbles')], unreadableNewTarget())).toThrow(RangeError);
+      expect(() => Reflect.construct(Event, ['ok', badDict('cancelable')], unreadableNewTarget())).toThrow(RangeError);
+      expect(() => Reflect.construct(Event, ['ok', badDict('composed')], unreadableNewTarget())).toThrow(RangeError);
+
       expect(() => Reflect.construct(CustomEvent, [], unreadableNewTarget())).toThrow(TypeError);
       expect(() => Reflect.construct(CustomEvent, [badToString], unreadableNewTarget())).toThrow(RangeError);
+      expect(() => Reflect.construct(CustomEvent, ['ok', 'bad'], unreadableNewTarget())).toThrow(TypeError);
+      expect(() => Reflect.construct(CustomEvent, ['ok', badDict('bubbles')], unreadableNewTarget())).toThrow(
+        RangeError,
+      );
+      expect(() => Reflect.construct(CustomEvent, ['ok', badDict('detail')], unreadableNewTarget())).toThrow(
+        RangeError,
+      );
+
       expect(() => Reflect.construct(DOMException, [badToString], unreadableNewTarget())).toThrow(RangeError);
+      expect(() => Reflect.construct(DOMException, ['ok', Symbol('n')], unreadableNewTarget())).toThrow(TypeError);
+      expect(() => Reflect.construct(DOMException, ['ok', { name: badToString }], unreadableNewTarget())).toThrow(
+        RangeError,
+      );
+      expect(() => Reflect.construct(DOMException, ['ok', badDict('name')], unreadableNewTarget())).toThrow(RangeError);
     });
   });
 
@@ -1395,5 +1422,29 @@ describe('Bun web/web-globals.test.js (BakeNative DOMException/Events/Abort glob
     expect(AbortSignal.timeout.length).toBe(1);
     expect(AbortSignal.any.length).toBe(1);
     expect(AbortController.prototype.abort.length).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 11. Ported from Bun: test/js/node/test/parallel/test-mock-timers-abortsignal-timeout.js
+// ---------------------------------------------------------------------------
+describe('Bun parallel/test-mock-timers-abortsignal-timeout.js', () => {
+  it('AbortSignal.timeout(50) advances with fake timers (49ms false, +1ms true)', () => {
+    const { AbortSignal, DOMException } = createSandbox();
+    vi.useFakeTimers();
+    try {
+      const signal = AbortSignal.timeout(50);
+      expect(signal.aborted).toBe(false);
+
+      vi.advanceTimersByTime(49);
+      expect(signal.aborted).toBe(false);
+
+      vi.advanceTimersByTime(1);
+      expect(signal.aborted).toBe(true);
+      expect(signal.reason).toBeInstanceOf(DOMException);
+      expect((signal.reason as any).name).toBe('TimeoutError');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

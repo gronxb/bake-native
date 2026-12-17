@@ -1,6 +1,6 @@
 // Conformance tests for BakeNative's W3C requestIdleCallback / cancelIdleCallback
 // (packages/core/src/idle-callback.js).
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { createIdleScheduler, installIdleCallback } from './idle-callback.js';
 
 /** Deterministic fake timer harness for testing deadline/timeout/cancellation without flakiness. */
@@ -219,5 +219,109 @@ describe('requestIdleCallback & cancelIdleCallback', () => {
     expect(deadline.didTimeout).toBe(false);
     expect(deadline.timeRemaining()).toBeGreaterThanOrEqual(0);
     expect(deadline.timeRemaining()).toBeLessThanOrEqual(50);
+  });
+
+  test('IdleDeadline WeakMap brand checks, no own properties, and enumerable prototype members', () => {
+    const clock = makeFakeClock();
+    const { requestIdleCallback } = createIdleScheduler({
+      setTimeout: clock.setTimeout,
+      clearTimeout: clock.clearTimeout,
+      now: clock.now,
+    });
+
+    let captured: any = null;
+    requestIdleCallback((deadline: any) => {
+      captured = deadline;
+    });
+    clock.advanceBy(10);
+
+    expect(captured).not.toBeNull();
+    expect(Object.keys(captured)).toEqual([]);
+    expect(Object.getOwnPropertyNames(captured)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(captured)).toEqual([]);
+
+    const proto = Object.getPrototypeOf(captured);
+    expect(Object.getOwnPropertyDescriptor(proto, 'didTimeout')?.enumerable).toBe(true);
+    expect(Object.getOwnPropertyDescriptor(proto, 'timeRemaining')?.enumerable).toBe(true);
+
+    // Brand checks reject Object.create(deadline) and plain objects
+    const derived = Object.create(captured);
+    expect(() => derived.didTimeout).toThrow(TypeError);
+    expect(() => derived.timeRemaining()).toThrow(TypeError);
+    expect(() => Object.getOwnPropertyDescriptor(proto, 'didTimeout')!.get!.call({})).toThrow(TypeError);
+    expect(() => proto.timeRemaining.call({})).toThrow(TypeError);
+  });
+
+  test('WebIDL function lengths, argument validation, BigInt/clamped timeouts, and non-integer cancel', () => {
+    const clock = makeFakeClock();
+    const recordedDelays: number[] = [];
+    const { requestIdleCallback, cancelIdleCallback } = createIdleScheduler({
+      setTimeout: (fn: () => void, ms?: number) => {
+        recordedDelays.push(ms ?? 0);
+        return clock.setTimeout(fn, ms);
+      },
+      clearTimeout: clock.clearTimeout,
+      now: clock.now,
+      idleDelayMs: 5,
+    });
+
+    expect(requestIdleCallback.length).toBe(1);
+    expect(cancelIdleCallback.length).toBe(1);
+
+    // BigInt timeout throws TypeError
+    expect(() => requestIdleCallback(() => {}, { timeout: 10n as any })).toThrow(TypeError);
+
+    // Negative timeout clamps to 0 (never passes negative delay)
+    let negTimedOut: boolean | null = null;
+    requestIdleCallback(
+      (d: any) => {
+        negTimedOut = d.didTimeout;
+      },
+      { timeout: -50 },
+    );
+    expect(recordedDelays.at(-1)).toBe(0);
+    clock.advanceBy(1);
+    expect(negTimedOut).toBe(true);
+
+    // Huge timeout (> 0x7fffffff) clamps to 0x7fffffff so setTimeout never overflows
+    const beforeLen = recordedDelays.length;
+    const hHuge = requestIdleCallback(() => {}, { timeout: 1e12 });
+    expect(recordedDelays.slice(beforeLen)).toEqual([5, 0x7fffffff]);
+    cancelIdleCallback(hHuge);
+
+    // cancelIdleCallback requires at least 1 argument
+    expect(() => (cancelIdleCallback as any)()).toThrow(TypeError);
+    expect(() => cancelIdleCallback(1n as any)).toThrow(TypeError);
+
+    // Non-integer float handle (id + 0.5) must NOT truncate and cancel id
+    const ran: number[] = [];
+    const id = requestIdleCallback(() => ran.push(1));
+    cancelIdleCallback(id + 0.5);
+    clock.advanceBy(10);
+    expect(ran).toEqual([1]);
+  });
+
+  test('dynamic timer lookup works with vi.useFakeTimers() enabled after installIdleCallback', () => {
+    const g: Record<string, any> = globalThis;
+    const prevReq = g.requestIdleCallback;
+    const prevCancel = g.cancelIdleCallback;
+    try {
+      const { requestIdleCallback, cancelIdleCallback } = installIdleCallback(g, { force: true });
+      vi.useFakeTimers();
+      const seen: boolean[] = [];
+      const h1 = requestIdleCallback((d: any) => seen.push(d.didTimeout));
+      const h2 = requestIdleCallback(() => seen.push(true));
+      cancelIdleCallback(h2);
+      expect(seen).toEqual([]);
+      vi.advanceTimersByTime(10);
+      expect(seen).toEqual([false]);
+      expect(h1).toBeGreaterThan(0);
+    } finally {
+      vi.useRealTimers();
+      if (prevReq === undefined) delete g.requestIdleCallback;
+      else g.requestIdleCallback = prevReq;
+      if (prevCancel === undefined) delete g.cancelIdleCallback;
+      else g.cancelIdleCallback = prevCancel;
+    }
   });
 });

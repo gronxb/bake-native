@@ -6,8 +6,14 @@
 // - web-console.js: test-console-group.js, console-log-utf16.test.ts, console-timeLog.js,
 //   console-table.test.ts (+ console-table-json-fixture.json)
 // - idle-callback.js: integration with fresh mock globals
+// - host-runtime.js: live-Hermes replacement order & Bun timer/microtask tests
+//   (setTimeout.test.js, setInterval.test.js, microtask.test.js)
+import { execFileSync } from 'node:child_process';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import { DOMExceptionPolyfill } from './dom-exception.js';
+import { installHostTimers } from './host-timers.js';
 import { installIdleCallback } from './idle-callback.js';
 import { installStructuredClone } from './structured-clone.js';
 import { createConsole, formatConsoleTable, inspectValue, installWebConsole } from './web-console.js';
@@ -1469,5 +1475,293 @@ describe('Full mock-global integration (structuredClone + performance + console 
     g.console.log('step=%d', clonedDetail.step);
     g.console.groupEnd();
     expect(logs).toEqual(['boot', '  step=1']);
+  });
+});
+
+// =============================================================================
+// 14. host-runtime.js: live-Hermes global replacement order & Bun timer/microtask tests
+//     (ported from Bun setTimeout.test.js, setInterval.test.js, microtask.test.js)
+// =============================================================================
+describe('host-runtime.js: live-Hermes wiring & timer/microtask semantics', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const hostRuntimeUrl = pathToFileURL(resolve(here, 'host-runtime.js')).href;
+
+  function runIsolatedModule(body: string): any {
+    const script = `
+      globalThis.__BAKE_WEB_FETCH__ = true;
+      globalThis.__BAKE_WEB_SOCKET__ = false;
+      globalThis.__BAKE_WEB_CRYPTO__ = false;
+      globalThis.__BAKE_DIALOGS__ = false;
+      globalThis.__BAKE_VISIBILITY__ = false;
+      globalThis.__BAKE_VISUAL_VIEWPORT__ = false;
+      globalThis.__BAKE_VIEW_REF__ = false;
+      globalThis.__BAKE_PAGE_ELEMENTS__ = false;
+      globalThis.__BAKE_ELEMENT_API__ = false;
+      globalThis.__BAKE_CANVAS__ = false;
+      globalThis.__BAKE_MEDIA__ = false;
+      globalThis.__BAKE_POPOVER__ = false;
+      globalThis.__BAKE_PHASE_TIMINGS__ = false;
+      globalThis.__BAKE_DEV__ = false;
+      globalThis.__BAKE_FRAME_EXCLUDED__ = false;
+      const HOST_RUNTIME_URL = ${JSON.stringify(hostRuntimeUrl)};
+      const result = await (async () => {
+        ${body}
+      })();
+      process.stdout.write(JSON.stringify(result));
+    `;
+    const stdout = execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8',
+    });
+    return JSON.parse(stdout);
+  }
+
+  test('replaces bare C++ bake_jsi stubs in dependency order while preserving native performance clock', () => {
+    const out = runIsolatedModule(`
+      // Simulate bare C++ bootstrap stubs installed by bake_jsi.cpp on live Hermes:
+      class StubDOMException extends Error {
+        constructor(m, n) { super(m); this.name = n || 'Error'; }
+      }
+      StubDOMException.INDEX_SIZE_ERR = 1; // Previously fooled host-runtime's force check!
+      class StubAbortSignal { constructor() { this.aborted = false; } }
+      class StubAbortController { constructor() { this.signal = new StubAbortSignal(); } abort() {} }
+      class StubURL { constructor(s) { this.href = s; } }
+      const stubStructuredClone = () => { throw new Error('stub'); };
+      let nativeTicks = 123.5;
+      const stubPerf = { timeOrigin: 1700000000000, now() { return nativeTicks; } };
+
+      globalThis.DOMException = StubDOMException;
+      globalThis.AbortSignal = StubAbortSignal;
+      globalThis.AbortController = StubAbortController;
+      globalThis.URL = StubURL;
+      globalThis.structuredClone = stubStructuredClone;
+      globalThis.performance = stubPerf;
+      globalThis.EventTarget = undefined;
+      globalThis.Event = undefined;
+      globalThis.CustomEvent = undefined;
+      globalThis.Blob = undefined;
+      globalThis.File = undefined;
+
+      await import(HOST_RUNTIME_URL);
+
+      const de = new globalThis.DOMException('oops', { name: 'AbortError', cause: 'root' });
+      const ac = new globalThis.AbortController();
+      const anySig = globalThis.AbortSignal.any([ac.signal]);
+      const blob = new globalThis.Blob(['hi'], { type: 'text/plain' });
+      const clonedBlob = globalThis.structuredClone(blob);
+      const clonedDe = globalThis.structuredClone(de);
+
+      const now1 = globalThis.performance.now();
+      nativeTicks = 250.25;
+      const now2 = globalThis.performance.now();
+
+      return {
+        domExReplaced: globalThis.DOMException !== StubDOMException,
+        domExCause: de.cause,
+        domExLength: globalThis.DOMException.length,
+        abortReplaced: globalThis.AbortController !== StubAbortController,
+        abortIsEventTarget: ac.signal instanceof globalThis.EventTarget,
+        abortAnyWorks: anySig instanceof globalThis.AbortSignal,
+        urlReplaced: globalThis.URL !== StubURL,
+        urlCanParse: globalThis.URL.canParse('https://example.com'),
+        cloneReplaced: globalThis.structuredClone !== stubStructuredClone,
+        clonedBlobText: await clonedBlob.text(),
+        clonedDeCause: clonedDe.cause,
+        clonedDeIsDomEx: clonedDe instanceof globalThis.DOMException,
+        perfIsEventTarget: globalThis.performance instanceof globalThis.EventTarget,
+        perfOwnKeys: Object.keys(globalThis.performance),
+        perfTimeOrigin: globalThis.performance.timeOrigin,
+        now1,
+        now2,
+      };
+    `);
+
+    expect(out).toEqual({
+      domExReplaced: true,
+      domExCause: 'root',
+      domExLength: 0,
+      abortReplaced: true,
+      abortIsEventTarget: true,
+      abortAnyWorks: true,
+      urlReplaced: true,
+      urlCanParse: true,
+      cloneReplaced: true,
+      clonedBlobText: 'hi',
+      clonedDeCause: 'root',
+      clonedDeIsDomEx: true,
+      perfIsEventTarget: true,
+      perfOwnKeys: [],
+      perfTimeOrigin: 1700000000000,
+      now1: 123.5,
+      now2: 250.25,
+    });
+  });
+
+  test('setTimeout, setInterval, clearTimeout, clearInterval, cancelAnimationFrame & queueMicrotask (Bun timers tests)', async () => {
+    // --- Mode A: Native-wrapped timers (simulating live Hermes bake_jsi timers) ---
+    let nextNativeId = 1;
+    const nativeScheduled: Array<{ kind: string; id: number; delay: number; args: unknown[] }> = [];
+    const nativeCleared: number[] = [];
+    const nativeRafCleared: number[] = [];
+    const gNative: Record<string, any> = {
+      setTimeout(_fn: unknown, delay: number, ...args: unknown[]) {
+        const id = nextNativeId++;
+        nativeScheduled.push({ kind: 'timeout', id, delay, args });
+        return id;
+      },
+      setInterval(_fn: unknown, delay: number, ...args: unknown[]) {
+        const id = nextNativeId++;
+        nativeScheduled.push({ kind: 'interval', id, delay, args });
+        return id;
+      },
+      clearTimeout(id: number) {
+        nativeCleared.push(id);
+      },
+      clearInterval(id: number) {
+        nativeCleared.push(id);
+      },
+      cancelAnimationFrame(id: number) {
+        nativeRafCleared.push(id);
+      },
+      queueMicrotask(fn: () => void) {
+        Promise.resolve().then(fn);
+      },
+    };
+    installHostTimers(gNative, { useNative: true });
+
+    const nativeLengths = {
+      setTimeout: gNative.setTimeout.length,
+      setInterval: gNative.setInterval.length,
+      clearTimeout: gNative.clearTimeout.length,
+      clearInterval: gNative.clearInterval.length,
+      queueMicrotask: gNative.queueMicrotask.length,
+    };
+
+    const throwsTypeError = (fn: () => unknown) => {
+      try {
+        fn();
+        return false;
+      } catch (e) {
+        return e instanceof TypeError;
+      }
+    };
+
+    const validation = {
+      timeoutNoArgs: throwsTypeError(() => gNative.setTimeout()),
+      timeoutNonFn: throwsTypeError(() => gNative.setTimeout('code', 10)),
+      intervalNoArgs: throwsTypeError(() => gNative.setInterval()),
+      intervalNonFn: throwsTypeError(() => gNative.setInterval(123, 10)),
+      timeoutBigInt: throwsTypeError(() => gNative.setTimeout(() => {}, 10n)),
+      intervalBigInt: throwsTypeError(() => gNative.setInterval(() => {}, 10n)),
+      microtaskNoArgs: throwsTypeError(() => gNative.queueMicrotask()),
+      microtaskNonFn: throwsTypeError(() => gNative.queueMicrotask(1234)),
+    };
+
+    // Overflow & delay clamping (> 0x7fffffff -> 0, 0x7fffffff preserved, negative/NaN/Infinity -> 0)
+    gNative.setTimeout(() => {}, 2 ** 31);
+    gNative.setTimeout(() => {}, 1e20);
+    gNative.setTimeout(() => {}, Infinity);
+    gNative.setTimeout(() => {}, -50);
+    gNative.setTimeout(() => {}, NaN);
+    gNative.setTimeout(() => {}, 0x7fffffff, 'a', 'b');
+    gNative.setInterval(() => {}, 2 ** 31 + 5);
+
+    // Non-integer / out-of-range clearTimeout / clearInterval / cancelAnimationFrame are no-ops
+    const asDouble = (n: number) => new Float64Array([n])[0];
+    gNative.clearTimeout(1 + 0.5);
+    gNative.clearTimeout(-0);
+    gNative.clearTimeout(NaN);
+    gNative.clearTimeout(Infinity);
+    gNative.clearTimeout(-(2 ** 31) - 1);
+    gNative.clearTimeout(1 + 2 ** 32);
+    gNative.clearTimeout(1n);
+    gNative.clearTimeout(Symbol('x'));
+    gNative.clearTimeout(asDouble(2));
+    gNative.clearInterval('3');
+    gNative.cancelAnimationFrame(4 + 0.5);
+    gNative.cancelAnimationFrame(4);
+
+    // --- Mode B: Fallback post('timer') timers (without __bn) ---
+    const posted: Array<{ kind: string; data: unknown }> = [];
+    const gFallback: Record<string, any> = {};
+    installHostTimers(gFallback, {
+      postFn: (kind: string, json: string) => posted.push({ kind, data: JSON.parse(json) }),
+      useNative: false,
+    });
+
+    const fired: unknown[][] = [];
+    const t1 = gFallback.setTimeout((...a: unknown[]) => fired.push(['t1', ...a]), 15, 'foo', 'bar');
+    const t2 = gFallback.setTimeout(() => fired.push(['t2']), 10);
+    const t3 = gFallback.setInterval(() => fired.push(['t3']), 25);
+
+    // Float & overflow clears must NOT cancel t2
+    gFallback.clearTimeout(t2 + 0.5);
+    gFallback.clearTimeout(t2 + 2 ** 32);
+    gFallback.clearTimeout(NaN);
+    gFallback.clearTimeout(asDouble(t1)); // DOES cancel t1
+
+    gFallback.__bakeTimer(t1); // cancelled -> does not fire
+    gFallback.__bakeTimer(t2); // kept -> fires once
+    gFallback.__bakeTimer(t2); // already removed -> does not fire again
+    gFallback.__bakeTimer(t3); // interval fires and reschedules
+    gFallback.clearInterval(t3 + 0.5); // no-op -> t3 stays alive
+    gFallback.__bakeTimer(t3); // fires second time
+    gFallback.clearTimeout(t3); // clearTimeout cancels interval too
+    gFallback.__bakeTimer(t3); // stopped
+
+    // --- Mode C: queueMicrotask FIFO + nested order (Bun microtask.test.js) ---
+    const order: number[] = [];
+    await new Promise<void>((resolveDone) => {
+      gFallback.queueMicrotask(() => {
+        order.push(0);
+        gFallback.queueMicrotask(() => order.push(3));
+      });
+      gFallback.queueMicrotask(() => {
+        order.push(1);
+        gFallback.queueMicrotask(() => {
+          order.push(4);
+          gFallback.queueMicrotask(() => order.push(6));
+        });
+      });
+      gFallback.queueMicrotask(() => {
+        order.push(2);
+        gFallback.queueMicrotask(() => {
+          order.push(5);
+          gFallback.queueMicrotask(() => {
+            order.push(7);
+            resolveDone();
+          });
+        });
+      });
+    });
+
+    expect(nativeLengths).toEqual({
+      setTimeout: 1,
+      setInterval: 1,
+      clearTimeout: 0,
+      clearInterval: 0,
+      queueMicrotask: 1,
+    });
+    expect({
+      setTimeout: gFallback.setTimeout.length,
+      setInterval: gFallback.setInterval.length,
+      clearTimeout: gFallback.clearTimeout.length,
+      clearInterval: gFallback.clearInterval.length,
+      queueMicrotask: gFallback.queueMicrotask.length,
+    }).toEqual(nativeLengths);
+    expect(validation).toEqual({
+      timeoutNoArgs: true,
+      timeoutNonFn: true,
+      intervalNoArgs: true,
+      intervalNonFn: true,
+      timeoutBigInt: true,
+      intervalBigInt: true,
+      microtaskNoArgs: true,
+      microtaskNonFn: true,
+    });
+    expect(nativeScheduled.map((s) => s.delay)).toEqual([0, 0, 0, 0, 0, 0x7fffffff, 0]);
+    expect(nativeCleared).toEqual([2, 3]);
+    expect(nativeRafCleared).toEqual([4]);
+    expect(fired).toEqual([['t2'], ['t3'], ['t3']]);
+    expect(order).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 });

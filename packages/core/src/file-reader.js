@@ -1,5 +1,13 @@
 // W3C File API FileReader for native targets (Hermes-safe, self-contained base64,
-// no dependency on global btoa).
+// no dependency on global btoa). Extends BakeEventTarget for standard EventTarget semantics.
+import {
+  BakeEventTarget,
+  createTrustedEvent,
+  dispatchTrustedEvent,
+  getEventHandler,
+  setEventHandler,
+} from './web-events.js';
+import { makeEnumerableProps } from './web-headers.js';
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
@@ -33,43 +41,14 @@ export function installFileReader(g, define, bytesToLatin1) {
     return self[state];
   }
 
-  function invokeListener(reader, listener, event) {
-    try {
-      if (typeof listener === 'function') listener.call(reader, event);
-      else if (listener && typeof listener.handleEvent === 'function') listener.handleEvent(event);
-    } catch (error) {
-      g.console?.error?.(error);
-    }
-  }
-
   function fire(reader, type, loaded = 0, total) {
-    const event = {
-      type,
-      target: reader,
-      currentTarget: reader,
-      loaded,
-      total: total ?? 0,
-      lengthComputable: total !== undefined,
-      bubbles: false,
-      cancelable: false,
-      defaultPrevented: false,
-    };
-    dispatch(reader, event);
-  }
-
-  function dispatch(reader, event) {
-    const s = reader[state];
-    const type = String(event.type);
-    const handler = s.handlers[type];
-    if (handler) invokeListener(reader, handler, event);
-    const listeners = s.listeners.get(type);
-    if (listeners) {
-      for (const [listener, once] of [...listeners]) {
-        if (once) listeners.delete(listener);
-        invokeListener(reader, listener, event);
-      }
-    }
-    return !event.defaultPrevented;
+    const event = createTrustedEvent(type, { bubbles: false, cancelable: false });
+    Object.defineProperties(event, {
+      lengthComputable: { value: total !== undefined, writable: false, enumerable: true, configurable: true },
+      loaded: { value: loaded, writable: false, enumerable: true, configurable: true },
+      total: { value: total ?? 0, writable: false, enumerable: true, configurable: true },
+    });
+    dispatchTrustedEvent(reader, event);
   }
 
   function decodeText(bytes, encoding) {
@@ -117,22 +96,14 @@ export function installFileReader(g, define, bytesToLatin1) {
     });
   }
 
-  class FileReader {
+  class FileReader extends BakeEventTarget {
     constructor() {
+      super();
       this[state] = {
         readyState: 0,
         result: null,
         error: null,
         active: null,
-        listeners: new Map(),
-        handlers: {
-          loadstart: null,
-          progress: null,
-          load: null,
-          error: null,
-          abort: null,
-          loadend: null,
-        },
       };
     }
     get readyState() {
@@ -174,32 +145,9 @@ export function installFileReader(g, define, bytesToLatin1) {
       s.active = null;
       s.readyState = 2;
       s.result = null;
-      s.error = new g.DOMException('The read was aborted.', 'AbortError');
+      s.error = null;
       fire(this, 'abort');
       if (!s.active) fire(this, 'loadend');
-    }
-    addEventListener(type, listener, options = undefined) {
-      const s = requireReader(this, 'addEventListener');
-      if (listener == null) return;
-      if (typeof listener !== 'function' && typeof listener !== 'object') return;
-      const key = String(type);
-      const once = typeof options === 'object' && options !== null && !!options.once;
-      if (!s.listeners.has(key)) s.listeners.set(key, new Map());
-      if (!s.listeners.get(key).has(listener)) {
-        s.listeners.get(key).set(listener, once);
-      }
-    }
-    removeEventListener(type, listener) {
-      const s = requireReader(this, 'removeEventListener');
-      if (listener == null) return;
-      s.listeners.get(String(type))?.delete(listener);
-    }
-    dispatchEvent(event) {
-      requireReader(this, 'dispatchEvent');
-      if (!event || typeof event !== 'object' || typeof event.type !== 'string') {
-        throw new TypeError("Failed to execute 'dispatchEvent' on 'FileReader': parameter 1 is not of type 'Event'.");
-      }
-      return dispatch(this, event);
     }
   }
 
@@ -208,14 +156,17 @@ export function installFileReader(g, define, bytesToLatin1) {
       enumerable: true,
       configurable: true,
       get() {
-        return requireReader(this, 'on' + name).handlers[name];
+        requireReader(this, 'on' + name);
+        return getEventHandler(this, name);
       },
       set(fn) {
-        requireReader(this, 'on' + name).handlers[name] = typeof fn === 'function' ? fn : null;
+        requireReader(this, 'on' + name);
+        setEventHandler(this, name, fn);
       },
     });
   }
 
+  makeEnumerableProps(FileReader.prototype);
   const constants = {
     EMPTY: { value: 0, writable: false, enumerable: true, configurable: false },
     LOADING: { value: 1, writable: false, enumerable: true, configurable: false },

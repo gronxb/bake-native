@@ -193,6 +193,81 @@ describe('Blob & File (WHATWG File API / Bun / Deno conformance)', () => {
           },
         }),
     ).toThrow('boom');
+
+    // BigInt throws TypeError in slice() and lastModified; lastModified wraps modulo 2^64 signed.
+    expect(() => new Blob(['abc']).slice(1n as any)).toThrow(TypeError);
+    expect(() => new Blob(['abc']).slice(0, 2n as any)).toThrow(TypeError);
+    expect(() => new File([], 'n', { lastModified: 1n as any })).toThrow(TypeError);
+    expect(new File([], 'n', { lastModified: 2 ** 63 }).lastModified).toBe(-(2 ** 63));
+    expect(new File([], 'n', { lastModified: 2 ** 64 }).lastModified).toBe(0);
+
+    // Option getters are read ONCE in Blob and File constructors, and fileName is converted before reading options.
+    const blobReads = { endings: 0, type: 0 };
+    new Blob(['hi'], {
+      get endings() {
+        blobReads.endings++;
+        return 'transparent';
+      },
+      get type() {
+        blobReads.type++;
+        return 'text/plain';
+      },
+    });
+    expect(blobReads).toEqual({ endings: 1, type: 1 });
+
+    const fileOrder: string[] = [];
+    const fOrdered = new File(
+      ['hi'],
+      {
+        toString() {
+          fileOrder.push('fileName');
+          return 'ordered.txt';
+        },
+      } as any,
+      {
+        get endings() {
+          fileOrder.push('endings');
+          return 'transparent';
+        },
+        get type() {
+          fileOrder.push('type');
+          return 'text/plain';
+        },
+        get lastModified() {
+          fileOrder.push('lastModified');
+          return 12345;
+        },
+      },
+    );
+    expect(fileOrder).toEqual(['fileName', 'endings', 'type', 'lastModified']);
+    expect(fOrdered.name).toBe('ordered.txt');
+    expect(fOrdered.type).toBe('text/plain');
+    expect(fOrdered.lastModified).toBe(12345);
+
+    // Detached ArrayBuffer and ArrayBufferView in Blob parts contribute 0 bytes.
+    const ab = new ArrayBuffer(8);
+    new Uint8Array(ab).fill(65);
+    ab.transfer();
+    const detachedBlob = new Blob([ab, 'ok']);
+    expect(detachedBlob.size).toBe(2);
+    expect(await detachedBlob.text()).toBe('ok');
+
+    const abView = new ArrayBuffer(8);
+    const view = new Uint8Array(abView, 1, 4);
+    abView.transfer();
+    expect(new Blob([view]).size).toBe(0);
+
+    // Tab in Blob / File type normalizes to "".
+    expect(new Blob(['x'], { type: 'text/plain\t;charset=utf-8' }).type).toBe('');
+    expect(new File(['x'], 'a.txt', { type: 'text/plain\t' }).type).toBe('');
+
+    // Enumerable prototype properties per WebIDL.
+    for (const k of ['size', 'type', 'slice', 'text', 'arrayBuffer', 'bytes', 'stream']) {
+      expect(Object.keys(Blob.prototype)).toContain(k);
+    }
+    for (const k of ['name', 'lastModified', 'webkitRelativePath']) {
+      expect(Object.keys(File.prototype)).toContain(k);
+    }
   });
 });
 
@@ -216,6 +291,39 @@ describe('FormData & multipart serialization/parsing (WHATWG / Bun conformance)'
     expect(() => form.forEach({})).toThrow(TypeError);
     expect(() => form.append('a', 'str', 'file.txt')).toThrow(TypeError);
     expect(() => form.set('a', 'str', 'file.txt')).toThrow(TypeError);
+    expect(() => form.append('a', 'str', undefined)).toThrow(TypeError);
+    expect(() => form.set('a', 'str', undefined)).toThrow(TypeError);
+
+    // Non-undefined FormData constructor argument throws TypeError.
+    expect(() => new FormData(123 as any)).toThrow(TypeError);
+    expect(() => new FormData({} as any)).toThrow(TypeError);
+    expect(() => new FormData(null as any)).toThrow(TypeError);
+    expect(() => new FormData(undefined)).not.toThrow();
+
+    // Enumerable prototype properties per WebIDL.
+    for (const k of ['append', 'set', 'delete', 'get', 'getAll', 'has', 'entries', 'keys', 'values', 'forEach']) {
+      expect(Object.keys(FormData.prototype)).toContain(k);
+    }
+    expect(Object.getOwnPropertyDescriptor(FormData.prototype, Symbol.iterator)!.enumerable).toBe(false);
+
+    // Blob/File with explicit undefined 3rd arg keeps default 'blob' / original File.
+    const fd3 = new FormData();
+    const f3 = new File(['x'], 'keep.txt');
+    fd3.append('b', new Blob(['y']), undefined);
+    fd3.append('f', f3, undefined);
+    expect(fd3.get('b').name).toBe('blob');
+    expect(fd3.get('f')).toBe(f3);
+
+    // Live iterator sees mutations before exhaustion and stays done after exhaustion.
+    const liveFd = new FormData();
+    liveFd.append('a', '1');
+    const liveIt = liveFd.entries();
+    expect(liveIt.next()).toEqual({ value: ['a', '1'], done: false });
+    liveFd.append('b', '2');
+    expect(liveIt.next()).toEqual({ value: ['b', '2'], done: false });
+    expect(liveIt.next()).toEqual({ value: undefined, done: true });
+    liveFd.append('c', '3');
+    expect(liveIt.next()).toEqual({ value: undefined, done: true });
 
     // String append/set/delete/get/getAll/has.
     form.append('a', '1');
@@ -432,5 +540,34 @@ describe('FormData & multipart serialization/parsing (WHATWG / Bun conformance)'
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     }).formData();
     expect([...qFd]).toEqual([['?a', '1']]);
+
+    // UTF-8 BOM is NOT stripped on application/x-www-form-urlencoded (WHATWG URL §5.1 / Fetch §5.1).
+    const bomUrlFd = await new Response('\uFEFFa=1&b=2', {
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    }).formData();
+    expect([...bomUrlFd]).toEqual([
+      ['\uFEFFa', '1'],
+      ['b', '2'],
+    ]);
+
+    // Multipart edge cases: RFC 5987 unquoted filename*, quoted boundary trailing space, duplicate name taking last,
+    // interior tab in part Content-Type normalized to "", and multi-value Content-Type header extraction.
+    const rfc5987Body =
+      '--B\r\nContent-Disposition: form-data; name="first"; name="second"; filename="fallback.txt"; filename*=UTF-8\'\'%E2%9C%93%20name.txt\r\nContent-Type: text/plain\t;charset=utf-8\r\n\r\nhello\r\n--B--\r\n';
+    const rfc5987Fd = await new Response(rfc5987Body, {
+      headers: { 'Content-Type': 'text/plain, multipart/form-data; boundary=B' },
+    }).formData();
+    const f5987 = rfc5987Fd.get('second');
+    expect(rfc5987Fd.has('first')).toBe(false);
+    expect(f5987).toBeInstanceOf(File);
+    expect(f5987.name).toBe('✓ name.txt');
+    expect(f5987.type).toBe('');
+    expect(await f5987.text()).toBe('hello');
+
+    const trailingSpaceBoundaryBody = '--foo \r\nContent-Disposition: form-data; name="k"\r\n\r\nv\r\n--foo --\r\n';
+    const tsFd = await new Response(trailingSpaceBoundaryBody, {
+      headers: { 'Content-Type': 'multipart/form-data; boundary="foo "' },
+    }).formData();
+    expect(tsFd.get('k')).toBe('v');
   });
 });

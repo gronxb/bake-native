@@ -17,8 +17,24 @@
 //
 // host-runtime.js installs these globals before the app runs. Signal hosts replace the
 // legacy fetch transport with the JSI byte stream in signal-fetch.js.
-import { installWebHeaders, asciiLowercase, isValidHttpToken, toStr } from './web-headers.js';
-import { bytesOf, installWebFiles, isBufferSource, multipartBody, parseFormData, toUSVString } from './web-files.js';
+import {
+  installWebHeaders,
+  asciiLowercase,
+  isValidHttpToken,
+  makeEnumerableProps,
+  toByteString,
+  toStr,
+} from './web-headers.js';
+import {
+  bytesOf,
+  extractMimeType,
+  installWebFiles,
+  isBufferSource,
+  multipartBody,
+  parseFormData,
+  serializeMimeType,
+  toUSVString,
+} from './web-files.js';
 import { installFileReader } from './file-reader.js';
 import { installDOMException } from './dom-exception.js';
 import { installWebEvents } from './web-events.js';
@@ -26,7 +42,15 @@ import { installWebAbort } from './web-abort.js';
 import { installWebUrl } from './web-url.js';
 
 const S = Symbol('bake.internal');
+const FETCH_HELPERS = Symbol('bake.fetch.helpers');
+const NULL_BODY = new Set([101, 103, 204, 205, 304]);
 const UNSUPPORTED = (what) => new TypeError(`${what} is not supported on native targets yet`);
+
+export function stripUrlFragment(url) {
+  if (typeof url !== 'string' || url.length === 0) return '';
+  const hash = url.indexOf('#');
+  return hash >= 0 ? url.slice(0, hash) : url;
+}
 
 // ------------------------------------------------------------------ text
 
@@ -245,6 +269,71 @@ export function signalRequestBody(g, input, init, headers, method) {
   return body?.bytes ?? body?.text ?? '';
 }
 
+// Reads and consumes the body snapshot from a validated Request instance for signal-fetch.js.
+export function readRequestBody(req) {
+  const s = req && req[S];
+  if (!s || !s.isRequest || s.body === null) return '';
+  if (s.used) throw new TypeError('Request body has already been read');
+  s.used = true;
+  return s.body.bytes ?? s.body.text ?? '';
+}
+
+function populateWireHeaders(headers, rawHeaders) {
+  let obj = rawHeaders;
+  if (typeof rawHeaders === 'string') {
+    try {
+      obj = JSON.parse(rawHeaders);
+    } catch {
+      obj = {};
+    }
+  }
+  if (!obj || typeof obj !== 'object') return;
+  if (Array.isArray(obj)) {
+    for (let i = 0; i < obj.length; i++) {
+      const pair = obj[i];
+      if (Array.isArray(pair) && pair.length >= 2) {
+        try {
+          headers.append(String(pair[0]), String(pair[1]));
+        } catch {}
+      }
+    }
+  } else {
+    const keys = Object.keys(obj);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const v = obj[k];
+      if (v === undefined || v === null) continue;
+      try {
+        headers.append(k, String(v));
+      } catch {}
+    }
+  }
+}
+
+// Constructs a real `instanceof g.Response` for fetched responses (including signal-fetch streams).
+export function createFetchedResponse(g, meta, streamCtrl = null) {
+  if (!g[FETCH_HELPERS]) installWebFetch(g, null);
+  const { Response, guarded } = g[FETCH_HELPERS];
+  const status = meta.status ?? 0;
+  const hasBody = meta.method !== 'HEAD' && !NULL_BODY.has(status) && streamCtrl != null;
+  const headers = guarded('none');
+  populateWireHeaders(headers, meta.headers);
+  headers[S].guard = 'immutable';
+  const r = Object.create(Response.prototype);
+  r[S] = {
+    isResponse: true,
+    status,
+    statusText: typeof meta.statusText === 'string' ? meta.statusText : '',
+    headers,
+    body: hasBody ? { streamCtrl } : null,
+    used: false,
+    type: 'basic',
+    url: stripUrlFragment(meta.url || ''),
+    redirected: Boolean(meta.redirected),
+  };
+  return r;
+}
+
 // ------------------------------------------------------------------ install
 
 // The JSI transport snapshots bytes synchronously, including File (a Blob subclass).
@@ -282,12 +371,12 @@ export function installWebFetch(g, post) {
 
   // ---------------------------------------------------------------- Headers
 
-  const { Headers, guarded, cloneHeaders } = installWebHeaders(g, define, S);
+  const { Headers, guarded, guardedFromPairs, cloneHeaders, convertHeadersInit } = installWebHeaders(g, define, S);
 
   // ---------------------------------------------------------------- bodies
 
-  // A body: {bytes?: Uint8Array, text?: string, wait?: Promise} — `wait` resolves (to a body)
-  // when a fetched body arrives after the head.
+  // A body: {bytes?: Uint8Array, text?: string, wait?: Promise, streamCtrl?: StreamController}
+  // — `wait` resolves (to a body) when a fetched body arrives after the head.
   const bodyBytes = (b) => (b.bytes ? b.bytes : (b.bytes = encoder.encode(toUSVString(b.text))));
   const bodyText = (b) => {
     if (b.text !== undefined) {
@@ -311,6 +400,11 @@ export function installWebFetch(g, post) {
     } catch (e) {
       return Promise.reject(e);
     }
+    if (s.body && s.body.streamCtrl) {
+      const ctrl = s.body.streamCtrl;
+      if (ctrl.disturbed) return Promise.reject(new TypeError('Body has already been read'));
+      return ctrl.readAllBytes().then((bytes) => read({ bytes }));
+    }
     if (s.used) return Promise.reject(new TypeError('Body already used'));
     if (s.body === null) return Promise.resolve({ bytes: new Uint8Array(0), text: '' }).then(read);
     s.used = true;
@@ -320,11 +414,14 @@ export function installWebFetch(g, post) {
 
   const BodyMixin = {
     get bodyUsed() {
-      return requireBody(this, 'bodyUsed').used;
+      const s = requireBody(this, 'bodyUsed');
+      if (s.body && s.body.streamCtrl) return s.body.streamCtrl.disturbed;
+      return s.used;
     },
     get body() {
       const s = requireBody(this, 'body');
       if (s.body === null) return null;
+      if (s.body.streamCtrl) return s.body.streamCtrl.stream;
       throw UNSUPPORTED(`${s.isRequest ? 'Request' : 'Response'}.body (ReadableStream)`);
     },
     text() {
@@ -346,7 +443,8 @@ export function installWebFetch(g, post) {
       } catch (e) {
         return Promise.reject(e);
       }
-      const type = s.headers.get('content-type') || '';
+      const mime = extractMimeType(s.headers.get('content-type'));
+      const type = mime ? serializeMimeType(mime) : '';
       return consume(this, (b) => new g.Blob([bodyBytes(b)], { type }), 'blob');
     },
     formData() {
@@ -377,6 +475,33 @@ export function installWebFetch(g, post) {
   // ---------------------------------------------------------------- Request
 
   const NORMALIZED_METHODS = new Set(['DELETE', 'GET', 'HEAD', 'OPTIONS', 'POST', 'PUT']);
+  const VALID_CREDENTIALS = new Set(['omit', 'same-origin', 'include']);
+  const VALID_MODES = new Set(['same-origin', 'no-cors', 'cors']);
+  const VALID_CACHES = new Set(['default', 'no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached']);
+  const VALID_REDIRECTS = new Set(['follow', 'error', 'manual']);
+  const VALID_REFERRER_POLICIES = new Set([
+    '',
+    'no-referrer',
+    'no-referrer-when-downgrade',
+    'same-origin',
+    'origin',
+    'strict-origin',
+    'origin-when-cross-origin',
+    'strict-origin-when-cross-origin',
+    'unsafe-url',
+  ]);
+
+  const parseReferrer = (raw) => {
+    const s = toUSVString(raw);
+    if (s === '' || s === 'no-referrer') return '';
+    if (s === 'client' || s === 'about:client') return 'about:client';
+    try {
+      return new URL(s).href;
+    } catch {
+      return s;
+    }
+  };
+
   const parseRequestURL = (input) => {
     try {
       const u = new URL(input);
@@ -410,13 +535,7 @@ export function installWebFetch(g, post) {
       }
 
       const base = input instanceof Request ? input[S] : null;
-      const isSubclassInput =
-        base !== null &&
-        (Object.getPrototypeOf(input) !== Request.prototype ||
-          Object.prototype.hasOwnProperty.call(input, 'url') ||
-          Object.prototype.hasOwnProperty.call(input, 'method') ||
-          Object.prototype.hasOwnProperty.call(input, 'headers') ||
-          Object.prototype.hasOwnProperty.call(input, 'signal'));
+      const isSubclassInput = base !== null && input.constructor !== Request;
 
       const rawUrl = base ? (isSubclassInput ? input.url : base.url) : input;
       const url = base && rawUrl === base.url ? base.url : parseRequestURL(toStr(rawUrl));
@@ -430,9 +549,15 @@ export function installWebFetch(g, post) {
       const initCredentials = init.credentials;
       const initMode = init.mode;
       const initCache = init.cache;
+      const initReferrer = init.referrer;
       const initReferrerPolicy = init.referrerPolicy;
       const initIntegrity = init.integrity;
       const initKeepalive = init.keepalive;
+      const initWindow = init.window;
+
+      if (initWindow !== undefined && initWindow !== null) {
+        throw new TypeError("Failed to construct 'Request': 'window' option must be null.");
+      }
 
       let method =
         initMethod !== undefined
@@ -449,11 +574,50 @@ export function installWebFetch(g, post) {
       }
       if (NORMALIZED_METHODS.has(upper)) method = upper;
 
+      const credentials =
+        initCredentials !== undefined ? toStr(initCredentials) : base ? base.credentials : 'same-origin';
+      if (!VALID_CREDENTIALS.has(credentials)) {
+        throw new TypeError(
+          `Failed to construct 'Request': The provided value '${credentials}' is not a valid enum value of type RequestCredentials.`,
+        );
+      }
+
+      const mode = initMode !== undefined ? toStr(initMode) : base ? base.mode : 'cors';
+      if (!VALID_MODES.has(mode)) {
+        throw new TypeError(
+          `Failed to construct 'Request': The provided value '${mode}' is not a valid enum value of type RequestMode.`,
+        );
+      }
+
+      const cache = initCache !== undefined ? toStr(initCache) : base ? base.cache : 'default';
+      if (!VALID_CACHES.has(cache)) {
+        throw new TypeError(
+          `Failed to construct 'Request': The provided value '${cache}' is not a valid enum value of type RequestCache.`,
+        );
+      }
+
       const redirect = initRedirect !== undefined ? toStr(initRedirect) : base ? base.redirect : 'follow';
-      if (redirect !== 'follow' && redirect !== 'error' && redirect !== 'manual') {
+      if (!VALID_REDIRECTS.has(redirect)) {
         throw new TypeError(
           `Failed to construct 'Request': The provided value '${redirect}' is not a valid enum value of type RequestRedirect.`,
         );
+      }
+
+      const referrerPolicy =
+        initReferrerPolicy !== undefined ? toStr(initReferrerPolicy) : base ? base.referrerPolicy : '';
+      if (!VALID_REFERRER_POLICIES.has(referrerPolicy)) {
+        throw new TypeError(
+          `Failed to construct 'Request': The provided value '${referrerPolicy}' is not a valid enum value of type ReferrerPolicy.`,
+        );
+      }
+
+      const referrer = initReferrer !== undefined ? parseReferrer(initReferrer) : base ? base.referrer : 'about:client';
+
+      if (cache === 'only-if-cached' && mode !== 'same-origin') {
+        throw new TypeError("Failed to construct 'Request': 'only-if-cached' can be set only with 'same-origin' mode.");
+      }
+      if (mode === 'no-cors' && method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+        throw new TypeError(`Failed to construct 'Request': '${method}' is unsupported in no-cors mode.`);
       }
 
       const signal =
@@ -486,7 +650,7 @@ export function installWebFetch(g, post) {
         }
         if (base.used) {
           throw new TypeError(
-            "Failed to construct 'Request': Cannot construct a Request with a Request object that has already been used.",
+            "Failed to construct 'Request': Cannot construct a Request with a Request object whose body has already been read.",
           );
         }
         body = base.body;
@@ -502,11 +666,11 @@ export function installWebFetch(g, post) {
         used: false,
         redirect,
         signal: g.AbortSignal.any(signal ? [signal] : []),
-        credentials: initCredentials !== undefined ? toStr(initCredentials) : base ? base.credentials : 'same-origin',
-        mode: initMode !== undefined ? toStr(initMode) : base ? base.mode : 'cors',
-        cache: initCache !== undefined ? toStr(initCache) : base ? base.cache : 'default',
-        referrer: base ? base.referrer : 'about:client',
-        referrerPolicy: initReferrerPolicy !== undefined ? toStr(initReferrerPolicy) : base ? base.referrerPolicy : '',
+        credentials,
+        mode,
+        cache,
+        referrer,
+        referrerPolicy,
         integrity: initIntegrity !== undefined ? toStr(initIntegrity) : base ? base.integrity : '',
         keepalive: initKeepalive !== undefined ? !!initKeepalive : base ? base.keepalive : false,
       };
@@ -568,15 +732,15 @@ export function installWebFetch(g, post) {
     }
   }
   mixBody(Request);
+  makeEnumerableProps(Request.prototype);
   Object.defineProperty(Request.prototype, Symbol.toStringTag, { value: 'Request', configurable: true });
 
   // ---------------------------------------------------------------- Response
 
-  const NULL_BODY = new Set([101, 103, 204, 205, 304]);
   const REDIRECT = new Set([301, 302, 303, 307, 308]);
 
   function toUint16(v) {
-    const n = Number(v);
+    const n = +v;
     if (!Number.isFinite(n) || n === 0) return 0;
     const t = Math.trunc(n) % 65536;
     return t < 0 ? t + 65536 : t;
@@ -597,31 +761,38 @@ export function installWebFetch(g, post) {
     return self[S];
   }
 
-  function validateResponseInit(init, label) {
-    if (init === undefined || init === null) return {};
+  function convertResponseInit(init, label) {
+    if (init === undefined || init === null) {
+      return { headerPairs: undefined, rawStatus: undefined, status: 200, statusText: '' };
+    }
     if (typeof init !== 'object' && typeof init !== 'function') {
       throw new TypeError(`${label}: The provided value is not of type 'ResponseInit'.`);
     }
-    return init;
+    // WebIDL ResponseInit dictionary member order: headers, status, statusText.
+    const initHeaders = init.headers;
+    const headerPairs = initHeaders !== undefined ? convertHeadersInit(initHeaders) : undefined;
+    const rawStatus = init.status;
+    const status = rawStatus !== undefined ? toUint16(rawStatus) : 200;
+    const initStatusText = init.statusText;
+    const statusText = initStatusText !== undefined ? toByteString(initStatusText, label) : '';
+    return { headerPairs, rawStatus, status, statusText };
   }
 
   class Response {
     constructor(body = null, init = undefined) {
-      init = validateResponseInit(init, "Failed to construct 'Response'");
-      const initStatus = init.status;
-      const initStatusText = init.statusText;
-      const initHeaders = init.headers;
-      const status = initStatus !== undefined ? toUint16(initStatus) : 200;
+      const { headerPairs, rawStatus, status, statusText } = convertResponseInit(
+        init,
+        "Failed to construct 'Response'",
+      );
       if (status < 200 || status > 599) {
         throw new RangeError(
-          `Failed to construct 'Response': The status provided (${initStatus}) is outside the range [200, 599].`,
+          `Failed to construct 'Response': The status provided (${rawStatus}) is outside the range [200, 599].`,
         );
       }
-      const statusText = initStatusText !== undefined ? toStr(initStatusText) : '';
       if (!isValidStatusText(statusText)) {
         throw new TypeError("Failed to construct 'Response': Invalid statusText");
       }
-      const headers = guarded('none', initHeaders);
+      const headers = guardedFromPairs('none', headerPairs);
       let b = null;
       if (body !== null && body !== undefined) {
         if (NULL_BODY.has(status)) {
@@ -659,28 +830,26 @@ export function installWebFetch(g, post) {
       return r;
     }
     static json(data, init = undefined) {
+      const { headerPairs, rawStatus, status, statusText } = convertResponseInit(
+        init,
+        "Failed to execute 'json' on 'Response'",
+      );
       const text = JSON.stringify(data);
       if (text === undefined) {
         throw new TypeError("Failed to execute 'json' on 'Response': Value is not JSON serializable");
       }
-      init = validateResponseInit(init, "Failed to execute 'json' on 'Response'");
-      const initStatus = init.status;
-      const initStatusText = init.statusText;
-      const initHeaders = init.headers;
-      const status = initStatus !== undefined ? toUint16(initStatus) : 200;
       if (status < 200 || status > 599) {
         throw new RangeError(
-          `Failed to execute 'json' on 'Response': The status provided (${initStatus}) is outside the range [200, 599].`,
+          `Failed to execute 'json' on 'Response': The status provided (${rawStatus}) is outside the range [200, 599].`,
         );
       }
-      const statusText = initStatusText !== undefined ? toStr(initStatusText) : '';
       if (!isValidStatusText(statusText)) {
         throw new TypeError("Failed to execute 'json' on 'Response': Invalid statusText");
       }
+      const headers = guardedFromPairs('none', headerPairs);
       if (NULL_BODY.has(status)) {
         throw new TypeError("Failed to execute 'json' on 'Response': Response with null body status cannot have body");
       }
-      const headers = guarded('none', initHeaders);
       if (!headers.has('content-type')) headers.set('content-type', 'application/json');
       const r = Object.create(Response.prototype);
       r[S] = {
@@ -700,8 +869,9 @@ export function installWebFetch(g, post) {
       if (arguments.length < 1) {
         throw new TypeError("Failed to execute 'redirect' on 'Response': 1 argument required, but only 0 present.");
       }
-      const href = new URL(toStr(url)).href;
+      const urlStr = toUSVString(url);
       const code = status === undefined ? 302 : toUint16(status);
+      const href = new URL(urlStr).href;
       if (!REDIRECT.has(code)) {
         throw new RangeError("Failed to execute 'redirect' on 'Response': Invalid status code");
       }
@@ -743,6 +913,16 @@ export function installWebFetch(g, post) {
     }
     clone() {
       const s = requireResponse(this, 'clone');
+      if (s.body && s.body.streamCtrl) {
+        if (s.body.streamCtrl.disturbed || s.body.streamCtrl.stream.locked) {
+          throw new TypeError("Failed to execute 'clone' on 'Response': Body is disturbed or locked");
+        }
+        const [left, right] = s.body.streamCtrl.tee();
+        s.body = { streamCtrl: left };
+        const r = Object.create(Response.prototype);
+        r[S] = { ...s, headers: cloneHeaders(s.headers), body: { streamCtrl: right }, used: false };
+        return r;
+      }
       if (s.used) {
         throw new TypeError("Failed to execute 'clone' on 'Response': Body is disturbed or locked");
       }
@@ -752,10 +932,17 @@ export function installWebFetch(g, post) {
     }
   }
   mixBody(Response);
+  makeEnumerableProps(Response.prototype);
   Object.defineProperty(Response.prototype, Symbol.toStringTag, { value: 'Response', configurable: true });
 
   define('Request', Request);
   define('Response', Response);
+  Object.defineProperty(g, FETCH_HELPERS, {
+    value: { Request, Response, Headers, guarded, cloneHeaders },
+    writable: true,
+    configurable: true,
+    enumerable: false,
+  });
 
   // ---------------------------------------------------------------- fetch
 
@@ -867,7 +1054,7 @@ export function installWebFetch(g, post) {
         body,
         used: false,
         type: 'basic',
-        url: event.url || r.url,
+        url: stripUrlFragment(event.url || r.url),
         redirected: !!event.redirected,
         headers: guarded('immutable', event.headers || []),
       };

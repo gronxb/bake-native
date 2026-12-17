@@ -31,9 +31,12 @@ const INTEGER_ARRAYS = new Set([
 ]);
 const HEX = Array.from({ length: 256 }, (_, i) => (i < 16 ? '0' : '') + i.toString(16));
 
-// Genuine internal [[TypedArrayName]] getter so spoofed Symbol.toStringTag cannot bypass checks.
+// Genuine internal %TypedArray% getters so spoofed properties cannot bypass checks or read out of bounds.
 const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
 const getTypedArrayName = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag)?.get;
+const getTypedArrayBuffer = Object.getOwnPropertyDescriptor(TypedArrayProto, 'buffer')?.get;
+const getTypedArrayByteLength = Object.getOwnPropertyDescriptor(TypedArrayProto, 'byteLength')?.get;
+const getTypedArrayByteOffset = Object.getOwnPropertyDescriptor(TypedArrayProto, 'byteOffset')?.get;
 
 /**
  * Installs `g.crypto` (when the engine has none). `words(count)` returns `count` random u32
@@ -68,46 +71,50 @@ export function installWebCrypto(
   };
 
   const crypto = {};
-  function getRandomValues(array) {
-    if (this !== crypto) throw new TypeError('Illegal invocation');
-    if (arguments.length < 1) throw new TypeError(fail('getRandomValues') + '1 argument required, but only 0 present.');
-    if (!ArrayBuffer.isView(array))
-      throw new TypeError(fail('getRandomValues') + "parameter 1 is not of type 'ArrayBufferView'.");
-    const kind = getTypedArrayName ? getTypedArrayName.call(array) : array[Symbol.toStringTag];
-    if (!INTEGER_ARRAYS.has(kind)) {
-      const type = kind === undefined || kind === 'DataView' ? 'DataView' : kind.replace(/Array$/, '');
-      throw new DOMException(
-        fail('getRandomValues') +
-          `The provided ArrayBufferView is of type '${type}', which is not an integer array type.`,
-        'TypeMismatchError',
-      );
-    }
-    const byteLength = array.byteLength;
-    if (byteLength > MAX_RANDOM_BYTES) {
-      throw new DOMException(
-        fail('getRandomValues') +
-          `The ArrayBufferView's byte length (${byteLength}) exceeds the number of bytes of entropy available via this API (${MAX_RANDOM_BYTES}).`,
-        'QuotaExceededError',
-      );
-    }
-    if (byteLength === 0) return array;
-    // Only the view's own bytes: a subarray leaves the rest of its buffer as it was.
-    fill(new Uint8Array(array.buffer, array.byteOffset, byteLength));
-    return array;
-  }
-  function randomUUID() {
-    if (this !== crypto) throw new TypeError('Illegal invocation');
-    const b = new Uint8Array(16);
-    fill(b);
-    b[6] = (b[6] & 0x0f) | 0x40; // version 4
-    b[8] = (b[8] & 0x3f) | 0x80; // variant 10 (RFC 4122)
-    let s = '';
-    for (let i = 0; i < 16; i++) s += (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + HEX[b[i]];
-    return s;
-  }
-  // Methods on a prototype (as the web's Crypto.prototype): the bake's traps shadow them with
-  // own properties during the first render and remove the shadows after.
-  const proto = { getRandomValues, randomUUID };
+  // Non-constructible methods on a prototype (as the web's Crypto.prototype): the bake's traps
+  // shadow them with own properties during the first render and remove the shadows after.
+  const proto = {
+    getRandomValues(array) {
+      if (this !== crypto) throw new TypeError('Illegal invocation');
+      if (arguments.length < 1)
+        throw new TypeError(fail('getRandomValues') + '1 argument required, but only 0 present.');
+      if (!ArrayBuffer.isView(array))
+        throw new TypeError(fail('getRandomValues') + "parameter 1 is not of type 'ArrayBufferView'.");
+      const kind = getTypedArrayName ? getTypedArrayName.call(array) : array[Symbol.toStringTag];
+      if (!INTEGER_ARRAYS.has(kind)) {
+        const type = kind === undefined || kind === 'DataView' ? 'DataView' : kind.replace(/Array$/, '');
+        throw new DOMException(
+          fail('getRandomValues') +
+            `The provided ArrayBufferView is of type '${type}', which is not an integer array type.`,
+          'TypeMismatchError',
+        );
+      }
+      const byteLength = getTypedArrayByteLength ? getTypedArrayByteLength.call(array) : array.byteLength;
+      if (byteLength > MAX_RANDOM_BYTES) {
+        throw new DOMException(
+          fail('getRandomValues') +
+            `The ArrayBufferView's byte length (${byteLength}) exceeds the number of bytes of entropy available via this API (${MAX_RANDOM_BYTES}).`,
+          'QuotaExceededError',
+        );
+      }
+      if (byteLength === 0) return array;
+      // Only the view's own bytes: a subarray leaves the rest of its buffer as it was.
+      const buffer = getTypedArrayBuffer ? getTypedArrayBuffer.call(array) : array.buffer;
+      const byteOffset = getTypedArrayByteOffset ? getTypedArrayByteOffset.call(array) : array.byteOffset;
+      fill(new Uint8Array(buffer, byteOffset, byteLength));
+      return array;
+    },
+    randomUUID() {
+      if (this !== crypto) throw new TypeError('Illegal invocation');
+      const b = new Uint8Array(16);
+      fill(b);
+      b[6] = (b[6] & 0x0f) | 0x40; // version 4
+      b[8] = (b[8] & 0x3f) | 0x80; // variant 10 (RFC 4122)
+      let s = '';
+      for (let i = 0; i < 16; i++) s += (i === 4 || i === 6 || i === 8 || i === 10 ? '-' : '') + HEX[b[i]];
+      return s;
+    },
+  };
   Object.defineProperty(proto, Symbol.toStringTag, { value: 'Crypto', configurable: true });
   Object.setPrototypeOf(crypto, proto);
   Object.defineProperty(g, 'crypto', { value: crypto, writable: true, configurable: true, enumerable: false });

@@ -561,7 +561,15 @@ export function formatDesignDocMarkdown(
   const plannedGlobalsCount = jsonObj.checklist.plannedGlobals.length;
   const plannedMembersCount = jsonObj.checklist.plannedMembers.length;
 
-  const provenanceLine = `BakeNative separates ${s.bakeHermesBuiltin} Hermes built-ins from ${customTotal} custom implementations (${s.bakeJsiImplemented} \`bake-jsi\`, ${s.bakeJsiAndJsImplemented} \`bake-jsi+js\`, ${s.bakeJsImplemented} \`bake-js\`), all marked \`partial\` spec coverage (${s.bakePartialSpec} total incl. \`Intl\`).`;
+  const fullSpecCount = [...report.ecmascriptRows, ...report.webRows].filter(
+    (r) => r.inBake && r.bakeLayer !== 'canvas-only' && r.specCoverage === 'full',
+  ).length;
+  const specSentence =
+    fullSpecCount > 0
+      ? `Coverage marks ${fullSpecCount} \`full\` and ${s.bakePartialSpec} \`partial\` (including \`Intl\`).`
+      : `All custom implementations are marked \`partial\` (${s.bakePartialSpec} total, including \`Intl\`).`;
+
+  const provenanceLine = `BakeNative separates ${s.bakeHermesBuiltin} Hermes built-ins from ${customTotal} custom APIs (${s.bakeJsiImplemented} \`bake-jsi\`, ${s.bakeJsiAndJsImplemented} \`bake-jsi+js\`, ${s.bakeJsImplemented} \`bake-js\`). ${specSentence}`;
   const canvasNote =
     canvasOnlyList.length > 0
       ? `Counts exclude ${canvasOnlyList.length} \`canvas-only\` globals (${canvasOnlyList.map((n) => `\`${n}\``).join(', ')}), kept under \`canvasOnly\` and flagged as drifts.`
@@ -570,7 +578,7 @@ export function formatDesignDocMarkdown(
   const out: string[] = [
     '# Global API Support Matrix (RN vs BakeNative)',
     '',
-    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against the saved RN ${rnVer} snapshot (\`--refresh-rn\` re-probes RN on iOS). It separates Hermes built-ins (${s.bakeHermesBuiltin}) from BakeNative JSI/JS partial implementations (${customTotal}) across RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} standard globals.`,
+    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against RN ${rnVer} (\`--refresh-rn\` updates RN). It separates Hermes built-ins (${s.bakeHermesBuiltin}) from custom JSI/JS APIs (${customTotal}: ${fullSpecCount} full, ${s.bakePartialSpec} partial) across RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} globals.`,
     '',
     `Status: Accepted · Owner: gronxb · Date: ${date} · Type: reference`,
     '',

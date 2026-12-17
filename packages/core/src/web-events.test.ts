@@ -6,7 +6,9 @@ import {
   BakeEventTarget,
   createTrustedEvent,
   dispatchTrustedEvent,
+  getEventHandler,
   installWebEvents,
+  setEventHandler,
 } from './web-events.js';
 import { BakeAbortController, installWebAbort } from './web-abort.js';
 
@@ -78,64 +80,76 @@ describe('DOMExceptionPolyfill (WHATWG WebIDL)', () => {
     expect(() => new DOMException('ok', Symbol('n') as any)).toThrow(TypeError);
   });
 
-  it('exposes prototype getters for name, message, code with brand checking', () => {
+  it('exposes prototype getters for name, message, code with brand checking and WebIDL prototype chain', () => {
     const { DOMException } = createSandbox();
     const err = new DOMException('boom', 'InvalidStateError');
+
+    expect(Object.getPrototypeOf(DOMException)).toBe(Function.prototype);
+    expect(Object.getPrototypeOf(DOMException.prototype)).toBe(Error.prototype);
+    expect(DOMException.length).toBe(0);
+    expect(() => (DOMException as any)()).toThrow(TypeError);
+    expect(Object.getOwnPropertySymbols(err)).toEqual([]);
 
     expect(Object.prototype.hasOwnProperty.call(err, 'name')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(err, 'message')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(err, 'code')).toBe(false);
 
+    const forged = Object.create(err);
     for (const prop of ['name', 'message', 'code'] as const) {
       const desc = Object.getOwnPropertyDescriptor(DOMException.prototype, prop);
       expect(desc).toBeDefined();
       expect(typeof desc!.get).toBe('function');
+      expect(desc!.get!.name).toBe(`get ${prop}`);
       expect(desc!.enumerable).toBe(true);
       expect(desc!.configurable).toBe(true);
       expect(() => desc!.get!.call({})).toThrow(TypeError);
       expect(() => desc!.get!.call(new Error('x'))).toThrow(TypeError);
+      expect(() => desc!.get!.call(forged)).toThrow(TypeError);
     }
   });
 
-  it('defines all 25 legacy constants on constructor and prototype with WebIDL descriptors', () => {
+  it('defines all 25 legacy constants on constructor and prototype and follows WHATWG WebIDL Error Names Table codes', () => {
     const { DOMException } = createSandbox();
-    const expected: Array<[string, number, string]> = [
-      ['INDEX_SIZE_ERR', 1, 'IndexSizeError'],
-      ['DOMSTRING_SIZE_ERR', 2, 'DOMStringSizeError'],
-      ['HIERARCHY_REQUEST_ERR', 3, 'HierarchyRequestError'],
-      ['WRONG_DOCUMENT_ERR', 4, 'WrongDocumentError'],
-      ['INVALID_CHARACTER_ERR', 5, 'InvalidCharacterError'],
-      ['NO_DATA_ALLOWED_ERR', 6, 'NoDataAllowedError'],
-      ['NO_MODIFICATION_ALLOWED_ERR', 7, 'NoModificationAllowedError'],
-      ['NOT_FOUND_ERR', 8, 'NotFoundError'],
-      ['NOT_SUPPORTED_ERR', 9, 'NotSupportedError'],
-      ['INUSE_ATTRIBUTE_ERR', 10, 'InUseAttributeError'],
-      ['INVALID_STATE_ERR', 11, 'InvalidStateError'],
-      ['SYNTAX_ERR', 12, 'SyntaxError'],
-      ['INVALID_MODIFICATION_ERR', 13, 'InvalidModificationError'],
-      ['NAMESPACE_ERR', 14, 'NamespaceError'],
-      ['INVALID_ACCESS_ERR', 15, 'InvalidAccessError'],
-      ['VALIDATION_ERR', 16, 'ValidationError'],
-      ['TYPE_MISMATCH_ERR', 17, 'TypeMismatchError'],
-      ['SECURITY_ERR', 18, 'SecurityError'],
-      ['NETWORK_ERR', 19, 'NetworkError'],
-      ['ABORT_ERR', 20, 'AbortError'],
-      ['URL_MISMATCH_ERR', 21, 'URLMismatchError'],
-      ['QUOTA_EXCEEDED_ERR', 22, 'QuotaExceededError'],
-      ['TIMEOUT_ERR', 23, 'TimeoutError'],
-      ['INVALID_NODE_TYPE_ERR', 24, 'InvalidNodeTypeError'],
-      ['DATA_CLONE_ERR', 25, 'DataCloneError'],
+    // [constantName, constantValue, errorName, expectedCode]
+    // Per WHATWG WebIDL Error Names Table, DOMStringSizeError, NoDataAllowedError, and
+    // ValidationError have no error-name entries and therefore map to code 0.
+    const expected: Array<[string, number, string, number]> = [
+      ['INDEX_SIZE_ERR', 1, 'IndexSizeError', 1],
+      ['DOMSTRING_SIZE_ERR', 2, 'DOMStringSizeError', 0],
+      ['HIERARCHY_REQUEST_ERR', 3, 'HierarchyRequestError', 3],
+      ['WRONG_DOCUMENT_ERR', 4, 'WrongDocumentError', 4],
+      ['INVALID_CHARACTER_ERR', 5, 'InvalidCharacterError', 5],
+      ['NO_DATA_ALLOWED_ERR', 6, 'NoDataAllowedError', 0],
+      ['NO_MODIFICATION_ALLOWED_ERR', 7, 'NoModificationAllowedError', 7],
+      ['NOT_FOUND_ERR', 8, 'NotFoundError', 8],
+      ['NOT_SUPPORTED_ERR', 9, 'NotSupportedError', 9],
+      ['INUSE_ATTRIBUTE_ERR', 10, 'InUseAttributeError', 10],
+      ['INVALID_STATE_ERR', 11, 'InvalidStateError', 11],
+      ['SYNTAX_ERR', 12, 'SyntaxError', 12],
+      ['INVALID_MODIFICATION_ERR', 13, 'InvalidModificationError', 13],
+      ['NAMESPACE_ERR', 14, 'NamespaceError', 14],
+      ['INVALID_ACCESS_ERR', 15, 'InvalidAccessError', 15],
+      ['VALIDATION_ERR', 16, 'ValidationError', 0],
+      ['TYPE_MISMATCH_ERR', 17, 'TypeMismatchError', 17],
+      ['SECURITY_ERR', 18, 'SecurityError', 18],
+      ['NETWORK_ERR', 19, 'NetworkError', 19],
+      ['ABORT_ERR', 20, 'AbortError', 20],
+      ['URL_MISMATCH_ERR', 21, 'URLMismatchError', 21],
+      ['QUOTA_EXCEEDED_ERR', 22, 'QuotaExceededError', 22],
+      ['TIMEOUT_ERR', 23, 'TimeoutError', 23],
+      ['INVALID_NODE_TYPE_ERR', 24, 'InvalidNodeTypeError', 24],
+      ['DATA_CLONE_ERR', 25, 'DataCloneError', 25],
     ];
 
-    for (const [constantName, value, errorName] of expected) {
-      expect((DOMException as any)[constantName]).toBe(value);
-      expect((DOMException.prototype as any)[constantName]).toBe(value);
-      expect(DOM_CODES[errorName]).toBe(value);
-      expect(new DOMException('', errorName).code).toBe(value);
+    for (const [constantName, constantValue, errorName, expectedCode] of expected) {
+      expect((DOMException as any)[constantName]).toBe(constantValue);
+      expect((DOMException.prototype as any)[constantName]).toBe(constantValue);
+      expect(DOM_CODES[errorName]).toBe(expectedCode);
+      expect(new DOMException('', errorName).code).toBe(expectedCode);
 
       for (const target of [DOMException, DOMException.prototype]) {
         expect(Object.getOwnPropertyDescriptor(target, constantName)).toEqual({
-          value,
+          value: constantValue,
           writable: false,
           enumerable: true,
           configurable: false,
@@ -757,9 +771,256 @@ describe('BakeEventTarget (Deno/WPT conformance)', () => {
     installWebEvents(g);
     expect(g.Event).toBe(customEvent);
     expect(g.CustomEvent).toBe(BakeCustomEvent);
-    expect(g.EventTarget).toBe(BakeEventTarget);
+    expect(g.EventTarget.prototype).toBe(BakeEventTarget.prototype);
+    expect(new g.EventTarget()).toBeInstanceOf(BakeEventTarget);
 
     installWebEvents(g, { force: true });
     expect(g.Event).toBe(BakeEvent);
+  });
+
+  it('enforces WeakMap brand checks against Object.create spoofing and leaks no own symbols', () => {
+    const { CustomEvent, Event, EventTarget } = createSandbox();
+    const ev = new Event('click');
+    const customEv = new CustomEvent('custom', { detail: 42 });
+    const target = new EventTarget();
+
+    expect(Object.getOwnPropertySymbols(ev)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(customEv)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(target)).toEqual([]);
+
+    const spoofedEvent = Object.create(ev);
+    expect(() => spoofedEvent.type).toThrow(TypeError);
+    expect(() => spoofedEvent.isTrusted).toThrow(TypeError);
+    expect(() => spoofedEvent.preventDefault()).toThrow(TypeError);
+    expect(() => target.dispatchEvent(spoofedEvent)).toThrow(TypeError);
+
+    const spoofedCustom = Object.create(customEv);
+    expect(() => spoofedCustom.detail).toThrow(TypeError);
+    expect(() => spoofedCustom.initCustomEvent('x')).toThrow(TypeError);
+
+    const noop = () => {};
+    const spoofedTarget = Object.create(target);
+    expect(() => spoofedTarget.addEventListener('a', noop)).toThrow(TypeError);
+    expect(() => spoofedTarget.removeEventListener('a', noop)).toThrow(TypeError);
+    expect(() => spoofedTarget.dispatchEvent(ev)).toThrow(TypeError);
+    expect(() => getEventHandler(spoofedTarget, 'a')).toThrow(TypeError);
+    expect(() => setEventHandler(spoofedTarget, 'a', null)).toThrow(TypeError);
+  });
+
+  it('converts Event and CustomEvent arguments and init-dict getters before reading new.target.prototype', () => {
+    const { CustomEvent, Event } = createSandbox();
+
+    expect(() => (Event as any)('click')).toThrow(TypeError);
+    expect(() => (CustomEvent as any)('click')).toThrow(TypeError);
+
+    const eventOrder: string[] = [];
+    const evNewTarget = function () {}.bind(null);
+    Object.defineProperty(evNewTarget, 'prototype', {
+      get() {
+        eventOrder.push('prototype');
+        return Object.create(Event.prototype);
+      },
+    });
+    const ev = Reflect.construct(
+      Event,
+      [
+        {
+          toString() {
+            eventOrder.push('type');
+            return 'ordered';
+          },
+        },
+        {
+          get composed() {
+            eventOrder.push('composed');
+            return true;
+          },
+          get cancelable() {
+            eventOrder.push('cancelable');
+            return true;
+          },
+          get bubbles() {
+            eventOrder.push('bubbles');
+            return true;
+          },
+        },
+      ],
+      evNewTarget,
+    );
+    expect(eventOrder).toEqual(['type', 'bubbles', 'cancelable', 'composed', 'prototype']);
+    expect(ev.type).toBe('ordered');
+    expect(ev.bubbles).toBe(true);
+    expect(ev.cancelable).toBe(true);
+    expect(ev.composed).toBe(true);
+
+    const customOrder: string[] = [];
+    const customNewTarget = function () {}.bind(null);
+    Object.defineProperty(customNewTarget, 'prototype', {
+      get() {
+        customOrder.push('prototype');
+        return Object.create(CustomEvent.prototype);
+      },
+    });
+    const cev = Reflect.construct(
+      CustomEvent,
+      [
+        {
+          toString() {
+            customOrder.push('type');
+            return 'custom-ordered';
+          },
+        },
+        {
+          get detail() {
+            customOrder.push('detail');
+            return 'payload';
+          },
+          get composed() {
+            customOrder.push('composed');
+            return false;
+          },
+          get cancelable() {
+            customOrder.push('cancelable');
+            return true;
+          },
+          get bubbles() {
+            customOrder.push('bubbles');
+            return false;
+          },
+        },
+      ],
+      customNewTarget,
+    );
+    expect(customOrder).toEqual(['type', 'bubbles', 'cancelable', 'composed', 'detail', 'prototype']);
+    expect(cev.type).toBe('custom-ordered');
+    expect(cev.detail).toBe('payload');
+  });
+
+  it('initEvent and initCustomEvent convert type via ToString before the dispatching guard', () => {
+    const { CustomEvent, Event, EventTarget } = createSandbox();
+    const target = new EventTarget();
+
+    let evSymbolErr: unknown;
+    let evSideEffect = false;
+    const ev = new Event('ev');
+    target.addEventListener('ev', () => {
+      try {
+        ev.initEvent(Symbol('sym') as any);
+      } catch (err) {
+        evSymbolErr = err;
+      }
+      ev.initEvent({
+        toString() {
+          evSideEffect = true;
+          return 'ignored';
+        },
+      } as any);
+    });
+    target.dispatchEvent(ev);
+    expect(evSymbolErr).toBeInstanceOf(TypeError);
+    expect(evSideEffect).toBe(true);
+    expect(ev.type).toBe('ev');
+
+    let customSymbolErr: unknown;
+    let customSideEffect = false;
+    const cev = new CustomEvent('cev', { detail: 'keep' });
+    target.addEventListener('cev', () => {
+      try {
+        cev.initCustomEvent(Symbol('sym') as any);
+      } catch (err) {
+        customSymbolErr = err;
+      }
+      cev.initCustomEvent({
+        toString() {
+          customSideEffect = true;
+          return 'ignored';
+        },
+      } as any);
+    });
+    target.dispatchEvent(cev);
+    expect(customSymbolErr).toBeInstanceOf(TypeError);
+    expect(customSideEffect).toBe(true);
+    expect(cev.type).toBe('cev');
+    expect(cev.detail).toBe('keep');
+  });
+
+  it('throws target global DOMException on re-entrant dispatchEvent', () => {
+    // 1. Custom g.DOMException in a sandbox
+    class CustomDOMException extends Error {
+      constructor(message: string, name: string) {
+        super(message);
+        this.name = name;
+      }
+    }
+    const g: Record<string, any> = { DOMException: CustomDOMException };
+    installWebEvents(g, { force: true });
+    const scopedTarget = new g.EventTarget();
+    const scopedEv = new g.Event('re');
+    let scopedCaught: unknown;
+    scopedTarget.addEventListener('re', () => {
+      try {
+        scopedTarget.dispatchEvent(scopedEv);
+      } catch (err) {
+        scopedCaught = err;
+      }
+    });
+    scopedTarget.dispatchEvent(scopedEv);
+    expect(scopedCaught).toBeInstanceOf(CustomDOMException);
+    expect((scopedCaught as Error).name).toBe('InvalidStateError');
+
+    // 2. Direct BakeEventTarget uses globalThis.DOMException
+    const directTarget = new BakeEventTarget();
+    const directEv = new BakeEvent('re');
+    let directCaught: unknown;
+    directTarget.addEventListener('re', () => {
+      try {
+        directTarget.dispatchEvent(directEv);
+      } catch (err) {
+        directCaught = err;
+      }
+    });
+    directTarget.dispatchEvent(directEv);
+    expect(directCaught).toBeInstanceOf(globalThis.DOMException);
+    expect((directCaught as Error).name).toBe('InvalidStateError');
+  });
+
+  it('getEventHandler and setEventHandler honor [LegacyTreatNonObjectAsNull] and slot order', () => {
+    const { Event, EventTarget } = createSandbox();
+    const target = new EventTarget();
+
+    expect(getEventHandler(target, 'ping')).toBeNull();
+
+    // Non-null object is stored and returned, but treated as a no-op when fired (no handleEvent call)
+    let handleEventCalled = false;
+    const objHandler = {
+      handleEvent() {
+        handleEventCalled = true;
+      },
+    };
+    const log: string[] = [];
+    target.addEventListener('ping', () => log.push('l1'));
+    setEventHandler(target, 'ping', objHandler);
+    target.addEventListener('ping', () => log.push('l2'));
+
+    expect(getEventHandler(target, 'ping')).toBe(objHandler);
+    target.dispatchEvent(new Event('ping'));
+    expect(handleEventCalled).toBe(false);
+    expect(log).toEqual(['l1', 'l2']);
+
+    // Replacing object handler with function preserves its original registration slot
+    log.length = 0;
+    const fn = () => log.push('handler');
+    setEventHandler(target, 'ping', fn);
+    expect(getEventHandler(target, 'ping')).toBe(fn);
+    target.dispatchEvent(new Event('ping'));
+    expect(log).toEqual(['l1', 'handler', 'l2']);
+
+    // Primitives, null, and undefined clear the handler
+    for (const nonObject of [null, undefined, 'str', 123, false, Symbol('x')]) {
+      setEventHandler(target, 'ping', fn);
+      expect(getEventHandler(target, 'ping')).toBe(fn);
+      setEventHandler(target, 'ping', nonObject);
+      expect(getEventHandler(target, 'ping')).toBeNull();
+    }
   });
 });

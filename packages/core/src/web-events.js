@@ -3,13 +3,15 @@
 // extends BakeEventTarget, and EventTarget.addEventListener honors `{ signal }`).
 import { DOMExceptionPolyfill } from './dom-exception.js';
 
-const EVENT_STATE = Symbol('bake.event');
-const CUSTOM_EVENT_STATE = Symbol('bake.customEvent');
-const TARGET_STATE = Symbol('bake.eventTarget');
+const EVENT_STATE = new WeakMap();
+const CUSTOM_DETAIL = new WeakMap();
+const TARGET_STATE = new WeakMap();
 const TRUSTED_TOKEN = Symbol('bake.event.trusted');
 
 /** Internal hook implemented by BakeAbortSignal so EventTarget can register abort steps. */
 export const ATTACH_ABORT_ALGORITHM = Symbol('bake.abortSignal.attach');
+/** Internal brand check implemented by BakeAbortSignal so EventTarget rejects Object.create(signal). */
+export const CHECK_ABORT_SIGNAL_BRAND = Symbol('bake.abortSignal.brand');
 
 const NONE = 0;
 const CAPTURING_PHASE = 1;
@@ -30,25 +32,34 @@ function now() {
   return Date.now();
 }
 
-function getEventState(self) {
-  if (self == null || typeof self !== 'object' || !(EVENT_STATE in self)) {
-    throw new TypeError('Illegal invocation');
-  }
-  return self[EVENT_STATE];
+function resolveDOMException(g) {
+  if (g && typeof g.DOMException === 'function') return g.DOMException;
+  if (typeof globalThis.DOMException === 'function') return globalThis.DOMException;
+  return DOMExceptionPolyfill;
 }
 
-function getCustomEventState(self) {
-  if (self == null || typeof self !== 'object' || !(CUSTOM_EVENT_STATE in self)) {
+function getEventState(self) {
+  const st = EVENT_STATE.get(self);
+  if (!st) {
     throw new TypeError('Illegal invocation');
   }
-  return self[CUSTOM_EVENT_STATE];
+  return st;
+}
+
+function getCustomDetail(self) {
+  const st = CUSTOM_DETAIL.get(self);
+  if (!st) {
+    throw new TypeError('Illegal invocation');
+  }
+  return st;
 }
 
 function getTargetState(self) {
-  if (self == null || typeof self !== 'object' || !(TARGET_STATE in self)) {
+  const st = TARGET_STATE.get(self);
+  if (!st) {
     throw new TypeError('Illegal invocation');
   }
-  return self[TARGET_STATE];
+  return st;
 }
 
 function setCanceledFlag(st) {
@@ -73,8 +84,21 @@ function validateCallback(callback, methodName) {
 
 function isAbortSignalLike(signal) {
   if (signal == null || typeof signal !== 'object') return false;
+  if (typeof signal[CHECK_ABORT_SIGNAL_BRAND] === 'function') {
+    return Boolean(signal[CHECK_ABORT_SIGNAL_BRAND]());
+  }
   if (typeof signal[ATTACH_ABORT_ALGORITHM] === 'function') return true;
-  if (typeof globalThis.AbortSignal === 'function' && signal instanceof globalThis.AbortSignal) return true;
+  if (typeof globalThis.AbortSignal === 'function' && signal instanceof globalThis.AbortSignal) {
+    try {
+      const desc = Object.getOwnPropertyDescriptor(globalThis.AbortSignal.prototype, 'aborted');
+      if (desc && typeof desc.get === 'function') {
+        desc.get.call(signal);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
   return false;
 }
 
@@ -105,20 +129,25 @@ function parseRemoveCapture(options) {
 }
 
 // Single shared getter for the [LegacyUnforgeable] own `isTrusted` property on every Event.
-function getIsTrusted() {
-  return getEventState(this).isTrusted;
-}
+const getIsTrusted = Object.getOwnPropertyDescriptor(
+  {
+    get isTrusted() {
+      return getEventState(this).isTrusted;
+    },
+  },
+  'isTrusted',
+).get;
 
-function initEventState(st, type, bubbles, cancelable) {
+function initEventState(st, eventType, bubbles, cancelable) {
   st.initialized = true;
   st.stopPropagation = false;
   st.stopImmediatePropagation = false;
   st.canceled = false;
   st.isTrusted = false;
   st.target = null;
-  st.type = `${type}`;
-  st.bubbles = Boolean(bubbles);
-  st.cancelable = Boolean(cancelable);
+  st.type = eventType;
+  st.bubbles = bubbles;
+  st.cancelable = cancelable;
 }
 
 function setWebIdlName(ctor, name) {
@@ -140,165 +169,174 @@ function makeEnumerableMethods(obj, names) {
   }
 }
 
-export class BakeEvent {
-  constructor(type, eventInitDict = undefined, trustedToken = undefined) {
-    if (arguments.length < 1) {
+function createEventObject(newTarget, fallbackProto, eventType, bubbles, cancelable, composed, isTrusted) {
+  const rawProto = newTarget.prototype;
+  const proto =
+    rawProto !== null && (typeof rawProto === 'object' || typeof rawProto === 'function') ? rawProto : fallbackProto;
+  const instance = Object.create(proto);
+  EVENT_STATE.set(instance, {
+    type: eventType,
+    bubbles,
+    cancelable,
+    composed,
+    target: null,
+    currentTarget: null,
+    eventPhase: NONE,
+    canceled: false,
+    stopPropagation: false,
+    stopImmediatePropagation: false,
+    inPassiveListener: false,
+    dispatching: false,
+    initialized: true,
+    isTrusted,
+    timeStamp: now(),
+    path: [],
+  });
+  Object.defineProperty(instance, 'isTrusted', {
+    get: getIsTrusted,
+    enumerable: true,
+    configurable: false,
+  });
+  return instance;
+}
+
+const EventProto = Object.create(Object.prototype);
+
+function EventCtor(type) {
+  void type;
+}
+
+Object.defineProperties(EventCtor, {
+  name: {
+    value: 'Event',
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  length: {
+    value: 1,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  prototype: {
+    value: EventProto,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  },
+});
+
+export const BakeEvent = new Proxy(EventCtor, {
+  apply() {
+    throw new TypeError(
+      "Failed to construct 'Event': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+    );
+  },
+  construct(_target, args, newTarget) {
+    if (args.length < 1) {
       throw new TypeError("Failed to construct 'Event': 1 argument required, but only 0 present.");
     }
-    const eventType = `${type}`;
+    // Convert arguments and read EventInit dictionary BEFORE reading new.target.prototype.
+    const eventType = `${args[0]}`;
+    const eventInitDict = args[1];
     validateDict(eventInitDict, 'Event', 'EventInit');
-    const st = {
-      type: eventType,
-      bubbles: Boolean(eventInitDict?.bubbles),
-      cancelable: Boolean(eventInitDict?.cancelable),
-      composed: Boolean(eventInitDict?.composed),
-      target: null,
-      currentTarget: null,
-      eventPhase: NONE,
-      canceled: false,
-      stopPropagation: false,
-      stopImmediatePropagation: false,
-      inPassiveListener: false,
-      dispatching: false,
-      initialized: true,
-      isTrusted: trustedToken === TRUSTED_TOKEN,
-      timeStamp: now(),
-      path: [],
-    };
-    Object.defineProperty(this, EVENT_STATE, {
-      value: st,
-      writable: false,
-      enumerable: false,
-      configurable: false,
-    });
-    Object.defineProperty(this, 'isTrusted', {
-      get: getIsTrusted,
-      enumerable: true,
-      configurable: false,
-    });
-  }
+    const bubbles = eventInitDict != null ? Boolean(eventInitDict.bubbles) : false;
+    const cancelable = eventInitDict != null ? Boolean(eventInitDict.cancelable) : false;
+    const composed = eventInitDict != null ? Boolean(eventInitDict.composed) : false;
+    return createEventObject(
+      newTarget,
+      EventProto,
+      eventType,
+      bubbles,
+      cancelable,
+      composed,
+      args[2] === TRUSTED_TOKEN,
+    );
+  },
+});
 
+const EventProtoMembers = {
   composedPath() {
     return getEventState(this).path.slice();
-  }
-
+  },
   stopPropagation() {
     getEventState(this).stopPropagation = true;
-  }
-
+  },
   stopImmediatePropagation() {
     const st = getEventState(this);
     st.stopPropagation = true;
     st.stopImmediatePropagation = true;
-  }
-
+  },
   preventDefault() {
     setCanceledFlag(getEventState(this));
-  }
-
+  },
   initEvent(type, bubbles = false, cancelable = false) {
     const st = getEventState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'initEvent' on 'Event': 1 argument required, but only 0 present.");
     }
+    // Convert arguments per WebIDL before the dispatching early-return check.
+    const eventType = `${type}`;
+    const b = Boolean(bubbles);
+    const c = Boolean(cancelable);
     if (st.dispatching) return;
-    initEventState(st, type, bubbles, cancelable);
-  }
-}
+    initEventState(st, eventType, b, c);
+  },
+  get type() {
+    return getEventState(this).type;
+  },
+  get target() {
+    return getEventState(this).target;
+  },
+  get srcElement() {
+    return getEventState(this).target;
+  },
+  get currentTarget() {
+    return getEventState(this).currentTarget;
+  },
+  get eventPhase() {
+    return getEventState(this).eventPhase;
+  },
+  get bubbles() {
+    return getEventState(this).bubbles;
+  },
+  get cancelable() {
+    return getEventState(this).cancelable;
+  },
+  get composed() {
+    return getEventState(this).composed;
+  },
+  get defaultPrevented() {
+    return getEventState(this).canceled;
+  },
+  get timeStamp() {
+    return getEventState(this).timeStamp;
+  },
+  get cancelBubble() {
+    return getEventState(this).stopPropagation;
+  },
+  set cancelBubble(value) {
+    const st = getEventState(this);
+    if (value) st.stopPropagation = true;
+  },
+  get returnValue() {
+    return !getEventState(this).canceled;
+  },
+  set returnValue(value) {
+    const st = getEventState(this);
+    if (!value) setCanceledFlag(st);
+  },
+};
 
-Object.defineProperties(BakeEvent.prototype, {
-  type: {
-    get() {
-      return getEventState(this).type;
-    },
-    enumerable: true,
+Object.defineProperties(EventProto, {
+  constructor: {
+    value: BakeEvent,
+    writable: true,
+    enumerable: false,
     configurable: true,
   },
-  target: {
-    get() {
-      return getEventState(this).target;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  srcElement: {
-    get() {
-      return getEventState(this).target;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  currentTarget: {
-    get() {
-      return getEventState(this).currentTarget;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  eventPhase: {
-    get() {
-      return getEventState(this).eventPhase;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  bubbles: {
-    get() {
-      return getEventState(this).bubbles;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  cancelable: {
-    get() {
-      return getEventState(this).cancelable;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  composed: {
-    get() {
-      return getEventState(this).composed;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  defaultPrevented: {
-    get() {
-      return getEventState(this).canceled;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  timeStamp: {
-    get() {
-      return getEventState(this).timeStamp;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  cancelBubble: {
-    get() {
-      return getEventState(this).stopPropagation;
-    },
-    set(value) {
-      const st = getEventState(this);
-      if (value) st.stopPropagation = true;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  returnValue: {
-    get() {
-      return !getEventState(this).canceled;
-    },
-    set(value) {
-      const st = getEventState(this);
-      if (!value) setCanceledFlag(st);
-    },
-    enumerable: true,
-    configurable: true,
-  },
+  ...Object.getOwnPropertyDescriptors(EventProtoMembers),
   [Symbol.toStringTag]: {
     value: 'Event',
     writable: false,
@@ -310,59 +348,92 @@ Object.defineProperties(BakeEvent.prototype, {
 for (const [key, value] of EVENT_PHASES) {
   const desc = { value, writable: false, enumerable: true, configurable: false };
   Object.defineProperty(BakeEvent, key, desc);
-  Object.defineProperty(BakeEvent.prototype, key, desc);
+  Object.defineProperty(EventProto, key, desc);
 }
-setWebIdlName(BakeEvent, 'Event');
-makeEnumerableMethods(BakeEvent.prototype, [
-  'composedPath',
-  'stopPropagation',
-  'stopImmediatePropagation',
-  'preventDefault',
-  'initEvent',
-]);
 
-export class BakeCustomEvent extends BakeEvent {
-  constructor(type, eventInitDict = undefined) {
-    if (arguments.length < 1) {
+const CustomEventProto = Object.create(EventProto);
+
+function CustomEventCtor(type) {
+  void type;
+}
+
+Object.setPrototypeOf(CustomEventCtor, BakeEvent);
+Object.defineProperties(CustomEventCtor, {
+  name: {
+    value: 'CustomEvent',
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  length: {
+    value: 1,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  prototype: {
+    value: CustomEventProto,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  },
+});
+
+export const BakeCustomEvent = new Proxy(CustomEventCtor, {
+  apply() {
+    throw new TypeError(
+      "Failed to construct 'CustomEvent': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+    );
+  },
+  construct(_target, args, newTarget) {
+    if (args.length < 1) {
       throw new TypeError("Failed to construct 'CustomEvent': 1 argument required, but only 0 present.");
     }
-    const eventType = `${type}`;
+    // Convert arguments and read CustomEventInit (EventInit + detail) BEFORE reading new.target.prototype.
+    const eventType = `${args[0]}`;
+    const eventInitDict = args[1];
     validateDict(eventInitDict, 'CustomEvent', 'CustomEventInit');
-    super(eventType, eventInitDict);
-    const detail =
-      eventInitDict !== undefined && eventInitDict !== null && eventInitDict.detail !== undefined
-        ? eventInitDict.detail
-        : null;
-    Object.defineProperty(this, CUSTOM_EVENT_STATE, {
-      value: { detail },
-      writable: false,
-      enumerable: false,
-      configurable: false,
-    });
-  }
+    const bubbles = eventInitDict != null ? Boolean(eventInitDict.bubbles) : false;
+    const cancelable = eventInitDict != null ? Boolean(eventInitDict.cancelable) : false;
+    const composed = eventInitDict != null ? Boolean(eventInitDict.composed) : false;
+    const rawDetail = eventInitDict != null ? eventInitDict.detail : undefined;
+    const detail = rawDetail !== undefined ? rawDetail : null;
+    const instance = createEventObject(newTarget, CustomEventProto, eventType, bubbles, cancelable, composed, false);
+    CUSTOM_DETAIL.set(instance, { detail });
+    return instance;
+  },
+});
 
+const CustomEventProtoMembers = {
   initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
     const evSt = getEventState(this);
-    const customSt = getCustomEventState(this);
+    const customSt = getCustomDetail(this);
     if (arguments.length < 1) {
       throw new TypeError(
         "Failed to execute 'initCustomEvent' on 'CustomEvent': 1 argument required, but only 0 present.",
       );
     }
+    // Convert arguments per WebIDL before the dispatching early-return check.
+    const eventType = `${type}`;
+    const b = Boolean(bubbles);
+    const c = Boolean(cancelable);
     if (evSt.dispatching) return;
-    initEventState(evSt, type, bubbles, cancelable);
+    initEventState(evSt, eventType, b, c);
     customSt.detail = detail === undefined ? null : detail;
-  }
-}
+  },
+  get detail() {
+    return getCustomDetail(this).detail;
+  },
+};
 
-Object.defineProperties(BakeCustomEvent.prototype, {
-  detail: {
-    get() {
-      return getCustomEventState(this).detail;
-    },
-    enumerable: true,
+Object.defineProperties(CustomEventProto, {
+  constructor: {
+    value: BakeCustomEvent,
+    writable: true,
+    enumerable: false,
     configurable: true,
   },
+  ...Object.getOwnPropertyDescriptors(CustomEventProtoMembers),
   [Symbol.toStringTag]: {
     value: 'CustomEvent',
     writable: false,
@@ -370,8 +441,6 @@ Object.defineProperties(BakeCustomEvent.prototype, {
     configurable: true,
   },
 });
-setWebIdlName(BakeCustomEvent, 'CustomEvent');
-makeEnumerableMethods(BakeCustomEvent.prototype, ['initCustomEvent']);
 
 function removeListenerEntry(state, type, entry) {
   if (entry.removed) return;
@@ -385,7 +454,9 @@ function removeListenerEntry(state, type, entry) {
   if (!list) return;
   const idx = list.indexOf(entry);
   if (idx >= 0) list.splice(idx, 1);
-  if (list.length === 0) state.listeners.delete(type);
+  const remaining = list.length;
+  if (remaining === 0) state.listeners.delete(type);
+  if (state.onListenerChange) state.onListenerChange(type, remaining);
 }
 
 function addListenerInternal(state, type, callback, { capture, once, passive, signal }) {
@@ -419,6 +490,8 @@ function addListenerInternal(state, type, callback, { capture, once, passive, si
       entry.cleanupSignal = () => signal.removeEventListener('abort', onAbort);
     }
   }
+
+  if (state.onListenerChange) state.onListenerChange(type, list.length);
 }
 
 function reportListenerError(err) {
@@ -486,14 +559,11 @@ function dispatchEventInternal(target, event) {
 
 export class BakeEventTarget {
   constructor() {
-    Object.defineProperty(this, TARGET_STATE, {
-      value: {
-        listeners: new Map(),
-        eventHandlers: new Map(),
-      },
-      writable: false,
-      enumerable: false,
-      configurable: false,
+    TARGET_STATE.set(this, {
+      listeners: new Map(),
+      eventHandlers: new Map(),
+      globalObj: globalThis,
+      onListenerChange: null,
     });
   }
 
@@ -535,24 +605,26 @@ export class BakeEventTarget {
   }
 
   dispatchEvent(event) {
-    getTargetState(this);
+    const targetSt = getTargetState(this);
     if (arguments.length < 1) {
       throw new TypeError(
         "Failed to execute 'dispatchEvent' on 'EventTarget': 1 argument required, but only 0 present.",
       );
     }
-    if (event == null || typeof event !== 'object' || !(EVENT_STATE in event)) {
+    const evSt = EVENT_STATE.get(event);
+    if (!evSt) {
       throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
     }
-    const evSt = event[EVENT_STATE];
     if (evSt.dispatching) {
-      throw new DOMExceptionPolyfill(
+      const DOMEx = resolveDOMException(targetSt.globalObj);
+      throw new DOMEx(
         "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
         'InvalidStateError',
       );
     }
     if (!evSt.initialized) {
-      throw new DOMExceptionPolyfill(
+      const DOMEx = resolveDOMException(targetSt.globalObj);
+      throw new DOMEx(
         "Failed to execute 'dispatchEvent' on 'EventTarget': The event provided is uninitialized.",
         'InvalidStateError',
       );
@@ -571,6 +643,16 @@ Object.defineProperty(BakeEventTarget.prototype, Symbol.toStringTag, {
 setWebIdlName(BakeEventTarget, 'EventTarget');
 makeEnumerableMethods(BakeEventTarget.prototype, ['addEventListener', 'removeEventListener', 'dispatchEvent']);
 
+/** Internal hook used by web-abort.js to observe listener additions/removals on an EventTarget. */
+export function setTargetListenerObserver(target, observer) {
+  getTargetState(target).onListenerChange = observer;
+}
+
+/** Internal hook used by web-abort.js to bind an EventTarget to its realm global object. */
+export function setTargetGlobal(target, globalObj) {
+  getTargetState(target).globalObj = globalObj || globalThis;
+}
+
 /** Create a trusted BakeEvent (isTrusted === true) for internal platform/API dispatch. */
 export function createTrustedEvent(type, eventInitDict) {
   return new BakeEvent(type, eventInitDict, TRUSTED_TOKEN);
@@ -578,10 +660,11 @@ export function createTrustedEvent(type, eventInitDict) {
 
 /** Dispatch a trusted event without clearing `event.isTrusted`. */
 export function dispatchTrustedEvent(target, event) {
-  getTargetState(target);
+  const targetSt = getTargetState(target);
   const evSt = getEventState(event);
   if (evSt.dispatching) {
-    throw new DOMExceptionPolyfill(
+    const DOMEx = resolveDOMException(targetSt.globalObj);
+    throw new DOMEx(
       "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
       'InvalidStateError',
     );
@@ -598,13 +681,15 @@ export function getEventHandler(target, type) {
 
 /**
  * Set an EventHandler IDL attribute (`onabort`, `onmessage`, ...) on `target`, preserving
- * HTML-spec registration order relative to `addEventListener` listeners.
+ * HTML-spec registration order relative to `addEventListener` listeners and honoring
+ * `[LegacyTreatNonObjectAsNull]` (non-null objects are stored and returned on read, but
+ * non-callable objects are treated as no-ops when fired).
  */
 export function setEventHandler(target, type, value) {
   const state = getTargetState(target);
-  const fn = typeof value === 'function' ? value : null;
+  const handler = value !== null && (typeof value === 'object' || typeof value === 'function') ? value : null;
   const existing = state.eventHandlers.get(type);
-  if (fn === null) {
+  if (handler === null) {
     if (existing) {
       state.eventHandlers.delete(type);
       const list = state.listeners.get(type);
@@ -620,12 +705,14 @@ export function setEventHandler(target, type, value) {
     return;
   }
   if (existing) {
-    existing.handler = fn;
+    existing.handler = handler;
     return;
   }
-  const record = { handler: fn, wrapper: null };
+  const record = { handler, wrapper: null };
   record.wrapper = function (event) {
-    return record.handler.call(this, event);
+    if (typeof record.handler === 'function') {
+      return record.handler.call(this, event);
+    }
   };
   state.eventHandlers.set(type, record);
   addListenerInternal(state, type, record.wrapper, {
@@ -648,9 +735,19 @@ export function installWebEvents(g, { force = false } = {}) {
       });
     }
   };
+  const TargetCtor =
+    g === globalThis
+      ? BakeEventTarget
+      : new Proxy(BakeEventTarget, {
+          construct(_target, args, newTarget) {
+            const instance = Reflect.construct(BakeEventTarget, args, newTarget);
+            setTargetGlobal(instance, g);
+            return instance;
+          },
+        });
   define('Event', BakeEvent);
   define('CustomEvent', BakeCustomEvent);
-  define('EventTarget', BakeEventTarget);
+  define('EventTarget', TargetCtor);
   return {
     Event: g.Event,
     CustomEvent: g.CustomEvent,

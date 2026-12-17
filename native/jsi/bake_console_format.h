@@ -137,19 +137,40 @@ inline constexpr const char kConsoleFormatSource[] = R"JS((function (g) {
     return typeof k === 'string' && /^(0|[1-9]\d*)$/.test(k);
   }
   function listItems(parts, v, length, depth, seen, st, holes) {
-    var shown = Math.min(length, MAX_ITEMS);
-    for (var i = 0; i < shown; i++) {
-      if (holes && !hasOwn.call(v, i)) {
-        var end = i;
-        while (end < length && !hasOwn.call(v, end)) end++;
-        var gap = end - i;
-        if (!push(parts, '<' + gap + ' empty item' + (gap > 1 ? 's' : '') + '>', st)) return;
-        i = end - 1;
-        continue;
+    if (!holes) {
+      var shown = Math.min(length, MAX_ITEMS);
+      for (var i = 0; i < shown; i++) {
+        if (!push(parts, child(v[i], depth, seen, st), st)) return;
       }
-      if (!push(parts, child(v[i], depth, seen, st), st)) return;
+      more(parts, length - shown, 'item', 'items', st);
+      return;
     }
-    more(parts, length - shown, 'item', 'items', st);
+    if (length === 0) return;
+    var keys = Object.keys(v);
+    var pos = 0;
+    var entries = 0;
+    for (var ki = 0; ki < keys.length; ki++) {
+      var k = keys[ki];
+      if (!isIndex(k)) break;
+      var idx = Number(k);
+      if (idx >= length) break;
+      if (idx > pos) {
+        if (entries >= MAX_ITEMS) return more(parts, length - pos, 'item', 'items', st);
+        var gap = idx - pos;
+        if (!push(parts, '<' + gap + ' empty item' + (gap > 1 ? 's' : '') + '>', st)) return;
+        entries++;
+        pos = idx;
+      }
+      if (entries >= MAX_ITEMS) return more(parts, length - pos, 'item', 'items', st);
+      if (!push(parts, child(v[idx], depth, seen, st), st)) return;
+      entries++;
+      pos = idx + 1;
+    }
+    if (pos < length) {
+      if (entries >= MAX_ITEMS) return more(parts, length - pos, 'item', 'items', st);
+      var tail = length - pos;
+      push(parts, '<' + tail + ' empty item' + (tail > 1 ? 's' : '') + '>', st);
+    }
   }
   function errorText(e, top) {
     var stack = dataValue(e, 'stack');

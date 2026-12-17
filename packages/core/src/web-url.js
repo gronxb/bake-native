@@ -1,7 +1,9 @@
 // Full WHATWG URL Standard (`URL` and `URLSearchParams`) implementation in pure zero-dependency ESM JS.
 // Runs identically in Hermes, V8, and JSC without relying on Node built-ins or host globals.
 
-const S = Symbol('bake.url');
+const URL_STATE = new WeakMap();
+const PARAMS_STATE = new WeakMap();
+const PARAMS_ITER_STATE = new WeakMap();
 
 const SPECIAL_PORTS = Object.assign(Object.create(null), {
   http: 80,
@@ -632,8 +634,8 @@ const VIRAMA_SET = new Set([
   0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0bcd, 0x0c4d, 0x0ccd, 0x0d3b, 0x0d3c, 0x0d4d, 0x0dca, 0x0e3a, 0x0eba,
   0x0f84, 0x1039, 0x103a, 0x1714, 0x1734, 0x17d2, 0x1a60, 0x1b44, 0x1baa, 0x1bab, 0x1bf2, 0x1bf3, 0x2d7f, 0xa806,
   0xa82c, 0xa8c4, 0xa953, 0xa9c0, 0xaaf6, 0xabed, 0x10a3f, 0x11046, 0x1107f, 0x110b9, 0x11133, 0x11134, 0x111c0,
-  0x11235, 0x112ea, 0x1134d, 0x11442, 0x114c2, 0x115bf, 0x1163f, 0x116b6, 0x1172b, 0x11839, 0x1193d, 0x1193e,
-  0x119e0, 0x11a34, 0x11a47, 0x11a99, 0x11c3f, 0x11d44, 0x11d45, 0x11d97,
+  0x11235, 0x112ea, 0x1134d, 0x11442, 0x114c2, 0x115bf, 0x1163f, 0x116b6, 0x1172b, 0x11839, 0x1193d, 0x1193e, 0x119e0,
+  0x11a34, 0x11a47, 0x11a99, 0x11c3f, 0x11d44, 0x11d45, 0x11d97,
 ]);
 
 // Arabic/Syriac/NKo Joining_Type classification for RFC 5892 Appendix A.1 (ZWNJ).
@@ -785,6 +787,24 @@ function checkIdnaBidi(decodedLabels) {
   return true;
 }
 
+const CYRILLIC_EXT_C_FOLD = '\u0432\u0434\u043e\u0441\u0442\u0442\u044a\u0463\ua64b';
+
+function idnaCaseFold(str) {
+  // Unicode CaseFolding (UTS #46):
+  // 1. Greek capital/lunate sigma folds unconditionally to U+03C3 (never word-final U+03C2).
+  let s = str.replace(/[\u03a3\u03f2\u03f9]/g, '\u03c3').toLowerCase();
+  // 2. Decompose to NFD so U+0345 (iota subscript, including Greek Extended U+1F80..U+1FFC) folds to U+03B9.
+  s = s.normalize('NFD').replace(/\u0345/g, '\u03b9');
+  // 3. Fold Cherokee to uppercase (U+13A0..U+13F5) and Cyrillic Extended-C (U+1C80..U+1C88).
+  s = s.replace(/[\u13f8-\u13fd\u1c80-\u1c88\uab70-\uabbf]/g, (ch) => {
+    const cp = ch.charCodeAt(0);
+    if (cp >= 0xab70) return String.fromCharCode(cp - 0xab70 + 0x13a0);
+    if (cp >= 0x1c80) return CYRILLIC_EXT_C_FOLD[cp - 0x1c80];
+    return String.fromCharCode(cp - 8);
+  });
+  return s.normalize('NFC');
+}
+
 // UTS #46 mapping for non-ASCII domain labels (Unicode 16 non-transitional).
 // Returns null if a non-separator code point's NFKC expansion contains '.' (disallowed in UTS #46).
 function mapUnicodeLabel(label) {
@@ -801,7 +821,9 @@ function mapUnicodeLabel(label) {
     stripped += ch;
   }
   if (!canNormalize) return stripped.toLowerCase();
-  return stripped.normalize('NFKC').toLowerCase().normalize('NFC');
+  // Lunate sigma (U+03F2) and mathematical final sigmas map to U+03C3 in UTS #46 before NFKC turns them into U+03C2.
+  const preFolded = stripped.replace(/[\u03f2\u03f9\u{1d6d3}\u{1d70d}\u{1d747}\u{1d781}\u{1d7bb}]/gu, '\u03c3');
+  return idnaCaseFold(preFolded.normalize('NFKC'));
 }
 
 function validateDecodedIdnaLabel(decoded, codePoints) {
@@ -1695,6 +1717,12 @@ function invalidUrlError(input, base, hasBase) {
 }
 
 function makeWebIDLPrototype(ctor, tag) {
+  Object.defineProperty(ctor, 'name', {
+    value: tag,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  });
   const proto = ctor.prototype;
   for (const key of Object.getOwnPropertyNames(proto)) {
     if (key === 'constructor') continue;
@@ -1712,9 +1740,21 @@ function makeWebIDLPrototype(ctor, tag) {
   });
 }
 
-function assertKind(self, kind) {
-  const state = self && typeof self === 'object' ? self[S] : null;
-  if (!state || state.kind !== kind) throw new TypeError('Illegal invocation');
+function getUrlState(self) {
+  const state = URL_STATE.get(self);
+  if (!state) throw new TypeError('Illegal invocation');
+  return state;
+}
+
+function getParamsState(self) {
+  const state = PARAMS_STATE.get(self);
+  if (!state) throw new TypeError('Illegal invocation');
+  return state;
+}
+
+function getParamsIterState(self) {
+  const state = PARAMS_ITER_STATE.get(self);
+  if (!state) throw new TypeError('Illegal invocation');
   return state;
 }
 
@@ -1723,24 +1763,25 @@ function assertKind(self, kind) {
 const NO_UPDATE = () => {};
 
 function initSearchParamsList(init) {
-  if (init === undefined || init === '') return [];
+  if (init === undefined || init === null || init === '') return [];
 
-  if (typeof init === 'object' && init !== null) {
+  if ((typeof init === 'object' && init !== null) || typeof init === 'function') {
     const iterMethod = init[Symbol.iterator];
-    if (iterMethod !== undefined) {
+    if (iterMethod !== undefined && iterMethod !== null) {
       if (typeof iterMethod !== 'function') {
         throw new TypeError("Failed to construct 'URLSearchParams': The provided value is not iterable.");
       }
       // Fast path only when Symbol.iterator & entries are unmodified on BakeURLSearchParams.
+      const initState = PARAMS_STATE.get(init);
       if (
-        init instanceof BakeURLSearchParams &&
+        initState &&
         iterMethod === BakeURLSearchParams.prototype[Symbol.iterator] &&
         init.entries === BakeURLSearchParams.prototype.entries
       ) {
-        return init[S].list.map((p) => [p[0], p[1]]);
+        return initState.list.map((p) => [p[0], p[1]]);
       }
       const list = [];
-      for (const item of init) {
+      for (const item of { [Symbol.iterator]: () => iterMethod.call(init) }) {
         if (item == null || (typeof item !== 'object' && typeof item !== 'function')) {
           throw new TypeError(
             "Failed to construct 'URLSearchParams': The provided value cannot be converted to a sequence.",
@@ -1753,7 +1794,7 @@ function initSearchParamsList(init) {
           );
         }
         const pair = [];
-        for (const el of item) pair.push(el);
+        for (const el of { [Symbol.iterator]: () => itemIter.call(item) }) pair.push(el);
         if (pair.length !== 2) {
           throw new TypeError(
             "Failed to construct 'URLSearchParams': Sequence initializer must only contain pair elements.",
@@ -1765,7 +1806,9 @@ function initSearchParamsList(init) {
     }
 
     // WebIDL record<USVString, USVString>: Reflect.ownKeys order, checking enumerability at each key's turn.
+    // Duplicate converted USVString keys (e.g. lone surrogates -> U+FFFD) overwrite in-place per WebIDL §3.2.23.
     const list = [];
+    const indexByKey = new Map();
     const keys = Reflect.ownKeys(init);
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i];
@@ -1773,7 +1816,13 @@ function initSearchParamsList(init) {
       if (!desc || !desc.enumerable) continue;
       const typedKey = toUSVString(key);
       const typedValue = toUSVString(init[key]);
-      list.push([typedKey, typedValue]);
+      const existingIdx = indexByKey.get(typedKey);
+      if (existingIdx !== undefined) {
+        list[existingIdx][1] = typedValue;
+      } else {
+        indexByKey.set(typedKey, list.length);
+        list.push([typedKey, typedValue]);
+      }
     }
     return list;
   }
@@ -1785,19 +1834,18 @@ function initSearchParamsList(init) {
 
 export class BakeURLSearchParams {
   constructor(init = '') {
-    this[S] = {
-      kind: 'URLSearchParams',
+    PARAMS_STATE.set(this, {
       list: initSearchParamsList(init),
       update: NO_UPDATE,
-    };
+    });
   }
 
   get size() {
-    return assertKind(this, 'URLSearchParams').list.length;
+    return getParamsState(this).list.length;
   }
 
   append(name, value) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 2) {
       throw new TypeError(
         `Failed to execute 'append' on 'URLSearchParams': 2 arguments required, but only ${arguments.length} present.`,
@@ -1808,7 +1856,7 @@ export class BakeURLSearchParams {
   }
 
   delete(name, value = undefined) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required, but only 0 present.");
     }
@@ -1823,7 +1871,7 @@ export class BakeURLSearchParams {
   }
 
   get(name) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required, but only 0 present.");
     }
@@ -1836,7 +1884,7 @@ export class BakeURLSearchParams {
   }
 
   getAll(name) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required, but only 0 present.");
     }
@@ -1850,7 +1898,7 @@ export class BakeURLSearchParams {
   }
 
   has(name, value = undefined) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required, but only 0 present.");
     }
@@ -1870,7 +1918,7 @@ export class BakeURLSearchParams {
   }
 
   set(name, value) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 2) {
       throw new TypeError(
         `Failed to execute 'set' on 'URLSearchParams': 2 arguments required, but only ${arguments.length} present.`,
@@ -1900,7 +1948,7 @@ export class BakeURLSearchParams {
   }
 
   sort() {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     // Stable sort by UTF-16 code units of key (never localeCompare).
     const decorated = st.list.map((pair, idx) => [pair, idx]);
     decorated.sort((a, b) => (a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]));
@@ -1909,7 +1957,7 @@ export class BakeURLSearchParams {
   }
 
   forEach(callback, thisArg = undefined) {
-    const st = assertKind(this, 'URLSearchParams');
+    const st = getParamsState(this);
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': 1 argument required, but only 0 present.");
     }
@@ -1923,19 +1971,19 @@ export class BakeURLSearchParams {
   }
 
   entries() {
-    return createSearchParamsIterator(assertKind(this, 'URLSearchParams'), 'entries');
+    return createSearchParamsIterator(getParamsState(this), 'entries');
   }
 
   keys() {
-    return createSearchParamsIterator(assertKind(this, 'URLSearchParams'), 'keys');
+    return createSearchParamsIterator(getParamsState(this), 'keys');
   }
 
   values() {
-    return createSearchParamsIterator(assertKind(this, 'URLSearchParams'), 'values');
+    return createSearchParamsIterator(getParamsState(this), 'values');
   }
 
   toString() {
-    return serializeFormUrlEncoded(assertKind(this, 'URLSearchParams').list);
+    return serializeFormUrlEncoded(getParamsState(this).list);
   }
 }
 
@@ -1943,7 +1991,7 @@ const IteratorPrototype = Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.
 const SearchParamsIteratorPrototype = Object.create(IteratorPrototype, {
   next: {
     value: function next() {
-      const iter = assertKind(this, 'URLSearchParams Iterator');
+      const iter = getParamsIterState(this);
       const st = iter.target;
       if (st === null || iter.index >= st.list.length) {
         iter.target = null;
@@ -1967,12 +2015,11 @@ const SearchParamsIteratorPrototype = Object.create(IteratorPrototype, {
 
 function createSearchParamsIterator(target, mode) {
   const iter = Object.create(SearchParamsIteratorPrototype);
-  iter[S] = {
-    kind: 'URLSearchParams Iterator',
+  PARAMS_ITER_STATE.set(iter, {
     target,
     mode,
     index: 0,
-  };
+  });
   return iter;
 }
 
@@ -1988,14 +2035,14 @@ Object.defineProperty(BakeURLSearchParams.prototype, Symbol.iterator, {
 
 function syncQueryFromParams(st) {
   if (!st.queryDirty) return;
-  const serialized = serializeFormUrlEncoded(st.params[S].list);
+  const serialized = serializeFormUrlEncoded(PARAMS_STATE.get(st.params).list);
   st.record.query = serialized === '' ? null : serialized;
   st.queryDirty = false;
 }
 
 function isPlainBakeURL(value) {
   return (
-    value instanceof BakeURL &&
+    URL_STATE.has(value) &&
     Object.getPrototypeOf(value) === BakeURL.prototype &&
     value.toString === BakeURL.prototype.toString &&
     value[Symbol.toPrimitive] === undefined
@@ -2007,7 +2054,7 @@ function isPlainBakeURL(value) {
 function tryParseUrlInput(url, base, hasBase) {
   let urlStr;
   if (isPlainBakeURL(url)) {
-    const uSt = url[S];
+    const uSt = URL_STATE.get(url);
     syncQueryFromParams(uSt);
     urlStr = serializeURL(uSt.record);
   } else {
@@ -2018,7 +2065,7 @@ function tryParseUrlInput(url, base, hasBase) {
   let baseStr;
   if (hasBase) {
     if (isPlainBakeURL(base)) {
-      const bSt = base[S];
+      const bSt = URL_STATE.get(base);
       syncQueryFromParams(bSt);
       baseRecord = bSt.record;
       baseStr = serializeURL(baseRecord);
@@ -2035,13 +2082,12 @@ function tryParseUrlInput(url, base, hasBase) {
 function createBoundParams(st) {
   const params = Object.create(BakeURLSearchParams.prototype);
   const q = st.record.query;
-  params[S] = {
-    kind: 'URLSearchParams',
+  PARAMS_STATE.set(params, {
     list: q === null ? [] : parseFormUrlEncoded(q),
     update: () => {
       st.queryDirty = true;
     },
-  };
+  });
   return params;
 }
 
@@ -2052,12 +2098,11 @@ export class BakeURL {
     }
     const { record, urlStr, baseStr, hasBase } = tryParseUrlInput(url, base, base !== undefined);
     if (record === null) throw invalidUrlError(urlStr, baseStr, hasBase);
-    this[S] = {
-      kind: 'URL',
+    URL_STATE.set(this, {
       record,
       params: null,
       queryDirty: false,
-    };
+    });
   }
 
   static canParse(url, base = undefined) {
@@ -2074,105 +2119,104 @@ export class BakeURL {
     const { record } = tryParseUrlInput(url, base, base !== undefined);
     if (record === null) return null;
     const out = Object.create(BakeURL.prototype);
-    out[S] = {
-      kind: 'URL',
+    URL_STATE.set(out, {
       record,
       params: null,
       queryDirty: false,
-    };
+    });
     return out;
   }
 
   get href() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     syncQueryFromParams(st);
     return serializeURL(st.record);
   }
 
   set href(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     const next = basicURLParse(str);
     if (next === null) throw invalidUrlError(str, undefined, false);
     st.record = next;
     st.queryDirty = false;
     if (st.params !== null) {
-      st.params[S].list = next.query === null ? [] : parseFormUrlEncoded(next.query);
+      PARAMS_STATE.get(st.params).list = next.query === null ? [] : parseFormUrlEncoded(next.query);
     }
   }
 
   get origin() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return serializeOrigin(st.record);
   }
 
   get protocol() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return st.record.scheme + ':';
   }
 
   set protocol(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     basicURLParse(toUSVString(value) + ':', null, st.record, 'scheme start');
   }
 
   get username() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return st.record.username;
   }
 
   set username(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (cannotHaveUsernamePasswordPort(st.record)) return;
     st.record.username = utf8PercentEncodeString(str, isUserinfoEncode);
   }
 
   get password() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return st.record.password;
   }
 
   set password(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (cannotHaveUsernamePasswordPort(st.record)) return;
     st.record.password = utf8PercentEncodeString(str, isUserinfoEncode);
   }
 
   get host() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const r = st.record;
     if (r.host === null) return '';
     return r.port === null ? r.host : r.host + ':' + r.port;
   }
 
   set host(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (st.record.opaquePath) return;
     basicURLParse(str, null, st.record, 'host');
   }
 
   get hostname() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return st.record.host === null ? '' : st.record.host;
   }
 
   set hostname(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (st.record.opaquePath) return;
     basicURLParse(str, null, st.record, 'hostname');
   }
 
   get port() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return st.record.port === null ? '' : String(st.record.port);
   }
 
   set port(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (cannotHaveUsernamePasswordPort(st.record)) return;
     if (str === '') {
@@ -2183,12 +2227,12 @@ export class BakeURL {
   }
 
   get pathname() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     return serializePath(st.record);
   }
 
   set pathname(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (st.record.opaquePath) return;
     st.record.path = [];
@@ -2196,43 +2240,43 @@ export class BakeURL {
   }
 
   get search() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     syncQueryFromParams(st);
     const q = st.record.query;
     return q === null || q === '' ? '' : '?' + q;
   }
 
   set search(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     st.queryDirty = false;
     if (str === '') {
       st.record.query = null;
-      if (st.params !== null) st.params[S].list = [];
+      if (st.params !== null) PARAMS_STATE.get(st.params).list = [];
       return;
     }
     const input = str.charCodeAt(0) === 0x3f ? str.slice(1) : str;
     st.record.query = '';
     basicURLParse(input, null, st.record, 'query');
     if (st.params !== null) {
-      st.params[S].list = parseFormUrlEncoded(st.record.query);
+      PARAMS_STATE.get(st.params).list = parseFormUrlEncoded(st.record.query);
     }
   }
 
   get searchParams() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     if (st.params === null) st.params = createBoundParams(st);
     return st.params;
   }
 
   get hash() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const f = st.record.fragment;
     return f === null || f === '' ? '' : '#' + f;
   }
 
   set hash(value) {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     const str = toUSVString(value);
     if (str === '') {
       st.record.fragment = null;
@@ -2244,13 +2288,13 @@ export class BakeURL {
   }
 
   toString() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     syncQueryFromParams(st);
     return serializeURL(st.record);
   }
 
   toJSON() {
-    const st = assertKind(this, 'URL');
+    const st = getUrlState(this);
     syncQueryFromParams(st);
     return serializeURL(st.record);
   }

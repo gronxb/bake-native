@@ -11,7 +11,19 @@ for (let c = 0x61; c <= 0x7a; c++) TOKEN_TABLE[c] = 1; // a-z
 for (const ch of "!#$%&'*+-.^_`|~") TOKEN_TABLE[ch.charCodeAt(0)] = 1;
 
 export function toStr(v) {
-  return '' + v;
+  return `${v}`;
+}
+
+export function makeEnumerableProps(proto) {
+  const names = Object.getOwnPropertyNames(proto);
+  for (let i = 0; i < names.length; i++) {
+    const key = names[i];
+    if (key === 'constructor') continue;
+    const desc = Object.getOwnPropertyDescriptor(proto, key);
+    if (desc && !desc.enumerable) {
+      Object.defineProperty(proto, key, { ...desc, enumerable: true });
+    }
+  }
 }
 
 export function isValidHttpToken(s) {
@@ -328,8 +340,26 @@ export function installWebHeaders(g, define, S) {
       return createIterator(requireHeaders(this, 'values'), 'value');
     }
   }
-  Headers.prototype[Symbol.iterator] = Headers.prototype.entries;
+  makeEnumerableProps(Headers.prototype);
+  Object.defineProperty(Headers.prototype, Symbol.iterator, {
+    value: Headers.prototype.entries,
+    writable: true,
+    enumerable: false,
+    configurable: true,
+  });
   Object.defineProperty(Headers.prototype, Symbol.toStringTag, { value: 'Headers', configurable: true });
+
+  function guardedFromPairs(guard, pairs) {
+    const h = new Headers();
+    h[S].guard = guard === 'immutable' ? 'none' : guard;
+    if (pairs) {
+      for (let i = 0; i < pairs.length; i++) {
+        h.append(pairs[i][0], pairs[i][1]);
+      }
+    }
+    h[S].guard = guard;
+    return h;
+  }
 
   function guarded(guard, init) {
     const h = new Headers();
@@ -350,5 +380,5 @@ export function installWebHeaders(g, define, S) {
   }
 
   define('Headers', Headers);
-  return { Headers, guarded, fillHeaders, cloneHeaders };
+  return { Headers, guarded, guardedFromPairs, fillHeaders, cloneHeaders, convertHeadersInit };
 }

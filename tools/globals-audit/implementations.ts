@@ -83,38 +83,39 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
       'Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts).',
   },
   DOMException: {
-    provider: 'bake-jsi',
+    provider: 'bake-jsi+js',
     specCoverage: 'full',
     sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/dom-exception.js'],
-    specNotes: 'WHATWG WebIDL DOMException with all 25 standard legacy error code constants and name-to-code mapping.',
+    specNotes:
+      'WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension.',
   },
   AbortController: {
-    provider: 'bake-jsi',
+    provider: 'bake-jsi+js',
     specCoverage: 'full',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/web-fetch.js'],
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/host-runtime.js'],
     specNotes:
-      'WHATWG DOM AbortController whose signal inherits from EventTarget with spec-compliant abort propagation.',
+      'WHATWG DOM AbortController whose signal inherits from EventTarget with WeakMap brand checks and spec-compliant abort propagation.',
   },
   AbortSignal: {
-    provider: 'bake-jsi',
+    provider: 'bake-jsi+js',
     specCoverage: 'full',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/web-fetch.js'],
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/host-runtime.js'],
     specNotes:
-      'WHATWG DOM AbortSignal extending EventTarget with abort(), timeout(), any(), throwIfAborted(), and onabort.',
+      'WHATWG DOM AbortSignal extending EventTarget with abort(), timeout() (unobserved timer unref), WeakRef-backed any(), throwIfAborted(), and onabort.',
   },
   URL: {
-    provider: 'bake-jsi',
+    provider: 'bake-jsi+js',
     specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-url.js', 'packages/core/src/web-fetch.js'],
+    sources: ['native/jsi/bake_jsi.cpp', 'native/rust/crates/bake-core/src/url_ffi.rs', 'packages/core/src/web-url.js'],
     specNotes:
-      'WHATWG URL parser with IDNA/Punycode, IPv4/IPv6, parse()/canParse(), and live searchParams; no createObjectURL()/revokeObjectURL().',
+      'WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL().',
   },
   URLSearchParams: {
-    provider: 'bake-jsi',
+    provider: 'bake-jsi+js',
     specCoverage: 'full',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-url.js', 'packages/core/src/web-fetch.js'],
+    sources: ['native/jsi/bake_jsi.cpp', 'native/rust/crates/bake-core/src/url_ffi.rs', 'packages/core/src/web-url.js'],
     specNotes:
-      'WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, iterators).',
+      'WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, live iterators, WeakMap brand checks).',
   },
 
   // --- BakeNative JSI base + JS runtime upgrade ---
@@ -123,14 +124,14 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     specCoverage: 'partial',
     sources: ['native/jsi/bake_jsi.cpp', 'native/jsi/bake_console_format.h', 'packages/core/src/web-console.js'],
     specNotes:
-      'WHATWG Console (log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear) with %s/%d/%i/%f/%o/%O/%c formatting; no DevTools timeStamp/createTask.',
+      'WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask.',
   },
   performance: {
     provider: 'bake-jsi+js',
     specCoverage: 'partial',
     sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-performance.js'],
     specNotes:
-      'W3C HR-Time (now, timeOrigin, toJSON), User Timing Level 3 (mark, measure, clearMarks, clearMeasures), and Performance Timeline (getEntries*, PerformanceObserver); no Navigation/Resource/Event Timing or memory.',
+      'W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory.',
   },
   fetch: {
     provider: 'bake-jsi+js',
@@ -156,24 +157,24 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
   },
   EventTarget: {
     provider: 'bake-js',
-    specCoverage: 'full',
+    specCoverage: 'partial',
     sources: ['packages/core/src/web-events.js'],
     specNotes:
-      'WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, dispatchEvent).',
+      'WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, WeakMap brand checks, dispatchEvent); single-target only (no DOM ancestor tree / global reportError).',
   },
   structuredClone: {
     provider: 'bake-jsi+js',
     specCoverage: 'partial',
     sources: ['native/jsi/bake_jsi.cpp', 'native/jsi/bake_clone.cpp', 'packages/core/src/structured-clone.js'],
     specNotes:
-      'WHATWG HTML structuredClone() backed by native/jsi/bake_clone.cpp and JS runtime fallback (cyclic/shared refs, ArrayBuffer transfer, TypedArrays, Date, RegExp, Map, Set, Error/AggregateError/DOMException, Blob/File); no MessagePort/ImageBitmap.',
+      'WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap.',
   },
   requestIdleCallback: {
     provider: 'bake-js',
     specCoverage: 'partial',
     sources: ['packages/core/src/idle-callback.js'],
     specNotes:
-      'W3C Cooperative Scheduling requestIdleCallback with IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option.',
+      'W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget).',
   },
   cancelIdleCallback: {
     provider: 'bake-js',
@@ -238,7 +239,7 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     specCoverage: 'partial',
     sources: ['packages/core/src/web-fetch.js', 'packages/core/src/signal-fetch.js', 'packages/core/src/web-files.js'],
     specNotes:
-      'Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream.',
+      'Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws).',
   },
   Blob: {
     provider: 'bake-js',

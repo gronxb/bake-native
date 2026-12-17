@@ -296,4 +296,56 @@ describe('Bun web-crypto.test.ts conformance (getRandomValues & randomUUID)', ()
       assert.throws(() => g.crypto.getRandomValues(new SharedArrayBuffer(4)), TypeError);
     }
   });
+
+  test('spoofed byteLength / byteOffset / buffer properties cannot bypass quota or redirect writes', () => {
+    const { g, calls } = sandbox((n) => Array(n).fill(0x42424242));
+
+    // Spoofing byteLength downward on an oversized view must still throw QuotaExceededError.
+    const oversized = new Uint8Array(MAX_RANDOM_BYTES + 1);
+    Object.defineProperty(oversized, 'byteLength', { value: 4 });
+    assert.throws(
+      () => g.crypto.getRandomValues(oversized),
+      (e: any) => e instanceof g.DOMException && e.name === 'QuotaExceededError' && e.code === 22,
+    );
+    expect(calls).toEqual([]);
+
+    // Spoofing buffer and byteOffset on a valid view must still fill the real underlying buffer at the real offset.
+    const realBacking = new Uint8Array(12);
+    const decoyBacking = new Uint8Array(12);
+    const view = realBacking.subarray(4, 8);
+    Object.defineProperty(view, 'buffer', { value: decoyBacking.buffer });
+    Object.defineProperty(view, 'byteOffset', { value: 0 });
+    Object.defineProperty(view, 'byteLength', { value: 12 });
+    expect(g.crypto.getRandomValues(view)).toBe(view);
+    expect([...realBacking]).toEqual([0, 0, 0, 0, 0x42, 0x42, 0x42, 0x42, 0, 0, 0, 0]);
+    expect([...decoyBacking]).toEqual(Array(12).fill(0));
+  });
+
+  test('getRandomValues and randomUUID are non-constructible methods', () => {
+    const { g } = sandbox();
+    assert.throws(() => new (g.crypto.randomUUID as any)(), TypeError);
+    assert.throws(() => new (g.crypto.getRandomValues as any)(new Uint8Array(1)), TypeError);
+    expect(g.crypto.getRandomValues.name).toBe('getRandomValues');
+    expect(g.crypto.randomUUID.name).toBe('randomUUID');
+  });
+
+  test('detached ArrayBuffer and shrunk resizable ArrayBuffer views return cleanly without requesting entropy', () => {
+    const { g, calls } = sandbox();
+
+    // Detached ArrayBuffer via transfer() matches Node v24 (no-op returning the view).
+    const ab = new ArrayBuffer(16);
+    const detached = new Uint8Array(ab, 4, 8);
+    ab.transfer();
+    expect(detached.byteLength).toBe(0);
+    expect(g.crypto.getRandomValues(detached)).toBe(detached);
+    expect(calls).toEqual([]);
+
+    // Out-of-bounds view on a shrunk resizable ArrayBuffer also yields byteLength 0.
+    const rab = new ArrayBuffer(16, { maxByteLength: 32 });
+    const oob = new Uint8Array(rab, 8, 4);
+    rab.resize(4);
+    expect(oob.byteLength).toBe(0);
+    expect(g.crypto.getRandomValues(oob)).toBe(oob);
+    expect(calls).toEqual([]);
+  });
 });

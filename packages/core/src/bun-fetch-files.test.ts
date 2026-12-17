@@ -1472,7 +1472,7 @@ describe('Bun FormData.test.ts & FormData-multipart-serialization.test.ts', () =
     const subReq = new CustomRequest('https://example.com/api/endpoint', { method: 'POST', body: fd });
     expect(subReq.headers.get('Content-Type')?.startsWith('multipart/form-data; boundary=')).toBe(true);
     const subBlob = await subReq.blob();
-    expect(subBlob.type.startsWith('multipart/form-data; boundary=')).toBe(true);
+    expect(subBlob.type.startsWith('multipart/form-data;boundary=')).toBe(true);
     const reparsed = await new Request('https://example.com/api', { method: 'POST', body: subBlob }).formData();
     expect(reparsed.get('key')).toBe('value');
     expect(reparsed.get('foo').size).toBe(3);

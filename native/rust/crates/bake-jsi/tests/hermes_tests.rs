@@ -1391,3 +1391,315 @@ fn hermes_whatwg_ecma_hardening_console_perf_clone_timers_domex_crypto_url() {
 
     drop(rt);
 }
+
+#[test]
+fn hermes_adversarial_critic_fixes_crypto_perf_timers_clone_console_url() {
+    let mut env = TestEnv::default();
+    env.now = 123_456.75;
+    let (host, jsi_env) = make_hosts(&mut env);
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let doc_ptr: *mut Doc = &mut *doc;
+    let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
+
+    let js = br#"
+      function assertEq(a, b, msg) {
+        if (!Object.is(a, b)) {
+          throw new Error((msg || 'assertEq') + ': got ' + String(a) + ', want ' + String(b));
+        }
+      }
+      function assertThrows(fn, check, msg) {
+        var threw = false;
+        try { fn(); } catch (e) {
+          threw = true;
+          if (!check(e)) {
+            throw new Error((msg || 'assertThrows') + ': unexpected error ' + (e && e.name) + ': ' + (e && e.message));
+          }
+        }
+        if (!threw) throw new Error((msg || 'assertThrows') + ': did not throw');
+      }
+      var isTypeErr = function(e) { return e instanceof TypeError; };
+
+      // 1. crypto brand check resists globalThis.crypto mutation & spoofed TypedArray getters
+      var origCrypto = globalThis.crypto;
+      var fakeCrypto = Object.create(Object.getPrototypeOf(origCrypto));
+      globalThis.crypto = fakeCrypto;
+      try {
+        assertThrows(function() { fakeCrypto.randomUUID(); }, isTypeErr, 'fake crypto randomUUID');
+        assertThrows(function() { fakeCrypto.getRandomValues(new Uint8Array(4)); }, isTypeErr, 'fake crypto getRandomValues');
+        assertThrows(function() { Object.create(origCrypto).randomUUID(); }, isTypeErr, 'inherited crypto randomUUID');
+        var uuid = origCrypto.randomUUID();
+        assertEq(uuid.length, 36, 'origCrypto still works when globalThis.crypto overwritten');
+      } finally {
+        globalThis.crypto = origCrypto;
+      }
+
+      var spoofU8 = new Uint8Array(16);
+      Object.defineProperty(spoofU8, 'byteLength', { get: function() { return 1000000; } });
+      Object.defineProperty(spoofU8, 'byteOffset', { get: function() { return 999999; } });
+      Object.defineProperty(spoofU8, 'buffer', { get: function() { return new ArrayBuffer(1); } });
+      var retU8 = crypto.getRandomValues(spoofU8);
+      assertEq(retU8, spoofU8, 'spoofed TypedArray getters bypassed via intrinsics');
+      var sumU8 = 0;
+      for (var i = 0; i < 16; i++) sumU8 += spoofU8[i];
+      if (sumU8 === 0) throw new Error('spoofed TypedArray backing buffer was not filled');
+
+      // 2. performance.timeOrigin + performance.now() ~= Date.now()
+      var drift = Math.abs((performance.timeOrigin + performance.now()) - Date.now());
+      if (!(drift < 5000)) throw new Error('timeOrigin + now drift too large: ' + drift);
+
+      // 3. Timers & queueMicrotask hardening
+      assertEq(setTimeout.length, 1, 'setTimeout.length');
+      assertEq(setInterval.length, 1, 'setInterval.length');
+      assertEq(clearTimeout.length, 0, 'clearTimeout.length');
+      assertEq(clearInterval.length, 0, 'clearInterval.length');
+      assertEq(queueMicrotask.length, 1, 'queueMicrotask.length');
+
+      assertThrows(function() { setTimeout(); }, isTypeErr, 'setTimeout 0 args');
+      assertThrows(function() { setTimeout(123); }, isTypeErr, 'setTimeout non-fn');
+      assertThrows(function() { setTimeout('code()'); }, isTypeErr, 'setTimeout string');
+      assertThrows(function() { setInterval(); }, isTypeErr, 'setInterval 0 args');
+      assertThrows(function() { setInterval(null); }, isTypeErr, 'setInterval null');
+      assertThrows(function() { setTimeout(function() {}, 10n); }, isTypeErr, 'setTimeout BigInt delay');
+      assertThrows(function() { setTimeout(function() {}, Object(10n)); }, isTypeErr, 'setTimeout boxed BigInt delay');
+      assertThrows(function() { setTimeout(function() {}, { valueOf: function() { return 5n; } }); }, isTypeErr, 'setTimeout valueOf BigInt');
+      assertThrows(function() { setTimeout(function() {}, Symbol()); }, isTypeErr, 'setTimeout Symbol delay');
+      assertThrows(function() { queueMicrotask(); }, isTypeErr, 'queueMicrotask 0 args');
+      assertThrows(function() { queueMicrotask(123); }, isTypeErr, 'queueMicrotask non-fn');
+
+      var keptFired = false;
+      var keepId = setTimeout(function() { keptFired = true; }, 2147483647);
+      var clampedId = setTimeout(function() {}, 2147483648);
+      var hugeId = setTimeout(function() {}, 1e15);
+      // Fractional ID must NOT cancel keepId
+      clearTimeout(keepId + 0.5);
+      var rafKept = false;
+      var keepRafId = requestAnimationFrame(function() { rafKept = true; });
+      cancelAnimationFrame(keepRafId + 0.5);
+      // Microtask scheduled before throwing timer callback must still drain
+      var drainedAfterThrow = false;
+      var throwTimerId = setTimeout(function() {
+        queueMicrotask(function() { drainedAfterThrow = true; });
+        throw new Error('timer-boom');
+      }, 1);
+      globalThis.__criticTimerCheck = function() {
+        assertEq(keptFired, true, 'keepId not cancelled by +0.5');
+        assertEq(rafKept, true, 'keepRafId not cancelled by +0.5');
+        assertEq(drainedAfterThrow, true, 'microtask drained even after timer threw');
+        console.log('critic-timers-ok');
+      };
+      globalThis.__criticTimerIds = [keepId, clampedId, hugeId, throwTimerId, keepRafId];
+
+      // 4. Bare DOMException: options { name, cause }, Symbol rejection, length === 0, enumerable getters, codes
+      assertEq(DOMException.length, 0, 'DOMException.length');
+      assertEq(Object.getOwnPropertyDescriptor(DOMException.prototype, 'name').enumerable, true, 'DOMEx name enumerable');
+      assertEq(Object.getOwnPropertyDescriptor(DOMException.prototype, 'message').enumerable, true, 'DOMEx message enumerable');
+      assertEq(Object.getOwnPropertyDescriptor(DOMException.prototype, 'code').enumerable, true, 'DOMEx code enumerable');
+      assertThrows(function() { new DOMException(Symbol()); }, isTypeErr, 'DOMEx Symbol message');
+      assertThrows(function() { new DOMException('m', Symbol()); }, isTypeErr, 'DOMEx Symbol name');
+      assertThrows(function() { new DOMException('m', { name: Symbol() }); }, isTypeErr, 'DOMEx Symbol options.name');
+      assertEq(new DOMException('', 'DOMStringSizeError').code, 0, 'DOMStringSizeError code 0');
+      assertEq(new DOMException('', 'NoDataAllowedError').code, 0, 'NoDataAllowedError code 0');
+      assertEq(new DOMException('', 'ValidationError').code, 0, 'ValidationError code 0');
+      assertEq(DOMException.DOMSTRING_SIZE_ERR, 2, 'DOMSTRING_SIZE_ERR');
+      assertEq(DOMException.NO_DATA_ALLOWED_ERR, 6, 'NO_DATA_ALLOWED_ERR');
+      assertEq(DOMException.VALIDATION_ERR, 16, 'VALIDATION_ERR');
+      var deOpt = new DOMException('aborted', { name: 'AbortError', cause: { code: 99 } });
+      assertEq(deOpt.name, 'AbortError', 'DOMEx opt name');
+      assertEq(deOpt.code, 20, 'DOMEx opt code');
+      assertEq(deOpt.cause.code, 99, 'DOMEx opt cause');
+      assertEq(Object.getOwnPropertyDescriptor(deOpt, 'cause').enumerable, false, 'DOMEx cause non-enumerable');
+      assertThrows(function() { return Object.create(deOpt).name; }, isTypeErr, 'Object.create(DOMEx) rejected');
+
+      // 5. structuredClone: lone surrogates, defineProperty, getter deletion, Array options, fake DOMException, DOMEx cause
+      assertEq(structuredClone('\uD800'), '\uD800', 'clone lone high surrogate');
+      assertEq(structuredClone('\uDC00'), '\uDC00', 'clone lone low surrogate');
+      assertEq(structuredClone('\uDC00\uD800'), '\uDC00\uD800', 'clone reversed surrogates');
+      assertEq(structuredClone(new String('\uD800')).valueOf(), '\uD800', 'clone boxed lone surrogate');
+      var surrObj = {};
+      surrObj['\uD800'] = '\uDC00';
+      var surrObjC = structuredClone(surrObj);
+      assertEq(surrObjC['\uD800'], '\uDC00', 'clone lone surrogate key & value');
+
+      // Getter deleting later property
+      var mutObj = {};
+      Object.defineProperty(mutObj, 'a', {
+        enumerable: true,
+        get: function() { delete this.b; return 1; }
+      });
+      mutObj.b = 2;
+      var mutObjC = structuredClone(mutObj);
+      assertEq(mutObjC.a, 1, 'getter a serialized');
+      assertEq('b' in mutObjC, false, 'deleted property b not serialized');
+
+      // Resists Array.prototype[0] and Object.prototype.x setters
+      Object.defineProperty(Array.prototype, '0', {
+        set: function() { throw new Error('Array.prototype[0] setter ran'); },
+        configurable: true
+      });
+      Object.defineProperty(Object.prototype, '__cloneTrap', {
+        set: function() { throw new Error('Object.prototype setter ran'); },
+        configurable: true
+      });
+      try {
+        var safeArr = structuredClone(['ok']);
+        assertEq(safeArr[0], 'ok', 'Array clone bypassed Array.prototype[0] setter');
+        var safeObj = structuredClone({ __cloneTrap: 'ok' });
+        assertEq(safeObj.__cloneTrap, 'ok', 'Object clone bypassed Object.prototype setter');
+      } finally {
+        delete Array.prototype[0];
+        delete Object.prototype.__cloneTrap;
+      }
+
+      // Raw Array rejected as options in structuredClone
+      var abForOpt = new ArrayBuffer(4);
+      assertThrows(function() { structuredClone(1, []); }, isTypeErr, 'structuredClone raw empty Array options');
+      assertThrows(function() { structuredClone(abForOpt, [abForOpt]); }, isTypeErr, 'structuredClone raw Array transfer');
+
+      // Fake DOMException does not crash; real DOMException preserves .cause (including cyclic)
+      var fakeDe = Object.setPrototypeOf({ tag: 'plain' }, DOMException.prototype);
+      var fakeDeC = structuredClone(fakeDe);
+      assertEq(fakeDeC instanceof DOMException, false, 'fake DOMEx cloned as plain object');
+      assertEq(fakeDeC.tag, 'plain', 'fake DOMEx own property preserved');
+      var deClone = structuredClone(deOpt);
+      assertEq(deClone instanceof DOMException, true, 'real DOMEx cloned');
+      assertEq(deClone.name, 'AbortError', 'cloned DOMEx name');
+      assertEq(deClone.cause.code, 99, 'cloned DOMEx cause');
+      var cycDe = new DOMException('cyc', 'AbortError');
+      cycDe.cause = cycDe;
+      var cycDeC = structuredClone(cycDe);
+      assertEq(cycDeC.cause === cycDeC, true, 'cyclic DOMEx cause preserved');
+
+      // Spoofed TypedArray / RegExp own getters do not crash or spoof structuredClone
+      var spoofCloneU8 = new Uint8Array([1, 2, 3, 4]);
+      Object.defineProperty(spoofCloneU8, 'byteLength', { get: function() { return 99999999; } });
+      Object.defineProperty(spoofCloneU8, 'buffer', { get: function() { return {}; } });
+      var spoofCloneU8C = structuredClone(spoofCloneU8);
+      assertEq(spoofCloneU8C.byteLength, 4, 'spoofed TypedArray cloned via intrinsic getters');
+      assertEq(spoofCloneU8C[3], 4, 'spoofed TypedArray bytes intact');
+      var spoofRe = /abc/gi;
+      Object.defineProperty(spoofRe, 'source', { get: function() { throw new Error('spoof source'); } });
+      Object.defineProperty(spoofRe, 'flags', { get: function() { throw new Error('spoof flags'); } });
+      var spoofReC = structuredClone(spoofRe);
+      assertEq(spoofReC.source, 'abc', 'spoofed RegExp source via intrinsic getter');
+      assertEq(spoofReC.flags, 'gi', 'spoofed RegExp flags via intrinsic getters');
+
+      // 6. console sparse arrays fast & exact (no double counting, no O(N) hang)
+      console.log(new Array(1024));
+      console.log(new Array(1000000));
+      console.log(new Array(1000000000));
+
+      // 7. URL & URLSearchParams: double '?', separate brand checks, lone surrogates, canParse/parse ToString
+      var uspQQ = new URLSearchParams('??a');
+      assertEq(uspQQ.has('?a'), true, 'URLSearchParams(??a) keeps ?a');
+      assertEq(uspQQ.toString(), '%3Fa=', 'URLSearchParams(??a) toString');
+      var uQQ = new URL('https://example.com/??a');
+      assertEq(uQQ.searchParams.has('?a'), true, 'URL(??a) searchParams keeps ?a');
+      uQQ.search = '??b=1';
+      assertEq(uQQ.searchParams.get('?b'), '1', 'URL.search = ??b=1 keeps ?b');
+
+      assertThrows(function() { URL.canParse(Symbol()); }, isTypeErr, 'URL.canParse(Symbol()) throws');
+      assertThrows(function() { URL.parse(Symbol()); }, isTypeErr, 'URL.parse(Symbol()) throws');
+      assertThrows(
+        function() { URL.canParse({ toString: function() { throw new RangeError('boom'); } }); },
+        function(e) { return e instanceof RangeError; },
+        'URL.canParse propagates toString throw'
+      );
+      assertThrows(
+        function() { URL.parse({ toString: function() { throw new RangeError('boom'); } }); },
+        function(e) { return e instanceof RangeError; },
+        'URL.parse propagates toString throw'
+      );
+      // Cross-type brand checks
+      var urlHrefGetter = Object.getOwnPropertyDescriptor(URL.prototype, 'href').get;
+      var uspSizeGetter = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size').get;
+      assertThrows(function() { urlHrefGetter.call(new URLSearchParams()); }, isTypeErr, 'URL getter on URLSearchParams');
+      assertThrows(function() { uspSizeGetter.call(new URL('https://example.com')); }, isTypeErr, 'URLSearchParams getter on URL');
+
+      // Lone surrogate replacement in usv() for consecutive low surrogates
+      var uspSurr = new URLSearchParams();
+      uspSurr.set('k', '\uDC00\uDC00');
+      assertEq(uspSurr.get('k'), '\uFFFD\uFFFD', 'usv replaces consecutive lone low surrogates');
+
+      console.log('critic-sync-ok');
+    "#;
+    rt.eval_bundle(js, "critic_fixes.js")
+        .expect("critic_fixes.js must pass cleanly");
+
+    assert!(env.logs.iter().any(|l| l == "critic-sync-ok"));
+    assert!(
+        env.logs.iter().any(|l| l == "[ <1024 empty items> ]"),
+        "expected exact sparse 1024 formatting in {:?}",
+        env.logs
+    );
+    assert!(
+        env.logs.iter().any(|l| l == "[ <1000000 empty items> ]"),
+        "expected exact sparse 1000000 formatting in {:?}",
+        env.logs
+    );
+    assert!(
+        env.logs.iter().any(|l| l == "[ <1000000000 empty items> ]"),
+        "expected exact sparse 1e9 formatting in {:?}",
+        env.logs
+    );
+
+    // Verify delay clamping: 2147483647 kept, 2147483648 and 1e15 clamped to 0.0
+    assert_eq!(env.timer_delays.len(), 4);
+    assert_eq!(env.timer_delays[0].1, 2147483647.0);
+    assert_eq!(env.timer_delays[1].1, 0.0);
+    assert_eq!(env.timer_delays[2].1, 0.0);
+    // Fractional clearTimeout(keepId + 0.5) must NOT have cancelled anything
+    assert!(env.cancelled_timers.is_empty(), "fractional clearTimeout cancelled a timer: {:?}", env.cancelled_timers);
+
+    let keep_id = env.timer_delays[0].0;
+    let throw_id = env.timer_delays[3].0;
+    let keep_raf_id = env.pending_rafs[0];
+    rt.fire_timer(keep_id);
+    rt.fire_raf(keep_raf_id, 16.6);
+    // Firing the throwing timer must still drain its queued microtask (do not panic on JS throw)
+    rt.fire_timer(throw_id);
+
+    rt.eval_bundle(b"globalThis.__criticTimerCheck();", "critic_timer_check.js")
+        .expect("criticTimerCheck");
+    assert!(env.logs.iter().any(|l| l == "critic-timers-ok"));
+
+    drop(rt);
+}
+
+#[test]
+fn hermes_performance_time_origin_tracks_initial_monotonic_offset() {
+    let mut env = TestEnv::default();
+    env.now = 50_000.0;
+    let (host, jsi_env) = make_hosts(&mut env);
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let doc_ptr: *mut Doc = &mut *doc;
+    let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
+
+    rt.eval_bundle(
+        br#"
+          var t0 = performance.now();
+          var origin = performance.timeOrigin;
+          if (t0 !== 50000) throw new Error('expected t0=50000, got ' + t0);
+          var drift = Math.abs((origin + t0) - Date.now());
+          if (!(drift < 5000)) {
+            throw new Error('expected timeOrigin + now ~= Date.now(), drift=' + drift);
+          }
+          globalThis.__origin0 = origin;
+        "#,
+        "perf_t0.js",
+    )
+    .expect("perf_t0");
+
+    env.now = 50_250.5;
+    rt.eval_bundle(
+        br#"
+          var t1 = performance.now();
+          if (t1 !== 50250.5) throw new Error('expected t1=50250.5, got ' + t1);
+          if (performance.timeOrigin !== globalThis.__origin0) {
+            throw new Error('timeOrigin must remain constant');
+          }
+        "#,
+        "perf_t1.js",
+    )
+    .expect("perf_t1");
+    drop(rt);
+}

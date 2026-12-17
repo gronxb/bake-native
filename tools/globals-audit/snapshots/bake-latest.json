@@ -2,7 +2,7 @@
   "format": 1,
   "runtime": "bakenative",
   "platform": "win32",
-  "capturedAt": "2026-12-17T04:10:53.226Z",
+  "capturedAt": "2026-12-17T05:37:20.660Z",
   "bare": {
     "label": "bake-bare",
     "hermesVersion": {
@@ -1229,7 +1229,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 126,
+    "count": 125,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -1313,7 +1313,6 @@
       "__bakeHostListeners",
       "__bakeMeasureText",
       "__bakeTextFields",
-      "__bakeTimer",
       "__bakeTranslate",
       "__bn",
       "__bnDir",
@@ -2206,16 +2205,6 @@
         "accessor": false,
         "subKeys": null
       },
-      "__bakeTimer": {
-        "type": "function",
-        "ctor": "Function",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
       "__bakeTranslate": {
         "type": "function",
         "ctor": "Function",
@@ -2576,16 +2565,14 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "BakePerformance",
+        "ctor": "Performance",
         "sameAsGlobal": false,
         "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
-            "_listeners"
-          ],
+          "own": [],
           "proto": [
             "clearMarks",
             "clearMeasures",
@@ -2668,7 +2655,7 @@
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
@@ -2710,7 +2697,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 153,
+    "count": 152,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -2812,7 +2799,6 @@
       "__bakeShaderStage",
       "__bakeTextFields",
       "__bakeTextureUsage",
-      "__bakeTimer",
       "__bakeTranslate",
       "__bakeViewRefs",
       "__bn",
@@ -2866,7 +2852,9 @@
       "unescape",
       "visualViewport"
     ],
-    "ownSymbols": [],
+    "ownSymbols": [
+      "Symbol(bake.fetch.helpers)"
+    ],
     "protoChain": [],
     "entries": {
       "$SHBuiltin": {
@@ -3894,16 +3882,6 @@
         "accessor": false,
         "subKeys": null
       },
-      "__bakeTimer": {
-        "type": "function",
-        "ctor": "Function",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
       "__bakeTranslate": {
         "type": "function",
         "ctor": "Function",
@@ -4329,16 +4307,14 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "BakePerformance",
+        "ctor": "Performance",
         "sameAsGlobal": false,
         "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
-            "_listeners"
-          ],
+          "own": [],
           "proto": [
             "clearMarks",
             "clearMeasures",
@@ -4441,7 +4417,7 @@
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
@@ -4469,15 +4445,17 @@
       },
       "visualViewport": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "VisualViewport",
         "sameAsGlobal": false,
         "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
+          "own": [],
+          "proto": [
             "addEventListener",
+            "constructor",
             "height",
             "offsetLeft",
             "offsetTop",
@@ -4488,8 +4466,7 @@
             "removeEventListener",
             "scale",
             "width"
-          ],
-          "proto": []
+          ]
         }
       }
     }

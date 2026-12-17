@@ -485,11 +485,22 @@ describe('WHATWG AbortSignal & AbortController edge cases', () => {
     c2.abort();
     expect(order2).toEqual(['l1', 'l2', 're-added']);
 
-    // Non-function values reset onabort to null
+    // Non-object primitives reset onabort to null; non-null objects are retained per [LegacyTreatNonObjectAsNull]
     const c3 = new AbortController();
     c3.signal.onabort = () => {};
     (c3.signal as any).onabort = 'not a function';
     expect(c3.signal.onabort).toBeNull();
+
+    const c4 = new AbortController();
+    const objHandler = { handleEvent: vi.fn() };
+    const order4: string[] = [];
+    c4.signal.addEventListener('abort', () => order4.push('l1'));
+    (c4.signal as any).onabort = objHandler;
+    c4.signal.addEventListener('abort', () => order4.push('l2'));
+    expect(c4.signal.onabort).toBe(objHandler);
+    c4.abort();
+    expect(objHandler.handleEvent).not.toHaveBeenCalled();
+    expect(order4).toEqual(['l1', 'l2']);
   });
 
   it('throwIfAborted handles non-aborted and falsy reasons', () => {
@@ -561,32 +572,245 @@ describe('WHATWG AbortSignal & AbortController edge cases', () => {
     expect(outer.reason).toBe('root');
   });
 
-  it('enforces brand checking on AbortController and AbortSignal prototypes', () => {
-    const { AbortController, AbortSignal } = createSandbox();
-    const fake = {};
-    expect(() => Object.getOwnPropertyDescriptor(AbortController.prototype, 'signal')!.get!.call(fake)).toThrow(
-      TypeError,
-    );
-    expect(() => AbortController.prototype.abort.call(fake)).toThrow(TypeError);
-    expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')!.get!.call(fake)).toThrow(TypeError);
-    expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason')!.get!.call(fake)).toThrow(TypeError);
-    expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort')!.get!.call(fake)).toThrow(TypeError);
-    expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort')!.set!.call(fake, null)).toThrow(
-      TypeError,
-    );
-    expect(() => AbortSignal.prototype.throwIfAborted.call(fake)).toThrow(TypeError);
+  it('enforces WeakMap brand checking on AbortController and AbortSignal prototypes and Object.create spoofs', () => {
+    const { AbortController, AbortSignal, EventTarget } = createSandbox();
+    const controller = new AbortController();
+    const signal = controller.signal;
+
+    expect(Object.getOwnPropertySymbols(controller)).toEqual([]);
+    expect(Object.getOwnPropertySymbols(signal)).toEqual([]);
+
+    for (const fake of [{}, Object.create(controller), Object.create(signal)]) {
+      expect(() => Object.getOwnPropertyDescriptor(AbortController.prototype, 'signal')!.get!.call(fake)).toThrow(
+        TypeError,
+      );
+      expect(() => AbortController.prototype.abort.call(fake)).toThrow(TypeError);
+      expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')!.get!.call(fake)).toThrow(
+        TypeError,
+      );
+      expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'reason')!.get!.call(fake)).toThrow(
+        TypeError,
+      );
+      expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort')!.get!.call(fake)).toThrow(
+        TypeError,
+      );
+      expect(() => Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'onabort')!.set!.call(fake, null)).toThrow(
+        TypeError,
+      );
+      expect(() => AbortSignal.prototype.throwIfAborted.call(fake)).toThrow(TypeError);
+    }
+
+    const spoofedSignal = Object.create(signal);
+    expect(() => AbortSignal.any([spoofedSignal])).toThrow(TypeError);
+    const target = new EventTarget();
+    expect(() => target.addEventListener('x', null, { signal: spoofedSignal })).toThrow(TypeError);
   });
 
-  it('installWebAbort preserves existing globals unless force is true', () => {
-    const existing = class MyAbortController {};
-    const g: Record<string, any> = { AbortController: existing };
-    installWebAbort(g);
-    expect(g.AbortController).toBe(existing);
-    expect(g.AbortSignal).toBe(BakeAbortSignal);
-    expect(g.EventTarget).toBe(BakeEventTarget);
-    expect(g.DOMException).toBe(DOMExceptionPolyfill);
+  it('AbortSignal.any rejects primitive strings/values and stays atomic on mid-sequence failure', () => {
+    const { AbortController, AbortSignal } = createSandbox();
 
+    // Primitives including empty/non-empty strings must throw TypeError before iterating
+    for (const primitive of ['', 'abc', 0, 42, true, false, Symbol('s'), null, undefined]) {
+      expect(() => AbortSignal.any(primitive as any)).toThrow(TypeError);
+    }
+
+    // Atomicity: throwing mid-sequence leaves earlier valid signal with zero wired dependents
+    const c = new AbortController();
+    expect(() => AbortSignal.any([c.signal, 1 as any])).toThrow(TypeError);
+
+    function* throwingIterable() {
+      yield c.signal;
+      throw new RangeError('boom');
+    }
+    expect(() => AbortSignal.any(throwingIterable() as any)).toThrow(RangeError);
+
+    // Aborting c still works cleanly with no stray listeners or errors
+    const onAbort = vi.fn();
+    c.signal.addEventListener('abort', onAbort);
+    c.abort('clean');
+    expect(onAbort).toHaveBeenCalledTimes(1);
+    expect(c.signal.reason).toBe('clean');
+  });
+
+  it('dependent listener throwing still aborts sibling dependents', () => {
+    const { AbortController, AbortSignal } = createSandbox();
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c = new AbortController();
+    const dep1 = AbortSignal.any([c.signal]);
+    const dep2 = AbortSignal.any([c.signal]);
+    const calls: string[] = [];
+
+    dep1.addEventListener('abort', () => {
+      calls.push('dep1');
+      throw new Error('dep1 failure');
+    });
+    dep2.addEventListener('abort', () => {
+      calls.push('dep2');
+    });
+
+    c.abort('shared');
+    expect(calls).toEqual(['dep1', 'dep2']);
+    expect(dep1.aborted).toBe(true);
+    expect(dep2.aborted).toBe(true);
+    expect(dep2.reason).toBe('shared');
+    expect(errSpy).toHaveBeenCalledTimes(1);
+    errSpy.mockRestore();
+  });
+
+  it('static abort(), timeout(), and any() ignore subclass `this` and work when detached', () => {
+    const { AbortSignal } = createSandbox();
+    class SubSignal extends (AbortSignal as any) {}
+
+    const sAbort = SubSignal.abort('r');
+    expect(sAbort).toBeInstanceOf(AbortSignal);
+    expect(sAbort).not.toBeInstanceOf(SubSignal);
+
+    const sTimeout = SubSignal.timeout(50);
+    expect(sTimeout).toBeInstanceOf(AbortSignal);
+    expect(sTimeout).not.toBeInstanceOf(SubSignal);
+
+    const sAny = SubSignal.any([]);
+    expect(sAny).toBeInstanceOf(AbortSignal);
+    expect(sAny).not.toBeInstanceOf(SubSignal);
+
+    // Detached static methods on a custom sandbox retain g.DOMException and g.setTimeout
+    class CustomDOMException extends Error {
+      constructor(message: string, name: string) {
+        super(message);
+        this.name = name;
+      }
+    }
+    let scheduledFn: (() => void) | null = null;
+    const g: Record<string, any> = {
+      DOMException: CustomDOMException,
+      setTimeout: (fn: () => void) => {
+        scheduledFn = fn;
+        return { ref: vi.fn(), unref: vi.fn() };
+      },
+      clearTimeout: vi.fn(),
+    };
     installWebAbort(g, { force: true });
-    expect(g.AbortController).toBe(BakeAbortController);
+    const { abort, timeout, any } = g.AbortSignal;
+
+    const detachedAbort = abort();
+    expect(detachedAbort).toBeInstanceOf(g.AbortSignal);
+    expect(detachedAbort.reason).toBeInstanceOf(CustomDOMException);
+    expect(detachedAbort.reason.name).toBe('AbortError');
+
+    const detachedTimeout = timeout(25);
+    expect(detachedTimeout).toBeInstanceOf(g.AbortSignal);
+    expect(detachedTimeout.aborted).toBe(false);
+    expect(scheduledFn).toBeTypeOf('function');
+    scheduledFn!();
+    expect(detachedTimeout.aborted).toBe(true);
+    expect(detachedTimeout.reason).toBeInstanceOf(CustomDOMException);
+    expect(detachedTimeout.reason.name).toBe('TimeoutError');
+
+    const detachedAny = any([detachedAbort]);
+    expect(detachedAny).toBeInstanceOf(g.AbortSignal);
+    expect(detachedAny.aborted).toBe(true);
+    expect(detachedAny.reason).toBe(detachedAbort.reason);
+  });
+
+  it('AbortSignal.timeout() unrefs unobserved timers and refs them while observed', () => {
+    const handles: Array<{ ref: ReturnType<typeof vi.fn>; unref: ReturnType<typeof vi.fn>; cb: () => void }> = [];
+    const g: Record<string, any> = {
+      setTimeout: (cb: () => void) => {
+        const handle = { ref: vi.fn(), unref: vi.fn(), cb };
+        handles.push(handle);
+        return handle;
+      },
+      clearTimeout: vi.fn(),
+    };
+    installDOMException(g, { force: true });
+    installWebEvents(g, { force: true });
+    installWebAbort(g, { force: true });
+
+    // 1. Unobserved timeout immediately calls unref()
+    const s1 = g.AbortSignal.timeout(60_000);
+    expect(handles.length).toBe(1);
+    const h1 = handles[0];
+    expect(h1.unref).toHaveBeenCalledTimes(1);
+    expect(h1.ref).toHaveBeenCalledTimes(0);
+
+    // Unrelated event listener does NOT ref the timer
+    s1.addEventListener('unrelated', () => {});
+    expect(h1.ref).toHaveBeenCalledTimes(0);
+
+    // Adding an abort listener refs the timer; removing it unrefs again
+    const listener = () => {};
+    s1.addEventListener('abort', listener);
+    expect(h1.ref).toHaveBeenCalledTimes(1);
+    s1.removeEventListener('abort', listener);
+    expect(h1.unref).toHaveBeenCalledTimes(2);
+
+    // Setting onabort refs the timer; clearing unrefs again
+    s1.onabort = () => {};
+    expect(h1.ref).toHaveBeenCalledTimes(2);
+    s1.onabort = null;
+    expect(h1.unref).toHaveBeenCalledTimes(3);
+
+    // Internal abort algorithm (EventTarget addEventListener { signal }) refs and unrefs
+    const target = new g.EventTarget();
+    const tFn = () => {};
+    target.addEventListener('ping', tFn, { signal: s1 });
+    expect(h1.ref).toHaveBeenCalledTimes(3);
+    target.removeEventListener('ping', tFn);
+    expect(h1.unref).toHaveBeenCalledTimes(4);
+
+    // Dependent AbortSignal.any([s1, c.signal]) propagates ref/unref and unrefs when sibling aborts
+    const c = new g.AbortController();
+    const dep = g.AbortSignal.any([s1, c.signal]);
+    expect(h1.ref).toHaveBeenCalledTimes(3);
+    dep.addEventListener('abort', () => {});
+    expect(h1.ref).toHaveBeenCalledTimes(4);
+    c.abort('sibling');
+    expect(h1.unref).toHaveBeenCalledTimes(5);
+  });
+
+  it('installWebAbort preserves existing globals including DOMException and EventTarget even with force: true', () => {
+    class ExistingDOMException extends Error {
+      constructor(message: string, name: string) {
+        super(message);
+        this.name = name;
+      }
+    }
+    const existingController = class MyAbortController {};
+    const existingEvent = class MyEvent {};
+    const existingTarget = class MyEventTarget {};
+    const g: Record<string, any> = {
+      DOMException: ExistingDOMException,
+      Event: existingEvent,
+      EventTarget: existingTarget,
+      AbortController: existingController,
+    };
+
+    installWebAbort(g);
+    expect(g.AbortController).toBe(existingController);
+    expect(g.AbortSignal.prototype).toBe(BakeAbortSignal.prototype);
+    expect(g.DOMException).toBe(ExistingDOMException);
+    expect(g.Event).toBe(existingEvent);
+    expect(g.EventTarget).toBe(existingTarget);
+
+    // force: true replaces AbortController/AbortSignal but does NOT clobber DOMException/Event/EventTarget
+    installWebAbort(g, { force: true });
+    expect(g.AbortController.prototype).toBe(BakeAbortController.prototype);
+    expect(g.DOMException).toBe(ExistingDOMException);
+    expect(g.Event).toBe(existingEvent);
+    expect(g.EventTarget).toBe(existingTarget);
+
+    // Errors created by the installed AbortController use ExistingDOMException
+    const ac = new g.AbortController();
+    ac.abort();
+    expect(ac.signal.reason).toBeInstanceOf(ExistingDOMException);
+    expect(ac.signal.reason.name).toBe('AbortError');
+
+    // Empty global still gets missing prerequisites installed
+    const empty: Record<string, any> = {};
+    installWebAbort(empty);
+    expect(empty.DOMException).toBe(DOMExceptionPolyfill);
+    expect(empty.EventTarget.prototype).toBe(BakeEventTarget.prototype);
+    expect(empty.AbortSignal.prototype).toBe(BakeAbortSignal.prototype);
+    expect(empty.AbortController.prototype).toBe(BakeAbortController.prototype);
   });
 });

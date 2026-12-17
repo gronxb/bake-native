@@ -2,36 +2,59 @@
 // for native targets (Hermes has no native idle scheduler).
 
 const MAX_IDLE_BUDGET_MS = 50;
+const MAX_TIMEOUT_MS = 0x7fffffff;
 const INTERNAL = Symbol('bake.idle.internal');
+const DEADLINE_STATE = new WeakMap();
+
+function getDeadlineState(self) {
+  const st = DEADLINE_STATE.get(self);
+  if (!st) {
+    throw new TypeError('Illegal invocation');
+  }
+  return st;
+}
 
 class IdleDeadline {
   constructor(token, didTimeout, getRemaining) {
     if (token !== INTERNAL) {
       throw new TypeError('Illegal constructor');
     }
-    this._didTimeout = Boolean(didTimeout);
-    this._getRemaining = getRemaining;
+    DEADLINE_STATE.set(this, {
+      didTimeout: Boolean(didTimeout),
+      getRemaining,
+    });
   }
 
   get didTimeout() {
-    return this._didTimeout;
+    return getDeadlineState(this).didTimeout;
   }
 
   timeRemaining() {
-    if (this._didTimeout) return 0;
-    const rem = Number(this._getRemaining());
+    const st = getDeadlineState(this);
+    if (st.didTimeout) return 0;
+    const rem = Number(st.getRemaining());
     if (!Number.isFinite(rem) || rem <= 0) return 0;
     return rem > MAX_IDLE_BUDGET_MS ? MAX_IDLE_BUDGET_MS : rem;
   }
 }
+
+for (const key of ['didTimeout', 'timeRemaining']) {
+  const desc = Object.getOwnPropertyDescriptor(IdleDeadline.prototype, key);
+  if (desc) {
+    Object.defineProperty(IdleDeadline.prototype, key, { ...desc, enumerable: true });
+  }
+}
 Object.defineProperty(IdleDeadline.prototype, Symbol.toStringTag, {
   value: 'IdleDeadline',
+  writable: false,
+  enumerable: false,
   configurable: true,
 });
 
 export function createIdleScheduler(opts = {}) {
-  const scheduleTimeout = typeof opts.setTimeout === 'function' ? opts.setTimeout : globalThis.setTimeout;
-  const cancelTimer = typeof opts.clearTimeout === 'function' ? opts.clearTimeout : globalThis.clearTimeout;
+  const scheduleTimeout =
+    typeof opts.setTimeout === 'function' ? opts.setTimeout : (fn, ms) => globalThis.setTimeout(fn, ms);
+  const cancelTimer = typeof opts.clearTimeout === 'function' ? opts.clearTimeout : (id) => globalThis.clearTimeout(id);
   const now =
     typeof opts.now === 'function'
       ? opts.now
@@ -69,7 +92,7 @@ export function createIdleScheduler(opts = {}) {
     entry.callback(deadline);
   }
 
-  function requestIdleCallback(callback, options) {
+  function requestIdleCallback(callback, options = undefined) {
     if (arguments.length < 1 || typeof callback !== 'function') {
       throw new TypeError("Failed to execute 'requestIdleCallback': parameter 1 is not of type 'Function'.");
     }
@@ -79,9 +102,20 @@ export function createIdleScheduler(opts = {}) {
 
     let timeoutMs = null;
     if (options != null && options.timeout !== undefined) {
-      const parsed = Number(options.timeout);
-      if (Number.isFinite(parsed) && parsed > 0) {
-        timeoutMs = parsed;
+      // Unary + invokes WebIDL ToNumber (rejects BigInt and Symbol with TypeError).
+      const parsed = +options.timeout;
+      if (Number.isFinite(parsed)) {
+        if (parsed <= 0) {
+          timeoutMs = 0;
+        } else if (parsed > MAX_TIMEOUT_MS) {
+          timeoutMs = MAX_TIMEOUT_MS;
+        } else {
+          timeoutMs = Math.trunc(parsed);
+        }
+      } else if (parsed === Infinity) {
+        timeoutMs = MAX_TIMEOUT_MS;
+      } else if (parsed === -Infinity) {
+        timeoutMs = 0;
       }
     }
 
@@ -111,7 +145,11 @@ export function createIdleScheduler(opts = {}) {
   }
 
   function cancelIdleCallback(handle) {
-    const id = Number(handle);
+    if (arguments.length < 1) {
+      throw new TypeError("Failed to execute 'cancelIdleCallback': 1 argument required, but only 0 present.");
+    }
+    const id = +handle;
+    if (!Number.isInteger(id)) return;
     const entry = pending.get(id);
     if (!entry) return;
     entry.cancelled = true;
@@ -130,9 +168,10 @@ export function installIdleCallback(g, { force = false } = {}) {
     };
   }
 
+  // Look up timers dynamically at call time so fake timers (e.g. vi.useFakeTimers) work cleanly.
   const scheduler = createIdleScheduler({
-    setTimeout: typeof g.setTimeout === 'function' ? g.setTimeout.bind(g) : globalThis.setTimeout,
-    clearTimeout: typeof g.clearTimeout === 'function' ? g.clearTimeout.bind(g) : globalThis.clearTimeout,
+    setTimeout: (fn, ms) => (typeof g.setTimeout === 'function' ? g.setTimeout(fn, ms) : globalThis.setTimeout(fn, ms)),
+    clearTimeout: (id) => (typeof g.clearTimeout === 'function' ? g.clearTimeout(id) : globalThis.clearTimeout(id)),
     now: () => (typeof g.performance?.now === 'function' ? g.performance.now() : Date.now()),
   });
 

@@ -35,7 +35,7 @@ it('aborting a read allows immediate reuse without delivering the old result', a
   reader.readAsText(new g.Blob(['old']));
   expect(() => reader.readAsText(new g.Blob())).toThrow(/in progress/);
   reader.abort();
-  expect(reader.error?.name).toBe('AbortError');
+  expect(reader.error).toBeNull();
   await new Promise<void>((resolve) => {
     reader.onloadend = () => resolve();
     reader.readAsText(new g.Blob(['new']));
@@ -71,25 +71,29 @@ it('reports byte counts for a UTF-8 file and skips progress for a known empty fi
 
 it('reports exceptions from progress handlers without failing the read or skipping other listeners', async () => {
   const g = environment();
-  g.console = { ...console, error: vi.fn() };
-  const reader = new g.FileReader();
-  const failed = new Error('progress handler failed');
-  const throws = () => {
-    throw failed;
-  };
-  const observed = vi.fn();
-  reader.onprogress = throws;
-  reader.addEventListener('progress', throws);
-  reader.addEventListener('progress', observed);
-  await new Promise<void>((resolve) => {
-    reader.onloadend = () => resolve();
-    reader.readAsText(new g.Blob(['ok']));
-  });
-  expect(reader.result).toBe('ok');
-  expect(reader.error).toBeNull();
-  expect(observed).toHaveBeenCalledOnce();
-  expect(g.console.error).toHaveBeenCalledTimes(2);
-  expect(g.console.error).toHaveBeenCalledWith(failed);
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const reader = new g.FileReader();
+    const failed = new Error('progress handler failed');
+    const throws = () => {
+      throw failed;
+    };
+    const observed = vi.fn();
+    reader.onprogress = throws;
+    reader.addEventListener('progress', throws);
+    reader.addEventListener('progress', observed);
+    await new Promise<void>((resolve) => {
+      reader.onloadend = () => resolve();
+      reader.readAsText(new g.Blob(['ok']));
+    });
+    expect(reader.result).toBe('ok');
+    expect(reader.error).toBeNull();
+    expect(observed).toHaveBeenCalledOnce();
+    expect(errorSpy).toHaveBeenCalledTimes(2);
+    expect(errorSpy).toHaveBeenCalledWith(failed);
+  } finally {
+    errorSpy.mockRestore();
+  }
 });
 
 it('exposes FileReader constants, Symbol.toStringTag, and validates arguments and state', () => {
@@ -209,4 +213,71 @@ it('abort() on EMPTY or DONE clears result without firing events, and supports h
   reader.readAsText(new g.Blob(['will-abort']));
   reader.abort();
   expect(events).toEqual([]);
+});
+
+it('extends EventTarget: instanceof, dispatchEvent, { signal }, HTML on* ordering, and enumerable prototype', async () => {
+  const g = environment();
+  const reader = new g.FileReader();
+
+  expect(reader).toBeInstanceOf(g.EventTarget);
+
+  // Enumerable prototype methods/getters per WebIDL.
+  const keys = Object.keys(g.FileReader.prototype);
+  for (const prop of [
+    'readyState',
+    'result',
+    'error',
+    'readAsArrayBuffer',
+    'readAsText',
+    'readAsDataURL',
+    'readAsBinaryString',
+    'abort',
+    'onloadstart',
+    'onprogress',
+    'onload',
+    'onerror',
+    'onabort',
+    'onloadend',
+  ]) {
+    expect(keys).toContain(prop);
+  }
+
+  // dispatchEvent works with Event instances and sets target / isTrusted: false.
+  const customSeen: any[] = [];
+  reader.addEventListener('custom', (ev: any) =>
+    customSeen.push({ type: ev.type, target: ev.target, isTrusted: ev.isTrusted }),
+  );
+  const customEv = new g.Event('custom');
+  expect(reader.dispatchEvent(customEv)).toBe(true);
+  expect(customSeen).toEqual([{ type: 'custom', target: reader, isTrusted: false }]);
+
+  // { signal } removes listener when aborted.
+  const ac = new g.AbortController();
+  const signalCalls: string[] = [];
+  reader.addEventListener('load', () => signalCalls.push('should-not-run'), { signal: ac.signal });
+  ac.abort();
+
+  // HTML event-handler ordering: addEventListener registered before onload fires BEFORE onload,
+  // and replacing onload preserves its slot before listeners added after it.
+  const order: string[] = [];
+  let loadEventTrusted = false;
+  let loadEventIsEvent = false;
+  reader.addEventListener('load', (ev: any) => {
+    order.push('listener-1');
+    loadEventTrusted = ev.isTrusted;
+    loadEventIsEvent = ev instanceof g.Event;
+  });
+  reader.onload = () => order.push('onload-initial');
+  reader.addEventListener('load', () => order.push('listener-2'));
+  reader.onload = () => order.push('onload-replaced');
+
+  await new Promise<void>((resolve) => {
+    reader.onloadend = () => resolve();
+    reader.readAsText(new g.Blob(['hello']));
+  });
+
+  expect(signalCalls).toEqual([]);
+  expect(order).toEqual(['listener-1', 'onload-replaced', 'listener-2']);
+  expect(loadEventTrusted).toBe(true);
+  expect(loadEventIsEvent).toBe(true);
 });

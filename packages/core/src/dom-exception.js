@@ -2,7 +2,7 @@
 // web-fetch.js (AbortError, TimeoutError, NetworkError), and web-crypto.js (TypeMismatchError,
 // QuotaExceededError) share this single WHATWG WebIDL-compliant class. Plain module, no imports.
 
-const DOM_EXCEPTION_STATE = Symbol('bake.domException');
+const DOM_EX_STATE = new WeakMap();
 
 const LEGACY_CONSTANTS = [
   ['INDEX_SIZE_ERR', 1],
@@ -32,14 +32,17 @@ const LEGACY_CONSTANTS = [
   ['DATA_CLONE_ERR', 25],
 ];
 
+// WHATWG WebIDL Error Names Table legacy code mapping:
+// DOMStringSizeError (2), NoDataAllowedError (6), and ValidationError (16) have no error-name
+// entries in the WebIDL table and therefore map to 0 (matching Chromium, Node v24, and Bun).
 export const DOM_CODES = Object.freeze(
   Object.assign(Object.create(null), {
     IndexSizeError: 1,
-    DOMStringSizeError: 2,
+    DOMStringSizeError: 0,
     HierarchyRequestError: 3,
     WrongDocumentError: 4,
     InvalidCharacterError: 5,
-    NoDataAllowedError: 6,
+    NoDataAllowedError: 0,
     NoModificationAllowedError: 7,
     NotFoundError: 8,
     NotSupportedError: 9,
@@ -49,7 +52,7 @@ export const DOM_CODES = Object.freeze(
     InvalidModificationError: 13,
     NamespaceError: 14,
     InvalidAccessError: 15,
-    ValidationError: 16,
+    ValidationError: 0,
     TypeMismatchError: 17,
     SecurityError: 18,
     NetworkError: 19,
@@ -63,36 +66,73 @@ export const DOM_CODES = Object.freeze(
 );
 
 function getState(self) {
-  if (self == null || typeof self !== 'object' || !(DOM_EXCEPTION_STATE in self)) {
+  const st = DOM_EX_STATE.get(self);
+  if (!st) {
     throw new TypeError('Illegal invocation');
   }
-  return self[DOM_EXCEPTION_STATE];
+  return st;
 }
 
-export class DOMExceptionPolyfill extends Error {
-  constructor(message = '', name = 'Error') {
-    const msg = `${message}`;
+const DOMExceptionProto = Object.create(Error.prototype);
+
+function DOMExceptionCtor() {}
+
+Object.defineProperties(DOMExceptionCtor, {
+  name: {
+    value: 'DOMException',
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  length: {
+    value: 0,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  },
+  prototype: {
+    value: DOMExceptionProto,
+    writable: false,
+    enumerable: false,
+    configurable: false,
+  },
+});
+
+export const DOMExceptionPolyfill = new Proxy(DOMExceptionCtor, {
+  apply() {
+    throw new TypeError(
+      "Failed to construct 'DOMException': Please use the 'new' operator, this DOM object constructor cannot be called as a function.",
+    );
+  },
+  construct(_target, args, newTarget) {
+    // Convert arguments per WebIDL before reading new.target.prototype.
+    const msg = args[0] === undefined ? '' : `${args[0]}`;
+    const nameArg = args[1];
     let errName = 'Error';
     let hasCause = false;
     let cause;
-    if (name !== null && typeof name === 'object') {
-      errName = name.name === undefined ? 'Error' : `${name.name}`;
-      if ('cause' in name) {
-        hasCause = true;
-        cause = name.cause;
+    if (nameArg !== undefined) {
+      if (nameArg !== null && typeof nameArg === 'object') {
+        errName = nameArg.name === undefined ? 'Error' : `${nameArg.name}`;
+        if ('cause' in nameArg) {
+          hasCause = true;
+          cause = nameArg.cause;
+        }
+      } else {
+        errName = `${nameArg}`;
       }
-    } else {
-      errName = `${name}`;
     }
-    super();
-    Object.defineProperty(this, DOM_EXCEPTION_STATE, {
-      value: { message: msg, name: errName },
-      writable: false,
-      enumerable: false,
-      configurable: false,
-    });
+
+    const rawProto = newTarget.prototype;
+    const proto =
+      rawProto !== null && (typeof rawProto === 'object' || typeof rawProto === 'function')
+        ? rawProto
+        : DOMExceptionProto;
+    const instance = new Error();
+    Object.setPrototypeOf(instance, proto);
+    DOM_EX_STATE.set(instance, { message: msg, name: errName });
     if (hasCause) {
-      Object.defineProperty(this, 'cause', {
+      Object.defineProperty(instance, 'cause', {
         value: cause,
         writable: true,
         enumerable: false,
@@ -100,41 +140,33 @@ export class DOMExceptionPolyfill extends Error {
       });
     }
     if (typeof Error.captureStackTrace === 'function') {
-      Error.captureStackTrace(this, new.target);
+      Error.captureStackTrace(instance, newTarget);
     }
-  }
-}
-
-Object.defineProperty(DOMExceptionPolyfill, 'name', {
-  value: 'DOMException',
-  writable: false,
-  enumerable: false,
-  configurable: true,
+    return instance;
+  },
 });
 
-Object.defineProperties(DOMExceptionPolyfill.prototype, {
-  name: {
-    get() {
-      return getState(this).name;
-    },
-    enumerable: true,
+const DOMExceptionAccessors = {
+  get name() {
+    return getState(this).name;
+  },
+  get message() {
+    return getState(this).message;
+  },
+  get code() {
+    const n = getState(this).name;
+    return DOM_CODES[n] || 0;
+  },
+};
+
+Object.defineProperties(DOMExceptionProto, {
+  constructor: {
+    value: DOMExceptionPolyfill,
+    writable: true,
+    enumerable: false,
     configurable: true,
   },
-  message: {
-    get() {
-      return getState(this).message;
-    },
-    enumerable: true,
-    configurable: true,
-  },
-  code: {
-    get() {
-      const n = getState(this).name;
-      return DOM_CODES[n] || 0;
-    },
-    enumerable: true,
-    configurable: true,
-  },
+  ...Object.getOwnPropertyDescriptors(DOMExceptionAccessors),
   [Symbol.toStringTag]: {
     value: 'DOMException',
     writable: false,
@@ -146,7 +178,7 @@ Object.defineProperties(DOMExceptionPolyfill.prototype, {
 for (const [key, value] of LEGACY_CONSTANTS) {
   const desc = { value, writable: false, enumerable: true, configurable: false };
   Object.defineProperty(DOMExceptionPolyfill, key, desc);
-  Object.defineProperty(DOMExceptionPolyfill.prototype, key, desc);
+  Object.defineProperty(DOMExceptionProto, key, desc);
 }
 
 /** `g.DOMException` (installed when the engine has none, or when `force` is true). */

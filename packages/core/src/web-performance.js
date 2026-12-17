@@ -2,55 +2,54 @@
 // for native targets (Hermes only ships a bare monotonic performance.now()).
 import { DOMExceptionPolyfill, installDOMException } from './dom-exception.js';
 import { structuredClone } from './structured-clone.js';
+import { BakeEventTarget, getEventHandler, installWebEvents, setEventHandler } from './web-events.js';
 
 const INTERNAL = Symbol('bake.performance.internal');
 const STATE = Symbol('bake.performance.state');
+const ENTRY_STATE = Symbol('bake.performance.entryState');
+const MARK_STATE = Symbol('bake.performance.markState');
+const MEASURE_STATE = Symbol('bake.performance.measureState');
 const SUPPORTED_ENTRY_TYPES = Object.freeze(['mark', 'measure']);
 const SUPPORTED_SET = new Set(SUPPORTED_ENTRY_TYPES);
 
 const scheduleMicrotask = typeof queueMicrotask === 'function' ? queueMicrotask : (fn) => Promise.resolve().then(fn);
 
-class MinimalEventTarget {
-  constructor() {
-    this._listeners = new Map();
-  }
-  addEventListener(type, listener, options) {
-    if (listener == null) return;
-    if (typeof listener !== 'function' && typeof listener.handleEvent !== 'function') return;
-    type = String(type);
-    const once = typeof options === 'object' && options !== null && !!options.once;
-    let list = this._listeners.get(type);
-    if (!list) {
-      list = [];
-      this._listeners.set(type, list);
-    }
-    if (!list.some((l) => l.fn === listener)) {
-      list.push({ fn: listener, once });
-    }
-  }
-  removeEventListener(type, listener) {
-    const list = this._listeners.get(String(type));
-    if (!list) return;
-    const next = list.filter((l) => l.fn !== listener);
-    if (next.length) this._listeners.set(String(type), next);
-    else this._listeners.delete(String(type));
-  }
-  dispatchEvent(event) {
-    if (!event || typeof event.type !== 'string') {
-      throw new TypeError("Failed to execute 'dispatchEvent': parameter 1 is not of type 'Event'.");
-    }
-    const list = this._listeners.get(event.type);
-    if (!list) return true;
-    for (const item of list.slice()) {
-      if (item.once) this.removeEventListener(event.type, item.fn);
-      if (typeof item.fn === 'function') item.fn.call(this, event);
-      else item.fn.handleEvent(event);
-    }
-    return !event.defaultPrevented;
-  }
+function setWebIdlName(ctor, name) {
+  Object.defineProperty(ctor, 'name', {
+    value: name,
+    writable: false,
+    enumerable: false,
+    configurable: true,
+  });
 }
 
-const BaseEventTarget = typeof globalThis.EventTarget === 'function' ? globalThis.EventTarget : MinimalEventTarget;
+function getEntryState(self) {
+  if (self == null || typeof self !== 'object' || !(ENTRY_STATE in self)) {
+    throw new TypeError('Illegal invocation');
+  }
+  return self[ENTRY_STATE];
+}
+
+function getMarkState(self) {
+  if (self == null || typeof self !== 'object' || !(MARK_STATE in self)) {
+    throw new TypeError('Illegal invocation');
+  }
+  return self[MARK_STATE];
+}
+
+function getMeasureState(self) {
+  if (self == null || typeof self !== 'object' || !(MEASURE_STATE in self)) {
+    throw new TypeError('Illegal invocation');
+  }
+  return self[MEASURE_STATE];
+}
+
+function getPerformanceState(self) {
+  if (self == null || typeof self !== 'object' || !(STATE in self)) {
+    throw new TypeError('Illegal invocation');
+  }
+  return self[STATE];
+}
 
 function makeDOMException(message, name, g) {
   const DOMEx = g?.DOMException ?? globalThis.DOMException ?? DOMExceptionPolyfill;
@@ -88,26 +87,63 @@ export class BakePerformanceEntry {
     const entryType = arguments[2];
     const startTime = arguments[3];
     const duration = arguments[4];
-    Object.defineProperties(this, {
-      name: { value: String(name), enumerable: true, configurable: true },
-      entryType: { value: String(entryType), enumerable: true, configurable: true },
-      startTime: { value: Number(startTime), enumerable: true, configurable: true },
-      duration: { value: Number(duration), enumerable: true, configurable: true },
+    Object.defineProperty(this, ENTRY_STATE, {
+      value: {
+        name: String(name),
+        entryType: String(entryType),
+        startTime: Number(startTime),
+        duration: Number(duration),
+      },
+      writable: false,
+      enumerable: false,
+      configurable: false,
     });
   }
 
   toJSON() {
+    const st = getEntryState(this);
     return {
-      name: this.name,
-      entryType: this.entryType,
-      startTime: this.startTime,
-      duration: this.duration,
+      name: st.name,
+      entryType: st.entryType,
+      startTime: st.startTime,
+      duration: st.duration,
     };
   }
 }
-Object.defineProperty(BakePerformanceEntry.prototype, Symbol.toStringTag, {
-  value: 'PerformanceEntry',
-  configurable: true,
+setWebIdlName(BakePerformanceEntry, 'PerformanceEntry');
+Object.defineProperties(BakePerformanceEntry.prototype, {
+  name: {
+    get() {
+      return getEntryState(this).name;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  entryType: {
+    get() {
+      return getEntryState(this).entryType;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  startTime: {
+    get() {
+      return getEntryState(this).startTime;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  duration: {
+    get() {
+      return getEntryState(this).duration;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'PerformanceEntry',
+    configurable: true,
+  },
 });
 
 function resolveDefaultNow(clock) {
@@ -128,41 +164,69 @@ export class BakePerformanceMark extends BakePerformanceEntry {
         "Failed to construct 'PerformanceMark': The provided value is not of type 'PerformanceMarkOptions'.",
       );
     }
-    const opts = markOptions ?? {};
+    const hasOpts = markOptions !== undefined && markOptions !== null;
+    const rawDetail = hasOpts ? markOptions.detail : undefined;
+    const rawStartTime = hasOpts ? markOptions.startTime : undefined;
     let startTime;
-    if (opts.startTime !== undefined) {
-      startTime = validateNonNegativeNumber(opts.startTime, "PerformanceMark 'startTime'");
+    if (rawStartTime !== undefined) {
+      startTime = validateNonNegativeNumber(rawStartTime, "PerformanceMark 'startTime'");
     } else {
       const boundNow = new.target?.[BOUND_NOW];
       startTime = resolveDefaultNow(boundNow);
     }
-    const detail = opts.detail !== undefined ? structuredClone(opts.detail) : null;
+    const detail = rawDetail !== undefined ? structuredClone(rawDetail) : null;
     super(INTERNAL, String(markName), 'mark', startTime, 0);
-    Object.defineProperty(this, 'detail', {
-      value: detail,
-      enumerable: true,
-      configurable: true,
+    Object.defineProperty(this, MARK_STATE, {
+      value: { detail },
+      writable: false,
+      enumerable: false,
+      configurable: false,
     });
   }
 
   toJSON() {
+    const st = getEntryState(this);
+    const ms = getMarkState(this);
     return {
-      name: this.name,
-      entryType: this.entryType,
-      startTime: this.startTime,
-      duration: this.duration,
-      detail: this.detail,
+      name: st.name,
+      entryType: st.entryType,
+      startTime: st.startTime,
+      duration: st.duration,
+      detail: ms.detail,
     };
   }
 }
-Object.defineProperty(BakePerformanceMark.prototype, Symbol.toStringTag, {
-  value: 'PerformanceMark',
-  configurable: true,
+setWebIdlName(BakePerformanceMark, 'PerformanceMark');
+Object.defineProperties(BakePerformanceMark.prototype, {
+  detail: {
+    get() {
+      return getMarkState(this).detail;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'PerformanceMark',
+    configurable: true,
+  },
 });
 
 function createMarkClass(getNow) {
   class PerformanceMark extends BakePerformanceMark {}
   PerformanceMark[BOUND_NOW] = getNow;
+  Object.defineProperties(PerformanceMark.prototype, {
+    detail: {
+      get() {
+        return getMarkState(this).detail;
+      },
+      enumerable: true,
+      configurable: true,
+    },
+    [Symbol.toStringTag]: {
+      value: 'PerformanceMark',
+      configurable: true,
+    },
+  });
   return PerformanceMark;
 }
 
@@ -176,26 +240,39 @@ export class BakePerformanceMeasure extends BakePerformanceEntry {
     const duration = arguments[3];
     const detail = arguments[4];
     super(INTERNAL, String(name), 'measure', startTime, duration);
-    Object.defineProperty(this, 'detail', {
-      value: detail,
-      enumerable: true,
-      configurable: true,
+    Object.defineProperty(this, MEASURE_STATE, {
+      value: { detail },
+      writable: false,
+      enumerable: false,
+      configurable: false,
     });
   }
 
   toJSON() {
+    const st = getEntryState(this);
+    const ms = getMeasureState(this);
     return {
-      name: this.name,
-      entryType: this.entryType,
-      startTime: this.startTime,
-      duration: this.duration,
-      detail: this.detail,
+      name: st.name,
+      entryType: st.entryType,
+      startTime: st.startTime,
+      duration: st.duration,
+      detail: ms.detail,
     };
   }
 }
-Object.defineProperty(BakePerformanceMeasure.prototype, Symbol.toStringTag, {
-  value: 'PerformanceMeasure',
-  configurable: true,
+setWebIdlName(BakePerformanceMeasure, 'PerformanceMeasure');
+Object.defineProperties(BakePerformanceMeasure.prototype, {
+  detail: {
+    get() {
+      return getMeasureState(this).detail;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'PerformanceMeasure',
+    configurable: true,
+  },
 });
 
 export class BakePerformanceObserverEntryList {
@@ -236,6 +313,7 @@ export class BakePerformanceObserverEntryList {
     return this[STATE].filter((e) => e.name === n && (!hasType || e.entryType === t));
   }
 }
+setWebIdlName(BakePerformanceObserverEntryList, 'PerformanceObserverEntryList');
 Object.defineProperty(BakePerformanceObserverEntryList.prototype, Symbol.toStringTag, {
   value: 'PerformanceObserverEntryList',
   configurable: true,
@@ -265,6 +343,8 @@ export class BakePerformanceObserver {
       mode: null, // null | 'entryTypes' | 'type'
       types: new Set(),
       buffer: [],
+      deliveredEntries: new WeakSet(),
+      generation: 0,
       scheduled: false,
       timeline: null,
       getTimeline: new.target?.[BOUND_TIMELINE] || null,
@@ -279,8 +359,10 @@ export class BakePerformanceObserver {
       );
     }
     const s = this[STATE];
-    const hasEntryTypes = options.entryTypes !== undefined;
-    const hasType = options.type !== undefined;
+    const rawEntryTypes = options.entryTypes;
+    const rawType = options.type;
+    const hasEntryTypes = rawEntryTypes !== undefined;
+    const hasType = rawType !== undefined;
 
     if (hasEntryTypes && hasType) {
       throw new TypeError(
@@ -304,6 +386,15 @@ export class BakePerformanceObserver {
           "Failed to execute 'observe' on 'PerformanceObserver': The 'buffered' flag cannot be used with 'entryTypes'.",
         );
       }
+      if (
+        rawEntryTypes === null ||
+        (typeof rawEntryTypes !== 'object' && typeof rawEntryTypes !== 'function') ||
+        typeof rawEntryTypes[Symbol.iterator] !== 'function'
+      ) {
+        throw new TypeError(
+          "Failed to execute 'observe' on 'PerformanceObserver': Failed to read the 'entryTypes' property from 'PerformanceObserverInit': The provided value cannot be converted to a sequence.",
+        );
+      }
       if (s.mode === 'type') {
         throw makeDOMException(
           'Cannot switch PerformanceObserver from single-type mode to entryTypes mode without calling disconnect().',
@@ -311,7 +402,10 @@ export class BakePerformanceObserver {
           s.g,
         );
       }
-      const rawTypes = Array.from(options.entryTypes, (t) => String(t));
+      const rawTypes = [];
+      for (const t of rawEntryTypes) {
+        rawTypes.push(`${t}`);
+      }
       const validTypes = rawTypes.filter((t) => SUPPORTED_SET.has(t));
       if (validTypes.length === 0) return;
 
@@ -330,7 +424,7 @@ export class BakePerformanceObserver {
         s.g,
       );
     }
-    const entryType = String(options.type);
+    const entryType = `${rawType}`;
     if (!SUPPORTED_SET.has(entryType)) return;
 
     s.mode = 'type';
@@ -340,10 +434,16 @@ export class BakePerformanceObserver {
 
     if (options.buffered) {
       const existing = timeline.getEntriesByType(entryType);
-      if (existing.length > 0) {
-        for (let i = 0; i < existing.length; i++) {
-          s.buffer.push(existing[i]);
+      let added = false;
+      for (let i = 0; i < existing.length; i++) {
+        const entry = existing[i];
+        if (!s.deliveredEntries.has(entry)) {
+          s.deliveredEntries.add(entry);
+          s.buffer.push(entry);
+          added = true;
         }
+      }
+      if (added) {
         scheduleDelivery(this);
       }
     }
@@ -357,6 +457,8 @@ export class BakePerformanceObserver {
     s.mode = null;
     s.types.clear();
     s.buffer.length = 0;
+    s.deliveredEntries = new WeakSet();
+    s.generation++;
     s.scheduled = false;
     s.timeline = null;
   }
@@ -368,6 +470,7 @@ export class BakePerformanceObserver {
     return records;
   }
 }
+setWebIdlName(BakePerformanceObserver, 'PerformanceObserver');
 Object.defineProperty(BakePerformanceObserver.prototype, Symbol.toStringTag, {
   value: 'PerformanceObserver',
   configurable: true,
@@ -384,7 +487,9 @@ function scheduleDelivery(observer) {
   const s = observer[STATE];
   if (s.scheduled) return;
   s.scheduled = true;
+  const gen = s.generation;
   scheduleMicrotask(() => {
+    if (s.generation !== gen) return;
     s.scheduled = false;
     if (s.buffer.length === 0) return;
     const entries = sortEntries(s.buffer.slice());
@@ -398,13 +503,14 @@ function notifyObservers(timeline, entry) {
   for (const observer of timeline.observers) {
     const s = observer[STATE];
     if (s.types.has(entry.entryType)) {
+      s.deliveredEntries.add(entry);
       s.buffer.push(entry);
       scheduleDelivery(observer);
     }
   }
 }
 
-export class BakePerformance extends BaseEventTarget {
+export class BakePerformance extends BakeEventTarget {
   constructor() {
     if (arguments[0] !== INTERNAL) {
       throw new TypeError('Illegal constructor');
@@ -434,31 +540,23 @@ export class BakePerformance extends BaseEventTarget {
       },
     };
 
-    this[STATE] = {
-      g,
-      nativeNow,
-      timeOrigin,
-      lastNow: 0,
-      timeline,
-      MarkCtor: opts.MarkCtor || null,
-      onresourcetimingbufferfull: null,
-    };
-  }
-
-  get timeOrigin() {
-    return this[STATE].timeOrigin;
-  }
-
-  get onresourcetimingbufferfull() {
-    return this[STATE].onresourcetimingbufferfull;
-  }
-
-  set onresourcetimingbufferfull(fn) {
-    this[STATE].onresourcetimingbufferfull = typeof fn === 'function' ? fn : null;
+    Object.defineProperty(this, STATE, {
+      value: {
+        g,
+        nativeNow,
+        timeOrigin,
+        lastNow: 0,
+        timeline,
+        MarkCtor: opts.MarkCtor || null,
+      },
+      writable: false,
+      enumerable: false,
+      configurable: false,
+    });
   }
 
   now() {
-    const s = this[STATE];
+    const s = getPerformanceState(this);
     let t;
     if (s.nativeNow) {
       t = Number(s.nativeNow());
@@ -477,22 +575,16 @@ export class BakePerformance extends BaseEventTarget {
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'mark' on 'Performance': 1 argument required, but only 0 present.");
     }
-    const s = this[STATE];
+    const s = getPerformanceState(this);
     const MarkCtor = s.MarkCtor || BakePerformanceMark;
-    let opts = markOptions;
-    if (opts === undefined || opts === null) {
-      opts = { startTime: this.now() };
-    } else if (typeof opts === 'object' && opts.startTime === undefined) {
-      opts = { startTime: this.now(), detail: opts.detail };
-    }
-    const entry = new MarkCtor(markName, opts);
+    const entry = new MarkCtor(markName, markOptions);
     s.timeline.marks.push(entry);
     notifyObservers(s.timeline, entry);
     return entry;
   }
 
   clearMarks(markName) {
-    const { marks } = this[STATE].timeline;
+    const { marks } = getPerformanceState(this).timeline;
     if (arguments.length === 0 || markName === undefined) {
       marks.length = 0;
       return;
@@ -511,14 +603,11 @@ export class BakePerformance extends BaseEventTarget {
     if (arguments.length < 1) {
       throw new TypeError("Failed to execute 'measure' on 'Performance': 1 argument required, but only 0 present.");
     }
-    const s = this[STATE];
+    const s = getPerformanceState(this);
     const { marks, measures } = s.timeline;
 
-    const convertMarkToTimestamp = (mark) => {
-      if (typeof mark === 'number') {
-        return validateNonNegativeNumber(mark, 'Performance.measure timestamp');
-      }
-      const key = String(mark);
+    const lookupMarkTimestamp = (mark) => {
+      const key = `${mark}`;
       for (let i = marks.length - 1; i >= 0; i--) {
         if (marks[i].name === key) {
           return marks[i].startTime;
@@ -531,15 +620,34 @@ export class BakePerformance extends BaseEventTarget {
       );
     };
 
+    const convertOptionMarkOrTimestamp = (mark) => {
+      if (typeof mark === 'number') {
+        return validateNonNegativeNumber(mark, 'Performance.measure timestamp');
+      }
+      return lookupMarkTimestamp(mark);
+    };
+
     const isOptionsObj =
       startOrMeasureOptions !== undefined &&
       startOrMeasureOptions !== null &&
       typeof startOrMeasureOptions === 'object';
 
-    const hasStart = isOptionsObj && startOrMeasureOptions.start !== undefined;
-    const hasDuration = isOptionsObj && startOrMeasureOptions.duration !== undefined;
-    const hasEnd = isOptionsObj && startOrMeasureOptions.end !== undefined;
-    const hasDetail = isOptionsObj && startOrMeasureOptions.detail !== undefined;
+    // Read each dictionary option member at most ONCE per WebIDL PerformanceMeasureOptions.
+    let optDetail;
+    let optStart;
+    let optDuration;
+    let optEnd;
+    if (isOptionsObj) {
+      optDetail = startOrMeasureOptions.detail;
+      optStart = startOrMeasureOptions.start;
+      optDuration = startOrMeasureOptions.duration;
+      optEnd = startOrMeasureOptions.end;
+    }
+
+    const hasDetail = isOptionsObj && optDetail !== undefined;
+    const hasStart = isOptionsObj && optStart !== undefined;
+    const hasDuration = isOptionsObj && optDuration !== undefined;
+    const hasEnd = isOptionsObj && optEnd !== undefined;
     const hasAnyOption = hasStart || hasDuration || hasEnd || hasDetail;
 
     if (isOptionsObj && hasAnyOption) {
@@ -560,35 +668,45 @@ export class BakePerformance extends BaseEventTarget {
       }
     }
 
+    let resolvedStart;
+    let resolvedEnd;
+    let resolvedDuration;
+    const getOptionStart = () =>
+      resolvedStart !== undefined ? resolvedStart : (resolvedStart = convertOptionMarkOrTimestamp(optStart));
+    const getOptionEnd = () =>
+      resolvedEnd !== undefined ? resolvedEnd : (resolvedEnd = convertOptionMarkOrTimestamp(optEnd));
+    const getOptionDuration = () =>
+      resolvedDuration !== undefined
+        ? resolvedDuration
+        : (resolvedDuration = validateFiniteNumber(optDuration, "Performance.measure 'duration'"));
+
     let endTime;
     if (endMark !== undefined) {
-      endTime = convertMarkToTimestamp(endMark);
+      // Positional endMark is WebIDL DOMString (always a mark lookup, never a numeric timestamp).
+      endTime = lookupMarkTimestamp(endMark);
     } else if (hasEnd) {
-      endTime = convertMarkToTimestamp(startOrMeasureOptions.end);
+      endTime = getOptionEnd();
     } else if (hasStart && hasDuration) {
-      endTime =
-        convertMarkToTimestamp(startOrMeasureOptions.start) +
-        validateFiniteNumber(startOrMeasureOptions.duration, "Performance.measure 'duration'");
+      endTime = getOptionStart() + getOptionDuration();
     } else {
       endTime = this.now();
     }
 
     let startTime;
     if (hasStart) {
-      startTime = convertMarkToTimestamp(startOrMeasureOptions.start);
+      startTime = getOptionStart();
     } else if (hasDuration && hasEnd) {
-      startTime =
-        convertMarkToTimestamp(startOrMeasureOptions.end) -
-        validateFiniteNumber(startOrMeasureOptions.duration, "Performance.measure 'duration'");
+      startTime = getOptionEnd() - getOptionDuration();
     } else if (!isOptionsObj && startOrMeasureOptions !== undefined && startOrMeasureOptions !== null) {
-      startTime = convertMarkToTimestamp(startOrMeasureOptions);
+      // Positional startMark is WebIDL DOMString (always a mark lookup, never a numeric timestamp).
+      startTime = lookupMarkTimestamp(startOrMeasureOptions);
     } else {
       startTime = 0;
     }
 
     const duration = endTime - startTime;
-    const detail = hasDetail ? structuredClone(startOrMeasureOptions.detail) : null;
-    const entry = new BakePerformanceMeasure(INTERNAL, String(measureName), startTime, duration, detail);
+    const detail = hasDetail ? structuredClone(optDetail) : null;
+    const entry = new BakePerformanceMeasure(INTERNAL, `${measureName}`, startTime, duration, detail);
     measures.push(entry);
     notifyObservers(s.timeline, entry);
     return entry;
@@ -667,19 +785,37 @@ export class BakePerformance extends BaseEventTarget {
     };
   }
 }
-Object.defineProperty(BakePerformance.prototype, Symbol.toStringTag, {
-  value: 'Performance',
-  configurable: true,
+setWebIdlName(BakePerformance, 'Performance');
+Object.defineProperties(BakePerformance.prototype, {
+  timeOrigin: {
+    get() {
+      return getPerformanceState(this).timeOrigin;
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  onresourcetimingbufferfull: {
+    get() {
+      getPerformanceState(this);
+      return getEventHandler(this, 'resourcetimingbufferfull');
+    },
+    set(fn) {
+      getPerformanceState(this);
+      setEventHandler(this, 'resourcetimingbufferfull', fn);
+    },
+    enumerable: true,
+    configurable: true,
+  },
+  [Symbol.toStringTag]: {
+    value: 'Performance',
+    configurable: true,
+  },
 });
 
 export function createPerformance(opts = {}) {
   const g = opts.global || globalThis;
   let perf;
   const PerformanceMark = createMarkClass(() => perf.now());
-  Object.defineProperty(PerformanceMark.prototype, Symbol.toStringTag, {
-    value: 'PerformanceMark',
-    configurable: true,
-  });
 
   perf = new BakePerformance(INTERNAL, { ...opts, MarkCtor: PerformanceMark }, g);
 
@@ -698,6 +834,7 @@ export function createPerformance(opts = {}) {
 
 export function installWebPerformance(g, { force = false } = {}) {
   installDOMException(g);
+  installWebEvents(g, { force: false });
   const existing = g.performance;
   const alreadyFull =
     !force &&
