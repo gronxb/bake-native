@@ -1,0 +1,480 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import CoreText
+import UIKit
+
+// MARK: - BakeText
+
+/// Core text view (`p`, `span`, `h1`..`h6`, `label`, etc.).
+@MainActor
+final class BakeText: UILabel, BakeFramedView, BakePressableView {
+  private var tapGesture: BakeNativeTapGesture?
+  var cornerMaskLayer: CAShapeLayer?
+  var borderOverlayLayer: CAShapeLayer?
+  var lastVisual: bake_applied_visual?
+  var lastMeta: bake_text_meta?
+  var rawText: String = ""
+  var clampedPrefix: String?
+  private var lastClampedWidth: CGFloat = -1
+  private var lastAttributedAttrs: [NSAttributedString.Key: Any]?
+  var lastWasPlainText: Bool = true
+  var lastCornerRadius: CGFloat = 0
+  var lastOverflowClip: Bool = false
+  var lastMaxLines: UInt8 = 0
+  var lastEllipsis: Bool = false
+  var contentInsets = UIEdgeInsets.zero
+  private var isDrawingText: Bool = false
+  private var hasAppliedLineHeight: Bool = false
+  var gradientLayer: CAGradientLayer?
+  var bgImageView: BakeBgImageLayerView?
+  var bgDecoded: BakeDecodedImage?
+  var bgImageUrl: String = ""
+  var bgSpec = bake_bg_image_spec()
+  var bgImageTask: URLSessionDataTask?
+  private var lastLayoutSize: CGSize = CGSize(width: -1, height: -1)
+  /// `background-clip: padding-box` with a border: the padding box's insets.
+  var paddingBoxInsets: UIEdgeInsets?
+  let gradientMask = CAShapeLayer()
+  var overflowTextView: BakeOverflowTextView?
+  var overflowPadLeft: CGFloat = 0
+  var overflowPadTop: CGFloat = 0
+  var overflowPadRight: CGFloat = 0
+  var overflowPadBottom: CGFloat = 0
+  var resolvedTextColor: UIColor = .label
+  var effectsOverlay: BakeEffectsOverlayView?
+  var hasEffectsOverlay: Bool { effectsOverlay != nil }
+  var customFontFamilyCSV: String = ""
+  var fontSynthesis: UInt8 = bakeFontSynthesisAll
+  var textShadows: [BakeTextShadow] = []
+  var inlineFragments: [BakeInlineFragment] = []
+  var resolvedFontFamily: String?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isOpaque = false
+    isMultipleTouchEnabled = true
+    lineBreakMode = .byWordWrapping
+    lineBreakStrategy = []
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if lastLayoutSize != bounds.size {
+      lastLayoutSize = bounds.size
+      updateCornerGeometry()
+      updateDecorationLayers()
+      refreshLineHeightModeIfNeeded()
+      refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
+    }
+  }
+
+  func applyFrame(_ rect: CGRect) {
+    let sizeChanged = bounds.size != rect.size
+    bakeApplyFrame(self, rect)
+    if sizeChanged || lastLayoutSize != bounds.size {
+      lastLayoutSize = bounds.size
+      updateCornerGeometry()
+      updateDecorationLayers()
+      refreshLineHeightModeIfNeeded()
+      refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
+    }
+  }
+
+  private func shouldApplyLineHeight(meta: bake_text_meta, font: UIFont, str: String) -> Bool {
+    BakeTextLayoutLogic.shouldApplyLineHeight(
+      lineHeight: meta.line_height,
+      maxLines: meta.max_lines,
+      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom,
+      fontLineHeight: font.lineHeight,
+      hasNewline: str.utf8.contains(0x0A)
+    )
+  }
+
+  private func refreshLineHeightModeIfNeeded() {
+    guard let meta = lastMeta, let f = font else { return }
+    let want = shouldApplyLineHeight(meta: meta, font: f, str: rawText)
+    guard want != hasAppliedLineHeight else { return }
+    lastMeta = nil
+    applyText(rawText, meta: meta)
+  }
+
+  func applyTextExtras(fontFamilyCSV: String, fontSynthesis: UInt8, textShadowSpec: String) {
+    let newShadows = parseBakeTextShadows(textShadowSpec)
+    if customFontFamilyCSV == fontFamilyCSV && self.fontSynthesis == fontSynthesis && textShadows == newShadows {
+      return
+    }
+    let fontChanged = customFontFamilyCSV != fontFamilyCSV || self.fontSynthesis != fontSynthesis
+    customFontFamilyCSV = fontFamilyCSV
+    self.fontSynthesis = fontSynthesis
+    textShadows = newShadows
+    if !customFontFamilyCSV.isEmpty,
+       let meta = lastMeta,
+       let f = font,
+       BakeFontFaceRegistry.shared.hasCustomMatch(
+         familiesCSV: customFontFamilyCSV,
+         defaultFamily: BakeFontRegistry.defaultFamily,
+         text: rawText.isEmpty ? nil : rawText
+       ),
+       let first = BakeFontFaceRegistry.shared.firstAvailableFont(
+         familiesCSV: customFontFamilyCSV,
+         size: CGFloat(meta.font_size),
+         weight: meta.weight,
+         italic: meta.italic != 0,
+         synthesis: fontSynthesis,
+         fallbackFont: f as CTFont
+       )
+    {
+      resolvedFontFamily = first.familyName
+    } else {
+      resolvedFontFamily = nil
+    }
+    if fontChanged {
+      lastClampedWidth = -1
+      refreshClampedTextIfNeeded()
+    }
+    updateOverflowTextLayer()
+    setNeedsDisplay()
+  }
+
+  override func textRect(forBounds bounds: CGRect, limitedToNumberOfLines numberOfLines: Int) -> CGRect {
+    if isDrawingText {
+      return super.textRect(forBounds: bounds, limitedToNumberOfLines: numberOfLines)
+    }
+    let insetBounds = bounds.inset(by: contentInsets)
+    guard insetBounds.width > 0, insetBounds.height > 0 else {
+      return super.textRect(forBounds: bounds, limitedToNumberOfLines: numberOfLines)
+    }
+    let widen = singleLineToleranceWidth(for: insetBounds.width)
+    let workRect = CGRect(
+      x: insetBounds.minX,
+      y: insetBounds.minY,
+      width: insetBounds.width + widen,
+      height: insetBounds.height
+    )
+    let tr = super.textRect(forBounds: workRect, limitedToNumberOfLines: numberOfLines)
+    return CGRect(
+      x: tr.minX - contentInsets.left,
+      y: tr.minY - contentInsets.top,
+      width: tr.width + contentInsets.left + contentInsets.right,
+      height: tr.height + contentInsets.top + contentInsets.bottom
+    )
+  }
+
+  /// Effective rect passed to `UILabel.drawText(in:)` after applying `contentInsets`,
+  /// single-line tolerance widening, and CSS half-leading vertical alignment.
+  func effectiveDrawTextRect(for rect: CGRect) -> CGRect {
+    let insets = BakeViewEdgeInsets(contentInsets)
+    let insetBox = insets.inset(rect)
+    let widen = singleLineToleranceWidth(for: insetBox.width)
+    var singleLineDeltaY: CGFloat = 0
+    if !hasAppliedLineHeight,
+       let meta = lastMeta,
+       meta.line_height > 0.5,
+       let f = font,
+       insetBox.height <= ceil(f.lineHeight) * 1.55,
+       !rawText.utf8.contains(0x0A)
+    {
+      let scale = max(1.0, Double(window?.screen.scale ?? (contentScaleFactor > 0 ? contentScaleFactor : UIScreen.main.scale)))
+      let m = BakeTextMeasure.metrics(f as CTFont, scale: scale)
+      singleLineDeltaY = BakeTextLayoutLogic.singleLineHalfLeadingDelta(
+        ascent: m.ascent,
+        descent: m.descent,
+        metaLineHeight: meta.line_height,
+        fontLineHeight: f.lineHeight,
+        boxHeight: insetBox.height,
+        scale: scale
+      )
+    }
+    return BakeTextLayoutLogic.effectiveDrawBox(
+      rect: rect,
+      contentInsets: insets,
+      alignment: BakeTextAlignmentKind(textAlignment),
+      widen: widen,
+      hasAppliedLineHeight: hasAppliedLineHeight,
+      metaLineHeight: lastMeta?.line_height ?? 0,
+      fontLineHeight: font?.lineHeight ?? 0,
+      contentScaleFactor: contentScaleFactor,
+      singleLineDeltaY: singleLineDeltaY
+    )
+  }
+
+  override func draw(_ rect: CGRect) {
+    if let insets = paddingBoxInsets, let v = lastVisual, v.gradient.stop_count < 2, (v.bg_argb >> 24) & 0xFF > 0,
+      let ctx = UIGraphicsGetCurrentContext()
+    {
+      ctx.setFillColor(bakeColor(v.bg_argb).cgColor)
+      ctx.addPath(bakePaddingBoxPath(v, insets: insets, bounds: bounds))
+      ctx.fillPath()
+    }
+    // When `overflowTextView` owns rendering (so descenders/ascenders paint unclipped outside
+    // `bounds`), skip drawing text into the clipped `UILabel` backing store.
+    if overflowTextView != nil {
+      return
+    }
+    // Multi-fragment inline boxes draw per-fragment backgrounds and CoreText directly inside
+    // `drawInlineFragments(in:)`, bypassing `UILabel` layout.
+    if !inlineFragments.isEmpty {
+      if let ctx = UIGraphicsGetCurrentContext() {
+        drawInlineFragments(in: ctx)
+      }
+      return
+    }
+    // A plain label (or undecorated label handled by CoreText) already shapes and positions
+    // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
+    // when only part of the layer is dirty.
+    let usesCoreTextDirect = clampedPrefix == nil && (
+      lastWasPlainText || (
+        !rawText.isEmpty && font != nil && lastMeta.map {
+          $0.direction == 0 && textAlignment != .justified
+        } == true
+      )
+    )
+    if usesCoreTextDirect {
+      drawText(in: bounds)
+    } else {
+      super.draw(rect)
+    }
+  }
+
+  override func drawText(in rect: CGRect) {
+    if !inlineFragments.isEmpty, let ctx = UIGraphicsGetCurrentContext() {
+      drawInlineFragments(in: ctx)
+      return
+    }
+    if drawClampedWithCmapEllipsis(in: rect) || drawSingleLineWithCoreText(in: rect) {
+      return
+    }
+    let box = effectiveDrawTextRect(for: rect)
+    isDrawingText = true
+    defer { isDrawingText = false }
+    super.drawText(in: box)
+  }
+
+  /// Installs or clears per-line multi-run CSS IFC fragments from `bake-core`.
+  func setInlineFragments(_ fragments: [BakeInlineFragment]) {
+    guard inlineFragments != fragments else { return }
+    let hadMulti = inlineFragments.count > 1
+    inlineFragments = fragments
+    let isMulti = fragments.count > 1
+    if isMulti {
+      // Multi-line wrapped inline boxes paint per-fragment backgrounds in `drawInlineFragments`
+      // instead of filling the union bounding box.
+      syncTextLayerBackground()
+      if let ov = overflowTextView {
+        ov.removeFromSuperview()
+        overflowTextView = nil
+      }
+    } else if hadMulti {
+      syncTextLayerBackground()
+    }
+    overflowTextView?.setNeedsDisplay()
+    setNeedsDisplay()
+  }
+
+  func applyTextForTesting(
+    _ str: String,
+    fontSize: Float,
+    lineHeight: Float,
+    insets: UIEdgeInsets = .zero
+  ) {
+    var meta = bake_text_meta()
+    meta.argb = 0xFF00_0000
+    meta.font_size = fontSize
+    meta.weight = 400
+    meta.line_height = lineHeight
+    meta.inset_top = Float(insets.top)
+    meta.inset_right = Float(insets.right)
+    meta.inset_bottom = Float(insets.bottom)
+    meta.inset_left = Float(insets.left)
+    applyText(str, meta: meta)
+  }
+
+  func syncLineBreakMode() {
+    if lastEllipsis {
+      lineBreakMode = .byTruncatingTail
+    } else if lastMaxLines != 1 {
+      lineBreakMode = .byWordWrapping
+    } else {
+      lineBreakMode = .byClipping
+    }
+  }
+
+  private func refreshClampedTextIfNeeded() {
+    guard lastMaxLines > 0, lastEllipsis, let meta = lastMeta, let f = font else { return }
+    let availWidth = bounds.width - contentInsets.left - contentInsets.right
+    guard availWidth > 1, abs(availWidth - lastClampedWidth) > 0.25 else { return }
+    lastClampedWidth = availWidth
+    let (displayed, prefix) = displayStringForCurrentWidth(rawText, font: f, letterSpacing: meta.letter_spacing)
+    if clampedPrefix != prefix {
+      clampedPrefix = prefix
+      setNeedsDisplay()
+    }
+    if lastWasPlainText {
+      if text != displayed { text = displayed }
+    } else if let attrs = lastAttributedAttrs {
+      if attributedText?.string != displayed {
+        attributedText = NSAttributedString(string: displayed, attributes: attrs)
+      }
+    }
+  }
+
+  func applyText(_ str: String, meta: bake_text_meta) {
+    let rawChanged = rawText != str
+    rawText = str
+    if let prev = lastMeta {
+      if bakeTextMetaEqual(prev, meta) {
+        if lastWasPlainText && !(lastMaxLines > 0 && lastEllipsis) {
+          if rawChanged {
+            text = str
+            updateOverflowTextLayer()
+          }
+          return
+        }
+        if rawChanged || (lastMaxLines > 0 && lastEllipsis && abs((bounds.width - contentInsets.left - contentInsets.right) - lastClampedWidth) > 0.25) {
+          let f = font ?? bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+          lastClampedWidth = bounds.width - contentInsets.left - contentInsets.right
+          let (displayed, prefix) = displayStringForCurrentWidth(str, font: f, letterSpacing: meta.letter_spacing)
+          if clampedPrefix != prefix {
+            clampedPrefix = prefix
+            setNeedsDisplay()
+          }
+          if lastWasPlainText {
+            if text != displayed { text = displayed }
+          } else if let attrs = lastAttributedAttrs {
+            if attributedText?.string != displayed {
+              attributedText = NSAttributedString(string: displayed, attributes: attrs)
+            }
+          }
+          updateOverflowTextLayer()
+        }
+        return
+      }
+      // Plain-text color-only fast path (20 Hz price flash without rebuilding font/layout properties)
+      if lastWasPlainText
+        && prev.font_size == meta.font_size
+        && prev.weight == meta.weight
+        && prev.italic == meta.italic
+        && prev.max_lines == meta.max_lines
+        && prev.text_align == meta.text_align
+        && prev.text_overflow == meta.text_overflow
+        && prev.line_height == meta.line_height
+        && prev.letter_spacing == meta.letter_spacing
+        && prev.text_decoration == meta.text_decoration
+        && prev.direction == meta.direction
+        && prev.inset_top == meta.inset_top
+        && prev.inset_right == meta.inset_right
+        && prev.inset_bottom == meta.inset_bottom
+        && prev.inset_left == meta.inset_left
+      {
+        let f = font ?? bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+        if shouldApplyLineHeight(meta: meta, font: f, str: str) == hasAppliedLineHeight {
+          lastMeta = meta
+          resolvedTextColor = bakeColor(meta.argb)
+          textColor = overflowTextView != nil ? .clear : resolvedTextColor
+          if !(lastMaxLines > 0 && lastEllipsis) {
+            if rawChanged { text = str }
+            updateOverflowTextLayer()
+            return
+          }
+          lastClampedWidth = bounds.width - contentInsets.left - contentInsets.right
+          let (displayed, prefix) = displayStringForCurrentWidth(str, font: f, letterSpacing: meta.letter_spacing)
+          if clampedPrefix != prefix {
+            clampedPrefix = prefix
+            setNeedsDisplay()
+          }
+          if text != displayed { text = displayed }
+          updateOverflowTextLayer()
+          return
+        }
+      }
+    }
+    lastMeta = meta
+
+    let newInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
+    if contentInsets != newInsets {
+      contentInsets = newInsets
+      setNeedsDisplay()
+    }
+    let resolvedFont = bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+    let resolvedColor = bakeColor(meta.argb)
+    font = resolvedFont
+    resolvedTextColor = resolvedColor
+    textColor = resolvedColor
+    lastMaxLines = meta.max_lines
+    lastEllipsis = meta.text_overflow == 1
+    numberOfLines = Int(meta.max_lines)
+    syncLineBreakMode()
+
+    let align = BakeTextLayoutLogic.labelAlignment(textAlign: meta.text_align, direction: meta.direction).nsTextAlignment
+    textAlignment = align
+    semanticContentAttribute = meta.direction == 1 ? .forceRightToLeft : .unspecified
+
+    let hasUnderline = (meta.text_decoration & 1) != 0
+    let hasStrike = (meta.text_decoration & 2) != 0
+    let hasLetterSpacing = abs(meta.letter_spacing) > 0.01
+    let hasLineHeight = shouldApplyLineHeight(meta: meta, font: resolvedFont, str: str)
+    hasAppliedLineHeight = hasLineHeight
+    lastClampedWidth = bounds.width - contentInsets.left - contentInsets.right
+    let (displayed, prefix) = displayStringForCurrentWidth(str, font: resolvedFont, letterSpacing: meta.letter_spacing)
+    clampedPrefix = prefix
+
+    let isRtl = meta.direction == 1
+    if hasUnderline || hasStrike || hasLineHeight || hasLetterSpacing || isRtl {
+      var attrs: [NSAttributedString.Key: Any] = [
+        .font: resolvedFont,
+        .foregroundColor: resolvedColor,
+      ]
+      if hasUnderline { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+      if hasStrike { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+      if hasLetterSpacing { attrs[.tracking] = CGFloat(meta.letter_spacing) }
+      if hasLineHeight || isRtl {
+        let p = NSMutableParagraphStyle()
+        p.alignment = align
+        p.lineBreakMode = lineBreakMode
+        p.lineBreakStrategy = []
+        if hasLineHeight {
+          p.minimumLineHeight = CGFloat(meta.line_height)
+          p.maximumLineHeight = CGFloat(meta.line_height)
+        }
+        if isRtl { p.baseWritingDirection = .rightToLeft }
+        attrs[.paragraphStyle] = p
+      }
+      lastWasPlainText = false
+      lastAttributedAttrs = attrs
+      attributedText = NSAttributedString(string: displayed, attributes: attrs)
+    } else {
+      lastWasPlainText = true
+      lastAttributedAttrs = nil
+      if attributedText != nil { attributedText = nil }
+      if text != displayed { text = displayed }
+    }
+    updateOverflowTextLayer()
+  }
+
+  func setPressHandler(_ handler: (@MainActor () -> Void)?) {
+    if let existing = tapGesture {
+      removeGestureRecognizer(existing)
+      tapGesture = nil
+    }
+    if let handler {
+      let g = BakeNativeTapGesture { _ in handler() }
+      addGestureRecognizer(g)
+      tapGesture = g
+      isUserInteractionEnabled = true
+    }
+  }
+
+  override func accessibilityActivate() -> Bool {
+    if let g = tapGesture {
+      g.invoke()
+      return true
+    }
+    return super.accessibilityActivate()
+  }
+}
+#endif

@@ -1,0 +1,255 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import Foundation
+import UIKit
+
+extension BakeUIKitHost {
+  func dispatchCustomEvent(from view: UIView, event: String, json: String?) {
+    if !isRuntimeReady {
+      let vid = ObjectIdentifier(view)
+      if let idx = pendingCustomEvents.firstIndex(where: {
+        $0.view.map(ObjectIdentifier.init) == vid && $0.event == event
+      }) {
+        pendingCustomEvents.remove(at: idx)
+      }
+      pendingCustomEvents.append(PendingCustomEvent(view: view, event: event, json: json))
+      return
+    }
+    guard let node = findNode(for: view) else { return }
+    onDispatchEvent?(node, event, 0, json)
+  }
+
+  func flushPendingCustomEvents() {
+    isRuntimeReady = true
+    guard !pendingCustomEvents.isEmpty else { return }
+    let queued = pendingCustomEvents
+    pendingCustomEvents.removeAll()
+    for item in queued {
+      guard let view = item.view, let node = findNode(for: view) else { continue }
+      onDispatchEvent?(node, item.event, 0, item.json)
+    }
+  }
+
+  func clearPendingCustomEvents() {
+    isRuntimeReady = false
+    pendingCustomEvents.removeAll()
+  }
+
+  private func dispatchEventFlags(
+    _ node: OpaquePointer,
+    _ type: String,
+    _ payload: Double,
+    _ extra: Any?
+  ) -> Int32 {
+    if let fn = onDispatchEventFlags {
+      return fn(node, type, payload, extra)
+    }
+    onDispatchEvent?(node, type, payload, extra)
+    return 0
+  }
+
+  func bindTextEditing(
+    _ editing: BakeTextEditing,
+    for view: UIView,
+    currentText: @escaping @MainActor () -> String
+  ) {
+    editing.onKey = { [weak self, weak view] phase, key, code, keyCode, isComposing in
+      guard let self, let view, let node = self.findNode(for: view) else { return true }
+      let eventName = phase == .down ? "keydown" : "keyup"
+      let payload: [String: Any] = [
+        "key": key,
+        "code": code,
+        "keyCode": Int(keyCode),
+        "isComposing": isComposing,
+        "value": currentText(),
+      ]
+      let rc = self.dispatchEventFlags(node, eventName, Double(keyCode), payload)
+      return BakeEventFlagDecoder.shouldAllowKeyEvent(flags: rc)
+    }
+    editing.onBeforeInput = { [weak self, weak view] inputType, data, cancelable, isComposing in
+      guard let self, let view, let node = self.findNode(for: view) else { return true }
+      let dataVal: Any = if let data { data } else { NSNull() }
+      let payload: [String: Any] = [
+        "inputType": inputType,
+        "data": dataVal,
+        "cancelable": cancelable,
+        "isComposing": isComposing,
+        "value": currentText(),
+      ]
+      let rc = self.dispatchEventFlags(node, "beforeinput", 0, payload)
+      return BakeEventFlagDecoder.shouldAllowBeforeInput(cancelable: cancelable, flags: rc)
+    }
+    editing.onInput = { [weak self, weak view] meta in
+      guard let self, let view, let node = self.findNode(for: view) else { return }
+      let dataVal: Any = if let d = meta.data { d } else { NSNull() }
+      let payload: [String: Any] = [
+        "value": meta.value,
+        "inputType": meta.inputType,
+        "data": dataVal,
+        "isComposing": meta.isComposing,
+      ]
+      _ = self.dispatchEventFlags(node, "input", 0, payload)
+    }
+    editing.onComposition = { [weak self, weak view] phase, data in
+      guard let self, let view, let node = self.findNode(for: view) else { return }
+      let eventName = switch phase {
+      case .start: "compositionstart"
+      case .update: "compositionupdate"
+      case .end: "compositionend"
+      }
+      _ = self.dispatchEventFlags(node, eventName, 0, ["data": data])
+    }
+  }
+
+  func dispatchHeaderItemPress(for header: BakeHeaderView, itemId: String) {
+    if let cb = header.onItemPress {
+      cb(itemId)
+      return
+    }
+    if let node = findNode(for: header) {
+      onDispatchEvent?(node, "headeritem", 0, itemId)
+    }
+  }
+
+  func handlerBinding(_ node: OpaquePointer) -> HandlerBinding? {
+    handlerBindings[node]
+  }
+
+  func setHandlers(view: UIView, node: OpaquePointer, mask: UInt32) {
+    let flags = BakeEventFlagDecoder.decodeHandlerMask(mask)
+    let key = ObjectIdentifier(view)
+    let previous = viewToNode.updateValue(node, forKey: key)
+    if let previous, previous != node { handlerBindings.removeValue(forKey: previous) }
+    if !flags.hasAnyHandler {
+      handlerBindings.removeValue(forKey: node)
+    } else if previous != node || handlerBindings[node] == nil {
+      handlerBindings[node] = HandlerBinding(node)
+    }
+    view.bakeTouchActionMask = flags.touchActionMask
+
+    // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
+    if let pressable = view as? BakePressableView {
+      if flags.wantsPress {
+        pressable.setPressHandler { [weak self] in
+          self?.onDispatchEvent?(node, "press", 0, nil)
+        }
+      } else {
+        pressable.setPressHandler(nil)
+      }
+    }
+
+    // 2. Pointer/Drag gesture on any view with HANDLER_POINTER
+    if flags.wantsPointer {
+      view.bakeSetPointerHandler { [weak self] eventType, payload in
+        self?.onDispatchEvent?(node, eventType, 0, payload)
+      }
+    } else {
+      view.bakeSetPointerHandler(nil)
+    }
+
+    // 3. View-specific handlers
+    if let list = view as? BakeCollectionList {
+      if flags.wantsScroll {
+        let unbind: @MainActor (Int) -> Void = { [weak self] slotIdx in
+          self?.onDispatchEvent?(node, "unbind", Double(slotIdx), nil)
+        }
+        list.setBindHandlers(
+          onBind: { [weak self] slotIdx, pos in
+            let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
+            self?.onDispatchEvent?(node, "bind", packed, nil)
+          },
+          onUnbind: flags.isListBindOnly ? nil : unbind
+        )
+      } else {
+        list.setBindHandlers(onBind: nil, onUnbind: nil)
+      }
+    } else if let sv = view as? BakeScrollView {
+      sv.nodePtr = node
+      // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
+      // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
+      // listener. JS updates cached offsets and invokes user listeners only if registered.
+      sv.setScrollHandler { [weak self] offset, size in
+        guard let self else { return }
+        self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
+        self.onDispatchHostEvent?("scroll", [
+          "x": Double(offset.x),
+          "y": Double(offset.y),
+          "width": Double(size.width),
+          "height": Double(size.height),
+        ])
+      }
+    } else if let tf = view as? BakeTextInput {
+      // Keep text editing, focus, blur, change, and submit wired unconditionally so
+      // ancestor listeners and ref.addEventListener(...) receive all events.
+      tf.setHandlers(
+        onChange: { [weak self] text in self?.onDispatchEvent?(node, "change", 0, text) },
+        onFocus: { [weak self] in self?.onDispatchEvent?(node, "focus", 0, nil) },
+        onBlur: { [weak self] in self?.onDispatchEvent?(node, "blur", 0, nil) },
+        onSubmit: { [weak self] text in self?.onDispatchEvent?(node, "submit", 0, text) }
+      )
+    } else if let ta = view as? BakeTextArea {
+      ta.setHandlers(
+        onChange: { [weak self] text in self?.onDispatchEvent?(node, "change", 0, text) },
+        onFocus: { [weak self] in self?.onDispatchEvent?(node, "focus", 0, nil) },
+        onBlur: { [weak self] in self?.onDispatchEvent?(node, "blur", 0, nil) }
+      )
+    } else if let ctrl = view as? BakeControlContainer {
+      var onToggle: (@MainActor (Bool) -> Void)?
+      var onSliderInput: (@MainActor (Double) -> Void)?
+      var onSliderChange: (@MainActor (Double) -> Void)?
+      var onSelect: (@MainActor (String) -> Void)?
+      if flags.wantsChange {
+        onToggle = { [weak self] checked in
+          self?.onDispatchEvent?(node, "change", checked ? 1.0 : 0.0, checked ? "true" : "false")
+        }
+        onSliderChange = { [weak self] val in
+          self?.onDispatchEvent?(node, "change", val, String(val))
+        }
+        onSelect = { [weak self] value in
+          self?.onDispatchEvent?(node, "change", 0, value)
+        }
+      }
+      if flags.wantsSliderInput {
+        onSliderInput = { [weak self] val in
+          self?.onDispatchEvent?(node, "input", val, String(val))
+        }
+      }
+      ctrl.setControlHandlers(
+        onToggle: onToggle,
+        onSliderInput: onSliderInput,
+        onSliderChange: onSliderChange,
+        onSelect: onSelect
+      )
+    } else if let header = view as? BakeHeaderView {
+      header.onItemPress = { [weak self] itemId in
+        self?.onDispatchEvent?(node, "headeritem", 0, itemId)
+      }
+    } else if let tabBar = view as? BakeTabBarView {
+      tabBar.onTabSelect = { [weak self] tabId in
+        self?.onDispatchEvent?(node, "tabselect", 0, tabId)
+      }
+    } else if let iv = view as? BakeImageView {
+      if flags.wantsLoad {
+        iv.setLoadHandlers(
+          onLoad: { [weak self] in
+            self?.onDispatchEvent?(node, "load", 0, nil)
+          },
+          onError: { [weak self] msg in
+            self?.onDispatchEvent?(node, "error", 0, msg)
+          }
+        )
+      } else {
+        iv.setLoadHandlers(onLoad: nil, onError: nil)
+      }
+    } else if let modal = view as? BakeModalView {
+      if flags.wantsDismiss {
+        modal.onDismiss = { [weak self] in
+          self?.onDispatchEvent?(node, "dismiss", 0, nil)
+        }
+      } else {
+        modal.onDismiss = nil
+      }
+    }
+  }
+}
+#endif

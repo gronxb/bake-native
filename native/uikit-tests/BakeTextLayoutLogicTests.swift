@@ -1,0 +1,274 @@
+@testable import BakeNativeKit
+import CBakeNativeRust
+import CoreGraphics
+import CoreText
+import Foundation
+import XCTest
+
+final class BakeTextLayoutLogicTests: XCTestCase {
+  private func systemCTFont(size: CGFloat = 14) -> CTFont {
+    CTFontCreateWithName("Helvetica" as CFString, size, nil)
+  }
+
+  func testAlignmentMappingForLabelsAndFields() {
+    // LTR label
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 0, direction: 0), .left)
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 1, direction: 0), .center)
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 2, direction: 0), .right)
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 3, direction: 0), .justified)
+    // RTL label swaps start/end
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 0, direction: 1), .right)
+    XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 2, direction: 1), .left)
+
+    // Text field defaults to natural in LTR and right in RTL
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 0, direction: 0), .natural)
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 0, direction: 1), .right)
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 1), .right)
+  }
+
+  func testTextMetaInsetsSanitizesNonFinite() {
+    var meta = bake_text_meta()
+    meta.inset_top = 4
+    meta.inset_right = .nan
+    meta.inset_bottom = 8
+    meta.inset_left = .infinity
+    XCTAssertEqual(
+      BakeTextLayoutLogic.textMetaEdgeInsets(meta),
+      BakeViewEdgeInsets(top: 4, left: 0, bottom: 8, right: 0)
+    )
+  }
+
+  func testShouldApplyLineHeightGating() {
+    // Disabled when lineHeight <= 0.5 or non-finite.
+    XCTAssertFalse(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 0, maxLines: 0, contentHeight: 60, fontLineHeight: 17, hasNewline: false))
+    XCTAssertFalse(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: .nan, maxLines: 0, contentHeight: 60, fontLineHeight: 17, hasNewline: false))
+    // Disabled for explicit single-line clamp.
+    XCTAssertFalse(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 1, contentHeight: 60, fontLineHeight: 17, hasNewline: false))
+    // Disabled for short single-line box without newline.
+    XCTAssertFalse(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 24, fontLineHeight: 17, hasNewline: false))
+    // Enabled when newline forces multi-line even inside short height.
+    XCTAssertTrue(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 24, fontLineHeight: 17, hasNewline: true))
+    // Enabled for tall multi-line box.
+    XCTAssertTrue(BakeTextLayoutLogic.shouldApplyLineHeight(lineHeight: 24, maxLines: 0, contentHeight: 48, fontLineHeight: 17, hasNewline: false))
+  }
+
+  func testBlinkFirstLineBaselineAndHalfLeadingDelta() {
+    // ascent=14, descent=4, normal=18, explicit line-height=24 at 2x -> leading=6 -> half=3 -> baseline=17 + insetTop(2) = 19.
+    let res = BakeTextLayoutLogic.blinkFirstLineBaseline(
+      ascent: 14,
+      descent: 4,
+      normalLineHeight: 18,
+      metaLineHeight: 24,
+      insetTop: 2,
+      scale: 2
+    )
+    XCTAssertEqual(res.lineHeight, 24, accuracy: 1e-6)
+    XCTAssertEqual(res.baselineY, 19, accuracy: 1e-6)
+
+    // Odd device-pixel leading at 3x: lineHeight=20, content=18.3333 -> leading=1.6667 (5 dev px)
+    // Blink floors to 2 dev px above; UIKit rounds half up to 3 dev px -> delta = -1/3 pt.
+    let delta = BakeTextLayoutLogic.singleLineHalfLeadingDelta(
+      ascent: 14,
+      descent: 13.0 / 3.0,
+      metaLineHeight: 20,
+      fontLineHeight: CGFloat(14.0 + 13.0 / 3.0),
+      boxHeight: 20,
+      scale: 3
+    )
+    XCTAssertEqual(delta, CGFloat(-1.0 / 3.0), accuracy: 0.02)
+
+    // Invalid inputs return 0 delta cleanly.
+    XCTAssertEqual(
+      BakeTextLayoutLogic.singleLineHalfLeadingDelta(
+        ascent: 14, descent: 4, metaLineHeight: .nan, fontLineHeight: 18, boxHeight: 20, scale: 2
+      ),
+      0
+    )
+  }
+
+  func testOverflowPaddingForShadowsAscenderDescenderUnderlineStrokeAndItalic() {
+    let shadows = [
+      BakeTextShadow(dx: 4, dy: -2, blur: 6, argb: 0x8000_0000),
+      BakeTextShadow(dx: -3, dy: 5, blur: 2, argb: 0x8000_0000),
+    ]
+    let shadowPad = BakeTextLayoutLogic.shadowOverflowPadding(shadows: shadows)
+    // s0: reach=ceil(9)+2=11 -> L:7, T:13, R:15, B:9
+    // s1: reach=ceil(3)+2=5  -> L:8, T:0,  R:2,  B:10
+    XCTAssertEqual(shadowPad, BakeViewEdgeInsets(top: 13, left: 8, bottom: 10, right: 15))
+
+    // Unclipped single-line box where ascender rises above 0 and descender + underline drop below height 20.
+    let pad = BakeTextLayoutLogic.computeOverflowPadding(
+      boundsHeight: 20,
+      clipsToBounds: false,
+      shadows: [],
+      hasEffects: false,
+      hasCustomFace: false,
+      isSingleLine: true,
+      firstBaselineY: 16,
+      ascent: 18,
+      descent: 5,
+      hasUnderline: true,
+      underlineThickness: 2
+    )
+    // topEdge = 16 - 18 - 1 = -3 -> padTop >= 3
+    // bottomEdge = max(16+5+2=23, 16+1+2+1=20) = 23 -> 23 - 20 = 3 -> padBottom >= 3
+    XCTAssertEqual(pad.left, 0)
+    XCTAssertEqual(pad.top, 3)
+    XCTAssertEqual(pad.right, 0)
+    XCTAssertEqual(pad.bottom, 3)
+    XCTAssertTrue(pad.needsOverlay)
+    XCTAssertFalse(pad.forceOverlay)
+
+    // Underline extending deeper than descender increases bottom padding.
+    let underlinePad = BakeTextLayoutLogic.computeOverflowPadding(
+      boundsHeight: 20,
+      clipsToBounds: false,
+      shadows: [],
+      hasEffects: false,
+      hasCustomFace: false,
+      isSingleLine: true,
+      firstBaselineY: 16,
+      ascent: 12,
+      descent: 1,
+      hasUnderline: true,
+      underlineThickness: 4
+    )
+    // bottomEdge = max(16+1+2=19, 16+2+4+1=23) = 23 -> padBottom = 3
+    XCTAssertEqual(underlinePad.bottom, 3)
+
+    // Clipped box ignores ascender/descender outsets, keeping only shadows.
+    let clipped = BakeTextLayoutLogic.computeOverflowPadding(
+      boundsHeight: 20,
+      clipsToBounds: true,
+      shadows: [BakeTextShadow(dx: 0, dy: 0, blur: 2, argb: 0xFF00_0000)],
+      hasEffects: false,
+      hasCustomFace: false,
+      isSingleLine: true,
+      firstBaselineY: 16,
+      ascent: 18,
+      descent: 8,
+      hasUnderline: true,
+      underlineThickness: 2
+    )
+    XCTAssertEqual(clipped.top, 5)
+    XCTAssertEqual(clipped.bottom, 5)
+    XCTAssertTrue(clipped.forceOverlay)
+  }
+
+  func testSingleLineToleranceAndEffectiveDrawBox() {
+    let font = systemCTFont(size: 14)
+    XCTAssertEqual(BakeTextLayoutLogic.singleLineToleranceWidth(text: "", maxLines: 1, fontPointSize: 14, availWidth: 80, ctFont: font), 0)
+    XCTAssertEqual(BakeTextLayoutLogic.singleLineToleranceWidth(text: "Hello", maxLines: 1, fontPointSize: 14, availWidth: 80, ctFont: font), 3.0)
+    XCTAssertEqual(BakeTextLayoutLogic.singleLineToleranceWidth(text: "Hello", maxLines: 0, fontPointSize: 14, availWidth: 0, ctFont: font), 0)
+    XCTAssertEqual(BakeTextLayoutLogic.singleLineToleranceWidth(text: "Hello", maxLines: 0, fontPointSize: 14, availWidth: .nan, ctFont: font), 0)
+
+    // Measure exact advance of "Hello World" and pass availWidth 1pt shorter -> tolerance returns 3.0.
+    let cfAttr = CFAttributedStringCreate(nil, "Hello World" as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+    let advance = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(cfAttr), nil, nil, nil))
+    XCTAssertEqual(
+      BakeTextLayoutLogic.singleLineToleranceWidth(text: "Hello World", maxLines: 0, fontPointSize: 14, availWidth: advance - 1.0, ctFont: font),
+      3.0
+    )
+    // Multiline text with newline never widens.
+    XCTAssertEqual(
+      BakeTextLayoutLogic.singleLineToleranceWidth(text: "Hello\nWorld", maxLines: 0, fontPointSize: 14, availWidth: advance - 1.0, ctFont: font),
+      0
+    )
+
+    // Centered widening shifts origin left by widen / 2.
+    let box = BakeTextLayoutLogic.effectiveDrawBox(
+      rect: CGRect(x: 0, y: 0, width: 100, height: 47.6),
+      contentInsets: BakeViewEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+      alignment: .center,
+      widen: 3.0,
+      hasAppliedLineHeight: true,
+      metaLineHeight: 24,
+      fontLineHeight: 16,
+      contentScaleFactor: 2,
+      singleLineDeltaY: 0
+    )
+    XCTAssertEqual(box.origin.x, 8.5, accuracy: 1e-5)
+    XCTAssertEqual(box.size.width, 83.0, accuracy: 1e-5)
+    XCTAssertEqual(box.origin.y, -4.0, accuracy: 1e-5)
+    // Snapped 47.6pt height for 2 * 24 = 48pt lines gets bumped to 48pt so UILabel won't drop line 2.
+    XCTAssertEqual(box.size.height, 48.0, accuracy: 1e-5)
+  }
+
+  func testLineClampDisplayStringAndEllipsis() {
+    let font = systemCTFont(size: 14)
+    let makeAttr: (String) -> NSAttributedString = { s in
+      NSAttributedString(string: s, attributes: [NSAttributedString.Key(rawValue: kCTFontAttributeName as String): font])
+    }
+
+    // Fits without clamping.
+    let fits = BakeTextLayoutLogic.clampDisplayString(
+      text: "Short",
+      maxLines: 1,
+      ellipsis: true,
+      availWidth: 200,
+      primaryFont: font,
+      makeAttributed: makeAttr
+    )
+    XCTAssertEqual(fits.displayed, "Short")
+    XCTAssertNil(fits.clampedPrefix)
+
+    // Clamps single line and appends ellipsis.
+    let clamped = BakeTextLayoutLogic.clampDisplayString(
+      text: "A long sentence that definitely overflows forty points",
+      maxLines: 1,
+      ellipsis: true,
+      availWidth: 60,
+      primaryFont: font,
+      makeAttributed: makeAttr
+    )
+    XCTAssertTrue(clamped.displayed.hasSuffix("…"))
+    XCTAssertNotNil(clamped.clampedPrefix)
+    XCTAssertEqual(clamped.displayed, (clamped.clampedPrefix ?? "") + "…")
+
+    // Invalid availWidth or ellipsis=false returns original string.
+    let unchanged = BakeTextLayoutLogic.clampDisplayString(
+      text: "Overflowing text",
+      maxLines: 1,
+      ellipsis: true,
+      availWidth: .nan,
+      primaryFont: font,
+      makeAttributed: makeAttr
+    )
+    XCTAssertEqual(unchanged.displayed, "Overflowing text")
+    XCTAssertNil(unchanged.clampedPrefix)
+
+    XCTAssertNotNil(BakeTextLayoutLogic.cmapEllipsisGlyph(for: font))
+
+    // Passing pre-built fullAttributed avoids invoking makeAttributed when text fits.
+    var makeCalls = 0
+    let prebuilt = makeAttr("Fits")
+    let reused = BakeTextLayoutLogic.clampDisplayString(
+      text: "Fits",
+      maxLines: 1,
+      ellipsis: true,
+      availWidth: 200,
+      primaryFont: font,
+      fullAttributed: prebuilt,
+      makeAttributed: { s in
+        makeCalls += 1
+        return makeAttr(s)
+      }
+    )
+    XCTAssertEqual(reused.displayed, "Fits")
+    XCTAssertEqual(makeCalls, 0)
+  }
+
+  func testSingleLineFitAndAlignedLineX() {
+    XCTAssertFalse(BakeTextLayoutLogic.isSingleLineFit(hasNewline: true, maxLines: 0, lineWidth: 10, availWidth: 100, availHeight: 20, lineHeight: 20))
+    XCTAssertTrue(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 1, lineWidth: 200, availWidth: 100, availHeight: 20, lineHeight: 20))
+    XCTAssertTrue(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 0, lineWidth: 100.04, availWidth: 100, availHeight: 60, lineHeight: 20))
+    XCTAssertTrue(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 0, lineWidth: 102.0, availWidth: 100, availHeight: 24, lineHeight: 20))
+    XCTAssertFalse(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 0, lineWidth: 102.0, availWidth: 100, availHeight: 60, lineHeight: 20))
+    XCTAssertFalse(BakeTextLayoutLogic.isSingleLineFit(hasNewline: false, maxLines: 0, lineWidth: .nan, availWidth: 100, availHeight: 20, lineHeight: 20))
+
+    XCTAssertEqual(BakeTextLayoutLogic.alignedLineX(alignment: .left, insetLeft: 8, availWidth: 100, lineWidth: 40), 8, accuracy: 1e-5)
+    XCTAssertEqual(BakeTextLayoutLogic.alignedLineX(alignment: .natural, insetLeft: 8, availWidth: 100, lineWidth: 40), 8, accuracy: 1e-5)
+    XCTAssertEqual(BakeTextLayoutLogic.alignedLineX(alignment: .center, insetLeft: 8, availWidth: 100, lineWidth: 40), 38, accuracy: 1e-5)
+    XCTAssertEqual(BakeTextLayoutLogic.alignedLineX(alignment: .right, insetLeft: 8, availWidth: 100, lineWidth: 40), 68, accuracy: 1e-5)
+  }
+}
