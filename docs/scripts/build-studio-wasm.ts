@@ -245,8 +245,9 @@ p { margin: 0; }
 .cta-label { font-size: 15px; font-weight: 700; color: #ffffff; }
 `.trim();
 
+  const DEFAULT_PRODUCT_IMAGE = 'https://picsum.photos/seed/bake-pack/800/600';
   const titleTok = bakedToken('search.title', '');
-  const imageTok = bakedToken('search.image', '');
+  const imageTok = bakedToken('search.image', DEFAULT_PRODUCT_IMAGE);
 
   const root = {
     children: [
@@ -798,7 +799,7 @@ function writeSamples() {
     {
       id: 'product-detail',
       name: 'Product Detail',
-      subtitle: 'Skeleton first frame · fill ?title and ?image live',
+      subtitle: 'Default Picsum image + skeleton title · edit ?title and ?image live',
       file: 'product-detail.baked',
       defaultPreset: 'iphone-16',
       exampleQueries: [

@@ -649,7 +649,12 @@ export function renderBakedInspectorHtml(options: { title: string; initialParams
     badge.style.display = count > 0 ? 'inline-block' : 'none';
     badge.textContent = String(count);
     $('btn-params').classList.toggle('active', shouldShow);
-    $('btn-reset-params').style.display = activeCount > 0 ? 'inline-flex' : 'none';
+    const fallbackByKey = new Map(detected.map((d) => [d.key, d.fallback ?? '']));
+    const hasOverrides = Object.entries(state.paramValues).some(([k, v]) => {
+      const fb = fallbackByKey.get(k);
+      return fb !== undefined ? v !== fb : v !== '';
+    });
+    $('btn-reset-params').style.display = hasOverrides ? 'inline-flex' : 'none';
     if (document.activeElement !== $('qs-input')) {
       $('qs-input').value = formatQueryBarString();
     }
@@ -666,8 +671,9 @@ export function renderBakedInspectorHtml(options: { title: string; initialParams
       const inp = document.createElement('input');
       inp.type = 'text';
       inp.className = 'mono';
-      inp.placeholder = info.fallback || 'value';
-      inp.value = state.paramValues[info.rawKey] ?? '';
+      if (/image|img|url|photo/i.test(info.name)) inp.style.width = '220px';
+      inp.placeholder = info.fallback || (/image|img|url|photo/i.test(info.name) ? 'https://...' : 'value');
+      inp.value = info.rawKey in state.paramValues ? state.paramValues[info.rawKey] : info.fallback;
       inp.oninput = () => replaceParams(Object.assign({}, state.paramValues, { [info.rawKey]: inp.value }), true);
       wrap.appendChild(inp);
       pills.appendChild(wrap);
