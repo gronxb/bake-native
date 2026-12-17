@@ -1,0 +1,388 @@
+package com.bakenative
+
+import android.content.Context
+import android.os.Debug
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.View
+import java.io.File
+
+private fun BakeNativeRootView.screenGroupPrefs() =
+    context.getSharedPreferences("bakenative.screen_group", Context.MODE_PRIVATE)
+
+private fun BakeNativeRootView.readSavedScreenGroup(key: String): String? =
+    runCatching { screenGroupPrefs().getString(key, null)?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+
+private fun BakeNativeRootView.writeSavedScreenGroup(key: String, group: String?) {
+    runCatching {
+        val ed = screenGroupPrefs().edit()
+        if (group.isNullOrEmpty()) ed.remove(key) else ed.putString(key, group)
+        ed.commit()
+    }
+}
+
+private fun BakeNativeRootView.resolveScreenAndPrefetch(
+    handle: Long,
+    manifestJson: String?,
+    screen: String?,
+    params: Map<String, String>?,
+): String? {
+    val savedGroup = readSavedScreenGroup(devState.screenGroupStorageKey)
+    val resolved = jniResolveScreen(manifestJson, screen, savedGroup, encodeParamsJson(params))
+    val activeScreen = resolved?.getOrNull(0)
+    val frameRelPath = resolved?.getOrNull(1)
+    val activeGroup = resolved?.getOrNull(2)
+    val resolvedParamsJson = resolved?.getOrNull(3)
+    jniSetScreen(handle, activeScreen)
+    jniSetScreenGroup(handle, activeGroup)
+    jniSetScreenParams(handle, resolvedParamsJson)
+    if (resolved != null) {
+        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+    } else {
+        host.prefetchStore.cancelAll()
+        metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+    }
+    return frameRelPath
+}
+
+internal fun BakeNativeRootView.loadBundleDirectoryImpl(
+    directory: File,
+    initialWidthDp: Float,
+    initialHeightDp: Float,
+    screen: String?,
+    params: Map<String, String>?,
+) {
+    val h = nativeHandle
+    if (h == 0L) return
+    bundleDir = directory
+    bundleAssetPrefix = null
+    devState.bundleScreen = screen
+    devState.bundleParams = params
+    devState.screenGroupStorageKey = "dir:${directory.absolutePath}"
+    host.onSetScreenGroup = { grp -> writeSavedScreenGroup(devState.screenGroupStorageKey, grp) }
+    val hbcFile = File(directory, "app.hbc").takeIf { it.isFile }
+        ?: File(directory, "app.js").takeIf { it.isFile }
+        ?: return
+    val hbcBytes = runCatching { hbcFile.readBytes() }.getOrNull() ?: return
+    val manifestFile = File(directory, "manifest.json")
+    val manifestJson = runCatching {
+        if (manifestFile.isFile) manifestFile.readText(Charsets.UTF_8) else null
+    }.getOrNull()
+    val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
+
+    var bakedBytes: ByteArray? = null
+    if (!frameRelPath.isNullOrEmpty()) {
+        val frameFile = File(directory, frameRelPath)
+        bakedBytes = runCatching {
+            if (frameFile.isFile) frameFile.readBytes() else null
+        }.getOrNull()
+        if (shouldFallbackLegacyBaked(bakedBytes != null, manifestJson, screen, frameRelPath)) {
+            val legacy = File(directory, "app.baked")
+            bakedBytes = runCatching { if (legacy.isFile) legacy.readBytes() else null }.getOrNull()
+        }
+    }
+    loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
+}
+
+internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
+    assetPrefix: String,
+    initialWidthDp: Float,
+    initialHeightDp: Float,
+    screen: String?,
+    params: Map<String, String>?,
+) {
+    val h = nativeHandle
+    if (h == 0L) return
+    val prefix = assetPrefix.trimEnd('/')
+    bundleDir = null
+    bundleAssetPrefix = prefix
+    devState.bundleScreen = screen
+    devState.bundleParams = params
+    devState.screenGroupStorageKey = "assets:$prefix"
+    host.onSetScreenGroup = { grp -> writeSavedScreenGroup(devState.screenGroupStorageKey, grp) }
+    val hbcBytes = runCatching { context.assets.open("$prefix/app.hbc").use { it.readBytes() } }.getOrNull()
+        ?: runCatching { context.assets.open("$prefix/app.js").use { it.readBytes() } }.getOrNull()
+        ?: return
+    val manifestJson = runCatching {
+        context.assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+    }.getOrNull()
+    val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
+
+    var bakedBytes: ByteArray? = null
+    if (!frameRelPath.isNullOrEmpty()) {
+        bakedBytes = runCatching {
+            context.assets.open("$prefix/$frameRelPath").use { it.readBytes() }
+        }.getOrNull()
+        if (shouldFallbackLegacyBaked(bakedBytes != null, manifestJson, screen, frameRelPath)) {
+            bakedBytes = runCatching {
+                context.assets.open("$prefix/app.baked").use { it.readBytes() }
+            }.getOrNull()
+        }
+    }
+    loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
+}
+
+private fun BakeNativeRootView.startPrefetchesForManifest(
+    manifestJson: String?,
+    resolvedScreen: String?,
+    resolvedParamsJson: String?,
+) {
+    host.prefetchStore.cancelAll()
+    metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+    if (manifestJson.isNullOrEmpty()) return
+    val keysJson = jniPrefetchInputKeys(manifestJson, resolvedScreen) ?: return
+    val extracted = extractPrefetchInputs(keysJson, initialProps, host::readStorageScalar) ?: return
+
+    val resolvedJson = jniResolvePrefetches(
+        manifestJson,
+        resolvedScreen,
+        resolvedParamsJson,
+        extracted.propsJson,
+        extracted.storageJson,
+        allowHttpPrefetch,
+    ) ?: return
+    host.onPrefetchClaimed = { count ->
+        metrics = metrics.copy(prefetchesClaimed = count)
+        onMetricsUpdated?.invoke(metrics)
+    }
+    host.prefetchStore.startFromResolvedJson(
+        resolvedJson,
+        onPrepare = { req -> (onPrepareRequest ?: onPreparePrefetch)?.invoke(req) ?: true },
+        allowHttp = allowHttpPrefetch,
+        onPersistStorage = { key, value -> host.writeStorageScalar(key, value) },
+    )
+    metrics = metrics.copy(
+        prefetchesStarted = host.prefetchStore.startedCount,
+        prefetchesClaimed = host.prefetchStore.claimedCount,
+    )
+}
+
+internal fun BakeNativeRootView.loadBundleBytesImpl(
+    bakedBytes: ByteArray?,
+    hbcBytes: ByteArray,
+    initialWidthDp: Float,
+    initialHeightDp: Float,
+) {
+    val h = nativeHandle
+    if (h == 0L) return
+    devState.pendingPreHermesEvents.clear()
+
+    viewportWDp = initialWidthDp
+    viewportHDp = initialHeightDp
+    pendingHbc = hbcBytes
+    connectDevServerFromIntentIfNeeded()
+
+    // Load bundled @font-face fonts from manifest.json BEFORE frame-0 commit so icon fonts
+    // (e.g. Material Symbols PUA glyphs) render and measure accurately on the very first frame.
+    loadAutoFontsIfAvailable()
+
+    // With a dev server, app.css is the sheet a `css` frame replaces: it goes in first, and a
+    // baked frame's own copy of it then adds nothing.
+    val cssBeforeBaked = devState.devClient != null
+    if (cssBeforeBaked) loadAutoCssIfAvailable(h)
+
+    val bakedRc = if (bakedBytes != null) {
+        jniLoadBaked(h, bakedBytes, hbcBytes)
+    } else {
+        -1
+    }
+
+    if (bakedRc == 0) {
+        val tCommit0 = SystemClock.elapsedRealtimeNanos()
+        val stats = jniCommit(h, initialWidthDp, initialHeightDp, density)
+        val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
+        val now = SystemClock.uptimeMillis()
+        val visited = stats?.getOrNull(0) ?: 0L
+        val updated = metricsAfterBakedCommit(metrics, host.viewsCreated, firstCommitMs, stats)
+        metrics = updated
+        onMetricsUpdated?.invoke(metrics)
+        onAfterNativeMutation()
+        Log.d("BakeNative", "first frame committed")
+        Log.i(
+            BakeNativeRootView.TAG,
+            "firstCommit=$now views=${host.viewsCreated} visited=$visited hostCalls=${updated.lastHostCalls} layoutMs=${updated.lastLayoutMs}",
+        )
+        if (!holdHydration) {
+            Choreographer.getInstance().postFrameCallback {
+                post { startHermesIfNeeded() }
+            }
+        } else {
+            noteDevShown("baked")
+        }
+    } else {
+        // Auto-load app.css when no baked snapshot is loaded
+        if (!cssBeforeBaked) loadAutoCssIfAvailable(h)
+        if (bakedBytes != null) {
+            Log.w("BakeNative", "first_screen failed ($bakedRc); mounting bundle sent with the hydration")
+        }
+        Log.w(BakeNativeRootView.TAG, "bakedUnavailable rc=$bakedRc -> mounting from JS")
+        startHermesIfNeeded()
+    }
+}
+
+private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
+    val css: String? = runCatching {
+        val dir = bundleDir
+        if (dir != null) {
+            val f = File(dir, "app.css")
+            if (f.isFile) return@runCatching f.readText(Charsets.UTF_8)
+        }
+        val prefix = bundleAssetPrefix?.trimEnd('/')
+        if (!prefix.isNullOrEmpty()) {
+            return@runCatching context.assets.open("$prefix/app.css").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }
+        null
+    }.getOrNull()
+    if (!css.isNullOrBlank()) {
+        // Keyed, so a dev `css` frame for `app.css` replaces it where it stands in the cascade.
+        jniSetStylesheet(handle, BakeNativeRootView.APP_CSS_KEY, css)
+    }
+}
+
+private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
+    val manifestText: String? = runCatching {
+        val dir = bundleDir
+        if (dir != null) {
+            val f = File(dir, "manifest.json")
+            if (f.isFile) return@runCatching f.readText(Charsets.UTF_8)
+        }
+        val prefix = bundleAssetPrefix?.trimEnd('/')
+        if (!prefix.isNullOrEmpty()) {
+            return@runCatching context.assets.open("$prefix/manifest.json")
+                .bufferedReader(Charsets.UTF_8)
+                .use { it.readText() }
+        }
+        null
+    }.getOrNull()
+    if (manifestText.isNullOrBlank()) {
+        BakeFontRegistry.replaceManifestFontFaces(emptyList())
+        return
+    }
+
+    val parsedRules = ArrayList<BakeFontFaceRule>()
+    val dir = bundleDir
+    val prefix = bundleAssetPrefix?.trimEnd('/')
+    for (entry in parseManifestFontEntries(manifestText)) {
+        for (rawUrl in entry.candidateUrls) {
+            if (dir != null) {
+                val file = File(dir, rawUrl)
+                if (file.isFile) {
+                    BakeTypefaceCache.registerFont(entry.family, file)
+                    parsedRules.add(
+                        BakeFontFaceRule(
+                            family = entry.family,
+                            familyLower = entry.familyLower,
+                            weightMin = entry.weightMin,
+                            weightMax = entry.weightMax,
+                            italic = entry.italic,
+                            unicodeRanges = entry.unicodeRanges,
+                            file = file,
+                            assetPath = null,
+                            assets = null,
+                            isVariable = entry.isVariable,
+                        ),
+                    )
+                    break
+                }
+            } else if (!prefix.isNullOrEmpty()) {
+                val assetPath = "$prefix/$rawUrl"
+                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
+                parsedRules.add(
+                    BakeFontFaceRule(
+                        family = entry.family,
+                        familyLower = entry.familyLower,
+                        weightMin = entry.weightMin,
+                        weightMax = entry.weightMax,
+                        italic = entry.italic,
+                        unicodeRanges = entry.unicodeRanges,
+                        file = null,
+                        assetPath = assetPath,
+                        assets = context.assets,
+                        isVariable = entry.isVariable,
+                    ),
+                )
+                break
+            }
+        }
+    }
+    BakeFontRegistry.replaceManifestFontFaces(parsedRules)
+}
+
+private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
+    initialProps?.let { props ->
+        if (props.isNotEmpty()) {
+            jniSetGlobal(handle, "__bakeInitialProps", props)
+        }
+    }
+    val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
+    jniSetGlobal(handle, "__bnAllowedModules", knownModules)
+    jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
+    if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
+    jniEvalScript(handle, buildNativeModulesBootstrapShim(), "bake_native_modules_shim.js")
+}
+
+internal fun BakeNativeRootView.startHermesIfNeeded() {
+    if (hermesStarted || hermesStarting) return
+    val h = nativeHandle
+    val hbc = pendingHbc
+    if (h == 0L || hbc == null) return
+    hermesStarting = true
+    pendingHbc = null
+
+    queuePreEvalBootstrap(h)
+
+    val viewsBefore = host.viewsCreated
+    val pssBeforeKb = if (measureHermesPss) Debug.getPss() else -1L
+    val tStart = SystemClock.uptimeMillis()
+    Log.i(BakeNativeRootView.TAG, "hermesStart=$tStart")
+    Log.d("BakeNative", "hermes: creating VM")
+
+    val res = jniStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
+    hermesStarted = true
+    hermesStarting = false
+    // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
+    jniDrainWorkerEvents(h)
+    // Seed visualViewport dedupe baseline from the exact initial viewport passed to Hermes so
+    // hydration does not emit a redundant initial resize event.
+    visualViewportTracker.seed(
+        widthDp = viewportWDp,
+        heightDp = viewportHDp,
+        pageLeftDp = pageScrollView.scrollX.toFloat() / density,
+        pageTopDp = pageScrollView.scrollY.toFloat() / density,
+    )
+    val tEnd = SystemClock.uptimeMillis()
+    val pssAfterKb = if (measureHermesPss) Debug.getPss() else -1L
+
+    val (viewsCreatedOnAdopt, updatedMetrics) = metricsAfterHydrate(
+        current = metrics,
+        viewsCreatedBefore = viewsBefore,
+        viewsCreatedAfter = host.viewsCreated,
+        res = res,
+        prefetchesStarted = host.prefetchStore.startedCount,
+        prefetchesClaimed = host.prefetchStore.claimedCount,
+    )
+    lastViewsCreatedOnAdopt = viewsCreatedOnAdopt
+    metrics = updatedMetrics
+    host.prefetchStore.scheduleGraceCleanup(3_000L)
+    onMetricsUpdated?.invoke(metrics)
+    onAfterNativeMutation()
+    notifyJsViewportChange()
+    if (isAttachedToWindow && windowVisibility != View.VISIBLE) {
+        updateVisibility("hidden")
+    }
+    flushPendingHostEvents()
+    replayPendingPreHermesEvents()
+    emitVisualViewportIfChanged()
+    noteDevShown("hydrated")
+
+    val pssSuffix = if (measureHermesPss) {
+        " pssBeforeHermesKb=$pssBeforeKb pssAfterHydrateKb=$pssAfterKb pssHermesDeltaKb=${pssAfterKb - pssBeforeKb}"
+    } else {
+        ""
+    }
+    Log.i(
+        BakeNativeRootView.TAG,
+        "bundleLoaded=${tStart + updatedMetrics.hermesCreateMs.toLong()} hydrated=$tEnd hermesCreateMs=${updatedMetrics.hermesCreateMs} evalMs=${updatedMetrics.evalMs} adoptedNodes=${updatedMetrics.adoptedNodes} viewsCreatedOnAdopt=$viewsCreatedOnAdopt$pssSuffix",
+    )
+}

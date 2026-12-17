@@ -1,0 +1,331 @@
+package com.bakenative
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
+import android.text.TextWatcher
+import android.text.method.KeyListener
+import android.text.method.PasswordTransformationMethod
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.widget.EditText
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+open class BakeTextInput(context: Context, multiline: Boolean = false) : EditText(context), BakeFramedView {
+    /** The CSS box with `background-clip: padding-box` or unequal border sides (the shared painter). */
+    private val boxBackground = BakeBoxDrawable()
+
+    /** Each side's border width, px, when they differ (after `applyVisual`): drawn as a ring. */
+    internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
+        boxBackground.applyBorderWidths(top, right, bottom, left)
+        if (boxBackground.box.hasDrawableContent) background = boxBackground
+    }
+
+    internal fun applyTextStyle(
+        argb: Int,
+        fontSizePx: Float,
+        weight: Int,
+        italic: Boolean,
+        textAlign: Int,
+        insetTopPx: Float,
+        insetRightPx: Float,
+        insetBottomPx: Float,
+        insetLeftPx: Float,
+    ) {
+        setTextColor(argb)
+        isCursorVisible = !isReadOnly && Color.alpha(argb) != 0
+        if (fontSizePx > 0f) setTextSize(TypedValue.COMPLEX_UNIT_PX, fontSizePx)
+        typeface = BakeTypefaceCache.get(weight, italic)
+        val hGrav = when (textAlign) {
+            1 -> Gravity.CENTER_HORIZONTAL
+            2 -> Gravity.END
+            else -> Gravity.START
+        }
+        gravity = (if (isMultiline) Gravity.TOP else Gravity.CENTER_VERTICAL) or hGrav
+        includeFontPadding = false
+        setPadding(
+            insetLeftPx.roundToInt().coerceAtLeast(0),
+            insetTopPx.roundToInt().coerceAtLeast(0),
+            insetRightPx.roundToInt().coerceAtLeast(0),
+            insetBottomPx.roundToInt().coerceAtLeast(0),
+        )
+    }
+
+    private var frameL = 0
+    private var frameT = 0
+    private var frameR = 0
+    private var frameB = 0
+    private var suppressWatcher = false
+    internal var lastCommittedValue = ""
+    internal var isMultiline = multiline
+    private var traits = BakeTextInputTraits(isMultiline = multiline)
+    private var isReadOnly = false
+    private var savedKeyListener: KeyListener? = null
+
+    internal var currentEdit: SoftTextEdit? = null
+    internal var dispatchKeyDownEdit: SoftTextEdit? = null
+    internal var composingSent = false
+    internal var lastMarkedText = ""
+    internal var lastInputSig: Pair<String, String?>? = null
+    internal var submitPending = false
+
+    @set:JvmName("assignSoftEditDispatcher")
+    internal var softEditDispatcher: ((type: String, payload: Double, extra: Any?) -> Int)? = null
+    internal var onTextChangedListener: ((String) -> Unit)? = null
+    internal var onChangeListener: ((String) -> Unit)? = null
+    private var onFocusListener: (() -> Unit)? = null
+    private var onBlurListener: (() -> Unit)? = null
+    internal var onKeyDownListener: ((Map<String, Any?>) -> Unit)? = null
+    internal var onSubmitListener: ((String) -> Unit)? = null
+
+    init {
+        layoutParams = ViewGroup.LayoutParams(0, 0)
+        background = null
+        setPadding(16, 8, 16, 8)
+        if (multiline) {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            isSingleLine = false
+            imeOptions = EditorInfo.IME_ACTION_UNSPECIFIED
+            gravity = Gravity.TOP or Gravity.START
+        } else {
+            inputType = InputType.TYPE_CLASS_TEXT
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+        }
+        addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressWatcher) return
+                handleAfterTextChanged(s)
+            }
+        })
+        setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                lastInputSig = (text?.toString() ?: "") to composingText(text)
+                onFocusListener?.invoke()
+            } else {
+                if (composingSent) {
+                    composingSent = false
+                    emitCompositionEnd(lastMarkedText)
+                }
+                val cur = text?.toString() ?: ""
+                if (cur != lastCommittedValue) {
+                    lastCommittedValue = cur
+                    onChangeListener?.invoke(cur)
+                }
+                onBlurListener?.invoke()
+            }
+        }
+        setOnEditorActionListener { _, actionId, event ->
+            handleEditorAction(actionId, event)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        return dispatchSoftKeyEvent(event) { super.dispatchKeyEvent(it) }
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val ic = super.onCreateInputConnection(outAttrs) ?: return null
+        return createSoftInputConnection(ic, outAttrs)
+    }
+
+    internal fun setSoftEditDispatcher(dispatcher: ((type: String, payload: Double, extra: Any?) -> Int)?) {
+        softEditDispatcher = dispatcher
+    }
+
+    internal fun setKeyDownHandler(listener: ((Map<String, Any?>) -> Unit)?) {
+        onKeyDownListener = listener
+    }
+
+    fun setInputHandler(listener: ((String) -> Unit)?) {
+        onTextChangedListener = listener
+    }
+
+    fun setChangeHandler(listener: ((String) -> Unit)?) {
+        onChangeListener = listener
+    }
+
+    fun setFocusHandlers(onFocus: (() -> Unit)?, onBlur: (() -> Unit)?) {
+        onFocusListener = onFocus
+        onBlurListener = onBlur
+    }
+
+    fun setSubmitHandler(listener: ((String) -> Unit)?) {
+        onSubmitListener = listener
+    }
+
+    fun applyPlaceholder(placeholder: String) {
+        if (hint?.toString() != placeholder) {
+            hint = placeholder
+        }
+    }
+
+    fun applySecureTextEntry(secure: Boolean) {
+        if (traits.isSecure == secure) return
+        traits = traits.copy(isSecure = secure)
+        applyEffectiveInputType()
+        setSelection(text?.length ?: 0)
+    }
+
+    private fun applyEffectiveInputType() {
+        val flags = BakeTextInputLogic.computeEffectiveInputFlags(traits)
+        suppressWatcher = true
+        try {
+            setRawInputType(flags.rawInputType)
+            showSoftInputOnFocus = flags.showSoftInputOnFocus
+            transformationMethod = if (traits.isSecure) PasswordTransformationMethod.getInstance() else null
+            imeOptions = flags.imeOptions
+            val hint = flags.autofillHint
+            if (hint != null) {
+                setAutofillHints(hint)
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
+            } else {
+                importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_AUTO
+            }
+        } finally {
+            suppressWatcher = false
+        }
+    }
+
+    fun applyPayload(json: String) {
+        val patch = BakeTextInputLogic.parseTextInputPayload(json, traits) ?: return
+        if (patch.hasPlaceholder) applyPlaceholder(patch.placeholder)
+        if (patch.traitsChanged) {
+            traits = patch.traits
+            applyEffectiveInputType()
+        }
+        if (patch.hasMaxLength) {
+            filters = if (patch.maxLength > 0) arrayOf(InputFilter.LengthFilter(patch.maxLength)) else emptyArray()
+        }
+        if (patch.hasReadOnly && patch.readOnly != isReadOnly) {
+            isReadOnly = patch.readOnly
+            if (patch.readOnly) {
+                if (keyListener != null) savedKeyListener = keyListener
+                keyListener = null
+                isCursorVisible = false
+            } else {
+                if (savedKeyListener != null) keyListener = savedKeyListener
+                isCursorVisible = Color.alpha(currentTextColor) != 0
+            }
+        }
+        if (patch.hasDisabled) isEnabled = !patch.disabled
+        if (patch.hasValue) {
+            applyControlValue(patch.value, !isEnabled)
+        } else if (patch.hasDefaultValue && (text?.isEmpty() != false) && lastCommittedValue.isEmpty()) {
+            applyControlValue(patch.defaultValue, !isEnabled)
+        }
+    }
+
+    fun applyControlValue(value: String, disabled: Boolean) {
+        isEnabled = !disabled
+        if (text?.toString() != value) {
+            suppressWatcher = true
+            try {
+                // Mutate the Editable in place instead of calling setText(): EditText.setText()
+                // invokes InputMethodManager.restartInput(), which tears down the active
+                // InputConnection mid-keystroke when JS updates a controlled value inside
+                // onKeyDown, causing the IME's following ACTION_UP key event to be dropped.
+                val editable = text
+                if (editable != null) {
+                    BaseInputConnection.removeComposingSpans(editable)
+                    editable.replace(0, editable.length, value)
+                } else {
+                    setText(value)
+                }
+                setSelection(value.length)
+                lastCommittedValue = value
+                lastInputSig = value to null
+                composingSent = false
+                lastMarkedText = ""
+            } finally {
+                suppressWatcher = false
+            }
+        }
+    }
+
+    override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
+        val w = max(0, r - l)
+        val h = max(0, b - t)
+        if (frameL == l && frameT == t && frameR == r && frameB == b && width == w && height == h && layout != null) return
+        frameL = l; frameT = t; frameR = r; frameB = b
+        val lp = layoutParams
+        if (lp == null) {
+            layoutParams = ViewGroup.LayoutParams(w, h)
+        } else if (lp.width != w || lp.height != h) {
+            lp.width = w
+            lp.height = h
+        }
+        measure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY),
+        )
+        layout(l, t, r, b)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (BackdropCaptureSuppression.isHidden(this)) return
+        if (width <= 0 || height <= 0) return
+        if (layout == null) {
+            measure(
+                MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+            )
+        }
+        if (layout == null) return
+        super.onDraw(canvas)
+    }
+
+    override fun applyVisual(
+        bgArgb: Int,
+        rTL: Float,
+        rTR: Float,
+        rBR: Float,
+        rBL: Float,
+        borderWidthPx: Float,
+        borderArgb: Int,
+        opacity: Float,
+        overflowClip: Boolean,
+        elevationPx: Float,
+        zIndex: Int,
+        borderStyle: Int,
+    ) {
+        when (BakeTextInputLogic.resolveBorderVisualMode(bgArgb, borderWidthPx, borderArgb, borderStyle)) {
+            BakeInputBorderVisualMode.NONE -> {
+                background = null
+            }
+            BakeInputBorderVisualMode.BOX_DRAWABLE -> {
+                boxBackground.apply(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle)
+                background = boxBackground
+            }
+            BakeInputBorderVisualMode.GRADIENT_DRAWABLE -> {
+                val hasStroke = BakeTextInputLogic.hasVisibleBorderStroke(borderWidthPx, borderArgb, borderStyle)
+                val radii = floatArrayOf(rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL)
+                boxBackground.apply(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle)
+                background = GradientDrawable().apply {
+                    setColor(bgArgb)
+                    cornerRadii = radii
+                    if (hasStroke) setStroke(borderWidthPx.roundToInt().coerceAtLeast(1), borderArgb)
+                }
+            }
+        }
+        if (alpha != opacity) alpha = opacity
+        val tz = zIndex.toFloat()
+        if (translationZ != tz) translationZ = tz
+    }
+}
+
+class BakeTextArea(context: Context) : BakeTextInput(context, multiline = true)
