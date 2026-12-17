@@ -246,13 +246,14 @@ impl Doc {
                 let popover = doc.overlays.is_open(ptr) && !doc.overlays.is_modal(ptr);
                 let acc = if popover { Transform2D::IDENTITY } else { acc };
                 let own_tf = n.direct_transform.is_some() || n.computed.has_transform;
-                let m = if own_tf && !n.computed.transform.is_identity() {
+                let tf = n.direct_transform.unwrap_or(n.computed.transform);
+                let m = if own_tf && !tf.is_identity() {
                     let (opx, opy) = n.computed.transform_origin_pct(f.w, f.h);
                     let (px, py) = (x + f.w * opx / 100.0, y + f.h * opy / 100.0);
                     let at = |tx: f32, ty: f32| Transform2D { tx, ty, ..Transform2D::IDENTITY };
                     Transform2D::multiply(
                         acc,
-                        Transform2D::multiply(at(px, py), Transform2D::multiply(n.computed.transform, at(-px, -py))),
+                        Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py))),
                     )
                 } else {
                     acc

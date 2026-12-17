@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { parseAst } from 'vite';
 import { describe, test } from 'vitest';
-import { dialogWarnings, usesCustomProperties, usesVisibility } from '../src/fail-closed/globals-rules.ts';
+import {
+  computedStyleIssues,
+  dialogWarnings,
+  usesCustomProperties,
+  usesVisibility,
+} from '../src/fail-closed/globals-rules.ts';
 import {
   globalAllowed,
   globalIssues,
@@ -62,10 +67,58 @@ describe('fail-closed/globals and support', () => {
     assert.deepEqual(dialogWarnings(parseAst('function f() { alert("a"); }')), []);
   });
 
+  test('tracks getComputedStyle variables lexically so unrelated `style` bindings are not flagged', () => {
+    const code = `
+      function readInsets(node) {
+        const style = getComputedStyle(node);
+        return style.getPropertyValue('--inset-top');
+      }
+      function renderBox(style) {
+        return style.flexDirection + style.alignItems;
+      }
+      function other() {
+        const style = { display: 'flex', flexDirection: 'row' };
+        return style.flexDirection;
+      }
+    `;
+    assert.deepEqual(computedStyleIssues(parseAst(code), new Set()), []);
+
+    const bad = `
+      function readBad(node) {
+        const style = getComputedStyle(node);
+        return style.float;
+      }
+    `;
+    const issues = computedStyleIssues(parseAst(bad), new Set());
+    assert.equal(issues.length, 1);
+    assert.equal(issues[0].id, 'element-computed-style');
+
+    // var hoisting across blocks, switch cases, and exported const bindings
+    const hoistedAndExported = `
+      function readHoisted(node, cond) {
+        if (cond) var style = getComputedStyle(node);
+        return style.float;
+      }
+      function readSwitch(node, k) {
+        switch (k) {
+          case 1:
+            const cs = getComputedStyle(node);
+            return cs.float;
+        }
+      }
+      export const exportedStyle = getComputedStyle(globalThis.__bakePageHtml);
+      exportedStyle.float;
+    `;
+    const extraIssues = computedStyleIssues(parseAst(hoistedAndExported), new Set());
+    assert.equal(extraIssues.length, 3);
+  });
+
   test('generates native-globals.d.ts and checks system module / svg CSS helpers', () => {
     const dts = nativeGlobalsDts();
     assert.match(dts, /declare function fetch/);
     assert.match(dts, /interface Console/);
+    assert.match(dts, /setPointerCapture\(pointerId: number\): void/);
+    assert.match(dts, /interface Element/);
     assert.equal(importLine('import a from "x";\nimport b from "foo/bar";', 'foo/bar'), 2);
     assert.equal(importLine('const x = 1;', 'missing'), 1);
 

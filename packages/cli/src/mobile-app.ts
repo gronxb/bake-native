@@ -20,6 +20,9 @@ export type MobileBuildOptions = {
   team?: string;
   ipa?: boolean;
   exportOptions?: string;
+  authKeyPath?: string;
+  authKeyId?: string;
+  authKeyIssuerId?: string;
   aab?: boolean;
   abi?: string;
   iosMinimumOSVersion?: string;
@@ -67,7 +70,7 @@ export function buildMobileApp(opts: MobileBuildOptions, deps = tools): { output
   mkdirSync(dest, { recursive: true });
   const work = mkdtempSync(join(dest, '.build-'));
   try {
-    const source = target === 'ios' ? buildIosApp(opts, deps, work) : buildAndroidApp(opts, deps);
+    const source = target === 'ios' ? buildIosApp(opts, deps, work, dest) : buildAndroidApp(opts, deps);
     if (!existsSync(source)) throw new Error(`Native build succeeded but did not produce ${source}.`);
     const output = join(dest, basename(source));
     // A failed native build or copy must not destroy a previous successful product.

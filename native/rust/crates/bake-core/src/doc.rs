@@ -462,7 +462,11 @@ unsafe fn contains_node(node: *const Node, maybe: *const Node) -> bool {
 
 /// True when any non-root ancestor establishes a containing block for `position: fixed` descendants.
 pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
-    if node.is_null() || (*node).element_state.contains(bake_css::ElementState::POPOVER_OPEN) {
+    if node.is_null()
+        || (*node)
+            .element_state
+            .intersects(bake_css::ElementState::POPOVER_OPEN.union(bake_css::ElementState::MODAL))
+    {
         return false;
     }
     let mut cur = (*node).parent;

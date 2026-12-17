@@ -242,11 +242,47 @@ final class BakeFontFaceRegistry {
     }
   }
 
+  /// CSS generic families a platform font answers (`monospace`, `serif`), so an explicit
+  /// `font-family: monospace` is not drawn in the default sans-serif face.
+  private static func isExplicitGenericFamily(_ lower: String) -> Bool {
+    lower == "monospace" || lower == "ui-monospace" || lower == "serif" || lower == "ui-serif"
+  }
+
+  /// The installed face for a CSS generic family (Menlo / Times New Roman, present on iOS and
+  /// macOS), with bold (CSS weight >= 600) and italic applied as symbolic traits. CoreText only, so
+  /// the shared Apple sources build for both UIKit and AppKit.
+  static func resolveGenericFont(lower: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
+    let names: [String]
+    switch lower {
+    case "monospace", "ui-monospace": names = ["Menlo-Regular", "Courier"]
+    case "serif", "ui-serif": names = ["TimesNewRomanPSMT", "Times-Roman"]
+    default: return nil
+    }
+    let safeSize = max(1, size)
+    var base: CTFont?
+    for name in names {
+      let candidate = CTFontCreateWithName(name as CFString, safeSize, nil)
+      if (CTFontCopyPostScriptName(candidate) as String) == name {
+        base = candidate
+        break
+      }
+    }
+    guard var font = base else { return nil }
+    var traits: CTFontSymbolicTraits = []
+    if weight >= 600 { traits.insert(.traitBold) }
+    if italic { traits.insert(.traitItalic) }
+    if !traits.isEmpty, let styled = CTFontCreateCopyWithSymbolicTraits(font, safeSize, nil, traits, traits) {
+      font = styled
+    }
+    return font
+  }
+
   /// True when `familiesCSV` resolves to a declared `@font-face` that differs from `defaultFamily`
   /// (either as the primary family, or as a fallback `@font-face` needed for non-ASCII text such as
-  /// Hebrew/Arabic in `["Bake Parity Sans", "Bake Parity Hebrew"]`).
+  /// Hebrew/Arabic in `["Bake Parity Sans", "Bake Parity Hebrew"]`), or names a generic family
+  /// (`monospace`, `serif`) before the default one.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
-    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return false }
+    guard !familiesCSV.isEmpty else { return false }
     let families = parseCssFamilyList(familiesCSV)
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
@@ -263,6 +299,8 @@ final class BakeFontFaceRegistry {
         } else {
           return true
         }
+      } else if Self.isExplicitGenericFamily(lower) {
+        if !sawDefault { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
       }
@@ -380,7 +418,7 @@ final class BakeFontFaceRegistry {
     synthesis: UInt8,
     fallbackFont: CTFont
   ) -> (font: CTFont, familyName: String)? {
-    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return nil }
+    guard !familiesCSV.isEmpty else { return nil }
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
     for item in chain {
       if let rule = item.rule {
@@ -390,7 +428,10 @@ final class BakeFontFaceRegistry {
         }
       } else if let pf = item.platformFamily {
         let lower = pf.lowercased()
-        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == "serif" || lower == "monospace" {
+        if let generic = Self.resolveGenericFont(lower: lower, size: size, weight: weight, italic: italic) {
+          return (generic, pf)
+        }
+        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
           return (fallbackFont, pf)
         }
         if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
@@ -420,7 +461,7 @@ final class BakeFontFaceRegistry {
     fallbackFont: CTFont,
     extraAttrs: [NSAttributedString.Key: Any] = [:]
   ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
-    guard !rulesByFamily.isEmpty, !familiesCSV.isEmpty else { return nil }
+    guard !familiesCSV.isEmpty else { return nil }
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
     guard !chain.isEmpty else { return nil }
 
@@ -433,7 +474,9 @@ final class BakeFontFaceRegistry {
         }
       } else if let pf = item.platformFamily {
         let lower = pf.lowercased()
-        if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == "serif" || lower == "monospace" {
+        if let generic = Self.resolveGenericFont(lower: lower, size: size, weight: weight, italic: italic) {
+          resolvedEntries.append((nil, generic, pf))
+        } else if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
           resolvedEntries.append((nil, fallbackFont, pf))
         } else if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
           resolvedEntries.append((nil, ct, pf))

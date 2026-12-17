@@ -64,6 +64,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
     guard let scene = scene as? UIWindowScene else { return }
+    BakeNativeLinking.handleLaunch(options: options)
     #if DEBUG
     let window = BakePerfWindow(windowScene: scene)
     window.shakeMenu = true
@@ -77,5 +78,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     window.rootViewController = nav
     window.makeKeyAndVisible()
     self.window = window
+  }
+
+  func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
+    BakeNativeLinking.handleOpen(contexts: URLContexts)
+  }
+
+  func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+    BakeNativeLinking.handleOpen(activity: userActivity)
   }
 }

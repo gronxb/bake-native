@@ -3,6 +3,7 @@ dist/
 .bake/
 ios/App/Bundle/
 ios/App/BakeNativeBrand.xcassets/
+ios/App/Info.plist
 ios/*.xcodeproj/
 macos/target/
 android/.gradle/

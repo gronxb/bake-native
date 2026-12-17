@@ -38,6 +38,7 @@ import { type BakePlugin, type BakePluginLogger, type BakePluginOption, resolveP
 import type {
   BakeAndroidTarget,
   BakeConfig,
+  BakeIosInfoPlistValue,
   BakeIosTarget,
   BakePermissionsConfig,
   BakeRegistry,
@@ -268,7 +269,7 @@ export interface ResolvedIosTarget {
   minimumOSVersion: string;
   minimumOSVersionExplicit: boolean;
   /** Target-level `infoPlist` overrides declared on `{ target: 'ios', infoPlist }` (see `permissions.iosInfoPlist` for the full merged dict). */
-  infoPlist: Record<string, string | boolean | string[]>;
+  infoPlist: Record<string, BakeIosInfoPlistValue>;
 }
 
 export interface ResolvedAndroidTarget {
@@ -533,7 +534,11 @@ export function validateConfig(
   validateLocales(config.locales, declared, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail);
   validateBake(config.bake, text, fail);
-  const resumable = validateResumable(config.resumable === undefined ? config.bake !== false : config.resumable, text, fail);
+  const resumable = validateResumable(
+    config.resumable === undefined ? config.bake !== false : config.resumable,
+    text,
+    fail,
+  );
   if (config.bake === false && resumable.enabled) {
     fail(
       locate(text, 'resumable') || locate(text, 'bake'),
@@ -618,11 +623,7 @@ export interface ResolvedDevtoolsConfig {
   port?: number;
 }
 
-function validateSourcemap(
-  value: unknown,
-  text: string,
-  fail: (where: string, what: string) => never,
-): boolean {
+function validateSourcemap(value: unknown, text: string, fail: (where: string, what: string) => never): boolean {
   if (value === undefined || value === true || value === 'hidden') return true;
   if (value === false) return false;
   fail(locate(text, 'sourcemap'), 'sourcemap must be true, false, or "hidden"');
@@ -1279,10 +1280,7 @@ function validateMsix(
   let identityName: string | undefined;
   if (obj.identityName !== undefined) {
     if (typeof obj.identityName !== 'string' || !isValidMsixIdentityName(obj.identityName)) {
-      fail(
-        where,
-        `${fieldPrefix}.msix.identityName must be 3-50 ASCII letters, digits, dots, or hyphens`,
-      );
+      fail(where, `${fieldPrefix}.msix.identityName must be 3-50 ASCII letters, digits, dots, or hyphens`);
     }
     identityName = obj.identityName;
   }
@@ -1382,6 +1380,7 @@ function validateDesktopUpdates(
 }
 
 const IDENTIFIER_KEY_RE = /^[A-Za-z0-9._-]+$/;
+const IOS_INFO_PLIST_KEY_RE = /^[A-Za-z0-9._~-]+$/;
 
 function validatePermissionsConfig(
   raw: unknown,
@@ -1458,31 +1457,46 @@ function validatePermissionsConfig(
   return out as BakePermissionsConfig;
 }
 
+function validateIosInfoPlistValue(
+  val: unknown,
+  path: string,
+  where: string,
+  fail: (where: string, what: string) => never,
+): BakeIosInfoPlistValue {
+  if (typeof val === 'string' || typeof val === 'boolean') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (Array.isArray(val)) {
+    return val.map((item, idx) => validateIosInfoPlistValue(item, `${path}[${idx}]`, where, fail));
+  }
+  if (val !== null && typeof val === 'object') {
+    const out: Record<string, BakeIosInfoPlistValue> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (!IOS_INFO_PLIST_KEY_RE.test(k)) {
+        fail(where, `${path}: invalid Info.plist key "${k}"`);
+      }
+      out[k] = validateIosInfoPlistValue(v, `${path}.${k}`, where, fail);
+    }
+    return out;
+  }
+  fail(where, `${path} must be a string, boolean, finite number, array, or dictionary`);
+}
+
 function validateIosInfoPlist(
   raw: unknown,
   fieldPrefix: string,
   where: string,
   fail: (where: string, what: string) => never,
-): Record<string, string | boolean | string[]> {
+): Record<string, BakeIosInfoPlistValue> {
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
-    fail(
-      where,
-      `${fieldPrefix}.infoPlist must be an object mapping Info.plist keys to strings, booleans, or string arrays`,
-    );
+    fail(where, `${fieldPrefix}.infoPlist must be an object mapping Info.plist keys to plist values`);
   }
-  const out: Record<string, string | boolean | string[]> = {};
+  const out: Record<string, BakeIosInfoPlistValue> = {};
   for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
-    if (!IDENTIFIER_KEY_RE.test(key)) {
+    if (!IOS_INFO_PLIST_KEY_RE.test(key)) {
       fail(where, `${fieldPrefix}.infoPlist: invalid Info.plist key "${key}"`);
     }
-    if (typeof val === 'string' || typeof val === 'boolean') {
-      out[key] = val;
-    } else if (Array.isArray(val) && val.every((item) => typeof item === 'string')) {
-      out[key] = [...val];
-    } else {
-      fail(where, `${fieldPrefix}.infoPlist.${key} must be a string, boolean, or array of strings`);
-    }
+    out[key] = validateIosInfoPlistValue(val, `${fieldPrefix}.infoPlist.${key}`, where, fail);
   }
   return out;
 }

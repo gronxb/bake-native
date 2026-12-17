@@ -1,6 +1,7 @@
 import type { Ref } from 'octane';
 import type { JSX } from 'octane/jsx-runtime';
 import type { SafeAreaEdge, StyleProp, TextStyle, ViewRef, ViewStyle } from '@bake-native/core';
+import type { PressEvent } from './components.js';
 
 export type { SafeAreaEdge };
 
@@ -105,6 +106,7 @@ export interface TextProps {
   className?: string;
   style?: OctaneStyle<TextStyle>;
   numberOfLines?: number;
+  onPress?: (event: PressEvent) => void;
   nativeID?: string;
   testID?: string;
   accessible?: boolean;
@@ -145,7 +147,7 @@ export interface TextProps {
   'aria-valuetext'?: string;
 }
 
-export interface ViewProps extends Omit<TextProps, 'style' | 'numberOfLines'> {
+export interface ViewProps extends Omit<TextProps, 'style' | 'numberOfLines' | 'onPress'> {
   style?: OctaneStyle<ViewStyle>;
   /** The view's `ViewRef`: `setTransform` and `setOpacity` from a frame loop, without a render. */
   ref?: Ref<ViewRef>;

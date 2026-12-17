@@ -1,5 +1,6 @@
 package __APP_ID__
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
@@ -70,6 +71,12 @@ __ANDROID_EDGE_TO_EDGE__
             intent.removeExtra("bake_dev_server")
         }
         return dir
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.dataString?.let { rootView.sendEvent("url", it) }
     }
 
     override fun onDestroy() {

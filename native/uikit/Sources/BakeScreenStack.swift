@@ -21,6 +21,8 @@ final class BakePageController: UIViewController {
 
   func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController) {
     self.root = root
+    view.isMultipleTouchEnabled = true
+    viewport.isMultipleTouchEnabled = true
     view.backgroundColor = root.backgroundColor ?? .systemBackground
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
@@ -75,6 +77,12 @@ final class BakePageController: UIViewController {
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
     if isMovingFromParent { updateBar(nil, animated: animated) }
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    view.setNeedsLayout()
+    root?.syncSafeAreaFromHostedPage()
   }
 
   override func viewDidLayoutSubviews() {

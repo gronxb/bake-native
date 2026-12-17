@@ -72,6 +72,17 @@ export function ImageBackground(props) @{
 export function Pressable(props) @{
   const [pressed, setPressed] = useState(false);
   const elRef = useRef(null);
+  const longPressTimerRef = useRef(null);
+  const longPressedRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (longPressTimerRef.current != null) {
+        clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+    },
+    [],
+  );
   if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
@@ -80,14 +91,55 @@ export function Pressable(props) @{
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const style = octaneStyle(resolvedStyle, BUTTON_DEFAULTS);
   const cls = props.class ?? props.className;
-  const onClick = wrapPressHandler(props.onPress, isDisabled);
+  const delayLongPress =
+    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current != null) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+  const wrappedPress = wrapPressHandler(props.onPress, isDisabled);
+  const onClick = wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
+    ? (e) => {
+        if (longPressedRef.current) {
+          longPressedRef.current = false;
+          return;
+        }
+        wrappedPress?.(e);
+      }
+    : undefined;
   const onPointerDown = (e) => {
+    cancelLongPress();
+    longPressedRef.current = false;
     if (!isDisabled) setPressed(true);
+    if (!isDisabled && typeof props.onLongPress === 'function') {
+      const pressEv = {
+        type: 'press',
+        nativeEvent: {
+          locationX: e?.offsetX,
+          locationY: e?.offsetY,
+          pageX: e?.pageX,
+          pageY: e?.pageY,
+          timestamp: e?.timeStamp ?? Date.now(),
+        },
+      };
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressedRef.current = true;
+        props.onLongPress?.(pressEv);
+      }, delayLongPress);
+    }
     if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
   };
   const onPointerUp = (e) => {
+    cancelLongPress();
     setPressed(false);
     if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
+  };
+  const onPointerCancel = () => {
+    cancelLongPress();
+    setPressed(false);
   };
   <button
     ref={WEB ? elRef : undefined}
@@ -110,6 +162,8 @@ export function Pressable(props) @{
     onKeyDown={isDisabled ? undefined : props.onKeyDown}
     onPointerDown={onPointerDown}
     onPointerUp={onPointerUp}
+    onPointerCancel={onPointerCancel}
+    onPointerLeave={onPointerCancel}
     onParentLayout={WEB ? undefined : wrapNativeLayoutHandler(props.onLayout)}
   >{resolvedChildren}</button>
 }
@@ -127,6 +181,8 @@ export function TouchableOpacity(props) @{
     accessibilityState={props.accessibilityState}
     disabled={props.disabled}
     onPress={disabled ? undefined : props.onPress}
+    onLongPress={disabled ? undefined : props.onLongPress}
+    delayLongPress={props.delayLongPress}
     onPressIn={props.onPressIn}
     onPressOut={props.onPressOut}
     onLayout={props.onLayout}
@@ -147,6 +203,8 @@ export function TouchableHighlight(props) @{
     accessibilityState={props.accessibilityState}
     disabled={props.disabled}
     onPress={disabled ? undefined : props.onPress}
+    onLongPress={disabled ? undefined : props.onLongPress}
+    delayLongPress={props.delayLongPress}
     onPressIn={props.onPressIn}
     onPressOut={props.onPressOut}
     onLayout={props.onLayout}
@@ -159,7 +217,7 @@ export function ScrollView(props) @{
   if (WEB) useWebLayout(elRef, props.onLayout);
   const dir = props.horizontal ? 'row' : 'column';
   const scrollStyle = octaneStyle(
-    [{ flex: 1, overflow: 'scroll', flexDirection: dir }, props.style],
+    [{ flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: dir }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
   const cls = props.class ?? props.className;
@@ -206,6 +264,7 @@ export function TextInput(props) @{
   const multiline = props.multiline === true;
   const style = octaneStyle(props.style);
   const cls = props.class ?? props.className;
+  const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   const onInput = typeof props.onChangeText === 'function' ? (e) => props.onChangeText(e?.target?.value ?? '') : undefined;
   const inputType = props.secureTextEntry ? 'password' : 'text';
   // As React's TextInput: onSubmitEditing gets { nativeEvent: { text } }. A native host sends
@@ -224,7 +283,7 @@ export function TextInput(props) @{
     // web textarea takes readOnly; a native one carrying it would fail every build that has one.
     @if (WEB) {
       <textarea
-        class={cls}
+        class={inputCls}
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
@@ -234,6 +293,8 @@ export function TextInput(props) @{
         placeholder={props.placeholder}
         disabled={!editable ? true : undefined}
         maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
         onInput={onInput}
         readOnly={props.readOnly ? true : undefined}
         autoFocus={props.autoFocus ? true : undefined}
@@ -244,7 +305,7 @@ export function TextInput(props) @{
       />
     } @else {
       <textarea
-        class={cls}
+        class={inputCls}
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
@@ -254,6 +315,8 @@ export function TextInput(props) @{
         placeholder={props.placeholder}
         disabled={!editable ? true : undefined}
         maxLength={props.maxLength}
+        autoCapitalize={props.autoCapitalize}
+        autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
         onInput={onInput}
         autoFocus={props.autoFocus ? true : undefined}
         onKeyDown={props.onKeyDown}
@@ -265,7 +328,7 @@ export function TextInput(props) @{
   } @else if (WEB) {
     <input
       type={inputType}
-      class={cls}
+      class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
@@ -275,6 +338,8 @@ export function TextInput(props) @{
       placeholder={props.placeholder}
       disabled={!editable ? true : undefined}
       maxLength={props.maxLength}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect !== undefined ? (props.autoCorrect ? 'on' : 'off') : undefined}
       readOnly={props.readOnly ? true : undefined}
       autoFocus={props.autoFocus ? true : undefined}
       onInput={onInput}
@@ -297,6 +362,8 @@ export function TextInput(props) @{
       secureTextEntry={props.secureTextEntry ? true : undefined}
       keyboardType={props.keyboardType}
       returnKeyType={props.returnKeyType}
+      autoCapitalize={props.autoCapitalize}
+      autoCorrect={props.autoCorrect}
       placeholderTextColor={props.placeholderTextColor}
       numberOfLines={props.numberOfLines}
       maxLength={props.maxLength}
@@ -385,6 +452,13 @@ export function ActivityIndicator(props) @{
 export function Modal(props) @{
   const visible = props.visible === true;
   const transparent = props.transparent === true;
+  const prevVisibleRef = useRef(visible);
+  useEffect(() => {
+    if (prevVisibleRef.current && !visible) {
+      props.onDismiss?.();
+    }
+    prevVisibleRef.current = visible;
+  }, [visible]);
   const baseStyle = octaneStyle(
     [
       transparent ? { backgroundColor: 'transparent' } : { backgroundColor: '#ffffff' },

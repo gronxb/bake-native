@@ -5,6 +5,24 @@ import { deadBranches } from './dead-branches.ts';
 import { freeReferences, staticPropName, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
+/** Collects identifier names bound by a destructuring/identifier pattern. */
+function collectPatternNames(pattern: any, out: string[]): void {
+  if (!pattern || typeof pattern.type !== 'string') return;
+  if (pattern.type === 'Identifier') {
+    out.push(pattern.name);
+  } else if (pattern.type === 'RestElement') {
+    collectPatternNames(pattern.argument, out);
+  } else if (pattern.type === 'AssignmentPattern') {
+    collectPatternNames(pattern.left, out);
+  } else if (pattern.type === 'ArrayPattern') {
+    for (const el of pattern.elements ?? []) collectPatternNames(el, out);
+  } else if (pattern.type === 'ObjectPattern') {
+    for (const prop of pattern.properties ?? []) {
+      collectPatternNames(prop.type === 'RestElement' ? prop.argument : prop.value, out);
+    }
+  }
+}
+
 /** The reads of `getComputedStyle(el)` the build can see: `.<property>` (directly, computed literal,
  *  destructured, or through a `const` it was stored in) and `getPropertyValue('<literal>')` (the
  *  camelCase name, or a custom property `--name` as written, also when only its `--` start is
@@ -19,20 +37,26 @@ function computedStyleReads(
   pseudo: { value: string; node: any }[];
 } {
   const isFree = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === 'getComputedStyle' && !r.member)
-      .map((r) => r.node),
+    (refs ?? freeReferences(program)).filter((r) => r.name === 'getComputedStyle' && !r.member).map((r) => r.node),
   );
   if (!isFree.size) return { reads: [], page: [], pseudo: [] };
   const isCall = (n: any): boolean =>
     n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
-  const stored = new Set<string>();
-  walkAst(program, (n) => {
-    if (n.type === 'VariableDeclaration' && n.kind === 'const') {
-      for (const d of n.declarations) if (d.id.type === 'Identifier' && isCall(d.init)) stored.add(d.id.name);
+  const scopes: { map: Map<string, boolean>; hoistTarget: boolean }[] = [{ map: new Map(), hoistTarget: true }];
+  const currentHoistMap = (): Map<string, boolean> => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      if (scopes[i]!.hoistTarget) return scopes[i]!.map;
     }
-  });
-  const isStyle = (n: any): boolean => isCall(n) || (n?.type === 'Identifier' && stored.has(n.name));
+    return scopes[0]!.map;
+  };
+  const isStoredStyle = (name: string): boolean => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      const hit = scopes[i]!.map.get(name);
+      if (hit !== undefined) return hit;
+    }
+    return false;
+  };
+  const isStyle = (n: any): boolean => isCall(n) || (n?.type === 'Identifier' && isStoredStyle(n.name));
   const camel = (name: string): string => name.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
   const pageElement = (n: any): string | null =>
     n?.type === 'MemberExpression' &&
@@ -44,6 +68,52 @@ function computedStyleReads(
       : null;
   const reads: { name: string; node: any }[] = [];
   const page: { which: string; node: any }[] = [];
+  const collectVarNames = (node: any, out: string[]): void => {
+    if (!node || typeof node.type !== 'string' || dead.has(node)) return;
+    if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression'
+    ) {
+      return;
+    }
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+      for (const d of node.declarations ?? []) collectPatternNames(d.id, out);
+    }
+    const keys = VISITOR_KEYS[node.type] ?? Object.keys(node);
+    for (const key of keys) {
+      const v = node[key];
+      if (Array.isArray(v)) for (let j = 0; j < v.length; j++) collectVarNames(v[j], out);
+      else if (v && typeof v.type === 'string') collectVarNames(v, out);
+    }
+  };
+  const bindStmtList = (stmts: any[], scope: Map<string, boolean>): void => {
+    const hoistMap = currentHoistMap();
+    for (const rawStmt of stmts) {
+      if (!rawStmt || typeof rawStmt.type !== 'string' || dead.has(rawStmt)) continue;
+      const stmt = rawStmt.type === 'ExportNamedDeclaration' && rawStmt.declaration ? rawStmt.declaration : rawStmt;
+      if (stmt.type === 'FunctionDeclaration' && stmt.id?.type === 'Identifier') {
+        scope.set(stmt.id.name, false);
+      } else if (stmt.type === 'ClassDeclaration' && stmt.id?.type === 'Identifier') {
+        scope.set(stmt.id.name, false);
+      } else if (stmt.type === 'ImportDeclaration') {
+        for (const spec of stmt.specifiers ?? []) {
+          if (spec.local?.type === 'Identifier') scope.set(spec.local.name, false);
+        }
+      } else if (stmt.type === 'VariableDeclaration') {
+        const target = stmt.kind === 'var' ? hoistMap : scope;
+        for (const d of stmt.declarations ?? []) {
+          if (stmt.kind === 'const' && d.id?.type === 'Identifier' && isCall(d.init)) {
+            target.set(d.id.name, true);
+          } else {
+            const names: string[] = [];
+            collectPatternNames(d.id, names);
+            for (const name of names) target.set(name, false);
+          }
+        }
+      }
+    }
+  };
   const pseudo: { value: string; node: any }[] = [];
   const walk = (node: any): void => {
     if (!node || typeof node.type !== 'string' || dead.has(node)) return;
@@ -88,22 +158,60 @@ function computedStyleReads(
         reads.push({ name: literalPrefix(arg), node: arg });
       }
     }
-    const keys = VISITOR_KEYS[node.type];
-    if (keys !== undefined) {
-      for (let i = 0; i < keys.length; i++) {
-        const v = node[keys[i]];
-        if (!v) continue;
-        if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
-        else if (typeof v.type === 'string') walk(v);
+    let pushed = false;
+    if (node.type === 'Program') {
+      const hoisted: string[] = [];
+      for (const s of node.body ?? []) collectVarNames(s, hoisted);
+      for (const name of hoisted) scopes[0]!.map.set(name, false);
+      bindStmtList(node.body ?? [], scopes[0]!.map);
+    } else if (node.type === 'BlockStatement') {
+      const scope = new Map<string, boolean>();
+      bindStmtList(node.body ?? [], scope);
+      scopes.push({ map: scope, hoistTarget: false });
+      pushed = true;
+    } else if (node.type === 'SwitchStatement') {
+      const scope = new Map<string, boolean>();
+      for (const c of node.cases ?? []) bindStmtList(c.consequent ?? [], scope);
+      scopes.push({ map: scope, hoistTarget: false });
+      pushed = true;
+    } else if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression'
+    ) {
+      const scope = new Map<string, boolean>();
+      if (node.id?.type === 'Identifier') scope.set(node.id.name, false);
+      const paramNames: string[] = [];
+      for (const p of node.params ?? []) collectPatternNames(p, paramNames);
+      for (const name of paramNames) scope.set(name, false);
+      const hoisted: string[] = [];
+      collectVarNames(node.body, hoisted);
+      for (const name of hoisted) scope.set(name, false);
+      scopes.push({ map: scope, hoistTarget: true });
+      pushed = true;
+    } else if (node.type === 'CatchClause') {
+      const scope = new Map<string, boolean>();
+      const names: string[] = [];
+      collectPatternNames(node.param, names);
+      for (const name of names) scope.set(name, false);
+      scopes.push({ map: scope, hoistTarget: false });
+      pushed = true;
+    } else if (node.type === 'ForStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement') {
+      const init = node.type === 'ForStatement' ? node.init : node.left;
+      if (init?.type === 'VariableDeclaration') {
+        const scope = new Map<string, boolean>();
+        bindStmtList([init], scope);
+        scopes.push({ map: scope, hoistTarget: false });
+        pushed = true;
       }
-      return;
     }
-    for (const k in node) {
-      if (k === 'type' || k === 'start' || k === 'end' || k === 'loc' || k === 'range') continue;
-      const v = node[k];
+    const keys = VISITOR_KEYS[node.type] ?? Object.keys(node);
+    for (const key of keys) {
+      const v = node[key];
       if (Array.isArray(v)) for (let j = 0; j < v.length; j++) walk(v[j]);
       else if (v && typeof v.type === 'string') walk(v);
     }
+    if (pushed) scopes.pop();
   };
   walk(program);
   return { reads, page, pseudo };
@@ -216,9 +324,7 @@ export function visualViewportEventIssues(
   refs?: FreeReference[],
 ): any[] {
   const free = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === 'visualViewport' && !r.member)
-      .map((r) => r.node),
+    (refs ?? freeReferences(program)).filter((r) => r.name === 'visualViewport' && !r.member).map((r) => r.node),
   );
   if (!free.size) return [];
   const isVisualViewport = (o: any): boolean =>
@@ -306,11 +412,7 @@ function globalCalls(
   isDead: (pos: number) => boolean,
   refs?: FreeReference[],
 ): { node: any; ancestors: any[] }[] {
-  const callees = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === name)
-      .map((r) => r.node),
-  );
+  const callees = new Set((refs ?? freeReferences(program)).filter((r) => r.name === name).map((r) => r.node));
   if (!callees.size) return [];
   const out: { node: any; ancestors: any[] }[] = [];
   const stack: any[] = [];

@@ -18,7 +18,6 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.OneShotPreDrawListener
@@ -329,18 +328,6 @@ class ExampleActivity : FragmentActivity() {
             }
         }
         container.requestApplyInsets()
-
-        val closeHost = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (rootView?.handleBackPress() == true) return
-                isEnabled = false
-                finishAfterTransition()
-            }
-        }
-        onBackPressedDispatcher.addCallback(this, closeHost)
-        supportFragmentManager.addOnBackStackChangedListener {
-            closeHost.isEnabled = supportFragmentManager.backStackEntryCount == 0
-        }
 
         val launchScreen = intent.getStringExtra(EXTRA_SCREEN)?.takeIf { it.isNotBlank() }
         val launchScreenParams = parseParamsMap(intent.getStringExtra(EXTRA_SCREEN_PARAMS))

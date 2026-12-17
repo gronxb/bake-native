@@ -242,6 +242,7 @@ class BakeViewHost(
     internal var onDrainWorkerEvents: (() -> Unit)? = null
     internal var onDispatchEventFlags: ((nodePtr: Long, type: String, payload: Double, extra: Any?) -> Int)? = null
     internal var onKeyboardCommand: ((method: String, args: List<Any?>) -> Any?)? = null
+    internal var onCloseTargetsChanged: ((Boolean) -> Unit)? = null
 
     private fun encodeStorageDiskValue(value: Any?): String = when (value) {
         null -> "null"
@@ -1962,6 +1963,71 @@ class BakeViewHost(
                     }
                     arrayOf(2, null)
                 }
+                "BakeDialogs.showAlert" -> {
+                    val raw = argString(args, 0)
+                    val act = hostActivity()
+                    if (act == null || act.isFinishing || act.isDestroyed) {
+                        return arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
+                    }
+                    mainHandler.post {
+                        var settled = false
+                        fun done(index: Int) {
+                            if (!settled) {
+                                settled = true
+                                onSettlePromise?.invoke(reqId.toLong(), true, index)
+                            }
+                        }
+                        try {
+                            val parsed = if (raw.isNotEmpty()) JSONObject(raw) else JSONObject()
+                            val title = parsed.optString("title", "")
+                            val message = parsed.optString("message", "")
+                            val cancelable = parsed.optBoolean("cancelable", false)
+                            val buttonsArr = parsed.optJSONArray("buttons")
+                            val buttonSpecs = mutableListOf<Pair<String, String>>()
+                            if (buttonsArr != null) {
+                                for (i in 0 until buttonsArr.length()) {
+                                    val obj = buttonsArr.optJSONObject(i)
+                                    val label = obj?.optString("text", "")?.ifEmpty { "OK" } ?: "OK"
+                                    val style = obj?.optString("style", "default") ?: "default"
+                                    buttonSpecs.add(label to style)
+                                }
+                            }
+                            val builder = AlertDialog.Builder(act)
+                            if (title.isNotEmpty()) builder.setTitle(title)
+                            if (message.isNotEmpty()) builder.setMessage(message)
+                            // React Native's Android slot order, respecting `style: 'cancel'` for 2-button dialogs:
+                            // 0 buttons -> default OK; 1 -> positive; 2 -> cancel in negative, other in positive;
+                            // 3+ -> neutral, negative, positive (up to 3 buttons in AlertDialog).
+                            when (buttonSpecs.size) {
+                                0 -> builder.setPositiveButton(android.R.string.ok) { _, _ -> done(0) }
+                                1 -> builder.setPositiveButton(buttonSpecs[0].first) { _, _ -> done(0) }
+                                2 -> {
+                                    val negIdx = if (buttonSpecs[1].second == "cancel" && buttonSpecs[0].second != "cancel") 1 else 0
+                                    val posIdx = 1 - negIdx
+                                    builder.setNegativeButton(buttonSpecs[negIdx].first) { _, _ -> done(negIdx) }
+                                    builder.setPositiveButton(buttonSpecs[posIdx].first) { _, _ -> done(posIdx) }
+                                }
+                                else -> {
+                                    builder.setNeutralButton(buttonSpecs[0].first) { _, _ -> done(0) }
+                                    builder.setNegativeButton(buttonSpecs[1].first) { _, _ -> done(1) }
+                                    builder.setPositiveButton(buttonSpecs[2].first) { _, _ -> done(2) }
+                                }
+                            }
+                            builder.setCancelable(cancelable)
+                            builder.setOnCancelListener { done(-1) }
+                            builder.setOnDismissListener { done(-1) }
+                            val dialog = builder.create()
+                            dialog.setCanceledOnTouchOutside(cancelable)
+                            dialog.show()
+                        } catch (_: Throwable) {
+                            if (!settled) {
+                                settled = true
+                                onSettlePromise?.invoke(reqId.toLong(), false, "E_UNAVAILABLE: failed to present dialog")
+                            }
+                        }
+                    }
+                    arrayOf(2, null)
+                }
                 else -> invokeBuiltinModuleTyped(module, method, args)
             }
         } catch (error: BakeNativeModuleError) {
@@ -2106,7 +2172,12 @@ class BakeViewHost(
             "Keyboard.dismiss", "Keyboard.isVisible", "Keyboard.getHeight", "Keyboard.setAvoidanceMode" -> {
                 arrayOf(1, onKeyboardCommand?.invoke(method, args))
             }
-            "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt" ->
+            "BakeCloseRequest.setHasTargets" -> {
+                val hasTargets = args.firstOrNull() as? Boolean ?: false
+                onCloseTargetsChanged?.invoke(hasTargets)
+                arrayOf(1, null)
+            }
+            "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt", "BakeDialogs.showAlert" ->
                 arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
             else -> arrayOf(-1, "unknown Android module call: $module.$method")
         }

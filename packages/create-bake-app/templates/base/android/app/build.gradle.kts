@@ -56,6 +56,14 @@ android {
 
     sourceSets.getByName("main").res.directories += nativeAppDir.resolve("res").path
     sourceSets.getByName("main").kotlin.directories += registryDir.canonicalPath
+    providers.fileContents(layout.projectDirectory.file(registryDir.resolve("sources.txt").canonicalPath))
+        .asText.orNull?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { dir ->
+            sourceSets.getByName("main").kotlin.directories += dir
+        }
+    providers.fileContents(layout.projectDirectory.file(registryDir.resolve("jni-libs.txt").canonicalPath))
+        .asText.orNull?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { dir ->
+            sourceSets.getByName("main").jniLibs.directories += dir
+        }
     sourceSets.getByName("main").assets.directories += bundleAssets.get().asFile.path
 
     // Only an explicit local release run may fall back to the debug key.
@@ -81,7 +89,10 @@ if (permissions.isFile) {
 tasks.named("preBuild") { dependsOn(copyBundle) }
 
 dependencies {
-    registryDir.resolve("maven.txt").takeIf { it.isFile }?.forEachLine { implementation(it) }
+    providers.fileContents(layout.projectDirectory.file(registryDir.resolve("maven.txt").canonicalPath))
+        .asText.orNull?.lineSequence()?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach { coord ->
+            implementation(coord)
+        }
     if (findProject(":bakenative") != null) {
         implementation(project(":bakenative"))
     } else {

@@ -60,6 +60,9 @@ export async function mobileCommand(opts: Input, target: MobileTarget, startDev:
         team,
         ipa: ios?.ipa,
         exportOptions: ios?.exportOptions,
+        authKeyPath: ios?.authKeyPath,
+        authKeyId: ios?.authKeyId,
+        authKeyIssuerId: ios?.authKeyIssuerId,
         aab: android?.aab,
       }),
   });

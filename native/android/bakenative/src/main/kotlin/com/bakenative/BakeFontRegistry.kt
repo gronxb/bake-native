@@ -210,7 +210,7 @@ internal object BakeFontRegistry {
         fontSynthesis: Int,
         text: String,
     ): BakeResolvedFont? {
-        if (families.isEmpty() || rulesByFamily.isEmpty()) return null
+        if (families.isEmpty()) return null
         val defaultLower = BakeTypefaceCache.currentDefaultFamily().lowercase(Locale.US)
         val clampedW = weight.coerceIn(100, 900)
 
@@ -219,29 +219,67 @@ internal object BakeFontRegistry {
             // Let the default parity family use BakeTypefaceCache so process-registered
             // script fallbacks (Hebrew/Arabic) stay attached in CustomFallbackBuilder.
             if (lower == defaultLower) return null
-            val allForFamily = rulesByFamily[lower] ?: continue
-            if (allForFamily.isEmpty()) continue
+            val allForFamily = rulesByFamily[lower]
+            if (allForFamily != null && allForFamily.isNotEmpty()) {
+                val styleFiltered = selectStyleCandidates(allForFamily, italic)
+                val hasScopedRanges = styleFiltered.size > 1 && styleFiltered.any { it.unicodeRanges.isNotEmpty() }
 
-            val styleFiltered = selectStyleCandidates(allForFamily, italic)
-            val hasScopedRanges = styleFiltered.size > 1 && styleFiltered.any { it.unicodeRanges.isNotEmpty() }
-
-            if (hasScopedRanges && text.isNotEmpty()) {
-                val runs = buildUnicodeRangeRuns(styleFiltered, clampedW, italic, fontSynthesis, text)
-                if (runs != null && runs.isNotEmpty()) {
-                    val distinct = runs.size > 1
-                    return BakeResolvedFont(
-                        family = allForFamily.first().family,
-                        primaryTypeface = runs.first().typeface,
-                        runs = if (distinct) runs else null,
-                    )
+                if (hasScopedRanges && text.isNotEmpty()) {
+                    val runs = buildUnicodeRangeRuns(styleFiltered, clampedW, italic, fontSynthesis, text)
+                    if (runs != null && runs.isNotEmpty()) {
+                        val distinct = runs.size > 1
+                        return BakeResolvedFont(
+                            family = allForFamily.first().family,
+                            primaryTypeface = runs.first().typeface,
+                            runs = if (distinct) runs else null,
+                        )
+                    }
                 }
-            }
 
-            val chosen = matchCssFontWeight(styleFiltered, clampedW) ?: continue
-            val tf = instantiateRule(chosen, clampedW, italic, fontSynthesis) ?: continue
-            return BakeResolvedFont(family = chosen.family, primaryTypeface = tf, runs = null)
+                val chosen = matchCssFontWeight(styleFiltered, clampedW)
+                if (chosen != null) {
+                    val tf = instantiateRule(chosen, clampedW, italic, fontSynthesis)
+                    if (tf != null) {
+                        return BakeResolvedFont(family = chosen.family, primaryTypeface = tf, runs = null)
+                    }
+                }
+                continue
+            }
+            val genericBase = when (lower) {
+                "monospace", "ui-monospace" -> Typeface.MONOSPACE
+                "serif", "ui-serif" -> Typeface.SERIF
+                "sans-serif", "ui-sans-serif" -> Typeface.SANS_SERIF
+                else -> null
+            }
+            if (genericBase != null) {
+                val tf = resolveGenericTypeface(lower, genericBase, clampedW, italic)
+                return BakeResolvedFont(family = lower, primaryTypeface = tf, runs = null)
+            }
         }
         return null
+    }
+
+    private fun resolveGenericTypeface(
+        lower: String,
+        base: Typeface,
+        weight: Int,
+        italic: Boolean,
+    ): Typeface {
+        val key = "__generic__|$lower|$weight|$italic"
+        typefaceCache[key]?.let { return it }
+        val built = if (Build.VERSION.SDK_INT >= 28) {
+            Typeface.create(base, weight, italic)
+        } else {
+            val style = when {
+                weight >= 600 && italic -> Typeface.BOLD_ITALIC
+                weight >= 600 -> Typeface.BOLD
+                italic -> Typeface.ITALIC
+                else -> Typeface.NORMAL
+            }
+            Typeface.create(base, style)
+        }
+        typefaceCache[key] = built
+        return built
     }
 
     private fun selectStyleCandidates(
@@ -344,6 +382,12 @@ internal object BakeFontRegistry {
                 // Attach fallback script faces (e.g. Hebrew/Arabic) if registered.
                 BakeTypefaceCache.addFallbackFamiliesTo(tb)
                 tb.build()
+            }.getOrNull() ?: runCatching {
+                when {
+                    rule.file != null -> Typeface.createFromFile(rule.file)
+                    rule.assets != null && rule.assetPath != null -> Typeface.createFromAsset(rule.assets, rule.assetPath)
+                    else -> null
+                }
             }.getOrNull()
         } else if (Build.VERSION.SDK_INT >= 26) {
             runCatching {

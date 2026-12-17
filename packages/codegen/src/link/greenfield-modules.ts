@@ -48,9 +48,33 @@ export function greenfieldModuleFiles(
     )
     .join('\n');
   if (ios) {
-    files.push({
-      path: 'Registry.swift',
-      text: `import BakeNativeKit
+    const deps = mergeNativeDeps(
+      [...units, ...views].map((m) => m.deps),
+      'apple',
+    );
+    files.push(
+      {
+        path: 'deps.json',
+        text: `${JSON.stringify(
+          {
+            packages: deps.packages.map((p) => ({
+              identity: p.identity,
+              url: p.url,
+              ...(p.exact ? { exact: p.exact } : p.from ? { from: p.from } : {}),
+              products: p.products,
+            })),
+            binaryTargets: deps.binaryTargets
+              .filter((b) => Boolean(b.path))
+              .map((b) => ({ name: b.name, path: b.path })),
+            frameworks: deps.frameworks,
+          },
+          null,
+          2,
+        )}\n`,
+      },
+      {
+        path: 'Registry.swift',
+        text: `import BakeNativeKit
 
 @MainActor func bakeRegistryModules() -> [any BakeNativeModule] { [${instances}] }
 
@@ -58,14 +82,22 @@ export function greenfieldModuleFiles(
 ${factories}
 }
 `,
-    });
+      },
+    );
   } else {
     const deps = mergeNativeDeps(
       [...units, ...views].map((m) => m.deps),
       'android',
     );
+    const jniLibs = deps.jniLibs
+      .map((j) => j.path)
+      .filter((p): p is string => Boolean(p))
+      .join('\n');
+    const extraSources = deps.sources.filter(Boolean).join('\n');
     files.push(
       { path: 'maven.txt', text: deps.maven.map((m) => m.coordinate).join('\n') },
+      { path: 'jni-libs.txt', text: jniLibs },
+      ...(extraSources ? [{ path: 'sources.txt', text: extraSources }] : []),
       {
         path: 'Registry.kt',
         text: `package com.bakenative.generated

@@ -439,7 +439,7 @@ async function resolveBuildOptions(input: BuildLikeInput) {
       (input.command === 'build' || standalone) && app
         ? (dir: string, target: Target) => {
             if (target === 'ios' || target === 'android')
-              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions);
+              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions, root);
           }
         : undefined,
     out,

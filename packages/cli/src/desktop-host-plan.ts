@@ -14,7 +14,7 @@ export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>>
   Clipboard: new Set(['writeText', 'readText', 'setString', 'getString']),
   Linking: new Set(['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL']),
   Share: new Set(['share']),
-  BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'pickImages']),
+  BakeDialogs: new Set(['alert', 'confirm', 'prompt', 'showAlert', 'pickImages']),
   HttpStream: new Set(['open', 'abort']),
   Storage: new Set(['set', 'setItem', 'get', 'getItem', 'keys']),
 };
@@ -106,12 +106,7 @@ export function inspectDesktopCustomRequirements({
   const unimplementedModules: string[] = [];
 
   const linksDesktopCode = (modName: string) =>
-    appModules.some(
-      (m) =>
-        m.kind !== 'view' &&
-        m.module === modName &&
-        targetFiles(m.files ?? [], target).length > 0,
-    );
+    appModules.some((m) => m.kind !== 'view' && m.module === modName && targetFiles(m.files ?? [], target).length > 0);
   // Detect calls to members of built-in modules not covered by GPUI's built-in subset (e.g. Linking.openSettings).
   const extendedBuiltins = new Set<string>();
   for (const key of Object.keys(manifest?.requires?.native ?? {})) {
@@ -239,7 +234,8 @@ export function resolvePrebuiltDesktopHost({
   const resolveDllDir = (binPath: string, pkgDir?: string | null): string | undefined => {
     if (target !== 'windows') return undefined;
     const binDir = dirname(binPath);
-    const sourceArtifacts = env.BAKE_HERMES_ARTIFACTS ?? (repoCheckout ? join(repoCheckout, 'native/hermes/artifacts') : null);
+    const sourceArtifacts =
+      env.BAKE_HERMES_ARTIFACTS ?? (repoCheckout ? join(repoCheckout, 'native/hermes/artifacts') : null);
     const candidates = [
       binDir,
       ...(pkgDir ? [join(pkgDir, 'bin')] : []),
@@ -271,7 +267,9 @@ export function resolvePrebuiltDesktopHost({
   const isWorkspaceStaging =
     Boolean(toolchainDir) &&
     Boolean(repoCheckout) &&
-    resolve(toolchainDir!).toLowerCase().startsWith(join(resolve(repoCheckout!), 'packages').toLowerCase());
+    resolve(toolchainDir!)
+      .toLowerCase()
+      .startsWith(join(resolve(repoCheckout!), 'packages').toLowerCase());
 
   if (repoCheckout) {
     const checkoutCandidates = (
@@ -375,7 +373,8 @@ export function decideDesktopBuildMode({
     if (repoCheckout && hasCheckoutCargo(repoCheckout) && hostDirHasCargo) {
       return { mode: 'source', checkout: repoCheckout, reason: why };
     }
-    const hasMissingLocalImpl = (customRequirements.missingPluginModules ?? customRequirements.unimplementedModules).length > 0;
+    const hasMissingLocalImpl =
+      (customRequirements.missingPluginModules ?? customRequirements.unimplementedModules).length > 0;
     const pluginHint = hasMissingLocalImpl
       ? ` Add a ${osLabel} implementation in \`native/<name>/\` (or run \`bake add <name>\`) to load it dynamically on the prebuilt host without \`--bakenative\`, or`
       : '';
@@ -517,10 +516,7 @@ export function selectDesktopRuntimeNotices(
   const binNeedle = target === 'windows' ? 'bin/bakenative-app.exe' : 'bin/bakenative-app';
   const dllNeedles =
     target === 'windows'
-      ? new Set([
-          ...WINDOWS_HERMES_DLLS.map((d) => `bin/${d}`),
-          ...vcDlls.map((d) => `bin/${d}`),
-        ])
+      ? new Set([...WINDOWS_HERMES_DLLS.map((d) => `bin/${d}`), ...vcDlls.map((d) => `bin/${d}`)])
       : new Set<string>();
 
   const selected: NoticeComponent[] = [];

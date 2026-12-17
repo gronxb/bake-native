@@ -1048,6 +1048,21 @@ final class BakeUIKitTests: XCTestCase {
       "scrollsPage = true should re-attach the outer UIScrollView"
     )
 
+    // Without explicitly overriding scrollsPage, a SwiftUI NavigationStack scene automatically
+    // avoids the wrapping UIScrollView so toolbars respect display cutouts.
+    let autoRoot = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 951, height: 669))
+    autoRoot.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: CGSize(width: 951, height: 669), deferHermes: false)
+    autoRoot.layoutIfNeeded()
+    let autoHosts = findDescendants(in: autoRoot) { String(describing: type(of: $0)) == "BakeSwiftUIHostView" }
+    XCTAssertEqual(autoHosts.count, 1)
+    if let autoHost = autoHosts.first {
+      XCTAssertFalse(
+        hasScrollViewAncestor(autoHost, stoppingAt: autoRoot),
+        "SwiftUI NavigationStack scene must auto-unwrap UIScrollView when scrollsPage is not explicitly overridden"
+      )
+    }
+    autoRoot.destroy()
+
     root.destroy()
   }
 
@@ -1225,6 +1240,13 @@ final class BakeUIKitTests: XCTestCase {
     // Calibration: a second finger on the same view is a third pointer.
     recognizers[0].touchesBegan([FakeTouch(stick)], with: FakeEvent())
     XCTAssertEqual(Set(downs.map(\.1)).count, 3)
+    XCTAssertTrue(stick.isMultipleTouchEnabled, "bakeSetPointerHandler must enable UIKit multi-touch")
+    XCTAssertTrue(fire.isMultipleTouchEnabled, "bakeSetPointerHandler must enable UIKit multi-touch")
+    XCTAssertTrue(BakeView().isMultipleTouchEnabled, "BakeView must allow simultaneous touches")
+    XCTAssertTrue(BakeText().isMultipleTouchEnabled, "BakeText must allow simultaneous touches")
+    XCTAssertTrue(BakeImageView().isMultipleTouchEnabled, "BakeImageView must allow simultaneous touches")
+    XCTAssertTrue(BakeSvgView().isMultipleTouchEnabled, "BakeSvgView must allow simultaneous touches")
+    XCTAssertTrue(BakeNativeRootView().isMultipleTouchEnabled, "BakeNativeRootView must allow simultaneous touches")
   }
 
   /// A virtualized List's slot is where its row is in the core's page coordinates (client rects,
@@ -1283,6 +1305,48 @@ final class BakeUIKitTests: XCTestCase {
       XCTAssertEqual(rect.minY, CGFloat(row) * 36 - 150, accuracy: 0.5, "row \(row)")
     }
     XCTAssertEqual(rows[5] ?? .nan, 30, accuracy: 0.5, "row 5, 150 scrolled, 36pt rows; rows=\(rows)")
+  }
+
+  @MainActor
+  func testMultiTouchEnabledOnInteractiveAndContainerViews() {
+    XCTAssertTrue(BakeScrollView(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeChartView(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeTextInput(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeControlContainer(frame: .zero).isMultipleTouchEnabled)
+  }
+
+  @MainActor
+  func testShowAlertGuardsMultipleCancelActionsWithoutCrashing() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let vc = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    defer { root.destroy() }
+
+    let js = """
+      native.BakeDialogs.showAlert(JSON.stringify({
+        title: "Confirm",
+        message: "Choose",
+        buttons: [
+          { text: "No", style: "cancel" },
+          { text: "Abort", style: "cancel" },
+          { text: "Yes", style: "default" }
+        ],
+        cancelable: true
+      }));
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: window.bounds.size, deferHermes: false)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    if let presented = vc.presentedViewController as? UIAlertController {
+      XCTAssertEqual(presented.actions.count, 3)
+      let cancelCount = presented.actions.filter { $0.style == .cancel }.count
+      XCTAssertEqual(cancelCount, 1)
+      presented.dismiss(animated: false)
+    } else {
+      XCTFail("expected UIAlertController to be presented")
+    }
   }
 }
 #endif

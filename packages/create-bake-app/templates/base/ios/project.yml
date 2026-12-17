@@ -23,6 +23,8 @@ targets:
     platform: iOS
     sources:
       - path: ../.bake/native/ios/greenfield
+        excludes:
+          - deps.json
       - path: App
         excludes:
           - Bundle
@@ -40,6 +42,17 @@ targets:
         # ProMotion: without it an iPhone caps the display link at 60 Hz.
         CADisableMinimumFrameDurationOnPhone: true
         CFBundleDisplayName: $(BAKENATIVE_DISPLAY_NAME)
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:

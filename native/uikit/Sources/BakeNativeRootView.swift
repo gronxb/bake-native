@@ -67,7 +67,10 @@ public final class BakeNativeRootView: UIView {
   // A positioned child can be attached directly to the page. Keep the same overflow
   // accessibility and z-ordered touch dispatch as nested layout containers.
   private let pageContentView: UIView = BakeView(frame: .zero)
-  private var usesPageScrollView: Bool { scrollsPage || fitsContent }
+  private var hasExplicitScrollsPage: Bool = false
+  private var usesPageScrollView: Bool {
+    fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
+  }
   private var doc: OpaquePointer?
   private var runtime: OpaquePointer?
   private var viewportSize: CGSize = .zero
@@ -266,6 +269,7 @@ public final class BakeNativeRootView: UIView {
   }
   public var scrollsPage: Bool = true {
     didSet {
+      hasExplicitScrollsPage = true
       syncPageContainerHierarchy()
       if scrollsPage {
         updateContentHeightIfNeeded()
@@ -428,6 +432,12 @@ public final class BakeNativeRootView: UIView {
     }
   }
 
+  /// Called by hosted screen-stack pages (`BakePageController`) when their safe-area insets
+  /// change (e.g. a 180-degree landscape flip while a pushed page covers the root VC).
+  func syncSafeAreaFromHostedPage() {
+    updateSafeAreaAndLayoutIfNeeded()
+  }
+
   private func updateSafeAreaAndLayoutIfNeeded() {
     let cssChanged = syncEffectiveCssSafeInsets()
     let nextInsets = effectiveLayoutSafeInsets()
@@ -440,8 +450,9 @@ public final class BakeNativeRootView: UIView {
     }
     if layoutInsetsChanged || cssChanged {
       if bounds.width > 0 && bounds.height > 0 {
-        commitViewportIfNeeded(forceCommit: cssChanged)
+        commitViewportIfNeeded(forceCommit: true, notifySafeAreaChange: true)
       }
+      sendEvent("safeArea")
     }
   }
 
@@ -757,6 +768,9 @@ public final class BakeNativeRootView: UIView {
         ])
       }
     }
+    isMultipleTouchEnabled = true
+    pageScrollView.isMultipleTouchEnabled = true
+    pageContentView.isMultipleTouchEnabled = true
     pageContentView.backgroundColor = .clear
     syncPageContainerHierarchy()
 
@@ -1043,7 +1057,25 @@ public final class BakeNativeRootView: UIView {
         self.sendVisibility("visible")
       }
     }
-    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs]
+    let appResignObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.willResignActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendHostEventValue("__bakeAppState", payload: "inactive")
+      }
+    }
+    let appActiveObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.didBecomeActiveNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        self?.sendHostEventValue("__bakeAppState", payload: "active")
+      }
+    }
+    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]
 
     createDocument()
   }
@@ -1079,6 +1111,9 @@ public final class BakeNativeRootView: UIView {
 
   private func syncPostCommitChrome() {
     host.syncCssExtras(doc: doc)
+    if (pageContentView.superview === pageScrollView) != usesPageScrollView {
+      syncPageContainerHierarchy()
+    }
     screenStack?.mount()
     updateContentHeightIfNeeded()
     layoutPinnedTabBarIfNeeded()
@@ -1734,7 +1769,7 @@ public final class BakeNativeRootView: UIView {
           Share: { share: 1 },
           Storage: { get: 1, getItem: 1, set: 1, setItem: 1, remove: 1, removeItem: 1 },
           Platform: { delay: 1 },
-          BakeDialogs: { alert: 1, confirm: 1, prompt: 1 }
+          BakeDialogs: { alert: 1, confirm: 1, prompt: 1, showAlert: 1 }
         };
         var viewsProxy = globalThis.native && globalThis.native.$views ? globalThis.native.$views : {};
         var modCache = Object.create(null);
@@ -1944,7 +1979,7 @@ public final class BakeNativeRootView: UIView {
 
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if let doc, !fitsContent {
-      if !scrollsPage {
+      if !usesPageScrollView {
         if pageScrollView.isScrollEnabled {
           pageScrollView.isScrollEnabled = false
         }
@@ -1963,7 +1998,7 @@ public final class BakeNativeRootView: UIView {
     return super.hitTest(point, with: event)
   }
 
-  private func commitViewportIfNeeded(forceCommit: Bool = false) {
+  private func commitViewportIfNeeded(forceCommit: Bool = false, notifySafeAreaChange: Bool = false) {
     let safeFrame = effectiveSafeFrame()
     guard safeFrame.width > 0, let doc else { return }
     if window != nil && pendingDeferredHermes {
@@ -2003,7 +2038,7 @@ public final class BakeNativeRootView: UIView {
     metrics.lastHostCalls = stats.host_calls + settled.host_calls
     syncPostCommitChrome()
     emitVisualViewportIfChanged()
-    if sizeChanged {
+    if sizeChanged || notifySafeAreaChange {
       notifyJsViewportChange()
     }
   }
@@ -2016,11 +2051,16 @@ public final class BakeNativeRootView: UIView {
     }
     let cssChanged = syncEffectiveCssSafeInsets()
     let effInsets = effectiveLayoutSafeInsets()
+    let layoutInsetsChanged = !edgeInsetsEqual(effInsets, appliedLayoutSafeInsets)
     appliedLayoutSafeInsets = effInsets
     let safeFrame = effectiveSafeFrame(insets: effInsets)
     applyPageContainerFrames(safeFrame: safeFrame)
     syncPageScrollBottomInset()
-    commitViewportIfNeeded(forceCommit: cssChanged)
+    let safeAreaChanged = cssChanged || layoutInsetsChanged
+    commitViewportIfNeeded(forceCommit: safeAreaChanged, notifySafeAreaChange: safeAreaChanged)
+    if safeAreaChanged {
+      sendEvent("safeArea")
+    }
     layoutUncaughtErrorPanel()
   }
 
@@ -3573,7 +3613,7 @@ public final class BakeNativeRootView: UIView {
       animate { self.bounds.origin.y = 0 }
     }
 
-    guard scrollsPage else { return }
+    guard usesPageScrollView else { return }
     keyboardBottomInset = keyboardOverlap
     syncPageScrollBottomInset()
 
@@ -4422,6 +4462,14 @@ public final class BakeNativeRootView: UIView {
 @MainActor
 final class BakeOverlayContainerView: UIView {
   var canPan: (() -> Bool)?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isMultipleTouchEnabled = true
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
   override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
     guard let pan = gesture as? UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(gesture) }

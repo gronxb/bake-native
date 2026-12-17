@@ -40,6 +40,9 @@ export const Platform = {
 };
 
 const dimListeners = new Set();
+let lastNotifiedDims = null;
+let dimAttachedHostMap = null;
+let dimWebAttached = false;
 
 function readDimensions() {
   const vp = globalThis.__bnViewport ? hostViewport(globalThis.__bnViewport) : null;
@@ -49,6 +52,56 @@ function readDimensions() {
   const scale = vp?.scale ?? (win ? win.devicePixelRatio || 1 : 2);
   const metrics = { width, height, scale, fontScale: 1 };
   return { window: metrics, screen: metrics };
+}
+
+function dimsEqual(a, b) {
+  return (
+    a != null &&
+    b != null &&
+    a.width === b.width &&
+    a.height === b.height &&
+    a.scale === b.scale &&
+    a.fontScale === b.fontScale
+  );
+}
+
+function emitDimensions(payload) {
+  lastNotifiedDims = payload.window;
+  for (const fn of [...dimListeners]) {
+    try {
+      fn(payload);
+    } catch (err) {
+      globalThis.console?.error?.(err);
+    }
+  }
+}
+
+export function syncDimensions() {
+  if (dimListeners.size === 0) return;
+  const payload = readDimensions();
+  if (dimsEqual(lastNotifiedDims, payload.window)) return;
+  emitDimensions(payload);
+}
+
+function ensureDimensionsBridge() {
+  const hostMap = (globalThis.__bakeHostListeners ??= new Map());
+  if (dimAttachedHostMap !== hostMap) {
+    for (const eventName of ['__bakeVisualViewport', 'resize', 'orientationchange']) {
+      let set = hostMap.get(eventName);
+      if (!set) hostMap.set(eventName, (set = new Set()));
+      set.add(syncDimensions);
+    }
+    dimAttachedHostMap = hostMap;
+  }
+  if (
+    !dimWebAttached &&
+    detectOs() === 'web' &&
+    typeof globalThis.window !== 'undefined' &&
+    typeof globalThis.window.addEventListener === 'function'
+  ) {
+    dimWebAttached = true;
+    globalThis.window.addEventListener('resize', syncDimensions);
+  }
 }
 
 // The bake renders the first screen in a made-up window, so a first render that reads the
@@ -61,17 +114,23 @@ export const Dimensions = {
   },
   addEventListener(type, handler) {
     if (type === 'change' && typeof handler === 'function') {
+      ensureDimensionsBridge();
+      if (dimListeners.size === 0 || lastNotifiedDims === null) {
+        lastNotifiedDims = readDimensions().window;
+      }
       dimListeners.add(handler);
     }
     return {
       remove() {
         dimListeners.delete(handler);
+        if (dimListeners.size === 0) {
+          lastNotifiedDims = null;
+        }
       },
     };
   },
   _notify() {
-    const payload = readDimensions();
-    for (const fn of dimListeners) fn(payload);
+    emitDimensions(readDimensions());
   },
 };
 
@@ -93,6 +152,39 @@ export const PixelRatio = {
 /** The pixel ratio without recording a first-screen read (StyleSheet.hairlineWidth). */
 export const pixelScale = getScale;
 
+const linkingListeners = new Set();
+const pendingLinkingUrls = [];
+let linkingAttachedHostMap = null;
+
+function dispatchLinkingUrl(payload) {
+  const url = typeof payload === 'string' ? payload : typeof payload?.url === 'string' ? payload.url : '';
+  if (!url) return;
+  if (linkingListeners.size === 0) {
+    if (pendingLinkingUrls.length < 32) pendingLinkingUrls.push(url);
+    return;
+  }
+  const event = { url };
+  for (const fn of [...linkingListeners]) {
+    try {
+      fn(event);
+    } catch (err) {
+      globalThis.console?.error?.(err);
+    }
+  }
+}
+
+function ensureLinkingBridge() {
+  const hostMap = (globalThis.__bakeHostListeners ??= new Map());
+  if (linkingAttachedHostMap !== hostMap) {
+    let set = hostMap.get('url');
+    if (!set) hostMap.set('url', (set = new Set()));
+    set.add(dispatchLinkingUrl);
+    linkingAttachedHostMap = hostMap;
+  }
+}
+
+ensureLinkingBridge();
+
 export const Linking = {
   async openURL(url) {
     if (globalThis.native?.Linking?.openURL) return globalThis.native.Linking.openURL(url);
@@ -111,7 +203,26 @@ export const Linking = {
   async openSettings() {
     if (globalThis.native?.Linking?.openSettings) return globalThis.native.Linking.openSettings();
   },
-  addEventListener(_type, _handler) {
+  addEventListener(type, handler) {
+    if (type === 'url' && typeof handler === 'function') {
+      ensureLinkingBridge();
+      linkingListeners.add(handler);
+      if (pendingLinkingUrls.length > 0) {
+        const queued = pendingLinkingUrls.splice(0, pendingLinkingUrls.length);
+        for (const url of queued) {
+          try {
+            handler({ url });
+          } catch (err) {
+            globalThis.console?.error?.(err);
+          }
+        }
+      }
+      return {
+        remove() {
+          linkingListeners.delete(handler);
+        },
+      };
+    }
     return { remove() {} };
   },
 };
@@ -128,46 +239,242 @@ export const Share = {
   },
 };
 
+const alertQueue = [];
+let alertRunning = false;
+
+function drainAlertQueue() {
+  if (alertRunning || alertQueue.length === 0) return;
+  alertRunning = true;
+  const run = alertQueue.shift();
+  const finish = () => {
+    alertRunning = false;
+    drainAlertQueue();
+  };
+  try {
+    const out = run();
+    if (out && typeof out.then === 'function') out.then(finish, finish);
+    else finish();
+  } catch {
+    finish();
+  }
+}
+
+function enqueueAlert(run) {
+  alertQueue.push(run);
+  drainAlertQueue();
+}
+
 export const Alert = {
-  alert(title, message, buttons) {
-    const text = message ? `${title}\n${message}` : String(title ?? '');
-    if (Array.isArray(buttons) && buttons.length >= 2) {
-      const cancelBtn = buttons.find((b) => b?.style === 'cancel') ?? buttons[0];
-      const confirmBtn = buttons.find((b) => b !== cancelBtn) ?? buttons[buttons.length - 1];
+  alert(title, message, buttons, options) {
+    const titleStr = title == null ? '' : String(title);
+    const msgStr = message == null ? '' : String(message);
+    const btnList = Array.isArray(buttons) ? buttons : [];
+    const cancelable = Boolean(options?.cancelable);
+
+    if (globalThis.native?.BakeDialogs?.showAlert) {
+      const payload = JSON.stringify({
+        title: titleStr,
+        message: msgStr,
+        buttons: btnList.map((b) => ({
+          text: b?.text != null && String(b.text).length > 0 ? String(b.text) : 'OK',
+          style: b?.style === 'cancel' || b?.style === 'destructive' ? b.style : 'default',
+        })),
+        cancelable,
+      });
+      void enqueueAlert(async () => {
+        const showAlert = globalThis.native?.BakeDialogs?.showAlert;
+        if (!showAlert) return;
+        const idx = await showAlert(payload);
+        if (typeof idx === 'number' && idx >= 0 && idx < btnList.length) {
+          btnList[idx]?.onPress?.();
+        } else if (idx === -1) {
+          options?.onDismiss?.();
+        }
+      });
+      return;
+    }
+
+    const text = msgStr ? (titleStr ? `${titleStr}\n${msgStr}` : msgStr) : titleStr;
+    if (btnList.length >= 2) {
+      const cancelBtn = btnList.find((b) => b?.style === 'cancel') ?? btnList[0];
+      const confirmBtn = btnList.find((b) => b !== cancelBtn) ?? btnList[btnList.length - 1];
       const invokeResult = (accepted) => {
         if (accepted) confirmBtn?.onPress?.();
         else cancelBtn?.onPress?.();
       };
       if (globalThis.native?.BakeDialogs?.confirm) {
-        Promise.resolve(globalThis.native.BakeDialogs.confirm(text)).then(invokeResult, () => {});
+        void enqueueAlert(async () => {
+          const confirmFn = globalThis.native?.BakeDialogs?.confirm;
+          if (!confirmFn) return;
+          invokeResult(Boolean(await confirmFn(text)));
+        });
         return;
       }
       if (typeof globalThis.confirm === 'function') {
-        void (async () => {
+        void enqueueAlert(async () => {
           invokeResult(Boolean(await globalThis.confirm(text)));
-        })();
+        });
         return;
       }
       if (typeof console !== 'undefined') console.log('[Alert]', text);
       return;
     }
+
+    const invokeSingle = () => {
+      if (btnList.length === 1 && typeof btnList[0]?.onPress === 'function') {
+        btnList[0].onPress();
+      }
+    };
     if (globalThis.native?.BakeDialogs?.alert) {
-      globalThis.native.BakeDialogs.alert(text);
+      void enqueueAlert(async () => {
+        const alertFn = globalThis.native?.BakeDialogs?.alert;
+        if (!alertFn) return;
+        await alertFn(text);
+        invokeSingle();
+      });
     } else if (typeof globalThis.alert === 'function') {
-      globalThis.alert(text);
-    } else if (typeof console !== 'undefined') {
-      console.log('[Alert]', text);
-    }
-    if (Array.isArray(buttons) && buttons.length === 1 && typeof buttons[0]?.onPress === 'function') {
-      buttons[0].onPress();
+      void enqueueAlert(async () => {
+        await globalThis.alert(text);
+        invokeSingle();
+      });
+    } else {
+      if (typeof console !== 'undefined') console.log('[Alert]', text);
+      invokeSingle();
     }
   },
 };
 
+const APP_STATE_HOST_EVENTS = ['__bakeVisibility', '__bakeAppState'];
+const appStateListeners = new Set();
+let currentAppState =
+  typeof globalThis.document !== 'undefined' && globalThis.document.visibilityState === 'hidden'
+    ? 'background'
+    : 'active';
+let appStateAttachedHostMap = null;
+let appStateWebAttached = false;
+
+function normalizeAppState(raw) {
+  if (raw === 'visible' || raw === 'active') return 'active';
+  if (raw === 'hidden' || raw === 'background') return 'background';
+  if (raw === 'inactive' || raw === 'unknown' || raw === 'extension') return raw;
+  return null;
+}
+
+function dispatchAppState(raw) {
+  const next = normalizeAppState(raw);
+  if (!next || next === currentAppState) return;
+  currentAppState = next;
+  for (const fn of [...appStateListeners]) {
+    try {
+      fn(next);
+    } catch (err) {
+      globalThis.console?.error?.(err);
+    }
+  }
+}
+
+function ensureAppStateBridge() {
+  const hostMap = (globalThis.__bakeHostListeners ??= new Map());
+  if (appStateAttachedHostMap !== hostMap) {
+    for (const eventName of APP_STATE_HOST_EVENTS) {
+      let set = hostMap.get(eventName);
+      if (!set) hostMap.set(eventName, (set = new Set()));
+      set.add(dispatchAppState);
+    }
+    appStateAttachedHostMap = hostMap;
+  }
+  if (
+    !appStateWebAttached &&
+    detectOs() === 'web' &&
+    typeof globalThis.document !== 'undefined' &&
+    typeof globalThis.document.addEventListener === 'function'
+  ) {
+    appStateWebAttached = true;
+    globalThis.document.addEventListener('visibilitychange', () => {
+      dispatchAppState(globalThis.document.visibilityState);
+    });
+  }
+}
+
+ensureAppStateBridge();
+
 export const AppState = {
-  currentState: 'active',
-  addEventListener(_type, _handler) {
+  get currentState() {
+    ensureAppStateBridge();
+    return currentAppState;
+  },
+  addEventListener(type, handler) {
+    if (type === 'change' && typeof handler === 'function') {
+      ensureAppStateBridge();
+      appStateListeners.add(handler);
+      return {
+        remove() {
+          appStateListeners.delete(handler);
+        },
+      };
+    }
     return { remove() {} };
+  },
+};
+
+const backHandlers = [];
+let backWatcher = null;
+
+function syncBackWatcher() {
+  if (backHandlers.length === 0) {
+    if (backWatcher) {
+      try {
+        backWatcher.destroy?.();
+      } catch {}
+      backWatcher = null;
+    }
+    return;
+  }
+  if (backWatcher || typeof globalThis.CloseWatcher !== 'function') return;
+  try {
+    const watcher = new globalThis.CloseWatcher();
+    watcher.addEventListener('cancel', (event) => {
+      for (let i = backHandlers.length - 1; i >= 0; i--) {
+        try {
+          if (backHandlers[i]() === true) {
+            event.preventDefault();
+            return;
+          }
+        } catch (err) {
+          globalThis.console?.error?.(err);
+        }
+      }
+    });
+    watcher.addEventListener('close', () => {
+      if (backWatcher === watcher) backWatcher = null;
+      if (backHandlers.length > 0) syncBackWatcher();
+    });
+    backWatcher = watcher;
+  } catch {
+    // Hosts without CloseWatcher support fall back to no-op subscriptions.
+  }
+}
+
+export const BackHandler = {
+  addEventListener(eventName, handler) {
+    if (eventName !== 'hardwareBackPress' || typeof handler !== 'function') {
+      return { remove() {} };
+    }
+    backHandlers.push(handler);
+    syncBackWatcher();
+    let removed = false;
+    return {
+      remove() {
+        if (removed) return;
+        removed = true;
+        const idx = backHandlers.lastIndexOf(handler);
+        if (idx !== -1) backHandlers.splice(idx, 1);
+        syncBackWatcher();
+      },
+    };
+  },
+  exitApp() {
+    // No-op on non-Android/web; hosts own app lifecycle.
   },
 };
 

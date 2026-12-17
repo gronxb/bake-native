@@ -74,8 +74,13 @@ export interface AlertButton {
   style?: 'default' | 'cancel' | 'destructive';
 }
 
+export interface AlertOptions {
+  cancelable?: boolean;
+  onDismiss?: () => void;
+}
+
 export interface AlertStatic {
-  alert(title: string, message?: string, buttons?: readonly AlertButton[]): void;
+  alert(title: string, message?: string, buttons?: readonly AlertButton[], options?: AlertOptions): void;
 }
 
 export const Alert: AlertStatic;
@@ -88,6 +93,15 @@ export interface AppStateStatic {
 }
 
 export const AppState: AppStateStatic;
+
+export type BackHandlerEventName = 'hardwareBackPress';
+
+export interface BackHandlerStatic {
+  addEventListener(eventName: BackHandlerEventName, handler: () => boolean | null | undefined): EventSubscription;
+  exitApp(): void;
+}
+
+export const BackHandler: BackHandlerStatic;
 
 export type KeyboardEventName =
   | 'keyboardWillShow'

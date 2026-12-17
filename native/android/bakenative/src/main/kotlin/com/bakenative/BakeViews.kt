@@ -902,7 +902,14 @@ internal class BakeTextMeasurer(
 
         if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
             val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
-            return packFloats(wDp, naturalLineHDp)
+            val lineCount = if (maxLines == 1 || !text.contains('\n')) {
+                1
+            } else {
+                var n = 1
+                for (i in text.indices) if (text[i] == '\n') n++
+                if (maxLines > 0) min(n, maxLines) else n
+            }
+            return packFloats(wDp, lineCount * naturalLineHDp)
         }
 
         val scale = 8f
@@ -993,7 +1000,14 @@ internal class BakeTextMeasurer(
         val hasMaxW = maxWidthDp >= 0f && maxWidthDp.isFinite()
         if (maxLines == 1 || !hasMaxW || desiredDp <= maxWidthDp + 0.05f) {
             val wDp = if (hasMaxW) min(desiredDp, maxWidthDp) else desiredDp
-            return packFloats(wDp, naturalLineHDp)
+            val lineCount = if (maxLines == 1 || !text.contains('\n')) {
+                1
+            } else {
+                var n = 1
+                for (i in text.indices) if (text[i] == '\n') n++
+                if (maxLines > 0) min(n, maxLines) else n
+            }
+            return packFloats(wDp, lineCount * naturalLineHDp)
         }
         val spanned = BakeFontRegistry.toSpannable(text, runs)
         val scale = 8f
@@ -2291,10 +2305,21 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                 val prefix = layoutText.substring(0, lineStart)
                 var last = layoutText.substring(lineStart, lineEnd).trimEnd('\n', '\r')
                 val limitW = effW.toFloat()
-                while (last.isNotEmpty() && paint.measureText(last + "…") > limitW) {
-                    last = last.dropLast(1)
+                val rtl = textDirection == 1
+                while (last.isNotEmpty()) {
+                    val candidate = "$last…"
+                    val adv = paint.getRunAdvance(candidate, 0, candidate.length, 0, candidate.length, rtl, candidate.length)
+                    if (adv <= limitW) break
+                    val drop = if (last.length >= 2 && Character.isLowSurrogate(last[last.length - 1]) && Character.isHighSurrogate(last[last.length - 2])) 2 else 1
+                    last = last.dropLast(drop)
                 }
-                buildLayout(prefix + last + "…", clampLines, false)
+                val clampedText = "$prefix$last…"
+                val clampedSource: CharSequence = if (runs != null && runs.size > 1) {
+                    BakeFontRegistry.toSpannable(clampedText, runs)
+                } else {
+                    clampedText
+                }
+                buildLayout(clampedSource, clampLines, false)
             }
         } else {
             buildLayout(layoutSource, clampLines, false)

@@ -129,7 +129,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   const tag = isNativeHost() ? 'bake-scroll' : 'div';
   const hostProps = buildHostProps('ScrollView', scrollKind, props, innerRef, {
     marker: 'bake-view',
-    extraStyle: { flex: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
+    extraStyle: { flexGrow: 1, flexShrink: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
   if (onScroll) hostProps.onScroll = onScroll;
   if (contentContainerStyle) {
@@ -165,6 +165,8 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
     maxLength,
     keyboardType,
     returnKeyType,
+    autoCapitalize,
+    autoCorrect,
     numberOfLines,
     autoFocus,
     readOnly,
@@ -172,6 +174,9 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   const isNative = isNativeHost();
   const tag = multiline ? 'textarea' : isNative ? 'bake-textinput' : 'input';
   const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
+  if (multiline && isNative) {
+    hostProps.className = hostProps.className ? `${hostProps.className} bake-textinput` : 'bake-textinput';
+  }
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;
   if (placeholder !== undefined) hostProps.placeholder = placeholder;
@@ -179,6 +184,10 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   if (readOnly) hostProps.readOnly = true;
   if (secureTextEntry && !multiline) hostProps.type = 'password';
   if (maxLength !== undefined) hostProps.maxLength = maxLength;
+  if (autoCapitalize !== undefined) hostProps.autoCapitalize = autoCapitalize;
+  if (autoCorrect !== undefined) {
+    hostProps.autoCorrect = isNative ? autoCorrect : autoCorrect ? 'on' : 'off';
+  }
   if (autoFocus) hostProps.autoFocus = true;
   if (onFocus) hostProps.onFocus = onFocus;
   if (onBlur) hostProps.onBlur = onBlur;
@@ -265,7 +274,16 @@ export const Switch = forwardRef(function Switch(props, ref) {
 // Only a View takes a ref: a ref on a Modal fails in checked builds.
 export function Modal(props) {
   validateComponentProps('Modal', props);
-  const { visible = false, transparent = false, onRequestClose, onKeyDown, children } = props;
+  const { visible = false, transparent = false, onRequestClose, onDismiss, onKeyDown, children } = props;
+  const prevVisibleRef = useRef(visible);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    if (prevVisibleRef.current && !visible) {
+      onDismissRef.current?.();
+    }
+    prevVisibleRef.current = visible;
+  }, [visible]);
   if (!visible) return null;
   const isNative = isNativeHost();
   const tag = isNative ? 'bake-modal' : 'div';
@@ -360,6 +378,10 @@ export function defineCustomView(spec) {
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));
   useEffect(() => {
+    const current = Dimensions.get('window');
+    setDims((prev) =>
+      prev.width === current.width && prev.height === current.height && prev.scale === current.scale ? prev : current,
+    );
     const sub = Dimensions.addEventListener('change', ({ window: w }) => setDims(w));
     return () => sub.remove();
   }, []);

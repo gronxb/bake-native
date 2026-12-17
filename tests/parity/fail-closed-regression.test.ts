@@ -70,7 +70,18 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
 
 test('fail-closed: checked-host & markup-support reject unsupported tags, handlers, attributes, and ARIA values', () => {
   for (const target of NATIVE_TARGETS) {
-    assert.deepEqual(checkElement('canvas', [['width', '320'], ['height', '180']], [], target), []);
+    assert.deepEqual(
+      checkElement(
+        'canvas',
+        [
+          ['width', '320'],
+          ['height', '180'],
+        ],
+        [],
+        target,
+      ),
+      [],
+    );
     for (const tag of ['iframe', 'marquee', 'embed', 'object']) {
       const issues = checkElement(tag, [], [], target);
       assert.ok(issues.length > 0, `expected <${tag}> to fail closed on ${target}`);
@@ -146,9 +157,11 @@ test('fail-closed: RN primitive contract rejects unsupported props, roles, state
 
   // C1.1 strict component contracts: unsupported RN props on ScrollView/TextInput/Modal/Switch fail closed
   assert.throws(() => validatePrimitiveProp('ScrollView', 'bounces', false), /Unsupported ScrollView prop "bounces"/);
+  assert.doesNotThrow(() => validatePrimitiveProp('TextInput', 'autoCapitalize', 'words'));
+  assert.doesNotThrow(() => validatePrimitiveProp('TextInput', 'autoCorrect', false));
   assert.throws(
-    () => validatePrimitiveProp('TextInput', 'autoCapitalize', 'words'),
-    /Unsupported TextInput prop "autoCapitalize"/,
+    () => validatePrimitiveProp('TextInput', 'spellCheck', false),
+    /Unsupported TextInput prop "spellCheck"/,
   );
   assert.throws(
     () => validatePrimitiveProp('Modal', 'presentationStyle', 'pageSheet'),

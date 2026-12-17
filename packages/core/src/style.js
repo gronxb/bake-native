@@ -108,8 +108,8 @@ register(
 );
 register(
   'fontFamily',
-  (v) => typeof v === 'string' && /^[a-zA-Z0-9\u0080-\uFFFF_ -]+$/.test(v) && v.trim().length > 0,
-  'a font family name or "System"',
+  (v) => typeof v === 'string' && /^[a-zA-Z0-9\u0080-\uFFFF_ ,'"-]+$/.test(v) && v.trim().length > 0,
+  'a font family name, comma-separated font stack, or "System"',
 );
 
 const colors = new Set(
@@ -250,11 +250,21 @@ export function createStyleEngine(checked) {
     return undefined;
   }
 
+  function mergeFlexShorthand(result, part) {
+    if (!part) return;
+    if (typeof part.flex === 'number' && Number.isFinite(part.flex)) {
+      if (part.flexGrow === undefined) delete result.flexGrow;
+      if (part.flexShrink === undefined) delete result.flexShrink;
+      if (part.flexBasis === undefined) delete result.flexBasis;
+    }
+    Object.assign(result, part);
+  }
+
   function flatten(style) {
     if (style == null || style === false || style === 0 || style === '') return undefined;
     if (Array.isArray(style)) {
       const result = {};
-      for (const item of style) Object.assign(result, flatten(item));
+      for (const item of style) mergeFlexShorthand(result, flatten(item));
       return result;
     }
     return styleObject(style);
