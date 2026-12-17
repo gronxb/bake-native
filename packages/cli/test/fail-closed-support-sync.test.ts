@@ -23,8 +23,11 @@ function publicOwnNames(obj: object): string[] {
   };
   add(obj);
   if (typeof obj !== 'function') {
-    const proto = Object.getPrototypeOf(obj);
-    if (proto && proto !== Object.prototype) add(proto);
+    let proto = Object.getPrototypeOf(obj);
+    while (proto && proto !== Object.prototype) {
+      add(proto);
+      proto = Object.getPrototypeOf(proto);
+    }
   }
   return [...names].sort();
 }

@@ -8,57 +8,18 @@
 
 ## Summary
 
-- **ECMAScript**: **58 / 60** (RN 59 / Bake 60)
-- **Web / JS Standard APIs**: supported **35** · planned **12** · untriaged **0** · wontfix **23** *(RN 61 / Bake 37)*
-- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **30** (`bake-jsi` **15**, `bake-jsi+js` **1**, `bake-js` **14**) · **partial spec coverage: 31**
-- **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **11** · planned **19** *(total 34)*
-- **Drifts**: **4**
+- **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
+- **Web / JS Standard APIs**: supported **47** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 49)*
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **42** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **25**) · **partial spec coverage: 33**
+- **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **40** · planned **0** *(total 44)*
+- **Drifts**: **2**
 
 ## Runtime ↔ Spec Drifts
 
 | Kind | Target | Detail |
 | --- | --- | --- |
-| `declared-console-missing-at-runtime` | `console.debug` | native-support.json declares console.debug, but live BakeNative console does not define it. |
-| `ecmascript-classified-as-internal` | `Float16Array` | Float16Array is a standard ECMAScript built-in present in Hermes, but native-support.json lists it under hermesInternal. |
 | `unsupported-global-leaked-at-runtime` | `navigator` | native-support.json marks navigator as unsupported, but live BakeNative (canvas-only) defines it on globalThis. |
 | `unsupported-global-leaked-at-runtime` | `self` | native-support.json marks self as unsupported, but live BakeNative (canvas-only) defines it on globalThis. |
-
-## Backlog (Planned & Untriaged)
-
-| Status | Priority | API | Domain | RN | Bake | Note |
-| --- | --- | --- | --- | --- | --- | --- |
-| `[ ]` planned | `P0` | `Float16Array` | ECMAScript | — | ✅ | Built into BakeNative Hermes (bytecode v100); promote from hermesInternal to hermes in native-support.json |
-| `[ ]` planned | `P1` | `CustomEvent` | Events | ✅ | — | Standard CustomEvent companion to Event |
-| `[ ]` planned | `P1` | `Event` | Events | ✅ | — | Standard Web Event constructor needed by third-party JS/Web SDKs |
-| `[ ]` planned | `P1` | `EventTarget` | Events | ✅ | — | Shared base for Event, AbortSignal, WebSocket, CloseWatcher, and external JS SDKs |
-| `[ ]` planned | `P1` | `structuredClone` | Error, Crypto & Concurrency | — | — | Standard deep-clone global; can reuse the Worker structured-clone engine (native/jsi/bake_clone.cpp) |
-| `[ ]` planned | `P2` | `cancelIdleCallback` | Timers & Scheduling | ✅ | — | Cancels a callback scheduled with requestIdleCallback |
-| `[ ]` planned | `P2` | `Performance` | Console & Performance | ✅ | — | Expose alongside User Timing API support |
-| `[ ]` planned | `P2` | `PerformanceEntry` | Console & Performance | ✅ | — | Base entry type for performance.mark and performance.measure |
-| `[ ]` planned | `P2` | `PerformanceMark` | Console & Performance | ✅ | — | User Timing mark entry |
-| `[ ]` planned | `P2` | `PerformanceMeasure` | Console & Performance | ✅ | — | User Timing measure entry |
-| `[ ]` planned | `P2` | `PerformanceObserver` | Console & Performance | ✅ | — | Performance Timeline observer |
-| `[ ]` planned | `P2` | `PerformanceObserverEntryList` | Console & Performance | ✅ | — | Callback list argument for PerformanceObserver |
-| `[ ]` planned | `P2` | `requestIdleCallback` | Timers & Scheduling | ✅ | — | Standard idle-period scheduling API |
-| `[ ]` planned | `P0` | `console.debug` | console member | ✅ | — | Already declared in native-support.json and native-globals.d.ts; register in native/jsi/bake_jsi.cpp |
-| `[ ]` planned | `P1` | `console.assert` | console member | ✅ | — | Standard Console API assertion method |
-| `[ ]` planned | `P1` | `console.time` | console member | ✅ | — | Standard Console timer start |
-| `[ ]` planned | `P1` | `console.timeEnd` | console member | ✅ | — | Standard Console timer end |
-| `[ ]` planned | `P1` | `console.trace` | console member | ✅ | — | Standard Console stack trace logging |
-| `[ ]` planned | `P1` | `performance.clearMarks` | performance member | ✅ | — | Clear User Timing marks |
-| `[ ]` planned | `P1` | `performance.clearMeasures` | performance member | ✅ | — | Clear User Timing measures |
-| `[ ]` planned | `P1` | `performance.mark` | performance member | ✅ | — | User Timing mark |
-| `[ ]` planned | `P1` | `performance.measure` | performance member | ✅ | — | User Timing measure |
-| `[ ]` planned | `P1` | `performance.timeOrigin` | performance member | ✅ | — | HR-Time standard origin timestamp |
-| `[ ]` planned | `P2` | `console.count` | console member | ✅ | — | Standard Console counter |
-| `[ ]` planned | `P2` | `console.countReset` | console member | ✅ | — | Standard Console counter reset |
-| `[ ]` planned | `P2` | `console.group` | console member | ✅ | — | Standard Console group start |
-| `[ ]` planned | `P2` | `console.groupCollapsed` | console member | ✅ | — | Standard Console collapsed group start |
-| `[ ]` planned | `P2` | `console.groupEnd` | console member | ✅ | — | Standard Console group end |
-| `[ ]` planned | `P2` | `console.table` | console member | ✅ | — | Standard Console tabular output |
-| `[ ]` planned | `P2` | `performance.getEntries` | performance member | ✅ | — | Query Performance Timeline entries |
-| `[ ]` planned | `P2` | `performance.getEntriesByName` | performance member | ✅ | — | Query Performance Timeline entries by name |
-| `[ ]` planned | `P2` | `performance.getEntriesByType` | performance member | ✅ | — | Query Performance Timeline entries by type |
 
 ## BakeNative Custom Implementations & Partial Spec Coverage
 
@@ -67,35 +28,47 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | Global | Provider | Spec | Sources | Known Scope / Caveats |
 | --- | --- | --- | --- | --- |
 | `alert` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<void> instead of blocking synchronously as on the web. |
-| `Blob` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/web-files.js` | In-memory Blob (size, type, slice, text, arrayBuffer, bytes); no Blob.stream(). |
+| `Blob` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory Blob (size, type, endings, slice, text, arrayBuffer, bytes); no Blob.stream(). |
+| `cancelIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | Cancels pending requestIdleCallback handles. |
 | `CloseWatcher` | `bake-js` | `partial` | `packages/core/src/close-watcher.js` | Android back / Escape close requests; unlike Chromium, cancel is always cancelable and watchers are never grouped. |
 | `confirm` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<boolean> instead of synchronous boolean. |
-| `File` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory File subclass of Blob (name, lastModified); no webkitRelativePath or stream(). |
-| `FileReader` | `bake-js` | `partial` | `packages/core/src/file-reader.js` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events; UTF-8 text decoding subset. |
-| `FormData` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory multipart key/value & Blob/File entries; no HTMLFormElement constructor binding. |
+| `CustomEvent` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent(). |
+| `Event` | `bake-js` | `full` | `packages/core/src/web-events.js` | WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted). |
+| `EventTarget` | `bake-js` | `partial` | `packages/core/src/web-events.js` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, WeakMap brand checks, dispatchEvent); single-target only (no DOM ancestor tree / global reportError). |
+| `File` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory File subclass of Blob (name, lastModified, webkitRelativePath); no File.stream(). |
+| `FileReader` | `bake-js` | `partial` | `packages/core/src/file-reader.js` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events with self-contained base64; UTF-8 text decoding subset. |
+| `FormData` | `bake-js` | `partial` | `packages/core/src/web-files.js` | In-memory multipart/urlencoded FormData with live WebIDL iterators and Response/Request.formData() parsing; no HTMLFormElement constructor binding. |
 | `getComputedStyle` | `bake-js` | `partial` | `packages/core/src/element-api.js` | Answers only the allowlisted properties in native-support.json (element.computedStyle) plus CSS custom properties (--*); no pseudoElement argument. |
-| `Headers` | `bake-js` | `partial` | `packages/core/src/web-fetch.js` | Core Fetch Headers API (append/delete/get/getSetCookie/has/set/iterators); simplified guard modes. |
+| `Headers` | `bake-js` | `partial` | `packages/core/src/web-headers.js` | WHATWG Fetch Headers with token/ByteString validation, live sorted pair iterators, getSetCookie(), and request/response/immutable guards. |
+| `Performance` | `bake-js` | `partial` | `packages/core/src/web-performance.js` | W3C HR-Time, User Timing Level 3, and Performance Timeline Level 2 class extending EventTarget; no Navigation/Resource/Event Timing. |
+| `PerformanceEntry` | `bake-js` | `full` | `packages/core/src/web-performance.js` | W3C PerformanceEntry base class (name, entryType, startTime, duration, toJSON). |
+| `PerformanceMark` | `bake-js` | `full` | `packages/core/src/web-performance.js` | W3C User Timing Level 3 PerformanceMark with structured-cloned detail and startTime. |
+| `PerformanceMeasure` | `bake-js` | `full` | `packages/core/src/web-performance.js` | W3C User Timing Level 3 PerformanceMeasure with structured-cloned detail. |
+| `PerformanceObserver` | `bake-js` | `partial` | `packages/core/src/web-performance.js` | W3C PerformanceObserver (observe with type/entryTypes/buffered, disconnect, takeRecords, supportedEntryTypes: ["mark", "measure"]). |
+| `PerformanceObserverEntryList` | `bake-js` | `full` | `packages/core/src/web-performance.js` | W3C PerformanceObserverEntryList (getEntries, getEntriesByName, getEntriesByType). |
 | `prompt` | `bake-js` | `partial` | `packages/core/src/dialogs.js` | Non-blocking native dialog returning Promise<string \| null> instead of synchronous string \| null. |
-| `Request` | `bake-js` | `partial` | `packages/core/src/web-fetch.js` | Buffered BodyInit request subset; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
-| `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js` | Supports text/json/arrayBuffer/bytes/blob/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
+| `Request` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/web-headers.js`, `packages/core/src/web-files.js` | Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
+| `requestIdleCallback` | `bake-js` | `partial` | `packages/core/src/idle-callback.js` | W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget). |
+| `Response` | `bake-js` | `partial` | `packages/core/src/web-fetch.js`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-files.js` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws). |
 | `visualViewport` | `bake-js` | `partial` | `packages/core/src/visual-viewport.js` | Exposes width, height, offset*, page*, scale and resize/scroll events; no pinch-zoom visual offset parity on all hosts. |
-| `WebSocket` | `bake-js` | `partial` | `packages/core/src/web-socket.js` | Native host WebSocket transport with binaryType "blob"\|"arraybuffer"; simplified EventTarget listener options. |
-| `AbortController` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Supports signal + abort(reason); signal does not inherit from a global EventTarget yet. |
-| `AbortSignal` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Supports abort(), timeout(), any(), throwIfAborted(), onabort, add/removeEventListener("abort"); no EventTarget base class. |
+| `WebSocket` | `bake-js` | `partial` | `packages/core/src/web-socket.js` | Native host WebSocket transport with protocol/close-code validation and binaryType "blob"\|"arraybuffer". |
 | `cancelAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Cancels pending rAF IDs in the JSI host map. |
 | `clearInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Shares numeric timer table with clearTimeout. |
 | `clearTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Numeric timer IDs scheduled by BakeNative JSI timers. |
-| `console` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h` | Only log, info, warn, error registered at runtime (missing debug, assert, time/timeEnd, trace, group*, count*, table). |
-| `crypto` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-crypto.js` | OS CSPRNG getRandomValues() and randomUUID() only; no crypto.subtle. |
-| `DOMException` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | Subset of standard error names/legacy codes (ABORT_ERR, TIMEOUT_ERR, DataCloneError, etc.). |
-| `performance` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Only performance.now() is implemented (no timeOrigin, mark, measure, getEntries*, PerformanceObserver). |
-| `requestAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Driven by host frame clock; non-function callbacks return 0 instead of throwing TypeError. |
+| `crypto` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-crypto.js` | OS CSPRNG getRandomValues() (with 65536-byte QuotaExceededError and TypeMismatchError validation) and randomUUID() only; no crypto.subtle. |
+| `requestAnimationFrame` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Driven by host frame clock with strict function callback validation. |
 | `setInterval` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
 | `setTimeout` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
-| `URL` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Rust-backed URL parser with parse()/canParse() and searchParams; no createObjectURL()/revokeObjectURL(). |
-| `URLSearchParams` | `bake-jsi` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-fetch.js` | Core WHATWG URLSearchParams methods (size, append, delete, get, getAll, has, set, sort, iterators). |
 | `Worker` | `bake-jsi` | `partial` | `native/jsi/bake_worker.cpp`, `native/jsi/bake_clone.cpp` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
+| `AbortController` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/host-runtime.js` | WHATWG DOM AbortController whose signal inherits from EventTarget with WeakMap brand checks and spec-compliant abort propagation. |
+| `AbortSignal` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-abort.js`, `packages/core/src/host-runtime.js` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout() (unobserved timer unref), WeakRef-backed any(), throwIfAborted(), and onabort. |
+| `console` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h`, `packages/core/src/web-console.js` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
+| `DOMException` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension. |
 | `fetch` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-fetch.js` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
+| `performance` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-performance.js` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
+| `structuredClone` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_clone.cpp`, `packages/core/src/structured-clone.js` | WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap. |
+| `URL` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/rust/crates/bake-core/src/url_ffi.rs`, `packages/core/src/web-url.js` | WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL(). |
+| `URLSearchParams` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `native/rust/crates/bake-core/src/url_ffi.rs`, `packages/core/src/web-url.js` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, live iterators, WeakMap brand checks). |
 | `Intl` | `hermes` | `partial` | `native/jsi/bake_intl.h`, `packages/core/src/locale.js` | Hermes ICU subset only: Collator, DateTimeFormat, NumberFormat, getCanonicalLocales (no PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat). |
 
 ## Standard Web / JS Runtime Globals
@@ -105,13 +78,13 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
 | `[x]` supported | `cancelAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Cancels pending rAF IDs in the JSI host map. |
-| `[ ]` planned | `cancelIdleCallback` | ✅ `setup-env` | — | `unlisted` | Cancels a callback scheduled with requestIdleCallback |
+| `[x]` supported | `cancelIdleCallback` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Cancels pending requestIdleCallback handles. |
 | `[-]` wontfix | `clearImmediate` | ✅ `setup-env` | — | `unlisted` | Non-standard timer — Instead: clearTimeout |
 | `[x]` supported | `clearInterval` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Shares numeric timer table with clearTimeout. |
 | `[x]` supported | `clearTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Numeric timer IDs scheduled by BakeNative JSI timers. |
 | `[x]` supported | `queueMicrotask` | ✅ `setup-env` | ✅ `hermes` · `engine` | `allowed` |  |
-| `[x]` supported | `requestAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Driven by host frame clock; non-function callbacks return 0 instead of throwing TypeError. |
-| `[ ]` planned | `requestIdleCallback` | ✅ `setup-env` | — | `unlisted` | Standard idle-period scheduling API |
+| `[x]` supported | `requestAnimationFrame` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Driven by host frame clock with strict function callback validation. |
+| `[x]` supported | `requestIdleCallback` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | W3C Cooperative Scheduling requestIdleCallback simulated via setTimeout with WeakMap-branded IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option (not tied to native frame idle budget). |
 | `[-]` wontfix | `setImmediate` | ✅ `setup-env` | — | `unsupported` | Non-standard timer (React Native shims it over queueMicrotask) — Instead: queueMicrotask or setTimeout(fn, 0) |
 | `[x]` supported | `setInterval` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
 | `[x]` supported | `setTimeout` | ✅ `native` | ✅ `bake-jsi` · `partial` | `allowed` | Function callbacks and delay args only (no string code eval; no HTML nested-timer 4ms clamping). |
@@ -122,8 +95,8 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | --- | --- | --- | --- | --- | --- |
 | `[x]` supported | `TextDecoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 | `[x]` supported | `TextEncoder` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
-| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Rust-backed URL parser with parse()/canParse() and searchParams; no createObjectURL()/revokeObjectURL(). |
-| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Core WHATWG URLSearchParams methods (size, append, delete, get, getAll, has, set, sort, iterators). |
+| `[x]` supported | `URL` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL(). |
+| `[x]` supported | `URLSearchParams` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, live iterators, WeakMap brand checks). |
 | `[x]` supported | `atob` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 | `[x]` supported | `btoa` | ✅ `native` | ✅ `hermes` · `engine` | `allowed` |  |
 
@@ -131,16 +104,16 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Supports signal + abort(reason); signal does not inherit from a global EventTarget yet. |
-| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Supports abort(), timeout(), any(), throwIfAborted(), onabort, add/removeEventListener("abort"); no EventTarget base class. |
-| `[x]` supported | `Blob` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory Blob (size, type, slice, text, arrayBuffer, bytes); no Blob.stream(). |
-| `[x]` supported | `File` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory File subclass of Blob (name, lastModified); no webkitRelativePath or stream(). |
-| `[x]` supported | `FileReader` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events; UTF-8 text decoding subset. |
-| `[x]` supported | `FormData` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory multipart key/value & Blob/File entries; no HTMLFormElement constructor binding. |
-| `[x]` supported | `Headers` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Core Fetch Headers API (append/delete/get/getSetCookie/has/set/iterators); simplified guard modes. |
-| `[x]` supported | `Request` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Buffered BodyInit request subset; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
-| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports text/json/arrayBuffer/bytes/blob/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream. |
-| `[x]` supported | `WebSocket` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Native host WebSocket transport with binaryType "blob"\|"arraybuffer"; simplified EventTarget listener options. |
+| `[x]` supported | `AbortController` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG DOM AbortController whose signal inherits from EventTarget with WeakMap brand checks and spec-compliant abort propagation. |
+| `[x]` supported | `AbortSignal` | ✅ `setup-env` | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG DOM AbortSignal extending EventTarget with abort(), timeout() (unobserved timer unref), WeakRef-backed any(), throwIfAborted(), and onabort. |
+| `[x]` supported | `Blob` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory Blob (size, type, endings, slice, text, arrayBuffer, bytes); no Blob.stream(). |
+| `[x]` supported | `File` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory File subclass of Blob (name, lastModified, webkitRelativePath); no File.stream(). |
+| `[x]` supported | `FileReader` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events with self-contained base64; UTF-8 text decoding subset. |
+| `[x]` supported | `FormData` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | In-memory multipart/urlencoded FormData with live WebIDL iterators and Response/Request.formData() parsing; no HTMLFormElement constructor binding. |
+| `[x]` supported | `Headers` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | WHATWG Fetch Headers with token/ByteString validation, live sorted pair iterators, getSetCookie(), and request/response/immutable guards. |
+| `[x]` supported | `Request` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies. |
+| `[x]` supported | `Response` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream on fetched responses (not full WHATWG ReadableStream; reading .body on constructed non-null responses throws). |
+| `[x]` supported | `WebSocket` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | Native host WebSocket transport with protocol/close-code validation and binaryType "blob"\|"arraybuffer". |
 | `[-]` wontfix | `XMLHttpRequest` | ✅ `setup-env` | — | `unsupported` | Legacy networking API — Instead: fetch |
 | `[x]` supported | `fetch` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
 
@@ -148,36 +121,36 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[x]` supported | `DOMException` | — | ✅ `bake-jsi` · `partial` | `allowed` | Subset of standard error names/legacy codes (ABORT_ERR, TIMEOUT_ERR, DataCloneError, etc.). |
+| `[x]` supported | `DOMException` | — | ✅ `bake-jsi+js` · `full` | `allowed` | WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension. |
 | `[x]` supported | `Worker` | — | ✅ `bake-jsi` · `partial` | `allowed` | Bundled Hermes worker subset (structured clone subset; no SharedArrayBuffer, nested Worker, or HTTP importScripts). |
-| `[x]` supported | `crypto` | — | ✅ `bake-jsi` · `partial` | `allowed` | OS CSPRNG getRandomValues() and randomUUID() only; no crypto.subtle. |
-| `[ ]` planned | `structuredClone` | — | — | `unsupported` | Standard deep-clone global; can reuse the Worker structured-clone engine (native/jsi/bake_clone.cpp) — Instead: JSON.parse(JSON.stringify(x)) or a copy function |
+| `[x]` supported | `crypto` | — | ✅ `bake-jsi` · `partial` | `allowed` | OS CSPRNG getRandomValues() (with 65536-byte QuotaExceededError and TypeMismatchError validation) and randomUUID() only; no crypto.subtle. |
+| `[x]` supported | `structuredClone` | — | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap. |
 
 ### Events (3)
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
-| `[ ]` planned | `CustomEvent` | ✅ `setup-env` | — | `unsupported` | Standard CustomEvent companion to Event — Instead: plain callbacks |
-| `[ ]` planned | `Event` | ✅ `setup-env` | — | `unsupported` | Standard Web Event constructor needed by third-party JS/Web SDKs — Instead: plain callbacks |
-| `[ ]` planned | `EventTarget` | ✅ `setup-env` | — | `unsupported` | Shared base for Event, AbortSignal, WebSocket, CloseWatcher, and external JS SDKs — Instead: plain callbacks |
+| `[x]` supported | `CustomEvent` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent(). |
+| `[x]` supported | `Event` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted). |
+| `[x]` supported | `EventTarget` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, WeakMap brand checks, dispatchEvent); single-target only (no DOM ancestor tree / global reportError). |
 
 ### Console & Performance (13)
 
 | Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
 | --- | --- | --- | --- | --- | --- |
 | `[-]` wontfix | `EventCounts` | ✅ `setup-env` | — | `unlisted` | Browser/RN Event Timing map |
-| `[ ]` planned | `Performance` | ✅ `setup-env` | — | `unlisted` | Expose alongside User Timing API support |
-| `[ ]` planned | `PerformanceEntry` | ✅ `setup-env` | — | `unlisted` | Base entry type for performance.mark and performance.measure |
+| `[x]` supported | `Performance` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | W3C HR-Time, User Timing Level 3, and Performance Timeline Level 2 class extending EventTarget; no Navigation/Resource/Event Timing. |
+| `[x]` supported | `PerformanceEntry` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | W3C PerformanceEntry base class (name, entryType, startTime, duration, toJSON). |
 | `[-]` wontfix | `PerformanceEventTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN-specific Event Timing entry |
 | `[-]` wontfix | `PerformanceLongTaskTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN-specific Long Task entry |
-| `[ ]` planned | `PerformanceMark` | ✅ `setup-env` | — | `unlisted` | User Timing mark entry |
-| `[ ]` planned | `PerformanceMeasure` | ✅ `setup-env` | — | `unlisted` | User Timing measure entry |
-| `[ ]` planned | `PerformanceObserver` | ✅ `setup-env` | — | `unlisted` | Performance Timeline observer |
-| `[ ]` planned | `PerformanceObserverEntryList` | ✅ `setup-env` | — | `unlisted` | Callback list argument for PerformanceObserver |
+| `[x]` supported | `PerformanceMark` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | W3C User Timing Level 3 PerformanceMark with structured-cloned detail and startTime. |
+| `[x]` supported | `PerformanceMeasure` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | W3C User Timing Level 3 PerformanceMeasure with structured-cloned detail. |
+| `[x]` supported | `PerformanceObserver` | ✅ `setup-env` | ✅ `bake-js` · `partial` | `allowed` | W3C PerformanceObserver (observe with type/entryTypes/buffered, disconnect, takeRecords, supportedEntryTypes: ["mark", "measure"]). |
+| `[x]` supported | `PerformanceObserverEntryList` | ✅ `setup-env` | ✅ `bake-js` · `full` | `allowed` | W3C PerformanceObserverEntryList (getEntries, getEntriesByName, getEntriesByType). |
 | `[-]` wontfix | `PerformanceResourceTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN-specific Resource Timing entry |
 | `[-]` wontfix | `TaskAttributionTiming` | ✅ `setup-env` | — | `unlisted` | Browser/RN Long Task attribution type |
-| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Only log, info, warn, error registered at runtime (missing debug, assert, time/timeEnd, trace, group*, count*, table). |
-| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi` · `partial` | `allowed` | Only performance.now() is implemented (no timeOrigin, mark, measure, getEntries*, PerformanceObserver). |
+| `[x]` supported | `console` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
+| `[x]` supported | `performance` | ✅ `setup-env` | ✅ `bake-jsi+js` · `partial` | `allowed` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
 
 ### UI, Dialogs & Viewport (6)
 
@@ -217,43 +190,53 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 
 ## Key Global Object Members
 
-### `console` (17)
+### `console` (20)
 
 | Status | Member | RN | Bake | native-support | Note |
 | --- | --- | --- | --- | --- | --- |
-| `[ ]` planned | `console.assert` | ✅ | — | `unlisted` | Standard Console API assertion method |
-| `[ ]` planned | `console.count` | ✅ | — | `unlisted` | Standard Console counter |
-| `[ ]` planned | `console.countReset` | ✅ | — | `unlisted` | Standard Console counter reset |
-| `[-]` wontfix | `console.createTask` | ✅ | — | `unlisted` | Chromium/RN async stack DevTools hook |
-| `[ ]` planned | `console.debug` | ✅ | — | `allowed` | Already declared in native-support.json and native-globals.d.ts; register in native/jsi/bake_jsi.cpp |
+| `[x]` supported | `console.assert` | ✅ | ✅ | `allowed` | Standard Console assertion method (packages/core/src/web-console.js) |
+| `[x]` supported | `console.clear` | — | ✅ | `allowed` | Standard Console clear and group reset (packages/core/src/web-console.js) |
+| `[x]` supported | `console.count` | ✅ | ✅ | `allowed` | Standard Console counter (packages/core/src/web-console.js) |
+| `[x]` supported | `console.countReset` | ✅ | ✅ | `allowed` | Standard Console counter reset (packages/core/src/web-console.js) |
+| `[-]` wontfix | `console.createTask` | ✅ | — | `unsupported` | Chromium/RN async stack DevTools hook |
+| `[x]` supported | `console.debug` | ✅ | ✅ | `allowed` | Standard Console debug logging (native/jsi/bake_jsi.cpp, packages/core/src/web-console.js) |
+| `[x]` supported | `console.dir` | — | ✅ | `allowed` | Standard Console object inspection (packages/core/src/web-console.js) |
 | `[x]` supported | `console.error` | ✅ | ✅ | `allowed` |  |
-| `[ ]` planned | `console.group` | ✅ | — | `unlisted` | Standard Console group start |
-| `[ ]` planned | `console.groupCollapsed` | ✅ | — | `unlisted` | Standard Console collapsed group start |
-| `[ ]` planned | `console.groupEnd` | ✅ | — | `unlisted` | Standard Console group end |
+| `[x]` supported | `console.group` | ✅ | ✅ | `allowed` | Standard Console group start (packages/core/src/web-console.js) |
+| `[x]` supported | `console.groupCollapsed` | ✅ | ✅ | `allowed` | Standard Console collapsed group start (packages/core/src/web-console.js) |
+| `[x]` supported | `console.groupEnd` | ✅ | ✅ | `allowed` | Standard Console group end (packages/core/src/web-console.js) |
 | `[x]` supported | `console.info` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `console.log` | ✅ | ✅ | `allowed` |  |
-| `[ ]` planned | `console.table` | ✅ | — | `unlisted` | Standard Console tabular output |
-| `[ ]` planned | `console.time` | ✅ | — | `unlisted` | Standard Console timer start |
-| `[ ]` planned | `console.timeEnd` | ✅ | — | `unlisted` | Standard Console timer end |
-| `[-]` wontfix | `console.timeStamp` | ✅ | — | `unlisted` | DevTools timeline hook |
-| `[ ]` planned | `console.trace` | ✅ | — | `unlisted` | Standard Console stack trace logging |
+| `[x]` supported | `console.table` | ✅ | ✅ | `allowed` | Standard Console tabular output (packages/core/src/web-console.js) |
+| `[x]` supported | `console.time` | ✅ | ✅ | `allowed` | Standard Console timer start (packages/core/src/web-console.js) |
+| `[x]` supported | `console.timeEnd` | ✅ | ✅ | `allowed` | Standard Console timer end (packages/core/src/web-console.js) |
+| `[x]` supported | `console.timeLog` | — | ✅ | `allowed` | Standard Console intermediate timer log (packages/core/src/web-console.js) |
+| `[-]` wontfix | `console.timeStamp` | ✅ | — | `unsupported` | DevTools timeline hook |
+| `[x]` supported | `console.trace` | ✅ | ✅ | `allowed` | Standard Console stack trace logging (packages/core/src/web-console.js) |
 | `[x]` supported | `console.warn` | ✅ | ✅ | `allowed` |  |
 
-### `performance` (11)
+### `performance` (18)
 
 | Status | Member | RN | Bake | native-support | Note |
 | --- | --- | --- | --- | --- | --- |
-| `[ ]` planned | `performance.clearMarks` | ✅ | — | `unlisted` | Clear User Timing marks |
-| `[ ]` planned | `performance.clearMeasures` | ✅ | — | `unlisted` | Clear User Timing measures |
-| `[-]` wontfix | `performance.eventCounts` | ✅ | — | `unlisted` | Browser/RN Event Timing map |
-| `[ ]` planned | `performance.getEntries` | ✅ | — | `unlisted` | Query Performance Timeline entries |
-| `[ ]` planned | `performance.getEntriesByName` | ✅ | — | `unlisted` | Query Performance Timeline entries by name |
-| `[ ]` planned | `performance.getEntriesByType` | ✅ | — | `unlisted` | Query Performance Timeline entries by type |
-| `[ ]` planned | `performance.mark` | ✅ | — | `unlisted` | User Timing mark |
-| `[ ]` planned | `performance.measure` | ✅ | — | `unlisted` | User Timing measure |
-| `[-]` wontfix | `performance.memory` | ✅ | — | `unlisted` | Non-standard Chromium/RN memory object |
+| `[x]` supported | `performance.addEventListener` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.clearMarks` | ✅ | ✅ | `allowed` | Clear User Timing marks (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.clearMeasures` | ✅ | ✅ | `allowed` | Clear User Timing measures (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.clearResourceTimings` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.dispatchEvent` | — | ✅ | `allowed` |  |
+| `[-]` wontfix | `performance.eventCounts` | ✅ | — | `unsupported` | Browser/RN Event Timing map |
+| `[x]` supported | `performance.getEntries` | ✅ | ✅ | `allowed` | Query Performance Timeline entries (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.getEntriesByName` | ✅ | ✅ | `allowed` | Query Performance Timeline entries by name (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.getEntriesByType` | ✅ | ✅ | `allowed` | Query Performance Timeline entries by type (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.mark` | ✅ | ✅ | `allowed` | User Timing mark (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.measure` | ✅ | ✅ | `allowed` | User Timing measure (packages/core/src/web-performance.js) |
+| `[-]` wontfix | `performance.memory` | ✅ | — | `unsupported` | Non-standard Chromium/RN memory object |
 | `[x]` supported | `performance.now` | ✅ | ✅ | `allowed` |  |
-| `[ ]` planned | `performance.timeOrigin` | ✅ | — | `unlisted` | HR-Time standard origin timestamp |
+| `[x]` supported | `performance.onresourcetimingbufferfull` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.removeEventListener` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.setResourceTimingBufferSize` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.timeOrigin` | ✅ | ✅ | `allowed` | HR-Time standard origin timestamp (packages/core/src/web-performance.js) |
+| `[x]` supported | `performance.toJSON` | — | ✅ | `allowed` | HR-Time JSON serializer (packages/core/src/web-performance.js) |
 
 ### `Intl` (4)
 
@@ -287,7 +270,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `Error` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `EvalError` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `FinalizationRegistry` | ✅ | ✅ | `allowed` |  |
-| `[ ]` planned | `Float16Array` | — | ✅ | `hermesInternal` | Built into BakeNative Hermes (bytecode v100); promote from hermesInternal to hermes in native-support.json |
+| `[x]` supported | `Float16Array` | — | ✅ | `allowed` | Built into BakeNative Hermes (bytecode v100); allowed under globals.hermes in native-support.json |
 | `[x]` supported | `Float32Array` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `Float64Array` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `Function` | ✅ | ✅ | `allowed` |  |

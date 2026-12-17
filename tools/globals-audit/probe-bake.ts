@@ -19,6 +19,12 @@ export function resolveBakeCheckBinary(repoRoot: string, explicit?: string): str
   }
   const ext = process.platform === 'win32' ? '.exe' : '';
   const candidates = [
+    ...(process.env.CARGO_TARGET_DIR
+      ? [
+          join(process.env.CARGO_TARGET_DIR, `release/bake_gpui_check${ext}`),
+          join(process.env.CARGO_TARGET_DIR, `debug/bake_gpui_check${ext}`),
+        ]
+      : []),
     join(repoRoot, `native/rust/target/release/bake_gpui_check${ext}`),
     join(repoRoot, `native/rust/target/debug/bake_gpui_check${ext}`),
   ];

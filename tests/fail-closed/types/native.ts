@@ -39,16 +39,44 @@ visualViewport.addEventListener('resize', (e) => console.log(e.type, vvHeight, p
 
 const socket = new WebSocket('wss://example.com', ['chat']);
 socket.onopen = () => socket.send(new Uint8Array([255]));
-socket.addEventListener('close', event => console.log(event.code));
+socket.addEventListener('close', (event) => console.log(event.code));
+
+// Newly supported standard Web APIs.
+const fd = new FormData();
+fd.append('k', 'v');
+fetch('https://example.com').then((r) => r.formData());
+console.table([1]);
+console.time('t');
+console.timeLog('t', 'step');
+console.timeEnd('t');
+const et = new EventTarget();
+et.addEventListener('custom', (evt) => console.debug(evt.type));
+et.dispatchEvent(new CustomEvent('custom', { detail: structuredClone({ a: 1 }) }));
+const idle = requestIdleCallback((deadline) => console.log(deadline.didTimeout, deadline.timeRemaining()));
+cancelIdleCallback(idle);
+const mark = performance.mark('start', { detail: { step: 1 } });
+const measure = performance.measure('dur', 'start');
+const perfEntries: PerformanceEntry[] = performance.getEntriesByType('mark');
+const observer = new PerformanceObserver((list) => console.log(list.getEntries()));
+observer.observe({ entryTypes: ['mark', 'measure'] });
+const blobWithEndings = new Blob(['a\nb'], { type: 'text/plain', endings: 'native' });
+const fileWithRel = new File([blobWithEndings], 'a.txt');
+console.log(
+  mark.startTime,
+  measure.duration,
+  perfEntries.length,
+  fileWithRel.webkitRelativePath,
+  DOMException.DATA_CLONE_ERR,
+);
 
 // Each line below must be a type error (tests/fail-closed/fail-closed.test.ts counts them).
 document.title = 'x'; // expect-error
 window.scrollTo(0, 0); // expect-error
 new EventSource('https://example.com'); // expect-error
 localStorage.getItem('x'); // expect-error
-new FormData(); // expect-error
-fetch('https://example.com').then((r) => r.formData()); // expect-error
-console.table([1]); // expect-error
+new FormData(el); // expect-error
+console.timeStamp('x'); // expect-error
+performance.memory; // expect-error
 getComputedStyle(el).color; // expect-error
 crypto.subtle; // expect-error
 crypto.getRandomValues(new Float32Array(4)); // expect-error

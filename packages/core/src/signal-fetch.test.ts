@@ -484,3 +484,119 @@ describe('installSignalFetch prefetch metadata & credentials', () => {
     expect(g.__bakePrefetchStats?.claimed).toBe(1);
   });
 });
+
+describe('signalFetch Request/Response WHATWG conformance', () => {
+  it('validates requests via Request: method normalization, forbidden methods, header null->"null", Cookie guard, invalid signal', async () => {
+    const fetchStart = vi.fn(async () => ({
+      status: 200,
+      headers: { 'content-type': 'text/plain' },
+      body: 'ok',
+    }));
+    const { g } = createSignalEnv({ fetchStart });
+
+    // Standard methods normalize ('put' -> 'PUT'); custom valid tokens ('patch', 'custom') preserve case per WHATWG Fetch.
+    await g.fetch('https://example.test/a', { method: 'put', body: '1' });
+    expect(fetchStart.mock.calls.at(-1)![1]).toBe('PUT');
+
+    await g.fetch('https://example.test/a', { method: 'patch', body: '1' });
+    expect(fetchStart.mock.calls.at(-1)![1]).toBe('patch');
+
+    await g.fetch('https://example.test/a', { method: 'custom', body: '1' });
+    expect(fetchStart.mock.calls.at(-1)![1]).toBe('custom');
+
+    // Forbidden methods and invalid method tokens reject with TypeError.
+    for (const badMethod of ['CONNECT', 'connect', 'TRACE', 'TRACK', 'GET POST', '']) {
+      await expect(g.fetch('https://example.test/a', { method: badMethod })).rejects.toThrow(TypeError);
+    }
+
+    // Header values convert null -> "null", invalid header names reject, and forbidden request headers (Cookie) are dropped.
+    await g.fetch('https://example.test/b', {
+      headers: { 'X-Null': null as any, Cookie: 'sid=secret', 'X-Ok': '1' },
+    });
+    const sentHeaders = fetchStart.mock.calls.at(-1)![2];
+    expect(sentHeaders).toEqual({ 'x-null': 'null', 'x-ok': '1' });
+    await expect(g.fetch('https://example.test/b', { headers: { 'bad name': '1' } })).rejects.toThrow(TypeError);
+
+    // Custom [Symbol.iterator] on Headers subclass is honored.
+    class CustomHeaders extends g.Headers {
+      *[Symbol.iterator]() {
+        yield ['x-from-iter', 'yes'];
+      }
+    }
+    await g.fetch('https://example.test/c', { headers: new CustomHeaders([['x-ignored', 'no']]) });
+    expect(fetchStart.mock.calls.at(-1)![2]).toEqual({ 'x-from-iter': 'yes' });
+
+    // Invalid signal, mode, credentials, cache, window reject with TypeError.
+    await expect(g.fetch('https://example.test/d', { signal: {} })).rejects.toThrow(TypeError);
+    await expect(g.fetch('https://example.test/d', { mode: 'navigate' })).rejects.toThrow(TypeError);
+    await expect(g.fetch('https://example.test/d', { credentials: 'bogus' })).rejects.toThrow(TypeError);
+    await expect(g.fetch('https://example.test/d', { cache: 'only-if-cached', mode: 'cors' })).rejects.toThrow(
+      TypeError,
+    );
+    await expect(g.fetch('https://example.test/d', { window: {} })).rejects.toThrow(TypeError);
+  });
+
+  it('returns instanceof Response with formData(), immutable headers, #fragment-stripped url, and null-body statuses', async () => {
+    // 1. Buffered fetchStart path
+    const fetchStart = vi.fn(async () => ({
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'a=1&b=hello+world',
+    }));
+    const { g } = createSignalEnv({ fetchStart });
+
+    const res = await g.fetch('https://example.test/form?x=1#frag');
+    expect(res).toBeInstanceOf(g.Response);
+    expect(Object.prototype.toString.call(res)).toBe('[object Response]');
+    expect(res.url).toBe('https://example.test/form?x=1');
+    expect(res.headers).toBeInstanceOf(g.Headers);
+    expect(() => res.headers.set('x-mut', '1')).toThrow(TypeError);
+    expect(() => res.clone().headers.delete('content-type')).toThrow(TypeError);
+
+    const fd = await res.formData();
+    expect(fd).toBeInstanceOf(g.FormData);
+    expect(fd.get('a')).toBe('1');
+    expect(fd.get('b')).toBe('hello world');
+
+    // 2. Streaming HttpStream path: fragment stripping, multipart formData(), and null-body statuses (101, 103, 204, 205, 304).
+    let nextId = 100;
+    const { g: sg, emit } = createSignalEnv({
+      invokeModule: (mod, method) => (mod === 'HttpStream' && method === 'open' ? ++nextId : true),
+    });
+
+    const mpPending = sg.fetch('https://example.test/mp#top');
+    const mpId = nextId;
+    emit('HttpStream.open', {
+      id: mpId,
+      status: 200,
+      url: 'https://cdn.example.test/mp#section',
+      headers: { 'content-type': 'multipart/form-data; boundary=B' },
+    });
+    emit('HttpStream.chunk', {
+      id: mpId,
+      chunk: '--B\r\nContent-Disposition: form-data; name="field"\r\n\r\nval\r\n--B--\r\n',
+    });
+    emit('HttpStream.done', { id: mpId });
+    const mpRes = await mpPending;
+    expect(mpRes).toBeInstanceOf(sg.Response);
+    expect(mpRes.url).toBe('https://cdn.example.test/mp');
+    expect(() => mpRes.headers.append('x-no', '1')).toThrow(TypeError);
+    const mpFd = await mpRes.formData();
+    expect(mpFd.get('field')).toBe('val');
+
+    for (const status of [101, 103, 204, 205, 304]) {
+      const p = sg.fetch(`https://example.test/null/${status}`);
+      const id = nextId;
+      emit('HttpStream.open', { id, status, headers: {} });
+      emit('HttpStream.done', { id });
+      const r = await p;
+      expect(r).toBeInstanceOf(sg.Response);
+      expect(r.status).toBe(status);
+      expect(r.body).toBeNull();
+      expect(r.bodyUsed).toBe(false);
+      expect(await r.text()).toBe('');
+      expect(r.bodyUsed).toBe(false);
+    }
+  });
+});

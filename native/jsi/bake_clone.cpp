@@ -1,3 +1,7 @@
+#ifndef JSI_UNSTABLE
+#define JSI_UNSTABLE 1
+#endif
+
 #include "bake_clone.h"
 
 #include <cmath>
@@ -17,6 +21,12 @@ namespace {
 // Conservative depth & node limits keep worker 512 KiB stacks safe and prevent OOM bombs.
 constexpr int kMaxCloneDepth = 128;
 constexpr size_t kMaxCloneNodes = 500000;
+
+jsi::JSError makeTypeError(jsi::Runtime &rt, const std::string &msg) {
+  jsi::Function ctor = rt.global().getPropertyAsFunction(rt, "TypeError");
+  jsi::Value err = ctor.callAsConstructor(rt, jsi::String::createFromUtf8(rt, msg));
+  return jsi::JSError(rt, std::move(err));
+}
 
 jsi::JSError makeDataCloneError(jsi::Runtime &rt, const std::string &msg) {
   jsi::Value domExVal = rt.global().getProperty(rt, "DOMException");
@@ -92,15 +102,37 @@ size_t typedArrayElementSize(TypedArrayKind kind) {
   return 1;
 }
 
-const char *allowedErrorCtorName(const std::string &name) {
-  if (name == "Error") return "Error";
-  if (name == "EvalError") return "EvalError";
-  if (name == "RangeError") return "RangeError";
-  if (name == "ReferenceError") return "ReferenceError";
-  if (name == "SyntaxError") return "SyntaxError";
-  if (name == "TypeError") return "TypeError";
-  if (name == "URIError") return "URIError";
+const char *allowedErrorCtorName(const std::u16string &name) {
+  if (name == u"Error") return "Error";
+  if (name == u"EvalError") return "EvalError";
+  if (name == u"RangeError") return "RangeError";
+  if (name == u"ReferenceError") return "ReferenceError";
+  if (name == u"SyntaxError") return "SyntaxError";
+  if (name == u"TypeError") return "TypeError";
+  if (name == u"URIError") return "URIError";
+  if (name == u"AggregateError") return "AggregateError";
   return "Error";
+}
+
+std::u16string asciiToU16(const char *s) {
+  std::u16string out;
+  if (!s) return out;
+  while (*s) {
+    out.push_back(static_cast<char16_t>(static_cast<unsigned char>(*s++)));
+  }
+  return out;
+}
+
+bool isJsTruthy(jsi::Runtime &rt, const jsi::Value &v) {
+  if (v.isUndefined() || v.isNull()) return false;
+  if (v.isBool()) return v.getBool();
+  if (v.isNumber()) {
+    double d = v.getNumber();
+    return d != 0.0 && !std::isnan(d);
+  }
+  if (v.isString()) return v.getString(rt).length(rt) != 0;
+  if (v.isBigInt()) return v.getBigInt(rt).toString(rt, 10).utf8(rt) != "0";
+  return true;
 }
 
 bool readBoundedSize(const jsi::Value &v, size_t max_val, size_t *out) {
@@ -135,57 +167,207 @@ public:
       }
       return std::nullopt;
     };
+    auto loadProtoFn = [&](const std::optional<jsi::Function> &ctor, const char *method)
+        -> std::optional<jsi::Function> {
+      if (!ctor) return std::nullopt;
+      jsi::Value protoVal = ctor->getProperty(rt_, "prototype");
+      if (!protoVal.isObject()) return std::nullopt;
+      jsi::Value fnVal = protoVal.getObject(rt_).getProperty(rt_, method);
+      if (fnVal.isObject() && fnVal.getObject(rt_).isFunction(rt_)) {
+        return fnVal.getObject(rt_).getFunction(rt_);
+      }
+      return std::nullopt;
+    };
+    auto loadProtoGetter = [&](const jsi::Value &protoVal, const jsi::Value &keyVal)
+        -> std::optional<jsi::Function> {
+      if (!object_ctor_ || !object_get_own_prop_desc_ || !protoVal.isObject()) return std::nullopt;
+      jsi::Value desc = object_get_own_prop_desc_->callWithThis(rt_, *object_ctor_, protoVal, keyVal);
+      if (desc.isObject()) {
+        jsi::Value getter = desc.getObject(rt_).getProperty(rt_, "get");
+        if (getter.isObject() && getter.getObject(rt_).isFunction(rt_)) {
+          return getter.getObject(rt_).getFunction(rt_);
+        }
+      }
+      return std::nullopt;
+    };
+    auto loadCtorProtoGetter = [&](const std::optional<jsi::Function> &ctor, const char *prop)
+        -> std::optional<jsi::Function> {
+      if (!ctor) return std::nullopt;
+      jsi::Value protoVal = ctor->getProperty(rt_, "prototype");
+      return loadProtoGetter(protoVal, jsi::String::createFromAscii(rt_, prop));
+    };
+
     object_ctor_ = loadCtor("Object");
     if (object_ctor_) {
       jsi::Value keysVal = object_ctor_->getProperty(rt_, "keys");
       if (keysVal.isObject() && keysVal.getObject(rt_).isFunction(rt_)) {
         object_keys_ = keysVal.getObject(rt_).getFunction(rt_);
       }
+      jsi::Value gopdVal = object_ctor_->getProperty(rt_, "getOwnPropertyDescriptor");
+      if (gopdVal.isObject() && gopdVal.getObject(rt_).isFunction(rt_)) {
+        object_get_own_prop_desc_ = gopdVal.getObject(rt_).getFunction(rt_);
+      }
+      object_has_own_prop_ = loadProtoFn(object_ctor_, "hasOwnProperty");
+      jsi::Value gpoVal = object_ctor_->getProperty(rt_, "getPrototypeOf");
+      if (gpoVal.isObject() && gpoVal.getObject(rt_).isFunction(rt_) && object_get_own_prop_desc_) {
+        jsi::Value u8Ctor = g.getProperty(rt_, "Uint8Array");
+        jsi::Value symVal = g.getProperty(rt_, "Symbol");
+        if (u8Ctor.isObject()) {
+          jsi::Value u8Proto = u8Ctor.getObject(rt_).getProperty(rt_, "prototype");
+          if (u8Proto.isObject()) {
+            jsi::Value taProto = gpoVal.getObject(rt_).getFunction(rt_).callWithThis(
+                rt_, *object_ctor_, u8Proto);
+            if (taProto.isObject()) {
+              if (symVal.isObject()) {
+                jsi::Value tagSym = symVal.getObject(rt_).getProperty(rt_, "toStringTag");
+                if (tagSym.isSymbol()) {
+                  typed_array_tag_getter_ = loadProtoGetter(taProto, tagSym);
+                }
+              }
+              typed_array_buffer_getter_ = loadProtoGetter(taProto, jsi::String::createFromAscii(rt_, "buffer"));
+              typed_array_byte_offset_getter_ =
+                  loadProtoGetter(taProto, jsi::String::createFromAscii(rt_, "byteOffset"));
+              typed_array_byte_length_getter_ =
+                  loadProtoGetter(taProto, jsi::String::createFromAscii(rt_, "byteLength"));
+            }
+          }
+        }
+      }
     }
     date_ctor_ = loadCtor("Date");
+    date_proto_get_time_ = loadProtoFn(date_ctor_, "getTime");
     regexp_ctor_ = loadCtor("RegExp");
+    regexp_source_getter_ = loadCtorProtoGetter(regexp_ctor_, "source");
+    regexp_flags_getter_ = loadCtorProtoGetter(regexp_ctor_, "flags");
+    static constexpr const char *kFlagProps[] = {
+        "hasIndices", "global", "ignoreCase", "multiline", "dotAll", "unicode", "unicodeSets", "sticky"};
+    static constexpr char16_t kFlagChars[] = {u'd', u'g', u'i', u'm', u's', u'u', u'v', u'y'};
+    for (size_t fi = 0; fi < 8; ++fi) {
+      if (auto getter = loadCtorProtoGetter(regexp_ctor_, kFlagProps[fi])) {
+        regexp_flag_getters_.emplace_back(kFlagChars[fi], std::move(*getter));
+      }
+    }
     map_ctor_ = loadCtor("Map");
+    map_proto_for_each_ = loadProtoFn(map_ctor_, "forEach");
     set_ctor_ = loadCtor("Set");
+    set_proto_for_each_ = loadProtoFn(set_ctor_, "forEach");
     error_ctor_ = loadCtor("Error");
+    aggregate_error_ctor_ = loadCtor("AggregateError");
     dom_exception_ctor_ = loadCtor("DOMException");
+    dom_ex_name_getter_ = loadCtorProtoGetter(dom_exception_ctor_, "name");
+    dom_ex_message_getter_ = loadCtorProtoGetter(dom_exception_ctor_, "message");
+    dataview_ctor_ = loadCtor("DataView");
+    dataview_buffer_getter_ = loadCtorProtoGetter(dataview_ctor_, "buffer");
+    dataview_byte_offset_getter_ = loadCtorProtoGetter(dataview_ctor_, "byteOffset");
+    dataview_byte_length_getter_ = loadCtorProtoGetter(dataview_ctor_, "byteLength");
+    boolean_ctor_ = loadCtor("Boolean");
+    boolean_value_of_ = loadProtoFn(boolean_ctor_, "valueOf");
+    number_ctor_ = loadCtor("Number");
+    number_value_of_ = loadProtoFn(number_ctor_, "valueOf");
+    string_ctor_ = loadCtor("String");
+    string_value_of_ = loadProtoFn(string_ctor_, "valueOf");
+    bigint_ctor_ = loadCtor("BigInt");
+    bigint_value_of_ = loadProtoFn(bigint_ctor_, "valueOf");
+    symbol_ctor_ = loadCtor("Symbol");
+    symbol_value_of_ = loadProtoFn(symbol_ctor_, "valueOf");
+    weakmap_ctor_ = loadCtor("WeakMap");
+    weakset_ctor_ = loadCtor("WeakSet");
+    promise_ctor_ = loadCtor("Promise");
+    weakref_ctor_ = loadCtor("WeakRef");
+    finalization_registry_ctor_ = loadCtor("FinalizationRegistry");
     ab_ctor_ = loadCtor("ArrayBuffer");
     if (ab_ctor_) {
       jsi::Value isViewVal = ab_ctor_->getProperty(rt_, "isView");
       if (isViewVal.isObject() && isViewVal.getObject(rt_).isFunction(rt_)) {
         ab_is_view_ = isViewVal.getObject(rt_).getFunction(rt_);
       }
-      jsi::Value protoVal = ab_ctor_->getProperty(rt_, "prototype");
-      if (protoVal.isObject()) {
-        jsi::Value transferVal = protoVal.getObject(rt_).getProperty(rt_, "transfer");
-        if (transferVal.isObject() && transferVal.getObject(rt_).isFunction(rt_)) {
-          ab_proto_transfer_ = transferVal.getObject(rt_).getFunction(rt_);
-        }
-      }
+      ab_proto_transfer_ = loadProtoFn(ab_ctor_, "transfer");
     }
   }
 
-  void collectTransfers(const jsi::Value *transfer_list) {
+  void collectTransfers(const jsi::Value *transfer_list, bool allow_array_transfer) {
     if (!transfer_list || transfer_list->isUndefined() || transfer_list->isNull()) return;
     if (!transfer_list->isObject()) {
-      throw makeDataCloneError(rt_, "Transfer list must be an array of transferable objects.");
+      throw makeTypeError(
+          rt_, "Failed to execute 'structuredClone': options must be an object.");
     }
     jsi::Object obj = transfer_list->getObject(rt_);
-    jsi::Array arr = obj.isArray(rt_)
-        ? obj.getArray(rt_)
-        : [&]() -> jsi::Array {
-            jsi::Value inner = obj.getProperty(rt_, "transfer");
-            if (inner.isUndefined() || inner.isNull()) return jsi::Array(rt_, 0);
-            if (!inner.isObject() || !inner.getObject(rt_).isArray(rt_)) {
-              throw makeDataCloneError(rt_, "options.transfer must be an array.");
-            }
-            return inner.getObject(rt_).getArray(rt_);
-          }();
+    jsi::Value seqVal = jsi::Value::undefined();
+    if (obj.isArray(rt_)) {
+      if (!allow_array_transfer) {
+        throw makeTypeError(
+            rt_, "Failed to execute 'structuredClone': options must be a dictionary with a 'transfer' property, not an Array.");
+      }
+      // Support Worker.postMessage(msg, [ab]) directly alongside { transfer: iterable }.
+      seqVal = jsi::Value(rt_, obj);
+    } else {
+      jsi::Value inner = obj.getProperty(rt_, "transfer");
+      if (inner.isUndefined()) return;
+      if (!inner.isObject()) {
+        throw makeTypeError(
+            rt_, "Failed to read the 'transfer' property: The provided value cannot be converted to a sequence.");
+      }
+      seqVal = std::move(inner);
+    }
 
-    size_t len = arr.size(rt_);
+    jsi::Object seqObj = seqVal.getObject(rt_);
+    std::vector<jsi::Value> items;
+    if (seqObj.isArray(rt_)) {
+      jsi::Array arr = seqObj.getArray(rt_);
+      size_t len = arr.size(rt_);
+      if (len > kMaxCloneNodes) {
+        throw makeDataCloneError(rt_, "Transfer list exceeds maximum size.");
+      }
+      items.reserve(len);
+      for (size_t i = 0; i < len; ++i) {
+        items.push_back(arr.getValueAtIndex(rt_, i));
+      }
+    } else {
+      jsi::Value symCtorVal = rt_.global().getProperty(rt_, "Symbol");
+      if (!symCtorVal.isObject()) {
+        throw makeTypeError(rt_, "Transfer list is not iterable.");
+      }
+      jsi::Value iterSym = symCtorVal.getObject(rt_).getProperty(rt_, "iterator");
+      if (!iterSym.isSymbol()) {
+        throw makeTypeError(rt_, "Transfer list is not iterable.");
+      }
+      jsi::Value iterMethod =
+          seqObj.getProperty(rt_, jsi::PropNameID::forSymbol(rt_, iterSym.getSymbol(rt_)));
+      if (!iterMethod.isObject() || !iterMethod.getObject(rt_).isFunction(rt_)) {
+        throw makeTypeError(rt_, "Transfer list is not iterable.");
+      }
+      jsi::Value iterVal = iterMethod.getObject(rt_).getFunction(rt_).callWithThis(rt_, seqObj);
+      if (!iterVal.isObject()) {
+        throw makeTypeError(rt_, "Transfer list iterator did not return an object.");
+      }
+      jsi::Object iter = iterVal.getObject(rt_);
+      jsi::Value nextVal = iter.getProperty(rt_, "next");
+      if (!nextVal.isObject() || !nextVal.getObject(rt_).isFunction(rt_)) {
+        throw makeTypeError(rt_, "Transfer list iterator has no callable next() method.");
+      }
+      jsi::Function nextFn = nextVal.getObject(rt_).getFunction(rt_);
+      while (true) {
+        jsi::Value stepVal = nextFn.callWithThis(rt_, iter);
+        if (!stepVal.isObject()) {
+          throw makeTypeError(rt_, "Transfer list iterator result is not an object.");
+        }
+        jsi::Object step = stepVal.getObject(rt_);
+        if (isJsTruthy(rt_, step.getProperty(rt_, "done"))) {
+          break;
+        }
+        if (items.size() >= kMaxCloneNodes) {
+          throw makeDataCloneError(rt_, "Transfer list exceeds maximum size.");
+        }
+        items.push_back(step.getProperty(rt_, "value"));
+      }
+    }
+
     std::unordered_set<uint64_t> seen_ids;
-    for (size_t i = 0; i < len; ++i) {
-      jsi::Value item = arr.getValueAtIndex(rt_, i);
-      if (!item.isObject() || !item.getObject(rt_).isArrayBuffer(rt_)) {
+    for (const auto &item : items) {
+      if (!item.isObject()) {
+        throw makeTypeError(rt_, "Transfer list entry must be an object.");
+      }
+      if (!item.getObject(rt_).isArrayBuffer(rt_)) {
         throw makeDataCloneError(rt_, "Transfer list contains a non-transferable object.");
       }
       jsi::ArrayBuffer ab = item.getObject(rt_).getArrayBuffer(rt_);
@@ -233,12 +415,12 @@ public:
     }
     if (val.isString()) {
       uint32_t idx = pushPrimitive(CloneKind::String);
-      out_.nodes[idx].str = val.getString(rt_).utf8(rt_);
+      out_.nodes[idx].str = val.getString(rt_).utf16(rt_);
       return idx;
     }
     if (val.isBigInt()) {
       uint32_t idx = pushPrimitive(CloneKind::BigInt);
-      out_.nodes[idx].str = val.getBigInt(rt_).toString(rt_, 10).utf8(rt_);
+      out_.nodes[idx].bigint_str = val.getBigInt(rt_).toString(rt_, 10).utf8(rt_);
       return idx;
     }
     if (val.isSymbol()) {
@@ -271,7 +453,32 @@ public:
     if (ab_ctor_ && ab_is_view_) {
       jsi::Value check = ab_is_view_->callWithThis(rt_, *ab_ctor_, val);
       if (check.isBool() && check.getBool()) {
-        std::string tag = getToStringTag(rt_, obj);
+        std::string tag;
+        bool is_dataview = false;
+        if (typed_array_tag_getter_) {
+          jsi::Value tv = typed_array_tag_getter_->callWithThis(rt_, obj);
+          if (tv.isString()) tag = tv.getString(rt_).utf8(rt_);
+        }
+        if (tag.empty()) {
+          if (dataview_buffer_getter_) {
+            try {
+              jsi::Value dvBuf = dataview_buffer_getter_->callWithThis(rt_, obj);
+              if (dvBuf.isObject() && dvBuf.getObject(rt_).isArrayBuffer(rt_)) {
+                tag = "DataView";
+                is_dataview = true;
+              }
+            } catch (const jsi::JSError &) {
+            }
+          }
+          if (tag.empty()) {
+            if (dataview_ctor_ && obj.instanceOf(rt_, *dataview_ctor_)) {
+              tag = "DataView";
+              is_dataview = true;
+            } else {
+              tag = getToStringTag(rt_, obj);
+            }
+          }
+        }
         TypedArrayKind tk = TypedArrayKind::Uint8;
         if (tag.empty()) {
           jsi::Value ctor = obj.getProperty(rt_, "constructor");
@@ -283,7 +490,17 @@ public:
         if (!typedArrayKindFromTag(tag, &tk)) {
           throw makeDataCloneError(rt_, "Unsupported ArrayBufferView type: " + tag);
         }
-        jsi::Value bufVal = obj.getProperty(rt_, "buffer");
+        if (tk == TypedArrayKind::DataView) is_dataview = true;
+
+        // Always read buffer/byteOffset/byteLength via intrinsic prototype getters so
+        // spoofed own getters on a TypedArray or DataView cannot lie or crash C++.
+        const auto &bufGetter = is_dataview ? dataview_buffer_getter_ : typed_array_buffer_getter_;
+        const auto &offGetter = is_dataview ? dataview_byte_offset_getter_ : typed_array_byte_offset_getter_;
+        const auto &lenGetter = is_dataview ? dataview_byte_length_getter_ : typed_array_byte_length_getter_;
+
+        jsi::Value bufVal = bufGetter
+            ? bufGetter->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "buffer");
         if (!bufVal.isObject() || !bufVal.getObject(rt_).isArrayBuffer(rt_)) {
           throw makeDataCloneError(rt_, "ArrayBufferView has invalid buffer.");
         }
@@ -294,8 +511,14 @@ public:
         size_t ab_size = ab.size(rt_);
         size_t byte_offset = 0;
         size_t byte_length = 0;
-        if (!readBoundedSize(obj.getProperty(rt_, "byteOffset"), ab_size, &byte_offset) ||
-            !readBoundedSize(obj.getProperty(rt_, "byteLength"), ab_size - byte_offset, &byte_length)) {
+        jsi::Value offVal = offGetter
+            ? offGetter->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "byteOffset");
+        jsi::Value lenVal = lenGetter
+            ? lenGetter->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "byteLength");
+        if (!readBoundedSize(offVal, ab_size, &byte_offset) ||
+            !readBoundedSize(lenVal, ab_size - byte_offset, &byte_length)) {
           throw makeDataCloneError(rt_, "ArrayBufferView has out-of-range byteOffset or byteLength.");
         }
         uint32_t buf_idx = captureBuffer(ab);
@@ -308,48 +531,177 @@ public:
       }
     }
 
+    // Uncloneable built-ins: WeakMap, WeakSet, Promise, WeakRef, FinalizationRegistry.
+    if ((weakmap_ctor_ && obj.instanceOf(rt_, *weakmap_ctor_)) ||
+        (weakset_ctor_ && obj.instanceOf(rt_, *weakset_ctor_)) ||
+        (promise_ctor_ && obj.instanceOf(rt_, *promise_ctor_)) ||
+        (weakref_ctor_ && obj.instanceOf(rt_, *weakref_ctor_)) ||
+        (finalization_registry_ctor_ && obj.instanceOf(rt_, *finalization_registry_ctor_))) {
+      throw makeDataCloneError(rt_, "Object could not be cloned.");
+    }
+
     if (date_ctor_ && obj.instanceOf(rt_, *date_ctor_)) {
-      jsi::Value ms = obj.getPropertyAsFunction(rt_, "getTime").callWithThis(rt_, obj);
-      uint32_t idx = allocNode(CloneKind::Date, obj);
-      out_.nodes[idx].number = ms.isNumber() ? ms.getNumber() : 0.0;
-      return idx;
+      bool valid_date = false;
+      double ms_val = 0.0;
+      try {
+        jsi::Value ms = date_proto_get_time_
+            ? date_proto_get_time_->callWithThis(rt_, obj)
+            : obj.getPropertyAsFunction(rt_, "getTime").callWithThis(rt_, obj);
+        ms_val = ms.isNumber() ? ms.getNumber() : 0.0;
+        valid_date = true;
+      } catch (const jsi::JSError &) {
+      }
+      if (valid_date) {
+        uint32_t idx = allocNode(CloneKind::Date, obj);
+        out_.nodes[idx].number = ms_val;
+        return idx;
+      }
     }
 
     if (regexp_ctor_ && obj.instanceOf(rt_, *regexp_ctor_)) {
-      uint32_t idx = allocNode(CloneKind::RegExp, obj);
-      jsi::Value src = obj.getProperty(rt_, "source");
-      jsi::Value flags = obj.getProperty(rt_, "flags");
-      out_.nodes[idx].str = src.isString() ? src.getString(rt_).utf8(rt_) : "";
-      out_.nodes[idx].str2 = flags.isString() ? flags.getString(rt_).utf8(rt_) : "";
-      return idx;
+      bool valid_regexp = false;
+      std::u16string src_u16;
+      std::u16string flags_u16;
+      try {
+        jsi::Value src = regexp_source_getter_
+            ? regexp_source_getter_->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "source");
+        if (src.isString()) {
+          src_u16 = src.getString(rt_).utf16(rt_);
+          if (!regexp_flag_getters_.empty()) {
+            for (const auto &fg : regexp_flag_getters_) {
+              jsi::Value fv = fg.second.callWithThis(rt_, obj);
+              if (fv.isBool() && fv.getBool()) {
+                flags_u16.push_back(fg.first);
+              }
+            }
+          } else {
+            jsi::Value flags = regexp_flags_getter_
+                ? regexp_flags_getter_->callWithThis(rt_, obj)
+                : obj.getProperty(rt_, "flags");
+            if (flags.isString()) flags_u16 = flags.getString(rt_).utf16(rt_);
+          }
+          valid_regexp = true;
+        }
+      } catch (const jsi::JSError &) {
+      }
+      if (valid_regexp) {
+        uint32_t idx = allocNode(CloneKind::RegExp, obj);
+        out_.nodes[idx].str = std::move(src_u16);
+        out_.nodes[idx].str2 = std::move(flags_u16);
+        return idx;
+      }
     }
 
+    bool failed_dom_ex_brand = false;
     if (dom_exception_ctor_ && obj.instanceOf(rt_, *dom_exception_ctor_)) {
-      uint32_t idx = allocNode(CloneKind::DOMException, obj);
-      jsi::Value name = obj.getProperty(rt_, "name");
-      jsi::Value msg = obj.getProperty(rt_, "message");
-      jsi::Value stack = obj.getProperty(rt_, "stack");
-      out_.nodes[idx].str2 = name.isString() ? name.getString(rt_).utf8(rt_) : "Error";
-      out_.nodes[idx].str = msg.isString() ? msg.getString(rt_).utf8(rt_) : "";
-      out_.nodes[idx].str3 = stack.isString() ? stack.getString(rt_).utf8(rt_) : "";
-      return idx;
+      bool valid_dom_ex = false;
+      std::u16string name_u16 = u"Error";
+      std::u16string msg_u16;
+      try {
+        jsi::Value nameVal = dom_ex_name_getter_
+            ? dom_ex_name_getter_->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "name");
+        jsi::Value msgVal = dom_ex_message_getter_
+            ? dom_ex_message_getter_->callWithThis(rt_, obj)
+            : obj.getProperty(rt_, "message");
+        if (nameVal.isString()) name_u16 = nameVal.getString(rt_).utf16(rt_);
+        if (msgVal.isString()) msg_u16 = msgVal.getString(rt_).utf16(rt_);
+        valid_dom_ex = true;
+      } catch (const jsi::JSError &) {
+        failed_dom_ex_brand = true;
+      }
+      if (valid_dom_ex) {
+        uint32_t idx = allocNode(CloneKind::DOMException, obj);
+        out_.nodes[idx].str2 = std::move(name_u16);
+        out_.nodes[idx].str = std::move(msg_u16);
+        try {
+          jsi::Value stack = obj.getProperty(rt_, "stack");
+          if (stack.isString()) {
+            out_.nodes[idx].str3 = stack.getString(rt_).utf16(rt_);
+          }
+        } catch (const jsi::JSError &) {
+        }
+        if (object_ctor_ && object_get_own_prop_desc_) {
+          jsi::Value causeDesc = object_get_own_prop_desc_->callWithThis(
+              rt_, *object_ctor_, val, jsi::String::createFromAscii(rt_, "cause"));
+          if (causeDesc.isObject()) {
+            jsi::Value causeVal = obj.getProperty(rt_, "cause");
+            uint32_t causeIdx = serialize(causeVal, depth + 1);
+            out_.nodes[idx].has_cause = true;
+            out_.nodes[idx].cause_idx = causeIdx;
+          }
+        }
+        return idx;
+      }
     }
 
-    if (error_ctor_ && obj.instanceOf(rt_, *error_ctor_)) {
+    if (!failed_dom_ex_brand && error_ctor_ && obj.instanceOf(rt_, *error_ctor_)) {
       uint32_t idx = allocNode(CloneKind::Error, obj);
+      bool is_agg = aggregate_error_ctor_ && obj.instanceOf(rt_, *aggregate_error_ctor_);
       jsi::Value name = obj.getProperty(rt_, "name");
-      jsi::Value msg = obj.getProperty(rt_, "message");
       jsi::Value stack = obj.getProperty(rt_, "stack");
-      out_.nodes[idx].str2 = name.isString() ? name.getString(rt_).utf8(rt_) : "Error";
-      out_.nodes[idx].str = msg.isString() ? msg.getString(rt_).utf8(rt_) : "";
-      out_.nodes[idx].str3 = stack.isString() ? stack.getString(rt_).utf8(rt_) : "";
+      std::u16string nameStr = name.isString()
+          ? name.getString(rt_).utf16(rt_)
+          : (is_agg ? std::u16string(u"AggregateError") : std::u16string(u"Error"));
+      out_.nodes[idx].str2 = nameStr;
+      out_.nodes[idx].str3 = stack.isString() ? stack.getString(rt_).utf16(rt_) : std::u16string();
+
+      // Own data descriptor for .message (do not copy inherited Error.prototype.message).
+      if (object_ctor_ && object_get_own_prop_desc_) {
+        jsi::Value msgDesc = object_get_own_prop_desc_->callWithThis(
+            rt_, *object_ctor_, val, jsi::String::createFromAscii(rt_, "message"));
+        if (msgDesc.isObject()) {
+          jsi::Object d = msgDesc.getObject(rt_);
+          if (d.hasProperty(rt_, "value")) {
+            jsi::Value mv = d.getProperty(rt_, "value");
+            out_.nodes[idx].has_message = true;
+            out_.nodes[idx].str = mv.isString()
+                ? mv.getString(rt_).utf16(rt_)
+                : mv.toString(rt_).utf16(rt_);
+          }
+        }
+      } else {
+        jsi::Value msg = obj.getProperty(rt_, "message");
+        if (msg.isString()) {
+          out_.nodes[idx].has_message = true;
+          out_.nodes[idx].str = msg.getString(rt_).utf16(rt_);
+        }
+      }
+
+      // AggregateError: clone own .errors property.
+      if (is_agg || nameStr == u"AggregateError") {
+        bool has_own_errors = true;
+        if (object_ctor_ && object_get_own_prop_desc_) {
+          jsi::Value errDesc = object_get_own_prop_desc_->callWithThis(
+              rt_, *object_ctor_, val, jsi::String::createFromAscii(rt_, "errors"));
+          has_own_errors = errDesc.isObject();
+        }
+        if (has_own_errors) {
+          jsi::Value errorsVal = obj.getProperty(rt_, "errors");
+          uint32_t errorsIdx = serialize(errorsVal, depth + 1);
+          out_.nodes[idx].has_errors = true;
+          out_.nodes[idx].errors_idx = errorsIdx;
+        }
+      }
+
+      // Recursively clone .cause when present as an own property.
+      if (object_ctor_ && object_get_own_prop_desc_) {
+        jsi::Value causeDesc = object_get_own_prop_desc_->callWithThis(
+            rt_, *object_ctor_, val, jsi::String::createFromAscii(rt_, "cause"));
+        if (causeDesc.isObject()) {
+          jsi::Value causeVal = obj.getProperty(rt_, "cause");
+          uint32_t causeIdx = serialize(causeVal, depth + 1);
+          out_.nodes[idx].has_cause = true;
+          out_.nodes[idx].cause_idx = causeIdx;
+        }
+      }
       return idx;
     }
 
     if (map_ctor_ && obj.instanceOf(rt_, *map_ctor_)) {
       uint32_t idx = allocNode(CloneKind::Map, obj);
       std::vector<std::pair<uint32_t, uint32_t>> entries;
-      jsi::Function forEach = obj.getPropertyAsFunction(rt_, "forEach");
       jsi::Function cb = jsi::Function::createFromHostFunction(
           rt_,
           jsi::PropNameID::forAscii(rt_, "_cloneMap"),
@@ -362,7 +714,11 @@ public:
             }
             return jsi::Value::undefined();
           });
-      forEach.callWithThis(rt_, obj, cb);
+      if (map_proto_for_each_) {
+        map_proto_for_each_->callWithThis(rt_, obj, cb);
+      } else {
+        obj.getPropertyAsFunction(rt_, "forEach").callWithThis(rt_, obj, cb);
+      }
       out_.nodes[idx].entries = std::move(entries);
       return idx;
     }
@@ -370,7 +726,6 @@ public:
     if (set_ctor_ && obj.instanceOf(rt_, *set_ctor_)) {
       uint32_t idx = allocNode(CloneKind::Set, obj);
       std::vector<uint32_t> items;
-      jsi::Function forEach = obj.getPropertyAsFunction(rt_, "forEach");
       jsi::Function cb = jsi::Function::createFromHostFunction(
           rt_,
           jsi::PropNameID::forAscii(rt_, "_cloneSet"),
@@ -381,57 +736,177 @@ public:
             }
             return jsi::Value::undefined();
           });
-      forEach.callWithThis(rt_, obj, cb);
+      if (set_proto_for_each_) {
+        set_proto_for_each_->callWithThis(rt_, obj, cb);
+      } else {
+        obj.getPropertyAsFunction(rt_, "forEach").callWithThis(rt_, obj, cb);
+      }
       out_.nodes[idx].children = std::move(items);
       return idx;
     }
 
     if (obj.isArray(rt_)) {
       jsi::Array arr = obj.getArray(rt_);
-      size_t len = arr.size(rt_);
-      if (len > kMaxCloneNodes || out_.nodes.size() + len > kMaxCloneNodes) {
-        throw makeDataCloneError(rt_, "Maximum structured clone array length exceeded.");
-      }
+      size_t arrLen = arr.size(rt_);
       uint32_t idx = allocNode(CloneKind::Array, obj);
-      std::vector<uint32_t> items;
-      items.reserve(len);
-      for (size_t i = 0; i < len; ++i) {
-        items.push_back(serialize(arr.getValueAtIndex(rt_, i), depth + 1));
+      out_.nodes[idx].array_length = arrLen;
+      // Use Object.keys to preserve holes on sparse arrays AND own enumerable expando properties.
+      jsi::Array names = (object_ctor_ && object_keys_)
+          ? object_keys_->callWithThis(rt_, *object_ctor_, val).getObject(rt_).getArray(rt_)
+          : obj.getPropertyNames(rt_);
+      size_t keyCount = names.size(rt_);
+      if (keyCount > kMaxCloneNodes || out_.nodes.size() + keyCount > kMaxCloneNodes) {
+        throw makeDataCloneError(rt_, "Maximum structured clone array size exceeded.");
       }
-      out_.nodes[idx].children = std::move(items);
+      std::vector<std::pair<std::u16string, uint32_t>> props;
+      props.reserve(keyCount);
+      for (size_t i = 0; i < keyCount; ++i) {
+        jsi::Value k = names.getValueAtIndex(rt_, i);
+        if (!k.isString()) continue;
+        jsi::String keyStr = k.getString(rt_);
+        if (object_has_own_prop_) {
+          jsi::Value has = object_has_own_prop_->callWithThis(rt_, obj, keyStr);
+          if (!has.isBool() || !has.getBool()) continue;
+        }
+        std::u16string keyU16 = keyStr.utf16(rt_);
+        jsi::Value v = obj.getProperty(rt_, keyStr);
+        uint32_t childIdx = serialize(v, depth + 1);
+        props.emplace_back(std::move(keyU16), childIdx);
+      }
+      out_.nodes[idx].props = std::move(props);
       return idx;
     }
 
+    // Boxed primitives (Boolean, Number, String, BigInt) and boxed Symbol (DataCloneError).
+    if (symbol_ctor_ && symbol_value_of_ && obj.instanceOf(rt_, *symbol_ctor_)) {
+      bool is_boxed_sym = false;
+      try {
+        jsi::Value prim = symbol_value_of_->callWithThis(rt_, obj);
+        if (prim.isSymbol()) is_boxed_sym = true;
+      } catch (const jsi::JSError &) {
+      }
+      if (is_boxed_sym) {
+        throw makeDataCloneError(rt_, "Symbol object could not be cloned.");
+      }
+    }
+    if (boolean_ctor_ && boolean_value_of_ && obj.instanceOf(rt_, *boolean_ctor_)) {
+      try {
+        jsi::Value prim = boolean_value_of_->callWithThis(rt_, obj);
+        if (prim.isBool()) {
+          uint32_t idx = allocNode(CloneKind::BoxedBool, obj);
+          out_.nodes[idx].boolean = prim.getBool();
+          return idx;
+        }
+      } catch (const jsi::JSError &) {
+      }
+    }
+    if (number_ctor_ && number_value_of_ && obj.instanceOf(rt_, *number_ctor_)) {
+      try {
+        jsi::Value prim = number_value_of_->callWithThis(rt_, obj);
+        if (prim.isNumber()) {
+          uint32_t idx = allocNode(CloneKind::BoxedNumber, obj);
+          out_.nodes[idx].number = prim.getNumber();
+          return idx;
+        }
+      } catch (const jsi::JSError &) {
+      }
+    }
+    if (string_ctor_ && string_value_of_ && obj.instanceOf(rt_, *string_ctor_)) {
+      try {
+        jsi::Value prim = string_value_of_->callWithThis(rt_, obj);
+        if (prim.isString()) {
+          uint32_t idx = allocNode(CloneKind::BoxedString, obj);
+          out_.nodes[idx].str = prim.getString(rt_).utf16(rt_);
+          return idx;
+        }
+      } catch (const jsi::JSError &) {
+      }
+    }
+    if (bigint_ctor_ && bigint_value_of_ && obj.instanceOf(rt_, *bigint_ctor_)) {
+      try {
+        jsi::Value prim = bigint_value_of_->callWithThis(rt_, obj);
+        if (prim.isBigInt()) {
+          uint32_t idx = allocNode(CloneKind::BoxedBigInt, obj);
+          out_.nodes[idx].bigint_str = prim.getBigInt(rt_).toString(rt_, 10).utf8(rt_);
+          return idx;
+        }
+      } catch (const jsi::JSError &) {
+      }
+    }
+
     // Plain object: ONLY own enumerable string properties (Object.keys, NOT getPropertyNames
-    // which includes prototype chain properties).
+    // which includes prototype chain properties). Re-check hasOwnProperty before each read
+    // in case an earlier getter deleted a subsequent property.
     uint32_t idx = allocNode(CloneKind::Object, obj);
     jsi::Array names = (object_ctor_ && object_keys_)
         ? object_keys_->callWithThis(rt_, *object_ctor_, val).getObject(rt_).getArray(rt_)
         : obj.getPropertyNames(rt_);
     size_t len = names.size(rt_);
-    std::vector<std::pair<std::string, uint32_t>> props;
+    std::vector<std::pair<std::u16string, uint32_t>> props;
     props.reserve(len);
     for (size_t i = 0; i < len; ++i) {
       jsi::Value k = names.getValueAtIndex(rt_, i);
       if (!k.isString()) continue;
       jsi::String keyStr = k.getString(rt_);
-      std::string keyUtf8 = keyStr.utf8(rt_);
+      if (object_has_own_prop_) {
+        jsi::Value has = object_has_own_prop_->callWithThis(rt_, obj, keyStr);
+        if (!has.isBool() || !has.getBool()) continue;
+      }
+      std::u16string keyU16 = keyStr.utf16(rt_);
       jsi::Value v = obj.getProperty(rt_, keyStr);
       uint32_t childIdx = serialize(v, depth + 1);
-      props.emplace_back(std::move(keyUtf8), childIdx);
+      props.emplace_back(std::move(keyU16), childIdx);
     }
     out_.nodes[idx].props = std::move(props);
     return idx;
   }
 
   void detachTransfers() {
-    if (transferred_buffers_.empty() || !ab_proto_transfer_) return;
-    for (auto &ab : transferred_buffers_) {
-      if (ab.detached(rt_)) continue;
+    if (transferred_buffers_.empty()) return;
+    // Re-check detached status after serialization (a getter may have detached a buffer mid-clone).
+    for (const auto &ab : transferred_buffers_) {
+      if (ab.detached(rt_)) {
+        throw makeDataCloneError(rt_, "Cannot transfer a detached ArrayBuffer.");
+      }
+    }
+    if (ab_proto_transfer_) {
+      for (auto &ab : transferred_buffers_) {
+        if (ab.detached(rt_)) continue;
+        try {
+          ab_proto_transfer_->callWithThis(rt_, ab, jsi::Value(0));
+        } catch (...) {
+          // Best-effort detach; backing buffer was already safely copied so no cross-thread aliasing exists.
+        }
+      }
+      return;
+    }
+#ifdef JSI_UNSTABLE
+    if (auto *iser = jsi::castInterface<jsi::ISerialization>(&rt_)) {
+      jsi::Array transferArr(rt_, transferred_buffers_.size());
+      for (size_t i = 0; i < transferred_buffers_.size(); ++i) {
+        transferArr.setValueAtIndex(rt_, i, jsi::Value(rt_, transferred_buffers_[i]));
+      }
       try {
-        ab_proto_transfer_->callWithThis(rt_, ab, jsi::Value(0));
+        auto serialized = iser->serializeWithTransfer(jsi::Value::undefined(), transferArr);
+        (void)serialized;
+        return;
       } catch (...) {
-        // Best-effort detach; backing buffer was already safely copied so no cross-thread aliasing exists.
+        // Best-effort detach; backing buffer was already safely copied.
+      }
+    }
+#endif
+    jsi::Value hiVal = rt_.global().getProperty(rt_, "HermesInternal");
+    if (hiVal.isObject()) {
+      jsi::Value detachVal = hiVal.getObject(rt_).getProperty(rt_, "detachArrayBuffer");
+      if (detachVal.isObject() && detachVal.getObject(rt_).isFunction(rt_)) {
+        jsi::Function detachFn = detachVal.getObject(rt_).getFunction(rt_);
+        for (auto &ab : transferred_buffers_) {
+          if (ab.detached(rt_)) continue;
+          try {
+            detachFn.call(rt_, jsi::Value(rt_, ab));
+          } catch (...) {
+          }
+        }
       }
     }
   }
@@ -516,12 +991,46 @@ private:
   facebook::hermes::IHermes *ihermes_;
   std::optional<jsi::Function> object_ctor_;
   std::optional<jsi::Function> object_keys_;
+  std::optional<jsi::Function> object_get_own_prop_desc_;
+  std::optional<jsi::Function> object_has_own_prop_;
+  std::optional<jsi::Function> typed_array_tag_getter_;
+  std::optional<jsi::Function> typed_array_buffer_getter_;
+  std::optional<jsi::Function> typed_array_byte_offset_getter_;
+  std::optional<jsi::Function> typed_array_byte_length_getter_;
   std::optional<jsi::Function> date_ctor_;
+  std::optional<jsi::Function> date_proto_get_time_;
   std::optional<jsi::Function> regexp_ctor_;
+  std::optional<jsi::Function> regexp_source_getter_;
+  std::optional<jsi::Function> regexp_flags_getter_;
+  std::vector<std::pair<char16_t, jsi::Function>> regexp_flag_getters_;
   std::optional<jsi::Function> map_ctor_;
+  std::optional<jsi::Function> map_proto_for_each_;
   std::optional<jsi::Function> set_ctor_;
+  std::optional<jsi::Function> set_proto_for_each_;
   std::optional<jsi::Function> error_ctor_;
+  std::optional<jsi::Function> aggregate_error_ctor_;
   std::optional<jsi::Function> dom_exception_ctor_;
+  std::optional<jsi::Function> dom_ex_name_getter_;
+  std::optional<jsi::Function> dom_ex_message_getter_;
+  std::optional<jsi::Function> dataview_ctor_;
+  std::optional<jsi::Function> dataview_buffer_getter_;
+  std::optional<jsi::Function> dataview_byte_offset_getter_;
+  std::optional<jsi::Function> dataview_byte_length_getter_;
+  std::optional<jsi::Function> boolean_ctor_;
+  std::optional<jsi::Function> boolean_value_of_;
+  std::optional<jsi::Function> number_ctor_;
+  std::optional<jsi::Function> number_value_of_;
+  std::optional<jsi::Function> string_ctor_;
+  std::optional<jsi::Function> string_value_of_;
+  std::optional<jsi::Function> bigint_ctor_;
+  std::optional<jsi::Function> bigint_value_of_;
+  std::optional<jsi::Function> symbol_ctor_;
+  std::optional<jsi::Function> symbol_value_of_;
+  std::optional<jsi::Function> weakmap_ctor_;
+  std::optional<jsi::Function> weakset_ctor_;
+  std::optional<jsi::Function> promise_ctor_;
+  std::optional<jsi::Function> weakref_ctor_;
+  std::optional<jsi::Function> finalization_registry_ctor_;
   std::optional<jsi::Function> ab_ctor_;
   std::optional<jsi::Function> ab_is_view_;
   std::optional<jsi::Function> ab_proto_transfer_;
@@ -543,6 +1052,10 @@ public:
       jsi::Value defProp = object_ctor_->getProperty(rt_, "defineProperty");
       if (defProp.isObject() && defProp.getObject(rt_).isFunction(rt_)) {
         define_property_ = defProp.getObject(rt_).getFunction(rt_);
+      }
+      jsi::Value createProp = object_ctor_->getProperty(rt_, "create");
+      if (createProp.isObject() && createProp.getObject(rt_).isFunction(rt_)) {
+        object_create_ = createProp.getObject(rt_).getFunction(rt_);
       }
     }
     buffers_.reserve(graph.buffers.size());
@@ -571,10 +1084,10 @@ public:
       case CloneKind::Number:
         return jsi::Value(n.number);
       case CloneKind::String:
-        return jsi::String::createFromUtf8(rt_, n.str);
+        return jsi::String::createFromUtf16(rt_, n.str);
       case CloneKind::BigInt: {
         jsi::Function biCtor = rt_.global().getPropertyAsFunction(rt_, "BigInt");
-        return biCtor.call(rt_, jsi::String::createFromUtf8(rt_, n.str));
+        return biCtor.call(rt_, jsi::String::createFromUtf8(rt_, n.bigint_str));
       }
       case CloneKind::Date: {
         jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, "Date");
@@ -586,8 +1099,8 @@ public:
         jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, "RegExp");
         jsi::Value v = ctor.callAsConstructor(
             rt_,
-            jsi::String::createFromUtf8(rt_, n.str),
-            jsi::String::createFromUtf8(rt_, n.str2));
+            jsi::String::createFromUtf16(rt_, n.str),
+            jsi::String::createFromUtf16(rt_, n.str2));
         store(idx, v);
         return v;
       }
@@ -597,36 +1110,96 @@ public:
         if (domExVal.isObject() && domExVal.getObject(rt_).isFunction(rt_)) {
           v = domExVal.getObject(rt_).getFunction(rt_).callAsConstructor(
               rt_,
-              jsi::String::createFromUtf8(rt_, n.str),
-              jsi::String::createFromUtf8(rt_, n.str2));
+              jsi::String::createFromUtf16(rt_, n.str),
+              jsi::String::createFromUtf16(rt_, n.str2));
         } else {
           jsi::Function errCtor = rt_.global().getPropertyAsFunction(rt_, "Error");
-          v = errCtor.callAsConstructor(rt_, jsi::String::createFromUtf8(rt_, n.str));
+          v = errCtor.callAsConstructor(rt_, jsi::String::createFromUtf16(rt_, n.str));
           if (v.isObject()) {
-            v.getObject(rt_).setProperty(rt_, "name", jsi::String::createFromUtf8(rt_, n.str2));
+            v.getObject(rt_).setProperty(rt_, "name", jsi::String::createFromUtf16(rt_, n.str2));
           }
         }
-        if (v.isObject() && !n.str3.empty()) {
-          v.getObject(rt_).setProperty(rt_, "stack", jsi::String::createFromUtf8(rt_, n.str3));
+        store(idx, v);
+        if (v.isObject()) {
+          jsi::Object o = v.getObject(rt_);
+          if (!n.str3.empty()) {
+            o.setProperty(rt_, "stack", jsi::String::createFromUtf16(rt_, n.str3));
+          }
+          if (n.has_cause) {
+            jsi::Value causeVal = materialize(n.cause_idx, depth + 1);
+            defineNonEnumProp(v, o, "cause", std::move(causeVal));
+          }
         }
+        return v;
+      }
+      case CloneKind::BoxedBool: {
+        jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, "Boolean");
+        jsi::Value v = ctor.callAsConstructor(rt_, jsi::Value(n.boolean));
+        store(idx, v);
+        return v;
+      }
+      case CloneKind::BoxedNumber: {
+        jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, "Number");
+        jsi::Value v = ctor.callAsConstructor(rt_, jsi::Value(n.number));
+        store(idx, v);
+        return v;
+      }
+      case CloneKind::BoxedString: {
+        jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, "String");
+        jsi::Value v = ctor.callAsConstructor(rt_, jsi::String::createFromUtf16(rt_, n.str));
+        store(idx, v);
+        return v;
+      }
+      case CloneKind::BoxedBigInt: {
+        jsi::Function biCtor = rt_.global().getPropertyAsFunction(rt_, "BigInt");
+        jsi::Value prim = biCtor.call(rt_, jsi::String::createFromUtf8(rt_, n.bigint_str));
+        jsi::Function objCtor = rt_.global().getPropertyAsFunction(rt_, "Object");
+        jsi::Value v = objCtor.call(rt_, std::move(prim));
         store(idx, v);
         return v;
       }
       case CloneKind::Error: {
         // Strictly allowlist standard ECMAScript Error constructors (never invoke arbitrary globals).
-        const char *safeCtor = allowedErrorCtorName(n.str2);
-        jsi::Function ctor = rt_.global().getPropertyAsFunction(rt_, safeCtor);
-        jsi::Value v = ctor.callAsConstructor(rt_, jsi::String::createFromUtf8(rt_, n.str));
-        if (v.isObject()) {
-          jsi::Object o = v.getObject(rt_);
-          if (n.str2 != safeCtor) {
-            o.setProperty(rt_, "name", jsi::String::createFromUtf8(rt_, n.str2));
+        const char *safeCtor = n.has_errors ? "AggregateError" : allowedErrorCtorName(n.str2);
+        jsi::Value ctorVal = rt_.global().getProperty(rt_, safeCtor);
+        if (!ctorVal.isObject() || !ctorVal.getObject(rt_).isFunction(rt_)) {
+          safeCtor = "Error";
+          ctorVal = rt_.global().getProperty(rt_, "Error");
+        }
+        jsi::Function ctor = ctorVal.getObject(rt_).getFunction(rt_);
+        jsi::Value v;
+        if (std::strcmp(safeCtor, "AggregateError") == 0) {
+          if (n.has_message) {
+            v = ctor.callAsConstructor(
+                rt_, jsi::Array(rt_, 0), jsi::String::createFromUtf16(rt_, n.str));
+          } else {
+            v = ctor.callAsConstructor(rt_, jsi::Array(rt_, 0));
           }
-          if (!n.str3.empty()) {
-            o.setProperty(rt_, "stack", jsi::String::createFromUtf8(rt_, n.str3));
+        } else {
+          if (n.has_message) {
+            v = ctor.callAsConstructor(rt_, jsi::String::createFromUtf16(rt_, n.str));
+          } else {
+            v = ctor.callAsConstructor(rt_);
           }
         }
         store(idx, v);
+        if (v.isObject()) {
+          jsi::Object o = v.getObject(rt_);
+          if (n.str2 != asciiToU16(safeCtor)) {
+            o.setProperty(rt_, "name", jsi::String::createFromUtf16(rt_, n.str2));
+          }
+          if (!n.str3.empty()) {
+            o.setProperty(rt_, "stack", jsi::String::createFromUtf16(rt_, n.str3));
+          }
+          if (n.has_errors) {
+            jsi::Value errorsVal = materialize(n.errors_idx, depth + 1);
+            defineNonEnumProp(v, o, "errors", std::move(errorsVal));
+          }
+          if (n.has_cause) {
+            jsi::Value causeVal = materialize(n.cause_idx, depth + 1);
+            defineNonEnumProp(v, o, "cause", std::move(causeVal));
+          }
+        }
         return v;
       }
       case CloneKind::ArrayBuffer: {
@@ -650,11 +1223,15 @@ public:
         return v;
       }
       case CloneKind::Array: {
-        jsi::Array arr(rt_, n.children.size());
+        jsi::Array arr(rt_, 0);
+        if (n.array_length > 0) {
+          arr.setProperty(rt_, "length", jsi::Value(static_cast<double>(n.array_length)));
+        }
         jsi::Value arrVal(rt_, arr);
         store(idx, arrVal);
-        for (size_t i = 0; i < n.children.size(); ++i) {
-          arr.setValueAtIndex(rt_, i, materialize(n.children[i], depth + 1));
+        for (const auto &kv : n.props) {
+          jsi::Value propVal = materialize(kv.second, depth + 1);
+          defineEnumDataProp(arrVal, arr, jsi::String::createFromUtf16(rt_, kv.first), std::move(propVal));
         }
         return arrVal;
       }
@@ -664,17 +1241,7 @@ public:
         store(idx, objVal);
         for (const auto &kv : n.props) {
           jsi::Value propVal = materialize(kv.second, depth + 1);
-          if (kv.first == "__proto__" && object_ctor_ && define_property_) {
-            jsi::Object desc(rt_);
-            desc.setProperty(rt_, "value", std::move(propVal));
-            desc.setProperty(rt_, "writable", true);
-            desc.setProperty(rt_, "enumerable", true);
-            desc.setProperty(rt_, "configurable", true);
-            define_property_->callWithThis(
-                rt_, *object_ctor_, objVal, jsi::String::createFromAscii(rt_, "__proto__"), std::move(desc));
-          } else {
-            obj.setProperty(rt_, jsi::String::createFromUtf8(rt_, kv.first), std::move(propVal));
-          }
+          defineEnumDataProp(objVal, obj, jsi::String::createFromUtf16(rt_, kv.first), std::move(propVal));
         }
         return objVal;
       }
@@ -710,10 +1277,50 @@ private:
     has_materialized_[idx] = 1;
   }
 
+  jsi::Object makeNullProtoObject() {
+    if (object_ctor_ && object_create_) {
+      jsi::Value v = object_create_->callWithThis(rt_, *object_ctor_, jsi::Value::null());
+      if (v.isObject()) return v.getObject(rt_);
+    }
+    return jsi::Object(rt_);
+  }
+
+  void defineEnumDataProp(
+      const jsi::Value &targetVal,
+      jsi::Object &targetObj,
+      const jsi::String &key,
+      jsi::Value propVal) {
+    if (object_ctor_ && define_property_) {
+      jsi::Object desc = makeNullProtoObject();
+      desc.setProperty(rt_, "value", std::move(propVal));
+      desc.setProperty(rt_, "writable", true);
+      desc.setProperty(rt_, "enumerable", true);
+      desc.setProperty(rt_, "configurable", true);
+      define_property_->callWithThis(rt_, *object_ctor_, targetVal, key, std::move(desc));
+    } else {
+      targetObj.setProperty(rt_, key, std::move(propVal));
+    }
+  }
+
+  void defineNonEnumProp(const jsi::Value &targetVal, jsi::Object &targetObj, const char *name, jsi::Value propVal) {
+    if (object_ctor_ && define_property_) {
+      jsi::Object desc = makeNullProtoObject();
+      desc.setProperty(rt_, "value", std::move(propVal));
+      desc.setProperty(rt_, "writable", true);
+      desc.setProperty(rt_, "enumerable", false);
+      desc.setProperty(rt_, "configurable", true);
+      define_property_->callWithThis(
+          rt_, *object_ctor_, targetVal, jsi::String::createFromAscii(rt_, name), std::move(desc));
+    } else {
+      targetObj.setProperty(rt_, name, std::move(propVal));
+    }
+  }
+
   jsi::Runtime &rt_;
   const CloneGraph &graph_;
   std::optional<jsi::Function> object_ctor_;
   std::optional<jsi::Function> define_property_;
+  std::optional<jsi::Function> object_create_;
   std::vector<jsi::ArrayBuffer> buffers_;
   std::vector<jsi::Value> materialized_;
   std::vector<uint8_t> has_materialized_;
@@ -724,10 +1331,11 @@ private:
 CloneGraph structuredCloneSerialize(
     jsi::Runtime &rt,
     const jsi::Value &value,
-    const jsi::Value *transfer_list) {
+    const jsi::Value *transfer_list,
+    bool allow_array_transfer) {
   CloneGraph graph;
   Serializer ser(rt, graph);
-  ser.collectTransfers(transfer_list);
+  ser.collectTransfers(transfer_list, allow_array_transfer);
   ser.serialize(value, 0);
   ser.detachTransfers();
   return graph;

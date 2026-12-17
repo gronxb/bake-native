@@ -22,6 +22,15 @@ import { importLine, moduleIssue, SUPPORT, svgCssIssues, SYSTEM_MODULES } from '
 describe('fail-closed/globals and support', () => {
   test('detects global usage, element/view/popover/page/visibility/custom-property APIs', () => {
     assert.equal(globalAllowed('fetch'), true);
+    assert.equal(globalAllowed('Float16Array'), true);
+    assert.equal(globalAllowed('Event'), true);
+    assert.equal(globalAllowed('CustomEvent'), true);
+    assert.equal(globalAllowed('EventTarget'), true);
+    assert.equal(globalAllowed('structuredClone'), true);
+    assert.equal(globalAllowed('requestIdleCallback'), true);
+    assert.equal(globalAllowed('cancelIdleCallback'), true);
+    assert.equal(globalAllowed('Performance'), true);
+    assert.equal(globalAllowed('PerformanceObserver'), true);
     assert.equal(globalAllowed('window'), false);
     assert.equal(usesPopover(parseAst('el.showPopover()')), true);
     assert.equal(usesPopover(parseAst('el.click()')), false);
@@ -42,7 +51,7 @@ describe('fail-closed/globals and support', () => {
   test('reports unsupported globals, console, crypto, events, computedStyle, and dialog issues/warnings', () => {
     const ast = parseAst(`
       window.open();
-      console.table([]);
+      console.timeStamp('x');
       crypto.subtle.digest();
       visualViewport.addEventListener('click', fn);
       globalThis.__bakeDocument.addEventListener('keydown', fn);
@@ -117,6 +126,12 @@ describe('fail-closed/globals and support', () => {
     const dts = nativeGlobalsDts();
     assert.match(dts, /declare function fetch/);
     assert.match(dts, /interface Console/);
+    assert.match(dts, /interface EventTarget/);
+    assert.match(dts, /declare function structuredClone/);
+    assert.match(dts, /declare function requestIdleCallback/);
+    assert.match(dts, /interface PerformanceObserver/);
+    assert.match(dts, /formData\(\): Promise<FormData>/);
+    assert.match(dts, /readonly DATA_CLONE_ERR: 25/);
     assert.match(dts, /setPointerCapture\(pointerId: number\): void/);
     assert.match(dts, /interface Element/);
     assert.equal(importLine('import a from "x";\nimport b from "foo/bar";', 'foo/bar'), 2);

@@ -233,7 +233,12 @@ Options:
     if (opts.verify) {
       const verifiedSeen: DesignDocSeenMap = { ...initialSeen };
       const runCmd = (cmd: string, args: string[]) =>
-        spawnSync(cmd, args, { cwd: repo, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+        spawnSync(cmd, args, {
+          cwd: repo,
+          encoding: 'utf8',
+          maxBuffer: 16 * 1024 * 1024,
+          shell: process.platform === 'win32' && cmd === 'pnpm',
+        });
 
       const e2 = runCmd('pnpm', ['exec', 'vitest', 'run', 'tools/globals-audit.test.ts']);
       verifiedSeen.E2 = e2.status === 0 ? `✅ ${today}` : `❌ exit ${e2.status}`;
@@ -305,7 +310,7 @@ Options:
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main().catch((err) => {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

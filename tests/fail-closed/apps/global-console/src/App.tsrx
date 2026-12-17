@@ -1,6 +1,6 @@
 // expect: global-console
 
 export function App() @{
-  console.table([1, 2]);
+  console.timeStamp('x');
   <p>Hi</p>
 }

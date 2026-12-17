@@ -1,8 +1,8 @@
 {
   "format": 1,
   "runtime": "bakenative",
-  "platform": "macos",
-  "capturedAt": "2026-12-16T01:28:27.376Z",
+  "platform": "win32",
+  "capturedAt": "2026-12-17T10:00:43.772Z",
   "bare": {
     "label": "bake-bare",
     "hermesVersion": {
@@ -17,7 +17,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 102,
+    "count": 104,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -82,6 +82,7 @@
       "WeakRef",
       "WeakSet",
       "Worker",
+      "__bakeConsoleInspect",
       "__bakeMeasureText",
       "__bn",
       "__bnDir",
@@ -119,6 +120,7 @@
       "requestAnimationFrame",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape"
     ],
@@ -143,7 +145,13 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "abort",
+            "signal"
+          ]
+        }
       },
       "AbortSignal": {
         "type": "function",
@@ -153,7 +161,22 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "abort",
+            "any",
+            "timeout"
+          ],
+          "proto": [
+            "aborted",
+            "addEventListener",
+            "dispatchEvent",
+            "onabort",
+            "reason",
+            "removeEventListener",
+            "throwIfAborted"
+          ]
+        }
       },
       "AggregateError": {
         "type": "function",
@@ -243,7 +266,69 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR",
+            "captureStackTrace",
+            "isError"
+          ],
+          "proto": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR",
+            "code",
+            "message",
+            "name",
+            "stack",
+            "toString"
+          ]
+        }
       },
       "DataView": {
         "type": "function",
@@ -688,7 +773,28 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "canParse",
+            "parse"
+          ],
+          "proto": [
+            "hash",
+            "host",
+            "hostname",
+            "href",
+            "origin",
+            "password",
+            "pathname",
+            "port",
+            "protocol",
+            "search",
+            "searchParams",
+            "toJSON",
+            "toString",
+            "username"
+          ]
+        }
       },
       "URLSearchParams": {
         "type": "function",
@@ -698,7 +804,24 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "append",
+            "delete",
+            "entries",
+            "forEach",
+            "get",
+            "getAll",
+            "has",
+            "keys",
+            "set",
+            "size",
+            "sort",
+            "toString",
+            "values"
+          ]
+        }
       },
       "Uint16Array": {
         "type": "function",
@@ -771,6 +894,16 @@
         "subKeys": null
       },
       "Worker": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bakeConsoleInspect": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -940,6 +1073,7 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "debug",
             "error",
             "info",
             "log",
@@ -1114,7 +1248,8 @@
         "accessor": false,
         "subKeys": {
           "own": [
-            "now"
+            "now",
+            "timeOrigin"
           ],
           "proto": []
         }
@@ -1169,6 +1304,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "structuredClone": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "undefined": {
         "type": "undefined",
         "ctor": null,
@@ -1205,7 +1350,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 113,
+    "count": 125,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -1219,12 +1364,15 @@
       "Boolean",
       "CloseWatcher",
       "Collator",
+      "CustomEvent",
       "DOMException",
       "DataView",
       "Date",
       "DateTimeFormat",
       "Error",
       "EvalError",
+      "Event",
+      "EventTarget",
       "FinalizationRegistry",
       "Float16Array",
       "Float32Array",
@@ -1245,6 +1393,12 @@
       "Number",
       "NumberFormat",
       "Object",
+      "Performance",
+      "PerformanceEntry",
+      "PerformanceMark",
+      "PerformanceMeasure",
+      "PerformanceObserver",
+      "PerformanceObserverEntryList",
       "Promise",
       "Proxy",
       "QuitError",
@@ -1272,6 +1426,7 @@
       "WeakSet",
       "Worker",
       "__bakeAdopting",
+      "__bakeConsoleInspect",
       "__bakeElement",
       "__bakeElementChildren",
       "__bakeFirstTabbable",
@@ -1279,7 +1434,6 @@
       "__bakeHostListeners",
       "__bakeMeasureText",
       "__bakeTextFields",
-      "__bakeTimer",
       "__bakeTranslate",
       "__bn",
       "__bnDir",
@@ -1294,6 +1448,7 @@
       "atob",
       "btoa",
       "cancelAnimationFrame",
+      "cancelIdleCallback",
       "clearInterval",
       "clearTimeout",
       "console",
@@ -1316,8 +1471,10 @@
       "print",
       "queueMicrotask",
       "requestAnimationFrame",
+      "requestIdleCallback",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape"
     ],
@@ -1342,7 +1499,13 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "abort",
+            "signal"
+          ]
+        }
       },
       "AbortSignal": {
         "type": "function",
@@ -1352,7 +1515,22 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "abort",
+            "any",
+            "timeout"
+          ],
+          "proto": [
+            "aborted",
+            "addEventListener",
+            "dispatchEvent",
+            "onabort",
+            "reason",
+            "removeEventListener",
+            "throwIfAborted"
+          ]
+        }
       },
       "AggregateError": {
         "type": "function",
@@ -1444,6 +1622,48 @@
         "accessor": false,
         "subKeys": null
       },
+      "CustomEvent": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE"
+          ],
+          "proto": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE",
+            "bubbles",
+            "cancelBubble",
+            "cancelable",
+            "composed",
+            "composedPath",
+            "currentTarget",
+            "defaultPrevented",
+            "detail",
+            "eventPhase",
+            "initCustomEvent",
+            "initEvent",
+            "preventDefault",
+            "returnValue",
+            "srcElement",
+            "stopImmediatePropagation",
+            "stopPropagation",
+            "target",
+            "timeStamp",
+            "type"
+          ]
+        }
+      },
       "DOMException": {
         "type": "function",
         "ctor": "Function",
@@ -1452,7 +1672,67 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR"
+          ],
+          "proto": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR",
+            "code",
+            "message",
+            "name",
+            "stack",
+            "toString"
+          ]
+        }
       },
       "DataView": {
         "type": "function",
@@ -1503,6 +1783,63 @@
         "configurable": true,
         "accessor": false,
         "subKeys": null
+      },
+      "Event": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE"
+          ],
+          "proto": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE",
+            "bubbles",
+            "cancelBubble",
+            "cancelable",
+            "composed",
+            "composedPath",
+            "currentTarget",
+            "defaultPrevented",
+            "eventPhase",
+            "initEvent",
+            "preventDefault",
+            "returnValue",
+            "srcElement",
+            "stopImmediatePropagation",
+            "stopPropagation",
+            "target",
+            "timeStamp",
+            "type"
+          ]
+        }
+      },
+      "EventTarget": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "dispatchEvent",
+            "removeEventListener"
+          ]
+        }
       },
       "FinalizationRegistry": {
         "type": "function",
@@ -1729,6 +2066,131 @@
         "accessor": false,
         "subKeys": null
       },
+      "Performance": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "dispatchEvent",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "removeEventListener",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceEntry": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceMark": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "detail",
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceMeasure": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "detail",
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceObserver": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "supportedEntryTypes"
+          ],
+          "proto": [
+            "disconnect",
+            "observe",
+            "takeRecords"
+          ]
+        }
+      },
+      "PerformanceObserverEntryList": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType"
+          ]
+        }
+      },
       "Promise": {
         "type": "function",
         "ctor": "Function",
@@ -1897,7 +2359,28 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "canParse",
+            "parse"
+          ],
+          "proto": [
+            "hash",
+            "host",
+            "hostname",
+            "href",
+            "origin",
+            "password",
+            "pathname",
+            "port",
+            "protocol",
+            "search",
+            "searchParams",
+            "toJSON",
+            "toString",
+            "username"
+          ]
+        }
       },
       "URLSearchParams": {
         "type": "function",
@@ -1907,7 +2390,24 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "append",
+            "delete",
+            "entries",
+            "forEach",
+            "get",
+            "getAll",
+            "has",
+            "keys",
+            "set",
+            "size",
+            "sort",
+            "toString",
+            "values"
+          ]
+        }
       },
       "Uint16Array": {
         "type": "function",
@@ -1999,6 +2499,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bakeConsoleInspect": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bakeElement": {
         "type": "function",
         "ctor": "Function",
@@ -2062,16 +2572,6 @@
       "__bakeTextFields": {
         "type": "object",
         "ctor": "Object",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "__bakeTimer": {
-        "type": "function",
-        "ctor": "Function",
         "sameAsGlobal": false,
         "enumerable": true,
         "writable": true,
@@ -2219,6 +2719,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "cancelIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "clearInterval": {
         "type": "function",
         "ctor": "Function",
@@ -2249,9 +2759,23 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "assert",
+            "clear",
+            "count",
+            "countReset",
+            "debug",
+            "dir",
             "error",
+            "group",
+            "groupCollapsed",
+            "groupEnd",
             "info",
             "log",
+            "table",
+            "time",
+            "timeEnd",
+            "timeLog",
+            "trace",
             "warn"
           ],
           "proto": []
@@ -2415,17 +2939,32 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "Performance",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
-            "now"
-          ],
-          "proto": []
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "dispatchEvent",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "removeEventListener",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
         }
       },
       "print": {
@@ -2458,6 +2997,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "requestIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "setInterval": {
         "type": "function",
         "ctor": "Function",
@@ -2473,6 +3022,16 @@
         "ctor": "Function",
         "sameAsGlobal": false,
         "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "structuredClone": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
@@ -2514,7 +3073,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 140,
+    "count": 152,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -2529,12 +3088,15 @@
       "Boolean",
       "CloseWatcher",
       "Collator",
+      "CustomEvent",
       "DOMException",
       "DataView",
       "Date",
       "DateTimeFormat",
       "Error",
       "EvalError",
+      "Event",
+      "EventTarget",
       "File",
       "FileReader",
       "FinalizationRegistry",
@@ -2559,6 +3121,12 @@
       "Number",
       "NumberFormat",
       "Object",
+      "Performance",
+      "PerformanceEntry",
+      "PerformanceMark",
+      "PerformanceMeasure",
+      "PerformanceObserver",
+      "PerformanceObserverEntryList",
       "Promise",
       "Proxy",
       "QuitError",
@@ -2591,6 +3159,7 @@
       "__bakeActiveElement",
       "__bakeAdopting",
       "__bakeBufferUsage",
+      "__bakeConsoleInspect",
       "__bakeDocument",
       "__bakeElement",
       "__bakeElementChildren",
@@ -2606,7 +3175,6 @@
       "__bakeShaderStage",
       "__bakeTextFields",
       "__bakeTextureUsage",
-      "__bakeTimer",
       "__bakeTranslate",
       "__bakeViewRefs",
       "__bn",
@@ -2624,6 +3192,7 @@
       "atob",
       "btoa",
       "cancelAnimationFrame",
+      "cancelIdleCallback",
       "clearInterval",
       "clearTimeout",
       "confirm",
@@ -2650,14 +3219,18 @@
       "prompt",
       "queueMicrotask",
       "requestAnimationFrame",
+      "requestIdleCallback",
       "self",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape",
       "visualViewport"
     ],
-    "ownSymbols": [],
+    "ownSymbols": [
+      "Symbol(bake.fetch.helpers)"
+    ],
     "protoChain": [],
     "entries": {
       "$SHBuiltin": {
@@ -2678,7 +3251,13 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "abort",
+            "signal"
+          ]
+        }
       },
       "AbortSignal": {
         "type": "function",
@@ -2688,7 +3267,22 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "abort",
+            "any",
+            "timeout"
+          ],
+          "proto": [
+            "aborted",
+            "addEventListener",
+            "dispatchEvent",
+            "onabort",
+            "reason",
+            "removeEventListener",
+            "throwIfAborted"
+          ]
+        }
       },
       "AggregateError": {
         "type": "function",
@@ -2758,7 +3352,18 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "arrayBuffer",
+            "bytes",
+            "size",
+            "slice",
+            "stream",
+            "text",
+            "type"
+          ]
+        }
       },
       "Boolean": {
         "type": "function",
@@ -2790,6 +3395,48 @@
         "accessor": false,
         "subKeys": null
       },
+      "CustomEvent": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE"
+          ],
+          "proto": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE",
+            "bubbles",
+            "cancelBubble",
+            "cancelable",
+            "composed",
+            "composedPath",
+            "currentTarget",
+            "defaultPrevented",
+            "detail",
+            "eventPhase",
+            "initCustomEvent",
+            "initEvent",
+            "preventDefault",
+            "returnValue",
+            "srcElement",
+            "stopImmediatePropagation",
+            "stopPropagation",
+            "target",
+            "timeStamp",
+            "type"
+          ]
+        }
+      },
       "DOMException": {
         "type": "function",
         "ctor": "Function",
@@ -2798,7 +3445,67 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR"
+          ],
+          "proto": [
+            "ABORT_ERR",
+            "DATA_CLONE_ERR",
+            "DOMSTRING_SIZE_ERR",
+            "HIERARCHY_REQUEST_ERR",
+            "INDEX_SIZE_ERR",
+            "INUSE_ATTRIBUTE_ERR",
+            "INVALID_ACCESS_ERR",
+            "INVALID_CHARACTER_ERR",
+            "INVALID_MODIFICATION_ERR",
+            "INVALID_NODE_TYPE_ERR",
+            "INVALID_STATE_ERR",
+            "NAMESPACE_ERR",
+            "NETWORK_ERR",
+            "NOT_FOUND_ERR",
+            "NOT_SUPPORTED_ERR",
+            "NO_DATA_ALLOWED_ERR",
+            "NO_MODIFICATION_ALLOWED_ERR",
+            "QUOTA_EXCEEDED_ERR",
+            "SECURITY_ERR",
+            "SYNTAX_ERR",
+            "TIMEOUT_ERR",
+            "TYPE_MISMATCH_ERR",
+            "URL_MISMATCH_ERR",
+            "VALIDATION_ERR",
+            "WRONG_DOCUMENT_ERR",
+            "code",
+            "message",
+            "name",
+            "stack",
+            "toString"
+          ]
+        }
       },
       "DataView": {
         "type": "function",
@@ -2850,6 +3557,63 @@
         "accessor": false,
         "subKeys": null
       },
+      "Event": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE"
+          ],
+          "proto": [
+            "AT_TARGET",
+            "BUBBLING_PHASE",
+            "CAPTURING_PHASE",
+            "NONE",
+            "bubbles",
+            "cancelBubble",
+            "cancelable",
+            "composed",
+            "composedPath",
+            "currentTarget",
+            "defaultPrevented",
+            "eventPhase",
+            "initEvent",
+            "preventDefault",
+            "returnValue",
+            "srcElement",
+            "stopImmediatePropagation",
+            "stopPropagation",
+            "target",
+            "timeStamp",
+            "type"
+          ]
+        }
+      },
+      "EventTarget": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "dispatchEvent",
+            "removeEventListener"
+          ]
+        }
+      },
       "File": {
         "type": "function",
         "ctor": "Function",
@@ -2858,7 +3622,21 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "arrayBuffer",
+            "bytes",
+            "lastModified",
+            "name",
+            "size",
+            "slice",
+            "stream",
+            "text",
+            "type",
+            "webkitRelativePath"
+          ]
+        }
       },
       "FileReader": {
         "type": "function",
@@ -2868,7 +3646,35 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "DONE",
+            "EMPTY",
+            "LOADING"
+          ],
+          "proto": [
+            "DONE",
+            "EMPTY",
+            "LOADING",
+            "abort",
+            "addEventListener",
+            "dispatchEvent",
+            "error",
+            "onabort",
+            "onerror",
+            "onload",
+            "onloadend",
+            "onloadstart",
+            "onprogress",
+            "readAsArrayBuffer",
+            "readAsBinaryString",
+            "readAsDataURL",
+            "readAsText",
+            "readyState",
+            "removeEventListener",
+            "result"
+          ]
+        }
       },
       "FinalizationRegistry": {
         "type": "function",
@@ -2918,7 +3724,21 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "append",
+            "delete",
+            "entries",
+            "forEach",
+            "get",
+            "getAll",
+            "has",
+            "keys",
+            "set",
+            "values"
+          ]
+        }
       },
       "Function": {
         "type": "function",
@@ -2938,7 +3758,21 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "append",
+            "delete",
+            "entries",
+            "forEach",
+            "get",
+            "getSetCookie",
+            "has",
+            "keys",
+            "set",
+            "values"
+          ]
+        }
       },
       "HermesAsyncIteratorsInternal": {
         "type": "object",
@@ -3115,6 +3949,131 @@
         "accessor": false,
         "subKeys": null
       },
+      "Performance": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "dispatchEvent",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "removeEventListener",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceEntry": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceMark": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "detail",
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceMeasure": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "detail",
+            "duration",
+            "entryType",
+            "name",
+            "startTime",
+            "toJSON"
+          ]
+        }
+      },
+      "PerformanceObserver": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [
+            "supportedEntryTypes"
+          ],
+          "proto": [
+            "disconnect",
+            "observe",
+            "takeRecords"
+          ]
+        }
+      },
+      "PerformanceObserverEntryList": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType"
+          ]
+        }
+      },
       "Promise": {
         "type": "function",
         "ctor": "Function",
@@ -3193,7 +4152,33 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "arrayBuffer",
+            "blob",
+            "body",
+            "bodyUsed",
+            "bytes",
+            "cache",
+            "clone",
+            "credentials",
+            "destination",
+            "formData",
+            "headers",
+            "integrity",
+            "json",
+            "keepalive",
+            "method",
+            "mode",
+            "redirect",
+            "referrer",
+            "referrerPolicy",
+            "signal",
+            "text",
+            "url"
+          ]
+        }
       },
       "Response": {
         "type": "function",
@@ -3203,7 +4188,31 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "error",
+            "json",
+            "redirect"
+          ],
+          "proto": [
+            "arrayBuffer",
+            "blob",
+            "body",
+            "bodyUsed",
+            "bytes",
+            "clone",
+            "formData",
+            "headers",
+            "json",
+            "ok",
+            "redirected",
+            "status",
+            "statusText",
+            "text",
+            "type",
+            "url"
+          ]
+        }
       },
       "Set": {
         "type": "function",
@@ -3303,7 +4312,28 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "canParse",
+            "parse"
+          ],
+          "proto": [
+            "hash",
+            "host",
+            "hostname",
+            "href",
+            "origin",
+            "password",
+            "pathname",
+            "port",
+            "protocol",
+            "search",
+            "searchParams",
+            "toJSON",
+            "toString",
+            "username"
+          ]
+        }
       },
       "URLSearchParams": {
         "type": "function",
@@ -3313,7 +4343,24 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [],
+          "proto": [
+            "append",
+            "delete",
+            "entries",
+            "forEach",
+            "get",
+            "getAll",
+            "has",
+            "keys",
+            "set",
+            "size",
+            "sort",
+            "toString",
+            "values"
+          ]
+        }
       },
       "Uint16Array": {
         "type": "function",
@@ -3393,7 +4440,35 @@
         "writable": true,
         "configurable": true,
         "accessor": false,
-        "subKeys": null
+        "subKeys": {
+          "own": [
+            "CLOSED",
+            "CLOSING",
+            "CONNECTING",
+            "OPEN"
+          ],
+          "proto": [
+            "CLOSED",
+            "CLOSING",
+            "CONNECTING",
+            "OPEN",
+            "addEventListener",
+            "binaryType",
+            "bufferedAmount",
+            "close",
+            "dispatchEvent",
+            "extensions",
+            "onclose",
+            "onerror",
+            "onmessage",
+            "onopen",
+            "protocol",
+            "readyState",
+            "removeEventListener",
+            "send",
+            "url"
+          ]
+        }
       },
       "Worker": {
         "type": "function",
@@ -3430,6 +4505,16 @@
         "ctor": "Object",
         "sameAsGlobal": false,
         "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bakeConsoleInspect": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
@@ -3578,16 +4663,6 @@
       "__bakeTextureUsage": {
         "type": "object",
         "ctor": "Object",
-        "sameAsGlobal": false,
-        "enumerable": true,
-        "writable": true,
-        "configurable": true,
-        "accessor": false,
-        "subKeys": null
-      },
-      "__bakeTimer": {
-        "type": "function",
-        "ctor": "Function",
         "sameAsGlobal": false,
         "enumerable": true,
         "writable": true,
@@ -3765,6 +4840,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "cancelIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "clearInterval": {
         "type": "function",
         "ctor": "Function",
@@ -3805,9 +4890,23 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "assert",
+            "clear",
+            "count",
+            "countReset",
+            "debug",
+            "dir",
             "error",
+            "group",
+            "groupCollapsed",
+            "groupEnd",
             "info",
             "log",
+            "table",
+            "time",
+            "timeEnd",
+            "timeLog",
+            "trace",
             "warn"
           ],
           "proto": []
@@ -3996,17 +5095,32 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "Performance",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
-            "now"
-          ],
-          "proto": []
+          "own": [],
+          "proto": [
+            "addEventListener",
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "dispatchEvent",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "removeEventListener",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
         }
       },
       "print": {
@@ -4049,6 +5163,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "requestIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "self": {
         "type": "object",
         "ctor": "Object",
@@ -4079,6 +5203,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "structuredClone": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "undefined": {
         "type": "undefined",
         "ctor": null,
@@ -4101,15 +5235,17 @@
       },
       "visualViewport": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "VisualViewport",
         "sameAsGlobal": false,
         "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
-          "own": [
+          "own": [],
+          "proto": [
             "addEventListener",
+            "dispatchEvent",
             "height",
             "offsetLeft",
             "offsetTop",
@@ -4120,8 +5256,7 @@
             "removeEventListener",
             "scale",
             "width"
-          ],
-          "proto": []
+          ]
         }
       }
     }

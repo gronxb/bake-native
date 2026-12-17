@@ -1472,6 +1472,21 @@ importers:
         specifier: catalog:devtools
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
+  tests/web-standards:
+    dependencies:
+      '@bake-native/react':
+        specifier: workspace:*
+        version: link:../../packages/react
+      react:
+        specifier: catalog:react
+        version: 19.3.1
+      react-dom:
+        specifier: catalog:react
+        version: 19.3.1(react@19.3.1)
+      vite:
+        specifier: catalog:devtools
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
 packages:
 
   '@ai-sdk/gateway@4.0.166':

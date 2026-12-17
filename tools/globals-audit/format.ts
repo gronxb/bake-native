@@ -211,6 +211,12 @@ export function buildSupportListJsonObject(report: AuditReport) {
       wontfixGlobals,
       drifts: report.drifts,
     },
+    surfaceAudit: report.surfaceAudit ?? {
+      auditedApiCount: 0,
+      untrackedMissingCount: 0,
+      unsupportedNowLiveCount: 0,
+      apis: [],
+    },
   };
 }
 
@@ -553,15 +559,25 @@ export function formatDesignDocMarkdown(
     ];
   });
 
+  const shownDrifts = report.drifts.slice(0, 3);
   const driftSummary =
     report.drifts.length === 0
       ? 'No drifts between live runtime and `native-support.json`.'
-      : report.drifts.map((d) => `\`${d.target}\` (${d.id})`).join(', ');
+      : shownDrifts.map((d) => `\`${d.target}\` (${d.id})`).join(', ') +
+        (report.drifts.length > shownDrifts.length ? `, and ${report.drifts.length - shownDrifts.length} more` : '');
 
   const plannedGlobalsCount = jsonObj.checklist.plannedGlobals.length;
   const plannedMembersCount = jsonObj.checklist.plannedMembers.length;
 
-  const provenanceLine = `BakeNative separates ${s.bakeHermesBuiltin} Hermes built-ins from ${customTotal} custom implementations (${s.bakeJsiImplemented} \`bake-jsi\`, ${s.bakeJsiAndJsImplemented} \`bake-jsi+js\`, ${s.bakeJsImplemented} \`bake-js\`), all marked \`partial\` spec coverage (${s.bakePartialSpec} total incl. \`Intl\`).`;
+  const fullSpecCount = [...report.ecmascriptRows, ...report.webRows].filter(
+    (r) => r.inBake && r.bakeLayer !== 'canvas-only' && r.specCoverage === 'full',
+  ).length;
+  const specSentence =
+    fullSpecCount > 0
+      ? `Coverage marks ${fullSpecCount} \`full\` and ${s.bakePartialSpec} \`partial\` (including \`Intl\`).`
+      : `All custom implementations are marked \`partial\` (${s.bakePartialSpec} total, including \`Intl\`).`;
+
+  const provenanceLine = `BakeNative separates ${s.bakeHermesBuiltin} Hermes built-ins from ${customTotal} custom APIs (${s.bakeJsiImplemented} \`bake-jsi\`, ${s.bakeJsiAndJsImplemented} \`bake-jsi+js\`, ${s.bakeJsImplemented} \`bake-js\`). ${specSentence}`;
   const canvasNote =
     canvasOnlyList.length > 0
       ? `Counts exclude ${canvasOnlyList.length} \`canvas-only\` globals (${canvasOnlyList.map((n) => `\`${n}\``).join(', ')}), kept under \`canvasOnly\` and flagged as drifts.`
@@ -570,7 +586,7 @@ export function formatDesignDocMarkdown(
   const out: string[] = [
     '# Global API Support Matrix (RN vs BakeNative)',
     '',
-    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against the saved RN ${rnVer} snapshot (\`--refresh-rn\` re-probes RN on iOS). It separates Hermes built-ins (${s.bakeHermesBuiltin}) from BakeNative JSI/JS partial implementations (${customTotal}) across RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} standard globals.`,
+    `> **TL;DR** \`pnpm globals:audit\` probes live BakeNative Hermes against RN ${rnVer} (\`--refresh-rn\` updates RN). It separates Hermes built-ins (${s.bakeHermesBuiltin}) from custom JSI/JS APIs (${customTotal}: ${fullSpecCount} full, ${s.bakePartialSpec} partial) across RN ${s.rnEcmascript + s.rnWebStandard} vs BakeNative ${s.bakeEcmascript + bakeWebOfficialCount} globals.`,
     '',
     `Status: Accepted · Owner: gronxb · Date: ${date} · Type: reference`,
     '',

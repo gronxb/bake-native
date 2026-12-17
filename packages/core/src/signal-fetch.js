@@ -5,32 +5,14 @@
 // Zero third-party shims, zero C ABI changes: uses the existing `__bn.fetchStart`,
 // `__bn.invokeModule('HttpStream', ...)`, and `__bnHostListeners` channels.
 
-import { signalRequestBody } from './web-fetch.js';
+import { createFetchedResponse, installWebFetch, readRequestBody, stripUrlFragment } from './web-fetch.js';
 
-function normalizeHeaders(inputHeaders) {
+function headersToRecord(headers) {
   const out = Object.create(null);
-  if (!inputHeaders) return out;
-  const add = (k, v) => {
-    if (k == null || v === undefined) return;
-    const key = String(k).trim().toLowerCase();
-    if (!key) return;
-    const val = String(v).trim();
-    out[key] = key in out ? `${out[key]}, ${val}` : val;
-  };
-  if (typeof inputHeaders.forEach === 'function' && typeof inputHeaders.get === 'function') {
-    inputHeaders.forEach((v, k) => add(k, v));
-  } else if (Array.isArray(inputHeaders)) {
-    for (let i = 0; i < inputHeaders.length; i++) {
-      const pair = inputHeaders[i];
-      if (pair && pair.length >= 2) add(pair[0], pair[1]);
-    }
-  } else if (typeof inputHeaders === 'object') {
-    const keys = Object.keys(inputHeaders);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      if (inputHeaders[k] !== undefined && inputHeaders[k] !== null) add(k, inputHeaders[k]);
-    }
-  }
+  if (!headers) return out;
+  headers.forEach((v, k) => {
+    out[k] = k in out ? `${out[k]}, ${v}` : v;
+  });
   return out;
 }
 
@@ -42,41 +24,6 @@ function makeAbortError(g, signal) {
   const err = new Error('The operation was aborted.');
   err.name = 'AbortError';
   return err;
-}
-
-function toHeadersInstance(g, rawHeaders) {
-  let obj = rawHeaders;
-  if (typeof rawHeaders === 'string') {
-    try {
-      obj = JSON.parse(rawHeaders);
-    } catch {
-      obj = {};
-    }
-  }
-  if (typeof g.Headers === 'function') {
-    const h = new g.Headers();
-    if (obj && typeof obj === 'object') {
-      if (Array.isArray(obj)) {
-        for (const pair of obj) {
-          if (Array.isArray(pair) && pair.length >= 2) {
-            try {
-              h.append(String(pair[0]), String(pair[1]));
-            } catch {}
-          }
-        }
-      } else {
-        for (const k of Object.keys(obj)) {
-          const v = obj[k];
-          if (v === undefined || v === null) continue;
-          try {
-            h.append(k, String(v));
-          } catch {}
-        }
-      }
-    }
-    return h;
-  }
-  return obj && typeof obj === 'object' ? obj : {};
 }
 
 function createReadableStream(onCancel) {
@@ -195,15 +142,63 @@ function createReadableStream(onCancel) {
     },
   };
 
-  return {
+  async function readAllBytes() {
+    if (disturbed) throw new TypeError('Body has already been read');
+    const reader = stream.getReader();
+    const chunks = [];
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return concatChunks(chunks);
+  }
+
+  const ctrl = {
     stream,
     enqueue,
     close,
     fail,
+    readAllBytes,
+    tee() {
+      return teeStreamCtrl(ctrl);
+    },
     get disturbed() {
       return disturbed;
     },
   };
+  return ctrl;
+}
+
+// Splits one body stream into two independent branches, as ReadableStream.tee() does.
+function teeStreamCtrl(src) {
+  const left = createReadableStream();
+  const right = createReadableStream();
+  const reader = src.stream.getReader();
+  const pump = () =>
+    reader.read().then(
+      ({ value, done }) => {
+        if (done) {
+          reader.releaseLock();
+          left.close();
+          right.close();
+          return;
+        }
+        left.enqueue(value);
+        right.enqueue(value.slice());
+        return pump();
+      },
+      (err) => {
+        left.fail(err);
+        right.fail(err);
+      },
+    );
+  pump();
+  return [left, right];
 }
 
 function concatChunks(chunks) {
@@ -233,6 +228,10 @@ function removeBnListener(g, name, fn) {
 export function installSignalFetch(g) {
   const bn = g.__bn;
   if (!bn || typeof bn.fetchStart !== 'function') return;
+
+  if (typeof g.Request !== 'function' || typeof g.Response !== 'function' || typeof g.Headers !== 'function') {
+    installWebFetch(g, null);
+  }
 
   // Binary zero-JSON stream chunk registry: C++ JSI `dispatchStreamChunk` allocates a Uint8Array
   // directly from native bytes and calls `g.__bnStreamChunk(streamId, uint8Array)`.
@@ -277,92 +276,8 @@ export function installSignalFetch(g) {
     return out;
   };
 
-  // Splits one body stream into two independent branches, as ReadableStream.tee() does.
-  function teeBody(src) {
-    const left = createReadableStream();
-    const right = createReadableStream();
-    const reader = src.stream.getReader();
-    const pump = () =>
-      reader.read().then(
-        ({ value, done }) => {
-          if (done) {
-            reader.releaseLock();
-            left.close();
-            right.close();
-            return;
-          }
-          left.enqueue(value);
-          right.enqueue(value.slice());
-          return pump();
-        },
-        (err) => {
-          left.fail(err);
-          right.fail(err);
-        },
-      );
-    pump();
-    return [left, right];
-  }
-
   function makeResponse(meta, body) {
-    let ctrl = body;
-    const hasBody = meta.method !== 'HEAD' && ![204, 205, 304].includes(meta.status);
-    const consumeBytes = async () => {
-      if (!hasBody) return new Uint8Array(0);
-      if (ctrl.disturbed) throw new TypeError('Body has already been read');
-      const reader = ctrl.stream.getReader();
-      const chunks = [];
-      try {
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          chunks.push(value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      return concatChunks(chunks);
-    };
-    const headers = toHeadersInstance(g, meta.headers);
-    return {
-      status: meta.status,
-      ok: meta.status >= 200 && meta.status < 300,
-      statusText: meta.statusText || '',
-      url: meta.url || '',
-      redirected: !!meta.redirected,
-      type: 'basic',
-      headers,
-      get bodyUsed() {
-        return hasBody && ctrl.disturbed;
-      },
-      get body() {
-        return hasBody ? ctrl.stream : null;
-      },
-      text() {
-        return consumeBytes().then((bytes) => decodeUtf8(bytes));
-      },
-      json() {
-        return consumeBytes().then((bytes) => JSON.parse(decodeUtf8(bytes)));
-      },
-      arrayBuffer() {
-        return consumeBytes().then((bytes) => bytes.buffer);
-      },
-      bytes() {
-        return consumeBytes();
-      },
-      blob() {
-        const type = typeof headers.get === 'function' ? headers.get('content-type') || '' : '';
-        return consumeBytes().then((bytes) => (typeof g.Blob === 'function' ? new g.Blob([bytes], { type }) : bytes));
-      },
-      clone() {
-        if (hasBody && ctrl.disturbed) {
-          throw new TypeError("Failed to execute 'clone' on 'Response': Response body is already used");
-        }
-        let copy = ctrl;
-        if (hasBody) [ctrl, copy] = teeBody(ctrl);
-        return makeResponse(meta, copy);
-      },
-    };
+    return createFetchedResponse(g, meta, body);
   }
 
   function bufferedFetch(url, method, headersObj, body, signal) {
@@ -390,7 +305,19 @@ export function installSignalFetch(g) {
           const ctrl = createReadableStream();
           if (bodyBytes.byteLength > 0) ctrl.enqueue(bodyBytes);
           ctrl.close();
-          resolve(makeResponse({ status: res?.status ?? 0, headers: res?.headers ?? {}, url, method }, ctrl));
+          resolve(
+            makeResponse(
+              {
+                status: res?.status ?? 0,
+                statusText: typeof res?.statusText === 'string' ? res.statusText : '',
+                headers: res?.headers ?? {},
+                url: stripUrlFragment(typeof res?.url === 'string' && res.url ? res.url : url),
+                redirected: Boolean(res?.redirected),
+                method,
+              },
+              ctrl,
+            ),
+          );
         },
         (err) => {
           if (signal && typeof signal.removeEventListener === 'function') {
@@ -581,26 +508,18 @@ export function installSignalFetch(g) {
   }
 
   g.fetch = function signalFetch(input, init) {
-    init = init || {};
-    const isReq = input && typeof input === 'object' && typeof input.url === 'string' && !(input instanceof g.URL);
-    const url = isReq ? input.url : input instanceof g.URL ? input.href : String(input);
-    const signal = init.signal !== undefined ? init.signal : isReq ? input.signal : undefined;
-    if (signal && signal.aborted) {
-      return Promise.reject(makeAbortError(g, signal));
-    }
-    const method = String(init.method !== undefined ? init.method : isReq ? input.method : 'GET').toUpperCase();
-    const headersObj = normalizeHeaders(init.headers !== undefined ? init.headers : isReq ? input.headers : undefined);
-    const rawCreds = init.credentials !== undefined ? init.credentials : isReq ? input.credentials : 'same-origin';
-    const credentials = rawCreds === 'include' || rawCreds === 'omit' ? rawCreds : 'same-origin';
     if (typeof g.__bakeRecordPrefetchProbe === 'function') {
-      let body;
+      let req = null;
+      let body = '';
       let unsupportedReason = null;
-      const redirectMode = init.redirect !== undefined ? init.redirect : isReq ? input.redirect : 'follow';
-      if (redirectMode === 'manual' || redirectMode === 'error') {
-        unsupportedReason = `redirect: '${redirectMode}'`;
-      }
+      let headersObj = Object.create(null);
       try {
-        body = signalRequestBody(g, input, init, headersObj, method);
+        req = new g.Request(input, init);
+        headersObj = headersToRecord(req.headers);
+        if (req.redirect === 'manual' || req.redirect === 'error') {
+          unsupportedReason = `redirect: '${req.redirect}'`;
+        }
+        body = readRequestBody(req);
       } catch (error) {
         unsupportedReason = String(error?.message || error || 'unsupported request body');
       }
@@ -611,12 +530,18 @@ export function installSignalFetch(g) {
       if (hasNonStringBody && !unsupportedReason) {
         unsupportedReason = 'binary or multipart request body';
       }
+      const fallbackUrl =
+        input && typeof input === 'object' && typeof input.url === 'string'
+          ? input.url
+          : input instanceof g.URL
+            ? input.href
+            : String(input);
       g.__bakeRecordPrefetchProbe({
-        method,
-        url,
+        method: req ? req.method : String(init?.method || 'GET').toUpperCase(),
+        url: req ? req.url : fallbackUrl,
         headers: headersObj,
         body: bodyStr,
-        credentials,
+        credentials: req ? req.credentials : String(init?.credentials || 'same-origin'),
         hasBody,
         hasNonStringBody,
         unsupportedReason,
@@ -624,15 +549,33 @@ export function installSignalFetch(g) {
       });
       return new Promise(() => {});
     }
+
+    let req;
+    try {
+      req = new g.Request(input, init);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+
+    const signal = req.signal;
+    if (signal && signal.aborted) {
+      return Promise.reject(makeAbortError(g, signal));
+    }
+
+    const url = req.url;
+    const method = req.method;
+    const headersObj = headersToRecord(req.headers);
+    const credentials = req.credentials;
+
     let body;
     try {
-      body = signalRequestBody(g, input, init, headersObj, method);
+      body = readRequestBody(req);
     } catch (error) {
       return Promise.reject(error);
     }
 
     const wantsStream =
-      init.stream === true ||
+      Boolean(init && init.stream === true) ||
       (typeof headersObj['accept'] === 'string' && headersObj['accept'].toLowerCase().includes('text/event-stream'));
 
     // Even a plain GET can return arbitrary bytes. fetchStart's C string ABI is text-only.

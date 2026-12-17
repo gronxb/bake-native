@@ -19,12 +19,38 @@ export const INSPECTED_SUBKEY_OBJECTS = [
   'global',
 ] as const;
 
+export const INSPECTED_API_CONSTRUCTORS = [
+  'DOMException',
+  'Event',
+  'CustomEvent',
+  'EventTarget',
+  'AbortController',
+  'AbortSignal',
+  'Headers',
+  'Request',
+  'Response',
+  'Blob',
+  'File',
+  'FormData',
+  'FileReader',
+  'URL',
+  'URLSearchParams',
+  'WebSocket',
+  'Performance',
+  'PerformanceEntry',
+  'PerformanceMark',
+  'PerformanceMeasure',
+  'PerformanceObserver',
+  'PerformanceObserverEntryList',
+] as const;
+
 /**
  * Pure ES5-compatible `inspectGlobal(label)` function source injected into Hermes runtimes
  * (both React Native and BakeNative) so both sides measure identical metadata.
  */
 export function buildInspectGlobalFnSource(): string {
   const subKeyMap = INSPECTED_SUBKEY_OBJECTS.map((k) => `${JSON.stringify(k)}:true`).join(',');
+  const ctorMap = INSPECTED_API_CONSTRUCTORS.map((k) => `${JSON.stringify(k)}:true`).join(',');
   return `function __auditInspectGlobal(label) {
   var g = globalThis;
   var ownNames = Object.getOwnPropertyNames(g).sort();
@@ -39,6 +65,26 @@ export function buildInspectGlobalFnSource(): string {
     cur = Object.getPrototypeOf(cur);
   }
   var inspectSub = {${subKeyMap}};
+  var inspectCtor = {${ctorMap}};
+  var fnNoise = { length: true, name: true, prototype: true, arguments: true, caller: true, constructor: true };
+  var protoNoise = { constructor: true };
+  function collectChainNames(startObj, stopProto, excludeMap) {
+    var seen = Object.create(null);
+    var out = [];
+    var node = startObj;
+    while (node && node !== stopProto && node !== Object.prototype) {
+      var names = Object.getOwnPropertyNames(node);
+      for (var j = 0; j < names.length; j++) {
+        var nm = names[j];
+        if (!Object.prototype.hasOwnProperty.call(excludeMap, nm) && !seen[nm]) {
+          seen[nm] = true;
+          out.push(nm);
+        }
+      }
+      node = Object.getPrototypeOf(node);
+    }
+    return out.sort();
+  }
   var entries = {};
   for (var i = 0; i < ownNames.length; i++) {
     var k = ownNames[i];
@@ -61,8 +107,14 @@ export function buildInspectGlobalFnSource(): string {
       if (inspectSub[k] && v && typeof v === 'object' && v !== g) {
         var ownK = Object.getOwnPropertyNames(v).sort();
         var p = Object.getPrototypeOf(v);
-        var pK = (p && p !== Object.prototype) ? Object.getOwnPropertyNames(p).sort() : [];
+        var pK = (p && p !== Object.prototype) ? collectChainNames(p, Object.prototype, protoNoise) : [];
         subKeys = { own: ownK, proto: pK };
+      } else if (inspectCtor[k] && typeof v === 'function') {
+        var ctorOwnK = collectChainNames(v, Function.prototype, fnNoise);
+        var ctorProtoK = (v.prototype && typeof v.prototype === 'object')
+          ? collectChainNames(v.prototype, Object.prototype, protoNoise)
+          : [];
+        subKeys = { own: ctorOwnK, proto: ctorProtoK };
       }
     } catch (err) {
       valType = 'error:' + String(err);

@@ -229,7 +229,7 @@ export function supportMarkdown(css) {
   out.push(
     `From BakeNative: ${runtimeGlobals
       .filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n))
-      .map((n) => (n === 'performance' ? `${code(n)} (${code('performance.now()')} only)` : code(n)))
+      .map(code)
       .join(
         ', ',
       )}, ${code('crypto.' + '{' + s.globals.crypto.join(', ') + '}')} (from the OS random source; no ${code('crypto.subtle')}), ${code('alert')}, ${code('confirm')} and ${code('prompt')} as the system dialog (they return a Promise on native: ${code('await confirm(x)')}, ${code('await prompt(x)')}), and ${code('console.' + '{' + s.globals.console.join(', ') + '}')}. ${code('Intl')} exists on ${s.globals.intl.targets.length === NATIVE.length ? 'every native target' : `${names(s.globals.intl.targets)} only`}: ${s.globals.intl.note}.`,

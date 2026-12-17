@@ -1,0 +1,54 @@
+{
+  "$comment": "Expected standard-conformance failures for BakeNative. Any failure not listed here fails CI; any listed failure that now passes fails CI (stale xfail); any API marked specCoverage: 'full' in implementations.ts must have 0 entries here.",
+  "format": 1,
+  "entries": [
+    {
+      "api": "Blob",
+      "suite": "files",
+      "test": "Blob.prototype.stream returns ReadableStream",
+      "reason": "Native Blob does not implement ReadableStream (blocked at compile time by global-blob-stream)"
+    },
+    {
+      "api": "File",
+      "suite": "files",
+      "test": "File.prototype.stream returns ReadableStream",
+      "reason": "Native File inherits Blob.prototype.stream which does not implement ReadableStream"
+    },
+    {
+      "api": "URL",
+      "suite": "url",
+      "test": "URL.createObjectURL and URL.revokeObjectURL are functions",
+      "reason": "Native URL does not implement a blob: object URL registry"
+    },
+    {
+      "api": "crypto",
+      "suite": "crypto",
+      "test": "crypto.subtle exposes SubtleCrypto",
+      "reason": "Native crypto exposes OS CSPRNG getRandomValues() and randomUUID() only; crypto.subtle is blocked at compile time"
+    },
+    {
+      "api": "Response",
+      "suite": "fetch",
+      "test": "Response.prototype.body returns ReadableStream for constructed non-null body",
+      "reason": "Native Response.body exposes FetchByteStream only on fetched responses, not ReadableStream on constructed bodies"
+    },
+    {
+      "api": "Request",
+      "suite": "fetch",
+      "test": "Request.prototype.body returns ReadableStream for constructed non-null body",
+      "reason": "Native Request buffers BodyInit and does not expose ReadableStream on Request.body"
+    },
+    {
+      "api": "structuredClone",
+      "suite": "structured-clone",
+      "test": "ArrayBuffer transfer detaches source buffer",
+      "reason": "Hermes lacks ArrayBuffer.prototype.transfer and HermesInternal.detachArrayBuffer, so transfer clones without detaching"
+    },
+    {
+      "api": "console",
+      "suite": "console",
+      "test": "console.dirxml is a function",
+      "reason": "packages/core/src/web-console.js implements 18 WHATWG console methods and omits dirxml"
+    }
+  ]
+}

@@ -1,39 +1,80 @@
-export function installFileReader(g, define, bytesToLatin1) {
-  const state = Symbol('reader');
-  function fire(reader, type, loaded = 0, total) {
-    const event = {
-      type,
-      target: reader,
-      currentTarget: reader,
-      loaded,
-      total: total ?? 0,
-      lengthComputable: total !== undefined,
-    };
-    function notify(listener) {
-      try {
-        listener.call(reader, event);
-      } catch (error) {
-        g.console?.error?.(error);
-      }
-    }
-    const listeners = reader[state].listeners.get(type);
-    const handler = reader['on' + type];
-    if (handler) notify(handler);
-    if (listeners) {
-      for (const [listener, once] of [...listeners]) {
-        if (once) listeners.delete(listener);
-        notify(listener);
-      }
-    }
+// W3C File API FileReader for native targets (Hermes-safe, self-contained base64,
+// no dependency on global btoa). Extends BakeEventTarget for standard EventTarget semantics.
+import {
+  BakeEventTarget,
+  createTrustedEvent,
+  dispatchTrustedEvent,
+  getEventHandler,
+  setEventHandler,
+} from './web-events.js';
+import { makeEnumerableProps } from './web-headers.js';
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function bytesToBase64(bytes) {
+  let out = '';
+  const len = bytes.length;
+  let i = 0;
+  for (; i + 2 < len; i += 3) {
+    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63] + B64[(n >> 6) & 63] + B64[n & 63];
   }
-  function read(reader, blob, convert) {
-    const s = reader[state];
-    if (s.active) throw new g.DOMException('A read is already in progress', 'InvalidStateError');
-    if (!(blob instanceof g.Blob)) throw new TypeError('Expected a Blob');
+  if (i < len) {
+    const a = bytes[i];
+    const b = i + 1 < len ? bytes[i + 1] : 0;
+    const n = (a << 16) | (b << 8);
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+    out += i + 1 < len ? B64[(n >> 6) & 63] + '=' : '==';
+  }
+  return out;
+}
+
+const HANDLER_EVENTS = ['loadstart', 'progress', 'load', 'error', 'abort', 'loadend'];
+
+export function installFileReader(g, define, bytesToLatin1) {
+  const state = Symbol('bake.filereader');
+
+  function requireReader(self, method) {
+    if (!self || typeof self !== 'object' || !self[state]) {
+      throw new TypeError(`Illegal invocation: FileReader.${method}`);
+    }
+    return self[state];
+  }
+
+  function fire(reader, type, loaded = 0, total) {
+    const event = createTrustedEvent(type, { bubbles: false, cancelable: false });
+    Object.defineProperties(event, {
+      lengthComputable: { value: total !== undefined, writable: false, enumerable: true, configurable: true },
+      loaded: { value: loaded, writable: false, enumerable: true, configurable: true },
+      total: { value: total ?? 0, writable: false, enumerable: true, configurable: true },
+    });
+    dispatchTrustedEvent(reader, event);
+  }
+
+  function decodeText(bytes, encoding) {
+    if (encoding != null && encoding !== '') {
+      try {
+        return new g.TextDecoder(String(encoding)).decode(bytes);
+      } catch {
+        // W3C File API: fall back to UTF-8 if encoding label is unrecognized.
+      }
+    }
+    return new g.TextDecoder('utf-8').decode(bytes);
+  }
+
+  function read(reader, blob, convert, method) {
+    const s = requireReader(reader, method);
+    if (!(blob instanceof g.Blob)) {
+      throw new TypeError(`Failed to execute '${method}' on 'FileReader': parameter 1 is not of type 'Blob'.`);
+    }
+    if (s.readyState === 1) {
+      throw new g.DOMException('A read is already in progress', 'InvalidStateError');
+    }
     const token = {};
     s.active = token;
     s.readyState = 1;
-    s.result = s.error = null;
+    s.result = null;
+    s.error = null;
     Promise.resolve().then(async () => {
       if (s.active !== token) return;
       fire(reader, 'loadstart', 0, blob.size);
@@ -41,7 +82,7 @@ export function installFileReader(g, define, bytesToLatin1) {
       try {
         const result = await convert(blob);
         if (s.active !== token) return;
-        if (blob.size) fire(reader, 'progress', blob.size, blob.size);
+        if (blob.size > 0) fire(reader, 'progress', blob.size, blob.size);
         if (s.active !== token) return;
         s.result = result;
       } catch (err) {
@@ -54,25 +95,31 @@ export function installFileReader(g, define, bytesToLatin1) {
       if (!s.active) fire(reader, 'loadend', s.error ? 0 : blob.size, blob.size);
     });
   }
-  class FileReader {
+
+  class FileReader extends BakeEventTarget {
     constructor() {
-      this.onloadstart = this.onprogress = this.onload = this.onerror = this.onabort = this.onloadend = null;
-      this[state] = { readyState: 0, result: null, error: null, listeners: new Map() };
+      super();
+      this[state] = {
+        readyState: 0,
+        result: null,
+        error: null,
+        active: null,
+      };
     }
     get readyState() {
-      return this[state].readyState;
+      return requireReader(this, 'readyState').readyState;
     }
     get result() {
-      return this[state].result;
+      return requireReader(this, 'result').result;
     }
     get error() {
-      return this[state].error;
+      return requireReader(this, 'error').error;
     }
     readAsArrayBuffer(blob) {
-      read(this, blob, (b) => b.arrayBuffer());
+      read(this, blob, (b) => b.arrayBuffer(), 'readAsArrayBuffer');
     }
-    readAsText(blob, encoding) {
-      read(this, blob, async (b) => new g.TextDecoder(encoding).decode(await b.arrayBuffer()));
+    readAsText(blob, encoding = undefined) {
+      read(this, blob, async (b) => decodeText(await b.arrayBuffer(), encoding), 'readAsText');
     }
     readAsDataURL(blob) {
       read(
@@ -82,34 +129,52 @@ export function installFileReader(g, define, bytesToLatin1) {
           'data:' +
           (b.type || 'application/octet-stream') +
           ';base64,' +
-          btoa(bytesToLatin1(new Uint8Array(await b.arrayBuffer()))),
+          bytesToBase64(new Uint8Array(await b.arrayBuffer())),
+        'readAsDataURL',
       );
     }
     readAsBinaryString(blob) {
-      read(this, blob, async (b) => bytesToLatin1(new Uint8Array(await b.arrayBuffer())));
+      read(this, blob, async (b) => bytesToLatin1(new Uint8Array(await b.arrayBuffer())), 'readAsBinaryString');
     }
     abort() {
-      const s = this[state];
-      s.result = null;
-      if (!s.active) return;
+      const s = requireReader(this, 'abort');
+      if (s.readyState === 0 || s.readyState === 2) {
+        s.result = null;
+        return;
+      }
       s.active = null;
       s.readyState = 2;
-      s.error = new g.DOMException('The read was aborted.', 'AbortError');
+      s.result = null;
+      s.error = null;
       fire(this, 'abort');
       if (!s.active) fire(this, 'loadend');
     }
-    addEventListener(type, listener, options) {
-      if (!listener) return;
-      const listeners = this[state].listeners;
-      if (!listeners.has(type)) listeners.set(type, new Map());
-      listeners.get(type).set(listener, !!options?.once);
-    }
-    removeEventListener(type, listener) {
-      this[state].listeners.get(type)?.delete(listener);
-    }
   }
-  for (const target of [FileReader, FileReader.prototype]) {
-    Object.assign(target, { EMPTY: 0, LOADING: 1, DONE: 2 });
-  }
+
+  HANDLER_EVENTS.forEach((name) => {
+    Object.defineProperty(FileReader.prototype, 'on' + name, {
+      enumerable: true,
+      configurable: true,
+      get() {
+        requireReader(this, 'on' + name);
+        return getEventHandler(this, name);
+      },
+      set(fn) {
+        requireReader(this, 'on' + name);
+        setEventHandler(this, name, fn);
+      },
+    });
+  });
+
+  makeEnumerableProps(FileReader.prototype);
+  const constants = {
+    EMPTY: { value: 0, writable: false, enumerable: true, configurable: false },
+    LOADING: { value: 1, writable: false, enumerable: true, configurable: false },
+    DONE: { value: 2, writable: false, enumerable: true, configurable: false },
+  };
+  Object.defineProperties(FileReader, constants);
+  Object.defineProperties(FileReader.prototype, constants);
+  Object.defineProperty(FileReader.prototype, Symbol.toStringTag, { value: 'FileReader', configurable: true });
+
   define('FileReader', FileReader);
 }

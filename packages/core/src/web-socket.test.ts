@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { blobBytes, installWebFetch } from './web-fetch.js';
 import { installWebSocket } from './web-socket.js';
+import { installWebUrl } from './web-url.js';
 
-function host() {
+function host({ useBakeUrl = false } = {}) {
   const calls: any[] = [];
   const g: any = {
     URL,
@@ -13,15 +14,17 @@ function host() {
     clearTimeout,
     __bnHostListeners: {},
     __bn: {
-      invokeModule(name, method, args) {
+      invokeModule(name: string, method: string, args: any[]) {
         calls.push([name, method, args]);
         return true;
       },
     },
   };
+  if (useBakeUrl) installWebUrl(g, { force: true });
   installWebFetch(g, null);
   installWebSocket(g, blobBytes);
-  const emit = (id, type, data?) => g.__bnHostListeners.WebSocket[0]({ id, type, data });
+  const emit = (id: number, type: string, data?: any, code?: number, reason?: string) =>
+    g.__bnHostListeners.WebSocket[0]({ id, type, data, code, reason });
   return { g, calls, emit };
 }
 
@@ -46,9 +49,9 @@ test('parallel sockets keep messages separate and terminal events fire exactly o
   const b = new g.WebSocket('ws://host');
   const events: any[] = [];
   a.addEventListener('open', () => a.send(new g.Blob(['한'])), { once: true });
-  a.onmessage = (e) => events.push(e.data);
-  b.onerror = (e) => events.push([e.type, b.readyState]);
-  b.onclose = (e) => events.push([e.type, e.code, e.wasClean]);
+  a.onmessage = (e: any) => events.push(e.data);
+  b.onerror = (e: any) => events.push([e.type, b.readyState]);
+  b.onclose = (e: any) => events.push([e.type, e.code, e.wasClean]);
   emit(1, 'open', '');
   assert.deepEqual(calls[2][2], [1, new TextEncoder().encode('한')]);
   emit(1, 'message', new Uint8Array([255, 0]));
@@ -91,7 +94,7 @@ test('closing during the handshake cancels transport and ignores a late open', a
   const done = new Promise<void>((resolve) => {
     ws.onopen = () => observed.push('open');
     ws.onerror = () => observed.push('error');
-    ws.onclose = (e) => {
+    ws.onclose = (e: any) => {
       observed.push(String(e.code));
       resolve();
     };
@@ -134,7 +137,7 @@ test('JSI transport exceptions and stalled sends terminate once without waiting 
     for (const failure of ['open', 'send', 'close', 'cancel', 'stall']) {
       const { g, emit } = host();
       const calls: string[] = [];
-      g.__bn.invokeModule = (_, method) => {
+      g.__bn.invokeModule = (_: string, method: string) => {
         calls.push(method);
         if (method === failure || method === 'cancel') throw new Error('transport unavailable');
         return true;
@@ -142,7 +145,7 @@ test('JSI transport exceptions and stalled sends terminate once without waiting 
       const ws = new g.WebSocket('ws://host');
       const events: any[] = [];
       ws.onerror = () => events.push('error');
-      ws.onclose = (event) => events.push([event.code, event.wasClean]);
+      ws.onclose = (event: any) => events.push([event.code, event.wasClean]);
       if (failure !== 'open') {
         if (failure !== 'cancel') emit(1, 'open');
         if (failure === 'send' || failure === 'stall') ws.send('pending');
@@ -186,4 +189,470 @@ test('File uses the Blob binary path and keeps the exact range sent over JSI', (
   ws.send(file);
   assert.deepEqual(calls.at(-1), ['WebSocket', 'send', [1, new Uint8Array([0, 128, 255])]]);
   assert.equal(ws.bufferedAmount, 3);
+});
+
+// ------------------------------------------------------------------ Ported Bun WebSocket conformance tests
+
+describe('WebSocket interface metadata, URL upgrade, binaryType, and constants', () => {
+  test('Symbol.toStringTag and constants on constructor and prototype', () => {
+    const { g } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://example.com');
+    expect(Object.prototype.toString.call(ws)).toBe('[object WebSocket]');
+    expect(g.WebSocket.prototype[Symbol.toStringTag]).toBe('WebSocket');
+    expect(g.WebSocket.CONNECTING).toBe(0);
+    expect(g.WebSocket.OPEN).toBe(1);
+    expect(g.WebSocket.CLOSING).toBe(2);
+    expect(g.WebSocket.CLOSED).toBe(3);
+    expect(g.WebSocket.prototype.CONNECTING).toBe(0);
+    expect(g.WebSocket.prototype.OPEN).toBe(1);
+    expect(g.WebSocket.prototype.CLOSING).toBe(2);
+    expect(g.WebSocket.prototype.CLOSED).toBe(3);
+  });
+
+  test('calling WebSocket without new throws TypeError before dialing', () => {
+    const { g, calls } = host({ useBakeUrl: true });
+    expect(() => g.WebSocket('ws://example.com')).toThrow(TypeError);
+    expect(calls).toEqual([]);
+  });
+
+  test('http: upgrades to ws:, https: upgrades to wss:, other schemes and fragments throw SyntaxError', () => {
+    const { g, calls } = host({ useBakeUrl: true });
+    const w1 = new g.WebSocket('http://example.com/chat');
+    const w2 = new g.WebSocket('https://example.com/chat');
+    expect(w1.url).toBe('ws://example.com/chat');
+    expect(w2.url).toBe('wss://example.com/chat');
+    for (const bad of [
+      'ftp://example.com',
+      'mailto:a@b.com',
+      'data:text/plain,hi',
+      'ws://example.com/#frag',
+      'ws://example.com/#',
+      'not-a-url',
+    ]) {
+      assert.throws(
+        () => new g.WebSocket(bad),
+        (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError',
+        bad,
+      );
+    }
+    // Symbol or throwing toString propagates its own error rather than turning into SyntaxError.
+    expect(() => new g.WebSocket(Symbol('x'))).toThrow(TypeError);
+    expect(calls.length).toBe(2);
+  });
+
+  test('binaryType silently ignores invalid values', () => {
+    const { g } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://example.com');
+    expect(ws.binaryType).toBe('blob');
+    ws.binaryType = 'arraybuffer';
+    expect(ws.binaryType).toBe('arraybuffer');
+    ws.binaryType = 'invalid';
+    expect(ws.binaryType).toBe('arraybuffer');
+    ws.binaryType = 'BLOB';
+    expect(ws.binaryType).toBe('arraybuffer');
+    ws.binaryType = 'blob';
+    expect(ws.binaryType).toBe('blob');
+  });
+});
+
+// Ported from Bun web/websocket/websocket-close-code.test.ts
+describe('WebSocket close() argument validation (Bun websocket-close-code.test.ts)', () => {
+  const INVALID_CODES = [0, 1, 999, 1001, 1002, 1004, 1005, 1006, 1015, 1016, 2999, 5000, 65535, -1, NaN, Infinity];
+  const VALID_CODES = [1000, 3000, 3001, 4000, 4999];
+  const LONG_REASON = 'R'.repeat(124);
+
+  test('throws InvalidAccessError for disallowed close codes without closing socket', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open');
+    for (const code of INVALID_CODES) {
+      assert.throws(
+        () => ws.close(code),
+        (e: any) => e instanceof g.DOMException && e.name === 'InvalidAccessError',
+        `code=${String(code)}`,
+      );
+      expect(ws.readyState).toBe(g.WebSocket.OPEN);
+    }
+  });
+
+  test('converts code via WebIDL unsigned short (ToUint16)', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+    // String '3000', float 3001.9, and wrapped 65536 + 1000 -> 1000
+    const w1 = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open');
+    w1.close('3000', 'ok');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, 3000, 'ok']]);
+
+    const w2 = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(2, 'open');
+    w2.close(3001.9);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [2, 3001, '']]);
+
+    const w3 = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(3, 'open');
+    w3.close(65536 + 1000);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [3, 1000, '']]);
+  });
+
+  test('accepts all valid close codes (1000 and 3000-4999)', () => {
+    for (const code of VALID_CODES) {
+      const { g, calls, emit } = host({ useBakeUrl: true });
+      const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+      emit(1, 'open');
+      ws.close(code, 'bye');
+      expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, code, 'bye']]);
+    }
+  });
+
+  test('throws SyntaxError when reason exceeds 123 UTF-8 bytes and accepts exactly 123 bytes', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open');
+    assert.throws(
+      () => ws.close(1000, LONG_REASON),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError' && e.message.includes('123 UTF-8 bytes'),
+    );
+    assert.throws(
+      () => ws.close(undefined, LONG_REASON),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError',
+    );
+    // 62 two-byte characters = 124 UTF-8 bytes
+    assert.throws(
+      () => ws.close(4000, 'é'.repeat(62)),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError' && e.message.includes('124 bytes'),
+    );
+    // 42 lone surrogates = 126 UTF-8 bytes (each U+FFFD is 3 bytes)
+    assert.throws(
+      () => ws.close(4000, '\ud800'.repeat(42)),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError',
+    );
+    expect(ws.readyState).toBe(g.WebSocket.OPEN);
+
+    const exact123 = 'R'.repeat(123);
+    ws.close(3000, exact123);
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, 3000, exact123]]);
+  });
+
+  test('validates arguments while CONNECTING and when already CLOSED', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    expect(ws.readyState).toBe(g.WebSocket.CONNECTING);
+    assert.throws(() => ws.close(5000), { name: 'InvalidAccessError' });
+    assert.throws(() => ws.close(3000, LONG_REASON), { name: 'SyntaxError' });
+    expect(ws.readyState).toBe(g.WebSocket.CONNECTING);
+
+    emit(1, 'open');
+    emit(1, 'close', undefined, 1000, '');
+    expect(ws.readyState).toBe(g.WebSocket.CLOSED);
+    assert.throws(() => ws.close(5000), { name: 'InvalidAccessError' });
+    assert.throws(() => ws.close(1000, LONG_REASON), { name: 'SyntaxError' });
+  });
+});
+
+// Ported from Bun web/websocket/websocket-subprotocol-strict.test.ts
+describe('WebSocket strict RFC 6455 subprotocol handling (Bun websocket-subprotocol-strict.test.ts)', () => {
+  test('detects exact and ASCII case-insensitive duplicate protocols', () => {
+    const { g, calls } = host({ useBakeUrl: true });
+    assert.throws(
+      () => new g.WebSocket('ws://127.0.0.1:1/', ['a', 'a']),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError' && e.message.includes("'a'"),
+    );
+    assert.throws(
+      () => new g.WebSocket('ws://127.0.0.1:1/', ['chat', 'Chat']),
+      (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError' && e.message.includes("'Chat'"),
+    );
+    expect(calls).toEqual([]);
+  });
+
+  test('rejects invalid token characters and empty subprotocol strings', () => {
+    const { g } = host({ useBakeUrl: true });
+    for (const invalid of ['', ' ', 'a b', 'a,b', 'a/b', 'a:b', 'a;b', 'chat\r\n', 'é']) {
+      assert.throws(
+        () => new g.WebSocket('ws://127.0.0.1:1/', [invalid]),
+        (e: any) => e instanceof g.DOMException && e.name === 'SyntaxError',
+        JSON.stringify(invalid),
+      );
+    }
+    // Accepts iterables (Set, generator) and valid RFC 7230 token characters
+    const ws = new g.WebSocket('ws://127.0.0.1:1/', new Set(['chat-v2.0', 'com.example.chat', "!#$%&'*+-.^_`|~"]));
+    expect(ws.readyState).toBe(g.WebSocket.CONNECTING);
+  });
+
+  test('truncates huge invalid or duplicate subprotocols in error messages', () => {
+    const { g } = host({ useBakeUrl: true });
+    let err1: any;
+    try {
+      new g.WebSocket('ws://127.0.0.1:1/', ['\u00ff'.repeat(200_000)]);
+    } catch (e) {
+      err1 = e;
+    }
+    expect(err1.name).toBe('SyntaxError');
+    expect(err1.message.startsWith("Wrong protocol for WebSocket '\\u00FF\\u00FF")).toBe(true);
+    expect(err1.message.endsWith("...'")).toBe(true);
+    expect(err1.message.length).toBeLessThan(1200);
+
+    const longValid = 'a'.repeat(200_000);
+    let err2: any;
+    try {
+      new g.WebSocket('ws://127.0.0.1:1/', [longValid, longValid]);
+    } catch (e) {
+      err2 = e;
+    }
+    expect(err2.name).toBe('SyntaxError');
+    expect(err2.message.startsWith("WebSocket protocols contain duplicates: 'aa")).toBe(true);
+    expect(err2.message.endsWith("a...'")).toBe(true);
+    expect(err2.message.length).toBeLessThan(1200);
+  });
+
+  test('server open handshake enforces strict RFC 6455 subprotocol negotiation', async () => {
+    const badServerResponses: [string[], string | undefined][] = [
+      [['chat', 'echo'], 'chat, echo'],
+      [['chat', 'echo'], ''],
+      [['chat', 'echo'], undefined],
+      [['chat', 'echo'], '   '],
+      [['chat', 'echo'], ','],
+      [['chat', 'echo'], 'unknown'],
+      [[], 'unexpected'],
+    ];
+
+    for (const [offered, serverSelected] of badServerResponses) {
+      const { g, emit } = host({ useBakeUrl: true });
+      const ws = offered.length
+        ? new g.WebSocket('ws://localhost:8080', offered)
+        : new g.WebSocket('ws://localhost:8080');
+      const events: any[] = [];
+      const done = new Promise<void>((resolve) => {
+        ws.onopen = () => events.push('open');
+        ws.onerror = () => events.push('error');
+        ws.onclose = (e: any) => {
+          events.push(['close', e.code, e.wasClean]);
+          resolve();
+        };
+      });
+      emit(1, 'open', serverSelected);
+      await done;
+      expect(events).toEqual(['error', ['close', 1006, false]]);
+      expect(ws.readyState).toBe(g.WebSocket.CLOSED);
+    }
+
+    // Valid selections succeed (first, middle, last, none requested)
+    for (const [offered, serverSelected] of [
+      [['chat', 'echo', 'binary'], 'chat'],
+      [['chat', 'echo', 'binary'], 'echo'],
+      [['chat', 'echo', 'binary'], 'binary'],
+      [['com.example.chat', 'chat-v2.0'], 'chat-v2.0'],
+      [[], ''],
+    ] as [string[], string][]) {
+      const { g, emit } = host({ useBakeUrl: true });
+      const ws = offered.length
+        ? new g.WebSocket('ws://localhost:8080', offered)
+        : new g.WebSocket('ws://localhost:8080');
+      let opened = false;
+      ws.onopen = () => {
+        opened = true;
+      };
+      emit(1, 'open', serverSelected);
+      expect(opened).toBe(true);
+      expect(ws.readyState).toBe(g.WebSocket.OPEN);
+      expect(ws.protocol).toBe(serverSelected);
+    }
+  });
+});
+
+// Ported from Bun web/websocket/websocket-new-target.test.ts
+describe('new WebSocket() with unreadable new.target.prototype (Bun websocket-new-target.test.ts)', () => {
+  function unreadableNewTargets(): [Function, string | typeof TypeError][] {
+    const accessor = function () {}.bind(null);
+    Object.defineProperty(accessor, 'prototype', {
+      get() {
+        throw new Error('prototype getter');
+      },
+    });
+    const trap = new Proxy(function () {}, {
+      get(target, key, receiver) {
+        if (key === 'prototype') throw new Error('prototype trap');
+        return Reflect.get(target, key, receiver);
+      },
+    });
+    const { proxy: revoked, revoke } = Proxy.revocable(function () {}, {});
+    revoke();
+    return [
+      [accessor, 'prototype getter'],
+      [trap, 'prototype trap'],
+      [revoked, TypeError],
+    ];
+  }
+
+  for (const [label, args] of [
+    ['url', ['ws://127.0.0.1:8080/']],
+    ['url, protocols', ['ws://127.0.0.1:8080/', ['chat', 'superchat']]],
+    ['url, protocol', ['ws://127.0.0.1:8080/', 'chat']],
+  ] as [string, any[]][]) {
+    test(`new WebSocket(${label}) throws before dialing`, () => {
+      const { g, calls } = host({ useBakeUrl: true });
+      for (const [newTarget, expectedError] of unreadableNewTargets()) {
+        expect(() => Reflect.construct(g.WebSocket, args, newTarget)).toThrow(expectedError as any);
+      }
+      // None of the failing Reflect.construct calls may have dialed!
+      expect(calls).toEqual([]);
+
+      // A proper subclass dials once and gets Subclass.prototype.
+      class Subclass extends g.WebSocket {}
+      const instance = Reflect.construct(Subclass, args);
+      expect(Object.getPrototypeOf(instance)).toBe(Subclass.prototype);
+      expect(instance instanceof Subclass).toBe(true);
+      expect(instance instanceof g.WebSocket).toBe(true);
+      expect(calls.length).toBe(1);
+    });
+  }
+});
+
+describe('WebSocket EventTarget inheritance, CloseEvent/MessageEvent, and WebIDL ordering', () => {
+  test('inherits EventTarget, supports dispatchEvent and { signal }, and dispatches trusted CloseEvent/MessageEvent', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/chat');
+    expect(ws instanceof g.EventTarget).toBe(true);
+    expect(() => (Object.create(ws) as any).readyState).toThrow(TypeError);
+
+    // dispatchEvent works with real Event instances (isTrusted === false)
+    const syntheticEvents: boolean[] = [];
+    const ac = new AbortController();
+    ws.addEventListener('open', (e: any) => syntheticEvents.push(e.isTrusted), { signal: ac.signal });
+    ws.dispatchEvent(new g.Event('open'));
+    expect(syntheticEvents).toEqual([false]);
+    ac.abort();
+    ws.dispatchEvent(new g.Event('open'));
+    expect(syntheticEvents).toEqual([false]);
+
+    // onopen vs addEventListener registration order
+    const openOrder: string[] = [];
+    ws.addEventListener('open', () => openOrder.push('before'));
+    ws.onopen = (e: any) => {
+      expect(e instanceof g.Event).toBe(true);
+      expect(e.isTrusted).toBe(true);
+      openOrder.push('onopen');
+    };
+    ws.addEventListener('open', () => openOrder.push('after'));
+    emit(1, 'open', '');
+    expect(openOrder).toEqual(['before', 'onopen', 'after']);
+
+    // MessageEvent fields
+    let msgEvent: any = null;
+    ws.onmessage = (e: any) => {
+      msgEvent = e;
+    };
+    emit(1, 'message', 'hello');
+    expect(msgEvent instanceof g.Event).toBe(true);
+    expect(msgEvent.isTrusted).toBe(true);
+    expect(Object.prototype.toString.call(msgEvent)).toBe('[object MessageEvent]');
+    expect(msgEvent.data).toBe('hello');
+    expect(msgEvent.origin).toBe('ws://127.0.0.1:8080');
+    expect(msgEvent.lastEventId).toBe('');
+    expect(msgEvent.source).toBeNull();
+    expect(msgEvent.ports).toEqual([]);
+
+    // Clean close without status code emits CloseEvent with code 1005 and wasClean true
+    let closeEvent: any = null;
+    ws.onclose = (e: any) => {
+      closeEvent = e;
+    };
+    emit(1, 'close');
+    expect(closeEvent instanceof g.Event).toBe(true);
+    expect(closeEvent.isTrusted).toBe(true);
+    expect(Object.prototype.toString.call(closeEvent)).toBe('[object CloseEvent]');
+    expect(closeEvent.code).toBe(1005);
+    expect(closeEvent.reason).toBe('');
+    expect(closeEvent.wasClean).toBe(true);
+  });
+
+  test('ws.close() with no arguments passes undefined code (not 1000) to transport', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open', '');
+    ws.close();
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, undefined, '']]);
+  });
+
+  test('unclean error close emits CloseEvent with code 1006 and wasClean false', () => {
+    const { g, emit } = host({ useBakeUrl: true });
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    emit(1, 'open', '');
+    let closeEv: any = null;
+    let errorEv: any = null;
+    ws.onerror = (e: any) => {
+      errorEv = e;
+    };
+    ws.onclose = (e: any) => {
+      closeEv = e;
+    };
+    emit(1, 'error');
+    expect(errorEv instanceof g.Event).toBe(true);
+    expect(errorEv.isTrusted).toBe(true);
+    expect(closeEv.code).toBe(1006);
+    expect(closeEv.wasClean).toBe(false);
+  });
+
+  test('WebIDL conversions: BigInt close code, send(Symbol) while CONNECTING, lone surrogate reason, single iterator read, OWS protocol trim', () => {
+    const { g, calls, emit } = host({ useBakeUrl: true });
+
+    // Single [Symbol.iterator] read on protocols
+    let iterGets = 0;
+    const protocols = {
+      get [Symbol.iterator]() {
+        iterGets++;
+        return function* () {
+          yield 'chat';
+        };
+      },
+    };
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/', protocols);
+    expect(iterGets).toBe(1);
+
+    // send(Symbol()) throws TypeError even while CONNECTING (WebIDL conversion before InvalidStateError)
+    expect(() => ws.send(Symbol('s'))).toThrow(TypeError);
+    expect(() =>
+      ws.send({
+        toString() {
+          throw new RangeError('custom-to-string');
+        },
+      }),
+    ).toThrow(RangeError);
+
+    // BigInt close code throws TypeError (unary + rejects BigInt)
+    expect(() => ws.close(1000n)).toThrow(TypeError);
+
+    // OWS (' ' and '\t') trimmed on negotiated protocol header
+    emit(1, 'open', ' \tchat\t ');
+    expect(ws.readyState).toBe(g.WebSocket.OPEN);
+    expect(ws.protocol).toBe('chat');
+
+    // Lone surrogate in close reason replaced with U+FFFD before byte-length check and transport call
+    ws.close(3000, 'a\uD800b');
+    expect(calls.at(-1)).toEqual(['WebSocket', 'close', [1, 3000, 'a\uFFFDb']]);
+  });
+
+  test('uses target global DOMException constructor for SyntaxError, InvalidAccessError, and InvalidStateError', () => {
+    const { g } = host({ useBakeUrl: true });
+    class CustomDOMException extends Error {
+      constructor(message: string, name: string) {
+        super(message);
+        this.name = name;
+      }
+    }
+    g.DOMException = CustomDOMException;
+
+    assert.throws(
+      () => new g.WebSocket('ftp://bad'),
+      (e: any) => e instanceof CustomDOMException && e.name === 'SyntaxError',
+    );
+    const ws = new g.WebSocket('ws://127.0.0.1:8080/');
+    assert.throws(
+      () => ws.send('early'),
+      (e: any) => e instanceof CustomDOMException && e.name === 'InvalidStateError',
+    );
+    assert.throws(
+      () => ws.close(1006),
+      (e: any) => e instanceof CustomDOMException && e.name === 'InvalidAccessError',
+    );
+  });
 });

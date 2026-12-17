@@ -12,7 +12,15 @@ import { walkLive } from './dead-branches.ts';
 import { staticPropName, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 
-const CONSTRUCTOR_GLOBALS = new Set(['URL', 'AbortSignal', 'Response', 'WebSocket', 'FileReader', 'DOMException']);
+const CONSTRUCTOR_GLOBALS = new Set([
+  'URL',
+  'AbortSignal',
+  'Response',
+  'WebSocket',
+  'FileReader',
+  'DOMException',
+  'PerformanceObserver',
+]);
 
 const MEMBER_RULE_IDS: Record<string, string> = {
   console: 'global-console',
@@ -24,6 +32,7 @@ const MEMBER_RULE_IDS: Record<string, string> = {
   WebSocket: 'global-websocket-member',
   FileReader: 'global-filereader-member',
   DOMException: 'global-dom-exception-member',
+  PerformanceObserver: 'global-performance-observer-member',
   visualViewport: 'global-visual-viewport-member',
   document: 'global-document-member',
 };
@@ -31,7 +40,7 @@ const MEMBER_RULE_IDS: Record<string, string> = {
 /**
  * Closed-by-default member allow-listing for every partial-spec global in `SUPPORT.globals.members`
  * (`console`, `performance`, `crypto`, `URL`, `AbortSignal`, `Response`, `WebSocket`, `FileReader`,
- * `DOMException`, `visualViewport`, and rewritten `__bakeDocument`).
+ * `DOMException`, `PerformanceObserver`, `visualViewport`, and rewritten `__bakeDocument`).
  *
  * Catches dot reads (`performance.mark`), computed string literals (`console['table']`),
  * destructuring (`const { createObjectURL } = URL`), `globalThis.X.member`, and local `const`
