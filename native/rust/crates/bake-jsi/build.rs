@@ -74,6 +74,42 @@ impl DesktopIntl {
     }
 }
 
+const JSI_HEADERS: &[&str] = &[
+    "bake_clone.h",
+    "bake_clone_codec.h",
+    "bake_clone_internal.h",
+    "bake_console_format.h",
+    "bake_intl.h",
+    "bake_jsi.h",
+    "bake_jsi_c.h",
+    "bake_jsi_core.h",
+    "bake_jsi_internal.h",
+    "bake_url_bootstrap.h",
+    "bake_worker.h",
+    "bake_worker_core.h",
+    "bake_worker_internal.h",
+];
+
+const JSI_CPP_SOURCES: &[&str] = &[
+    "bake_clone.cpp",
+    "bake_clone_codec.cpp",
+    "bake_clone_deserialize.cpp",
+    "bake_clone_serialize.cpp",
+    "bake_clone_transfer.cpp",
+    "bake_jsi.cpp",
+    "bake_jsi_bootstrap.cpp",
+    "bake_jsi_bridge.cpp",
+    "bake_jsi_c.cpp",
+    "bake_jsi_core.cpp",
+    "bake_jsi_dom.cpp",
+    "bake_jsi_value.cpp",
+    "bake_jsi_web.cpp",
+    "bake_worker.cpp",
+    "bake_worker_apis.cpp",
+    "bake_worker_core.cpp",
+    "bake_worker_instance.cpp",
+];
+
 fn main() {
     println!("cargo:rerun-if-env-changed=BAKE_HERMES_ARTIFACTS");
     println!("cargo:rerun-if-env-changed=HERMES_ARTIFACTS");
@@ -83,19 +119,7 @@ fn main() {
     let jsi_dir = native_dir.join("jsi");
     let bake_core_inc = strip_win_verbatim(manifest_dir.join("../bake-core/include").canonicalize().unwrap());
 
-    for f in [
-        "bake_jsi.h",
-        "bake_jsi.cpp",
-        "bake_jsi_c.h",
-        "bake_jsi_c.cpp",
-        "bake_clone.h",
-        "bake_clone.cpp",
-        "bake_worker.h",
-        "bake_worker.cpp",
-        "bake_intl.h",
-        "bake_console_format.h",
-        "bake_url_bootstrap.h",
-    ] {
+    for f in JSI_HEADERS.iter().chain(JSI_CPP_SOURCES.iter()) {
         println!("cargo:rerun-if-changed={}", jsi_dir.join(f).display());
     }
     println!("cargo:rerun-if-changed={}", bake_core_inc.join("bake_core.h").display());
@@ -110,12 +134,7 @@ fn main() {
     } else {
         None
     };
-    let mut sources = vec![
-        jsi_dir.join("bake_jsi.cpp"),
-        jsi_dir.join("bake_jsi_c.cpp"),
-        jsi_dir.join("bake_clone.cpp"),
-        jsi_dir.join("bake_worker.cpp"),
-    ];
+    let mut sources: Vec<PathBuf> = JSI_CPP_SOURCES.iter().map(|f| jsi_dir.join(f)).collect();
     if let Some(plan) = &intl {
         sources.extend_from_slice(&plan.sources);
     } else if os == "macos" {
@@ -271,13 +290,8 @@ fn main() {
         }
 
         let mut objs = Vec::new();
-        for (src, obj) in [
-            ("bake_jsi.cpp", "bake_jsi.o"),
-            ("bake_jsi_c.cpp", "bake_jsi_c.o"),
-            ("bake_clone.cpp", "bake_clone.o"),
-            ("bake_worker.cpp", "bake_worker.o"),
-        ] {
-            let obj_path = out.join(obj);
+        for src in JSI_CPP_SOURCES {
+            let obj_path = out.join(src).with_extension("o");
             let mut cmd = Command::new(&cxx);
             cmd.args(&extra_cxxflags);
             cmd.args(["-c", "-std=c++17", "-O2", "-fPIC", "-fexceptions", "-frtti"]);
@@ -301,6 +315,9 @@ fn main() {
         }
 
         let ar_out = out.join("libbake_jsi_cpp.a");
+        if ar_out.exists() {
+            std::fs::remove_file(&ar_out).expect("failed to replace Android JSI archive");
+        }
         let status = Command::new(&ar)
             .arg("crs")
             .arg(&ar_out)
