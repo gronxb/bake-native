@@ -34,8 +34,9 @@ export function popoverInvocation(path, byId) {
   const props = invoker.props;
   if (id === null || props.disabled === true || props.disabled === 'true') return null;
   // A submit button with a form owner submits the form instead.
-  const type = invoker.type === 'button' ? String(props.type ?? 'submit').toLowerCase() : props.type;
-  const submits = type === 'submit' || type === 'image';
+  const type = String(props.type ?? '').toLowerCase();
+  const submits =
+    invoker.type === 'button' ? type !== 'button' && type !== 'reset' : type === 'submit' || type === 'image';
   if (submits && (props.form != null || path.slice(at + 1).some((rec) => rec.type === 'form'))) return null;
   const target = byId(id);
   if (!target || target.props?.popover == null || target.props.popover === false) return null;

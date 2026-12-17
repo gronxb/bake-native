@@ -4,7 +4,7 @@ import { isWeb } from '../platform.ts';
 // examples/react-shadcn, the component gallery: the index lists the components, each entry opens
 // that component's page with its demo.
 
-const IOS_BUTTON_ROLES = new Set(['button', 'checkbox', 'switch', 'tab', 'option']);
+const IOS_BUTTON_ROLES = new Set(['button', 'switch', 'tab', 'option']);
 const ANDROID_BUTTON_ROLES = new Set(['button', 'tab', 'option']);
 // AX on macOS has one menu item role, and reads an option as static text (the macOS engine reads no
 // AX role as an option); iOS and Android name an option a button.
