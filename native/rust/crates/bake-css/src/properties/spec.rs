@@ -70,6 +70,7 @@ pub(crate) enum Spec {
     Areas(Option<CssGridAreas>),
     Radius(LenSpec, LenSpec),
     Decoration { underline: bool, line_through: bool, overline: bool },
+    FontVariantNumeric(crate::properties::FontVariantNumeric),
     Scheme { light: bool, dark: bool },
     Raw(Option<String>),
     /// `aspect-ratio`: the ratio (None: auto or degenerate) and whether `auto` was given.

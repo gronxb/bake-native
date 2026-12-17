@@ -31,6 +31,7 @@ pub mod style;
 pub mod style_keys;
 pub mod table;
 pub mod tags;
+pub mod text_extras;
 #[cfg(feature = "url-ffi")]
 pub mod url_ffi;
 #[cfg(feature = "url-ffi")]

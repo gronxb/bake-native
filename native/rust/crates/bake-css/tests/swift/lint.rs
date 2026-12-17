@@ -105,7 +105,14 @@ fn approximations_are_errors() {
         (".a { font-style: oblique 10deg }", "css-font-style-oblique"),
         (".a { appearance: textfield }", "css-appearance"),
         (".a { cursor: wait }", "css-cursor"),
-        (".a { list-style: disc }", "css-list-style"),
+        (".a { list-style: hebrew }", "css-list-style"),
+        (".a { list-style: disc inside }", "css-list-style"),
+        (".a { list-style: url(bullet.png) }", "css-list-style"),
+        (".a { font-variant-numeric: ordinal }", "css-font-variant-numeric"),
+        (".a { font-variant-numeric: diagonal-fractions }", "css-font-variant-numeric"),
+        (".a { font-variant-numeric: stacked-fractions }", "css-font-variant-numeric"),
+        (".a::placeholder { background-color: red }", "css-placeholder-property"),
+        (".a::placeholder { padding: 4px }", "css-placeholder-property"),
         (".a { fill: context-fill }", "css-svg-paint-server"),
         (".a { stroke: context-stroke }", "css-svg-paint-server"),
         (".a { color: color(display-p3 1 0 0) }", "css-color-p3"),
@@ -307,7 +314,12 @@ fn css_c1_errors() {
         (".a::before { content: \"x\" / \"alt\" }", "css-value"),
         (".a::marker { color: red }", "css-pseudo-element"),
         (".a::first-letter { color: red }", "css-pseudo-element"),
-        (".a::placeholder { color: red }", "css-pseudo-element"),
+        (".a::selection { color: red }", "css-pseudo-element"),
+        (".a:placeholder { color: red }", "css-selector"),
+        (".a { text-underline-offset: from-font }", "css-value"),
+        (".a { text-underline-offset: 2ch }", "css-unit"),
+        (".a { font-variant-numeric: normal tabular-nums }", "css-value"),
+        (".a { font-variant-numeric: tabular-nums proportional-nums }", "css-value"),
         (".a::before:hover { color: red }", "css-interaction-pseudo"),
         (".a::before .b { color: red }", "css-selector"),
         (".a { pointer-events: visiblePainted }", "css-value"),
@@ -324,6 +336,68 @@ fn css_c1_errors() {
 fn nested_custom_properties_are_linted() {
     assert!(lint(".a { &:hover { --x: 4px; translate: var(--x) 0 } }").is_empty());
     assert!(!lint(".a { &:hover { --x: red; translate: var(--x) 0 } }").is_empty());
+}
+
+#[test]
+fn typography_placeholder_and_list_style_positive_and_fail_closed() {
+    // Supported text-underline-offset values.
+    assert!(lint(".a { text-underline-offset: auto; }").is_empty());
+    assert!(lint(".a { text-underline-offset: 3px; }").is_empty());
+    assert!(lint(".a { text-underline-offset: -2px; }").is_empty());
+    assert!(lint(".a { text-underline-offset: 0.25em; }").is_empty());
+    assert!(lint(".a { text-underline-offset: 25%; }").is_empty());
+    assert!(lint(".a { text-underline-offset: calc(2px + 10%); }").is_empty());
+
+    // Supported font-variant-numeric values + Tailwind v4 composed var() pattern.
+    assert!(lint(".a { font-variant-numeric: normal; }").is_empty());
+    assert!(lint(".a { font-variant-numeric: tabular-nums; }").is_empty());
+    assert!(lint(".a { font-variant-numeric: oldstyle-nums proportional-nums slashed-zero; }").is_empty());
+    assert!(lint(
+        "*, ::before, ::after, ::backdrop, ::placeholder { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
+         .tabular-nums { --tw-numeric-spacing: tabular-nums; font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,); }"
+    ).is_empty());
+    assert_eq!(
+        ids("*, ::before, ::after { --tw-ordinal: initial; --tw-numeric-spacing: initial; }
+             .bad { --tw-ordinal: ordinal; font-variant-numeric: var(--tw-ordinal,) var(--tw-numeric-spacing,); }"),
+        ["css-font-variant-numeric"]
+    );
+    // 5 sequential var() slots with a nested var() on the 5th slot must NOT fail open on depth limit.
+    assert_eq!(
+        ids("*, ::before, ::after { --tw-ordinal: initial; --tw-slashed-zero: initial; --tw-numeric-figure: initial; --tw-numeric-spacing: initial; --tw-numeric-fraction: initial; }
+             :root { --frac: diagonal-fractions; }
+             .nested-bad { --tw-numeric-fraction: var(--frac); font-variant-numeric: var(--tw-ordinal,) var(--tw-slashed-zero,) var(--tw-numeric-figure,) var(--tw-numeric-spacing,) var(--tw-numeric-fraction,); }"),
+        ["css-font-variant-numeric"]
+    );
+    // Bare Tailwind composed utility (all optional var() slots unset -> empty fallback -> unset in Chromium).
+    assert!(lint(
+        "*, ::before, ::after { --tw-blur: initial; --tw-brightness: initial; --tw-contrast: initial; --tw-grayscale: initial; --tw-hue-rotate: initial; --tw-invert: initial; --tw-saturate: initial; --tw-sepia: initial; --tw-drop-shadow: initial; }
+         .filter { filter: var(--tw-blur,) var(--tw-brightness,) var(--tw-contrast,) var(--tw-grayscale,) var(--tw-hue-rotate,) var(--tw-invert,) var(--tw-saturate,) var(--tw-sepia,) var(--tw-drop-shadow,); }"
+    ).is_empty());
+    // Cartesian product > 64 combinations (3^4 = 81 valid prefix combos) must still catch an
+    // unsupported value in the 5th slot without failing open past the 64-entry cap.
+    assert_eq!(
+        ids(".a1 { --f1: blur(1px); --f2: brightness(1); --f3: contrast(1); --f4: saturate(1); }
+             .a2 { --f1: blur(2px); --f2: brightness(2); --f3: contrast(2); --f4: saturate(2); }
+             .a3 { --f5: sepia(1); }
+             .many { filter: var(--f1,) var(--f2,) var(--f3,) var(--f4,) var(--f5,); }"),
+        ["css-filter-function"]
+    );
+
+    // Supported ::placeholder + Tailwind preflight color-mix(in oklab, currentcolor 50%, transparent).
+    assert!(lint("::placeholder { opacity: 1; color: color-mix(in oklab, currentcolor 50%, transparent); }").is_empty());
+    assert!(lint("input::placeholder, textarea::placeholder { color: #64748b; opacity: 0.8; }").is_empty());
+    assert_eq!(ids("::placeholder { color: color-mix(in oklab, currentcolor 50%, red); }"), ["css-value"]);
+    assert_eq!(ids("input::placeholder { font-size: 12px; }"), ["css-placeholder-property"]);
+
+    // Supported list-style-type values.
+    for kw in [
+        "none", "disc", "circle", "square", "decimal", "decimal-leading-zero",
+        "lower-alpha", "lower-latin", "upper-alpha", "upper-latin", "lower-roman", "upper-roman",
+    ] {
+        assert!(lint(&format!("ul {{ list-style-type: {kw}; }}")).is_empty(), "{kw}");
+    }
+    assert_eq!(ids("ul { list-style-type: armenian; }"), ["css-list-style"]);
+    assert_eq!(ids("ul { list-style-type: \"-\"; }"), ["css-list-style"]);
 }
 
 /// Every property in `SVG_PROPERTIES` is value-validated against the subset `bake-svg` parses
@@ -564,4 +638,18 @@ fn svg_properties_validate_values_fail_closed() {
     // Unclosed paint server url() at end of declaration block also fails closed.
     assert_eq!(ids(".icon { fill: url(#grad }"), ["css-value"]);
     assert_eq!(ids(".icon { stroke: url(#grad }"), ["css-value"]);
+}
+
+#[test]
+fn minified_adjacent_vars_preserve_token_boundaries() {
+    let css = r#"
+        :root {
+            --tw-duration: .1s;
+            --tw-ease: cubic-bezier(.4, 0, .2, 1);
+        }
+        .anim {
+            animation: accordion-up var(--tw-animation-duration,var(--tw-duration,.2s))var(--tw-ease,ease-out)var(--tw-animation-delay,0s)var(--tw-animation-iteration-count,1)var(--tw-animation-direction,normal)var(--tw-animation-fill-mode,none);
+        }
+    "#;
+    assert!(lint(css).is_empty(), "expected no diagnostics, got: {:?}", lint(css));
 }

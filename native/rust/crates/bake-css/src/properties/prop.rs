@@ -174,7 +174,9 @@ props! {
     FontFeatureSettings = "font-feature-settings",
     FontVariationSettings = "font-variation-settings",
     TextWrap = "text-wrap",
-    BackdropFilter = "backdrop-filter"
+    BackdropFilter = "backdrop-filter",
+    TextUnderlineOffset = "text-underline-offset",
+    FontVariantNumeric = "font-variant-numeric"
 }
 
 impl Prop {
@@ -272,6 +274,8 @@ impl Prop {
                 | Prop::FontFeatureSettings
                 | Prop::FontVariationSettings
                 | Prop::TextWrap
+                | Prop::TextUnderlineOffset
+                | Prop::FontVariantNumeric
                 | Prop::Cursor
                 | Prop::Fill
                 | Prop::Stroke

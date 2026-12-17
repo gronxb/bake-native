@@ -289,6 +289,10 @@ pub struct C1Style {
     pub position_try: Vec<u8>,
     /// `content` (pseudo-elements only); None == normal / none.
     pub content: Option<Arc<Vec<ContentItem>>>,
+    /// `text-underline-offset` (inherited); initial `auto`.
+    pub text_underline_offset: Length,
+    /// `font-variant-numeric` (inherited); initial `normal`.
+    pub font_variant_numeric: crate::properties::FontVariantNumeric,
 }
 
 impl RareGroup for C1Style {
@@ -320,6 +324,8 @@ impl RareGroup for C1Style {
             position_anchor: None,
             position_try: Vec::new(),
             content: None,
+            text_underline_offset: Length::Auto,
+            font_variant_numeric: crate::properties::FontVariantNumeric::NORMAL,
         });
         &INITIAL
     }
@@ -679,6 +685,8 @@ impl ComputedStyle {
             && self.c1.tab_size == o.c1.tab_size
             && self.c1.text_wrap == o.c1.text_wrap
             && self.c1.caption_side == o.c1.caption_side
+            && self.c1.text_underline_offset == o.c1.text_underline_offset
+            && self.c1.font_variant_numeric == o.c1.font_variant_numeric
             && self.display == o.display
             && self.underline_in_effect == o.underline_in_effect
             && self.line_through_in_effect == o.line_through_in_effect
@@ -739,6 +747,8 @@ impl ComputedStyle {
         crate::rare_set!(self.c1, tab_size, p.c1.tab_size);
         crate::rare_set!(self.c1, text_wrap, p.c1.text_wrap);
         crate::rare_set!(self.c1, caption_side, p.c1.caption_side);
+        crate::rare_set!(self.c1, text_underline_offset, p.c1.text_underline_offset);
+        crate::rare_set!(self.c1, font_variant_numeric, p.c1.font_variant_numeric);
         self.custom_properties = p.custom_properties.clone();
     }
 

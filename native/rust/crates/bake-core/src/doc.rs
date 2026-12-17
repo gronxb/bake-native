@@ -12,6 +12,7 @@ mod interaction;
 mod layout_dump;
 mod layout_queries;
 mod layout_state;
+pub(crate) mod list_marker;
 mod overlays;
 mod paint;
 #[cfg(test)]
@@ -287,10 +288,10 @@ pub(crate) type ReleaseQueue = Arc<Mutex<Vec<ReleasePtr>>>;
 
 pub type CanvasPresenter = unsafe extern "C" fn(*mut c_void, *mut c_void, u32, u32, *const u8);
 
-/// Optional Rust-host text measurer receiving the node's CSS `font-family` list, `italic`, and
-/// `word_break` (kept outside `#[repr(C)] HostCallbacks` so the C ABI stays frozen).
+/// Optional Rust-host text measurer receiving the node's CSS `font-family` list, `italic`,
+/// `word_break`, and `font_variant_numeric` bitmask (kept outside `#[repr(C)] HostCallbacks` so the C ABI stays frozen).
 pub type StyledMeasureFn =
-    unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, f32, u8) -> Option<(f32, f32)>;
+    unsafe fn(*mut c_void, &[String], &str, f32, u16, bool, u8, f32, u8, u8) -> Option<(f32, f32)>;
 
 /// Optional Rust-host font metrics callback receiving CSS `font-family` and `italic`.
 pub type StyledFontMetricsFn =
@@ -442,6 +443,9 @@ fn is_flex_text(n: &Node) -> bool {
 
 /// The containing block of an absolutely or fixed positioned box (the root when none is nearer).
 unsafe fn containing_block_of(node: *const Node, pos: u8) -> *mut Node {
+    if (*node).generated == Some(crate::node::GeneratedKind::Marker) {
+        return (*node).parent;
+    }
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -494,7 +498,11 @@ unsafe fn taffy_frame_relative_to_parent(
     taffy_frame: Frame,
     is_top_layer: bool,
 ) -> Frame {
-    if node.is_null() || (*node).is_root || (*node).parent.is_null() {
+    if node.is_null()
+        || (*node).is_root
+        || (*node).parent.is_null()
+        || (*node).generated == Some(crate::node::GeneratedKind::Marker)
+    {
         return taffy_frame;
     }
     let pos = (*node).computed.position;
@@ -559,23 +567,28 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    let skip_ws = |c: *mut Node| -> bool {
-        if !is_ordered || c.is_null() {
-            return false;
+    let skip_child = |c: *mut Node| -> bool {
+        if c.is_null() {
+            return true;
         }
         let cn = &*c;
-        is_text_run(cn) && flex_trimmed_text(cn, cn.text.as_deref().unwrap_or("")).is_empty()
+        if cn.generated == Some(crate::node::GeneratedKind::Marker) {
+            return true;
+        }
+        is_ordered
+            && is_text_run(cn)
+            && flex_trimmed_text(cn, cn.text.as_deref().unwrap_or("")).is_empty()
     };
     if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
         let mut sorted: Vec<*mut Node> =
-            n.children.iter().copied().filter(|&c| !skip_ws(c)).collect();
+            n.children.iter().copied().filter(|&c| !skip_child(c)).collect();
         sorted.sort_by_key(|&c| (*c).computed.order);
         sorted.into_iter().map(|c| (*c).layout_id).collect()
     } else {
         n.children
             .iter()
             .copied()
-            .filter(|&c| !skip_ws(c))
+            .filter(|&c| !skip_child(c))
             .map(|c| (*c).layout_id)
             .collect()
     }

@@ -234,6 +234,8 @@ pub(super) fn encode_computed(style: &ComputedStyle, w: &mut StyleBinaryWriter) 
     put!(130, c1.clip_path_empty, |w, v| w.u8(u8::from(*v)));
     put!(131, c1.text_wrap, |w, v| w.string(v.as_str()));
     put!(132, fx.backdrop_filter, |w, v| w.filters(v));
+    put!(133, c1.text_underline_offset, |w, v| w.length(v));
+    put!(134, c1.font_variant_numeric, |w, v| w.u8(v.bits()));
     w.u8(0xFF);
 }
 
@@ -457,6 +459,8 @@ pub(super) fn decode_computed(r: &mut StyleBinaryReader<'_>) -> Result<ComputedS
             130 => crate::rare_set!(s.c1, clip_path_empty, r.u8()? != 0),
             131 => crate::rare_set!(s.c1, text_wrap, r.raw(CssTextWrap::from_keyword)?),
             132 => crate::rare_set!(s.fx, backdrop_filter, r.filters(132)?),
+            133 => crate::rare_set!(s.c1, text_underline_offset, r.length()?),
+            134 => crate::rare_set!(s.c1, font_variant_numeric, crate::FontVariantNumeric::from_bits(r.u8()?)),
             _ => return Err(StyleBinaryError::UnknownField(id)),
         }
     }
@@ -503,6 +507,14 @@ mod tests {
         crate::rare_set!(s.c1, tab_size, 4);
         crate::rare_set!(s.c1, clip_path_empty, true);
         crate::rare_set!(s.c1, text_wrap, CssTextWrap::Balance);
+        crate::rare_set!(s.c1, text_underline_offset, Length::Px(4.0));
+        crate::rare_set!(
+            s.c1,
+            font_variant_numeric,
+            crate::FontVariantNumeric::from_bits(
+                crate::FontVariantNumeric::TABULAR_NUMS.bits() | crate::FontVariantNumeric::SLASHED_ZERO.bits()
+            )
+        );
         crate::rare_set!(s.fx, backdrop_filter, vec![CssFilterOp::Blur(8.0), CssFilterOp::Saturate(1.2)]);
 
         let bytes = s.to_binary();

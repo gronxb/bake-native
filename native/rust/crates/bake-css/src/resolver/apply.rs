@@ -267,6 +267,7 @@ impl StyleResolver {
                     P::StrokeWidth => crate::rare_set!(s.svg, stroke_width, v.resolve(Some(0.0)).unwrap_or(1.0)),
                     P::OutlineWidth => crate::rare_set!(s.fx, outline_width, v.resolve(Some(0.0)).unwrap_or(3.0).max(0.0)),
                     P::OutlineOffset => crate::rare_set!(s.fx, outline_offset, v.resolve(Some(0.0)).unwrap_or(0.0)),
+                    P::TextUnderlineOffset => crate::rare_set!(s.c1, text_underline_offset, v),
                     _ => {}
                 }
             }
@@ -368,6 +369,9 @@ impl StyleResolver {
                 s.text_decoration_underline = *underline;
                 s.text_decoration_line_through = *line_through;
                 s.text_decoration_overline = *overline;
+            }
+            Spec::FontVariantNumeric(v) => {
+                crate::rare_set!(s.c1, font_variant_numeric, *v);
             }
             Spec::Raw(r) if matches!(p, P::BoxShadow | P::TextShadow | P::Filter | P::BackdropFilter) => {
                 let current = s.color;

@@ -30,16 +30,22 @@ unsafe fn apple_styled_measure_trampoline(
     max_lines: u8,
     max_w: f32,
     _word_break: u8,
+    font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
-    if ctx.is_null() || families.is_empty() {
+    if ctx.is_null() || (families.is_empty() && font_variant_numeric == 0) {
         return None;
     }
     let measure_fn = styled_hooks().read().ok()?.measure?;
     let fam_csv = families.join(",");
+    let fam_ptr = if fam_csv.is_empty() {
+        std::ptr::null()
+    } else {
+        fam_csv.as_ptr() as *const c_char
+    };
     let (mut out_w, mut out_h) = (0.0f32, 0.0f32);
     let ok = measure_fn(
         ctx,
-        fam_csv.as_ptr() as *const c_char,
+        fam_ptr,
         fam_csv.len(),
         text.as_ptr() as *const c_char,
         text.len(),
@@ -48,6 +54,7 @@ unsafe fn apple_styled_measure_trampoline(
         u8::from(italic),
         max_lines,
         max_w,
+        font_variant_numeric,
         &mut out_w,
         &mut out_h,
     );
@@ -131,10 +138,12 @@ mod tests {
         _italic: u8,
         _max_lines: u8,
         _max_w: f32,
+        font_variant_numeric: u8,
         out_w: *mut f32,
         out_h: *mut f32,
     ) -> bool {
-        *out_w = (text_len as f32) * font_size * 0.5;
+        let factor = if (font_variant_numeric & (1 << 3)) != 0 { 0.6 } else { 0.5 };
+        *out_w = (text_len as f32) * font_size * factor;
         *out_h = font_size;
         true
     }
@@ -168,7 +177,7 @@ mod tests {
             assert!(doc.styled_measure.is_some());
             assert!(doc.styled_font_metrics.is_some());
 
-            // Null ctx or empty families must short-circuit to None.
+            // Null ctx or empty families with normal numeric variant must short-circuit to None.
             assert_eq!(
                 apple_styled_measure_trampoline(
                     std::ptr::null_mut(),
@@ -179,17 +188,24 @@ mod tests {
                     false,
                     0,
                     100.0,
+                    0,
                     0
                 ),
                 None
             );
             assert_eq!(
-                apple_styled_measure_trampoline(ctx, &[], "hi", 16.0, 400, false, 0, 100.0, 0),
+                apple_styled_measure_trampoline(ctx, &[], "hi", 16.0, 400, false, 0, 100.0, 0, 0),
                 None
             );
 
+            // Empty families with non-zero font_variant_numeric must still invoke measure_fn.
             assert_eq!(
-                apple_styled_measure_trampoline(ctx, &fams, "abcd", 16.0, 400, false, 0, 100.0, 0),
+                apple_styled_measure_trampoline(ctx, &[], "1234", 10.0, 400, false, 0, 100.0, 0, 1 << 3),
+                Some((24.0, 10.0))
+            );
+
+            assert_eq!(
+                apple_styled_measure_trampoline(ctx, &fams, "abcd", 16.0, 400, false, 0, 100.0, 0, 0),
                 Some((32.0, 16.0))
             );
             let m = apple_styled_metrics_trampoline(ctx, &fams, 20.0, 700, true).unwrap();

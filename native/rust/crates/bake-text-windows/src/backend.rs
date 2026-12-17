@@ -140,6 +140,41 @@ fn scalar_at(text: &[u16], i: usize) -> (u32, usize) {
 
 const INSUFFICIENT_BUFFER: i32 = 0x8007007Au32 as i32;
 
+#[inline]
+fn make_feature_tag(tag: &str) -> DWRITE_FONT_FEATURE_TAG {
+    let b = tag.as_bytes();
+    debug_assert_eq!(b.len(), 4);
+    DWRITE_FONT_FEATURE_TAG(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+}
+
+/// Build the DirectWrite feature list for a non-zero `font-variant-numeric` bitmask.
+/// DirectWrite replaces its default feature set whenever an explicit feature list is provided,
+/// so preserve the standard defaults (`kern`, `liga`, `clig`, `calt`) alongside the requested
+/// numeric tags (`lnum`/`onum`/`pnum`/`tnum`/`zero`).
+fn numeric_dwrite_features(font_variant_numeric: u8) -> Vec<DWRITE_FONT_FEATURE> {
+    if font_variant_numeric == 0 {
+        return Vec::new();
+    }
+    let tags = bake_text::FontVariantNumeric::from_bits(font_variant_numeric).open_type_tags();
+    if tags.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(4 + tags.len());
+    for default_tag in ["kern", "liga", "clig", "calt"] {
+        out.push(DWRITE_FONT_FEATURE {
+            nameTag: make_feature_tag(default_tag),
+            parameter: 1,
+        });
+    }
+    for (tag, parameter) in tags {
+        out.push(DWRITE_FONT_FEATURE {
+            nameTag: make_feature_tag(tag),
+            parameter,
+        });
+    }
+    out
+}
+
 impl DirectWriteBackend {
     /// The system font collection only.
     pub fn new() -> Result<Self> {
@@ -419,9 +454,29 @@ impl DirectWriteBackend {
         let len = slice.len();
         let rtl = level & 1 == 1;
         let size = style.font_size as f32;
-        // No DWRITE_TYPOGRAPHIC_FEATURES: a feature list replaces DirectWrite's default features
-        // (kerning included), which breaks Chromium parity; letter-spacing keeps the defaults like
-        // the CoreText backend.
+        // Fast path when `font_variant_numeric == 0`: pass `None` so DirectWrite keeps its exact
+        // default feature set (kerning included) with zero overhead. When numeric variants are
+        // requested, explicitly re-enable default features alongside the OpenType numeric tags.
+        let mut dwrite_features = numeric_dwrite_features(style.font_variant_numeric);
+        let typo_features = (!dwrite_features.is_empty()).then(|| DWRITE_TYPOGRAPHIC_FEATURES {
+            features: dwrite_features.as_mut_ptr(),
+            featureCount: dwrite_features.len() as u32,
+        });
+        let feature_ptr: [*const DWRITE_TYPOGRAPHIC_FEATURES; 1] = [
+            typo_features
+                .as_ref()
+                .map_or(std::ptr::null(), |f| f as *const DWRITE_TYPOGRAPHIC_FEATURES),
+        ];
+        let feature_len: [u32; 1] = [len as u32];
+        let (features_arg, feature_lens_arg, feature_ranges): (
+            Option<*const *const DWRITE_TYPOGRAPHIC_FEATURES>,
+            Option<*const u32>,
+            u32,
+        ) = if typo_features.is_some() {
+            (Some(feature_ptr.as_ptr()), Some(feature_len.as_ptr()), 1)
+        } else {
+            (None, None, 0)
+        };
         let locale = PCWSTR(LOCALE.as_ptr());
         let mut clusters = vec![0u16; len];
         let mut text_props = vec![DWRITE_SHAPING_TEXT_PROPERTIES::default(); len];
@@ -440,9 +495,9 @@ impl DirectWriteBackend {
                     &script,
                     locale,
                     None::<&IDWriteNumberSubstitution>,
-                    None,
-                    None,
-                    0,
+                    features_arg,
+                    feature_lens_arg,
+                    feature_ranges,
                     max as u32,
                     clusters.as_mut_ptr(),
                     text_props.as_mut_ptr(),
@@ -480,9 +535,9 @@ impl DirectWriteBackend {
                     rtl,
                     &script,
                     locale,
-                    None,
-                    None,
-                    0,
+                    features_arg,
+                    feature_lens_arg,
+                    feature_ranges,
                     advances.as_mut_ptr(),
                     offsets.as_mut_ptr(),
                 )
@@ -542,6 +597,16 @@ impl DirectWriteBackend {
                 layout.SetFontSize(style.font_size as f32, r)?;
                 if style.letter_spacing != 0.0 && !style.ellipsis {
                     layout1.SetCharacterSpacing(0.0, style.letter_spacing as f32, 0.0, r)?;
+                }
+                if style.font_variant_numeric != 0 {
+                    let feats = numeric_dwrite_features(style.font_variant_numeric);
+                    if !feats.is_empty() {
+                        let typography = self.factory.CreateTypography()?;
+                        for f in feats {
+                            typography.AddFontFeature(f)?;
+                        }
+                        layout.SetTypography(&typography, r)?;
+                    }
                 }
             }
             let mut m = DWRITE_TEXT_METRICS::default();
@@ -738,5 +803,35 @@ impl TextBackend for DirectWriteBackend {
 
     fn glyph_mask(&self, paragraph: &Paragraph, origin: (f64, f64), scale: f64, color: [f64; 4]) -> Option<Vec<bake_text::GlyphMask>> {
         crate::outline::masks(&self.factory, paragraph.downcast_ref::<DwParagraph>()?, origin, scale, color)
+    }
+}
+
+#[cfg(test)]
+mod numeric_feature_tests {
+    use super::*;
+    use bake_text::FontVariantNumeric;
+
+    #[test]
+    fn normal_produces_empty_feature_list_for_fast_path() {
+        assert!(numeric_dwrite_features(0).is_empty());
+    }
+
+    #[test]
+    fn non_zero_preserves_defaults_and_adds_numeric_tags() {
+        let bits = FontVariantNumeric::TABULAR_NUMS.bits() | FontVariantNumeric::SLASHED_ZERO.bits();
+        let feats = numeric_dwrite_features(bits);
+        let tags: Vec<DWRITE_FONT_FEATURE_TAG> = feats.iter().map(|f| f.nameTag).collect();
+        assert_eq!(
+            tags,
+            vec![
+                DWRITE_FONT_FEATURE_TAG_KERNING,
+                DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES,
+                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_LIGATURES,
+                DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES,
+                DWRITE_FONT_FEATURE_TAG_TABULAR_FIGURES,
+                DWRITE_FONT_FEATURE_TAG_SLASHED_ZERO,
+            ]
+        );
+        assert!(feats.iter().all(|f| f.parameter == 1));
     }
 }

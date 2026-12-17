@@ -56,13 +56,14 @@ pub(crate) enum PseudoClass {
     Never,
 }
 
-/// A generated-content pseudo-element: `::before` / `::after` (and the legacy
-/// single-colon forms), and `::backdrop` of a top layer element.
+/// A generated-content or input pseudo-element: `::before` / `::after` (and the legacy
+/// single-colon forms), `::backdrop` of a top layer element, and `::placeholder` of a text input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum PseudoElement {
     Before,
     After,
     Backdrop,
+    Placeholder,
 }
 
 impl PseudoElement {
@@ -71,18 +72,29 @@ impl PseudoElement {
             "before" => Some(PseudoElement::Before),
             "after" => Some(PseudoElement::After),
             "backdrop" => Some(PseudoElement::Backdrop),
+            "placeholder" => Some(PseudoElement::Placeholder),
             _ => None,
         }
     }
-    /// The single-colon spelling (`:before`, `:after`; `::backdrop` has none).
+    /// The single-colon spelling (`:before`, `:after`; `::backdrop` and `::placeholder` have none).
     pub fn from_legacy_name(n: &str) -> Option<PseudoElement> {
-        Self::from_name(n).filter(|&p| p != PseudoElement::Backdrop)
+        Self::from_name(n).filter(|&p| matches!(p, PseudoElement::Before | PseudoElement::After))
     }
     pub fn name(self) -> &'static str {
         match self {
             PseudoElement::Before => "before",
             PseudoElement::After => "after",
             PseudoElement::Backdrop => "backdrop",
+            PseudoElement::Placeholder => "placeholder",
+        }
+    }
+    #[inline]
+    pub(crate) fn bit(self) -> u8 {
+        match self {
+            PseudoElement::Before => 1 << 0,
+            PseudoElement::After => 1 << 1,
+            PseudoElement::Backdrop => 1 << 2,
+            PseudoElement::Placeholder => 1 << 3,
         }
     }
 }
@@ -468,7 +480,7 @@ pub(crate) const NEVER_PSEUDOS: &[&str] = &[
     "no-button", "state", "blank", "local-link", "target-text", "-internal-list-box", "focus-ring",
 ];
 pub(crate) const LEGACY_PSEUDO_ELEMENTS: &[&str] =
-    &["before", "after", "first-line", "first-letter", "marker", "selection", "placeholder"];
+    &["before", "after", "first-line", "first-letter", "marker", "selection"];
 
 fn split_spec(s: i64) -> (i64, i64, i64) {
     (s / 1_000_000, (s / 1000) % 1000, s % 1000)

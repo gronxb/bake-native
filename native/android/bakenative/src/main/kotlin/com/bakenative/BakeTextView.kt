@@ -49,6 +49,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     private var fontSynthesis: Int = FONT_SYNTHESIS_ALL
     internal var textShadows: List<BakeTextShadow> = emptyList()
     private var textShadowSpec: String = ""
+    private var fontVariantNumeric: Int = 0
+    internal var underlineOffsetDp: Float = Float.NaN
     private var resolvedFamilyName: String? = null
     internal var resolvedRuns: List<BakeFontRun>? = null
     internal var shadowPaint: TextPaint? = null
@@ -157,11 +159,16 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         fontFamilyCsv: String,
         fontSynthesis: Int,
         textShadowSpec: String,
+        fontVariantNumeric: Int = 0,
+        underlineOffsetDp: Float = Float.NaN,
     ) {
         val famChanged = this.fontFamilyCsv != fontFamilyCsv
         val synthChanged = this.fontSynthesis != fontSynthesis
         val shadowChanged = this.textShadowSpec != textShadowSpec
-        if (!famChanged && !synthChanged && !shadowChanged) return
+        val numericChanged = this.fontVariantNumeric != fontVariantNumeric
+        val offsetChanged = this.underlineOffsetDp.toRawBits() != underlineOffsetDp.toRawBits() &&
+            !(this.underlineOffsetDp.isNaN() && underlineOffsetDp.isNaN())
+        if (!famChanged && !synthChanged && !shadowChanged && !numericChanged && !offsetChanged) return
         if (famChanged) {
             this.fontFamilyCsv = fontFamilyCsv
             this.fontFamilies = parseCssFamilyList(fontFamilyCsv)
@@ -173,13 +180,20 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             this.textShadowSpec = textShadowSpec
             this.textShadows = parseBakeTextShadows(textShadowSpec, density)
         }
-        if (famChanged || synthChanged) {
-            refreshResolvedFont()
+        if (numericChanged) {
+            this.fontVariantNumeric = fontVariantNumeric
+            paint.fontFeatureSettings = fontFeatureSettingsForNumeric(fontVariantNumeric)
+        }
+        if (offsetChanged) {
+            this.underlineOffsetDp = underlineOffsetDp
+        }
+        if (famChanged || synthChanged || numericChanged) {
+            if (famChanged || synthChanged) refreshResolvedFont()
             layoutDirty = true
             directMeasuredWidthPx = -1
         }
         invalidate()
-        if (shadowChanged) (parent as? View)?.invalidate()
+        if (shadowChanged || offsetChanged) (parent as? View)?.invalidate()
     }
 
     private fun refreshResolvedFont() {

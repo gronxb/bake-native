@@ -5,8 +5,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, FontStyle, FontWeight, Pixels, SharedString,
-    StrikethroughStyle, TextRun, UnderlineStyle, Window, point, px, quad, size,
+    App, BorderStyle, Bounds, Corners, Edges, FontStyle, FontWeight, Hsla, Pixels, SharedString,
+    StrikethroughStyle, TextRun, Window, point, px, quad, size,
 };
 
 use crate::host::wrap_text_lines_styled;
@@ -41,11 +41,37 @@ pub(super) struct TextPaintParams<'a> {
     pub rtl: bool,
     pub bg_argb: u32,
     pub text_decoration: u8,
+    pub font_variant_numeric: u8,
+    pub underline_offset: Option<f32>,
     pub letter_spacing: f32,
     pub insets: [f32; 4],
     pub default_font: Option<&'a str>,
     pub single_face_font: bool,
     pub ellipsis_cmap_glyph: Option<u32>,
+}
+
+/// Paint a Chromium-exact snapped underline quad at `compute_underline_rect(baseline_y, font_size, underline_offset)`.
+fn paint_underline_quad(
+    window: &mut Window,
+    x: f32,
+    baseline_y: f32,
+    width: f32,
+    font_size: f32,
+    underline_offset: Option<f32>,
+    color: Hsla,
+) {
+    if width <= 0.5 {
+        return;
+    }
+    let (uy, ul_h) = bake_core::text_extras::compute_underline_rect(baseline_y, font_size, underline_offset);
+    window.paint_quad(quad(
+        Bounds::new(point(px(x), px(uy)), size(px(width), px(ul_h))),
+        Corners::all(px(0.0)),
+        color,
+        Edges::all(px(0.0)),
+        gpui::transparent_black(),
+        BorderStyle::Solid,
+    ));
 }
 
 pub(super) fn paint_text_content(
@@ -102,7 +128,16 @@ fn paint_custom_face_text(
     let single_w = if !p.text.contains('\n') {
         let base = app_fonts
             .borrow_mut()
-            .measure_line_width_directed(p.text, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
+            .measure_line_width_directed(
+                p.text,
+                p.font_family,
+                p.default_font,
+                p.font_size,
+                p.font_weight,
+                p.italic,
+                p.rtl,
+                p.font_variant_numeric,
+            )
             .unwrap_or(0.0);
         if has_ls {
             (base + ls * (p.text.chars().count() as f32)).max(0.0)
@@ -140,7 +175,16 @@ fn paint_custom_face_text(
                 }
                 let base = app_fonts
                     .borrow_mut()
-                    .measure_line_width_directed(seg, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
+                    .measure_line_width_directed(
+                        seg,
+                        p.font_family,
+                        p.default_font,
+                        p.font_size,
+                        p.font_weight,
+                        p.italic,
+                        p.rtl,
+                        p.font_variant_numeric,
+                    )
                     .unwrap_or(0.0);
                 if has_ls {
                     (base + ls * (seg.chars().count() as f32)).max(0.0)
@@ -203,7 +247,16 @@ fn paint_custom_face_text(
         } else {
             app_fonts
                 .borrow_mut()
-                .measure_line_width_directed(align_str, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
+                .measure_line_width_directed(
+                    align_str,
+                    p.font_family,
+                    p.default_font,
+                    p.font_size,
+                    p.font_weight,
+                    p.italic,
+                    p.rtl,
+                    p.font_variant_numeric,
+                )
                 .unwrap_or(0.0)
         };
         let ell_w = if *has_ell {
@@ -256,6 +309,7 @@ fn paint_custom_face_text(
                     quarter_x,
                     ls,
                     p.rtl,
+                    p.font_variant_numeric,
                 ) {
                     let cw = rl.image.width();
                     let ch = rl.image.height();
@@ -310,6 +364,7 @@ fn paint_custom_face_text(
             quarter_x,
             letter_spacing_bits: ls.to_bits(),
             rtl: p.rtl,
+            font_variant_numeric: p.font_variant_numeric,
         };
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
             svg_cache.borrow_mut().get_or_raster_font_line(key, || {
@@ -330,6 +385,7 @@ fn paint_custom_face_text(
                     quarter_x,
                     ls,
                     p.rtl,
+                    p.font_variant_numeric,
                 )
             })
         {
@@ -346,19 +402,19 @@ fn paint_custom_face_text(
         }
         if (p.text_decoration & 3) != 0 && line_w > 0.5 {
             let deco_color = argb_to_hsla(eff_argb, eff_opacity);
-            let thickness = (1.0 / scale).max(1.0);
             if (p.text_decoration & 1) != 0 {
-                let uy = target_baseline + (desc_r * 0.35).max(1.0);
-                window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(uy)), size(px(line_w), px(thickness))),
-                    Corners::all(px(0.0)),
+                paint_underline_quad(
+                    window,
+                    x_pos,
+                    target_baseline,
+                    line_w,
+                    p.font_size,
+                    p.underline_offset,
                     deco_color,
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    BorderStyle::Solid,
-                ));
+                );
             }
             if (p.text_decoration & 2) != 0 {
+                let thickness = (1.0 / scale).max(1.0);
                 let sy = target_baseline - asc_r * 0.35;
                 window.paint_quad(quad(
                     Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
@@ -412,6 +468,7 @@ fn paint_gpui_text(
         font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
     };
     font.style = if p.italic { FontStyle::Italic } else { FontStyle::Normal };
+    font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let scale = window.scale_factor();
     let (resolved_fid, font_asc, font_desc, natural_lh) = {
         let fid = window.text_system().resolve_font(&font);
@@ -426,11 +483,7 @@ fn paint_gpui_text(
     let lh = px(if p.line_height > 0.0 { p.line_height } else { natural_lh });
     let ls = p.letter_spacing;
     let has_ls = ls.abs() > 0.01;
-    let underline = ((p.text_decoration & 1) != 0).then_some(UnderlineStyle {
-        thickness: px(1.0),
-        color: Some(color),
-        wavy: false,
-    });
+    let has_underline = (p.text_decoration & 1) != 0;
     let strikethrough = ((p.text_decoration & 2) != 0).then_some(StrikethroughStyle {
         thickness: px(1.0),
         color: Some(color),
@@ -442,7 +495,10 @@ fn paint_gpui_text(
             font: font.clone(),
             color,
             background_color: None,
-            underline: underline.clone(),
+            // Underlines are painted manually via `paint_underline_quad` with Chromium-exact
+            // `compute_underline_rect` (honoring `text-underline-offset`) so `shaped.paint` must
+            // never double-draw a GPUI default underline.
+            underline: None,
             strikethrough: strikethrough.clone(),
         };
         window.text_system().shape_line(
@@ -491,13 +547,20 @@ fn paint_gpui_text(
         );
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
+        if has_underline {
+            paint_underline_quad(
+                window,
+                f32::from(seg_x),
+                baseline_y,
+                seg_w,
+                p.font_size,
+                p.underline_offset,
+                color,
+            );
+        }
         if !apply_ls && !cfg!(target_os = "macos") {
             let _ = shaped.paint(point(seg_x, px(draw_y)), lh, window, cx);
         } else {
-            if let Some(ref ul) = underline {
-                let ul_y = px(baseline_y) + shaped.descent * 0.618;
-                window.paint_underline(point(seg_x, ul_y), px(seg_w), ul);
-            }
             if let Some(ref st) = strikethrough {
                 let st_y = px(draw_y)
                     + ((shaped.ascent * 0.5) + px(baseline_y - draw_y)) * 0.5;
@@ -683,7 +746,19 @@ fn paint_gpui_text(
                 scale,
             );
             let baseline_y = draw_y + (lh_f + font_asc - font_desc) * 0.5;
-            let pos = point(text_bounds.origin.x + x_off + px(s_w), px(baseline_y));
+            let ell_x = text_bounds.origin.x + x_off + px(s_w);
+            if has_underline {
+                paint_underline_quad(
+                    window,
+                    f32::from(ell_x),
+                    baseline_y,
+                    ell_w,
+                    p.font_size,
+                    p.underline_offset,
+                    color,
+                );
+            }
+            let pos = point(ell_x, px(baseline_y));
             paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size));
         } else if let Some(ref ell) = ell_shaped {
             paint_segment(

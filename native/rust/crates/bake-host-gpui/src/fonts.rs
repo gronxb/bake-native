@@ -21,7 +21,9 @@ use backend::{
     measure_line_width_directed_with_backend, measure_wrapped_with_backend,
     raster_line_with_backend,
 };
-pub(crate) use types::{FaceRun, FontLineKey, RasterizedLine};
+pub(crate) use types::{
+    FaceRun, FontLineKey, RasterizedLine, font_variant_numeric_to_gpui_features,
+};
 
 use types::extract_manifest_font_css;
 
@@ -271,6 +273,7 @@ impl AppFontRegistry {
     }
 
     #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
     pub fn measure_line_width(
         &mut self,
         line: &str,
@@ -279,6 +282,7 @@ impl AppFontRegistry {
         font_size: f32,
         weight: u16,
         italic: bool,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
         if line.is_empty() {
             return Some(0.0);
@@ -287,7 +291,8 @@ impl AppFontRegistry {
         if runs.is_empty() {
             return None;
         }
-        self.mac.measure_runs_width(&runs, font_size, weight)
+        self.mac
+            .measure_runs_width(&runs, font_size, weight, font_variant_numeric)
     }
 
     #[cfg(target_os = "macos")]
@@ -301,6 +306,7 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
         if line.is_empty() {
             return Some(0.0);
@@ -309,10 +315,12 @@ impl AppFontRegistry {
         if runs.is_empty() {
             return None;
         }
-        self.mac.measure_runs_width_directed(&runs, font_size, weight, rtl)
+        self.mac
+            .measure_runs_width_directed(&runs, font_size, weight, rtl, font_variant_numeric)
     }
 
     #[cfg(not(target_os = "macos"))]
+    #[allow(clippy::too_many_arguments)]
     pub fn measure_line_width(
         &mut self,
         line: &str,
@@ -321,8 +329,18 @@ impl AppFontRegistry {
         font_size: f32,
         weight: u16,
         italic: bool,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
-        self.measure_line_width_directed(line, families, default_font, font_size, weight, italic, false)
+        self.measure_line_width_directed(
+            line,
+            families,
+            default_font,
+            font_size,
+            weight,
+            italic,
+            false,
+            font_variant_numeric,
+        )
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -336,6 +354,7 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
         let backend = bake_text::TextSystem::installed()?;
         let scale = bake_text::TextSystem::device_scale();
@@ -347,6 +366,7 @@ impl AppFontRegistry {
             font_size,
             weight,
             italic,
+            font_variant_numeric,
             scale,
             rtl,
         ))
@@ -363,7 +383,7 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
     ) -> Option<f32> {
-        self.measure_line_width("…", families, default_font, font_size, weight, italic)
+        self.measure_line_width("…", families, default_font, font_size, weight, italic, 0)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -405,6 +425,7 @@ impl AppFontRegistry {
         max_lines: u8,
         max_w: f32,
         word_break: u8,
+        font_variant_numeric: u8,
     ) -> Option<(f32, f32)> {
         let (_, _, line_h) =
             self.line_metrics(families, default_font, font_size, weight, italic)?;
@@ -426,7 +447,15 @@ impl AppFontRegistry {
             }
             if !clamp_w.is_finite()
                 || self
-                    .measure_line_width(para, families, default_font, font_size, weight, italic)
+                    .measure_line_width(
+                        para,
+                        families,
+                        default_font,
+                        font_size,
+                        weight,
+                        italic,
+                        font_variant_numeric,
+                    )
                     .unwrap_or(0.0)
                     <= clamp_w
             {
@@ -434,8 +463,16 @@ impl AppFontRegistry {
                 continue;
             }
             let mut measure = |s: &str| -> f32 {
-                self.measure_line_width(s, families, default_font, font_size, weight, italic)
-                    .unwrap_or(0.0)
+                self.measure_line_width(
+                    s,
+                    families,
+                    default_font,
+                    font_size,
+                    weight,
+                    italic,
+                    font_variant_numeric,
+                )
+                .unwrap_or(0.0)
             };
             crate::host::wrap_paragraph_pub(
                 para,
@@ -451,7 +488,15 @@ impl AppFontRegistry {
         }
         for l in &lines {
             let w = self
-                .measure_line_width(l, families, default_font, font_size, weight, italic)
+                .measure_line_width(
+                    l,
+                    families,
+                    default_font,
+                    font_size,
+                    weight,
+                    italic,
+                    font_variant_numeric,
+                )
                 .unwrap_or(0.0);
             if w > max_line_w {
                 max_line_w = w;
@@ -479,6 +524,7 @@ impl AppFontRegistry {
         max_lines: u8,
         max_w: f32,
         word_break: u8,
+        font_variant_numeric: u8,
     ) -> Option<(f32, f32)> {
         let backend = bake_text::TextSystem::installed()?;
         let scale = bake_text::TextSystem::device_scale();
@@ -493,6 +539,7 @@ impl AppFontRegistry {
             max_lines,
             max_w,
             word_break,
+            font_variant_numeric,
             scale,
         ))
     }
@@ -518,6 +565,7 @@ impl AppFontRegistry {
         quarter_x: u8,
         letter_spacing: f32,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
         let full: std::borrow::Cow<'_, str> = if has_ell {
             std::borrow::Cow::Owned(format!("{line}…"))
@@ -538,6 +586,7 @@ impl AppFontRegistry {
             quarter_x,
             letter_spacing,
             rtl,
+            font_variant_numeric,
         )
     }
 
@@ -561,6 +610,7 @@ impl AppFontRegistry {
         quarter_x: u8,
         letter_spacing: f32,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
         let backend = bake_text::TextSystem::installed()?;
         raster_line_with_backend(
@@ -580,6 +630,7 @@ impl AppFontRegistry {
             quarter_x,
             letter_spacing,
             rtl,
+            font_variant_numeric,
         )
     }
 }

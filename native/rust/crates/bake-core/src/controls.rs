@@ -106,6 +106,8 @@ pub struct ControlState {
     pub selection_end: u32,
     /// Host-measured intrinsic size for this control, overriding defaults.
     pub measured_size: Option<(f32, f32)>,
+    /// Resolved CSS `::placeholder` text color (`0xAARRGGBB` with placeholder `opacity` applied).
+    pub placeholder_color_argb: Option<u32>,
 }
 
 impl ControlState {

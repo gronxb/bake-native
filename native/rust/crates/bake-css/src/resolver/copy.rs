@@ -239,6 +239,8 @@ impl StyleResolver {
             P::TabSize => crate::rare_set!(s.c1, tab_size, src.c1.tab_size),
             P::ClipPath => crate::rare_set!(s.c1, clip_path_empty, src.c1.clip_path_empty),
             P::TextWrap => crate::rare_set!(s.c1, text_wrap, src.c1.text_wrap),
+            P::TextUnderlineOffset => crate::rare_set!(s.c1, text_underline_offset, src.c1.text_underline_offset),
+            P::FontVariantNumeric => crate::rare_set!(s.c1, font_variant_numeric, src.c1.font_variant_numeric),
             P::TextIndent | P::FontFeatureSettings | P::FontVariationSettings => {}
         }
     }

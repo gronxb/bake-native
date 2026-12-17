@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -25,11 +26,27 @@ import kotlin.math.roundToInt
 open class BakeTextInput(context: Context, multiline: Boolean = false) : EditText(context), BakeFramedView {
     /** The CSS box with `background-clip: padding-box` or unequal border sides (the shared painter). */
     private val boxBackground = BakeBoxDrawable()
+    private val defaultHintTextColors: ColorStateList? = hintTextColors
 
     /** Each side's border width, px, when they differ (after `applyVisual`): drawn as a ring. */
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
         boxBackground.applyBorderWidths(top, right, bottom, left)
         if (boxBackground.box.hasDrawableContent) background = boxBackground
+    }
+
+    internal fun applyPlaceholderColor(hasColor: Boolean, argb: Int) {
+        if (hasColor) {
+            setHintTextColor(argb)
+        } else if (defaultHintTextColors != null) {
+            setHintTextColor(defaultHintTextColors)
+        }
+    }
+
+    internal fun applyFontVariantNumeric(bits: Int) {
+        val next = fontFeatureSettingsForNumeric(bits)
+        if (fontFeatureSettings != next) {
+            fontFeatureSettings = next
+        }
     }
 
     internal fun applyTextStyle(

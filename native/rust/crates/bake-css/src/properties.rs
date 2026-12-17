@@ -2,12 +2,15 @@
 
 mod font;
 mod grid;
+mod numeric;
 mod parse;
 mod prop;
 mod spec;
 
+pub use numeric::FontVariantNumeric;
 pub(crate) use font::{font_size, keyword_font_size};
 pub(crate) use grid::grid_resolve;
+pub(crate) use numeric::parse_font_variant_numeric;
 pub(crate) use parse::{BORDER_STYLES, LIST_STYLE_TYPES, border_width, is_supported_image, parse};
 pub(crate) use prop::{Prop, inline_logical};
 pub(crate) use spec::{FontSizeSpec, LineHeightSpec, Spec, WeightSpec, Wide, wide};

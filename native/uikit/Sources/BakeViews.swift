@@ -170,8 +170,14 @@ enum BakeFontRegistry {
 
 @MainActor
 @inline(__always)
-func bakeFont(size: CGFloat, weight: UInt16, italic: Bool = false) -> UIFont {
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic)
+func bakeFont(
+  size: CGFloat,
+  weight: UInt16,
+  italic: Bool = false,
+  fontVariantNumeric: UInt8 = 0
+) -> UIFont {
+  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
   if let cached = bakeFontCache[key] {
     return cached
   }
@@ -188,6 +194,9 @@ func bakeFont(size: CGFloat, weight: UInt16, italic: Bool = false) -> UIFont {
       let cascade = fallbacks.map { UIFontDescriptor(fontAttributes: [.family: $0]) }
       desc = desc.addingAttributes([.cascadeList: cascade])
     }
+    if numericBits != 0 {
+      desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
+    }
     let resolved = UIFont(descriptor: desc, size: safeSize)
     if bakeFontCache.count >= 512 {
       bakeFontCache.removeAll(keepingCapacity: true)
@@ -199,11 +208,23 @@ func bakeFont(size: CGFloat, weight: UInt16, italic: Bool = false) -> UIFont {
   let base = UIFont.systemFont(ofSize: safeSize, weight: w)
   let resolved: UIFont
   if italic {
-    if let desc = base.fontDescriptor.withSymbolicTraits(.traitItalic) {
+    if var desc = base.fontDescriptor.withSymbolicTraits(.traitItalic) {
+      if numericBits != 0 {
+        desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
+      }
       resolved = UIFont(descriptor: desc, size: safeSize)
     } else {
-      resolved = UIFont.italicSystemFont(ofSize: safeSize)
+      let italicBase = UIFont.italicSystemFont(ofSize: safeSize)
+      if numericBits != 0 {
+        let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: italicBase.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
+        resolved = UIFont(descriptor: desc, size: safeSize)
+      } else {
+        resolved = italicBase
+      }
     }
+  } else if numericBits != 0 {
+    let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: base.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
+    resolved = UIFont(descriptor: desc, size: safeSize)
   } else {
     resolved = base
   }
@@ -216,9 +237,15 @@ func bakeFont(size: CGFloat, weight: UInt16, italic: Bool = false) -> UIFont {
 
 @MainActor
 @inline(__always)
-func bakeFontAttrs(size: CGFloat, weight: UInt16, italic: Bool = false) -> (UIFont, [NSAttributedString.Key: Any]) {
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic)
-  let font = bakeFont(size: size, weight: weight, italic: italic)
+func bakeFontAttrs(
+  size: CGFloat,
+  weight: UInt16,
+  italic: Bool = false,
+  fontVariantNumeric: UInt8 = 0
+) -> (UIFont, [NSAttributedString.Key: Any]) {
+  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
+  let font = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
   if let attrs = bakeFontAttrsCache[key] {
     return (font, attrs)
   }
@@ -232,9 +259,15 @@ func bakeFontAttrs(size: CGFloat, weight: UInt16, italic: Bool = false) -> (UIFo
 
 @MainActor
 @inline(__always)
-func bakeCTFontAttrs(size: CGFloat, weight: UInt16, italic: Bool = false) -> (UIFont, CFDictionary) {
-  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic)
-  let font = bakeFont(size: size, weight: weight, italic: italic)
+func bakeCTFontAttrs(
+  size: CGFloat,
+  weight: UInt16,
+  italic: Bool = false,
+  fontVariantNumeric: UInt8 = 0
+) -> (UIFont, CFDictionary) {
+  let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+  let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
+  let font = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numericBits)
   if let attrs = bakeCTFontAttrsCache[key] {
     return (font, attrs)
   }

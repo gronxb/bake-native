@@ -133,9 +133,10 @@ impl Doc {
         } else {
             content_w
         };
+        let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
         let measure_with = |s: &str, mw: f32| -> (f32, f32) {
             if let Some(sm) = self.styled_measure {
-                if !families.is_empty() {
+                if !families.is_empty() || fvn != 0 {
                     if let Some(pair) = sm(
                         self.host.ctx,
                         families,
@@ -146,6 +147,7 @@ impl Doc {
                         max_lines,
                         mw,
                         n.computed.inherited.word_break,
+                        fvn,
                     ) {
                         return pair;
                     }

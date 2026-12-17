@@ -18,6 +18,9 @@ pub(super) struct CachedTextExtras {
     pub font_family_csv: String,
     pub font_synthesis: u8,
     pub text_shadow_spec: String,
+    pub font_variant_numeric: u8,
+    pub underline_offset_bits: Option<u32>,
+    pub placeholder_color_argb: Option<u32>,
 }
 
 #[derive(Default)]

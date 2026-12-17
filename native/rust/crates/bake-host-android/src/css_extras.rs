@@ -2,7 +2,8 @@
 //! - Routes CSS paint effects (`box-shadow` outer/multiple/inset, `outline`, `filter`,
 //!   `radial-gradient`, `conic-gradient`) through `bake_core::paint_effects` to Android
 //!   `BakeEffectsOverlay` via cached per-view bitmaps.
-//! - Forwards CSS `font-family`, `font-synthesis`, and `text-shadow` to Android `BakeText`,
+//! - Forwards CSS `font-family`, `font-synthesis`, `text-shadow`, `font-variant-numeric`,
+//!   `text-underline-offset`, and `::placeholder` color to Android `BakeText` / `BakeTextInput`,
 //!   and hooks `Doc::styled_measure` / `Doc::styled_font_metrics` into `BakeFontRegistry`.
 
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -12,7 +13,11 @@ use std::ffi::c_void;
 use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::tags::{
-    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_LIST, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
+    VIEW_KIND_TEXTAREA, VIEW_KIND_VIEW,
+};
+use bake_core::text_extras::{
+    inherited_font_variant_numeric, inherited_underline_offset, placeholder_color_argb,
 };
 use bake_css::{CssFilterOp, CssShadow, Rgba};
 use jni::JNIEnv;
@@ -29,11 +34,27 @@ pub(crate) struct CachedEffectsKey {
     dpr_bits: u32,
 }
 
+fn canonical_underline_offset_bits(offset: Option<f32>) -> u32 {
+    match offset {
+        Some(v) if v.is_finite() => {
+            if v == 0.0 {
+                0.0f32.to_bits()
+            } else {
+                v.to_bits()
+            }
+        }
+        _ => f32::NAN.to_bits(),
+    }
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct CachedTextExtras {
     font_family_csv: String,
     font_synthesis: u8,
     text_shadow_spec: String,
+    font_variant_numeric: u8,
+    underline_offset_bits: u32,
+    placeholder_color_argb: Option<u32>,
 }
 
 fn rgba_to_argb_u32(c: Rgba) -> u32 {
@@ -245,53 +266,123 @@ unsafe fn sync_text_extras(
 ) {
     let n = &*node;
     let vk = n.effective_view_kind();
-    if vk != VIEW_KIND_TEXT && vk != VIEW_KIND_CONTROL {
+    let is_input = matches!(vk, VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA);
+    if !is_input && vk != VIEW_KIND_TEXT && vk != VIEW_KIND_CONTROL {
         return;
     }
     let view_key = n.view as usize;
-    let font_family_csv = inherited_font_families(node);
-    let font_synthesis = inherited_font_synthesis(node);
-    let shadows = inherited_text_shadows(node);
-    let text_shadow_spec = format_text_shadows(&shadows);
+    let font_variant_numeric = inherited_font_variant_numeric(node);
+    let (font_family_csv, font_synthesis, text_shadow_spec, underline_offset) = if is_input {
+        (String::new(), 3, String::new(), None)
+    } else {
+        let shadows = inherited_text_shadows(node);
+        (
+            inherited_font_families(node),
+            inherited_font_synthesis(node),
+            format_text_shadows(&shadows),
+            inherited_underline_offset(node).filter(|v| v.is_finite()),
+        )
+    };
+    let underline_offset_bits = canonical_underline_offset_bits(underline_offset);
+    let placeholder_color = if is_input {
+        placeholder_color_argb(node)
+    } else {
+        None
+    };
 
-    let is_default =
-        font_family_csv.is_empty() && font_synthesis == 3 && text_shadow_spec.is_empty();
+    let is_default = font_family_csv.is_empty()
+        && font_synthesis == 3
+        && text_shadow_spec.is_empty()
+        && font_variant_numeric == 0
+        && underline_offset.is_none()
+        && placeholder_color.is_none();
     let next = CachedTextExtras {
         font_family_csv,
         font_synthesis,
         text_shadow_spec,
+        font_variant_numeric,
+        underline_offset_bits,
+        placeholder_color_argb: placeholder_color,
     };
-    {
+    let prev = {
         let cache = inst.text_extras_cache.borrow();
         match cache.get(&view_key) {
-            Some(prev) if *prev == next => return,
+            Some(p) if *p == next => return,
             None if is_default => return,
-            _ => {}
+            other => other.cloned(),
         }
-    }
+    };
+
+    let text_changed = match &prev {
+        None => {
+            !next.font_family_csv.is_empty()
+                || next.font_synthesis != 3
+                || !next.text_shadow_spec.is_empty()
+                || next.font_variant_numeric != 0
+                || underline_offset.is_some()
+        }
+        Some(p) => {
+            p.font_family_csv != next.font_family_csv
+                || p.font_synthesis != next.font_synthesis
+                || p.text_shadow_spec != next.text_shadow_spec
+                || p.font_variant_numeric != next.font_variant_numeric
+                || p.underline_offset_bits != next.underline_offset_bits
+        }
+    };
+    let placeholder_changed = is_input
+        && match &prev {
+            None => next.placeholder_color_argb.is_some(),
+            Some(p) => p.placeholder_color_argb != next.placeholder_color_argb,
+        };
 
     let m = METHODS.get().unwrap();
-    let Ok(jfam) = env.new_string(&next.font_family_csv) else {
-        return;
-    };
-    let Ok(jsh) = env.new_string(&next.text_shadow_spec) else {
-        let _ = env.delete_local_ref(jfam);
-        return;
-    };
     let v = JObject::from_raw(view_obj(n.view));
-    let _ = env.call_method_unchecked(
-        inst.host_ref.as_obj(),
-        m.apply_text_extras,
-        ReturnType::Primitive(Primitive::Void),
-        &[
-            JValue::Object(&v).as_jni(),
-            JValue::Object(&jfam).as_jni(),
-            JValue::Int(next.font_synthesis as jint).as_jni(),
-            JValue::Object(&jsh).as_jni(),
-        ],
-    );
-    let _ = env.delete_local_ref(jfam);
-    let _ = env.delete_local_ref(jsh);
+
+    if text_changed {
+        let Ok(jfam) = env.new_string(&next.font_family_csv) else {
+            std::mem::forget(v);
+            return;
+        };
+        let Ok(jsh) = env.new_string(&next.text_shadow_spec) else {
+            let _ = env.delete_local_ref(jfam);
+            std::mem::forget(v);
+            return;
+        };
+        let underline_offset_arg = underline_offset.unwrap_or(f32::NAN);
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_text_extras,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Object(&jfam).as_jni(),
+                JValue::Int(next.font_synthesis as jint).as_jni(),
+                JValue::Object(&jsh).as_jni(),
+                JValue::Int(next.font_variant_numeric as jint).as_jni(),
+                JValue::Float(underline_offset_arg).as_jni(),
+            ],
+        );
+        let _ = env.delete_local_ref(jfam);
+        let _ = env.delete_local_ref(jsh);
+    }
+
+    if placeholder_changed {
+        let (has_color, argb) = match next.placeholder_color_argb {
+            Some(c) => (JNI_TRUE, c as jint),
+            None => (JNI_FALSE, 0),
+        };
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_placeholder_color,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Bool(has_color).as_jni(),
+                JValue::Int(argb).as_jni(),
+            ],
+        );
+    }
+
     std::mem::forget(v);
 
     let mut cache = inst.text_extras_cache.borrow_mut();
@@ -567,8 +658,9 @@ pub(crate) unsafe fn cb_styled_measure_text(
     max_lines: u8,
     max_w: f32,
     _word_break: u8,
+    font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
-    if ctx.is_null() || families.is_empty() {
+    if ctx.is_null() || (families.is_empty() && font_variant_numeric == 0) {
         return None;
     }
     let inst = &*(ctx as *const AndroidDirectInstance);
@@ -592,6 +684,7 @@ pub(crate) unsafe fn cb_styled_measure_text(
             JValue::Int(max_lines as jint).as_jni(),
             JValue::Float(max_w_arg).as_jni(),
             JValue::Int(0).as_jni(),
+            JValue::Int(font_variant_numeric as jint).as_jni(),
         ],
     );
     let _ = env.delete_local_ref(jfam);
@@ -651,4 +744,20 @@ pub(crate) unsafe fn cb_styled_font_metrics(
         descent: out[1],
         normal_line_height: out[2],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_underline_offset_bits_distinguishes_auto_and_normalizes_zero() {
+        assert_eq!(canonical_underline_offset_bits(None), f32::NAN.to_bits());
+        assert_eq!(canonical_underline_offset_bits(Some(f32::NAN)), f32::NAN.to_bits());
+        assert_eq!(canonical_underline_offset_bits(Some(f32::INFINITY)), f32::NAN.to_bits());
+        assert_eq!(canonical_underline_offset_bits(Some(0.0)), canonical_underline_offset_bits(Some(-0.0)));
+        assert_ne!(canonical_underline_offset_bits(Some(0.0)), canonical_underline_offset_bits(None));
+        assert_eq!(canonical_underline_offset_bits(Some(4.0)), 4.0f32.to_bits());
+        assert_eq!(canonical_underline_offset_bits(Some(-2.5)), (-2.5f32).to_bits());
+    }
 }

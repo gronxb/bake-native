@@ -54,7 +54,7 @@ export function lowerProperties(postcss: any, root: any): Set<any> {
     written.add(rule);
   };
   add(':root', inherited);
-  add('*, ::before, ::after, ::backdrop', every);
+  add('*, ::before, ::after, ::backdrop, ::placeholder', every);
   return written;
 }
 

@@ -1,0 +1,2 @@
+/* expect: css-placeholder-property */
+input::placeholder { background-color: red; }

@@ -3211,6 +3211,7 @@ unsafe fn family_width_measure(
     _max_lines: u8,
     _max_w: f32,
     _word_break: u8,
+    _font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
     let per = if families.first().map(String::as_str) == Some("Arial") { 10.0 } else { 7.0 };
     Some((text.chars().count() as f32 * per + if italic { 1.0 } else { 0.0 }, 20.0))

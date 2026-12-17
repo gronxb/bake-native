@@ -65,9 +65,20 @@ impl Doc {
             return false;
         }
         let has_existing_generated = (*node).children.iter().any(|&c| (*c).is_generated());
-        if !self.css.has_pseudo_rules(cx) && !has_existing_generated {
+        let wants_marker = base_css.display == CssDisplay::ListItem && base_css.list_style_type != "none";
+        let has_ba_rules = self.css.has_pseudo_rules_for(PseudoElement::Before, cx)
+            || self.css.has_pseudo_rules_for(PseudoElement::After, cx);
+        if !wants_marker && !has_ba_rules && !has_existing_generated {
             return false;
         }
+
+        let marker_spec = if wants_marker {
+            let ordinal = super::list_marker::compute_list_item_ordinal(node);
+            super::list_marker::format_list_marker(&base_css.list_style_type, ordinal)
+                .map(|text| (super::list_marker::build_marker_css(base_css), text))
+        } else {
+            None
+        };
 
         let resolve_slot = |pe: PseudoElement| -> Option<(Arc<CssComputed>, String)> {
             let cs = self.css.resolve_pseudo_style(node, pe, base_css, cx)?;
@@ -79,24 +90,29 @@ impl Doc {
             Some((cs, text))
         };
 
-        let before_spec = resolve_slot(PseudoElement::Before);
-        let after_spec = resolve_slot(PseudoElement::After);
+        let before_spec = if has_ba_rules { resolve_slot(PseudoElement::Before) } else { None };
+        let after_spec = if has_ba_rules { resolve_slot(PseudoElement::After) } else { None };
+        let has_marker = marker_spec.is_some();
         let has_before = before_spec.is_some();
         let has_after = after_spec.is_some();
 
         let mut children_changed = false;
 
-        // 1. Sync ::before at index 0.
-        children_changed |= self.sync_one_pseudo(node, GeneratedKind::Before, before_spec, true);
+        // 0. Sync list ::marker at index 0.
+        children_changed |= self.sync_one_pseudo(node, GeneratedKind::Marker, marker_spec, Some(0));
+
+        // 1. Sync ::before right after ::marker (index 0 or 1).
+        let before_pos = usize::from(has_marker);
+        children_changed |= self.sync_one_pseudo(node, GeneratedKind::Before, before_spec, Some(before_pos));
 
         // 2. Sync ::after at the end.
-        children_changed |= self.sync_one_pseudo(node, GeneratedKind::After, after_spec, false);
+        children_changed |= self.sync_one_pseudo(node, GeneratedKind::After, after_spec, None);
 
         // 3. If the host element was a folded text leaf (`node.text` with no real DOM children),
         //    wrap its own text in an inline `GeneratedKind::AnonymousText` child between `::before`
-        //    and `::after` so the element lays out all runs as an `InlineRole::Paragraph`.
+        //    and `::after` so the element lays out all runs cleanly.
         let has_dom_children = (*node).children.iter().any(|&c| !(*c).is_generated());
-        let needs_anon = (has_before || has_after)
+        let needs_anon = (has_marker || has_before || has_after)
             && !has_dom_children
             && (*node).text.as_deref().is_some_and(|s| !s.is_empty());
 
@@ -120,15 +136,8 @@ impl Doc {
                 (*anon).generated = Some(GeneratedKind::AnonymousText);
                 (*anon).parent = node;
                 (*anon).text = want_text;
-                let insert_at = if (*node)
-                    .children
-                    .first()
-                    .is_some_and(|&c| (*c).generated == Some(GeneratedKind::Before))
-                {
-                    1
-                } else {
-                    0
-                };
+                let insert_at = usize::from(has_marker) + usize::from(has_before);
+                let insert_at = insert_at.min((*node).children.len());
                 (*node).children.insert(insert_at, anon);
                 children_changed = true;
             }
@@ -151,7 +160,7 @@ impl Doc {
         parent: *mut Node,
         kind: GeneratedKind,
         spec: Option<(Arc<CssComputed>, String)>,
-        at_start: bool,
+        target_index: Option<usize>,
     ) -> bool {
         let existing_pos = (*parent)
             .children
@@ -179,15 +188,14 @@ impl Doc {
                         self.layout.mark_dirty((*ptr).layout_id);
                         self.layout_state.invalidate();
                     }
-                    // Ensure ::before stays first and ::after stays last.
-                    let want_pos = if at_start { 0 } else { (*parent).children.len() - 1 };
+                    let want_pos = match target_index {
+                        Some(idx) => idx.min((*parent).children.len().saturating_sub(1)),
+                        None => (*parent).children.len().saturating_sub(1),
+                    };
                     if pos != want_pos {
                         (*parent).children.remove(pos);
-                        if at_start {
-                            (*parent).children.insert(0, ptr);
-                        } else {
-                            (*parent).children.push(ptr);
-                        }
+                        let clamped = want_pos.min((*parent).children.len());
+                        (*parent).children.insert(clamped, ptr);
                         self.detach_view(ptr);
                         return true;
                     }
@@ -199,10 +207,12 @@ impl Doc {
                     (*ptr).pending_pseudo_css = Some(css_arc);
                     (*ptr).text = want_text;
                     (*ptr).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_TEXT;
-                    if at_start {
-                        (*parent).children.insert(0, ptr);
-                    } else {
-                        (*parent).children.push(ptr);
+                    match target_index {
+                        Some(idx) => {
+                            let clamped = idx.min((*parent).children.len());
+                            (*parent).children.insert(clamped, ptr);
+                        }
+                        None => (*parent).children.push(ptr),
                     }
                     true
                 }

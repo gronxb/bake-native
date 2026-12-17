@@ -392,8 +392,10 @@ extension BakeUIKitHost {
           text: s,
           sizeBits: fontSize.bitPattern,
           weight: weight,
+          italic: false,
           maxLines: maxLines,
-          maxWBits: isBoundedW ? maxW.bitPattern : 0xFFFF_FFFF
+          maxWBits: isBoundedW ? maxW.bitPattern : 0xFFFF_FFFF,
+          fontVariantNumeric: 0
         )
         if let cached = host?.textMeasureCache[cacheKey] {
           outW?.pointee = cached.w
@@ -409,7 +411,13 @@ extension BakeUIKitHost {
         // One paragraph (no hard break): its width unwrapped, and its lines at `limitW`.
         @MainActor func paragraph(_ p: String, lineBudget: Int) -> (w: CGFloat, lines: Int, wrapped: Bool) {
           if p.isEmpty { return (0, 1, false) }
-          let slKey = SingleLineMeasureKey(text: p, sizeBits: fontSize.bitPattern, weight: weight)
+          let slKey = SingleLineMeasureKey(
+            text: p,
+            sizeBits: fontSize.bitPattern,
+            weight: weight,
+            italic: false,
+            fontVariantNumeric: 0
+          )
           var attr: CFAttributedString?
           let singleW: CGFloat
           if let cached = host?.singleLineWidthCache[slKey] {

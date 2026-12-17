@@ -27,6 +27,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   private var lastCornerRadius: CGFloat = 0
   private var explicitA11yLabel: String?
   private var suppressTextChange: Bool = false
+  private var placeholderTextRaw: String?
+  private var placeholderColorArgb: UInt32?
+  internal var fontVariantNumeric: UInt8 = 0
+  private var lastTextMeta: bake_text_meta?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -119,9 +123,77 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   /// border and the padding, as Chromium draws them.
   private var contentInsets = UIEdgeInsets.zero
 
+  private func syncPlaceholderAppearance() {
+    guard let text = placeholderTextRaw else {
+      attributedPlaceholder = nil
+      placeholder = nil
+      return
+    }
+    if let argb = placeholderColorArgb {
+      var attrs: [NSAttributedString.Key: Any] = [
+        .foregroundColor: bakeColor(argb),
+      ]
+      if let f = font {
+        attrs[.font] = f
+      }
+      attributedPlaceholder = NSAttributedString(string: text, attributes: attrs)
+    } else {
+      attributedPlaceholder = nil
+      placeholder = text
+    }
+  }
+
+  func applyPlaceholderColor(_ argb: UInt32?) {
+    if placeholderTextRaw == nil, let cur = placeholder {
+      placeholderTextRaw = cur
+    }
+    guard placeholderColorArgb != argb else { return }
+    placeholderColorArgb = argb
+    syncPlaceholderAppearance()
+  }
+
+  internal func applyFontVariantNumeric(_ bits: UInt8) {
+    let numericBits = bits & BakeFontVariantNumeric.supportedMask
+    guard fontVariantNumeric != numericBits else { return }
+    fontVariantNumeric = numericBits
+    if let meta = lastTextMeta {
+      font = bakeFont(
+        size: CGFloat(meta.font_size),
+        weight: meta.weight,
+        italic: meta.italic != 0,
+        fontVariantNumeric: numericBits
+      )
+    } else if let curFont = font {
+      font = bakeFont(
+        size: curFont.pointSize,
+        weight: 400,
+        italic: false,
+        fontVariantNumeric: numericBits
+      )
+    }
+    if placeholderColorArgb != nil {
+      if placeholderTextRaw == nil, let cur = placeholder {
+        placeholderTextRaw = cur
+      }
+      syncPlaceholderAppearance()
+    }
+  }
+
   /// The field's text style and content-box insets from the core (set_text's meta).
   func applyTextStyle(_ meta: bake_text_meta) {
-    font = bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+    lastTextMeta = meta
+    font = bakeFont(
+      size: CGFloat(meta.font_size),
+      weight: meta.weight,
+      italic: meta.italic != 0,
+      fontVariantNumeric: fontVariantNumeric
+    )
+    if placeholderColorArgb != nil {
+      if placeholderTextRaw == nil, let cur = placeholder {
+        placeholderTextRaw = cur
+      }
+      syncPlaceholderAppearance()
+    }
     textColor = bakeColor(meta.argb)
     // Transparent fields can delegate the visible caret to custom input slots.
     tintColor = meta.argb >> 24 == 0 ? .clear : nil
@@ -151,7 +223,8 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   func applyControl(value: String, disabled: Bool, placeholderText: String? = nil, secure: Bool? = nil) {
     isEnabled = !disabled
     if let placeholderText {
-      placeholder = placeholderText
+      placeholderTextRaw = placeholderText
+      syncPlaceholderAppearance()
       if explicitA11yLabel == nil { accessibilityLabel = placeholderText }
     }
     if let secure {
@@ -164,7 +237,8 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
     guard let data = json.data(using: .utf8),
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
     if let ph = obj["placeholder"] as? String {
-      placeholder = ph
+      placeholderTextRaw = ph
+      syncPlaceholderAppearance()
       if explicitA11yLabel == nil { accessibilityLabel = ph }
     }
     if let val = obj["value"] as? String {
@@ -319,6 +393,9 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   private var onFocusHandler: (@MainActor () -> Void)?
   private var onBlurHandler: (@MainActor () -> Void)?
   private let placeholderLabel = UILabel()
+  private var placeholderColorArgb: UInt32?
+  internal var fontVariantNumeric: UInt8 = 0
+  private var lastTextMeta: bake_text_meta?
   private var valueAtFocus: String = ""
   private var isReadOnly: Bool = false
   private var maxLength: Int?
@@ -385,10 +462,50 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
     set { super.accessibilityHint = newValue }
   }
 
+  var effectivePlaceholderColor: UIColor { placeholderLabel.textColor }
+  var effectivePlaceholderFont: UIFont? { placeholderLabel.font }
+
+  func applyPlaceholderColor(_ argb: UInt32?) {
+    guard placeholderColorArgb != argb else { return }
+    placeholderColorArgb = argb
+    placeholderLabel.textColor = argb.map { bakeColor($0) } ?? .placeholderText
+  }
+
+  internal func applyFontVariantNumeric(_ bits: UInt8) {
+    let numericBits = bits & BakeFontVariantNumeric.supportedMask
+    guard fontVariantNumeric != numericBits else { return }
+    fontVariantNumeric = numericBits
+    let updatedFont: UIFont
+    if let meta = lastTextMeta {
+      updatedFont = bakeFont(
+        size: CGFloat(meta.font_size),
+        weight: meta.weight,
+        italic: meta.italic != 0,
+        fontVariantNumeric: numericBits
+      )
+    } else {
+      updatedFont = bakeFont(
+        size: font?.pointSize ?? 15,
+        weight: 400,
+        italic: false,
+        fontVariantNumeric: numericBits
+      )
+    }
+    font = updatedFont
+    placeholderLabel.font = updatedFont
+    setNeedsLayout()
+  }
+
   /// The field's text style and content-box insets from the core (set_text's meta): the text,
   /// placeholder and caret start at the content box's edge, as Chromium's do.
   func applyTextStyle(_ meta: bake_text_meta) {
-    let f = bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+    lastTextMeta = meta
+    let f = bakeFont(
+      size: CGFloat(meta.font_size),
+      weight: meta.weight,
+      italic: meta.italic != 0,
+      fontVariantNumeric: fontVariantNumeric
+    )
     font = f
     placeholderLabel.font = f
     textColor = bakeColor(meta.argb)

@@ -6,20 +6,13 @@ export default {
     webOnly: [
       // Tailwind's preflight: parts of browser controls, Firefox and shadow hosts.
       '::file-selector-button',
-      '::placeholder',
       '::-webkit-*',
       ':-moz-*',
       ':host',
       'resize',
-      // shadcn/ui Card, Button and Dialog.
-      'text-underline-offset',
-      // The rest of the gallery's components. Each is left out on native targets, which draw:
-      // - no list bullets, tabular digits or selection color (Field's error list,
-      //   Badge, Native Select);
-      'list-style-type',
-      'font-variant-numeric',
+      // Native Select text selection color (UIKit has no public selected-text foreground API).
       '::selection',
-      // - no blending of Avatar's ring;
+      // Blending of Avatar's ring (no public iOS CALayer compositingFilter or GPUI GPU blend mode).
       'mix-blend-mode',
       'background-blend-mode',
     ],

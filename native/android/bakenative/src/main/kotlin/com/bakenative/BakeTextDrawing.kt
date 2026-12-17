@@ -349,7 +349,7 @@ private fun BakeText.drawMultiLineLayout(
             }
             val wantUl = (lastTextDecoration and 1) != 0
             val wantSt = (lastTextDecoration and 2) != 0
-            paint.isUnderlineText = wantUl
+            paint.isUnderlineText = false
             paint.isStrikeThruText = wantSt
             try {
                 sl.draw(canvas)
@@ -358,6 +358,18 @@ private fun BakeText.drawMultiLineLayout(
                 paint.isStrikeThruText = false
             }
             canvas.restoreToCount(lineSave)
+            if (wantUl) {
+                val lineLeft = sl.getLineLeft(i)
+                val lineW = sl.getLineRight(i) - lineLeft
+                drawTextDecorations(
+                    canvas = canvas,
+                    lineX = insetLeftPx + lineDx + lineLeft,
+                    lineWidth = lineW,
+                    baselineY = targetBaseline,
+                    decorationMask = 1,
+                    applyOriginOffset = false,
+                )
+            }
         }
     }
     canvas.restoreToCount(save)
@@ -397,22 +409,35 @@ private fun BakeText.drawTextDecorations(
     lineX: Float,
     lineWidth: Float,
     baselineY: Float,
+    decorationMask: Int = lastTextDecoration,
+    applyOriginOffset: Boolean = true,
 ) {
-    if ((lastTextDecoration and 3) == 0 || lineWidth <= 0.5f) return
-    val x = BakeTextLayoutMath.computeDecorationStartX(lineX, lastLetterSpacingPx, Build.VERSION.SDK_INT < 35)
-    val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-        baselineY = baselineY,
-        textSizePx = paint.textSize,
-        underlinePosPx = if (Build.VERSION.SDK_INT >= 29) paint.underlinePosition else 0f,
-        underlineThickPx = if (Build.VERSION.SDK_INT >= 29) paint.underlineThickness else 0f,
-        strikePosPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruPosition else 0f,
-        strikeThickPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruThickness else 0f,
-    )
-    decorationPaint.color = lastArgb
-    if ((lastTextDecoration and 1) != 0) {
-        canvas.drawRect(x, metrics.underlineTop, x + lineWidth, metrics.underlineTop + metrics.underlineThickness, decorationPaint)
+    val active = decorationMask and lastTextDecoration and 3
+    if (active == 0 || lineWidth <= 0.5f) return
+    val x = if (applyOriginOffset) {
+        BakeTextLayoutMath.computeDecorationStartX(lineX, lastLetterSpacingPx, Build.VERSION.SDK_INT < 35)
+    } else {
+        lineX
     }
-    if ((lastTextDecoration and 2) != 0) {
+    decorationPaint.color = lastArgb
+    if ((active and 1) != 0) {
+        val ul = computeUnderlineRectPx(
+            baselinePx = baselineY,
+            fontSizePx = paint.textSize,
+            explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
+            density = density,
+        )
+        canvas.drawRect(x, ul.topPx, x + lineWidth, ul.topPx + ul.heightPx, decorationPaint)
+    }
+    if ((active and 2) != 0) {
+        val metrics = BakeTextLayoutMath.computeDecorationMetrics(
+            baselineY = baselineY,
+            textSizePx = paint.textSize,
+            underlinePosPx = if (Build.VERSION.SDK_INT >= 29) paint.underlinePosition else 0f,
+            underlineThickPx = if (Build.VERSION.SDK_INT >= 29) paint.underlineThickness else 0f,
+            strikePosPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruPosition else 0f,
+            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) paint.strikeThruThickness else 0f,
+        )
         canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
     }
 }

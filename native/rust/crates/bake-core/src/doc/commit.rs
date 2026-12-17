@@ -134,6 +134,7 @@ impl Doc {
             for n in items {
                 (*n).text_item_insets = self.text_item_insets(n, &mut measure_node);
             }
+            self.layout_list_markers(root, &mut measure_node);
             #[cfg(not(target_arch = "wasm32"))]
             {
                 stats.layout_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -305,7 +306,11 @@ impl Doc {
                     None
                 } else {
                     match (*node).generated {
-                        Some(crate::node::GeneratedKind::Before | crate::node::GeneratedKind::After) => {
+                        Some(
+                            crate::node::GeneratedKind::Before
+                            | crate::node::GeneratedKind::After
+                            | crate::node::GeneratedKind::Marker,
+                        ) => {
                             let resolved = (*node)
                                 .pending_pseudo_css
                                 .take()
@@ -708,6 +713,13 @@ impl Doc {
             new_computed.border_width_bottom = snap_border_width(new_computed.border_width_bottom, self.dpr);
             new_computed.border_width_left = snap_border_width(new_computed.border_width_left, self.dpr);
             let inherited_changed = new_computed.inherited != old_inherited;
+            let list_style_changed =
+                match (prev_css.as_deref(), (*node).css_computed.as_deref()) {
+                    (Some(a), Some(b)) => a.list_style_type != b.list_style_type,
+                    (None, Some(b)) => b.list_style_type != "disc",
+                    (Some(a), None) => a.list_style_type != "disc",
+                    (None, None) => false,
+                };
             let css_grid_changed = match (prev_css.as_deref(), (*node).css_computed.as_deref()) {
                 (Some(a), Some(b)) => a.grid != b.grid,
                 (None, Some(b)) => {
@@ -751,7 +763,9 @@ impl Doc {
                         || new_computed.inherited.text_transform != old_inherited.text_transform
                         || new_computed.inherited.white_space != old_inherited.white_space
                         || new_computed.inherited.word_break != old_inherited.word_break
-                        || new_computed.inherited.overflow_wrap != old_inherited.overflow_wrap;
+                        || new_computed.inherited.overflow_wrap != old_inherited.overflow_wrap
+                        || new_computed.inherited.font_variant_numeric
+                            != old_inherited.font_variant_numeric;
                     let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
                         && matches!(new_computed.height, Dim::Point(_));
                     if text_metrics_changed && !fixed_box {
@@ -760,7 +774,7 @@ impl Doc {
                     }
                 }
             }
-            if inherited_changed {
+            if inherited_changed || list_style_changed {
                 propagate_inherit = true;
             }
         }
@@ -793,6 +807,41 @@ impl Doc {
                 dirty_children = true;
             }
         }
+        if matches!((*node).kind, Tag::Input | Tag::Textarea) {
+            let next_ph = my_css.as_deref().and_then(|base_css| {
+                let ph = self.css.resolve_pseudo_style(
+                    node,
+                    bake_css::PseudoElement::Placeholder,
+                    base_css,
+                    cx,
+                )?;
+                let has_color = ph.declared.contains_key("color");
+                let has_opacity = ph.declared.contains_key("opacity");
+                if !has_color && !has_opacity {
+                    return None;
+                }
+                let c = if has_color {
+                    ph.color
+                } else {
+                    // Chromium UA default placeholder gray (#757575) when only opacity is declared.
+                    bake_css::Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
+                };
+                let eff = bake_css::Rgba::new(c.r, c.g, c.b, (c.a * ph.opacity).clamp(0.0, 1.0));
+                Some(crate::text_extras::rgba_to_argb_u32(eff))
+            });
+            if let Some(ctrl) = (*node).control.as_mut() {
+                if ctrl.placeholder_color_argb != next_ph {
+                    ctrl.placeholder_color_argb = next_ph;
+                    (*node).dirty |= DIRTY_CONTROL | DIRTY_VISUAL;
+                }
+            }
+        }
+        let child_resync_ordinals = dirty_children
+            && ((*node).kind == Tag::Ol
+                || (*node)
+                    .children
+                    .iter()
+                    .any(|&c| !c.is_null() && !(*c).is_generated() && super::list_marker::is_list_item_node(&*c)));
         if (*node).kind == Tag::Svg
             && (force_inherit || dirty & (DIRTY_CUSTOM | DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT) != 0)
         {
@@ -808,12 +857,12 @@ impl Doc {
         let child_len = (*node).children.len();
         for idx in 0..child_len {
             let c = *(*node).children.as_ptr().add(idx);
-            if propagate_inherit || (*c).dirty != 0 {
+            if propagate_inherit || child_resync_ordinals || (*c).dirty != 0 {
                 self.restyle_and_sync_layout(
                     c,
                     my_inherited,
                     my_css.as_ref(),
-                    propagate_inherit,
+                    propagate_inherit || child_resync_ordinals,
                     in_modal,
                     scope,
                     w,
@@ -822,6 +871,7 @@ impl Doc {
                 );
             }
         }
+        self.sync_list_marker_ordinals(node);
 
         // After the children: whether this box lays out its children as one line of text runs
         // (InlineRole::Paragraph) depends on their computed display, and flex/grid `order`

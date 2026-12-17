@@ -42,6 +42,24 @@ pub(crate) struct FontLineKey {
     pub quarter_x: u8,
     pub letter_spacing_bits: u32,
     pub rtl: bool,
+    pub font_variant_numeric: u8,
+}
+
+/// Convert a CSS `font-variant-numeric` bitmask (`0` == `normal`) into `gpui::FontFeatures`.
+pub(crate) fn font_variant_numeric_to_gpui_features(bits: u8) -> gpui::FontFeatures {
+    if bits == 0 {
+        return gpui::FontFeatures::default();
+    }
+    let tags: Vec<(String, u32)> = bake_css::FontVariantNumeric::from_bits(bits)
+        .open_type_tags()
+        .into_iter()
+        .map(|(tag, val)| (tag.to_owned(), val))
+        .collect();
+    if tags.is_empty() {
+        gpui::FontFeatures::default()
+    } else {
+        gpui::FontFeatures(std::sync::Arc::new(tags))
+    }
 }
 
 /// Extract `@font-face` CSS bodies from a `manifest.json` JSON string.
@@ -76,5 +94,40 @@ mod tests {
         );
         assert!(extract_manifest_font_css("{invalid").is_empty());
         assert!(extract_manifest_font_css("{}").is_empty());
+    }
+
+    #[test]
+    fn font_variant_numeric_maps_to_gpui_font_features() {
+        use bake_css::FontVariantNumeric;
+
+        assert_eq!(
+            font_variant_numeric_to_gpui_features(0),
+            gpui::FontFeatures::default()
+        );
+        assert!(font_variant_numeric_to_gpui_features(0).tag_value_list().is_empty());
+
+        let tnum = font_variant_numeric_to_gpui_features(FontVariantNumeric::TABULAR_NUMS.bits());
+        assert_eq!(tnum.tag_value_list(), &[("tnum".to_owned(), 1)]);
+
+        let combo_bits = FontVariantNumeric::OLDSTYLE_NUMS.bits()
+            | FontVariantNumeric::TABULAR_NUMS.bits()
+            | FontVariantNumeric::SLASHED_ZERO.bits();
+        let combo = font_variant_numeric_to_gpui_features(combo_bits);
+        assert_eq!(
+            combo.tag_value_list(),
+            &[
+                ("onum".to_owned(), 1),
+                ("tnum".to_owned(), 1),
+                ("zero".to_owned(), 1),
+            ]
+        );
+
+        let lnum_pnum = font_variant_numeric_to_gpui_features(
+            FontVariantNumeric::LINING_NUMS.bits() | FontVariantNumeric::PROPORTIONAL_NUMS.bits(),
+        );
+        assert_eq!(
+            lnum_pnum.tag_value_list(),
+            &[("lnum".to_owned(), 1), ("pnum".to_owned(), 1)]
+        );
     }
 }

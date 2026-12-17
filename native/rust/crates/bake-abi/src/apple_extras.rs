@@ -35,6 +35,7 @@ pub type BakeAppleStyledMeasureFn = unsafe extern "C" fn(
     italic: u8,
     max_lines: u8,
     max_w: f32,
+    font_variant_numeric: u8,
     out_w: *mut f32,
     out_h: *mut f32,
 ) -> bool;
@@ -75,6 +76,10 @@ pub type BakeAppleTextExtrasCb = unsafe extern "C" fn(
     font_synthesis: u8,
     text_shadow_spec: *const c_char,
     text_shadow_len: usize,
+    font_variant_numeric: u8,
+    underline_offset_px: f32,
+    placeholder_color_argb: u32,
+    has_placeholder_color: u8,
 );
 
 pub type BakeAppleBackdropBlurCb =
@@ -327,6 +332,10 @@ mod tests {
             _synth: u8,
             sh: *const c_char,
             sh_len: usize,
+            _fvn: u8,
+            _ul_offset: f32,
+            _ph_argb: u32,
+            _has_ph: u8,
         ) {
             let seen = &mut *(ctx as *mut Seen);
             seen.text_calls += 1;
@@ -601,6 +610,109 @@ mod tests {
             // Missing pointer returns null.
             assert!(bake_apple_doc_node_view(&*doc, 0x1234).is_null());
 
+            drop(doc);
+            drop(Box::from_raw(root_sentinel as *mut u8));
+        }
+    }
+
+    #[test]
+    fn sync_forwards_underline_offset_font_variant_numeric_and_placeholder_color() {
+        #[derive(Default)]
+        struct Seen {
+            events: Vec<(usize, u8, Option<f32>, Option<u32>)>,
+        }
+        unsafe extern "C" fn on_text(
+            ctx: *mut c_void,
+            view: *mut c_void,
+            _fam: *const c_char,
+            _fam_len: usize,
+            _synth: u8,
+            _sh: *const c_char,
+            _sh_len: usize,
+            fvn: u8,
+            ul_offset: f32,
+            ph_argb: u32,
+            has_ph: u8,
+        ) {
+            let seen = &mut *(ctx as *mut Seen);
+            let ul = if ul_offset.is_finite() { Some(ul_offset) } else { None };
+            let ph = if has_ph != 0 { Some(ph_argb) } else { None };
+            seen.events.push((view as usize, fvn, ul, ph));
+        }
+
+        let mut host = HostCallbacks::default();
+        host.create_view = Some(create_view);
+        host.release_view = Some(release_view);
+        let root_sentinel = Box::into_raw(Box::new(0u8)) as *mut c_void;
+        let mut doc = Doc::new(host, root_sentinel);
+        unsafe {
+            doc.load_stylesheet(
+                ".nums { font-size: 16px; text-decoration: underline; text-underline-offset: 4px; font-variant-numeric: tabular-nums slashed-zero; } \
+                 .nums.reset { text-underline-offset: auto; font-variant-numeric: normal; } \
+                 input.ph::placeholder { color: #ff0000; opacity: 0.5; } \
+                 textarea.ph::placeholder { color: #00ff00; }",
+            );
+            let txt = doc.create_node(Tag::Text);
+            doc.set_class_list(txt, "nums");
+            doc.set_text(txt, "0123456789");
+            doc.insert_node(doc.root, txt, std::ptr::null_mut());
+
+            let inp = doc.create_node(Tag::Input);
+            doc.set_class_list(inp, "ph");
+            doc.insert_node(doc.root, inp, std::ptr::null_mut());
+
+            let ta = doc.create_node(Tag::Textarea);
+            doc.set_class_list(ta, "ph");
+            doc.insert_node(doc.root, ta, std::ptr::null_mut());
+
+            // Unstyled input must emit 0 callbacks (default).
+            let plain_inp = doc.create_node(Tag::Input);
+            doc.insert_node(doc.root, plain_inp, std::ptr::null_mut());
+
+            doc.commit(390.0, 844.0);
+
+            let mut seen = Seen::default();
+            let doc_ptr: *const Doc = &*doc;
+            let ctx = (&mut seen as *mut Seen) as *mut c_void;
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+
+            assert_eq!(seen.events.len(), 3);
+            let txt_view = (*txt).view as usize;
+            let inp_view = (*inp).view as usize;
+            let ta_view = (*ta).view as usize;
+
+            let txt_ev = seen.events.iter().find(|e| e.0 == txt_view).expect("text event");
+            assert_eq!(txt_ev.1, (1 << 3) | (1 << 4)); // tnum | zero
+            assert_eq!(txt_ev.2, Some(4.0));
+            assert_eq!(txt_ev.3, None);
+
+            let inp_ev = seen.events.iter().find(|e| e.0 == inp_view).expect("input event");
+            assert_eq!(inp_ev.1, 0);
+            assert_eq!(inp_ev.2, None);
+            assert_eq!(inp_ev.3, Some(0x80FF_0000));
+
+            let ta_ev = seen.events.iter().find(|e| e.0 == ta_view).expect("textarea event");
+            assert_eq!(ta_ev.1, 0);
+            assert_eq!(ta_ev.2, None);
+            assert_eq!(ta_ev.3, Some(0xFF00_FF00));
+
+            // Second sync without changes hits cache.
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+            assert_eq!(seen.events.len(), 3);
+
+            // Clearing text extras and placeholder emits reset callbacks once, then caches default.
+            doc.set_class_list(txt, "nums reset");
+            doc.set_class_list(inp, "");
+            doc.commit(390.0, 844.0);
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+            assert_eq!(seen.events.len(), 5);
+            assert!(seen.events[3..].contains(&(txt_view, 0, None, None)));
+            assert!(seen.events[3..].contains(&(inp_view, 0, None, None)));
+
+            bake_apple_doc_sync_css_extras(doc_ptr, ctx, 2.0, None, None, Some(on_text));
+            assert_eq!(seen.events.len(), 5);
+
+            bake_apple_doc_release_extras(doc_ptr);
             drop(doc);
             drop(Box::from_raw(root_sentinel as *mut u8));
         }
