@@ -11,7 +11,7 @@
   {
     "id": "product-detail",
     "name": "Product Detail",
-    "subtitle": "Skeleton first frame · fill ?title and ?image live",
+    "subtitle": "Default Picsum image + skeleton title · edit ?title and ?image live",
     "url": "/studio/samples/product-detail.baked",
     "defaultPreset": "iphone-16",
     "exampleQueries": [
@@ -30,7 +30,7 @@
         }
       }
     ],
-    "bytes": 3016
+    "bytes": 3060
   },
   {
     "id": "ios-swiftui",

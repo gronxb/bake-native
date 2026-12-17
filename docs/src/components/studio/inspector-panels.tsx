@@ -428,16 +428,20 @@ export function LeftStudioPanel({
                     <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)]">
                       Query &amp; Launch Params ({header.detectedParams.length})
                     </h3>
-                    {onResetParams && Object.values(paramValues).some((v) => v !== '') && (
-                      <button
-                        type="button"
-                        onClick={onResetParams}
-                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-muted)] hover:bg-black/5 hover:text-[var(--studio-text)] dark:hover:bg-white/10"
-                      >
-                        <RotateCcw size={10} />
-                        Reset
-                      </button>
-                    )}
+                    {onResetParams &&
+                      Object.entries(paramValues).some(([k, v]) => {
+                        const match = header.detectedParams.find((d) => d.key === k);
+                        return match ? v !== match.fallback : v !== '';
+                      }) && (
+                        <button
+                          type="button"
+                          onClick={onResetParams}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-muted)] hover:bg-black/5 hover:text-[var(--studio-text)] dark:hover:bg-white/10"
+                        >
+                          <RotateCcw size={10} />
+                          Reset
+                        </button>
+                      )}
                   </div>
                   <div className="space-y-2 rounded-lg border border-[var(--studio-border)] p-2.5">
                     <p className="text-[11px] text-[var(--studio-muted)]">
@@ -466,8 +470,8 @@ export function LeftStudioPanel({
                           </span>
                           <input
                             type="text"
-                            value={paramValues[p.key] ?? ''}
-                            placeholder={p.fallback}
+                            value={p.key in paramValues ? paramValues[p.key] : p.fallback}
+                            placeholder={p.fallback || 'value'}
                             onChange={(e) => onChangeParam(p.key, e.target.value)}
                             className="w-full rounded-md border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 py-1 text-xs text-[var(--studio-text)] focus:border-[#b4421c] focus:outline-none dark:focus:border-[#ff8956]"
                           />
@@ -846,7 +850,13 @@ export function ParamsQueryBar({
     return Object.entries(paramValues).filter(([k, v]) => !detectedKeys.has(k) && v !== '');
   }, [detectedParams, paramValues]);
 
-  const hasActiveOverrides = useMemo(() => Object.values(paramValues).some((v) => v !== ''), [paramValues]);
+  const hasActiveOverrides = useMemo(() => {
+    const fallbackByKey = new Map(detectedParams.map((d) => [d.key, d.fallback]));
+    return Object.entries(paramValues).some(([k, v]) => {
+      const fb = fallbackByKey.get(k);
+      return fb !== undefined ? v !== fb : v !== '';
+    });
+  }, [detectedParams, paramValues]);
 
   const displayedQuery = editingQuery ? queryDraft : derivedQuery;
 
@@ -976,10 +986,10 @@ export function ParamsQueryBar({
               <input
                 type="text"
                 data-testid={`studio-param-${p.rawKey}`}
-                value={paramValues[p.rawKey] ?? ''}
+                value={p.rawKey in paramValues ? paramValues[p.rawKey] : p.fallback}
                 placeholder={p.fallback || (/image|img|url|photo/i.test(p.name) ? 'https://...' : 'text value')}
                 onChange={(e) => onChangeParam(p.rawKey, e.target.value)}
-                className={`${/image|img|url|photo/i.test(p.name) ? 'w-44' : 'w-28'} bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none`}
+                className={`${/image|img|url|photo/i.test(p.name) ? 'w-56' : 'w-28'} bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none`}
               />
             </label>
           );

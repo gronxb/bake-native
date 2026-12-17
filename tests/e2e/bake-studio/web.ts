@@ -238,7 +238,7 @@ async function main() {
     );
     console.log('ok   iPhone Duo (Unfolded) preset 951x669 + center hinge');
 
-    // 6. Product Detail skeleton sample -> fills live with ?title string + HTTP mock ?image + scroll
+    // 6. Product Detail sample -> default Picsum ?image pre-filled + skeleton ?title -> dynamic swap -> reset
     const mockPhoto = readFileSync(join(publicStudioDir, 'samples', 'norrow', 'assets', 'backpack.bc323a36.jpg'));
     await page.route('https://picsum.photos/**', (route) =>
       route.fulfill({ status: 200, contentType: 'image/jpeg', body: mockPhoto }),
@@ -246,21 +246,35 @@ async function main() {
     const sampleSelect = page.locator('select').nth(0);
     await sampleSelect.selectOption('product-detail');
     await page.waitForFunction(
-      () =>
-        document.querySelector('[data-testid="studio-params-bar"]') !== null &&
-        document.querySelector('[data-testid="studio-image-skeleton"]') !== null &&
-        document.querySelector('[data-testid="studio-text-skeleton"]') !== null,
+      () => {
+        const vp = document.querySelector('[data-testid="studio-viewport"]');
+        const img = vp?.querySelector('img') as HTMLImageElement | null;
+        const imgInput = document.querySelector('[data-testid="studio-param-search.image"]') as HTMLInputElement | null;
+        return (
+          document.querySelector('[data-testid="studio-params-bar"]') !== null &&
+          document.querySelector('[data-testid="studio-image-skeleton"]') === null &&
+          document.querySelector('[data-testid="studio-text-skeleton"]') !== null &&
+          imgInput?.value === 'https://picsum.photos/seed/bake-pack/800/600' &&
+          Boolean(
+            img && img.src === 'https://picsum.photos/seed/bake-pack/800/600' && img.complete && img.naturalWidth > 0,
+          )
+        );
+      },
       undefined,
       { timeout: 10_000 },
     );
-    await page.locator('[data-testid="studio-param-preset-Alpine Canvas Pack"]').click();
+    await page.locator('[data-testid="studio-param-preset-Minimal Desk Lamp"]').click();
     await page.waitForFunction(
       () => {
         const vp = document.querySelector('[data-testid="studio-viewport"]');
         const img = vp?.querySelector('img') as HTMLImageElement | null;
+        const imgInput = document.querySelector('[data-testid="studio-param-search.image"]') as HTMLInputElement | null;
         return (
-          Boolean(vp?.textContent?.includes('Alpine Canvas Pack')) &&
-          Boolean(img && img.src.startsWith('https://picsum.photos/') && img.complete && img.naturalWidth > 0) &&
+          Boolean(vp?.textContent?.includes('Minimal Desk Lamp')) &&
+          imgInput?.value === 'https://picsum.photos/seed/bake-lamp/800/600' &&
+          Boolean(
+            img && img.src === 'https://picsum.photos/seed/bake-lamp/800/600' && img.complete && img.naturalWidth > 0,
+          ) &&
           document.querySelector('[data-testid="studio-image-skeleton"]') === null &&
           document.querySelector('[data-testid="studio-text-skeleton"]') === null
         );
@@ -268,15 +282,37 @@ async function main() {
       undefined,
       { timeout: 10_000 },
     );
+    await page
+      .locator('[data-testid="studio-param-search.image"]')
+      .fill('https://picsum.photos/seed/bake-custom/800/600');
+    await page.waitForFunction(
+      () => {
+        const vp = document.querySelector('[data-testid="studio-viewport"]');
+        const img = vp?.querySelector('img') as HTMLImageElement | null;
+        return Boolean(
+          img && img.src === 'https://picsum.photos/seed/bake-custom/800/600' && img.complete && img.naturalWidth > 0,
+        );
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
     await page.locator('[data-testid="studio-params-bar"] button', { hasText: 'Reset' }).click();
     await page.waitForFunction(
-      () =>
-        document.querySelector('[data-testid="studio-image-skeleton"]') !== null &&
-        document.querySelector('[data-testid="studio-text-skeleton"]') !== null,
+      () => {
+        const vp = document.querySelector('[data-testid="studio-viewport"]');
+        const img = vp?.querySelector('img') as HTMLImageElement | null;
+        const imgInput = document.querySelector('[data-testid="studio-param-search.image"]') as HTMLInputElement | null;
+        return (
+          document.querySelector('[data-testid="studio-image-skeleton"]') === null &&
+          document.querySelector('[data-testid="studio-text-skeleton"]') !== null &&
+          imgInput?.value === 'https://picsum.photos/seed/bake-pack/800/600' &&
+          Boolean(img && img.src === 'https://picsum.photos/seed/bake-pack/800/600')
+        );
+      },
       undefined,
       { timeout: 5_000 },
     );
-    console.log('ok   Product Detail skeleton -> ?title + HTTP ?image fill -> reset to skeleton');
+    console.log('ok   Product Detail default Picsum ?image + skeleton ?title -> live swap -> reset');
 
     // 7. iOS SwiftUI Screen sample
     await sampleSelect.selectOption('ios-swiftui');
