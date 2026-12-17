@@ -26,6 +26,7 @@ describe('visual-parity/fonts', () => {
     assert.equal(buildReferenceCss({ platform: 'windows', geist: true, mono: true }), '');
     const macCss = buildReferenceCss({ platform: 'macos', geist: true, mono: false });
     assert.match(macCss, /:where\(:root\) \{ font-family: -apple-system/);
+    assert.match(macCss, /:where\(button, input, select, textarea\) \{ font-family: -apple-system/);
     assert.doesNotMatch(macCss, /Geist-Variable\.ttf/);
     assert.doesNotMatch(macCss, /-webkit-font-smoothing/);
     assert.match(

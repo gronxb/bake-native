@@ -144,7 +144,7 @@ const SCREENS: readonly VisualParityScreen[] = [
     id: 'starter-app',
     waitReady: async (screen) => {
       await expect(screen.getByText('octane', { exact: true })).toBeVisible();
-      await expect(screen.getByText('Quick start', { exact: true })).toBeVisible();
+      await expect(screen.getByRole('button', 'Count: 0')).toBeVisible();
     },
     topLandmark: {
       locate: (screen) => screen.getByText('BakeNative', { exact: true }),

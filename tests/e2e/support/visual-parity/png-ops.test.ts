@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
 import { PNG } from 'pngjs';
-import { cropPng, detectColorScheme } from './png-ops.ts';
+import { cropPng, detectColorScheme, downsamplePng } from './png-ops.ts';
 
 function solidPng(width: number, height: number, rgb: [number, number, number]): PNG {
   const png = new PNG({ width, height });
@@ -43,5 +43,24 @@ describe('visual-parity/png-ops', () => {
     assert.equal(detectColorScheme(solidPng(40, 40, [244, 245, 247])), 'light');
     assert.equal(detectColorScheme(solidPng(40, 40, [35, 39, 47])), 'dark');
     assert.equal(detectColorScheme(solidPng(40, 40, [15, 23, 42])), 'dark');
+  });
+
+  test('downsamplePng box-averages 3x pixels into 1x pixels accurately', () => {
+    // 6x3 source where left 3x3 block is red (240, 0, 0) and right 3x3 block has 1 row white + 2 rows black
+    const src = solidPng(6, 3, [240, 0, 0]);
+    for (let y = 0; y < 3; y++) {
+      for (let x = 3; x < 6; x++) {
+        const off = (y * 6 + x) * 4;
+        const v = y === 0 ? 255 : 0;
+        src.data[off] = v;
+        src.data[off + 1] = v;
+        src.data[off + 2] = v;
+      }
+    }
+    const down = downsamplePng(src, 2, 1);
+    assert.equal(down.width, 2);
+    assert.equal(down.height, 1);
+    assert.deepEqual([down.data[0], down.data[1], down.data[2], down.data[3]], [240, 0, 0, 255]);
+    assert.deepEqual([down.data[4], down.data[5], down.data[6], down.data[7]], [85, 85, 85, 255]);
   });
 });

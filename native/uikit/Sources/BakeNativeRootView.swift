@@ -315,6 +315,7 @@ public final class BakeNativeRootView: UIView {
   public var onContentHeight: ((CGFloat) -> Void)?
   public var onNeedsFullScreenTopLayout: ((Bool) -> Void)?
   public var onHydrated: ((BakeNativeMetrics) -> Void)?
+  internal var onMetricsUpdated: ((BakeNativeMetrics) -> Void)?
   public var onJsLog: ((Int32, String) -> Void)?
   /// An error no JS code caught ("Uncaught Error: ...", as Chromium's console words it): thrown
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is

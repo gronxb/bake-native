@@ -143,6 +143,23 @@ const DEFAULT_BOTTOM_CHROME_CSS: Record<'ios' | 'android', number> = {
 };
 
 /**
+ * Infers the true iOS display scale factor (`2` or `3`) when `agent-device` returns a 1x-points
+ * downsampled simulator screenshot (`imageScale === 1`). Chromium lays out `line-height: normal`
+ * font metrics rounded to device pixels (`round(ascent * scale) / scale`), so Chromium must lay
+ * out at the iOS device's real scale before downsampling to match the 1x screenshot.
+ */
+export function inferIosLayoutScale(screenSizeCss: Size, imageScale: number): number {
+  if (imageScale > 1.25) return imageScale;
+  const shortSide = Math.min(screenSizeCss.width, screenSizeCss.height);
+  const longSide = Math.max(screenSizeCss.width, screenSizeCss.height);
+  // iPads (short side >= 700pt), iPhone SE (320x568 / 375x667), and iPhone XR / 11 (414x896) are 2x.
+  if (shortSide >= 700) return 2;
+  if ((shortSide === 320 && longSide <= 568) || (shortSide === 375 && longSide <= 667)) return 2;
+  if (shortSide === 414 && longSide === 896) return 2;
+  return 3;
+}
+
+/**
  * Computes the exact BakeNative content viewport crop for iOS and Android Brownfield screens
  * from dynamically measured landmarks (zero hardcoded per-device pixel offsets).
  */
@@ -190,6 +207,19 @@ export function resolveMobileGeometry(input: MobileGeometryInput): ResolvedGeome
   const masks: CssMask[] = [];
   if (platform === 'android' && !input.edgeToEdge && topPx > 0) {
     masks.push({ id: 'android-actionbar-shadow', rect: [0, 0, viewportCss.width, 3] });
+  }
+  // When an iOS bottomAnchor extends the crop to the physical screen bottom (e.g. a full-height
+  // `position: fixed; bottom: 0` bar on `sticky`), mask only the OS Home Indicator pill centered
+  // at the very bottom (never covering bar text above it).
+  if (platform === 'ios' && cropPx.y + cropPx.height >= imageSize.height - Math.round(16 * scale)) {
+    const pillW = Math.min(viewportCss.width, 164);
+    const pillH = Math.min(viewportCss.height, 16);
+    if (pillW > 0 && pillH > 0) {
+      masks.push({
+        id: 'ios-home-indicator',
+        rect: [Math.floor((viewportCss.width - pillW) / 2), viewportCss.height - pillH, pillW, pillH],
+      });
+    }
   }
 
   return {

@@ -18,6 +18,7 @@ import {
 import { ChromiumParityPool, type CssBox } from './chromium-pool.ts';
 import {
   type CssMask,
+  inferIosLayoutScale,
   type NativePlatform,
   resolveDesktopGeometry,
   resolveMobileGeometry,
@@ -25,7 +26,7 @@ import {
   snapAndroidDensity,
 } from './geometry.ts';
 import { buildReferenceCss } from './fonts.ts';
-import { cropPng, detectColorScheme } from './png-ops.ts';
+import { cropPng, detectColorScheme, downsamplePng } from './png-ops.ts';
 import { evaluateTextAa, textAaBoundsFor, type TextBox } from './text-aa.ts';
 
 const e2eRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -268,12 +269,16 @@ export async function checkVisualParity(
         width: Math.round(rawNativePng.width / mobileScale),
         height: Math.round(rawNativePng.height / mobileScale),
       };
+      // When iOS screenshots arrive downsampled to 1x points, lay out Chromium at the iOS
+      // device's true Retina scale (2x/3x) so `line-height: normal` rounding matches iOS, then
+      // box-downsample the Chromium PNGs to the 1x screenshot dimensions before pixel diffing.
+      const chromiumScale = platform === 'ios' ? inferIosLayoutScale(approxViewport, mobileScale) : mobileScale;
       colorScheme = 'light';
       const captured = await parityPool.captureReference({
         example: scenarioSpec.example,
         webPath: scenarioSpec.webPath,
         initialViewport: approxViewport,
-        scale: mobileScale,
+        scale: chromiumScale,
         colorScheme,
         injectCss,
         outPng: chromiumPngPath,
@@ -299,6 +304,20 @@ export async function checkVisualParity(
       selectorMasks = captured.selectorMasks;
       const croppedNative = cropPng(rawNativePng, geometry.cropPx);
       writeFileSync(nativePngPath, PNG.sync.write(croppedNative));
+      if (chromiumScale !== geometry.scale) {
+        const downWeb = downsamplePng(
+          PNG.sync.read(readFileSync(chromiumPngPath)),
+          croppedNative.width,
+          croppedNative.height,
+        );
+        const downNoText = downsamplePng(
+          PNG.sync.read(readFileSync(chromiumNoTextPngPath)),
+          croppedNative.width,
+          croppedNative.height,
+        );
+        writeFileSync(chromiumPngPath, PNG.sync.write(downWeb));
+        writeFileSync(chromiumNoTextPngPath, PNG.sync.write(downNoText));
+      }
     }
   });
 

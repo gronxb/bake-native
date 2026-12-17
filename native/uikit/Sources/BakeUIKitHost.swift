@@ -125,7 +125,7 @@ final class BakeUIKitHost {
       }
       return
     }
-    UserDefaults.standard.set(Self.encodeStorageDiskValue(value), forKey: "bn.\(key)")
+    UserDefaults.standard.set(BakeResourceLoader.jsonString(from: value), forKey: "bn.\(key)")
   }
 
   func readStorageScalar(key: String) -> String? {

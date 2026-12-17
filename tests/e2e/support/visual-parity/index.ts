@@ -9,6 +9,7 @@ export { ChromiumParityPool, REPO_ROOT } from './chromium-pool.ts';
 export { buildReferenceCss, type ReferenceCssOptions } from './fonts.ts';
 export {
   ANDROID_DENSITY_BUCKETS,
+  inferIosLayoutScale,
   resolveDesktopGeometry,
   resolveMobileGeometry,
   snapAndroidDensity,
@@ -19,7 +20,7 @@ export {
   type ResolvedGeometry,
   type Size,
 } from './geometry.ts';
-export { cropPng, detectColorScheme } from './png-ops.ts';
+export { cropPng, detectColorScheme, downsamplePng } from './png-ops.ts';
 export {
   evaluateTextAa,
   textAaBoundsFor,

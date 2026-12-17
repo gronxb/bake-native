@@ -41,11 +41,14 @@ const MOBILE_SMOOTHING_CSS = '*, *::before, *::after { -webkit-font-smoothing: a
 
 /**
  * macOS GPUI defaults unstyled text to `.SystemUIFont` (SF Pro sans-serif) instead of Chromium's
- * Times serif UA default. `:where(:root)` carries zero specificity so any example's own
- * `font-family` rule always wins.
+ * Times serif UA default, and `bake-css`'s UA sheet sets `font-family: system-ui` on form controls
+ * (whereas macOS Chromium defaults `<button>` to Arial). `:where(...)` carries zero specificity so
+ * any example's own `font-family` rule always wins.
  */
-const MACOS_DEFAULT_FONT_CSS =
-  ':where(:root) { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }';
+const MACOS_DEFAULT_FONT_CSS = [
+  ':where(:root) { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }',
+  ':where(button, input, select, textarea) { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }',
+].join('\n');
 
 /**
  * Builds the reference CSS to inject into Chromium for a given native platform and catalog font

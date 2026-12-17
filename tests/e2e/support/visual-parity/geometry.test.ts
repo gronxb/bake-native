@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
-import { resolveDesktopGeometry, resolveMobileGeometry, snapAndroidDensity } from './geometry.ts';
+import { inferIosLayoutScale, resolveDesktopGeometry, resolveMobileGeometry, snapAndroidDensity } from './geometry.ts';
 
 describe('visual-parity/geometry', () => {
   test('snapAndroidDensity snaps noisy pixel measurements to exact Android DPI buckets', () => {
@@ -81,5 +81,30 @@ describe('visual-parity/geometry', () => {
     assert.deepEqual(android.viewportCss, { width: 411, height: 794 });
     assert.deepEqual(android.cropPx, { x: 0, y: 252, width: 1079, height: 2084 });
     assert.deepEqual(android.masks, [{ id: 'android-actionbar-shadow', rect: [0, 0, 411, 3] }]);
+  });
+
+  test('resolveMobileGeometry masks only the iOS home indicator when bottomAnchor reaches screen bottom', () => {
+    // iPhone 17 Pro 1x-points capture (402x874), nav bar 116pt, sticky fixed footer reaches y=874
+    const iosSticky = resolveMobileGeometry({
+      platform: 'ios',
+      imageSize: { width: 402, height: 874 },
+      scale: 1,
+      landmarkNativeTopPx: 116,
+      landmarkWebTopCss: 0,
+      bottomAnchorNativeBottomPx: 874,
+    });
+    assert.deepEqual(iosSticky.viewportCss, { width: 402, height: 758 });
+    assert.deepEqual(iosSticky.masks, [{ id: 'ios-home-indicator', rect: [119, 742, 164, 16] }]);
+  });
+
+  test('inferIosLayoutScale maps 1x simulator screenshots to true iOS Retina scale and preserves native scale', () => {
+    assert.equal(inferIosLayoutScale({ width: 402, height: 874 }, 1), 3);
+    assert.equal(inferIosLayoutScale({ width: 393, height: 852 }, 1), 3);
+    assert.equal(inferIosLayoutScale({ width: 375, height: 667 }, 1), 2);
+    assert.equal(inferIosLayoutScale({ width: 414, height: 896 }, 1), 2);
+    assert.equal(inferIosLayoutScale({ width: 820, height: 1180 }, 1), 2);
+    // Already native 3x/2x capture passes through unchanged.
+    assert.equal(inferIosLayoutScale({ width: 402, height: 874 }, 3), 3);
+    assert.equal(inferIosLayoutScale({ width: 375, height: 667 }, 2), 2);
   });
 });
