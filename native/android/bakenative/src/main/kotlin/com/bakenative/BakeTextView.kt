@@ -1,0 +1,412 @@
+package com.bakenative
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Shader
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.LruCache
+import android.view.View
+import android.view.accessibility.AccessibilityNodeInfo
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+class BakeText(context: Context) : View(context), BakeFramedView {
+    private companion object {
+        // Solid paint lets Skia vary edge coverage with the foreground luminance.
+        // A single texel supplies the color independently of the antialiased glyph mask.
+        val textColors = object : LruCache<Int, BitmapShader>(64) {
+            override fun create(rgb: Int): BitmapShader {
+                val pixel = Bitmap.createBitmap(intArrayOf(rgb), 1, 1, Bitmap.Config.ARGB_8888)
+                return BitmapShader(pixel, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            }
+        }
+    }
+
+    private var frameL = 0
+    private var frameT = 0
+    private var frameR = 0
+    private var frameB = 0
+
+    internal val box = BakeBoxVisual()
+
+    /** Each side's border width, px, when they differ (after `applyVisual`). */
+    internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
+        box.applyBorderWidths(top, right, bottom, left)
+        invalidate()
+    }
+
+    internal var bgImgDrawer: BakeBackgroundImageDrawer? = null
+    internal var effectsOverlay: BakeEffectsOverlay? = null
+    private var fontFamilies: List<String> = emptyList()
+    private var fontFamilyCsv: String = ""
+    private var fontSynthesis: Int = FONT_SYNTHESIS_ALL
+    internal var textShadows: List<BakeTextShadow> = emptyList()
+    private var textShadowSpec: String = ""
+    private var resolvedFamilyName: String? = null
+    internal var resolvedRuns: List<BakeFontRun>? = null
+    internal var shadowPaint: TextPaint? = null
+    internal var runPaint: TextPaint? = null
+    internal var inlineFragmentRects: FloatArray? = null
+    internal var inlineFragmentTexts: Array<String>? = null
+
+    internal var bundleAssetPrefix: String? = null
+    internal var bundleDir: File? = null
+
+    internal val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+        hinting = Paint.HINTING_OFF
+        val cfgLocales = context.resources.configuration.locales
+        if (!cfgLocales.isEmpty) {
+            textLocale = cfgLocales[0]
+        }
+    }
+    internal val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+
+    var textValue: String = ""
+        private set
+    internal var maxLines: Int = 0
+    internal var textAlign: Int = 0
+    internal var textOverflow: Int = 0
+    internal var textDirection: Int = 0
+    internal var lineHeightPx: Float = 0f
+    internal var insetTopPx: Float = 0f
+    internal var insetRightPx: Float = 0f
+    internal var insetBottomPx: Float = 0f
+    internal var insetLeftPx: Float = 0f
+    internal var lastArgb: Int = 0
+    private var lastFontSizePx: Float = -1f
+    private var lastWeight: Int = -1
+    private var lastItalic: Boolean = false
+    internal var lastTextDecoration: Int = -1
+    internal var lastLetterSpacingPx: Float = Float.NaN
+    private var hasAppliedText: Boolean = false
+    internal val density: Float = context.resources.displayMetrics.density
+    internal var staticLayout: StaticLayout? = null
+    internal var layoutWidthPx: Int = -1
+    internal var layoutDirty: Boolean = true
+    internal var canUseDirectSingleLine: Boolean = false
+    internal var measuredDirectW: Float = 0f
+    internal var directMeasuredWidthPx: Int = -1
+    internal var explicitA11yLabel: String? = null
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    internal fun setInlineFragments(rects: FloatArray?, texts: Array<String>?) {
+        if (rects == null || texts == null || texts.isEmpty() || rects.size < texts.size * 8) {
+            if (inlineFragmentTexts != null) {
+                inlineFragmentRects = null
+                inlineFragmentTexts = null
+                invalidate()
+            }
+            return
+        }
+        inlineFragmentRects = rects
+        inlineFragmentTexts = texts
+        invalidate()
+    }
+
+    internal fun applyEffectsBitmap(
+        outsetLeftPx: Float,
+        outsetTopPx: Float,
+        outsetRightPx: Float,
+        outsetBottomPx: Float,
+        widthPx: Int,
+        heightPx: Int,
+        rgba: ByteBuffer,
+    ) {
+        val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
+        ov.update(
+            outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
+            widthPx, heightPx, rgba, suppressChildren = false,
+        )
+        if (elevation != 0f) elevation = 0f
+        invalidate()
+        (parent as? View)?.invalidate()
+    }
+
+    internal fun clearEffectsBitmap() {
+        val ov = effectsOverlay ?: return
+        if (ov.clear()) {
+            invalidate()
+            (parent as? View)?.invalidate()
+        }
+    }
+
+    internal fun applyTextExtras(
+        fontFamilyCsv: String,
+        fontSynthesis: Int,
+        textShadowSpec: String,
+    ) {
+        val famChanged = this.fontFamilyCsv != fontFamilyCsv
+        val synthChanged = this.fontSynthesis != fontSynthesis
+        val shadowChanged = this.textShadowSpec != textShadowSpec
+        if (!famChanged && !synthChanged && !shadowChanged) return
+        if (famChanged) {
+            this.fontFamilyCsv = fontFamilyCsv
+            this.fontFamilies = parseCssFamilyList(fontFamilyCsv)
+        }
+        if (synthChanged) {
+            this.fontSynthesis = fontSynthesis
+        }
+        if (shadowChanged) {
+            this.textShadowSpec = textShadowSpec
+            this.textShadows = parseBakeTextShadows(textShadowSpec, density)
+        }
+        if (famChanged || synthChanged) {
+            refreshResolvedFont()
+            layoutDirty = true
+            directMeasuredWidthPx = -1
+        }
+        invalidate()
+        if (shadowChanged) (parent as? View)?.invalidate()
+    }
+
+    private fun refreshResolvedFont() {
+        val w = if (lastWeight > 0) lastWeight else 400
+        val resolved = if (fontFamilies.isNotEmpty()) {
+            BakeFontRegistry.resolve(fontFamilies, w, lastItalic, fontSynthesis, textValue)
+        } else {
+            null
+        }
+        if (resolved != null) {
+            resolvedFamilyName = resolved.family
+            resolvedRuns = resolved.runs
+            paint.typeface = resolved.primaryTypeface
+        } else {
+            resolvedFamilyName = null
+            resolvedRuns = null
+            paint.typeface = BakeTypefaceCache.getForText(textValue, w, lastItalic, fontSynthesis)
+        }
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.widget.TextView"
+        if (textValue.isNotEmpty()) {
+            info.text = textValue
+            if (info.contentDescription.isNullOrEmpty()) {
+                info.contentDescription = textValue
+            }
+        }
+    }
+
+    override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
+        val newW = max(0, r - l)
+        val resized = (frameR - frameL) != newW || (frameB - frameT) != max(0, b - t)
+        if (newW != layoutWidthPx) layoutDirty = true
+        if (frameL == l && frameT == t && frameR == r && frameB == b && width == newW && height == max(0, b - t)) {
+            return
+        }
+        val moved = frameL != l || frameT != t
+        frameL = l
+        frameT = t
+        frameR = r
+        frameB = b
+        layout(l, t, r, b)
+        if (resized) {
+            box.invalidateGradient()
+            invalidate()
+        }
+        BakeStickyHelper.reapplyPivot(this)
+        if (moved) (parent as? View)?.invalidate()
+    }
+
+    override fun applyVisual(
+        bgArgb: Int,
+        rTL: Float,
+        rTR: Float,
+        rBR: Float,
+        rBL: Float,
+        borderWidthPx: Float,
+        borderArgb: Int,
+        opacity: Float,
+        overflowClip: Boolean,
+        elevationPx: Float,
+        zIndex: Int,
+        borderStyle: Int,
+    ) {
+        box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
+        if (alpha != opacity) alpha = opacity
+        if (elevation != elevationPx) elevation = elevationPx
+        val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
+            BakeStickyHelper.stickyMinZPx(this)
+        } else {
+            zIndex.toFloat()
+        }
+        if (translationZ != tz) translationZ = tz
+        invalidate()
+    }
+
+    internal fun applyGradient(
+        angleDeg: Float,
+        stopCount: Int,
+        c0: Int,
+        c1: Int,
+        c2: Int,
+        c3: Int,
+        s0: Float,
+        s1: Float,
+        s2: Float,
+        s3: Float,
+    ) {
+        if (box.applyGradient(angleDeg, stopCount, c0, c1, c2, c3, s0, s1, s2, s3)) {
+            invalidate()
+        }
+    }
+
+    internal fun applyShadow(
+        colorArgb: Int,
+        offsetXPx: Float,
+        offsetYPx: Float,
+        radiusPx: Float,
+        opacity: Float,
+    ) {
+        if (box.applyShadow(colorArgb, offsetXPx, offsetYPx, radiusPx, opacity)) {
+            if (box.hasShadow && elevation != 0f) elevation = 0f
+            invalidate()
+            (parent as? View)?.invalidate()
+        }
+    }
+
+    internal fun applyBackgroundImage(
+        url: String,
+        sizeMode: Int,
+        repeatMode: Int,
+        widthAuto: Boolean = true,
+        heightAuto: Boolean = true,
+        widthPct: Float = 0f,
+        widthPx: Float = 0f,
+        heightPct: Float = 0f,
+        heightPx: Float = 0f,
+        posXPct: Float = 0f,
+        posXPx: Float = 0f,
+        posYPct: Float = 0f,
+        posYPx: Float = 0f,
+        bundleAssetPrefix: String?,
+        bundleDir: File?,
+    ) {
+        if (url.isEmpty() && bgImgDrawer == null) return
+        val drawer = bgImgDrawer ?: BakeBackgroundImageDrawer().also { bgImgDrawer = it }
+        drawer.apply(
+            this, url, sizeMode, repeatMode, widthAuto, heightAuto,
+            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
+            bundleAssetPrefix, bundleDir,
+        ) { invalidate() }
+    }
+
+    fun applyText(
+        str: String,
+        argb: Int,
+        fontSizePx: Float,
+        weight: Int,
+        maxLines: Int,
+        textAlign: Int,
+        italic: Boolean = false,
+        textDecoration: Int = 0,
+        textOverflow: Int = 0,
+        direction: Int = 0,
+        lineHeightPx: Float = 0f,
+        letterSpacingPx: Float = 0f,
+        insetTopPx: Float = 0f,
+        insetRightPx: Float = 0f,
+        insetBottomPx: Float = 0f,
+        insetLeftPx: Float = 0f,
+    ) {
+        val textChanged = !hasAppliedText || textValue != str
+        val fontChanged = !hasAppliedText ||
+            lastFontSizePx != fontSizePx ||
+            lastWeight != weight ||
+            lastItalic != italic ||
+            lastTextDecoration != textDecoration ||
+            lastLetterSpacingPx != letterSpacingPx
+        val layoutPropsChanged = !hasAppliedText ||
+            this.maxLines != maxLines ||
+            this.textAlign != textAlign ||
+            this.textOverflow != textOverflow ||
+            this.textDirection != direction ||
+            this.lineHeightPx != lineHeightPx ||
+            this.insetTopPx != insetTopPx ||
+            this.insetRightPx != insetRightPx ||
+            this.insetBottomPx != insetBottomPx ||
+            this.insetLeftPx != insetLeftPx
+        val colorChanged = !hasAppliedText || lastArgb != argb
+        if (!textChanged && !fontChanged && !layoutPropsChanged && !colorChanged) return
+
+        val typefaceNeedsUpdate = !hasAppliedText || textChanged || lastWeight != weight || lastItalic != italic
+        hasAppliedText = true
+        if (colorChanged) {
+            lastArgb = argb
+            paint.color = argb
+            paint.shader = textColors.get(argb or Color.BLACK)
+        }
+        if (textChanged) {
+            textValue = str
+            if (explicitA11yLabel.isNullOrEmpty() && !contentDescription.contentEquals(str)) {
+                contentDescription = str
+            }
+        }
+        if (fontChanged) {
+            if (lastFontSizePx != fontSizePx) {
+                lastFontSizePx = fontSizePx
+                paint.textSize = fontSizePx
+            }
+            if (lastWeight != weight || lastItalic != italic) {
+                lastWeight = weight
+                lastItalic = italic
+            }
+            if (lastTextDecoration != textDecoration) {
+                lastTextDecoration = textDecoration
+            }
+            // Paint stores tracking in em. Recompute it when the size changes, too.
+            lastLetterSpacingPx = letterSpacingPx
+            paint.letterSpacing = if (fontSizePx > 0f) letterSpacingPx / fontSizePx else 0f
+        }
+        if (typefaceNeedsUpdate) {
+            refreshResolvedFont()
+        }
+        if (layoutPropsChanged) {
+            this.maxLines = maxLines
+            this.textAlign = textAlign
+            this.textOverflow = textOverflow
+            this.textDirection = direction
+            this.lineHeightPx = lineHeightPx
+            this.insetTopPx = insetTopPx
+            this.insetRightPx = insetRightPx
+            this.insetBottomPx = insetBottomPx
+            this.insetLeftPx = insetLeftPx
+        }
+        if (textChanged || fontChanged || layoutPropsChanged) {
+            layoutDirty = true
+            directMeasuredWidthPx = -1
+        }
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(max(0, frameR - frameL), max(0, frameB - frameT))
+    }
+
+    internal fun dumpLineCount(): Int {
+        if (textValue.isEmpty()) return 0
+        val frags = inlineFragmentTexts
+        if (frags != null && frags.isNotEmpty()) return frags.size
+        val existing = staticLayout
+        if (!layoutDirty && existing != null) return existing.lineCount
+        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
+        return ensureLayout(contentW).lineCount
+    }
+
+    internal fun dumpFontFamily(): String = resolvedFamilyName ?: BakeTypefaceCache.currentDefaultFamily()
+
+    override fun onDraw(canvas: Canvas) {
+        drawBakeText(canvas)
+    }
+}

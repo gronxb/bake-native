@@ -1,0 +1,418 @@
+package com.bakenative
+
+import android.content.Context
+import android.graphics.Canvas
+import android.view.Choreographer
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.OverScroller
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Native vertical + horizontal scroll container with OverScroller, StickyConstraint tracking,
+ * core scroll offset syncing, and Choreographer-throttled scroll event dispatch.
+ */
+class BakeScroll(context: Context) : BakeView(context) {
+    internal var boxPassesTouches = false
+    internal var scrollLimit: ((horizontal: Boolean) -> Float)? = null
+    private val scroller = OverScroller(context)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
+    private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
+    private val density = context.resources.displayMetrics.density
+
+    private var velocityTracker: VelocityTracker? = null
+    private var isDragging = false
+    private var dragHorizontal = false
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+
+    private var scrollListener: ((Double) -> Unit)? = null
+    private var scrollDetailListener: ((xDp: Float, yDp: Float, heightDp: Float) -> Unit)? = null
+    private var frameCallbackPosted = false
+    private var lastDispatchedScrollX = Int.MIN_VALUE
+    private var lastDispatchedScrollY = Int.MIN_VALUE
+
+    internal var scrollLocked: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (value) {
+                if (!scroller.isFinished) scroller.abortAnimation()
+                isDragging = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+            }
+        }
+
+    private val frameCallback = Choreographer.FrameCallback {
+        frameCallbackPosted = false
+        stepFlingAndDispatch()
+    }
+
+    internal var alwaysClipToBounds: Boolean = false
+
+    init {
+        box.overflowClip = true
+        clipChildren = false
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (alwaysClipToBounds && !box.overflowClip && width > 0 && height > 0) {
+            val save = canvas.save()
+            canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(save)
+        } else {
+            super.dispatchDraw(canvas)
+        }
+    }
+
+    /** The box (background, border) stays on the visible box while the content scrolls. */
+    override fun onDraw(canvas: Canvas) {
+        val save = canvas.save()
+        canvas.translate(scrollX.toFloat(), scrollY.toFloat())
+        super.onDraw(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    fun setScrollHandler(listener: ((Double) -> Unit)?) {
+        scrollListener = listener
+    }
+
+    internal fun setScrollDetailHandler(listener: ((xDp: Float, yDp: Float, heightDp: Float) -> Unit)?) {
+        scrollDetailListener = listener
+    }
+
+    fun updateStickyDescendants() {
+        BakeStickyHelper.applyStickyInScroll(this, scrollX, scrollY, width, height, density)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        updateStickyDescendants()
+    }
+
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        updateStickyDescendants()
+    }
+
+    fun scrollToDp(xDp: Float, yDp: Float, animated: Boolean) {
+        val tx = clampScrollX((xDp * density).roundToInt())
+        val ty = clampScrollY((yDp * density).roundToInt())
+        if (animated) {
+            scroller.startScroll(scrollX, scrollY, tx - scrollX, ty - scrollY, 250)
+            scheduleFrameStep()
+        } else {
+            if (!scroller.isFinished) scroller.abortAnimation()
+            scrollTo(tx, ty)
+            updateStickyDescendants()
+            dispatchScrollIfChanged()
+        }
+    }
+
+    private fun maxScrollX(): Int {
+        scrollLimit?.let { return (it(true) * density).roundToInt() }
+        if (childCount == 0) return 0
+        var maxRight = 0
+        for (i in 0 until childCount) {
+            val r = getChildAt(i).right
+            if (r > maxRight) maxRight = r
+        }
+        return max(0, maxRight - width)
+    }
+
+    private fun maxScrollY(): Int {
+        scrollLimit?.let { return (it(false) * density).roundToInt() }
+        if (childCount == 0) return 0
+        var maxBottom = 0
+        for (i in 0 until childCount) {
+            val b = getChildAt(i).bottom
+            if (b > maxBottom) maxBottom = b
+        }
+        return max(0, maxBottom - height)
+    }
+
+    private fun clampScrollX(x: Int): Int = BakeScrollMath.clampScrollOffset(x, maxScrollX())
+
+    private fun clampScrollY(y: Int): Int = BakeScrollMath.clampScrollOffset(y, maxScrollY())
+
+    // The scroll extent Android's own views read (canScrollVertically, accessibility).
+    override fun computeVerticalScrollRange(): Int = height + maxScrollY()
+    override fun computeVerticalScrollOffset(): Int = scrollY
+    override fun computeVerticalScrollExtent(): Int = height
+    override fun computeHorizontalScrollRange(): Int = width + maxScrollX()
+    override fun computeHorizontalScrollOffset(): Int = scrollX
+    override fun computeHorizontalScrollExtent(): Int = width
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (scrollLocked) return
+        val maxY = maxScrollY()
+        val maxX = maxScrollX()
+        info.isScrollable = maxY > 0 || maxX > 0
+        val down = BakeScrollAccess.canMove(scrollY, maxY, forward = true)
+        val up = BakeScrollAccess.canMove(scrollY, maxY, forward = false)
+        val right = BakeScrollAccess.canMove(scrollX, maxX, forward = true)
+        val left = BakeScrollAccess.canMove(scrollX, maxX, forward = false)
+        if (down || right) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+        if (up || left) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        if (down) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN)
+        if (up) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP)
+        if (right) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT)
+        if (left) info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT)
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
+        if (scrollLocked) return super.performAccessibilityAction(action, arguments)
+        val maxY = maxScrollY()
+        val maxX = maxScrollX()
+        val vertical = maxY > 0
+        val (horizontal, forward) = when (action) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> !vertical to true
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> !vertical to false
+            android.R.id.accessibilityActionScrollDown -> false to true
+            android.R.id.accessibilityActionScrollUp -> false to false
+            android.R.id.accessibilityActionScrollRight -> true to true
+            android.R.id.accessibilityActionScrollLeft -> true to false
+            else -> return super.performAccessibilityAction(action, arguments)
+        }
+        val tx = if (horizontal) BakeScrollAccess.pageStep(scrollX, maxX, width, forward) else scrollX
+        val ty = if (horizontal) scrollY else BakeScrollAccess.pageStep(scrollY, maxY, height, forward)
+        if (tx == scrollX && ty == scrollY) return false
+        scrollToDp(tx / density, ty / density, animated = false)
+        return true
+    }
+
+    private fun scheduleFrameStep() {
+        if (!frameCallbackPosted) {
+            frameCallbackPosted = true
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun dispatchScrollIfChanged() {
+        val curX = scrollX
+        val curY = scrollY
+        if (curX != lastDispatchedScrollX || curY != lastDispatchedScrollY) {
+            lastDispatchedScrollX = curX
+            lastDispatchedScrollY = curY
+            val xDp = curX.toFloat() / density
+            val yDp = curY.toFloat() / density
+            val hDp = height.toFloat() / density
+            scrollDetailListener?.invoke(xDp, yDp, hDp)
+            scrollListener?.invoke(yDp.toDouble())
+        }
+    }
+
+    private fun stepFlingAndDispatch() {
+        if (scroller.computeScrollOffset()) {
+            val nextX = clampScrollX(scroller.currX)
+            val nextY = clampScrollY(scroller.currY)
+            if (nextX != scrollX || nextY != scrollY) {
+                scrollTo(nextX, nextY)
+                updateStickyDescendants()
+            }
+            if (!scroller.isFinished && nextX == scroller.currX && nextY == scroller.currY) {
+                scheduleFrameStep()
+            } else if (nextX != scroller.currX || nextY != scroller.currY) {
+                scroller.abortAnimation()
+            }
+        }
+        dispatchScrollIfChanged()
+    }
+
+    private var downAllowedAxes = 3
+    private var innerScroll: BakeScroll? = null
+    private var innerDragging = false
+
+    private fun canConsumeDrag(horizontal: Boolean, delta: Float): Boolean =
+        BakeScrollMath.canConsumeDrag(
+            scrollLocked = scrollLocked,
+            offset = if (horizontal) scrollX else scrollY,
+            maxScroll = if (horizontal) maxScrollX() else maxScrollY(),
+            delta = delta,
+        )
+
+    private fun hitAllowedTouchAxes(view: View, x: Float, y: Float, inheritedAxes: Int): Int {
+        if (view.visibility != VISIBLE) return -1
+        if (x < 0f || y < 0f || x >= view.width || y >= view.height) return -1
+        if (view is BakeScroll && view !== this) innerScroll = view
+        val mask = BakeTouchAction.get(view)
+        val merged = inheritedAxes and BakeScrollMath.touchActionAllowedAxes(mask)
+        if (merged == 0) return 0
+        if (view is ViewGroup) {
+            val sx = view.scrollX
+            val sy = view.scrollY
+            for (i in view.childCount - 1 downTo 0) {
+                val c = view.getChildAt(i)
+                val cx = x + sx - c.left - c.translationX
+                val cy = y + sy - c.top - c.translationY
+                val hit = hitAllowedTouchAxes(c, cx, cy, merged)
+                if (hit != -1) return hit
+            }
+        }
+        return merged
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (scrollLocked) {
+            if (!scroller.isFinished) scroller.abortAnimation()
+            isDragging = false
+            return false
+        }
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!scroller.isFinished) scroller.abortAnimation()
+                downX = ev.x; lastX = ev.x
+                downY = ev.y; lastY = ev.y
+                isDragging = false
+                dragHorizontal = false
+                innerScroll = null
+                innerDragging = false
+                val hit = hitAllowedTouchAxes(this, ev.x, ev.y, 3)
+                downAllowedAxes = if (hit >= 0) hit else 3
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (downAllowedAxes == 0 || innerDragging) return false
+                velocityTracker?.addMovement(ev)
+                val adx = abs(ev.x - downX)
+                val ady = abs(ev.y - downY)
+                // The page sees MOVE before its descendants. Give the innermost scroller
+                // first refusal, and keep the gesture there even if it reaches an edge.
+                if (innerScroll != null && max(adx, ady) > touchSlop) {
+                    val horizontal = adx > ady
+                    val delta = if (horizontal) ev.x - downX else ev.y - downY
+                    if (innerScroll?.canConsumeDrag(horizontal, delta) == true) {
+                        innerDragging = true
+                        return false
+                    }
+                }
+                val canH = (downAllowedAxes and 1) != 0 && maxScrollX() > 0
+                val canV = (downAllowedAxes and 2) != 0 && maxScrollY() > 0
+                when (BakeScrollMath.decideDragAxis(adx, ady, touchSlop, canH, canV)) {
+                    BakeDragAxis.HORIZONTAL -> {
+                        isDragging = true
+                        dragHorizontal = true
+                        lastX = ev.x
+                        lastY = ev.y
+                        dismissKeyboardForUserInteraction(this)
+                        return true
+                    }
+                    BakeDragAxis.VERTICAL -> {
+                        isDragging = true
+                        dragHorizontal = false
+                        lastX = ev.x
+                        lastY = ev.y
+                        dismissKeyboardForUserInteraction(this)
+                        return true
+                    }
+                    BakeDragAxis.NONE -> Unit
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                isDragging = false
+                downAllowedAxes = 3
+                innerScroll = null
+                velocityTracker?.recycle()
+                velocityTracker = null
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (dispatchOverflowTouch(ev)) return true
+        if (scrollLocked) {
+            return false
+        }
+        if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
+        velocityTracker?.addMovement(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!scroller.isFinished) scroller.abortAnimation()
+                downX = ev.x; lastX = ev.x
+                downY = ev.y; lastY = ev.y
+                // A fixed page stays above its siblings even when its content fits the viewport.
+                return !boxPassesTouches && (maxScrollX() > 0 || maxScrollY() > 0 || BakeStickyHelper.isFixed(this))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dx = lastX - ev.x
+                val dy = lastY - ev.y
+                lastX = ev.x
+                lastY = ev.y
+                if (!isDragging) {
+                    val adx = abs(ev.x - downX)
+                    val ady = abs(ev.y - downY)
+                    when (BakeScrollMath.decideDragAxis(adx, ady, touchSlop, maxScrollX() > 0, maxScrollY() > 0)) {
+                        BakeDragAxis.HORIZONTAL -> {
+                            isDragging = true
+                            dragHorizontal = true
+                            dismissKeyboardForUserInteraction(this)
+                        }
+                        BakeDragAxis.VERTICAL -> {
+                            isDragging = true
+                            dragHorizontal = false
+                            dismissKeyboardForUserInteraction(this)
+                        }
+                        BakeDragAxis.NONE -> Unit
+                    }
+                }
+                val nextX = if (dragHorizontal || maxScrollY() == 0) clampScrollX(scrollX + dx.roundToInt()) else scrollX
+                val nextY = if (!dragHorizontal || maxScrollX() == 0) clampScrollY(scrollY + dy.roundToInt()) else scrollY
+                if (nextX != scrollX || nextY != scrollY) {
+                    scrollTo(nextX, nextY)
+                    updateStickyDescendants()
+                    scheduleFrameStep()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+                val vx = velocityTracker?.xVelocity ?: 0f
+                val vy = velocityTracker?.yVelocity ?: 0f
+                val (flingX, flingY) = BakeScrollMath.computeFlingVelocity(dragHorizontal, vx, vy, minFlingVelocity)
+                if (flingX != 0 || flingY != 0) {
+                    scroller.fling(scrollX, scrollY, flingX, flingY, 0, maxScrollX(), 0, maxScrollY())
+                    scheduleFrameStep()
+                } else {
+                    stepFlingAndDispatch()
+                }
+                isDragging = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                isDragging = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+                return true
+            }
+        }
+        return super.onTouchEvent(ev)
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (frameCallbackPosted) {
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+            frameCallbackPosted = false
+        }
+        scroller.abortAnimation()
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+}
