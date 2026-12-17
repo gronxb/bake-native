@@ -226,4 +226,5 @@ export const STYLE_KEY_NAMES = [
   'listItemCount',
   'listItemHeight',
   'listHorizontal',
+  'listFlags',
 ];

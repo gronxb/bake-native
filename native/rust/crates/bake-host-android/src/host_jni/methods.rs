@@ -34,6 +34,9 @@ pub(crate) struct HostMethodIds {
     pub(super) set_custom_floats: JMethodID,
     pub(super) set_custom_payload: JMethodID,
     pub(super) set_control: JMethodID,
+    pub(crate) set_list_flags: JMethodID,
+    pub(crate) apply_list_prepend: JMethodID,
+    pub(crate) apply_list_scroll_to_index: JMethodID,
     pub(super) set_list_config: JMethodID,
     pub(super) set_scroll_to: JMethodID,
     pub(super) set_handlers: JMethodID,
@@ -172,6 +175,15 @@ pub(super) fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
             set_control: env
                 .get_method_id(&cls, "setControl", "(Landroid/view/View;ILjava/lang/String;ZZD)V")
                 .expect("setControl"),
+            set_list_flags: env
+                .get_method_id(&cls, "setListFlags", "(Landroid/view/View;I)V")
+                .expect("setListFlags"),
+            apply_list_prepend: env
+                .get_method_id(&cls, "applyListPrepend", "(Landroid/view/View;II)V")
+                .expect("applyListPrepend"),
+            apply_list_scroll_to_index: env
+                .get_method_id(&cls, "applyListScrollToIndex", "(Landroid/view/View;IIZ)V")
+                .expect("applyListScrollToIndex"),
             set_list_config: env
                 .get_method_id(&cls, "setListConfig", "(Landroid/view/View;IFZ)V")
                 .expect("setListConfig"),

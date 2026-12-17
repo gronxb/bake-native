@@ -1,8 +1,28 @@
-import { createElement as h, Fragment, memo, useCallback, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import {
+  createElement as h,
+  forwardRef,
+  Fragment,
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { jsx } from 'react/jsx-runtime';
 import { host } from '@bake-native/core';
-import { virtualFirst, virtualPool, virtualSlotRow } from '@bake-native/core/host';
-import { requiredListProps, validateListProp } from './list.contract.js';
+import {
+  STICKY_BOTTOM_THRESHOLD,
+  createTimelineLayout,
+  detectPrependDelta,
+  encodeListFlags,
+  usesTimelineScrollport,
+  validateListProps,
+  virtualFirst,
+  virtualPool,
+  virtualSlotRow,
+} from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
 
 // A List given a style is a View-like scrollport on the web, as `bake-list` is on native.
@@ -10,6 +30,8 @@ const listKind = styleKind('ScrollView', undefined);
 
 const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefined' : __BAKE_TARGET__ === 'web';
 const defaultKey = (item, index) => String(item?.key ?? item?.id ?? index);
+
+const DYNAMIC_SLOT_STYLE = Object.freeze({ width: '100%' });
 
 const Slot = /* @__PURE__ */ memo(function Slot({
   slot,
@@ -118,7 +140,8 @@ const Cell = /* @__PURE__ */ memo(function Cell({
 });
 
 const slotStyles = new Map();
-function getSlotStyle(itemHeight) {
+function getSlotStyle(itemHeight, dynamic) {
+  if (dynamic) return DYNAMIC_SLOT_STYLE;
   let s = slotStyles.get(itemHeight);
   if (s === undefined) {
     s = Object.freeze({ width: '100%', height: itemHeight + 'px' });
@@ -133,19 +156,25 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
   slotPositions,
   data,
   itemHeight,
+  dynamic,
   keyExtractor,
   recycleItems,
+  recycleViews,
   renderItem,
 }) {
-  const [index, setIndex] = useState(() => slotPositions.current[slot] ?? slot);
+  const [index, setIndex] = useState(() => {
+    const latest = slotPositions.current[slot];
+    return latest !== undefined && latest >= 0 && latest < data.length ? latest : slot;
+  });
   useLayoutEffect(() => {
     slotBinders.current[slot] = setIndex;
     const latest = slotPositions.current[slot];
-    if (latest !== undefined) setIndex(latest);
+    if (latest !== undefined && latest >= 0 && latest < data.length) setIndex(latest);
+    else if (latest !== undefined && latest >= data.length) setIndex(slot);
     return () => {
       if (slotBinders.current[slot] === setIndex) slotBinders.current[slot] = undefined;
     };
-  }, [slotBinders, slotPositions, slot]);
+  }, [slotBinders, slotPositions, slot, data.length]);
 
   let content = null;
   if (index >= 0 && index < data.length) {
@@ -158,17 +187,103 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
       content = jsx(Fragment, { children: content }, key);
     }
   }
-  return jsx('div', { style: getSlotStyle(itemHeight), children: content });
+  return jsx('div', {
+    'data-bake-slot': slot,
+    'data-bake-recycle': recycleViews ? undefined : 'off',
+    style: getSlotStyle(itemHeight, dynamic),
+    children: content,
+  });
 });
 
-function NativeList({ data, itemHeight, renderItem, keyExtractor, recycleItems, initialCount, className, style }) {
+function buildNativeScrollEvent(e, node, fallbackContentHeight) {
+  const ne = e?.nativeEvent;
+  const scrollOffset = Number(ne?.contentOffset?.y ?? e?.scrollTop ?? node?.scrollTop ?? 0);
+  const contentHeight = Number(ne?.contentSize?.height ?? node?.scrollHeight ?? fallbackContentHeight ?? 0);
+  const viewportHeight = Number(ne?.layoutMeasurement?.height ?? node?.clientHeight ?? 0);
+  const maxScroll = Math.max(0, contentHeight - viewportHeight);
+  const isAtEnd =
+    ne?.isAtEnd !== undefined
+      ? Boolean(ne.isAtEnd)
+      : maxScroll <= 0.5 || maxScroll - scrollOffset <= STICKY_BOTTOM_THRESHOLD;
+  return { scrollOffset, contentHeight, viewportHeight, isAtEnd };
+}
+
+function NativeList({
+  data,
+  resolvedHeight,
+  dynamic,
+  listFlags,
+  renderItem,
+  keyExtractor,
+  recycleItems,
+  recycleViews,
+  initialCount,
+  onScroll,
+  className,
+  style,
+  forwardedRef,
+}) {
   const count = data.length;
+  const listEl = useRef(null);
   const slotBinders = useRef([]);
   const slotPositions = useRef([]);
+  const scrollIndexSeq = useRef(0);
+  const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
+  const prependState = useRef({ data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined });
+
+  // H5: Clear cached slot positions when the list empties so re-populating starts cleanly at 0..N-1.
+  if (count === 0 && slotPositions.current.length > 0) {
+    slotPositions.current.length = 0;
+  }
+
+  // M4: Detect prepend-at-index-0 idempotently and communicate delta to native hosts.
+  if (data !== prependState.current.data) {
+    const prev = prependState.current;
+    const delta = detectPrependDelta(data, prev.count, prev.firstKey, keyExtractor);
+    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
+    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
+    const nextFirstKey = count > 0 ? keyExtractor(data[0], 0) : undefined;
+    prependState.current = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
+  }
+
   const onBind = useCallback((e) => {
     slotPositions.current[e.slot] = e.position;
     slotBinders.current[e.slot]?.(e.position);
   }, []);
+  const handleNativeScroll = useCallback(
+    (e) => {
+      if (typeof onScroll !== 'function') return;
+      onScroll(buildNativeScrollEvent(e, listEl.current, count * resolvedHeight));
+    },
+    [onScroll, count, resolvedHeight],
+  );
+  useImperativeHandle(
+    forwardedRef,
+    () => ({
+      scrollToOffset(options) {
+        const node = listEl.current;
+        if (!node || typeof node.scrollTo !== 'function') return;
+        const offset = Math.max(0, Number(options?.offset ?? 0));
+        node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
+      },
+      scrollToEnd(options) {
+        const node = listEl.current;
+        if (!node || typeof node.scrollTo !== 'function') return;
+        const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
+        node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+      },
+      scrollToIndex(options) {
+        if (count === 0) return;
+        const idx = Math.max(0, Math.min(count - 1, Number(options?.index ?? 0) | 0));
+        const animated = options?.animated ? 1 : 0;
+        // C4: Emit command attribute so native hosts compute the exact Fenwick-tree offset
+        // and unified inverted alignment rather than multiplying by estimatedItemHeight.
+        scrollIndexSeq.current += 1;
+        setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+      },
+    }),
+    [count, resolvedHeight],
+  );
   const pool = Math.min(initialCount, count);
   const slots = [];
   for (let slot = 0; slot < pool; slot++) {
@@ -179,9 +294,11 @@ function NativeList({ data, itemHeight, renderItem, keyExtractor, recycleItems, 
         slotBinders,
         slotPositions,
         data,
-        itemHeight,
+        itemHeight: resolvedHeight,
+        dynamic,
         keyExtractor,
         recycleItems,
+        recycleViews,
         renderItem,
       }),
     );
@@ -189,13 +306,268 @@ function NativeList({ data, itemHeight, renderItem, keyExtractor, recycleItems, 
   return h(
     'bake-list',
     {
+      ref: listEl,
       listItemCount: count,
-      listItemHeight: itemHeight,
+      listItemHeight: resolvedHeight,
+      listFlags,
+      'data-bake-list-prepend': prependState.current.attr,
+      'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
       onBind,
+      onScroll: onScroll ? handleNativeScroll : undefined,
     },
     slots,
+  );
+}
+
+const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
+  index,
+  item,
+  top,
+  itemHeight,
+  dynamic,
+  keyExtractor,
+  recycleItems,
+  renderItem,
+  onMeasure,
+}) {
+  const rowEl = useRef(null);
+  const itemKey = keyExtractor(item, index);
+  if (!recycleItems && typeof itemKey !== 'string') {
+    throw new Error('keyExtractor must return a stable string key, such as item.id or String(index).');
+  }
+  useLayoutEffect(() => {
+    if (!dynamic) return;
+    const node = rowEl.current;
+    if (!node) return;
+    const measure = () => {
+      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
+      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
+      if (hVal > 0) onMeasure(index, itemKey, hVal);
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(node);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [dynamic, index, itemKey, item, onMeasure]);
+
+  let content = renderItem({ item, index });
+  if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
+  return h(
+    'div',
+    {
+      ref: rowEl,
+      'data-bake-slot': index,
+      style: dynamic
+        ? { position: 'absolute', left: '0px', right: '0px', top: top + 'px' }
+        : { position: 'absolute', left: '0px', right: '0px', top: top + 'px', height: itemHeight + 'px' },
+    },
+    content,
+  );
+});
+
+function TimelineWebList({
+  data,
+  resolvedHeight,
+  dynamic,
+  stickyToBottom,
+  alignToEnd,
+  inverted,
+  overscan,
+  initialCount,
+  renderItem,
+  keyExtractor,
+  recycleItems,
+  onScroll,
+  className,
+  style,
+  forwardedRef,
+}) {
+  const el = useRef(null);
+  const [, rerender] = useReducer(bump, 0);
+  const onScrollRef = useRef(onScroll);
+  onScrollRef.current = onScroll;
+  const smoothTargetRef = useRef(null);
+  const programmaticScrollRef = useRef(null);
+  const layoutRef = useRef(null);
+  if (!layoutRef.current) {
+    layoutRef.current = createTimelineLayout({
+      count: data.length,
+      estimatedHeight: resolvedHeight,
+      dynamic,
+      stickyToBottom,
+      alignToEnd,
+      inverted,
+      overscan,
+    });
+  }
+  const layout = layoutRef.current;
+
+  // Idempotent sync (guarded by data reference & config signature in createTimelineLayout).
+  layout.syncConfig({
+    data,
+    keyExtractor,
+    estimatedHeight: resolvedHeight,
+    dynamic,
+    stickyToBottom,
+    alignToEnd,
+    inverted,
+    overscan,
+  });
+
+  const syncDomScroll = useCallback((targetY) => {
+    const node = el.current;
+    if (!node) return;
+    // H4: Never abort an in-flight smooth scroll animation by snapping scrollTop back.
+    if (smoothTargetRef.current !== null) return;
+    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+      programmaticScrollRef.current = { target: targetY, time: Date.now() };
+      node.scrollTop = targetY;
+    }
+  }, []);
+
+  const handleMeasure = useCallback(
+    (row, key, height) => {
+      const res = layout.measureRow(row, key, height);
+      if (res.changed) {
+        syncDomScroll(res.scrollY);
+        rerender();
+      }
+    },
+    [layout, syncDomScroll],
+  );
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    const vh = node.clientHeight || 0;
+    if (vh !== layout.viewportHeight) {
+      layout.setViewport(vh);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    } else {
+      syncDomScroll(layout.scrollY);
+    }
+  });
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return undefined;
+    const cancelSmoothOnUserInput = () => {
+      smoothTargetRef.current = null;
+    };
+    const onNativeScroll = () => {
+      const top = node.scrollTop || 0;
+      const smoothTarget = smoothTargetRef.current;
+      if (smoothTarget !== null) {
+        if (Math.abs(top - smoothTarget) <= 2) {
+          smoothTargetRef.current = null;
+        }
+        onScrollRef.current?.({
+          scrollOffset: top,
+          contentHeight: layout.contentHeight(),
+          viewportHeight: layout.viewportHeight,
+          isAtEnd: layout.isAtEnd(top),
+        });
+        return;
+      }
+      // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
+      // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
+      const prog = programmaticScrollRef.current;
+      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
+        programmaticScrollRef.current = null;
+        onScrollRef.current?.(layout.scrollEvent());
+        return;
+      }
+      programmaticScrollRef.current = null;
+      const ev = layout.onUserScroll(top);
+      onScrollRef.current?.(ev);
+      rerender();
+    };
+    const onResize = () => {
+      layout.setViewport(node.clientHeight || 0);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    };
+    onResize();
+    node.addEventListener('scroll', onNativeScroll, { passive: true });
+    node.addEventListener('wheel', cancelSmoothOnUserInput, { passive: true });
+    node.addEventListener('pointerdown', cancelSmoothOnUserInput, { passive: true });
+    node.addEventListener('touchstart', cancelSmoothOnUserInput, { passive: true });
+    window.addEventListener('resize', onResize);
+    return () => {
+      node.removeEventListener('scroll', onNativeScroll);
+      node.removeEventListener('wheel', cancelSmoothOnUserInput);
+      node.removeEventListener('pointerdown', cancelSmoothOnUserInput);
+      node.removeEventListener('touchstart', cancelSmoothOnUserInput);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [layout, syncDomScroll]);
+
+  useImperativeHandle(forwardedRef, () => {
+    const applyTarget = (y, animated) => {
+      const node = el.current;
+      if (node && typeof node.scrollTo === 'function' && animated && Math.abs((node.scrollTop || 0) - y) > 1) {
+        smoothTargetRef.current = y;
+        node.scrollTo({ top: y, behavior: 'smooth' });
+      } else {
+        smoothTargetRef.current = null;
+        syncDomScroll(y);
+      }
+      rerender();
+    };
+    return {
+      scrollToOffset(options) {
+        applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
+      },
+      scrollToEnd(options) {
+        applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
+      },
+      scrollToIndex(options) {
+        applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
+      },
+    };
+  }, [layout, syncDomScroll]);
+
+  const range =
+    layout.viewportHeight > 0 ? layout.visibleRange() : { start: 0, end: Math.min(data.length, initialCount) };
+  const children = [];
+  for (let i = range.start; i < range.end; i++) {
+    children.push(
+      h(TimelineRow, {
+        key: recycleItems ? i - range.start : keyExtractor(data[i], i),
+        index: i,
+        item: data[i],
+        top: layout.rowTop(i),
+        itemHeight: resolvedHeight,
+        dynamic,
+        keyExtractor,
+        recycleItems,
+        renderItem,
+        onMeasure: handleMeasure,
+      }),
+    );
+  }
+  const contentH = layout.contentHeight();
+  return h(
+    'div',
+    {
+      ref: el,
+      role: 'list',
+      className: className ? 'bake-view ' + className : 'bake-view',
+      style: {
+        position: 'relative',
+        overflowY: 'auto',
+        '--bake-virtual-height': contentH + 'px',
+        ...hostStyle(listKind, style),
+      },
+      'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, range.end - range.start)} ${overscan}`,
+    },
+    children,
   );
 }
 
@@ -296,30 +668,68 @@ function VirtualDivList({
   );
 }
 
-export function List(props) {
-  for (const key of requiredListProps) {
-    if (props[key] === undefined) throw new Error(`List requires ${key}. Pass ${key} explicitly.`);
-  }
-  for (const [key, value] of Object.entries(props)) validateListProp(key, value);
+export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef) {
+  validateListProps(props, { hasRef: forwardedRef != null });
   const {
     data,
     itemHeight,
+    estimatedItemHeight,
     renderItem,
     keyExtractor = defaultKey,
     recycleItems = false,
     overscan = 1,
     initialCount = 24,
+    stickyToBottom = false,
+    alignToEnd = false,
+    inverted = false,
+    onScroll,
     className,
     style,
   } = props;
+  const dynamic = estimatedItemHeight !== undefined;
+  const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
+  const listFlags = encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted });
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
-  if (!web && style && recycleViews) {
-    return h(NativeList, { data, itemHeight, renderItem, keyExtractor, recycleItems, initialCount, className, style });
+  if (!web && style != null) {
+    return h(NativeList, {
+      data,
+      resolvedHeight,
+      dynamic,
+      listFlags,
+      renderItem,
+      keyExtractor,
+      recycleItems,
+      recycleViews,
+      initialCount,
+      onScroll,
+      className,
+      style,
+      forwardedRef,
+    });
+  }
+  if (web && style != null && usesTimelineScrollport(props, { hasRef: forwardedRef != null })) {
+    return h(TimelineWebList, {
+      data,
+      resolvedHeight,
+      dynamic,
+      stickyToBottom,
+      alignToEnd,
+      inverted,
+      overscan,
+      initialCount,
+      renderItem,
+      keyExtractor,
+      recycleItems,
+      onScroll,
+      className,
+      style,
+      forwardedRef,
+    });
   }
   return h(VirtualDivList, {
     data,
-    itemHeight,
+    itemHeight: resolvedHeight,
     renderItem,
     keyExtractor,
     recycleItems,
@@ -329,4 +739,4 @@ export function List(props) {
     className,
     style,
   });
-}
+});

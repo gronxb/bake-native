@@ -76,6 +76,12 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
 
+/* List behavior flags (StyleKey::ListFlags bitmask) */
+#define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
+#define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
+#define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
+#define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
 #define BAKE_A11Y_DISABLED     (1u << 1)
@@ -374,8 +380,14 @@ void     bake_node_set_attr(bake_node *node, const char *name, size_t name_len,
                           const char *value, size_t value_len);
 void     bake_node_set_handlers(bake_node *node, uint32_t mask);
 void     bake_node_set_scroll_offset(bake_node *node, float x, float y);
-/* The row a <List>'s slot shows, as the host's recycler bound it; row < 0: the slot's own index. */
+/* The row a <List>'s slot shows, as the host's recycler bound it; row < 0 marks the slot unbound. */
 void     bake_node_set_list_slot_row(bake_node *node, int32_t row);
+/* The row and exact content-space origin (x, y) a <List>'s slot occupies; row < 0 marks it unbound. */
+void     bake_node_set_list_slot_layout(bake_node *node, int32_t row, float x, float y);
+/* Virtualized content extent (width, height) reported by a <List> host recycler. */
+void     bake_node_set_list_content_size(bake_node *node, float width, float height);
+/* The BAKE_LIST_FLAG_* bitmask configured on a <List> node. */
+uint32_t bake_node_list_flags(const bake_node *node);
 void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated);
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);

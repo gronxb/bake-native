@@ -4,52 +4,74 @@ import UIKit
 
 /// Native iOS `UICollectionView`-backed virtualized List for BakeNative:
 /// - Adopts baked cold-start slots `0..<poolSize` with `viewsCreatedOnAdopt = 0`.
-/// - Dispatches isolated per-slot `onBind(slotIndex, rowPos)` / `onUnbind(slotIndex)`.
+/// - Dispatches isolated per-slot `onBind(slotIndex, rowPos)` / `onUnbind(slotIndex)` and JS `scroll` events.
+/// - Supports dynamic row heights, `stickyToBottom`, `alignToEnd`, and `inverted` timelines via `BakeListMetrics`.
 /// - Zero Objective-C annotations (inherits `UICollectionView` which already conforms to `NSObjectProtocol`).
 @MainActor
 public final class BakeCollectionList: UICollectionView, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, BakeFramedView {
   private static let cellReuseId = "bn-slot-cell"
 
   private final class SlotCell: UICollectionViewCell {
-    var slotIndex: Int = -1
+    weak var hostedSlotView: UIView?
     var boundRow: Int = -1
+    var isDynamicHeight: Bool = false
 
     override func layoutSubviews() {
       super.layoutSubviews()
-      if let child = contentView.subviews.first, child.frame != contentView.bounds {
-        child.frame = contentView.bounds
+      guard let child = contentView.subviews.first else { return }
+      if !isDynamicHeight {
+        if child.frame != contentView.bounds {
+          child.frame = contentView.bounds
+        }
+      } else if child.frame.origin != .zero {
+        child.frame.origin = .zero
       }
     }
   }
 
-  private let flowLayout: UICollectionViewFlowLayout
+  private let listLayout: BakeListCollectionLayout
+  internal var metrics = BakeListMetrics()
+  internal var lastPrependSeq: UInt32 = 0
+  internal var lastScrollIndexSeq: UInt32 = 0
   private var configuredItemCount: Int = 0
-  private var itemHeightPt: CGFloat = 64.0
-  private var isHorizontal: Bool = false
+  private var loadedItemCount: Int = 0
+  private var hasPerformedInitialLoad: Bool = false
   private var needsReload: Bool = false
+  private var needsPostLayoutPass: Bool = false
+  private var pendingScrollOffset: CGPoint?
+  private var isInLayoutPass: Bool = false
+  private var isInCellForItem: Bool = false
+  private var isApplyingProgrammaticOffset: Bool = false
+  private var isAnimatingProgrammaticScroll: Bool = false
+  private var programmaticScrollTarget: CGPoint?
   private var reportedOffset: CGPoint = .zero
+  private var reportedContentSize: CGSize = CGSize(width: -1, height: -1)
+  private var reportedSlotLayouts: [ObjectIdentifier: (row: Int, x: CGFloat, y: CGFloat)] = [:]
+  private var lastEmittedScrollEvent: BakeListScrollEvent?
   private var hasBorder = false
 
   private var slots: [UIView] = []
-  private var freeSlots: [Int] = []
-  private var cellSlotIndex: [ObjectIdentifier: Int] = [:]
-  private var slotOwners: [Int: SlotCell] = [:]
+  private var slotViewToIndex: [ObjectIdentifier: Int] = [:]
+  private var freeSlotViews: [UIView] = []
+  private var cellSlotView: [ObjectIdentifier: UIView] = [:]
+  private var slotOwners: [ObjectIdentifier: SlotCell] = [:]
 
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
-  /// The core places a slot in page coordinates (client rects, accessibility frames) at the row
-  /// this recycler bound it to, less the list's scroll: the host reports both.
+  private var onScrollEvent: (@MainActor (BakeListScrollEvent) -> Void)?
+  /// The core places a slot in page coordinates (client rects, accessibility frames, layout dump,
+  /// hit-testing) at the exact content-space origin `(x, y)` reported here (`row < 0` marks unbound).
+  var onSlotLayout: (@MainActor (UIView, Int, CGPoint) -> Void)?
   var onSlotRow: (@MainActor (UIView, Int) -> Void)?
+  var onContentSize: (@MainActor (UIView, CGSize) -> Void)?
   var onScrollOffset: (@MainActor (UIView, CGPoint) -> Void)?
   private var panDismissAction: BakeNativeTargetAction?
 
   public init() {
-    let layout = UICollectionViewFlowLayout()
-    layout.minimumLineSpacing = 0
-    layout.minimumInteritemSpacing = 0
-    layout.scrollDirection = .vertical
-    self.flowLayout = layout
+    let layout = BakeListCollectionLayout()
+    self.listLayout = layout
     super.init(frame: .zero, collectionViewLayout: layout)
+    layout.list = self
     backgroundColor = .clear
     clipsToBounds = true
     showsVerticalScrollIndicator = false
@@ -58,8 +80,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     keyboardDismissMode = .onDrag
     let dismissAction = BakeNativeTargetAction { [weak self] sender in
       guard let self, let pan = sender as? UIPanGestureRecognizer else { return }
-      if pan.state == .began && self.keyboardDismissMode == .onDrag {
-        self.window?.endEditing(true)
+      if pan.state == .began {
+        self.isAnimatingProgrammaticScroll = false
+        self.programmaticScrollTarget = nil
+        if self.keyboardDismissMode == .onDrag {
+          self.window?.endEditing(true)
+        }
       }
     }
     panDismissAction = dismissAction
@@ -75,73 +101,566 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   public var registeredSlotCount: Int { slots.count }
 
+  internal var isDynamicHeight: Bool { metrics.dynamicHeight }
+
+  internal var isHorizontal: Bool { metrics.horizontal }
+
+  private var currentAlongAxisOffset: CGFloat {
+    let x = max(0, contentOffset.x + adjustedContentInset.left)
+    let y = max(0, contentOffset.y + adjustedContentInset.top)
+    return metrics.horizontal ? x : y
+  }
+
+  private var effectiveAlongAxisOffset: CGFloat {
+    if let pending = pendingScrollOffset {
+      return metrics.horizontal ? pending.x : pending.y
+    }
+    return currentAlongAxisOffset
+  }
+
+  private func pointForAlongAxis(_ along: CGFloat) -> CGPoint {
+    let clamped = max(0, along)
+    return metrics.horizontal ? CGPoint(x: clamped, y: 0) : CGPoint(x: 0, y: clamped)
+  }
+
   private func scheduleReload() {
     needsReload = true
     setNeedsLayout()
   }
 
-  public override func layoutSubviews() {
-    if needsReload && configuredItemCount > 0 && !slots.isEmpty && bounds.width > 0 && bounds.height > 0 {
-      needsReload = false
-      reloadData()
-    }
-    super.layoutSubviews()
-    // Only bordered lists can have a padding-box background or a border ring.
-    if hasBorder { bakePlaceBoxDecorations(of: self) }
-    // A scroll lays the list out again (UIScrollView moves its bounds).
-    if contentOffset != reportedOffset {
-      reportedOffset = contentOffset
-      onScrollOffset?(self, contentOffset)
+  private func rebuildSlotIndexMap() {
+    slotViewToIndex.removeAll(keepingCapacity: true)
+    for (idx, v) in slots.enumerated() {
+      slotViewToIndex[ObjectIdentifier(v)] = idx
     }
   }
 
-  func setListConfig(itemCount: Int, itemHeight: CGFloat, horizontal: Bool = false) {
-    let nextH = max(1, itemHeight)
-    let changed = configuredItemCount != itemCount || itemHeightPt != nextH || isHorizontal != horizontal
-    configuredItemCount = itemCount
-    itemHeightPt = nextH
-    if isHorizontal != horizontal {
-      isHorizontal = horizontal
-      flowLayout.scrollDirection = horizontal ? .horizontal : .vertical
+  internal func computedContentSize() -> CGSize {
+    if slots.isEmpty || configuredItemCount == 0 {
+      return CGSize(
+        width: metrics.horizontal ? 0 : max(0, bounds.width),
+        height: metrics.horizontal ? max(0, bounds.height) : 0
+      )
     }
-    if changed {
-      flowLayout.invalidateLayout()
-      if !slots.isEmpty {
-        scheduleReload()
+    return metrics.contentSize
+  }
+
+  internal func visibleRowRange(in rect: CGRect) -> Range<Int> {
+    guard !slots.isEmpty, configuredItemCount > 0 else { return 0..<0 }
+    return metrics.visibleRowRange(in: rect)
+  }
+
+  internal func itemFrame(at row: Int) -> CGRect {
+    metrics.rowFrame(at: row)
+  }
+
+  internal func syncMetricsViewportIfNeeded() {
+    let w = max(0, bounds.width)
+    let h = max(0, bounds.height)
+    guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 else {
+      return
+    }
+    let currentAlong = effectiveAlongAxisOffset
+    let targetAlong = metrics.setViewport(size: CGSize(width: w, height: h), currentScrollOffset: currentAlong)
+    if abs(targetAlong - currentAlong) > 0.25 && w > 0 && h > 0 && configuredItemCount > 0 {
+      pendingScrollOffset = pointForAlongAxis(targetAlong)
+    }
+  }
+
+  private func reportSlotLayout(_ slotView: UIView, row: Int, origin: CGPoint) {
+    let sid = ObjectIdentifier(slotView)
+    let rx = row < 0 ? 0 : origin.x
+    let ry = row < 0 ? 0 : origin.y
+    if let prev = reportedSlotLayouts[sid],
+       prev.row == row,
+       abs(prev.x - rx) <= 0.01,
+       abs(prev.y - ry) <= 0.01
+    {
+      return
+    }
+    reportedSlotLayouts[sid] = (row, rx, ry)
+    if let onSlotLayout {
+      onSlotLayout(slotView, row, CGPoint(x: rx, y: ry))
+    } else if row >= 0 {
+      onSlotRow?(slotView, row)
+    }
+  }
+
+  private func syncContentSizeToCoreIfNeeded() {
+    let cs = computedContentSize()
+    let cw = max(cs.width, max(0, bounds.width))
+    let ch = max(cs.height, max(0, bounds.height))
+    if abs(cw - reportedContentSize.width) > 0.01 || abs(ch - reportedContentSize.height) > 0.01 {
+      reportedContentSize = CGSize(width: cw, height: ch)
+      onContentSize?(self, reportedContentSize)
+    }
+  }
+
+  private func syncBoundSlotLayoutsToCore() {
+    for slotView in slots {
+      let sid = ObjectIdentifier(slotView)
+      if let cell = slotOwners[sid], cell.boundRow >= 0 && cell.boundRow < configuredItemCount {
+        reportSlotLayout(slotView, row: cell.boundRow, origin: metrics.rowContentOriginPoint(at: cell.boundRow))
+      } else if hasPerformedInitialLoad || configuredItemCount == 0 {
+        reportSlotLayout(slotView, row: -1, origin: .zero)
       }
+    }
+  }
+
+  private func unbindCell(_ cell: SlotCell, slotView: UIView) {
+    guard cell.boundRow >= 0 else { return }
+    let sid = ObjectIdentifier(slotView)
+    cell.boundRow = -1
+    reportSlotLayout(slotView, row: -1, origin: .zero)
+    if let slotIdx = slotViewToIndex[sid] {
+      onUnbindSlot?(slotIdx)
+    }
+  }
+
+  private func unbindOutOfRangeCells(maxValidCount: Int) {
+    for (sid, cell) in slotOwners {
+      if cell.boundRow >= maxValidCount, let slotView = cell.hostedSlotView, ObjectIdentifier(slotView) == sid {
+        unbindCell(cell, slotView: slotView)
+      }
+    }
+  }
+
+  private func sweepOffscreenBoundCells() {
+    guard hasPerformedInitialLoad, bounds.width > 0, bounds.height > 0 else { return }
+    let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
+    for (sid, cell) in slotOwners {
+      if cell.boundRow >= 0,
+         !visibleIds.contains(ObjectIdentifier(cell)),
+         let slotView = cell.hostedSlotView,
+         ObjectIdentifier(slotView) == sid
+      {
+        unbindCell(cell, slotView: slotView)
+      }
+    }
+  }
+
+  private func emitScrollEventIfNeeded(offset: CGPoint) {
+    guard let onScrollEvent else { return }
+    let ev = metrics.scrollEvent(offset: offset)
+    if let last = lastEmittedScrollEvent,
+       abs(last.x - ev.x) <= 0.01,
+       abs(last.y - ev.y) <= 0.01,
+       abs(last.contentWidth - ev.contentWidth) <= 0.01,
+       abs(last.contentHeight - ev.contentHeight) <= 0.01,
+       abs(last.viewportWidth - ev.viewportWidth) <= 0.01,
+       abs(last.viewportHeight - ev.viewportHeight) <= 0.01,
+       last.isAtEnd == ev.isAtEnd
+    {
+      return
+    }
+    lastEmittedScrollEvent = ev
+    onScrollEvent(ev)
+  }
+
+  private func applyContentOffsetProgrammatically(_ target: CGPoint, animated: Bool = false) {
+    let cs = computedContentSize()
+    let maxX = max(0, cs.width - bounds.width + adjustedContentInset.left + adjustedContentInset.right)
+    let maxY = max(0, cs.height - bounds.height + adjustedContentInset.top + adjustedContentInset.bottom)
+    let clampedX = min(max(0, target.x), maxX)
+    let clampedY = min(max(0, target.y), maxY)
+    let clamped = CGPoint(x: clampedX, y: clampedY)
+    let rawOffset = CGPoint(
+      x: clampedX - adjustedContentInset.left,
+      y: clampedY - adjustedContentInset.top
+    )
+    let prev = isApplyingProgrammaticOffset
+    isApplyingProgrammaticOffset = true
+    if animated {
+      isAnimatingProgrammaticScroll = true
+      programmaticScrollTarget = clamped
+    } else {
+      isAnimatingProgrammaticScroll = false
+      programmaticScrollTarget = nil
+    }
+    if abs(contentOffset.x - rawOffset.x) > 0.01 || abs(contentOffset.y - rawOffset.y) > 0.01 {
+      setContentOffset(rawOffset, animated: animated)
+    }
+    isApplyingProgrammaticOffset = prev
+
+    let changed = abs(clamped.x - reportedOffset.x) > 0.01 || abs(clamped.y - reportedOffset.y) > 0.01
+    reportedOffset = clamped
+    onScrollOffset?(self, clamped)
+    if changed {
+      emitScrollEventIfNeeded(offset: clamped)
+    }
+  }
+
+  private func performFullReload() {
+    unbindOutOfRangeCells(maxValidCount: slots.isEmpty ? 0 : configuredItemCount)
+    listLayout.invalidateLayout()
+    reloadData()
+    loadedItemCount = slots.isEmpty ? 0 : configuredItemCount
+    hasPerformedInitialLoad = true
+    if configuredItemCount == 0 {
+      pendingScrollOffset = nil
+      applyContentOffsetProgrammatically(.zero, animated: false)
+    } else if let target = pendingScrollOffset {
+      pendingScrollOffset = nil
+      applyContentOffsetProgrammatically(target, animated: false)
+    }
+  }
+
+  public override func layoutSubviews() {
+    syncMetricsViewportIfNeeded()
+
+    if needsReload && bounds.width > 0 && bounds.height > 0 && (!slots.isEmpty || configuredItemCount == 0) {
+      needsReload = false
+      performFullReload()
+    } else if let target = pendingScrollOffset, !isInLayoutPass, bounds.width > 0, bounds.height > 0 {
+      pendingScrollOffset = nil
+      applyContentOffsetProgrammatically(target, animated: false)
+    }
+
+    let previousPassState = isInLayoutPass
+    isInLayoutPass = true
+    super.layoutSubviews()
+    isInLayoutPass = previousPassState
+
+    // If dynamic height measurements or initial bottom-pin arrived during layout/cellForItemAt,
+    // settle up to 3 passes so cells, contentOffset, and bake-core rects converge synchronously.
+    if !isInLayoutPass {
+      var settleCount = 0
+      while (needsPostLayoutPass || pendingScrollOffset != nil) && settleCount < 3 {
+        settleCount += 1
+        let targetOffset = pendingScrollOffset
+        pendingScrollOffset = nil
+        needsPostLayoutPass = false
+
+        listLayout.invalidateLayout()
+        if let targetOffset {
+          applyContentOffsetProgrammatically(targetOffset, animated: false)
+        }
+        isInLayoutPass = true
+        super.layoutSubviews()
+        isInLayoutPass = false
+      }
+      sweepOffscreenBoundCells()
+    }
+
+    // Only bordered lists can have a padding-box background or a border ring.
+    if hasBorder { bakePlaceBoxDecorations(of: self) }
+
+    syncContentSizeToCoreIfNeeded()
+    syncBoundSlotLayoutsToCore()
+
+    // A scroll lays the list out again (UIScrollView moves its bounds).
+    let clampedOffset = CGPoint(
+      x: max(0, contentOffset.x + adjustedContentInset.left),
+      y: max(0, contentOffset.y + adjustedContentInset.top)
+    )
+    if isAnimatingProgrammaticScroll, let target = programmaticScrollTarget {
+      if abs(clampedOffset.x - target.x) <= 0.5 && abs(clampedOffset.y - target.y) <= 0.5 {
+        isAnimatingProgrammaticScroll = false
+        programmaticScrollTarget = nil
+      }
+    }
+    let offsetChanged = abs(clampedOffset.x - reportedOffset.x) > 0.01
+      || abs(clampedOffset.y - reportedOffset.y) > 0.01
+    if offsetChanged {
+      if !isApplyingProgrammaticOffset && !isAnimatingProgrammaticScroll {
+        let along = metrics.horizontal ? clampedOffset.x : clampedOffset.y
+        metrics.onUserScroll(offset: along)
+      }
+      reportedOffset = clampedOffset
+      onScrollOffset?(self, clampedOffset)
+      emitScrollEventIfNeeded(offset: clampedOffset)
+    }
+  }
+
+  func setListConfig(
+    itemCount: Int,
+    itemHeight: CGFloat,
+    horizontal: Bool = false,
+    flags: BakeListFlags = []
+  ) {
+    let nextCount = max(0, itemCount)
+    let nextH = max(1, itemHeight)
+    let oldCount = configuredItemCount
+    let oldH = metrics.estimatedItemExtent
+    let oldHorizontal = metrics.horizontal
+    let oldFlags = metrics.flags
+
+    let changed = oldCount != nextCount
+      || abs(oldH - nextH) > 0.01
+      || oldHorizontal != horizontal
+      || oldFlags != flags
+
+    guard changed else { return }
+
+    let orientationOrModeChanged = oldHorizontal != horizontal
+      || oldFlags != flags
+      || abs(oldH - nextH) > 0.01
+
+    if oldFlags.contains(.dynamicHeight) != flags.contains(.dynamicHeight) {
+      let dyn = flags.contains(.dynamicHeight)
+      for cell in slotOwners.values {
+        cell.isDynamicHeight = dyn
+        cell.hostedSlotView?.autoresizingMask = dyn ? [] : [.flexibleWidth, .flexibleHeight]
+      }
+    }
+
+    // Check incremental append eligibility BEFORE mutating configuredItemCount, because
+    // `numberOfItems(inSection: 0)` reflects UICollectionView's cached item count.
+    let canIncrementalAppend = hasPerformedInitialLoad
+      && !needsReload
+      && !isInLayoutPass
+      && !slots.isEmpty
+      && bounds.width > 0
+      && bounds.height > 0
+      && oldCount > 0
+      && nextCount > oldCount
+      && (nextCount - oldCount) <= 256
+      && !orientationOrModeChanged
+      && loadedItemCount == oldCount
+      && numberOfItems(inSection: 0) == oldCount
+
+    syncMetricsViewportIfNeeded()
+    let currentAlong = effectiveAlongAxisOffset
+    let targetAlong = metrics.syncConfig(
+      itemCount: nextCount,
+      itemHeight: nextH,
+      horizontal: horizontal,
+      flags: flags,
+      currentScrollOffset: currentAlong
+    )
+
+    configuredItemCount = nextCount
+
+    if nextCount < oldCount {
+      unbindOutOfRangeCells(maxValidCount: nextCount)
+    }
+
+    if canIncrementalAppend {
+      loadedItemCount = nextCount
+      let indexPaths = (oldCount..<nextCount).map { IndexPath(item: $0, section: 0) }
+      let deltaAlong = targetAlong - currentAlong
+      let adjustInverted = flags.contains(.inverted) && abs(deltaAlong) > 0.25
+      if adjustInverted {
+        // Shift contentOffset atomically with the layout invalidation inside `insertItems` so
+        // previously visible rows never leave the viewport (zero unbind/rebind churn).
+        let targetPt = pointForAlongAxis(targetAlong)
+        listLayout.pendingContentOffsetAdjustment = metrics.horizontal
+          ? CGPoint(x: deltaAlong, y: 0)
+          : CGPoint(x: 0, y: deltaAlong)
+        listLayout.pendingTargetContentOffset = CGPoint(
+          x: targetPt.x - adjustedContentInset.left,
+          y: targetPt.y - adjustedContentInset.top
+        )
+      }
+      let prevProg = isApplyingProgrammaticOffset
+      if adjustInverted {
+        isApplyingProgrammaticOffset = true
+      }
+      UIView.performWithoutAnimation {
+        self.insertItems(at: indexPaths)
+      }
+      if adjustInverted {
+        isApplyingProgrammaticOffset = prevProg
+        listLayout.pendingContentOffsetAdjustment = .zero
+        listLayout.pendingTargetContentOffset = nil
+      }
+      if abs(currentAlongAxisOffset - targetAlong) > 0.25 || adjustInverted {
+        applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong), animated: false)
+      }
+      syncContentSizeToCoreIfNeeded()
+      syncBoundSlotLayoutsToCore()
+      return
+    }
+
+    if nextCount == 0 {
+      pendingScrollOffset = nil
+      syncContentSizeToCoreIfNeeded()
+      syncBoundSlotLayoutsToCore()
+      listLayout.invalidateLayout()
+      scheduleReload()
+      return
+    }
+
+    if abs(targetAlong - currentAlong) > 0.25 && bounds.width > 0 && bounds.height > 0 {
+      pendingScrollOffset = pointForAlongAxis(targetAlong)
+    }
+
+    listLayout.invalidateLayout()
+    if !slots.isEmpty {
+      scheduleReload()
     }
   }
 
   func setBindHandlers(
     onBind: (@MainActor (Int, Int) -> Void)?,
-    onUnbind: (@MainActor (Int) -> Void)?
+    onUnbind: (@MainActor (Int) -> Void)?,
+    onScroll: (@MainActor (BakeListScrollEvent) -> Void)? = nil
   ) {
     onBindSlot = onBind
     onUnbindSlot = onUnbind
+    onScrollEvent = onScroll
+    if onScroll == nil {
+      lastEmittedScrollEvent = nil
+    }
   }
 
   func registerSlot(_ slotView: UIView, at index: Int) {
-    if slots.contains(where: { $0 === slotView }) { return }
-    let idx: Int
+    let sid = ObjectIdentifier(slotView)
+    if slotViewToIndex[sid] != nil { return }
     if index >= 0 && index <= slots.count {
       slots.insert(slotView, at: index)
-      idx = index
     } else {
-      idx = slots.count
       slots.append(slotView)
     }
-    freeSlots.append(idx)
+    rebuildSlotIndexMap()
+    freeSlotViews.append(slotView)
     if configuredItemCount > 0 {
       scheduleReload()
     }
   }
 
-  func unregisterSlot(_ slotView: UIView) {
-    slotView.removeFromSuperview()
-    if let i = slots.firstIndex(where: { $0 === slotView }) {
-      slots.remove(at: i)
-      freeSlots.removeAll { $0 == i }
+  @discardableResult
+  func unregisterSlot(_ slotView: UIView, deferCallbacks: Bool = false) -> Int? {
+    let sid = ObjectIdentifier(slotView)
+    var unboundSlotIdx: Int?
+    if let ownerCell = slotOwners.removeValue(forKey: sid) {
+      if deferCallbacks {
+        if ownerCell.boundRow >= 0 {
+          ownerCell.boundRow = -1
+          unboundSlotIdx = slotViewToIndex[sid]
+        }
+      } else {
+        unbindCell(ownerCell, slotView: slotView)
+      }
+      cellSlotView.removeValue(forKey: ObjectIdentifier(ownerCell))
+      ownerCell.hostedSlotView = nil
+    } else if !deferCallbacks {
+      reportSlotLayout(slotView, row: -1, origin: .zero)
     }
+    reportedSlotLayouts.removeValue(forKey: sid)
+    freeSlotViews.removeAll { $0 === slotView }
+    slotView.removeFromSuperview()
+    if let idx = slots.firstIndex(where: { $0 === slotView }) {
+      slots.remove(at: idx)
+      rebuildSlotIndexMap()
+    }
+    if slots.isEmpty && hasPerformedInitialLoad {
+      scheduleReload()
+    }
+    return unboundSlotIdx
+  }
+
+  internal func dispatchDeferredUnbind(slotIndex: Int) {
+    onUnbindSlot?(slotIndex)
+  }
+
+  /// Applies a prepend of `delta` items at index 0 (signaled via `data-bake-list-prepend`),
+  /// shifting measured height deltas right by `delta`, preserving scroll anchor, and forcing
+  /// a reload so visible cells rebind to their shifted logical rows.
+  internal func applyPrepend(delta: Int) {
+    guard delta > 0, configuredItemCount > 0 else { return }
+    syncMetricsViewportIfNeeded()
+    let currentAlong = effectiveAlongAxisOffset
+    let targetAlong = metrics.prepend(delta: delta, currentScrollOffset: currentAlong)
+    configuredItemCount = metrics.itemCount
+    for cell in slotOwners.values {
+      cell.boundRow = -1
+    }
+    if bounds.width > 0 && bounds.height > 0 {
+      pendingScrollOffset = pointForAlongAxis(targetAlong)
+    }
+    listLayout.invalidateLayout()
+    syncContentSizeToCoreIfNeeded()
+    if !slots.isEmpty {
+      scheduleReload()
+    }
+  }
+
+  /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
+  func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize) {
+    guard metrics.dynamicHeight else { return }
+    let sid = ObjectIdentifier(slotView)
+    guard let ownerCell = slotOwners[sid], ownerCell.boundRow >= 0, ownerCell.boundRow < configuredItemCount else {
+      return
+    }
+    let measured = metrics.horizontal ? size.width : size.height
+    guard measured.isFinite && measured > 0 else { return }
+
+    let currentAlong = effectiveAlongAxisOffset
+
+    let result = metrics.recordMeasuredExtent(
+      row: ownerCell.boundRow,
+      extent: measured,
+      currentScrollOffset: currentAlong
+    )
+    guard result.changed else { return }
+
+    listLayout.invalidateLayout()
+    syncContentSizeToCoreIfNeeded()
+    syncBoundSlotLayoutsToCore()
+
+    let targetPoint = pointForAlongAxis(result.nextScrollOffset)
+    let offsetChanged = abs(result.nextScrollOffset - currentAlong) > 0.25
+
+    if isInLayoutPass || isInCellForItem {
+      if offsetChanged {
+        pendingScrollOffset = targetPoint
+      }
+      needsPostLayoutPass = true
+    } else {
+      if offsetChanged {
+        applyContentOffsetProgrammatically(targetPoint, animated: false)
+      }
+      setNeedsLayout()
+    }
+  }
+
+  /// Re-checks bound slots' `bakeLayoutFrame` after a commit finishes in case a recycled slot's
+  /// new content measured identically to its previous row (so `cb.set_frame` was elided).
+  func syncDynamicSlotMeasurements() {
+    guard metrics.dynamicHeight else { return }
+    for (sid, cell) in slotOwners {
+      guard cell.boundRow >= 0, cell.boundRow < configuredItemCount,
+            let slotView = cell.hostedSlotView, ObjectIdentifier(slotView) == sid
+      else { continue }
+      let frameSize = slotView.bakeLayoutFrame.size
+      let measured = metrics.horizontal ? frameSize.width : frameSize.height
+      if measured > 0 && abs(measured - metrics.rowExtent(at: cell.boundRow)) > 0.5 {
+        onSlotMeasuredExtent(slotView, size: frameSize)
+      }
+    }
+  }
+
+  @discardableResult
+  internal func scrollToIndex(_ index: Int, animated: Bool) -> CGPoint {
+    syncMetricsViewportIfNeeded()
+    let along = metrics.scrollOffsetForIndex(index)
+    let target = pointForAlongAxis(along)
+    return scrollToProgrammatic(target, animated: animated)
+  }
+
+  @discardableResult
+  func scrollToProgrammatic(_ target: CGPoint, animated: Bool) -> CGPoint {
+    syncMetricsViewportIfNeeded()
+    let cs = computedContentSize()
+    let maxX = max(0, cs.width - bounds.width + adjustedContentInset.left + adjustedContentInset.right)
+    let maxY = max(0, cs.height - bounds.height + adjustedContentInset.top + adjustedContentInset.bottom)
+    let clampedX = min(max(0, target.x), maxX)
+    let clampedY = min(max(0, target.y), maxY)
+    let clamped = CGPoint(x: clampedX, y: clampedY)
+
+    let along = metrics.horizontal ? clampedX : clampedY
+    _ = metrics.onProgrammaticScroll(offset: along)
+    if needsReload || bounds.width <= 0 || bounds.height <= 0 {
+      pendingScrollOffset = clamped
+      if bounds.width > 0 && bounds.height > 0 {
+        applyContentOffsetProgrammatically(clamped, animated: animated)
+      }
+    } else {
+      pendingScrollOffset = nil
+      applyContentOffsetProgrammatically(clamped, animated: animated)
+    }
+    return clamped
   }
 
   func applyFrame(_ rect: CGRect) {
@@ -150,7 +669,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       frame = rect
     }
     if sizeChanged {
-      flowLayout.invalidateLayout()
+      syncMetricsViewportIfNeeded()
+      listLayout.invalidateLayout()
       if configuredItemCount > 0 && !slots.isEmpty {
         scheduleReload()
       }
@@ -173,44 +693,63 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard let cell = dequeueReusableCell(withReuseIdentifier: Self.cellReuseId, for: indexPath) as? SlotCell else {
       return UICollectionViewCell()
     }
+    let wasInCellForItem = isInCellForItem
+    isInCellForItem = true
+    defer { isInCellForItem = wasInCellForItem }
+
+    cell.isDynamicHeight = metrics.dynamicHeight
     let cid = ObjectIdentifier(cell)
-    var slotIdx = cellSlotIndex[cid] ?? -1
-    if slotIdx < 0 {
-      if !freeSlots.isEmpty {
-        slotIdx = freeSlots.removeFirst()
+    var slotView = cellSlotView[cid]
+    if slotView == nil {
+      if !freeSlotViews.isEmpty {
+        slotView = freeSlotViews.removeFirst()
       } else {
         // Reclaim a slot from an offscreen (non-visible) cell so fast scrolling never displays a blank cell.
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
-        if let (reclaimIdx, oldCell) = slotOwners.first(where: { !visibleIds.contains(ObjectIdentifier($0.value)) }) {
-          cellSlotIndex.removeValue(forKey: ObjectIdentifier(oldCell))
-          oldCell.slotIndex = -1
-          oldCell.boundRow = -1
-          slotOwners.removeValue(forKey: reclaimIdx)
-          slotIdx = reclaimIdx
-        } else {
-          slotIdx = -1
+        if let (reclaimSid, oldCell) = slotOwners.first(where: { !visibleIds.contains(ObjectIdentifier($0.value)) }) {
+          let reclaimed = oldCell.hostedSlotView
+          if let reclaimed {
+            unbindCell(oldCell, slotView: reclaimed)
+          }
+          cellSlotView.removeValue(forKey: ObjectIdentifier(oldCell))
+          oldCell.hostedSlotView = nil
+          slotOwners.removeValue(forKey: reclaimSid)
+          slotView = reclaimed
         }
       }
-      if slotIdx >= 0 && slotIdx < slots.count {
-        cellSlotIndex[cid] = slotIdx
-        slotOwners[slotIdx] = cell
-        cell.slotIndex = slotIdx
-        let slotView = slots[slotIdx]
+      if let slotView {
+        let sid = ObjectIdentifier(slotView)
+        cellSlotView[cid] = slotView
+        slotOwners[sid] = cell
+        cell.hostedSlotView = slotView
         slotView.removeFromSuperview()
-        slotView.frame = cell.contentView.bounds
-        slotView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if metrics.dynamicHeight {
+          slotView.autoresizingMask = []
+          slotView.frame.origin = .zero
+        } else {
+          slotView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+          slotView.frame = cell.contentView.bounds
+        }
         cell.contentView.addSubview(slotView)
       }
     }
-    if slotIdx >= 0 {
-      let slotView = slots[slotIdx]
-      if slotView.frame != cell.contentView.bounds {
+
+    if let slotView, let slotIdx = slotViewToIndex[ObjectIdentifier(slotView)] {
+      if metrics.dynamicHeight {
+        if slotView.frame.origin != .zero {
+          slotView.frame.origin = .zero
+        }
+      } else if slotView.frame != cell.contentView.bounds {
         slotView.frame = cell.contentView.bounds
       }
-      if cell.boundRow != indexPath.item {
-        cell.boundRow = indexPath.item
-        onSlotRow?(slotView, indexPath.item)
-        onBindSlot?(slotIdx, indexPath.item)
+      let row = indexPath.item
+      let origin = metrics.rowContentOriginPoint(at: row)
+      if cell.boundRow != row {
+        cell.boundRow = row
+        reportSlotLayout(slotView, row: row, origin: origin)
+        onBindSlot?(slotIdx, row)
+      } else {
+        reportSlotLayout(slotView, row: row, origin: origin)
       }
     }
     return cell
@@ -221,9 +760,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     didEndDisplaying cell: UICollectionViewCell,
     forItemAt indexPath: IndexPath
   ) {
-    if let sc = cell as? SlotCell, sc.slotIndex >= 0 {
-      onUnbindSlot?(sc.slotIndex)
-    }
+    guard let sc = cell as? SlotCell,
+          sc.boundRow == indexPath.item,
+          let slotView = sc.hostedSlotView
+    else { return }
+    unbindCell(sc, slotView: slotView)
   }
 
   // MARK: - UICollectionViewDelegateFlowLayout
@@ -233,11 +774,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     layout collectionViewLayout: UICollectionViewLayout,
     sizeForItemAt indexPath: IndexPath
   ) -> CGSize {
-    if isHorizontal {
-      return CGSize(width: itemHeightPt, height: max(1, bounds.height))
-    } else {
-      return CGSize(width: max(1, bounds.width), height: itemHeightPt)
-    }
+    metrics.rowSize(at: indexPath.item)
   }
 }
 #endif

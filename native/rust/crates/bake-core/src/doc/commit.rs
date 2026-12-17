@@ -898,6 +898,14 @@ impl Doc {
                     computed_for_layout.overflow_y = 2;
                 }
             }
+            // Recycled slots of a `<List>` are positioned independently by the host recycler;
+            // Taffy must lay out each slot at its natural (or declared) main-axis size without
+            // flex-shrinking sibling slots to fit inside the list's finite viewport height.
+            if !(*node).parent.is_null()
+                && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST
+            {
+                computed_for_layout.flex_shrink = Some(0.0);
+            }
             let is_top_layer = self.overlays.is_open(node);
             self.layout.set_style(
                 (*node).layout_id,

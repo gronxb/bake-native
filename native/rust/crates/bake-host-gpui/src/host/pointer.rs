@@ -8,8 +8,9 @@ use bake_core::events::bounding_client_rect;
 use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
 use bake_core::style::Frame;
 use bake_core::style_keys::{
-    HANDLER_POINTER, HANDLER_PRESS, HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X,
-    HANDLER_TOUCH_ACTION_PAN_Y, HANDLER_WHEEL,
+    HANDLER_LIST_BIND_ONLY, HANDLER_POINTER, HANDLER_PRESS, HANDLER_SCROLL,
+    HANDLER_TOUCH_ACTION_NONE, HANDLER_TOUCH_ACTION_PAN_X, HANDLER_TOUCH_ACTION_PAN_Y,
+    HANDLER_WHEEL,
 };
 use bake_core::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_jsi::JsiValue;
@@ -138,61 +139,11 @@ impl BakeDesktopHost {
     }
 
     unsafe fn hit_test_desktop(&self, x: f32, y: f32) -> *mut Node {
-        let hit = self.doc.hit_test(x, y);
-        if self.virtual_lists.is_empty() {
-            return hit;
-        }
-        let mut cur = hit;
-        let mut list_node: *mut Node = std::ptr::null_mut();
-        while !cur.is_null() {
-            if (*cur).effective_view_kind() == VIEW_KIND_LIST {
-                list_node = cur;
-                break;
-            }
-            cur = (*cur).parent;
-        }
-        if list_node.is_null() {
-            return hit;
-        }
-        let Some(vl) = self.virtual_lists.get(&(list_node as usize)) else {
-            return hit;
-        };
-        let lr = bounding_client_rect(list_node);
-        let local_x = x - lr.x;
-        let local_y = y - lr.y;
-        unsafe fn hit_test_slot_descendant(node: *mut Node, lx: f32, ly: f32) -> *mut Node {
-            let n = &*node;
-            if n.removed || n.computed.is_hidden() {
-                return std::ptr::null_mut();
-            }
-            for &child in n.children.iter().rev() {
-                let cn = &*child;
-                if cn.removed || cn.computed.is_hidden() {
-                    continue;
-                }
-                let cf = cn.applied.frame.unwrap_or_default();
-                let cx = lx - cf.x;
-                let cy = ly - cf.y;
-                if cx >= 0.0 && cy >= 0.0 && cx <= cf.w && cy <= cf.h {
-                    let deep = hit_test_slot_descendant(child, cx, cy);
-                    if !deep.is_null() {
-                        return deep;
-                    }
-                    return child;
-                }
-            }
-            node
-        }
-        for (slot_idx, &slot_child) in (*list_node).children.iter().enumerate() {
-            let Some((sx, sy)) = vl.slot_visual_offset(slot_idx) else {
-                continue;
-            };
-            let sf = (*slot_child).applied.frame.unwrap_or_default();
-            if local_x >= sx && local_x <= sx + sf.w && local_y >= sy && local_y <= sy + sf.h {
-                return hit_test_slot_descendant(slot_child, local_x - sx, local_y - sy);
-            }
-        }
-        hit
+        // `sync_virtual_lists()` pushes exact bound slot `(x, y)` content offsets and marks
+        // unbound slots `Unbound` in `bake-core`, and `bake_core::events::hit_test` clips
+        // `VIEW_KIND_LIST` to its viewport while respecting transforms, z-index, pointer-events,
+        // and nested scroll views.
+        self.doc.hit_test(x, y)
     }
 
     unsafe fn is_point_inside_top_layer_frame(node: *const Node, x: f32, y: f32) -> bool {
@@ -735,30 +686,48 @@ impl BakeDesktopHost {
         self.scroll_page_by(delta_y)
     }
 
-    /// Scroll one `List` or `ScrollView` by a delta, within what it has. `true` when it took the
-    /// scroll: a list always does, a scroll view when it moved.
+    /// Scroll one `List` or `ScrollView` by a delta, within what it has. `true` when it moved.
     pub(super) fn scroll_container_by(&mut self, cur: *mut Node, delta_x: f32, delta_y: f32) -> bool {
         let vk = unsafe { (*cur).effective_view_kind() };
         if vk == VIEW_KIND_LIST {
             let key = cur as usize;
             let frame = unsafe { (*cur).applied.frame.unwrap_or_default() };
-            let events = if let Some(vl) = self.virtual_lists.get_mut(&key) {
+            let (moved, events, scroll_info) = if let Some(vl) = self.virtual_lists.get_mut(&key) {
                 let vp_len = if vl.horizontal { frame.w } else { frame.h };
                 let delta = if vl.horizontal { delta_x } else { delta_y };
-                let events = vl.scroll_by(delta, vp_len);
+                let (moved, events) = vl.scroll_by_checked(delta, vp_len);
                 let (sx, sy) = if vl.horizontal { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
+                let (cw, ch) = vl.content_extent(frame.w, frame.h);
+                let is_at_end = vl.is_at_bottom(vp_len);
+                vl.last_synced_scroll = vl.scroll_offset;
                 unsafe {
+                    self.doc.set_list_content_size(cur, cw, ch);
                     self.doc.set_scroll_offset(cur, sx, sy);
                     let slots = (*cur).children.clone();
                     for (i, slot) in slots.into_iter().enumerate() {
-                        let row = vl.slot_to_row.get(i).copied().flatten().and_then(|r| u32::try_from(r).ok());
-                        self.doc.set_list_slot_row(slot, row);
+                        match vl.slot_to_row.get(i).copied().flatten() {
+                            Some(row) => {
+                                let (cx, cy) = vl
+                                    .slot_content_offset(i, vp_len)
+                                    .unwrap_or((0.0, row as f32 * vl.item_height));
+                                self.doc
+                                    .set_list_slot_layout(slot, u32::try_from(row).ok(), cx, cy);
+                            }
+                            None => {
+                                self.doc.set_list_slot_layout(slot, None, 0.0, 0.0);
+                            }
+                        }
                     }
                 }
-                events
+                (moved, events, Some((sx, sy, cw, ch, frame.w, frame.h, is_at_end)))
             } else {
-                Vec::new()
+                (false, Vec::new(), None)
             };
+            if !moved && events.is_empty() {
+                return false;
+            }
+            let handlers = unsafe { (*cur).handlers };
+            let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
             if let Some(rt) = &self.runtime {
                 for ev in events {
                     match ev {
@@ -766,14 +735,29 @@ impl BakeDesktopHost {
                             let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
                             rt.dispatch_event(cur, "bind", packed, None);
                         }
-                        SlotEvent::Unbind { slot_index } => {
+                        SlotEvent::Unbind { slot_index } if !bind_only => {
                             rt.dispatch_event(cur, "unbind", slot_index as f64, None);
                         }
+                        SlotEvent::Unbind { .. } => {}
+                    }
+                }
+                if moved && !bind_only && (handlers & HANDLER_SCROLL) != 0 {
+                    if let Some((sx, sy, cw, ch, vw, vh, is_at_end)) = scroll_info {
+                        let payload = JsiValue::Object(vec![
+                            ("x".to_owned(), JsiValue::Number(sx as f64)),
+                            ("y".to_owned(), JsiValue::Number(sy as f64)),
+                            ("contentWidth".to_owned(), JsiValue::Number(cw as f64)),
+                            ("contentHeight".to_owned(), JsiValue::Number(ch as f64)),
+                            ("viewportWidth".to_owned(), JsiValue::Number(vw as f64)),
+                            ("viewportHeight".to_owned(), JsiValue::Number(vh as f64)),
+                            ("isAtEnd".to_owned(), JsiValue::Bool(is_at_end)),
+                        ]);
+                        rt.dispatch_event(cur, "scroll", sy as f64, Some(&payload));
                     }
                 }
             }
             self.commit_current();
-            return true;
+            return moved;
         }
         if vk == VIEW_KIND_SCROLL {
             let (_, (max_x, max_y)) = unsafe { self.doc.node_scroll_metrics(cur) };

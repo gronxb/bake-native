@@ -5,7 +5,7 @@
 
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
-use bake_core::tags::VIEW_KIND_SCROLL;
+use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
 use super::BakeDesktopHost;
 
@@ -65,7 +65,7 @@ impl BakeDesktopHost {
         let mut moved = false;
         let mut cur = unsafe { (*target).parent };
         while !cur.is_null() && cur != self.doc.root {
-            if unsafe { (*cur).effective_view_kind() } == VIEW_KIND_SCROLL {
+            if matches!(unsafe { (*cur).effective_view_kind() }, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (node, view) = unsafe { (bounding_client_rect(target), bounding_client_rect(cur)) };
                 let dx = reveal_delta(node.x, node.w, view.x, view.w);
                 let dy = reveal_delta(node.y, node.h, view.y, view.h);

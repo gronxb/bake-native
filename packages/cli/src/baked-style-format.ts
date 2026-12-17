@@ -41,6 +41,7 @@ const UNITLESS_STYLE_KEYS = new Set([
   'gridRowEnd',
   'listItemCount',
   'listHorizontal',
+  'listFlags',
 ]);
 
 const ENUM_VALUE_NAMES: Record<string, readonly string[]> = {

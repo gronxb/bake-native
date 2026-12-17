@@ -206,6 +206,50 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
     }
 }
 
+/// The RecyclerView placed the list's slot `slot` (its child at that index) at `row` and
+/// content-space origin `(x_dp, y_dp)`. Negative `row` marks the slot `Unbound`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetListSlotLayout<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    list_ptr: jlong,
+    slot: jint,
+    row: jint,
+    x_dp: jfloat,
+    y_dp: jfloat,
+) {
+    let list = list_ptr as usize as *mut Node;
+    if list.is_null() || (*list).doc.is_null() {
+        return;
+    }
+    if let Some(&child) = usize::try_from(slot)
+        .ok()
+        .and_then(|i| (&(*list).children).get(i))
+    {
+        (*(*list).doc).set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
+    }
+}
+
+/// The RecyclerView reported the virtualized content extent `(width_dp, height_dp)` of a `<List>`.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetListContentSize<
+    'local,
+>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    list_ptr: jlong,
+    width_dp: jfloat,
+    height_dp: jfloat,
+) {
+    let list = list_ptr as usize as *mut Node;
+    if list.is_null() || (*list).doc.is_null() {
+        return;
+    }
+    (*(*list).doc).set_list_content_size(list, width_dp, height_dp);
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize<
     'local,
@@ -609,18 +653,24 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFo
     }
     // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
     // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
-    let (changed, next) = {
+    let (changed, next, committed) = {
         let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
         let prev = inst.doc.font_scale;
         inst.doc.set_font_scale(font_scale);
         let next = inst.doc.font_scale;
         let changed = (next - prev).abs() > 1e-4;
+        let mut committed = false;
         if changed && inst.doc.viewport_w > 0.0 && inst.doc.viewport_h > 0.0 && inst.doc.live_nodes > 1 {
             let (w, h) = (inst.doc.viewport_w, inst.doc.viewport_h);
             inst.last_commit = inst.doc.commit(w, h);
+            committed = true;
         }
-        (changed, next)
+        (changed, next, committed)
     };
+    if committed {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        crate::css_extras::sync_android_css_extras(inst);
+    }
     if changed {
         let inst = &*(handle as usize as *const AndroidDirectInstance);
         #[cfg(feature = "hermes")]

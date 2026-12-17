@@ -1273,7 +1273,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       nativeEvent: null,
     };
     if (type === 'scroll') {
-      event.nativeEvent = { contentOffset: { x: event.scrollLeft || 0, y: event.scrollTop || 0 } };
+      const ch = parsedPayload?.contentHeight;
+      const vh = parsedPayload?.viewportHeight;
+      event.nativeEvent = {
+        contentOffset: { x: event.scrollLeft || 0, y: event.scrollTop || 0 },
+        ...(ch !== undefined
+          ? { contentSize: { width: Number(parsedPayload?.contentWidth ?? 0), height: Number(ch) } }
+          : {}),
+        ...(vh !== undefined
+          ? { layoutMeasurement: { width: Number(parsedPayload?.viewportWidth ?? 0), height: Number(vh) } }
+          : {}),
+        ...(parsedPayload?.isAtEnd !== undefined ? { isAtEnd: Boolean(parsedPayload.isAtEnd) } : {}),
+      };
     } else if (type === 'layout') {
       const box = {
         x: Number(parsedPayload?.x ?? 0),

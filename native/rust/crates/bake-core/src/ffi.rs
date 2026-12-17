@@ -678,14 +678,42 @@ pub unsafe extern "C" fn bake_node_set_intrinsic_size(node: *mut Node, w: f32, h
     (*(*node).doc).set_intrinsic_size(node, w, h);
 }
 
-/// The row a `<List>`'s slot shows, as the host's recycler bound it; a negative `row`: the
-/// slot's own index.
+/// The row a `<List>`'s slot shows, as the host's recycler bound it; a negative `row` marks the
+/// slot unbound/offscreen.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_node_set_list_slot_row(node: *mut Node, row: i32) {
     if node.is_null() || (*node).doc.is_null() {
         return;
     }
     (*(*node).doc).set_list_slot_row(node, u32::try_from(row).ok());
+}
+
+/// The row and exact content-space origin `(x, y)` a `<List>`'s slot occupies; a negative `row`
+/// marks the slot unbound/offscreen.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_set_list_slot_layout(node: *mut Node, row: i32, x: f32, y: f32) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    (*(*node).doc).set_list_slot_layout(node, u32::try_from(row).ok(), x, y);
+}
+
+/// Virtualized content extent `(width, height)` reported by a `<List>` host recycler.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_set_list_content_size(node: *mut Node, width: f32, height: f32) {
+    if node.is_null() || (*node).doc.is_null() {
+        return;
+    }
+    (*(*node).doc).set_list_content_size(node, width, height);
+}
+
+/// The `BAKE_LIST_FLAG_*` bitmask configured on a `<List>` node.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_node_list_flags(node: *const Node) -> u32 {
+    if node.is_null() || (*node).doc.is_null() {
+        return 0;
+    }
+    (*(*node).doc).list_flags(node)
 }
 
 #[unsafe(no_mangle)]

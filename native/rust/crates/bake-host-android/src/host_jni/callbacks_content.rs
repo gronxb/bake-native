@@ -242,6 +242,11 @@ pub(super) unsafe extern "C" fn cb_set_list_config(
 ) {
     let inst = &*(ctx as *const AndroidDirectInstance);
     let Some(mut env) = inst.env() else { return };
+    let node = super::instance::find_node_by_view_ptr(inst.doc.root, view);
+    if !node.is_null() {
+        let flags = inst.doc.list_flags(node);
+        crate::css_extras::sync_list_flags_for_view(inst, &mut env, view, flags);
+    }
     let m = METHODS.get().unwrap();
     let v = JObject::from_raw(view_obj(view));
     let _ = env.call_method_unchecked(

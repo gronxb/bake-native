@@ -394,13 +394,9 @@ unsafe fn scroll_axes(doc: &Doc, node: *const Node) -> (bool, bool) {
         );
     }
     match unsafe { (*node).effective_view_kind() } {
-        VIEW_KIND_SCROLL => {
+        VIEW_KIND_SCROLL | VIEW_KIND_LIST => {
             let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
             (max_x > 0.5, max_y > 0.5)
-        }
-        VIEW_KIND_LIST => {
-            let sideways = unsafe { (*node).computed.list_horizontal };
-            (sideways, !sideways)
         }
         _ => (false, false),
     }

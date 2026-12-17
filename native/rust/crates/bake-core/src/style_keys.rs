@@ -44,6 +44,12 @@ pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 /// The scroll box itself is transparent to touches (pointer-events: none or box-none).
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
 
+/// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
+pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
+pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
+pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
+pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
+
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StyleKey {
@@ -166,11 +172,12 @@ pub enum StyleKey {
     TextOverflow = 107, // 0=clip, 1=ellipsis
     NumberOfLines = 108,
 
-    // --- List / Chart / Custom hints (109..112) ---
+    // --- List / Chart / Custom hints (109..113) ---
     LineColor = 109,
     ListItemCount = 110,
     ListItemHeight = 111,
     ListHorizontal = 112,
+    ListFlags = 113,
 }
 
 pub const STYLE_KEY_NAMES_C: &[&CStr] = &[
@@ -288,11 +295,12 @@ pub const STYLE_KEY_NAMES_C: &[&CStr] = &[
     c"overflowWrap",
     c"textOverflow",
     c"numberOfLines",
-    // 109..112
+    // 109..113
     c"lineColor",
     c"listItemCount",
     c"listItemHeight",
     c"listHorizontal",
+    c"listFlags",
 ];
 
 pub const STYLE_KEY_COUNT: u16 = STYLE_KEY_NAMES_C.len() as u16;

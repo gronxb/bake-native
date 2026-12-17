@@ -1,27 +1,7 @@
-export {
-  ABSOLUTE_FILL_OBJECT,
-  createStyleEngine,
-  passesThrough,
-  validateStyleProperty,
-} from './style.js';
-export {
-  keyboardPhaseListener,
-  revealFieldDelta,
-  settledKeyboardHeight,
-} from './platform.js';
-export {
-  resolveScreen,
-  routeFrameFile,
-  type BakeResolveScreenOptions,
-  type BakeScreenResolution,
-} from './screen.js';
-export {
-  currentLocale,
-  exposeState,
-  installDevtools,
-  onLocaleChange,
-  type InspectJson,
-} from './devtools.js';
+export { ABSOLUTE_FILL_OBJECT, createStyleEngine, passesThrough, validateStyleProperty } from './style.js';
+export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
+export { resolveScreen, routeFrameFile, type BakeResolveScreenOptions, type BakeScreenResolution } from './screen.js';
+export { currentLocale, exposeState, installDevtools, onLocaleChange, type InspectJson } from './devtools.js';
 export { runScenarios, type ScenarioCase } from './native-scenarios.js';
 export type {
   FireEventFn,
@@ -36,7 +16,11 @@ export type {
   TextMatchOptions,
   WaitForOptions,
 } from './test-harness/types.js';
-export declare function createTestHarness<TTarget = unknown, TOptions extends import('./test-harness/types.js').TestRenderOptions = import('./test-harness/types.js').TestRenderOptions>(
+export declare function createTestHarness<
+  TTarget = unknown,
+  TOptions extends import('./test-harness/types.js').TestRenderOptions =
+    import('./test-harness/types.js').TestRenderOptions,
+>(
   adapter: { createRoot: (...args: any[]) => any },
   options?: {
     wrapAction?: <T>(fn: () => T) => T;
@@ -54,7 +38,9 @@ export declare function waitFor<T>(
   options?: import('./test-harness/types.js').WaitForOptions,
 ): Promise<T>;
 export declare function flushMicrotasks(turns?: number): Promise<void>;
-export declare function within(node: import('./test-harness/types.js').TestNode): import('./test-harness/types.js').TestQueries;
+export declare function within(
+  node: import('./test-harness/types.js').TestNode,
+): import('./test-harness/types.js').TestQueries;
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 /** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
@@ -67,15 +53,18 @@ export declare function spinWebElement(el: unknown): () => void;
  * calls `submit` with the field's text. True when it submitted.
  */
 export declare function submitOnKey(
-  e: {
-    key?: string;
-    keyCode?: number;
-    isComposing?: boolean;
-    defaultPrevented?: boolean;
-    preventDefault(): void;
-    currentTarget?: unknown;
-    target?: unknown;
-  } | null | undefined,
+  e:
+    | {
+        key?: string;
+        keyCode?: number;
+        isComposing?: boolean;
+        defaultPrevented?: boolean;
+        preventDefault(): void;
+        currentTarget?: unknown;
+        target?: unknown;
+      }
+    | null
+    | undefined,
   submit: (text: string) => void,
 ): boolean;
 export declare function isSafeAreaEdge(edge: unknown): boolean;
@@ -118,6 +107,34 @@ export declare function virtualFirst(
   overscan: number,
   count: number,
   pool: number,
+): number;
+export declare const LIST_FLAG_DYNAMIC_HEIGHT: number;
+export declare const LIST_FLAG_STICKY_BOTTOM: number;
+export declare const LIST_FLAG_ALIGN_END: number;
+export declare const LIST_FLAG_INVERTED: number;
+export declare const STICKY_BOTTOM_THRESHOLD: number;
+export declare const SHARED_LIST_PROPS: readonly string[];
+export declare const OCTANE_EXTRA_LIST_PROPS: readonly string[];
+export declare const requiredListProps: readonly string[];
+export declare function encodeListFlags(props: {
+  estimatedItemHeight?: number;
+  stickyToBottom?: boolean;
+  alignToEnd?: boolean;
+  inverted?: boolean;
+}): number;
+export declare function usesTimelineScrollport(props: Record<string, unknown>, options?: { hasRef?: boolean }): boolean;
+export declare function validateListProp(key: string, value: unknown, options?: { allowOctaneExtras?: boolean }): void;
+export declare function validateListProps(
+  props: Record<string, unknown>,
+  options?: { allowOctaneExtras?: boolean; hasRef?: boolean },
+): void;
+export declare function createHeightIndex(count: number, defaultHeight: number): any;
+export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export declare function detectPrependDelta(
+  data: readonly unknown[],
+  prevCount: number,
+  prevFirstKey: unknown,
+  keyExtractor?: (item: any, index: number) => unknown,
 ): number;
 export declare function virtualLast(
   scrollY: number,

@@ -90,6 +90,8 @@ const PASSTHROUGH_ATTRS = new Set([
   'data-bake-virtual',
   'data-bake-slot',
   'data-bake-recycle',
+  'data-bake-list-prepend',
+  'data-bake-scroll-index',
   'data-state',
   'data-side',
   'data-align',
@@ -481,6 +483,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
         props.listItemCount === rec.lastListCount &&
         props.listItemHeight === rec.lastListHeight &&
         props.listHorizontal === rec.lastListHoriz &&
+        props.listFlags === rec.lastListFlags &&
         props.width === rec.lastAttrW &&
         props.height === rec.lastAttrH;
       if (!sameStyleInputs) {
@@ -495,6 +498,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           props.listItemCount === rec.lastListCount &&
           props.listItemHeight === rec.lastListHeight &&
           props.listHorizontal === rec.lastListHoriz &&
+          props.listFlags === rec.lastListFlags &&
           props.width === rec.lastAttrW &&
           props.height === rec.lastAttrH;
         const overlay = !isInitial && rawStyle && typeof rawStyle === 'object' ? getStyleOverlay(rawStyle) : undefined;
@@ -513,6 +517,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           props.listItemCount === rec.lastListCount &&
           props.listItemHeight === rec.lastListHeight &&
           props.listHorizontal === rec.lastListHoriz &&
+          props.listFlags === rec.lastListFlags &&
           props.width === rec.lastAttrW &&
           props.height === rec.lastAttrH &&
           tryApplyOverlayFast(h, rec, rawStyle, overlay)
@@ -526,6 +531,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
           rec.lastListCount = props.listItemCount;
           rec.lastListHeight = props.listItemHeight;
           rec.lastListHoriz = props.listHorizontal;
+          rec.lastListFlags = props.listFlags;
           rec.lastAttrW = props.width;
           rec.lastAttrH = props.height;
 
@@ -558,7 +564,8 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
             props.resizeMode != null ||
             props.listItemCount != null ||
             props.listItemHeight != null ||
-            props.listHorizontal != null;
+            props.listHorizontal != null ||
+            props.listFlags != null;
           let nextMap = hasStyleProps
             ? encodePropsStyles({
                 style: styleObj,
@@ -568,6 +575,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
                 listItemCount: props.listItemCount,
                 listItemHeight: props.listItemHeight,
                 listHorizontal: props.listHorizontal,
+                listFlags: props.listFlags,
               })
             : null;
 
@@ -587,6 +595,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
             props.listItemCount == null &&
             props.listItemHeight == null &&
             props.listHorizontal == null &&
+            props.listFlags == null &&
             styleObj != null &&
             Object.isFrozen(styleObj);
           applyStyleMapDiff(h, rec, nextMap, isSharedMap);

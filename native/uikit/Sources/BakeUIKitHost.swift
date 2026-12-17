@@ -192,6 +192,37 @@ final class BakeUIKitHost {
     weak var host: BakeSwiftUIHostView?
     init(_ host: BakeSwiftUIHostView) { self.host = host }
   }
+  private final class WeakListBox {
+    weak var list: BakeCollectionList?
+    init(_ list: BakeCollectionList) { self.list = list }
+  }
+  private struct PendingListConfig {
+    let box: WeakListBox
+    let itemCount: Int
+    let itemHeight: CGFloat
+    let horizontal: Bool
+  }
+  private struct PendingSlotMeasurement {
+    let listBox: WeakListBox
+    let slotBox: WeakViewBox
+    let size: CGSize
+  }
+  private struct PendingSlotUnregister {
+    let listBox: WeakListBox
+    let slotBox: WeakViewBox
+    let unboundSlotIndex: Int?
+  }
+  private struct PendingListScrollTo {
+    let box: WeakListBox
+    let offset: CGPoint
+    let animated: Bool
+  }
+  private var slotToList: [ObjectIdentifier: WeakListBox] = [:]
+  private let trackedLists = NSHashTable<BakeCollectionList>.weakObjects()
+  private var pendingListConfigs: [ObjectIdentifier: PendingListConfig] = [:]
+  private var pendingListScrollTos: [ObjectIdentifier: PendingListScrollTo] = [:]
+  private var pendingSlotMeasurements: [ObjectIdentifier: PendingSlotMeasurement] = [:]
+  private var pendingSlotUnregisters: [PendingSlotUnregister] = []
   private var portalHosts: [ObjectIdentifier: WeakSwiftUIHost] = [:]
   private var portalMetaByView: [ObjectIdentifier: (hostId: Int, portalId: Int)] = [:]
   private var swiftUiHostsById: [Int: WeakSwiftUIHost] = [:]
@@ -326,6 +357,13 @@ final class BakeUIKitHost {
           }
           host.pendingIntrinsicSizes.removeValue(forKey: key)
           host.pendingPortalWidths.removeValue(forKey: key)
+          host.slotToList.removeValue(forKey: key)
+          host.pendingListConfigs.removeValue(forKey: key)
+          host.pendingListScrollTos.removeValue(forKey: key)
+          host.pendingSlotMeasurements.removeValue(forKey: key)
+          if let list = v as? BakeCollectionList {
+            host.trackedLists.remove(list)
+          }
           if v is BakeTabBarView {
             host.tabBarViewCount = max(0, host.tabBarViewCount - 1)
           } else if v is BakeHeaderView {
@@ -404,6 +442,13 @@ final class BakeUIKitHost {
         }
         if let sv = v.superview as? BakeScrollView {
           sv.markContentSizeDirty()
+        }
+        if let host, let list = host.slotToList[ObjectIdentifier(v)]?.list {
+          host.pendingSlotMeasurements[ObjectIdentifier(v)] = PendingSlotMeasurement(
+            listBox: WeakListBox(list),
+            slotBox: WeakViewBox(v),
+            size: rect.size
+          )
         }
       }
     }
@@ -575,11 +620,17 @@ final class BakeUIKitHost {
       }
     }
 
-    cb.set_list_config = { _, viewPtr, itemCount, itemHeight, horizontal in
-      guard let viewPtr else { return }
+    cb.set_list_config = { ctx, viewPtr, itemCount, itemHeight, horizontal in
+      guard let ctx, let viewPtr else { return }
       MainActor.assumeIsolated {
+        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
         guard let list = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue() as? BakeCollectionList else { return }
-        list.setListConfig(itemCount: Int(itemCount), itemHeight: CGFloat(itemHeight), horizontal: horizontal != 0)
+        host.pendingListConfigs[ObjectIdentifier(list)] = PendingListConfig(
+          box: WeakListBox(list),
+          itemCount: Int(itemCount),
+          itemHeight: CGFloat(itemHeight),
+          horizontal: horizontal != 0
+        )
       }
     }
 
@@ -592,12 +643,32 @@ final class BakeUIKitHost {
       }
     }
 
-    cb.set_scroll_to = { _, viewPtr, x, y, animated in
+    cb.set_scroll_to = { ctx, viewPtr, x, y, animated in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
         let rawView = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
         let sv: UIScrollView? = (rawView as? UIScrollView) ?? (rawView.superview as? UIScrollView)
         if let sv {
+          if rawView === sv, let list = sv as? BakeCollectionList {
+            // C1: Never re-enter `bake_node_set_scroll_offset` or JS `"scroll"` synchronously
+            // while Rust `Doc::scroll_to(&mut self)` holds `&mut Doc`. Defer to post-commit flush
+            // (and schedule an async main-queue fallback for standalone `scrollTo` without commit).
+            if let ctx {
+              let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
+              host.trackedLists.add(list)
+              host.pendingListScrollTos[ObjectIdentifier(list)] = PendingListScrollTo(
+                box: WeakListBox(list),
+                offset: CGPoint(x: CGFloat(x), y: CGFloat(y)),
+                animated: animated != 0
+              )
+              DispatchQueue.main.async { [weak host] in
+                MainActor.assumeIsolated {
+                  _ = host?.flushPendingListUpdates()
+                }
+              }
+            }
+            return
+          }
           // A scroll command can follow a change to the content frame in the same commit
           // (including RTL root horizontal overflow applied to `pageContentView` inside `pageScrollView`).
           if rawView === sv, let bsv = sv as? BakeScrollView {
@@ -1246,9 +1317,18 @@ final class BakeUIKitHost {
     case BAKE_VIEW_KIND_SCROLL: return BakeScrollView()
     case BAKE_VIEW_KIND_LIST:
       let list = BakeCollectionList()
-      list.onSlotRow = { [weak self] slot, row in
+      trackedLists.add(list)
+      list.onSlotLayout = { [weak self] slot, row, origin in
         guard let node = self?.findNode(for: slot) else { return }
-        bake_node_set_list_slot_row(node, Int32(clamping: row))
+        if row < 0 {
+          bake_node_set_list_slot_layout(node, -1, 0, 0)
+        } else {
+          bake_node_set_list_slot_layout(node, Int32(clamping: row), Float(origin.x), Float(origin.y))
+        }
+      }
+      list.onContentSize = { [weak self] list, size in
+        guard let node = self?.findNode(for: list) else { return }
+        bake_node_set_list_content_size(node, Float(size.width), Float(size.height))
       }
       list.onScrollOffset = { [weak self] list, offset in
         guard let node = self?.findNode(for: list) else { return }
@@ -1615,6 +1695,117 @@ final class BakeUIKitHost {
     return applied
   }
 
+  func clearPendingListScrollTo(for list: BakeCollectionList) {
+    pendingListScrollTos.removeValue(forKey: ObjectIdentifier(list))
+  }
+
+  /// Applies queued `<List>` configs, slot measurements, deferred slot unregisters, and
+  /// `data-bake-list-prepend` / `data-bake-scroll-index` commands synchronously AFTER
+  /// `bake_doc_commit` returns (outside Rust's `&mut Doc` borrow).
+  @discardableResult
+  func flushPendingListUpdates() -> Bool {
+    var didWork = false
+
+    if !pendingSlotUnregisters.isEmpty {
+      let unregisters = pendingSlotUnregisters
+      pendingSlotUnregisters.removeAll()
+      for entry in unregisters {
+        if let slot = entry.slotBox.view, let slotNode = findNode(for: slot) {
+          bake_node_set_list_slot_layout(slotNode, -1, 0, 0)
+        }
+        if let unboundIdx = entry.unboundSlotIndex, let list = entry.listBox.list {
+          list.dispatchDeferredUnbind(slotIndex: unboundIdx)
+        }
+      }
+      didWork = true
+    }
+
+    if !pendingSlotMeasurements.isEmpty {
+      let measurements = pendingSlotMeasurements
+      pendingSlotMeasurements.removeAll()
+      for (_, entry) in measurements {
+        guard let list = entry.listBox.list, let slot = entry.slotBox.view else { continue }
+        list.onSlotMeasuredExtent(slot, size: entry.size)
+      }
+      didWork = true
+    }
+
+    let liveLists = trackedLists.allObjects
+    for list in liveLists where list.isDynamicHeight {
+      list.syncDynamicSlotMeasurements()
+    }
+
+    var pendingScrollCommands: [(list: BakeCollectionList, index: Int, animated: Bool)] = []
+    for list in liveLists {
+      guard let node = findNode(for: list) else { continue }
+      var prependSeq: UInt32 = 0
+      var prependDelta: UInt32 = 0
+      var scrollSeq: UInt32 = 0
+      var scrollIndex: UInt32 = 0
+      var scrollAnimated: UInt8 = 0
+      bake_apple_node_list_commands(
+        node,
+        &prependSeq,
+        &prependDelta,
+        &scrollSeq,
+        &scrollIndex,
+        &scrollAnimated
+      )
+      if prependSeq > 0 && prependDelta > 0 && prependSeq != list.lastPrependSeq {
+        list.lastPrependSeq = prependSeq
+        list.applyPrepend(delta: Int(prependDelta))
+        didWork = true
+      }
+      if scrollSeq > 0 && scrollSeq != list.lastScrollIndexSeq {
+        list.lastScrollIndexSeq = scrollSeq
+        pendingScrollCommands.append((list, Int(scrollIndex), scrollAnimated != 0))
+      }
+    }
+
+    if !pendingListConfigs.isEmpty {
+      let configs = pendingListConfigs
+      pendingListConfigs.removeAll()
+      for (_, entry) in configs {
+        guard let list = entry.box.list else { continue }
+        let flagsRaw: UInt32 = if let node = findNode(for: list) {
+          bake_node_list_flags(node)
+        } else {
+          0
+        }
+        list.setListConfig(
+          itemCount: entry.itemCount,
+          itemHeight: entry.itemHeight,
+          horizontal: entry.horizontal,
+          flags: BakeListFlags(rawValue: flagsRaw)
+        )
+      }
+      didWork = true
+    }
+
+    if !pendingListScrollTos.isEmpty {
+      let scrolls = pendingListScrollTos
+      pendingListScrollTos.removeAll()
+      for (_, entry) in scrolls {
+        guard let list = entry.box.list else { continue }
+        _ = list.scrollToProgrammatic(entry.offset, animated: entry.animated)
+      }
+      didWork = true
+    }
+
+    for cmd in pendingScrollCommands {
+      _ = cmd.list.scrollToIndex(cmd.index, animated: cmd.animated)
+      didWork = true
+    }
+
+    return didWork
+  }
+
+  func syncDynamicListSlotsAfterCommit() {
+    for list in trackedLists.allObjects where list.isDynamicHeight {
+      list.syncDynamicSlotMeasurements()
+    }
+  }
+
   func applyA11y(view: UIView, props: bake_a11y_props) {
     let label: String = if let p = props.label, props.label_len > 0 {
       String(decoding: UnsafeRawBufferPointer(start: p, count: props.label_len), as: UTF8.self)
@@ -1789,6 +1980,7 @@ final class BakeUIKitHost {
       }
     }
     if let list = parent as? BakeCollectionList {
+      slotToList[ObjectIdentifier(child)] = WeakListBox(list)
       list.registerSlot(child, at: index)
       return
     }
@@ -1845,7 +2037,14 @@ final class BakeUIKitHost {
       return
     }
     if let list = parent as? BakeCollectionList {
-      list.unregisterSlot(child)
+      slotToList.removeValue(forKey: key)
+      pendingSlotMeasurements.removeValue(forKey: key)
+      let unboundIdx = list.unregisterSlot(child, deferCallbacks: true)
+      pendingSlotUnregisters.append(PendingSlotUnregister(
+        listBox: WeakListBox(list),
+        slotBox: WeakViewBox(child),
+        unboundSlotIndex: unboundIdx
+      ))
       return
     }
     let wasFixed = child.bakeIsFixedPosition
@@ -2019,18 +2218,31 @@ final class BakeUIKitHost {
     // 3. View-specific handlers
     if let list = view as? BakeCollectionList {
       if (mask & BAKE_HANDLER_SCROLL) != 0 {
+        let bindOnly = (mask & BAKE_HANDLER_LIST_BIND_ONLY) != 0
         let unbind: @MainActor (Int) -> Void = { [weak self] slotIdx in
           self?.onDispatchEvent?(node, "unbind", Double(slotIdx), nil)
+        }
+        let scroll: @MainActor (BakeListScrollEvent) -> Void = { [weak self] ev in
+          self?.onDispatchEvent?(node, "scroll", Double(ev.y), [
+            "x": Double(ev.x),
+            "y": Double(ev.y),
+            "contentWidth": Double(ev.contentWidth),
+            "contentHeight": Double(ev.contentHeight),
+            "viewportWidth": Double(ev.viewportWidth),
+            "viewportHeight": Double(ev.viewportHeight),
+            "isAtEnd": ev.isAtEnd,
+          ])
         }
         list.setBindHandlers(
           onBind: { [weak self] slotIdx, pos in
             let packed = Double(slotIdx) * 16_777_216.0 + Double(pos)
             self?.onDispatchEvent?(node, "bind", packed, nil)
           },
-          onUnbind: (mask & BAKE_HANDLER_LIST_BIND_ONLY) != 0 ? nil : unbind
+          onUnbind: bindOnly ? nil : unbind,
+          onScroll: bindOnly ? nil : scroll
         )
       } else {
-        list.setBindHandlers(onBind: nil, onUnbind: nil)
+        list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {
       sv.nodePtr = node

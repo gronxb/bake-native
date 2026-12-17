@@ -133,6 +133,9 @@ unsafe extern "C" fn cb_release_view(ctx: *mut c_void, view: *mut c_void) {
             let inst = &*(ctx as *const AndroidDirectInstance);
             inst.effects_cache.borrow_mut().remove(&view_key);
             inst.text_extras_cache.borrow_mut().remove(&view_key);
+            inst.list_flags_cache.borrow_mut().remove(&view_key);
+            inst.list_prepend_seq_cache.borrow_mut().remove(&view_key);
+            inst.list_scroll_index_seq_cache.borrow_mut().remove(&view_key);
             if handle.id >= 0 && !inst.host_ref.as_obj().is_null() {
                 if let Some(mut env) = inst.env() {
                     inst.flush_pending_translations(&mut env);

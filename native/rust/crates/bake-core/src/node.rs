@@ -71,6 +71,19 @@ pub struct InlineFragment {
     pub line_idx: u16,
 }
 
+/// Binding state reported by a native host recycler for a direct child slot of `<bake-list>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ListSlotBinding {
+    /// Never reported by host yet (initial/baked frame): defaults to slot index * item_height.
+    Default,
+    /// Explicitly unbound/offscreen by host recycler: excluded from layout dump, a11y, and hit-test.
+    Unbound,
+    /// Explicitly bound to `row`. When `offset` is `Some((x, y))`, that exact content-space origin
+    /// is used (supporting dynamic row heights, `alignToEnd`, and `inverted`); otherwise falls back
+    /// to `row * list_item_height`.
+    Bound { row: u32, offset: Option<(f32, f32)> },
+}
+
 pub struct Node {
     pub doc: *mut Doc,
     pub kind: Tag,
@@ -152,9 +165,10 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
-    /// The row a virtualized `<List>`'s slot shows, as its host last bound it; `None`: the slot's
-    /// own index (the first frame binds slot i to row i).
-    pub list_slot_row: Option<u32>,
+    /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
+    pub list_slot_binding: ListSlotBinding,
+    /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
+    pub list_content_extent: Option<(f32, f32)>,
 
     // Events & layout
     pub handlers: u32,
@@ -226,7 +240,8 @@ impl Node {
             relational_key: None,
             scroll_x: 0.0,
             scroll_y: 0.0,
-            list_slot_row: None,
+            list_slot_binding: ListSlotBinding::Default,
+            list_content_extent: None,
             handlers: 0,
             layout_id,
             applied: Applied::default(),
@@ -244,6 +259,14 @@ impl Node {
     #[inline]
     pub fn is_generated(&self) -> bool {
         self.generated.is_some()
+    }
+
+    #[inline]
+    pub fn list_slot_row(&self) -> Option<u32> {
+        match self.list_slot_binding {
+            ListSlotBinding::Bound { row, .. } => Some(row),
+            ListSlotBinding::Default | ListSlotBinding::Unbound => None,
+        }
     }
 
     pub fn get_attr(&self, name: &str) -> Option<&str> {
@@ -340,10 +363,65 @@ pub unsafe fn mark_dirty(node: *mut Node, bits: u16) {
     }
 }
 
-/// Where a virtualized `<List>`'s slot sits in the list's content: its row times the row height
-/// (down, or across a horizontal list). The hosts' recyclers place the slot views themselves, so
-/// the slot's own frame starts at 0; page coordinates (client rects, accessibility frames, the
-/// layout dump) add this. Zero for any other node.
+/// Whether `node` is a direct slot child of a `<List>` that the host recycler has explicitly
+/// marked unbound/offscreen. Unbound slots are skipped by layout dump, accessibility, and hit-test.
+///
+/// # Safety
+/// `node` and its parent must be live.
+pub unsafe fn is_list_slot_unbound(node: *const Node) -> bool {
+    let n = &*node;
+    if n.parent.is_null() {
+        return false;
+    }
+    let list = &*n.parent;
+    list.effective_view_kind() == crate::tags::VIEW_KIND_LIST
+        && n.list_slot_binding == ListSlotBinding::Unbound
+}
+
+/// Whether `node` itself or any ancestor is an explicitly unbound `<List>` slot.
+///
+/// # Safety
+/// `node` and its ancestor chain must be live.
+pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
+    while !node.is_null() {
+        if is_list_slot_unbound(node) {
+            return true;
+        }
+        node = (*node).parent;
+    }
+    false
+}
+
+/// Parse `<bake-list data-bake-list-prepend="seq:delta">` into `(seq, delta)`.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn parse_list_prepend_attr(list: *const Node) -> Option<(u32, u32)> {
+    let raw = (*list).get_attr("data-bake-list-prepend")?;
+    let mut parts = raw.split(':');
+    let seq = parts.next()?.parse::<u32>().ok()?;
+    let delta = parts.next()?.parse::<u32>().ok()?;
+    if seq > 0 && delta > 0 { Some((seq, delta)) } else { None }
+}
+
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated">` into `(seq, index, animated)`.
+///
+/// # Safety
+/// `list` must be live.
+pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u32, bool)> {
+    let raw = (*list).get_attr("data-bake-scroll-index")?;
+    let mut parts = raw.split(':');
+    let seq = parts.next()?.parse::<u32>().ok()?;
+    let index = parts.next()?.parse::<u32>().ok()?;
+    let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
+    if seq > 0 { Some((seq, index, animated)) } else { None }
+}
+
+/// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space
+/// origin reported by the host recycler (for dynamic heights, bottom alignment, or inverted lists),
+/// or its row times the row height (down, or across a horizontal list). The hosts' recyclers place
+/// the slot views themselves, so the slot's own frame starts at 0; page coordinates (client rects,
+/// accessibility frames, hit-testing, layout dump) add this. Zero for any other node.
 ///
 /// # Safety
 /// `node` and its parent must be live.
@@ -356,9 +434,16 @@ pub unsafe fn list_slot_offset(node: *const Node) -> (f32, f32) {
     if list.effective_view_kind() != crate::tags::VIEW_KIND_LIST {
         return (0.0, 0.0);
     }
-    let row = n
-        .list_slot_row
-        .unwrap_or_else(|| list.children.iter().position(|&c| std::ptr::eq(c, node)).unwrap_or(0) as u32);
+    let row = match n.list_slot_binding {
+        ListSlotBinding::Bound { offset: Some((ox, oy)), .. } => return (ox, oy),
+        ListSlotBinding::Bound { row, offset: None } => row,
+        ListSlotBinding::Unbound => return (0.0, 0.0),
+        ListSlotBinding::Default => list
+            .children
+            .iter()
+            .position(|&c| std::ptr::eq(c, node))
+            .unwrap_or(0) as u32,
+    };
     let along = row as f32 * list.computed.list_item_height;
     if list.computed.list_horizontal {
         (along, 0.0)

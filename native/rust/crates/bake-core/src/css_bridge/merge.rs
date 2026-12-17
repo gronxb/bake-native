@@ -569,6 +569,7 @@ pub fn merge_css_and_inline(
         list_item_count: 0,
         list_item_height: 0.0,
         list_horizontal: false,
+        list_flags: 0,
     };
 
     // Layer inline `StyleSpecified` on top: inline style ALWAYS wins over CSS stylesheets!
@@ -740,6 +741,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::ListItemCount => dst.list_item_count = src.list_item_count,
             StyleKey::ListItemHeight => dst.list_item_height = src.list_item_height,
             StyleKey::ListHorizontal => dst.list_horizontal = src.list_horizontal,
+            StyleKey::ListFlags => dst.list_flags = src.list_flags,
         }
     }
     let _ = (UNIT_POINT, UNIT_PERCENT);

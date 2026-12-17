@@ -36,6 +36,7 @@ import java.io.File
 import java.lang.ref.WeakReference
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
 import java.util.Locale
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -236,7 +237,17 @@ class BakeViewHost(
 
     /** A `<List>`'s slot (the list node's child `slotIndex`) now shows `row`. */
     internal var onSetListSlotRow: (listNodePtr: Long, slotIndex: Int, row: Int) -> Unit = { _, _, _ -> }
+    /** A `<List>`'s slot now occupies `(xDp, yDp)` in content coordinates (`row < 0` = unbound). */
+    internal var onSetListSlotLayout: ((listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float) -> Unit)? = null
+    /** A `<List>`'s virtualized content extent `(widthDp, heightDp)` in dp. */
+    internal var onSetListContentSize: (listNodePtr: Long, widthDp: Float, heightDp: Float) -> Unit =
+        { _, _, _ -> }
     internal var onScrollLimit: ((nodePtr: Long, horizontal: Boolean) -> Float)? = null
+    private val listSlotParents = WeakHashMap<View, BakeRecyclerList>()
+    internal var deferListSync: Boolean = false
+    private val activeLists = Collections.newSetFromMap(WeakHashMap<BakeRecyclerList, Boolean>())
+    private val pendingListSyncs = LinkedHashSet<BakeRecyclerList>()
+    private var flushingListUpdates: Boolean = false
 
     // The page root's node while it has pointer handlers (the document listens for pointerdown):
     // `routePagePointerDown` sends it a press no element with pointer handlers took. The page root
@@ -276,6 +287,16 @@ class BakeViewHost(
             val view = viewsById[id]
             if (view != null) {
                 if (view is BakeScroll) view.scrollLimit = null
+                if (view is BakeRecyclerList) {
+                    activeLists.remove(view)
+                    pendingListSyncs.remove(view)
+                    view.onSlotRow = null
+                    view.onSlotLayout = null
+                    view.onContentSize = null
+                    view.onScrollOffset = null
+                    view.onScrollEvent = null
+                }
+                listSlotParents.remove(view)
                 if (view is BakeView) backdropBlurViews.remove(view)
                 if (view is DefinedView<*>) view.setCustomEventEmitter(null)
                 viewNodePtrs.remove(view)?.let { ptr ->
@@ -449,7 +470,7 @@ class BakeViewHost(
                     )
                 }
             }
-            VIEW_KIND_LIST -> BakeRecyclerList(context)
+            VIEW_KIND_LIST -> BakeRecyclerList(context).also { activeLists.add(it) }
             VIEW_KIND_IMAGE -> BakeImageView(context).apply {
                 bundleAssetPrefix = this@BakeViewHost.bundleAssetPrefix
                 bundleDir = this@BakeViewHost.bundleDir
@@ -544,7 +565,14 @@ class BakeViewHost(
 
     fun insertChild(parent: View, child: View, index: Int) {
         if (parent is BakeRecyclerList) {
-            parent.registerSlot(index, child)
+            activeLists.add(parent)
+            listSlotParents[child] = parent
+            if (deferListSync) {
+                parent.registerSlotDeferred(index, child)
+                pendingListSyncs.add(parent)
+            } else {
+                parent.registerSlot(index, child)
+            }
             return
         }
         val vg = parent as? ViewGroup ?: return
@@ -569,7 +597,13 @@ class BakeViewHost(
     fun removeChild(parent: View, child: View) {
         decrementChromeCounts(child)
         if (parent is BakeRecyclerList) {
-            parent.unregisterSlot(child)
+            listSlotParents.remove(child)
+            if (deferListSync) {
+                parent.unregisterSlotDeferred(child)
+                pendingListSyncs.add(parent)
+            } else {
+                parent.unregisterSlot(child)
+            }
             return
         }
         // Blur can synchronously move a hoisted dialog back to the page. Let that
@@ -602,6 +636,10 @@ class BakeViewHost(
         val prevH = view.height
         if (view is BakeSvgView) {
             view.applySvgFrame(l, t, r, b, wDp * density, hDp * density)
+        } else if (view is BakeRecyclerList && deferListSync) {
+            activeLists.add(view)
+            view.applyFrameDeferred(l, t, r, b)
+            pendingListSyncs.add(view)
         } else if (view is BakeFramedView) {
             view.applyFrame(l, t, r, b)
         } else {
@@ -609,6 +647,18 @@ class BakeViewHost(
         }
         if (view !is BakeView && view !is BakeText && (view.width != prevW || view.height != prevH)) {
             BakeStickyHelper.reapplyPivot(view)
+        }
+        val ownerList = listSlotParents[view]
+            ?: (view.parent as? BakeRecyclerList)
+            ?: (view.parent?.parent as? BakeRecyclerList)
+        if (ownerList != null) {
+            ownerList.recordSlotFrameDp(view, wDp, hDp)
+            if (deferListSync) {
+                activeLists.add(ownerList)
+                pendingListSyncs.add(ownerList)
+            } else {
+                ownerList.onSlotMeasured(view, wDp, hDp)
+            }
         }
     }
 
@@ -1008,12 +1058,122 @@ class BakeViewHost(
         }
     }
 
+    @JvmName("setListFlags")
+    internal fun setListFlags(view: View, flags: Int) {
+        val list = view as? BakeRecyclerList ?: return
+        activeLists.add(list)
+        if (deferListSync) {
+            list.queueListFlags(flags)
+            pendingListSyncs.add(list)
+        } else {
+            list.setListFlags(flags)
+        }
+    }
+
     fun setListConfig(view: View, itemCount: Int, itemHeightDp: Float, horizontal: Boolean) {
-        (view as? BakeRecyclerList)?.setListConfig(itemCount, itemHeightDp, horizontal)
+        val list = view as? BakeRecyclerList ?: return
+        activeLists.add(list)
+        if (deferListSync) {
+            list.queueListConfig(itemCount, itemHeightDp, horizontal)
+            pendingListSyncs.add(list)
+        } else {
+            list.setListConfig(itemCount, itemHeightDp, horizontal)
+        }
+    }
+
+    @JvmName("applyListPrepend")
+    internal fun applyListPrepend(view: View, seq: Int, delta: Int) {
+        val list = view as? BakeRecyclerList ?: return
+        activeLists.add(list)
+        if (deferListSync) {
+            list.queuePrepend(seq, delta)
+            pendingListSyncs.add(list)
+        } else {
+            list.applyPrepend(seq, delta)
+        }
+    }
+
+    @JvmName("applyListScrollToIndex")
+    internal fun applyListScrollToIndex(view: View, seq: Int, index: Int, animated: Boolean) {
+        val list = view as? BakeRecyclerList ?: return
+        activeLists.add(list)
+        if (deferListSync) {
+            list.queueScrollToIndex(seq, index, animated)
+            pendingListSyncs.add(list)
+        } else {
+            list.applyScrollToIndex(seq, index, animated)
+        }
+    }
+
+    internal fun syncDynamicSlotMeasurements() {
+        if (activeLists.isEmpty()) return
+        val snapshot = ArrayList(activeLists)
+        for (list in snapshot) {
+            list.syncDynamicSlotMeasurements()
+        }
+    }
+
+    internal fun flushPendingListUpdates() {
+        if (deferListSync || flushingListUpdates) return
+        flushingListUpdates = true
+        try {
+            var pass = 0
+            while (pass < 8) {
+                pass++
+                var anyMeasured = false
+                if (activeLists.isNotEmpty()) {
+                    val lists = ArrayList(activeLists)
+                    for (list in lists) {
+                        if (list.syncDynamicSlotMeasurements()) {
+                            anyMeasured = true
+                        }
+                    }
+                }
+                if (pendingListSyncs.isEmpty()) {
+                    if (!anyMeasured || pass >= 2) break
+                    continue
+                }
+                val batch = ArrayList(pendingListSyncs)
+                pendingListSyncs.clear()
+                for (list in batch) {
+                    list.flushPendingUpdates()
+                }
+                if (pendingListSyncs.isEmpty()) {
+                    var postMeasured = false
+                    if (activeLists.isNotEmpty()) {
+                        val lists = ArrayList(activeLists)
+                        for (list in lists) {
+                            val measured = if (list.hasBindHandler()) {
+                                list.syncDynamicSlotMeasurements()
+                            } else {
+                                list.syncInitialSlotMeasurementsIfNeeded()
+                            }
+                            if (measured) {
+                                postMeasured = true
+                            }
+                        }
+                    }
+                    if (!postMeasured && pendingListSyncs.isEmpty()) break
+                }
+            }
+        } finally {
+            flushingListUpdates = false
+        }
     }
 
     fun setScrollTo(view: View, xDp: Float, yDp: Float, animated: Boolean) {
-        (view as? BakeScroll)?.scrollToDp(xDp, yDp, animated)
+        when (view) {
+            is BakeScroll -> view.scrollToDp(xDp, yDp, animated)
+            is BakeRecyclerList -> {
+                activeLists.add(view)
+                if (deferListSync) {
+                    view.queueScrollTo(xDp, yDp, animated)
+                    pendingListSyncs.add(view)
+                } else {
+                    view.scrollToDp(xDp, yDp, animated)
+                }
+            }
+        }
     }
 
     /**
@@ -1311,7 +1471,19 @@ class BakeViewHost(
 
         when (view) {
             is BakeRecyclerList -> {
+                activeLists.add(view)
                 view.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
+                view.onSlotLayout = { slotIdx, row, xDp, yDp ->
+                    val layoutCb = onSetListSlotLayout
+                    if (layoutCb != null) {
+                        layoutCb(nodePtr, slotIdx, row, xDp, yDp)
+                    } else {
+                        onSetListSlotRow(nodePtr, slotIdx, row)
+                    }
+                }
+                view.onContentSize = { widthDp, heightDp ->
+                    onSetListContentSize(nodePtr, widthDp, heightDp)
+                }
                 view.onScrollOffset = { xDp, yDp -> onSetScrollOffset(nodePtr, xDp, yDp) }
                 if ((mask and HANDLER_SCROLL) != 0) {
                     view.setBindHandlers(
@@ -1323,8 +1495,21 @@ class BakeViewHost(
                             onDispatchEvent(nodePtr, "unbind", slotIdx.toDouble(), null)
                         },
                     )
+                    view.onScrollEvent = { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
+                        val payloadJson = JSONObject().apply {
+                            put("x", xDp.toDouble())
+                            put("y", yDp.toDouble())
+                            put("contentWidth", contentW.toDouble())
+                            put("contentHeight", contentH.toDouble())
+                            put("viewportWidth", viewportW.toDouble())
+                            put("viewportHeight", viewportH.toDouble())
+                            put("isAtEnd", isAtEnd)
+                        }.toString()
+                        onDispatchEvent(nodePtr, "scroll", yDp.toDouble(), payloadJson)
+                    }
                 } else {
                     view.setBindHandlers(null, null)
+                    view.onScrollEvent = null
                 }
             }
             is BakeScroll -> {

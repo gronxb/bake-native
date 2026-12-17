@@ -542,6 +542,21 @@ public final class BakeNativeRootView: UIView {
       target = usesPageScrollView ? pageScrollView : nil
     }
     guard let sv = target else { return nil }
+    if let list = sv as? BakeCollectionList {
+      host.clearPendingListScrollTo(for: list)
+      list.layoutIfNeeded()
+      let applied = list.scrollToProgrammatic(CGPoint(x: x, y: y), animated: false)
+      list.layoutIfNeeded()
+      if let doc {
+        var stats = bake_commit_stats()
+        bake_doc_commit_current(doc, &stats)
+        _ = settlePendingLayoutUpdates(doc: doc)
+        list.layoutIfNeeded()
+        host.syncCssExtras(doc: doc)
+        host.refreshBackdropBlurs(in: self)
+      }
+      return applied
+    }
     let maxX = max(0, sv.contentSize.width - sv.bounds.width + sv.adjustedContentInset.left + sv.adjustedContentInset.right)
     let maxY = max(0, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
     let cx = min(max(0, x), maxX)
@@ -553,6 +568,7 @@ public final class BakeNativeRootView: UIView {
       }
       var stats = bake_commit_stats()
       bake_doc_commit_current(doc, &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
       host.syncCssExtras(doc: doc)
       host.refreshBackdropBlurs(in: self)
     }
@@ -1157,13 +1173,21 @@ public final class BakeNativeRootView: UIView {
     isSettlingLayoutUpdates = true
     defer { isSettlingLayoutUpdates = false }
     for _ in 0..<maxPasses {
-      guard host.flushPendingLayoutUpdates() else { break }
-      var pass = bake_commit_stats()
-      bake_doc_commit_current(doc, &pass)
-      total.nodes_visited += pass.nodes_visited
-      total.host_calls += pass.host_calls
-      total.layout_ms += pass.layout_ms
+      let flushedLayout = host.flushPendingLayoutUpdates()
+      if flushedLayout {
+        var pass = bake_commit_stats()
+        bake_doc_commit_current(doc, &pass)
+        total.nodes_visited += pass.nodes_visited
+        total.host_calls += pass.host_calls
+        total.layout_ms += pass.layout_ms
+      }
+      let flushedLists = host.flushPendingListUpdates()
+      if !flushedLayout && !flushedLists {
+        break
+      }
     }
+    _ = host.flushPendingListUpdates()
+    host.syncDynamicListSlotsAfterCommit()
     return total
   }
 
@@ -1753,6 +1777,7 @@ public final class BakeNativeRootView: UIView {
         #endif
         reportUncaughtError(msg)
       }
+      _ = settlePendingLayoutUpdates(doc: doc)
     }
     let t2 = CFAbsoluteTimeGetCurrent()
 

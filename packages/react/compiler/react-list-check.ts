@@ -2,18 +2,52 @@
 import { constNumber } from 'bake-native/compiler';
 import { requiredListProps, validateListProp } from '../src/list.contract.js';
 
+const TIMELINE_SCROLLPORT_PROPS = new Set([
+  'estimatedItemHeight',
+  'stickyToBottom',
+  'alignToEnd',
+  'inverted',
+  'onScroll',
+  'ref',
+]);
+
 export function checkReactList(tag, attrs, scope, literal, report) {
   const initializer = (id) => scope.at(id).values.get(id.name);
   for (const key of requiredListProps) {
     if (!attrs.some((a) => a.name === key))
       report(tag, 'list-prop-required', `List requires ${key}. Pass ${key} explicitly.`, key);
   }
+  const hasItemHeight = attrs.some((a) => a.name === 'itemHeight');
+  const hasEstimatedHeight = attrs.some((a) => a.name === 'estimatedItemHeight');
+  if (!hasItemHeight && !hasEstimatedHeight) {
+    report(
+      tag,
+      'list-prop-required',
+      `List requires itemHeight or estimatedItemHeight. Pass one explicitly.`,
+      'itemHeight',
+    );
+  } else if (hasItemHeight && hasEstimatedHeight) {
+    report(
+      tag,
+      'list-variable-height',
+      `List accepts either itemHeight or estimatedItemHeight, not both.`,
+      'estimatedItemHeight',
+    );
+  }
+
+  let needsStyle = false;
+  let hasStyle = false;
   for (const { name: key, node, value } of attrs) {
     if (!key) {
       report(node, 'markup-spread', `Pass props to <List> explicitly so the build can check their names.`);
       continue;
     }
     if (key === 'key') continue;
+    if (key === 'ref') {
+      needsStyle = true;
+      continue;
+    }
+    if (key === 'style') hasStyle = true;
     let declared = value;
     const seen = new Set();
     while (declared?.type === 'Identifier' && !seen.has(declared)) {
@@ -29,7 +63,7 @@ export function checkReactList(tag, attrs, scope, literal, report) {
           report(
             entry,
             'list-render-item',
-            `List renderItem supplies item and index. Render the row and its separator inside that fixed-height item.`,
+            `List renderItem supplies item and index. Render the row and its separator inside that item.`,
             field,
           );
         }
@@ -38,12 +72,18 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     let input = literal(declared);
     if (declared?.type === 'ArrayExpression') input = [];
     if (declared?.type === 'ObjectExpression') input = {};
-    if (['itemHeight', 'overscan', 'initialCount'].includes(key)) {
+    if (declared?.type === 'ArrowFunctionExpression' || declared?.type === 'FunctionExpression') {
+      input = () => {};
+    }
+    if (TIMELINE_SCROLLPORT_PROPS.has(key) && input !== false) {
+      needsStyle = true;
+    }
+    if (['itemHeight', 'estimatedItemHeight', 'overscan', 'initialCount'].includes(key)) {
       input = constNumber(value, initializer);
       if (input === undefined) {
         report(
           node,
-          key === 'itemHeight' ? 'list-variable-height' : 'list-window',
+          key === 'itemHeight' || key === 'estimatedItemHeight' ? 'list-variable-height' : 'list-window',
           `Use a numeric literal or local constant for List.${key} so the build can lay out the first frame.`,
           key,
         );
@@ -53,7 +93,20 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     try {
       validateListProp(key, input);
     } catch (e) {
-      report(node, key === 'itemHeight' ? 'list-variable-height' : 'list-prop', e.message, key);
+      report(
+        node,
+        key === 'itemHeight' || key === 'estimatedItemHeight' ? 'list-variable-height' : 'list-prop',
+        e.message,
+        key,
+      );
     }
+  }
+  if (needsStyle && !hasStyle) {
+    report(
+      tag,
+      'list-nested-scroll',
+      `List with estimatedItemHeight, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
+      'style',
+    );
   }
 }

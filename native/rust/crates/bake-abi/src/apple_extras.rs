@@ -224,6 +224,55 @@ pub unsafe extern "C" fn bake_apple_doc_node_view(
     find_view(doc_ref.root, target)
 }
 
+/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_apple_node_list_commands(
+    list: *const Node,
+    out_prepend_seq: *mut u32,
+    out_prepend_delta: *mut u32,
+    out_scroll_seq: *mut u32,
+    out_scroll_index: *mut u32,
+    out_scroll_animated: *mut u8,
+) {
+    if !out_prepend_seq.is_null() {
+        *out_prepend_seq = 0;
+    }
+    if !out_prepend_delta.is_null() {
+        *out_prepend_delta = 0;
+    }
+    if !out_scroll_seq.is_null() {
+        *out_scroll_seq = 0;
+    }
+    if !out_scroll_index.is_null() {
+        *out_scroll_index = 0;
+    }
+    if !out_scroll_animated.is_null() {
+        *out_scroll_animated = 0;
+    }
+    if list.is_null() || (*list).removed {
+        return;
+    }
+    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(list) {
+        if !out_prepend_seq.is_null() {
+            *out_prepend_seq = seq;
+        }
+        if !out_prepend_delta.is_null() {
+            *out_prepend_delta = delta;
+        }
+    }
+    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(list) {
+        if !out_scroll_seq.is_null() {
+            *out_scroll_seq = seq;
+        }
+        if !out_scroll_index.is_null() {
+            *out_scroll_index = index;
+        }
+        if !out_scroll_animated.is_null() {
+            *out_scroll_animated = u8::from(animated);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

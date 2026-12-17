@@ -72,6 +72,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         text_extras_cache: RefCell::new(HashMap::new()),
         inline_fragments_cache: RefCell::new(HashMap::new()),
         backdrop_blur_cache: RefCell::new(HashMap::new()),
+        list_flags_cache: RefCell::new(HashMap::new()),
+        list_prepend_seq_cache: RefCell::new(HashMap::new()),
+        list_scroll_index_seq_cache: RefCell::new(HashMap::new()),
     });
     let inst_ptr: *mut AndroidDirectInstance = &mut *inst;
     attach_doc_extras(&mut inst.doc);
@@ -121,16 +124,20 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCommi
     if handle == 0 {
         return std::ptr::null_mut();
     }
-    let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
-    inst.doc.viewport_w = w_dp;
-    inst.doc.viewport_h = h_dp;
-    inst.doc.dpr = dpr;
-    #[cfg(feature = "hermes")]
-    if let Some(rt) = &inst.runtime {
-        rt.update_viewport(w_dp, h_dp, dpr);
-    }
-    let stats = inst.doc.commit(w_dp, h_dp);
-    inst.last_commit = stats;
+    let stats = {
+        let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        inst.doc.viewport_w = w_dp;
+        inst.doc.viewport_h = h_dp;
+        inst.doc.dpr = dpr;
+        #[cfg(feature = "hermes")]
+        if let Some(rt) = &inst.runtime {
+            rt.update_viewport(w_dp, h_dp, dpr);
+        }
+        let stats = inst.doc.commit(w_dp, h_dp);
+        inst.last_commit = stats;
+        stats
+    };
+    let inst = &*(handle as usize as *const AndroidDirectInstance);
     crate::css_extras::sync_android_css_extras(inst);
     let vals: [jlong; 3] = encode_commit_stats(&stats);
     let Ok(out) = env.new_long_array(3) else { return std::ptr::null_mut() };

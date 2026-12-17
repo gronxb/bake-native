@@ -225,7 +225,7 @@ impl Doc {
                     ep
                 };
 
-                if n.computed.display == DISPLAY_NONE {
+                if n.computed.display == DISPLAY_NONE || crate::node::is_list_slot_unbound(ptr) {
                     continue;
                 }
                 let f = n.applied.snapped_frame.or(n.applied.frame).unwrap_or(Frame {

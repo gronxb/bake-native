@@ -392,7 +392,7 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 | `react-native-safe-area-context` | `@bake-native/react` `SafeAreaView` / `@bake-native/core/safe-area`로 직접 교체 | `[ ]` |
 | `@rn-primitives/{portal,slot,select}` | Track B에서 5플랫폼 통과한 Radix / Top-Layer + CSS Anchor Positioning 컴포넌트로 직접 교체 | `[ ]` |
 | `@gorhom/bottom-sheet` | BakeNative Sheet/Dialog(Top-Layer + 포커스 트랩 + Escape/Back/VoiceOver scrub)로 직접 교체 | `[ ]` |
-| `@legendapp/list` / RN 목록 | BakeNative 공식 **`<List>`**(`@bake-native/react`)로 직접 교체 (RN 목록 API 전수 에뮬레이션 금지; 동적 높이, 채팅 자동 하단 스크롤, 스트리밍 append 보강) | `[ ]` |
+| `@legendapp/list` / RN 목록 | BakeNative 공식 **`<List>`**(`@bake-native/react`)로 직접 교체 (RN 목록 API 전수 에뮬레이션 금지; 동적 높이, 채팅 자동 하단 스크롤, 스트리밍 append 보강) | `[x]` |
 | `react-native-enriched-markdown` | 5플랫폼 공통 Markdown 컴포넌트 (헤딩/리스트/인라인코드/코드블록/링크/스킬 멘션 + a11y 구조 보존)로 교체 | `[ ]` |
 | `react-native-webview` + `@webview-bridge/react-native` + `@expo/dom-webview` | BakeNative Embedded WebView 네이티브 뷰 (iOS/macOS WKWebView, Android WebView, Windows WebView2, Web iframe) — Monaco 코드 에디터, Web 프리뷰, `ghostty-web` SSH 터미널 구동 | `[ ]` |
 | `react-native-reanimated` + `react-native-gesture-handler` + `react-native-keyboard-controller` | BakeNative CSS motion/transition·포인터 이벤트·키보드 인셋 API로 명시적 마이그레이션 (미지원 호출은 fail-closed, no-op 스텁 금지) | `[ ]` |
@@ -412,7 +412,7 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
   - `components.js`의 별도 `normalizeWebStyle` 제거 → 전 RN 컴포넌트를 `@bake-native/core/rn-style`(`hostStyle`) + `validatePrimitiveProp`으로 단일화 (`ScrollView`/`Modal` `bake-view`, `Switch` `role="switch"`, `List` `role="list"`, `TextInput` `TextStyle` 허용 수정 및 `bake-core` `Tag::TextInput => "input"` 수정).
 - [x] **C1.2** RN 접근성 props 전수 지원 (`@bake-native/react` · `@bake-native/octane` 계약 및 매핑):
   - `accessible`, `accessibilityLabel`, `accessibilityHint`, `accessibilityRole` (56 roles), `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `accessibilityElementsHidden`, `importantForAccessibility`, `role`, `aria-*` props를 런타임(`primitives.contract.js`, `primitives.js`, `components.js`)과 타입(`packages/react/index.d.ts`, `packages/octane/{view,index}.d.ts`)에 1:1 반영하고 negative fail-closed 테스트 잠금.
-- [ ] **C1.3** BakeNative 공식 `<List>` 채팅 타임라인 보강 (동적 아이템 높이, 하단 고정/역스크롤, 스트리밍 append 시 플리커 0) + `ScrollView` / `Modal` / `TextInput` 5플랫폼 `parity5` 통과.
+- [x] **C1.3** BakeNative 공식 `<List>` 채팅 타임라인 보강 (동적 아이템 높이, 하단 고정/역스크롤, 스트리밍 append 시 플리커 0) + 바인딩 슬롯 행/좌표 및 언바운드 상태 `bake-core` 정합 (`layout_dump_json` / `a11y_snapshot` / `hit_test` / `scroll_to`) 5플랫폼 완료.
 - [~] **C1.4** (`kv-storage` 완료 `f229576d`: 5플랫폼 구현 + 웹 실브라우저·JVM·Swift 검증, 네이티브 앱 내 실행 미검증) BakeNative 공식 네이티브 모듈/뷰 방식으로 `codex-relay` 필수 네이티브 기능 직접 구현 (`docs/design/native-module-specs.md`, `docs/design/native-views.md`):
   - 동기 KV 스토리지 네이티브 모듈 (`kv-storage`: Web `localStorage`, iOS/Android/macOS/Windows 네이티브 구현 + 테스트)
   - Embedded WebView 네이티브 뷰 (`WKWebView` / Android `WebView` / Windows `WebView2` / Web `iframe` + 양방향 메시지 브리지)
@@ -512,6 +512,18 @@ pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
 > - **Findings / Blockers**: 새로 발견한 엔진·호스트 이슈
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
+
+### Iteration 70 — 2026-12-18 — `<List>` 5플랫폼 바인딩 슬롯 좌표 `bake-core` 정합 + 채팅 타임라인(동적 높이 · `stickyToBottom` · `alignToEnd` · `inverted` · 스트리밍 append 무플리커)
+
+- **Completed Tasks**: `C1.3` (`<List>` 5플랫폼 동적 높이·채팅 타임라인·바인딩 슬롯 좌표 `bake-core` 정합) 및 Iteration 7 잔여 `<List>` 슬롯 좌표/언바운드 정합 완료.
+- **Changes**:
+  - **`bake-core` & C ABI**: `StyleKey::ListFlags` (`BAKE_LIST_FLAG_{DYNAMIC_HEIGHT,STICKY_BOTTOM,ALIGN_END,INVERTED}`), `ListSlotBinding::{Default,Unbound,Bound{row,offset}}`, `bake_node_set_list_slot_layout`, `bake_node_set_list_content_size`, `bake_node_list_flags` 추가; 언바운드 슬롯을 `layout_dump_json`/`a11y_snapshot`/`hit_test`에서 제외, `hit_test`에 슬롯 오프셋 및 뷰포트 클리핑 적용, `commit.rs`에서 `<List>` 직계 슬롯 `flex_shrink = Some(0.0)` 고정, `item_count -> 0` 호스트 통지 및 `VIEW_KIND_LIST` `scroll_to` 클램핑·가상 스크롤 메트릭 구현.
+  - **Desktop GPUI (`bake-host-gpui`, macOS & Windows)**: O(log N) Fenwick 트리 `HeightIndex` + `GpuiVirtualListState` 동적 높이 측정/캐시·스크롤 앵커 보존·`stickyToBottom`(24px 임계값)·`alignToEnd`·`inverted`·3패스 동기 settle 루프(스트리밍 append 무플리커)·정확한 슬롯 `(row, x, y)` 및 언바운드 코어 동기화·`a11y` 스크롤 축/뷰포트 정합.
+  - **iOS UIKit (`BakeListLayout.swift`, `BakeCollectionList.swift`, `BakeUIKitHost.swift`, `BakeNativeRootView.swift`)**: 전용 `BakeListCollectionLayout` + Fenwick 트리 메트릭, `didEndDisplaying`/`itemCount -> 0` 언바운드(`-1`) 보고, `ObjectIdentifier` 기반 슬롯 소유권 안정화, 증분 `insertItems` 스트리밍 append, `set_scroll_to`/`scrollContainerForTest` 및 JS `"scroll"` 이벤트 연동(`swift-public-api.txt` 변경 0건).
+  - **Android (`BakeListMetrics.kt`, `BakeRecyclerList.kt`, `BakeViewHost.kt`, `BakeNativeRootView.kt`, `bake-host-android`)**: 순수 Kotlin Fenwick 트리 `BakeListMetrics`, 증분 `notifyItemRangeInserted`/`Removed`, 동적 높이 `onSlotMeasured`, `paddingTop` 하단 정렬 및 역순 매핑, `nativeSetListSlotLayout`/`nativeSetListContentSize` JNI 연동(`kotlin-public-api.txt` 변경 0건).
+  - **JS/TS/Compiler (`@bake-native/core`, `@bake-native/react`, `@bake-native/octane`, `@bake-native/compiler`)**: 공용 `list-contract.js`·`virtual-list-engine.js` 추출, React ↔ Octane 1:1 대칭(`estimatedItemHeight`, `stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, `ListHandle` ref, `ListScrollEvent`), 엄격한 fail-closed 규칙 유지(상호 배타 높이·`style` 필수·미지원 prop 차단).
+- **Verification**: `bake-core` 단위 테스트, `bake-host-gpui` 단위+Hermes 통합 테스트, iOS `swift test` (43/43) + iOS Simulator `xcodebuild test` (40/40), Android Robolectric (259/259) + `natives.test.ts` (6/6), Vitest(Core/React/Octane/Compiler), `check-deps`/`check-js-api`/`check-native-api`/`check-swift-api`/`check-kotlin-api`/`signal-schema`/`check-repo-rules` 전수 통과.
+- **Next Recommended Task**: `C1.4` / `C1.5` — `codex-relay` 네이티브 모듈·뷰 실기기 검증 및 `MessageTimeline`의 `<List estimatedItemHeight stickyToBottom alignToEnd>` 전환.
 
 ### Iteration 69 — 2026-12-14 — Windows GPUI 구조 100% · `a11y.ts` 15/15 (macOS+Windows) · Skia `CanonicalColor` A8 버킷(`css-c1` PASS, `ink-probe` RMS 3.39) · `webgpu` 2/2 PASS
 

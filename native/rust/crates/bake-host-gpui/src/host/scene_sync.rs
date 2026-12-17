@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bake_core::doc::CommitStats;
 use bake_core::node::Node;
-use bake_core::style_keys::HANDLER_LOAD;
+use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, HANDLER_LOAD};
 use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST};
 use bake_jsi::JsiValue;
 
@@ -21,7 +21,7 @@ use crate::scene::{
     SceneFrame, build_modal_overlay_scene, build_scene_frame, build_scene_frame_split,
     collect_chrome_from_doc,
 };
-use crate::virtual_list::GpuiVirtualListState;
+use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
 use super::handle::ImageEvent;
@@ -270,14 +270,14 @@ impl BakeDesktopHost {
         for pass in 0..3 {
             let img_events = self.sync_images();
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_virtual_lists();
-            if img_events.is_empty() {
+            let list_mutated = self.sync_virtual_lists();
+            if img_events.is_empty() && !list_mutated {
                 break;
             }
             let Some(rt) = &self.runtime else {
                 break;
             };
-            let mut mutated = false;
+            let mut mutated = list_mutated;
             for ev in img_events {
                 match ev {
                     ImageEvent::Load { node, w: nw, h: nh } => {
@@ -301,7 +301,7 @@ impl BakeDesktopHost {
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
-                self.sync_virtual_lists();
+                let _ = self.sync_virtual_lists();
                 break;
             }
         }
@@ -309,13 +309,13 @@ impl BakeDesktopHost {
         // Handing focus back runs the page's blur and focus handlers, which may change the page.
         if self.return_focus_after_sheet() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_virtual_lists();
+            let _ = self.sync_virtual_lists();
         }
         // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back)
         // reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_virtual_lists();
+            let _ = self.sync_virtual_lists();
         }
         if let Some(tree) = self.a11y_tree() {
             self.a11y_tracker.observe(&tree);
@@ -340,26 +340,155 @@ impl BakeDesktopHost {
         }
     }
 
-    pub fn sync_virtual_lists(&mut self) {
-        unsafe fn walk(node: *mut Node, lists: &mut HashMap<usize, GpuiVirtualListState>) {
+    /// Synchronize every live `<List>` (`VIEW_KIND_LIST`) with `GpuiVirtualListState`, apply
+    /// programmatic `scrollTo`, measure dynamic Taffy slot heights, report exact slot `(row, x, y)`
+    /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
+    /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
+    pub fn sync_virtual_lists(&mut self) -> bool {
+        unsafe fn collect_lists(node: *mut Node, out: &mut Vec<*mut Node>) {
             if node.is_null() || (*node).removed {
                 return;
             }
             if (*node).effective_view_kind() == VIEW_KIND_LIST {
+                out.push(node);
+            }
+            for &c in &(*node).children {
+                collect_lists(c, out);
+            }
+        }
+
+        let mut list_nodes = Vec::new();
+        unsafe { collect_lists(self.doc.root, &mut list_nodes) };
+
+        // Prune removed `<List>` nodes so freed addresses can never collide with stale state.
+        let live_keys: HashSet<usize> = list_nodes.iter().map(|&p| p as usize).collect();
+        self.virtual_lists.retain(|k, _| live_keys.contains(k));
+
+        let mut pending_dispatches: Vec<(*mut Node, u32, Vec<SlotEvent>)> = Vec::new();
+
+        for node in list_nodes {
+            unsafe {
                 let count = (*node).computed.list_item_count as usize;
                 let item_h = (*node).computed.list_item_height;
                 let horiz = (*node).computed.list_horizontal;
+                let flags = (*node).computed.list_flags;
+                let cfg = GpuiListConfig::from_node_fields(count, item_h, horiz, flags);
+                let frame = (*node).applied.frame.unwrap_or_default();
+                let vp_len = if horiz { frame.w } else { frame.h };
                 let pool = (*node).children.len();
-                let entry = lists
-                    .entry(node as usize)
-                    .or_insert_with(|| GpuiVirtualListState::new(count, item_h, horiz, pool));
-                entry.sync_config(count, item_h, horiz, pool);
-            }
-            for &c in &(*node).children {
-                walk(c, lists);
+                let key = node as usize;
+
+                let is_new = !self.virtual_lists.contains_key(&key);
+                let vl = self
+                    .virtual_lists
+                    .entry(key)
+                    .or_insert_with(|| GpuiVirtualListState::new_with_config(cfg, pool));
+
+                let mut events = Vec::new();
+
+                // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
+                // Taffy frames always belong to the row currently rendered in each slot (never
+                // poisoning a newly bound row with the previous row's height).
+                if vl.dynamic_height && vp_len > 0.0 {
+                    let mut any_resized = false;
+                    for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
+                        if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
+                            if row < vl.item_count {
+                                let sf = (*slot_child).applied.frame.unwrap_or_default();
+                                let measured = if horiz { sf.w } else { sf.h };
+                                if measured > 0.0 && vl.update_measured_size(row, measured, vp_len) {
+                                    any_resized = true;
+                                }
+                            }
+                        }
+                    }
+                    if any_resized {
+                        events.extend(vl.rebind_window(vp_len));
+                    }
+                }
+
+                // M4: Apply prepend-at-index-0 height shift before syncing `item_count`.
+                if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
+                    if seq != vl.last_prepend_seq {
+                        vl.last_prepend_seq = seq;
+                        events.extend(vl.apply_prepend(delta as usize, vp_len));
+                    }
+                }
+
+                // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).
+                let node_scroll = if horiz { (*node).scroll_x } else { (*node).scroll_y };
+                let scroll_changed = if is_new {
+                    node_scroll.abs() > 1e-3
+                } else {
+                    (node_scroll - vl.last_synced_scroll).abs() > 1e-3
+                };
+                if scroll_changed {
+                    events.extend(vl.scroll_to(node_scroll, vp_len));
+                }
+
+                events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+
+                // C4: Apply dynamic `ListHandle.scrollToIndex` command using exact measured heights.
+                if let Some((seq, index, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+                    if seq != vl.last_scroll_index_seq {
+                        vl.last_scroll_index_seq = seq;
+                        events.extend(vl.scroll_to_index(index as usize, vp_len));
+                    }
+                }
+
+                // Sync virtual content size, clamped scroll offset, and exact bound/unbound slot
+                // coordinates back to `bake-core` for layout dump, a11y frames, and hit-testing.
+                let (cw, ch) = vl.content_extent(frame.w, frame.h);
+                self.doc.set_list_content_size(node, cw, ch);
+                let (sx, sy) = if horiz { (vl.scroll_offset, 0.0) } else { (0.0, vl.scroll_offset) };
+                self.doc.set_scroll_offset(node, sx, sy);
+                vl.last_synced_scroll = vl.scroll_offset;
+
+                let slots = (*node).children.clone();
+                for (slot_idx, slot) in slots.into_iter().enumerate() {
+                    match vl.slot_to_row.get(slot_idx).copied().flatten() {
+                        Some(row) => {
+                            let (cx, cy) = vl
+                                .slot_content_offset(slot_idx, vp_len)
+                                .unwrap_or((0.0, row as f32 * vl.item_height));
+                            self.doc
+                                .set_list_slot_layout(slot, u32::try_from(row).ok(), cx, cy);
+                        }
+                        None => {
+                            self.doc.set_list_slot_layout(slot, None, 0.0, 0.0);
+                        }
+                    }
+                }
+
+                if !events.is_empty() {
+                    pending_dispatches.push((node, (*node).handlers, events));
+                }
             }
         }
-        unsafe { walk(self.doc.root, &mut self.virtual_lists) };
+
+        let mut mutated = false;
+        if let Some(rt) = &self.runtime {
+            for (node, handlers, events) in pending_dispatches {
+                let bind_only = (handlers & HANDLER_LIST_BIND_ONLY) != 0;
+                for ev in events {
+                    match ev {
+                        SlotEvent::Bind { slot_index, row_pos } => {
+                            let packed = (slot_index as f64) * 16777216.0 + (row_pos as f64);
+                            if rt.dispatch_event(node, "bind", packed, None) {
+                                mutated = true;
+                            }
+                        }
+                        SlotEvent::Unbind { slot_index } if !bind_only => {
+                            if rt.dispatch_event(node, "unbind", slot_index as f64, None) {
+                                mutated = true;
+                            }
+                        }
+                        SlotEvent::Unbind { .. } => {}
+                    }
+                }
+            }
+        }
+        mutated
     }
 
     pub fn build_scene(&mut self, w: f32, h: f32, dpr: f32) -> SceneFrame {

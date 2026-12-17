@@ -135,6 +135,15 @@ void bake_apple_doc_release_extras(const bake_doc *doc);
 /// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_doc_layout_dump_json`.
 void *bake_apple_doc_node_view(const bake_doc *doc, uintptr_t node_ptr);
 
+/// Reads optional `<bake-list>` prepend and scroll-to-index command attributes.
+void bake_apple_node_list_commands(
+    const bake_node *list,
+    uint32_t *out_prepend_seq,
+    uint32_t *out_prepend_delta,
+    uint32_t *out_scroll_seq,
+    uint32_t *out_scroll_index,
+    uint8_t *out_scroll_animated);
+
 #ifdef __cplusplus
 }
 #endif
