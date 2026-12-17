@@ -13,7 +13,8 @@ use super::canvas::BackdropCanvas;
 use crate::element::preblend_argb_over_backdrop;
 #[cfg(target_os = "macos")]
 use crate::element::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_from_u16, letter_spaced_glyph_x, raw_glyph_id,
+    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, letter_spaced_glyph_x,
+    raw_glyph_id,
 };
 use crate::fonts::AppFontRegistry;
 use crate::host::wrap_text_lines_styled;
@@ -225,7 +226,7 @@ pub(super) fn composite_record_text(
         font.weight = if single_face_font {
             FontWeight::NORMAL
         } else {
-            font_weight_from_u16(*font_weight)
+            font_weight_for_gpui_family(*font_weight, font.family.as_ref())
         };
         font.style = if *italic {
             FontStyle::Italic

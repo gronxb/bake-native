@@ -15,7 +15,7 @@ use crate::scene::PaintRecord;
 
 use super::box_paint::paint_with_opacity;
 use super::geometry::{
-    argb_to_hsla, blink_aligned_paint_y, font_weight_from_u16, inset_bounds,
+    argb_to_hsla, blink_aligned_paint_y, font_weight_for_gpui_family, inset_bounds,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, preblend_argb_over_backdrop, raw_glyph_id,
 };
 
@@ -408,7 +408,7 @@ fn paint_gpui_text(
     font.weight = if p.single_face_font {
         FontWeight::NORMAL
     } else {
-        font_weight_from_u16(p.font_weight)
+        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
     };
     font.style = if p.italic { FontStyle::Italic } else { FontStyle::Normal };
     let scale = window.scale_factor();

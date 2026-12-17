@@ -52,6 +52,25 @@ pub(crate) fn font_weight_from_u16(w: u16) -> FontWeight {
     }
 }
 
+/// Maps CSS `font-weight` to GPUI's `FontWeight` for `family`.
+///
+/// On macOS, `zed-font-kit`'s CoreText weight table maps `NSFontWeightMedium` (`0.23`) to CSS
+/// `530.0` (putting `500` at `0.20`), so querying `Weight(500.0)` triggers CSS Fonts's
+/// `450..=500 -> prefer 400` rule and silently falls back to SF Pro Regular (`400`). Passing
+/// `530.0` for `451..=550` on macOS's `.SystemUIFont` / `.AppleSystemUIFont` selects SF Pro
+/// Medium directly.
+#[inline]
+pub(crate) fn font_weight_for_gpui_family(w: u16, family: &str) -> FontWeight {
+    let base = font_weight_from_u16(w);
+    #[cfg(target_os = "macos")]
+    if base == FontWeight::MEDIUM && matches!(family, ".SystemUIFont" | ".AppleSystemUIFont") {
+        return FontWeight(530.0);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = family;
+    base
+}
+
 pub(super) fn inset_bounds(b: Bounds<Pixels>, insets: [f32; 4]) -> Bounds<Pixels> {
     let bw: f32 = b.size.width.into();
     let bh: f32 = b.size.height.into();
@@ -553,8 +572,14 @@ mod tests {
     fn font_weight_from_u16_maps_css_buckets() {
         assert_eq!(font_weight_from_u16(100), FontWeight::THIN);
         assert_eq!(font_weight_from_u16(400), FontWeight::NORMAL);
+        assert_eq!(font_weight_from_u16(500), FontWeight::MEDIUM);
         assert_eq!(font_weight_from_u16(600), FontWeight::SEMIBOLD);
         assert_eq!(font_weight_from_u16(700), FontWeight::BOLD);
         assert_eq!(font_weight_from_u16(900), FontWeight::BLACK);
+        assert_eq!(font_weight_for_gpui_family(500, "Geist"), FontWeight::MEDIUM);
+        #[cfg(target_os = "macos")]
+        assert_eq!(font_weight_for_gpui_family(500, ".SystemUIFont"), FontWeight(530.0));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(font_weight_for_gpui_family(500, ".SystemUIFont"), FontWeight::MEDIUM);
     }
 }

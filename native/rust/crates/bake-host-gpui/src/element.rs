@@ -25,8 +25,8 @@ pub use geometry::{
 };
 #[allow(unused_imports)]
 pub(crate) use geometry::{
-    argb_to_hsla, clamp_css_radii, font_weight_from_u16, letter_spaced_glyph_x,
-    light_on_dark_gamma_boost, raw_glyph_id,
+    argb_to_hsla, clamp_css_radii, font_weight_for_gpui_family, font_weight_from_u16,
+    letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
 use crate::host::BakeDesktopHost;
