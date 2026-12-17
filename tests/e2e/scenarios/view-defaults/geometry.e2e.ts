@@ -220,12 +220,21 @@ test(
     await expect(screen.getByText('relayout:1')).toBeVisible();
 
     const png = PNG.sync.read(readFileSync(await app.screenshot('view-defaults-fade-relayout')));
+    // Scan only below `preline-after` (which sits above `.fade-row` in the flex column) so filled
+    // green OS window chrome — notably macOS's green zoom traffic light in the titlebar — is not
+    // mistaken for `#16a34a` pixels from `fade-box`. Because display scale is always >= 1, `after.y`
+    // in CSS px stays strictly above `.fade-row` in screenshot pixels on every target and well below
+    // any titlebar or status bar.
+    const yStart = Math.min(png.height, Math.max(0, Math.floor(after.y)));
     const greenPixels = (() => {
       let count = 0;
-      const { data } = png;
-      for (let i = 0; i < data.length; i += 4) {
-        // #16a34a => r=22, g=163, b=74
-        if (data[i] < 60 && data[i + 1] > 130 && data[i + 2] < 110) count++;
+      const { width, height, data } = png;
+      for (let y = yStart; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4;
+          // #16a34a => r=22, g=163, b=74
+          if (data[i] < 60 && data[i + 1] > 130 && data[i + 2] < 110) count++;
+        }
       }
       return count;
     })();

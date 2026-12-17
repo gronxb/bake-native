@@ -55,9 +55,7 @@ function hostTree(extendHandle?: (id: number, node: () => any) => object) {
       state.frames[id - 1] = () => {};
     },
   };
-  const before = Object.keys(globals).map(
-    (key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const,
-  );
+  const before = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
   for (const [key, value] of Object.entries(globals))
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 
@@ -81,7 +79,16 @@ function hostTree(extendHandle?: (id: number, node: () => any) => object) {
               },
               setPointerCapture() {},
               releasePointerCapture() {},
-              getBoundingClientRect: () => ({ x: 0, y: 0, width: 400, height: 200, left: 0, top: 0, right: 400, bottom: 200 }),
+              getBoundingClientRect: () => ({
+                x: 0,
+                y: 0,
+                width: 400,
+                height: 200,
+                left: 0,
+                top: 0,
+                right: 400,
+                bottom: 200,
+              }),
               addEventListener() {},
               removeEventListener() {},
             },
@@ -177,7 +184,10 @@ test('vaul Drawer opens, sets direction & vaul data attributes, calls onClose, a
   root.render(Screen, {});
   assert.equal(find((p) => p['data-slot'] === 'content').length, 0);
 
-  fire(one((p) => p['data-slot'] === 'trigger'), 'click');
+  fire(
+    one((p) => p['data-slot'] === 'trigger'),
+    'click',
+  );
   assert.deepEqual(openStates, [true]);
   const content = one((p) => p['data-slot'] === 'content');
   assert.equal(content.props['data-vaul-drawer'], '');
@@ -190,10 +200,31 @@ test('vaul Drawer opens, sets direction & vaul data attributes, calls onClose, a
   root.render(Screen, { direction: 'right' });
   assert.equal(one((p) => p['data-slot'] === 'content').props['data-vaul-drawer-direction'], 'right');
 
-  fire(one((p) => p['data-slot'] === 'close'), 'click');
+  fire(
+    one((p) => p['data-slot'] === 'close'),
+    'click',
+  );
   assert.deepEqual(openStates, [true, false]);
   assert.equal(closedCount, 1);
   assert.equal(find((p) => p['data-slot'] === 'content').length, 0);
+});
+
+test('vaul Drawer.Overlay sets pointerEvents none while closing so fading scrims do not block taps', async () => {
+  const { Drawer } = await import('./compat/vaul.js');
+  const { root, one } = hostTree();
+
+  const Screen = ({ open }: { open: boolean }) =>
+    h(
+      Drawer.Root,
+      { open },
+      h(Drawer.Portal, { forceMount: true }, h(Drawer.Overlay, { 'data-slot': 'overlay', forceMount: true })),
+    );
+
+  root.render(Screen, { open: true });
+  assert.equal(one((p) => p['data-slot'] === 'overlay').props.style?.pointerEvents, 'auto');
+
+  root.render(Screen, { open: false });
+  assert.equal(one((p) => p['data-slot'] === 'overlay').props.style?.pointerEvents, 'none');
 });
 
 test('vaul Drawer respects dismissible=false on Escape', async () => {
@@ -220,7 +251,10 @@ test('vaul Drawer respects dismissible=false on Escape', async () => {
   root.render(Screen, {});
   const content = one((p) => p['data-slot'] === 'content');
   fire(content, 'keydown', { key: 'Escape' });
-  assert.ok(one((p) => p['data-slot'] === 'content'), 'non-dismissible drawer stays open on Escape');
+  assert.ok(
+    one((p) => p['data-slot'] === 'content'),
+    'non-dismissible drawer stays open on Escape',
+  );
 });
 
 test('vaul Drawer fails closed on unsupported native options', async () => {
@@ -336,53 +370,51 @@ test('react-resizable-panels Group/Panel/Separator size panels, resize via keybo
   assert.deepEqual(committed.at(-1), { left: 55, right: 45 });
 
   // Home jumps to minSize (20%), End jumps to maxSize (80%).
-  fire(one((p) => p['data-slot'] === 'sep'), 'keydown', { key: 'Home' });
+  fire(
+    one((p) => p['data-slot'] === 'sep'),
+    'keydown',
+    { key: 'Home' },
+  );
   assert.equal(one((p) => p['data-slot'] === 'p1').props.style.flexGrow, 20);
-  fire(one((p) => p['data-slot'] === 'sep'), 'keydown', { key: 'End' });
+  fire(
+    one((p) => p['data-slot'] === 'sep'),
+    'keydown',
+    { key: 'End' },
+  );
   assert.equal(one((p) => p['data-slot'] === 'p1').props.style.flexGrow, 80);
 
   // Pointer drag moves boundary proportionally to group width (400px -> -40px = -10%).
-  fire(one((p) => p['data-slot'] === 'sep'), 'pointerdown', { pointerId: 1, clientX: 320, clientY: 50 });
-  fire(one((p) => p['data-slot'] === 'sep'), 'pointermove', { pointerId: 1, clientX: 280, clientY: 50 });
-  fire(one((p) => p['data-slot'] === 'sep'), 'pointerup', { pointerId: 1, clientX: 280, clientY: 50 });
+  fire(
+    one((p) => p['data-slot'] === 'sep'),
+    'pointerdown',
+    { pointerId: 1, clientX: 320, clientY: 50 },
+  );
+  fire(
+    one((p) => p['data-slot'] === 'sep'),
+    'pointermove',
+    { pointerId: 1, clientX: 280, clientY: 50 },
+  );
+  fire(
+    one((p) => p['data-slot'] === 'sep'),
+    'pointerup',
+    { pointerId: 1, clientX: 280, clientY: 50 },
+  );
   assert.equal(one((p) => p['data-slot'] === 'p1').props.style.flexGrow, 70);
   assert.equal(one((p) => p['data-slot'] === 'p2').props.style.flexGrow, 30);
 });
 
 test('react-resizable-panels fails closed on unsupported options and non-percentage units', async () => {
-  const { Group, Panel, Separator, Workspace, Grid, useDefaultLayout } = await import(
-    './compat/react-resizable-panels.js'
-  );
+  const { Group, Panel, Separator, Workspace, Grid, useDefaultLayout } =
+    await import('./compat/react-resizable-panels.js');
   const { root } = hostTree();
 
-  assert.throws(
-    () => root.render(() => h(Group, { orientation: 'diagonal' as any }), {}),
-    /react-resizable-panels/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, { resizePreviewMode: 'separator' }), {}),
-    /resizePreviewMode/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, { snapSizes: ['25%', '50%'] }), {}),
-    /snapSizes/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, null, h(Panel, { defaultSize: 200 })), {}),
-    /percentage/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, null, h(Panel, { defaultSize: '200px' })), {}),
-    /percentage/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, null, h(Panel, { minSize: '10rem' })), {}),
-    /percentage/,
-  );
-  assert.throws(
-    () => root.render(() => h(Group, null, h(Separator, { preview: h('div') })), {}),
-    /preview/,
-  );
+  assert.throws(() => root.render(() => h(Group, { orientation: 'diagonal' as any }), {}), /react-resizable-panels/);
+  assert.throws(() => root.render(() => h(Group, { resizePreviewMode: 'separator' }), {}), /resizePreviewMode/);
+  assert.throws(() => root.render(() => h(Group, { snapSizes: ['25%', '50%'] }), {}), /snapSizes/);
+  assert.throws(() => root.render(() => h(Group, null, h(Panel, { defaultSize: 200 })), {}), /percentage/);
+  assert.throws(() => root.render(() => h(Group, null, h(Panel, { defaultSize: '200px' })), {}), /percentage/);
+  assert.throws(() => root.render(() => h(Group, null, h(Panel, { minSize: '10rem' })), {}), /percentage/);
+  assert.throws(() => root.render(() => h(Group, null, h(Separator, { preview: h('div') })), {}), /preview/);
   assert.throws(() => root.render(() => h(Workspace as any), {}), /Workspace/);
   assert.throws(() => root.render(() => h(Grid as any), {}), /Grid/);
   assert.throws(() => useDefaultLayout({ id: 'test' }), /storage|localStorage/i);
@@ -441,11 +473,19 @@ test('input-otp OTPInput manages slots, focus/caret, pattern filtering, render p
   assert.equal(one((p) => p['data-slot'] === 'slot-0').props['data-caret'], 'true');
 
   // Non-digit rejected by REGEXP_ONLY_DIGITS.
-  fire(one((p, t) => t === 'input'), 'input', { target: { value: '12a' } });
+  fire(
+    one((p, t) => t === 'input'),
+    'input',
+    { target: { value: '12a' } },
+  );
   assert.deepEqual(changes, []);
 
   // Valid digits update slots and move active slot.
-  fire(one((p, t) => t === 'input'), 'input', { target: { value: '12' } });
+  fire(
+    one((p, t) => t === 'input'),
+    'input',
+    { target: { value: '12' } },
+  );
   assert.deepEqual(changes, ['12']);
   assert.equal(one((p) => p['data-slot'] === 'slot-0').props['data-char'], '1');
   assert.equal(one((p) => p['data-slot'] === 'slot-1').props['data-char'], '2');
@@ -454,14 +494,21 @@ test('input-otp OTPInput manages slots, focus/caret, pattern filtering, render p
   assert.deepEqual(completed, []);
 
   // Reaching maxLength triggers onComplete once and clips excess chars.
-  fire(one((p, t) => t === 'input'), 'input', { target: { value: '123456' } });
+  fire(
+    one((p, t) => t === 'input'),
+    'input',
+    { target: { value: '123456' } },
+  );
   assert.deepEqual(changes, ['12', '1234']);
   assert.deepEqual(completed, ['1234']);
   assert.equal(one((p) => p['data-slot'] === 'slot-3').props['data-char'], '4');
   assert.equal(one((p) => p['data-slot'] === 'slot-3').props['data-caret'], 'false');
 
   // Blur clears active state.
-  fire(one((p, t) => t === 'input'), 'blur');
+  fire(
+    one((p, t) => t === 'input'),
+    'blur',
+  );
   assert.equal(one((p) => p['data-slot'] === 'slot-3').props['data-active'], 'false');
 });
 
@@ -511,7 +558,11 @@ test('cmdk Command filters items, hides empty groups & separators, supports keyb
           Command.Group,
           { heading: 'Suggestions', 'data-slot': 'group-suggestions' },
           h(Command.Item, { 'data-slot': 'item-cal', onSelect: (v: string) => selected.push(v) }, 'Calendar'),
-          h(Command.Item, { 'data-slot': 'item-calc', disabled: true, onSelect: (v: string) => selected.push(v) }, 'Calculator'),
+          h(
+            Command.Item,
+            { 'data-slot': 'item-calc', disabled: true, onSelect: (v: string) => selected.push(v) },
+            'Calculator',
+          ),
         ),
         h(Command.Separator, { 'data-slot': 'sep' }),
         h(
@@ -540,20 +591,36 @@ test('cmdk Command filters items, hides empty groups & separators, supports keyb
   assert.equal(one((p) => p['data-slot'] === 'item-profile').props['data-selected'], 'true');
 
   // Vim binding Ctrl+N moves to Settings; Enter selects it.
-  fire(one((p) => p['cmdk-root'] === ''), 'keydown', { key: 'n', ctrlKey: true });
+  fire(
+    one((p) => p['cmdk-root'] === ''),
+    'keydown',
+    { key: 'n', ctrlKey: true },
+  );
   assert.equal(one((p) => p['data-slot'] === 'item-settings').props['data-selected'], 'true');
-  fire(one((p) => p['cmdk-root'] === ''), 'keydown', { key: 'Enter' });
+  fire(
+    one((p) => p['cmdk-root'] === ''),
+    'keydown',
+    { key: 'Enter' },
+  );
   assert.deepEqual(selected, ['Settings']);
 
   // Typing 'set' filters to Settings, hides Suggestions group and Separator.
-  fire(one((p, t) => t === 'input'), 'input', { target: { value: 'set' } });
+  fire(
+    one((p, t) => t === 'input'),
+    'input',
+    { target: { value: 'set' } },
+  );
   assert.equal(find((p) => p['data-slot'] === 'item-settings').length, 1);
   assert.equal(find((p) => p['data-slot'] === 'item-cal').length, 0);
   assert.equal(one((p) => p['data-slot'] === 'group-suggestions').props.hidden, true);
   assert.equal(find((p) => p['data-slot'] === 'sep').length, 0);
 
   // Typing 'zzz' shows Empty.
-  fire(one((p, t) => t === 'input'), 'input', { target: { value: 'zzz' } });
+  fire(
+    one((p, t) => t === 'input'),
+    'input',
+    { target: { value: 'zzz' } },
+  );
   assert.equal(find((p) => p['data-slot'] === 'empty').length, 1);
 });
 
@@ -561,10 +628,7 @@ test('cmdk Command fails closed on unsupported native options', async () => {
   const { Command } = await import('./compat/cmdk.js');
   const { root } = hostTree();
 
-  assert.throws(
-    () => root.render(() => h(Command as any, { asChild: true }, h('div')), {}),
-    /asChild/,
-  );
+  assert.throws(() => root.render(() => h(Command as any, { asChild: true }, h('div')), {}), /asChild/);
   assert.throws(
     () => root.render(() => h(Command.Dialog as any, { open: true, container: {} }, h('div')), {}),
     /container/,
@@ -575,7 +639,16 @@ test('embla-carousel-react useEmblaCarousel scrolls slides, emits select/reInit,
   const { default: useEmblaCarousel } = await import('./compat/embla-carousel-react.js');
   const slides = [0, 1, 2].map((i) => ({
     id: 100 + i,
-    getBoundingClientRect: () => ({ x: i * 200, y: 0, left: i * 200, top: 0, width: 200, height: 150, right: (i + 1) * 200, bottom: 150 }),
+    getBoundingClientRect: () => ({
+      x: i * 200,
+      y: 0,
+      left: i * 200,
+      top: 0,
+      width: 200,
+      height: 150,
+      right: (i + 1) * 200,
+      bottom: 150,
+    }),
   }));
   const translations: Array<[number, number]> = [];
   const track = {
@@ -735,7 +808,11 @@ test('react-day-picker DayPicker supports single, multiple and range selection, 
 
   // Range mode builds { from, to } and marks range_start / range_middle / range_end.
   picked = undefined;
-  root.render(Screen, { mode: 'range', month: dec, selected: { from: new Date(Date.UTC(2026, 11, 10)), to: undefined } });
+  root.render(Screen, {
+    mode: 'range',
+    month: dec,
+    selected: { from: new Date(Date.UTC(2026, 11, 10)), to: undefined },
+  });
   const dec14 = one((p, t) => t === 'button' && p['aria-label'] === 'Monday, December 14th, 2026');
   fire(dec14, 'click');
   assert.equal(picked?.from?.getUTCDate(), 10);
@@ -884,7 +961,11 @@ test('sonner Toaster & toast show/dismiss variants, stay hidden when empty, supp
   root.render(Screen, {});
   const idleSection = one((_p, t) => t === 'section');
   assert.equal(idleSection.props['aria-label'], 'Notifications alt+T');
-  assert.equal(find((p) => p['data-sonner-toast'] === '').length, 0, 'empty Toaster renders zero visible toast children on first screen');
+  assert.equal(
+    find((p) => p['data-sonner-toast'] === '').length,
+    0,
+    'empty Toaster renders zero visible toast children on first screen',
+  );
   assert.equal(idleSection.props.popover, undefined, 'empty Toaster does not open a popover');
   assert.deepEqual(popoverCalls, [], 'no togglePopover call until first toast');
   assert.equal(hookCount, 0);
@@ -908,7 +989,10 @@ test('sonner Toaster & toast show/dismiss variants, stay hidden when empty, supp
   assert.equal(one((p) => p['data-sonner-toast'] === '').props['data-type'], 'success');
   assert.equal(find((p) => p['data-slot'] === 'ok-icon').length, 1);
 
-  fire(one((p, t) => t === 'button' && p['data-action'] === ''), 'click');
+  fire(
+    one((p, t) => t === 'button' && p['data-action'] === ''),
+    'click',
+  );
   assert.equal(actionRan, true);
   assert.equal(hookCount, 0);
   assert.deepEqual(popoverCalls, [true, false]);
@@ -954,7 +1038,16 @@ test('embla-carousel-react measures viewSize from the track container (negative 
   const { default: useEmblaCarousel } = await import('./compat/embla-carousel-react.js');
   const slides = [0, 1].map((i) => ({
     id: 200 + i,
-    getBoundingClientRect: () => ({ x: 56 + i * 208, y: 0, left: 56 + i * 208, top: 0, width: 208, height: 224, right: 56 + (i + 1) * 208, bottom: 224 }),
+    getBoundingClientRect: () => ({
+      x: 56 + i * 208,
+      y: 0,
+      left: 56 + i * 208,
+      top: 0,
+      width: 208,
+      height: 224,
+      right: 56 + (i + 1) * 208,
+      bottom: 224,
+    }),
   }));
   const translations: Array<[number, number]> = [];
   const track = {
@@ -968,7 +1061,16 @@ test('embla-carousel-react measures viewSize from the track container (negative 
     if (n?.props?.['data-slot'] !== 'vp') return {};
     return {
       children: [track],
-      getBoundingClientRect: () => ({ x: 72, y: 0, left: 72, top: 0, width: 192, height: 224, right: 264, bottom: 224 }),
+      getBoundingClientRect: () => ({
+        x: 72,
+        y: 0,
+        left: 72,
+        top: 0,
+        width: 192,
+        height: 224,
+        right: 264,
+        bottom: 224,
+      }),
       addEventListener() {},
       removeEventListener() {},
     };
@@ -982,6 +1084,3 @@ test('embla-carousel-react measures viewSize from the track container (negative 
   assert.ok(translations.length > 0, 'expected initial translate call');
   assert.deepEqual(translations.at(-1), [0, 0], 'slide 0 with -ml-4 container (208px) must translate by 0, not -8px');
 });
-
-
-

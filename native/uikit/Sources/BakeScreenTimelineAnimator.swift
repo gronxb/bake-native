@@ -72,6 +72,11 @@ final class BakeScreenTimelineAnimator: NSObject, UIViewControllerAnimatedTransi
     let enterScrim = attachScrimIfNeeded(for: timeline.enter, to: toView)
     let exitScrim = attachScrimIfNeeded(for: timeline.exit, to: fromView)
 
+    let fromWasInteractive = fromView.isUserInteractionEnabled
+    let fromWasA11yHidden = fromView.accessibilityElementsHidden
+    fromView.isUserInteractionEnabled = false
+    fromView.accessibilityElementsHidden = true
+
     // Apply t = 0 state immediately so entering views with delayed alpha never flash at frame 0.
     Self.apply(timeline.enter, timeMs: 0, eased: eased, width: width, height: height, isRTL: isRTL, view: toView, scrim: enterScrim)
     Self.apply(timeline.exit, timeMs: 0, eased: eased, width: width, height: height, isRTL: isRTL, view: fromView, scrim: exitScrim)
@@ -94,6 +99,8 @@ final class BakeScreenTimelineAnimator: NSObject, UIViewControllerAnimatedTransi
     animator.addCompletion { _ in
       fromView.transform = .identity
       fromView.alpha = 1
+      fromView.isUserInteractionEnabled = fromWasInteractive
+      fromView.accessibilityElementsHidden = fromWasA11yHidden
       toView.transform = .identity
       toView.alpha = 1
       enterScrim?.removeFromSuperview()

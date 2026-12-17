@@ -11,12 +11,11 @@ const DIRECTIONS = new Set(['top', 'bottom', 'left', 'right']);
 const DrawerContext = React.createContext({
   direction: 'bottom',
   dismissible: true,
+  open: true,
 });
 
 function unsupported(name, reason, instead) {
-  throw new Error(
-    `vaul ${name} is not supported on native targets: ${reason}. Instead: ${instead}.`,
-  );
+  throw new Error(`vaul ${name} is not supported on native targets: ${reason}. Instead: ${instead}.`);
 }
 
 function compose(original, ours) {
@@ -93,34 +92,51 @@ export function Root({
       'omit setBackgroundColorOnScale',
     );
   if (onDrag !== undefined)
-    unsupported('onDrag', 'drag-to-dismiss is not implemented on native targets', 'close via overlay, Escape/Back, or Drawer.Close');
+    unsupported(
+      'onDrag',
+      'drag-to-dismiss is not implemented on native targets',
+      'close via overlay, Escape/Back, or Drawer.Close',
+    );
   if (onRelease !== undefined)
     unsupported('onRelease', 'drag-to-dismiss is not implemented on native targets', 'use onOpenChange or onClose');
   if (closeThreshold !== undefined)
     unsupported('closeThreshold', 'drag-to-dismiss is not implemented on native targets', 'omit closeThreshold');
-  if (handleOnly)
-    unsupported('handleOnly', 'drag-to-dismiss is not implemented on native targets', 'omit handleOnly');
+  if (handleOnly) unsupported('handleOnly', 'drag-to-dismiss is not implemented on native targets', 'omit handleOnly');
   if (scrollLockTimeout !== undefined)
     unsupported('scrollLockTimeout', 'drag-to-dismiss is not implemented on native targets', 'omit scrollLockTimeout');
-  if (fixed)
-    unsupported('fixed', 'fixed keyboard height repositioning is browser-specific', 'omit fixed');
+  if (fixed) unsupported('fixed', 'fixed keyboard height repositioning is browser-specific', 'omit fixed');
   if (nested)
-    unsupported('nested', 'nested drawer scaling is not implemented on native targets', 'use a separate Drawer.Root or Dialog');
+    unsupported(
+      'nested',
+      'nested drawer scaling is not implemented on native targets',
+      'use a separate Drawer.Root or Dialog',
+    );
   if (onAnimationEnd !== undefined)
-    unsupported('onAnimationEnd', 'drawer animation-end callbacks are not implemented on native targets', 'use onOpenChange or onClose');
+    unsupported(
+      'onAnimationEnd',
+      'drawer animation-end callbacks are not implemented on native targets',
+      'use onOpenChange or onClose',
+    );
   if (container != null)
     unsupported('container', 'native portals always render at the root of the tree', 'omit container');
+
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(Boolean(defaultOpen));
+  const isOpen = open !== undefined ? Boolean(open) : uncontrolledOpen;
 
   const handleOpenChange = React.useCallback(
     (nextOpen) => {
       if (!nextOpen && !dismissible && open === undefined) return;
+      if (open === undefined) setUncontrolledOpen(Boolean(nextOpen));
       onOpenChange?.(nextOpen);
       if (!nextOpen) onClose?.();
     },
     [dismissible, onOpenChange, onClose, open],
   );
 
-  const contextValue = React.useMemo(() => ({ direction, dismissible }), [direction, dismissible]);
+  const contextValue = React.useMemo(
+    () => ({ direction, dismissible, open: isOpen }),
+    [direction, dismissible, isOpen],
+  );
 
   return jsx(DrawerContext.Provider, {
     value: contextValue,
@@ -151,7 +167,11 @@ export function Portal({ container, ...props }) {
 }
 
 export const Overlay = React.forwardRef(function Overlay(props, ref) {
-  return jsx(DialogPrimitive.Overlay, { 'data-vaul-overlay': '', ...props, ref });
+  const { open } = React.useContext(DrawerContext);
+  // Radix DialogOverlay injects inline `pointerEvents: 'auto'`. Clear it while closing so a
+  // fading-out scrim never intercepts taps to the page after the drawer content has dismissed.
+  const style = open ? props.style : { pointerEvents: 'none', ...props.style };
+  return jsx(DialogPrimitive.Overlay, { 'data-vaul-overlay': '', ...props, style, ref });
 });
 
 export const Content = React.forwardRef(function Content(

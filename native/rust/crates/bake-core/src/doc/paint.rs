@@ -40,7 +40,9 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
         border_curve: (node.computed.border_curve & 0x01)
             | if node.computed.border_is_ring { 0x02 } else { 0 }
             // The packed visual byte keeps the author z-index intact for native hosts.
-            | if crate::events::paints_above_flow(node) || node.computed.z_index > 0 { 0x04 } else { 0 },
+            | if crate::events::paints_above_flow(node) || node.computed.z_index > 0 { 0x04 } else { 0 }
+            // Bit 3 (0x08): `pointer-events: none` (1) or `box-none` (2) — self passes hit-tests through.
+            | if matches!(node.computed.inherited.pointer_events, 1 | 2) { 0x08 } else { 0 },
         border_width: node.computed.uniform_border_width(),
         border_argb: node.computed.active_border_color(),
         opacity: node.computed.opacity,

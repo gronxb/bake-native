@@ -70,12 +70,19 @@ final class BakePageController: UIViewController {
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
+    view.accessibilityElementsHidden = false
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    view.accessibilityElementsHidden = true
+    if let tc = transitionCoordinator {
+      tc.animate(alongsideTransition: nil) { [weak self] ctx in
+        if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
+      }
+    }
     if isMovingFromParent { updateBar(nil, animated: animated) }
   }
 
@@ -95,6 +102,7 @@ final class BakePageController: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
+    view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
     entered?()
@@ -125,6 +133,8 @@ final class BakeScreenStack {
   private weak var root: BakeNativeRootView?
   private weak var owner: UIViewController?
   private var pending: Enter?
+  private var pendingPop = false
+  private var waitingForTransition = false
   private var tabs: BakeTabStacks?
   private var interactivePop: BakeScreenInteractivePop?
   var hostsTabs: Bool { tabs?.isMounted == true }
@@ -182,8 +192,9 @@ final class BakeScreenStack {
     guard let owner, let nav = owner.navigationController else { return false }
     switch method {
     case "push", "replace":
-      guard pending == nil, nav.transitionCoordinator == nil, args.count == 3,
+      guard pending == nil, args.count == 3,
             let key = args[0] as? String else { return false }
+      pendingPop = false
       let context = (args[2] as? [String: Any])?["context"] as? [String: Any]
       let name = args[1] as? String ?? "default"
       let enter = Enter(
@@ -208,12 +219,18 @@ final class BakeScreenStack {
     case "pop":
       if pending != nil { cancel() }
       else {
-        guard nav.transitionCoordinator == nil, nav.topViewController !== owner else { return false }
+        guard nav.topViewController !== owner else { return false }
+        if nav.transitionCoordinator != nil {
+          pendingPop = true
+          scheduleAfterTransition(nav)
+          return true
+        }
         let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
         return nav.popViewController(animated: animated) != nil
       }
     case "reset":
       pending = nil
+      pendingPop = false
       nav.popToViewController(owner, animated: false)
       (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
     default: break
@@ -247,6 +264,34 @@ final class BakeScreenStack {
     root?.transitionSource(id: enter.key)?.removeFromSuperview()
   }
 
+  private func scheduleAfterTransition(_ nav: UINavigationController) {
+    guard !waitingForTransition, let tc = nav.transitionCoordinator else { return }
+    waitingForTransition = true
+    tc.animate(alongsideTransition: nil) { [weak self] _ in
+      DispatchQueue.main.async { self?.resumeAfterTransition() }
+    }
+  }
+
+  private func resumeAfterTransition() {
+    waitingForTransition = false
+    guard let owner, let nav = owner.navigationController else {
+      pendingPop = false
+      return
+    }
+    if nav.transitionCoordinator != nil {
+      scheduleAfterTransition(nav)
+      return
+    }
+    if pendingPop {
+      pendingPop = false
+      guard nav.topViewController !== owner else { return }
+      let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
+      _ = nav.popViewController(animated: animated)
+      return
+    }
+    mount()
+  }
+
   func mount() {
     tabs?.mount()
     guard let root, let nav = owner?.navigationController else { return }
@@ -254,6 +299,10 @@ final class BakeScreenStack {
     guard let enter = pending, let page = root.transitionSource(id: enter.key) else { return }
     page.removeFromSuperview()
     guard !enter.held, !page.bounds.isEmpty else { return }
+    if nav.transitionCoordinator != nil {
+      scheduleAfterTransition(nav)
+      return
+    }
     pending = nil
     let destination = BakePageController()
     destination.key = enter.key

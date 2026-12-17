@@ -17,7 +17,7 @@ use super::mapping::{
 };
 use super::objc_ffi::{
     AxElementData, NSAccessibilityActionDescription, NSAccessibilityRoleDescription, NSPoint,
-    NSRange, NSRect, ns_string, ns_string_text, refresh_view_elements,
+    NSRange, NSRect, dispatch_a11y_action, ns_string, ns_string_text, refresh_view_elements,
     screen_point_to_view_top_left, view_rect_to_screen,
 };
 use crate::a11y::DesktopA11yNode;
@@ -52,7 +52,7 @@ unsafe fn get_data(this: &Object) -> Option<&AxElementData> {
 pub(super) fn bake_a11y_element_class() -> &'static Class {
     static CLS: OnceLock<&'static Class> = OnceLock::new();
     CLS.get_or_init(|| unsafe {
-        let mut decl = ClassDecl::new("BakeA11yElement", class!(NSObject))
+        let mut decl = ClassDecl::new("BakeA11yElement", class!(NSAccessibilityElement))
             .expect("register BakeA11yElement");
         decl.add_ivar::<*mut c_void>("_data");
 
@@ -68,7 +68,7 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                     }
                     this.set_ivar("_data", std::ptr::null_mut::<c_void>());
                 }
-                let _: () = msg_send![super(this, class!(NSObject)), dealloc];
+                let _: () = msg_send![super(this, class!(NSAccessibilityElement)), dealloc];
             }
         }
 
@@ -282,11 +282,11 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
         extern "C" fn ax_set_focused(this: &Object, _sel: Sel, focused: BOOL) {
             unsafe {
                 if focused == YES {
-                    if let Some(d) = get_data(this) {
-                        if !d.disabled {
-                            d.host_handle
-                                .perform_a11y_action(d.node_key, "focus", None);
-                        }
+                    if let Some((ns_view, host_handle, node_key)) = get_data(this)
+                        .filter(|d| !d.disabled)
+                        .map(|d| (d.ns_view, d.host_handle.clone(), d.node_key))
+                    {
+                        dispatch_a11y_action(ns_view, &host_handle, node_key, "focus", None);
                     }
                 }
             }
@@ -298,40 +298,47 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                 if d.disabled || val.is_null() {
                     return;
                 }
-                match d.role {
+                let ns_view = d.ns_view;
+                let host_handle = d.host_handle.clone();
+                let node_key = d.node_key;
+                let role = d.role;
+                let next = match role {
                     "textbox" | "searchbox" | "combobox" => {
                         let is_str: BOOL = msg_send![val, isKindOfClass: class!(NSString)];
                         if is_str == YES {
                             let utf8: *const c_char = msg_send![val, UTF8String];
                             if !utf8.is_null() {
-                                let s = CStr::from_ptr(utf8).to_string_lossy().into_owned();
-                                d.host_handle
-                                    .perform_a11y_action(d.node_key, "setValue", Some(s));
+                                Some(CStr::from_ptr(utf8).to_string_lossy().into_owned())
+                            } else {
+                                None
                             }
+                        } else {
+                            None
                         }
                     }
                     "slider" | "spinbutton" => {
                         let is_num: BOOL = msg_send![val, isKindOfClass: class!(NSNumber)];
                         if is_num == YES {
                             let num: f64 = msg_send![val, doubleValue];
-                            d.host_handle.perform_a11y_action(
-                                d.node_key,
-                                "setValue",
-                                Some(format_range_value(num)),
-                            );
-                            return;
-                        }
-                        let is_str: BOOL = msg_send![val, isKindOfClass: class!(NSString)];
-                        if is_str == YES {
-                            let utf8: *const c_char = msg_send![val, UTF8String];
-                            if !utf8.is_null() {
-                                let s = CStr::from_ptr(utf8).to_string_lossy().into_owned();
-                                d.host_handle
-                                    .perform_a11y_action(d.node_key, "setValue", Some(s));
+                            Some(format_range_value(num))
+                        } else {
+                            let is_str: BOOL = msg_send![val, isKindOfClass: class!(NSString)];
+                            if is_str == YES {
+                                let utf8: *const c_char = msg_send![val, UTF8String];
+                                if !utf8.is_null() {
+                                    Some(CStr::from_ptr(utf8).to_string_lossy().into_owned())
+                                } else {
+                                    None
+                                }
+                            } else {
+                                None
                             }
                         }
                     }
-                    _ => {}
+                    _ => None,
+                };
+                if let Some(s) = next {
+                    dispatch_a11y_action(ns_view, &host_handle, node_key, "setValue", Some(s));
                 }
             }
         }
@@ -369,66 +376,78 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
 
         extern "C" fn ax_perform_press(this: &Object, _sel: Sel) -> BOOL {
             unsafe {
-                let Some(d) = get_data(this) else {
+                let Some((ns_view, host_handle, node_key, action)) = get_data(this)
+                    .filter(|d| !d.disabled)
+                    .map(|d| {
+                        let action = if d.select {
+                            "showOptions"
+                        } else {
+                            press_action_for(d.role, d.pressed)
+                        };
+                        (d.ns_view, d.host_handle.clone(), d.node_key, action)
+                    })
+                else {
                     return NO;
                 };
-                if d.disabled {
-                    return NO;
-                }
-                let action = if d.select { "showOptions" } else { press_action_for(d.role, d.pressed) };
-                d.host_handle.perform_a11y_action(d.node_key, action, None);
+                dispatch_a11y_action(ns_view, &host_handle, node_key, action, None);
                 YES
             }
         }
 
         extern "C" fn ax_perform_show_menu(this: &Object, _sel: Sel) -> BOOL {
             unsafe {
-                let Some(d) = get_data(this) else {
+                let Some((ns_view, host_handle, node_key, action)) = get_data(this)
+                    .filter(|d| !d.disabled)
+                    .map(|d| {
+                        // A control that pops a menu up opens it; any other node opens its context
+                        // menu, as a secondary click on it does.
+                        let action = if d.select {
+                            "showOptions"
+                        } else if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
+                            "invoke"
+                        } else {
+                            "showMenu"
+                        };
+                        (d.ns_view, d.host_handle.clone(), d.node_key, action)
+                    })
+                else {
                     return NO;
                 };
-                if d.disabled {
-                    return NO;
-                }
-                // A control that pops a menu up opens it; any other node opens its context
-                // menu, as a secondary click on it does.
-                let action = if d.select {
-                    "showOptions"
-                } else if supports_show_menu(d.role, d.has_popup.as_deref(), d.expanded) {
-                    "invoke"
-                } else {
-                    "showMenu"
-                };
-                d.host_handle.perform_a11y_action(d.node_key, action, None);
+                dispatch_a11y_action(ns_view, &host_handle, node_key, action, None);
                 YES
             }
         }
 
         extern "C" fn ax_perform_increment(this: &Object, _sel: Sel) -> BOOL {
             unsafe {
-                let Some(d) = get_data(this) else {
+                let Some((ns_view, host_handle, node_key, next)) = get_data(this)
+                    .filter(|d| !d.disabled && matches!(d.role, "slider" | "spinbutton"))
+                    .map(|d| {
+                        let next =
+                            step_range_value(d.range_now, &d.value, d.range_min, d.range_max, 1.0);
+                        (d.ns_view, d.host_handle.clone(), d.node_key, next)
+                    })
+                else {
                     return NO;
                 };
-                if d.disabled || !matches!(d.role, "slider" | "spinbutton") {
-                    return NO;
-                }
-                let next = step_range_value(d.range_now, &d.value, d.range_min, d.range_max, 1.0);
-                d.host_handle
-                    .perform_a11y_action(d.node_key, "setValue", Some(next));
+                dispatch_a11y_action(ns_view, &host_handle, node_key, "setValue", Some(next));
                 YES
             }
         }
 
         extern "C" fn ax_perform_decrement(this: &Object, _sel: Sel) -> BOOL {
             unsafe {
-                let Some(d) = get_data(this) else {
+                let Some((ns_view, host_handle, node_key, next)) = get_data(this)
+                    .filter(|d| !d.disabled && matches!(d.role, "slider" | "spinbutton"))
+                    .map(|d| {
+                        let next =
+                            step_range_value(d.range_now, &d.value, d.range_min, d.range_max, -1.0);
+                        (d.ns_view, d.host_handle.clone(), d.node_key, next)
+                    })
+                else {
                     return NO;
                 };
-                if d.disabled || !matches!(d.role, "slider" | "spinbutton") {
-                    return NO;
-                }
-                let next = step_range_value(d.range_now, &d.value, d.range_min, d.range_max, -1.0);
-                d.host_handle
-                    .perform_a11y_action(d.node_key, "setValue", Some(next));
+                dispatch_a11y_action(ns_view, &host_handle, node_key, "setValue", Some(next));
                 YES
             }
         }
@@ -501,9 +520,11 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
                         let _: BOOL = msg_send![this_ptr, accessibilityPerformDecrement];
                     }
                     other => {
-                        if let (Some(scroll), Some(d)) = (mac_scroll_action(other), get_data(this))
-                        {
-                            d.host_handle.perform_a11y_action(d.node_key, scroll, None);
+                        if let (Some(scroll), Some((ns_view, host_handle, node_key))) = (
+                            mac_scroll_action(other),
+                            get_data(this).map(|d| (d.ns_view, d.host_handle.clone(), d.node_key)),
+                        ) {
+                            dispatch_a11y_action(ns_view, &host_handle, node_key, scroll, None);
                         }
                     }
                 }
@@ -512,13 +533,26 @@ pub(super) fn bake_a11y_element_class() -> &'static Class {
 
         // A select's value is chosen from its options, so assistive technology cannot set it as
         // text: its element does not answer to the value's setter, which AppKit reads as a value
-        // that cannot be set.
+        // that cannot be set. Likewise, `NSAccessibilityElement` declares the text-range
+        // selectors on the base class, so non-text elements decline them here so AppKit only
+        // exposes text attributes on actual text fields.
         extern "C" fn ax_responds_to(this: &Object, _sel: Sel, selector: Sel) -> BOOL {
             unsafe {
                 if selector == sel!(setAccessibilityValue:) && get_data(this).is_some_and(|d| d.select) {
                     return NO;
                 }
-                msg_send![super(this, class!(NSObject)), respondsToSelector: selector]
+                if (selector == sel!(accessibilityNumberOfCharacters)
+                    || selector == sel!(accessibilitySelectedTextRange)
+                    || selector == sel!(setAccessibilitySelectedTextRange:)
+                    || selector == sel!(accessibilityVisibleCharacterRange)
+                    || selector == sel!(accessibilitySelectedText)
+                    || selector == sel!(setAccessibilitySelectedText:)
+                    || selector == sel!(accessibilityInsertionPointLineNumber))
+                    && !get_data(this).is_some_and(|d| d.text_field.is_some())
+                {
+                    return NO;
+                }
+                msg_send![super(this, class!(NSAccessibilityElement)), respondsToSelector: selector]
             }
         }
 
@@ -707,12 +741,16 @@ pub(super) fn bake_a11y_text_element_class() -> &'static Class {
 
         extern "C" fn ax_set_selected_text_range(this: &Object, _sel: Sel, range: NSRange) {
             unsafe {
-                let Some(d) = get_data(this) else { return };
-                if d.disabled || d.text_field.is_none() {
+                let Some((ns_view, host_handle, node_key)) = get_data(this)
+                    .filter(|d| !d.disabled && d.text_field.is_some())
+                    .map(|d| (d.ns_view, d.host_handle.clone(), d.node_key))
+                else {
                     return;
-                }
-                d.host_handle.perform_a11y_action(
-                    d.node_key,
+                };
+                dispatch_a11y_action(
+                    ns_view,
+                    &host_handle,
+                    node_key,
                     "setSelection",
                     Some(selection_action_value(range.location, range.length)),
                 );
@@ -721,13 +759,20 @@ pub(super) fn bake_a11y_text_element_class() -> &'static Class {
 
         extern "C" fn ax_set_selected_text(this: &Object, _sel: Sel, text: *mut Object) {
             unsafe {
-                let Some(d) = get_data(this) else { return };
-                if d.disabled || d.text_field.is_none() {
+                let Some((ns_view, host_handle, node_key)) = get_data(this)
+                    .filter(|d| !d.disabled && d.text_field.is_some())
+                    .map(|d| (d.ns_view, d.host_handle.clone(), d.node_key))
+                else {
                     return;
-                }
+                };
                 if let Some(text) = ns_string_text(text) {
-                    d.host_handle
-                        .perform_a11y_action(d.node_key, "replaceSelection", Some(text));
+                    dispatch_a11y_action(
+                        ns_view,
+                        &host_handle,
+                        node_key,
+                        "replaceSelection",
+                        Some(text),
+                    );
                 }
             }
         }
