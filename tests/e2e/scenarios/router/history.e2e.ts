@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { atRest } from '../../support/at-rest.ts';
 
 for (const id of ['router', 'router-react'] as const) {
   const options = { tags: scenarioTags(id), timeout: 90000 };
@@ -275,8 +276,11 @@ for (const id of ['router', 'router-react'] as const) {
           if (preset === 'slideFromRight') {
             await screen.getByRole('button', 'Replace push').tap();
             await expect(screen.getByText('Replaced with push motion', { exact: true })).toBeVisible();
-            await screen.getByRole('button', 'Replace pop').tap();
+            const replacePop = screen.getByRole('button', 'Replace pop');
+            await atRest(replacePop);
+            await replacePop.tap();
             await expect(screen.getByText('Replaced with pop motion', { exact: true })).toBeVisible();
+            await atRest(screen.getByRole('button', 'Done'));
           }
           await screen.getByRole('button', 'Done').tap();
           await expect(screen.getByText('Transition templates')).toBeVisible();

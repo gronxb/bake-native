@@ -137,10 +137,14 @@ test(
     await openScenario({ app, device, platform }, 'react-shadcn');
     await openComponent(screen, platform, 'Alert Dialog');
     await control(screen, platform, 'button', 'Delete account').tap();
-    await control(screen, platform, 'button', 'Cancel').tap();
+    const alertCancel = control(screen, platform, 'button', 'Cancel');
+    await alertCancel.tap();
+    await expect(alertCancel).toBeHidden();
     await expect(screen.getByText('Account active')).toBeVisible();
     await control(screen, platform, 'button', 'Delete account').tap();
-    await control(screen, platform, 'button', 'Continue').tap();
+    const alertContinue = control(screen, platform, 'button', 'Continue');
+    await alertContinue.tap();
+    await expect(alertContinue).toBeHidden();
     await expect(screen.getByText('Account deleted')).toBeVisible();
     await backToIndex(screen, platform);
 
@@ -281,6 +285,7 @@ test(
       platform === 'ios' ? screen.getByRole('button', /Fruit|Select a fruit/) : screen.getByRole('combobox', 'Fruit');
     await expectAnchored(fruit, screen.getByText('Fruits'), 'below');
     await control(screen, platform, 'option', 'Banana').tap();
+    await expect(screen.getByText('Fruits')).toBeHidden();
     await expect(screen.getByText('Picked banana')).toBeVisible();
     await (platform === 'ios' ? screen.getByRole('button', /Fruit|Banana/) : fruit).tap();
     await control(screen, platform, 'option', 'Apple').tap();

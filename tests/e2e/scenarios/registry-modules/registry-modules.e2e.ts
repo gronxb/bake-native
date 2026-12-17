@@ -80,13 +80,17 @@ test.describe('registry modules', { tags: scenarioTags('registry-modules') }, ()
     const result = screen.getByTestId('review-result').filter({ hasText: want });
     if (platform === 'ios') {
       // A development build shows StoreKit's rating prompt, before or after the result renders, and
-      // the app under it leaves the accessibility tree: close it ("Not Now"), then read the result.
+      // the app under it leaves the accessibility tree: close it ("Not Now") whenever it appears,
+      // then read the result behind it.
       const notNow = screen.getByRole('button', /^(Not Now|지금 안 함)$/);
-      await notNow.or(result).first().waitFor({ timeout: 15000 });
-      await notNow.waitFor({ timeout: 5000 }).then(
-        () => notNow.tap(),
-        () => {},
-      );
+      for (let i = 0; i < 3; i++) {
+        await notNow.or(result).first().waitFor({ timeout: 15000 });
+        if (await notNow.isVisible()) {
+          await notNow.tap();
+          continue;
+        }
+        if (await result.isVisible()) return;
+      }
     }
     await result.waitFor();
   });
