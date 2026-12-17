@@ -24,15 +24,18 @@ describe('visual-parity/fonts', () => {
 
   test('leaves desktop targets free of Brownfield Geist injection and mobile smoothing overrides', () => {
     assert.equal(buildReferenceCss({ platform: 'windows', geist: true, mono: true }), '');
-    assert.equal(buildReferenceCss({ platform: 'macos', geist: true, mono: false }), '');
-    assert.equal(
+    const macCss = buildReferenceCss({ platform: 'macos', geist: true, mono: false });
+    assert.match(macCss, /:where\(:root\) \{ font-family: -apple-system/);
+    assert.doesNotMatch(macCss, /Geist-Variable\.ttf/);
+    assert.doesNotMatch(macCss, /-webkit-font-smoothing/);
+    assert.match(
       buildReferenceCss({
         platform: 'macos',
         geist: true,
         mono: false,
         extraCss: 'body { caret-color: transparent; }',
       }),
-      'body { caret-color: transparent; }',
+      /body \{ caret-color: transparent; \}$/,
     );
   });
 });

@@ -40,12 +40,21 @@ const BROWNFIELD_GEIST_ROOT = `:root {
 const MOBILE_SMOOTHING_CSS = '*, *::before, *::after { -webkit-font-smoothing: antialiased !important; }';
 
 /**
+ * macOS GPUI defaults unstyled text to `.SystemUIFont` (SF Pro sans-serif) instead of Chromium's
+ * Times serif UA default. `:where(:root)` carries zero specificity so any example's own
+ * `font-family` rule always wins.
+ */
+const MACOS_DEFAULT_FONT_CSS =
+  ':where(:root) { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }';
+
+/**
  * Builds the reference CSS to inject into Chromium for a given native platform and catalog font
  * configuration.
  * - Mobile (`ios`, `android`): Brownfield injects Geist (+ optional Geist Mono) unless
  *   `fonts.geist === false`, and disables macOS font smoothing dilation.
- * - Desktop (`windows`, `macos`): Runs the example's own bundle without Brownfield Geist
- *   injection and keeps the platform's own smoothing behavior.
+ * - macOS: Sets zero-specificity `-apple-system` root default to match GPUI's `.SystemUIFont`
+ *   while keeping the platform's own smoothing behavior.
+ * - Windows: Runs the example's own bundle without Brownfield Geist injection.
  */
 export function buildReferenceCss(options: ReferenceCssOptions): string {
   const parts: string[] = [];
@@ -59,6 +68,10 @@ export function buildReferenceCss(options: ReferenceCssOptions): string {
 
   if (isMobile) {
     parts.push(MOBILE_SMOOTHING_CSS);
+  }
+
+  if (options.platform === 'macos') {
+    parts.push(MACOS_DEFAULT_FONT_CSS);
   }
 
   if (options.extraCss?.trim()) {

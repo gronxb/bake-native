@@ -93,6 +93,7 @@ function measureCoverage(
   y: number,
   fg: Rgba,
   minContrast: number,
+  bgOff?: readonly [number, number, number] | null,
 ): CoverageSample | null {
   const i = (y * img.width + x) * 4;
   const j = (y * bgImg.width + x) * 4;
@@ -103,7 +104,7 @@ function measureCoverage(
   let count = 0;
 
   for (let c = 0; c < 3; c++) {
-    const bg = bgImg.data[j + c];
+    const bg = bgImg.data[j + c] + (bgOff ? bgOff[c] : 0);
     const target = bg + (fg[c] - bg) * alpha;
     const d = target - bg;
     if (Math.abs(d) < minContrast) continue;
@@ -206,6 +207,39 @@ export function evaluateTextAa(
     }
   }
 
+  // Per-node background offset (matching `tests/e2e/parity5/compare.ts` `bgOff`): on macOS
+  // display-profile captures, solid dark surfaces can differ from Chromium sRGB by 3-9/255
+  // (still within the 12/255 pixel threshold). Reading native glyph coverage relative to the
+  // node's median non-ink background delta keeps ink ratios accurate without relaxing colors.
+  const MAX_BG_OFFSET = 12;
+  const bgOff: (readonly [number, number, number] | null)[] = prepared.map((b, k) => {
+    const d0: number[] = [];
+    const d1: number[] = [];
+    const d2: number[] = [];
+    for (let y = b.y0; y < b.y1; y++) {
+      for (let x = b.x0; x < b.x1; x++) {
+        const idx = y * W + x;
+        if (ink[idx] || owner[idx] !== k) continue;
+        const i = (y * nativePng.width + x) * 4;
+        const j = (y * webPng.width + x) * 4;
+        d0.push(nativePng.data[i] - webPng.data[j]);
+        d1.push(nativePng.data[i + 1] - webPng.data[j + 1]);
+        d2.push(nativePng.data[i + 2] - webPng.data[j + 2]);
+      }
+    }
+    if (d0.length < 16) return null;
+    const med = (arr: number[]) => {
+      arr.sort((a, c) => a - c);
+      return arr[arr.length >> 1];
+    };
+    const off: readonly [number, number, number] = [med(d0), med(d1), med(d2)];
+    if (off[0] === 0 && off[1] === 0 && off[2] === 0) return null;
+    if (Math.abs(off[0]) > MAX_BG_OFFSET || Math.abs(off[1]) > MAX_BG_OFFSET || Math.abs(off[2]) > MAX_BG_OFFSET) {
+      return null;
+    }
+    return off;
+  });
+
   const stats = prepared.map(() => ({
     inkW: 0,
     inkN: 0,
@@ -225,7 +259,7 @@ export function evaluateTextAa(
       const k = owner[idx];
       const fg = prepared[k].color;
       const cw = measureCoverage(webPng, noTextPng, x, y, fg, bounds.minContrast);
-      const cn = measureCoverage(nativePng, noTextPng, x, y, fg, bounds.minContrast);
+      const cn = measureCoverage(nativePng, noTextPng, x, y, fg, bounds.minContrast, bgOff[k]);
       if (!cw || !cn) continue;
 
       const s = stats[k];

@@ -96,7 +96,22 @@ export function resolveDesktopGeometry(
     width: logicalViewport.width,
     height: Math.round(cropPx.height / scale),
   };
-  return { platform, scale, viewportCss, cropPx, masks: [] };
+  // macOS NSWindow captures include transparent bottom rounded corners (up to ~24pt radius on
+  // Sequoia/Tahoe) outside the app content; mask only those two window-chrome corners.
+  const masks: CssMask[] = [];
+  if (platform === 'macos') {
+    const corner = Math.min(24, Math.floor(viewportCss.width / 4), Math.floor(viewportCss.height / 4));
+    if (corner > 0) {
+      masks.push(
+        { id: 'macos-window-corner-bl', rect: [0, viewportCss.height - corner, corner, corner] },
+        {
+          id: 'macos-window-corner-br',
+          rect: [viewportCss.width - corner, viewportCss.height - corner, corner, corner],
+        },
+      );
+    }
+  }
+  return { platform, scale, viewportCss, cropPx, masks };
 }
 
 export interface MobileGeometryInput {

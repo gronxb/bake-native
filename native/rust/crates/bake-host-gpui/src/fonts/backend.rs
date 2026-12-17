@@ -660,9 +660,13 @@ mod tests {
             fn shape(&self, utf16: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
                 bake_text::Shaped {
                     advances: vec![10.0; utf16.len()],
-                    paragraph: bake_text::Paragraph::empty(),
+                    paragraph: bake_text::Paragraph::none(),
                 }
             }
+            fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+                Vec::new()
+            }
+            fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
         }
         let (asc, desc, lh) =
             line_metrics_with_backend(&LeadingBackend, &["Times New Roman".into()], None, 24.0, 700, false, 1.0);

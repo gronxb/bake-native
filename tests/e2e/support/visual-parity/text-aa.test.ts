@@ -93,4 +93,20 @@ describe('visual-parity/text-aa', () => {
     expect(res.failedNodes[0].why).toContain('ink ratio');
     expect(res.allow(11, 10)).toBe(false);
   });
+
+  it('compensates for small display color-profile background shifts within channelThreshold', () => {
+    // Dark-mode macOS display profile: native surface is [37, 41, 47] vs Chromium sRGB [42, 46, 54].
+    const darkBoxes: TextBox[] = [{ x: 2, y: 2, width: 36, height: 20, color: [153, 161, 179, 255] }];
+    const bg = solidPng(40, 24, 42, 46, 54);
+    const web = solidPng(40, 24, 42, 46, 54);
+    const nat = solidPng(40, 24, 37, 41, 47);
+    paintBar(web, 10, 6, 4, 10, 153, 161, 179);
+    paintBar(nat, 10, 6, 4, 10, 148, 156, 172);
+
+    const res = evaluateTextAa(nat, web, bg, darkBoxes, 1, textAaBoundsFor('macos'));
+    expect(res.totalNodes).toBe(1);
+    expect(res.passedNodes).toBe(1);
+    expect(res.failedNodes).toEqual([]);
+    expect(res.allow(11, 10)).toBe(true);
+  });
 });

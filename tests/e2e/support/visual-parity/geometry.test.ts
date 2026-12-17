@@ -37,6 +37,10 @@ describe('visual-parity/geometry', () => {
     assert.equal(mac2x.scale, 2);
     assert.deepEqual(mac2x.viewportCss, { width: 402, height: 874 });
     assert.deepEqual(mac2x.cropPx, { x: 0, y: 56, width: 804, height: 1748 });
+    assert.deepEqual(mac2x.masks, [
+      { id: 'macos-window-corner-bl', rect: [0, 850, 24, 24] },
+      { id: 'macos-window-corner-br', rect: [378, 850, 24, 24] },
+    ]);
 
     // Non-Retina 1x macOS window with 28px titlebar
     const mac1x = resolveDesktopGeometry('macos', { width: 402, height: 902 });

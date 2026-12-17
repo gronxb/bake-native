@@ -150,6 +150,52 @@ pub(super) fn paint_bg_image(
     }
 
     let scale = window.scale_factor();
+    let origin_x = left + (area_w - draw_w) * spec.pos_x_pct + spec.pos_x_px;
+    let origin_y = top + (area_h - draw_h) * spec.pos_y_pct + spec.pos_y_px;
+    let rep_x = (spec.repeat_mode & 1) != 0;
+    let rep_y = (spec.repeat_mode & 2) != 0;
+    let single_full = !rep_x
+        && !rep_y
+        && origin_x.abs() < 0.5
+        && origin_y.abs() < 0.5
+        && (draw_w - bw).abs() < 0.5
+        && (draw_h - bh).abs() < 0.5;
+    let radii_px = [
+        f32::from(corners.top_left) * scale,
+        f32::from(corners.top_right) * scale,
+        f32::from(corners.bottom_right) * scale,
+        f32::from(corners.bottom_left) * scale,
+    ];
+    let has_rounded_clip = !single_full && radii_px.iter().any(|&r| r > 0.0);
+    if has_rounded_clip {
+        if let DecodedMedia::Raster { bgra_pixels, width, height, .. } = &media {
+            let pw = (bw * scale).round().max(1.0) as u32;
+            let ph = (bh * scale).round().max(1.0) as u32;
+            if let Some(cropped_img) = svg_cache.borrow_mut().get_or_crop_rounded_tiled_raster(
+                &bg_img.url,
+                bgra_pixels,
+                *width,
+                *height,
+                pw,
+                ph,
+                bw,
+                bh,
+                origin_x,
+                origin_y,
+                draw_w,
+                draw_h,
+                radii_px,
+                rep_x,
+                rep_y,
+            ) {
+                paint_with_opacity(rec.opacity, bounds, window, cx, |window, _cx| {
+                    let _ = window.paint_image(bounds, Corners::all(px(0.0)), cropped_img, 0, false);
+                });
+                return;
+            }
+        }
+    }
+
     let img_opt = match media {
         DecodedMedia::Raster { image, .. } => Some(image),
         DecodedMedia::Svg { xml, .. } => {
@@ -164,10 +210,6 @@ pub(super) fn paint_bg_image(
         return;
     };
 
-    let origin_x = left + (area_w - draw_w) * spec.pos_x_pct + spec.pos_x_px;
-    let origin_y = top + (area_h - draw_h) * spec.pos_y_pct + spec.pos_y_px;
-    let rep_x = (spec.repeat_mode & 1) != 0;
-    let rep_y = (spec.repeat_mode & 2) != 0;
     let col_start = if rep_x { ((-origin_x) / draw_w).floor() as i32 } else { 0 };
     let col_end = if rep_x {
         (((bw - 0.001 - origin_x) / draw_w).floor() as i32).min(col_start + 256)
@@ -181,12 +223,6 @@ pub(super) fn paint_bg_image(
         0
     };
 
-    let single_full = !rep_x
-        && !rep_y
-        && origin_x.abs() < 0.5
-        && origin_y.abs() < 0.5
-        && (draw_w - bw).abs() < 0.5
-        && (draw_h - bh).abs() < 0.5;
     let tile_corners = if single_full { corners } else { Corners::all(px(0.0)) };
 
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
