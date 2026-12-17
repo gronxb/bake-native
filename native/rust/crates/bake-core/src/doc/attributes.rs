@@ -245,18 +245,22 @@ impl Doc {
         } else if name.eq_ignore_ascii_case("value") {
             if let Some(ctrl) = &mut (*node).control {
                 let v = value.unwrap_or("");
-                if ctrl.value != v {
+                let changed = ctrl.value != v;
+                if changed {
                     ctrl.value.clear();
                     ctrl.value.push_str(v);
                     if let Ok(num) = v.parse::<f64>() {
                         ctrl.numeric_value = num;
                     }
-                    mark_dirty(node, DIRTY_CONTROL | DIRTY_A11Y);
-                    if (*node).computed.field_sizing_content {
-                        mark_dirty(node, DIRTY_LAYOUT);
-                        self.layout.mark_dirty((*node).layout_id);
-                        self.layout_state.invalidate();
-                    }
+                }
+                // Always mark DIRTY_CONTROL even when `ctrl.value == v`: native text inputs mutate
+                // locally on user typing without updating `ctrl.value`, so controlled-input clamping
+                // back to the previous prop value must still flush `set_control` to the host.
+                mark_dirty(node, if changed { DIRTY_CONTROL | DIRTY_A11Y } else { DIRTY_CONTROL });
+                if changed && (*node).computed.field_sizing_content {
+                    mark_dirty(node, DIRTY_LAYOUT);
+                    self.layout.mark_dirty((*node).layout_id);
+                    self.layout_state.invalidate();
                 }
             }
         } else if name.eq_ignore_ascii_case("placeholder") {

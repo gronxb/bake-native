@@ -581,7 +581,14 @@ function getFrozenStyleMap(style) {
  */
 function encodeSingleStyleProp(k, v) {
   if (v === undefined || v === null) return null;
-  if (k === 'transform' || k === 'background' || k === 'shadowOffset' || k === 'textDecorationLine') return null;
+  if (
+    k === 'transform' ||
+    k === 'background' ||
+    k === 'shadowOffset' ||
+    k === 'textDecorationLine' ||
+    k === 'textDecoration'
+  )
+    return null;
   if (k === 'flex' && typeof v === 'string') return null;
   if (k === 'fontWeight') {
     const w = typeof v === 'number' ? v : (FONT_WEIGHT_MAP[String(v).toLowerCase()] ?? parseInt(String(v), 10));
@@ -890,7 +897,7 @@ function encodePlainStyleObject(obj, map) {
       if (code !== undefined) map.set(STYLE_KEY.objectFit, { value: code, unit: UNIT_POINT });
       continue;
     }
-    if (k === 'textDecorationLine') {
+    if (k === 'textDecorationLine' || k === 'textDecoration') {
       const s = String(v).toLowerCase();
       let mask = 0;
       if (s.includes('underline')) mask |= 1;

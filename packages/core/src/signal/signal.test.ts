@@ -2817,3 +2817,99 @@ test('text fields report focus and blur to JS without their own handlers, so an 
     ],
   );
 });
+
+test('controlled input snaps back even during composing digits and supports imperative setControlValue', () => {
+  const bn = createMockHost();
+  const attrLog = [];
+  const origAttr = bn.attr.bind(bn);
+  bn.attr = (h, k, v) => {
+    attrLog.push({ k, v });
+    return origAttr(h, k, v);
+  };
+  const session = createSignalSession(bn);
+  const proto = Object.defineProperties(Object.create(null), {
+    value: {
+      get() {
+        return session.getControlValue(this.id);
+      },
+      set(v) {
+        session.setControlValue(this.id, v);
+      },
+      enumerable: true,
+      configurable: true,
+    },
+  });
+  const elements = new Map();
+  const elementFn = (id) => {
+    if (!elements.has(id)) {
+      const el = Object.create(proto);
+      el.id = id;
+      elements.set(id, el);
+    }
+    return elements.get(id);
+  };
+  let value = '100';
+  const root = {
+    dispatchEvent(lid, ev) {
+      if (lid === 1) {
+        const clamped = String(Math.min(100, Number(ev.target.value) || 0));
+        if (clamped !== value) {
+          value = clamped;
+          session.applyBatch({ commands: [{ op: 'update', id: 1, props: { value } }] }, root, elementFn);
+        }
+      } else if (lid === 2) {
+        // Imperative e.target.value override inside an uncontrolled input handler.
+        if (Number(ev.target.value) > 50) {
+          ev.target.value = '50';
+        }
+      }
+    },
+  };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'input', props: { value: '100', inputMode: 'numeric' } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 1, type: 'input', listener: { id: 1 } },
+        { op: 'create', id: 2, type: 'input', props: { defaultValue: '10' } },
+        { op: 'insert', id: 2, parent: null },
+        { op: 'event', id: 2, type: 'input', listener: { id: 2 } },
+      ],
+    },
+    root,
+    elementFn,
+  );
+
+  // Android Gboard often attaches a composing span to digits (`isComposing: true`).
+  attrLog.length = 0;
+  session.dispatchFromNative(
+    root,
+    elementFn,
+    null,
+    session.keyForId(1),
+    'input',
+    0,
+    JSON.stringify({ value: '1009', inputType: 'insertCompositionText', data: '1009', isComposing: true }),
+  );
+  assert.equal(elements.get(1).value, '100');
+  assert.ok(
+    attrLog.some((entry) => entry.k === 'value' && entry.v === '100'),
+    'expected clamped value snap-back even when Android IME sets isComposing=true',
+  );
+
+  // Imperative e.target.value write inside handler writes through to native control.
+  attrLog.length = 0;
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'input', 0, '999');
+  assert.equal(elements.get(2).value, '50');
+  assert.ok(
+    attrLog.some((entry) => entry.k === 'value' && entry.v === '50'),
+    'expected imperative e.target.value = "50" to write through bn.attr',
+  );
+});
+
+test('encodePropsStyles encodes both textDecoration and textDecorationLine line-through', () => {
+  const m1 = encodePropsStyles({ style: { textDecoration: 'line-through' } });
+  const m2 = encodePropsStyles({ style: { textDecorationLine: 'underline line-through' } });
+  assert.equal(m1.get(STYLE_KEY.textDecoration)?.value, 2);
+  assert.equal(m2.get(STYLE_KEY.textDecoration)?.value, 3);
+});

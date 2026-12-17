@@ -119,7 +119,7 @@ rules! {
         "start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content)";
     "css-border-style" => "border styles other than none / hidden / solid", "native draws every border solid", "border-style: solid";
     "css-border-radius-elliptical" => "elliptical border radii (`/` or two different radii)", "the vertical radius is ignored", "one radius per corner";
-    "css-text-decoration" => "text-decoration-line: line-through / overline / blink", "native draws only underline", "an element with a border, or nothing";
+    "css-text-decoration" => "text-decoration-line: overline / blink", "native draws underline and line-through", "an element with a border, or nothing";
     "css-text-transform" => "text-transform: full-width / full-size-kana", "they would be ignored", "transform the text in JS";
     "css-font-style-oblique" => "font-style: oblique", "it would be drawn as italic", "font-style: italic";
     "css-appearance" => "appearance values other than none / auto / button", "they would be approximated by auto", "appearance: none or auto";
@@ -377,7 +377,7 @@ pub fn check_longhand(prop: Prop, value: &str, target: Option<&str>) -> Option<(
         {
             "css-border-radius-elliptical"
         }
-        P::TextDecorationLine if words.iter().any(|w| !matches!(*w, "none" | "underline")) => "css-text-decoration",
+        P::TextDecorationLine if words.iter().any(|w| !matches!(*w, "none" | "underline" | "line-through")) => "css-text-decoration",
         P::TextTransform if t == "full-width" || t == "full-size-kana" => "css-text-transform",
         P::TextAlign if t == "justify" => "css-text-justify",
         P::FontStyle if t.starts_with("oblique") => "css-font-style-oblique",

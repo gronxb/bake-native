@@ -1160,6 +1160,30 @@ export function createSignalSession(bn, opts = {}) {
       scheduleDirectCommit();
       return true;
     },
+    getControlValue(id) {
+      const rec = nodes.get(id);
+      if (!rec) return '';
+      if (rec.type === 'input' && (rec.props?.type === 'checkbox' || rec.props?.type === 'radio')) {
+        return String(rec.props?.value ?? 'on');
+      }
+      if (rec.lastValue !== undefined) return rec.lastValue;
+      if (rec.props?.value !== undefined) return String(rec.props.value);
+      if (rec.props?.text !== undefined) return String(rec.props.text);
+      if (rec.props?.defaultValue !== undefined) return String(rec.props.defaultValue);
+      return '';
+    },
+    setControlValue(id, value) {
+      const rec = nodes.get(id);
+      if (!rec || rec.destroyed) return;
+      const str = value == null ? '' : String(value);
+      rec.lastValue = str;
+      rec.controlValue = str;
+      if (rec.handle && typeof bn.attr === 'function') {
+        bn.attr(rec.handle, 'value', str);
+        if (rec.attrs?.has('value')) rec.attrs.set('value', str);
+      }
+      scheduleDirectCommit();
+    },
     getRect(id) {
       const rec = nodes.get(id);
       if (!rec?.handle || typeof bn.rect !== 'function') return { x: 0, y: 0, width: 0, height: 0 };

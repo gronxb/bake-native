@@ -1553,11 +1553,13 @@ class BakeViewHost(
             view.isFocusableInTouchMode = false
             return
         }
+        val prev = view.onFocusChangeListener
         view.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
             if (!hasFocus) {
-                v.onFocusChangeListener = null
+                v.onFocusChangeListener = prev
                 v.isFocusableInTouchMode = false
             }
+            prev?.onFocusChange(v, hasFocus)
         }
     }
 

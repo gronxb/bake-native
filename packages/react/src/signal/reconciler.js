@@ -385,7 +385,10 @@ export function createRenderer(bnOverride) {
         return meta.value;
       },
       set value(v) {
-        meta.value = v == null ? '' : String(v);
+        const s = v == null ? '' : String(v);
+        meta.value = s;
+        const bn = getBn();
+        if (typeof bn.attr === 'function') bn.attr(handle, 'value', s);
       },
       get checked() {
         return Boolean(meta.checked);

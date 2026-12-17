@@ -784,6 +784,69 @@ final class BakeBgImageLayerView: UIView, BakeDecorationView {
   }
 }
 
+/// Extracts a frame's animation delay (in seconds) from ImageIO frame properties (APNG, GIF, WebP).
+private func bakeImageFrameDelay(_ src: CGImageSource, index: Int) -> Double {
+  guard let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any] else {
+    return 0.1
+  }
+  let dicts: [(CFString, CFString, CFString)] = [
+    (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
+    (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
+    (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime),
+  ]
+  for (dictKey, unclampedKey, clampedKey) in dicts {
+    if let dict = props[dictKey] as? [CFString: Any] {
+      if let d = (dict[unclampedKey] as? NSNumber)?.doubleValue, d > 0 { return max(0.01, d) }
+      if let d = (dict[clampedKey] as? NSNumber)?.doubleValue, d > 0 { return max(0.01, d) }
+    }
+  }
+  return 0.1
+}
+
+/// Decodes a multi-frame APNG, GIF, or WebP from a `CGImageSource` into an animated `UIImage`.
+private func bakeDecodeAnimatedImage(from src: CGImageSource, uiOrientation: UIImage.Orientation, natSize: CGSize) -> BakeDecodedImage? {
+  let count = CGImageSourceGetCount(src)
+  guard count > 1 else { return nil }
+  let limit = min(count, 240)
+  let opts: [CFString: Any] = [
+    kCGImageSourceShouldCache: true,
+    kCGImageSourceShouldCacheImmediately: true,
+  ]
+  var rawFrames: [(UIImage, Int)] = []
+  rawFrames.reserveCapacity(limit)
+  var totalMs = 0
+  for i in 0..<limit {
+    guard let cg = CGImageSourceCreateImageAtIndex(src, i, opts as CFDictionary) else { continue }
+    let ms = max(10, Int((bakeImageFrameDelay(src, index: i) * 1000.0).rounded()))
+    rawFrames.append((UIImage(cgImage: cg, scale: 1.0, orientation: uiOrientation), ms))
+    totalMs += ms
+  }
+  guard rawFrames.count > 1, totalMs > 0 else { return nil }
+  // Preserve variable per-frame durations by expanding to a coarse GCD timebase (capped at 360 steps).
+  func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
+  var stepMs = rawFrames[0].1
+  for (_, ms) in rawFrames.dropFirst() { stepMs = gcd(stepMs, ms) }
+  stepMs = max(10, stepMs)
+  let totalSteps = totalMs / stepMs
+  let expanded: [UIImage]
+  if totalSteps <= 360 {
+    var list: [UIImage] = []
+    list.reserveCapacity(totalSteps)
+    for (img, ms) in rawFrames {
+      let reps = max(1, ms / stepMs)
+      for _ in 0..<reps { list.append(img) }
+    }
+    expanded = list
+  } else {
+    expanded = rawFrames.map { $0.0 }
+  }
+  guard let animated = UIImage.animatedImage(with: expanded, duration: Double(totalMs) / 1000.0) else {
+    return nil
+  }
+  let size = (natSize.width > 0 && natSize.height > 0) ? natSize : rawFrames[0].0.size
+  return BakeDecodedImage(image: animated, naturalSize: size)
+}
+
 /// Decodes and pre-decompresses a local raster or SVG file off the main thread via ImageIO.
 func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int) -> BakeDecodedImage? {
   if url.pathExtension.lowercased() == "svg" {
@@ -805,6 +868,12 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int) -> 
       } else {
         natW = CGFloat(rawW)
         natH = CGFloat(rawH)
+      }
+    }
+    if CGImageSourceGetCount(src) > 1 {
+      let uiOri = bakeUIImageOrientation(fromExif: exifOri)
+      if let animated = bakeDecodeAnimatedImage(from: src, uiOrientation: uiOri, natSize: CGSize(width: natW, height: natH)) {
+        return animated
       }
     }
     let capPx = maxPixelSize > 0 ? max(maxPixelSize, 64) : 2048
@@ -852,6 +921,12 @@ func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat) -> BakeDecodedI
     var exifOri = 1
     if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
       exifOri = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+    }
+    if CGImageSourceGetCount(src) > 1 {
+      let uiOri = bakeUIImageOrientation(fromExif: exifOri)
+      if let animated = bakeDecodeAnimatedImage(from: src, uiOrientation: uiOri, natSize: .zero) {
+        return animated
+      }
     }
     if let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
       let uiOri = bakeUIImageOrientation(fromExif: exifOri)

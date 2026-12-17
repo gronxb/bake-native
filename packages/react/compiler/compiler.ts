@@ -358,6 +358,14 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true) {
     if (isReactModule(api?.module) && ['StyleSheet.flatten', 'StyleSheet.compose'].includes(api.name)) {
       return node.arguments.flatMap(choices);
     }
+    if (api?.module === 'react' && api.name === 'useMemo') {
+      const fn = node.arguments[0];
+      if (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') {
+        if (fn.body?.type !== 'BlockStatement') return choices(fn.body);
+        const returns = fn.body.body.filter((s) => s.type === 'ReturnStatement');
+        if (returns.length === 1 && returns[0].argument) return choices(returns[0].argument);
+      }
+    }
   }
   if (node.type === 'MemberExpression') {
     const ref = reference(node, scope);
@@ -703,7 +711,11 @@ function checkSource(
         if (isReactModule(factory?.module) && factory.name === 'defineCustomView') continue;
         if (factory?.module === 'react' && ['memo', 'forwardRef', 'lazy', 'createContext'].includes(factory.name))
           continue;
-        if (['Provider', 'Consumer'].includes(nameOf(tag.property))) {
+        if (
+          (tag.type === 'MemberExpression' || tag.type === 'JSXMemberExpression') &&
+          ['Provider', 'Consumer'].includes(nameOf(tag.property))
+        ) {
+          if (reference(tag.object, scope)) continue;
           const owner = scope.at(tag).values.get(tag.object?.name);
           if (owner?.type === 'CallExpression' && reference(owner.callee, scope)?.name === 'createContext') continue;
         }
@@ -1056,8 +1068,10 @@ export function reactChecks(root, target, catalog = []) {
           if (
             !source ||
             !/\.[cm]?[jt]sx?$/.test(path) ||
-            !(/createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
-              (isJsxFile && /<[A-Za-z_>$/]/.test(source)))
+            !(
+              /createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
+              (isJsxFile && /<[A-Za-z_>$/]/.test(source))
+            )
           )
             continue;
           const normalized = path.replaceAll('\\', '/');

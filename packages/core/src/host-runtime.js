@@ -746,14 +746,26 @@ const elementProtoMethods = {
     if (!signalSession) return;
     signalSession.scrollIntoView(this.id, arg);
   },
+  get value() {
+    if (signalSession) return signalSession.getControlValue(this.id);
+    return this.__bakeValue ?? '';
+  },
+  set value(v) {
+    if (signalSession) {
+      signalSession.setControlValue(this.id, v);
+      return;
+    }
+    this.__bakeValue = v == null ? '' : String(v);
+  },
 };
 const elementProtos = new WeakMap();
-const baseElementProto = Object.assign(Object.create(null), elementProtoMethods);
+const elementProtoDescriptors = Object.getOwnPropertyDescriptors(elementProtoMethods);
+const baseElementProto = Object.defineProperties(Object.create(null), elementProtoDescriptors);
 function elementProtoFor(base) {
   if (!base) return baseElementProto;
   let proto = elementProtos.get(base);
   if (!proto) {
-    proto = Object.assign(Object.create(base), elementProtoMethods);
+    proto = Object.defineProperties(Object.create(base), elementProtoDescriptors);
     elementProtos.set(base, proto);
   }
   return proto;

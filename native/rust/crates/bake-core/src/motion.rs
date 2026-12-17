@@ -132,14 +132,30 @@ pub struct MotionCompletion {
     pub elapsed_ms: f64,
 }
 
+#[derive(Debug, Clone)]
+struct CompletedFill {
+    frames: Vec<KeyframeValues>,
+    progress: f64,
+    easing: Easing,
+}
+
+#[derive(Debug, Clone)]
+struct CompletedAnimation {
+    node: *mut Node,
+    name: String,
+    /// Retained final keyframe state for `animation-fill-mode: forwards | both`.
+    fill: Option<CompletedFill>,
+}
+
 #[derive(Debug, Default)]
 pub struct MotionEngine {
     pub active: Vec<ActiveTransition>,
     pub active_transforms: Vec<ActiveTransformTransition>,
     pub animations: Vec<ActiveAnimation>,
     /// Finite animations that finished while still attached to `node`, preventing
-    /// `sync_animations` from re-starting them on subsequent unrelated restyles.
-    completed_animations: Vec<(*mut Node, String)>,
+    /// `sync_animations` from re-starting them on subsequent unrelated restyles and
+    /// preserving `forwards` / `both` fill values across restyles and relayouts.
+    completed_animations: Vec<CompletedAnimation>,
     pub now_ms: f64,
 }
 
@@ -198,13 +214,13 @@ impl MotionEngine {
                 .any(|s| s.name == anim.name && s.duration > 0.0 && !s.frames.is_empty())
         });
         // Clear completed markers for animations no longer attached (so re-adding plays again)
-        self.completed_animations.retain(|(n, name)| {
-            if *n != node {
+        self.completed_animations.retain(|c| {
+            if c.node != node {
                 return true;
             }
             specs
                 .iter()
-                .any(|s| s.name == *name && s.duration > 0.0 && !s.frames.is_empty())
+                .any(|s| s.name == c.name && s.duration > 0.0 && !s.frames.is_empty())
         });
 
         // Start any newly attached animations (preserving already-running ones' start_ms)
@@ -215,7 +231,7 @@ impl MotionEngine {
             if self
                 .completed_animations
                 .iter()
-                .any(|(n, name)| *n == node && *name == spec.name)
+                .any(|c| c.node == node && c.name == spec.name)
             {
                 continue;
             }
@@ -254,7 +270,21 @@ impl MotionEngine {
         self.active.retain(|t| t.node != node);
         self.active_transforms.retain(|t| t.node != node);
         self.animations.retain(|a| a.node != node);
-        self.completed_animations.retain(|(n, _)| *n != node);
+        self.completed_animations.retain(|c| c.node != node);
+    }
+
+    /// Re-apply retained `animation-fill-mode: forwards | both` end keyframes onto `computed`
+    /// during a restyle/relayout commit so finished fade-outs and transforms do not snap back.
+    pub(crate) unsafe fn apply_completed_fills(&self, node: *const Node, computed: &mut crate::style::StyleComputed) {
+        let frame = (*node).applied.frame.unwrap_or_default();
+        for c in &self.completed_animations {
+            if c.node as *const Node != node {
+                continue;
+            }
+            if let Some(fill) = &c.fill {
+                sample_keyframes_into(computed, frame, &fill.frames, fill.progress, fill.easing);
+            }
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -587,7 +617,7 @@ impl MotionEngine {
                 let animates_transform = anim.frames.iter().any(|f| f.transform.is_some());
                 let animates_opacity = anim.frames.iter().any(|f| f.opacity.is_some());
                 let animates_color = anim.frames.iter().any(|f| f.color.is_some());
-                if retain_fill {
+                let completed_fill = if retain_fill {
                     sample_keyframes(&mut *anim.node, &anim.frames, p, anim.easing);
                     if animates_transform {
                         forwards_transform_nodes.push(anim.node);
@@ -598,10 +628,22 @@ impl MotionEngine {
                     if animates_color {
                         forwards_color_nodes.push(anim.node);
                     }
-                } else if animates_transform || animates_opacity || animates_color {
-                    finished_non_fill.push((anim.node, animates_transform, animates_opacity, animates_color));
-                }
-                self.completed_animations.push((anim.node, anim.name.clone()));
+                    Some(CompletedFill {
+                        frames: anim.frames,
+                        progress: p,
+                        easing: anim.easing,
+                    })
+                } else {
+                    if animates_transform || animates_opacity || animates_color {
+                        finished_non_fill.push((anim.node, animates_transform, animates_opacity, animates_color));
+                    }
+                    None
+                };
+                self.completed_animations.push(CompletedAnimation {
+                    node: anim.node,
+                    name: anim.name.clone(),
+                    fill: completed_fill,
+                });
                 completions.push(MotionCompletion {
                     node: anim.node,
                     is_animation: true,
@@ -753,6 +795,84 @@ fn interpolate_transform_ops(
         }
     }
     Some(transform_from_css_ops(&ops, box_w, box_h))
+}
+
+fn sample_keyframes_into(
+    computed: &mut crate::style::StyleComputed,
+    frame: crate::style::Frame,
+    frames: &[KeyframeValues],
+    p: f64,
+    default_easing: Easing,
+) {
+    if frames.is_empty() {
+        return;
+    }
+    let p = p.clamp(0.0, 1.0);
+    let mut k0 = &frames[0];
+    let mut k1 = &frames[frames.len() - 1];
+    for w in frames.windows(2) {
+        if p >= w[0].offset && p <= w[1].offset {
+            k0 = &w[0];
+            k1 = &w[1];
+            break;
+        }
+    }
+    if p <= frames[0].offset {
+        k0 = &frames[0];
+        k1 = &frames[0];
+    } else if p >= frames[frames.len() - 1].offset {
+        k0 = &frames[frames.len() - 1];
+        k1 = &frames[frames.len() - 1];
+    }
+
+    let span = k1.offset - k0.offset;
+    let seg_raw = if span <= 1e-6 {
+        1.0f32
+    } else {
+        ((p - k0.offset) / span).clamp(0.0, 1.0) as f32
+    };
+    let seg_easing = k0.timing.map(Easing::from_css).unwrap_or(default_easing);
+    let t = seg_easing.sample(seg_raw);
+
+    if k0.opacity.is_some() || k1.opacity.is_some() {
+        let base = computed.opacity;
+        let a = k0.opacity.map(|v| v as f32).unwrap_or(base);
+        let b = k1.opacity.map(|v| v as f32).unwrap_or(base);
+        computed.opacity = (a + (b - a) * t).clamp(0.0, 1.0);
+    }
+    if k0.background_color.is_some() || k1.background_color.is_some() {
+        let base = computed.background_color;
+        let a = k0.background_color.map(rgba_to_argb).unwrap_or(base);
+        let b = k1.background_color.map(rgba_to_argb).unwrap_or(base);
+        computed.background_color = lerp_argb(a, b, t);
+    }
+    if k0.color.is_some() || k1.color.is_some() {
+        let base = computed.inherited.color;
+        let a = k0.color.map(rgba_to_argb).unwrap_or(base);
+        let b = k1.color.map(rgba_to_argb).unwrap_or(base);
+        computed.inherited.color = lerp_argb(a, b, t);
+    }
+    if k0.transform.is_some() || k1.transform.is_some() {
+        let empty = Vec::new();
+        let f_ops = k0.transform.as_deref().unwrap_or(&empty);
+        let t_ops = k1.transform.as_deref().unwrap_or(&empty);
+        let sampled = interpolate_transform_ops(f_ops, t_ops, t, frame.w, frame.h).unwrap_or_else(|| {
+            if f_ops.is_empty() && t_ops.is_empty() {
+                Transform2D::IDENTITY
+            } else {
+                let m0 = transform_from_css_ops(f_ops, frame.w, frame.h);
+                let m1 = transform_from_css_ops(t_ops, frame.w, frame.h);
+                Transform2D::interpolate_decomposed(m0, m1, t)
+            }
+        });
+        computed.transform = sampled;
+    }
+    if let (Some(h0), Some(h1)) = (k0.height, k1.height) {
+        if let (Some(v0), Some(v1)) = (h0.resolve(None), h1.resolve(None)) {
+            let h = (v0 + (v1 - v0) * t as f64) as f32;
+            computed.height = crate::style::Dim::Point(h);
+        }
+    }
 }
 
 fn sample_keyframes(node: &mut Node, frames: &[KeyframeValues], p: f64, default_easing: Easing) {
