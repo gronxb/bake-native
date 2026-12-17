@@ -105,6 +105,25 @@ internal class ImeInsetsGate {
     fun reportsChange(previousPx: Int, currentPx: Int): Boolean = currentPx != previousPx && !animating
 }
 
+/**
+ * Decides whether an unhandled [KeyEvent.KEYCODE_ESCAPE] should hide the soft keyboard.
+ * Gboard's QWERTY layout dismisses itself on Escape, while numeric/phone layouts let Escape fall
+ * through to the focused [EditText]; handling the unhandled key-up keeps Escape dismissal
+ * consistent across input modes without stealing keys from the IME or JS handlers.
+ */
+internal fun shouldDismissSoftKeyboardOnEscape(
+    keyCode: Int,
+    action: Int,
+    isCanceled: Boolean,
+    hasFocusedEditText: Boolean,
+    imeVisible: Boolean,
+): Boolean =
+    keyCode == KeyEvent.KEYCODE_ESCAPE &&
+        action == KeyEvent.ACTION_UP &&
+        !isCanceled &&
+        hasFocusedEditText &&
+        imeVisible
+
 internal fun computeImeKeyboardAvoidance(
     rootHeightPx: Int,
     effBottomInsetPx: Int,
@@ -469,6 +488,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, scale, currentColorArgb,
         )
 
+        internal fun rasterizeSvgImage(
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
+            currentColorArgb: Int = 0,
+        ): ByteArray? = nativeRasterizeSvgImage(
+            xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, currentColorArgb,
+        )
+
         @JvmStatic
         private external fun nativeRasterizeSvgViewport(
             xml: String,
@@ -477,6 +507,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             viewportWidthCss: Float,
             viewportHeightCss: Float,
             scale: Float,
+            currentColorArgb: Int,
+        ): ByteArray?
+
+        @JvmStatic
+        private external fun nativeRasterizeSvgImage(
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
             currentColorArgb: Int,
         ): ByteArray?
 
@@ -763,6 +803,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     var allowHttpPrefetch: Boolean = false
     /** Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip. */
     var onPreparePrefetch: ((BakePrefetchRequest) -> Boolean)? = null
+    /** Unified host request interceptor invoked on both Frame-0 prefetches and live JS `fetch()` requests. Return false to cancel/skip. */
+    var onPrepareRequest: ((BakePrefetchRequest) -> Boolean)? = null
+        set(value) {
+            field = value
+            host.onPrepareRequest = value
+        }
 
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
@@ -1442,11 +1488,40 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return false
     }
 
+    private fun dismissSoftKeyboardOnEscape(event: KeyEvent, focusRoot: View?): Boolean {
+        val focused = focusRoot?.findFocus() as? EditText
+        val imeVisible = if (Build.VERSION.SDK_INT >= 30) {
+            imeBottomInsetPx > 0 ||
+                (focusRoot?.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0) > 0
+        } else {
+            true
+        }
+        if (!shouldDismissSoftKeyboardOnEscape(
+                event.keyCode,
+                event.action,
+                event.isCanceled,
+                focused != null,
+                imeVisible,
+            )
+        ) {
+            return false
+        }
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        val token = focused?.windowToken ?: focusRoot?.windowToken ?: windowToken
+        if (token != null) {
+            imm?.hideSoftInputFromWindow(token, 0)
+            return true
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             if (handleBackPress()) return true
         }
-        return super.dispatchKeyEvent(event)
+        val handled = super.dispatchKeyEvent(event)
+        if (!handled && dismissSoftKeyboardOnEscape(event, rootView)) return true
+        return handled
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
@@ -1682,7 +1757,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
-        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        if (resolved != null) {
+            startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        } else {
+            host.prefetchStore.cancelAll()
+            metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+        }
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1734,7 +1814,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
-        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        if (resolved != null) {
+            startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
+        } else {
+            host.prefetchStore.cancelAll()
+            metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
+        }
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1756,6 +1841,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         resolvedParamsJson: String?,
     ) {
         host.prefetchStore.cancelAll()
+        metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
         if (manifestJson.isNullOrEmpty()) return
         val keysJson = nativePrefetchInputKeys(manifestJson, resolvedScreen) ?: return
         val keysObj = runCatching { JSONObject(keysJson) }.getOrNull() ?: return
@@ -1790,7 +1876,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (storageObj.length() > 0) storageObj.toString() else null,
             allowHttpPrefetch,
         ) ?: return
-        host.prefetchStore.startFromResolvedJson(resolvedJson, onPreparePrefetch)
+        host.onPrefetchClaimed = { count ->
+            metrics = metrics.copy(prefetchesClaimed = count)
+            onMetricsUpdated?.invoke(metrics)
+        }
+        host.prefetchStore.startFromResolvedJson(
+            resolvedJson,
+            onPrepare = { req -> (onPrepareRequest ?: onPreparePrefetch)?.invoke(req) ?: true },
+            allowHttp = allowHttpPrefetch,
+            onPersistStorage = { key, value -> host.writeStorageScalar(key, value) },
+        )
         metrics = metrics.copy(
             prefetchesStarted = host.prefetchStore.startedCount,
             prefetchesClaimed = host.prefetchStore.claimedCount,
@@ -1805,7 +1900,22 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
         return when (cur) {
             is String -> cur
-            is Number, is Boolean -> cur.toString()
+            is Boolean -> cur.toString()
+            is Double -> {
+                if (cur.isFinite() && cur % 1.0 == 0.0 && cur >= Long.MIN_VALUE && cur <= Long.MAX_VALUE) {
+                    cur.toLong().toString()
+                } else {
+                    cur.toString()
+                }
+            }
+            is Float -> {
+                if (cur.isFinite() && cur % 1.0f == 0.0f && cur >= Long.MIN_VALUE && cur <= Long.MAX_VALUE) {
+                    cur.toLong().toString()
+                } else {
+                    cur.toString()
+                }
+            }
+            is Number -> cur.toString()
             else -> null
         }
     }
@@ -2682,6 +2792,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 @Suppress("DEPRECATION")
                 override fun onBackPressed() {
                     handleBackPress()
+                }
+
+                override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                    val handled = super.dispatchKeyEvent(event)
+                    if (!handled && dismissSoftKeyboardOnEscape(event, window?.decorView)) return true
+                    return handled
                 }
             }.apply {
                 requestWindowFeature(Window.FEATURE_NO_TITLE)

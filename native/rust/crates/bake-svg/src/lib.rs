@@ -40,5 +40,6 @@ pub use raster_cache::{
 };
 pub use renderer::{
     FillRule, Gradient, GradientKind, GradientStop, LineCap, LineJoin, MaskKind, Paint,
-    LAYOUT_SIZE_ATTRIBUTE, SpreadMethod, StrokeStyle, SvgCanvas, TextGlyphs, aspect_ratio, aspect_ratio_from_attributes, draw, intrinsic_size, rect_path,
+    LAYOUT_SIZE_ATTRIBUTE, SpreadMethod, StrokeStyle, SvgCanvas, TextGlyphs, aspect_ratio,
+    aspect_ratio_from_attributes, draw, image_viewport, intrinsic_size, rect_path,
 };

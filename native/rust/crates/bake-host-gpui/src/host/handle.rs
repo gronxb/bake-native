@@ -331,6 +331,10 @@ impl DesktopHostHandle {
         self.wake.notify();
     }
 
+    pub(crate) fn wake(&self) {
+        self.wake.notify();
+    }
+
     pub fn request_quit(&self) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(HostCommand::Quit);
@@ -426,6 +430,7 @@ pub(super) struct SharedHostState {
     pub(super) sockets: HashMap<u32, crate::websocket::Socket>,
     pub(super) next_stream_id: Arc<AtomicU32>,
     pub(super) prefetch: Arc<crate::prefetch::GpuiPrefetchStore>,
+    pub(super) prepare_request: Option<crate::prefetch::PrepareRequestHook>,
 }
 
 impl Default for SharedHostState {
@@ -470,6 +475,7 @@ impl Default for SharedHostState {
             sockets: HashMap::new(),
             next_stream_id: Arc::new(AtomicU32::new(1)),
             prefetch: Arc::new(crate::prefetch::GpuiPrefetchStore::new()),
+            prepare_request: None,
         }
     }
 }

@@ -1348,5 +1348,88 @@ final class BakeUIKitTests: XCTestCase {
       XCTFail("expected UIAlertController to be presented")
     }
   }
+
+  /// A BakeScrollView with no JS onScroll listener (mask == 0) must still deliver its node scroll
+  /// offsets so JS element handles keep live scrollTop / scrollLeft (KeyboardAwareScrollView
+  /// restoration, scrollIntoView).
+  @MainActor
+  func testScrollViewReportsNodeScrollOffsetWithoutScrollHandler() throws {
+    let js = """
+      var root = __bn.root();
+      var sc = __bn.create(3);
+      __bn.style(sc, 3, 320, 0);
+      __bn.style(sc, 4, 400, 0);
+      var child = __bn.create(0);
+      __bn.style(child, 3, 320, 0);
+      __bn.style(child, 4, 1000, 0);
+      __bn.insert(sc, child, null);
+      __bn.insert(root, sc, null);
+      var scKey = __bn.key(sc);
+      globalThis.__bnDispatch = function(key, type, payload, extra) {
+        if (key === scKey && type === "scroll") {
+          var parsed = typeof extra === "string" ? JSON.parse(extra) : extra;
+          console.log("scroll:" + Math.round(payload) + ":" + Math.round(parsed && parsed.y));
+        }
+      };
+      __bn.commit();
+    """
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+    defer { root.destroy() }
+    var logs: [String] = []
+    root.onJsLog = { _, msg in logs.append(msg) }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+
+    let sv = try XCTUnwrap(
+      findDescendants(in: root.pageContentViewForTesting, matching: { $0 is BakeScrollView }).first as? BakeScrollView
+    )
+    sv.layoutIfNeeded()
+    sv.setContentOffset(CGPoint(x: 0, y: 180), animated: false)
+    XCTAssertTrue(logs.contains("scroll:180:180"), "expected scroll offset 180 dispatched to JS, got logs=\(logs)")
+  }
+
+  /// A `pointer-events: none` view must pass UIKit hit-testing through to views behind it while
+  /// still allowing a descendant with `pointer-events: auto` to receive hits.
+  @MainActor
+  func testPointerEventsNonePassesHitTestThroughWhileAllowingAutoChild() throws {
+    let js = """
+      var root = __bn.root();
+      var behind = __bn.create(0);
+      __bn.style(behind, 34, 1, 0);
+      __bn.style(behind, 35, 0, 0);
+      __bn.style(behind, 38, 0, 0);
+      __bn.style(behind, 3, 200, 0);
+      __bn.style(behind, 4, 200, 0);
+      __bn.attr(behind, "data-testid", "behind");
+      var overlay = __bn.create(0);
+      __bn.style(overlay, 34, 1, 0);
+      __bn.style(overlay, 35, 0, 0);
+      __bn.style(overlay, 38, 0, 0);
+      __bn.style(overlay, 3, 200, 0);
+      __bn.style(overlay, 4, 200, 0);
+      __bn.style(overlay, 82, 1, 0);
+      __bn.attr(overlay, "data-testid", "overlay");
+      var inner = __bn.create(0);
+      __bn.style(inner, 34, 1, 0);
+      __bn.style(inner, 35, 120, 0);
+      __bn.style(inner, 38, 120, 0);
+      __bn.style(inner, 3, 60, 0);
+      __bn.style(inner, 4, 60, 0);
+      __bn.style(inner, 82, 0, 0);
+      __bn.attr(inner, "data-testid", "inner");
+      __bn.insert(overlay, inner, null);
+      __bn.insert(root, behind, null);
+      __bn.insert(root, overlay, null);
+      __bn.commit();
+    """
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 400))
+    defer { root.destroy() }
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+
+    let page = root.pageContentViewForTesting
+    let hitBehind = page.hitTest(CGPoint(x: 40, y: 40), with: nil)
+    XCTAssertEqual(hitBehind?.accessibilityIdentifier, "behind")
+    let hitInner = page.hitTest(CGPoint(x: 150, y: 150), with: nil)
+    XCTAssertEqual(hitInner?.accessibilityIdentifier, "inner")
+  }
 }
 #endif

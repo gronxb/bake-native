@@ -84,6 +84,7 @@ impl BakeDesktopHost {
             document_epoch: 0,
             dev: None,
             dev_build: 0,
+            visual_dirty: false,
         }
     }
 
@@ -385,19 +386,78 @@ impl BakeDesktopHost {
         } else {
             Some(bake_core::screen::params_to_json(&merged))
         };
-        if let Some(ref manifest) = manifest_json {
-            let allow_http = std::env::var("BAKE_ALLOW_HTTP_PREFETCH")
-                .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
-            let prefetches = bake_core::prefetch::resolve_prefetches(
-                manifest,
-                resolved.screen.as_deref(),
-                self.active_screen_params_json.as_deref(),
-                self.initial_props_json.as_deref(),
-                None,
-                allow_http,
-            );
-            if !prefetches.is_empty() {
-                self.state.prefetch.start(prefetches);
+        if resolved.error.is_none() {
+            if let Some(ref manifest) = manifest_json {
+                let allow_http = std::env::var("BAKE_ALLOW_HTTP_PREFETCH")
+                    .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+                let mut storage_pairs: Vec<(String, String)> = self
+                    .state
+                    .storage
+                    .iter()
+                    .filter_map(|(k, v)| match v {
+                        JsiValue::String(s) => Some((k.clone(), s.clone())),
+                        JsiValue::Bool(b) => Some((k.clone(), if *b { "true" } else { "false" }.to_owned())),
+                        JsiValue::Number(n) if n.is_finite() => {
+                            let s = if n.fract() == 0.0 && *n >= i64::MIN as f64 && *n <= i64::MAX as f64 {
+                                (*n as i64).to_string()
+                            } else {
+                                n.to_string()
+                            };
+                            Some((k.clone(), s))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                if let Some(keys) = bake_core::prefetch::prefetch_input_keys(manifest, resolved.screen.as_deref()) {
+                    let handle = self.state.host_handle.clone();
+                    for key in keys.storage {
+                        if let Some(rest) = key.strip_prefix("kv:") {
+                            if let Some((store_id, item_key)) = rest.split_once('/') {
+                                if let Some(module) = self.state.modules.get_mut("KvStorage") {
+                                    let args = [
+                                        JsiValue::String(item_key.to_owned()),
+                                        JsiValue::Object(vec![("id".to_owned(), JsiValue::String(store_id.to_owned()))]),
+                                    ];
+                                    if let Some(crate::host::DesktopModuleResult::Sync(Ok(JsiValue::String(val)))) =
+                                        module.invoke("getString", 0, &args, &handle)
+                                    {
+                                        storage_pairs.push((key, val));
+                                    }
+                                }
+                            }
+                        } else if let Some(item_key) = key.strip_prefix("secure:") {
+                            if let Some(module) = self.state.modules.get_mut("SecureStorage") {
+                                let args = [JsiValue::String(item_key.to_owned())];
+                                if let Some(crate::host::DesktopModuleResult::Sync(Ok(JsiValue::String(val)))) =
+                                    module.invoke("getItemSync", 0, &args, &handle)
+                                {
+                                    storage_pairs.push((key, val));
+                                }
+                            }
+                        }
+                    }
+                }
+                let storage_json = if storage_pairs.is_empty() {
+                    None
+                } else {
+                    Some(bake_core::screen::params_to_json(&storage_pairs))
+                };
+                let prefetches = bake_core::prefetch::resolve_prefetches(
+                    manifest,
+                    resolved.screen.as_deref(),
+                    self.active_screen_params_json.as_deref(),
+                    self.initial_props_json.as_deref(),
+                    storage_json.as_deref(),
+                    allow_http,
+                );
+                if !prefetches.is_empty() {
+                    self.state.prefetch.start_with_hooks(
+                        prefetches,
+                        allow_http,
+                        self.state.prepare_request.clone(),
+                        None,
+                    );
+                }
             }
         }
         if let Some(ref rel) = resolved.frame_rel_path {
@@ -497,15 +557,11 @@ impl BakeDesktopHost {
             }
         }
         if let Some(ref props_json) = self.initial_props_json {
-            let parsed = bake_core::prefetch::parse_nested_scalar_json(props_json);
-            if !parsed.is_empty() {
-                let val = JsiValue::Object(
-                    parsed
-                        .into_iter()
-                        .map(|(k, v)| (k, JsiValue::String(v)))
-                        .collect(),
-                );
-                rt.set_global("__bakeInitialProps", &val);
+            let trimmed = props_json.trim();
+            if !trimmed.is_empty() {
+                let escaped = bake_core::prefetch::encode_json_string(trimmed);
+                let script = format!("globalThis.__bakeInitialProps = JSON.parse(\"{escaped}\");");
+                let _ = rt.eval_bundle(script.as_bytes(), "initial_props.js");
             }
         }
         if !self.state.modules.is_empty() {

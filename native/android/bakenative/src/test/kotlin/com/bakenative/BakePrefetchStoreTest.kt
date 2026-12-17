@@ -133,4 +133,261 @@ class BakePrefetchStoreTest {
             server.stop(0)
         }
     }
+
+    @Test
+    fun claimsPostWithMatchingBodyAndHandlesReloadGraceAndTurkishLocale() {
+        val postHits = AtomicInteger(0)
+        val lastBody = java.util.concurrent.atomic.AtomicReference<String>("")
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/query") { ex ->
+            postHits.incrementAndGet()
+            lastBody.set(ex.requestBody.bufferedReader(Charsets.UTF_8).use { it.readText() })
+            val body = """{"ok":true}""".toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+
+        val prevLocale = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+        val url = "http://127.0.0.1:${server.address.port}/api/query"
+        val claimedCallbacks = CopyOnWriteArrayList<Int>()
+        val doneLatch = CountDownLatch(1)
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { name, _ -> if (name == "HttpStream.done") doneLatch.countDown() },
+            onClaimed = { c -> claimedCallbacks.add(c) },
+        )
+        try {
+            // Canonicalization handles brackets in query and rejects userinfo even under tr-TR locale.
+            assertEquals(
+                "https://api.example.com/items?filter[status]=open",
+                BakePrefetchStore.canonicalizeUrl("https://API.Example.com:443/items?filter[status]=open"),
+            )
+            assertEquals(null, BakePrefetchStore.canonicalizeUrl("https://user:pass@api.example.com/feed"))
+
+            // Simulate dev reload: schedule grace cleanup, then cancelAll() and start fresh POST prefetch.
+            store.scheduleGraceCleanup(50L)
+            store.cancelAll()
+            val reqBody = """{"topic":"bake"}"""
+            val json = """[{"method":"POST","url":"$url","headers":{"Content-Type":"application/json","X-API-Key":"k1"},"body":"{\"topic\":\"bake\"}","credentials":"same-origin","ttlMs":15000}]"""
+            store.startFromResolvedJson(json)
+            Thread.sleep(150)
+
+            assertEquals(1, postHits.get())
+            assertEquals(reqBody, lastBody.get())
+
+            // Mismatched body misses without consuming.
+            assertFalse(
+                store.claim(
+                    1,
+                    "POST",
+                    url,
+                    mapOf("Content-Type" to "application/json", "X-API-Key" to "k1"),
+                    "same-origin",
+                    true,
+                    body = """{"topic":"other"}""",
+                ),
+            )
+            // Exact body claims once and triggers onClaimed callback.
+            assertTrue(
+                store.claim(
+                    2,
+                    "POST",
+                    url,
+                    mapOf("Content-Type" to "application/json", "X-API-Key" to "k1"),
+                    "same-origin",
+                    true,
+                    body = reqBody,
+                ),
+            )
+            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+            assertEquals(listOf(1), claimedCallbacks)
+            // Calling scheduleGraceCleanup after cancelAll() never throws RejectedExecutionException.
+            store.scheduleGraceCleanup(100L)
+        } finally {
+            java.util.Locale.setDefault(prevLocale)
+            store.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun blocksCleartextNonLoopbackRedirectWhenAllowHttpIsFalse() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/redirect") { ex ->
+            ex.responseHeaders.add("Location", "http://192.0.2.1/secret")
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        server.start()
+
+        val url = "http://127.0.0.1:${server.address.port}/api/redirect"
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { _, _ -> },
+        )
+        try {
+            store.startFromResolvedJson(
+                """[{"method":"GET","url":"$url","headers":{},"credentials":"same-origin","ttlMs":15000}]""",
+                allowHttp = false,
+            )
+            Thread.sleep(150)
+            assertFalse(store.claim(1, "GET", url, emptyMap(), "same-origin", true))
+        } finally {
+            store.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun injectsAuthViaOnPrepareAndClaimsPlainFetch() {
+        val seenAuth = java.util.concurrent.atomic.AtomicReference<String>("")
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/api/me") { ex ->
+            seenAuth.set(ex.requestHeaders.getFirst("Authorization") ?: "")
+            val body = """{"user":"alice"}""".toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.start()
+
+        val url = "http://127.0.0.1:${server.address.port}/api/me"
+        val doneLatch = CountDownLatch(1)
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { name, _ -> if (name == "HttpStream.done") doneLatch.countDown() },
+        )
+        try {
+            val json = """[{"method":"GET","url":"$url","headers":{"accept":"application/json"},"credentials":"same-origin","ttlMs":15000}]"""
+            store.startFromResolvedJson(
+                json,
+                onPrepare = { req ->
+                    req.headers["Authorization"] = "Bearer host-secret"
+                    true
+                },
+            )
+            Thread.sleep(150)
+            assertEquals("Bearer host-secret", seenAuth.get())
+            assertTrue(
+                store.claim(
+                    1,
+                    "GET",
+                    url,
+                    mapOf("Accept" to "application/json"),
+                    "same-origin",
+                    true,
+                ),
+            )
+            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+        } finally {
+            store.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun refreshesTokenOn401PersistsStorageAndClaims() {
+        val dataHits = AtomicInteger(0)
+        val refreshHits = AtomicInteger(0)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/refresh") { ex ->
+            refreshHits.incrementAndGet()
+            val body = """{"data":{"access_token":"fresh-tok-2"}}""".toByteArray(Charsets.UTF_8)
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        server.createContext("/me") { ex ->
+            dataHits.incrementAndGet()
+            val auth = ex.requestHeaders.getFirst("Authorization") ?: ""
+            if (auth == "Bearer fresh-tok-2") {
+                val body = """{"ok":true}""".toByteArray(Charsets.UTF_8)
+                ex.responseHeaders.add("Content-Type", "application/json")
+                ex.sendResponseHeaders(200, body.size.toLong())
+                ex.responseBody.use { it.write(body) }
+            } else {
+                ex.sendResponseHeaders(401, -1)
+                ex.close()
+            }
+        }
+        server.start()
+
+        val url = "http://127.0.0.1:${server.address.port}/me"
+        val refreshUrl = "http://127.0.0.1:${server.address.port}/refresh"
+        val persisted = CopyOnWriteArrayList<Pair<String, String>>()
+        val doneLatch = CountDownLatch(1)
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { name, _ -> if (name == "HttpStream.done") doneLatch.countDown() },
+        )
+        try {
+            val json = """[{"method":"GET","url":"$url","headers":{"authorization":"Bearer old-tok-1"},"credentials":"same-origin","ttlMs":15000,"sensitiveHeaders":["authorization"],"tokenRefresh":{"method":"POST","url":"$refreshUrl","headers":{"content-type":"application/json"},"body":"{\"refresh\":\"rt1\"}","when":"on401","onFailure":"useStoredHeaders","mappings":[{"header":"authorization","jsonPath":"data.access_token","valueTemplate":"Bearer {{value}}","storageKey":"kv:auth/access"}]}}]"""
+            store.startFromResolvedJson(
+                json,
+                onPersistStorage = { k, v -> persisted.add(k to v) },
+            )
+            Thread.sleep(250)
+            assertEquals(1, refreshHits.get())
+            assertEquals(2, dataHits.get())
+            assertEquals(listOf("kv:auth/access" to "fresh-tok-2"), persisted)
+            assertTrue(
+                store.claim(
+                    1,
+                    "GET",
+                    url,
+                    mapOf("Authorization" to "Bearer old-tok-1"),
+                    "same-origin",
+                    true,
+                ),
+            )
+            assertTrue(doneLatch.await(2, TimeUnit.SECONDS))
+        } finally {
+            store.shutdown()
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun stripsCustomSensitiveHeadersOnCrossOriginRedirect() {
+        val seenAuth = java.util.concurrent.atomic.AtomicReference<String?>("UNSET")
+        val seenPublic = java.util.concurrent.atomic.AtomicReference<String?>("UNSET")
+        val target = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        target.createContext("/dest") { ex ->
+            seenAuth.set(ex.requestHeaders.getFirst("Auth"))
+            seenPublic.set(ex.requestHeaders.getFirst("X-Public"))
+            val body = "ok".toByteArray(Charsets.UTF_8)
+            ex.sendResponseHeaders(200, body.size.toLong())
+            ex.responseBody.use { it.write(body) }
+        }
+        target.start()
+
+        val src = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val targetUrl = "http://127.0.0.1:${target.address.port}/dest"
+        src.createContext("/start") { ex ->
+            ex.responseHeaders.add("Location", targetUrl)
+            ex.sendResponseHeaders(302, -1)
+            ex.close()
+        }
+        src.start()
+
+        val srcUrl = "http://127.0.0.1:${src.address.port}/start"
+        val store = BakePrefetchStore(
+            postMain = { r -> r.run() },
+            dispatchEvent = { _, _ -> },
+        )
+        try {
+            val json = """[{"method":"GET","url":"$srcUrl","headers":{"auth":"secret-val","x-public":"keep"},"credentials":"same-origin","ttlMs":15000,"sensitiveHeaders":["auth"]}]"""
+            store.startFromResolvedJson(json)
+            Thread.sleep(200)
+            assertEquals(null, seenAuth.get())
+            assertEquals("keep", seenPublic.get())
+        } finally {
+            store.shutdown()
+            src.stop(0)
+            target.stop(0)
+        }
+    }
 }

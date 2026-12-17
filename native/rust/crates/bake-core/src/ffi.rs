@@ -1077,10 +1077,10 @@ pub unsafe extern "C" fn bake_prefetch_input_keys_json(
     let screen_opt = if resolved_screen.is_null() {
         None
     } else {
-        std::ffi::CStr::from_ptr(resolved_screen)
-            .to_str()
-            .ok()
-            .filter(|s| !s.is_empty())
+        let Ok(s) = std::ffi::CStr::from_ptr(resolved_screen).to_str() else {
+            return std::ptr::null_mut();
+        };
+        if s.is_empty() { None } else { Some(s) }
     };
     let Some(keys) = crate::prefetch::prefetch_input_keys(manifest_str, screen_opt) else {
         return std::ptr::null_mut();
@@ -1109,6 +1109,14 @@ pub unsafe extern "C" fn bake_resolve_prefetches_json(
     let Ok(manifest_str) = std::str::from_utf8(slice) else {
         return std::ptr::null_mut();
     };
+    let screen_opt = if resolved_screen.is_null() {
+        None
+    } else {
+        let Ok(s) = std::ffi::CStr::from_ptr(resolved_screen).to_str() else {
+            return std::ptr::null_mut();
+        };
+        if s.is_empty() { None } else { Some(s) }
+    };
     let cstr_opt = |ptr: *const c_char| -> Option<&str> {
         if ptr.is_null() {
             None
@@ -1121,7 +1129,7 @@ pub unsafe extern "C" fn bake_resolve_prefetches_json(
     };
     let items = crate::prefetch::resolve_prefetches(
         manifest_str,
-        cstr_opt(resolved_screen),
+        screen_opt,
         cstr_opt(frame_params_json),
         cstr_opt(initial_props_json),
         cstr_opt(storage_json),

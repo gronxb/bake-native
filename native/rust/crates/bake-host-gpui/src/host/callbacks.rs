@@ -316,7 +316,7 @@ fn handle_http_stream_module(
 ) -> Option<Result<JsiValue, String>> {
     match method {
         "open" => {
-            let url = args
+            let mut url = args
                 .first()
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
@@ -330,7 +330,7 @@ fn handle_http_stream_module(
                 .and_then(|v| v.as_str())
                 .unwrap_or("GET")
                 .to_owned();
-            let req_headers = opts
+            let mut req_headers = opts
                 .and_then(|o| o.get("headers"))
                 .map(JsiValue::to_string_pairs)
                 .unwrap_or_default();
@@ -353,24 +353,31 @@ fn handle_http_stream_module(
                 _ => Duration::from_secs(3600),
             };
             let stream_id = st.next_stream_id.fetch_add(1, Ordering::Relaxed);
-            if body_bytes.is_empty()
-                && st.prefetch.claim(
+            if let Ok(body_str) = std::str::from_utf8(&body_bytes) {
+                let body_opt = if body_str.is_empty() { None } else { Some(body_str) };
+                if st.prefetch.claim(
                     stream_id,
                     &http_method,
                     &url,
                     &req_headers,
+                    body_opt,
                     credentials,
                     &st.host_handle,
-                )
-            {
-                return Some(Ok(JsiValue::Number(stream_id as f64)));
+                ) {
+                    return Some(Ok(JsiValue::Number(stream_id as f64)));
+                }
+            }
+            if let Some(ref hook) = st.prepare_request {
+                if !hook(&http_method, &mut url, &mut req_headers) {
+                    return Some(Err("Request cancelled by host".to_owned()));
+                }
             }
             let cancel = Arc::new(AtomicBool::new(false));
             if let Ok(mut map) = st.stream_cancels.lock() {
                 map.insert(stream_id, cancel.clone());
             }
             let cancels = st.stream_cancels.clone();
-            let handle = st.host_handle.clone();
+            let handle = st.host_handle.subscription_handle();
             std::thread::spawn(move || {
                 let mut status_code = 200i32;
                 let res = crate::net::stream_request_with_meta(

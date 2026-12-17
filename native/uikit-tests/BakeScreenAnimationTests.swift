@@ -153,5 +153,18 @@ final class BakeScreenAnimationTests: XCTestCase {
     XCTAssertEqual(defaultPop.exitZOrder, .over)
     XCTAssertEqual(defaultPop.durationMs, 350)
   }
+
+  @MainActor
+  func testPageControllerHidesAccessibilityWhileDisappearingAndRestoresOnAppear() {
+    let page = BakePageController()
+    _ = page.view
+    XCTAssertFalse(page.view.accessibilityElementsHidden)
+    page.beginAppearanceTransition(false, animated: true)
+    page.endAppearanceTransition()
+    XCTAssertTrue(page.view.accessibilityElementsHidden)
+    page.beginAppearanceTransition(true, animated: true)
+    page.endAppearanceTransition()
+    XCTAssertFalse(page.view.accessibilityElementsHidden)
+  }
   #endif
 }

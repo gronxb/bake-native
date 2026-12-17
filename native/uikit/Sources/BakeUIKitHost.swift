@@ -82,17 +82,91 @@ final class BakeUIKitHost {
     cfg.timeoutIntervalForResource = 86400
     return URLSession(configuration: cfg)
   }()
-  lazy var prefetchStore: BakePrefetchStore = BakePrefetchStore(session: streamSession) { [weak self] name, payload in
-    self?.onDispatchHostEvent?(name, payload)
+  private var _prefetchStore: BakePrefetchStore?
+  var prefetchStore: BakePrefetchStore {
+    if let existing = _prefetchStore { return existing }
+    let store = BakePrefetchStore { [weak self] name, payload in
+      self?.onDispatchHostEvent?(name, payload)
+    }
+    _prefetchStore = store
+    return store
+  }
+
+  var prefetchStartedCount: Int { _prefetchStore?.startedCount ?? 0 }
+  var prefetchClaimedCount: Int { _prefetchStore?.claimedCount ?? 0 }
+
+  func cancelPrefetchesIfLoaded() {
+    _prefetchStore?.cancelAll()
+  }
+
+  func schedulePrefetchGraceCleanupIfLoaded(after seconds: TimeInterval = 3.0) {
+    _prefetchStore?.scheduleGraceCleanup(after: seconds)
+  }
+
+  var onPrepareRequest: ((inout URLRequest) -> Bool)?
+
+  func writeStorageScalar(key: String, value: String) {
+    if key.hasPrefix("kv:") {
+      let rest = String(key.dropFirst(3))
+      guard let slash = rest.firstIndex(of: "/") else { return }
+      let storeId = String(rest[..<slash])
+      let itemKey = String(rest[rest.index(after: slash)...])
+      guard !storeId.isEmpty, !itemKey.isEmpty else { return }
+      if let handler = syncModules["KvStorage"] {
+        _ = try? handler("set", [itemKey, value, ["id": storeId]])
+      }
+      return
+    }
+    if key.hasPrefix("secure:") {
+      let itemKey = String(key.dropFirst(7))
+      guard !itemKey.isEmpty else { return }
+      if let handler = asyncModules["SecureStorage"] {
+        handler("setItem", [itemKey, value]) { _ in }
+      }
+      return
+    }
+    UserDefaults.standard.set(BakeResourceLoader.jsonString(from: value), forKey: "bn.\(key)")
   }
 
   func readStorageScalar(key: String) -> String? {
+    if key.hasPrefix("kv:") {
+      let rest = String(key.dropFirst(3))
+      guard let slash = rest.firstIndex(of: "/") else { return nil }
+      let storeId = String(rest[..<slash])
+      let itemKey = String(rest[rest.index(after: slash)...])
+      guard !storeId.isEmpty, !itemKey.isEmpty else { return nil }
+      if let handler = syncModules["KvStorage"],
+         let val = try? handler("getString", [itemKey, ["id": storeId]]) as? String
+      {
+        return val
+      }
+      return nil
+    }
+    if key.hasPrefix("secure:") {
+      let itemKey = String(key.dropFirst(7))
+      guard !itemKey.isEmpty else { return nil }
+      if let handler = syncModules["SecureStorage"],
+         let val = try? handler("getItemSync", [itemKey]) as? String
+      {
+        return val
+      }
+      return nil
+    }
     guard let raw = UserDefaults.standard.string(forKey: "bn.\(key)"),
           let decoded = Self.decodeStorageDiskValue(raw)
     else { return nil }
     if let s = decoded as? String { return s }
+    if let n = decoded as? NSNumber {
+      if CFGetTypeID(n) == CFBooleanGetTypeID() {
+        return n.boolValue ? "true" : "false"
+      }
+      let d = n.doubleValue
+      if d.isFinite && d.truncatingRemainder(dividingBy: 1) == 0 && d >= Double(Int64.min) && d <= Double(Int64.max) {
+        return String(Int64(d))
+      }
+      return n.stringValue
+    }
     if let b = decoded as? Bool { return b ? "true" : "false" }
-    if let n = decoded as? NSNumber { return n.stringValue }
     return nil
   }
   private var pendingRafs: [UInt32] = []
@@ -1960,26 +2034,18 @@ final class BakeUIKitHost {
       }
     } else if let sv = view as? BakeScrollView {
       sv.nodePtr = node
-      if (mask & BAKE_HANDLER_SCROLL) != 0 {
-        sv.setScrollHandler { [weak self] offset, size in
-          guard let self else { return }
-          self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
-          self.onDispatchHostEvent?("scroll", [
-            "x": Double(offset.x),
-            "y": Double(offset.y),
-            "width": Double(size.width),
-            "height": Double(size.height),
-          ])
-        }
-      } else {
-        sv.setScrollHandler { [weak self] offset, size in
-          self?.onDispatchHostEvent?("scroll", [
-            "x": Double(offset.x),
-            "y": Double(offset.y),
-            "width": Double(size.width),
-            "height": Double(size.height),
-          ])
-        }
+      // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
+      // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
+      // listener. JS updates cached offsets and invokes user listeners only if registered.
+      sv.setScrollHandler { [weak self] offset, size in
+        guard let self else { return }
+        self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
+        self.onDispatchHostEvent?("scroll", [
+          "x": Double(offset.x),
+          "y": Double(offset.y),
+          "width": Double(size.width),
+          "height": Double(size.height),
+        ])
       }
     } else if let tf = view as? BakeTextInput {
       // Keep text editing, focus, blur, change, and submit wired unconditionally so
@@ -2116,7 +2182,7 @@ final class BakeUIKitHost {
     displayLink = nil
     for task in httpStreams.values { task.cancel() }
     httpStreams.removeAll()
-    prefetchStore.cancelAll()
+    _prefetchStore?.cancelAll()
     webSockets.cancelAll()
   }
 
@@ -2595,7 +2661,7 @@ final class BakeUIKitHost {
       } else {
         0
       }
-      if prefetchStore.abort(streamId: sid) {
+      if _prefetchStore?.abort(streamId: sid) == true {
         return .sync(true)
       }
       if let task = httpStreams.removeValue(forKey: sid) {
@@ -2691,14 +2757,15 @@ final class BakeUIKitHost {
         req.setValue(s, forHTTPHeaderField: k)
       }
     }
-    var hasBody = false
+    var hasBinaryBody = false
+    var stringBody: String? = nil
     if method != "GET", method != "HEAD" {
       if let data = opts["body"] as? Data, !data.isEmpty {
         req.httpBody = data
-        hasBody = true
+        hasBinaryBody = true
       } else if let text = opts["body"] as? String, !text.isEmpty {
         req.httpBody = Data(text.utf8)
-        hasBody = true
+        stringBody = text
       }
     }
     let binary = opts["binary"] as? Bool == true
@@ -2708,15 +2775,19 @@ final class BakeUIKitHost {
     nextHttpStreamId &+= 1
     if nextHttpStreamId == 0 { nextHttpStreamId = 1 }
 
-    if !hasBody && prefetchStore.claim(
+    if !hasBinaryBody, let store = _prefetchStore, store.claim(
       streamId: streamId,
       method: method,
       url: urlStr,
       headers: normalizedHeaders,
+      body: stringBody,
       credentials: credentials,
       binary: binary
     ) {
       return .sync(Int(streamId))
+    }
+    if let prepare = onPrepareRequest, !prepare(&req) {
+      return .error("Request cancelled by host")
     }
     let session = streamSession
 
@@ -2754,8 +2825,15 @@ final class BakeUIKitHost {
         statusCode = (response as? HTTPURLResponse)?.statusCode ?? 200
         let openStatus = statusCode
         let headersDict = Self.serializeResponseHeaders(response)
+        let finalUrl = response.url?.absoluteString ?? urlStr
         await MainActor.run { [weak self] in
-          self?.onDispatchHostEvent?("HttpStream.open", ["id": Int(streamId), "status": openStatus, "headers": headersDict])
+          self?.onDispatchHostEvent?("HttpStream.open", [
+            "id": Int(streamId),
+            "status": openStatus,
+            "headers": headersDict,
+            "url": finalUrl,
+            "redirected": finalUrl != urlStr,
+          ])
         }
 
         var buffer: [UInt8] = []

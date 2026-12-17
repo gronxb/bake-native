@@ -690,7 +690,8 @@ func bakeDrawBackgroundImage(
   _ decoded: BakeDecodedImage,
   spec: bake_bg_image_spec,
   in ctx: CGContext,
-  bounds: CGRect
+  bounds: CGRect,
+  borderInsets: UIEdgeInsets = .zero
 ) {
   let bw = bounds.width
   let bh = bounds.height
@@ -698,15 +699,21 @@ func bakeDrawBackgroundImage(
   let natH = decoded.naturalSize.height
   guard bw > 0, bh > 0, natW > 0, natH > 0 else { return }
 
+  // CSS `background-origin` defaults to `padding-box` (inset by border widths), while
+  // `background-clip` defaults to `border-box` (`bounds`).
+  let areaW = max(0, bw - borderInsets.left - borderInsets.right)
+  let areaH = max(0, bh - borderInsets.top - borderInsets.bottom)
+  guard areaW > 0, areaH > 0 else { return }
+
   let tileSize: CGSize = switch spec.size_mode {
   case UInt8(BAKE_BG_SIZE_COVER):
     {
-      let s = max(bw / natW, bh / natH)
+      let s = max(areaW / natW, areaH / natH)
       return CGSize(width: natW * s, height: natH * s)
     }()
   case UInt8(BAKE_BG_SIZE_CONTAIN):
     {
-      let s = min(bw / natW, bh / natH)
+      let s = min(areaW / natW, areaH / natH)
       return CGSize(width: natW * s, height: natH * s)
     }()
   default:
@@ -715,14 +722,14 @@ func bakeDrawBackgroundImage(
       let hAuto = spec.height_auto != 0
       if !wAuto && !hAuto {
         return CGSize(
-          width: max(0, CGFloat(spec.width_pct) * bw + CGFloat(spec.width_px)),
-          height: max(0, CGFloat(spec.height_pct) * bh + CGFloat(spec.height_px))
+          width: max(0, CGFloat(spec.width_pct) * areaW + CGFloat(spec.width_px)),
+          height: max(0, CGFloat(spec.height_pct) * areaH + CGFloat(spec.height_px))
         )
       } else if !wAuto {
-        let tw = max(0, CGFloat(spec.width_pct) * bw + CGFloat(spec.width_px))
+        let tw = max(0, CGFloat(spec.width_pct) * areaW + CGFloat(spec.width_px))
         return CGSize(width: tw, height: tw * (natH / natW))
       } else if !hAuto {
-        let th = max(0, CGFloat(spec.height_pct) * bh + CGFloat(spec.height_px))
+        let th = max(0, CGFloat(spec.height_pct) * areaH + CGFloat(spec.height_px))
         return CGSize(width: th * (natW / natH), height: th)
       } else {
         return CGSize(width: natW, height: natH)
@@ -734,8 +741,8 @@ func bakeDrawBackgroundImage(
   let th = tileSize.height
   guard tw > 0.5, th > 0.5 else { return }
 
-  let ox = (bw - tw) * CGFloat(spec.pos_x_pct) + CGFloat(spec.pos_x_px)
-  let oy = (bh - th) * CGFloat(spec.pos_y_pct) + CGFloat(spec.pos_y_px)
+  let ox = borderInsets.left + (areaW - tw) * CGFloat(spec.pos_x_pct) + CGFloat(spec.pos_x_px)
+  let oy = borderInsets.top + (areaH - th) * CGFloat(spec.pos_y_pct) + CGFloat(spec.pos_y_px)
   let repeatX = (spec.repeat_mode & UInt8(BAKE_BG_REPEAT_X)) != 0
   let repeatY = (spec.repeat_mode & UInt8(BAKE_BG_REPEAT_Y)) != 0
 
@@ -773,10 +780,16 @@ private func bakeBgSpecsEqual(_ a: bake_bg_image_spec, _ b: bake_bg_image_spec) 
     && a.pos_y_px == b.pos_y_px
 }
 
+private func bakeBgOriginInsets(_ visual: bake_applied_visual?) -> UIEdgeInsets {
+  guard let visual, !bakeIsOuterRing(visual) else { return .zero }
+  return bakeBorderInsets(visual)
+}
+
 @MainActor
 final class BakeBgImageLayerView: UIView, BakeDecorationView {
   var decoded: BakeDecodedImage?
   var spec = bake_bg_image_spec()
+  var borderInsets: UIEdgeInsets = .zero
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -791,7 +804,7 @@ final class BakeBgImageLayerView: UIView, BakeDecorationView {
 
   override func draw(_ rect: CGRect) {
     guard let decoded, let ctx = UIGraphicsGetCurrentContext(), bounds.width > 0, bounds.height > 0 else { return }
-    bakeDrawBackgroundImage(decoded, spec: spec, in: ctx, bounds: bounds)
+    bakeDrawBackgroundImage(decoded, spec: spec, in: ctx, bounds: bounds, borderInsets: borderInsets)
   }
 }
 
@@ -1716,6 +1729,16 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     set { super.accessibilityElements = newValue }
   }
 
+  /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
+  var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
+
+  private func syncPointerInteraction(ignoring removed: UIView? = nil) {
+    // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
+    if isHidden && accessibilityElementsHidden { return }
+    let hasContentChildren = subviews.contains { $0 !== removed && !($0 is BakeDecorationView) }
+    isUserInteractionEnabled = !(bakePassesPointerThrough && !hasContentChildren)
+  }
+
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if isHidden || !isUserInteractionEnabled || alpha <= 0.01 { return nil }
     let inside = self.point(inside: point, with: event)
@@ -1738,7 +1761,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         return hit
       }
     }
-    return inside ? self : nil
+    // Bit 3 (0x08) marks `pointer-events: none` / `box-none`: children with `pointer-events: auto`
+    // above still receive hits, while self lets taps pass through to underlying views.
+    return (inside && !bakePassesPointerThrough) ? self : nil
   }
 
   private static func hasInteractiveDescendant(from leaf: UIView, upTo ancestor: UIView) -> Bool {
@@ -1783,11 +1808,13 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
+    syncPointerInteraction()
   }
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
     super.willRemoveSubview(subview)
+    syncPointerInteraction(ignoring: subview)
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {
@@ -2023,6 +2050,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       return
     }
     lastVisual = visual
+    syncPointerInteraction()
     applyCommonVisual(self, visual, drawsGradient: true)
 
     // 1. Gradient layer
@@ -2230,6 +2258,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     }
     if let bgv = bgImageView {
       bgv.frame = bounds
+      bgv.borderInsets = bakeBgOriginInsets(visual)
       bgv.layer.cornerRadius = clampedUniform
       bgv.layer.cornerCurve = curve
       bgv.setNeedsDisplay()
@@ -2638,6 +2667,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         }()
         bgv.decoded = decoded
         bgv.spec = self.bgSpec
+        bgv.borderInsets = bakeBgOriginInsets(self.lastVisual)
         bgv.frame = self.bounds
         bgv.setNeedsDisplay()
       } else {
@@ -2661,6 +2691,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
     if let bgv = bgImageView {
       bgv.frame = bounds
+      bgv.borderInsets = bakeBgOriginInsets(lastVisual)
       bgv.setNeedsDisplay()
     }
     updateOverflowTextLayer()

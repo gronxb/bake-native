@@ -887,7 +887,7 @@ importers:
   packages/octane-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.10.0 <1.0.0-0
+        specifier: workspace:>=0.11.0 <1.0.0-0
         version: link:../core
       '@bake-native/octane':
         specifier: workspace:^
@@ -941,7 +941,7 @@ importers:
   packages/react-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.10.0 <1.0.0-0
+        specifier: workspace:>=0.11.0 <1.0.0-0
         version: link:../core
       '@bake-native/react':
         specifier: workspace:^
@@ -1468,6 +1468,21 @@ importers:
       '@bake-native/octane':
         specifier: workspace:*
         version: link:../../packages/octane
+      vite:
+        specifier: catalog:devtools
+        version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
+
+  tests/web-standards:
+    dependencies:
+      '@bake-native/react':
+        specifier: workspace:*
+        version: link:../../packages/react
+      react:
+        specifier: catalog:react
+        version: 19.3.1
+      react-dom:
+        specifier: catalog:react
+        version: 19.3.1(react@19.3.1)
       vite:
         specifier: catalog:devtools
         version: 8.3.8(@types/node@26.6.6)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)

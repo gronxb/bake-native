@@ -1,7 +1,9 @@
 //! `GPUIView` `NSAccessibility` container installation, `MacA11yBridge` lifecycle/notifications,
 //! and macOS live `BakeA11yElement` integration tests.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
+use std::rc::Weak;
 use std::sync::{Arc, Mutex, Once};
 
 use gpui::Window;
@@ -10,14 +12,14 @@ use objc::{class, msg_send, sel, sel_impl};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use super::element::AxElementCache;
-use super::mapping::{announcement_priority, find_focused_key, point_in_frame};
+use super::mapping::point_in_frame;
 use super::objc_ffi::{
-    AxElementData, NSAccessibilityPostNotification, NSAccessibilityPostNotificationWithUserInfo,
-    NSPoint, ViewA11yState, class_addMethod, ns_string, object_getClass, registry,
-    screen_point_to_view_top_left,
+    AxElementData, MainThreadA11yHost, NSPoint, ViewA11yState, class_addMethod, ns_string,
+    object_getClass, register_main_thread_host, registry, screen_point_to_view_top_left,
+    sync_view_state, unregister_main_thread_host,
 };
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode};
-use crate::host::DesktopHostHandle;
+use crate::host::{BakeDesktopHost, DesktopHostHandle};
 
 extern "C" fn view_is_a11y_element(_this: &Object, _sel: Sel) -> BOOL {
     NO
@@ -138,15 +140,15 @@ unsafe fn install_gpui_view_a11y_methods(ns_view: *mut Object) {
 pub struct MacA11yBridge {
     ns_view: usize,
     state: Arc<Mutex<ViewA11yState>>,
-    last_focused_key: Option<u64>,
-    last_announcement_count: usize,
 }
 
 impl MacA11yBridge {
     pub fn attach(
         window: &Window,
         host_handle: DesktopHostHandle,
+        host: Weak<RefCell<BakeDesktopHost>>,
         content_y_offset: f32,
+        show_titlebar: bool,
     ) -> Option<Self> {
         let Ok(wh) = HasWindowHandle::window_handle(window) else {
             return None;
@@ -167,15 +169,24 @@ impl MacA11yBridge {
             tree: None,
             elements: AxElementCache::default(),
             dirty: true,
+            last_focused_key: None,
+            last_announcement_count: 0,
         }));
         if let Ok(mut reg) = registry().lock() {
             reg.insert(key, state.clone());
         }
+        register_main_thread_host(
+            key,
+            MainThreadA11yHost {
+                host,
+                content_y_offset,
+                show_titlebar,
+                post_notifications: true,
+            },
+        );
         Some(Self {
             ns_view: key,
             state,
-            last_focused_key: None,
-            last_announcement_count: 0,
         })
     }
 
@@ -184,69 +195,13 @@ impl MacA11yBridge {
         tree: Option<DesktopA11yNode>,
         announcements: &[A11yAnnouncement],
     ) {
-        let next_focused = tree.as_ref().and_then(find_focused_key);
-        let mut tree_changed = false;
-        if let Ok(mut st) = self.state.lock() {
-            if st.tree != tree {
-                st.tree = tree;
-                st.dirty = true;
-                tree_changed = true;
-            }
-        }
-        let ns_view = self.ns_view as *mut Object;
-        if !ns_view.is_null() {
-            unsafe {
-                if next_focused != self.last_focused_key {
-                    self.last_focused_key = next_focused;
-                    let win: *mut Object = msg_send![ns_view, window];
-                    if !win.is_null() {
-                        let notif = ns_string("AXFocusedUIElementChanged");
-                        if !notif.is_null() {
-                            NSAccessibilityPostNotification(win, notif);
-                        }
-                    }
-                } else if tree_changed {
-                    let notif = ns_string("AXLayoutChanged");
-                    if !notif.is_null() {
-                        NSAccessibilityPostNotification(ns_view, notif);
-                    }
-                }
-
-                if announcements.len() < self.last_announcement_count {
-                    self.last_announcement_count = 0;
-                }
-                if announcements.len() > self.last_announcement_count {
-                    let win: *mut Object = msg_send![ns_view, window];
-                    let target = if !win.is_null() { win } else { ns_view };
-                    let notif = ns_string("AXAnnouncementRequested");
-                    let key_ann = ns_string("AXAnnouncementKey");
-                    let key_prio = ns_string("AXPriorityKey");
-                    for ann in &announcements[self.last_announcement_count..] {
-                        if !ann.text.is_empty() && !notif.is_null() {
-                            let msg = ns_string(&ann.text);
-                            let prio_val = announcement_priority(&ann.politeness);
-                            let prio: *mut Object =
-                                msg_send![class!(NSNumber), numberWithLongLong: prio_val];
-                            let keys = [key_ann, key_prio];
-                            let vals = [msg, prio];
-                            let info: *mut Object = msg_send![
-                                class!(NSDictionary),
-                                dictionaryWithObjects: vals.as_ptr()
-                                forKeys: keys.as_ptr()
-                                count: 2usize
-                            ];
-                            NSAccessibilityPostNotificationWithUserInfo(target, notif, info);
-                        }
-                    }
-                    self.last_announcement_count = announcements.len();
-                }
-            }
-        }
+        sync_view_state(self.ns_view, &self.state, tree, announcements, false, true);
     }
 }
 
 impl Drop for MacA11yBridge {
     fn drop(&mut self) {
+        unregister_main_thread_host(self.ns_view);
         if let Ok(mut reg) = registry().lock() {
             reg.remove(&self.ns_view);
         }
@@ -909,6 +864,153 @@ mod tests {
                 assert_eq!(email_focused, YES);
                 assert_eq!(email_el as usize, ax_after.focused);
             }
+        });
+    }
+
+    #[test]
+    fn attached_ax_actions_update_elements_synchronously_and_fallback_when_borrowed() {
+        autoreleasepool(|| {
+            use std::rc::Rc;
+
+            let mut raw_host = crate::host::BakeDesktopHost::new(320.0, 200.0, 1.0);
+            unsafe {
+                let root = raw_host.doc.root;
+                raw_host.doc.set_stylesheet(
+                    "sync.css",
+                    "#cb { height: 40px } #spacer { height: 220px } #bottom { height: 40px }",
+                );
+                let cb = raw_host.doc.create_node(Tag::Input);
+                raw_host.doc.set_attr(cb, "id", Some("cb"));
+                raw_host.doc.set_attr(cb, "type", Some("checkbox"));
+                raw_host.doc.set_attr(cb, "aria-label", Some("Remember me"));
+                raw_host.doc.set_attr(cb, "data-testid", Some("sync-cb"));
+                raw_host.doc.insert_node(root, cb, std::ptr::null_mut());
+
+                // Tall spacer + offscreen item so AXScrollDownByPage scrolls the page.
+                let spacer = raw_host.doc.create_node(Tag::Div);
+                raw_host.doc.set_attr(spacer, "id", Some("spacer"));
+                raw_host.doc.insert_node(root, spacer, std::ptr::null_mut());
+
+                let bottom = raw_host.doc.create_node(Tag::Button);
+                raw_host.doc.set_attr(bottom, "id", Some("bottom"));
+                raw_host.doc.set_attr(bottom, "aria-label", Some("Bottom"));
+                raw_host.doc.set_attr(bottom, "data-testid", Some("sync-bottom"));
+                raw_host.doc.insert_node(root, bottom, std::ptr::null_mut());
+            }
+            raw_host.commit_current();
+            let host_handle = raw_host.host_handle();
+            let initial_tree = raw_host.a11y_tree_in_window(0.0).expect("initial tree");
+            let host = Rc::new(RefCell::new(raw_host));
+
+            // Synthetic non-zero view key with AppKit notifications disabled for headless testing.
+            let view_key: usize = 0xDEAD_BEEF_CAFE_0001;
+            let state = Arc::new(Mutex::new(ViewA11yState {
+                ns_view: view_key,
+                content_y_offset: 0.0,
+                host_handle: host_handle.clone(),
+                tree: Some(initial_tree),
+                elements: AxElementCache::default(),
+                dirty: true,
+                last_focused_key: None,
+                last_announcement_count: 0,
+            }));
+            registry().lock().unwrap().insert(view_key, state.clone());
+            register_main_thread_host(
+                view_key,
+                MainThreadA11yHost {
+                    host: Rc::downgrade(&host),
+                    content_y_offset: 0.0,
+                    show_titlebar: false,
+                    post_notifications: false,
+                },
+            );
+
+            let (root_el, cb_el) = unsafe {
+                let mut st = state.lock().unwrap();
+                st.ensure_elements();
+                let root_el = st.elements.roots[0] as *mut Object;
+                let cb_key = st
+                    .tree
+                    .as_ref()
+                    .unwrap()
+                    .find_by_test_id("sync-cb")
+                    .unwrap()
+                    .node_key;
+                let cb_el = st.elements.element_of(cb_key) as *mut Object;
+                assert_ne!(cb_el as usize, 0);
+                let _: *mut Object = msg_send![root_el, retain];
+                let _: *mut Object = msg_send![cb_el, retain];
+                (root_el, cb_el)
+            };
+
+            unsafe {
+                // BakeA11yElement must inherit from NSAccessibilityElement so AppKit binds
+                // AXUIElement references to object identity rather than child-index paths.
+                let is_ax_el: BOOL = msg_send![cb_el, isKindOfClass: class!(NSAccessibilityElement)];
+                assert_eq!(is_ax_el, YES);
+
+                // 1. Pressing checkbox updates element state synchronously without draining commands.
+                assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 0);
+                let ok: BOOL = msg_send![cb_el, accessibilityPerformPress];
+                assert_eq!(ok, YES);
+                assert_eq!(ns_num_i64(msg_send![cb_el, accessibilityValue]), 1);
+                assert!(host.borrow_mut().take_visual_dirty());
+                assert_eq!(host.borrow_mut().drain_host_commands().0, 0);
+
+                // 2. Page scroll action updates scroll offset and AX tree synchronously.
+                let scroll_before = (*host.borrow().doc.root).scroll_y;
+                let before_bottom_y = state
+                    .lock()
+                    .unwrap()
+                    .tree
+                    .as_ref()
+                    .unwrap()
+                    .find_by_test_id("sync-bottom")
+                    .unwrap()
+                    .frame
+                    .y;
+                assert!(before_bottom_y >= 200.0, "expected item initially offscreen, got y={before_bottom_y}");
+                let scroll_action = ns_string("AXScrollDownByPage");
+                let _: () = msg_send![root_el, accessibilityPerformAction: scroll_action];
+                let scroll_after = (*host.borrow().doc.root).scroll_y;
+                assert!(scroll_after > scroll_before);
+                let updated_bottom_y = state
+                    .lock()
+                    .unwrap()
+                    .tree
+                    .as_ref()
+                    .unwrap()
+                    .find_by_test_id("sync-bottom")
+                    .unwrap()
+                    .frame
+                    .y;
+                assert!(updated_bottom_y < 200.0, "expected scrolled item in view, got y={updated_bottom_y}");
+                assert!((before_bottom_y - updated_bottom_y - scroll_after).abs() < 1.0);
+                assert!(host.borrow_mut().take_visual_dirty());
+
+                // 3. Re-entrant call while host is mutably borrowed falls back to the async queue.
+                {
+                    let _borrowed = host.borrow_mut();
+                    let ok2: BOOL = msg_send![cb_el, accessibilityPerformPress];
+                    assert_eq!(ok2, YES);
+                }
+                assert_eq!(host.borrow_mut().drain_host_commands().0, 1);
+                assert_eq!(
+                    host.borrow()
+                        .a11y_tree()
+                        .unwrap()
+                        .find_by_test_id("sync-cb")
+                        .unwrap()
+                        .checked,
+                    Some(false)
+                );
+
+                let _: () = msg_send![root_el, release];
+                let _: () = msg_send![cb_el, release];
+            }
+
+            unregister_main_thread_host(view_key);
+            registry().lock().unwrap().remove(&view_key);
         });
     }
 }

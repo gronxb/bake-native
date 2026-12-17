@@ -152,6 +152,43 @@ fn appearance_is_dark(appearance: WindowAppearance) -> bool {
     matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
 }
 
+/// Tracks whether host mutations processed in `tick_task` still need an accessibility tree sync
+/// because `Render::render` has not run since the mutation (for example while an OS window is
+/// occluded or backgrounded and vsync redraws pause).
+#[derive(Default)]
+struct TickA11ySyncTracker {
+    last_render_at: Option<Instant>,
+    pending: bool,
+}
+
+impl TickA11ySyncTracker {
+    fn observe_render(&mut self, render_at: Option<Instant>) {
+        if render_at != self.last_render_at {
+            self.last_render_at = render_at;
+            self.pending = false;
+        }
+    }
+
+    fn note_host_change(&mut self, changed: bool) {
+        if changed {
+            self.pending = true;
+        }
+    }
+
+    fn should_sync_now(&mut self, rendered_recently: bool) -> bool {
+        if self.pending && !rendered_recently {
+            self.pending = false;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        self.pending
+    }
+}
+
 pub struct BakeGpuiView {
     title: SharedString,
     show_titlebar: bool,
@@ -205,12 +242,19 @@ impl BakeGpuiView {
             WindowVisibilityObserver::attach(window, host.host_handle(), start_visible);
         host.set_modal_insets(desktop_modal_insets(show_titlebar));
         let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
-        let a11y_bridge = MacA11yBridge::attach(window, host.host_handle(), titlebar_offset);
-        let win_a11y_bridge = WinA11yBridge::attach(window, host.host_handle(), titlebar_offset);
+        let host_handle = host.host_handle();
+        let win_a11y_bridge = WinA11yBridge::attach(window, host_handle.clone(), titlebar_offset);
         let shared_media = host.shared_media_cache();
         let document_epoch = host.document_epoch();
         let wake = host.wake_signal();
         let host = Rc::new(RefCell::new(host));
+        let a11y_bridge = MacA11yBridge::attach(
+            window,
+            host_handle,
+            Rc::downgrade(&host),
+            titlebar_offset,
+            show_titlebar,
+        );
         let svg_cache = Rc::new(RefCell::new(SvgImageCache::with_shared(
             bundle_dir,
             shared_media,
@@ -239,48 +283,96 @@ impl BakeGpuiView {
         // `window.request_animation_frame()`, avoid double-ticking motion out-of-phase here.
         let tick_task = cx.spawn(async move |this, cx| {
             let mut was_animating = false;
+            let mut a11y_sync_tracker = TickA11ySyncTracker::default();
             loop {
                 let delay = match this.update(cx, |view, cx| {
-                    let mut h = view.host.borrow_mut();
-                    let (cmds, should_quit) = h.drain_host_commands();
-                    if should_quit {
-                        cx.quit();
-                        return Duration::from_millis(16);
-                    }
-                    h.present_image_picker(cx);
-                    Self::sync_document(&h, &view.svg_cache, &mut view.document_epoch);
-                    let fired = h.flush_due_timers() + h.flush_rafs();
-                    let rendered_recently = last_render_for_tick
-                        .get()
-                        .is_some_and(|t| t.elapsed() < Duration::from_millis(40));
-                    let (ticked_motion, motion_remaining) = if rendered_recently {
-                        let active = h.has_active_motion();
-                        let newly_started = active && !was_animating;
-                        (newly_started, if active { 1 } else { 0 })
-                    } else {
-                        let motion_before = h.has_active_motion();
-                        let remaining = h.tick_motion();
-                        (motion_before || remaining > 0, remaining)
+                    let (should_notify, a11y_sync, delay) = {
+                        let mut h = view.host.borrow_mut();
+                        let (cmds, should_quit) = h.drain_host_commands();
+                        if should_quit {
+                            cx.quit();
+                            return Duration::from_millis(16);
+                        }
+                        h.present_image_picker(cx);
+                        Self::sync_document(&h, &view.svg_cache, &mut view.document_epoch);
+                        let fired = h.flush_due_timers() + h.flush_rafs();
+                        if fired > 0 {
+                            h.commit_current();
+                        }
+                        let last_render = last_render_for_tick.get();
+                        a11y_sync_tracker.observe_render(last_render);
+                        let rendered_recently =
+                            last_render.is_some_and(|t| t.elapsed() < Duration::from_millis(40));
+                        let (ticked_motion, motion_remaining) = if rendered_recently {
+                            let active = h.has_active_motion();
+                            let newly_started = active && !was_animating;
+                            (newly_started, if active { 1 } else { 0 })
+                        } else {
+                            let motion_before = h.has_active_motion();
+                            let remaining = h.tick_motion();
+                            (motion_before || remaining > 0, remaining)
+                        };
+                        let visual_dirty = h.take_visual_dirty();
+                        was_animating = motion_remaining > 0;
+                        let host_changed = cmds > 0 || fired > 0 || ticked_motion;
+                        a11y_sync_tracker.note_host_change(host_changed);
+                        let a11y_sync = if (view.a11y_bridge.is_some()
+                            || view.win_a11y_bridge.is_some())
+                            && a11y_sync_tracker.should_sync_now(rendered_recently)
+                        {
+                            let page_top = if view.show_titlebar {
+                                TITLEBAR_HEIGHT
+                            } else {
+                                0.0
+                            };
+                            let win_w = h.doc.viewport_w;
+                            let win_h = h.doc.viewport_h + page_top;
+                            let was_separate = h.separate_modal_layer();
+                            let modal_open = h.sync_modal_layer(win_w, win_h, view.show_titlebar);
+                            if modal_open || was_separate != h.separate_modal_layer() {
+                                h.commit_current();
+                            }
+                            Some((
+                                h.a11y_tree_in_window(page_top),
+                                h.a11y_announcements().to_vec(),
+                            ))
+                        } else {
+                            None
+                        };
+                        let mut delay = if h.has_pending_rafs() || h.has_pending_host_commands() {
+                            Duration::from_millis(8)
+                        } else if motion_remaining > 0 {
+                            if rendered_recently {
+                                Duration::from_millis(32)
+                            } else {
+                                Duration::from_millis(16)
+                            }
+                        } else if h.has_custom_module_handler()
+                            || h.has_active_network_or_image_work()
+                        {
+                            Duration::from_millis(16)
+                        } else if let Some(next_ms) = h.ms_until_next_timer() {
+                            Duration::from_millis(next_ms.clamp(16.0, 250.0) as u64)
+                        } else {
+                            Duration::from_millis(50)
+                        };
+                        if a11y_sync_tracker.is_pending() {
+                            delay = delay.min(Duration::from_millis(40));
+                        }
+                        (host_changed || visual_dirty, a11y_sync, delay)
                     };
-                    was_animating = motion_remaining > 0;
-                    if cmds > 0 || fired > 0 || ticked_motion {
+                    if let Some((tree, announcements)) = a11y_sync {
+                        if let Some(bridge) = view.a11y_bridge.as_mut() {
+                            bridge.sync(tree.clone(), &announcements);
+                        }
+                        if let Some(bridge) = view.win_a11y_bridge.as_mut() {
+                            bridge.sync(tree, &announcements);
+                        }
+                    }
+                    if should_notify {
                         cx.notify();
                     }
-                    if h.has_pending_rafs() || h.has_pending_host_commands() {
-                        Duration::from_millis(8)
-                    } else if motion_remaining > 0 {
-                        if rendered_recently {
-                            Duration::from_millis(32)
-                        } else {
-                            Duration::from_millis(16)
-                        }
-                    } else if h.has_custom_module_handler() || h.has_active_network_or_image_work() {
-                        Duration::from_millis(16)
-                    } else if let Some(next_ms) = h.ms_until_next_timer() {
-                        Duration::from_millis(next_ms.clamp(16.0, 250.0) as u64)
-                    } else {
-                        Duration::from_millis(50)
-                    }
+                    delay
                 }) {
                     Ok(d) => d,
                     Err(_) => break,
@@ -583,15 +675,8 @@ impl Render for BakeGpuiView {
             // Tick CSS transitions/animations AFTER draining commands/timers/rAFs so any newly
             // mounted animated node immediately samples its 0% keyframe before its first paint.
             let motion_active = h.tick_motion();
-            let modal_open = h.doc.has_modal();
-            if self.show_titlebar && modal_open {
-                h.set_separate_modal_layer(true);
-                let [top, right, bottom, left] = h.modal_insets();
-                h.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left);
-            } else {
-                h.set_separate_modal_layer(false);
-                h.doc.clear_modal_viewport();
-            }
+            let _ = h.take_visual_dirty();
+            let modal_open = h.sync_modal_layer(win_w, win_h, self.show_titlebar);
             let needs_next = motion_active > 0
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();
@@ -868,18 +953,25 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
         } else {
             Some(WindowDecorations::Client)
         };
+        // On macOS, open hidden first so we can set `NSWindowAnimationBehaviorNone` before
+        // `makeKeyAndOrderFront:` (avoids AppKit's ~250ms open-zoom spring overshoot).
+        let open_visible = start_visible && !cfg!(target_os = "macos");
         let handle_res = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar,
                 window_decorations: decorations,
                 kind,
-                show: start_visible,
-                focus: start_visible,
+                show: open_visible,
+                focus: open_visible,
                 is_resizable: resizable,
                 ..Default::default()
             },
             move |window, cx| {
+                #[cfg(target_os = "macos")]
+                if start_visible {
+                    crate::visibility::show_macos_window_without_animation(window);
+                }
                 let mut host = host_opt.expect("host moved once into window");
                 let dark = appearance_is_dark(window.appearance());
                 let scale = window.scale_factor();
@@ -913,4 +1005,36 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
         }
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TickA11ySyncTracker;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn tick_a11y_tracker_defers_while_rendering_and_syncs_when_paused() {
+        let mut tracker = TickA11ySyncTracker::default();
+        let t0 = Instant::now();
+        tracker.observe_render(Some(t0));
+        tracker.note_host_change(true);
+        assert!(tracker.is_pending());
+        // While render() is actively running, let render() do the single a11y sync.
+        assert!(!tracker.should_sync_now(true));
+        assert!(tracker.is_pending());
+
+        // If render() actually runs, the pending flag clears without extra work.
+        let t1 = t0 + Duration::from_millis(16);
+        tracker.observe_render(Some(t1));
+        assert!(!tracker.is_pending());
+        assert!(!tracker.should_sync_now(false));
+
+        // If render() stops running (e.g. window occluded), a host change syncs once render goes stale.
+        tracker.note_host_change(true);
+        assert!(!tracker.should_sync_now(true));
+        tracker.observe_render(Some(t1));
+        assert!(tracker.should_sync_now(false));
+        assert!(!tracker.is_pending());
+        assert!(!tracker.should_sync_now(false));
+    }
 }

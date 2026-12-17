@@ -14,9 +14,10 @@ final class LightDismissTests: XCTestCase {
 
   /// Views: a page drawing `page`, a button drawing `button` with an undrawn label inside, and a
   /// popover drawing `popover`. The core's rule: a press on the popover closes nothing.
-  private func run(pressOn pick: (_ label: UIView, _ inPopover: UIView, _ bare: UIView) -> UIView?)
-    -> (asked: OpaquePointer??, closed: OpaquePointer?)
-  {
+  private func run(
+    openAtStart: OpaquePointer?? = .none,
+    pressOn pick: (_ label: UIView, _ inPopover: UIView, _ bare: UIView) -> UIView?
+  ) -> (asked: OpaquePointer??, closed: OpaquePointer?) {
     let pageView = UIView()
     let buttonView = UIView()
     let label = UIView()
@@ -39,7 +40,7 @@ final class LightDismissTests: XCTestCase {
         return hit == self.popover ? nil : self.popover
       },
       dismiss: { closed = $0 }
-    ).press(on: pick(label, inPopover, bare))
+    ).press(on: pick(label, inPopover, bare), openAtStart: openAtStart ?? popover)
     return (asked, closed)
   }
 
@@ -59,6 +60,22 @@ final class LightDismissTests: XCTestCase {
     let noView = run { _, _, _ in nil }
     XCTAssertEqual(noView.asked, .some(nil))
     XCTAssertEqual(noView.closed, popover)
+  }
+
+  /// HTML records the popover at pointerdown: a press closes only a popover that was already open
+  /// when it began. A long press that opens a menu (Radix's context menu on touch) lifts outside the
+  /// menu, and that lift must not close it.
+  func testAPressClosesOnlyThePopoverThatWasOpenWhenItBegan() {
+    let openedDuringThePress = run(openAtStart: .some(nil)) { label, _, _ in label }
+    XCTAssertEqual(openedDuringThePress.asked, .some(button))
+    XCTAssertNil(openedDuringThePress.closed, "nothing was open as the finger went down")
+
+    let another = OpaquePointer(bitPattern: 0x40)!
+    let replaced = run(openAtStart: .some(another)) { label, _, _ in label }
+    XCTAssertNil(replaced.closed, "the popover open at the start is not the one the press would close")
+
+    let wasOpen = run(openAtStart: .some(popover)) { label, _, _ in label }
+    XCTAssertEqual(wasOpen.closed, popover, "a popover already open at the start closes")
   }
 
   /// The press goes on to what is under it: the tap never takes the touch from another recognizer.

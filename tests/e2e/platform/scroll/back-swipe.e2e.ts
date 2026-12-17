@@ -52,6 +52,8 @@ async function setFullWidth(device: Device, screen: Screen, on: boolean, content
   const toggle = screen.getByTestId('full-width-back-swipe');
   if (contentSwipe) {
     await expect(toggle).toBeVisible();
+    // Wait for the Developer settings sheet presentation to finish before tapping the switch.
+    await atRest(screen.getByRole('button', 'Done'));
     if (on) await toggle.check();
     else await toggle.uncheck();
   } else {

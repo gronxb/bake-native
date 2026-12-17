@@ -11,7 +11,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{
     backdrop_blur_byte_len, blur_backdrop_mirror_slice, is_valid_intrinsic_size, normalize_locale,
-    normalize_optional_trimmed, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
+    normalize_optional_trimmed, rasterize_svg_image, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
 };
 use super::instance::{AndroidDirectInstance, AndroidViewHandle, find_node_by_view};
 #[cfg(feature = "hermes")]
@@ -62,6 +62,42 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         viewport_width,
         viewport_height,
         scale,
+        current_color_argb as u32,
+    ) else {
+        return std::ptr::null_mut();
+    };
+    match env.byte_array_from_slice(&data) {
+        Ok(arr) => arr.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    xml_j: JString<'local>,
+    width_px: jint,
+    height_px: jint,
+    viewport_width: jfloat,
+    viewport_height: jfloat,
+    current_color_argb: jint,
+) -> jni::sys::jbyteArray {
+    if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
+        return std::ptr::null_mut();
+    }
+    let xml: String = match env.get_string(&xml_j) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let Some(data) = rasterize_svg_image(
+        &xml,
+        width_px,
+        height_px,
+        viewport_width,
+        viewport_height,
         current_color_argb as u32,
     ) else {
         return std::ptr::null_mut();
@@ -763,23 +799,33 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     storage_json: JString<'local>,
     allow_http: jboolean,
 ) -> jobject {
-    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Option<String> {
+    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Result<Option<String>, ()> {
         if js.is_null() {
-            None
+            Ok(None)
         } else {
-            env.get_string(js)
-                .ok()
-                .map(String::from)
-                .filter(|s| !s.is_empty())
+            match env.get_string(js) {
+                Ok(s) => {
+                    let st = String::from(s);
+                    Ok(if st.is_empty() { None } else { Some(st) })
+                }
+                Err(_) => {
+                    if env.exception_check().unwrap_or(false) {
+                        let _ = env.exception_clear();
+                    }
+                    Err(())
+                }
+            }
         }
     };
-    let Some(manifest_str) = get_opt(&mut env, &manifest_json) else {
+    let Ok(Some(manifest_str)) = get_opt(&mut env, &manifest_json) else {
         return std::ptr::null_mut();
     };
-    let screen = get_opt(&mut env, &resolved_screen);
-    let params = get_opt(&mut env, &frame_params_json);
-    let props = get_opt(&mut env, &initial_props_json);
-    let storage = get_opt(&mut env, &storage_json);
+    let Ok(screen) = get_opt(&mut env, &resolved_screen) else {
+        return std::ptr::null_mut();
+    };
+    let params = get_opt(&mut env, &frame_params_json).ok().flatten();
+    let props = get_opt(&mut env, &initial_props_json).ok().flatten();
+    let storage = get_opt(&mut env, &storage_json).ok().flatten();
     let items = bake_core::prefetch::resolve_prefetches(
         &manifest_str,
         screen.as_deref(),

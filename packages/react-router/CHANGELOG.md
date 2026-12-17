@@ -1,5 +1,16 @@
 # @bake-native/react-router
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [1ee0928]
+- Updated dependencies [1ee0928]
+- Updated dependencies [8f3c4f3]
+- Updated dependencies [1ee0928]
+  - @bake-native/core@0.11.0
+  - @bake-native/react@0.11.0
+
 ## 0.3.2
 
 ### Patch Changes

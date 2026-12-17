@@ -32,7 +32,9 @@ impl MacA11yBridge {
     pub fn attach(
         _window: &gpui::Window,
         _host_handle: crate::host::DesktopHostHandle,
+        _host: std::rc::Weak<std::cell::RefCell<crate::host::BakeDesktopHost>>,
         _content_y_offset: f32,
+        _show_titlebar: bool,
     ) -> Option<Self> {
         None
     }

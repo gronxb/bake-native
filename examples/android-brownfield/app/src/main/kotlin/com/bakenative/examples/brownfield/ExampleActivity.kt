@@ -401,18 +401,37 @@ class ExampleActivity : FragmentActivity() {
         return out.ifEmpty { null }
     }
 
+    private fun jsonToKotlin(value: Any?): Any? {
+        return when (value) {
+            null, JSONObject.NULL -> null
+            is JSONObject -> {
+                val map = LinkedHashMap<String, Any?>()
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    if (k.isNotEmpty() && !value.isNull(k)) {
+                        map[k] = jsonToKotlin(value.opt(k))
+                    }
+                }
+                map
+            }
+            is org.json.JSONArray -> {
+                val list = ArrayList<Any?>(value.length())
+                for (i in 0 until value.length()) {
+                    list.add(jsonToKotlin(value.opt(i)))
+                }
+                list
+            }
+            else -> value
+        }
+    }
+
     private fun parsePropsMap(rawJson: String?): Map<String, Any?>? {
         val text = rawJson?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val obj = runCatching { JSONObject(text) }.getOrNull() ?: return null
-        val out = LinkedHashMap<String, Any?>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            if (k.isNotEmpty() && !obj.isNull(k)) {
-                out[k] = obj.opt(k)
-            }
-        }
-        return out.ifEmpty { null }
+        @Suppress("UNCHECKED_CAST")
+        val map = jsonToKotlin(obj) as? Map<String, Any?>
+        return map?.takeIf { it.isNotEmpty() }
     }
 
     private fun handleGalleryNavigation(method: String, args: List<Any?>): Any? {

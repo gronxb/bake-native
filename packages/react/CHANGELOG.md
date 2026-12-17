@@ -1,5 +1,18 @@
 # @bake-native/react
 
+## 0.11.0
+
+### Patch Changes
+
+- 1ee0928: Allow native dialog/popover `cancel`, `close`, and `toggle` element events in `native-support.json`, and pass `pointerEvents: 'none'` on closing `vaul` `Drawer.Overlay` elements so exit animations do not block taps beneath the scrim.
+- Updated dependencies [1ee0928]
+- Updated dependencies [d424141]
+- Updated dependencies [1ee0928]
+- Updated dependencies [8f3c4f3]
+- Updated dependencies [1ee0928]
+  - @bake-native/core@0.11.0
+  - bake-native@0.11.0
+
 ## 0.10.0
 
 ### Minor Changes

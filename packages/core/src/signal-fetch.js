@@ -415,8 +415,12 @@ export function installSignalFetch(g) {
         if (text.length > 0) ctrl.enqueue(encodeUtf8(text));
       }
 
-      function handleDone() {
+      function handleDone(ev) {
         if (finished) return;
+        if (ev?.aborted) {
+          handleError({ aborted: true, error: 'The operation was aborted.' });
+          return;
+        }
         if (!opened) handleOpen({ status: 200, headers: {} });
         finished = true;
         cleanup();
@@ -443,7 +447,7 @@ export function installSignalFetch(g) {
         if (Number(ev.id) !== Number(streamId)) return;
         if (kind === 'open') handleOpen(ev);
         else if (kind === 'chunk') handleChunk(ev);
-        else if (kind === 'done') handleDone();
+        else if (kind === 'done') handleDone(ev);
         else if (kind === 'error') handleError(ev);
       }
 
@@ -512,14 +516,20 @@ export function installSignalFetch(g) {
       try {
         req = new g.Request(input, init);
         headersObj = headersToRecord(req.headers);
-        if (req.redirect === 'manual') {
-          unsupportedReason = "redirect: 'manual'";
+        if (req.redirect === 'manual' || req.redirect === 'error') {
+          unsupportedReason = `redirect: '${req.redirect}'`;
         }
         body = readRequestBody(req);
       } catch (error) {
         unsupportedReason = String(error?.message || error || 'unsupported request body');
       }
-      const hasBody = typeof body === 'string' ? body.length > 0 : body != null && (body.byteLength ?? 0) > 0;
+      const isStringBody = typeof body === 'string';
+      const hasNonStringBody = !isStringBody && body != null && (body.byteLength ?? 0) > 0;
+      const bodyStr = isStringBody && body.length > 0 ? body : null;
+      const hasBody = bodyStr !== null || hasNonStringBody;
+      if (hasNonStringBody && !unsupportedReason) {
+        unsupportedReason = 'binary or multipart request body';
+      }
       const fallbackUrl =
         input && typeof input === 'object' && typeof input.url === 'string'
           ? input.url
@@ -530,8 +540,10 @@ export function installSignalFetch(g) {
         method: req ? req.method : String(init?.method || 'GET').toUpperCase(),
         url: req ? req.url : fallbackUrl,
         headers: headersObj,
-        credentials: req ? req.credentials : 'same-origin',
+        body: bodyStr,
+        credentials: req ? req.credentials : String(init?.credentials || 'same-origin'),
         hasBody,
+        hasNonStringBody,
         unsupportedReason,
         stack: String(new Error().stack ?? ''),
       });
