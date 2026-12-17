@@ -953,18 +953,25 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
         } else {
             Some(WindowDecorations::Client)
         };
+        // On macOS, open hidden first so we can set `NSWindowAnimationBehaviorNone` before
+        // `makeKeyAndOrderFront:` (avoids AppKit's ~250ms open-zoom spring overshoot).
+        let open_visible = start_visible && !cfg!(target_os = "macos");
         let handle_res = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar,
                 window_decorations: decorations,
                 kind,
-                show: start_visible,
-                focus: start_visible,
+                show: open_visible,
+                focus: open_visible,
                 is_resizable: resizable,
                 ..Default::default()
             },
             move |window, cx| {
+                #[cfg(target_os = "macos")]
+                if start_visible {
+                    crate::visibility::show_macos_window_without_animation(window);
+                }
                 let mut host = host_opt.expect("host moved once into window");
                 let dark = appearance_is_dark(window.appearance());
                 let scale = window.scale_factor();

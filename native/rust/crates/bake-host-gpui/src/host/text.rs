@@ -320,21 +320,6 @@ pub(crate) fn wrap_paragraph_pub<F>(
     }
 }
 
-#[inline]
-fn gpui_weight_from_u16(w: u16) -> FontWeight {
-    match w {
-        0..=150 => FontWeight::THIN,
-        151..=250 => FontWeight::EXTRA_LIGHT,
-        251..=350 => FontWeight::LIGHT,
-        351..=450 => FontWeight::NORMAL,
-        451..=550 => FontWeight::MEDIUM,
-        551..=650 => FontWeight::SEMIBOLD,
-        651..=750 => FontWeight::BOLD,
-        751..=850 => FontWeight::EXTRA_BOLD,
-        _ => FontWeight::BLACK,
-    }
-}
-
 pub(super) unsafe extern "C" fn gpui_font_metrics(
     ctx: *mut c_void,
     font_size: f32,
@@ -416,11 +401,16 @@ fn gpui_measure_font(st: Option<&SharedHostState>, weight: u16) -> Font {
         .and_then(|s| s.default_font_family.clone())
         .unwrap_or_else(|| SharedString::from(".SystemUIFont"));
     let single_face = st.map(|s| s.single_face_font).unwrap_or(false);
+    let resolved_weight = if single_face {
+        FontWeight::NORMAL
+    } else {
+        crate::element::font_weight_for_gpui_family(weight, family.as_ref())
+    };
     Font {
         family,
         features: FontFeatures::default(),
         fallbacks: None,
-        weight: if single_face { FontWeight::NORMAL } else { gpui_weight_from_u16(weight) },
+        weight: resolved_weight,
         style: FontStyle::Normal,
     }
 }

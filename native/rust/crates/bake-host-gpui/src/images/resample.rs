@@ -26,6 +26,8 @@ pub(super) fn crop_rounded_hash(
     dw: f32,
     dh: f32,
     radii_px: [f32; 4],
+    rep_x: bool,
+    rep_y: bool,
 ) -> u64 {
     let mut h: u64 = 0x9e37_79b9_7f4a_7c15;
     for v in [
@@ -44,6 +46,8 @@ pub(super) fn crop_rounded_hash(
         h ^= bits;
         h = h.wrapping_mul(0x100_0000_01b3);
     }
+    h ^= ((rep_x as u64) << 1) | (rep_y as u64);
+    h = h.wrapping_mul(0x100_0000_01b3);
     h
 }
 
@@ -138,6 +142,28 @@ pub(crate) fn crop_rounded_bgra(
     dh: f32,
     radii_px: [f32; 4],
 ) -> Option<Vec<u8>> {
+    crop_rounded_tiled_bgra(
+        bgra_src, src_w, src_h, out_w, out_h, cw, ch, dx, dy, dw, dh, radii_px, false, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn crop_rounded_tiled_bgra(
+    bgra_src: &[u8],
+    src_w: u32,
+    src_h: u32,
+    out_w: u32,
+    out_h: u32,
+    cw: f32,
+    ch: f32,
+    dx: f32,
+    dy: f32,
+    dw: f32,
+    dh: f32,
+    radii_px: [f32; 4],
+    rep_x: bool,
+    rep_y: bool,
+) -> Option<Vec<u8>> {
     if bgra_src.len() < (src_w as usize) * (src_h as usize) * 4 || out_w == 0 || out_h == 0 {
         return None;
     }
@@ -157,8 +183,8 @@ pub(crate) fn crop_rounded_bgra(
     let sw = src_w as i32;
     let sh = src_h as i32;
     let sample = |px: i32, py: i32| -> [f32; 4] {
-        let cx = px.clamp(0, sw - 1) as usize;
-        let cy = py.clamp(0, sh - 1) as usize;
+        let cx = if rep_x { px.rem_euclid(sw) } else { px.clamp(0, sw - 1) } as usize;
+        let cy = if rep_y { py.rem_euclid(sh) } else { py.clamp(0, sh - 1) } as usize;
         let off = (cy * (src_w as usize) + cx) * 4;
         [
             bgra_src[off] as f32,
@@ -169,8 +195,10 @@ pub(crate) fn crop_rounded_bgra(
     };
     for y in 0..out_h {
         let cy_css = (y as f32 + 0.5) * ch / (out_h as f32);
-        let v = (cy_css - dy) / dh;
-        if !(0.0..=1.0).contains(&v) {
+        let mut v = (cy_css - dy) / dh;
+        if rep_y {
+            v = v.rem_euclid(1.0);
+        } else if !(0.0..=1.0).contains(&v) {
             continue;
         }
         let sy = v * (src_h as f32) - 0.5;
@@ -183,8 +211,10 @@ pub(crate) fn crop_rounded_bgra(
                 continue;
             }
             let cx_css = (x as f32 + 0.5) * cw / (out_w as f32);
-            let u = (cx_css - dx) / dw;
-            if !(0.0..=1.0).contains(&u) {
+            let mut u = (cx_css - dx) / dw;
+            if rep_x {
+                u = u.rem_euclid(1.0);
+            } else if !(0.0..=1.0).contains(&u) {
                 continue;
             }
             let sx = u * (src_w as f32) - 0.5;
@@ -246,5 +276,19 @@ mod tests {
         assert_eq!(px(0, 15)[3], 0);
         assert_eq!(px(15, 15)[3], 0);
         assert_eq!(px(8, 8), &[255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn crop_rounded_tiled_bgra_repeats_and_clips_corners() {
+        let src = vec![0, 255, 0, 255].repeat(2 * 2);
+        let out = crop_rounded_tiled_bgra(
+            &src, 2, 2, 16, 16, 16.0, 16.0, 0.0, 0.0, 4.0, 4.0, [6.0; 4], true, true,
+        )
+        .unwrap();
+        let px = |x: usize, y: usize| &out[(y * 16 + x) * 4..(y * 16 + x) * 4 + 4];
+        assert_eq!(px(0, 0)[3], 0);
+        assert_eq!(px(15, 15)[3], 0);
+        assert_eq!(px(8, 8), &[0, 255, 0, 255]);
+        assert_eq!(px(12, 8), &[0, 255, 0, 255]);
     }
 }

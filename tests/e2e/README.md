@@ -24,13 +24,15 @@ pnpm e2e:web --grep "opens the dialog"                 # by test name
 pnpm e2e:ios --tag input                               # one catalog category
 pnpm e2e:ios --tag react/keyboard                      # one screen
 pnpm e2e:android --tag a11y                            # accessibility checks
+pnpm e2e:ios --tag parity                              # Chromium visual parity checks
 pnpm e2e:web --last-failed                             # what failed last time
 pnpm e2e:web --output .e2e/my-run/web                  # a report directory of your own
 pnpm --filter @bake-native/e2e-tests exec e2e list --target ios   # what would run, no device
 ```
 
-Reports go to `tests/e2e/.e2e/` (`report.json`, `junit.xml` with `--reporter list,junit`, and
-`results/` with screenshots and traces). When several runs share one checkout, give each its own
+Reports go to `tests/e2e/.e2e/` (`report.json`, `junit.xml` with `--reporter list,junit`,
+`perf-trace.json`, `perf-summary.md`, `results/` with screenshots and per-test `trace.md`, and
+`parity/` with visual diff artifacts). When several runs share one checkout, give each its own
 `--output`.
 
 ## Build what a platform runs against
@@ -206,6 +208,54 @@ job per platform, when started by hand (Actions > E2E > Run workflow). Each job 
 
 Only the control layer changes between a local run and CI: moving iOS and Android to hosted
 devices needs the Expo secrets, not changes to tests or commands.
+
+## Visual parity (`--tag parity`)
+
+Lightweight Chromium visual parity checks live in `platform/visual-parity/chromium-parity.e2e.ts`
+and run automatically as part of `pnpm e2e:{ios,android,macos,windows}` — or alone with:
+
+```sh
+pnpm e2e:windows --tag parity
+pnpm e2e:macos --tag parity
+pnpm e2e:ios --tag parity
+pnpm e2e:android --tag parity
+```
+
+Each worker shares one static HTTP server (`dist/web` from the repo root, built on demand if
+missing) and one Playwright Chromium browser per device scale factor. Native captures use standard
+E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
+`E2E_CONTROL=expo` work identically. Desktop targets crop to the exact `402×874` client area;
+iOS and Android derive their content viewport and scale dynamically from screen landmarks and inject
+the Brownfield Geist fonts when the catalog screen uses them. Cross-engine glyph edge differences
+are validated with Chromium's no-glyph pass (`NO_TEXT_CSS`: color mix, ink ratio and centroid shift)
+without relaxing layout, box or color thresholds (`0.1%` global / `4%` per 32 CSS px tile).
+
+Every run writes inspectable artifacts to `<output>/parity/<platform>/<scenario>/`:
+
+- `native.png` — cropped native capture
+- `chromium.png` and `chromium-notext.png` — Chromium reference captures
+- `diff.png` — visual diff (red = differing pixel, green = validated glyph AA, yellow = edge AA, blue = mask)
+- `report.json` — global diff %, worst 32px tiles, viewport, scale, crop rect and masks
+
+Heavy rendering-engine parity (custom `BakeParitySans` variants, 0.5px DEBUG `LayoutDump`, Dynamic
+Type `AccessibilityL`, snapshot-vs-hydrated) stays in `pipeline.parity5-*` (see [parity5/README.md](parity5/README.md)).
+
+## Performance traces
+
+Every `pnpm e2e:*` run writes two profiling artifacts into its `--output` directory (default
+`tests/e2e/.e2e/`):
+
+- `perf-trace.json` — Chrome Trace Event timeline (open in [Perfetto](https://ui.perfetto.dev) or
+  `chrome://tracing`) showing every test attempt, `test.step(...)` phase and engine call across workers
+- `perf-summary.md` — Markdown breakdown of wall time, retry overhead, slowest files, slowest tests,
+  aggregate time by step API / phase (`avg`, `p95`, `max`) and slowest individual steps
+
+Built-in `e2e` runner tracing is also available:
+
+- `E2E_TRACE=on` (or `--trace on`; default `retain-on-failure`) writes a Markdown action trace
+  (`results/<test>/trace.md`) for every test
+- `--debug` prints live phase timings to stderr
+- `<output>/timings.json` records per-file historical EMA durations for worker scheduling
 
 ## Pipelines
 

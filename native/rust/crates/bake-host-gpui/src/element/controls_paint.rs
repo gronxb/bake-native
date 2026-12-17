@@ -9,7 +9,7 @@ use gpui::{
 
 use crate::scene::PaintRecord;
 
-use super::geometry::{argb_to_hsla, font_weight_from_u16, inset_bounds};
+use super::geometry::{argb_to_hsla, font_weight_for_gpui_family, inset_bounds};
 
 pub(super) struct ControlPaintParams<'a> {
     pub rec: &'a PaintRecord,
@@ -262,7 +262,7 @@ fn paint_text_control(
     font.weight = if p.single_face_font {
         FontWeight::NORMAL
     } else {
-        font_weight_from_u16(p.font_weight)
+        font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
     };
     let align_x = |line_w: f32| -> Pixels {
         let inner_w: f32 = inner.size.width.into();

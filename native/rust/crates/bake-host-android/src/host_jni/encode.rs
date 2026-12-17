@@ -296,6 +296,49 @@ pub(super) fn rasterize_svg_viewport(
     Some(raster.data)
 }
 
+/// Rasterizes an SVG used as an external image (`<img>` or CSS `background-image`) into `(width_px, height_px)`.
+/// When the `<svg>` omits `viewBox` but declares intrinsic `width`/`height`, scales that intrinsic
+/// coordinate space to fill `(width_px, height_px)` (matching Chromium's SVG-as-image rendering).
+pub(super) fn rasterize_svg_image(
+    xml: &str,
+    width_px: i32,
+    height_px: i32,
+    viewport_width: f32,
+    viewport_height: f32,
+    current_color_argb: u32,
+) -> Option<Vec<u8>> {
+    if width_px <= 0 || height_px <= 0 {
+        return None;
+    }
+    let w = width_px as u32;
+    let h = height_px as u32;
+    let svg = bake_svg::SvgElement::parse(xml)?;
+    let target = bake_svg::Size::new(
+        if viewport_width.is_finite() && viewport_width > 0.0 {
+            viewport_width as f64
+        } else {
+            w as f64
+        },
+        if viewport_height.is_finite() && viewport_height > 0.0 {
+            viewport_height as f64
+        } else {
+            h as f64
+        },
+    );
+    let vp = bake_svg::image_viewport(&svg, target);
+    let sx = (w as f64) / vp.width;
+    let sy = (h as f64) / vp.height;
+    let raster = bake_svg::rasterize(
+        &svg,
+        vp,
+        w,
+        h,
+        bake_svg::Transform::scale(sx, sy),
+        svg_current_color_from_argb(current_color_argb),
+    )?;
+    Some(raster.data)
+}
+
 /// Validates backdrop blur parameters and returns the required RGBA byte count, if blur should run.
 pub(super) fn backdrop_blur_byte_len(width_px: i32, height_px: i32, sigma_px: f32) -> Option<usize> {
     if width_px <= 0 || height_px <= 0 || !sigma_px.is_finite() || sigma_px <= 0.05 {
@@ -609,6 +652,17 @@ mod tests {
         let black_rgba = rasterize_svg_viewport(fallback, 4, 4, 10.0, 10.0, 1.0, 0)
             .expect("zero current_color_argb should fall back to opaque black");
         assert_eq!(&black_rgba[0..4], &[0x00, 0x00, 0x00, 0xFF]);
+    }
+
+    #[test]
+    fn rasterize_svg_image_scales_intrinsic_size_without_view_box() {
+        let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#00897b"/><circle cx="12" cy="8" r="6" fill="#ffffff"/></svg>"##;
+        let rgba = rasterize_svg_image(svg, 48, 32, 48.0, 32.0, 0)
+            .expect("SVG without viewBox should scale intrinsic 24x16 into 48x32");
+        assert_eq!(rgba.len(), 48 * 32 * 4);
+        let px = |x: usize, y: usize| &rgba[(y * 48 + x) * 4..(y * 48 + x) * 4 + 4];
+        assert_eq!(px(24, 16), &[0xFF, 0xFF, 0xFF, 0xFF]);
+        assert_eq!(px(46, 30), &[0x00, 0x89, 0x7B, 0xFF]);
     }
 
     #[test]

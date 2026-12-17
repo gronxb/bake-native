@@ -11,7 +11,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jfloat, jint, jlong, jobject};
 
 use super::encode::{
     backdrop_blur_byte_len, blur_backdrop_mirror_slice, is_valid_intrinsic_size, normalize_locale,
-    normalize_optional_trimmed, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
+    normalize_optional_trimmed, rasterize_svg_image, rasterize_svg_viewport, resolve_screen_quad, select_scroll_limit,
 };
 use super::instance::{AndroidDirectInstance, AndroidViewHandle, find_node_by_view};
 #[cfg(feature = "hermes")]
@@ -62,6 +62,42 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRaste
         viewport_width,
         viewport_height,
         scale,
+        current_color_argb as u32,
+    ) else {
+        return std::ptr::null_mut();
+    };
+    match env.byte_array_from_slice(&data) {
+        Ok(arr) => arr.into_raw(),
+        Err(_) => std::ptr::null_mut(),
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgImage<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    xml_j: JString<'local>,
+    width_px: jint,
+    height_px: jint,
+    viewport_width: jfloat,
+    viewport_height: jfloat,
+    current_color_argb: jint,
+) -> jni::sys::jbyteArray {
+    if xml_j.is_null() || width_px <= 0 || height_px <= 0 {
+        return std::ptr::null_mut();
+    }
+    let xml: String = match env.get_string(&xml_j) {
+        Ok(s) => s.into(),
+        Err(_) => return std::ptr::null_mut(),
+    };
+    let Some(data) = rasterize_svg_image(
+        &xml,
+        width_px,
+        height_px,
+        viewport_width,
+        viewport_height,
         current_color_argb as u32,
     ) else {
         return std::ptr::null_mut();

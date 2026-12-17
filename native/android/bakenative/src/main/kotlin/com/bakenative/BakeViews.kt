@@ -1238,7 +1238,7 @@ internal object BakeImageLoader {
         val cssW = rw.toFloat() / dpr
         val cssH = rh.toFloat() / dpr
         val bytes = try {
-            BakeNativeRootView.rasterizeSvgViewport(xml, rw, rh, cssW, cssH, dpr)
+            BakeNativeRootView.rasterizeSvgImage(xml, rw, rh, cssW, cssH)
         } catch (_: Throwable) {
             null
         } ?: return null

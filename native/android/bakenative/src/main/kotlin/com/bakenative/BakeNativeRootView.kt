@@ -488,6 +488,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, scale, currentColorArgb,
         )
 
+        internal fun rasterizeSvgImage(
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
+            currentColorArgb: Int = 0,
+        ): ByteArray? = nativeRasterizeSvgImage(
+            xml, widthPx, heightPx, viewportWidthCss, viewportHeightCss, currentColorArgb,
+        )
+
         @JvmStatic
         private external fun nativeRasterizeSvgViewport(
             xml: String,
@@ -496,6 +507,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             viewportWidthCss: Float,
             viewportHeightCss: Float,
             scale: Float,
+            currentColorArgb: Int,
+        ): ByteArray?
+
+        @JvmStatic
+        private external fun nativeRasterizeSvgImage(
+            xml: String,
+            widthPx: Int,
+            heightPx: Int,
+            viewportWidthCss: Float,
+            viewportHeightCss: Float,
             currentColorArgb: Int,
         ): ByteArray?
 

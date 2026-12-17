@@ -19,7 +19,7 @@ pub use decode::{
     parse_jpeg_exif_orientation, probe_image_natural_size, DecodedMedia,
 };
 pub(crate) use decode::straight_bgra;
-pub(crate) use resample::crop_rounded_bgra;
+pub(crate) use resample::{crop_rounded_bgra, crop_rounded_tiled_bgra};
 pub(crate) use source::bundle_image_sizes;
 pub use source::{
     decode_base64_str, decode_percent, is_remote_url, load_source_bytes, load_source_bytes_ex,
@@ -367,13 +367,64 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px);
+        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, false, false);
         let key = (cache_key.to_owned(), ow, oh, h);
         if let Some(img) = self.transformed_raster.get(&key) {
             return Some(img.clone());
         }
         let dst =
             crop_rounded_bgra(bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px)?;
+        let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
+        let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
+        if self.transformed_raster.len() > 128 {
+            self.transformed_raster.clear();
+        }
+        self.transformed_raster.insert(key, render_img.clone());
+        Some(render_img)
+    }
+
+    /// Tile/crop a straight BGRA8 background raster image into `(out_w, out_h)` and mask it with
+    /// Chromium-matching rounded-rect antialiasing (`radii_px` in device pixels).
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_or_crop_rounded_tiled_raster(
+        &mut self,
+        cache_key: &str,
+        bgra_src: &[u8],
+        src_w: u32,
+        src_h: u32,
+        out_w: u32,
+        out_h: u32,
+        cw: f32,
+        ch: f32,
+        dx: f32,
+        dy: f32,
+        dw: f32,
+        dh: f32,
+        radii_px: [f32; 4],
+        rep_x: bool,
+        rep_y: bool,
+    ) -> Option<Arc<RenderImage>> {
+        if src_w == 0
+            || src_h == 0
+            || out_w == 0
+            || out_h == 0
+            || cw <= 0.0
+            || ch <= 0.0
+            || dw <= 0.0
+            || dh <= 0.0
+        {
+            return None;
+        }
+        let ow = out_w.min(2048);
+        let oh = out_h.min(2048);
+        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y);
+        let key = (cache_key.to_owned(), ow, oh, h);
+        if let Some(img) = self.transformed_raster.get(&key) {
+            return Some(img.clone());
+        }
+        let dst = crop_rounded_tiled_bgra(
+            bgra_src, src_w, src_h, ow, oh, cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y,
+        )?;
         let img_buf = image::RgbaImage::from_raw(ow, oh, dst)?;
         let render_img = Arc::new(RenderImage::new(smallvec![image::Frame::new(img_buf)]));
         if self.transformed_raster.len() > 128 {
@@ -396,6 +447,26 @@ impl SvgImageCache {
         px_h: u32,
     ) -> Option<Arc<RenderImage>> {
         self.get_or_rasterize_colored(xml, css_w, css_h, px_w, px_h, 0xFF000000, 1.0)
+    }
+
+    /// Rasterize an SVG used as an external image (`<img>` or CSS `background-image`).
+    /// When the `<svg>` omits `viewBox` but declares intrinsic `width`/`height`, scales that
+    /// intrinsic space into `(px_w, px_h)` (matching Chromium's SVG-as-image rendering).
+    pub fn get_or_rasterize_image(
+        &mut self,
+        xml: &str,
+        css_w: f32,
+        css_h: f32,
+        px_w: u32,
+        px_h: u32,
+    ) -> Option<Arc<RenderImage>> {
+        let (vp_w, vp_h) = bake_svg::SvgElement::parse(xml)
+            .map(|svg| {
+                let vp = bake_svg::image_viewport(&svg, bake_svg::Size::new(css_w as f64, css_h as f64));
+                (vp.width as f32, vp.height as f32)
+            })
+            .unwrap_or((css_w, css_h));
+        self.get_or_rasterize_colored(xml, vp_w, vp_h, px_w, px_h, 0xFF000000, 1.0)
     }
 
     pub fn get_or_rasterize_colored(

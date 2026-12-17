@@ -40,6 +40,24 @@ pub fn extract_native_window_handle(window: &Window) -> usize {
     }
 }
 
+/// Disable AppKit's open-zoom spring animation (`NSWindowAnimationBehaviorNone`) and order the
+/// window front immediately so the very first rendered frame is at exact 1.0x geometry.
+#[cfg(target_os = "macos")]
+pub(crate) fn show_macos_window_without_animation(window: &Window) {
+    let raw = extract_native_window_handle(window);
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        use objc::runtime::Object;
+        use objc::{msg_send, sel, sel_impl};
+        const NS_WINDOW_ANIMATION_BEHAVIOR_NONE: isize = 2;
+        let ns_win = raw as *mut Object;
+        let _: () = msg_send![ns_win, setAnimationBehavior: NS_WINDOW_ANIMATION_BEHAVIOR_NONE];
+        let _: () = msg_send![ns_win, makeKeyAndOrderFront: std::ptr::null_mut::<Object>()];
+    }
+}
+
 pub struct WindowVisibilityObserver {
     #[cfg(target_os = "windows")]
     _inner: win32::WinVisibilityObserver,
