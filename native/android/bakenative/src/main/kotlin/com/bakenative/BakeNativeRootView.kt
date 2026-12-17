@@ -105,6 +105,25 @@ internal class ImeInsetsGate {
     fun reportsChange(previousPx: Int, currentPx: Int): Boolean = currentPx != previousPx && !animating
 }
 
+/**
+ * Decides whether an unhandled [KeyEvent.KEYCODE_ESCAPE] should hide the soft keyboard.
+ * Gboard's QWERTY layout dismisses itself on Escape, while numeric/phone layouts let Escape fall
+ * through to the focused [EditText]; handling the unhandled key-up keeps Escape dismissal
+ * consistent across input modes without stealing keys from the IME or JS handlers.
+ */
+internal fun shouldDismissSoftKeyboardOnEscape(
+    keyCode: Int,
+    action: Int,
+    isCanceled: Boolean,
+    hasFocusedEditText: Boolean,
+    imeVisible: Boolean,
+): Boolean =
+    keyCode == KeyEvent.KEYCODE_ESCAPE &&
+        action == KeyEvent.ACTION_UP &&
+        !isCanceled &&
+        hasFocusedEditText &&
+        imeVisible
+
 internal fun computeImeKeyboardAvoidance(
     rootHeightPx: Int,
     effBottomInsetPx: Int,
@@ -1442,11 +1461,40 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         return false
     }
 
+    private fun dismissSoftKeyboardOnEscape(event: KeyEvent, focusRoot: View?): Boolean {
+        val focused = focusRoot?.findFocus() as? EditText
+        val imeVisible = if (Build.VERSION.SDK_INT >= 30) {
+            imeBottomInsetPx > 0 ||
+                (focusRoot?.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: 0) > 0
+        } else {
+            true
+        }
+        if (!shouldDismissSoftKeyboardOnEscape(
+                event.keyCode,
+                event.action,
+                event.isCanceled,
+                focused != null,
+                imeVisible,
+            )
+        ) {
+            return false
+        }
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        val token = focused?.windowToken ?: focusRoot?.windowToken ?: windowToken
+        if (token != null) {
+            imm?.hideSoftInputFromWindow(token, 0)
+            return true
+        }
+        return false
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
             if (handleBackPress()) return true
         }
-        return super.dispatchKeyEvent(event)
+        val handled = super.dispatchKeyEvent(event)
+        if (!handled && dismissSoftKeyboardOnEscape(event, rootView)) return true
+        return handled
     }
 
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
@@ -2682,6 +2730,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 @Suppress("DEPRECATION")
                 override fun onBackPressed() {
                     handleBackPress()
+                }
+
+                override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                    val handled = super.dispatchKeyEvent(event)
+                    if (!handled && dismissSoftKeyboardOnEscape(event, window?.decorView)) return true
+                    return handled
                 }
             }.apply {
                 requestWindowFeature(Window.FEATURE_NO_TITLE)
