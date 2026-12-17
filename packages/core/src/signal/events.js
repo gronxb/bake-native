@@ -724,6 +724,21 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (boundRoot) flushLayoutListeners(boundRoot);
   });
 
+  function hasProtoSetter(obj, prop) {
+    let cur = obj ? Object.getPrototypeOf(obj) : null;
+    while (cur) {
+      const desc = Object.getOwnPropertyDescriptor(cur, prop);
+      if (desc) return typeof desc.set === 'function';
+      cur = Object.getPrototypeOf(cur);
+    }
+    return false;
+  }
+
+  function syncTargetValue(obj, val) {
+    if (!obj || hasProtoSetter(obj, 'value')) return;
+    setWritableProp(obj, 'value', val);
+  }
+
   function setWritableProp(obj, prop, val) {
     if (!obj) return;
     let cur = obj;
@@ -949,7 +964,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       // the style engine's :focus in sync without replaying programmatic focus.
       if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
       else activeElementId = targetRec.id;
-      if (targetEl && targetRec.lastValue !== undefined) setWritableProp(targetEl, 'value', targetRec.lastValue);
+      if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
       matchTypes.push('focus');
@@ -959,7 +974,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (activeElementId === targetRec.id) activeElementId = null;
       if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
-      if (targetEl && targetRec.lastValue !== undefined) setWritableProp(targetEl, 'value', targetRec.lastValue);
+      if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
       matchTypes.push('blur');
@@ -991,21 +1006,23 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       targetRec.controlValue = v;
       // Only where a `value` prop is tracked: the next render's diff removes what its props do not set.
       if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
-      if (targetEl) setWritableProp(targetEl, 'value', v);
+      if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'beforeinput') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
-      if (targetEl) setWritableProp(targetEl, 'value', v);
+      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
+      if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'submit') {
       const v = strPayload !== '' ? strPayload : (targetRec.lastValue ?? '');
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetEl) setWritableProp(targetEl, 'value', v);
+      if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'keydown' || type === 'keyup') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
-      if (targetEl) setWritableProp(targetEl, 'value', v);
+      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
+      if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'change' || (type === 'input' && checkable)) {
       if (type === 'change') matchTypes.push('isonchange', 'valuechange', 'selectionchange');
@@ -1020,13 +1037,13 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         targetRec.lastChecked = chk;
         if (targetEl) {
           setWritableProp(targetEl, 'checked', chk);
-          if (checkable) setWritableProp(targetEl, 'value', String(targetRec.props.value ?? 'on'));
+          if (checkable) syncTargetValue(targetEl, String(targetRec.props.value ?? 'on'));
         }
       } else {
         const v = strPayload !== '' ? strPayload : String(numPayload);
         targetRec.lastValue = v;
         targetRec.controlValue = v;
-        if (targetEl) setWritableProp(targetEl, 'value', v);
+        if (targetEl) syncTargetValue(targetEl, v);
       }
     }
     if (type === 'scroll') {
@@ -1394,31 +1411,43 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
     }
     // Controlled text inputs: if onChange rejected or transformed the input without changing
-    // props.value (e.g. numeric filtering or max-length slicing), snap the native control back
+    // props.value (e.g. numeric clamping or max-length slicing), snap the native control back
     // to the controlled prop value (matching React DOM's restoreControlledState).
-    if (type === 'input' && !targetRec.destroyed && !inputMetaObj?.isComposing) {
-      const p = targetRec.props;
-      const inputType = String(p?.type || '').toLowerCase();
-      const isControlledText =
-        (targetRec.type === 'swiftui-textfield' ||
-          targetRec.type === 'swiftui-securefield' ||
-          targetRec.type === 'TextInput' ||
-          targetRec.type === 'bake-textinput' ||
-          targetRec.type === 'textarea' ||
-          (targetRec.type === 'input' && inputType !== 'checkbox' && inputType !== 'radio' && inputType !== 'range')) &&
-        (p?.value !== undefined || p?.text !== undefined);
-      if (isControlledText) {
-        const controlled = p.value !== undefined ? String(p.value) : String(p.text);
-        if (targetRec.lastValue !== controlled) {
-          targetRec.lastValue = controlled;
-          targetRec.controlValue = controlled;
-          if (targetEl) setWritableProp(targetEl, 'value', controlled);
-          if (targetRec.handle && typeof bn.attr === 'function') {
-            bn.attr(targetRec.handle, 'value', controlled);
-            if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
+    // Preserve active non-ASCII IME composition (Hangul/CJK syllables) until `compositionend`
+    // so mid-syllable composition is never broken, while still snapping back ASCII/digit edits
+    // even when Android Gboard attaches a composing span (`isComposing: true`).
+    if ((type === 'input' || type === 'compositionend') && !targetRec.destroyed) {
+      const composingSample = inputMetaObj?.data ? String(inputMetaObj.data) : String(targetRec.lastValue ?? '');
+      const isNonAsciiComposing =
+        type === 'input' && Boolean(inputMetaObj?.isComposing) && /[^\x00-\x7F]/.test(composingSample);
+      if (!isNonAsciiComposing) {
+        const p = targetRec.props;
+        const inputType = String(p?.type || '').toLowerCase();
+        const isControlledText =
+          (targetRec.type === 'swiftui-textfield' ||
+            targetRec.type === 'swiftui-securefield' ||
+            targetRec.type === 'TextInput' ||
+            targetRec.type === 'bake-textinput' ||
+            targetRec.type === 'textarea' ||
+            (targetRec.type === 'input' &&
+              inputType !== 'checkbox' &&
+              inputType !== 'radio' &&
+              inputType !== 'range')) &&
+          (p?.value !== undefined || p?.text !== undefined);
+        if (isControlledText) {
+          const controlled = p.value !== undefined ? String(p.value) : String(p.text);
+          if (targetRec.lastValue !== controlled) {
+            targetRec.lastValue = controlled;
+            targetRec.controlValue = controlled;
+            if (targetEl) syncTargetValue(targetEl, controlled);
+            if (targetRec.handle && typeof bn.attr === 'function') {
+              bn.attr(targetRec.handle, 'value', controlled);
+              if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
+            }
+            targetRec.lastInputPayload = '';
+            applyInputPropsPayload(bn, targetRec, p, false);
+            if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
           }
-          targetRec.lastInputPayload = '';
-          applyInputPropsPayload(bn, targetRec, p, false);
         }
       }
     }

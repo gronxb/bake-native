@@ -397,7 +397,7 @@ Keyword values each property accepts (values only some targets accept are in [Di
 | `pointer-events` | auto, none |
 | `position` | static, relative, absolute, fixed, sticky, -webkit-sticky, fixed |
 | `text-align` | auto, start, end, left, right, center, match-parent, -webkit-left, -webkit-right, -webkit-center, -webkit-auto |
-| `text-decoration-line` | none, underline |
+| `text-decoration-line` | none, underline, line-through |
 | `text-overflow` | clip, ellipsis |
 | `text-transform` | none, uppercase, lowercase, capitalize |
 | `touch-action` | auto, none, pan-x, pan-y, pan-x pan-y, manipulation |
@@ -453,7 +453,7 @@ Not supported (a build error, with this id):
 | `css-align-value` | space-* in align-items / align-self / justify-items / justify-self, last baseline in align-content, baseline in justify-content | the layout would approximate or ignore them (Chrome treats align-content: last baseline as normal, and justify-content takes no baseline) | start / center / end / stretch / flex-start / flex-end / first or last baseline (items), baseline (align-content) | every native target |
 | `css-border-style` | border styles other than none / hidden / solid | native draws every border solid | border-style: solid | every native target |
 | `css-border-radius-elliptical` | elliptical border radii (`/` or two different radii) | the vertical radius is ignored | one radius per corner | every native target |
-| `css-text-decoration` | text-decoration-line: line-through / overline / blink | native draws only underline | an element with a border, or nothing | every native target |
+| `css-text-decoration` | text-decoration-line: overline / blink | native draws underline and line-through | an element with a border, or nothing | every native target |
 | `css-text-transform` | text-transform: full-width / full-size-kana | they would be ignored | transform the text in JS | every native target |
 | `css-font-style-oblique` | font-style: oblique | it would be drawn as italic | font-style: italic | every native target |
 | `css-appearance` | appearance values other than none / auto / button | they would be approximated by auto | appearance: none or auto | every native target |

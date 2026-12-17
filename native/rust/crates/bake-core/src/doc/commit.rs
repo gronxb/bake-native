@@ -448,6 +448,13 @@ impl Doc {
             if let Some(css_ref) = (*node).css_computed.as_deref() {
                 if !css_ref.motion.animations.is_empty() || prev_css.as_ref().is_some_and(|p| !p.motion.animations.is_empty()) {
                     self.motion.sync_animations(node, &css_ref.motion.animations);
+                    self.motion.apply_completed_fills(node, &mut new_computed);
+                    if let Some(dt) = (*node).direct_transform {
+                        new_computed.transform = dt;
+                    }
+                    if let Some(do_) = (*node).direct_opacity {
+                        new_computed.opacity = do_;
+                    }
                 }
 
                 if let Some(prev_css_arc) = prev_css.as_deref() {

@@ -12,6 +12,8 @@ import './styles.css';
 // project only), imported: a React screen names its assets by import.
 const DOT =
   'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2224%22 height=%2216%22%3E%3Crect width=%2224%22 height=%2216%22 fill=%22%2300897b%22/%3E%3Ccircle cx=%2212%22 cy=%228%22 r=%226%22 fill=%22%23ffffff%22/%3E%3C/svg%3E';
+const APNG_DOT =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAIAAAACAAAAAAAAAAAAHgD6AAAvl+T/AAAABFJREFUeJxjYOis/o8XjwwFAAoGgMEdrIHGAAAAGmZjVEwAAAABAAAACAAAAAgAAAAAAAAAAAB4A+gAACUseSgAAAAWZmRBVAAAAAJ4nGNQTX79Hx9mGBkKAFT4nIFoF0d+AAAAAElFTkSuQmCC';
 
 export default function App() {
   return (
@@ -53,6 +55,11 @@ export default function App() {
         <div className="bg bg-pos"></div>
       </div>
       <p className="bg-text">Text over a background image</p>
+      <div className="scroll-strip" data-testid="scroll-media-strip">
+        <img src={DOT} width="48" height="32" alt="scroll svg" />
+        <img src={APNG_DOT} width="32" height="32" alt="animated apng" />
+        <div className="scroll-pad" />
+      </div>
       <div className="spacer"></div>
       <img className="lazy" src={photoJpg} width="120" height="80" loading="lazy" alt="lazy" />
     </main>

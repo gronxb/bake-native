@@ -38,6 +38,26 @@ import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
 import { hasDocumentPointerDown, watchDocumentPointerDown } from '../document-pointer.js';
 
+const VALUE_CONTROL_TAGS = new Set([
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'button',
+  'progress',
+  'meter',
+  'output',
+  'data',
+  'TextInput',
+  'bake-textinput',
+  'swiftui-textfield',
+  'swiftui-securefield',
+  'swiftui-slider',
+  'swiftui-picker',
+  'Picker',
+  'Slider',
+]);
+
 export { composeBakeTransformMatrix };
 
 const LEAF_TEXT_TAGS = new Set([
@@ -1157,6 +1177,31 @@ export function createSignalSession(bn, opts = {}) {
       const rec = nodes.get(id);
       if (!rec?.handle || typeof bn.opacity !== 'function') return false;
       bn.opacity(rec.handle, opacity);
+      scheduleDirectCommit();
+      return true;
+    },
+    getControlValue(id) {
+      const rec = nodes.get(id);
+      if (!rec || !VALUE_CONTROL_TAGS.has(rec.type)) return undefined;
+      if (rec.type === 'input' && (rec.props?.type === 'checkbox' || rec.props?.type === 'radio')) {
+        return String(rec.props?.value ?? 'on');
+      }
+      if (rec.lastValue !== undefined) return rec.lastValue;
+      if (rec.props?.value !== undefined) return String(rec.props.value);
+      if (rec.props?.text !== undefined) return String(rec.props.text);
+      if (rec.props?.defaultValue !== undefined) return String(rec.props.defaultValue);
+      return '';
+    },
+    setControlValue(id, value) {
+      const rec = nodes.get(id);
+      if (!rec || rec.destroyed || !VALUE_CONTROL_TAGS.has(rec.type)) return false;
+      const str = value == null ? '' : String(value);
+      rec.lastValue = str;
+      rec.controlValue = str;
+      if (rec.handle && typeof bn.attr === 'function') {
+        bn.attr(rec.handle, 'value', str);
+        if (rec.attrs?.has('value')) rec.attrs.set('value', str);
+      }
       scheduleDirectCommit();
       return true;
     },

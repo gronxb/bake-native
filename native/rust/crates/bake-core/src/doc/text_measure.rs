@@ -1,6 +1,29 @@
 use super::*;
 use std::cell::RefCell;
 
+/// Splits text into hard-break paragraphs on `\r\n`, `\n`, or standalone `\r`,
+/// matching Android (`BakeTextMeasurer`), iOS (`CoreText`), and CSS line-break rules.
+fn split_hard_breaks(s: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(s);
+    std::iter::from_fn(move || {
+        let cur = rest?;
+        if let Some(pos) = cur.find(['\n', '\r']) {
+            let line = &cur[..pos];
+            let next_start =
+                if cur.as_bytes()[pos] == b'\r' && cur.as_bytes().get(pos + 1) == Some(&b'\n') {
+                    pos + 2
+                } else {
+                    pos + 1
+                };
+            rest = Some(&cur[next_start..]);
+            Some(line)
+        } else {
+            rest = None;
+            Some(cur)
+        }
+    })
+}
+
 pub(super) fn node_font_families(n: &Node) -> &[String] {
     if let Some(cs) = &n.css_computed {
         if !cs.font_family.is_empty() {
@@ -312,23 +335,35 @@ pub(super) unsafe fn measurer(
             } else {
                 // Deterministic fallback matching bake-text FixedBackend metrics
                 let char_w = font_size * 0.6;
-                let raw_w = ((char_count as f32) * char_w + extra_w).max(0.0);
                 let line_h = if line_h_override > 0.0 {
                     line_h_override
                 } else {
                     (font_size * 1.25).ceil()
                 };
-                if eff_max_w.is_finite() && eff_max_w > 0.0 && raw_w > eff_max_w {
-                    let lines_unclamped = (raw_w / eff_max_w).ceil();
-                    let lines = if ml > 0 {
-                        lines_unclamped.min(ml as f32)
+                let mut total_lines = 0.0f32;
+                let mut max_line_w = 0.0f32;
+                for para in split_hard_breaks(s) {
+                    let pc = para.chars().count();
+                    let p_extra = if letter_spacing.abs() > 0.001 && pc > 0 {
+                        (pc as f32) * letter_spacing
                     } else {
-                        lines_unclamped
+                        0.0
                     };
-                    (eff_max_w, lines * line_h)
-                } else {
-                    (raw_w, line_h)
+                    let pw = ((pc as f32) * char_w + p_extra).max(0.0);
+                    if eff_max_w.is_finite() && eff_max_w > 0.0 && pw > eff_max_w {
+                        total_lines += (pw / eff_max_w).ceil().max(1.0);
+                        max_line_w = max_line_w.max(eff_max_w);
+                    } else {
+                        total_lines += 1.0;
+                        max_line_w = max_line_w.max(pw);
+                    }
                 }
+                let lines = if ml > 0 {
+                    total_lines.max(1.0).min(ml as f32)
+                } else {
+                    total_lines.max(1.0)
+                };
+                (max_line_w, lines * line_h)
             }
         };
 
@@ -436,19 +471,25 @@ impl Doc {
             return (out_w, out_h);
         }
         let char_w = font_size * 0.6;
-        let raw_w = (text.chars().count() as f32) * char_w;
         let line_h = (font_size * 1.25).ceil();
-        if max_w.is_finite() && max_w > 0.0 && raw_w > max_w {
-            let lines_unclamped = (raw_w / max_w).ceil();
-            let lines = if max_lines > 0 {
-                lines_unclamped.min(max_lines as f32)
+        let mut total_lines = 0.0f32;
+        let mut max_line_w = 0.0f32;
+        for para in split_hard_breaks(text) {
+            let pw = (para.chars().count() as f32) * char_w;
+            if max_w.is_finite() && max_w > 0.0 && pw > max_w {
+                total_lines += (pw / max_w).ceil().max(1.0);
+                max_line_w = max_line_w.max(max_w);
             } else {
-                lines_unclamped
-            };
-            (max_w, lines * line_h)
-        } else {
-            (raw_w, line_h)
+                total_lines += 1.0;
+                max_line_w = max_line_w.max(pw);
+            }
         }
+        let lines = if max_lines > 0 {
+            total_lines.max(1.0).min(max_lines as f32)
+        } else {
+            total_lines.max(1.0)
+        };
+        (max_line_w, lines * line_h)
     }
 
     /// One line of `text` in the CSS family list `families` (as the `font` shorthand writes it)

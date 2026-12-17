@@ -617,13 +617,14 @@ internal class BakeBackgroundImageDrawer {
                     }
                     val bytes = conn.inputStream.use { it.readBytes() }
                     conn.disconnect()
-                    val decoded = BakeImageLoader.decodeBytes(bytes, url, targetW, targetH, density)
-                    if (decoded != null) {
-                        BakeImageLoader.bitmapCache.put(cacheKey, decoded.bitmap)
+                    val decoded = BakeImageLoader.decodeBytes(bytes, url, targetW, targetH, density, decodeAnimated = false)
+                    val bmp = decoded?.bitmap
+                    if (decoded != null && bmp != null) {
+                        BakeImageLoader.bitmapCache.put(cacheKey, bmp)
                         BakeImageLoader.naturalSizeCache[cacheKey] = decoded.naturalWidthDp to decoded.naturalHeightDp
                         BakeImageLoader.mainHandler.post {
                             if (this.url == url) {
-                                bitmap = decoded.bitmap
+                                bitmap = bmp
                                 naturalWDp = decoded.naturalWidthDp
                                 naturalHDp = decoded.naturalHeightDp
                                 onUpdated()
@@ -635,11 +636,12 @@ internal class BakeBackgroundImageDrawer {
             }
             return
         }
-        val decoded = BakeImageLoader.decodeLocal(hostView.context, url, bundleAssetPrefix, bundleDir, targetW, targetH, density)
-        if (decoded != null) {
-            BakeImageLoader.bitmapCache.put(cacheKey, decoded.bitmap)
+        val decoded = BakeImageLoader.decodeLocal(hostView.context, url, bundleAssetPrefix, bundleDir, targetW, targetH, density, decodeAnimated = false)
+        val bmp = decoded?.bitmap
+        if (decoded != null && bmp != null) {
+            BakeImageLoader.bitmapCache.put(cacheKey, bmp)
             BakeImageLoader.naturalSizeCache[cacheKey] = decoded.naturalWidthDp to decoded.naturalHeightDp
-            bitmap = decoded.bitmap
+            bitmap = bmp
             naturalWDp = decoded.naturalWidthDp
             naturalHDp = decoded.naturalHeightDp
         } else {

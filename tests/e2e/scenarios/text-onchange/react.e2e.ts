@@ -60,3 +60,41 @@ test.describe('change listener on a text field ref', () => {
     },
   );
 });
+
+test.describe('controlled clamping and imperative value writes', () => {
+  test(
+    'controlled input snaps native text back when onChange clamps to the same upper bound',
+    { tags },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, 'text-onchange-react');
+      const clamped = screen.getByRole('textbox', 'Max 100');
+      await expect(clamped).toBeVisible();
+      await expect(clamped).toHaveValue('100');
+      await clamped.tap();
+      await clamped.pressSequentially('9');
+      if ((platform === 'ios' || platform === 'android') && typeof device?.dismissKeyboard === 'function') {
+        await device.dismissKeyboard();
+      }
+      await expect(screen.getByText('clamped: 100')).toBeVisible();
+      await expect(clamped).toHaveValue('100');
+    },
+  );
+
+  test(
+    'imperative event.target.value write clamps uncontrolled input text',
+    { tags },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, 'text-onchange-react');
+      const field = screen.getByRole('textbox', 'Imperative max 50');
+      await expect(field).toBeVisible();
+      await expect(field).toHaveValue('50');
+      await field.tap();
+      await field.pressSequentially('9');
+      if ((platform === 'ios' || platform === 'android') && typeof device?.dismissKeyboard === 'function') {
+        await device.dismissKeyboard();
+      }
+      await expect(screen.getByText('imperative: 50')).toBeVisible();
+      await expect(field).toHaveValue('50');
+    },
+  );
+});

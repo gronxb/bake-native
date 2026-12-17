@@ -253,6 +253,8 @@ override fun com.bakenative.BakeHeaderView.applyFrame(l: Int, t: Int, r: Int, b:
 override fun com.bakenative.BakeHeaderView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeImageView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeImageView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeImageView.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeImageView.onDetachedFromWindow(): Unit
 override fun com.bakenative.BakeImageView.onDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeImageView.onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int): Unit
 override fun com.bakenative.BakeModalView.onTouchEvent(event: MotionEvent): Boolean

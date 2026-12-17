@@ -25,6 +25,8 @@ export default function App() {
   }, []);
 
   const [traits, setTraits] = useState('');
+  const [clamped, setClamped] = useState('100');
+  const [imperativeSeen, setImperativeSeen] = useState('50');
   const [trace, setTrace] = useState('');
   const [keys, setKeys] = useState('');
   const [digits, setDigits] = useState(false);
@@ -142,6 +144,41 @@ export default function App() {
         <button onClick={() => editDigits(!digits)}>{digits ? 'Use letters' : 'Use digits'}</button>
       </div>
       <p className="mirror">{'keys:' + keys}</p>
+      <input
+        className="field"
+        aria-label="Max 100"
+        value={clamped}
+        inputMode="numeric"
+        onChange={(e) => {
+          const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+          if (digitsOnly === '') {
+            setClamped('');
+            return;
+          }
+          const n = Number(digitsOnly);
+          setClamped(n > 100 ? '100' : String(n));
+        }}
+      />
+      <p className="mirror" data-testid="clamped-mirror">
+        {'clamped: ' + clamped}
+      </p>
+      <input
+        className="field"
+        aria-label="Imperative max 50"
+        defaultValue="50"
+        inputMode="numeric"
+        onChange={(e) => {
+          const digitsOnly = e.target.value.replace(/[^0-9]/g, '');
+          const next = digitsOnly !== '' && Number(digitsOnly) > 50 ? '50' : digitsOnly;
+          if (e.target.value !== next) {
+            e.target.value = next;
+          }
+          setImperativeSeen(next);
+        }}
+      />
+      <p className="mirror" data-testid="imperative-mirror">
+        {'imperative: ' + imperativeSeen}
+      </p>
     </main>
   );
 }

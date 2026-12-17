@@ -358,6 +358,40 @@ function alternatives(node, scope, seen = new Set(), expandArrays = true) {
     if (isReactModule(api?.module) && ['StyleSheet.flatten', 'StyleSheet.compose'].includes(api.name)) {
       return node.arguments.flatMap(choices);
     }
+    if (api?.module === 'react' && api.name === 'useMemo') {
+      const fn = node.arguments[0];
+      if (fn?.type === 'ArrowFunctionExpression' || fn?.type === 'FunctionExpression') {
+        if (fn.body?.type !== 'BlockStatement') return choices(fn.body);
+        const returns: any[] = [];
+        const collectReturns = (cur: any) => {
+          if (!cur?.type) return;
+          if (cur.type === 'ReturnStatement') {
+            returns.push(cur);
+            return;
+          }
+          if (
+            cur.type === 'FunctionDeclaration' ||
+            cur.type === 'FunctionExpression' ||
+            cur.type === 'ArrowFunctionExpression' ||
+            cur.type === 'ClassDeclaration' ||
+            cur.type === 'ClassExpression'
+          ) {
+            return;
+          }
+          for (const child of Object.values<any>(cur)) {
+            if (Array.isArray(child)) {
+              for (const item of child) collectReturns(item);
+            } else if (child?.type) {
+              collectReturns(child);
+            }
+          }
+        };
+        collectReturns(fn.body);
+        if (returns.length > 0) {
+          return returns.flatMap((r) => (r.argument ? choices(r.argument) : [null]));
+        }
+      }
+    }
   }
   if (node.type === 'MemberExpression') {
     const ref = reference(node, scope);
@@ -703,9 +737,15 @@ function checkSource(
         if (isReactModule(factory?.module) && factory.name === 'defineCustomView') continue;
         if (factory?.module === 'react' && ['memo', 'forwardRef', 'lazy', 'createContext'].includes(factory.name))
           continue;
-        if (['Provider', 'Consumer'].includes(nameOf(tag.property))) {
+        if (
+          (tag.type === 'MemberExpression' || tag.type === 'JSXMemberExpression') &&
+          ['Provider', 'Consumer'].includes(nameOf(tag.property))
+        ) {
+          const objRef = reference(tag.object, scope);
+          if (objRef?.module && /^(?:\.\.?\/|\/|@\/|~\/)/.test(objRef.module)) continue;
           const owner = scope.at(tag).values.get(tag.object?.name);
-          if (owner?.type === 'CallExpression' && reference(owner.callee, scope)?.name === 'createContext') continue;
+          const ownerFactory = owner?.type === 'CallExpression' ? reference(owner.callee, scope) : null;
+          if (ownerFactory?.module === 'react' && ownerFactory.name === 'createContext') continue;
         }
         if (call && ['Identifier', 'MemberExpression'].includes(node.type)) instrument?.('element', call);
         else
@@ -1056,8 +1096,10 @@ export function reactChecks(root, target, catalog = []) {
           if (
             !source ||
             !/\.[cm]?[jt]sx?$/.test(path) ||
-            !(/createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
-              (isJsxFile && /<[A-Za-z_>$/]/.test(source)))
+            !(
+              /createElement|cloneElement|jsx(?:-dev)?-runtime|StyleSheet/.test(source) ||
+              (isJsxFile && /<[A-Za-z_>$/]/.test(source))
+            )
           )
             continue;
           const normalized = path.replaceAll('\\', '/');

@@ -111,6 +111,7 @@ pub struct ActiveTransformTransition {
 pub struct ActiveAnimation {
     pub node: *mut Node,
     pub name: String,
+    pub spec_order: usize,
     pub start_ms: f64,
     pub duration_ms: f64,
     pub delay_ms: f64,
@@ -132,14 +133,32 @@ pub struct MotionCompletion {
     pub elapsed_ms: f64,
 }
 
+#[derive(Debug, Clone)]
+struct CompletedFill {
+    frames: Vec<KeyframeValues>,
+    progress: f64,
+    easing: Easing,
+}
+
+#[derive(Debug, Clone)]
+struct CompletedAnimation {
+    node: *mut Node,
+    name: String,
+    /// Position in the node's `animation-name` list so multiple `forwards` fills apply in CSS order.
+    spec_order: usize,
+    /// Retained final keyframe state for `animation-fill-mode: forwards | both`.
+    fill: Option<CompletedFill>,
+}
+
 #[derive(Debug, Default)]
 pub struct MotionEngine {
     pub active: Vec<ActiveTransition>,
     pub active_transforms: Vec<ActiveTransformTransition>,
     pub animations: Vec<ActiveAnimation>,
     /// Finite animations that finished while still attached to `node`, preventing
-    /// `sync_animations` from re-starting them on subsequent unrelated restyles.
-    completed_animations: Vec<(*mut Node, String)>,
+    /// `sync_animations` from re-starting them on subsequent unrelated restyles and
+    /// preserving `forwards` / `both` fill values across restyles and relayouts.
+    completed_animations: Vec<CompletedAnimation>,
     pub now_ms: f64,
 }
 
@@ -198,25 +217,43 @@ impl MotionEngine {
                 .any(|s| s.name == anim.name && s.duration > 0.0 && !s.frames.is_empty())
         });
         // Clear completed markers for animations no longer attached (so re-adding plays again)
-        self.completed_animations.retain(|(n, name)| {
-            if *n != node {
+        self.completed_animations.retain(|c| {
+            if c.node != node {
                 return true;
             }
             specs
                 .iter()
-                .any(|s| s.name == *name && s.duration > 0.0 && !s.frames.is_empty())
+                .any(|s| s.name == c.name && s.duration > 0.0 && !s.frames.is_empty())
         });
 
         // Start any newly attached animations (preserving already-running ones' start_ms)
-        for spec in specs {
+        for (spec_order, spec) in specs.iter().enumerate() {
             if spec.name == "none" || spec.duration <= 0.0 || spec.frames.is_empty() {
                 continue;
             }
-            if self
+            if let Some(completed) = self
                 .completed_animations
-                .iter()
-                .any(|(n, name)| *n == node && *name == spec.name)
+                .iter_mut()
+                .find(|c| c.node == node && c.name == spec.name)
             {
+                completed.spec_order = spec_order;
+                let retain_fill = spec.fill.eq_ignore_ascii_case("forwards")
+                    || spec.fill.eq_ignore_ascii_case("both");
+                if retain_fill {
+                    let mut frames = spec.frames.clone();
+                    frames.sort_by(|a, b| {
+                        a.offset
+                            .partial_cmp(&b.offset)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    completed.fill = Some(CompletedFill {
+                        frames,
+                        progress: animation_end_progress(spec.iterations, &spec.direction),
+                        easing: Easing::from_css(spec.timing),
+                    });
+                } else {
+                    completed.fill = None;
+                }
                 continue;
             }
             if let Some(existing) = self
@@ -224,19 +261,27 @@ impl MotionEngine {
                 .iter_mut()
                 .find(|a| a.node == node && a.name == spec.name)
             {
+                existing.spec_order = spec_order;
                 existing.duration_ms = spec.duration;
                 existing.delay_ms = spec.delay;
                 existing.easing = Easing::from_css(spec.timing);
                 existing.iterations = spec.iterations;
                 existing.direction.clone_from(&spec.direction);
                 existing.fill.clone_from(&spec.fill);
-                existing.frames.clone_from(&spec.frames);
+                let mut frames = spec.frames.clone();
+                frames.sort_by(|a, b| {
+                    a.offset
+                        .partial_cmp(&b.offset)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+                existing.frames = frames;
             } else {
                 let mut frames = spec.frames.clone();
                 frames.sort_by(|a, b| a.offset.partial_cmp(&b.offset).unwrap_or(std::cmp::Ordering::Equal));
                 self.animations.push(ActiveAnimation {
                     node,
                     name: spec.name.clone(),
+                    spec_order,
                     start_ms: f64::NAN,
                     duration_ms: spec.duration,
                     delay_ms: spec.delay,
@@ -254,7 +299,86 @@ impl MotionEngine {
         self.active.retain(|t| t.node != node);
         self.active_transforms.retain(|t| t.node != node);
         self.animations.retain(|a| a.node != node);
-        self.completed_animations.retain(|(n, _)| *n != node);
+        self.completed_animations.retain(|c| c.node != node);
+    }
+
+    /// Re-apply retained `animation-fill-mode: forwards | both` end keyframes onto `computed`
+    /// during a restyle/relayout commit in CSS `animation-name` declaration order so finished
+    /// fade-outs and transforms do not snap back.
+    pub(crate) unsafe fn apply_completed_fills(&self, node: *const Node, computed: &mut crate::style::StyleComputed) {
+        let mut fills: Vec<(usize, &CompletedFill)> = self
+            .completed_animations
+            .iter()
+            .filter_map(|c| {
+                if c.node as *const Node == node {
+                    c.fill.as_ref().map(|f| (c.spec_order, f))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if fills.is_empty() {
+            return;
+        }
+        fills.sort_by_key(|(order, _)| *order);
+        let frame = (*node).applied.frame.unwrap_or_default();
+        for (_, fill) in fills {
+            sample_keyframes_into(computed, frame, &fill.frames, fill.progress, fill.easing, true);
+        }
+    }
+
+    /// Returns `true` if `node` retains a completed `forwards`/`both` keyframe fill that sets `transform`.
+    pub fn has_completed_transform_fill(&self, node: *const Node) -> bool {
+        self.completed_animations.iter().any(|c| {
+            c.node as *const Node == node
+                && c.fill
+                    .as_ref()
+                    .is_some_and(|f| f.frames.iter().any(|kf| kf.transform.is_some()))
+        })
+    }
+
+    /// Re-resolves retained `forwards`/`both` keyframe transforms against the node's laid-out box
+    /// (needed for percentage transforms like `translateX(-100%)` after layout or resize).
+    pub(crate) unsafe fn resolve_completed_transform_fill(&self, node: *mut Node, box_w: f32, box_h: f32) -> bool {
+        let mut fills: Vec<(usize, &CompletedFill)> = self
+            .completed_animations
+            .iter()
+            .filter_map(|c| {
+                if c.node == node {
+                    c.fill.as_ref().and_then(|f| {
+                        f.frames
+                            .iter()
+                            .any(|kf| kf.transform.is_some())
+                            .then_some((c.spec_order, f))
+                    })
+                } else {
+                    None
+                }
+            })
+            .collect();
+        if fills.is_empty() {
+            return false;
+        }
+        fills.sort_by_key(|(order, _)| *order);
+        let frame = crate::style::Frame {
+            x: 0.0,
+            y: 0.0,
+            w: box_w,
+            h: box_h,
+        };
+        let mut resolved = false;
+        for (_, fill) in fills {
+            let flags = sample_keyframes_into(
+                &mut (*node).computed,
+                frame,
+                &fill.frames,
+                fill.progress,
+                fill.easing,
+                false,
+            );
+            resolved |= flags.transform;
+        }
+        resolved
     }
 
     pub fn is_empty(&self) -> bool {
@@ -587,7 +711,7 @@ impl MotionEngine {
                 let animates_transform = anim.frames.iter().any(|f| f.transform.is_some());
                 let animates_opacity = anim.frames.iter().any(|f| f.opacity.is_some());
                 let animates_color = anim.frames.iter().any(|f| f.color.is_some());
-                if retain_fill {
+                let completed_fill = if retain_fill {
                     sample_keyframes(&mut *anim.node, &anim.frames, p, anim.easing);
                     if animates_transform {
                         forwards_transform_nodes.push(anim.node);
@@ -598,10 +722,23 @@ impl MotionEngine {
                     if animates_color {
                         forwards_color_nodes.push(anim.node);
                     }
-                } else if animates_transform || animates_opacity || animates_color {
-                    finished_non_fill.push((anim.node, animates_transform, animates_opacity, animates_color));
-                }
-                self.completed_animations.push((anim.node, anim.name.clone()));
+                    Some(CompletedFill {
+                        frames: anim.frames,
+                        progress: p,
+                        easing: anim.easing,
+                    })
+                } else {
+                    if animates_transform || animates_opacity || animates_color {
+                        finished_non_fill.push((anim.node, animates_transform, animates_opacity, animates_color));
+                    }
+                    None
+                };
+                self.completed_animations.push(CompletedAnimation {
+                    node: anim.node,
+                    name: anim.name.clone(),
+                    spec_order: anim.spec_order,
+                    fill: completed_fill,
+                });
                 completions.push(MotionCompletion {
                     node: anim.node,
                     is_animation: true,
@@ -628,11 +765,14 @@ impl MotionEngine {
             {
                 if let Some(dt) = node.direct_transform {
                     node.computed.transform = dt;
+                    node.computed.has_transform = true;
                     node.dirty |= crate::node::DIRTY_TRANSFORM;
                 } else if let Some(css) = node.css_computed.as_deref() {
                     let frame = node.applied.frame.unwrap_or_default();
                     node.computed.transform =
                         transform_from_css_ops(&css.transform, frame.w, frame.h);
+                    node.computed.has_transform =
+                        !css.transform.is_empty() || crate::css_bridge::inline_has_transform(&node.style);
                     node.dirty |= crate::node::DIRTY_TRANSFORM;
                 }
             }
@@ -755,9 +895,122 @@ fn interpolate_transform_ops(
     Some(transform_from_css_ops(&ops, box_w, box_h))
 }
 
-fn sample_keyframes(node: &mut Node, frames: &[KeyframeValues], p: f64, default_easing: Easing) {
+fn animation_end_progress(iterations: f64, direction: &str) -> f64 {
+    let (iter_idx, raw_p) = if iterations <= 0.0 {
+        (0u64, 0.0f64)
+    } else {
+        let idx = (iterations.ceil() as u64).saturating_sub(1);
+        let frac = iterations.fract();
+        (idx, if frac == 0.0 { 1.0 } else { frac })
+    };
+    match direction {
+        "reverse" => 1.0 - raw_p,
+        "alternate" => {
+            if iter_idx % 2 == 1 {
+                1.0 - raw_p
+            } else {
+                raw_p
+            }
+        }
+        "alternate-reverse" => {
+            if iter_idx % 2 == 0 {
+                1.0 - raw_p
+            } else {
+                raw_p
+            }
+        }
+        _ => raw_p,
+    }
+}
+
+#[derive(Default, Clone, Copy)]
+struct KeyframeSampleFlags {
+    visual: bool,
+    text: bool,
+    transform: bool,
+    layout: bool,
+}
+
+fn sample_keyframe_pair_into(
+    computed: &mut crate::style::StyleComputed,
+    frame: crate::style::Frame,
+    k0: &KeyframeValues,
+    k1: &KeyframeValues,
+    t: f32,
+    include_height: bool,
+) -> KeyframeSampleFlags {
+    let mut flags = KeyframeSampleFlags::default();
+
+    if k0.opacity.is_some() || k1.opacity.is_some() {
+        let base = computed.opacity;
+        let a = k0.opacity.map(|v| v as f32).unwrap_or(base);
+        let b = k1.opacity.map(|v| v as f32).unwrap_or(base);
+        computed.opacity = (a + (b - a) * t).clamp(0.0, 1.0);
+        flags.visual = true;
+    }
+
+    if k0.background_color.is_some() || k1.background_color.is_some() {
+        let base = computed.background_color;
+        let a = k0.background_color.map(rgba_to_argb).unwrap_or(base);
+        let b = k1.background_color.map(rgba_to_argb).unwrap_or(base);
+        computed.background_color = lerp_argb(a, b, t);
+        flags.visual = true;
+    }
+
+    if k0.color.is_some() || k1.color.is_some() {
+        let base = computed.inherited.color;
+        let a = k0.color.map(rgba_to_argb).unwrap_or(base);
+        let b = k1.color.map(rgba_to_argb).unwrap_or(base);
+        let next = lerp_argb(a, b, t);
+        if next != computed.inherited.color {
+            computed.inherited.color = next;
+            flags.text = true;
+        }
+    }
+
+    if k0.transform.is_some() || k1.transform.is_some() {
+        let empty = Vec::new();
+        let f_ops = k0.transform.as_deref().unwrap_or(&empty);
+        let t_ops = k1.transform.as_deref().unwrap_or(&empty);
+        let sampled = interpolate_transform_ops(f_ops, t_ops, t, frame.w, frame.h).unwrap_or_else(|| {
+            if f_ops.is_empty() && t_ops.is_empty() {
+                Transform2D::IDENTITY
+            } else {
+                let m0 = transform_from_css_ops(f_ops, frame.w, frame.h);
+                let m1 = transform_from_css_ops(t_ops, frame.w, frame.h);
+                Transform2D::interpolate_decomposed(m0, m1, t)
+            }
+        });
+        computed.transform = sampled;
+        computed.has_transform = true;
+        flags.transform = true;
+    }
+
+    if include_height {
+        if let (Some(h0), Some(h1)) = (k0.height, k1.height) {
+            if let (Some(v0), Some(v1)) = (h0.resolve(None), h1.resolve(None)) {
+                let h = (v0 + (v1 - v0) * t as f64) as f32;
+                computed.height = crate::style::Dim::Point(h);
+                flags.layout = true;
+            }
+        }
+    }
+
+    flags
+}
+
+fn sample_keyframes_into(
+    computed: &mut crate::style::StyleComputed,
+    frame: crate::style::Frame,
+    frames: &[KeyframeValues],
+    p: f64,
+    default_easing: Easing,
+    include_height: bool,
+) -> KeyframeSampleFlags {
+    if frames.is_empty() {
+        return KeyframeSampleFlags::default();
+    }
     let p = p.clamp(0.0, 1.0);
-    // Find bounding keyframes (k0, k1) for progress `p`
     let mut k0 = &frames[0];
     let mut k1 = &frames[frames.len() - 1];
     for w in frames.windows(2) {
@@ -783,71 +1036,37 @@ fn sample_keyframes(node: &mut Node, frames: &[KeyframeValues], p: f64, default_
     };
     let seg_easing = k0.timing.map(Easing::from_css).unwrap_or(default_easing);
     let t = seg_easing.sample(seg_raw);
+    sample_keyframe_pair_into(computed, frame, k0, k1, t, include_height)
+}
 
-    sample_paint(node, k0, k1, t);
-
-    // Height
-    if let (Some(h0), Some(h1)) = (k0.height, k1.height) {
-        if let (Some(v0), Some(v1)) = (h0.resolve(None), h1.resolve(None)) {
-            let h = (v0 + (v1 - v0) * t as f64) as f32;
-            node.computed.height = crate::style::Dim::Point(h);
-            node.dirty |= crate::node::DIRTY_LAYOUT;
+fn apply_sample_flags(node: &mut Node, flags: KeyframeSampleFlags) {
+    if flags.visual {
+        node.dirty |= crate::node::DIRTY_VISUAL;
+    }
+    if flags.text {
+        node.dirty |= crate::node::DIRTY_TEXT;
+        if !node.children.is_empty() {
+            node.dirty |= crate::node::DIRTY_RESTYLE_SUBTREE;
         }
+    }
+    if flags.transform {
+        node.dirty |= crate::node::DIRTY_TRANSFORM;
+    }
+    if flags.layout {
+        node.dirty |= crate::node::DIRTY_LAYOUT;
     }
 }
 
+fn sample_keyframes(node: &mut Node, frames: &[KeyframeValues], p: f64, default_easing: Easing) {
+    let frame = node.applied.frame.unwrap_or_default();
+    let flags = sample_keyframes_into(&mut node.computed, frame, frames, p, default_easing, true);
+    apply_sample_flags(node, flags);
+}
+
 fn sample_paint(node: &mut Node, k0: &KeyframeValues, k1: &KeyframeValues, t: f32) {
-    // Opacity
-    if k0.opacity.is_some() || k1.opacity.is_some() {
-        let base = node.computed.opacity;
-        let a = k0.opacity.map(|v| v as f32).unwrap_or(base);
-        let b = k1.opacity.map(|v| v as f32).unwrap_or(base);
-        node.computed.opacity = (a + (b - a) * t).clamp(0.0, 1.0);
-        node.dirty |= crate::node::DIRTY_VISUAL;
-    }
-
-    // Background color
-    if k0.background_color.is_some() || k1.background_color.is_some() {
-        let base = node.computed.background_color;
-        let a = k0.background_color.map(rgba_to_argb).unwrap_or(base);
-        let b = k1.background_color.map(rgba_to_argb).unwrap_or(base);
-        node.computed.background_color = lerp_argb(a, b, t);
-        node.dirty |= crate::node::DIRTY_VISUAL;
-    }
-
-    // Text color
-    if k0.color.is_some() || k1.color.is_some() {
-        let base = node.computed.inherited.color;
-        let a = k0.color.map(rgba_to_argb).unwrap_or(base);
-        let b = k1.color.map(rgba_to_argb).unwrap_or(base);
-        let next = lerp_argb(a, b, t);
-        if next != node.computed.inherited.color {
-            node.computed.inherited.color = next;
-            node.dirty |= crate::node::DIRTY_TEXT;
-            if !node.children.is_empty() {
-                node.dirty |= crate::node::DIRTY_RESTYLE_SUBTREE;
-            }
-        }
-    }
-
-    // Transform
-    if k0.transform.is_some() || k1.transform.is_some() {
-        let frame = node.applied.frame.unwrap_or_default();
-        let empty = Vec::new();
-        let f_ops = k0.transform.as_deref().unwrap_or(&empty);
-        let t_ops = k1.transform.as_deref().unwrap_or(&empty);
-        let sampled = interpolate_transform_ops(f_ops, t_ops, t, frame.w, frame.h).unwrap_or_else(|| {
-            if f_ops.is_empty() && t_ops.is_empty() {
-                Transform2D::IDENTITY
-            } else {
-                let m0 = transform_from_css_ops(f_ops, frame.w, frame.h);
-                let m1 = transform_from_css_ops(t_ops, frame.w, frame.h);
-                Transform2D::interpolate_decomposed(m0, m1, t)
-            }
-        });
-        node.computed.transform = sampled;
-        node.dirty |= crate::node::DIRTY_TRANSFORM;
-    }
+    let frame = node.applied.frame.unwrap_or_default();
+    let flags = sample_keyframe_pair_into(&mut node.computed, frame, k0, k1, t, false);
+    apply_sample_flags(node, flags);
 }
 
 pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {

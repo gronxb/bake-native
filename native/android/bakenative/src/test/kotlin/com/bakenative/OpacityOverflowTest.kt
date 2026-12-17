@@ -61,4 +61,28 @@ class OpacityOverflowTest {
         group.draw(Canvas(pixels))
         assertEquals(Color.RED, pixels.getPixel(5, 5))
     }
+
+    @Test
+    fun zeroOpacityOverflowVisibleStaysHiddenAcrossRelayout() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = BakeView(context)
+        val group = BakeView(context)
+        val child = View(context).apply { setBackgroundColor(Color.BLUE) }
+        root.addView(group)
+        group.addView(child)
+        root.applyFrame(0, 0, 80, 80)
+        group.applyFrame(10, 10, 50, 40)
+        child.layout(0, 0, 40, 30)
+
+        // Start visible, fade to 0 with overflow: visible, then relayout.
+        group.applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f, 0, 0)
+        group.applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 0f, false, 0f, 0, 0)
+        group.applyFrame(12, 14, 56, 48)
+        child.layout(0, 0, 44, 34)
+
+        val pixels = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888)
+        pixels.eraseColor(Color.WHITE)
+        root.draw(Canvas(pixels))
+        assertEquals(Color.WHITE, pixels.getPixel(20, 25))
+    }
 }

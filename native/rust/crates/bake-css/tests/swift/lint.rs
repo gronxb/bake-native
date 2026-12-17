@@ -99,7 +99,7 @@ fn approximations_are_errors() {
         (".a { justify-content: baseline }", "css-align-value"),
         (".a { border: 1px dashed red }", "css-border-style"),
         (".a { border-radius: 10px / 20px }", "css-border-radius-elliptical"),
-        (".a { text-decoration: line-through }", "css-text-decoration"),
+        (".a { text-decoration: blink }", "css-text-decoration"),
         (".a { text-decoration-line: overline }", "css-text-decoration"),
         (".a { text-transform: full-width }", "css-text-transform"),
         (".a { font-style: oblique 10deg }", "css-font-style-oblique"),
