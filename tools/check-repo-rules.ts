@@ -1,17 +1,54 @@
 #!/usr/bin/env node
 // Repository rules that used to be prose, checked over the tracked files:
-//   node tools/check-repo-rules.ts [file...]   (part of pnpm check, --quick too)
+//   node tools/check-repo-rules.ts [--base <ref>] [file...]   (part of pnpm check, --quick too)
 // Each rule names the files it reads, the pattern that breaks it and the fix. Exit 1 on any match,
 // with path:line:col [rule] and the fix. A new rule goes into RULES with a test in
 // tools/check-repo-rules.test.ts (one fixture that breaks it, one look-alike that does not).
 // The run over the whole repository also fails on an entry of a closed list (the E2E config, the
-// legacy configs, the pipelines) that names no tracked file.
+// legacy configs, the pipelines, generated files, and the file-size ratchet) that names no tracked file.
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  FILE_SIZE_FIX,
+  FILE_SIZE_RULE_ID,
+  GENERATED_SOURCE_FILES,
+  MAX_PROD_FILE_LINES,
+  RATCHET_PATH,
+  countLines,
+  findFileSizeViolations,
+  findRatchetRegressions,
+  isProductionSourceForSizeGate,
+  loadRatchet,
+  normalizeRepoPath,
+  parseBaseRatchetJson,
+  parseRatchetJson,
+  readRatchetAtMergeBase,
+} from './file-size-ratchet.ts';
+
+export {
+  FILE_SIZE_FIX,
+  FILE_SIZE_RULE_ID,
+  GENERATED_SOURCE_FILES,
+  MAX_PROD_FILE_LINES,
+  RATCHET_PATH,
+  countLines,
+  findFileSizeViolations,
+  findRatchetRegressions,
+  isProductionSourceForSizeGate,
+  loadRatchet,
+  normalizeRepoPath,
+  parseBaseRatchetJson,
+  parseRatchetJson,
+  readRatchetAtMergeBase,
+};
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repoReal = realpathSync(repo);
+export const FILE_SIZE_RATCHET = existsSync(join(repo, RATCHET_PATH))
+  ? loadRatchet(repo).entries
+  : new Map<string, number>();
 
 const SCRIPTS = /\.(mjs|cjs|js|ts|tsx|sh|bash|zsh|ps1|psm1|py|rb)$/;
 const NATIVE_CXX = /\.(c|cc|cpp|cxx|h|hh|hpp|hxx)$/;
@@ -223,9 +260,14 @@ export const RULES = [
   },
 ];
 
+export const RULE_FIXES = new Map<string, string>([
+  ...RULES.map((r): [string, string] => [r.id, r.fix]),
+  [FILE_SIZE_RULE_ID, FILE_SIZE_FIX],
+]);
+
 /** Every rule violation in one file's text: [{ rule, line, column, match }] (1-based). */
-export function findViolations(file, text, rules = RULES) {
-  const path = file.replaceAll('\\', '/');
+export function findViolations(file, text, rules = RULES, fileSizeOptions?) {
+  const path = normalizeRepoPath(file);
   if (VENDORED.test(path)) return [];
   const out = [];
   const lines = text.split('\n');
@@ -240,6 +282,10 @@ export function findViolations(file, text, rules = RULES) {
       }
     }
   }
+  if (rules === RULES || fileSizeOptions) {
+    const ratchet = fileSizeOptions?.ratchet ?? FILE_SIZE_RATCHET;
+    out.push(...findFileSizeViolations(path, text, { ...fileSizeOptions, ratchet }));
+  }
   return out;
 }
 
@@ -248,12 +294,15 @@ export function findViolations(file, text, rules = RULES) {
  * [{ file, rule, line, column, match }]. The lists are only as closed as they are current: an entry
  * left behind would let its file come back unnoticed.
  */
-export function listEntriesWithoutFile(files) {
-  const present = new Set(files.map((file) => file.replaceAll('\\', '/')));
+export function listEntriesWithoutFile(files, ratchet = FILE_SIZE_RATCHET) {
+  const present = new Set(files.map((file) => normalizeRepoPath(file)));
   const lists = [
     { rule: 'single-end-to-end-config', name: 'the E2E config', paths: [E2E_CONFIG] },
     { rule: 'single-end-to-end-config', name: 'listed in LEGACY_E2E_CONFIGS', paths: [...LEGACY_E2E_CONFIGS] },
     { rule: 'pipeline-config-list', name: 'listed in PIPELINE_CONFIGS', paths: [...PIPELINE_CONFIGS.keys()] },
+    { rule: FILE_SIZE_RULE_ID, name: 'the file-size ratchet baseline', paths: [RATCHET_PATH] },
+    { rule: FILE_SIZE_RULE_ID, name: 'listed in GENERATED_SOURCE_FILES', paths: [...GENERATED_SOURCE_FILES.keys()] },
+    { rule: FILE_SIZE_RULE_ID, name: `listed in ${RATCHET_PATH}`, paths: [...ratchet.keys()] },
   ];
   return lists.flatMap(({ rule, name, paths }) =>
     paths
@@ -270,36 +319,269 @@ export function trackedFiles(root = repo) {
     .filter(Boolean);
 }
 
+export function untrackedFiles(root = repo) {
+  return execFileSync('git', ['ls-files', '-z', '--others', '--exclude-standard'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 256 << 20,
+  })
+    .split('\0')
+    .filter(Boolean);
+}
+
+function relativeInside(abs: string, dir: string): string | null {
+  const rel = relative(dir, abs);
+  if (rel === '') return '';
+  if (rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\') && !isAbsolute(rel)) {
+    return normalizeRepoPath(rel);
+  }
+  return null;
+}
+
+function resolveInsideDir(abs: string, dir: string, dirReal: string): string | null {
+  const direct = relativeInside(abs, dir);
+  if (direct !== null) return direct;
+  const directReal = relativeInside(abs, dirReal);
+  if (directReal !== null) return directReal;
+  // Resolve only the parent directory so symlinked directory aliases resolve without dereferencing leaf file symlinks.
+  const parent = dirname(abs);
+  if (parent !== abs) {
+    try {
+      const parentRel = relativeInside(realpathSync(parent), dirReal);
+      if (parentRel !== null) {
+        const base = abs.slice(parent.length).replace(/^[/\\]+/, '');
+        return normalizeRepoPath(parentRel ? `${parentRel}/${base}` : base);
+      }
+    } catch {
+      // fall through
+    }
+  }
+  try {
+    return relativeInside(realpathSync(abs), dirReal);
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve a file argument into its canonical rule-matching path relative to `effectiveRoot`. */
+export function canonicalPathForCheck(file: string, root: string, effectiveRoot: string): string {
+  const abs = resolve(root, file);
+  const effectiveReal =
+    effectiveRoot === repo ? repoReal : existsSync(effectiveRoot) ? realpathSync(effectiveRoot) : effectiveRoot;
+  const inside = resolveInsideDir(abs, effectiveRoot, effectiveReal);
+  if (inside) return inside;
+  return normalizeRepoPath(file);
+}
+
 /** Violations in `files` (relative to `root`): [{ file, rule, line, column, match }]. */
-export function checkFiles(files, root = repo) {
+export function checkFiles(
+  files,
+  root = repo,
+  options: {
+    effectiveRoot?: string;
+    ratchet?: ReadonlyMap<string, number>;
+    reportMissingRatchetEntries?: boolean;
+  } = {},
+) {
+  const effectiveRoot = options.effectiveRoot ?? root;
+  const ratchet = options.ratchet ?? FILE_SIZE_RATCHET;
   const out = [];
   for (const file of files) {
-    const path = join(root, file);
+    const abs = resolve(root, file);
+    const canonical = canonicalPathForCheck(file, root, effectiveRoot);
     let bytes;
     try {
-      if (!lstatSync(path).isFile()) continue;
-      bytes = readFileSync(path);
+      // Follow symlinks with statSync so symlinking a production file or tools/file-size-ratchet.json cannot bypass checks.
+      if (!statSync(abs).isFile()) continue;
+      bytes = readFileSync(abs);
     } catch {
-      continue; // deleted in the working tree
+      if (options.reportMissingRatchetEntries && ratchet.has(canonical)) {
+        out.push({
+          file: canonical,
+          rule: FILE_SIZE_RULE_ID,
+          line: 1,
+          column: 1,
+          match: `listed in ${RATCHET_PATH}, but no such file`,
+        });
+      }
+      continue; // deleted or broken symlink in the working tree
     }
-    if (isBinary(bytes)) continue;
-    for (const v of findViolations(file, bytes.toString('utf8'))) out.push({ file, ...v });
+    if (isBinary(bytes)) {
+      // Do not allow hiding a NUL byte in tools/file-size-ratchet.json or a guarded source file to bypass the gate.
+      if (canonical === RATCHET_PATH || isProductionSourceForSizeGate(canonical)) {
+        for (const v of findFileSizeViolations(canonical, bytes.toString('utf8'), { ratchet })) {
+          out.push({ file: canonical, ...v });
+        }
+      }
+      continue;
+    }
+    for (const v of findViolations(canonical, bytes.toString('utf8'), RULES, { ratchet })) {
+      out.push({ file: canonical, ...v });
+    }
   }
   return out;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2);
-  const root = args.length ? process.cwd() : repo;
-  const files = args.length ? args : trackedFiles();
-  const issues = checkFiles(files, root);
+export function defaultBaseRef(env: NodeJS.ProcessEnv = process.env): string {
+  if (env.BAKE_CHECK_BASE) return env.BAKE_CHECK_BASE;
+  if (env.GITHUB_BASE_REF) return `origin/${env.GITHUB_BASE_REF}`;
+  return 'origin/main';
+}
+
+export function parseCliArgs(
+  argv: readonly string[],
+  env: NodeJS.ProcessEnv = process.env,
+): { baseRef: string; baseRefExplicit: boolean; files: string[] } {
+  let baseRef = defaultBaseRef(env);
+  let baseRefExplicit = false;
+  const files: string[] = [];
+  let endOfOptions = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!endOfOptions && arg === '--') {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && arg === '--base') {
+      const next = argv[++i];
+      if (!next || next.startsWith('-')) throw new Error('--base requires a valid git ref argument');
+      baseRef = next;
+      baseRefExplicit = true;
+    } else if (!endOfOptions && arg.startsWith('--base=')) {
+      const value = arg.slice('--base='.length);
+      if (!value || value.startsWith('-')) throw new Error('--base requires a valid git ref argument');
+      baseRef = value;
+      baseRefExplicit = true;
+    } else if (!endOfOptions && arg.startsWith('-')) {
+      throw new Error(`unknown option: ${arg}`);
+    } else {
+      files.push(arg);
+    }
+  }
+  return { baseRef, baseRefExplicit, files };
+}
+
+function findAncestorWithRatchet(startDir: string): string | null {
+  let dir = resolve(startDir);
+  while (true) {
+    if (existsSync(join(dir, RATCHET_PATH))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+}
+
+export function resolveEffectiveRoot(cwd: string, files: readonly string[]): string {
+  if (!files.length) return repo;
+  const ancestor = findAncestorWithRatchet(cwd);
+  if (ancestor) {
+    try {
+      if (realpathSync(ancestor) === repoReal) return repo;
+    } catch {
+      // ignore
+    }
+    return ancestor;
+  }
+  if (resolveInsideDir(cwd, repo, repoReal) !== null) return repo;
+  for (const f of files) {
+    if (resolveInsideDir(resolve(cwd, f), repo, repoReal) !== null) return repo;
+  }
+  return cwd;
+}
+
+function isMainModule(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  }
+}
+
+if (isMainModule()) {
+  let parsedArgs: ReturnType<typeof parseCliArgs>;
+  try {
+    parsedArgs = parseCliArgs(process.argv.slice(2));
+  } catch (err) {
+    console.error(`check-repo-rules: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  const { baseRef, baseRefExplicit, files: fileArgs } = parsedArgs;
+  const root = fileArgs.length ? process.cwd() : repo;
+  const effectiveRoot = resolveEffectiveRoot(root, fileArgs);
+  const tracked = fileArgs.length ? [] : trackedFiles(effectiveRoot);
+  const untracked = fileArgs.length ? [] : untrackedFiles(effectiveRoot);
+  const files = fileArgs.length ? fileArgs : [...new Set([...tracked, ...untracked])];
+  const hasRatchet = existsSync(join(effectiveRoot, RATCHET_PATH));
+  const parsedRatchet = hasRatchet
+    ? loadRatchet(effectiveRoot)
+    : { entries: new Map<string, number>(), violations: [] };
+  const ratchet = parsedRatchet.entries;
+
+  const issues = checkFiles(files, root, {
+    effectiveRoot,
+    ratchet,
+    reportMissingRatchetEntries: fileArgs.length > 0,
+  });
+
+  const canonicalFiles = new Set(files.map((file) => canonicalPathForCheck(file, root, effectiveRoot)));
+  // Always surface ratchet schema violations if none were already emitted for RATCHET_PATH.
+  if (hasRatchet && parsedRatchet.violations.length && !issues.some((v) => v.file === RATCHET_PATH)) {
+    for (const v of parsedRatchet.violations) issues.push({ file: RATCHET_PATH, ...v });
+  }
+
   // Over the whole repository only: a run over named files cannot tell which listed file is missing.
-  if (!args.length) issues.push(...listEntriesWithoutFile(files.filter((file) => existsSync(join(root, file)))));
-  const fixes = new Map(RULES.map((r) => [r.id, r.fix]));
+  if (!fileArgs.length) {
+    const existingTracked = tracked.filter((file) => existsSync(join(root, file)));
+    issues.push(...listEntriesWithoutFile(existingTracked, ratchet));
+  }
+
+  // Enforce shrink-only monotonicity against the merge-base ratchet when git history is available.
+  // Fail closed when --base was explicitly requested, BAKE_CHECK_BASE is set against this repo,
+  // or when CI runs full-repo checks on this repo.
+  const shouldCheckBase = hasRatchet || baseRefExplicit || canonicalFiles.has(RATCHET_PATH) || !fileArgs.length;
+  if (shouldCheckBase) {
+    const baseResult = readRatchetAtMergeBase(effectiveRoot, baseRef);
+    if (baseResult.status === 'ok') {
+      if (!hasRatchet) {
+        issues.push({
+          file: RATCHET_PATH,
+          rule: FILE_SIZE_RULE_ID,
+          line: 1,
+          column: 1,
+          match: `${RATCHET_PATH} was deleted; it is required and shrink-only`,
+        });
+      } else if (parsedRatchet.violations.length === 0) {
+        const checkAll = !fileArgs.length || canonicalFiles.has(RATCHET_PATH);
+        issues.push(
+          ...findRatchetRegressions(
+            baseResult.entries,
+            ratchet,
+            checkAll ? undefined : { filterPaths: canonicalFiles },
+          ),
+        );
+      }
+    } else if (baseResult.status === 'no-merge-base') {
+      const requireBase =
+        baseRefExplicit ||
+        (effectiveRoot === repo &&
+          (Boolean(process.env.BAKE_CHECK_BASE) || (Boolean(process.env.CI) && !fileArgs.length)));
+      if (requireBase) {
+        issues.push({
+          file: RATCHET_PATH,
+          rule: FILE_SIZE_RULE_ID,
+          line: 1,
+          column: 1,
+          match: `shrink-only baseline check failed: ${baseResult.reason}`,
+        });
+      }
+    }
+  }
+
   for (const v of issues) console.error(`${v.file}:${v.line}:${v.column}: [${v.rule}] ${v.match}`);
   if (issues.length) {
     console.error('');
-    for (const id of new Set(issues.map((v) => v.rule))) console.error(`[${id}] ${fixes.get(id)}`);
+    for (const id of new Set(issues.map((v) => v.rule))) console.error(`[${id}] ${RULE_FIXES.get(id)}`);
     process.exit(1);
   }
   console.log(`repository rules: ${files.length} files ok`);
