@@ -11,31 +11,26 @@
   {
     "id": "product-detail",
     "name": "Product Detail",
-    "subtitle": "Route :id + query ?color, ?size, ?promo live substitution",
+    "subtitle": "Skeleton first frame · fill ?title and ?image live",
     "url": "/studio/samples/product-detail.baked",
-    "assetsBaseUrl": "/studio/samples/norrow/assets/",
     "defaultPreset": "iphone-16",
     "exampleQueries": [
       {
-        "label": "Sand · Large · SPRING15",
+        "label": "Alpine Canvas Pack",
         "params": {
-          "params.id": "NRW-815",
-          "search.color": "Sand",
-          "search.size": "Large",
-          "search.promo": "SPRING15"
+          "search.title": "Alpine Canvas Pack",
+          "search.image": "https://picsum.photos/seed/bake-pack/800/600"
         }
       },
       {
-        "label": "Slate · Small · VIP30",
+        "label": "Minimal Desk Lamp",
         "params": {
-          "params.id": "NRW-901",
-          "search.color": "Slate",
-          "search.size": "Small",
-          "search.promo": "VIP30"
+          "search.title": "Minimal Desk Lamp",
+          "search.image": "https://picsum.photos/seed/bake-lamp/800/600"
         }
       }
     ],
-    "bytes": 7660
+    "bytes": 3016
   },
   {
     "id": "ios-swiftui",

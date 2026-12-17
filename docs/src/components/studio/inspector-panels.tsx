@@ -941,8 +941,8 @@ export function ParamsQueryBar({
             value={displayedQuery}
             placeholder={
               grouped.query.length > 0
-                ? `?${grouped.query.map((p) => `${p.name}=${p.fallback || 'value'}`).join('&')}`
-                : '?color=Sand&size=Large&promo=SPRING15'
+                ? `?${grouped.query.map((p) => `${p.name}=${p.fallback || (p.name.includes('image') ? 'https://picsum.photos/seed/bake-pack/800/600' : 'value')}`).join('&')}`
+                : '?title=Alpine+Canvas+Pack&image=https://picsum.photos/seed/bake-pack/800/600'
             }
             onFocus={() => {
               setQueryDraft(derivedQuery);
@@ -977,9 +977,9 @@ export function ParamsQueryBar({
                 type="text"
                 data-testid={`studio-param-${p.rawKey}`}
                 value={paramValues[p.rawKey] ?? ''}
-                placeholder={p.fallback || 'value'}
+                placeholder={p.fallback || (/image|img|url|photo/i.test(p.name) ? 'https://...' : 'text value')}
                 onChange={(e) => onChangeParam(p.rawKey, e.target.value)}
-                className="w-24 bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none"
+                className={`${/image|img|url|photo/i.test(p.name) ? 'w-44' : 'w-28'} bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none`}
               />
             </label>
           );

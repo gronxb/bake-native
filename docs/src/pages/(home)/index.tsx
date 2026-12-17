@@ -467,7 +467,7 @@ export default async function HomePage() {
           <div className="grid gap-4 md:grid-cols-3">
             {[
               { id: 'norrow', title: 'Norrow Shop', desc: '108 nodes, CSS Grid, dark mode.' },
-              { id: 'product-detail', title: 'Product Detail', desc: 'Route :id & query ?color, ?size, ?promo.' },
+              { id: 'product-detail', title: 'Product Detail', desc: 'Skeleton first frame + ?title & ?image.' },
               { id: 'ios-swiftui', title: 'SwiftUI + Sheets', desc: 'NavigationStack, Forms, sheets.' },
             ].map((item) => (
               <Link

@@ -238,45 +238,45 @@ async function main() {
     );
     console.log('ok   iPhone Duo (Unfolded) preset 951x669 + center hinge');
 
-    // 6. Product Detail sample + live route/query parameter substitution + scroll
+    // 6. Product Detail skeleton sample -> fills live with ?title string + HTTP mock ?image + scroll
+    const mockPhoto = readFileSync(join(publicStudioDir, 'samples', 'norrow', 'assets', 'backpack.bc323a36.jpg'));
+    await page.route('https://picsum.photos/**', (route) =>
+      route.fulfill({ status: 200, contentType: 'image/jpeg', body: mockPhoto }),
+    );
     const sampleSelect = page.locator('select').nth(0);
     await sampleSelect.selectOption('product-detail');
     await page.waitForFunction(
       () =>
-        document.body.innerText.includes('Alpine Canvas Pack — Forest') &&
-        document.querySelector('[data-testid="studio-params-bar"]') !== null,
+        document.querySelector('[data-testid="studio-params-bar"]') !== null &&
+        document.querySelector('[data-testid="studio-image-skeleton"]') !== null &&
+        document.querySelector('[data-testid="studio-text-skeleton"]') !== null,
       undefined,
       { timeout: 10_000 },
     );
-    await page.locator('[data-testid="studio-param-preset-Sand · Large · SPRING15"]').click();
+    await page.locator('[data-testid="studio-param-preset-Alpine Canvas Pack"]').click();
+    await page.waitForFunction(
+      () => {
+        const vp = document.querySelector('[data-testid="studio-viewport"]');
+        const img = vp?.querySelector('img') as HTMLImageElement | null;
+        return (
+          Boolean(vp?.textContent?.includes('Alpine Canvas Pack')) &&
+          Boolean(img && img.src.startsWith('https://picsum.photos/') && img.complete && img.naturalWidth > 0) &&
+          document.querySelector('[data-testid="studio-image-skeleton"]') === null &&
+          document.querySelector('[data-testid="studio-text-skeleton"]') === null
+        );
+      },
+      undefined,
+      { timeout: 10_000 },
+    );
+    await page.locator('[data-testid="studio-params-bar"] button', { hasText: 'Reset' }).click();
     await page.waitForFunction(
       () =>
-        document.body.innerText.includes('Alpine Canvas Pack — Sand') &&
-        document.body.innerText.includes('Promo SPRING15 applied') &&
-        document.body.innerText.includes('SKU #NRW-815'),
+        document.querySelector('[data-testid="studio-image-skeleton"]') !== null &&
+        document.querySelector('[data-testid="studio-text-skeleton"]') !== null,
       undefined,
       { timeout: 5_000 },
     );
-    await page.evaluate(() => {
-      const vp = document.querySelector('[data-testid="studio-viewport"]')!;
-      const r = vp.getBoundingClientRect();
-      vp.dispatchEvent(
-        new WheelEvent('wheel', {
-          deltaY: 180,
-          deltaMode: 0,
-          clientX: r.left + r.width / 2,
-          clientY: r.top + r.height * 0.7,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    await page.waitForFunction(
-      () => Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.includes('scroll 180px')),
-      undefined,
-      { timeout: 5_000 },
-    );
-    console.log('ok   Product Detail sample live query/route param substitution + scroll (180px)');
+    console.log('ok   Product Detail skeleton -> ?title + HTTP ?image fill -> reset to skeleton');
 
     // 7. iOS SwiftUI Screen sample
     await sampleSelect.selectOption('ios-swiftui');

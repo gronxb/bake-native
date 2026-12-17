@@ -767,24 +767,38 @@ export function renderBakedInspectorHtml(options: { title: string; initialParams
 
       const c = rec.content;
       if (c.kind === 'text') {
-        el.textContent = c.text;
-        el.style.color = argbCss(c.colorArgb);
-        el.style.fontSize = c.fontSize + 'px';
-        el.style.fontWeight = String(c.fontWeight || 400);
-        if (c.italic) el.style.fontStyle = 'italic';
-        if (c.lineHeight > 0) el.style.lineHeight = c.lineHeight + 'px';
-        el.style.textAlign = ['left','center','right','justify'][c.textAlign] || 'left';
-        el.style.whiteSpace = c.maxLines === 1 ? 'nowrap' : 'pre-wrap';
-        if (c.ellipsis) { el.style.overflow = 'hidden'; el.style.textOverflow = 'ellipsis'; }
-        if (c.insets) el.style.padding = c.insets.map((n) => n + 'px').join(' ');
+        if (c.text) {
+          el.textContent = c.text;
+          el.style.color = argbCss(c.colorArgb);
+          el.style.fontSize = c.fontSize + 'px';
+          el.style.fontWeight = String(c.fontWeight || 400);
+          if (c.italic) el.style.fontStyle = 'italic';
+          if (c.lineHeight > 0) el.style.lineHeight = c.lineHeight + 'px';
+          el.style.textAlign = ['left','center','right','justify'][c.textAlign] || 'left';
+          el.style.whiteSpace = c.maxLines === 1 ? 'nowrap' : 'pre-wrap';
+          if (c.ellipsis) { el.style.overflow = 'hidden'; el.style.textOverflow = 'ellipsis'; }
+          if (c.insets) el.style.padding = c.insets.map((n) => n + 'px').join(' ');
+        } else if (f.w >= 24 && f.h >= 12) {
+          const bar = document.createElement('div');
+          bar.style.width = '68%';
+          bar.style.height = Math.min(22, f.h) + 'px';
+          bar.style.marginTop = Math.max(0, (f.h - Math.min(22, f.h)) / 2) + 'px';
+          bar.style.borderRadius = '6px';
+          bar.style.background = state.dark ? 'rgba(255,255,255,0.1)' : 'rgba(28,25,23,0.09)';
+          el.appendChild(bar);
+        }
       } else if (c.kind === 'image') {
-        const img = document.createElement('img');
-        img.src = resolveAssetUrl(c.src);
-        img.style.width = '100%';
-        img.style.height = '100%';
-        img.style.objectFit = ['cover','contain','fill','none','scale-down'][c.objectFit] || 'cover';
-        img.style.display = 'block';
-        el.appendChild(img);
+        if (c.src) {
+          const img = document.createElement('img');
+          img.src = resolveAssetUrl(c.src);
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = ['cover','contain','fill','none','scale-down'][c.objectFit] || 'cover';
+          img.style.display = 'block';
+          el.appendChild(img);
+        } else {
+          el.style.background = state.dark ? 'rgba(255,255,255,0.06)' : 'rgba(28,25,23,0.06)';
+        }
       } else if (c.kind === 'svg') {
         el.style.color = argbCss(c.colorArgb);
         el.innerHTML = c.xml;
