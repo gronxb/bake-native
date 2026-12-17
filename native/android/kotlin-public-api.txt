@@ -16,6 +16,7 @@ class com.bakenative.BakeHeaderView : LinearLayout, BakeFramedView
 class com.bakenative.BakeImageView : ImageView, BakeFramedView
 class com.bakenative.BakeModalView : BakeView
 class com.bakenative.BakeNativeRootView : ViewGroup
+class com.bakenative.BakePrefetchRequest
 class com.bakenative.BakeRecyclerList : RecyclerView, BakeFramedView
 class com.bakenative.BakeScreenTransition
 class com.bakenative.BakeScroll : BakeView
@@ -47,8 +48,9 @@ constructor com.bakenative.BakeControlView(context: Context)
 constructor com.bakenative.BakeHeaderView(context: Context)
 constructor com.bakenative.BakeImageView(context: Context)
 constructor com.bakenative.BakeModalView(context: Context)
-constructor com.bakenative.BakeNativeMetrics(bakedLoaded: Boolean = default, viewsBeforeHermes: Int = default, viewsCreatedOnAdopt: Int = default, adoptedNodes: Long = default, firstCommitMs: Double = default, hermesCreateMs: Double = default, evalMs: Double = default, lastLayoutMs: Double = default, lastHostCalls: Long = default)
+constructor com.bakenative.BakeNativeMetrics(bakedLoaded: Boolean = default, viewsBeforeHermes: Int = default, viewsCreatedOnAdopt: Int = default, adoptedNodes: Long = default, firstCommitMs: Double = default, hermesCreateMs: Double = default, evalMs: Double = default, lastLayoutMs: Double = default, lastHostCalls: Long = default, prefetchesStarted: Int = default, prefetchesClaimed: Int = default)
 constructor com.bakenative.BakeNativeRootView(context: Context)
+constructor com.bakenative.BakePrefetchRequest(method: String, url: String, headers: MutableMap<String, String>, credentials: String, ttlMs: Long)
 constructor com.bakenative.BakeRecyclerList(context: Context)
 constructor com.bakenative.BakeScreenTransition(enter: Transition? = default, exit: Transition? = default, popEnter: Transition? = default, popExit: Transition? = default, sharedElement: Transition? = default, sharedElementReturn: Transition? = default)
 constructor com.bakenative.BakeScroll(context: Context)
@@ -338,6 +340,8 @@ val com.bakenative.BakeNativeMetrics.firstCommitMs: Double
 val com.bakenative.BakeNativeMetrics.hermesCreateMs: Double
 val com.bakenative.BakeNativeMetrics.lastHostCalls: Long
 val com.bakenative.BakeNativeMetrics.lastLayoutMs: Double
+val com.bakenative.BakeNativeMetrics.prefetchesClaimed: Int
+val com.bakenative.BakeNativeMetrics.prefetchesStarted: Int
 val com.bakenative.BakeNativeMetrics.viewsBeforeHermes: Int
 val com.bakenative.BakeNativeMetrics.viewsCreatedOnAdopt: Int
 val com.bakenative.BakeNativeRootView.host: <inferred>
@@ -346,6 +350,10 @@ val com.bakenative.BakeNativeRootView.isSnapshotHeld: Boolean
 val com.bakenative.BakeNativeRootView.lastViewsCreatedOnAdopt: Int
 val com.bakenative.BakeNativeRootView.metrics: BakeNativeMetrics
 val com.bakenative.BakeNativeRootView.mountedViewCount: Int
+val com.bakenative.BakePrefetchRequest.credentials: String
+val com.bakenative.BakePrefetchRequest.headers: MutableMap<String, String>
+val com.bakenative.BakePrefetchRequest.method: String
+val com.bakenative.BakePrefetchRequest.ttlMs: Long
 val com.bakenative.BakeRecyclerList.registeredSlotCount: Int
 val com.bakenative.BakeScreenTransition.enter: Transition?
 val com.bakenative.BakeScreenTransition.exit: Transition?
@@ -380,6 +388,7 @@ val com.bakenative.modules.BakeNativeMember.returns: String
 val com.bakenative.modules.BakeNativeModuleError.code: String
 val com.bakenative.modules.BakeNativeTypeMismatch.expected: String
 val com.bakenative.modules.BakeNativeTypeMismatch.got: String
+var com.bakenative.BakeNativeRootView.allowHttpPrefetch: Boolean
 var com.bakenative.BakeNativeRootView.bundleAssetPrefix: String?
 var com.bakenative.BakeNativeRootView.bundleDir: File?
 var com.bakenative.BakeNativeRootView.fitsContent: Boolean
@@ -391,4 +400,6 @@ var com.bakenative.BakeNativeRootView.initialProps: Map<String, Any?>?
 var com.bakenative.BakeNativeRootView.measureHermesPss: Boolean
 var com.bakenative.BakeNativeRootView.onContentHeight: ((Float) -> Unit)?
 var com.bakenative.BakeNativeRootView.onMetricsUpdated: ((BakeNativeMetrics) -> Unit)?
+var com.bakenative.BakeNativeRootView.onPreparePrefetch: ((BakePrefetchRequest) -> Boolean)?
 var com.bakenative.BakeNativeRootView.syncsHostWindowChrome: Boolean
+var com.bakenative.BakePrefetchRequest.url: String

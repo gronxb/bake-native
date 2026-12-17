@@ -215,7 +215,7 @@ fn slow_tls_server(delay: Duration) -> (String, impl Fn() -> Result<Arc<ClientCo
 fn get(tls: TlsSource, url: &str, cancel: &AtomicBool, timeout: Duration) -> Result<(i32, Vec<u8>), String> {
     let mut status = 0;
     let mut body = Vec::new();
-    stream_request_with(tls, url, "GET", &[], &[], cancel, timeout, |s, _| status = s, |c| {
+    stream_request_with(tls, url, "GET", &[], &[], cancel, timeout, |s, _, _, _| status = s, |c| {
         body.extend_from_slice(c);
         true
     })?;

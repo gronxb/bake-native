@@ -1057,3 +1057,79 @@ pub unsafe extern "C" fn bake_resolve_screen(
         Some(crate::screen::ScreenResolveError::InactiveGroup(_)) => 5,
     }
 }
+
+/// Return the unique `prop:` and `storage:` keys referenced by `resolved_screen`'s prefetches
+/// as JSON (`{"props":[...],"storage":[...]}`), or `NULL` if no prefetches are declared.
+/// Free with `bake_core_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_prefetch_input_keys_json(
+    manifest_json: *const c_char,
+    manifest_len: usize,
+    resolved_screen: *const c_char,
+) -> *mut c_char {
+    if manifest_json.is_null() || manifest_len == 0 {
+        return std::ptr::null_mut();
+    }
+    let slice = std::slice::from_raw_parts(manifest_json as *const u8, manifest_len);
+    let Ok(manifest_str) = std::str::from_utf8(slice) else {
+        return std::ptr::null_mut();
+    };
+    let screen_opt = if resolved_screen.is_null() {
+        None
+    } else {
+        std::ffi::CStr::from_ptr(resolved_screen)
+            .to_str()
+            .ok()
+            .filter(|s| !s.is_empty())
+    };
+    let Some(keys) = crate::prefetch::prefetch_input_keys(manifest_str, screen_opt) else {
+        return std::ptr::null_mut();
+    };
+    let json = crate::prefetch::input_keys_to_json(&keys);
+    std::ffi::CString::new(json).map_or(std::ptr::null_mut(), |cs| cs.into_raw())
+}
+
+/// Resolve Frame-0 HTTP prefetches for `resolved_screen` fail-closed from `manifest.json`,
+/// returning a JSON array of validated requests (`[{"method","url","headers","credentials","ttlMs"}]`),
+/// or `NULL` when none resolve. Free with `bake_core_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_resolve_prefetches_json(
+    manifest_json: *const c_char,
+    manifest_len: usize,
+    resolved_screen: *const c_char,
+    frame_params_json: *const c_char,
+    initial_props_json: *const c_char,
+    storage_json: *const c_char,
+    allow_http: u8,
+) -> *mut c_char {
+    if manifest_json.is_null() || manifest_len == 0 {
+        return std::ptr::null_mut();
+    }
+    let slice = std::slice::from_raw_parts(manifest_json as *const u8, manifest_len);
+    let Ok(manifest_str) = std::str::from_utf8(slice) else {
+        return std::ptr::null_mut();
+    };
+    let cstr_opt = |ptr: *const c_char| -> Option<&str> {
+        if ptr.is_null() {
+            None
+        } else {
+            std::ffi::CStr::from_ptr(ptr)
+                .to_str()
+                .ok()
+                .filter(|s| !s.is_empty())
+        }
+    };
+    let items = crate::prefetch::resolve_prefetches(
+        manifest_str,
+        cstr_opt(resolved_screen),
+        cstr_opt(frame_params_json),
+        cstr_opt(initial_props_json),
+        cstr_opt(storage_json),
+        allow_http != 0,
+    );
+    if items.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let json = crate::prefetch::resolved_prefetches_to_json(&items);
+    std::ffi::CString::new(json).map_or(std::ptr::null_mut(), |cs| cs.into_raw())
+}

@@ -141,7 +141,21 @@ class BakeViewHost(
         val connRef: AtomicReference<HttpURLConnection?> = AtomicReference(null),
     )
     private val activeHttpStreams = ConcurrentHashMap<Int, ActiveHttpStream>()
+    internal val prefetchStore = BakePrefetchStore(
+        postMain = { mainHandler.post(it) },
+        dispatchEvent = { name, payload -> onDispatchHostEvent(name, payload) },
+    )
     private val prefs by lazy { context.getSharedPreferences("bakenative_storage", Context.MODE_PRIVATE) }
+
+    internal fun readStorageScalar(key: String): String? {
+        val raw = prefs.getString(key, null) ?: return null
+        val decoded = decodeStorageDiskValue(raw) ?: return null
+        return when (decoded) {
+            is String -> decoded
+            is Number, is Boolean -> decoded.toString()
+            else -> null
+        }
+    }
     private val customModules = ConcurrentHashMap<String, (method: String, args: List<Any?>) -> Any?>()
     private val customAsyncModules = ConcurrentHashMap<
         String,
@@ -2272,8 +2286,22 @@ class BakeViewHost(
         val body = opts?.get("body")
         val binary = opts?.get("binary") == true
         val streaming = opts?.get("stream") != false
+        val credentials = opts?.get("credentials")?.toString() ?: "same-origin"
 
         val streamId = nextHttpStreamId.getAndIncrement()
+        val bodyBytes = body as? ByteArray ?: (body as? String)?.toByteArray(Charsets.UTF_8)
+        if (bodyBytes == null || bodyBytes.isEmpty()) {
+            val normalizedHeaders = LinkedHashMap<String, String>()
+            if (headersMap != null) {
+                for ((kObj, vObj) in headersMap) {
+                    val k = kObj?.toString() ?: continue
+                    if (vObj != null) normalizedHeaders[k] = vObj.toString()
+                }
+            }
+            if (prefetchStore.claim(streamId, httpMethod, urlStr, normalizedHeaders, credentials, binary)) {
+                return arrayOf(1, streamId)
+            }
+        }
         val handle = ActiveHttpStream()
         activeHttpStreams[streamId] = handle
 
@@ -2320,10 +2348,13 @@ class BakeViewHost(
                 }
                 status = conn.responseCode
                 val respHeaders = collectResponseHeaders(conn)
+                val finalUrl = runCatching { conn.url?.toString() }.getOrNull() ?: urlStr
                 val openPayload = linkedMapOf<String, Any?>(
                     "id" to streamId.toDouble(),
                     "status" to status.toDouble(),
                     "headers" to respHeaders,
+                    "url" to finalUrl,
+                    "redirected" to (finalUrl != urlStr),
                 )
                 mainHandler.post { onDispatchHostEvent("HttpStream.open", openPayload) }
 
@@ -2397,6 +2428,7 @@ class BakeViewHost(
 
     private fun abortHttpStreamTyped(args: List<Any?>): Array<Any?> {
         val sid = (args.firstOrNull() as? Number)?.toInt() ?: 0
+        if (prefetchStore.abort(sid)) return arrayOf(1, true)
         val handle = activeHttpStreams.remove(sid) ?: return arrayOf(1, false)
         handle.cancelled.set(true)
         runCatching { handle.connRef.get()?.disconnect() }
@@ -2505,6 +2537,7 @@ class BakeViewHost(
             runCatching { handle.connRef.get()?.disconnect() }
         }
         activeHttpStreams.clear()
+        prefetchStore.shutdown()
         webSockets.cancelAll()
     }
 }

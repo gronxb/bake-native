@@ -38,6 +38,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(options.screen ? ['-BakeE2EScreen', options.screen] : []),
         ...(params ? ['-BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['-BakeHydration', 'manual'] : []),
+        ...(options.allowHttpPrefetch ? ['-BakeAllowHttpPrefetch', '1'] : []),
         ...(props ? ['-BakeE2EProps', props] : []),
       ];
     },
@@ -53,6 +54,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(options.screen ? ['--es', 'BakeE2EScreen', options.screen] : []),
         ...(params ? ['--es', 'BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['--es', 'BakeHydration', 'manual'] : []),
+        ...(options.allowHttpPrefetch ? ['--es', 'BakeAllowHttpPrefetch', '1'] : []),
         ...(props ? ['--es', 'BakeE2EProps', props] : []),
       ];
     },

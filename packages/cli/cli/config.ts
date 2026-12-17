@@ -171,6 +171,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     locales: config?.locales ?? [],
     screens: config?.screens,
     unbaked: config ? !config.bake : false,
+    prefetch: config?.prefetch ?? true,
     resumable: config?.resumable.enabled ?? true,
     resumableWake: config?.resumable.wake ?? 'frame',
     sourcemap: config?.sourcemap ?? true,
@@ -191,7 +192,7 @@ export const IOS_MIN_OS_VERSION = '16.0';
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, vite, targets, app, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 const OCTANE_APP_KEYS = {
   adapter: true,
   build: true,
@@ -326,6 +327,8 @@ export interface LoadedConfig {
   screens?: ResolvedScreens;
   /** `bake` (true when not set): whether `bake build --bake` bakes this app's first screen. */
   bake: boolean;
+  /** `prefetch` (true when not set): automatic Frame-0 fetch() prefetch baking. */
+  prefetch: boolean;
   /** `resumable` (enabled by default for baked native builds). */
   resumable: { enabled: boolean; wake: ResumableWake };
   /** `registries` ({} when not set). */
@@ -447,6 +450,7 @@ export function validateConfig(
       key === 'locales' ||
       key === 'screens' ||
       key === 'bake' ||
+      key === 'prefetch' ||
       key === 'resumable' ||
       key === 'compiler' ||
       key === 'fonts' ||
@@ -534,6 +538,9 @@ export function validateConfig(
   validateLocales(config.locales, declared, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail);
   validateBake(config.bake, text, fail);
+  if (config.prefetch !== undefined && typeof config.prefetch !== 'boolean') {
+    fail(locate(text, 'prefetch'), `prefetch must be true or false, not ${JSON.stringify(config.prefetch)}`);
+  }
   const resumable = validateResumable(
     config.resumable === undefined ? config.bake !== false : config.resumable,
     text,
@@ -2215,6 +2222,7 @@ export async function loadBakeConfig(
     locales: config.locales ?? [],
     screens,
     bake: config.bake ?? true,
+    prefetch: config.prefetch ?? true,
     resumable,
     registries,
     direct,

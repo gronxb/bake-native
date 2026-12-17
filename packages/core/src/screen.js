@@ -527,6 +527,8 @@ function syncRegisteredGlobal() {
   }
   const paramsByScreen = Object.create(null);
   const searchByScreen = Object.create(null);
+  const defaultParamsByScreen = Object.create(null);
+  const defaultSearchByScreen = Object.create(null);
   const screenGroupsObj = Object.create(null);
   const filesObj = Object.create(null);
   const unbaked = [];
@@ -546,11 +548,13 @@ function syncRegisteredGlobal() {
     const pKeys = Object.keys(entry.defaultParams ?? {}).sort();
     if (pKeys.length > 0) {
       paramsByScreen[name] = pKeys;
+      defaultParamsByScreen[name] = { ...entry.defaultParams };
       hasParams = true;
     }
     const sKeys = Object.keys(entry.defaultSearch ?? {}).sort();
     if (sKeys.length > 0) {
       searchByScreen[name] = sKeys;
+      defaultSearchByScreen[name] = { ...entry.defaultSearch };
       hasSearch = true;
     }
   }
@@ -572,6 +576,7 @@ function syncRegisteredGlobal() {
     ...(unbaked.length > 0 ? { unbaked } : {}),
     ...(hasParams ? { params: paramsByScreen } : {}),
     ...(hasSearch ? { search: searchByScreen } : {}),
+    ...(globalThis.__bakePrefetchProbe ? { defaultParamsByScreen, defaultSearchByScreen } : {}),
   };
 }
 

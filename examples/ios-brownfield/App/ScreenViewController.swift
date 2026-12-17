@@ -270,6 +270,9 @@ final class ScreenViewController: UIViewController {
     if holdHydrationOverride == true || E2E.hydration == "manual" {
       rootView.holdHydration = true
     }
+    if E2E.allowHttpPrefetch {
+      rootView.allowHttpPrefetch = true
+    }
     if E2E.clearScreen {
       UserDefaults.standard.removeObject(forKey: "bakenative.screenGroup.\(bundleDir.lastPathComponent)")
       let suite = "\(Bundle.main.bundleIdentifier ?? "bakenative.app").bakenative.kv.default"

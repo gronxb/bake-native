@@ -69,6 +69,7 @@ pub struct BakeDesktopHost {
     active_screen: Option<String>,
     active_screen_group: Option<String>,
     active_screen_params_json: Option<String>,
+    initial_props_json: Option<String>,
     pub(crate) views: HashMap<u32, crate::ViewDefinition>,
     pub virtual_lists: HashMap<usize, GpuiVirtualListState>,
     synced_images: HashMap<usize, String>,

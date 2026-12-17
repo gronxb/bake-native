@@ -4,6 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { encodeBaked } from '@bake-native/core/host';
 import { firstScreenBakeError } from './build-checks.ts';
 import type { NativePreviews } from './build-preview.ts';
+import type { NativePrefetchMap, PrefetchSpec } from './build-prefetch.ts';
 import { sha256 } from './native-chunks.ts';
 
 interface Frame {
@@ -15,6 +16,7 @@ interface Frame {
   height: number;
   nodes: number;
   bytes: number;
+  prefetch?: PrefetchSpec[];
 }
 
 interface FrameSet {
@@ -22,7 +24,10 @@ interface FrameSet {
   notFound?: Frame;
   defaultGroup?: string;
   groups?: Record<string, { default: string }>;
-  screens?: Record<string, (Frame | { baked: false }) & { group?: string; params?: string[]; search?: string[] }>;
+  screens?: Record<
+    string,
+    (Frame | { baked: false }) & { group?: string; params?: string[]; search?: string[]; prefetch?: PrefetchSpec[] }
+  >;
 }
 
 const routeFrameFile = (routeKey: string): string => {
@@ -76,6 +81,7 @@ export function emitFrames(
   { target, outDir, appCss, hbcFnv, hbcIdentity, bake, excluded }: FrameInput,
   { preview, notFoundPreview, screenPreviews, vp }: NativePreviews,
   { declaredScreens, fileFor, registeredHasNotFound }: ReturnType<typeof framePlan>,
+  prefetches?: NativePrefetchMap,
 ) {
   const files: Record<string, string> = {};
   const metadata: FrameSet = { frame: null };
@@ -137,9 +143,13 @@ export function emitFrames(
       }
       const isDefault = name === declaredScreens.defaultScreen;
       const frame = writeFrame(screenPreview!, fileFor(name), isDefault);
-      screens[name] = { ...frame, ...route };
-      if (isDefault) metadata.frame = { ...frame, ...route, file: 'frame.baked' };
-      summaries.push(`${name}=${frame.bytes} B (${frame.nodes} nodes)`);
+      const screenPrefetch = prefetches?.byScreen.get(name);
+      const withPrefetch = screenPrefetch?.length ? { prefetch: screenPrefetch } : {};
+      screens[name] = { ...frame, ...route, ...withPrefetch };
+      if (isDefault) metadata.frame = { ...frame, ...route, ...withPrefetch, file: 'frame.baked' };
+      summaries.push(
+        `${name}=${frame.bytes} B (${frame.nodes} nodes${screenPrefetch?.length ? `, ${screenPrefetch.length} prefetch` : ''})`,
+      );
     }
     if (registeredHasNotFound && notFoundPreview) {
       const frame = writeFrame(notFoundPreview, 'frames/__notFound.baked');
@@ -154,8 +164,8 @@ export function emitFrames(
     log = `Signal Engine first-screen snapshots (${declaredScreens.names.length} screens${registeredHasNotFound ? ' + notFound' : ''}, default=${declaredScreens.defaultScreen}): ${summaries.join(', ')}`;
   } else {
     const frame = writeFrame(preview, 'frame.baked');
-    metadata.frame = frame;
-    log = `Signal Engine frame.baked: ${frame.bytes} B (${frame.nodes} nodes)`;
+    metadata.frame = prefetches?.single?.length ? { ...frame, prefetch: prefetches.single } : frame;
+    log = `Signal Engine frame.baked: ${frame.bytes} B (${frame.nodes} nodes${prefetches?.single?.length ? `, ${prefetches.single.length} prefetch` : ''})`;
   }
   return { files, metadata, report: { ms: performance.now() - t0, log } };
 }

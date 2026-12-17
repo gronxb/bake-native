@@ -39,6 +39,7 @@ import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
+import { probeNativePrefetches } from './build-prefetch.ts';
 import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
@@ -399,6 +400,19 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     );
     if (err) throw err;
   }
+  const prefetches = await probeNativePrefetches(
+    {
+      root: opts.root,
+      baked: Boolean(opts.bake && !excluded),
+      prefetch: opts.prefetch !== false,
+      dev: Boolean(dev),
+      resumableWake: resumable ? resumableWake : 'none',
+    },
+    target,
+    tools,
+    inputs,
+    previews,
+  );
   if (opts.checkOnly) {
     failUnpinned();
     const native = nativeSigs();
@@ -564,7 +578,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     metadata: { frame, ...screenMetadata },
     report,
     files: frameFiles,
-  } = emitFrames(frameInput, previews, plan);
+  } = emitFrames(frameInput, previews, plan, prefetches);
   res.frame = report;
   const hashes = { ...files, 'app.css': sha256(appCss), ...fontFiles, ...emitted.files, ...frameFiles };
   res.requires = requires;

@@ -56,6 +56,7 @@ export interface BundleScreenRow {
   file: string | null;
   isDefault: boolean;
   baked: boolean;
+  prefetch?: Array<{ method: string; url: string }>;
   report?: BakedFileReport;
   missing?: boolean;
 }
@@ -388,8 +389,20 @@ function inspectBundleDir(absDir: string, hbcOverride?: string | null): BakedBun
         if (!rel) continue;
         seenFiles.add(rel);
         const rep = analyzeRel(rel);
+        const prefetch = Array.isArray(entry?.prefetch)
+          ? entry.prefetch
+              .filter((p: any) => p && typeof p.url === 'string')
+              .map((p: any) => ({ method: String(p.method || 'GET'), url: String(p.url) }))
+          : undefined;
         if (rep) {
-          screens.push({ screen: name, file: rel, isDefault: isDef, baked: true, report: rep });
+          screens.push({
+            screen: name,
+            file: rel,
+            isDefault: isDef,
+            baked: true,
+            ...(prefetch?.length ? { prefetch } : {}),
+            report: rep,
+          });
         } else {
           diagnostics.push({
             severity: 'error',
@@ -803,8 +816,9 @@ function formatBundleReport(bundle: BakedBundleReport): string {
         : warns.length > 0
           ? `${warns.length} warning(s): ${warns.map((w) => w.code).join(', ')}`
           : 'ok';
+    const prefetchText = row.prefetch?.length ? `  prefetch ${row.prefetch.length}` : '';
     lines.push(
-      `  ${icon} ${label.padEnd(26)} ${formatBytes(r.bytes).padStart(8)}  ${String(r.stats.nodeCount).padStart(4)} nodes  css ${formatBytes(r.sections.css.bytes).padStart(7)}  ${diagText}`,
+      `  ${icon} ${label.padEnd(26)} ${formatBytes(r.bytes).padStart(8)}  ${String(r.stats.nodeCount).padStart(4)} nodes  css ${formatBytes(r.sections.css.bytes).padStart(7)}${prefetchText}  ${diagText}`,
     );
   }
 

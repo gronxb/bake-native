@@ -286,6 +286,47 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
       }
     }
   }
+  const validatePrefetchArray = (arr: unknown, label: string) => {
+    if (arr === undefined) return;
+    if (!Array.isArray(arr)) {
+      reasons.push(`${label}: expected an array of prefetch descriptors`);
+      return;
+    }
+    if (arr.length > 4) {
+      reasons.push(`${label}: at most 4 prefetches allowed (got ${arr.length})`);
+    }
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i] as any;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        reasons.push(`${label}[${i}]: expected an object`);
+        continue;
+      }
+      if (item.method !== 'GET' && item.method !== 'HEAD') {
+        reasons.push(`${label}[${i}].method: expected GET or HEAD, got ${JSON.stringify(item.method)}`);
+      }
+      if (typeof item.url !== 'string' || !item.url || /[\r\n\0]/.test(item.url)) {
+        reasons.push(`${label}[${i}].url: invalid prefetch URL`);
+      }
+      if (item.headers !== undefined) {
+        if (!item.headers || typeof item.headers !== 'object' || Array.isArray(item.headers)) {
+          reasons.push(`${label}[${i}].headers: expected a string map`);
+        } else {
+          for (const [k, v] of Object.entries(item.headers)) {
+            if (typeof v !== 'string' || /[\r\n\0]/.test(k) || /[\r\n\0]/.test(v)) {
+              reasons.push(`${label}[${i}].headers[${JSON.stringify(k)}]: invalid header value`);
+            }
+          }
+        }
+      }
+    }
+  };
+  validatePrefetchArray(manifest?.frame?.prefetch, 'manifest.json frame.prefetch');
+  validatePrefetchArray(manifest?.prefetch, 'manifest.json prefetch');
+  if (manifest?.screens && typeof manifest.screens === 'object' && !Array.isArray(manifest.screens)) {
+    for (const [sName, sEntry] of Object.entries<any>(manifest.screens)) {
+      validatePrefetchArray(sEntry?.prefetch, `manifest.json screens[${JSON.stringify(sName)}].prefetch`);
+    }
+  }
   let identity: bigint | undefined, fullHash: bigint | undefined, bakedHash: bigint | undefined;
   for (const name of frames) {
     const frame = join(dir, name);

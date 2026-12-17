@@ -124,6 +124,10 @@ BakeNativeKit let BakeNativeMember.kind
 BakeNativeKit let BakeNativeMember.name
 BakeNativeKit let BakeNativeMember.parameters
 BakeNativeKit let BakeNativeMember.returns
+BakeNativeKit let BakePrefetchDescriptor.credentials
+BakeNativeKit let BakePrefetchDescriptor.method
+BakeNativeKit let BakePrefetchDescriptor.ttlMs
+BakeNativeKit let BakePrefetchDescriptor.url
 BakeNativeKit protocol BakeNativeAnchoredModule
 BakeNativeKit protocol BakeNativeChildContainer
 BakeNativeKit protocol BakeNativeCustomView
@@ -139,6 +143,7 @@ BakeNativeKit struct BakeNativeMember.Parameter
 BakeNativeKit struct BakeNativeMetrics
 BakeNativeKit struct BakeNativeModuleError
 BakeNativeKit struct BakeNativeTypeMismatch
+BakeNativeKit struct BakePrefetchDescriptor
 BakeNativeKit struct ModuleDefinition
 BakeNativeKit struct ViewDefinition
 BakeNativeKit struct ViewDefinition.Property
@@ -163,6 +168,8 @@ BakeNativeKit var BakeNativeMetrics.firstCommitShift
 BakeNativeKit var BakeNativeMetrics.hermesCreateMs
 BakeNativeKit var BakeNativeMetrics.lastHostCalls
 BakeNativeKit var BakeNativeMetrics.lastLayoutMs
+BakeNativeKit var BakeNativeMetrics.prefetchesClaimed
+BakeNativeKit var BakeNativeMetrics.prefetchesStarted
 BakeNativeKit var BakeNativeMetrics.viewsBeforeHermes
 BakeNativeKit var BakeNativeMetrics.viewsCreatedOnAdopt
 BakeNativeKit var BakeNativeModule.bakeNativeMembers
@@ -171,6 +178,7 @@ BakeNativeKit var BakeNativeModuleError.code
 BakeNativeKit var BakeNativeModuleError.description
 BakeNativeKit var BakeNativeModuleError.errorDescription
 BakeNativeKit var BakeNativeModuleError.message
+BakeNativeKit var BakeNativeRootView.allowHttpPrefetch
 BakeNativeKit var BakeNativeRootView.bundleDirectory
 BakeNativeKit var BakeNativeRootView.fitsContent
 BakeNativeKit var BakeNativeRootView.holdHydration
@@ -185,6 +193,7 @@ BakeNativeKit var BakeNativeRootView.onHydrated
 BakeNativeKit var BakeNativeRootView.onJsLog
 BakeNativeKit var BakeNativeRootView.onNeedsFullScreenTopLayout
 BakeNativeKit var BakeNativeRootView.onPreferredChromeStyleChanged
+BakeNativeKit var BakeNativeRootView.onPreparePrefetch
 BakeNativeKit var BakeNativeRootView.onUncaughtError
 BakeNativeKit var BakeNativeRootView.preferredStatusBarStyle
 BakeNativeKit var BakeNativeRootView.scrollsPage

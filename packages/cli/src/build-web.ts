@@ -20,6 +20,7 @@ import {
 } from './build-bundle.ts';
 import { baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
+import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
 
 /**
@@ -124,6 +125,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
   throwErrors(failed, 'web');
   throwErrors(images.errors, 'web');
   images.emit(outDir);
+  const webPrefetch = await injectWebPrefetch(opts, gen, tools, outDir);
   // The third-party notices of what the build put into outDir (written after every check passed:
   // a failed build removes outDir).
   const notices = writeBundleNotices(
@@ -133,9 +135,10 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
     sources.chunks.join(', ') || 'the JavaScript bundle',
     sources.ids,
   );
+  const allWarnings = [...(notices.warnings ?? []), ...webPrefetch.warnings];
   return {
     dir: outDir,
     entry: join(outDir, 'index.html'),
-    ...(notices.warnings.length ? { warnings: notices.warnings } : {}),
+    ...(allWarnings.length ? { warnings: allWarnings } : {}),
   };
 }

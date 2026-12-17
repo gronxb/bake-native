@@ -22,6 +22,8 @@ public struct BakeNativeMetrics: Sendable {
   public var evalMs: Double = 0
   public var lastLayoutMs: Double = 0
   public var lastHostCalls: UInt32 = 0
+  public var prefetchesStarted: Int = 0
+  public var prefetchesClaimed: Int = 0
 }
 
 /// BakeNative Signal Engine embeddable UIKit root view (`BakeNativeRootView`).
@@ -247,6 +249,10 @@ public final class BakeNativeRootView: UIView {
   public private(set) var bundleDirectory: URL?
   public private(set) var metrics = BakeNativeMetrics()
   public var initialProps: [String: Any]?
+  /// Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in).
+  public var allowHttpPrefetch: Bool = false
+  /// Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip.
+  public var onPreparePrefetch: ((BakePrefetchDescriptor, inout URLRequest) -> Bool)?
   public var holdHydration: Bool = false
   public var isHydrated: Bool { hermesStarted }
   public var isSnapshotHeld: Bool { metrics.bakedLoaded && !hermesStarted }
@@ -1248,6 +1254,11 @@ public final class BakeNativeRootView: UIView {
     resolvedScreen = resolved.screen
     resolvedScreenGroup = resolved.group
     resolvedScreenParamsJson = resolved.paramsJson
+    startPrefetchesForManifest(
+      manifestData: manifestData,
+      resolvedScreen: resolved.screen,
+      resolvedParamsJson: resolved.paramsJson
+    )
 
     var bakedData: Data? = nil
     var bakedFile = ""
@@ -1264,6 +1275,91 @@ public final class BakeNativeRootView: UIView {
     metrics.bakedFrameFile = bakedData == nil ? "" : bakedFile
 
     loadBundle(baked: bakedData, bundle: bundleData, initialSize: initialSize, deferHermes: deferHermes)
+  }
+
+  private func startPrefetchesForManifest(
+    manifestData: Data?,
+    resolvedScreen: String?,
+    resolvedParamsJson: String?
+  ) {
+    host.prefetchStore.cancelAll()
+    guard let manifestData, !manifestData.isEmpty else { return }
+
+    let keysPtr: UnsafeMutablePointer<CChar>? = manifestData.withUnsafeBytes { raw in
+      guard let ptr = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
+      return Self.withOptionalCString(resolvedScreen) { scrPtr in
+        bake_prefetch_input_keys_json(ptr, raw.count, scrPtr)
+      }
+    }
+    guard let keysPtr else { return }
+    let keysJson = String(cString: keysPtr)
+    bake_core_string_free(keysPtr)
+
+    guard let keysData = keysJson.data(using: .utf8),
+          let keysObj = (try? JSONSerialization.jsonObject(with: keysData)) as? [String: Any]
+    else { return }
+
+    var propsDict: [String: String] = [:]
+    if let propKeys = keysObj["props"] as? [String], let props = initialProps {
+      for path in propKeys where !path.isEmpty {
+        if let scalar = Self.readNestedPropScalar(props, dottedPath: path) {
+          propsDict[path] = scalar
+        }
+      }
+    }
+    var storageDict: [String: String] = [:]
+    if let storageKeys = keysObj["storage"] as? [String] {
+      for key in storageKeys where !key.isEmpty {
+        if let scalar = host.readStorageScalar(key: key) {
+          storageDict[key] = scalar
+        }
+      }
+    }
+
+    let propsJson = Self.encodeScreenParamsJson(propsDict)
+    let storageJson = Self.encodeScreenParamsJson(storageDict)
+    let allowHttp: UInt8 = allowHttpPrefetch ? 1 : 0
+
+    let resolvedPtr: UnsafeMutablePointer<CChar>? = manifestData.withUnsafeBytes { raw in
+      guard let ptr = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return nil }
+      return Self.withOptionalCString(resolvedScreen) { scrPtr in
+        Self.withOptionalCString(resolvedParamsJson) { paramsPtr in
+          Self.withOptionalCString(propsJson) { propsPtr in
+            Self.withOptionalCString(storageJson) { storagePtr in
+              bake_resolve_prefetches_json(
+                ptr,
+                raw.count,
+                scrPtr,
+                paramsPtr,
+                propsPtr,
+                storagePtr,
+                allowHttp
+              )
+            }
+          }
+        }
+      }
+    }
+    guard let resolvedPtr else { return }
+    let resolvedJson = String(cString: resolvedPtr)
+    bake_core_string_free(resolvedPtr)
+
+    host.prefetchStore.startFromResolvedJson(resolvedJson, onPrepare: onPreparePrefetch)
+    metrics.prefetchesStarted = host.prefetchStore.startedCount
+    metrics.prefetchesClaimed = host.prefetchStore.claimedCount
+  }
+
+  private static func readNestedPropScalar(_ root: [String: Any], dottedPath: String) -> String? {
+    let parts = dottedPath.split(separator: ".").map(String.init)
+    var cur: Any? = root
+    for p in parts {
+      guard let dict = cur as? [String: Any] else { return nil }
+      cur = dict[p]
+    }
+    if let s = cur as? String { return s }
+    if let b = cur as? Bool { return b ? "true" : "false" }
+    if let n = cur as? NSNumber { return n.stringValue }
+    return nil
   }
 
   private static func encodeScreenParamsJson(_ params: [String: String]?) -> String? {
@@ -1611,6 +1707,9 @@ public final class BakeNativeRootView: UIView {
     metrics.hermesCreateMs = (t1 - t0) * 1000.0
     metrics.evalMs = (t2 - t1) * 1000.0
     metrics.viewsCreatedOnAdopt = host.viewsCreated - viewsBefore
+    metrics.prefetchesStarted = host.prefetchStore.startedCount
+    metrics.prefetchesClaimed = host.prefetchStore.claimedCount
+    host.prefetchStore.scheduleGraceCleanup(after: 3.0)
     #if DEBUG
     if metrics.bakedLoaded {
       metrics.firstCommitShift = Double(framesBefore.reduce(CGFloat(0)) { shift, entry in

@@ -340,6 +340,13 @@ export interface BakeConfig {
    */
   notices?: readonly BakeNoticeEntry[];
   /**
+   * Automatic Frame-0 `fetch()` prefetching for baked screens (`true` by default).
+   * When enabled, `bake build` captures first-frame `fetch()` calls into `manifest.json` so native
+   * hosts fire them before Hermes boots, and fails closed if a first-frame `fetch()` cannot be baked.
+   * Set `false` to opt out for screens with dynamic/non-idempotent mount requests.
+   */
+  prefetch?: boolean;
+  /**
    * Production crash symbolication source maps (`bake build`).
    * `'hidden'` or `true` (default): compiles Hermes bytecode with `-output-source-map`, composes
    * TS/TSX/TSRX -> JS -> `.hbc` source maps with deterministic Debug IDs, and writes them to

@@ -148,6 +148,7 @@ export const SCENARIOS = {
 
   'page-visibility': scenario('octane/page-visibility', english),
   'mount-listener-react': scenario('react/mount-listener'),
+  'frame-prefetch': scenario('react/frame-prefetch'),
 
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
@@ -178,6 +179,11 @@ export type OpenScenarioOptions = {
    * The desktop host has no such switch: opening with it there is an error.
    */
   holdHydration?: boolean;
+  /**
+   * Allow cleartext `http://` Frame-0 prefetches for non-loopback LAN hosts during E2E tests
+   * (`-BakeAllowHttpPrefetch 1` on iOS, `--es BakeAllowHttpPrefetch 1` on Android).
+   */
+  allowHttpPrefetch?: boolean;
   /**
    * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
    * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and

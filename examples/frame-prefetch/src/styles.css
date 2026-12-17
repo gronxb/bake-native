@@ -1,0 +1,90 @@
+.fp-page {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: 24px 16px;
+  background-color: #f4f6fa;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.fp-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 480px;
+  background-color: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #e2e8f0;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.fp-eyebrow {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #4f46e5;
+}
+
+.fp-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.fp-meta {
+  margin: 0;
+  font-size: 14px;
+  color: #475569;
+}
+
+.fp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fp-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.fp-item-text {
+  margin: 0;
+  font-size: 14px;
+  color: #1e293b;
+}
+
+.fp-skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fp-skeleton-line {
+  height: 16px;
+  border-radius: 6px;
+  background-color: #e2e8f0;
+}
+
+.fp-skeleton-short {
+  width: 65%;
+}
+
+.fp-button {
+  margin-top: 8px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 0;
+  background-color: #4f46e5;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+}
