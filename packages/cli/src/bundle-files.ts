@@ -286,6 +286,17 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
       }
     }
   }
+  const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+  const STORAGE_SLOT_RE = /\$\{(?:(?:enc|json):)?storage:/;
+  const hasDynOrigin = (tpl: string): boolean => {
+    if (tpl.startsWith('${')) return true;
+    const sep = tpl.indexOf('://');
+    if (sep < 0) return tpl.includes('${');
+    if (tpl.slice(0, sep).includes('${')) return true;
+    const after = tpl.slice(sep + 3);
+    const end = after.search(/[/?#]/);
+    return (end < 0 ? after : after.slice(0, end)).includes('${');
+  };
   const validatePrefetchArray = (arr: unknown, label: string) => {
     if (arr === undefined) return;
     if (!Array.isArray(arr)) {
@@ -301,27 +312,103 @@ export function bundleFilesCheck(dir: string, manifest: any): string[] {
         reasons.push(`${label}[${i}]: expected an object`);
         continue;
       }
-      if (item.method !== 'GET' && item.method !== 'HEAD') {
-        reasons.push(`${label}[${i}].method: expected GET or HEAD, got ${JSON.stringify(item.method)}`);
+      if (item.method !== 'GET' && item.method !== 'HEAD' && item.method !== 'POST') {
+        reasons.push(`${label}[${i}].method: expected GET, HEAD, or POST, got ${JSON.stringify(item.method)}`);
       }
       if (typeof item.url !== 'string' || !item.url || /[\r\n\0]/.test(item.url)) {
         reasons.push(`${label}[${i}].url: invalid prefetch URL`);
       }
+      if (item.body !== undefined && item.body !== null) {
+        if (typeof item.body !== 'string' || item.body.includes('\0') || Buffer.byteLength(item.body, 'utf8') > 65536) {
+          reasons.push(`${label}[${i}].body: expected UTF-8 string <= 64 KiB without NUL bytes`);
+        } else if (item.method !== 'POST' && item.body.length > 0) {
+          reasons.push(`${label}[${i}].body: request body is only allowed on POST prefetches`);
+        }
+      }
+      let usesStorage = typeof item.url === 'string' && STORAGE_SLOT_RE.test(item.url);
+      let hasDynamicAuthHeader = false;
+      const AUTH_HDRS = new Set([
+        'authorization',
+        'cookie',
+        'proxy-authorization',
+        'auth',
+        'x-api-key',
+        'x-auth-token',
+      ]);
+      if (typeof item.body === 'string' && STORAGE_SLOT_RE.test(item.body)) usesStorage = true;
       if (item.headers !== undefined) {
         if (!item.headers || typeof item.headers !== 'object' || Array.isArray(item.headers)) {
           reasons.push(`${label}[${i}].headers: expected a string map`);
         } else {
           for (const [k, v] of Object.entries(item.headers)) {
-            if (typeof v !== 'string' || /[\r\n\0]/.test(k) || /[\r\n\0]/.test(v)) {
-              reasons.push(`${label}[${i}].headers[${JSON.stringify(k)}]: invalid header value`);
+            if (!HEADER_NAME_RE.test(k) || typeof v !== 'string' || /[\r\n\0]/.test(v)) {
+              reasons.push(`${label}[${i}].headers[${JSON.stringify(k)}]: invalid header name or value`);
+            } else {
+              if (STORAGE_SLOT_RE.test(v)) usesStorage = true;
+              if (AUTH_HDRS.has(k.trim().toLowerCase()) && v.includes('${')) hasDynamicAuthHeader = true;
             }
           }
         }
+      }
+      if (item.require !== undefined) {
+        if (
+          !Array.isArray(item.require) ||
+          item.require.some((r: unknown) => typeof r !== 'string' || !r.includes(':'))
+        ) {
+          reasons.push(`${label}[${i}].require: expected an array of "<kind>:<key>" strings`);
+        } else if (item.require.some((r: string) => r.startsWith('storage:'))) {
+          usesStorage = true;
+        }
+      }
+      if (
+        item.credentials !== undefined &&
+        item.credentials !== 'omit' &&
+        item.credentials !== 'same-origin' &&
+        item.credentials !== 'include'
+      ) {
+        reasons.push(`${label}[${i}].credentials: expected omit, same-origin, or include`);
+      }
+      if (
+        item.ttlMs !== undefined &&
+        (typeof item.ttlMs !== 'number' || !Number.isFinite(item.ttlMs) || item.ttlMs <= 0)
+      ) {
+        reasons.push(`${label}[${i}].ttlMs: expected a positive finite number`);
+      }
+      if (
+        typeof item.url === 'string' &&
+        hasDynOrigin(item.url) &&
+        (usesStorage || hasDynamicAuthHeader || item.credentials === 'include')
+      ) {
+        reasons.push(
+          `${label}[${i}]: dynamic URL origin cannot combine with storage slots, dynamic auth headers, or credentials: "include"`,
+        );
       }
     }
   };
   validatePrefetchArray(manifest?.frame?.prefetch, 'manifest.json frame.prefetch');
   validatePrefetchArray(manifest?.prefetch, 'manifest.json prefetch');
+  if (manifest?.prefetchTokenRefresh !== undefined) {
+    const tr = manifest.prefetchTokenRefresh as any;
+    if (!tr || typeof tr !== 'object' || Array.isArray(tr)) {
+      reasons.push('manifest.json prefetchTokenRefresh: expected an object');
+    } else {
+      if (typeof tr.url !== 'string' || !tr.url || /[\r\n\0]/.test(tr.url) || hasDynOrigin(tr.url)) {
+        reasons.push('manifest.json prefetchTokenRefresh.url: expected a static prefetch URL');
+      }
+      if (tr.method !== undefined && tr.method !== 'GET' && tr.method !== 'POST') {
+        reasons.push('manifest.json prefetchTokenRefresh.method: expected GET or POST');
+      }
+      if (tr.when !== undefined && tr.when !== 'on401' && tr.when !== 'always') {
+        reasons.push('manifest.json prefetchTokenRefresh.when: expected on401 or always');
+      }
+      if (tr.onFailure !== undefined && tr.onFailure !== 'useStoredHeaders' && tr.onFailure !== 'skip') {
+        reasons.push('manifest.json prefetchTokenRefresh.onFailure: expected useStoredHeaders or skip');
+      }
+      if (!Array.isArray(tr.mappings) || tr.mappings.length === 0 || tr.mappings.length > 4) {
+        reasons.push('manifest.json prefetchTokenRefresh.mappings: expected a non-empty array of at most 4 mappings');
+      }
+    }
+  }
   if (manifest?.screens && typeof manifest.screens === 'object' && !Array.isArray(manifest.screens)) {
     for (const [sName, sEntry] of Object.entries<any>(manifest.screens)) {
       validatePrefetchArray(sEntry?.prefetch, `manifest.json screens[${JSON.stringify(sName)}].prefetch`);

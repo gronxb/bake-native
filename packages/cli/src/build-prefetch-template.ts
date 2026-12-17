@@ -3,11 +3,13 @@
 
 export type PrefetchSlotKind = 'param' | 'search' | 'prop' | 'storage';
 export type PrefetchSlotSource = 'param' | 'search' | 'rootProp' | 'hostProp' | 'storage';
+export type SlotEncodeMode = 'raw' | 'enc' | 'json';
 
 export interface PrefetchSpec {
-  method: 'GET' | 'HEAD';
+  method: 'GET' | 'HEAD' | 'POST';
   url: string;
   headers?: Record<string, string>;
+  body?: string;
   require?: string[];
   credentials?: 'omit' | 'same-origin' | 'include';
   ttlMs?: number;
@@ -17,8 +19,10 @@ export interface CapturedFetch {
   method: string;
   url: string;
   headers: Record<string, string>;
+  body: string | null;
   credentials: 'omit' | 'same-origin' | 'include';
   hasBody: boolean;
+  hasNonStringBody?: boolean;
   unsupportedReason?: string | null;
   stack: string;
 }
@@ -37,12 +41,13 @@ export interface ProbeValues {
   v2: string;
   w: string;
   vEnc?: string;
+  vJson?: string;
 }
 
 export interface SpanMatch {
   start: number;
   end: number;
-  encode: boolean;
+  encode: SlotEncodeMode;
 }
 
 export type SlotDiffResult =
@@ -51,7 +56,13 @@ export type SlotDiffResult =
   | { status: 'transformed' };
 
 export const MAX_PREFETCHES_PER_SCREEN = 4;
+export const MAX_PREFETCH_BODY_BYTES = 64 * 1024;
+export const WEB_PROBE_ORIGIN = 'https://bake-web.invalid';
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1', '10.0.2.2']);
+
+export function encodeJsonString(val: string): string {
+  return JSON.stringify(val).slice(1, -1);
+}
 
 export function slotId(slot: Pick<SlotDescriptor, 'kind' | 'key'>): string {
   return `${slot.kind}:${slot.key}`;
@@ -80,6 +91,7 @@ export function pickProbeValues(slot: SlotDescriptor, idx: number): ProbeValues 
       v2: String(37803 + off),
       w: String(47809 + off),
       vEnc: `echo/${tag} enc`,
+      vJson: `echo/${tag} "q"\\j`,
     };
   }
   return {
@@ -88,6 +100,7 @@ export function pickProbeValues(slot: SlotDescriptor, idx: number): ProbeValues 
     v2: `charlieProbe${tag}`,
     w: `deltaProbe${tag}`,
     vEnc: `echo/${tag} enc`,
+    vJson: `echo/${tag} "q"\\j`,
   };
 }
 
@@ -126,52 +139,82 @@ export function diffSlotInString(
   opts: {
     sEnc?: string;
     vEnc?: string;
-    isUrl: boolean;
+    sJson?: string;
+    vJson?: string;
+    kind?: 'url' | 'header' | 'body';
+    isUrl?: boolean;
   },
 ): SlotDiffResult {
   if (s1 === s2 && baseStr === s1) return { status: 'unchanged' };
   if (s1 === s2) return { status: 'transformed' };
+  const kind = opts.kind ?? (opts.isUrl ? 'url' : 'header');
 
-  const tryNeedle = (nBase: string, n1: string, n2: string, implicitEnc: boolean): SpanMatch[] | null => {
+  const tryNeedle = (nBase: string, n1: string, n2: string, implicitEnc: SlotEncodeMode): SpanMatch[] | null => {
     const baseHits = findAllOccurrences(baseStr, nBase);
     if (!baseHits.length) return null;
     const rawSpans = baseHits.map((start) => ({ start, end: start + nBase.length }));
     if (replaceAtSpans(baseStr, rawSpans, n1) !== s1) return null;
     if (replaceAtSpans(baseStr, rawSpans, n2) !== s2) return null;
 
-    let encode = implicitEnc;
-    if (!implicitEnc && opts.vEnc !== undefined) {
-      if (opts.sEnc !== undefined) {
-        const encCandidate = replaceAtSpans(baseStr, rawSpans, encodeURIComponent(opts.vEnc));
-        const rawCandidate = replaceAtSpans(baseStr, rawSpans, opts.vEnc);
-        if (encCandidate === opts.sEnc) {
-          encode = true;
-        } else if (rawCandidate === opts.sEnc) {
-          encode = false;
+    let encode: SlotEncodeMode = implicitEnc;
+    if (implicitEnc === 'raw') {
+      if (kind === 'body' && opts.vJson !== undefined && opts.sJson !== undefined) {
+        const jsonCandidate = replaceAtSpans(baseStr, rawSpans, encodeJsonString(opts.vJson));
+        const encCandidate = replaceAtSpans(baseStr, rawSpans, encodeURIComponent(opts.vJson));
+        const rawCandidate = replaceAtSpans(baseStr, rawSpans, opts.vJson);
+        if (jsonCandidate === opts.sJson) {
+          encode = 'json';
+        } else if (encCandidate === opts.sJson) {
+          encode = 'enc';
+        } else if (rawCandidate === opts.sJson) {
+          encode = 'raw';
         } else {
-          // URL normalization (e.g., new URL() turning space into %20 while leaving `/`)
-          // vs true encoding: keep raw only if it matches cleanly, else mark transformed.
           return null;
         }
-      } else if (opts.isUrl) {
-        // Input validator rejected vEnc (e.g. `/^\d+$/`): safe default is `enc:` in path/query,
-        // raw at origin (offset 0).
-        const allNonOrigin = rawSpans.every((sp) => sp.start > 0);
-        encode = allNonOrigin;
+      } else if (opts.vEnc !== undefined) {
+        if (opts.sEnc !== undefined) {
+          const encCandidate = replaceAtSpans(baseStr, rawSpans, encodeURIComponent(opts.vEnc));
+          const rawCandidate = replaceAtSpans(baseStr, rawSpans, opts.vEnc);
+          if (encCandidate === opts.sEnc) {
+            encode = 'enc';
+          } else if (rawCandidate === opts.sEnc) {
+            encode = 'raw';
+          } else {
+            return null;
+          }
+        } else if (kind === 'url') {
+          // Input validator rejected vEnc (e.g. `/^\d+$/`): only default to `enc:` inside path/query,
+          // NEVER inside scheme or hostname/authority (e.g. `https://${host}/api` with `host:port`).
+          const sep = baseStr.indexOf('://');
+          const relStart = sep >= 0 ? baseStr.slice(sep + 3).search(/[/?#]/) : baseStr.startsWith('/') ? 0 : -1;
+          const pathOrQueryOffset = sep >= 0 ? (relStart >= 0 ? sep + 3 + relStart : -1) : relStart;
+          const allInPathOrQuery = pathOrQueryOffset >= 0 && rawSpans.every((sp) => sp.start >= pathOrQueryOffset);
+          encode = allInPathOrQuery ? 'enc' : 'raw';
+        }
       }
     }
     return rawSpans.map((sp) => ({ ...sp, encode }));
   };
 
-  // Try raw match first, then encodeURIComponent match.
-  const rawMatch = tryNeedle(baseVal, v1, v2, false);
+  // Try raw match first, then JSON-escaped (for body), then encodeURIComponent match.
+  const rawMatch = tryNeedle(baseVal, v1, v2, 'raw');
   if (rawMatch) return { status: 'matched', spans: rawMatch };
+
+  if (kind === 'body') {
+    const jBase = encodeJsonString(baseVal);
+    const j1 = encodeJsonString(v1);
+    const j2 = encodeJsonString(v2);
+    if (jBase !== baseVal || j1 !== v1 || j2 !== v2) {
+      const jsonMatch = tryNeedle(jBase, j1, j2, 'json');
+      if (jsonMatch) return { status: 'matched', spans: jsonMatch };
+    }
+  }
 
   const encBase = encodeURIComponent(baseVal);
   const enc1 = encodeURIComponent(v1);
   const enc2 = encodeURIComponent(v2);
   if (encBase !== baseVal || enc1 !== v1 || enc2 !== v2) {
-    const encMatch = tryNeedle(encBase, enc1, enc2, true);
+    const encMatch = tryNeedle(encBase, enc1, enc2, 'enc');
     if (encMatch) return { status: 'matched', spans: encMatch };
   }
 
@@ -181,11 +224,11 @@ export function diffSlotInString(
 export interface MultiSlotReplacement {
   start: number;
   end: number;
-  encode: boolean;
+  encode: SlotEncodeMode;
   slot: SlotDescriptor;
 }
 
-/** Merge non-overlapping slot spans into a `${[enc:]<kind>:<key>[=<default>]}` template string. */
+/** Merge non-overlapping slot spans into a `${[enc:|json:]<kind>:<key>[=<default>]}` template string. */
 export function buildTemplateFromSpans(baseStr: string, replacements: MultiSlotReplacement[]): string | null {
   if (!replacements.length) return baseStr;
   const sorted = [...replacements].sort((a, b) => a.start - b.start || a.end - b.end);
@@ -195,7 +238,7 @@ export function buildTemplateFromSpans(baseStr: string, replacements: MultiSlotR
   let out = baseStr;
   for (let i = sorted.length - 1; i >= 0; i--) {
     const { start, end, encode, slot } = sorted[i];
-    const encPrefix = encode ? 'enc:' : '';
+    const encPrefix = encode === 'enc' ? 'enc:' : encode === 'json' ? 'json:' : '';
     const hasDef =
       slot.kind !== 'storage' &&
       typeof slot.defaultValue === 'string' &&
@@ -227,17 +270,26 @@ export function renderPrefetchTemplate(
     const end = after.indexOf('}');
     if (end < 0) return null;
     const rawToken = after.slice(0, end);
-    const encode = rawToken.startsWith('enc:');
-    const body = encode ? rawToken.slice(4) : rawToken;
+    let mode: SlotEncodeMode = 'raw';
+    let body = rawToken;
+    if (rawToken.startsWith('enc:')) {
+      mode = 'enc';
+      body = rawToken.slice(4);
+    } else if (rawToken.startsWith('json:')) {
+      mode = 'json';
+      body = rawToken.slice(5);
+    }
     const eqIdx = body.indexOf('=');
     const keyPart = eqIdx >= 0 ? body.slice(0, eqIdx) : body;
     const defPart = eqIdx >= 0 ? body.slice(eqIdx + 1) : '';
     const val = values[keyPart] || defPart;
     if (!val) return null;
-    if (isUrl && out.length === 0 && !encode) {
+    if (isUrl && out.length === 0 && mode === 'raw') {
       out += val.replace(/\/+$/, '');
-    } else if (encode) {
+    } else if (mode === 'enc') {
       out += encodeURIComponent(val);
+    } else if (mode === 'json') {
+      out += encodeJsonString(val);
     } else {
       out += val;
     }
@@ -247,18 +299,47 @@ export function renderPrefetchTemplate(
 
 export function urlHasDynamicOrigin(template: string): boolean {
   if (template.startsWith('${')) return true;
+  if (template.startsWith('/')) return false;
   const sep = template.indexOf('://');
   if (sep < 0) return template.includes('${');
+  if (template.slice(0, sep).includes('${')) return true;
   const after = template.slice(sep + 3);
   const end = after.search(/[/?#]/);
   const origin = end < 0 ? after : after.slice(0, end);
   return origin.includes('${');
 }
 
-export function specUsesStorage(spec: { url: string; headers?: Record<string, string>; require?: string[] }): boolean {
-  const re = /\$\{(?:enc:)?storage:/;
+const AUTH_HEADER_NAMES = new Set([
+  'authorization',
+  'cookie',
+  'proxy-authorization',
+  'auth',
+  'x-api-key',
+  'x-auth-token',
+]);
+
+export function isAuthHeaderName(name: string): boolean {
+  return AUTH_HEADER_NAMES.has(name.trim().toLowerCase());
+}
+
+export function specHasDynamicAuthHeader(headers?: Record<string, string>): boolean {
+  if (!headers) return false;
+  for (const [k, v] of Object.entries(headers)) {
+    if (isAuthHeaderName(k) && v.includes('${')) return true;
+  }
+  return false;
+}
+
+export function specUsesStorage(spec: {
+  url: string;
+  headers?: Record<string, string>;
+  body?: string | null;
+  require?: string[];
+}): boolean {
+  const re = /\$\{(?:(?:enc|json):)?storage:/;
   if (re.test(spec.url)) return true;
   if (spec.headers && Object.values(spec.headers).some((v) => re.test(v))) return true;
+  if (typeof spec.body === 'string' && re.test(spec.body)) return true;
   if (spec.require && spec.require.some((r) => r.startsWith('storage:'))) return true;
   return false;
 }
@@ -274,39 +355,81 @@ export function validatePrefetchCapture(
   templateUrl: string,
   templateHeaders: Record<string, string>,
   require: string[],
+  opts: { templateBody?: string | null; webMode?: boolean } = {},
 ): StaticValidationIssue | null {
   const optOut = 'or set prefetch: false in bake.config.ts';
   const method = capture.method.toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD') {
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
     return {
       id: 'first-screen-fetch-method',
-      message: `first-frame fetch() uses non-idempotent method ${method}; only GET and HEAD can be baked for Frame 0 (defer mutations past hydration, ${optOut})`,
+      message: `first-frame fetch() uses unsupported method ${method}; only GET, HEAD, and POST can be baked for Frame 0 (defer mutations past hydration, ${optOut})`,
     };
   }
-  if (capture.hasBody || capture.unsupportedReason) {
-    const detail = capture.unsupportedReason ? ` (${capture.unsupportedReason})` : '';
+  if (capture.unsupportedReason || capture.hasNonStringBody) {
+    const detail = capture.unsupportedReason
+      ? ` (${capture.unsupportedReason})`
+      : ' (binary or multipart request body)';
     return {
       id: 'first-screen-fetch-body',
-      message: `first-frame fetch() cannot bake a request body or unsupported option${detail} (${optOut})`,
+      message: `first-frame fetch() cannot bake a non-text request body or unsupported option${detail} (${optOut})`,
     };
   }
+  if (method !== 'POST' && capture.hasBody) {
+    return {
+      id: 'first-screen-fetch-body',
+      message: `first-frame ${method} fetch() cannot have a request body (${optOut})`,
+    };
+  }
+  const tplBody = opts.templateBody ?? capture.body ?? null;
+  if (typeof tplBody === 'string') {
+    if (tplBody.includes('\0')) {
+      return {
+        id: 'first-screen-fetch-body',
+        message: `first-frame POST fetch() body contains NUL bytes and cannot be baked (${optOut})`,
+      };
+    }
+    if (Buffer.byteLength(tplBody, 'utf8') > MAX_PREFETCH_BODY_BYTES) {
+      return {
+        id: 'first-screen-fetch-body',
+        message: `first-frame POST fetch() body exceeds ${MAX_PREFETCH_BODY_BYTES} bytes (${optOut})`,
+      };
+    }
+  }
+
+  // In webMode, same-origin relative URLs ("/api/...") are valid and resolve against location.href at runtime.
+  if (opts.webMode && templateUrl.startsWith('/') && !templateUrl.startsWith('//')) {
+    return null;
+  }
+
   const hasDynOrigin = urlHasDynamicOrigin(templateUrl);
+  let parsed: URL;
+  try {
+    parsed = new URL(capture.url);
+  } catch {
+    return {
+      id: 'first-screen-fetch-url',
+      message: `first-frame fetch() URL ${JSON.stringify(capture.url)} must be an absolute https:// URL (${optOut})`,
+    };
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    return {
+      id: 'first-screen-fetch-url',
+      message: `first-frame fetch() URL ${JSON.stringify(capture.url)} uses unsupported scheme ${parsed.protocol} (${optOut})`,
+    };
+  }
+  if (parsed.username || parsed.password) {
+    return {
+      id: 'first-screen-fetch-url',
+      message: `first-frame fetch() URL ${JSON.stringify(capture.url)} must not contain userinfo credentials (${optOut})`,
+    };
+  }
+  if (opts.webMode && parsed.origin === WEB_PROBE_ORIGIN) {
+    return {
+      id: 'first-screen-fetch-url',
+      message: `first-frame web fetch() URL resolved to internal probe origin ${WEB_PROBE_ORIGIN} (${optOut})`,
+    };
+  }
   if (!hasDynOrigin) {
-    let parsed: URL;
-    try {
-      parsed = new URL(capture.url);
-    } catch {
-      return {
-        id: 'first-screen-fetch-url',
-        message: `first-frame fetch() URL ${JSON.stringify(capture.url)} must be an absolute https:// URL (${optOut})`,
-      };
-    }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return {
-        id: 'first-screen-fetch-url',
-        message: `first-frame fetch() URL ${JSON.stringify(capture.url)} uses unsupported scheme ${parsed.protocol} (${optOut})`,
-      };
-    }
     if (parsed.protocol === 'http:' && !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
       return {
         id: 'first-screen-fetch-url',
@@ -314,26 +437,20 @@ export function validatePrefetchCapture(
       };
     }
   } else {
-    // Dynamic origin: verify the concrete probed URL is still a valid http(s) URL.
-    let parsed: URL;
-    try {
-      parsed = new URL(capture.url);
-    } catch {
+    if (templateUrl.toLowerCase().startsWith('http://') && !LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase())) {
       return {
         id: 'first-screen-fetch-url',
-        message: `first-frame fetch() URL ${JSON.stringify(capture.url)} is not a valid absolute URL (${optOut})`,
+        message: `first-frame fetch() template ${JSON.stringify(templateUrl)} hardcodes cleartext http:// for a dynamic host; use https:// (${optOut})`,
       };
     }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return {
-        id: 'first-screen-fetch-url',
-        message: `first-frame fetch() URL ${JSON.stringify(capture.url)} must use https:// (${optOut})`,
-      };
-    }
-    if (specUsesStorage({ url: templateUrl, headers: templateHeaders, require }) || capture.credentials === 'include') {
+    if (
+      specUsesStorage({ url: templateUrl, headers: templateHeaders, body: tplBody, require }) ||
+      specHasDynamicAuthHeader(templateHeaders) ||
+      capture.credentials === 'include'
+    ) {
       return {
         id: 'first-screen-fetch-auth-origin',
-        message: `first-frame fetch() combines a dynamic URL origin with Storage credentials or credentials: "include"; hardcode the API origin to prevent token exfiltration (${optOut})`,
+        message: `first-frame fetch() combines a dynamic URL origin with Storage/auth credentials or credentials: "include"; hardcode the API origin to prevent token exfiltration (${optOut})`,
       };
     }
   }

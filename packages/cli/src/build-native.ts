@@ -611,6 +611,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...(intl ? { intl } : {}),
         // Declared default launch screen (createRouter / registerScreen / bake.config.ts).
         ...(declaredScreens ? { defaultScreen: declaredScreens.defaultScreen } : {}),
+        ...(opts.prefetch !== false && opts.prefetchTokenRefresh
+          ? { prefetchTokenRefresh: opts.prefetchTokenRefresh }
+          : {}),
         frame,
         requires,
         ...screenMetadata,

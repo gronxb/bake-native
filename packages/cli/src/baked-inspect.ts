@@ -355,12 +355,23 @@ function inspectBundleDir(absDir: string, hbcOverride?: string | null): BakedBun
       const rel = String(manifest.frame.file);
       seenFiles.add(rel);
       const rep = analyzeRel(rel);
+      const rawFramePrefetch = Array.isArray(manifest.frame?.prefetch)
+        ? manifest.frame.prefetch
+        : Array.isArray(manifest.prefetch)
+          ? manifest.prefetch
+          : undefined;
+      const framePrefetch = rawFramePrefetch
+        ? rawFramePrefetch
+            .filter((p: any) => p && typeof p.url === 'string')
+            .map((p: any) => ({ method: String(p.method || 'GET'), url: String(p.url) }))
+        : undefined;
       if (rep) {
         screens.push({
           screen: defaultScreen ? `default (${defaultScreen})` : 'default',
           file: rel,
           isDefault: true,
           baked: true,
+          ...(framePrefetch?.length ? { prefetch: framePrefetch } : {}),
           report: rep,
         });
       } else {

@@ -30,6 +30,46 @@ export type {
   BakeTarget,
 };
 
+/** Maps a JSON field from a Frame-0 token refresh response into a prefetch header (and optional storage key). */
+export interface BakePrefetchTokenRefreshMapping {
+  /** Target HTTP header name to update on the prefetched request (e.g. `'Authorization'`). */
+  header: string;
+  /** Dot-separated JSON path in the refresh response body (e.g. `'access_token'` or `'data.token'`). */
+  jsonPath: string;
+  /** Optional header value template where `{{value}}` is substituted with the extracted token (default `'{{value}}'`). */
+  valueTemplate?: string;
+  /** Optional storage key to persist the refreshed token (`'kv:<store>/<key>'` or `'secure:<key>'`). */
+  storageKey?: string;
+}
+
+/** Declarative cold-start token refresh config for Frame-0 prefetches (executes natively before Hermes boots). */
+export interface BakePrefetchTokenRefreshConfig {
+  /** Static `https://` (or loopback `http://`) refresh endpoint URL. */
+  url: string;
+  /** HTTP method (`'POST'` by default, or `'GET'`). */
+  method?: 'GET' | 'POST';
+  /** Optional request headers (supports `${storage:...}` and `${prop:...}` slots). */
+  headers?: Record<string, string>;
+  /** Optional UTF-8 request body for POST requests (supports `${json:storage:...}` and `${storage:...}` slots). */
+  body?: string;
+  /** Optional required slot gates (e.g. `['storage:secure:refreshToken']`). */
+  require?: readonly string[];
+  /** `'on401'` (default, zero extra RTT when token is warm) or `'always'` (pre-flight before Frame-0 fetch). */
+  when?: 'on401' | 'always';
+  /** Behavior when refresh fails in `'always'` mode: `'useStoredHeaders'` (default) or `'skip'`. */
+  onFailure?: 'useStoredHeaders' | 'skip';
+  /** Extracts refreshed values from the JSON response into prefetch request headers. */
+  mappings: readonly BakePrefetchTokenRefreshMapping[];
+}
+
+/** Object form of `prefetch` in `bake.config.ts`. */
+export interface BakePrefetchConfig {
+  /** Enable or disable automatic Frame-0 `fetch()` prefetching (`true` by default). */
+  enabled?: boolean;
+  /** Optional native cold-start token refresh executed before Hermes boots on 401 or pre-flight. */
+  tokenRefresh?: BakePrefetchTokenRefreshConfig;
+}
+
 /** Destination path inside the app -> relative file or directory path from bake.config.ts. */
 export type BakeResources = Readonly<Record<string, string>>;
 
@@ -343,9 +383,10 @@ export interface BakeConfig {
    * Automatic Frame-0 `fetch()` prefetching for baked screens (`true` by default).
    * When enabled, `bake build` captures first-frame `fetch()` calls into `manifest.json` so native
    * hosts fire them before Hermes boots, and fails closed if a first-frame `fetch()` cannot be baked.
-   * Set `false` to opt out for screens with dynamic/non-idempotent mount requests.
+   * Pass `false` to opt out, or an object `{ enabled?, tokenRefresh? }` to configure native cold-start
+   * token refresh before Hermes boots.
    */
-  prefetch?: boolean;
+  prefetch?: boolean | BakePrefetchConfig;
   /**
    * Production crash symbolication source maps (`bake build`).
    * `'hidden'` or `true` (default): compiles Hermes bytecode with `-output-source-map`, composes

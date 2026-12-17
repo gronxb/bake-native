@@ -1,9 +1,10 @@
 //! Zero-dependency RFC 8259 JSON parsers for `manifest.json` prefetch entries
 //! and flat/nested host `initialProps` / `Storage` scalar maps.
 
-use super::PrefetchSpec;
+use super::{PrefetchSpec, TokenRefreshMapping, TokenRefreshSpec};
 
 struct JsonParser<'a> {
+    input: &'a str,
     bytes: &'a [u8],
     pos: usize,
 }
@@ -11,6 +12,7 @@ struct JsonParser<'a> {
 impl<'a> JsonParser<'a> {
     fn new(input: &'a str) -> Self {
         Self {
+            input,
             bytes: input.as_bytes(),
             pos: 0,
         }
@@ -119,8 +121,11 @@ impl<'a> JsonParser<'a> {
                     if c < 0x80 {
                         out.push(c as char);
                     } else {
-                        let s = std::str::from_utf8(&self.bytes[start..]).map_err(|_| ())?;
-                        let ch = s.chars().next().ok_or(())?;
+                        let ch = self
+                            .input
+                            .get(start..)
+                            .and_then(|s| s.chars().next())
+                            .ok_or(())?;
                         self.pos = start + ch.len_utf8();
                         out.push(ch);
                     }
@@ -171,9 +176,20 @@ impl<'a> JsonParser<'a> {
             .map_err(|_| ())
     }
 
-    fn parse_u32(&mut self) -> Result<u32, ()> {
+    fn parse_u32_clamped(&mut self) -> Result<u32, ()> {
         let raw = self.parse_number_raw()?;
-        raw.parse::<u32>().map_err(|_| ())
+        if let Ok(v) = raw.parse::<u32>() {
+            return Ok(v);
+        }
+        let f = raw.parse::<f64>().map_err(|_| ())?;
+        if !f.is_finite() || f < 0.0 {
+            return Ok(0);
+        }
+        if f >= u32::MAX as f64 {
+            Ok(u32::MAX)
+        } else {
+            Ok(f as u32)
+        }
     }
 
     fn parse_string_array(&mut self) -> Result<Vec<String>, ()> {
@@ -282,6 +298,7 @@ impl<'a> JsonParser<'a> {
         let mut method = String::from("GET");
         let mut url = String::new();
         let mut headers = Vec::new();
+        let mut body: Option<String> = None;
         let mut require = Vec::new();
         let mut credentials: Option<String> = None;
         let mut ttl_ms: u32 = super::DEFAULT_TTL_MS;
@@ -303,6 +320,13 @@ impl<'a> JsonParser<'a> {
                         headers = self.parse_string_map()?;
                     }
                 }
+                "body" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        body = Some(self.parse_string()?);
+                    }
+                }
                 "require" => {
                     if self.peek() == Some(b'n') {
                         self.expect_bytes(b"null")?;
@@ -321,7 +345,7 @@ impl<'a> JsonParser<'a> {
                     if self.peek() == Some(b'n') {
                         self.expect_bytes(b"null")?;
                     } else {
-                        ttl_ms = self.parse_u32()?;
+                        ttl_ms = self.parse_u32_clamped()?;
                     }
                 }
                 _ => self.skip_value(0)?,
@@ -339,9 +363,143 @@ impl<'a> JsonParser<'a> {
             method,
             url,
             headers,
+            body,
             require,
             credentials,
             ttl_ms,
+        })
+    }
+
+    fn parse_token_refresh_mapping(&mut self) -> Result<TokenRefreshMapping, ()> {
+        self.expect(b'{')?;
+        let mut json_path = String::new();
+        let mut header = String::new();
+        let mut value_template = String::from("{{value}}");
+        let mut storage_key: Option<String> = None;
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Err(());
+        }
+        loop {
+            let key = self.parse_string()?;
+            self.expect(b':')?;
+            match key.as_str() {
+                "jsonPath" => json_path = self.parse_string()?,
+                "header" => header = self.parse_string()?,
+                "valueTemplate" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        value_template = self.parse_string()?;
+                    }
+                }
+                "storageKey" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        storage_key = Some(self.parse_string()?);
+                    }
+                }
+                _ => self.skip_value(0)?,
+            }
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    break;
+                }
+                _ => return Err(()),
+            }
+        }
+        Ok(TokenRefreshMapping {
+            json_path,
+            header,
+            value_template,
+            storage_key,
+        })
+    }
+
+    fn parse_token_refresh_spec(&mut self) -> Result<TokenRefreshSpec, ()> {
+        self.expect(b'{')?;
+        let mut url = String::new();
+        let mut method = String::from("POST");
+        let mut headers = Vec::new();
+        let mut body: Option<String> = None;
+        let mut require = Vec::new();
+        let mut mappings = Vec::new();
+        let mut when = String::from("on401");
+        let mut on_failure = String::from("useStoredHeaders");
+        if self.peek() == Some(b'}') {
+            self.pos += 1;
+            return Err(());
+        }
+        loop {
+            let key = self.parse_string()?;
+            self.expect(b':')?;
+            match key.as_str() {
+                "url" => url = self.parse_string()?,
+                "method" => method = self.parse_string()?,
+                "headers" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        headers = self.parse_string_map()?;
+                    }
+                }
+                "body" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        body = Some(self.parse_string()?);
+                    }
+                }
+                "require" => {
+                    if self.peek() == Some(b'n') {
+                        self.expect_bytes(b"null")?;
+                    } else {
+                        require = self.parse_string_array()?;
+                    }
+                }
+                "when" => when = self.parse_string()?,
+                "onFailure" => on_failure = self.parse_string()?,
+                "mappings" => {
+                    self.expect(b'[')?;
+                    if self.peek() == Some(b']') {
+                        self.pos += 1;
+                    } else {
+                        loop {
+                            mappings.push(self.parse_token_refresh_mapping()?);
+                            match self.peek() {
+                                Some(b',') => self.pos += 1,
+                                Some(b']') => {
+                                    self.pos += 1;
+                                    break;
+                                }
+                                _ => return Err(()),
+                            }
+                        }
+                    }
+                }
+                _ => self.skip_value(0)?,
+            }
+            match self.peek() {
+                Some(b',') => self.pos += 1,
+                Some(b'}') => {
+                    self.pos += 1;
+                    break;
+                }
+                _ => return Err(()),
+            }
+        }
+        Ok(TokenRefreshSpec {
+            url,
+            method,
+            headers,
+            body,
+            require,
+            mappings,
+            when,
+            on_failure,
         })
     }
 
@@ -464,16 +622,32 @@ pub fn parse_manifest_prefetches(
     manifest_json: &str,
     resolved_screen: Option<&str>,
 ) -> Result<Vec<PrefetchSpec>, ()> {
+    parse_manifest_prefetches_full(manifest_json, resolved_screen).map(|(specs, _)| specs)
+}
+
+/// Same as `parse_manifest_prefetches`, also returning top-level `manifest.prefetchTokenRefresh` when declared.
+pub fn parse_manifest_prefetches_full(
+    manifest_json: &str,
+    resolved_screen: Option<&str>,
+) -> Result<(Vec<PrefetchSpec>, Option<TokenRefreshSpec>), ()> {
     let mut p = JsonParser::new(manifest_json);
     p.expect(b'{')?;
     if p.peek() == Some(b'}') {
-        return Ok(Vec::new());
+        p.pos += 1;
+        p.skip_ws();
+        return if p.pos == p.bytes.len() {
+            Ok((Vec::new(), None))
+        } else {
+            Err(())
+        };
     }
 
     let mut resumable_interaction = false;
+    let mut has_screens = false;
     let mut screen_prefetch: Option<Vec<PrefetchSpec>> = None;
     let mut frame_prefetch: Option<Vec<PrefetchSpec>> = None;
     let mut top_prefetch: Option<Vec<PrefetchSpec>> = None;
+    let mut token_refresh: Option<TokenRefreshSpec> = None;
 
     loop {
         let key = p.parse_string()?;
@@ -485,6 +659,7 @@ pub fn parse_manifest_prefetches(
                 }
             }
             "screens" if p.peek() == Some(b'{') => {
+                has_screens = true;
                 p.expect(b'{')?;
                 if p.peek() == Some(b'}') {
                     p.pos += 1;
@@ -514,6 +689,9 @@ pub fn parse_manifest_prefetches(
             "prefetch" if p.peek() == Some(b'[') => {
                 top_prefetch = Some(p.parse_prefetch_array()?);
             }
+            "prefetchTokenRefresh" if p.peek() == Some(b'{') => {
+                token_refresh = p.parse_token_refresh_spec().ok();
+            }
             _ => p.skip_value(0)?,
         }
         match p.peek() {
@@ -532,21 +710,21 @@ pub fn parse_manifest_prefetches(
     }
 
     if resumable_interaction {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
 
     if let Some(list) = screen_prefetch {
-        return Ok(list);
+        return Ok((list, token_refresh));
     }
-    if resolved_screen.is_none() {
+    if resolved_screen.is_none() && !has_screens {
         if let Some(list) = frame_prefetch {
-            return Ok(list);
+            return Ok((list, token_refresh));
         }
         if let Some(list) = top_prefetch {
-            return Ok(list);
+            return Ok((list, token_refresh));
         }
     }
-    Ok(Vec::new())
+    Ok((Vec::new(), None))
 }
 
 /// Parse a JSON object (including nested objects via dotted keys like `"user.id"`) into scalar strings.

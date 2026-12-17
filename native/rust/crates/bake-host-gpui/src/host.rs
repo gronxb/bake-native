@@ -111,3 +111,22 @@ pub struct BakeDesktopHost {
     dev: Option<DevClient>,
     dev_build: u32,
 }
+
+impl BakeDesktopHost {
+    /// Set optional `initialProps` JSON for Frame-0 `${prop:...}` prefetches and `host.props`.
+    pub fn set_initial_props_json(&mut self, json: Option<String>) {
+        self.initial_props_json = json;
+    }
+
+    /// Set optional request interceptor invoked for BOTH Frame-0 prefetches and runtime
+    /// `HttpStream.open` requests (e.g., injecting live `Authorization` headers).
+    pub fn set_prepare_request(&mut self, hook: Option<crate::prefetch::PrepareRequestHook>) {
+        self.state.prepare_request = hook;
+    }
+}
+
+impl Drop for BakeDesktopHost {
+    fn drop(&mut self) {
+        self.state.prefetch.cancel_all();
+    }
+}
