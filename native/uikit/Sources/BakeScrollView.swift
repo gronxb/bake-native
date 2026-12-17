@@ -1,0 +1,258 @@
+#if canImport(UIKit)
+import CBakeNativeRust
+import UIKit
+
+// MARK: - BakeScrollView (with Sticky / Fixed Constraints + Scroll Offset Sync)
+
+@MainActor
+final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
+  private struct StickyEntry {
+    weak var view: UIView?
+    var constraint: bake_sticky_constraint
+  }
+
+  var nodePtr: OpaquePointer?
+  private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
+  private var stickyEntries: [ObjectIdentifier: StickyEntry] = [:]
+  private var stickyViewport: CGSize = .zero
+  private var contentSizeDirty: Bool = false
+  private var lastVisual: bake_applied_visual?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isMultipleTouchEnabled = true
+    delegate = self
+    showsVerticalScrollIndicator = false
+    showsHorizontalScrollIndicator = false
+    clipsToBounds = true
+    contentInsetAdjustmentBehavior = .never
+    keyboardDismissMode = .onDrag
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  override func willMove(toSuperview newSuperview: UIView?) {
+    super.willMove(toSuperview: newSuperview)
+    if newSuperview == nil {
+      bakeDetachOuterRing(of: self)
+    }
+  }
+
+  override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    bakeLayoutOuterRing(of: self)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    updateContentSizeIfNeeded()
+    if !stickyEntries.isEmpty && stickyViewport != bounds.size { applyStickyOffsets() }
+    // Called on every scroll: the box decorations stay put while the content scrolls
+    // (background-attachment: scroll).
+    bakePlaceBoxDecorations(of: self)
+    bakeLayoutOuterRing(of: self)
+  }
+
+  func markContentSizeDirty() {
+    if !contentSizeDirty {
+      contentSizeDirty = true
+      setNeedsLayout()
+    }
+  }
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if gestureRecognizer === panGestureRecognizer {
+      let pt = panGestureRecognizer.location(in: self)
+      let hit = hitTest(pt, with: nil)
+      let axes = bakeEffectiveTouchActionAxes(from: hit, stopAt: self)
+      if !axes.allowX && !axes.allowY {
+        return false
+      }
+      let vel = panGestureRecognizer.velocity(in: self)
+      if !axes.allowX && abs(vel.x) > abs(vel.y) {
+        return false
+      }
+      if !axes.allowY && abs(vel.y) >= abs(vel.x) {
+        return false
+      }
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  func applyFrame(_ rect: CGRect) {
+    let sizeChanged = bounds.size != rect.size
+    bakeApplyFrame(self, rect)
+    if sizeChanged {
+      markContentSizeDirty()
+    }
+    applyStickyOffsets()
+  }
+
+  func applyVisual(_ visual: bake_applied_visual) {
+    lastVisual = visual
+    applyCommonVisual(self, visual)
+    if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
+      suppressNativeBoxPaintForEffects()
+      bakeLayoutEffectsHostLayer(of: self)
+    }
+  }
+
+  func applyEffectsBitmap(
+    padLeft: CGFloat,
+    padTop: CGFloat,
+    padRight: CGFloat,
+    padBottom: CGFloat,
+    widthPx: Int,
+    heightPx: Int,
+    rgba: UnsafePointer<UInt8>,
+    rgbaLen: Int,
+    scale: CGFloat,
+    suppressChildren: Bool
+  ) {
+    _ = padRight
+    _ = padBottom
+    _ = suppressChildren
+    guard bakeApplySuperlayerEffectsBitmap(
+      to: self,
+      padLeft: padLeft,
+      padTop: padTop,
+      widthPx: widthPx,
+      heightPx: heightPx,
+      rgba: rgba,
+      rgbaLen: rgbaLen,
+      scale: scale
+    ) else { return }
+    suppressNativeBoxPaintForEffects()
+  }
+
+  func clearEffectsBitmap() {
+    guard bakeClearSuperlayerEffectsBitmap(of: self) else { return }
+    if let v = lastVisual {
+      applyCommonVisual(self, v)
+    }
+  }
+
+  private func suppressNativeBoxPaintForEffects() {
+    backgroundColor = .clear
+    layer.borderWidth = 0
+    layer.shadowOpacity = 0
+    bakePaddingBoxBackground(of: self)?.isHidden = true
+    for sub in subviews where sub is BakeBorderRing {
+      sub.isHidden = true
+    }
+    bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
+  }
+
+  func setScrollHandler(_ handler: (@MainActor (CGPoint, CGSize) -> Void)?) {
+    onScrollOffset = handler
+  }
+
+  override func adjustedContentInsetDidChange() {
+    super.adjustedContentInsetDidChange()
+    applyStickyOffsets()
+    onScrollOffset?(contentOffset, bounds.size)
+  }
+
+  func setSticky(view: UIView, constraint: bake_sticky_constraint?) {
+    let key = ObjectIdentifier(view)
+    if let constraint {
+      stickyEntries[key] = StickyEntry(view: view, constraint: constraint)
+      view.bakeIsFixedPosition = (constraint.edge_mask & 16) != 0
+      view.bakeHasStickyConstraint = constraint.edge_mask != 0
+      view.layer.zPosition = max(view.layer.zPosition, 10)
+    } else {
+      stickyEntries.removeValue(forKey: key)
+      view.bakeIsFixedPosition = false
+      view.bakeHasStickyConstraint = false
+      view.bakeStickyOffset = .zero
+    }
+    applyStickyOffsets()
+  }
+
+  func updateContentSizeIfNeeded() {
+    guard contentSizeDirty else { return }
+    contentSizeDirty = false
+    if let node = nodePtr {
+      // The layout's scroll range includes trailing padding beyond the last child.
+      var metrics = bake_frame()
+      bake_node_get_scroll_size(node, &metrics)
+      let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
+      if contentSize != next { contentSize = next }
+      return
+    }
+    var maxW: CGFloat = bounds.width
+    var maxH: CGFloat = bounds.height
+    // A background the scroll view draws in a subview (BakeDecorationView) follows the visible
+    // bounds: it is not content.
+    for sub in subviews where !(sub is BakeDecorationView) {
+      // Use untransformed layout bounds + position when a sticky offset is applied
+      let sticky = sub.bakeStickyOffset
+      let f = sub.frame
+      maxW = max(maxW, f.maxX - sticky.x)
+      maxH = max(maxH, f.maxY - sticky.y)
+    }
+    let next = CGSize(width: maxW, height: maxH)
+    if contentSize != next { contentSize = next }
+  }
+
+  func applyStickyOffsets() {
+    guard !stickyEntries.isEmpty else { return }
+    stickyViewport = bounds.size
+    let inset = adjustedContentInset
+    let scrollX = Float(contentOffset.x + inset.left)
+    let scrollY = Float(contentOffset.y + inset.top)
+    let vpW = Float(max(0, bounds.width - inset.left - inset.right))
+    let vpH = Float(max(0, bounds.height - inset.top - inset.bottom))
+
+    // Resolve parents from their constraints so dictionary order and the previous frame
+    // cannot change a nested sticky view's position.
+    func remainingScroll(above view: UIView) -> (Float, Float) {
+      var ancestor = view.superview
+      while let parent = ancestor, parent !== self {
+        if let entry = stickyEntries[ObjectIdentifier(parent)], !parent.bakeIsHoistedOverlay {
+          let (x, y) = remainingScroll(above: parent)
+          let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
+          return (x - dx, y - dy)
+        }
+        ancestor = parent.superview
+      }
+      return (scrollX, scrollY)
+    }
+
+    var staleKeys: [ObjectIdentifier] = []
+    for (key, entry) in stickyEntries {
+      guard let v = entry.view else {
+        staleKeys.append(key)
+        continue
+      }
+      if v.bakeIsHoistedOverlay {
+        if v.bakeStickyOffset != .zero {
+          v.bakeStickyOffset = .zero
+        }
+        continue
+      }
+      let (x, y) = stickyEntries.count == 1 ? (scrollX, scrollY) : remainingScroll(above: v)
+      let (dx, dy) = entry.constraint.offsetForScroll(x, y, vpW, vpH)
+      v.bakeStickyOffset = CGPoint(x: CGFloat(dx), y: CGFloat(dy))
+    }
+    for k in staleKeys {
+      stickyEntries.removeValue(forKey: k)
+    }
+  }
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    if keyboardDismissMode == .onDrag {
+      window?.endEditing(true)
+    }
+  }
+
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    applyStickyOffsets()
+    if let node = nodePtr {
+      bake_node_set_scroll_offset(node, Float(scrollView.contentOffset.x), Float(scrollView.contentOffset.y))
+    }
+    onScrollOffset?(scrollView.contentOffset, scrollView.bounds.size)
+  }
+}
+#endif

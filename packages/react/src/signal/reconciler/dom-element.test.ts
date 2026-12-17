@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { HANDLER_KEY, HANDLER_PRESS } from '@bake-native/core/host';
+import {
+  formatDataset,
+  getDomElement,
+  normalizeBoundingRect,
+  normalizeRefListenerKey,
+  normalizeScrollToArgs,
+} from './dom-element.js';
+import { createRendererState } from './state.js';
+
+test('formatDataset, normalizeScrollToArgs, normalizeBoundingRect, normalizeRefListenerKey are pure', () => {
+  assert.deepEqual(
+    formatDataset(
+      new Map<string, any>([
+        ['id', 'ignored'],
+        ['data-testid', 'card'],
+        ['data-form-role', 'primary'],
+        ['data-active', true],
+      ]),
+    ),
+    { testid: 'card', formRole: 'primary', active: 'true' },
+  );
+
+  assert.deepEqual(normalizeScrollToArgs({ left: 10, top: 20, behavior: 'smooth' }, undefined), {
+    x: 10,
+    y: 20,
+    animated: true,
+  });
+  assert.deepEqual(normalizeScrollToArgs({ x: 5, y: 15, animated: true }, undefined), {
+    x: 5,
+    y: 15,
+    animated: true,
+  });
+  assert.deepEqual(normalizeScrollToArgs(30, 40), { x: 30, y: 40, animated: false });
+
+  assert.deepEqual(normalizeBoundingRect({ x: 10, y: 20, width: 100, height: 50 }), {
+    x: 10,
+    y: 20,
+    left: 10,
+    top: 20,
+    width: 100,
+    height: 50,
+    right: 110,
+    bottom: 70,
+  });
+  assert.deepEqual(normalizeBoundingRect(null), {
+    x: 0,
+    y: 0,
+    left: 0,
+    top: 0,
+    width: 0,
+    height: 0,
+    right: 0,
+    bottom: 0,
+  });
+
+  assert.deepEqual(normalizeRefListenerKey('KeyDown', true), {
+    base: 'keydown',
+    capture: true,
+    key: 'keydowncapture',
+  });
+  assert.deepEqual(normalizeRefListenerKey('click', { capture: false }), {
+    base: 'click',
+    capture: false,
+    key: 'click',
+  });
+});
+
+test('getDomElement caches per handle and delegates DOM methods, transforms, popovers, and pointer capture', () => {
+  const state = createRendererState();
+  const handle = { id: 1 };
+  const sourceHandle = { id: 2 };
+  const calls: Array<any[]> = [];
+  let commitCount = 0;
+
+  const bn = {
+    key: () => 7,
+    attr: (h: any, k: string, v: any) => calls.push(['attr', k, v]),
+    focus: (h: any, s: boolean) => calls.push(['focus', s]),
+    blur: () => calls.push(['blur']),
+    scrollTo: (h: any, x: number, y: number, a: boolean) => calls.push(['scrollTo', x, y, a]),
+    rect: () => ({ x: 4, y: 8, width: 120, height: 40 }),
+    translate: (h: any, tx: number, ty: number) => {
+      calls.push(['translate', tx, ty]);
+      return tx === 99; // simulate direct fast-path return true vs needing commit
+    },
+    transform: (h: any, a: number, b: number, c: number, d: number, tx: number, ty: number) => {
+      calls.push(['transform', a, b, c, d, tx, ty]);
+      return false;
+    },
+    opacity: (h: any, v: number) => calls.push(['opacity', v]),
+    showPopover: (h: any, ld: boolean, src: any) => calls.push(['showPopover', ld, src]),
+    hideOverlay: () => calls.push(['hideOverlay']),
+    handlers: (h: any, m: number) => calls.push(['handlers', m]),
+  };
+
+  const ctx = {
+    state,
+    getBn: () => bn,
+    scheduleHydrationCommit: () => {
+      commitCount++;
+    },
+  };
+
+  assert.equal(getDomElement(null, ctx), null);
+  const el = getDomElement(handle, ctx)!;
+  assert.equal(getDomElement(handle, ctx), el);
+
+  const meta = state.getMeta(handle);
+  meta.tagName = 'textarea';
+  meta.className = 'editor';
+  assert.equal(el.tagName, 'TEXTAREA');
+  assert.equal(el.type, 'textarea');
+  assert.equal(el.getAttribute('class'), 'editor');
+  assert.equal(el.getAttribute('missing'), null);
+
+  el.id = 'bio';
+  assert.equal(el.id, 'bio');
+  assert.equal(el.getAttribute('id'), 'bio');
+
+  el.value = 'hello';
+  assert.equal(el.value, 'hello');
+  assert.equal(commitCount, 1);
+
+  el.focus();
+  el.blur();
+  el.scrollTo({ top: 50, behavior: 'smooth' });
+  assert.equal(el.scrollTop, 50);
+
+  let measured: any[] = [];
+  el.measure((x: number, y: number, w: number, h: number) => {
+    measured = [x, y, w, h];
+  });
+  assert.deepEqual(measured, [4, 8, 120, 40]);
+  assert.equal(el.getBoundingClientRect().right, 124);
+
+  // Pure translate fast path returning true skips commit
+  el.setTransform({ _pure: 1, _tx: 99, _ty: 12 });
+  assert.equal(commitCount, 1);
+  // Identity matrix uses translate and schedules commit when return !== true
+  el.setTransform(1, 0, 0, 1, 10, 20);
+  assert.equal(commitCount, 2);
+  // Full matrix uses transform
+  el.setTransform(2, 0, 0, 2, 5, 6);
+  assert.equal(commitCount, 3);
+  el.setOpacity(0.5);
+  assert.equal(commitCount, 4);
+
+  // Pointer capture
+  el.setPointerCapture(3);
+  assert.equal(el.hasPointerCapture(3), true);
+  el.releasePointerCapture(3);
+  assert.equal(el.hasPointerCapture(3), false);
+
+  // Popover toggle
+  const sourceEl = getDomElement(sourceHandle, ctx);
+  assert.equal(el.togglePopover({ source: sourceEl }), true);
+  assert.ok(calls.some(([op, ld, src]) => op === 'showPopover' && ld === true && src === sourceHandle));
+  assert.equal(el.togglePopover(), false);
+  assert.ok(calls.some(([op]) => op === 'hideOverlay'));
+});
+
+test('getDomElement addEventListener/removeEventListener enforces supported events, once, and handler bitmask', () => {
+  const state = createRendererState();
+  const handle = { id: 10 };
+  const maskUpdates: number[] = [];
+  let commits = 0;
+
+  const bn = {
+    key: () => 10,
+    handlers: (_h: any, mask: number) => maskUpdates.push(mask),
+  };
+  const el = getDomElement(handle, {
+    state,
+    getBn: () => bn,
+    scheduleHydrationCommit: () => {
+      commits++;
+    },
+  })!;
+
+  assert.throws(
+    () => el.addEventListener('wheel', () => {}),
+    (err: any) => err.code === 'E_UNSUPPORTED' && /addEventListener\("wheel"\)/.test(err.message),
+  );
+
+  const fn = () => {};
+  el.addEventListener('click', fn);
+  assert.deepEqual(maskUpdates, [HANDLER_PRESS]);
+  assert.equal(commits, 1);
+
+  const onceFn = () => {};
+  el.addEventListener('keydown', onceFn, { capture: true, once: true });
+  assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY]);
+
+  // Removing original function removes its __bakeOnceOf wrapper and updates mask
+  el.removeEventListener('keydown', onceFn, { capture: true });
+  assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY, HANDLER_PRESS]);
+
+  el.removeEventListener('click', fn);
+  assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY, HANDLER_PRESS, 0]);
+  assert.equal(state.getMeta(handle).refListeners, null);
+});

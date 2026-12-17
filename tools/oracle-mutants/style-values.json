@@ -1,0 +1,10 @@
+[
+  {
+    "id": "rad-before-grad",
+    "source": "packages/core/src/signal/style-values.js",
+    "find": "  if (s.endsWith('grad')) return ((parseFloat(s) || 0) * Math.PI) / 200;\n  if (s.endsWith('rad')) return parseFloat(s) || 0;",
+    "replace": "  if (s.endsWith('rad')) return parseFloat(s) || 0;\n  if (s.endsWith('grad')) return ((parseFloat(s) || 0) * Math.PI) / 200;",
+    "intent": "reintroduce original bug where 'grad' matched endsWith('rad') first and was parsed as radians",
+    "author": "Antigravity"
+  }
+]

@@ -40,83 +40,13 @@
 // a new directory under .bake/dev, so a running app never sees its files deleted.
 //
 // `--once` builds each native target as `bake build` does (no HMR modules), launches, and exits.
-import { type ChildProcess, execFile, spawn } from 'node:child_process';
-import {
-  copyFileSync,
-  createReadStream,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  watch,
-  writeFileSync,
-} from 'node:fs';
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
+import { mkdirSync, rmSync, statSync, watch } from 'node:fs';
+import { basename, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import type { Readable } from 'node:stream';
-import { devReporter } from './dev-report.ts';
-import { cliRoot, coreRoot } from './package-root.ts';
-import { promisify } from 'node:util';
-import {
-  createWebDevServerConfig,
-  createWebDevSession,
-  type WebDevServerSession,
-} from '@bake-native/bundler-vite';
 import type { DevOptions } from '../cli/dev.js';
-import {
-  type BuildFinding,
-  buildNativeDev,
-  buildTargets,
-  defines,
-  errorLines,
-  failClosed,
-  failureResult,
-  type NativeDevResult,
-  type NativeDevState,
-  type Preflight,
-  preflight,
-  throwErrors,
-  webModuleFindings,
-  webPlugins,
-} from './build.ts';
-import { adbDevices, pickAndroid, pickSimulator } from './devices.ts';
-import { GPUI_BUILTIN_METHODS, GPUI_BUILTIN_MODULES } from './desktop-host-plan.ts';
-import { buildDesktopIntlPlugin, resolveDesktopJsiInclude, WINDOWS_DESKTOP_INTL_FILE } from './desktop-intl-build.ts';
-import {
-  buildDesktopModulePlugin,
-  computeDesktopPluginFingerprint,
-  resolveDesktopPluginUnits,
-  WINDOWS_DESKTOP_PLUGIN_FILE,
-} from './desktop-plugin-build.ts';
-import { pruneDevBuilds } from './dev-builds.ts';
-import { desktopLaunch } from './desktop-launch.ts';
-import { iosDeviceReload, pushAndroidDevBundle } from './mobile-dev.ts';
-import { androidLauncher, androidTool } from './mobile-android.ts';
+import { type DevRunner, type NativeSession, nativeSession } from './dev-native-session.ts';
 import { type DevControlServer, devControlServer } from './dev-protocol.ts';
-import {
-  buildErrorPayload,
-  type DevErrorPayload,
-  DevSourceMapIndex,
-  formatErrorForAgent,
-  formatSymbolicatedError,
-  symbolicateError,
-  type WebFrameResolver,
-} from './dev-symbolicate.ts';
-import {
-  createNativeCdpBridge,
-  DEV_EVENT_PREFIX,
-  type NativeCdpBridge,
-  parseNativeDevEvent,
-} from './dev-native-bridge.ts';
-import { type DevRunner, type DevTiming, type EmitFn, type NativeSession, nativeSession } from './dev-native-session.ts';
-import { createWebDevClientSource } from './dev-web-client.ts';
-import { renderWebWaitingPage } from './dev-web-waiting.ts';
-import { DEV_FAVICON_URL, withFavicon } from './web-favicon.ts';
+import { devReporter } from './dev-report.ts';
 import {
   formatShortcutsHelp,
   formatShortcutsHint,
@@ -124,80 +54,25 @@ import {
   startDevShortcuts,
 } from './dev-shortcuts.ts';
 import { createDevToolsServer, type DevToolsServer } from './devtools/cdp-server.ts';
-import { launchChromeDevTools, openDefaultBrowser } from './devtools/chrome-launcher.ts';
-import { copyTextToClipboard } from './devtools/clipboard.ts';
-import { openFileInEditor } from './devtools/open-editor.ts';
-import { isAllowedDevToolsOrigin } from './devtools/ws-server.ts';
-import { decodeMappings, lineStartsOf, originalPosition } from '@bake-native/compiler';
-import { packagedTool, toolchainDir } from './compat.js';
-import { repo } from './toolchain.js';
+import { openDefaultBrowser } from './devtools/chrome-launcher.ts';
+import { androidRunner } from './dev/android-runner.ts';
+import { desktopRunner } from './dev/desktop-runner.ts';
+import { iosRunner } from './dev/ios-runner.ts';
+import { createDevRoundRunner } from './dev/round.ts';
+import { createErrorStore, dispatchControlFrame, openDevToolsForSession } from './dev/session-controls.ts';
+import type { PendingChange, WebRunner } from './dev/types.ts';
+import {
+  classifyWatchedFile,
+  isDarwinRootDirNoise,
+  isStaleWatchCtime,
+  mergePendingChange,
+  watchedChange,
+  watchedFiles,
+} from './dev/watch.ts';
+import { createWebRunner } from './dev/web-runner.ts';
 
-interface PendingChange {
-  at: number;
-  reason: string;
-  files: string[];
-  /** A file was added or deleted: the module graph changed in a way a hot update does not follow. */
-  structural: boolean;
-}
-
-/** One target's result in a round's `build` event. */
-interface RoundResult {
-  ok: boolean;
-  ms: number;
-  diagnostics?: string[];
-  warnings?: string[];
-  errors?: any[];
-  dir?: string;
-  [key: string]: any;
-}
-
-interface ShownWatch {
-  promise: Promise<boolean>;
-  readonly done: boolean;
-  cancel(): void;
-  line(text: string): boolean;
-  /** The host's own `shown` over the control connection. */
-  shown(build: number, phase: string, ms: number): void;
-}
-
-interface ShownWatchExtra {
-  deviceDir?: string;
-  restart?: string;
-  event?: Record<string, any>;
-}
-
-const IGNORED_DIRS = new Set(['node_modules', 'dist', '.bake', '.git']);
-const NATIVE_SOURCES = new Set(['.swift', '.m', '.mm', '.h', '.kt', '.java', '.rs', '.c', '.cc', '.cpp']);
-
-/** Whether a changed path (relative to the root) can change the bundle. */
-export function watchedChange(rel?: string | null): boolean {
-  if (!rel) return false;
-  const parts = rel.split(/[\\/]/);
-  if (parts.some((p) => IGNORED_DIRS.has(p) || p.startsWith('.'))) return false;
-  const name = parts[parts.length - 1];
-  return !(name.endsWith('~') || name.endsWith('.swp') || name.endsWith('.tmp'));
-}
-
-/** The files under `root` a change of which counts (watchedChange), relative, with `/`. */
-function watchedFiles(root: string): Set<string> {
-  const out = new Set<string>();
-  const walk = (dir: string, rel: string) => {
-    let entries;
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const path = rel ? `${rel}/${e.name}` : e.name;
-      if (!watchedChange(path)) continue;
-      if (e.isDirectory()) walk(join(dir, e.name), path);
-      else out.add(path);
-    }
-  };
-  walk(root, '');
-  return out;
-}
+export { macHost, windowsHost } from './dev/desktop-hosts.ts';
+export { watchedChange } from './dev/watch.ts';
 
 export async function devCommand(opts: DevOptions): Promise<void> {
   const emit = devReporter(opts.json);
@@ -226,91 +101,20 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   let control: DevControlServer | null = null;
   let devtools: DevToolsServer | null = null;
   let shortcuts: ShortcutController | null = null;
-  let devtoolsAutoOpened = false;
-  let lastErrorPayload: DevErrorPayload | null = null;
-  const lastErrorFile = join(opts.root, '.bake', 'last-error.md');
 
-  const recordLastError = (payload: DevErrorPayload) => {
-    lastErrorPayload = payload;
-    try {
-      mkdirSync(dirname(lastErrorFile), { recursive: true });
-      writeFileSync(lastErrorFile, (payload.agentPrompt ?? formatErrorForAgent(payload)) + '\n', 'utf8');
-    } catch {}
-  };
+  const errorStore = createErrorStore({
+    root: opts.root,
+    getDevtools: () => devtools,
+    emit,
+  });
 
-  const clearLastError = () => {
-    lastErrorPayload = null;
-    devtools?.clearLastError();
-    try {
-      rmSync(lastErrorFile, { force: true });
-    } catch {}
-  };
-
-  const copyErrorPromptForAgent = (explicitText?: string) => {
-    const text =
-      explicitText || lastErrorPayload?.agentPrompt || (lastErrorPayload ? formatErrorForAgent(lastErrorPayload) : '');
-    if (!text) {
-      emit({ event: 'notice', message: 'ai       no active error to copy' });
-      return;
-    }
-    const res = copyTextToClipboard(text);
-    if (res.ok) {
-      emit({
-        event: 'notice',
-        message: 'ai       copied error prompt to clipboard (also saved at .bake/last-error.md)',
-      });
-    } else {
-      emit({
-        event: 'notice',
-        message: `ai       clipboard unavailable (${res.reason ?? 'unknown'}); prompt saved at .bake/last-error.md`,
-      });
-    }
-  };
-
-  const shouldAutoOpenDevTools = () =>
-    Boolean(opts.openDevtools && devtools && !opts.once && !opts.json && !process.env.CI);
-
-  const openDevToolsForUser = async () => {
-    if (!devtools) {
-      emit({ event: 'notice', message: 'devtools is disabled (--no-devtools)' });
-      return;
-    }
-    // Web-only: open the web app directly in Chrome with DevTools open alongside it.
-    if (web && natives.length === 0) {
-      const res = launchChromeDevTools({ url: web.url, mode: 'web-with-devtools' });
-      emit({
-        event: 'notice',
-        message: res.launched
-          ? `devtools opening Chrome DevTools for ${web.url}`
-          : `devtools ${devtools.devtoolsFrontendUrl()}${res.reason ? ` (${res.reason})` : ''}`,
-      });
-      return;
-    }
-    // Native / multi-target: serve the Chromium DevTools frontend over HTTP and open it
-    // in a normal browser tab (`j` opens Chrome DevTools).
-    if (!devtools.hasFrontend()) {
-      await devtools.ensureFrontend();
-    }
-    const frontendUrl = devtools.devtoolsFrontendUrl();
-    if (frontendUrl.startsWith('http://')) {
-      const res = launchChromeDevTools({ url: frontendUrl, mode: 'browser-tab' });
-      emit({
-        event: 'notice',
-        message: res.launched
-          ? `devtools opening Chrome DevTools (${frontendUrl})`
-          : `devtools ${frontendUrl}${res.reason ? ` (${res.reason})` : ''}`,
-      });
-      return;
-    }
-    // Fallback when frontend assets are unavailable (e.g. offline without staged dist/front_end).
-    const res = launchChromeDevTools({ url: frontendUrl, mode: 'devtools-protocol' });
-    emit({
-      event: 'notice',
-      message: res.launched
-        ? `devtools opening Chrome DevTools (${frontendUrl})`
-        : `devtools ${frontendUrl}${res.reason ? ` (${res.reason})` : ''}`,
+  const openDevToolsForUser = () =>
+    openDevToolsForSession({
+      devtools,
+      webUrl: web?.url,
+      hasNatives: natives.length > 0,
+      emit,
     });
-  };
 
   let triggerManualReload = () => {};
 
@@ -325,6 +129,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     ]);
     await control?.close();
   };
+
   try {
     if (opts.devtoolsEnabled !== false && !opts.once) {
       devtools = await createDevToolsServer({
@@ -336,9 +141,11 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         onReloadRequest: () => triggerManualReload(),
       });
     }
-    if (targets.includes('web')) web = await webRunner(opts, emit, devtools, (payload) => recordLastError(payload));
+    if (targets.includes('web')) {
+      web = await createWebRunner(opts, emit, devtools, (payload) => errorStore.recordLastError(payload));
+    }
     // The control server of the native hosts: one for the session, each host says which it is.
-    if (natives.length && !opts.once && !opts.iosDevice)
+    if (natives.length && !opts.once && !opts.iosDevice) {
       control = await devControlServer({
         connected(host) {
           sessions[host.platform]?.hello(host.build);
@@ -348,24 +155,18 @@ export async function devCommand(opts: DevOptions): Promise<void> {
           });
         },
         frame(host, header) {
-          if (header.type === 'console') {
-            const rawText = String(header.text ?? '');
-            if (sessions[host.platform]?.handleBridgeLine(rawText, 'host')) return;
-            if (header.level === 'error' && rawText.startsWith('Uncaught ')) {
-              sessions[host.platform]?.handleUncaughtConsoleError(rawText);
-            }
-            const level = header.level === 'warn' || header.level === 'error' ? `${header.level}: ` : '';
-            sessions[host.platform]?.log(level + rawText, 'host');
-          } else if (header.type === 'shown')
-            runners[host.platform]?.shown?.(Number(header.build), String(header.phase ?? ''), Number(header.ms ?? 0));
+          dispatchControlFrame(host, header, { sessions, runners });
         },
       });
+    }
     const address = control?.address;
-    for (const target of ['windows', 'mac'] as const)
-      if (targets.includes(target))
+    for (const target of ['windows', 'mac'] as const) {
+      if (targets.includes(target)) {
         runners[target] = desktopRunner(target, opts, emit, address, (l) => {
           if (!sessions[target].handleBridgeLine(l, 'output')) sessions[target].log(l);
         });
+      }
+    }
     if (targets.includes('ios')) runners.ios = await iosRunner(opts, emit, address);
     if (targets.includes('android')) runners.android = await androidRunner(opts, emit, control?.port);
     for (const t of natives) {
@@ -373,9 +174,9 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         root: opts.root,
         devtools,
         onReloadRequest: () => triggerManualReload(),
-        onError: (payload) => recordLastError(payload),
-        onClearError: () => clearLastError(),
-        onCopyForAgent: (text) => copyErrorPromptForAgent(text),
+        onError: (payload) => errorStore.recordLastError(payload),
+        onClearError: () => errorStore.clearLastError(),
+        onCopyForAgent: (text) => errorStore.copyErrorPromptForAgent(text),
       });
     }
     // Emit after targets are registered so cdpUrl/devtoolsFrontendUrl point to the active target.
@@ -394,168 +195,24 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     throw error;
   }
 
-  let build = 0;
+  const rounds = createDevRoundRunner({
+    opts,
+    targets,
+    natives,
+    emit,
+    web,
+    sessions,
+    devtools,
+    errorStore,
+    restoreNodeEnv,
+    openDevToolsForUser,
+  });
+
   let pending: PendingChange | null = null;
   let building = false;
   let reloadRequested = false;
   let desktopPluginInvalidated = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let cachedPreflight: Preflight | null = null;
-  const settled: Promise<boolean>[] = []; // --once: promises of the first screens
-
-  async function round(change: PendingChange): Promise<boolean> {
-    const n = ++build;
-    const out = join(opts.out, String(n));
-    const t0 = performance.now();
-    const roundOpts = {
-      ...opts,
-      out,
-      bake: false,
-      viewport: opts.viewport ?? '800x600',
-      json: true,
-      changedFiles: change.files,
-      structural: change.structural,
-      ...(devtools
-        ? {
-            devPreamble: devtools.nativeDevPreamble(),
-            devOnlyModulePatterns: devtools.devOnlyModulePatterns(),
-          }
-        : {}),
-    };
-    const summary: Record<string, RoundResult> = {};
-    const diagnostics: string[] = [];
-    /** What shows each target's good result, once the round's `build` event is out: `shown`
-     *  settles when it is on screen, `given` when the running page or app has it. */
-    const show: Record<string, (timing: DevTiming) => { shown: Promise<boolean>; given: Promise<unknown> }> = {};
-    // The targets this round builds one by one: the web target (its dev server), and the native
-    // targets of a watching session (HMR modules).
-    const stepped = opts.once ? targets.filter((t) => t === 'web') : targets;
-    let aot: any;
-    let aotText: string | undefined;
-    if (stepped.length) {
-      const pre = await preflight({ ...roundOpts, targets: stepped }, cachedPreflight);
-      if (pre.report.ok) cachedPreflight = pre;
-      diagnostics.push(...pre.report.diagnostics);
-      if (pre.report.aot?.warnings) {
-        aot = pre.report.aot;
-        aotText = pre.report.aotText;
-      }
-      if (!pre.report.ok) {
-        for (const t of stepped) summary[t] = pre.report.targets[t] ?? { ok: false, ms: 0, diagnostics: [] };
-      } else
-        await Promise.all(
-          stepped.map(async (t) => {
-            const started = performance.now();
-            try {
-              if (t === 'web') {
-                summary.web = await web!.build(n, change, pre);
-                if (summary.web.ok) show.web = (timing) => web!.show(timing);
-                return;
-              }
-              const session = sessions[t];
-              const full = () =>
-                buildNativeDev(roundOpts, t, undefined, pre) as Promise<NativeDevResult & { kind: 'full' }>;
-              const result = await buildNativeDev(roundOpts, t, session.prev(), pre);
-              summary[t] = {
-                ok: true,
-                ms: performance.now() - started,
-                kind: result.kind,
-                warnings: result.warnings,
-                dir: result.kind === 'full' ? result.dir : result.state.dir,
-                ...(result.kind === 'patch' && { modules: result.modules, hbcBytes: result.hbc.length }),
-              };
-              show[t] = (timing) => {
-                // An update of a running app is quick, and the next round builds on what it left.
-                // A started app reports its first screen in its own time.
-                const connected = session.connected();
-                const shown = session.show(result, timing, full);
-                // devicectl copies are serialized so a save cannot delete a bundle in transit.
-                return { shown, given: connected || opts.iosDevice ? shown : Promise.resolve() };
-              };
-            } catch (e: any) {
-              summary[t] = failureResult(e, performance.now() - started);
-            }
-          }),
-        );
-    }
-    if (opts.once && natives.length) {
-      restoreNodeEnv();
-      const report = await buildTargets({ ...roundOpts, targets: natives });
-      process.env.NODE_ENV = 'development';
-      diagnostics.push(...report.diagnostics);
-      if (!aot && report.aot?.warnings) {
-        aot = report.aot;
-        aotText = report.aotText;
-      }
-      for (const [t, r] of Object.entries(report.targets) as [string, any][]) {
-        summary[t] = {
-          ok: r.ok,
-          ms: r.ms,
-          diagnostics: r.diagnostics,
-          warnings: r.warnings,
-          errors: r.errors,
-          dir: r.dir,
-        };
-        if (r.ok) show[t] = (timing) => ({ shown: sessions[t].start(r.dir, timing), given: Promise.resolve() });
-      }
-    }
-    const done = performance.now();
-    const ok = targets.every((t) => summary[t]?.ok);
-    emit({
-      event: 'build',
-      build: n,
-      ok,
-      ms: done - t0,
-      targets: summary,
-      diagnostics,
-      ...(aot ? { aot } : {}),
-      ...(aotText && !opts.json ? { aotText } : {}),
-      files: change.files,
-    });
-    const timing: DevTiming = { build: n, saveAt: change.at, reason: change.reason, buildMs: done - change.at };
-    const given: Promise<unknown>[] = [];
-    for (const t of targets) {
-      if (show[t]) {
-        const update = show[t](timing);
-        if (opts.once) settled.push(update.shown);
-        given.push(update.given);
-      } else if (t !== 'web' && summary[t] && !summary[t].ok) {
-        const payload = buildErrorPayload({
-          target: t,
-          build: n,
-          diagnostics: [...diagnostics, ...(summary[t].diagnostics ?? [])],
-          errors: summary[t].errors,
-          root: opts.root,
-        });
-        devtools?.emitException(t, payload);
-        recordLastError(payload);
-        given.push(sessions[t].showBuildError(payload));
-      } else if (t === 'web' && summary.web && !summary.web.ok) {
-        const payload = buildErrorPayload({
-          target: 'web',
-          build: n,
-          diagnostics: [...diagnostics, ...(summary.web.diagnostics ?? [])],
-          errors: summary.web.errors,
-          root: opts.root,
-        });
-        devtools?.emitException('web', payload);
-        recordLastError(payload);
-      }
-    }
-    await Promise.all(given);
-    if (ok && lastErrorPayload && (lastErrorPayload.kind === 'build' || lastErrorPayload.target === 'web')) {
-      clearLastError();
-    }
-    if (ok && !devtoolsAutoOpened && shouldAutoOpenDevTools()) {
-      devtoolsAutoOpened = true;
-      void openDevToolsForUser();
-    }
-    pruneDevBuilds(
-      out,
-      Object.values(sessions).map((session) => session.dir()),
-    );
-    return ok;
-  }
 
   async function kick() {
     if (building || !pending) return;
@@ -565,7 +222,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     if (reloadRequested) {
       reloadRequested = false;
       desktopPluginInvalidated = false;
-      cachedPreflight = null;
+      rounds.resetPreflightCache();
       web?.reload();
       for (const s of Object.values(sessions)) s.invalidateState();
     } else if (desktopPluginInvalidated) {
@@ -576,11 +233,11 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     }
     let ok = false;
     try {
-      ok = await round(change);
+      ok = await rounds.runRound(change);
     } catch (e: any) {
       emit({
         event: 'build',
-        build,
+        build: rounds.currentBuild(),
         ok: false,
         ms: 0,
         targets: {},
@@ -590,21 +247,20 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     }
     building = false;
     if (opts.once) {
-      const shown = ok ? await Promise.all(settled) : [false];
+      const shown = ok ? await Promise.all(rounds.settledOnce()) : [false];
       await closeAll();
       process.exit(ok && shown.every(Boolean) ? 0 : 1);
     }
     if (pending) schedule();
   }
+
   function schedule() {
     clearTimeout(timer);
     timer = setTimeout(kick, opts.debounce);
   }
+
   function changed(files: string[], structural: boolean) {
-    const at = performance.now();
-    if (!pending) pending = { at, reason: 'save', files: [], structural: false };
-    for (const f of files) if (!pending.files.includes(f)) pending.files.push(f);
-    if (structural) pending.structural = true;
+    pending = mergePendingChange(pending, files, structural, performance.now());
     schedule();
   }
 
@@ -623,43 +279,44 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         let exists = true;
         try {
           const stat = statSync(join(opts.root, rel));
-          if (stat.isDirectory() || (watchStartedAt && stat.ctimeMs < watchStartedAt)) return;
+          if (stat.isDirectory() || isStaleWatchCtime(stat.ctimeMs, watchStartedAt)) return;
         } catch (error: any) {
           // macOS also reports the watched directory's name as a change within itself.
           // A removal reports rename and still counts, even when the path no longer exists.
-          if (watchStartedAt && error.code === 'ENOENT' && type === 'change' && rel === basename(opts.root)) return;
+          if (
+            isDarwinRootDirNoise({
+              watchStartedAt,
+              errorCode: error?.code,
+              eventType: type,
+              rel,
+              rootBasename: basename(opts.root),
+            })
+          ) {
+            return;
+          }
           exists = false;
         }
-        const desktopPluginsManaged = !opts.host || Boolean(opts.managedPlugins);
-        const isDesktopNativeJson =
-          desktopPluginsManaged &&
-          file.startsWith('native/') &&
-          file.endsWith('.native.json') &&
-          (opts.targets.includes('mac') || opts.targets.includes('windows'));
-        if (NATIVE_SOURCES.has(extname(file).toLowerCase()) || isDesktopNativeJson) {
-          const isDesktopNative =
-            desktopPluginsManaged &&
-            file.startsWith('native/') &&
-            (isDesktopNativeJson ||
-              (opts.targets.includes('mac') && extname(file).toLowerCase() === '.swift') ||
-              (opts.targets.includes('windows') && extname(file).toLowerCase() === '.rs'));
-          if (isDesktopNative) {
-            // Defer state invalidation to kick() so an in-flight round finishing cannot clobber it.
-            desktopPluginInvalidated = true;
-            emit({
-              event: 'notice',
-              message: `${file} changed: rebuilding desktop native module plugin and restarting host`,
-            });
-            changed([file], true);
-            return;
-          }
-          if (NATIVE_SOURCES.has(extname(file).toLowerCase())) {
-            emit({
-              event: 'notice',
-              message: `${file} is native code: rebuild the host app (bake dev reloads JS, CSS and assets)`,
-            });
-            return;
-          }
+        const kind = classifyWatchedFile(file, {
+          targets: opts.targets,
+          hasExplicitHost: Boolean(opts.host),
+          managedPlugins: Boolean(opts.managedPlugins),
+        });
+        if (kind === 'desktop-native-plugin') {
+          // Defer state invalidation to kick() so an in-flight round finishing cannot clobber it.
+          desktopPluginInvalidated = true;
+          emit({
+            event: 'notice',
+            message: `${file} changed: rebuilding desktop native module plugin and restarting host`,
+          });
+          changed([file], true);
+          return;
+        }
+        if (kind === 'native-source') {
+          emit({
+            event: 'notice',
+            message: `${file} is native code: rebuild the host app (bake dev reloads JS, CSS and assets)`,
+          });
+          return;
         }
         const structural = exists !== known.has(file);
         if (exists) known.add(file);
@@ -695,7 +352,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
     shortcuts = startDevShortcuts({
       reload: () => triggerManualReload(),
       openDevTools: () => openDevToolsForUser(),
-      copyErrorForAgent: () => copyErrorPromptForAgent(),
+      copyErrorForAgent: () => errorStore.copyErrorPromptForAgent(),
       openWeb: web
         ? () => {
             openDefaultBrowser(web!.url);
@@ -721,1433 +378,4 @@ export async function devCommand(opts: DevOptions): Promise<void> {
 
   pending = { at: performance.now(), reason: 'start', files: [], structural: false };
   await kick();
-}
-
-// ---------------------------------------------------------------------------------------------
-// web
-
-interface WebRunner {
-  url: string;
-  /** Checks the round: every module the page loads transforms, and has no fail-closed finding. */
-  build(n: number, change: PendingChange, pre: Preflight): Promise<RoundResult>;
-  /** Gives the page the round that passed: `given` once the dev server sent it, `shown` (true)
-   *  once a page reported it drawn (a page that loads later reports it too). */
-  show(timing: DevTiming): { shown: Promise<boolean>; given: Promise<void> };
-  /** Forces a full reload of all connected web pages. */
-  reload(): void;
-  close(): Promise<void>;
-}
-
-const TYPES: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.avif': 'image/avif',
-  '.mp4': 'video/mp4',
-  '.m4v': 'video/mp4',
-  '.mov': 'video/quicktime',
-};
-
-const WEB_ENTRY = '/.bake/web-entry.js';
-/** The page's side of bake dev, a module of the dev server. */
-const DEV_CLIENT = 'bake:dev-client';
-const DEV_CLIENT_ID = '\0' + DEV_CLIENT;
-const DEV_CLIENT_URL = '/@id/__x00__' + DEV_CLIENT;
-/** Where the bundler's React refresh wrapper imports the refresh runtime from. */
-const REACT_REFRESH = '/@react-refresh';
-
-/**
- * The page's side: React's refresh hook before React loads, then the report of each drawn build.
- * A hot update is drawn once the bundler's client applied every update of the round (React
- * refreshes on a short timer after the last one) and two frames passed.
- */
-function devClient(react: boolean, webDevPreamble?: string): string {
-  return createWebDevClientSource({ react, reactRefreshUrl: REACT_REFRESH, webDevPreamble });
-}
-
-const real = (path: string): string => {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return path;
-  }
-};
-
-async function webRunner(
-  opts: DevOptions,
-  emit: EmitFn,
-  devtools: DevToolsServer | null = null,
-  onError?: (payload: DevErrorPayload) => void,
-): Promise<WebRunner> {
-  let build = 0; // the last round that passed
-  let failure: string[] = []; // the last round's errors, when it failed
-  let failurePayload: DevErrorPayload | null = null;
-  let failureSeq = 0;
-  let devSession: WebDevServerSession | null = null;
-  let renderer: string | undefined;
-  let plugins: ReturnType<typeof webPlugins> | null = null;
-  /** The files saved since the page last got a round (a failed round keeps them). */
-  const held = new Set<string>();
-  let structural = false;
-  /** One resolver per file change handed to the dev server, settled when it has sent the update. */
-  const handled: (() => void)[] = [];
-  const waiting = new Map<number, { timing: DevTiming; resolve: (ok: boolean) => void }>();
-  const pendingWebEval = new Map<number, { resolve: (r: any) => void; timer: ReturnType<typeof setTimeout> }>();
-  let nextWebEvalId = 1;
-  let opened = false;
-  let noRefreshNotice = false;
-  /** The generated entry the page last got. */
-  let entry: string | null = null;
-
-  /** Resolve a browser stack frame URL (`src/App.tsx`) through the bundler's module transform source map. */
-  const resolveWebFrame: WebFrameResolver = async (urlPath, line, column) => {
-    if (!devSession || !urlPath) return null;
-    try {
-      const mod = await devSession.getModuleByUrl(urlPath);
-      const tr = mod?.transformResult;
-      const map = tr?.map;
-      if (map && typeof map.mappings === 'string' && Array.isArray(map.sources) && typeof tr.code === 'string') {
-        const starts = lineStartsOf(tr.code);
-        if (line >= 1 && line <= starts.length) {
-          const decoded = decodeMappings(map);
-          const pos = originalPosition(map, decoded, starts, starts[line - 1] + Math.max(0, column - 1));
-          if (pos) {
-            const rawSource = pos.source;
-            const abs = isAbsolute(rawSource)
-              ? rawSource
-              : mod.file
-                ? resolve(dirname(mod.file), rawSource)
-                : resolve(opts.root, rawSource);
-            const rel = relative(real(opts.root), real(abs)).replaceAll('\\', '/');
-            const file = rel.startsWith('..') || isAbsolute(rel) ? rawSource : rel;
-            return { file, line: pos.line, column: pos.column + 1, abs };
-          }
-        }
-      }
-      if (mod?.file) {
-        const rel = relative(real(opts.root), real(mod.file)).replaceAll('\\', '/');
-        if (!rel.startsWith('..') && !isAbsolute(rel)) {
-          return { file: rel, line, column, abs: mod.file };
-        }
-      }
-    } catch {}
-    return null;
-  };
-
-  devtools?.registerTarget({
-    id: 'web',
-    title: 'BakeNative (web)',
-    description: 'BakeNative web target',
-    platform: 'web',
-    evaluate(expression) {
-      if (!devSession) return Promise.resolve({ exceptionDetails: { text: 'Web dev server is not ready yet' } });
-      const id = nextWebEvalId++;
-      return new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          pendingWebEval.delete(id);
-          resolve({ exceptionDetails: { text: 'Evaluation timed out on web page' } });
-        }, 5000);
-        pendingWebEval.set(id, { resolve, timer });
-        devSession!.sendHot('bake:cdp-eval', { id, expression });
-      });
-    },
-  });
-
-  const favicon = opts.webIcon && DEV_FAVICON_URL;
-  const assetOf = (name: string) => {
-    for (const e of plugins?.images.assets.values() ?? []) if (e.file === name) return e;
-    return null;
-  };
-
-  const handle = (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url!, 'http://localhost');
-    if (url.pathname === '/__bake/build') {
-      res
-        .writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
-        .end(JSON.stringify({ build, failureSeq }));
-      return;
-    }
-    if (url.pathname === '/__bake/open-editor' && req.method === 'POST') {
-      // Require application/json (forces CORS preflight; blocks simple no-cors form/text CSRF)
-      // and restrict Origin strictly to this dev server's own port (prevents cross-port localhost CSRF).
-      const contentType = String(req.headers['content-type'] ?? '').toLowerCase();
-      const fetchSite = String(req.headers['sec-fetch-site'] ?? '').toLowerCase();
-      const origin = req.headers.origin;
-      const ownOrigins = new Set([`http://localhost:${port}`, `http://127.0.0.1:${port}`, `http://[::1]:${port}`]);
-      if (
-        !contentType.startsWith('application/json') ||
-        fetchSite === 'cross-site' ||
-        (origin !== undefined && !ownOrigins.has(origin))
-      ) {
-        res.writeHead(403).end('Forbidden');
-        return;
-      }
-      const MAX_BODY_BYTES = 16 * 1024;
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      let tooLarge = false;
-      req.on('data', (c: Buffer | string) => {
-        if (tooLarge) return;
-        const buf = typeof c === 'string' ? Buffer.from(c, 'utf8') : c;
-        totalBytes += buf.length;
-        if (totalBytes > MAX_BODY_BYTES) {
-          tooLarge = true;
-          res.writeHead(413).end('Payload Too Large');
-          req.destroy();
-          return;
-        }
-        chunks.push(buf);
-      });
-      req.on('end', () => {
-        if (tooLarge) return;
-        let msg: any;
-        try {
-          msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          res.writeHead(400).end();
-          return;
-        }
-        if (typeof msg?.file !== 'string' || !msg.file) {
-          res.writeHead(400).end();
-          return;
-        }
-        const opened = openFileInEditor(
-          msg.file,
-          typeof msg.line === 'number' ? msg.line : 1,
-          typeof msg.column === 'number' ? msg.column : 1,
-          opts.root,
-        );
-        res
-          .writeHead(opened.ok ? 200 : 400, {
-            'content-type': 'application/json; charset=utf-8',
-            'cache-control': 'no-store',
-          })
-          .end(JSON.stringify(opened));
-      });
-      return;
-    }
-    if (url.pathname === '/__bake/symbolicate' && req.method === 'POST') {
-      if (!isAllowedDevToolsOrigin(req.headers.origin)) {
-        res.writeHead(403).end('Forbidden');
-        return;
-      }
-      const MAX_BODY_BYTES = 256 * 1024;
-      const chunks: Buffer[] = [];
-      let totalBytes = 0;
-      let tooLarge = false;
-      req.on('data', (c: Buffer | string) => {
-        if (tooLarge) return;
-        const buf = typeof c === 'string' ? Buffer.from(c, 'utf8') : c;
-        totalBytes += buf.length;
-        if (totalBytes > MAX_BODY_BYTES) {
-          tooLarge = true;
-          res.writeHead(413).end('Payload Too Large');
-          req.destroy();
-          return;
-        }
-        chunks.push(buf);
-      });
-      req.on('end', () => {
-        if (tooLarge) return;
-        let msg: any;
-        try {
-          msg = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        } catch {
-          res.writeHead(400).end();
-          return;
-        }
-        void symbolicateError(
-          {
-            kind:
-              msg?.kind === 'hmr' || msg?.kind === 'unhandledRejection' || msg?.kind === 'build' ? msg.kind : 'runtime',
-            name: typeof msg?.name === 'string' ? msg.name : undefined,
-            message: String(msg?.message ?? 'Unknown error'),
-            stack: typeof msg?.stack === 'string' ? msg.stack : '',
-            target: 'web',
-            build: typeof msg?.build === 'number' ? msg.build : build || undefined,
-          },
-          null,
-          { root: opts.root, webResolver: resolveWebFrame },
-        )
-          .then((payload) => {
-            devtools?.emitException('web', payload);
-            onError?.(payload);
-            if (!res.writableEnded) {
-              res
-                .writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-                .end(JSON.stringify(payload));
-            }
-          })
-          .catch(() => {
-            if (!res.writableEnded) res.writeHead(500).end();
-          });
-      });
-      return;
-    }
-    if (url.pathname === '/__bake/shown' && req.method === 'POST') {
-      let body = '';
-      req.on('data', (c) => (body += c));
-      req.on('end', () => {
-        res.writeHead(204).end();
-        let msg;
-        try {
-          msg = JSON.parse(body);
-        } catch {
-          return;
-        }
-        const w = waiting.get(msg.build);
-        if (!w) return;
-        waiting.delete(msg.build);
-        emit({
-          event: 'shown',
-          target: 'web',
-          build: msg.build,
-          ms: performance.now() - w.timing.saveAt,
-          buildMs: w.timing.buildMs,
-          reason: w.timing.reason,
-          text: msg.text,
-          hmr: msg.hmr === true,
-          page: msg.page,
-        });
-        w.resolve(true);
-      });
-      return;
-    }
-    const path = decodeURIComponent(url.pathname);
-    // The app icon its pages link (web-favicon.ts); /favicon.ico for a browser that asks anyway.
-    if (path === DEV_FAVICON_URL || path === '/favicon.ico') {
-      if (!opts.webIcon) return void res.writeHead(204, { 'cache-control': 'no-store' }).end();
-      res.writeHead(200, { 'content-type': TYPES['.png'], 'cache-control': 'no-store' });
-      createReadStream(opts.webIcon)
-        .on('error', () => res.destroy())
-        .pipe(res);
-      return;
-    }
-    // The images the app's modules name (assets.ts): `bake build` copies them next to the page.
-    if (path.startsWith('/assets/')) {
-      const asset = assetOf(path.slice('/assets/'.length));
-      if (asset) {
-        res.writeHead(200, {
-          'content-type': TYPES[extname(asset.abs).toLowerCase()] ?? 'application/octet-stream',
-          'cache-control': 'no-store',
-        });
-        createReadStream(asset.abs).pipe(res);
-        return;
-      }
-    }
-    if (path === '/' || path === '/index.html') {
-      const headers = { 'content-type': TYPES['.html'], 'cache-control': 'no-store' };
-      // Before the first round that passes: a page that loads again once there is one.
-      if (!devSession || !build) {
-        res.writeHead(200, headers).end(withFavicon(renderWebWaitingPage(failurePayload, failure, failureSeq), favicon));
-        return;
-      }
-      const html = withFavicon(
-        `<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>window.__bakeBuild = ${build};</script><script type="module" src="${DEV_CLIENT_URL}"></script></head>
-<body><div id="root"></div><script type="module" src="${WEB_ENTRY}"></script></body></html>
-`,
-        favicon,
-      );
-      devSession.transformIndexHtml('/', html).then(
-        (page: string) => res.writeHead(200, headers).end(page),
-        (e: any) => res.writeHead(500, { 'content-type': 'text/plain' }).end(String(e?.message ?? e)),
-      );
-      return;
-    }
-    if (!devSession) {
-      res.writeHead(503).end();
-      return;
-    }
-    devSession.handleMiddleware(req, res, () => res.writeHead(404).end());
-  };
-
-  const server = createServer(handle);
-  let fellBack = false;
-  const port = await new Promise<number>((done, fail) => {
-    server.once('error', (e: NodeJS.ErrnoException) => {
-      if (e.code !== 'EADDRINUSE' || opts.port === 0 || opts.portExplicit) return fail(e);
-      fellBack = true;
-      server.listen(0, '127.0.0.1', () => done((server.address() as AddressInfo).port));
-    });
-    server.listen(opts.port, '127.0.0.1', () => done((server.address() as AddressInfo).port));
-  });
-  const url = `http://localhost:${port}/`;
-  if (fellBack) emit({ event: 'notice', message: `web      port ${opts.port} is in use; serving on ${url}` });
-  emit({ event: 'serve', target: 'web', url, port });
-  if (opts.once && !opts.open)
-    emit({ event: 'notice', message: `web      waiting for a browser to open ${url} (or pass --open)` });
-
-  /** The dev server of the app's bundler for `pre`'s renderer (made on the first round). */
-  async function devServer(pre: Preflight) {
-    if (devSession && renderer === pre.opts.renderer) return;
-    if (devSession) await devSession.close();
-    devSession = null;
-    renderer = pre.opts.renderer;
-    const tools = pre.tools;
-    const react = Boolean(tools.react);
-    if (!tools.createServer) throw new Error("the app's bundler has no dev server (vite.createServer)");
-    const web = (plugins = webPlugins({ ...opts, renderer }, pre.gen, tools, 'dev'));
-    const refresh = react ? tools.reactRefreshWrapperPlugin : undefined;
-    if (react && !refresh && !noRefreshNotice) {
-      noRefreshNotice = true;
-      emit({
-        event: 'notice',
-        message:
-          "web      React Fast Refresh needs the bundler's refresh wrapper (vite/internal), which this vite does not have: a saved change loads the page again",
-      });
-    }
-    const packages = [coreRoot, cliRoot, tools.adapter].filter((p): p is string => Boolean(p));
-    const fsAllow = [
-      ...new Set(
-        [
-          opts.root,
-          join(opts.root, 'node_modules'),
-          ...packages,
-          ...(opts.styles ?? []).filter((s) => isAbsolute(s)).map((s) => dirname(s)),
-        ].flatMap((p) => [p, real(p)]),
-      ),
-    ];
-    const rawServer = await tools.createServer(
-      createWebDevServerConfig({
-        root: real(opts.root),
-        projectRoot: opts.root,
-        cacheDir: join(opts.root, '.bake/vite'),
-        isReact: react,
-        define: defines('web', { ...opts, renderer }),
-        plugins: [
-          {
-            name: 'bake-dev-client',
-            resolveId: (id: string) =>
-              id === DEV_CLIENT || id === DEV_CLIENT_ID ? DEV_CLIENT_ID : react && id === REACT_REFRESH ? id : undefined,
-            load: (id: string) =>
-              id === DEV_CLIENT_ID
-                ? devClient(react, devtools?.webDevPreamble())
-                : react && id === REACT_REFRESH
-                  ? readFileSync(tools.refreshRuntime!, 'utf8')
-                  : undefined,
-          },
-          ...web.plugins,
-        ],
-        refreshPluginFactory: refresh,
-        httpServer: server,
-        fsAllow,
-        onHotUpdateHandled: () => {
-          handled.shift()?.();
-        },
-      }),
-    );
-    devSession = createWebDevSession(rawServer);
-    devSession.onHot('bake:page', (data: any, client: any) => {
-      if (Number(data?.build) < build) client.send({ type: 'full-reload', path: '*' });
-    });
-    devSession.onHot('bake:cdp-binding', (data: any) => {
-      if (typeof data?.name === 'string' && typeof data?.payload === 'string') {
-        devtools?.emitBindingCalled('web', data.name, data.payload);
-      }
-    });
-    devSession.onHot('bake:cdp-eval-result', (data: any) => {
-      const pending = pendingWebEval.get(Number(data?.id));
-      if (!pending) return;
-      pendingWebEval.delete(Number(data.id));
-      clearTimeout(pending.timer);
-      if (data.ok) {
-        pending.resolve({
-          result: { type: data.type ?? 'undefined', value: data.value, description: data.description },
-        });
-      } else {
-        pending.resolve({ exceptionDetails: { text: String(data.error ?? 'Error'), stack: data.stack } });
-      }
-    });
-  }
-
-  /** Transforms every module the page loads, from its entry. Returns the errors and the modules' ids. */
-  async function walk() {
-    return devSession!.walkModules([DEV_CLIENT_URL, WEB_ENTRY]);
-  }
-
-  const inProject = (file: unknown): string | undefined => {
-    if (typeof file !== 'string' || !file) return undefined;
-    const clean = file.split('?')[0];
-    if (!isAbsolute(clean)) return clean;
-    const rel = relative(real(opts.root), real(clean));
-    return rel.startsWith('..') || isAbsolute(rel) ? clean : rel.replaceAll('\\', '/');
-  };
-
-  return {
-    url,
-    async build(n, change, pre) {
-      const t0 = performance.now();
-      const rootReal = real(opts.root);
-      for (const f of change.files) held.add(resolve(rootReal, f).replaceAll('\\', '/'));
-      if (change.structural) structural = true;
-      const fail = (lines: string[], errors?: any[]): RoundResult => {
-        failure = lines;
-        // Send BakeNative's structured source-mapped error payload so <bake-error-overlay>
-        // displays the code frame and stack modal without tearing down the page state.
-        const payload = buildErrorPayload({
-          target: 'web',
-          build: n,
-          diagnostics: lines,
-          errors,
-          root: opts.root,
-        });
-        failurePayload = payload;
-        failureSeq++;
-        devSession?.sendHot('bake:error', payload);
-        return { ok: false, ms: performance.now() - t0, diagnostics: lines, ...(errors?.length ? { errors } : {}) };
-      };
-      const findings = (found: BuildFinding[]): RoundResult => {
-        try {
-          throwErrors(found, 'web');
-        } catch (e: any) {
-          const failed = failureResult(e, 0);
-          return fail(failed.diagnostics!, failed.errors);
-        }
-        return fail([]);
-      };
-      try {
-        const locked = webModuleFindings(opts.root);
-        if (locked.length) return findings(locked);
-        await devServer(pre);
-        const web = plugins!;
-        // The generated entry is no watched file: a round that wrote another one (the app gained
-        // src/styles.css, a native module's web side) is one the page loads again for.
-        const generated = readFileSync(join(pre.gen, 'web-entry.js'), 'utf8');
-        if (entry !== null && entry !== generated) structural = true;
-        entry = generated;
-        for (const file of held) {
-          // A changed image is another asset (its name has its hash): the modules that name it load again.
-          const abs = [...web.images.assets.keys()].find(
-            (a) => real(a).replaceAll('\\', '/') === real(file).replaceAll('\\', '/'),
-          );
-          if (abs) {
-            web.images.assets.delete(abs);
-            structural = true;
-          }
-          devSession!.onFileChange(file);
-        }
-        if (structural) devSession!.invalidateAll();
-        let { errors, ids } = await walk();
-        // The control baseline is in its layer while a stylesheet of the app has a layer of its own.
-        const baseline = web.baseline!;
-        baseline.keep(ids);
-        if (!errors.length && baseline.stale() && baseline.controls) {
-          const inv = devSession!.invalidateModuleById(baseline.controls);
-          if (inv.invalidated) {
-            if (inv.file) held.add(inv.file);
-            ({ errors, ids } = await walk());
-          }
-        }
-        const found = failClosed(web.ledger!.of(ids), opts.root);
-        // A finding says more than the error the bundler stopped at (an import that did not resolve).
-        if (found.length) return findings(found);
-        if (errors.length) {
-          const normalizedErrors = errors.map((e) => ({
-            message: String(e?.message ?? e),
-            name: typeof e?.name === 'string' ? e.name : undefined,
-            code: typeof e?.code === 'string' ? e.code : undefined,
-            pluginCode: typeof e?.pluginCode === 'string' ? e.pluginCode : undefined,
-            help: typeof e?.help === 'string' ? e.help : undefined,
-            hint: typeof e?.hint === 'string' ? e.hint : undefined,
-            id: inProject(e?.id ?? e?.loc?.file),
-            loc: e?.loc && { ...e.loc, file: inProject(e.loc.file) },
-          }));
-          return fail(errorLines({ errors: normalizedErrors }), normalizedErrors);
-        }
-      } catch (e: any) {
-        return fail(errorLines(e));
-      }
-      failure = [];
-      failurePayload = null;
-      return { ok: true, ms: performance.now() - t0 };
-    },
-    show(timing) {
-      build = timing.build;
-      for (const [b, w] of waiting) {
-        waiting.delete(b);
-        w.resolve(false);
-      } // a newer build replaced it
-      const shown = new Promise<boolean>((done) => waiting.set(build, { timing, resolve: done }));
-      return { shown, given: release() };
-    },
-    reload() {
-      devSession?.reload();
-    },
-    async close() {
-      for (const [, p] of pendingWebEval) {
-        clearTimeout(p.timer);
-        p.resolve({ exceptionDetails: { text: 'Web dev server closed' } });
-      }
-      pendingWebEval.clear();
-      devtools?.unregisterTarget('web');
-      for (const [, w] of waiting) w.resolve(false);
-      waiting.clear();
-      await devSession?.close().catch(() => {});
-      server.closeAllConnections?.();
-      await new Promise<unknown>((done) => server.close(done));
-    },
-  };
-
-  /** Hands the files saved since the last round that passed to the dev server, and so to the page. */
-  async function release() {
-    const session = devSession!;
-    session.sendHot('bake:build', { build });
-    session.resetHotStats();
-    const files = [...held];
-    held.clear();
-    if (structural) {
-      structural = false;
-      session.reload();
-    } else if (files.length) {
-      // The dev server takes each file as its own watcher would have reported it.
-      const updates = files.map(
-        (file) =>
-          new Promise<void>((done) => {
-            const timer = setTimeout(done, 5000);
-            handled.push(() => {
-              clearTimeout(timer);
-              done();
-            });
-            session.emitFileChange(file);
-          }),
-      );
-      await Promise.all(updates);
-      handled.length = 0;
-    }
-    const sent = session.getHotStats();
-    session.sendHot('bake:released', { build, updates: sent.updates, reload: sent.reload });
-    if (opts.open && !opened) {
-      opened = true;
-      openBrowser(url);
-    }
-  }
-}
-
-function openBrowser(url: string): void {
-  const [cmd, args]: [string, string[]] =
-    process.platform === 'win32'
-      ? ['cmd', ['/c', 'start', '""', url]]
-      : process.platform === 'darwin'
-        ? ['open', [url]]
-        : ['xdg-open', [url]];
-  spawn(cmd, args, { stdio: 'ignore', detached: true }).unref();
-}
-
-// ---------------------------------------------------------------------------------------------
-// windows
-
-/** The host exe and the Hermes DLLs it loads, copied under .bake/dev/host (cargo can rebuild the original while it runs). */
-export function windowsHost(opts: { root: string; host?: string }): string {
-  // An npm install brings bakenative-app.exe in @bake-native/toolchain-win32-x64. In a source checkout its
-  // own build (`pnpm windows -- --no-run`) comes first, so bake dev runs the host being edited.
-  const checkout = existsSync(join(repo, 'native/rust/Cargo.toml'));
-  let exe: string | undefined;
-  if (opts.host) {
-    if (!existsSync(opts.host)) throw new Error(`Windows host exe not found: ${opts.host}`);
-    exe = opts.host;
-  } else {
-    const staged = checkout
-      ? [
-          join(repo, 'examples/windows/dist/BakeNative/bakenative-app.exe'),
-          join(repo, 'native/rust/target/release/bakenative-app.exe'),
-        ]
-          .filter((p) => existsSync(p))
-          .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
-      : [];
-    const candidates = [...staged, packagedTool('bakenative-app')].filter((p): p is string => Boolean(p));
-    exe = candidates.find((p) => existsSync(p));
-    if (!exe)
-      throw new Error(
-        checkout
-          ? `no Windows host exe: pass --host <bakenative-app.exe> (or set BAKE_WINDOWS_HOST), or stage one with \`pnpm windows -- --no-run\`. Looked at:\n  ${candidates.join('\n  ')}`
-          : 'no Windows host exe: @bake-native/toolchain-win32-x64 (an optional dependency of bake-native) is not installed. Reinstall bake-native with optional dependencies, or pass --host <bakenative-app.exe> (or set BAKE_WINDOWS_HOST).',
-      );
-  }
-  const base = process.env.BAKE_HERMES_ARTIFACTS ?? join(repo, 'native/hermes/artifacts');
-  const artifacts = existsSync(join(base, 'hermesvm.dll')) ? base : join(base, 'windows/x64');
-  const stage = join(opts.root, '.bake/dev-host');
-  mkdirSync(stage, { recursive: true });
-  // The VC++ runtime: the toolchain package carries it next to the exe; elsewhere the system's is used.
-  for (const dll of ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']) {
-    const from = join(exe, '..', dll);
-    if (existsSync(from) && (!existsSync(join(stage, dll)) || statSync(join(stage, dll)).size !== statSync(from).size))
-      copyFileSync(from, join(stage, dll));
-  }
-  const st = statSync(exe);
-  const copy = join(stage, `${basename(exe, '.exe')}-${st.size}-${Math.floor(st.mtimeMs)}.exe`);
-  if (!existsSync(copy)) copyFileSync(exe, copy);
-  // The Hermes DLLs the exe loads: hermesvm.dll, and the JSI bridge when the exe has it as a DLL
-  // of its own (a host that links the bridge names only hermesvm.dll).
-  const image = readFileSync(exe);
-  for (const dll of ['bakenative_hermes.dll', 'hermesvm.dll']) {
-    const from = [join(exe, '..', dll), join(artifacts, dll)].find((p) => existsSync(p));
-    if (!from) {
-      if (dll !== 'hermesvm.dll' && !image.includes(dll) && image.includes('hermesvm.dll')) continue;
-      throw new Error(`${dll} is not next to ${exe} nor in ${artifacts}: run \`pnpm hermes\` first`);
-    }
-    if (!existsSync(join(stage, dll)) || statSync(join(stage, dll)).size !== statSync(from).size)
-      copyFileSync(from, join(stage, dll));
-  }
-  // Copy sibling prebuilt desktop plugin/Intl DLLs beside the staged dev exe when present.
-  for (const dll of [WINDOWS_DESKTOP_PLUGIN_FILE, WINDOWS_DESKTOP_INTL_FILE]) {
-    const from = join(exe, '..', dll);
-    if (existsSync(from)) {
-      const dest = join(stage, dll);
-      if (!existsSync(dest) || statSync(dest).size !== statSync(from).size || statSync(dest).mtimeMs < statSync(from).mtimeMs) {
-        copyFileSync(from, dest);
-      }
-    }
-  }
-  return copy;
-}
-
-function readDesktopDevManifest(dir: string): {
-  intl?: any;
-  requires?: {
-    nativeModules?: string[];
-    optionalNativeModules?: string[];
-    native?: Record<string, string>;
-  };
-} {
-  try {
-    return JSON.parse(readFileSync(join(dir, 'manifest.json'), 'utf8'));
-  } catch {
-    return {};
-  }
-}
-
-// Prebuilt GPUI loads app native module plugins (`.dylib` / `.dll`) and dynamic Intl libraries
-// without recompiling the host. A changed plugin or Intl plan restarts the process, while ordinary
-// JS/CSS edits keep using the hot-reload control connection.
-function desktopRunner(
-  target: 'windows' | 'mac',
-  opts: DevOptions,
-  emit: EmitFn,
-  address: string | undefined,
-  log: (line: string) => void,
-): DevRunner {
-  const win = target === 'windows';
-  if (win && process.platform !== 'win32') throw new Error('bake dev --target windows runs on Windows');
-  if (!win && process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
-  const normal = (extraEnv?: Record<string, string | undefined>) =>
-    win
-      ? gpuiRunner(target, windowsHost(opts), emit, address, log, opts.appName, extraEnv)
-      : macRunner(opts, emit, address, log, extraEnv);
-  if (opts.host && !opts.managedPlugins) return normal();
-
-  const resolveState = (dir: string) => {
-    const manifest = readDesktopDevManifest(dir);
-    const extendedBuiltins = new Set<string>();
-    for (const key of Object.keys(manifest.requires?.native ?? {})) {
-      const dot = key.indexOf('.');
-      if (dot <= 0) continue;
-      const modName = key.slice(0, dot);
-      const member = key.slice(dot + 1);
-      const builtinMembers = GPUI_BUILTIN_METHODS[modName];
-      if (builtinMembers && !builtinMembers.has(member)) extendedBuiltins.add(modName);
-    }
-    const referenced = [
-      ...new Set([
-        ...(manifest.requires?.nativeModules ?? []),
-        ...(manifest.requires?.optionalNativeModules ?? []),
-        ...extendedBuiltins,
-      ]),
-    ].filter((m) => !GPUI_BUILTIN_MODULES.has(m) || extendedBuiltins.has(m));
-    const pluginRes = referenced.length
-      ? resolveDesktopPluginUnits(opts.root, target, referenced)
-      : { units: [], unsupported: [] };
-    const pluginModules = pluginRes.units.map((u) => u.module);
-    const unsupportedModules = pluginRes.unsupported;
-    const pluginFp = pluginModules.length
-      ? computeDesktopPluginFingerprint({ root: opts.root, target, selectedModules: pluginModules })
-      : null;
-    const intl = manifest.intl ?? null;
-    return { manifest, pluginModules, unsupportedModules, pluginFp, intl };
-  };
-
-  let active: DevRunner | undefined;
-  let currentKey: string | undefined;
-  let loadGen = 0;
-
-  const computeKey = (dir: string) => {
-    const { pluginModules, pluginFp, intl } = resolveState(dir);
-    return JSON.stringify({ pluginModules, pluginFp, intl });
-  };
-
-  return {
-    async load(dir, timing) {
-      const gen = ++loadGen;
-      try {
-        const { pluginModules, unsupportedModules, pluginFp, intl } = resolveState(dir);
-        const nextKey = JSON.stringify({ pluginModules, pluginFp, intl });
-        if (!active || currentKey !== nextKey) {
-          // Close the previous host BEFORE rebuilding plugins so Windows releases any DLL file lock.
-          const prev = active;
-          active = undefined;
-          await prev?.close();
-          if (gen !== loadGen) return false;
-
-          let host: DevRunner;
-          const extraEnv: Record<string, string | undefined> = {};
-
-          for (const u of unsupportedModules) {
-            emit({
-              event: 'notice',
-              message: `${target}  skipping standalone plugin for ${u.module} (${u.reason}); pass --bakenative for a source build`,
-            });
-          }
-
-          if (pluginModules.length > 0) {
-            emit({
-              event: 'notice',
-              message: `${target}  building desktop native module plugin (${pluginModules.join(', ')})`,
-            });
-            const built = buildDesktopModulePlugin({
-              root: opts.root,
-              target,
-              selectedModules: pluginModules,
-            });
-            if (built) extraEnv.BAKE_DESKTOP_PLUGINS = built.pluginPath;
-          } else if (opts.managedPlugins) {
-            // Suppress any stale initial packaged plugin if all custom module calls were removed during watch.
-            extraEnv.BAKE_DESKTOP_PLUGINS = '';
-          }
-
-          if (!intl) {
-            host = normal(extraEnv);
-          } else {
-            const jsiInclude =
-              target === 'mac' && process.arch === 'arm64'
-                ? resolveDesktopJsiInclude({
-                    toolchainDir: toolchainDir(),
-                    repoCheckout: existsSync(join(repo, 'native/rust/Cargo.toml')) ? repo : null,
-                  })
-                : null;
-            if (target === 'mac' && jsiInclude) {
-              emit({ event: 'notice', message: `${target}  building dynamic FormatJS Intl library` });
-              const builtIntl = await buildDesktopIntlPlugin({
-                root: opts.root,
-                target,
-                plan: intl,
-                jsiInclude,
-              });
-              if (gen !== loadGen) return false;
-              extraEnv.BAKE_APP_INTL_LIB = builtIntl.libPath;
-              host = normal(extraEnv);
-            } else {
-              const manifest = join(repo, 'native/rust/Cargo.toml');
-              if (!existsSync(manifest))
-                throw new Error('GPUI Intl development requires a BakeNative source checkout or a linked --host.');
-              const targetDir = join(opts.root, '.bake/desktop-cargo');
-              emit({ event: 'notice', message: `${target}  building GPUI with the bundle's Intl extensions` });
-              await run(
-                'cargo',
-                [
-                  'build',
-                  '--locked',
-                  '--release',
-                  '--manifest-path',
-                  manifest,
-                  '-p',
-                  'bake-host-gpui',
-                  '--bin',
-                  'bakenative-app',
-                  '--target-dir',
-                  targetDir,
-                ],
-                {
-                  cwd: repo,
-                  maxBuffer: 32 << 20,
-                  windowsHide: true,
-                  env: { ...process.env, BAKE_APP_INTL_DIR: join(opts.root, '.bake/native', target, 'gpui-intl') },
-                },
-              );
-              if (gen !== loadGen) return false;
-              const exe = join(targetDir, 'release', win ? 'bakenative-app.exe' : 'bakenative-app');
-              host = gpuiRunner(target, win ? windowsHost({ root: opts.root, host: exe }) : exe, emit, address, log, opts.appName, extraEnv);
-            }
-          }
-          if (gen !== loadGen) {
-            await host.close();
-            return false;
-          }
-          active = host;
-          currentKey = nextKey;
-        }
-        return await active.load(dir, timing);
-      } catch (err: any) {
-        emit({
-          event: 'notice',
-          message: `${target}  desktop host/plugin build failed: ${err?.message ?? String(err)}`,
-        });
-        return false;
-      }
-    },
-    async place(dir) {
-      try {
-        return currentKey === computeKey(dir) ? resolve(dir) : null;
-      } catch {
-        return null;
-      }
-    },
-    shown(build, phase, ms) {
-      active?.shown?.(build, phase, ms);
-    },
-    async close() {
-      await active?.close();
-    },
-  };
-}
-
-function gpuiRunner(
-  target: 'windows' | 'mac',
-  exe: string,
-  emit: EmitFn,
-  address: string | undefined,
-  log: (line: string) => void,
-  title: string | undefined,
-  extraEnv?: Record<string, string | undefined>,
-): DevRunner {
-  emit({ event: 'notice', message: `${target}  host ${exe}` });
-  let child: ChildProcess | null = null;
-  let generation = 0;
-  /** The launch whose first screen is awaited: the host's own `shown` may end it. */
-  let launch: { build: number; shown(phase: string, ms: number): void } | null = null;
-
-  function stopChild(): Promise<void> {
-    const c = child;
-    child = null;
-    if (!c || c.exitCode !== null) return Promise.resolve();
-    return new Promise<void>((done) => {
-      c.once('exit', () => done());
-      c.kill();
-    });
-  }
-
-  return {
-    async load(dir: string, timing: DevTiming) {
-      const gen = ++generation;
-      launch = null;
-      await stopChild();
-      const report = join(dir, 'launch-report.json');
-      rmSync(report, { force: true });
-      const spawnAt = performance.now();
-      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title, env: process.env, extraEnv });
-      const c = spawn(exe, [...args, '--launch-report', report], {
-        cwd: dir,
-        env: { ...env, BAKE_NO_DIALOGS: '1' },
-        stdio: ['ignore', 'pipe', 'pipe'],
-        windowsHide: false,
-      });
-      child = c;
-      emit({ event: 'launch', target, build: timing.build, pid: c.pid });
-      for (const stream of [c.stdout, c.stderr]) eachLine(stream, log);
-      c.on('exit', (code) => {
-        if (child === c) {
-          child = null;
-          emit({ event: 'exit', target, code });
-        }
-      });
-      // The app writes the report once JS committed its first screen (or after 20 s); a host
-      // connected to the control server says so there too.
-      return new Promise<boolean>((resolve) => {
-        const finish = (ok: boolean) => {
-          clearInterval(poll);
-          if (launch === mine) launch = null;
-          resolve(ok);
-        };
-        const shown = (launchMs: number, extra: Record<string, any>) => {
-          emit({
-            event: 'shown',
-            target,
-            build: timing.build,
-            pid: c.pid,
-            ms: spawnAt - timing.saveAt + launchMs,
-            buildMs: timing.buildMs,
-            launchMs,
-            reason: timing.reason,
-            hbc: join(dir, 'app.hbc'),
-            ...extra,
-          });
-          finish(true);
-        };
-        const mine = {
-          build: timing.build,
-          shown: (phase: string, launchMs: number) => {
-            if (phase === 'hydrated') shown(launchMs, { phase });
-          },
-        };
-        launch = mine;
-        const poll = setInterval(() => {
-          if (gen !== generation || c.exitCode !== null) return finish(false);
-          let r: any;
-          try {
-            r = JSON.parse(readFileSync(report, 'utf8'));
-          } catch {
-            return;
-          }
-          const launchMs = r.hydrated_ms ?? r.first_frame_ms;
-          if (r.hydrated_ms == null) {
-            emit({
-              event: 'notice',
-              message: `${target}  build ${timing.build} started but JS did not commit a screen (see the log above)`,
-            });
-            return finish(false);
-          }
-          shown(launchMs, { report: r });
-        }, 5);
-      });
-    },
-    shown(build, phase, launchMs) {
-      if (launch?.build === build) launch.shown(phase, launchMs);
-    },
-    close: stopChild,
-  };
-}
-
-// ---------------------------------------------------------------------------------------------
-// mac, ios, android: hosts that report `bake-dev shown <phase> <ms> <dir>` (BakeNativeDev)
-
-const SHOWN_TIMEOUT_MS = 30000;
-const run = promisify(execFile);
-
-/**
- * Reads a host's report lines (`bake-dev shown|failed|console|error …`, BakeNativeDev) for one build.
- * `line(text)` feeds it (true when the line was a report line); `promise` settles once the build's
- * first screen is shown (true), the launch failed or timed out (false), or `cancel()` is called.
- * A `shown` line for another directory than this build's (`dir`, or `deviceDir` on a device)
- * means the host ignored the bundle bake dev passed: that fails too. `shown(build, …)` is the same
- * report over the control connection, which names the build.
- */
-function shownWatch(
-  target: string,
-  dir: string,
-  timing: DevTiming,
-  startAt: number,
-  emit: EmitFn,
-  extra: ShownWatchExtra = {},
-): ShownWatch {
-  let settle!: (ok: boolean) => void;
-  const promise = new Promise<boolean>((resolve) => (settle = resolve));
-  let done = false;
-  const finish = (ok: boolean) => {
-    if (done) return;
-    done = true;
-    clearTimeout(timer);
-    settle(ok);
-  };
-  const timer = setTimeout(() => {
-    emit({
-      event: 'notice',
-      message: `${target}  build ${timing.build} started but did not report its first screen within ${SHOWN_TIMEOUT_MS / 1000} s (a debug build whose host calls BakeNativeDev?)`,
-    });
-    finish(false);
-  }, SHOWN_TIMEOUT_MS);
-  const shown = (phase: string, appMs: number | undefined) => {
-    const now = performance.now();
-    emit({
-      event: 'shown',
-      target,
-      build: timing.build,
-      ms: now - timing.saveAt,
-      buildMs: timing.buildMs,
-      launchMs: now - startAt,
-      restart: extra.restart,
-      reason: timing.reason,
-      phase,
-      appMs,
-      ...extra.event,
-    });
-    finish(true);
-  };
-  return {
-    promise,
-    get done() {
-      return done;
-    },
-    cancel: () => finish(false),
-    shown(build, phase, appMs) {
-      if (!done && build === timing.build) shown(phase, appMs);
-    },
-    line(text: string): boolean {
-      const m =
-        text.match(/bake-dev (shown|failed|console|error) ?(.*)$/) ??
-        text.match(/BakeNativeDev\(\s*\d+\): (shown|failed|console|error) ?(.*)$/);
-      if (!m) return false;
-      const [, kind, rest] = m;
-      if (kind === 'console' || kind === 'error') {
-        if (rest.includes(DEV_EVENT_PREFIX)) return true;
-        emit({ event: 'log', target, line: kind === 'error' ? `error: ${rest}` : rest });
-        return true;
-      }
-      if (done) return true;
-      if (kind === 'shown') {
-        const [, phase, appMs, shownDir] =
-          rest.match(/^(\S+) (-?\d+) (.*)$/) ?? ([null, '', null, rest] as [null, string, null, string]);
-        if (shownDir !== extra.deviceDir && resolve(shownDir) !== resolve(dir)) {
-          emit({
-            event: 'notice',
-            message: `${target}  the app shows ${shownDir}, not build ${timing.build}: it did not load the bundle bake dev passed`,
-          });
-          finish(false);
-          return true;
-        }
-        shown(phase, appMs == null ? undefined : Number(appMs));
-      } else {
-        emit({ event: 'notice', message: `${target}  build ${timing.build} failed to launch: ${rest}` });
-        finish(false);
-      }
-      return true;
-    },
-  };
-}
-
-/** Calls `fn` with each line of `stream`. */
-function eachLine(stream: Readable, fn: (line: string) => void): void {
-  let rest = '';
-  stream.setEncoding('utf8');
-  stream.on('data', (chunk: string) => {
-    const parts = (rest + chunk).split(/\r?\n/);
-    rest = parts.pop()!;
-    for (const l of parts) if (l) fn(l);
-  });
-}
-
-// mac ------------------------------------------------------------------------------------------
-
-/** The Mac host binary: --host (a binary or a .app), $BAKE_MAC_HOST, checkout bakenative-app / MacApp, or @bake-native/toolchain-darwin-arm64. */
-export function macHost(opts: { host?: string }): string {
-  const binary = (p: string | undefined): string | undefined => {
-    if (!p || !p.endsWith('.app')) return p;
-    const plist = join(p, 'Contents/Info.plist');
-    const exe = existsSync(plist)
-      ? readFileSync(plist, 'utf8').match(/<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/)?.[1]
-      : null;
-    return join(p, 'Contents/MacOS', exe ?? basename(p, '.app'));
-  };
-  if (opts.host) {
-    const resolved = binary(opts.host);
-    if (!resolved || !existsSync(resolved)) {
-      throw new Error(`Mac host executable not found: ${resolved ?? opts.host}`);
-    }
-    return resolved;
-  }
-  const checkout = existsSync(join(repo, 'native/rust/Cargo.toml'));
-  const packaged = (() => {
-    const bin = packagedTool('bakenative-app');
-    if (!bin) return undefined;
-    const isStaging = checkout && resolve(bin).toLowerCase().startsWith(join(repo, 'packages').toLowerCase());
-    return isStaging ? undefined : bin;
-  })();
-  const candidates = [
-    binary(process.env.BAKE_MAC_HOST),
-    ...(checkout
-      ? [join(repo, 'native/rust/target/release/bakenative-app'), join(repo, 'examples/mac/.build/debug/MacApp')]
-      : []),
-    packaged,
-  ].filter((p): p is string => Boolean(p));
-  const exe = candidates.find((p) => existsSync(p));
-  if (!exe)
-    throw new Error(
-      checkout
-        ? `no Mac host: pass --host <binary or .app> (or set BAKE_MAC_HOST), or build bakenative-app (\`cargo build --release --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bakenative-app\`). Looked at:\n  ${candidates.join('\n  ')}`
-        : 'no Mac host: @bake-native/toolchain-darwin-arm64 (an optional dependency of bake-native) is not installed. Reinstall bake-native with optional dependencies, or pass --host <binary or .app> (or set BAKE_MAC_HOST).',
-    );
-  return exe;
-}
-
-function macRunner(
-  opts: DevOptions,
-  emit: EmitFn,
-  address: string | undefined,
-  log: (line: string) => void,
-  extraEnv?: Record<string, string | undefined>,
-): DevRunner {
-  if (process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
-  const exe = macHost(opts);
-  emit({ event: 'notice', message: `mac      host ${exe}` });
-  let child: ChildProcess | null = null;
-  let watch: ShownWatch | null = null;
-
-  function stopChild(): Promise<void> {
-    const c = child;
-    child = null;
-    if (!c || c.exitCode !== null || c.signalCode !== null) return Promise.resolve();
-    return new Promise<void>((done) => {
-      const kill = setTimeout(() => c.kill('SIGKILL'), 2000);
-      c.once('exit', () => {
-        clearTimeout(kill);
-        done();
-      });
-      c.kill('SIGTERM');
-    });
-  }
-
-  return {
-    async load(dir: string, timing: DevTiming) {
-      watch?.cancel();
-      await stopChild();
-      const startAt = performance.now();
-      const { args, env } = desktopLaunch({ dir, build: timing.build, address, title: opts.appName, env: process.env, extraEnv });
-      const c = spawn(exe, args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-      child = c;
-      const w = (watch = shownWatch('mac', dir, timing, startAt, emit, { restart: 'restart', event: { pid: c.pid } }));
-      emit({ event: 'launch', target: 'mac', build: timing.build, pid: c.pid });
-      for (const stream of [c.stdout, c.stderr])
-        eachLine(stream, (l) => {
-          if (!w.line(l)) log(l);
-        });
-      c.on('exit', (code, signal) => {
-        if (child !== c) return;
-        child = null;
-        emit({ event: 'exit', target: 'mac', code: code ?? signal });
-        w.cancel();
-      });
-      return w.promise;
-    },
-    shown: (build, phase, appMs) => watch?.shown(build, phase, appMs),
-    async close() {
-      watch?.cancel();
-      await stopChild();
-    },
-  };
-}
-
-// ios ------------------------------------------------------------------------------------------
-
-async function iosRunner(opts: DevOptions, emit: EmitFn, address: string | undefined): Promise<DevRunner> {
-  if (process.platform !== 'darwin') throw new Error('bake dev --target ios runs on macOS (the iOS simulator)');
-  if (opts.iosDevice) {
-    const reload = iosDeviceReload(opts.iosDevice, opts.bundleId, (...args) => run('xcrun', ['devicectl', ...args]));
-    emit({ event: 'notice', message: `ios      ${opts.bundleId} on ${opts.iosDevice} (relaunch on save)` });
-    return {
-      async load(dir, timing) {
-        try {
-          await reload(dir);
-          emit({ event: 'launch', target: 'ios', build: timing.build, device: opts.iosDevice });
-          return true;
-        } catch (e: any) {
-          emit({ event: 'notice', message: `ios      devicectl failed: ${(e.stderr || e.message).trim()}` });
-          return false;
-        }
-      },
-      async close() {},
-    };
-  }
-  const simctl = (...args: string[]) => run('xcrun', ['simctl', ...args], { maxBuffer: 64 << 20 });
-  const sim = pickSimulator(JSON.parse((await simctl('list', 'devices', '-j')).stdout).devices, opts.udid);
-  const id = opts.bundleId;
-  if (opts.iosHost) {
-    const t0 = performance.now();
-    await simctl('install', sim.udid, opts.iosHost);
-    emit({ event: 'notice', message: `ios      installed ${opts.iosHost} (${Math.round(performance.now() - t0)} ms)` });
-  }
-  // The app's stderr goes to a file in its data container (the simulator writes there; it may not
-  // be allowed to write in the project).
-  let data: string;
-  try {
-    data = (await simctl('get_app_container', sim.udid, id, 'data')).stdout.trim();
-  } catch {
-    throw new Error(
-      `${id} is not installed on ${sim.name} (${sim.udid}): pass --ios-host <App.app> (a debug simulator build whose host calls BakeNativeDev), or --bundle-id <id>`,
-    );
-  }
-  const logs = join(data, 'tmp/bake-dev');
-  rmSync(logs, { recursive: true, force: true });
-  mkdirSync(logs, { recursive: true });
-  emit({ event: 'notice', message: `ios      ${id} on ${sim.name} (${sim.runtime}, ${sim.udid})` });
-  let gen = 0;
-  let watch: ShownWatch | null = null;
-  let poll: ReturnType<typeof setInterval> | undefined;
-
-  return {
-    async load(dir: string, timing: DevTiming) {
-      const g = ++gen;
-      watch?.cancel();
-      clearInterval(poll);
-      if (g > 1) rmSync(join(logs, `${g - 1}.log`), { force: true });
-      const log = join(logs, `${g}.log`);
-      const startAt = performance.now();
-      const w = (watch = shownWatch('ios', dir, timing, startAt, emit, {
-        restart: 'relaunch',
-        event: { udid: sim.udid },
-      }));
-      try {
-        await run(
-          'xcrun',
-          ['simctl', 'launch', '--terminate-running-process', `--stderr=${log}`, `--stdout=${log}`, sim.udid, id],
-          {
-            env: {
-              ...process.env,
-              SIMCTL_CHILD_BAKE_BUNDLE: resolve(dir),
-              // The simulator shares the Mac's loopback interface.
-              ...(address && {
-                SIMCTL_CHILD_BAKE_DEV_SERVER: address,
-                SIMCTL_CHILD_BAKE_DEV_BUILD: String(timing.build),
-              }),
-            },
-          },
-        );
-      } catch (e: any) {
-        emit({ event: 'notice', message: `ios      simctl launch failed: ${(e.stderr || e.message).trim()}` });
-        w.cancel();
-        return w.promise;
-      }
-      // The app's stderr goes to `log`: read what is new every few ms.
-      let offset = 0;
-      let rest = '';
-      poll = setInterval(() => {
-        if (g !== gen || w.done) {
-          clearInterval(poll);
-          return;
-        }
-        let text: string;
-        try {
-          text = readFileSync(log, 'utf8');
-        } catch {
-          return;
-        }
-        if (text.length <= offset) return;
-        const parts = (rest + text.slice(offset)).split(/\r?\n/);
-        offset = text.length;
-        rest = parts.pop()!;
-        for (const l of parts) if (l) w.line(l);
-      }, 5);
-      return w.promise;
-    },
-    shown: (build, phase, appMs) => watch?.shown(build, phase, appMs),
-    async close() {
-      watch?.cancel();
-      clearInterval(poll);
-    },
-  };
-}
-
-// android --------------------------------------------------------------------------------------
-
-async function androidRunner(opts: DevOptions, emit: EmitFn, port: number | undefined): Promise<DevRunner> {
-  const adbExe = androidTool('adb');
-  const serial = pickAndroid(
-    adbDevices((await run(adbExe, ['devices'])).stdout),
-    opts.serial ?? process.env.ANDROID_SERIAL,
-  );
-  const adb = (...args: string[]) => run(adbExe, ['-s', serial, ...args], { maxBuffer: 64 << 20 });
-  const pkg = opts.package;
-  if (!/^[A-Za-z0-9_.]+$/.test(pkg)) throw new Error(`--package ${pkg} is not a package name`);
-  const component = await androidLauncher(pkg, async (...args) => (await adb(...args)).stdout).catch(() => undefined);
-  if (!component)
-    throw new Error(
-      `${pkg} is not installed on ${serial} (or has no launcher Activity): install a debug build whose Activity calls BakeNativeDev (\`pnpm android\`), or pass --package <name>`,
-    );
-  try {
-    await adb('shell', 'run-as', pkg, 'true');
-  } catch {
-    throw new Error(`${pkg} on ${serial} is not debuggable (run-as fails): bake dev needs a debug build`);
-  }
-  emit({ event: 'notice', message: `android  ${component} on ${serial}` });
-  // The device reaches bake dev's control server through its own loopback port.
-  let address: string | undefined;
-  if (port)
-    try {
-      await adb('reverse', '--no-rebind', `tcp:${port}`, `tcp:${port}`);
-      address = `127.0.0.1:${port}`;
-    } catch (e: any) {
-      emit({
-        event: 'notice',
-        message: `android  adb reverse failed (${(e.stderr || e.message).trim()}): the app is restarted on every build`,
-      });
-    }
-
-  // One logcat for the session, from now on: the BakeNativeDev lines and crashes.
-  const logcat = spawn(
-    adbExe,
-    ['-s', serial, 'logcat', '-T', '1', '-v', 'brief', 'BakeNativeDev:I', 'AndroidRuntime:E', '*:S'],
-    { stdio: ['ignore', 'pipe', 'ignore'] },
-  );
-  let watch: ShownWatch | null = null;
-  eachLine(logcat.stdout, (l) => {
-    if (watch?.line(l)) return;
-    if (/^E\/AndroidRuntime/.test(l))
-      emit({ event: 'log', target: 'android', line: l.replace(/^E\/AndroidRuntime\(\s*\d+\):\s?/, '') });
-  });
-
-  // The app opens files in its own data directory: each build is pushed to /data/local/tmp and
-  // copied in as the app (run-as), under files/bake-dev/<build>.
-  let previous: string | null = null;
-  let gen = 0;
-  /** Copies the build in `dir` into the app's files. Returns its directory on the device, or null. */
-  const push = async (dir: string, build: number): Promise<string | null> => {
-    try {
-      return await pushAndroidDevBundle(adb, pkg, dir, build);
-    } catch (e: any) {
-      emit({
-        event: 'notice',
-        message: `android  could not copy build ${build} to ${serial}: ${(e.stderr || e.message).trim()}`,
-      });
-      return null;
-    }
-  };
-  /** The build `name` is the one the app has open: the one before it goes from the device. */
-  const opened = (name: string) => {
-    if (previous && previous !== name)
-      adb('shell', 'run-as', pkg, 'rm', '-r', `files/bake-dev/${previous}`).catch(() => {});
-    previous = name;
-  };
-
-  return {
-    async load(dir: string, timing: DevTiming) {
-      const g = ++gen;
-      watch?.cancel();
-      const name = String(timing.build);
-      const startAt = performance.now();
-      const deviceDir = await push(dir, timing.build);
-      if (!deviceDir || g !== gen) return false;
-      const pushMs = performance.now() - startAt;
-      const w = (watch = shownWatch('android', dir, timing, startAt, emit, {
-        restart: 'push + restart',
-        deviceDir,
-        event: { serial, pushMs },
-      }));
-      try {
-        await adb(
-          'shell',
-          'am',
-          'start',
-          '-S',
-          '-n',
-          component,
-          '--es',
-          'bake_bundle',
-          deviceDir,
-          ...(address ? ['--es', 'bake_dev_server', address, '--ei', 'bake_dev_build', name] : []),
-        );
-      } catch (e: any) {
-        emit({ event: 'notice', message: `android  am start failed: ${(e.stderr || e.message).trim()}` });
-        w.cancel();
-      }
-      const ok = await w.promise;
-      // The previous build is no longer open: drop it from the device.
-      if (ok) opened(name);
-      return ok;
-    },
-    // A connected host loads the pushed build in the running Activity.
-    async place(dir: string, timing: DevTiming) {
-      const name = String(timing.build);
-      const deviceDir = await push(dir, timing.build);
-      // The reload that follows opens it (a failed one is followed by a restart on the same build).
-      if (deviceDir) opened(name);
-      return deviceDir;
-    },
-    shown: (build, phase, appMs) => watch?.shown(build, phase, appMs),
-    async close() {
-      watch?.cancel();
-      logcat.kill();
-      if (address) await adb('reverse', '--remove', `tcp:${port}`).catch(() => {});
-    },
-  };
 }

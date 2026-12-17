@@ -3040,3 +3040,154 @@ test('encodePropsStyles encodes both textDecoration and textDecorationLine line-
   assert.equal(m1.get(STYLE_KEY.textDecoration)?.value, 2);
   assert.equal(m2.get(STYLE_KEY.textDecoration)?.value, 3);
 });
+
+test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-text elements without double-firing', () => {
+  for (const platform of ['ios', 'android']) {
+    const bn = Object.assign(createMockHost(), { platform });
+    const session = createSignalSession(bn);
+    const events = [];
+    const elementFn = (id) => ({ id });
+    const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
+    session.setHostContext(root, elementFn);
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'insert', id: 1, parent: null },
+          { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
+          { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
+          { op: 'create', id: 2, type: 'button', props: {} },
+          { op: 'insert', id: 2, parent: null },
+          { op: 'event', id: 2, type: 'focus', listener: { id: 201 } },
+          { op: 'event', id: 2, type: 'blur', listener: { id: 202 } },
+          { op: 'create', id: 3, type: 'button', props: { disabled: true } },
+          { op: 'insert', id: 3, parent: null },
+          { op: 'event', id: 3, type: 'focus', listener: { id: 301 } },
+          { op: 'create', id: 4, type: 'input', props: { type: 'text' } },
+          { op: 'insert', id: 4, parent: null },
+          { op: 'event', id: 4, type: 'focus', listener: { id: 401 } },
+          { op: 'event', id: 4, type: 'blur', listener: { id: 402 } },
+        ],
+      },
+      root,
+      elementFn,
+    );
+
+    // Tapping button 1 updates activeElementId without sending a native focus event; programmatic
+    // focus() must still fire focus once because JS handlers were never told button 1 had focus.
+    session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, '');
+    session.focus(1);
+    session.focus(1); // deduplicated while already reported focused
+    assert.deepEqual(events, ['101:focus'], `${platform}: focus fires once on non-text button`);
+
+    session.focus(2);
+    assert.deepEqual(
+      events,
+      ['101:focus', '102:blur', '201:focus'],
+      `${platform}: moving focus blurs prev then focuses next`,
+    );
+
+    session.focus(3); // disabled button blurs prev but does not receive focus
+    assert.deepEqual(events, ['101:focus', '102:blur', '201:focus', '202:blur']);
+
+    // Focusing a text field does not emit synthetic focus (native host echoes focus/blur for inputs).
+    session.focus(2);
+    events.length = 0;
+    session.focus(4);
+    assert.deepEqual(
+      events,
+      ['202:blur'],
+      `${platform}: text field focus blurs prior button without double-firing input focus`,
+    );
+
+    // Explicit blur() on a non-text button dispatches blur once.
+    session.focus(1);
+    events.length = 0;
+    session.blur(1);
+    session.blur(1);
+    assert.deepEqual(events, ['102:blur'], `${platform}: blur() fires once on focused non-text button`);
+
+    // Re-entrant focus/blur moves inside onBlur must not emit a stale focus for the superseded target.
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 5, type: 'button', props: {} },
+          { op: 'insert', id: 5, parent: null },
+          { op: 'event', id: 5, type: 'focus', listener: { id: 501 } },
+          { op: 'event', id: 5, type: 'blur', listener: { id: 502 } },
+        ],
+      },
+      root,
+      elementFn,
+    );
+    let onBlurAction = null;
+    const reentrantRoot = {
+      dispatchEvent(lid, ev) {
+        events.push(`${lid}:${ev.type}`);
+        if (lid === 102 && ev.type === 'blur' && onBlurAction) {
+          const fn = onBlurAction;
+          onBlurAction = null;
+          fn();
+        }
+      },
+    };
+    session.setHostContext(reentrantRoot, elementFn);
+
+    // 1) onBlur redirects focus to button 5 -> outer focus(2) must not fire stale 201:focus.
+    session.focus(1);
+    events.length = 0;
+    onBlurAction = () => session.focus(5);
+    session.focus(2);
+    assert.deepEqual(
+      events,
+      ['102:blur', '501:focus'],
+      `${platform}: re-entrant focus(5) inside blur suppresses stale 2:focus`,
+    );
+    assert.equal(session.activeElementId, 5);
+
+    // 2) onBlur blurs target 2 -> outer focus(2) must not fire stale 201:focus.
+    session.focus(1);
+    events.length = 0;
+    onBlurAction = () => session.blur(2);
+    session.focus(2);
+    assert.deepEqual(events, ['102:blur'], `${platform}: re-entrant blur(2) inside blur suppresses stale 2:focus`);
+    assert.equal(session.activeElementId, null);
+
+    // 3) onBlur re-focuses target 2 -> 201:focus fires exactly once.
+    session.focus(1);
+    events.length = 0;
+    onBlurAction = () => session.focus(2);
+    session.focus(2);
+    assert.deepEqual(
+      events,
+      ['102:blur', '201:focus'],
+      `${platform}: re-entrant focus(2) inside blur does not double-fire`,
+    );
+    assert.equal(session.activeElementId, 2);
+  }
+
+  // Desktop GPUI reports focus/blur from the host; JS focus()/blur() must not synthesize duplicates.
+  for (const platform of ['macos', 'windows']) {
+    const bn = Object.assign(createMockHost(), { platform });
+    const session = createSignalSession(bn);
+    const events = [];
+    const elementFn = (id) => ({ id });
+    const root = { dispatchEvent: (lid, ev) => events.push(`${lid}:${ev.type}`) };
+    session.setHostContext(root, elementFn);
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'insert', id: 1, parent: null },
+          { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
+          { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
+        ],
+      },
+      root,
+      elementFn,
+    );
+    session.focus(1);
+    session.blur(1);
+    assert.deepEqual(events, [], `${platform}: desktop defers focus/blur dispatch to GPUI focus_report`);
+  }
+});

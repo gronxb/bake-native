@@ -50,9 +50,9 @@ function parseAngleRad(val) {
   if (typeof val === 'number') return (val * Math.PI) / 180;
   if (typeof val !== 'string') return 0;
   const s = val.trim().toLowerCase();
+  if (s.endsWith('grad')) return ((parseFloat(s) || 0) * Math.PI) / 200;
   if (s.endsWith('rad')) return parseFloat(s) || 0;
   if (s.endsWith('turn')) return (parseFloat(s) || 0) * Math.PI * 2;
-  if (s.endsWith('grad')) return ((parseFloat(s) || 0) * Math.PI) / 200;
   return ((parseFloat(s) || 0) * Math.PI) / 180;
 }
 

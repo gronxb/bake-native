@@ -150,6 +150,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let boundRoot = null;
   let boundElementFn = null;
   let activeElementId = null;
+  // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
+  let reportedFocusedId = null;
   // Like Chromium, show programmatic focus until the first pointer interaction.
   let focusVisible = true;
   // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
@@ -225,6 +227,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (nested) return nested;
     }
     return null;
+  }
+
+  function isMobileHost() {
+    const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
+    return platform === 'ios' || platform === 'android';
   }
 
   function focusNode(id) {
@@ -450,8 +457,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     const effElementFn = typeof elementFn === 'function' ? elementFn : (id) => ({ id });
     const targetEl = effElementFn(targetRec.id);
     const matchTypes = [type];
-    if (type === 'focus') matchTypes.push('focusin');
-    if (type === 'blur') matchTypes.push('focusout');
+    if (type === 'focus') {
+      matchTypes.push('focusin');
+      reportedFocusedId = targetRec.id;
+    }
+    if (type === 'blur') {
+      matchTypes.push('focusout');
+      if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
+    }
     let stopped = false;
     let immediate = false;
     let prevented = false;
@@ -960,6 +973,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (type === 'focus') {
       matchTypes.push('focusin');
+      reportedFocusedId = targetRec.id;
       // A tap can focus a native field without going through element.focus(). Keep
       // the style engine's :focus in sync without replaying programmatic focus.
       if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
@@ -968,16 +982,19 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (type === 'focusin') {
       matchTypes.push('focus');
+      reportedFocusedId = targetRec.id;
       activeElementId = targetRec.id;
     }
     if (type === 'blur') {
       matchTypes.push('focusout');
+      if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
       if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
       matchTypes.push('blur');
+      if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
     }
     if (focusChangeListener && (type === 'focus' || type === 'focusin' || type === 'blur' || type === 'focusout')) {
@@ -1555,7 +1572,31 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (typeof elementFn === 'function') boundElementFn = elementFn;
       },
       focus(id) {
+        const rec = nodes.get(id);
         focusNode(id);
+        // Mobile hosts (UIKit / Android Views) only echo focus/blur for native text inputs.
+        // Dispatch synthetic blur/focus for non-text elements so programmatic focus() behaves
+        // consistently with web and desktop GPUI without double-firing on text fields.
+        if (!isMobileHost() || !boundRoot || !boundElementFn) return;
+        const prevId = reportedFocusedId;
+        if (prevId != null && prevId !== id) {
+          const prevRec = nodes.get(prevId);
+          if (prevRec && !prevRec.destroyed && !isTextFieldRec(prevRec)) {
+            dispatchSyntheticEvent(boundRoot, boundElementFn, prevRec, 'blur');
+          }
+        }
+        const disabled = rec?.props?.disabled === true || rec?.props?.disabled === 'true';
+        if (
+          activeElementId === id &&
+          rec &&
+          !rec.destroyed &&
+          !disabled &&
+          !isTextFieldRec(rec) &&
+          isConnectedToRoot(rec) &&
+          reportedFocusedId !== id
+        ) {
+          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
+        }
       },
       isTextField(id) {
         const rec = nodes.get(id);
@@ -1582,6 +1623,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         const rec = nodes.get(id);
         if (activeElementId === id) activeElementId = null;
         if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+        if (!isMobileHost() || !boundRoot || !boundElementFn) return;
+        if (reportedFocusedId !== id) return;
+        if (rec && !rec.destroyed && !isTextFieldRec(rec)) {
+          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur');
+        }
       },
       // `sourceId`: the node that showed the popover (`showPopover({ source })`), if any. The
       // host does not light-dismiss the popover on a press inside it.
