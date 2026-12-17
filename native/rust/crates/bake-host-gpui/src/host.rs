@@ -110,4 +110,7 @@ pub struct BakeDesktopHost {
     /// The dev server connection (`bake dev`), and the build it last showed.
     dev: Option<DevClient>,
     dev_build: u32,
+    /// Set when a synchronous main-thread accessibility action mutated host state outside a GPUI
+    /// frame so the window tick loop repaints on the next vsync.
+    visual_dirty: bool,
 }

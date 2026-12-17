@@ -75,6 +75,31 @@ impl BakeDesktopHost {
         self.separate_modal_layer
     }
 
+    /// Update the separate modal layer state and viewport from the current document and window size.
+    /// Returns whether a modal overlay is currently open.
+    pub(crate) fn sync_modal_layer(&mut self, win_w: f32, win_h: f32, show_titlebar: bool) -> bool {
+        let modal_open = self.doc.has_modal();
+        if show_titlebar && modal_open {
+            self.set_separate_modal_layer(true);
+            let [top, right, bottom, left] = self.modal_insets();
+            self.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left);
+        } else {
+            self.set_separate_modal_layer(false);
+            self.doc.clear_modal_viewport();
+        }
+        modal_open
+    }
+
+    /// Record that a synchronous main-thread update mutated the scene and the window must repaint.
+    pub(crate) fn mark_visual_dirty(&mut self) {
+        self.visual_dirty = true;
+    }
+
+    /// Take and clear the synchronous visual-dirty flag.
+    pub(crate) fn take_visual_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.visual_dirty)
+    }
+
     /// The insets a modal reads as `env(safe-area-inset-*)` (top, right, bottom, left): the parts
     /// of the window the modal layer covers but window chrome keeps.
     pub fn set_modal_insets(&mut self, insets: [f32; 4]) {

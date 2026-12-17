@@ -84,6 +84,7 @@ impl BakeDesktopHost {
             document_epoch: 0,
             dev: None,
             dev_build: 0,
+            visual_dirty: false,
         }
     }
 
