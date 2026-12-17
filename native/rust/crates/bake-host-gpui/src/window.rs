@@ -205,12 +205,19 @@ impl BakeGpuiView {
             WindowVisibilityObserver::attach(window, host.host_handle(), start_visible);
         host.set_modal_insets(desktop_modal_insets(show_titlebar));
         let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
-        let a11y_bridge = MacA11yBridge::attach(window, host.host_handle(), titlebar_offset);
-        let win_a11y_bridge = WinA11yBridge::attach(window, host.host_handle(), titlebar_offset);
+        let host_handle = host.host_handle();
+        let win_a11y_bridge = WinA11yBridge::attach(window, host_handle.clone(), titlebar_offset);
         let shared_media = host.shared_media_cache();
         let document_epoch = host.document_epoch();
         let wake = host.wake_signal();
         let host = Rc::new(RefCell::new(host));
+        let a11y_bridge = MacA11yBridge::attach(
+            window,
+            host_handle,
+            Rc::downgrade(&host),
+            titlebar_offset,
+            show_titlebar,
+        );
         let svg_cache = Rc::new(RefCell::new(SvgImageCache::with_shared(
             bundle_dir,
             shared_media,
@@ -262,8 +269,9 @@ impl BakeGpuiView {
                         let remaining = h.tick_motion();
                         (motion_before || remaining > 0, remaining)
                     };
+                    let visual_dirty = h.take_visual_dirty();
                     was_animating = motion_remaining > 0;
-                    if cmds > 0 || fired > 0 || ticked_motion {
+                    if cmds > 0 || fired > 0 || ticked_motion || visual_dirty {
                         cx.notify();
                     }
                     if h.has_pending_rafs() || h.has_pending_host_commands() {
@@ -583,15 +591,8 @@ impl Render for BakeGpuiView {
             // Tick CSS transitions/animations AFTER draining commands/timers/rAFs so any newly
             // mounted animated node immediately samples its 0% keyframe before its first paint.
             let motion_active = h.tick_motion();
-            let modal_open = h.doc.has_modal();
-            if self.show_titlebar && modal_open {
-                h.set_separate_modal_layer(true);
-                let [top, right, bottom, left] = h.modal_insets();
-                h.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left);
-            } else {
-                h.set_separate_modal_layer(false);
-                h.doc.clear_modal_viewport();
-            }
+            let _ = h.take_visual_dirty();
+            let modal_open = h.sync_modal_layer(win_w, win_h, self.show_titlebar);
             let needs_next = motion_active > 0
                 || h.has_pending_rafs()
                 || h.has_pending_host_commands();

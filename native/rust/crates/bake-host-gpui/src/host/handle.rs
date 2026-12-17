@@ -331,6 +331,10 @@ impl DesktopHostHandle {
         self.wake.notify();
     }
 
+    pub(crate) fn wake(&self) {
+        self.wake.notify();
+    }
+
     pub fn request_quit(&self) {
         if let Ok(tx) = self.tx.lock() {
             let _ = tx.send(HostCommand::Quit);
