@@ -98,6 +98,7 @@ export const SCENARIOS = {
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
   'layout-events-react': scenario('react/layout-events', english),
+  'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
   'enriched-markdown': scenario('react/enriched-markdown'),
@@ -185,6 +186,11 @@ export type OpenScenarioOptions = {
    * (`-BakeAllowHttpPrefetch 1` on iOS, `--es BakeAllowHttpPrefetch 1` on Android).
    */
   allowHttpPrefetch?: boolean;
+  /**
+   * Explicit system text-size multiplier override for font-scaling tests
+   * (`-BakeE2EFontScale` on iOS, `--es BakeE2EFontScale` on Android, `--font-scale` on desktop).
+   */
+  fontScale?: number;
   /**
    * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
    * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and

@@ -44,13 +44,28 @@ let lastNotifiedDims = null;
 let dimAttachedHostMap = null;
 let dimWebAttached = false;
 
+function getFontScale() {
+  const vp = globalThis.__bnViewport;
+  if (vp && typeof vp.fontScale === 'number' && Number.isFinite(vp.fontScale) && vp.fontScale > 0) {
+    return float32Decimal(vp.fontScale);
+  }
+  const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
+  const root = typeof globalThis.document !== 'undefined' ? globalThis.document?.documentElement : null;
+  if (win && root && typeof win.getComputedStyle === 'function') {
+    const px = Number.parseFloat(win.getComputedStyle(root).fontSize);
+    if (Number.isFinite(px) && px > 0) return px / 16;
+  }
+  return 1;
+}
+
 function readDimensions() {
   const vp = globalThis.__bnViewport ? hostViewport(globalThis.__bnViewport) : null;
   const win = typeof globalThis.window !== 'undefined' ? globalThis.window : null;
   const width = vp?.width ?? (win ? win.innerWidth : 390);
   const height = vp?.height ?? (win ? win.innerHeight : 844);
   const scale = vp?.scale ?? (win ? win.devicePixelRatio || 1 : 2);
-  const metrics = { width, height, scale, fontScale: 1 };
+  const fontScale = vp?.fontScale ?? getFontScale();
+  const metrics = { width, height, scale, fontScale };
   return { window: metrics, screen: metrics };
 }
 
@@ -86,7 +101,7 @@ export function syncDimensions() {
 function ensureDimensionsBridge() {
   const hostMap = (globalThis.__bakeHostListeners ??= new Map());
   if (dimAttachedHostMap !== hostMap) {
-    for (const eventName of ['__bakeVisualViewport', 'resize', 'orientationchange']) {
+    for (const eventName of ['__bakeVisualViewport', '__bakeFontScale', 'resize', 'orientationchange']) {
       let set = hostMap.get(eventName);
       if (!set) hostMap.set(eventName, (set = new Set()));
       set.add(syncDimensions);
@@ -141,7 +156,10 @@ function readScale(what) {
 
 export const PixelRatio = {
   get: () => readScale('get'),
-  getFontScale: () => 1,
+  getFontScale: () => {
+    recordRead('PixelRatio.getFontScale()');
+    return getFontScale();
+  },
   getPixelSizeForLayoutSize: (size) => Math.round(size * readScale('getPixelSizeForLayoutSize')),
   roundToNearestPixel: (size) => {
     const scale = readScale('roundToNearestPixel');

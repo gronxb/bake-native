@@ -6,7 +6,12 @@ export function useWindowDimensions() {
   useEffect(() => {
     const current = Dimensions.get('window');
     setDims((prev) =>
-      prev.width === current.width && prev.height === current.height && prev.scale === current.scale ? prev : current,
+      prev.width === current.width &&
+      prev.height === current.height &&
+      prev.scale === current.scale &&
+      prev.fontScale === current.fontScale
+        ? prev
+        : current,
     );
     const sub = Dimensions.addEventListener('change', ({ window: w }) => setDims(w));
     return () => sub.remove();

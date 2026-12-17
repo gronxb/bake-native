@@ -31,6 +31,8 @@ export interface DesktopLaunchRequest {
   params?: Record<string, string>;
   /** Forget what earlier launches of this bundle saved (`--fresh-state`). */
   clearState?: boolean;
+  /** Explicit system text-size multiplier override (`--font-scale`). */
+  fontScale?: number;
 }
 
 function buildTarget(platform: DesktopPlatform): 'mac' | 'windows' {
@@ -91,6 +93,7 @@ export function desktopLaunchArgs(
     ...(request.screen ? ['--screen', request.screen] : []),
     ...(params ? ['--params', params] : []),
     ...(request.clearState ? ['--fresh-state'] : []),
+    ...(request.fontScale !== undefined ? ['--font-scale', String(request.fontScale)] : []),
   ];
 }
 

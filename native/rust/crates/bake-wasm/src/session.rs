@@ -106,6 +106,12 @@ impl StudioSession {
         self.load_baked(&bytes, params_str)
     }
 
+    pub fn set_font_scale(&mut self, font_scale: f32) {
+        unsafe {
+            self.doc.set_font_scale(font_scale);
+        }
+    }
+
     pub fn commit_and_snapshot(
         &mut self,
         width: f32,

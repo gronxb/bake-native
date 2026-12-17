@@ -74,6 +74,21 @@ impl Doc {
         }
     }
 
+    /// Set the host's system text-size multiplier (Dynamic Type / Android `fontScale` / Windows
+    /// Text size). Scales the initial root font size (`16px * clamp_font_scale(scale)`), so
+    /// `rem`, `em`, font-size keywords, and RN numeric `fontSize`/`lineHeight` follow it while
+    /// explicit `px` lengths do not.
+    pub unsafe fn set_font_scale(&mut self, font_scale: f32) {
+        let clamped = bake_css::clamp_font_scale(font_scale as f64) as f32;
+        if (self.font_scale - clamped).abs() <= 1e-4 {
+            return;
+        }
+        self.font_scale = clamped;
+        self.root_font_size = 16.0 * clamped;
+        self.css.set_font_scale(clamped);
+        self.mark_all_dirty_reset_css();
+    }
+
     unsafe fn mark_all_dirty_reset_css(&mut self) {
         self.layout_state.invalidate();
         unsafe fn walk(n: *mut Node) {

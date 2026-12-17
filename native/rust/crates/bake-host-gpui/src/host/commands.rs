@@ -399,6 +399,36 @@ impl BakeDesktopHost {
         bake_text::TextSystem::set_device_scale(f64::from(dpr));
         unsafe { self.doc.set_environment(dark, dpr, rtl, locale) };
     }
+
+    pub fn set_font_scale(&mut self, font_scale: f32) -> bool {
+        let prev = self.doc.font_scale;
+        unsafe { self.doc.set_font_scale(font_scale) };
+        let next = self.doc.font_scale;
+        if (next - prev).abs() <= 1e-4 {
+            return false;
+        }
+        // Commit the relaid-out doc before notifying JS so synchronous `Dimensions` listeners
+        // querying layout observe the updated frames immediately.
+        if self.doc.viewport_w > 0.0 && self.doc.viewport_h > 0.0 && self.doc.live_nodes > 1 {
+            self.commit_current();
+        }
+        if let Some(rt) = self.runtime.as_ref() {
+            rt.set_font_scale(next);
+            let payload = bake_jsi::JsiValue::Object(vec![(
+                "fontScale".to_owned(),
+                bake_jsi::JsiValue::Number(f64::from(next)),
+            )]);
+            rt.dispatch_host_event("__bakeFontScale", &payload);
+        }
+        if self.doc.viewport_w > 0.0 && self.doc.viewport_h > 0.0 && self.doc.live_nodes > 1 {
+            self.commit_current();
+        }
+        true
+    }
+
+    pub fn font_scale(&self) -> f32 {
+        self.doc.font_scale
+    }
 }
 
 #[cfg(test)]

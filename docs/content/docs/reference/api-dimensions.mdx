@@ -72,16 +72,16 @@ An edge-to-edge host, such as the router starter’s, reports the full height.
 | --- | --- | --- |
 | `Dimensions.get('window')` | `{ width, height, scale, fontScale }` | The window size in layout units, read at the moment you call it. |
 | `Dimensions.get('screen')` | the same object | Currently returns the same metrics as `'window'`. |
-| `Dimensions.addEventListener('change', handler)` | `{ remove() }` | Accepts a handler, but no host sends `change` yet, so it never runs. |
+| `Dimensions.addEventListener('change', handler)` | `{ remove() }` | Calls `handler({ window, screen })` when the viewport size or system text scale (`fontScale`) changes. |
 
-`scale` is the number of physical pixels per layout unit, the value [PixelRatio](/docs/reference/api-pixel-ratio) returns. `fontScale` is always `1`.
+`scale` is the number of physical pixels per layout unit, the value [PixelRatio](/docs/reference/api-pixel-ratio) returns. `fontScale` is the system text-size multiplier (iOS Dynamic Type, Android `fontScale`, Windows Text size, or the browser root font size; `1` at the default size).
 
 ## Follow window changes [#changes]
 
 Call `Dimensions.get('window')` in an event handler, as the example does, whenever you need the current size.
 For a layout that follows the window, use CSS such as `@media` rules and percentages.
 
-Inside a component, [useWindowDimensions](/docs/reference/api-use-window-dimensions) gives the same fields but keeps the size from when the component mounted.
+Inside a component, [useWindowDimensions](/docs/reference/api-use-window-dimensions) returns the same fields and re-renders when the window size or `fontScale` changes.
 
 <Cards>
   <Card title="PixelRatio" href="/docs/reference/api-pixel-ratio" description="Convert layout units to physical pixels." />

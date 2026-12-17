@@ -598,6 +598,45 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetEn
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetFontScale<'local>(
+    _env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    handle: jlong,
+    font_scale: jfloat,
+) -> jboolean {
+    if handle == 0 {
+        return JNI_FALSE;
+    }
+    // Narrow the `&mut` borrow so synchronous JS listeners inside `dispatch_host_event`
+    // can re-enter `bake_doc_*` without aliasing `&mut AndroidDirectInstance` / `Box<Doc>`.
+    let (changed, next) = {
+        let inst = &mut *(handle as usize as *mut AndroidDirectInstance);
+        let prev = inst.doc.font_scale;
+        inst.doc.set_font_scale(font_scale);
+        let next = inst.doc.font_scale;
+        let changed = (next - prev).abs() > 1e-4;
+        if changed && inst.doc.viewport_w > 0.0 && inst.doc.viewport_h > 0.0 && inst.doc.live_nodes > 1 {
+            let (w, h) = (inst.doc.viewport_w, inst.doc.viewport_h);
+            inst.last_commit = inst.doc.commit(w, h);
+        }
+        (changed, next)
+    };
+    if changed {
+        let inst = &*(handle as usize as *const AndroidDirectInstance);
+        #[cfg(feature = "hermes")]
+        if let Some(ref rt) = inst.runtime {
+            rt.set_font_scale(next);
+            let payload = bake_jsi::JsiValue::Object(vec![(
+                "fontScale".to_owned(),
+                bake_jsi::JsiValue::Number(f64::from(next)),
+            )]);
+            rt.dispatch_host_event("__bakeFontScale", &payload);
+        }
+    }
+    if changed { JNI_TRUE } else { JNI_FALSE }
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetScreen<'local>(
     mut env: JNIEnv<'local>,
     _thiz: JClass<'local>,

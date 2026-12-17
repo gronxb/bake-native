@@ -1147,11 +1147,22 @@
       "bundle": "web-standards"
     },
     {
+      "id": "font-scale",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 87,
+      "title": "Font scale",
+      "description": "Baked first-screen snapshot and live JS fontScale metrics (rem scaling vs fixed px, Dimensions/PixelRatio/useWindowDimensions) (tests/e2e/scenarios/font-scale)",
+      "example": "tests/font-scale/react",
+      "bundle": "font-scale"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 87,
+      "order": 88,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

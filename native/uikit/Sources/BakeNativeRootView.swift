@@ -244,6 +244,7 @@ public final class BakeNativeRootView: UIView {
   private var lastEnvDark: UInt8?
   private var lastEnvScale: Float = 0
   private var lastEnvRtl: UInt8 = 255
+  private var lastEnvFontScale: Float = 0
   private static let cachedLocaleIdentifier: String = Locale.current.identifier
 
   public private(set) var bundleDirectory: URL?
@@ -251,6 +252,12 @@ public final class BakeNativeRootView: UIView {
   public var initialProps: [String: Any]?
   /// Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in).
   public var allowHttpPrefetch: Bool = false
+  /// Optional text-size multiplier override (0.5...4.0). Nil follows iOS Dynamic Type (`preferredContentSizeCategory`).
+  public var fontScaleOverride: Float? {
+    didSet {
+      handleEnvironmentFontScaleChange()
+    }
+  }
   /// Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip.
   public var onPreparePrefetch: ((BakePrefetchDescriptor, inout URLRequest) -> Bool)?
   /// Optional Brownfield hook invoked before BOTH Frame-0 prefetches and runtime JS `fetch()`
@@ -1665,6 +1672,7 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
+      handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
         scheduleHermesAfterFirstFrame()
@@ -2064,9 +2072,12 @@ public final class BakeNativeRootView: UIView {
     if observedTraitWindow === win && windowTraitObservation != nil { return }
     unregisterWindowTraitObserver()
     observedTraitWindow = win
-    windowTraitObservation = win.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: UIWindow, _) in
+    windowTraitObservation = win.registerForTraitChanges(
+      [UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]
+    ) { [weak self] (_: UIWindow, _) in
       MainActor.assumeIsolated {
         self?.handleEnvironmentColorAppearanceChange()
+        self?.handleEnvironmentFontScaleChange()
       }
     }
   }
@@ -2095,29 +2106,76 @@ public final class BakeNativeRootView: UIView {
     }
   }
 
+  private func environmentFontScale() -> Float {
+    if let override = fontScaleOverride, override.isFinite, override > 0 {
+      return min(max(override, 0.5), 4.0)
+    }
+    let effectiveTraits = window?.traitCollection ?? traitCollection
+    let bodyPt = UIFont.preferredFont(forTextStyle: .body, compatibleWith: effectiveTraits).pointSize
+    let raw = Float(bodyPt / 17.0)
+    guard raw.isFinite, raw > 0 else { return 1.0 }
+    return min(max(raw, 0.5), 4.0)
+  }
+
+  private func handleEnvironmentFontScaleChange() {
+    let nextScale = environmentFontScale()
+    guard abs(lastEnvFontScale - nextScale) > 0.0001 else { return }
+    syncEnvironment()
+    if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
+      var stats = bake_commit_stats()
+      bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
+    }
+    if let rt = runtime {
+      bake_jsi_set_font_scale(rt, nextScale)
+      sendHostEventValue("__bakeFontScale", payload: ["fontScale": Double(nextScale)])
+    }
+    if let doc, viewportSize.width > 0 && viewportSize.height > 0 {
+      var stats = bake_commit_stats()
+      bake_doc_commit(doc, Float(viewportSize.width), Float(viewportSize.height), &stats)
+      _ = settlePendingLayoutUpdates(doc: doc)
+      syncPostCommitChrome()
+    }
+  }
+
   private func syncEnvironment() {
     guard let doc else { return }
     let dark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
     let scale = Float(window?.screen.scale ?? UIScreen.main.scale)
     host.textScale = CGFloat(scale)
     let rtl: UInt8 = effectiveUserInterfaceLayoutDirection == .rightToLeft ? 1 : 0
-    if lastEnvDark == dark && lastEnvScale == scale && lastEnvRtl == rtl {
+    let fontScale = environmentFontScale()
+    let envChanged = lastEnvDark != dark || lastEnvScale != scale || lastEnvRtl != rtl
+    let fontChanged = abs(lastEnvFontScale - fontScale) > 0.0001
+    if !envChanged && !fontChanged {
       return
     }
-    lastEnvDark = dark
-    lastEnvScale = scale
-    lastEnvRtl = rtl
-    Self.cachedLocaleIdentifier.withCString { locPtr in
-      bake_doc_set_environment(doc, dark, scale, rtl, locPtr, strlen(locPtr))
+    if envChanged {
+      lastEnvDark = dark
+      lastEnvScale = scale
+      lastEnvRtl = rtl
+      Self.cachedLocaleIdentifier.withCString { locPtr in
+        bake_doc_set_environment(doc, dark, scale, rtl, locPtr, strlen(locPtr))
+      }
+    }
+    if fontChanged {
+      lastEnvFontScale = fontScale
+      bake_doc_set_font_scale(doc, fontScale)
     }
   }
 
   public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
     super.traitCollectionDidChange(previousTraitCollection)
-    let newDark: UInt8 = environmentUserInterfaceStyle() == .dark ? 1 : 0
-    guard previousTraitCollection != nil, lastEnvDark != newDark else { return }
-    guard traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) else { return }
-    handleEnvironmentColorAppearanceChange()
+    if let previousTraitCollection {
+      if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+        handleEnvironmentColorAppearanceChange()
+      }
+      if traitCollection.preferredContentSizeCategory != previousTraitCollection.preferredContentSizeCategory {
+        handleEnvironmentFontScaleChange()
+      }
+    } else {
+      handleEnvironmentFontScaleChange()
+    }
   }
 
   public override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -4522,6 +4580,7 @@ public final class BakeNativeRootView: UIView {
     lastEnvDark = nil
     lastEnvScale = 0
     lastEnvRtl = 255
+    lastEnvFontScale = 0
     createDocument()
     if hasExplicitSafeAreaInsets, let doc {
       let insets = lastReportedCssSafeInsets

@@ -401,6 +401,7 @@ fn main() {
     let mut width = 412.0f32;
     let mut height = 915.0f32;
     let mut dpr = 2.0f32;
+    let mut font_scale: Option<f32> = None;
 
     let mut i = 1;
     while i < args.len() {
@@ -461,6 +462,10 @@ fn main() {
                 dpr = args[i + 1].parse().unwrap_or(2.0);
                 i += 2;
             }
+            "--font-scale" if i + 1 < args.len() => {
+                font_scale = bake_host_gpui::font_scale::parse_font_scale_str(&args[i + 1]).or(font_scale);
+                i += 2;
+            }
             other if bundle_path.is_empty() && !other.starts_with("--") => {
                 bundle_path = other.to_owned();
                 i += 1;
@@ -486,6 +491,7 @@ fn main() {
         host.set_default_font_family(Some(font.clone()), true);
     }
     host.set_environment(dark, dpr, false, "en-US");
+    host.set_font_scale(bake_host_gpui::font_scale::resolve_font_scale(font_scale));
     if let Some(dir) = Path::new(&bundle_path)
         .parent()
         .filter(|p| !p.as_os_str().is_empty())

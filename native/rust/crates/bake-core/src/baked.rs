@@ -928,4 +928,142 @@ mod param_tests {
             encode_baked_from_doc(&dst_doc, css, 0, 0x5678, 390.0, 844.0)
         );
     }
+
+    #[test]
+    fn baked_frame_respects_font_scale_before_commit_and_on_live_updates() {
+        use crate::style::Dim;
+        use crate::style_keys::{UNIT_POINT, UNIT_REM};
+
+        // Bake at default fontScale = 1.0 with RN rem text, CSS rem box, default text, and fixed px.
+        let css = ".rem-copy { font-size: 1.25rem; line-height: 1.5rem; width: 10rem; } .px-copy { font-size: 16px; width: 100px; }";
+        let mut src_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            src_doc.load_stylesheet(css);
+            let root = src_doc.root;
+
+            // RN <Text style={{ fontSize: 18, lineHeight: 24 }}> -> encoded as 1.125rem / 1.5rem
+            let rn_txt = src_doc.create_baked_node(Tag::Text);
+            src_doc.set_style(rn_txt, StyleKey::FontSize, 1.125, UNIT_REM);
+            src_doc.set_style(rn_txt, StyleKey::LineHeight, 1.5, UNIT_REM);
+            src_doc.set_text(rn_txt, "RN rem");
+            src_doc.insert_node(root, rn_txt, std::ptr::null_mut());
+
+            // CSS rem node
+            let css_rem = src_doc.create_baked_node(Tag::Div);
+            src_doc.set_class_list(css_rem, "rem-copy");
+            src_doc.set_text(css_rem, "CSS rem");
+            src_doc.insert_node(root, css_rem, std::ptr::null_mut());
+
+            // Fixed px node (must not scale)
+            let css_px = src_doc.create_baked_node(Tag::Div);
+            src_doc.set_class_list(css_px, "px-copy");
+            src_doc.set_text(css_px, "Fixed px");
+            src_doc.insert_node(root, css_px, std::ptr::null_mut());
+
+            // Unstyled text inheriting root font size
+            let plain = src_doc.create_baked_node(Tag::Text);
+            src_doc.set_text(plain, "Plain");
+            src_doc.insert_node(root, plain, std::ptr::null_mut());
+
+            // Explicit inline px fontSize (must not scale)
+            let inline_px = src_doc.create_baked_node(Tag::Text);
+            src_doc.set_style(inline_px, StyleKey::FontSize, 14.0, UNIT_POINT);
+            src_doc.set_text(inline_px, "Inline px");
+            src_doc.insert_node(root, inline_px, std::ptr::null_mut());
+        }
+        let baked = encode_baked_from_doc(&src_doc, css, 0, 0x9999, 390.0, 844.0);
+
+        // Load the same .baked snapshot on a device with system font_scale = 1.5
+        let mut dst_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            dst_doc.set_font_scale(1.5);
+        }
+        load_baked(&mut dst_doc, &baked, Some(0x9999)).expect("baked loads at 1.5x");
+        unsafe {
+            dst_doc.commit(390.0, 844.0);
+            let kids = &(*dst_doc.root).children;
+            assert!(((*kids[0]).computed.inherited.font_size - 27.0).abs() < 1e-3); // 1.125 * 24
+            assert!(((*kids[0]).computed.inherited.line_height - 36.0).abs() < 1e-3); // 1.5 * 24
+            assert!(((*kids[1]).computed.inherited.font_size - 30.0).abs() < 1e-3); // 1.25 * 24
+            assert_eq!((*kids[1]).computed.width, Dim::Point(240.0)); // 10 * 24
+            assert!(((*kids[2]).computed.inherited.font_size - 16.0).abs() < 1e-3);
+            assert_eq!((*kids[2]).computed.width, Dim::Point(100.0));
+            assert!(((*kids[3]).computed.inherited.font_size - 24.0).abs() < 1e-3); // 16 * 1.5
+            assert!(((*kids[4]).computed.inherited.font_size - 14.0).abs() < 1e-3);
+
+            // Live change to 2.0x re-cascades and updates layout
+            dst_doc.set_font_scale(2.0);
+            dst_doc.commit(390.0, 844.0);
+            assert!(((*kids[0]).computed.inherited.font_size - 36.0).abs() < 1e-3);
+            assert!(((*kids[1]).computed.inherited.font_size - 40.0).abs() < 1e-3);
+            assert_eq!((*kids[1]).computed.width, Dim::Point(320.0));
+            assert!(((*kids[2]).computed.inherited.font_size - 16.0).abs() < 1e-3);
+            assert!(((*kids[3]).computed.inherited.font_size - 32.0).abs() < 1e-3);
+
+            // Clamping bounds: non-positive -> 1.0, > 4.0 -> 4.0, < 0.5 -> 0.5
+            dst_doc.set_font_scale(0.0);
+            assert_eq!(dst_doc.font_scale, 1.0);
+            dst_doc.set_font_scale(9.0);
+            assert_eq!(dst_doc.font_scale, 4.0);
+            dst_doc.set_font_scale(0.1);
+            assert_eq!(dst_doc.font_scale, 0.5);
+        }
+    }
+
+    #[test]
+    fn font_scale_isolates_style_scopes_and_scales_zero_css_defaults() {
+        use crate::style::Dim;
+        use crate::style_keys::UNIT_REM;
+
+        // 1) App sets `html { font-size: 20px }`, while an isolated style scope must use 16 * font_scale.
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            doc.set_font_scale(1.5);
+            doc.load_stylesheet("html { font-size: 20px; } body { font-size: 22px; }");
+            // Even before commit(), effective_root_font_size() reflects `html { font-size: 20px }`.
+            assert!((doc.effective_root_font_size() - 20.0).abs() < 1e-3);
+
+            doc.set_stylesheet("overlay", ".ov { color: #ffffff; }");
+            doc.css.style_scope("overlay");
+
+            let root = doc.root;
+            let app_rem = doc.create_baked_node(Tag::Div);
+            doc.set_style(app_rem, StyleKey::Width, 2.0, UNIT_REM);
+            doc.insert_node(root, app_rem, std::ptr::null_mut());
+
+            let scoped = doc.create_baked_node(Tag::Div);
+            doc.set_attr(scoped, "data-bake-style-scope", Some("overlay"));
+            doc.set_style(scoped, StyleKey::Width, 2.0, UNIT_REM);
+            doc.insert_node(root, scoped, std::ptr::null_mut());
+
+            let run = doc.create_baked_node(Tag::Text);
+            doc.set_attr(run, "data-bake-text", Some("1"));
+            doc.set_text(run, "Direct root text");
+            doc.insert_node(root, run, std::ptr::null_mut());
+
+            doc.commit(400.0, 600.0);
+            // App rem uses html 20px -> 40px; isolated scope uses 16 * 1.5 = 24px -> 48px.
+            assert_eq!((*app_rem).computed.width, Dim::Point(40.0));
+            assert_eq!((*scoped).computed.width, Dim::Point(48.0));
+            // Direct anonymous text under root inherits body's 22px font size.
+            assert!(((*run).computed.inherited.font_size - 22.0).abs() < 1e-3);
+        }
+
+        // 2) Zero-CSS path: h1 margins scale with root_font_size, <small> scales relative to parent.
+        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        unsafe {
+            plain.set_font_scale(2.0);
+            let root = plain.root;
+            let h1 = plain.create_baked_node(Tag::H1);
+            plain.insert_node(root, h1, std::ptr::null_mut());
+            let small = plain.create_baked_node(Tag::Small);
+            plain.insert_node(h1, small, std::ptr::null_mut());
+
+            plain.commit(400.0, 600.0);
+            assert!(((*h1).computed.inherited.font_size - 64.0).abs() < 1e-3);
+            assert_eq!((*h1).computed.margin_top, Dim::Point(21.44 * 2.0));
+            // <small> inside 64px <h1> scales from 64px, not from 32px root.
+            assert!(((*small).computed.inherited.font_size - 64.0 * (13.333 / 16.0)).abs() < 1e-2);
+        }
+    }
 }

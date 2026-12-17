@@ -492,8 +492,15 @@ impl StyleComputed {
             spec.get(k).map(|e| e.value as u32).unwrap_or(def)
         };
 
+        let root_scale = root_font_size / 16.0;
         let font_size = num_px(StyleKey::FontSize, parent_inherited.font_size)
-            .or(defs.font_size)
+            .or_else(|| {
+                if tag == Tag::Small {
+                    Some(parent_inherited.font_size * (13.333 / 16.0))
+                } else {
+                    defs.font_size.map(|sz| sz * root_scale)
+                }
+            })
             .unwrap_or(parent_inherited.font_size);
 
         let ctx = ResolveCtx {
@@ -645,13 +652,13 @@ impl StyleComputed {
             ),
             margin_top: Dim::from_entry(
                 spec.get(StyleKey::MarginTop),
-                Dim::Point(defs.margin_top),
+                Dim::Point(defs.margin_top * root_scale),
                 ctx,
             ),
             margin_right: Dim::from_entry(spec.get(StyleKey::MarginRight), Dim::Point(0.0), ctx),
             margin_bottom: Dim::from_entry(
                 spec.get(StyleKey::MarginBottom),
-                Dim::Point(defs.margin_bottom),
+                Dim::Point(defs.margin_bottom * root_scale),
                 ctx,
             ),
             margin_left: Dim::from_entry(spec.get(StyleKey::MarginLeft), Dim::Point(0.0), ctx),

@@ -684,7 +684,17 @@ void JsiBridge::updateViewport(float viewport_w, float viewport_h, float dpr) {
   vp.setProperty(rt_, "width", static_cast<double>(viewport_w));
   vp.setProperty(rt_, "height", static_cast<double>(viewport_h));
   vp.setProperty(rt_, "scale", static_cast<double>(dpr));
+  float font_scale = doc_ ? bake_doc_font_scale(doc_) : 1.0f;
+  vp.setProperty(rt_, "fontScale", static_cast<double>(font_scale));
   rt_.global().setProperty(rt_, "__bnViewport", std::move(vp));
+}
+
+void JsiBridge::setFontScale(float font_scale) {
+  jsi::Value existing = rt_.global().getProperty(rt_, "__bnViewport");
+  if (existing.isObject()) {
+    jsi::Object vp = existing.asObject(rt_);
+    vp.setProperty(rt_, "fontScale", static_cast<double>(font_scale));
+  }
 }
 
 void JsiBridge::setLocale(const char *locale, const char *dir) {

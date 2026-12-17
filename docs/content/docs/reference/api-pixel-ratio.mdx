@@ -73,7 +73,7 @@ The results column assumes a 2× display.
 | `PixelRatio.get()` | `2` | Physical pixels per layout unit. |
 | `PixelRatio.getPixelSizeForLayoutSize(10.3)` | `21` | Converts layout units to physical pixels, rounded to an integer. |
 | `PixelRatio.roundToNearestPixel(10.3)` | `10.5` | Rounds a length in layout units so it lands on a physical pixel. |
-| `PixelRatio.getFontScale()` | `1` | Returns `1`. It does not follow the system text size yet. |
+| `PixelRatio.getFontScale()` | `1` | System text-size multiplier (iOS Dynamic Type, Android `fontScale`, Windows Text size, or the browser root font size). |
 
 Use physical pixels to choose the resolution of an image file. Keep layout measurements, such as widths and padding, in layout units.
 

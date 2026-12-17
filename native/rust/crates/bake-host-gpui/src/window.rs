@@ -77,6 +77,9 @@ pub struct DesktopAppConfig {
     /// Forget what earlier launches of this bundle saved on this machine before loading it, so
     /// the app starts as it does on a first launch.
     pub fresh_state: bool,
+    /// Optional explicit system text-size multiplier override (`--font-scale`).
+    /// When `None`, resolves from `BAKE_FONT_SCALE` or the OS text-size setting.
+    pub font_scale: Option<f32>,
 }
 
 impl Default for DesktopAppConfig {
@@ -101,6 +104,7 @@ impl Default for DesktopAppConfig {
             on_window_ready: None,
             dev_server: None,
             fresh_state: false,
+            font_scale: None,
         }
     }
 }
@@ -222,7 +226,7 @@ impl BakeGpuiView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        Self::new_with_visibility(host, title, bundle_dir, show_titlebar, true, window, cx)
+        Self::new_with_visibility(host, title, bundle_dir, show_titlebar, true, false, window, cx)
     }
 
     pub fn new_with_visibility(
@@ -231,6 +235,7 @@ impl BakeGpuiView {
         bundle_dir: Option<PathBuf>,
         show_titlebar: bool,
         start_visible: bool,
+        font_scale_locked: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -263,12 +268,15 @@ impl BakeGpuiView {
         window.focus(&focus_handle);
 
         // Live sync OS Dark / Light appearance changes into CSS `@media (prefers-color-scheme: dark)`.
-        let appearance_sub = cx.observe_window_appearance(window, |view, window, cx| {
+        let appearance_sub = cx.observe_window_appearance(window, move |view, window, cx| {
             let dark = appearance_is_dark(window.appearance());
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
                 h.set_environment(dark, scale, false, "en-US");
+                if !font_scale_locked {
+                    h.set_font_scale(crate::font_scale::read_system_font_scale());
+                }
                 h.commit_current();
             }
             cx.notify();
@@ -284,10 +292,20 @@ impl BakeGpuiView {
         let tick_task = cx.spawn(async move |this, cx| {
             let mut was_animating = false;
             let mut a11y_sync_tracker = TickA11ySyncTracker::default();
+            let mut last_font_scale_poll = Instant::now();
             loop {
                 let delay = match this.update(cx, |view, cx| {
                     let (should_notify, a11y_sync, delay) = {
                         let mut h = view.host.borrow_mut();
+                        let mut font_scale_changed = false;
+                        if cfg!(target_os = "windows")
+                            && !font_scale_locked
+                            && last_font_scale_poll.elapsed() >= Duration::from_secs(1)
+                        {
+                            last_font_scale_poll = Instant::now();
+                            font_scale_changed =
+                                h.set_font_scale(crate::font_scale::read_system_font_scale());
+                        }
                         let (cmds, should_quit) = h.drain_host_commands();
                         if should_quit {
                             cx.quit();
@@ -314,7 +332,7 @@ impl BakeGpuiView {
                         };
                         let visual_dirty = h.take_visual_dirty();
                         was_animating = motion_remaining > 0;
-                        let host_changed = cmds > 0 || fired > 0 || ticked_motion;
+                        let host_changed = cmds > 0 || fired > 0 || ticked_motion || font_scale_changed;
                         a11y_sync_tracker.note_host_change(host_changed);
                         let a11y_sync = if (view.a11y_bridge.is_some()
                             || view.win_a11y_bridge.is_some())
@@ -889,6 +907,9 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     });
 
     let mut host = BakeDesktopHost::new(config.width, config.height, 2.0);
+    let font_scale_locked = crate::font_scale::has_explicit_font_scale(config.font_scale);
+    let initial_font_scale = crate::font_scale::resolve_font_scale(config.font_scale);
+    host.set_font_scale(initial_font_scale);
     for view in config.views {
         host.register_view(view)?;
     }
@@ -987,6 +1008,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                         dir_for_view,
                         show_titlebar,
                         start_visible,
+                        font_scale_locked,
                         window,
                         cx,
                     )

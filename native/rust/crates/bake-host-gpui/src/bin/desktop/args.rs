@@ -17,6 +17,7 @@ pub(crate) struct Options {
     pub title: Option<String>,
     pub width: Option<f32>,
     pub height: Option<f32>,
+    pub font_scale: Option<f32>,
     pub dev_server: Option<String>,
     pub launch_report: Option<PathBuf>,
     pub plugins: Vec<PathBuf>,
@@ -80,6 +81,9 @@ fn parse_expanded(args: &[String]) -> Options {
             ("--title", Some(v)) => o.title = Some(v.clone()),
             ("--width", Some(v)) => o.width = v.parse().ok().or(o.width),
             ("--height", Some(v)) => o.height = v.parse().ok().or(o.height),
+            ("--font-scale", Some(v)) => {
+                o.font_scale = bake_host_gpui::font_scale::parse_font_scale_str(v).or(o.font_scale);
+            }
             ("--dev-server", Some(v)) => o.dev_server = Some(v.clone()),
             ("--launch-report", Some(v)) => o.launch_report = Some(PathBuf::from(v)),
             ("--plugin", Some(v)) => o.plugins.push(PathBuf::from(v)),
@@ -123,7 +127,8 @@ mod tests {
     fn every_option_is_read_and_the_last_one_wins() {
         let o = parse(&[
             "--bundle", "a", "--baked", "f.baked", "--screen", "home", "--params", "{\"id\":1}",
-            "--title", "T", "--width", "402", "--height", "874", "--dev-server", "127.0.0.1:9",
+            "--title", "T", "--width", "402", "--height", "874", "--font-scale", "1.5",
+            "--dev-server", "127.0.0.1:9",
             "--launch-report", "r.json", "--plugin", "p1", "--plugin", "p2", "--fresh-state",
             "--bundle", "b", "--width", "500",
         ]);
@@ -137,6 +142,7 @@ mod tests {
                 title: Some("T".into()),
                 width: Some(500.0),
                 height: Some(874.0),
+                font_scale: Some(1.5),
                 dev_server: Some("127.0.0.1:9".into()),
                 launch_report: Some(PathBuf::from("r.json")),
                 plugins: vec![PathBuf::from("p1"), PathBuf::from("p2")],

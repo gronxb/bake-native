@@ -94,3 +94,10 @@ test('a scenario without iOS arguments adds none', () => {
   const plan = scenarioLaunchPlan({ ...spec, iosArgs: undefined });
   assert.deepEqual(plan.ios(), ['-BakeE2EOpen', 'react/scheme-auth']);
 });
+
+test('fontScale reaches mobile hosts and the desktop host', () => {
+  const plan = scenarioLaunchPlan(spec, { fontScale: 1.5 });
+  assert.deepEqual(plan.ios().slice(-2), ['-BakeE2EFontScale', '1.5']);
+  assert.deepEqual(plan.android().slice(-3), ['--es', 'BakeE2EFontScale', '1.5']);
+  assert.equal(plan.desktop().fontScale, 1.5);
+});

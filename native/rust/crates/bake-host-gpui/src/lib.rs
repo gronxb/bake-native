@@ -17,6 +17,7 @@ pub mod console;
 mod control_paint;
 mod decorations;
 mod effects;
+pub mod font_scale;
 mod fonts;
 mod gradients;
 pub mod header_icons;

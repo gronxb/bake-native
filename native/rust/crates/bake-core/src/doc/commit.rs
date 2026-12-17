@@ -35,7 +35,10 @@ impl Doc {
         // 2. Recompute computed styles (fast direct path or bake-css cascade + inline override)
         //    and sync changed styles/children to Taffy 0.16.0.
         let root = self.root;
-        let mut root_inherited = InheritedStyle::default();
+        let mut root_inherited = InheritedStyle {
+            font_size: self.root_font_size,
+            ..InheritedStyle::default()
+        };
         if self.rtl {
             root_inherited.direction = 1;
         }
@@ -213,9 +216,19 @@ impl Doc {
         // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
         let scope_root = self.css.scope_root(node);
         let scope = scope_root.or(scope);
-        let (parent_inherited, parent_css) =
-            if scope_root.is_some() { (InheritedStyle::default(), None) } else { (parent_inherited, parent_css) };
+        let (parent_inherited, parent_css) = if scope_root.is_some() {
+            (
+                InheritedStyle {
+                    font_size: self.root_font_size,
+                    ..InheritedStyle::default()
+                },
+                None,
+            )
+        } else {
+            (parent_inherited, parent_css)
+        };
         let cx = StyleContext { modal: use_modal_css, scope };
+        let eff_root_font_size = self.css.html_font_size_for(cx).unwrap_or(self.root_font_size);
 
         let mut propagate_inherit = force_inherit || (dirty & DIRTY_RESTYLE_SUBTREE) != 0;
         let has_css = !self.css.is_empty();
@@ -236,7 +249,7 @@ impl Doc {
                     parent_inherited,
                     eff_w,
                     eff_h,
-                    self.root_font_size,
+                    eff_root_font_size,
                 );
                 // When CSS stylesheets are active, the document root behaves as a standard block
                 // viewport container so page children (e.g. `<main class="app">`) are never
@@ -258,6 +271,11 @@ impl Doc {
                     }
                     if self.css.root_direction() == 1 {
                         resolved.inherited.direction = 1;
+                    }
+                    if (*node).style.get(StyleKey::FontSize).is_none() {
+                        if let Some(body_fs) = self.css.body_font_size() {
+                            resolved.inherited.font_size = body_fs;
+                        }
                     }
                     // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
                     if let Some([t, r, bm, l]) = self.css.body_margin() {
@@ -311,7 +329,7 @@ impl Doc {
                         parent_inherited,
                         eff_w,
                         eff_h,
-                        self.root_font_size,
+                        eff_root_font_size,
                         self.dpr,
                     )
                 } else {
@@ -321,7 +339,7 @@ impl Doc {
                         parent_inherited,
                         eff_w,
                         eff_h,
-                        self.root_font_size,
+                        eff_root_font_size,
                     )
                 }
             };
@@ -426,7 +444,9 @@ impl Doc {
             if let Some(dt) = (*node).direct_transform {
                 new_computed.transform = dt;
             } else if let Some(prev_frame) = (*node).applied.frame {
-                if let Some(t) = resolve_inline_percent_transform(node, prev_frame.w, prev_frame.h) {
+                if let Some(t) =
+                    resolve_inline_percent_transform(node, prev_frame.w, prev_frame.h, eff_root_font_size)
+                {
                     new_computed.transform = t;
                 } else if let Some(css_ref) = (*node).css_computed.as_deref() {
                     if crate::css_bridge::css_transform_has_percent(&css_ref.transform)

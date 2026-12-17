@@ -140,8 +140,10 @@ impl AndroidDirectInstance {
             gref: self.root_view_ref.clone(),
             id: -1,
         })) as *mut c_void;
+        let old_font_scale = self.doc.font_scale;
         let mut fresh = Doc::new(self.doc.host, root_box);
         attach_doc_extras(&mut fresh);
+        fresh.set_font_scale(old_font_scale);
         drop(std::mem::replace(&mut self.doc, fresh));
         self.effects_cache.borrow_mut().clear();
         self.text_extras_cache.borrow_mut().clear();

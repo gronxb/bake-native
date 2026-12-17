@@ -39,6 +39,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(params ? ['-BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['-BakeHydration', 'manual'] : []),
         ...(options.allowHttpPrefetch ? ['-BakeAllowHttpPrefetch', '1'] : []),
+        ...(options.fontScale !== undefined ? ['-BakeE2EFontScale', String(options.fontScale)] : []),
         ...(props ? ['-BakeE2EProps', props] : []),
       ];
     },
@@ -55,6 +56,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         ...(params ? ['--es', 'BakeE2EScreenParamsEncoded', params] : []),
         ...(options.holdHydration ? ['--es', 'BakeHydration', 'manual'] : []),
         ...(options.allowHttpPrefetch ? ['--es', 'BakeAllowHttpPrefetch', '1'] : []),
+        ...(options.fontScale !== undefined ? ['--es', 'BakeE2EFontScale', String(options.fontScale)] : []),
         ...(props ? ['--es', 'BakeE2EProps', props] : []),
       ];
     },
@@ -65,6 +67,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
         screen: options.screen,
         params: options.screenParams,
         clearState: Boolean(options.clearScreen),
+        ...(options.fontScale !== undefined ? { fontScale: options.fontScale } : {}),
       };
     },
   };

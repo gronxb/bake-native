@@ -813,6 +813,19 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
 
+    /** Optional text-size multiplier override (0.5..4.0). Null or non-positive follows Android `Configuration.fontScale`. */
+    var fontScaleOverride: Float? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            val changed = syncEnvironmentFromContext()
+            val h = nativeHandle
+            if (changed && h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
+                nativeCommit(h, viewportWDp, viewportHDp, density)
+                onAfterNativeMutation()
+            }
+        }
+
     val isHydrated: Boolean
         get() = hermesStarted
 
@@ -1013,13 +1026,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    private fun syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration) {
+    private fun syncEnvironmentFromContext(cfg: Configuration = context.resources.configuration): Boolean {
         val h = nativeHandle
-        if (h == 0L) return
+        if (h == 0L) return false
         val dark = (cfg.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val rtl = cfg.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val locale = cfg.locales.get(0)?.toLanguageTag() ?: "en-US"
         nativeSetEnvironment(h, dark, density, rtl, locale)
+        val fontScale = fontScaleOverride?.takeIf { it.isFinite() && it > 0f } ?: cfg.fontScale
+        return nativeSetFontScale(h, fontScale)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -4222,6 +4237,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         allowHttp: Boolean,
     ): String?
     private external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
+    private external fun nativeSetFontScale(handle: Long, fontScale: Float): Boolean
     private external fun nativeLayoutDumpJson(handle: Long): String?
     private external fun nativeViewForNode(handle: Long, nodePtr: Long): View?
 }

@@ -513,6 +513,11 @@ class CatalogActivity : ComponentActivity() {
         ) {
             target.putExtra(ExampleActivity.EXTRA_ALLOW_HTTP_PREFETCH, true)
         }
+        val fontScale = intent.getStringExtra(ExampleActivity.EXTRA_FONT_SCALE)
+            ?: intent.getStringExtra("BakeE2EFontScale")
+        if (!fontScale.isNullOrBlank()) {
+            target.putExtra(ExampleActivity.EXTRA_FONT_SCALE, fontScale)
+        }
         launchWithOptions(target, tapNs)
     }
 
