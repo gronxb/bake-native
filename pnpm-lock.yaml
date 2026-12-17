@@ -887,7 +887,7 @@ importers:
   packages/octane-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.9.0 <1.0.0-0
+        specifier: workspace:>=0.10.0 <1.0.0-0
         version: link:../core
       '@bake-native/octane':
         specifier: workspace:^
@@ -941,7 +941,7 @@ importers:
   packages/react-router:
     dependencies:
       '@bake-native/core':
-        specifier: workspace:>=0.9.0 <1.0.0-0
+        specifier: workspace:>=0.10.0 <1.0.0-0
         version: link:../core
       '@bake-native/react':
         specifier: workspace:^
