@@ -32,7 +32,14 @@ function flattenLoose(style, out) {
     for (let i = 0; i < style.length; i++) flattenLoose(style[i], out);
     return;
   }
-  if (typeof style === 'object') Object.assign(out, style);
+  if (typeof style === 'object') {
+    if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
+      if (style.flexGrow === undefined) delete out.flexGrow;
+      if (style.flexShrink === undefined) delete out.flexShrink;
+      if (style.flexBasis === undefined) delete out.flexBasis;
+    }
+    Object.assign(out, style);
+  }
 }
 
 function keepMark(copy, source) {
@@ -104,8 +111,7 @@ export function octaneStyle(style, defaults) {
   const flat = defaults ? Object.assign({}, defaults, own) : own;
   const result = {};
   // A default edge (Pressable zeroes each padding edge) yields to any padding or margin the style sets.
-  let hasSpacing =
-    defaults !== undefined && (own.padding != null || own.margin != null);
+  let hasSpacing = defaults !== undefined && (own.padding != null || own.margin != null);
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
@@ -156,7 +162,11 @@ export function octaneStyle(style, defaults) {
         const v = own[edge] ?? own[prefix + AXES[i]] ?? own[prefix] ?? defaults?.[edge];
         if (v !== undefined && v !== null) result[edge] = v;
       }
-      if (own[prefix + 'Horizontal'] != null || own[prefix + 'Vertical'] != null || defaults?.[prefix + 'Top'] != null) {
+      if (
+        own[prefix + 'Horizontal'] != null ||
+        own[prefix + 'Vertical'] != null ||
+        defaults?.[prefix + 'Top'] != null
+      ) {
         delete result[prefix];
       }
     }

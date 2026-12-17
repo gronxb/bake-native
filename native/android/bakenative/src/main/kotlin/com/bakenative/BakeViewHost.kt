@@ -1983,31 +1983,34 @@ class BakeViewHost(
                             val message = parsed.optString("message", "")
                             val cancelable = parsed.optBoolean("cancelable", false)
                             val buttonsArr = parsed.optJSONArray("buttons")
-                            val buttonLabels = mutableListOf<String>()
+                            val buttonSpecs = mutableListOf<Pair<String, String>>()
                             if (buttonsArr != null) {
                                 for (i in 0 until buttonsArr.length()) {
                                     val obj = buttonsArr.optJSONObject(i)
                                     val label = obj?.optString("text", "")?.ifEmpty { "OK" } ?: "OK"
-                                    buttonLabels.add(label)
+                                    val style = obj?.optString("style", "default") ?: "default"
+                                    buttonSpecs.add(label to style)
                                 }
                             }
                             val builder = AlertDialog.Builder(act)
                             if (title.isNotEmpty()) builder.setTitle(title)
                             if (message.isNotEmpty()) builder.setMessage(message)
-                            // React Native's Android slot order:
-                            // 0 buttons -> default OK; 1 -> positive; 2 -> negative, positive;
+                            // React Native's Android slot order, respecting `style: 'cancel'` for 2-button dialogs:
+                            // 0 buttons -> default OK; 1 -> positive; 2 -> cancel in negative, other in positive;
                             // 3+ -> neutral, negative, positive (up to 3 buttons in AlertDialog).
-                            when (buttonLabels.size) {
+                            when (buttonSpecs.size) {
                                 0 -> builder.setPositiveButton(android.R.string.ok) { _, _ -> done(0) }
-                                1 -> builder.setPositiveButton(buttonLabels[0]) { _, _ -> done(0) }
+                                1 -> builder.setPositiveButton(buttonSpecs[0].first) { _, _ -> done(0) }
                                 2 -> {
-                                    builder.setNegativeButton(buttonLabels[0]) { _, _ -> done(0) }
-                                    builder.setPositiveButton(buttonLabels[1]) { _, _ -> done(1) }
+                                    val negIdx = if (buttonSpecs[1].second == "cancel" && buttonSpecs[0].second != "cancel") 1 else 0
+                                    val posIdx = 1 - negIdx
+                                    builder.setNegativeButton(buttonSpecs[negIdx].first) { _, _ -> done(negIdx) }
+                                    builder.setPositiveButton(buttonSpecs[posIdx].first) { _, _ -> done(posIdx) }
                                 }
                                 else -> {
-                                    builder.setNeutralButton(buttonLabels[0]) { _, _ -> done(0) }
-                                    builder.setNegativeButton(buttonLabels[1]) { _, _ -> done(1) }
-                                    builder.setPositiveButton(buttonLabels[2]) { _, _ -> done(2) }
+                                    builder.setNeutralButton(buttonSpecs[0].first) { _, _ -> done(0) }
+                                    builder.setNegativeButton(buttonSpecs[1].first) { _, _ -> done(1) }
+                                    builder.setPositiveButton(buttonSpecs[2].first) { _, _ -> done(2) }
                                 }
                             }
                             builder.setCancelable(cancelable)
@@ -2174,7 +2177,7 @@ class BakeViewHost(
                 onCloseTargetsChanged?.invoke(hasTargets)
                 arrayOf(1, null)
             }
-            "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt" ->
+            "BakeDialogs.alert", "BakeDialogs.confirm", "BakeDialogs.prompt", "BakeDialogs.showAlert" ->
                 arrayOf(-1, "E_UNAVAILABLE: no Activity to present dialog")
             else -> arrayOf(-1, "unknown Android module call: $module.$method")
         }

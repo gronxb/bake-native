@@ -30,6 +30,8 @@ export interface PressableProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 
   style?: OctaneStyle<ViewStyle> | ((state: PressableStateCallbackType) => OctaneStyle<ViewStyle>);
   children?: JSX.IntrinsicElements['div']['children'] | ((state: PressableStateCallbackType) => unknown);
   onPress?: (event: PressEvent) => void;
+  onLongPress?: (event: PressEvent) => void;
+  delayLongPress?: number;
   onPressIn?: (event: unknown) => void;
   onPressOut?: (event: unknown) => void;
   disabled?: boolean;
@@ -120,6 +122,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden'> {
   visible?: boolean;
   transparent?: boolean;
   onRequestClose?: () => void;
+  onDismiss?: () => void;
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 

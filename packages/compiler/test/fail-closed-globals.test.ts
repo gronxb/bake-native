@@ -92,6 +92,25 @@ describe('fail-closed/globals and support', () => {
     const issues = computedStyleIssues(parseAst(bad), new Set());
     assert.equal(issues.length, 1);
     assert.equal(issues[0].id, 'element-computed-style');
+
+    // var hoisting across blocks, switch cases, and exported const bindings
+    const hoistedAndExported = `
+      function readHoisted(node, cond) {
+        if (cond) var style = getComputedStyle(node);
+        return style.float;
+      }
+      function readSwitch(node, k) {
+        switch (k) {
+          case 1:
+            const cs = getComputedStyle(node);
+            return cs.float;
+        }
+      }
+      export const exportedStyle = getComputedStyle(globalThis.__bakePageHtml);
+      exportedStyle.float;
+    `;
+    const extraIssues = computedStyleIssues(parseAst(hoistedAndExported), new Set());
+    assert.equal(extraIssues.length, 3);
   });
 
   test('generates native-globals.d.ts and checks system module / svg CSS helpers', () => {

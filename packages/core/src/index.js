@@ -27,6 +27,7 @@ export { customViewTypeId, viewCommand } from './views.js';
 export {
   Alert,
   AppState,
+  BackHandler,
   Dimensions,
   FocusedInput,
   Keyboard,

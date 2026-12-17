@@ -1288,6 +1288,7 @@ final class BakeUIKitHost {
           self.reportIntrinsicSize(for: custom, width: w, height: h)
         }
       }
+      custom.isMultipleTouchEnabled = true
       viewsCreated += 1
       return custom
     }
@@ -1296,6 +1297,7 @@ final class BakeUIKitHost {
     {
       viewsCreated += 1
       let cam = BakeCameraView()
+      cam.isMultipleTouchEnabled = true
       cam.onCustomEvent = { [weak self, weak cam] event, json in
         guard let self, let cam else { return }
         self.dispatchCustomEvent(from: cam, event: event, json: json)
@@ -1307,6 +1309,7 @@ final class BakeUIKitHost {
     {
       viewsCreated += 1
       let wv = BakeWebView()
+      wv.isMultipleTouchEnabled = true
       wv.onCustomEvent = { [weak self, weak wv] event, json in
         guard let self, let wv else { return }
         self.dispatchCustomEvent(from: wv, event: event, json: json)
@@ -1316,6 +1319,7 @@ final class BakeUIKitHost {
     if customTypeId == BAKE_CUSTOM_TYPE_SWIFTUI {
       viewsCreated += 1
       let sui = BakeSwiftUIHostView()
+      sui.isMultipleTouchEnabled = true
       sui.onSwiftUIEvent = { [weak self, weak sui] targetId, _, envelope in
         guard let self, let sui, let node = self.findNode(for: sui) else { return }
         self.onDispatchEvent?(node, "swiftui", Double(targetId), envelope)
@@ -1335,7 +1339,9 @@ final class BakeUIKitHost {
     }
     if customTypeId == BAKE_CUSTOM_TYPE_CANVAS {
       viewsCreated += 1
-      return UIImageView()
+      let img = UIImageView()
+      img.isMultipleTouchEnabled = true
+      return img
     }
     if customTypeId == BAKE_CUSTOM_TYPE_CHART {
       viewsCreated += 1
@@ -1451,7 +1457,17 @@ final class BakeUIKitHost {
   }
 
   var hasSafeAreaSwiftUIScene: Bool {
-    swiftUiHostsById.values.contains { $0.host?.superview != nil && $0.host?.wantsSafeAreaRegions == true }
+    swiftUiHostsById.values.contains { entry in
+      guard let host = entry.host, host.wantsSafeAreaRegions, host.superview != nil else { return false }
+      if let root = rootView, !host.isDescendant(of: root) { return false }
+      var cur: UIView? = host
+      while let v = cur {
+        if v.isHidden { return false }
+        if v === rootView { break }
+        cur = v.superview
+      }
+      return true
+    }
   }
 
   private func registerSwiftUIHost(_ sui: BakeSwiftUIHostView, id hostId: Int) {
@@ -2278,12 +2294,21 @@ final class BakeUIKitHost {
           self?.onSettlePromise?(reqId, true, 0, nil)
         })
       } else {
+        // UIAlertController throws NSInternalInconsistencyException if more than one action
+        // uses `.cancel`. Keep `.cancel` on the first cancel button and fall back to `.default`.
+        var hasCancelAction = false
         for (index, btn) in buttons.enumerated() {
           let label = (btn["text"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "OK"
           let styleStr = (btn["style"] as? String) ?? "default"
-          let style: UIAlertAction.Style = styleStr == "cancel"
-            ? .cancel
-            : styleStr == "destructive" ? .destructive : .default
+          let style: UIAlertAction.Style
+          if styleStr == "cancel" && !hasCancelAction {
+            hasCancelAction = true
+            style = .cancel
+          } else if styleStr == "destructive" {
+            style = .destructive
+          } else {
+            style = .default
+          }
           alert.addAction(UIAlertAction(title: label, style: style) { [weak self] _ in
             self?.onSettlePromise?(reqId, true, index, nil)
           })

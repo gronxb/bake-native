@@ -539,4 +539,17 @@ class BakeUnitTest {
             settled,
         )
     }
+
+    @Test
+    fun textMeasurerHonorsExplicitNewlinesWithinMaxWidth() {
+        val measurer = BakeTextMeasurer(density = 2f)
+        val singlePacked = measurer.measure("alpha", 14f, 400, 0, 200f)
+        val multiPacked = measurer.measure("alpha\nbeta\ngamma", 14f, 400, 0, 200f)
+        val singleH = Float.fromBits((singlePacked and 0xFFFFFFFFL).toInt())
+        val multiH = Float.fromBits((multiPacked and 0xFFFFFFFFL).toInt())
+        assertTrue(
+            "explicit newline string must measure taller than single line (single=$singleH, multi=$multiH)",
+            multiH >= singleH * 2.5f,
+        )
+    }
 }

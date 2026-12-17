@@ -6,6 +6,7 @@ import {
   mapRole,
   octaneStyle,
   wrapNativeLayoutHandler,
+  wrapPressHandler,
 } from './style.js';
 import { useWebLayout } from './hooks.tsrx';
 
@@ -147,6 +148,7 @@ function BakeNativeTextWeb(props) @{
     aria-disabled={mapAriaFlag(props.accessibilityState, 'disabled')}
     aria-expanded={mapAriaFlag(props.accessibilityState, 'expanded')}
     aria-selected={mapAriaFlag(props.accessibilityState, 'selected')}
+    onClick={props.onPress === undefined ? undefined : wrapPressHandler(props.onPress, false)}
   >{props.children}</span>
 }
 
@@ -172,6 +174,7 @@ function BakeNativeTextNative(props) @{
     aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
     aria-expanded={a11y === undefined ? undefined : mapAriaFlag(a11y, 'expanded')}
     aria-selected={a11y === undefined ? undefined : mapAriaFlag(a11y, 'selected')}
+    onClick={props.onPress === undefined ? undefined : wrapPressHandler(props.onPress, false)}
   >{props.children}</bake-text>
 }
 

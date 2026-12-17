@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { Alert, AppState, Dimensions, Linking } from './platform.js';
+import { Alert, AppState, BackHandler, Dimensions, Linking } from './platform.js';
 import { syncDimensions } from './platform.js';
 
 type GlobalShim = typeof globalThis & {
@@ -59,6 +59,26 @@ describe('Dimensions production sync', () => {
     ]);
 
     sub.remove();
+  });
+
+  it('resets last-notified cache when all listeners unsubscribe so subsequent size changes are delivered', () => {
+    g.__bnPlatform = 'ios';
+    g.__bnViewport = { width: 400, height: 800, scale: 3 };
+    const first: number[] = [];
+    const sub1 = Dimensions.addEventListener('change', ({ window: w }) => first.push(w.width));
+    g.__bnViewport = { width: 800, height: 400, scale: 3 };
+    syncDimensions();
+    expect(first).toEqual([800]);
+    sub1.remove();
+
+    // Rotate back while no listeners are attached, then subscribe and rotate again.
+    g.__bnViewport = { width: 400, height: 800, scale: 3 };
+    const second: number[] = [];
+    const sub2 = Dimensions.addEventListener('change', ({ window: w }) => second.push(w.width));
+    g.__bnViewport = { width: 800, height: 400, scale: 3 };
+    syncDimensions();
+    expect(second).toEqual([800]);
+    sub2.remove();
   });
 });
 
@@ -132,6 +152,32 @@ describe('Alert.alert', () => {
     await Promise.resolve();
     expect(onPress).toHaveBeenCalledTimes(1);
   });
+
+  it('serializes concurrent Alert.alert calls so native modals never overlap', async () => {
+    const started: string[] = [];
+    const resolvers: Array<(idx: number) => void> = [];
+    g.native = {
+      BakeDialogs: {
+        showAlert: (payload: string) => {
+          started.push(JSON.parse(payload).title);
+          return new Promise<number>((resolve) => resolvers.push(resolve));
+        },
+      },
+    };
+    const pressed: string[] = [];
+    Alert.alert('First', 'One', [{ text: 'OK', onPress: () => pressed.push('first') }]);
+    Alert.alert('Second', 'Two', [{ text: 'OK', onPress: () => pressed.push('second') }]);
+
+    await Promise.resolve();
+    expect(started).toEqual(['First']);
+    resolvers[0]!(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(started).toEqual(['First', 'Second']);
+    expect(pressed).toEqual(['first']);
+    resolvers[1]!(0);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(pressed).toEqual(['first', 'second']);
+  });
 });
 
 describe('AppState', () => {
@@ -154,18 +200,96 @@ describe('AppState', () => {
     // Restore active for subsequent tests
     emitHostEvent('__bakeVisibility', 'visible');
   });
+
+  it('tracks __bakeAppState inactive/active transitions without overwriting visibility', () => {
+    g.__bnPlatform = 'ios';
+    const seen: string[] = [];
+    const sub = AppState.addEventListener('change', (state) => seen.push(state));
+
+    emitHostEvent('__bakeAppState', 'inactive');
+    expect(AppState.currentState).toBe('inactive');
+    emitHostEvent('__bakeAppState', 'active');
+    expect(AppState.currentState).toBe('active');
+    expect(seen).toEqual(['inactive', 'active']);
+
+    sub.remove();
+  });
 });
 
 describe('Linking.addEventListener', () => {
-  it('delivers incoming url host events and supports removal', () => {
+  it('delivers incoming url host events, buffers pre-mount events, and supports removal', () => {
+    emitHostEvent('url', 'example://boot?step=1');
     const urls: string[] = [];
     const sub = Linking.addEventListener('url', (event) => urls.push(event.url));
+    expect(urls).toEqual(['example://boot?step=1']);
 
     emitHostEvent('url', 'example://pair?token=abc');
-    expect(urls).toEqual(['example://pair?token=abc']);
+    expect(urls).toEqual(['example://boot?step=1', 'example://pair?token=abc']);
 
     sub.remove();
     emitHostEvent('url', 'example://pair?token=def');
-    expect(urls).toEqual(['example://pair?token=abc']);
+    expect(urls).toEqual(['example://boot?step=1', 'example://pair?token=abc']);
+  });
+});
+
+describe('BackHandler', () => {
+  it('routes hardwareBackPress LIFO over CloseWatcher and stops when a handler returns true', () => {
+    const watchers: Array<{
+      listeners: Map<string, Set<(e: { preventDefault(): void }) => void>>;
+      addEventListener(type: string, fn: (e: { preventDefault(): void }) => void): void;
+      emit(type: string, e: { preventDefault(): void }): void;
+      close(): void;
+      destroy(): void;
+    }> = [];
+    const prevCW = (globalThis as Record<string, unknown>).CloseWatcher;
+    (globalThis as Record<string, unknown>).CloseWatcher = class FakeCloseWatcher {
+      listeners = new Map<string, Set<(e: { preventDefault(): void }) => void>>();
+      constructor() {
+        watchers.push(this);
+      }
+      addEventListener(type: string, fn: (e: { preventDefault(): void }) => void) {
+        let set = this.listeners.get(type);
+        if (!set) {
+          set = new Set();
+          this.listeners.set(type, set);
+        }
+        set.add(fn);
+      }
+      emit(type: string, e: { preventDefault(): void }) {
+        for (const fn of this.listeners.get(type) ?? []) fn(e);
+      }
+      close() {}
+      destroy() {
+        const idx = watchers.indexOf(this);
+        if (idx >= 0) watchers.splice(idx, 1);
+      }
+    };
+    try {
+      const order: string[] = [];
+      const sub1 = BackHandler.addEventListener('hardwareBackPress', () => {
+        order.push('first');
+        return true;
+      });
+      const sub2 = BackHandler.addEventListener('hardwareBackPress', () => {
+        order.push('second');
+        return false;
+      });
+      expect(watchers.length).toBe(1);
+      let prevented = false;
+      watchers[0]!.emit('cancel', {
+        preventDefault() {
+          prevented = true;
+        },
+      });
+      expect(order).toEqual(['second', 'first']);
+      expect(prevented).toBe(true);
+
+      sub1.remove();
+      sub2.remove();
+      expect(watchers.length).toBe(0);
+    } finally {
+      if (prevCW === undefined) delete (globalThis as Record<string, unknown>).CloseWatcher;
+      else (globalThis as Record<string, unknown>).CloseWatcher = prevCW;
+    }
   });
 });

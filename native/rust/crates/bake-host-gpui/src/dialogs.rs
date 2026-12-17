@@ -16,11 +16,26 @@ use crate::host::{DesktopHostHandle, DesktopModuleResult};
 
 pub const ERR_NO_WINDOW: &str = "E_UNAVAILABLE: no window to present dialog";
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AlertButtonSpec {
+    text: String,
+    style: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ShowAlertSpec {
+    title: String,
+    message: String,
+    buttons: Vec<AlertButtonSpec>,
+    cancelable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum DialogKind {
     Alert,
     Confirm,
     Prompt,
+    ShowAlert(ShowAlertSpec),
 }
 
 fn parse_dialog_args(args: &[JsiValue]) -> (String, String) {
@@ -29,7 +44,49 @@ fn parse_dialog_args(args: &[JsiValue]) -> (String, String) {
     (msg, def)
 }
 
-/// Dispatch a `native.BakeDialogs.{alert,confirm,prompt}` call.
+fn parse_show_alert_spec(payload_json: &str) -> ShowAlertSpec {
+    let parsed = serde_json::from_str::<serde_json::Value>(payload_json).ok();
+    let obj = parsed.as_ref().and_then(|v| v.as_object());
+    let title = obj
+        .and_then(|o| o.get("title"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
+    let message = obj
+        .and_then(|o| o.get("message"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_owned();
+    let cancelable = obj
+        .and_then(|o| o.get("cancelable"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mut buttons = Vec::new();
+    if let Some(arr) = obj.and_then(|o| o.get("buttons")).and_then(|v| v.as_array()) {
+        for item in arr.iter().take(3) {
+            let text = item
+                .get("text")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("OK")
+                .to_owned();
+            let style = item
+                .get("style")
+                .and_then(|v| v.as_str())
+                .unwrap_or("default")
+                .to_owned();
+            buttons.push(AlertButtonSpec { text, style });
+        }
+    }
+    ShowAlertSpec {
+        title,
+        message,
+        buttons,
+        cancelable,
+    }
+}
+
+/// Dispatch a `native.BakeDialogs.{alert,confirm,prompt,showAlert}` call.
 pub fn invoke_dialog(
     req_id: u32,
     method: &str,
@@ -37,15 +94,16 @@ pub fn invoke_dialog(
     native_window: usize,
     handle: DesktopHostHandle,
 ) -> DesktopModuleResult {
+    let (message, default_value) = parse_dialog_args(args);
     let kind = match method {
         "alert" => DialogKind::Alert,
         "confirm" => DialogKind::Confirm,
         "prompt" => DialogKind::Prompt,
+        "showAlert" => DialogKind::ShowAlert(parse_show_alert_spec(&message)),
         other => {
             return DesktopModuleResult::Sync(Err(format!("unknown BakeDialogs method: {other}")));
         }
     };
-    let (message, default_value) = parse_dialog_args(args);
 
     #[cfg(target_os = "windows")]
     {
@@ -123,6 +181,12 @@ mod win32 {
 
     const CTRL_LABEL: u16 = 101;
     const CTRL_EDIT: u16 = 102;
+
+    #[repr(C, packed(1))]
+    struct TaskDialogButton {
+        n_button_id: i32,
+        psz_button_text: *const u16,
+    }
 
     /// `TASKDIALOGCONFIG` in Windows SDK `CommCtrl.h` uses `#include <pshpack1.h>`.
     #[repr(C, packed(1))]
@@ -671,7 +735,113 @@ mod win32 {
                     match kind {
                         DialogKind::Alert => bake_jsi::JsiValue::Null,
                         DialogKind::Confirm => bake_jsi::JsiValue::Bool(pressed_btn == IDOK),
-                        DialogKind::Prompt => unreachable!(),
+                        DialogKind::Prompt | DialogKind::ShowAlert(_) => unreachable!(),
+                    }
+                }
+                DialogKind::ShowAlert(spec) => {
+                    let window_title_w = to_wide(&title);
+                    let main_instr_w = if !spec.title.is_empty() {
+                        Some(to_wide(&spec.title))
+                    } else {
+                        None
+                    };
+                    let content_w = if !spec.message.is_empty() {
+                        Some(to_wide(&spec.message))
+                    } else {
+                        None
+                    };
+                    let labels: Vec<Vec<u16>> = if spec.buttons.is_empty() {
+                        vec![to_wide("OK")]
+                    } else {
+                        spec.buttons.iter().map(|b| to_wide(&b.text)).collect()
+                    };
+                    let td_buttons: Vec<TaskDialogButton> = labels
+                        .iter()
+                        .enumerate()
+                        .map(|(i, label)| TaskDialogButton {
+                            n_button_id: 1000 + i as i32,
+                            psz_button_text: label.as_ptr(),
+                        })
+                        .collect();
+                    let cancel_idx = spec.buttons.iter().position(|b| b.style == "cancel");
+                    let flags = TDF_POSITION_RELATIVE_TO_WINDOW
+                        | if spec.cancelable || cancel_idx.is_some() {
+                            TDF_ALLOW_DIALOG_CANCELLATION
+                        } else {
+                            0
+                        };
+                    let cfg = TaskDialogConfig {
+                        cb_size: size_of::<TaskDialogConfig>() as u32,
+                        hwnd_parent: owner,
+                        h_instance: null_mut(),
+                        dw_flags: flags,
+                        dw_common_buttons: 0,
+                        psz_window_title: window_title_w.as_ptr(),
+                        h_main_icon: null_mut(),
+                        psz_main_instruction: main_instr_w
+                            .as_ref()
+                            .map_or(null(), |w| w.as_ptr()),
+                        psz_content: content_w.as_ref().map_or(null(), |w| w.as_ptr()),
+                        c_buttons: td_buttons.len() as u32,
+                        p_buttons: td_buttons.as_ptr() as *const c_void,
+                        n_default_button: 1000,
+                        c_radio_buttons: 0,
+                        p_radio_buttons: null(),
+                        n_default_radio_button: 0,
+                        psz_verification_text: null(),
+                        psz_expanded_information: null(),
+                        psz_expanded_control_text: null(),
+                        psz_collapsed_control_text: null(),
+                        h_footer_icon: null_mut(),
+                        psz_footer: null(),
+                        pf_callback: null(),
+                        lp_callback_data: 0,
+                        cx_width: 0,
+                    };
+                    let mut pressed_btn: i32 = 0;
+                    let hr = unsafe {
+                        match load_task_dialog_indirect() {
+                            Some(td_fn) => td_fn(&cfg, &mut pressed_btn, null_mut(), null_mut()),
+                            None => -1,
+                        }
+                    };
+                    if hr < 0 {
+                        let fallback_text = if !spec.title.is_empty() && !spec.message.is_empty() {
+                            format!("{}\n{}", spec.title, spec.message)
+                        } else if !spec.message.is_empty() {
+                            spec.message.clone()
+                        } else {
+                            spec.title.clone()
+                        };
+                        let fallback_w = to_wide(&fallback_text);
+                        let mb_flags = if spec.buttons.len() >= 2 { MB_OKCANCEL } else { MB_OK };
+                        let rc = unsafe {
+                            MessageBoxW(owner, fallback_w.as_ptr(), window_title_w.as_ptr(), mb_flags)
+                        };
+                        if spec.buttons.is_empty() {
+                            bake_jsi::JsiValue::Number(0.0)
+                        } else if rc == IDOK {
+                            let confirm_idx = spec
+                                .buttons
+                                .iter()
+                                .position(|b| b.style != "cancel")
+                                .unwrap_or(0);
+                            bake_jsi::JsiValue::Number(confirm_idx as f64)
+                        } else if let Some(ci) = cancel_idx {
+                            bake_jsi::JsiValue::Number(ci as f64)
+                        } else {
+                            bake_jsi::JsiValue::Number(-1.0)
+                        }
+                    } else if pressed_btn >= 1000 && ((pressed_btn - 1000) as usize) < labels.len() {
+                        bake_jsi::JsiValue::Number((pressed_btn - 1000) as f64)
+                    } else if pressed_btn == IDCANCEL {
+                        if let Some(ci) = cancel_idx {
+                            bake_jsi::JsiValue::Number(ci as f64)
+                        } else {
+                            bake_jsi::JsiValue::Number(-1.0)
+                        }
+                    } else {
+                        bake_jsi::JsiValue::Number(-1.0)
                     }
                 }
                 DialogKind::Prompt => {
@@ -817,18 +987,55 @@ mod macos {
             }
 
             let alert: *mut Object = msg_send![class!(NSAlert), new];
-            let msg_ns = nsstring(&req.message);
-            let _: () = msg_send![alert, setMessageText: msg_ns];
+            let mut show_alert_button_count: usize = 0;
+            if let DialogKind::ShowAlert(ref spec) = req.kind {
+                let primary = if !spec.title.is_empty() {
+                    spec.title.as_str()
+                } else {
+                    spec.message.as_str()
+                };
+                let msg_ns = nsstring(primary);
+                let _: () = msg_send![alert, setMessageText: msg_ns];
+                if !spec.title.is_empty() && !spec.message.is_empty() {
+                    let info_ns = nsstring(&spec.message);
+                    let _: () = msg_send![alert, setInformativeText: info_ns];
+                }
+                if spec.buttons.is_empty() {
+                    let ok_ns = nsstring("OK");
+                    let _: *mut Object = msg_send![alert, addButtonWithTitle: ok_ns];
+                    show_alert_button_count = 1;
+                } else {
+                    show_alert_button_count = spec.buttons.len();
+                    for b in &spec.buttons {
+                        let label_ns = nsstring(&b.text);
+                        let btn: *mut Object = msg_send![alert, addButtonWithTitle: label_ns];
+                        if !btn.is_null() {
+                            if b.style == "cancel" {
+                                let esc_ns = nsstring("\x1b");
+                                let _: () = msg_send![btn, setKeyEquivalent: esc_ns];
+                            } else if b.style == "destructive" {
+                                let responds: bool = msg_send![btn, respondsToSelector: sel!(setHasDestructiveAction:)];
+                                if responds {
+                                    let _: () = msg_send![btn, setHasDestructiveAction: true];
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                let msg_ns = nsstring(&req.message);
+                let _: () = msg_send![alert, setMessageText: msg_ns];
 
-            let ok_ns = nsstring("OK");
-            let _: *mut Object = msg_send![alert, addButtonWithTitle: ok_ns];
+                let ok_ns = nsstring("OK");
+                let _: *mut Object = msg_send![alert, addButtonWithTitle: ok_ns];
 
-            if matches!(req.kind, DialogKind::Confirm | DialogKind::Prompt) {
-                let cancel_ns = nsstring("Cancel");
-                let cancel_btn: *mut Object = msg_send![alert, addButtonWithTitle: cancel_ns];
-                if !cancel_btn.is_null() {
-                    let esc_ns = nsstring("\x1b");
-                    let _: () = msg_send![cancel_btn, setKeyEquivalent: esc_ns];
+                if matches!(req.kind, DialogKind::Confirm | DialogKind::Prompt) {
+                    let cancel_ns = nsstring("Cancel");
+                    let cancel_btn: *mut Object = msg_send![alert, addButtonWithTitle: cancel_ns];
+                    if !cancel_btn.is_null() {
+                        let esc_ns = nsstring("\x1b");
+                        let _: () = msg_send![cancel_btn, setKeyEquivalent: esc_ns];
+                    }
                 }
             }
 
@@ -862,7 +1069,7 @@ mod macos {
             let handle = req.handle;
             let completion = ConcreteBlock::new(move |response: isize| {
                 let ok = response == NS_ALERT_FIRST_BUTTON_RETURN;
-                let result_val = match kind {
+                let result_val = match &kind {
                     DialogKind::Alert => bake_jsi::JsiValue::Null,
                     DialogKind::Confirm => bake_jsi::JsiValue::Bool(ok),
                     DialogKind::Prompt => {
@@ -873,6 +1080,14 @@ mod macos {
                             bake_jsi::JsiValue::String(s)
                         } else {
                             bake_jsi::JsiValue::Null
+                        }
+                    }
+                    DialogKind::ShowAlert(_) => {
+                        let idx = response - NS_ALERT_FIRST_BUTTON_RETURN;
+                        if idx >= 0 && (idx as usize) < show_alert_button_count {
+                            bake_jsi::JsiValue::Number(idx as f64)
+                        } else {
+                            bake_jsi::JsiValue::Number(-1.0)
                         }
                     }
                 };

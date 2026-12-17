@@ -93,9 +93,11 @@ ${factories}
       .map((j) => j.path)
       .filter((p): p is string => Boolean(p))
       .join('\n');
+    const extraSources = deps.sources.filter(Boolean).join('\n');
     files.push(
       { path: 'maven.txt', text: deps.maven.map((m) => m.coordinate).join('\n') },
       { path: 'jni-libs.txt', text: jniLibs },
+      ...(extraSources ? [{ path: 'sources.txt', text: extraSources }] : []),
       {
         path: 'Registry.kt',
         text: `package com.bakenative.generated

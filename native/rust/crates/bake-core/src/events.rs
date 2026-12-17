@@ -298,10 +298,11 @@ unsafe fn hit_test_node(
     };
 
     // Inverse transform point relative to node frame (compensating sticky/fixed scroll offsets)
-    let rel_x = local_x - f.x - sticky_dx - n.computed.transform.tx;
-    let rel_y = local_y - f.y - sticky_dy - n.computed.transform.ty;
-    let (px, py) = if !n.computed.transform.is_identity() {
-        let t = n.computed.transform;
+    let tf = n.direct_transform.unwrap_or(n.computed.transform);
+    let rel_x = local_x - f.x - sticky_dx - tf.tx;
+    let rel_y = local_y - f.y - sticky_dy - tf.ty;
+    let (px, py) = if !tf.is_identity() {
+        let t = tf;
         let det = t.a * t.d - t.b * t.c;
         if det.abs() < 1e-6 {
             return std::ptr::null_mut();
@@ -389,11 +390,13 @@ pub(crate) unsafe fn sticky_offset_for_node(node: *const Node) -> (f32, f32) {
     sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h)
 }
 
+const TOP_LAYER_STATES: ElementState = ElementState::POPOVER_OPEN.union(ElementState::MODAL);
+
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
     let mut x = 0.0f32;
     let mut y = 0.0f32;
-    let mut in_top_layer = (*node).element_state.contains(ElementState::POPOVER_OPEN);
+    let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
     let mut cur = (*node).parent;
     while !cur.is_null() {
@@ -402,15 +405,16 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
         let (lx, ly) = crate::node::list_slot_offset(cur);
         let sx = if viewport_fixed { 0.0 } else { (*cur).scroll_x };
         let sy = if viewport_fixed { 0.0 } else { (*cur).scroll_y };
-        // The stored frame is relative to the DOM parent, but an open popover
+        // The stored frame is relative to the DOM parent, but a top-layer popover or modal
         // does not inherit transforms or scroll offsets from that parent.
         if in_top_layer {
             x += f.x;
             y += f.y;
         } else {
-            x += f.x + sdx + lx + (*cur).computed.transform.tx - sx;
-            y += f.y + sdy + ly + (*cur).computed.transform.ty - sy;
-            in_top_layer = (*cur).element_state.contains(ElementState::POPOVER_OPEN);
+            let tf = (*cur).direct_transform.unwrap_or((*cur).computed.transform);
+            x += f.x + sdx + lx + tf.tx - sx;
+            y += f.y + sdy + ly + tf.ty - sy;
+            in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
         }
         if !viewport_fixed
             && (*cur).computed.position == crate::sticky::POSITION_FIXED
@@ -451,7 +455,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
         node_local_transform(&*node, f.w, f.h),
     );
 
-    let mut in_top_layer = (*node).element_state.contains(ElementState::POPOVER_OPEN);
+    let mut in_top_layer = (*node).element_state.intersects(TOP_LAYER_STATES);
     let mut viewport_fixed = (*node).computed.position == crate::sticky::POSITION_FIXED && !has_fixed_cb_ancestor(node);
     let mut cur = (*node).parent;
     while !cur.is_null() {
@@ -471,7 +475,7 @@ unsafe fn local_to_root_transform(node: *const Node) -> Transform2D {
                 m = Transform2D::multiply(cur_tf, m);
             }
             m = Transform2D::multiply(at(cf.x + csdx + clx, cf.y + csdy + cly), m);
-            in_top_layer = (*cur).element_state.contains(ElementState::POPOVER_OPEN);
+            in_top_layer = (*cur).element_state.intersects(TOP_LAYER_STATES);
         }
         if !viewport_fixed
             && (*cur).computed.position == crate::sticky::POSITION_FIXED
@@ -750,5 +754,41 @@ mod pre_hermes_tests {
         assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
         assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
         assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
+    }
+
+    #[test]
+    fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
+        let mut root = test_node(true);
+        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+        root.scroll_y = 120.0;
+
+        let mut parent = test_node(false);
+        parent.parent = &mut root as *mut Node;
+        parent.applied.frame = Some(Frame { x: 50.0, y: 100.0, w: 200.0, h: 100.0 });
+        parent.scroll_y = 40.0;
+        parent.computed.has_transform = true;
+        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+        // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+        let mut modal = test_node(false);
+        modal.parent = &mut parent as *mut Node;
+        modal.element_state = ElementState::MODAL;
+        modal.applied.frame = Some(Frame { x: -50.0, y: -100.0, w: 400.0, h: 800.0 });
+
+        let mut inside = test_node(false);
+        inside.parent = &mut modal as *mut Node;
+        inside.applied.frame = Some(Frame { x: 20.0, y: 60.0, w: 100.0, h: 40.0 });
+
+        let modal_rect = unsafe { bounding_client_rect(&modal as *const Node) };
+        assert!((modal_rect.x - 0.0).abs() < 1e-3, "modal x={}", modal_rect.x);
+        assert!((modal_rect.y - 0.0).abs() < 1e-3, "modal y={}", modal_rect.y);
+        assert!((modal_rect.w - 400.0).abs() < 1e-3, "modal w={}", modal_rect.w);
+        assert!((modal_rect.h - 800.0).abs() < 1e-3, "modal h={}", modal_rect.h);
+
+        let inside_rect = unsafe { bounding_client_rect(&inside as *const Node) };
+        assert!((inside_rect.x - 20.0).abs() < 1e-3, "inside x={}", inside_rect.x);
+        assert!((inside_rect.y - 60.0).abs() < 1e-3, "inside y={}", inside_rect.y);
+        assert!((inside_rect.w - 100.0).abs() < 1e-3, "inside w={}", inside_rect.w);
+        assert!((inside_rect.h - 40.0).abs() < 1e-3, "inside h={}", inside_rect.h);
     }
 }

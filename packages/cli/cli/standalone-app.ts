@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BakeConfig } from '../src/config.js';
 import { renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
+import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
 
 type Target = 'ios' | 'android';
 
@@ -253,7 +254,13 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
 type Resolved = ReturnType<NonNullable<ReturnType<typeof standaloneApp>>['resolveTarget']>;
 const json = (value: unknown) => JSON.stringify(value, null, 2) + '\n';
 
-export function writeMobileApp(dir: string, target: Target, app: Resolved, permissions?: ResolvedPermissions) {
+export function writeMobileApp(
+  dir: string,
+  target: Target,
+  app: Resolved,
+  permissions?: ResolvedPermissions,
+  root?: string,
+) {
   const put = (path: string, data: string | Buffer) => {
     const file = join(dir, path);
     mkdirSync(dirname(file), { recursive: true });
@@ -300,13 +307,18 @@ export function writeMobileApp(dir: string, target: Target, app: Resolved, permi
       }
     }
     if (app.icon || app.splash) put(`${catalog}/Contents.json`, json({ info }));
+    const greenfield = root ? buildXcodeGenGreenfieldDeps(root, readGreenfieldAppleDeps(root)) : null;
+    const hasPackages = greenfield != null && Object.keys(greenfield.packages).length > 0;
+    const hasDeps = greenfield != null && greenfield.dependencies.length > 0;
     put(
       'settings.yml',
       json({
+        ...(hasPackages ? { packages: greenfield.packages } : {}),
         targetTemplates: {
           BakeNativeBranding: {
             settings: { base: settings },
             info: { properties: { UILaunchScreen: launch, ...(permissions?.iosInfoPlist ?? {}) } },
+            ...(hasDeps ? { dependencies: greenfield.dependencies } : {}),
           },
         },
       }),

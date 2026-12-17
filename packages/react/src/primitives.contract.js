@@ -49,11 +49,41 @@ const view = [...common, 'onLayout', 'onKeyDown', 'ref', 'aria-hidden'];
 export const primitiveProps = {
   View: view,
   SafeAreaView: [...view, 'edges'],
-  Text: [...common, 'numberOfLines'],
+  Text: [...common, 'numberOfLines', 'onPress'],
   Image: [...common.filter((key) => key !== 'children'), 'source', 'resizeMode', 'alt', 'onLoad', 'onError'],
-  Pressable: [...common, 'onLayout', 'onKeyDown', 'onPress', 'onPressIn', 'onPressOut', 'disabled'],
-  TouchableOpacity: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'activeOpacity'],
-  TouchableHighlight: [...common, 'onLayout', 'onPress', 'onPressIn', 'onPressOut', 'disabled', 'underlayColor'],
+  Pressable: [
+    ...common,
+    'onLayout',
+    'onKeyDown',
+    'onPress',
+    'onLongPress',
+    'delayLongPress',
+    'onPressIn',
+    'onPressOut',
+    'disabled',
+  ],
+  TouchableOpacity: [
+    ...common,
+    'onLayout',
+    'onPress',
+    'onLongPress',
+    'delayLongPress',
+    'onPressIn',
+    'onPressOut',
+    'disabled',
+    'activeOpacity',
+  ],
+  TouchableHighlight: [
+    ...common,
+    'onLayout',
+    'onPress',
+    'onLongPress',
+    'delayLongPress',
+    'onPressIn',
+    'onPressOut',
+    'disabled',
+    'underlayColor',
+  ],
   ImageBackground: [...view, 'source', 'resizeMode', 'imageStyle', 'alt', 'onLoad', 'onError'],
   ScrollView: [
     ...view,
@@ -106,7 +136,7 @@ export const primitiveProps = {
     'hidesWhenStopped',
   ],
   // As ModalProps: no ref, onLayout, animationType or onShow (none of them reach the modal).
-  Modal: [...common, 'visible', 'transparent', 'onRequestClose', 'onKeyDown'],
+  Modal: [...common, 'visible', 'transparent', 'onRequestClose', 'onDismiss', 'onKeyDown'],
 };
 
 const roles = [
@@ -276,6 +306,7 @@ export function validatePrimitiveProp(name, key, value) {
     throw new Error(`${key} must be a finite number.`);
   } else if (
     (key === 'onPress' ||
+      key === 'onLongPress' ||
       key === 'onPressIn' ||
       key === 'onPressOut' ||
       key === 'onLayout' ||
@@ -290,10 +321,13 @@ export function validatePrimitiveProp(name, key, value) {
       key === 'onSubmitEditing' ||
       key === 'onValueChange' ||
       key === 'onRequestClose' ||
+      key === 'onDismiss' ||
       key === 'onShow') &&
     typeof value !== 'function'
   ) {
     throw new Error(`${key} must be a function. Pass an event handler such as ${key}={handle${key.slice(2)}}.`);
+  } else if (key === 'delayLongPress' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
+    throw new Error('delayLongPress must be a non-negative finite number.');
   } else if (key === 'numberOfLines' && (typeof value !== 'number' || !Number.isInteger(value) || value < 0)) {
     throw new Error('numberOfLines must be a non-negative integer.');
   } else if (key === 'ref' && typeof value !== 'function' && (typeof value !== 'object' || !('current' in value))) {

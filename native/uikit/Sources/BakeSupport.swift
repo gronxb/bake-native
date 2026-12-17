@@ -139,43 +139,60 @@ final class BakeDismissKeyboardTapGesture: BakeNativeTapGesture, UIGestureRecogn
 /// A horizontal scroller owns the content swipe. A touch that disallows horizontal
 /// panning also owns the edge swipe. Hold only gestures the host had enabled.
 final class BakeBackSwipeGuard: UIGestureRecognizer {
-  private weak var edge: UIGestureRecognizer?
-  private weak var content: UIGestureRecognizer?
+  private final class RestoreBox: @unchecked Sendable {
+    weak var edge: UIGestureRecognizer?
+    weak var content: UIGestureRecognizer?
+  }
+  private nonisolated(unsafe) let held = RestoreBox()
   private var activeTouches = Set<ObjectIdentifier>()
+
+  deinit {
+    let box = held
+    if box.edge != nil || box.content != nil {
+      DispatchQueue.main.async {
+        box.edge?.isEnabled = true
+        box.content?.isEnabled = true
+      }
+    }
+  }
 
   override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
   override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     for t in touches { activeTouches.insert(ObjectIdentifier(t)) }
-    guard let page = view, let touch = touches.first, edge == nil, content == nil else { return }
-    let blocksEdge = !bakeEffectiveTouchActionAxes(from: touch.view, stopAt: page).allowX
-    var current = touch.view
+    guard let page = view else { return }
+    var blocksEdge = false
     var horizontal = false
-    while let v = current, v !== page {
-      if let scroll = v as? UIScrollView, scroll.isScrollEnabled,
-         scroll.contentSize.width > scroll.bounds.width + 0.5 { horizontal = true }
-      if v is UISlider || v is UISwitch || v is UISegmentedControl { horizontal = true }
-      current = v.superview
+    for touch in touches {
+      if !bakeEffectiveTouchActionAxes(from: touch.view, stopAt: page).allowX {
+        blocksEdge = true
+      }
+      var current = touch.view
+      while let v = current, v !== page {
+        if let scroll = v as? UIScrollView, scroll.isScrollEnabled,
+           scroll.contentSize.width > scroll.bounds.width + 0.5 { horizontal = true }
+        if v is UISlider || v is UISwitch || v is UISegmentedControl { horizontal = true }
+        current = v.superview
+      }
     }
-    guard blocksEdge || horizontal else { state = .failed; return }
+    guard blocksEdge || horizontal else { return }
 
     var responder: UIResponder? = page
     while let r = responder {
       if let nav = r as? UINavigationController {
-        if blocksEdge, let g = nav.interactivePopGestureRecognizer, g.isEnabled {
-          edge = g
+        if blocksEdge, held.edge == nil, let g = nav.interactivePopGestureRecognizer, g.isEnabled {
+          held.edge = g
           g.isEnabled = false
         }
-        if #available(iOS 26.0, *), let g = nav.interactiveContentPopGestureRecognizer, g.isEnabled {
-          content = g
+        if #available(iOS 26.0, *), held.content == nil, let g = nav.interactiveContentPopGestureRecognizer, g.isEnabled {
+          held.content = g
           g.isEnabled = false
         }
         break
       }
       responder = r.next
     }
-    if edge == nil && content == nil { state = .failed }
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -191,10 +208,10 @@ final class BakeBackSwipeGuard: UIGestureRecognizer {
   override func reset() {
     super.reset()
     activeTouches.removeAll()
-    edge?.isEnabled = true
-    content?.isEnabled = true
-    edge = nil
-    content = nil
+    held.edge?.isEnabled = true
+    held.content?.isEnabled = true
+    held.edge = nil
+    held.content = nil
   }
 }
 
@@ -203,21 +220,45 @@ final class BakeBackSwipeGuard: UIGestureRecognizer {
 /// Supports simultaneous multi-touch with stable per-touch `pointerId` and event `timeStamp`.
 @MainActor
 final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDelegate {
-  private final class WeakPan {
+  private final class WeakPan: @unchecked Sendable {
     weak var pan: UIPanGestureRecognizer?
     init(_ pan: UIPanGestureRecognizer) { self.pan = pan }
+  }
+
+  private final class PanWatchBox: @unchecked Sendable {
+    var target: BakeNativeTargetAction?
+    var pans: [ObjectIdentifier: WeakPan] = [:]
   }
 
   private let onPointer: @MainActor (String, [String: Any]) -> Void
   private var activeTouches: [ObjectIdentifier: Int] = [:]
   private var activeTouchObjs: [ObjectIdentifier: UITouch] = [:]
-  private var watchedPans: [ObjectIdentifier: WeakPan] = [:]
+  private nonisolated(unsafe) let panWatch = PanWatchBox()
   /// Shared by every view's recognizer: JS keys pointer capture by `pointerId`, so two fingers on
   /// two views (a joystick and a fire button) must not share one. 1 is the mouse.
   private static var nextPointerId = 2
-  private lazy var panTarget = BakeNativeTargetAction { [weak self] sender in
-    if let pan = sender as? UIPanGestureRecognizer {
-      self?.panChanged(pan)
+
+  private func ensurePanTarget() -> BakeNativeTargetAction {
+    if let existing = panWatch.target { return existing }
+    let created = BakeNativeTargetAction { [weak self] sender in
+      if let pan = sender as? UIPanGestureRecognizer {
+        self?.panChanged(pan)
+      }
+    }
+    panWatch.target = created
+    return created
+  }
+
+  deinit {
+    let box = panWatch
+    if box.target != nil && !box.pans.isEmpty {
+      DispatchQueue.main.async {
+        guard let target = box.target else { return }
+        for entry in box.pans.values {
+          entry.pan?.removeTarget(target, action: BakeNativeTargetAction.selector)
+        }
+        box.pans.removeAll()
+      }
     }
   }
 
@@ -275,9 +316,10 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
       if let sv = v as? UIScrollView {
         let pan = sv.panGestureRecognizer
         let key = ObjectIdentifier(pan)
-        if watchedPans[key]?.pan == nil {
-          pan.addTarget(panTarget, action: BakeNativeTargetAction.selector)
-          watchedPans[key] = WeakPan(pan)
+        if panWatch.pans[key]?.pan == nil {
+          let target = ensurePanTarget()
+          pan.addTarget(target, action: BakeNativeTargetAction.selector)
+          panWatch.pans[key] = WeakPan(pan)
         }
       }
       cur = v.superview
@@ -290,6 +332,8 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
     for (key, touch) in activeTouchObjs {
       guard let pid = activeTouches[key],
             touch.view.map({ $0 === sv || $0.isDescendant(of: sv) }) ?? false else { continue }
+      let axes = bakeEffectiveTouchActionAxes(from: touch.view, stopAt: sv)
+      if !axes.allowX && !axes.allowY { continue }
       activeTouches.removeValue(forKey: key)
       activeTouchObjs.removeValue(forKey: key)
       dispatch("pointercancel", touch: touch, pointerId: pid, buttons: 0, tsMs: tsMs)
@@ -359,7 +403,6 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     super.touchesBegan(touches, with: event)
-    let wasEmpty = activeTouches.isEmpty
     let tsMs = event.timestamp * 1000.0
     for t in touches {
       let key = ObjectIdentifier(t)
@@ -378,7 +421,7 @@ final class BakePointerRecognizer: UIGestureRecognizer, UIGestureRecognizerDeleg
         activeTouchObjs[key] = t
         watchScrollViews(above: t.view)
       }
-      state = wasEmpty ? .began : .changed
+      state = (state == .possible) ? .began : .changed
       dispatch("pointerdown", touch: t, pointerId: pid, buttons: 1, tsMs: tsMs)
     }
     if activeTouches.isEmpty && state == .possible {

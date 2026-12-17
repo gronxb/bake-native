@@ -115,7 +115,7 @@ export const Dimensions = {
   addEventListener(type, handler) {
     if (type === 'change' && typeof handler === 'function') {
       ensureDimensionsBridge();
-      if (lastNotifiedDims === null) {
+      if (dimListeners.size === 0 || lastNotifiedDims === null) {
         lastNotifiedDims = readDimensions().window;
       }
       dimListeners.add(handler);
@@ -123,6 +123,9 @@ export const Dimensions = {
     return {
       remove() {
         dimListeners.delete(handler);
+        if (dimListeners.size === 0) {
+          lastNotifiedDims = null;
+        }
       },
     };
   },
@@ -150,11 +153,16 @@ export const PixelRatio = {
 export const pixelScale = getScale;
 
 const linkingListeners = new Set();
+const pendingLinkingUrls = [];
 let linkingAttachedHostMap = null;
 
 function dispatchLinkingUrl(payload) {
   const url = typeof payload === 'string' ? payload : typeof payload?.url === 'string' ? payload.url : '';
   if (!url) return;
+  if (linkingListeners.size === 0) {
+    if (pendingLinkingUrls.length < 32) pendingLinkingUrls.push(url);
+    return;
+  }
   const event = { url };
   for (const fn of [...linkingListeners]) {
     try {
@@ -174,6 +182,8 @@ function ensureLinkingBridge() {
     linkingAttachedHostMap = hostMap;
   }
 }
+
+ensureLinkingBridge();
 
 export const Linking = {
   async openURL(url) {
@@ -197,6 +207,16 @@ export const Linking = {
     if (type === 'url' && typeof handler === 'function') {
       ensureLinkingBridge();
       linkingListeners.add(handler);
+      if (pendingLinkingUrls.length > 0) {
+        const queued = pendingLinkingUrls.splice(0, pendingLinkingUrls.length);
+        for (const url of queued) {
+          try {
+            handler({ url });
+          } catch (err) {
+            globalThis.console?.error?.(err);
+          }
+        }
+      }
       return {
         remove() {
           linkingListeners.delete(handler);
@@ -219,6 +239,31 @@ export const Share = {
   },
 };
 
+const alertQueue = [];
+let alertRunning = false;
+
+function drainAlertQueue() {
+  if (alertRunning || alertQueue.length === 0) return;
+  alertRunning = true;
+  const run = alertQueue.shift();
+  const finish = () => {
+    alertRunning = false;
+    drainAlertQueue();
+  };
+  try {
+    const out = run();
+    if (out && typeof out.then === 'function') out.then(finish, finish);
+    else finish();
+  } catch {
+    finish();
+  }
+}
+
+function enqueueAlert(run) {
+  alertQueue.push(run);
+  drainAlertQueue();
+}
+
 export const Alert = {
   alert(title, message, buttons, options) {
     const titleStr = title == null ? '' : String(title);
@@ -236,16 +281,16 @@ export const Alert = {
         })),
         cancelable,
       });
-      Promise.resolve(globalThis.native.BakeDialogs.showAlert(payload)).then(
-        (idx) => {
-          if (typeof idx === 'number' && idx >= 0 && idx < btnList.length) {
-            btnList[idx]?.onPress?.();
-          } else if (idx === -1) {
-            options?.onDismiss?.();
-          }
-        },
-        () => {},
-      );
+      void enqueueAlert(async () => {
+        const showAlert = globalThis.native?.BakeDialogs?.showAlert;
+        if (!showAlert) return;
+        const idx = await showAlert(payload);
+        if (typeof idx === 'number' && idx >= 0 && idx < btnList.length) {
+          btnList[idx]?.onPress?.();
+        } else if (idx === -1) {
+          options?.onDismiss?.();
+        }
+      });
       return;
     }
 
@@ -258,13 +303,17 @@ export const Alert = {
         else cancelBtn?.onPress?.();
       };
       if (globalThis.native?.BakeDialogs?.confirm) {
-        Promise.resolve(globalThis.native.BakeDialogs.confirm(text)).then(invokeResult, () => {});
+        void enqueueAlert(async () => {
+          const confirmFn = globalThis.native?.BakeDialogs?.confirm;
+          if (!confirmFn) return;
+          invokeResult(Boolean(await confirmFn(text)));
+        });
         return;
       }
       if (typeof globalThis.confirm === 'function') {
-        void (async () => {
+        void enqueueAlert(async () => {
           invokeResult(Boolean(await globalThis.confirm(text)));
-        })();
+        });
         return;
       }
       if (typeof console !== 'undefined') console.log('[Alert]', text);
@@ -277,9 +326,17 @@ export const Alert = {
       }
     };
     if (globalThis.native?.BakeDialogs?.alert) {
-      Promise.resolve(globalThis.native.BakeDialogs.alert(text)).then(invokeSingle, () => {});
+      void enqueueAlert(async () => {
+        const alertFn = globalThis.native?.BakeDialogs?.alert;
+        if (!alertFn) return;
+        await alertFn(text);
+        invokeSingle();
+      });
     } else if (typeof globalThis.alert === 'function') {
-      Promise.resolve(globalThis.alert(text)).then(invokeSingle, () => {});
+      void enqueueAlert(async () => {
+        await globalThis.alert(text);
+        invokeSingle();
+      });
     } else {
       if (typeof console !== 'undefined') console.log('[Alert]', text);
       invokeSingle();
@@ -287,7 +344,7 @@ export const Alert = {
   },
 };
 
-const APP_STATE_HOST_EVENT = '__bakeVisibility';
+const APP_STATE_HOST_EVENTS = ['__bakeVisibility', '__bakeAppState'];
 const appStateListeners = new Set();
 let currentAppState =
   typeof globalThis.document !== 'undefined' && globalThis.document.visibilityState === 'hidden'
@@ -319,9 +376,11 @@ function dispatchAppState(raw) {
 function ensureAppStateBridge() {
   const hostMap = (globalThis.__bakeHostListeners ??= new Map());
   if (appStateAttachedHostMap !== hostMap) {
-    let set = hostMap.get(APP_STATE_HOST_EVENT);
-    if (!set) hostMap.set(APP_STATE_HOST_EVENT, (set = new Set()));
-    set.add(dispatchAppState);
+    for (const eventName of APP_STATE_HOST_EVENTS) {
+      let set = hostMap.get(eventName);
+      if (!set) hostMap.set(eventName, (set = new Set()));
+      set.add(dispatchAppState);
+    }
     appStateAttachedHostMap = hostMap;
   }
   if (
@@ -336,6 +395,8 @@ function ensureAppStateBridge() {
     });
   }
 }
+
+ensureAppStateBridge();
 
 export const AppState = {
   get currentState() {
@@ -353,6 +414,67 @@ export const AppState = {
       };
     }
     return { remove() {} };
+  },
+};
+
+const backHandlers = [];
+let backWatcher = null;
+
+function syncBackWatcher() {
+  if (backHandlers.length === 0) {
+    if (backWatcher) {
+      try {
+        backWatcher.destroy?.();
+      } catch {}
+      backWatcher = null;
+    }
+    return;
+  }
+  if (backWatcher || typeof globalThis.CloseWatcher !== 'function') return;
+  try {
+    const watcher = new globalThis.CloseWatcher();
+    watcher.addEventListener('cancel', (event) => {
+      for (let i = backHandlers.length - 1; i >= 0; i--) {
+        try {
+          if (backHandlers[i]() === true) {
+            event.preventDefault();
+            return;
+          }
+        } catch (err) {
+          globalThis.console?.error?.(err);
+        }
+      }
+    });
+    watcher.addEventListener('close', () => {
+      if (backWatcher === watcher) backWatcher = null;
+      if (backHandlers.length > 0) syncBackWatcher();
+    });
+    backWatcher = watcher;
+  } catch {
+    // Hosts without CloseWatcher support fall back to no-op subscriptions.
+  }
+}
+
+export const BackHandler = {
+  addEventListener(eventName, handler) {
+    if (eventName !== 'hardwareBackPress' || typeof handler !== 'function') {
+      return { remove() {} };
+    }
+    backHandlers.push(handler);
+    syncBackWatcher();
+    let removed = false;
+    return {
+      remove() {
+        if (removed) return;
+        removed = true;
+        const idx = backHandlers.lastIndexOf(handler);
+        if (idx !== -1) backHandlers.splice(idx, 1);
+        syncBackWatcher();
+      },
+    };
+  },
+  exitApp() {
+    // No-op on non-Android/web; hosts own app lifecycle.
   },
 };
 

@@ -1,4 +1,4 @@
-import { createContext, createElement, useContext, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import { imageFit, imageSource, safeAreaStyle, viewRefCallback } from '@bake-native/core/host';
 import { checked } from './checked.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
@@ -208,6 +208,20 @@ function applyLineClamp(host, numberOfLines) {
   }
 }
 
+function makePressEvent(event) {
+  const nativeEv = event?.nativeEvent ?? event;
+  return {
+    type: 'press',
+    nativeEvent: {
+      locationX: nativeEv?.offsetX,
+      locationY: nativeEv?.offsetY,
+      pageX: nativeEv?.pageX,
+      pageY: nativeEv?.pageY,
+      timestamp: nativeEv?.timeStamp,
+    },
+  };
+}
+
 function textHost(props) {
   // primitives.css tells a Text inside a Text apart with a selector.
   if (!checked) {
@@ -218,10 +232,18 @@ function textHost(props) {
     if ((value = props.className) !== undefined && typeof value === 'string') host.className = value;
     applyA11yProps(host, props);
     applyLineClamp(host, props.numberOfLines);
+    if (typeof props.onPress === 'function') {
+      const onPress = props.onPress;
+      host.onClick = (event) => onPress(makePressEvent(event));
+    }
     return host;
   }
   const host = attributes(blockText, props);
   applyLineClamp(host, props.numberOfLines);
+  if (typeof props.onPress === 'function') {
+    const onPress = props.onPress;
+    host.onClick = (event) => onPress(makePressEvent(event));
+  }
   if (props.children !== undefined) host.children = props.children;
   return host;
 }
@@ -370,6 +392,10 @@ export const Text = /* @__PURE__ */ primitive(
     if (isDirectBn()) return createElement('bake-text', textHost(props));
     const nested = useContext(insideText);
     const host = attributes(nested ? inlineText : blockText, props, nested ? undefined : 'bake-text');
+    if (typeof props.onPress === 'function') {
+      const onPress = props.onPress;
+      host.onClick = (event) => onPress(makePressEvent(event));
+    }
     if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
       host.style = {
         ...(host.style || {}),
@@ -398,28 +424,70 @@ export const Image = /* @__PURE__ */ primitive(function Image(props) {
 
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
+  const longPressTimerRef = useRef(null);
+  const longPressFiredRef = useRef(false);
+  const clearLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+  useEffect(() => clearLongPress, []);
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const nextProps = { ...props, style: resolvedStyle, children: resolvedChildren };
   const direct = native || isDirectBn();
   const host = direct ? pressableHost(nextProps) : pressableAttributes(nextProps);
   const disabled = host.disabled === true;
+  const origClick = host.onClick;
   const origDown = host.onPointerDown;
   const origUp = host.onPointerUp;
+  const onLongPress = !disabled && typeof props.onLongPress === 'function' ? props.onLongPress : null;
+  const delayLongPress =
+    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
+  if (origClick || onLongPress) {
+    host.onClick = (e) => {
+      if (longPressFiredRef.current) {
+        longPressFiredRef.current = false;
+        return;
+      }
+      if (origClick) origClick(e);
+    };
+  }
   host.onPointerDown = (e) => {
     if (!disabled) setPressed(true);
+    longPressFiredRef.current = false;
+    clearLongPress();
+    if (onLongPress) {
+      const pressEv = makePressEvent(e);
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        longPressFiredRef.current = true;
+        onLongPress(pressEv);
+      }, delayLongPress);
+    }
     if (origDown) origDown(e);
   };
-  host.onPointerUp = (e) => {
+  const cancelPointer = () => {
     setPressed(false);
+    clearLongPress();
+  };
+  host.onPointerUp = (e) => {
+    cancelPointer();
     if (origUp) origUp(e);
   };
+  host.onPointerCancel = cancelPointer;
+  host.onPointerLeave = cancelPointer;
   if (!direct) useHostLayout(host, props.onLayout);
   return createElement(isDirectBn() && !native ? 'Pressable' : 'button', host);
 }
 
 export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
-  if (typeof props.style === 'function' || typeof props.children === 'function') {
+  if (
+    typeof props.style === 'function' ||
+    typeof props.children === 'function' ||
+    typeof props.onLongPress === 'function'
+  ) {
     return createElement(PressableDynamic, props);
   }
   if (native) return createElement('button', pressableHost(props));

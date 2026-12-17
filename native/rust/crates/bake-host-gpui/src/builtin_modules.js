@@ -9,7 +9,7 @@
     Clipboard: ['writeText', 'readText', 'setString', 'getString'],
     Linking: ['canOpenURL', 'getInitialURL', 'getInitialURLSync', 'openURL'],
     Share: ['share'],
-    BakeDialogs: ['alert', 'confirm', 'prompt', 'pickImages'],
+    BakeDialogs: ['alert', 'confirm', 'prompt', 'showAlert', 'pickImages'],
     HttpStream: ['open', 'abort'],
     Storage: ['set', 'setItem', 'get', 'getItem', 'keys'],
   };

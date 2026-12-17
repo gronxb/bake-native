@@ -27,9 +27,9 @@ button:where(:not(.native)) {
   padding: 4px 12px;
   margin: 0;
 }
-input:where(:not(.native)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
+input:where(:not(.native):not(.bake-textinput)):where(:not([type]), [type='text'], [type='search'], [type='email'], [type='password'],
   [type='number'], [type='tel'], [type='url']),
-textarea {
+textarea:where(:not(.bake-textinput)) {
   appearance: none;
   -webkit-appearance: none;
   font-family: inherit;

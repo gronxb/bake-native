@@ -1569,6 +1569,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         const rec = nodes.get(id);
         if (!rec?.handle) return;
         rec.modalOpen = true;
+        pushCloseEntry({ kind: 'overlay', id });
+        syncCloseTargets();
         if (typeof bn.showModal === 'function') bn.showModal(rec.handle);
         scheduleDirectCommit();
       },
@@ -1580,6 +1582,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         rec.modalOpen = false;
         removeCloseByKindId('popover', id);
         removeCloseByKindId('modal', id);
+        removeCloseByKindId('overlay', id);
         if (typeof bn.hideOverlay === 'function') bn.hideOverlay(rec.handle);
         scheduleDirectCommit();
         if (wasPopoverOpen) {

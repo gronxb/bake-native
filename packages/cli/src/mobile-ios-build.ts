@@ -1,6 +1,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { APPLE_RUNTIME_DIR, materializeAppleRuntime } from './apple-runtime.js';
+import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from './ios-greenfield-deps.js';
 import type { MobileBuildOptions, MobileBuildTools } from './mobile-app.js';
 
 // SwiftPM treats this binary target as immutable. After a checkout update it can
@@ -64,33 +65,42 @@ function stageResources(host: string, bundle: string, artifacts?: Record<string,
   }
 }
 
-type GreenfieldAppleDeps = {
-  packages?: Array<{ identity: string; url: string; exact?: string; from?: string; products: string[] }>;
-  binaryTargets?: Array<{ name: string; path: string }>;
-  frameworks?: string[];
-};
-
-function readGreenfieldAppleDeps(root: string): GreenfieldAppleDeps | null {
-  const file = join(root, '.bake/native/ios/greenfield/deps.json');
-  if (!existsSync(file)) return null;
-  try {
-    return JSON.parse(readFileSync(file, 'utf8')) as GreenfieldAppleDeps;
-  } catch {
-    return null;
+function isUploadExportOptions(plistPath: string, tools: MobileBuildTools): boolean {
+  if (!existsSync(plistPath)) return false;
+  const raw = readFileSync(plistPath);
+  let text: string;
+  if (raw.subarray(0, 8).toString('ascii') === 'bplist00' && tools.platform === 'darwin') {
+    try {
+      text = tools.exec('plutil', ['-convert', 'xml1', '-o', '-', plistPath]);
+    } catch {
+      return false;
+    }
+  } else {
+    text = raw.toString('utf8');
   }
-}
-
-function isStaticXcframework(xcframeworkPath: string): boolean {
-  const plistPath = join(xcframeworkPath, 'Info.plist');
-  if (!existsSync(plistPath)) return false;
-  const text = readFileSync(plistPath, 'utf8');
-  return text.includes('<key>LibraryPath</key>') && !text.includes('.framework</string>');
-}
-
-function isUploadExportOptions(plistPath: string): boolean {
-  if (!existsSync(plistPath)) return false;
-  const text = readFileSync(plistPath, 'utf8');
   return /<key>\s*destination\s*<\/key>\s*<string>\s*upload\s*<\/string>/i.test(text);
+}
+
+function readSettingsMeta(root: string): { infoKeys: Set<string>; hasDependencies: boolean } {
+  const settingsFile = join(root, 'dist/ios/native-app/settings.yml');
+  if (!existsSync(settingsFile)) return { infoKeys: new Set(), hasDependencies: false };
+  try {
+    const parsed = JSON.parse(readFileSync(settingsFile, 'utf8')) as {
+      targetTemplates?: {
+        BakeNativeBranding?: {
+          info?: { properties?: Record<string, unknown> };
+          dependencies?: unknown[];
+        };
+      };
+    };
+    const tmpl = parsed?.targetTemplates?.BakeNativeBranding;
+    return {
+      infoKeys: new Set(Object.keys(tmpl?.info?.properties ?? {})),
+      hasDependencies: Array.isArray(tmpl?.dependencies) && tmpl.dependencies.length > 0,
+    };
+  } catch {
+    return { infoKeys: new Set(), hasDependencies: false };
+  }
 }
 
 function authKeyArgs(opts: MobileBuildOptions, env: NodeJS.ProcessEnv): string[] {
@@ -131,31 +141,22 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
   const name = project.name;
   const derived = join(root, '.bake/ios/DerivedData');
   const spec = join(work, 'project.json');
-  const greenfieldDeps = readGreenfieldAppleDeps(root);
-  const packages: Record<string, Record<string, string>> = { BakeNative: { path: checkout } };
-  const extraDeps: Array<Record<string, unknown>> = [];
-  for (const pkg of greenfieldDeps?.packages ?? []) {
-    packages[pkg.identity] = {
-      url: pkg.url,
-      ...(pkg.exact ? { exactVersion: pkg.exact } : pkg.from ? { from: pkg.from } : {}),
-    };
-    for (const product of pkg.products) {
-      extraDeps.push({ package: pkg.identity, product });
-    }
-  }
-  for (const bin of greenfieldDeps?.binaryTargets ?? []) {
-    const resolvedBin = resolve(root, bin.path);
-    extraDeps.push({
-      framework: resolvedBin,
-      ...(isStaticXcframework(resolvedBin) ? { embed: false } : {}),
-    });
-  }
-  for (const fw of greenfieldDeps?.frameworks ?? []) {
-    extraDeps.push({ sdk: fw.endsWith('.framework') ? fw : `${fw}.framework` });
-  }
+  const settingsMeta = readSettingsMeta(root);
+  const greenfield = buildXcodeGenGreenfieldDeps(root, readGreenfieldAppleDeps(root));
+  const packages: Record<string, Record<string, string>> = {
+    ...greenfield.packages,
+    BakeNative: { path: checkout },
+  };
+  const extraDeps = settingsMeta.hasDependencies ? [] : greenfield.dependencies;
   // XcodeGen merges the config with the user's spec, leaving the source spec untouched.
   // Appending module dependencies on the BakeNativeBranding target template preserves any
-  // target-level dependencies already declared in ios/project.yml.
+  // target-level dependencies already declared in ios/project.yml (skipped when settings.yml
+  // already carries them so XcodeGen does not duplicate entries).
+  // Avoid duplicating Info.plist array keys already emitted into dist/ios/native-app/settings.yml.
+  const overlayInfoProps: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(opts.permissions?.iosInfoPlist ?? {})) {
+    if (!settingsMeta.infoKeys.has(k)) overlayInfoProps[k] = v;
+  }
   writeFileSync(
     spec,
     JSON.stringify({
@@ -163,7 +164,7 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
       packages,
       options: opts.iosMinimumOSVersion ? { deploymentTarget: { iOS: opts.iosMinimumOSVersion } } : undefined,
       ...(extraDeps.length > 0 ? { targetTemplates: { BakeNativeBranding: { dependencies: extraDeps } } } : {}),
-      targets: { [name]: { info: { properties: opts.permissions?.iosInfoPlist ?? {} } } },
+      targets: { [name]: { info: { properties: overlayInfoProps } } },
     }),
   );
   tools.exec('xcodegen', ['generate', '--project-root', '.', '--project', '.', '--spec', spec], { cwd: host });
@@ -233,7 +234,7 @@ export function buildIosApp(opts: MobileBuildOptions, tools: MobileBuildTools, w
     }
     throw error;
   }
-  if (isUploadExportOptions(plist)) {
+  if (isUploadExportOptions(plist, tools)) {
     return archive;
   }
   const files = existsSync(exported) ? readdirSync(exported).filter((file) => file.endsWith('.ipa')) : [];

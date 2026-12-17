@@ -323,7 +323,7 @@ pub fn invoke_builtin_module(
             Ok(JsiValue::Null)
         }
         ("Share", "share") => share(args.first()),
-        ("BakeDialogs", "alert" | "confirm" | "prompt") => {
+        ("BakeDialogs", "alert" | "confirm" | "prompt" | "showAlert") => {
             Err(crate::dialogs::ERR_NO_WINDOW.to_owned())
         }
         ("Storage", "set") | ("Storage", "setItem") => {

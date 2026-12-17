@@ -2535,6 +2535,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if customFontFamilyCSV == fontFamilyCSV && self.fontSynthesis == fontSynthesis && textShadows == newShadows {
       return
     }
+    let fontChanged = customFontFamilyCSV != fontFamilyCSV || self.fontSynthesis != fontSynthesis
     customFontFamilyCSV = fontFamilyCSV
     self.fontSynthesis = fontSynthesis
     textShadows = newShadows
@@ -2558,6 +2559,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       resolvedFontFamily = first.familyName
     } else {
       resolvedFontFamily = nil
+    }
+    if fontChanged {
+      lastClampedWidth = -1
+      refreshClampedTextIfNeeded()
     }
     updateOverflowTextLayer()
     setNeedsDisplay()
@@ -3844,6 +3849,7 @@ final class BakeChartView: UIView, BakeFramedView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    isMultipleTouchEnabled = true
     isOpaque = false
     lineLayer.fillColor = nil
     lineLayer.lineWidth = 1.5
@@ -4533,6 +4539,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    isMultipleTouchEnabled = true
     delegate = self
     borderStyle = .none
     backgroundColor = .clear
@@ -5104,6 +5111,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    isMultipleTouchEnabled = true
     isOpaque = false
     ensureControl(kind: .toggle)
   }
@@ -6626,6 +6634,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
+    isMultipleTouchEnabled = true
     delegate = self
     showsVerticalScrollIndicator = false
     showsHorizontalScrollIndicator = false

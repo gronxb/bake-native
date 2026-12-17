@@ -37,17 +37,21 @@ function computedStyleReads(
   pseudo: { value: string; node: any }[];
 } {
   const isFree = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === 'getComputedStyle' && !r.member)
-      .map((r) => r.node),
+    (refs ?? freeReferences(program)).filter((r) => r.name === 'getComputedStyle' && !r.member).map((r) => r.node),
   );
   if (!isFree.size) return { reads: [], page: [], pseudo: [] };
   const isCall = (n: any): boolean =>
     n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
-  const scopes: Map<string, boolean>[] = [new Map()];
+  const scopes: { map: Map<string, boolean>; hoistTarget: boolean }[] = [{ map: new Map(), hoistTarget: true }];
+  const currentHoistMap = (): Map<string, boolean> => {
+    for (let i = scopes.length - 1; i >= 0; i--) {
+      if (scopes[i]!.hoistTarget) return scopes[i]!.map;
+    }
+    return scopes[0]!.map;
+  };
   const isStoredStyle = (name: string): boolean => {
     for (let i = scopes.length - 1; i >= 0; i--) {
-      const hit = scopes[i]!.get(name);
+      const hit = scopes[i]!.map.get(name);
       if (hit !== undefined) return hit;
     }
     return false;
@@ -64,9 +68,30 @@ function computedStyleReads(
       : null;
   const reads: { name: string; node: any }[] = [];
   const page: { which: string; node: any }[] = [];
+  const collectVarNames = (node: any, out: string[]): void => {
+    if (!node || typeof node.type !== 'string' || dead.has(node)) return;
+    if (
+      node.type === 'FunctionDeclaration' ||
+      node.type === 'FunctionExpression' ||
+      node.type === 'ArrowFunctionExpression'
+    ) {
+      return;
+    }
+    if (node.type === 'VariableDeclaration' && node.kind === 'var') {
+      for (const d of node.declarations ?? []) collectPatternNames(d.id, out);
+    }
+    const keys = VISITOR_KEYS[node.type] ?? Object.keys(node);
+    for (const key of keys) {
+      const v = node[key];
+      if (Array.isArray(v)) for (let j = 0; j < v.length; j++) collectVarNames(v[j], out);
+      else if (v && typeof v.type === 'string') collectVarNames(v, out);
+    }
+  };
   const bindStmtList = (stmts: any[], scope: Map<string, boolean>): void => {
-    for (const stmt of stmts) {
-      if (!stmt || typeof stmt.type !== 'string' || dead.has(stmt)) continue;
+    const hoistMap = currentHoistMap();
+    for (const rawStmt of stmts) {
+      if (!rawStmt || typeof rawStmt.type !== 'string' || dead.has(rawStmt)) continue;
+      const stmt = rawStmt.type === 'ExportNamedDeclaration' && rawStmt.declaration ? rawStmt.declaration : rawStmt;
       if (stmt.type === 'FunctionDeclaration' && stmt.id?.type === 'Identifier') {
         scope.set(stmt.id.name, false);
       } else if (stmt.type === 'ClassDeclaration' && stmt.id?.type === 'Identifier') {
@@ -76,13 +101,14 @@ function computedStyleReads(
           if (spec.local?.type === 'Identifier') scope.set(spec.local.name, false);
         }
       } else if (stmt.type === 'VariableDeclaration') {
+        const target = stmt.kind === 'var' ? hoistMap : scope;
         for (const d of stmt.declarations ?? []) {
           if (stmt.kind === 'const' && d.id?.type === 'Identifier' && isCall(d.init)) {
-            scope.set(d.id.name, true);
+            target.set(d.id.name, true);
           } else {
             const names: string[] = [];
             collectPatternNames(d.id, names);
-            for (const name of names) scope.set(name, false);
+            for (const name of names) target.set(name, false);
           }
         }
       }
@@ -134,11 +160,19 @@ function computedStyleReads(
     }
     let pushed = false;
     if (node.type === 'Program') {
-      bindStmtList(node.body ?? [], scopes[scopes.length - 1]!);
+      const hoisted: string[] = [];
+      for (const s of node.body ?? []) collectVarNames(s, hoisted);
+      for (const name of hoisted) scopes[0]!.map.set(name, false);
+      bindStmtList(node.body ?? [], scopes[0]!.map);
     } else if (node.type === 'BlockStatement') {
       const scope = new Map<string, boolean>();
       bindStmtList(node.body ?? [], scope);
-      scopes.push(scope);
+      scopes.push({ map: scope, hoistTarget: false });
+      pushed = true;
+    } else if (node.type === 'SwitchStatement') {
+      const scope = new Map<string, boolean>();
+      for (const c of node.cases ?? []) bindStmtList(c.consequent ?? [], scope);
+      scopes.push({ map: scope, hoistTarget: false });
       pushed = true;
     } else if (
       node.type === 'FunctionDeclaration' ||
@@ -150,21 +184,24 @@ function computedStyleReads(
       const paramNames: string[] = [];
       for (const p of node.params ?? []) collectPatternNames(p, paramNames);
       for (const name of paramNames) scope.set(name, false);
-      scopes.push(scope);
+      const hoisted: string[] = [];
+      collectVarNames(node.body, hoisted);
+      for (const name of hoisted) scope.set(name, false);
+      scopes.push({ map: scope, hoistTarget: true });
       pushed = true;
     } else if (node.type === 'CatchClause') {
       const scope = new Map<string, boolean>();
       const names: string[] = [];
       collectPatternNames(node.param, names);
       for (const name of names) scope.set(name, false);
-      scopes.push(scope);
+      scopes.push({ map: scope, hoistTarget: false });
       pushed = true;
     } else if (node.type === 'ForStatement' || node.type === 'ForInStatement' || node.type === 'ForOfStatement') {
       const init = node.type === 'ForStatement' ? node.init : node.left;
       if (init?.type === 'VariableDeclaration') {
         const scope = new Map<string, boolean>();
         bindStmtList([init], scope);
-        scopes.push(scope);
+        scopes.push({ map: scope, hoistTarget: false });
         pushed = true;
       }
     }
@@ -287,9 +324,7 @@ export function visualViewportEventIssues(
   refs?: FreeReference[],
 ): any[] {
   const free = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === 'visualViewport' && !r.member)
-      .map((r) => r.node),
+    (refs ?? freeReferences(program)).filter((r) => r.name === 'visualViewport' && !r.member).map((r) => r.node),
   );
   if (!free.size) return [];
   const isVisualViewport = (o: any): boolean =>
@@ -377,11 +412,7 @@ function globalCalls(
   isDead: (pos: number) => boolean,
   refs?: FreeReference[],
 ): { node: any; ancestors: any[] }[] {
-  const callees = new Set(
-    (refs ?? freeReferences(program))
-      .filter((r) => r.name === name)
-      .map((r) => r.node),
-  );
+  const callees = new Set((refs ?? freeReferences(program)).filter((r) => r.name === name).map((r) => r.node));
   if (!callees.size) return [];
   const out: { node: any; ancestors: any[] }[] = [];
   const stack: any[] = [];
