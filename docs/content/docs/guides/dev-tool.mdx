@@ -1,12 +1,12 @@
 ---
 title: Debug your app and monitor performance
-description: Preview changes across platforms, check frame times and memory on your phone, or inspect a running app.
+description: Preview changes across platforms, check frame times and memory on your phone, inspect baked snapshots, or query a running app.
 ---
 
 <Availability scope="cli" />
 
 For slow scrolling or animations on a phone, start with the [built-in performance monitor](#perf-monitor).
-Use [Error modal, DevTools and Rozenite](/docs/guides/devtools) for interactive `bake dev`, or the [CLI inspector](#bake-inspect) for debug host queries.
+Use [Error modal, DevTools and Rozenite](/docs/guides/devtools) for interactive `bake dev`, the [baked snapshot inspector](#inspect-baked) for `.baked` files, or the [CLI inspector](#bake-inspect) for debug host queries.
 
 ## Preview the same change on two platforms
 
@@ -32,7 +32,7 @@ Edit a label in the shared screen and save. Look for the new label on both platf
 Rebuild the host after changing native code.
 
 <Callout title="Inspect a file instead of a running app">
-  Open [Bake Inspector](/playground) to explore a saved first-screen snapshot in the browser.
+  Run `npx bake inspect baked dist/ios --open` to launch the local inspector, or open [Bake Inspector](/playground) in the browser.
 </Callout>
 
 ## Open the performance monitor on iOS or Android [#perf-monitor]
@@ -96,6 +96,51 @@ Return to the catalog. On all three graphs, **Open** and **Close** mark when the
 
 Here, `+76.4 MiB since open` compares process memory with the last sample before the monitor detected `stress-views`.
 Back in the catalog, **since monitor start** uses the first sample.
+
+## Inspect a baked snapshot [#inspect-baked]
+
+Check what `bake build` baked into `frame.baked` and `frames/*.baked` without starting a simulator or device.
+Pass a `.baked` file, a single platform folder such as `dist/ios`, or omit the path to scan `dist`.
+
+<Tabs items={['Terminal summary', 'Localhost Inspector UI', 'CI check']}>
+<Tab value="Terminal summary">
+
+```npm
+npx bake inspect baked dist/ios
+npx bake inspect baked dist/ios/frame.baked --styles --filter Pressable
+npx bake inspect baked dist/ios/frame.baked --node 4
+```
+
+Bundle directories list every baked screen, dynamic `bake: false` screen, `app.hbc` match, and `manifest.json` SHA-256 check.
+Single files print header metadata, section sizes, required launch parameters, and the view tree.
+
+</Tab>
+<Tab value="Localhost Inspector UI">
+
+```npm
+npx bake inspect baked dist/ios --open
+npx bake inspect baked dist/ios --open --param '?color=Sand' --param ':id=NRW-815'
+```
+
+This starts a local server on `http://127.0.0.1:4179` (or a free port with `--port 0`) and opens the browser.
+Use the **Query & Params** bar above the preview to paste a query string (`?color=Sand&size=Large`) or edit individual `?query` and `:route` tokens live.
+Local bundle images load automatically, and **Reload** picks up new builds without restarting the server.
+
+</Tab>
+<Tab value="CI check">
+
+```npm
+npx bake inspect baked dist/ios --strict --json
+```
+
+Invalid snapshots, `app.hbc` mismatches, and `manifest.json` hash errors exit with status `1`.
+Add `--strict` to also fail on warnings such as empty trees, missing embedded CSS, or empty parameter fallbacks.
+
+</Tab>
+</Tabs>
+
+You can also try the built-in **Product Detail** template in [Bake Inspector](/playground?sample=product-detail) to test live `:id`, `?color`, `?size`, and `?promo` parameter substitution in the browser.
+For every flag, see [Bake CLI](/docs/reference/cli#bake-inspect-baked) and the [`.baked` format reference](/docs/reference/baked).
 
 ## Inspect a running app [#bake-inspect]
 

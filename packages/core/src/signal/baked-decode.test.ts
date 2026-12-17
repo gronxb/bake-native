@@ -201,7 +201,7 @@ test('decodes checked-in Bake Studio .baked sample files', () => {
   const samples = [
     resolve(process.cwd(), 'docs/public/studio/samples/norrow/frame.baked'),
     resolve(process.cwd(), 'docs/public/studio/samples/ios-swiftui.baked'),
-    resolve(process.cwd(), 'docs/public/studio/samples/market-ticker.baked'),
+    resolve(process.cwd(), 'docs/public/studio/samples/product-detail.baked'),
   ];
   for (const samplePath of samples) {
     if (!existsSync(samplePath)) continue;

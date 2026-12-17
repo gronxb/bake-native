@@ -263,6 +263,7 @@ export interface SampleEntry {
   bytes: number;
   assetsBaseUrl?: string;
   defaultPreset?: string;
+  exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
 }
 
 export interface DevicePreset {

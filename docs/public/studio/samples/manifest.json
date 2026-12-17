@@ -9,11 +9,33 @@
     "bytes": 51420
   },
   {
-    "id": "market-ticker",
-    "name": "Market Ticker",
-    "subtitle": "Virtualized List + Chart sparklines + Dark CSS",
-    "url": "/studio/samples/market-ticker.baked",
-    "bytes": 6516
+    "id": "product-detail",
+    "name": "Product Detail",
+    "subtitle": "Route :id + query ?color, ?size, ?promo live substitution",
+    "url": "/studio/samples/product-detail.baked",
+    "assetsBaseUrl": "/studio/samples/norrow/assets/",
+    "defaultPreset": "iphone-16",
+    "exampleQueries": [
+      {
+        "label": "Sand · Large · SPRING15",
+        "params": {
+          "params.id": "NRW-815",
+          "search.color": "Sand",
+          "search.size": "Large",
+          "search.promo": "SPRING15"
+        }
+      },
+      {
+        "label": "Slate · Small · VIP30",
+        "params": {
+          "params.id": "NRW-901",
+          "search.color": "Slate",
+          "search.size": "Small",
+          "search.promo": "VIP30"
+        }
+      }
+    ],
+    "bytes": 7660
   },
   {
     "id": "ios-swiftui",

@@ -814,6 +814,8 @@ export function RightInspectorPanel({
 interface ParamsQueryBarProps {
   detectedParams: NonNullable<StudioSnapshot['header']>['detectedParams'];
   paramValues: Record<string, string>;
+  fileName?: string;
+  exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
   onChangeParam: (key: string, value: string) => void;
   onReplaceParams: (next: Record<string, string>) => void;
   onClose?: () => void;
@@ -822,6 +824,8 @@ interface ParamsQueryBarProps {
 export function ParamsQueryBar({
   detectedParams,
   paramValues,
+  fileName = 'frame.baked',
+  exampleQueries,
   onChangeParam,
   onReplaceParams,
   onClose,
@@ -835,6 +839,7 @@ export function ParamsQueryBar({
   const [editingQuery, setEditingQuery] = useState(false);
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
+  const [copiedCli, setCopiedCli] = useState(false);
 
   const customQueryEntries = useMemo(() => {
     const detectedKeys = new Set(detectedParams.map((d) => d.key));
@@ -844,6 +849,20 @@ export function ParamsQueryBar({
   const hasActiveOverrides = useMemo(() => Object.values(paramValues).some((v) => v !== ''), [paramValues]);
 
   const displayedQuery = editingQuery ? queryDraft : derivedQuery;
+
+  const cliSnippet = useMemo(() => {
+    const quoteArg = (arg: string) => `'${arg.replace(/'/g, "'\\''")}'`;
+    const flags: string[] = [];
+    for (const p of grouped.all) {
+      const val = paramValues[p.rawKey] || p.fallback;
+      if (val) flags.push(`--param ${quoteArg(`${p.label}=${val}`)}`);
+    }
+    for (const [k, v] of customQueryEntries) {
+      const label = k.startsWith('search.') ? `?${k.slice(7)}` : k.startsWith('params.') ? `:${k.slice(7)}` : k;
+      flags.push(`--param ${quoteArg(`${label}=${v}`)}`);
+    }
+    return `npx bake inspect baked ${fileName} --open${flags.length ? ` ${flags.join(' ')}` : ''}`;
+  }, [grouped.all, paramValues, customQueryEntries, fileName]);
 
   const commitQueryString = (raw: string) => {
     const next = applyQueryStringToParams(raw, detectedParams, paramValues);
@@ -862,8 +881,52 @@ export function ParamsQueryBar({
   return (
     <div
       data-testid="studio-params-bar"
-      className="border-b border-[var(--studio-border)] bg-[var(--studio-surface)]/95 px-3 py-2 text-xs"
+      className="space-y-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface)]/95 px-3 py-2 text-xs"
     >
+      {/* Top strip: what params this .baked requires + one-click presets + Copy CLI */}
+      {(grouped.all.length > 0 || (exampleQueries && exampleQueries.length > 0)) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {grouped.all.length > 0 && (
+            <span className="text-[var(--studio-muted)]">
+              Requires{' '}
+              <span className="font-mono font-semibold text-[var(--studio-text)]">
+                {grouped.all.map((p) => p.label).join(', ')}
+              </span>
+              <span className="hidden sm:inline"> — edit below, paste a query string, or pass via CLI</span>
+            </span>
+          )}
+          {exampleQueries && exampleQueries.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <span className="text-[var(--studio-faint)]">Try:</span>
+              {exampleQueries.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  data-testid={`studio-param-preset-${ex.label}`}
+                  onClick={() => onReplaceParams({ ...ex.params })}
+                  className="rounded-full border border-[#b4421c]/30 bg-[#b4421c]/8 px-2 py-0.5 font-mono text-[10px] font-medium text-[#b4421c] transition-colors hover:bg-[#b4421c]/15 dark:border-[#ff8956]/35 dark:bg-[#ff8956]/10 dark:text-[#ff8956] dark:hover:bg-[#ff8956]/20"
+                >
+                  {ex.label}
+                </button>
+              ))}
+            </span>
+          )}
+          <button
+            type="button"
+            title={cliSnippet}
+            onClick={() => {
+              void navigator.clipboard?.writeText(cliSnippet);
+              setCopiedCli(true);
+              setTimeout(() => setCopiedCli(false), 1500);
+            }}
+            className="ml-auto inline-flex items-center gap-1 rounded border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-text)]"
+          >
+            {copiedCli ? <Check size={10} /> : <Copy size={10} />}
+            <span>{copiedCli ? 'Copied CLI' : 'Copy CLI'}</span>
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--studio-muted)]">
           <SlidersHorizontal size={12} className="text-[#b4421c] dark:text-[#ff8956]" />
@@ -876,7 +939,11 @@ export function ParamsQueryBar({
             type="text"
             data-testid="studio-query-string-input"
             value={displayedQuery}
-            placeholder="?tab=recent&q=shoes"
+            placeholder={
+              grouped.query.length > 0
+                ? `?${grouped.query.map((p) => `${p.name}=${p.fallback || 'value'}`).join('&')}`
+                : '?color=Sand&size=Large&promo=SPRING15'
+            }
             onFocus={() => {
               setQueryDraft(derivedQuery);
               setEditingQuery(true);

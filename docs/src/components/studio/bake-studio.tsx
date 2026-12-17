@@ -1076,6 +1076,8 @@ export function BakeStudio() {
           <ParamsQueryBar
             detectedParams={snapshot.header?.detectedParams ?? []}
             paramValues={paramValues}
+            fileName={activeFileName || 'frame.baked'}
+            exampleQueries={samples.find((s) => s.id === activeSampleId)?.exampleQueries}
             onChangeParam={handleChangeParam}
             onReplaceParams={handleReplaceParams}
             onClose={() => setShowParamsBar(false)}

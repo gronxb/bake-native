@@ -337,7 +337,7 @@ mod tests {
         let samples_dir = manifest_dir.join("../../../../docs/public/studio/samples");
         for rel in [
             "norrow/frame.baked",
-            "market-ticker.baked",
+            "product-detail.baked",
             "ios-swiftui.baked",
         ] {
             let path = samples_dir.join(rel);

@@ -12,7 +12,7 @@
 //      - root wheel scroll + reset pill works
 //      - Dark mode toggle works
 //      - iPhone Duo (Folded 466x678) & iPhone Duo (Unfolded 951x669 + hinge) presets work
-//      - Market Ticker nested <List> wheel scroll works
+//      - Product Detail sample loads with required route/query params and live substitution + scroll
 //      - iOS SwiftUI Screen loads cleanly
 //
 // Usage:
@@ -238,13 +238,22 @@ async function main() {
     );
     console.log('ok   iPhone Duo (Unfolded) preset 951x669 + center hinge');
 
-    // 6. Market Ticker sample + nested <List> scroll
+    // 6. Product Detail sample + live route/query parameter substitution + scroll
     const sampleSelect = page.locator('select').nth(0);
-    await sampleSelect.selectOption('market-ticker');
-    await page.waitForFunction(() => document.body.innerText.includes('70 nodes'), undefined, { timeout: 10_000 });
-    await page.locator('input[type="number"]').nth(1).fill('360');
+    await sampleSelect.selectOption('product-detail');
     await page.waitForFunction(
-      () => (document.querySelector('[data-testid="studio-viewport"]') as HTMLElement | null)?.style.height === '360px',
+      () =>
+        document.body.innerText.includes('Alpine Canvas Pack — Forest') &&
+        document.querySelector('[data-testid="studio-params-bar"]') !== null,
+      undefined,
+      { timeout: 10_000 },
+    );
+    await page.locator('[data-testid="studio-param-preset-Sand · Large · SPRING15"]').click();
+    await page.waitForFunction(
+      () =>
+        document.body.innerText.includes('Alpine Canvas Pack — Sand') &&
+        document.body.innerText.includes('Promo SPRING15 applied') &&
+        document.body.innerText.includes('SKU #NRW-815'),
       undefined,
       { timeout: 5_000 },
     );
@@ -267,7 +276,7 @@ async function main() {
       undefined,
       { timeout: 5_000 },
     );
-    console.log('ok   Market Ticker nested <List> wheel scroll (180px)');
+    console.log('ok   Product Detail sample live query/route param substitution + scroll (180px)');
 
     // 7. iOS SwiftUI Screen sample
     await sampleSelect.selectOption('ios-swiftui');

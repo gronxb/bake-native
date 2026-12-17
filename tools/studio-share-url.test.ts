@@ -38,7 +38,7 @@ test('base64url helpers roundtrip all byte values and large buffers without stac
 test('encodeBakedBytes and decodeBakedBytes roundtrip real .baked sample binaries cleanly', async () => {
   const samplePaths = [
     'docs/public/studio/samples/ios-swiftui.baked',
-    'docs/public/studio/samples/market-ticker.baked',
+    'docs/public/studio/samples/product-detail.baked',
     'docs/public/studio/samples/norrow/frame.baked',
   ];
 

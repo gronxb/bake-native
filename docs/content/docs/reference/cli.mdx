@@ -15,7 +15,8 @@ Run commands from your app directory. Start with [`bake check`](#bake-check) to 
 | Find a device | `bake devices` |
 | [Run an app](#bake-run) | `bake run` followed by `ios`, `android`, `mac`, `windows` or `web` |
 | [Preview changes](#bake-dev) | `bake dev` |
-| [Inspect a debug app](/docs/guides/dev-tool) | `bake inspect tree`, `bake inspect errors`, `bake inspect perf` |
+| [Inspect a baked snapshot](#bake-inspect-baked) | `bake inspect baked dist/ios` or `bake inspect baked dist/ios --open` |
+| [Inspect a debug app](/docs/guides/dev-tool#bake-inspect) | `bake inspect tree`, `bake inspect errors`, `bake inspect perf` |
 | [Check source files](#bake-check) | `bake check` |
 | [Build bundles](#options) | `bake build` |
 | [Package an app or feature](#packaging) | `bake package` with a platform or output format |
@@ -153,6 +154,30 @@ Set `BAKE_TOOL_TIMEOUT_HERMESC` in seconds (default 600) or `BAKE_TOOL_TIMEOUT` 
 </Accordion>
 </Accordions>
 For startup options see [snapshot settings](/docs/reference/config#bake).
+
+## Inspect baked snapshots [#bake-inspect-baked]
+
+```npm
+npx bake inspect baked dist/ios
+npx bake inspect baked dist/ios --open --param '?color=Sand'
+```
+
+Decodes one `.baked` file, a single target folder, or all targets under `dist` (the default path) without a running app.
+It checks binary validity, `app.hbc` identity pairing, `manifest.json` hashes, and baked launch parameters.
+
+| Option | Purpose |
+| --- | --- |
+| `--node INDEX` | Print full styles, attributes, floats, and payload for one row (`0`, `#0`, or `e0`). Single file only. |
+| `--styles`, `--attrs`, `--css` | Include decoded inline styles, all attributes, or the embedded CSS section. |
+| `--depth N`, `--filter QUERY` | Limit tree depth or filter branches by tag, class, text, payload, or attribute. |
+| `--hbc PATH` | Compare `hbc_identity` against a specific `app.hbc` instead of the sibling bytecode. |
+| `--strict`, `--json` | Exit `1` on warnings as well as errors, or print the report as JSON. |
+| `--ui`, `--open` | Start the localhost Baked Inspector UI (`--open` also opens the browser). |
+| `--port PORT` | Choose the localhost UI port (`0` for a free port; default `4179`). Requires `--ui` or `--open`. |
+| `--param KEY=VALUE` | Pre-fill a query (`?key=val`), route (`:key=val`), or raw `bn:param` value in the UI. Repeatable; requires `--ui` or `--open`. |
+
+Live-app flags (`--pid`, `--target`, `--device`, `--full`) are refused on `baked`, and `--ui`/`--open` cannot be combined with CLI output flags.
+See [Inspect a baked snapshot](/docs/guides/dev-tool#inspect-baked) for walkthroughs and [First-screen snapshots](/docs/reference/baked) for the binary layout.
 
 ## Symbolicate crashes [#bake-symbolicate]
 
