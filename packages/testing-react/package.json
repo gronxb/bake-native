@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/testing-react",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Virtual component testing utilities (render, queries, fireEvent, native module mocking) for BakeNative React apps.",
   "type": "module",
   "exports": {

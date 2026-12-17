@@ -1,5 +1,17 @@
 # @bake-native/compiler
 
+## 0.11.0
+
+### Patch Changes
+
+- 1ee0928: Respect feature-test positions and `const` alias resolution (e.g. `const intl = globalThis.Intl; intl?.Segmenter ? new intl.Segmenter(...) : fallback`) in `intl-unsupported` and fail-closed polarity guard analysis.
+- 8f3c4f3: Add deterministic `POST` request body support (`${json:...}`, `${enc:...}`, raw UTF-8 bodies up to 64 KiB), production auth hardening (`onPrepareRequest` unified native interceptor, `sensitiveHeaders` cross-origin redirect stripping, dynamic-origin auth-header exfiltration guard, and declarative cold-start `prefetch.tokenRefresh` with `on401`/`always` modes and storage persistence), and `NativeModuleRegistry` (`KvStorage`/`SecureStorage`) alignment to zero-API Baked Frame-0 `fetch()` prefetching across Web, Desktop GPUI, Android, and iOS.
+- Updated dependencies [1ee0928]
+- Updated dependencies [1ee0928]
+- Updated dependencies [8f3c4f3]
+- Updated dependencies [1ee0928]
+  - @bake-native/core@0.11.0
+
 ## 0.10.0
 
 ### Minor Changes

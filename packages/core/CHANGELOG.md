@@ -1,5 +1,14 @@
 # @bake-native/core
 
+## 0.11.0
+
+### Patch Changes
+
+- 1ee0928: Dismiss the Android soft keyboard when `KEYCODE_ESCAPE` is unhandled by a focused `BakeTextInput` (such as Gboard's numeric keypad under `inputMode="numeric"`).
+- 1ee0928: Include `toggle`, `cancel`, and `close` in `native-support.json`'s `element.events` allowlist so fail-closed builds permit `addEventListener`/`removeEventListener` for popover and `<dialog>` events that the native runtime already delivers.
+- 8f3c4f3: Add deterministic `POST` request body support (`${json:...}`, `${enc:...}`, raw UTF-8 bodies up to 64 KiB), production auth hardening (`onPrepareRequest` unified native interceptor, `sensitiveHeaders` cross-origin redirect stripping, dynamic-origin auth-header exfiltration guard, and declarative cold-start `prefetch.tokenRefresh` with `on401`/`always` modes and storage persistence), and `NativeModuleRegistry` (`KvStorage`/`SecureStorage`) alignment to zero-API Baked Frame-0 `fetch()` prefetching across Web, Desktop GPUI, Android, and iOS.
+- 1ee0928: Allow native dialog/popover `cancel`, `close`, and `toggle` element events in `native-support.json`, and pass `pointerEvents: 'none'` on closing `vaul` `Drawer.Overlay` elements so exit animations do not block taps beneath the scrim.
+
 ## 0.10.0
 
 ### Minor Changes
