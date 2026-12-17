@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'vitest';
+import { PNG } from 'pngjs';
+import { cropPng, detectColorScheme } from './png-ops.ts';
+
+function solidPng(width: number, height: number, rgb: [number, number, number]): PNG {
+  const png = new PNG({ width, height });
+  for (let i = 0; i < width * height; i++) {
+    png.data[i * 4] = rgb[0];
+    png.data[i * 4 + 1] = rgb[1];
+    png.data[i * 4 + 2] = rgb[2];
+    png.data[i * 4 + 3] = 255;
+  }
+  return png;
+}
+
+describe('visual-parity/png-ops', () => {
+  test('cropPng copies the exact sub-rectangle pixel-for-pixel', () => {
+    const src = solidPng(20, 30, [10, 20, 30]);
+    // Paint a distinctive pixel at (5, 12)
+    const idx = (12 * 20 + 5) * 4;
+    src.data[idx] = 200;
+    src.data[idx + 1] = 100;
+    src.data[idx + 2] = 50;
+
+    const cropped = cropPng(src, { x: 4, y: 10, width: 10, height: 15 });
+    assert.equal(cropped.width, 10);
+    assert.equal(cropped.height, 15);
+    // (5, 12) in src maps to (1, 2) in cropped
+    const dst = (2 * 10 + 1) * 4;
+    assert.deepEqual([cropped.data[dst], cropped.data[dst + 1], cropped.data[dst + 2]], [200, 100, 50]);
+    // Neighbor (0, 0) stays background
+    assert.deepEqual([cropped.data[0], cropped.data[1], cropped.data[2]], [10, 20, 30]);
+  });
+
+  test('cropPng throws on empty crop', () => {
+    const src = solidPng(10, 10, [0, 0, 0]);
+    assert.throws(() => cropPng(src, { x: 10, y: 0, width: 5, height: 5 }));
+  });
+
+  test('detectColorScheme distinguishes light and dark backgrounds', () => {
+    assert.equal(detectColorScheme(solidPng(40, 40, [255, 255, 255])), 'light');
+    assert.equal(detectColorScheme(solidPng(40, 40, [244, 245, 247])), 'light');
+    assert.equal(detectColorScheme(solidPng(40, 40, [35, 39, 47])), 'dark');
+    assert.equal(detectColorScheme(solidPng(40, 40, [15, 23, 42])), 'dark');
+  });
+});

@@ -141,6 +141,35 @@ fn no_view_box_draws_one_to_one() {
 }
 
 #[test]
+fn image_viewport_scales_svg_image_without_view_box() {
+    let no_vb = SvgElement::parse(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="16"><rect width="24" height="16" fill="#00897b"/><circle cx="12" cy="8" r="6" fill="#ffffff"/></svg>"##,
+    )
+    .unwrap();
+    let target = Size::new(48.0, 32.0);
+    let vp = bake_svg::image_viewport(&no_vb, target);
+    assert_eq!(vp, Size::new(24.0, 16.0));
+    let raster = bake_svg::rasterize(
+        &no_vb,
+        vp,
+        48,
+        32,
+        Transform::scale(48.0 / vp.width, 32.0 / vp.height),
+        SvgRgba::BLACK,
+    )
+    .unwrap();
+    let px = |x: u32, y: u32| {
+        let i = ((y * raster.width + x) * 4) as usize;
+        [raster.data[i], raster.data[i + 1], raster.data[i + 2], raster.data[i + 3]]
+    };
+    assert_eq!(px(24, 16), [255, 255, 255, 255]);
+    assert_eq!(px(46, 30), [0, 137, 123, 255]);
+
+    let with_vb = SvgElement::parse(r#"<svg width="24" height="16" viewBox="0 0 24 16"></svg>"#).unwrap();
+    assert_eq!(bake_svg::image_viewport(&with_vb, target), target);
+}
+
+#[test]
 fn nested_svg() {
     let xml = r#"
     <svg viewBox="0 0 100 100">

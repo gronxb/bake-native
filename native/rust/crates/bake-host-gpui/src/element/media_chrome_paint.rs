@@ -157,7 +157,7 @@ pub(super) fn paint_bg_image(
             let ph = (draw_h * scale).round().max(1.0) as u32;
             svg_cache
                 .borrow_mut()
-                .get_or_rasterize_scaled(&xml, draw_w, draw_h, pw, ph)
+                .get_or_rasterize_image(&xml, draw_w, draw_h, pw, ph)
         }
     };
     let Some(img) = img_opt else {
@@ -422,14 +422,18 @@ pub(super) fn paint_image_content(
         DecodedMedia::Raster { width, height, .. } => ((*width).max(1) as f32, (*height).max(1) as f32),
         DecodedMedia::Svg { natural_w, natural_h, .. } => (*natural_w, *natural_h),
     };
-    let (dx, dy, dw, dh) = compute_object_fit_box(
+    let (raw_dx, raw_dy, raw_dw, raw_dh) = compute_object_fit_box(
         nat_w, nat_h, cw, ch, object_fit, pos_x_pct, pos_x_px, pos_y_pct, pos_y_px,
     );
+    let scale = window.scale_factor();
+    let dx = bake_core::doc::snap_edge(raw_dx, scale);
+    let dy = bake_core::doc::snap_edge(raw_dy, scale);
+    let dw = (bake_core::doc::snap_edge(raw_dx + raw_dw, scale) - dx).max(1.0 / scale);
+    let dh = (bake_core::doc::snap_edge(raw_dy + raw_dh, scale) - dy).max(1.0 / scale);
     let draw_bounds = Bounds {
         origin: point(content_bounds.origin.x + px(dx), content_bounds.origin.y + px(dy)),
         size: size(px(dw), px(dh)),
     };
-    let scale = window.scale_factor();
     let inner_r = inset_corners(corners, insets);
     let exact_box = dx.abs() < 0.5 && dy.abs() < 0.5 && (dw - cw).abs() < 0.5 && (dh - ch).abs() < 0.5;
     let inner_r_px = [
@@ -476,7 +480,7 @@ pub(super) fn paint_image_content(
                 let ph = (dh * scale).round().max(1.0) as u32;
                 svg_cache
                     .borrow_mut()
-                    .get_or_rasterize_scaled(&xml, dw, dh, pw, ph)
+                    .get_or_rasterize_image(&xml, dw, dh, pw, ph)
             }
         };
         if let Some(img) = img_opt {

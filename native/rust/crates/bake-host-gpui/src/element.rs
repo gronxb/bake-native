@@ -294,7 +294,7 @@ fn paint_record(
                     rec,
                     general_xform,
                     aabb,
-                    bounds,
+                    box_bounds,
                     corners,
                     src,
                     *object_fit,

@@ -196,6 +196,18 @@ pub fn intrinsic_size(svg: &SvgElement) -> Option<Size> {
     }
 }
 
+/// Viewport size for rasterizing an SVG used as an external image (`<img>` or CSS
+/// `background-image`) into a `target` box. When the `<svg>` carries an explicit `viewBox`, its
+/// own `viewBox` + `preserveAspectRatio` scales to `target`; when it omits `viewBox` but declares
+/// positive intrinsic `width`/`height`, Chromium scales that intrinsic coordinate space to fill
+/// `target` rather than drawing unscaled in the top-left corner.
+pub fn image_viewport(svg: &SvgElement, target: Size) -> Size {
+    if view_box(svg).is_some() {
+        return target;
+    }
+    intrinsic_size(svg).filter(|s| s.is_positive()).unwrap_or(target)
+}
+
 /// Root attribute with the box's layout size before pixel snapping, `"<width> <height>"` in
 /// CSS px (LayoutUnits; set by bake-document's `snap_specs` on SVG views whose snapped box differs).
 pub const LAYOUT_SIZE_ATTRIBUTE: &str = "data-bake-layout-size";

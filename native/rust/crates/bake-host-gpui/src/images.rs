@@ -398,6 +398,26 @@ impl SvgImageCache {
         self.get_or_rasterize_colored(xml, css_w, css_h, px_w, px_h, 0xFF000000, 1.0)
     }
 
+    /// Rasterize an SVG used as an external image (`<img>` or CSS `background-image`).
+    /// When the `<svg>` omits `viewBox` but declares intrinsic `width`/`height`, scales that
+    /// intrinsic space into `(px_w, px_h)` (matching Chromium's SVG-as-image rendering).
+    pub fn get_or_rasterize_image(
+        &mut self,
+        xml: &str,
+        css_w: f32,
+        css_h: f32,
+        px_w: u32,
+        px_h: u32,
+    ) -> Option<Arc<RenderImage>> {
+        let (vp_w, vp_h) = bake_svg::SvgElement::parse(xml)
+            .map(|svg| {
+                let vp = bake_svg::image_viewport(&svg, bake_svg::Size::new(css_w as f64, css_h as f64));
+                (vp.width as f32, vp.height as f32)
+            })
+            .unwrap_or((css_w, css_h));
+        self.get_or_rasterize_colored(xml, vp_w, vp_h, px_w, px_h, 0xFF000000, 1.0)
+    }
+
     pub fn get_or_rasterize_colored(
         &mut self,
         xml: &str,

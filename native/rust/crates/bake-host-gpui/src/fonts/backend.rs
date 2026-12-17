@@ -87,7 +87,12 @@ pub(crate) fn line_metrics_with_backend(
     let fm = backend.device_font_metrics(&style);
     let asc = bake_text::round_device(fm.ascent.abs(), s) as f32;
     let desc = bake_text::round_device(fm.descent.abs(), s) as f32;
-    (asc, desc, (asc + desc).max(1.0))
+    let normal = if fm.normal_line_height > 0.0 && fm.normal_line_height.is_finite() {
+        fm.normal_line_height as f32
+    } else {
+        asc + desc
+    };
+    (asc, desc, normal.max(1.0))
 }
 
 /// Exact single-line advance width from any [`bake_text::TextBackend`] (without extra tracking;
@@ -634,5 +639,33 @@ mod tests {
             *backend.seen_origins.lock().unwrap().last().unwrap(),
             (0.75, 0.0)
         );
+    }
+
+    #[test]
+    fn line_metrics_preserves_normal_line_height_with_leading() {
+        struct LeadingBackend;
+        impl bake_text::TextBackend for LeadingBackend {
+            fn font_metrics(&self, _style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+                bake_text::FontMetrics {
+                    ascent: 21.0,
+                    descent: 5.0,
+                    leading: 1.0,
+                    normal_line_height: 27.0,
+                    space_advance: 6.0,
+                }
+            }
+            fn primary_has_char(&self, _: &bake_text::TextStyle, _: char) -> bool {
+                true
+            }
+            fn shape(&self, utf16: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+                bake_text::Shaped {
+                    advances: vec![10.0; utf16.len()],
+                    paragraph: bake_text::Paragraph::empty(),
+                }
+            }
+        }
+        let (asc, desc, lh) =
+            line_metrics_with_backend(&LeadingBackend, &["Times New Roman".into()], None, 24.0, 700, false, 1.0);
+        assert_eq!((asc, desc, lh), (21.0, 5.0, 27.0));
     }
 }

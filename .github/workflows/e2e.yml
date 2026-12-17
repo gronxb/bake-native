@@ -164,6 +164,14 @@ jobs:
 
       # The host (bakenative-app), its UI Automation probe and the Hermes DLLs in
       # tests/e2e/.out/desktop/windows/, and every catalog example's dist/windows bundle.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium (for --tag parity)
+        shell: pwsh
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: Build the desktop host and the catalog examples for Windows
         shell: pwsh
         run: node tests/e2e/prepare.ts windows
@@ -233,6 +241,13 @@ jobs:
           cache-on-failure: true
 
       # tests/e2e/.out/desktop/mac/BakeNative E2E.app and every catalog example's dist/mac bundle.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium (for --tag parity)
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
       - name: Build the desktop host and the catalog examples for macOS
         run: node tests/e2e/prepare.ts macos
       - name: pnpm e2e:macos
@@ -268,6 +283,13 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium (for --tag parity)
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium --with-deps
       - name: pnpm e2e:ios
         run: pnpm e2e:ios --reporter list,junit
       - name: Upload the report
@@ -300,6 +322,13 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Install Chromium (for --tag parity)
+        run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium --with-deps
       - name: pnpm e2e:android
         run: pnpm e2e:android --reporter list,junit
       - name: Upload the report

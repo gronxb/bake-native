@@ -14,6 +14,7 @@
 import { defineConfig } from 'e2e';
 import { controlLayer } from './control/index.ts';
 import { workerCount } from './control/workers.ts';
+import { perfTraceReporter, resolveTraceMode } from './support/perf-trace/index.ts';
 import { androidTarget } from './targets/android.ts';
 import { iosTarget } from './targets/ios.ts';
 import { macosTarget } from './targets/macos.ts';
@@ -41,4 +42,6 @@ export default defineConfig({
   fullyParallel: process.env.E2E_FULLY_PARALLEL === '1',
   // As the runner does in CI: one retry, and a test that passes only on it is reported as flaky.
   retries: 1,
+  trace: resolveTraceMode(process.env),
+  reporters: ['list', perfTraceReporter()],
 });
