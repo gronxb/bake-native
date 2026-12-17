@@ -96,6 +96,7 @@ bake_jsi_runtime *bake_jsi_runtime_new(bake_doc *doc, const bake_jsi_env_c *env,
                                    float viewport_w, float viewport_h, float dpr);
 void bake_jsi_runtime_free(bake_jsi_runtime *rt);
 void bake_jsi_update_viewport(bake_jsi_runtime *rt, float w, float h, float dpr);
+void bake_jsi_set_font_scale(bake_jsi_runtime *rt, float font_scale);
 void bake_jsi_set_locale(bake_jsi_runtime *rt, const char *locale, const char *dir);
 void bake_jsi_set_screen(bake_jsi_runtime *rt, const char *screen);
 void bake_jsi_set_screen_group(bake_jsi_runtime *rt, const char *group);

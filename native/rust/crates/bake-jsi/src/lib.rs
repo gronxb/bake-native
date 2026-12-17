@@ -435,6 +435,7 @@ unsafe extern "C" {
     ) -> *mut BakeJsiRuntimeRaw;
     pub fn bake_jsi_runtime_free(rt: *mut BakeJsiRuntimeRaw);
     pub fn bake_jsi_update_viewport(rt: *mut BakeJsiRuntimeRaw, w: f32, h: f32, dpr: f32);
+    pub fn bake_jsi_set_font_scale(rt: *mut BakeJsiRuntimeRaw, font_scale: f32);
     pub fn bake_jsi_set_locale(rt: *mut BakeJsiRuntimeRaw, locale: *const c_char, dir: *const c_char);
     pub fn bake_jsi_set_screen(rt: *mut BakeJsiRuntimeRaw, screen: *const c_char);
     pub fn bake_jsi_set_screen_group(rt: *mut BakeJsiRuntimeRaw, group: *const c_char);
@@ -523,6 +524,10 @@ impl BakeRuntime {
 
     pub fn update_viewport(&self, w: f32, h: f32, dpr: f32) {
         unsafe { bake_jsi_update_viewport(self.raw, w, h, dpr) }
+    }
+
+    pub fn set_font_scale(&self, font_scale: f32) {
+        unsafe { bake_jsi_set_font_scale(self.raw, font_scale) }
     }
 
     pub fn set_locale(&self, locale: &str, dir: &str) {

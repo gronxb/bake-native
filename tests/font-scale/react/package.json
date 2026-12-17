@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-font-scale-react",
+  "private": true,
+  "type": "module",
+  "description": "Baked first-screen snapshot and live JS fontScale metrics (rem scaling vs fixed px, RN numeric fontSize/lineHeight, Dimensions/PixelRatio/useWindowDimensions).",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

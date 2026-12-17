@@ -179,7 +179,7 @@ impl Doc {
             let ctx = crate::style::ResolveCtx {
                 viewport_w: vw,
                 viewport_h: vh,
-                root_font_size: self.root_font_size,
+                root_font_size: self.effective_root_font_size(),
                 font_size: next.inherited.font_size,
             };
             let inline_insets = [StyleKey::Top, StyleKey::Right, StyleKey::Bottom, StyleKey::Left]

@@ -273,6 +273,9 @@ final class ScreenViewController: UIViewController {
     if E2E.allowHttpPrefetch {
       rootView.allowHttpPrefetch = true
     }
+    if let fontScale = E2E.fontScale {
+      rootView.fontScaleOverride = fontScale
+    }
     if E2E.clearScreen {
       UserDefaults.standard.removeObject(forKey: "bakenative.screenGroup.\(bundleDir.lastPathComponent)")
       let suite = "\(Bundle.main.bundleIdentifier ?? "bakenative.app").bakenative.kv.default"

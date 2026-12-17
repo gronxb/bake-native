@@ -85,6 +85,37 @@ impl CssEngine {
         changed
     }
 
+    pub fn set_font_scale(&mut self, font_scale: f32) -> bool {
+        let next = 16.0 * bake_css::clamp_font_scale(font_scale as f64);
+        if (self.env.root_font_size - next).abs() > 1e-4 {
+            self.env.root_font_size = next;
+            self.invalidate_resolvers();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Resolved `html` font-size in CSS px for the given [`StyleContext`] (window, modal, or isolated style scope).
+    pub fn html_font_size_for(&self, cx: StyleContext) -> Option<f32> {
+        let (resolver, _) = self.pick(cx)?;
+        Some(resolver.html_style().font_size as f32)
+    }
+
+    /// Resolved `html` font-size in CSS px when stylesheets are loaded (lazily resolving if needed).
+    pub fn html_font_size(&self) -> Option<f32> {
+        if self.window.is_none() && self.sheets.is_empty() {
+            return None;
+        }
+        Some(self.with_resolver(|r| r.html_style().font_size as f32))
+    }
+
+    /// Resolved `body` font-size in CSS px when stylesheets are loaded.
+    pub fn body_font_size(&self) -> Option<f32> {
+        let resolver = self.resolver()?;
+        Some(resolver.body_style().font_size as f32)
+    }
+
     /// Returns whether the new insets invalidate computed styles.
     pub fn set_safe_area(&mut self, top: f32, right: f32, bottom: f32, left: f32) -> bool {
         let next = SafeAreaInsets {

@@ -393,6 +393,10 @@ void bake_jsi_update_viewport(bake_jsi_runtime *rt, float w, float h, float dpr)
   if (rt && rt->bridge) rt->bridge->updateViewport(w, h, dpr);
 }
 
+void bake_jsi_set_font_scale(bake_jsi_runtime *rt, float font_scale) {
+  if (rt && rt->bridge) rt->bridge->setFontScale(font_scale);
+}
+
 void bake_jsi_set_locale(bake_jsi_runtime *rt, const char *locale, const char *dir) {
   if (rt && rt->bridge) rt->bridge->setLocale(locale, dir);
 }

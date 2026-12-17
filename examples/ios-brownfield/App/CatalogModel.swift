@@ -326,6 +326,12 @@ enum E2E {
   /// Report zero safe-area insets to the document (`-BakeE2EZeroSafeArea 1`), used by parity5
   /// so iOS compares apples-to-apples against Chromium's 0 safe-area inset.
   static var zeroSafeArea: Bool { boolFlag(["BakeE2EZeroSafeArea"]) }
+
+  /// Explicit text-size multiplier override (`-BakeE2EFontScale <float>`).
+  static var fontScale: Float? {
+    guard let raw = argValue(["BakeE2EFontScale"]), let val = Float(raw), val.isFinite, val > 0 else { return nil }
+    return val
+  }
 }
 
 /// Developer settings persisted in `UserDefaults`. Every diagnostic toggle defaults to OFF.

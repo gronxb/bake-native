@@ -25,12 +25,17 @@ export function float32Length(length, scale) {
   return Math.fround(exact) === length ? exact : size;
 }
 
-/** The host viewport `{ width, height, scale }` with the float32 noise removed. */
+/** The host viewport `{ width, height, scale, fontScale? }` with the float32 noise removed. */
 export function hostViewport(vp) {
   const scale = typeof vp.scale === 'number' && vp.scale > 0 ? float32Decimal(vp.scale) : undefined;
+  const fontScale =
+    typeof vp.fontScale === 'number' && Number.isFinite(vp.fontScale) && vp.fontScale > 0
+      ? float32Decimal(vp.fontScale)
+      : undefined;
   return {
     width: typeof vp.width === 'number' ? float32Length(vp.width, scale ?? 1) : vp.width,
     height: typeof vp.height === 'number' ? float32Length(vp.height, scale ?? 1) : vp.height,
     scale,
+    ...(fontScale !== undefined ? { fontScale } : {}),
   };
 }

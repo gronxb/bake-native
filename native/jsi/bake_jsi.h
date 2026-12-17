@@ -84,6 +84,7 @@ public:
 
   void install(float viewport_w, float viewport_h, float dpr = 1.0f);
   void updateViewport(float viewport_w, float viewport_h, float dpr = 1.0f);
+  void setFontScale(float font_scale);
   void setLocale(const char *locale, const char *dir);
   void setScreen(const char *screen);
   void setScreenGroup(const char *group);

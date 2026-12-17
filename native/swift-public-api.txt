@@ -181,6 +181,7 @@ BakeNativeKit var BakeNativeModuleError.message
 BakeNativeKit var BakeNativeRootView.allowHttpPrefetch
 BakeNativeKit var BakeNativeRootView.bundleDirectory
 BakeNativeKit var BakeNativeRootView.fitsContent
+BakeNativeKit var BakeNativeRootView.fontScaleOverride
 BakeNativeKit var BakeNativeRootView.holdHydration
 BakeNativeKit var BakeNativeRootView.ignoresSafeArea
 BakeNativeKit var BakeNativeRootView.initialProps

@@ -172,6 +172,9 @@ class ExampleActivity : FragmentActivity() {
             holdHydration = intent.getStringExtra(EXTRA_HYDRATION)?.equals("manual", ignoreCase = true) == true
             allowHttpPrefetch = intent.getBooleanExtra(EXTRA_ALLOW_HTTP_PREFETCH, false) ||
                 intent.getStringExtra(EXTRA_ALLOW_HTTP_PREFETCH)?.let { it == "1" || it.equals("true", ignoreCase = true) } == true
+            intent.getStringExtra(EXTRA_FONT_SCALE)?.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }?.let {
+                fontScaleOverride = it
+            }
             ignoresSafeArea = edgeToEdge
             syncsHostWindowChrome = edgeToEdge
             if (perFragmentHeader) headerInHostBar = false
@@ -552,6 +555,7 @@ class ExampleActivity : FragmentActivity() {
         const val EXTRA_SCREEN_PARAMS = "screenParams"
         const val EXTRA_HYDRATION = "BakeHydration"
         const val EXTRA_ALLOW_HTTP_PREFETCH = "BakeAllowHttpPrefetch"
+        const val EXTRA_FONT_SCALE = "BakeE2EFontScale"
         const val EXTRA_INITIAL_PROPS_JSON = "initialPropsJson"
         private const val EXTRA_GALLERY_ROUTE = "galleryRoute"
         private const val EXTRA_GALLERY_PHOTO = "galleryPhoto"

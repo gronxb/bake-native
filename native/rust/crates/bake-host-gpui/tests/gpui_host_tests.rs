@@ -3698,3 +3698,81 @@ fn gpui_a11y_exposes_host_painted_header_and_tabbar_items() {
         .collect();
     assert_eq!(events, ["evt:tabselect:settings", "evt:headeritem:compose"]);
 }
+
+#[test]
+fn gpui_baked_first_frame_and_live_js_follow_font_scale() {
+    use bake_core::baked::encode_baked_from_doc;
+    use bake_core::style_keys::UNIT_REM;
+
+    let css = ".rem-box { width: 10rem; height: 2rem; } .px-box { width: 100px; height: 20px; }";
+    let mut build_doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+    unsafe {
+        build_doc.load_stylesheet(css);
+        let root = build_doc.root;
+        let rem_box = build_doc.create_baked_node(Tag::Div);
+        build_doc.set_class_list(rem_box, "rem-box");
+        build_doc.insert_node(root, rem_box, std::ptr::null_mut());
+
+        let px_box = build_doc.create_baked_node(Tag::Div);
+        build_doc.set_class_list(px_box, "px-box");
+        build_doc.insert_node(root, px_box, std::ptr::null_mut());
+
+        let rn_txt = build_doc.create_baked_node(Tag::Text);
+        build_doc.set_style(rn_txt, StyleKey::FontSize, 1.0, UNIT_REM);
+        build_doc.set_style(rn_txt, StyleKey::LineHeight, 1.5, UNIT_REM);
+        build_doc.set_text(rn_txt, "Baked rem text");
+        build_doc.insert_node(root, rn_txt, std::ptr::null_mut());
+    }
+
+    let app_js = r#"
+        console.log("INIT_FS:" + globalThis.__bnViewport.fontScale);
+        globalThis.__bnHostEvent = function(name, payload) {
+            if (name === "__bakeFontScale") {
+                console.log("LIVE_FS:" + payload.fontScale + ":" + globalThis.__bnViewport.fontScale);
+            }
+        };
+    "#;
+    let id = bake_core::baked::compute_hbc_identity(app_js.as_bytes());
+    let baked = encode_baked_from_doc(&build_doc, css, 0, id, 400.0, 600.0);
+
+    let mut host = BakeDesktopHost::new(400.0, 600.0, 1.0);
+    host.set_font_scale(1.5);
+    host.load_baked_first_frame(&baked, Some(app_js.as_bytes()))
+        .expect("baked load at 1.5x");
+
+    // Frame 0 (BEFORE Hermes boots): rem box is 240x48, px box stays 100x20, text font_size is 24.
+    let frame0 = host.build_scene(400.0, 600.0, 1.0);
+    assert!((frame0.records[0].bounds.w - 240.0).abs() < 0.5);
+    assert!((frame0.records[0].bounds.h - 48.0).abs() < 0.5);
+    assert!((frame0.records[1].bounds.w - 100.0).abs() < 0.5);
+    assert!((frame0.records[1].bounds.h - 20.0).abs() < 0.5);
+    assert!(matches!(
+        &frame0.records[2].content,
+        PaintContent::Text { font_size, .. } if (*font_size - 24.0).abs() < 0.5
+    ));
+
+    // Boot Hermes: __bnViewport.fontScale is already 1.5.
+    host.boot_hermes_and_eval(app_js.as_bytes(), "app.js")
+        .expect("hermes eval");
+    assert!(
+        host.logs().iter().any(|(_, m)| m == "INIT_FS:1.5"),
+        "expected INIT_FS:1.5 in {:?}",
+        host.logs()
+    );
+
+    // Live OS font scale change to 2.0 updates layout AND emits __bakeFontScale to JS.
+    host.set_font_scale(2.0);
+    let frame1 = host.build_scene(400.0, 600.0, 1.0);
+    assert!((frame1.records[0].bounds.w - 320.0).abs() < 0.5);
+    assert!((frame1.records[0].bounds.h - 64.0).abs() < 0.5);
+    assert!((frame1.records[1].bounds.w - 100.0).abs() < 0.5);
+    assert!(matches!(
+        &frame1.records[2].content,
+        PaintContent::Text { font_size, .. } if (*font_size - 32.0).abs() < 0.5
+    ));
+    assert!(
+        host.logs().iter().any(|(_, m)| m == "LIVE_FS:2:2"),
+        "expected LIVE_FS:2:2 in {:?}",
+        host.logs()
+    );
+}

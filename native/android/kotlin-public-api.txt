@@ -392,6 +392,7 @@ var com.bakenative.BakeNativeRootView.allowHttpPrefetch: Boolean
 var com.bakenative.BakeNativeRootView.bundleAssetPrefix: String?
 var com.bakenative.BakeNativeRootView.bundleDir: File?
 var com.bakenative.BakeNativeRootView.fitsContent: Boolean
+var com.bakenative.BakeNativeRootView.fontScaleOverride: Float?
 var com.bakenative.BakeNativeRootView.headerInHostBar: Boolean
 var com.bakenative.BakeNativeRootView.holdHydration: Boolean
 var com.bakenative.BakeNativeRootView.hostToolbar: Toolbar?

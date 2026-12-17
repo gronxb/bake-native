@@ -161,6 +161,22 @@ pub unsafe extern "C" fn bake_doc_set_environment(
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_set_font_scale(doc: *mut Doc, font_scale: f32) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).set_font_scale(font_scale);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_doc_font_scale(doc: *const Doc) -> f32 {
+    if doc.is_null() {
+        return 1.0;
+    }
+    (*doc).font_scale
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_doc_register_custom_view(
     doc: *mut Doc,
     name: *const c_char,

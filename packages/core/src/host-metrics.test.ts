@@ -44,6 +44,18 @@ describe('Dimensions on a native host', () => {
     });
     expect(Dimensions.get('window')).toEqual({ width: 1080 / 2.625, height: 2274 / 2.625, scale: 2.625, fontScale: 1 });
     expect(PixelRatio.get()).toBe(2.625);
+    expect(PixelRatio.getFontScale()).toBe(1);
     expect(PixelRatio.getPixelSizeForLayoutSize(Dimensions.get('window').width)).toBe(1080);
+  });
+
+  it('reports host fontScale without float32 noise through Dimensions and PixelRatio', () => {
+    vi.stubGlobal('__bnViewport', {
+      width: 390,
+      height: 844,
+      scale: 3,
+      fontScale: Math.fround(1.3),
+    });
+    expect(Dimensions.get('window')).toEqual({ width: 390, height: 844, scale: 3, fontScale: 1.3 });
+    expect(PixelRatio.getFontScale()).toBe(1.3);
   });
 });

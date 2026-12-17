@@ -314,6 +314,7 @@ pub struct Doc {
     /// overflows to the left, shifting document coordinates to start at `x = 0` while `root.scroll_x`
     /// starts at `root_rtl_shift` so the viewport initially shows the right edge (matching Chromium).
     pub root_rtl_shift: f32,
+    pub font_scale: f32,
     pub root_font_size: f32,
     pub safe_insets: [f32; 4], // top, right, bottom, left
     /// A `<label>`, its text, its `for` or an id changed: the next commit names every labelable
@@ -358,6 +359,7 @@ impl Doc {
             locale: "en".to_owned(),
             rtl: false,
             root_rtl_shift: 0.0,
+            font_scale: 1.0,
             root_font_size: 16.0,
             safe_insets: [0.0; 4],
             labels_dirty: false,
@@ -385,6 +387,12 @@ impl Doc {
 
     pub fn layout_dirty(&self) -> bool {
         self.layout_state.is_dirty()
+    }
+
+    /// The `1rem` size in CSS px: `html`'s resolved `font-size` when stylesheets are active,
+    /// otherwise the document's `root_font_size` (`16.0 * font_scale`).
+    pub fn effective_root_font_size(&self) -> f32 {
+        self.css.html_font_size().unwrap_or(self.root_font_size)
     }
 
     pub fn register_custom_view(&mut self, name: &str) -> CustomViewTypeId {
@@ -573,7 +581,12 @@ unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
     }
 }
 
-unsafe fn resolve_inline_percent_transform(node: *const Node, w: f32, h: f32) -> Option<Transform2D> {
+unsafe fn resolve_inline_percent_transform(
+    node: *const Node,
+    w: f32,
+    h: f32,
+    root_font_size: f32,
+) -> Option<Transform2D> {
     let spec = &(*node).style;
     let tx_e = spec.get(StyleKey::TranslateX);
     let ty_e = spec.get(StyleKey::TranslateY);
@@ -588,7 +601,7 @@ unsafe fn resolve_inline_percent_transform(node: *const Node, w: f32, h: f32) ->
         match e.unit {
             crate::style_keys::UNIT_PERCENT => (e.value as f32) * basis / 100.0,
             crate::style_keys::UNIT_EM => (e.value as f32) * font_size,
-            crate::style_keys::UNIT_REM => (e.value as f32) * 16.0,
+            crate::style_keys::UNIT_REM => (e.value as f32) * root_font_size,
             _ => e.value as f32,
         }
     };

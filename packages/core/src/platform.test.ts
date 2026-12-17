@@ -3,7 +3,7 @@ import { Alert, AppState, BackHandler, Dimensions, Linking } from './platform.js
 import { syncDimensions } from './platform.js';
 
 type GlobalShim = typeof globalThis & {
-  __bnViewport?: { width: number; height: number; scale?: number };
+  __bnViewport?: { width: number; height: number; scale?: number; fontScale?: number };
   __bnPlatform?: string;
   __bakeHostListeners?: Map<string, Set<(payload: unknown) => void>>;
   native?: {
@@ -79,6 +79,22 @@ describe('Dimensions production sync', () => {
     syncDimensions();
     expect(second).toEqual([800]);
     sub2.remove();
+  });
+
+  it('notifies listeners when host updates fontScale and emits __bakeFontScale', () => {
+    g.__bnPlatform = 'android';
+    g.__bnViewport = { width: 412, height: 915, scale: 2.625, fontScale: 1 };
+    const seen: number[] = [];
+    const sub = Dimensions.addEventListener('change', ({ window: w }) => seen.push(w.fontScale));
+
+    g.__bnViewport = { width: 412, height: 915, scale: 2.625, fontScale: 1.5 };
+    emitHostEvent('__bakeFontScale', { fontScale: 1.5 });
+    expect(seen).toEqual([1.5]);
+
+    // Duplicate fontScale emits nothing
+    emitHostEvent('__bakeFontScale', { fontScale: 1.5 });
+    expect(seen).toEqual([1.5]);
+    sub.remove();
   });
 });
 

@@ -233,7 +233,12 @@ impl Doc {
                 if self.motion.resolve_completed_transform_fill(node, exact_frame.w, exact_frame.h) {
                     transform_resolved_post_layout = true;
                 }
-            } else if let Some(t) = resolve_inline_percent_transform(node, exact_frame.w, exact_frame.h) {
+            } else if let Some(t) = resolve_inline_percent_transform(
+                node,
+                exact_frame.w,
+                exact_frame.h,
+                self.effective_root_font_size(),
+            ) {
                 (*node).computed.transform = t;
                 transform_resolved_post_layout = true;
             } else if let Some(css) = (*node).css_computed.as_deref() {

@@ -313,6 +313,8 @@ void     bake_doc_set_viewport(bake_doc *doc, float w, float h);
 void     bake_doc_set_root_insets(bake_doc *doc, float top, float right, float bottom, float left);
 void     bake_doc_set_environment(bake_doc *doc, uint8_t dark_mode, float dpr, uint8_t rtl,
                                 const char *locale, size_t locale_len);
+void     bake_doc_set_font_scale(bake_doc *doc, float font_scale);
+float    bake_doc_font_scale(const bake_doc *doc);
 uint32_t bake_doc_register_custom_view(bake_doc *doc, const char *name, size_t len);
 int      bake_doc_load_stylesheet(bake_doc *doc, const char *css, size_t len);
 /* The stylesheet named key: a new key appends, a known key is replaced where it stands in the

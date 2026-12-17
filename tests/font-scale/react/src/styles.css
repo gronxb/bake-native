@@ -1,0 +1,38 @@
+.stage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  background-color: #ffffff;
+  color: #111827;
+}
+
+.px-ref {
+  width: 100px;
+  height: 20px;
+  background-color: #cbd5e1;
+}
+
+.rem-box {
+  width: 10rem;
+  height: 2rem;
+  background-color: #2563eb;
+}
+
+.css-rem-text {
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  color: #0f172a;
+}
+
+.fixed-px-text {
+  font-size: 16px;
+  line-height: 24px;
+  color: #475569;
+}
+
+.readings {
+  font-size: 14px;
+  line-height: 20px;
+  color: #0f172a;
+}
