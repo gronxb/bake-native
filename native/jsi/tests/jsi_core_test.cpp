@@ -37,8 +37,8 @@ BAKE_TEST(request_id_sequence_monotonic_and_isolated) {
 
 BAKE_TEST(request_id_sequence_multithreaded_uniqueness) {
   RequestIdSequence seq(1);
-  constexpr int kThreads = 4;
-  constexpr int kPerThread = 250;
+  static constexpr int kThreads = 4;
+  static constexpr int kPerThread = 250;
   std::vector<std::vector<uint32_t>> results(kThreads);
   std::vector<std::thread> threads;
   threads.reserve(kThreads);
