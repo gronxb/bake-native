@@ -2,6 +2,7 @@ import { expect } from 'e2e';
 import type { App, Screen } from 'e2e';
 import { expectDialogScrim, expectSheet, panelOf, shot } from './scrim-coverage';
 import type { Box } from './scrim-coverage';
+import { atRest } from './support/at-rest.ts';
 import { scrollPageUntilVisible } from './support/scroll.ts';
 
 // One modal scenario on any target (platform/<feature>/modal-scrim.e2e.ts, platform/popover-backdrop):
@@ -64,15 +65,19 @@ export async function scrimStaysOverTheScreen(
   const button = screen.getByRole('button', m.opener).first();
   // A finger drag means a phone: there the page is swiped at points (support/scroll.ts).
   await scrollPageUntilVisible(screen, scroll === drag, button, { direction: m.reveal });
-  await settle();
   if (scroll === drag) {
+    // Wait for UIScrollView deceleration to finish (not a fixed pause): on iOS a tap while the
+    // scroll view is still decelerating stops the scroll instead of pressing the button.
+    const box = await atRest(button);
     // A finger press at the opener's center. agent-device refuses a press on the located button in
     // iOS landscape as "covered" by an element whose frame does not overlap it (the row above it,
     // at the frame the screenshot draws it); a press at a point is its documented way past that
     // check, and is the same press.
-    const box = (await button.boundingBox())!;
     await screen.tapAt({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
-  } else await button.tap();
+  } else {
+    await settle();
+    await button.tap();
+  }
   if (m.command) {
     // Typed into the palette's field and run with Enter (its first match): in landscape the
     // keyboard covers the list.
