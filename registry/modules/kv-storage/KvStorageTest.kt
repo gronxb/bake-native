@@ -68,13 +68,29 @@ class KvStorageTest {
     @Test fun badArgumentsFailClosed() {
         assertEquals("E_ARGUMENT", code { m.invoke("getString", "") })
         assertEquals("E_ARGUMENT", code { m.invoke("set", "", "v") })
+        assertEquals("E_ARGUMENT", code { m.invoke("delete", "") })
+        assertEquals("E_ARGUMENT", code { m.invoke("contains", "") })
+        assertEquals("E_ARGUMENT", code { m.invoke("getString") })
+        assertEquals("E_ARGUMENT", code { m.invoke("set", "k") })
+        assertEquals("E_ARGUMENT", code { m.invoke("getAllKeys", cache, "extra") })
         assertEquals("E_ARGUMENT", code { m.invoke("getString", 1) })
         assertEquals("E_ARGUMENT", code { m.invoke("set", "k", 1) })
         assertEquals("E_ARGUMENT", code { m.invoke("set", "k", null) })
         assertEquals("E_ARGUMENT", code { m.invoke("getAllKeys", mapOf("id" to "")) })
         assertEquals("E_ARGUMENT", code { m.invoke("getAllKeys", mapOf("id" to "a/b")) })
+        assertEquals("E_ARGUMENT", code { m.invoke("set", "k", "v", mapOf("id" to "a/b")) })
+        assertEquals("E_ARGUMENT", code { m.invoke("delete", "k", mapOf("id" to "a/b")) })
+        assertEquals("E_ARGUMENT", code { m.invoke("contains", "k", mapOf("id" to "a/b")) })
+        assertEquals("E_ARGUMENT", code { m.invoke("clearAll", mapOf("id" to "a/b")) })
         assertEquals("E_ARGUMENT", code { m.invoke("getAllKeys", mapOf("id" to "x".repeat(65))) })
         assertEquals("E_ARGUMENT", code { m.invoke("getAllKeys", mapOf("id" to 3)) })
         assertEquals(emptyList<String>(), m.invoke("getAllKeys", mapOf("id" to "x".repeat(64))))
+        m.invoke("set", "k", "v", mapOf("id" to "a.b_c-1"))
+        assertEquals("v", m.invoke("getString", "k", mapOf("id" to "a.b_c-1")))
+        assertEquals("E_UNKNOWN_FUNCTION", code { m.invoke("noSuchMember") })
+    }
+
+    @Test fun requiresContextOrFiles() {
+        assertThrows(IllegalArgumentException::class.java) { KvStorageModule(null, null) }
     }
 }

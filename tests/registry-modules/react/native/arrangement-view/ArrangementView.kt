@@ -33,7 +33,8 @@ class ArrangementView(context: Context) : ViewGroup(context), BakeNativeCustomVi
         last = null
     }
     override fun applyCustomPayload(payload: String) {
-        config = JSONObject(payload)
+        val parsed = runCatching { JSONObject(payload) }.getOrNull() ?: return
+        config = parsed
         refresh()
     }
     override fun onAttachedToWindow() {
@@ -71,20 +72,27 @@ class ArrangementView(context: Context) : ViewGroup(context), BakeNativeCustomVi
         if (!isAttachedToWindow || width <= 0 || height <= 0) return
         getLocationInWindow(location)
         val area = Box(location[0], location[1], location[0] + width, location[1] + height)
-        val density = resources.displayMetrics.density.toDouble()
-        val visible = folds.mapNotNull { it.inside(area) }
+        val density = resources.displayMetrics.density.toDouble().takeIf { it > 0.0 } ?: 1.0
+        val pairedFolds = folds.mapNotNull { original -> original.inside(area)?.let { original to it } }
+        val visible = pairedFolds.map { it.second }
         val observer = config.optBoolean("observeOnly")
-        val options = ArrangementOptions(config.optString("arrangement") == "overlay",
-            config.optString("axes", "both"), config.optString("primaryEdge", "leading"),
-            config.optString("hingePolicy", "avoidSeparating"),
-            (config.optDouble("hingeGap", 24.0) * density).roundToInt(), (600 * density).roundToInt(),
-            layoutDirection == View.LAYOUT_DIRECTION_RTL)
+        val rawGap = config.optDouble("hingeGap", 24.0)
+        val hingeGapDp = if (rawGap.isFinite() && rawGap >= 0.0) rawGap else 24.0
+        val options = ArrangementOptions(
+            optStringOrDefault(config, "arrangement", "split") == "overlay",
+            optStringOrDefault(config, "axes", "both"),
+            optStringOrDefault(config, "primaryEdge", "leading"),
+            optStringOrDefault(config, "hingePolicy", "avoidSeparating"),
+            (hingeGapDp * density).roundToInt(),
+            (600 * density).roundToInt(),
+            layoutDirection == View.LAYOUT_DIRECTION_RTL,
+        )
         val panes = if (observer) PaneBounds(area, null, false) else arrange(area, visible, options)
         if (!observer && (!options.overlay || panes.hingeSplit)) {
             position(getChildAt(0), panes.primary, area)
             position(getChildAt(1), panes.secondary, area)
         }
-        val snapshot = geometrySnapshot(area, density, visible, panes).toString()
+        val snapshot = geometrySnapshot(area, density, pairedFolds, panes).toString()
         if (!config.optBoolean("mounted") || snapshot == last || emit == null) return
         last = snapshot
         post {
@@ -100,7 +108,10 @@ class ArrangementView(context: Context) : ViewGroup(context), BakeNativeCustomVi
         child.layout(box.left - area.left, box.top - area.top, box.right - area.left, box.bottom - area.top)
     }
 
-    private fun geometrySnapshot(area: Box, scale: Double, visible: List<FoldBox>, panes: PaneBounds): JSONObject {
+    private fun optStringOrDefault(obj: JSONObject, key: String, fallback: String): String =
+        if (!obj.has(key) || obj.isNull(key)) fallback else obj.optString(key, fallback).ifEmpty { fallback }
+
+    private fun geometrySnapshot(area: Box, scale: Double, pairedFolds: List<Pair<FoldBox, FoldBox>>, panes: PaneBounds): JSONObject {
         fun Box.rect(x: Int = area.left, y: Int = area.top) = JSONObject()
             .put("x", (left - x) / scale).put("y", (top - y) / scale)
             .put("width", width / scale).put("height", height / scale)
@@ -114,8 +125,7 @@ class ArrangementView(context: Context) : ViewGroup(context), BakeNativeCustomVi
         val cuts = insets?.displayCutout?.boundingRects.orEmpty().mapNotNull {
             area.clip(Box(it.left, it.top, it.right, it.bottom))?.rect()
         }
-        val regions = visible.map { fold ->
-            val original = folds.first { it.inside(area) == fold }
+        val regions = pairedFolds.map { (original, fold) ->
             fold.box.rect().put("window", original.box.rect(0, 0))
                 .put("orientation", if (fold.vertical) "vertical" else "horizontal")
                 .put("separating", fold.separating).put("state", if (fold.flat) "flat" else "halfOpen")

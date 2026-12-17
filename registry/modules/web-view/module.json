@@ -1,7 +1,7 @@
 {
   "name": "web-view",
   "kind": "view",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Embedded native WebView (WKWebView / Android WebView / iframe) with typed React/Octane components and postMessage bridge.",
   "bake": ">=0.0.1"
 }

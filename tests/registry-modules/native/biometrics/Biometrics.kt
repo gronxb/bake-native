@@ -23,14 +23,29 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 
-/** `native.Biometrics`. `context`: the view's context. */
-class BiometricsModule(private val context: Context) : BiometricsSpec() {
-    private val appContext: Context = context.applicationContext ?: context
+/** `native.Biometrics`. `context`: the view's context. `backend` replaces Android BiometricManager/Prompt in tests. */
+class BiometricsModule(
+    private val context: Context?,
+    private val backend: Backend? = null,
+) : BiometricsSpec() {
+    /** Injectable biometrics backend for JVM unit tests. */
+    interface Backend {
+        fun canAuthenticate(): Int
+        fun hasFeature(feature: String): Boolean
+        fun authenticate(
+            promptMessage: String,
+            allowFallback: Boolean,
+            cancelLabel: String,
+        ): BiometricAuthResult
+    }
+
+    private val appContext: Context? = context?.applicationContext ?: context
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val mainExecutor = Executor { command -> mainHandler.post(command) }
 
     private fun canAuthenticate(): Int {
-        val manager = appContext.getSystemService(BiometricManager::class.java)
+        if (backend != null) return backend.canAuthenticate()
+        val manager = appContext?.getSystemService(BiometricManager::class.java)
             ?: return BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
@@ -50,15 +65,20 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
         canAuthenticate() == BiometricManager.BIOMETRIC_SUCCESS
 
     override suspend fun supportedTypes(): List<BiometryType> {
-        val pm = appContext.packageManager
+        val hasFeature: (String) -> Boolean = if (backend != null) {
+            backend::hasFeature
+        } else {
+            val pm = appContext?.packageManager ?: return emptyList()
+            pm::hasSystemFeature
+        }
         val types = mutableListOf<BiometryType>()
-        if (pm.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)) {
+        if (hasFeature(PackageManager.FEATURE_FINGERPRINT)) {
             types.add(BiometryType.FINGERPRINT)
         }
-        if (pm.hasSystemFeature(PackageManager.FEATURE_FACE)) {
+        if (hasFeature(PackageManager.FEATURE_FACE)) {
             types.add(BiometryType.FACE)
         }
-        if (pm.hasSystemFeature(PackageManager.FEATURE_IRIS)) {
+        if (hasFeature(PackageManager.FEATURE_IRIS)) {
             types.add(BiometryType.IRIS)
         }
         return types
@@ -69,6 +89,24 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
         if (promptMessage.isEmpty()) {
             throw BakeNativeModuleError("E_ARGUMENT", "Biometrics.authenticate: promptMessage must not be empty")
         }
+        val allowFallback = options.disableDeviceFallback != true
+        val cancelLabel = options.cancelLabel?.takeIf { it.isNotBlank() } ?: "Cancel"
+        if (backend != null) {
+            return try {
+                backend.authenticate(promptMessage, allowFallback, cancelLabel)
+            } catch (e: RuntimeException) {
+                BiometricAuthResult(
+                    success = false,
+                    code = BiometricErrorCode.FAILED,
+                    error = e.message ?: "Biometric authentication failed",
+                )
+            }
+        }
+        val ctx = context ?: return BiometricAuthResult(
+            success = false,
+            code = BiometricErrorCode.UNAVAILABLE,
+            error = "Biometric authentication requires an Android Context",
+        )
         return suspendCoroutine { cont ->
             var settled = false
             fun finish(result: BiometricAuthResult) {
@@ -80,10 +118,9 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
 
             mainHandler.post {
                 try {
-                    val builder = BiometricPrompt.Builder(context)
+                    val builder = BiometricPrompt.Builder(ctx)
                         .setTitle(promptMessage)
 
-                    val allowFallback = options.disableDeviceFallback != true
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         val authenticators = if (allowFallback) {
                             BiometricManager.Authenticators.BIOMETRIC_WEAK or
@@ -94,7 +131,7 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
                         builder.setAllowedAuthenticators(authenticators)
                         if (!allowFallback) {
                             builder.setNegativeButton(
-                                options.cancelLabel ?: "Cancel",
+                                cancelLabel,
                                 mainExecutor
                             ) { _, _ ->
                                 finish(
@@ -112,7 +149,7 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
                             builder.setDeviceCredentialAllowed(true)
                         } else {
                             builder.setNegativeButton(
-                                options.cancelLabel ?: "Cancel",
+                                cancelLabel,
                                 mainExecutor
                             ) { _, _ ->
                                 finish(
@@ -164,15 +201,17 @@ class BiometricsModule(private val context: Context) : BiometricsSpec() {
         }
     }
 
-    private fun mapErrorCode(errorCode: Int): BiometricErrorCode = when (errorCode) {
-        BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
-        BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> BiometricErrorCode.CANCELLED
-        BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
-        BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> BiometricErrorCode.LOCKOUT
-        BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS,
-        BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> BiometricErrorCode.NOT_ENROLLED
-        BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT,
-        BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricErrorCode.UNAVAILABLE
-        else -> BiometricErrorCode.FAILED
+    companion object {
+        internal fun mapErrorCode(errorCode: Int): BiometricErrorCode = when (errorCode) {
+            BiometricPrompt.BIOMETRIC_ERROR_CANCELED,
+            BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED -> BiometricErrorCode.CANCELLED
+            BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT,
+            BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT -> BiometricErrorCode.LOCKOUT
+            BiometricPrompt.BIOMETRIC_ERROR_NO_BIOMETRICS,
+            BiometricPrompt.BIOMETRIC_ERROR_NO_DEVICE_CREDENTIAL -> BiometricErrorCode.NOT_ENROLLED
+            BiometricPrompt.BIOMETRIC_ERROR_HW_NOT_PRESENT,
+            BiometricPrompt.BIOMETRIC_ERROR_HW_UNAVAILABLE -> BiometricErrorCode.UNAVAILABLE
+            else -> BiometricErrorCode.FAILED
+        }
     }
 }

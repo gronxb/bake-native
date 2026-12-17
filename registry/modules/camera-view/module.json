@@ -1,7 +1,7 @@
 {
   "name": "camera-view",
   "kind": "view",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Native camera preview and QR/barcode scanner view with typed React/Octane components and Web getUserMedia fallback.",
   "bake": ">=0.0.1"
 }

@@ -73,11 +73,20 @@ class LinkingModule(private val context: Context) : LinkingSpec() {
         /** Schemes that are script or inline content, not another app. */
         private val BLOCKED = setOf("javascript", "data", "blob", "about")
 
-        /** The ACTION_VIEW intent for `url`; E_ARGUMENT for a URL that is not absolute or is refused. */
-        fun viewIntent(url: String): Intent {
+        /** Validates `url` as an absolute URL with a permitted scheme, returning its lowercased scheme. */
+        fun validateURL(url: String): String {
+            if (url.any { it.code <= 0x1F || it.code == 0x7F || it.isWhitespace() }) {
+                throw BakeNativeModuleError("E_ARGUMENT", "\"$url\" contains whitespace or control characters")
+            }
             val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(url)?.groupValues?.get(1)?.lowercase()
                 ?: throw BakeNativeModuleError("E_ARGUMENT", "\"$url\" is not an absolute URL (it needs a scheme, e.g. https:, mailto:, tel:)")
             if (scheme in BLOCKED) throw BakeNativeModuleError("E_ARGUMENT", "$scheme: URLs cannot be opened")
+            return scheme
+        }
+
+        /** The ACTION_VIEW intent for `url`; E_ARGUMENT for a URL that is not absolute or is refused. */
+        fun viewIntent(url: String): Intent {
+            validateURL(url)
             return Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
         }
 
@@ -102,7 +111,10 @@ class LinkingModule(private val context: Context) : LinkingSpec() {
 
         private tailrec fun Context.activity(): Activity? = when (this) {
             is Activity -> this
-            is ContextWrapper -> baseContext.activity()
+            is ContextWrapper -> {
+                val base = baseContext
+                if (base == null || base === this) null else base.activity()
+            }
             else -> null
         }
     }

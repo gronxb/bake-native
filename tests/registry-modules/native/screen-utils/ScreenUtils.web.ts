@@ -9,6 +9,7 @@ function failure(code: string, message: string): Error {
 }
 
 interface WakeLockSentinelLike {
+  released?: boolean;
   release(): Promise<void>;
 }
 
@@ -51,6 +52,8 @@ function toWebLock(lock: OrientationLock): string {
       return 'landscape-primary';
     case 'landscapeRight':
       return 'landscape-secondary';
+    default:
+      throw failure('E_ARGUMENT', `ScreenUtils.lockOrientation: unsupported lock "${String(lock)}"`);
   }
 }
 
@@ -68,7 +71,7 @@ const web: ScreenUtils = {
     const wl = (globalThis.navigator as (Navigator & { wakeLock?: { request(t: 'screen'): Promise<WakeLockSentinelLike> } }) | undefined)?.wakeLock;
     if (enabled) {
       if (!wl) throw failure('E_UNAVAILABLE', 'ScreenUtils.setKeepAwake: Screen Wake Lock API is unavailable');
-      if (!sentinel) {
+      if (!sentinel || sentinel.released) {
         try {
           sentinel = await wl.request('screen');
         } catch (err) {
@@ -109,7 +112,11 @@ const web: ScreenUtils = {
     }
   },
   async unlockOrientation() {
-    screenOrientation()?.unlock?.();
+    try {
+      screenOrientation()?.unlock?.();
+    } catch (err) {
+      throw mapWebError('unlockOrientation', err);
+    }
   },
   async preventScreenCapture() {
     throw failure('E_UNAVAILABLE', 'ScreenUtils.preventScreenCapture is not available in web browsers');

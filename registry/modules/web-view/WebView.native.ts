@@ -23,7 +23,10 @@ export interface WebView extends NativeView {
   baseUrl?: string;
   /** CSS hex background color for the WebView surface. */
   backgroundColor?: string;
-  /** Enable JavaScript execution. @default true */
+  /**
+   * Enable JavaScript execution.
+   * @default true
+   */
   javaScriptEnabled?: boolean;
   /** JavaScript snippet evaluated when the page loads. */
   injectedJavaScript?: string;

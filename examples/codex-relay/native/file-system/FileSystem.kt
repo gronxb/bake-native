@@ -68,6 +68,9 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!source.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.toTempFile: \"$uri\" does not exist")
         }
+        if (source.isDirectory) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.toTempFile: \"$uri\" is a directory")
+        }
         val ext = source.extension
         val name = if (ext.isNotEmpty()) "${UUID.randomUUID()}.$ext" else UUID.randomUUID().toString()
         val dest = File(handoffDir, name)
@@ -137,7 +140,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         val bytes = when (options?.encoding ?: FileEncoding.UTF8) {
             FileEncoding.UTF8 -> content.toByteArray(Charsets.UTF_8)
             FileEncoding.BASE64 -> try {
-                Base64.getMimeDecoder().decode(content)
+                Base64.getDecoder().decode(content.filterNot { it.isWhitespace() })
             } catch (e: IllegalArgumentException) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.writeAsString: invalid base64 content")
             }
@@ -168,11 +171,21 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.copy: \"$from\" does not exist")
         }
+        val srcCanon = src.canonicalPath
+        val dstCanon = dst.canonicalPath
+        if (srcCanon == dstCanon) return
+        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
+        }
         try {
             dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
             if (src.isDirectory) {
+                if (dst.exists()) {
+                    if (dst.isDirectory) dst.deleteRecursively() else dst.delete()
+                }
                 src.copyRecursively(dst, overwrite = true)
             } else {
+                if (dst.exists() && dst.isDirectory) dst.deleteRecursively()
                 src.copyTo(dst, overwrite = true)
             }
         } catch (e: IOException) {
@@ -185,6 +198,12 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         val dst = resolveFile(to)
         if (!src.exists()) {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.move: \"$from\" does not exist")
+        }
+        val srcCanon = src.canonicalPath
+        val dstCanon = dst.canonicalPath
+        if (srcCanon == dstCanon) return
+        if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
         }
         try {
             dst.parentFile?.let { if (!it.exists()) it.mkdirs() }
@@ -229,13 +248,19 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
     }
 
     override suspend fun downloadFile(url: String, to: String, options: DownloadOptions?): DownloadResult {
-        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+        val parsedUrl = try {
+            URL(url)
+        } catch (_: Exception) {
+            throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.downloadFile: \"$url\" must be an http or https URL")
+        }
+        val proto = parsedUrl.protocol.lowercase()
+        if ((proto != "http" && proto != "https") || parsedUrl.host.isNullOrEmpty()) {
             throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.downloadFile: \"$url\" must be an http or https URL")
         }
         val dest = resolveFile(to)
         var conn: HttpURLConnection? = null
         try {
-            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 30_000
                 readTimeout = 30_000
@@ -282,15 +307,20 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
     companion object {
         private fun ensureSlash(uri: String): String = if (uri.endsWith("/")) uri else "$uri/"
 
+        private val SCHEME_RE = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
         private fun resolveFile(raw: String): File {
             if (raw.isEmpty()) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not be empty")
-            if (raw.startsWith("file:/", ignoreCase = true)) {
+            if (raw.indexOf('\u0000') >= 0) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not contain NUL byte")
+            if (raw.startsWith("file://", ignoreCase = true) || raw.startsWith("file:/", ignoreCase = true)) {
                 val parsed = Uri.parse(raw)
                 val path = parsed.path
-                    ?: throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: invalid file URI \"$raw\"")
+                if (path.isNullOrEmpty()) {
+                    throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: invalid file URI \"$raw\"")
+                }
                 return File(path)
             }
-            if (raw.contains("://")) {
+            if (raw.contains("://") || SCHEME_RE.containsMatchIn(raw)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: unsupported URI scheme in \"$raw\"")
             }
             return File(raw)

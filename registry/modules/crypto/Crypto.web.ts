@@ -9,6 +9,23 @@ function failure(code: string, message: string): Error {
 }
 
 const encoder = new TextEncoder();
+const VALID_ALGORITHMS = new Set<DigestAlgorithm>(['SHA-256', 'SHA-384', 'SHA-512', 'SHA-1', 'MD5']);
+const VALID_ENCODINGS = new Set<DigestEncoding>(['hex', 'base64']);
+
+function assertAlgorithm(algorithm: unknown, where: string): DigestAlgorithm {
+  if (typeof algorithm !== 'string' || !VALID_ALGORITHMS.has(algorithm as DigestAlgorithm)) {
+    throw failure('E_ARGUMENT', `${where}: unsupported algorithm "${String(algorithm)}"`);
+  }
+  return algorithm as DigestAlgorithm;
+}
+
+function assertEncoding(encoding: unknown, where: string): DigestEncoding {
+  if (encoding === undefined || encoding === null) return 'hex';
+  if (typeof encoding !== 'string' || !VALID_ENCODINGS.has(encoding as DigestEncoding)) {
+    throw failure('E_ARGUMENT', `${where}: unsupported encoding "${String(encoding)}"`);
+  }
+  return encoding as DigestEncoding;
+}
 
 function encodeBytes(bytes: Uint8Array, encoding: DigestEncoding): string {
   if (encoding === 'base64') {
@@ -116,46 +133,74 @@ function hmacMd5(keyBytes: Uint8Array, dataBytes: Uint8Array): Uint8Array {
 }
 
 const web: Crypto = {
-  async digestString(algorithm: DigestAlgorithm, data: string, encoding: DigestEncoding = 'hex') {
+  async digestString(algorithm: DigestAlgorithm, data: string, encoding?: DigestEncoding) {
+    const alg = assertAlgorithm(algorithm, 'Crypto.digestString');
+    if (typeof data !== 'string') {
+      throw failure('E_ARGUMENT', 'Crypto.digestString: data must be a string');
+    }
+    const enc = assertEncoding(encoding, 'Crypto.digestString');
     const bytes = encoder.encode(data);
-    if (algorithm === 'MD5') {
-      return encodeBytes(md5Bytes(bytes), encoding);
+    if (alg === 'MD5') {
+      return encodeBytes(md5Bytes(bytes), enc);
     }
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) throw failure('E_UNAVAILABLE', 'Crypto.digestString: WebCrypto SubtleCrypto is unavailable');
-    const digest = await subtle.digest(algorithm, bytes);
-    return encodeBytes(new Uint8Array(digest), encoding);
+    try {
+      const digest = await subtle.digest(alg, bytes);
+      return encodeBytes(new Uint8Array(digest), enc);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw failure('E_FAILED', `Crypto.digestString failed: ${msg}`);
+    }
   },
   async hmac(options: HmacOptions) {
-    if (!options.key || options.key.length === 0) {
+    if (!options || typeof options !== 'object') {
+      throw failure('E_ARGUMENT', 'Crypto.hmac: options must be an object');
+    }
+    const alg = assertAlgorithm(options.algorithm, 'Crypto.hmac');
+    if (typeof options.key !== 'string' || options.key.length === 0) {
       throw failure('E_ARGUMENT', 'Crypto.hmac: key must not be empty');
     }
-    const encoding = options.encoding ?? 'hex';
+    if (typeof options.data !== 'string') {
+      throw failure('E_ARGUMENT', 'Crypto.hmac: data must be a string');
+    }
+    const enc = assertEncoding(options.encoding, 'Crypto.hmac');
     const keyBytes = encoder.encode(options.key);
     const dataBytes = encoder.encode(options.data);
-    if (options.algorithm === 'MD5') {
-      return encodeBytes(hmacMd5(keyBytes, dataBytes), encoding);
+    if (alg === 'MD5') {
+      return encodeBytes(hmacMd5(keyBytes, dataBytes), enc);
     }
     const subtle = globalThis.crypto?.subtle;
     if (!subtle) throw failure('E_UNAVAILABLE', 'Crypto.hmac: WebCrypto SubtleCrypto is unavailable');
-    const cryptoKey = await subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: options.algorithm }, false, ['sign']);
-    const sig = await subtle.sign('HMAC', cryptoKey, dataBytes);
-    return encodeBytes(new Uint8Array(sig), encoding);
+    try {
+      const cryptoKey = await subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: alg }, false, ['sign']);
+      const sig = await subtle.sign('HMAC', cryptoKey, dataBytes);
+      return encodeBytes(new Uint8Array(sig), enc);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw failure('E_FAILED', `Crypto.hmac failed: ${msg}`);
+    }
   },
-  async randomBytes(byteCount: number, encoding: DigestEncoding = 'hex') {
+  async randomBytes(byteCount: number, encoding?: DigestEncoding) {
     const MAX_RANDOM_BYTES = 1_048_576;
     const MAX_CHUNK = 65_536;
-    if (!Number.isInteger(byteCount) || byteCount < 1 || byteCount > MAX_RANDOM_BYTES) {
+    if (typeof byteCount !== 'number' || !Number.isInteger(byteCount) || byteCount < 1 || byteCount > MAX_RANDOM_BYTES) {
       throw failure('E_ARGUMENT', `Crypto.randomBytes: byteCount must be an integer between 1 and ${MAX_RANDOM_BYTES}`);
     }
+    const enc = assertEncoding(encoding, 'Crypto.randomBytes');
     if (typeof globalThis.crypto?.getRandomValues !== 'function') {
       throw failure('E_UNAVAILABLE', 'Crypto.randomBytes: crypto.getRandomValues is unavailable');
     }
     const bytes = new Uint8Array(byteCount);
-    for (let offset = 0; offset < byteCount; offset += MAX_CHUNK) {
-      globalThis.crypto.getRandomValues(bytes.subarray(offset, Math.min(offset + MAX_CHUNK, byteCount)));
+    try {
+      for (let offset = 0; offset < byteCount; offset += MAX_CHUNK) {
+        globalThis.crypto.getRandomValues(bytes.subarray(offset, Math.min(offset + MAX_CHUNK, byteCount)));
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      throw failure('E_FAILED', `Crypto.randomBytes failed: ${msg}`);
     }
-    return encodeBytes(bytes, encoding);
+    return encodeBytes(bytes, enc);
   },
 };
 

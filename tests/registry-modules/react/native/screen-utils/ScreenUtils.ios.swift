@@ -44,19 +44,31 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
     }
     let mask = Self.mask(for: lock)
     if #available(iOS 16.0, *) {
-      try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
-        var resumed = false
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
-          if !resumed {
-            resumed = true
-            cont.resume(throwing: BakeNativeModuleError(code: "E_FAILED", error.localizedDescription))
+      final class OnceGate: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+          lock.withLock {
+            let first = !done
+            done = true
+            return first
           }
         }
-        DispatchQueue.main.async {
-          if !resumed {
-            resumed = true
-            cont.resume()
+      }
+      try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+        let gate = OnceGate()
+        let finish: @Sendable (Result<Void, Error>) -> Void = { result in
+          guard gate.claim() else { return }
+          switch result {
+          case .success: cont.resume()
+          case .failure(let error): cont.resume(throwing: error)
           }
+        }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { error in
+          finish(.failure(BakeNativeModuleError(code: "E_FAILED", error.localizedDescription)))
+        }
+        DispatchQueue.main.async {
+          finish(.success(()))
         }
       }
     } else {
@@ -73,9 +85,7 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
       ?? Self.activeWindowScene()?.windows.first else {
       throw BakeNativeModuleError(code: "E_UNAVAILABLE", "ScreenUtils.preventScreenCapture: no active window")
     }
-    lock.lock()
-    let existing = secureField
-    lock.unlock()
+    let existing = lock.withLock { secureField }
 
     if enabled {
       if let field = existing {
@@ -88,9 +98,7 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
       window.addSubview(field)
       window.layer.superlayer?.addSublayer(field.layer)
       field.layer.sublayers?.last?.addSublayer(window.layer)
-      lock.lock()
-      secureField = field
-      lock.unlock()
+      lock.withLock { secureField = field }
     } else if let field = existing {
       field.isSecureTextEntry = false
     }
@@ -102,17 +110,23 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
     DispatchQueue.main.async {
       UIDevice.current.beginGeneratingDeviceOrientationNotifications()
     }
-    let observer = NotificationCenter.default.addObserver(
-      forName: UIDevice.orientationDidChangeNotification,
-      object: nil,
-      queue: .main
-    ) { _ in
-      MainActor.assumeIsolated {
-        emit(Self.currentOrientation())
-      }
+    final class TokenBox: @unchecked Sendable {
+      let token: NSObjectProtocol
+      init(_ token: NSObjectProtocol) { self.token = token }
     }
+    let boxed = TokenBox(
+      NotificationCenter.default.addObserver(
+        forName: UIDevice.orientationDidChangeNotification,
+        object: nil,
+        queue: .main
+      ) { _ in
+        MainActor.assumeIsolated {
+          emit(Self.currentOrientation())
+        }
+      }
+    )
     return BakeNativeSubscription {
-      NotificationCenter.default.removeObserver(observer)
+      NotificationCenter.default.removeObserver(boxed.token)
       DispatchQueue.main.async {
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
       }

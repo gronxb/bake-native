@@ -14,17 +14,23 @@ function getConnection(): WebConnection | undefined {
 }
 
 function readState(): NetworkState {
-  const isConnected = globalThis.navigator?.onLine ?? true;
-  if (!isConnected) {
+  const onLine = globalThis.navigator?.onLine;
+  if (typeof onLine !== 'boolean') {
+    return { isConnected: false, isInternetReachable: false, connectionType: 'unknown' };
+  }
+  if (!onLine) {
     return { isConnected: false, isInternetReachable: false, connectionType: 'none' };
   }
   const rawType = getConnection()?.type;
+  if (rawType === 'none') {
+    return { isConnected: false, isInternetReachable: false, connectionType: 'none' };
+  }
   let connectionType: NetworkType = 'unknown';
   if (rawType === 'wifi') connectionType = 'wifi';
   else if (rawType === 'cellular') connectionType = 'cellular';
   else if (rawType === 'ethernet') connectionType = 'ethernet';
-  else if (rawType === 'none') connectionType = 'none';
-  else if (rawType) connectionType = 'other';
+  else if (rawType === 'unknown' || !rawType) connectionType = 'unknown';
+  else connectionType = 'other';
   return {
     isConnected: true,
     isInternetReachable: true,

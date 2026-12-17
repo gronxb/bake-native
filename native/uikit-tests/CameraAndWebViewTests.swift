@@ -43,6 +43,32 @@ final class CameraAndWebViewTests: XCTestCase {
     XCTAssertTrue(msg?.1?.contains("ready") == true)
   }
 
+  func testBakeWebViewRejectsDisallowedSchemesAndTracksJavaScriptEnabled() {
+    XCTAssertTrue(BakeWebView.isAllowedUrl("https://bake-native.com"))
+    XCTAssertTrue(BakeWebView.isAllowedUrl("http://localhost:8080"))
+    XCTAssertTrue(BakeWebView.isAllowedUrl("about:blank"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl("javascript:alert(1)"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl("file:///etc/passwd"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl("data:text/html,<h1>x</h1>"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl("https://example.com/a b"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl(" https://example.com"))
+    XCTAssertFalse(BakeWebView.isAllowedUrl("https://example.com "))
+
+    let wv = BakeWebView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    var events: [(String, String?)] = []
+    wv.onCustomEvent = { event, json in
+      events.append((event, json))
+    }
+
+    wv.applyCustomPayload(#"{"uri":"javascript:alert(1)","javaScriptEnabled":false}"#)
+    XCTAssertNil(wv.loadedUri)
+    XCTAssertFalse(wv.jsEnabled)
+    XCTAssertTrue(events.contains(where: { $0.0 == "error" && ($0.1?.contains("Blocked disallowed WebView URL scheme") == true) }))
+
+    wv.applyCustomPayload(#"{"uri":"https://bake-native.com/docs"}"#)
+    XCTAssertEqual(wv.loadedUri, "https://bake-native.com/docs")
+  }
+
   func testHostCryptoAesGcmAndSyncStorageRoundTrip() throws {
     let host = BakeUIKitHost()
 

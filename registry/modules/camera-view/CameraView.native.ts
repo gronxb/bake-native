@@ -30,11 +30,20 @@ export interface CameraErrorEvent {
  * @permission camera
  */
 export interface CameraView extends NativeView {
-  /** Whether the camera capture session is running. @default true */
+  /**
+   * Whether the camera capture session is running.
+   * @default true
+   */
   active?: boolean;
-  /** Camera lens facing direction. @default 'back' */
+  /**
+   * Camera lens facing direction.
+   * @default 'back'
+   */
   facing?: CameraFacing;
-  /** Request OS camera permission when undetermined. @default false */
+  /**
+   * Request OS camera permission when undetermined.
+   * @default false
+   */
   requestPermission?: boolean;
   /** Emitted when camera permission status changes or is queried. */
   onPermission(event: CameraPermissionEvent): void;

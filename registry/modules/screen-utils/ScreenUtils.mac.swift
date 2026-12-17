@@ -12,30 +12,59 @@ import Foundation
 
 /// `native.ScreenUtils` on macOS.
 public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
+  internal struct Hooks: @unchecked Sendable {
+    var beginSleepActivity: () -> NSObjectProtocol
+    var endSleepActivity: (NSObjectProtocol) -> Void
+    var screenFrame: @MainActor () -> CGRect?
+    var setWindowSharing: @MainActor (NSWindow.SharingType) -> Void
+    var center: NotificationCenter
+
+    static let live = Hooks(
+      beginSleepActivity: {
+        ProcessInfo.processInfo.beginActivity(
+          options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled],
+          reason: "BakeNative ScreenUtils keep-awake"
+        )
+      },
+      endSleepActivity: { ProcessInfo.processInfo.endActivity($0) },
+      screenFrame: { NSScreen.main?.frame },
+      setWindowSharing: { type in
+        for window in NSApplication.shared.windows {
+          window.sharingType = type
+        }
+      },
+      center: .default
+    )
+  }
+
   private let lock = NSLock()
+  private let hooks: Hooks
   private var sleepActivity: NSObjectProtocol?
 
-  public init() {}
+  public convenience init() {
+    self.init(hooks: .live)
+  }
+
+  internal init(hooks: Hooks) {
+    self.hooks = hooks
+  }
 
   deinit {
     if let activity = sleepActivity {
-      ProcessInfo.processInfo.endActivity(activity)
+      hooks.endSleepActivity(activity)
     }
   }
 
   public func setKeepAwake(enabled: Bool) async throws {
-    lock.lock()
-    defer { lock.unlock() }
-    if enabled {
-      if sleepActivity == nil {
-        sleepActivity = ProcessInfo.processInfo.beginActivity(
-          options: [.idleDisplaySleepDisabled, .idleSystemSleepDisabled],
-          reason: "BakeNative ScreenUtils keep-awake"
-        )
+    lock.withLock {
+      if enabled {
+        if sleepActivity == nil {
+          sleepActivity = hooks.beginSleepActivity()
+        }
+      } else if let activity = sleepActivity {
+        hooks.endSleepActivity(activity)
+        sleepActivity = nil
       }
-    } else if let activity = sleepActivity {
-      ProcessInfo.processInfo.endActivity(activity)
-      sleepActivity = nil
     }
   }
 
@@ -57,8 +86,7 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
   }
 
   @MainActor public func getOrientation() async throws -> ScreenOrientation {
-    guard let frame = NSScreen.main?.frame else { return .unknown }
-    return frame.width >= frame.height ? .landscapeLeft : .portrait
+    Self.orientation(for: hooks.screenFrame())
   }
 
   public func lockOrientation(lock: OrientationLock) async throws {
@@ -71,30 +99,36 @@ public final class ScreenUtilsModule: ScreenUtilsSpec, @unchecked Sendable {
   public func unlockOrientation() async throws {}
 
   @MainActor public func preventScreenCapture(enabled: Bool) async throws {
-    let type: NSWindow.SharingType = enabled ? .none : .readOnly
-    for window in NSApplication.shared.windows {
-      window.sharingType = type
-    }
+    hooks.setWindowSharing(enabled ? .none : .readOnly)
   }
 
   public func onOrientationChange(
     emit: @escaping @Sendable (ScreenOrientation) -> Void
   ) throws -> BakeNativeSubscription {
-    let observer = NotificationCenter.default.addObserver(
-      forName: NSApplication.didChangeScreenParametersNotification,
-      object: nil,
-      queue: .main
-    ) { _ in
-      MainActor.assumeIsolated {
-        let frame = NSScreen.main?.frame
-        let orientation: ScreenOrientation =
-          if let frame { frame.width >= frame.height ? .landscapeLeft : .portrait } else { .unknown }
-        emit(orientation)
+    let hooks = self.hooks
+    final class TokenBox: @unchecked Sendable {
+      let token: NSObjectProtocol
+      init(_ token: NSObjectProtocol) { self.token = token }
+    }
+    let boxed = TokenBox(
+      hooks.center.addObserver(
+        forName: NSApplication.didChangeScreenParametersNotification,
+        object: nil,
+        queue: .main
+      ) { _ in
+        MainActor.assumeIsolated {
+          emit(Self.orientation(for: hooks.screenFrame()))
+        }
       }
-    }
+    )
     return BakeNativeSubscription {
-      NotificationCenter.default.removeObserver(observer)
+      hooks.center.removeObserver(boxed.token)
     }
+  }
+
+  private static func orientation(for frame: CGRect?) -> ScreenOrientation {
+    guard let frame, frame.width > 0, frame.height > 0 else { return .unknown }
+    return frame.width >= frame.height ? .landscapeLeft : .portrait
   }
 }
 #endif

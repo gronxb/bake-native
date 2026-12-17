@@ -22,17 +22,51 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** `native.Audio`. `context`: the view's context. */
-class AudioModule(context: Context) : AudioSpec() {
-    private val appContext: Context = context.applicationContext ?: context
+class AudioModule(
+    context: Context?,
+    private val playerFactory: PlayerFactory = platformPlayerFactory(
+        requireNotNull(context) { "AudioModule requires a Context" }.let { it.applicationContext ?: it },
+    ),
+    private val recorderFactory: RecorderFactory = platformRecorderFactory(
+        requireNotNull(context) { "AudioModule requires a Context" }.let { it.applicationContext ?: it },
+    ),
+    private val cacheDirProvider: () -> File = {
+        (requireNotNull(context) { "AudioModule requires a Context" }.let { it.applicationContext ?: it }).cacheDir
+    },
+) : AudioSpec() {
+    interface PlayerHandle {
+        val isPlaying: Boolean
+        val currentPositionMs: Int
+        val durationMs: Int
+        fun start()
+        fun pause()
+        fun seekTo(ms: Int)
+        fun setVolume(volume: Float)
+        fun release()
+    }
+
+    fun interface PlayerFactory {
+        fun create(uri: String, volume: Float, isLooping: Boolean): PlayerHandle
+    }
+
+    interface RecorderHandle {
+        fun stop()
+        fun release()
+    }
+
+    fun interface RecorderFactory {
+        fun create(output: File): RecorderHandle
+    }
+
     private val lock = Any()
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
 
-    private var player: MediaPlayer? = null
+    private var player: PlayerHandle? = null
     private var isLoaded = false
     private var isLooping = false
     private var volume = 1.0f
 
-    private var recorder: MediaRecorder? = null
+    private var recorder: RecorderHandle? = null
     private var recordingFile: File? = null
     private var recordingStartMs: Long = 0L
 
@@ -48,24 +82,11 @@ class AudioModule(context: Context) : AudioSpec() {
         val vol = (requestedVolume ?: synchronized(lock) { volume.toDouble() }).toFloat()
         val loop = options?.isLooping ?: false
 
-        val mp = MediaPlayer()
-        try {
-            mp.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-            )
-            if (trimmed.startsWith("content://") || trimmed.startsWith("file://")) {
-                mp.setDataSource(appContext, Uri.parse(trimmed))
-            } else {
-                mp.setDataSource(trimmed)
-            }
-            mp.isLooping = loop
-            mp.setVolume(vol, vol)
-            mp.prepare()
+        val mp = try {
+            playerFactory.create(trimmed, vol, loop)
+        } catch (e: BakeNativeModuleError) {
+            throw e
         } catch (e: Exception) {
-            mp.release()
             throw BakeNativeModuleError("E_FAILED", "Audio.load failed: ${e.message ?: e}")
         }
 
@@ -127,34 +148,21 @@ class AudioModule(context: Context) : AudioSpec() {
         val next = volume.toFloat()
         synchronized(lock) {
             this.volume = next
-            player?.setVolume(next, next)
+            player?.setVolume(next)
         }
     }
 
     override suspend fun getStatus(): AudioStatus = currentStatus()
 
     override suspend fun startRecording() {
-        val output = File(appContext.cacheDir, "bakenative-recording-${UUID.randomUUID()}.m4a")
-        val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            MediaRecorder(appContext)
-        } else {
-            @Suppress("DEPRECATION")
-            MediaRecorder()
-        }
-        try {
-            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
-            rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            rec.setAudioEncodingBitRate(128_000)
-            rec.setAudioSamplingRate(44_100)
-            rec.setOutputFile(output.absolutePath)
-            rec.prepare()
-            rec.start()
+        val output = File(cacheDirProvider(), "bakenative-recording-${UUID.randomUUID()}.m4a")
+        val rec = try {
+            recorderFactory.create(output)
+        } catch (e: BakeNativeModuleError) {
+            throw e
         } catch (e: SecurityException) {
-            rec.release()
             throw BakeNativeModuleError("E_PERMISSION", "Audio.startRecording: microphone permission denied")
         } catch (e: Exception) {
-            rec.release()
             throw BakeNativeModuleError("E_FAILED", "Audio.startRecording failed: ${e.message ?: e}")
         }
 
@@ -185,7 +193,7 @@ class AudioModule(context: Context) : AudioSpec() {
             rec.release()
         }
         return AudioRecordingResult(
-            uri = Uri.fromFile(file).toString(),
+            uri = file.toURI().toString(),
             durationSeconds = durationSec,
         )
     }
@@ -214,8 +222,8 @@ class AudioModule(context: Context) : AudioSpec() {
                 isLooping = isLooping,
             )
         } else {
-            val pos = try { mp.currentPosition / 1000.0 } catch (_: IllegalStateException) { 0.0 }
-            val dur = try { mp.duration.coerceAtLeast(0) / 1000.0 } catch (_: IllegalStateException) { 0.0 }
+            val pos = try { mp.currentPositionMs / 1000.0 } catch (_: IllegalStateException) { 0.0 }
+            val dur = try { mp.durationMs.coerceAtLeast(0) / 1000.0 } catch (_: IllegalStateException) { 0.0 }
             val playing = try { mp.isPlaying } catch (_: IllegalStateException) { false }
             AudioStatus(
                 isLoaded = true,
@@ -225,6 +233,70 @@ class AudioModule(context: Context) : AudioSpec() {
                 volume = volume.toDouble(),
                 isLooping = isLooping,
             )
+        }
+    }
+
+    companion object {
+        private fun platformPlayerFactory(appContext: Context): PlayerFactory = PlayerFactory { uri, vol, loop ->
+            val mp = MediaPlayer()
+            try {
+                mp.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .build()
+                )
+                if (uri.startsWith("content://") || uri.startsWith("file://")) {
+                    mp.setDataSource(appContext, Uri.parse(uri))
+                } else {
+                    mp.setDataSource(uri)
+                }
+                mp.isLooping = loop
+                mp.setVolume(vol, vol)
+                mp.prepare()
+            } catch (e: Exception) {
+                mp.release()
+                throw BakeNativeModuleError("E_FAILED", "Audio.load failed: ${e.message ?: e}")
+            }
+            object : PlayerHandle {
+                override val isPlaying: Boolean get() = mp.isPlaying
+                override val currentPositionMs: Int get() = mp.currentPosition
+                override val durationMs: Int get() = mp.duration
+                override fun start() = mp.start()
+                override fun pause() = mp.pause()
+                override fun seekTo(ms: Int) = mp.seekTo(ms)
+                override fun setVolume(volume: Float) = mp.setVolume(volume, volume)
+                override fun release() = mp.release()
+            }
+        }
+
+        private fun platformRecorderFactory(appContext: Context): RecorderFactory = RecorderFactory { output ->
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(appContext)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            try {
+                rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                rec.setAudioEncodingBitRate(128_000)
+                rec.setAudioSamplingRate(44_100)
+                rec.setOutputFile(output.absolutePath)
+                rec.prepare()
+                rec.start()
+            } catch (e: SecurityException) {
+                rec.release()
+                throw BakeNativeModuleError("E_PERMISSION", "Audio.startRecording: microphone permission denied")
+            } catch (e: Exception) {
+                rec.release()
+                throw BakeNativeModuleError("E_FAILED", "Audio.startRecording failed: ${e.message ?: e}")
+            }
+            object : RecorderHandle {
+                override fun stop() = rec.stop()
+                override fun release() = rec.release()
+            }
         }
     }
 }

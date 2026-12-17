@@ -5,9 +5,18 @@ export function flatSystem(width = 0, height = 0): SystemLayout {
     folds: [], occlusions: [], horizontalSizeClass: null, verticalBarEdge: null };
 }
 
+const ARRANGEMENTS = new Set(['split', 'overlay']);
+const AXES = new Set(['horizontal', 'vertical', 'both']);
+const PRIMARY_EDGES = new Set(['leading', 'trailing', 'top', 'bottom']);
+const HINGE_POLICIES = new Set(['avoidSeparating', 'alwaysAvoid', 'neverAvoid']);
+
 export function payload(options: ArrangementOptions) {
   const { arrangement = 'split', axes = 'both', primaryEdge = 'leading',
     hingePolicy = 'avoidSeparating', hingeGap = 24 } = options;
+  if (!ARRANGEMENTS.has(arrangement)) throw new RangeError(`invalid arrangement: ${String(arrangement)}`);
+  if (!AXES.has(axes)) throw new RangeError(`invalid axes: ${String(axes)}`);
+  if (!PRIMARY_EDGES.has(primaryEdge)) throw new RangeError(`invalid primaryEdge: ${String(primaryEdge)}`);
+  if (!HINGE_POLICIES.has(hingePolicy)) throw new RangeError(`invalid hingePolicy: ${String(hingePolicy)}`);
   if (!Number.isFinite(hingeGap) || hingeGap < 0) throw new RangeError('hingeGap must be a nonnegative number');
   return { arrangement, axes, primaryEdge, hingePolicy, hingeGap };
 }
@@ -18,7 +27,7 @@ export function flatGeometry(system: SystemLayout, options: ArrangementOptions, 
   const { width, height } = system;
   const primary = { x: 0, y: 0, width, height };
   const base = { system, primary, hingeSplit: false };
-  if (arrangement === 'overlay') return { ...base, secondary: primary };
+  if (arrangement === 'overlay') return { ...base, secondary: { ...primary } };
   const horizontal = axes === 'horizontal' || (axes === 'both' && width >= height);
   if ((horizontal ? width : height) < 600) return { ...base, secondary: null };
   const secondary = { ...primary };
@@ -33,8 +42,9 @@ export function flatGeometry(system: SystemLayout, options: ArrangementOptions, 
 }
 
 export function arrangementLayout({ primary: a, secondary: b, hingeSplit }: Geometry): ArrangementLayout {
-  const axis = !b ? null : a.x + a.width <= b.x || b.x + b.width <= a.x ? 'horizontal'
-    : a.y + a.height <= b.y || b.y + b.height <= a.y ? 'vertical' : null;
+  const horizontalSplit = !!b && a.width > 0 && b.width > 0 && (a.x + a.width <= b.x || b.x + b.width <= a.x);
+  const verticalSplit = !!b && a.height > 0 && b.height > 0 && (a.y + a.height <= b.y || b.y + b.height <= a.y);
+  const axis = horizontalSplit ? 'horizontal' : verticalSplit ? 'vertical' : null;
   return { axis, secondaryVisible: !!b, isOverlapping: !!b && !axis, hingeSplit: !!axis && hingeSplit };
 }
 
@@ -70,5 +80,9 @@ export function paneStyle(
 }
 
 export function decodeGeometry(event: { snapshot: string }): Geometry {
-  return JSON.parse(event.snapshot) as Geometry;
+  const parsed = JSON.parse(event.snapshot) as Partial<Geometry> | null;
+  if (!parsed || typeof parsed !== 'object' || !parsed.system || !parsed.primary) {
+    throw new TypeError('invalid ArrangementView geometry snapshot');
+  }
+  return parsed as Geometry;
 }

@@ -5,18 +5,54 @@
 use crate::activity_result_spec::*;
 use bake_runtime::modules::ModuleError;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 pub type AuthSessionHandler =
     Box<dyn Fn(String, String) -> Result<AuthSessionResult, ModuleError> + Send + Sync>;
 
-#[derive(Default)]
+trait ActivityBackend: Send + Sync {
+    fn open_file_dialog(&self, filter: &[u16], multiple: bool) -> Result<Vec<PathBuf>, ModuleError>;
+    fn shell_open(&self, url: &str) -> bool;
+}
+
+struct Win32ActivityBackend;
+
+impl ActivityBackend for Win32ActivityBackend {
+    fn open_file_dialog(&self, filter: &[u16], multiple: bool) -> Result<Vec<PathBuf>, ModuleError> {
+        win32::open_file_dialog(filter, multiple)
+    }
+
+    fn shell_open(&self, url: &str) -> bool {
+        win32::shell_open(url)
+    }
+}
+
 pub struct ActivityResultModule {
     auth_handler: Option<AuthSessionHandler>,
+    backend: Arc<dyn ActivityBackend>,
+}
+
+impl Default for ActivityResultModule {
+    fn default() -> Self {
+        Self {
+            auth_handler: None,
+            backend: Arc::new(Win32ActivityBackend),
+        }
+    }
 }
 
 impl ActivityResultModule {
+    #[allow(dead_code)]
     pub fn with_auth_handler(handler: AuthSessionHandler) -> Self {
-        Self { auth_handler: Some(handler) }
+        Self {
+            auth_handler: Some(handler),
+            backend: Arc::new(Win32ActivityBackend),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_backend(backend: Arc<dyn ActivityBackend>, auth_handler: Option<AuthSessionHandler>) -> Self {
+        Self { auth_handler, backend }
     }
 }
 
@@ -27,7 +63,7 @@ impl ActivityResultSpec for ActivityResultModule {
         let multiple = options.as_ref().and_then(|o| o.multiple).unwrap_or(false);
         let limit = options.as_ref().and_then(|o| o.selectionLimit);
         let filter = media_filter(&kind);
-        let mut paths = win32::open_file_dialog(&filter, multiple)?;
+        let mut paths = self.backend.open_file_dialog(&filter, multiple)?;
         if paths.is_empty() {
             return Ok(PickerResult { canceled: true, assets: Vec::new() });
         }
@@ -51,7 +87,7 @@ impl ActivityResultSpec for ActivityResultModule {
         let copy_to_cache = options.as_ref().and_then(|o| o.copyToCache).unwrap_or(false);
         let mimes = options.as_ref().and_then(|o| o.mimeTypes.clone()).unwrap_or_default();
         let filter = document_filter(&mimes);
-        let paths = win32::open_file_dialog(&filter, multiple)?;
+        let paths = self.backend.open_file_dialog(&filter, multiple)?;
         if paths.is_empty() {
             return Ok(DocumentPickerResult { canceled: true, assets: Vec::new() });
         }
@@ -64,7 +100,7 @@ impl ActivityResultSpec for ActivityResultModule {
 
     fn open_browser(&self, url: String, _options: Option<BrowserOptions>) -> Result<BrowserResult, ModuleError> {
         validate_http_url(&url, "ActivityResult.openBrowser")?;
-        if win32::shell_open(&url) {
+        if self.backend.shell_open(&url) {
             Ok(BrowserResult::Opened {})
         } else {
             Ok(BrowserResult::Cancel {})
@@ -109,15 +145,24 @@ fn validate_quality(quality: Option<f64>, context: &str) -> Result<(), ModuleErr
 }
 
 fn validate_http_url(url: &str, context: &str) -> Result<(), ModuleError> {
+    if url.chars().any(char::is_whitespace) {
+        return Err(ModuleError::new(
+            "E_ARGUMENT",
+            format!("{context}: \"{url}\" must be an http:// or https:// URL"),
+        ));
+    }
     let lower = url.to_ascii_lowercase();
     let rest = lower
         .strip_prefix("http://")
         .or_else(|| lower.strip_prefix("https://"));
-    let has_host = rest
-        .and_then(|r| r.split(['/', '?', '#']).next())
-        .map(|h| !h.is_empty() && !h.chars().any(char::is_whitespace))
-        .unwrap_or(false);
-    if !has_host {
+    let authority = rest.and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or("");
+    let host_port = authority.rsplit('@').next().unwrap_or("");
+    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        host_port.split(':').next().unwrap_or("")
+    };
+    if host.is_empty() {
         return Err(ModuleError::new(
             "E_ARGUMENT",
             format!("{context}: \"{url}\" must be an http:// or https:// URL"),
@@ -136,6 +181,12 @@ fn is_valid_scheme(scheme: &str) -> bool {
 }
 
 fn validate_redirect_url(raw: &str, context: &str) -> Result<(), ModuleError> {
+    if raw.chars().any(char::is_whitespace) {
+        return Err(ModuleError::new(
+            "E_ARGUMENT",
+            format!("{context}: invalid redirectUrl \"{raw}\""),
+        ));
+    }
     let Some((scheme, _)) = raw.split_once(':') else {
         return Err(ModuleError::new(
             "E_ARGUMENT",
@@ -419,30 +470,172 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
+    use std::sync::Mutex;
+
+    struct FakeBackend {
+        files: Mutex<Vec<PathBuf>>,
+        browser_ok: Mutex<bool>,
+    }
+
+    impl FakeBackend {
+        fn new(files: Vec<PathBuf>, browser_ok: bool) -> Self {
+            Self {
+                files: Mutex::new(files),
+                browser_ok: Mutex::new(browser_ok),
+            }
+        }
+    }
+
+    impl ActivityBackend for FakeBackend {
+        fn open_file_dialog(&self, _filter: &[u16], _multiple: bool) -> Result<Vec<PathBuf>, ModuleError> {
+            Ok(self.files.lock().unwrap().clone())
+        }
+
+        fn shell_open(&self, _url: &str) -> bool {
+            *self.browser_ok.lock().unwrap()
+        }
+    }
 
     #[test]
     fn validates_http_and_redirect_urls() {
         assert!(validate_http_url("https://bake-native.com", "test").is_ok());
         assert!(validate_http_url("http://localhost:3000", "test").is_ok());
-        assert_eq!(validate_http_url("http:foo", "test").unwrap_err().code, "E_ARGUMENT");
-        assert_eq!(validate_http_url("javascript:alert(1)", "test").unwrap_err().code, "E_ARGUMENT");
+        assert!(validate_http_url("http://[::1]:8080/path", "test").is_ok());
+        for bad in [
+            "",
+            "http:foo",
+            "http://",
+            "https://:8080",
+            "https://user@",
+            "https://example.com/has space",
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+        ] {
+            assert_eq!(validate_http_url(bad, "test").unwrap_err().code, "E_ARGUMENT", "url={bad}");
+        }
 
         assert!(validate_redirect_url("myapp://callback", "test").is_ok());
         assert!(validate_redirect_url("https://app.example/cb", "test").is_ok());
-        assert_eq!(validate_redirect_url("javascript:alert(1)", "test").unwrap_err().code, "E_ARGUMENT");
-        assert_eq!(validate_redirect_url("data:text/html,hi", "test").unwrap_err().code, "E_ARGUMENT");
-        assert_eq!(validate_redirect_url("blob:https://x/1", "test").unwrap_err().code, "E_ARGUMENT");
-        assert_eq!(validate_redirect_url("about:blank", "test").unwrap_err().code, "E_ARGUMENT");
-        assert_eq!(validate_redirect_url("123bad://x", "test").unwrap_err().code, "E_ARGUMENT");
+        for bad in [
+            "javascript:alert(1)",
+            "data:text/html,hi",
+            "blob:https://x/1",
+            "about:blank",
+            "123bad://x",
+            "myapp://has space",
+            "no-scheme",
+        ] {
+            assert_eq!(validate_redirect_url(bad, "test").unwrap_err().code, "E_ARGUMENT", "redirect={bad}");
+        }
+    }
 
-        let module = ActivityResultModule::default();
+    #[test]
+    fn auth_session_fails_closed_without_handler_and_runs_custom_handler() {
+        let m_default = activity_result_module(ActivityResultModule::default());
         assert_eq!(
-            module
-                .open_auth_session("https://auth.example/login".into(), "myapp://cb".into())
+            m_default
+                .invoke_async(
+                    "openAuthSession",
+                    &[Any::from("https://auth.example/login"), Any::from("myapp://cb")],
+                )
                 .unwrap_err()
                 .code,
             "E_UNAVAILABLE"
         );
+
+        let with_handler = ActivityResultModule::with_auth_handler(Box::new(|url, redirect| {
+            assert_eq!(url, "https://auth.example/login");
+            Ok(AuthSessionResult::Success {
+                url: format!("{redirect}?code=xyz"),
+            })
+        }));
+        let m_custom = activity_result_module(with_handler);
+        let res = m_custom
+            .invoke_async(
+                "openAuthSession",
+                &[Any::from("https://auth.example/login"), Any::from("myapp://cb")],
+            )
+            .unwrap();
+        assert_eq!(res.get("type"), Some(&Any::from("success")));
+        assert_eq!(res.get("url"), Some(&Any::from("myapp://cb?code=xyz")));
+    }
+
+    #[test]
+    fn pickers_browser_capture_and_option_validation() {
+        let tmp = std::env::temp_dir().join("bakenative-ar-test.pdf");
+        std::fs::write(&tmp, b"%PDF-1.4\n").unwrap();
+        let tmp2 = std::env::temp_dir().join("bakenative-ar-test.png");
+        std::fs::write(&tmp2, b"pngdata").unwrap();
+
+        let backend = Arc::new(FakeBackend::new(vec![tmp2.clone(), tmp.clone()], true));
+        let m = activity_result_module(ActivityResultModule::with_backend(backend.clone(), None));
+
+        // selectionLimit truncates returned assets
+        let media = m
+            .invoke_async(
+                "pickMedia",
+                &[serde_json::json!({
+                    "kind": "images",
+                    "multiple": true,
+                    "selectionLimit": 1,
+                    "quality": 0.8,
+                })],
+            )
+            .unwrap();
+        assert_eq!(media.get("canceled"), Some(&Any::from(false)));
+
+        // Invalid media/capture options fail closed with E_ARGUMENT
+        assert_eq!(
+            m.invoke_async("pickMedia", &[serde_json::json!({ "selectionLimit": 0 })])
+                .unwrap_err()
+                .code,
+            "E_ARGUMENT"
+        );
+        assert_eq!(
+            m.invoke_async("pickMedia", &[serde_json::json!({ "quality": 1.5 })])
+                .unwrap_err()
+                .code,
+            "E_ARGUMENT"
+        );
+        assert_eq!(
+            m.invoke_async("captureMedia", &[serde_json::json!({ "quality": -0.1 })])
+                .unwrap_err()
+                .code,
+            "E_ARGUMENT"
+        );
+        assert_eq!(
+            m.invoke_async("captureMedia", &[serde_json::json!({ "quality": 0.9 })])
+                .unwrap_err()
+                .code,
+            "E_UNAVAILABLE"
+        );
+
+        // pickDocument with copyToCache creates a cached copy
+        *backend.files.lock().unwrap() = vec![tmp.clone()];
+        let doc_res = m
+            .invoke_async("pickDocument", &[serde_json::json!({ "copyToCache": true })])
+            .unwrap();
+        assert_eq!(doc_res.get("canceled"), Some(&Any::from(false)));
+
+        // Cancel path when dialog returns empty
+        *backend.files.lock().unwrap() = Vec::new();
+        let canceled = m.invoke_async("pickDocument", &[]).unwrap();
+        assert_eq!(canceled.get("canceled"), Some(&Any::from(true)));
+
+        // openBrowser opened vs cancel
+        let opened = m
+            .invoke_async("openBrowser", &[Any::from("https://bake-native.com")])
+            .unwrap();
+        assert_eq!(opened.get("type"), Some(&Any::from("opened")));
+        *backend.browser_ok.lock().unwrap() = false;
+        let cancelled_browser = m
+            .invoke_async("openBrowser", &[Any::from("https://bake-native.com")])
+            .unwrap();
+        assert_eq!(cancelled_browser.get("type"), Some(&Any::from("cancel")));
+
+        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(&tmp2);
     }
 
     #[test]
@@ -460,9 +653,12 @@ mod tests {
     }
 
     #[test]
-    fn maps_common_mime_extensions() {
+    fn maps_common_mime_extensions_and_filters() {
         assert_eq!(mime_for_extension("png").as_deref(), Some("image/png"));
         assert_eq!(mime_for_extension("PDF").as_deref(), Some("application/pdf"));
         assert_eq!(mime_for_extension("unknown"), None);
+        assert!(media_filter(&MediaKind::Images).ends_with(&[0, 0]));
+        assert!(document_filter(&["application/pdf".into()]).ends_with(&[0, 0]));
+        assert!(document_filter(&[]).ends_with(&[0, 0]));
     }
 }

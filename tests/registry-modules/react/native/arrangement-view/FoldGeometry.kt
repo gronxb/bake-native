@@ -39,6 +39,9 @@ internal fun arrange(area: Box, folds: List<FoldBox>, options: ArrangementOption
     val horizontal = fold?.vertical ?: (options.axes == "horizontal" ||
         options.axes == "both" && area.width >= area.height)
     val span = if (horizontal) area.width else area.height
+    if (area.width <= 0 || area.height <= 0 || span < 2) {
+        return PaneBounds(area, if (options.overlay) area else null, false)
+    }
     if (fold == null) {
         if (options.overlay) return PaneBounds(area, area, false)
         if (span < options.minSplit) return PaneBounds(area, null, false)

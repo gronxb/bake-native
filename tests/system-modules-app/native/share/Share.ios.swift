@@ -25,10 +25,24 @@ public final class ShareModule: ShareSpec, BakeNativeAnchoredModule, @unchecked 
 
   public init() {}
 
+  private static func parseAbsoluteURL(_ raw: String) throws -> URL {
+    guard let url = URL(string: raw),
+          let scheme = url.scheme?.lowercased(), !scheme.isEmpty else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Share.share: \"\(raw)\" is not an absolute URL")
+    }
+    if (scheme == "http" || scheme == "https"), (url.host?.isEmpty ?? true) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Share.share: \"\(raw)\" is not an absolute URL")
+    }
+    return url
+  }
+
   @MainActor public func share(data: ShareContent) async throws -> ShareOutcome {
     var items: [any NSItemProviderWriting] = []
     if let text = data.text, !text.isEmpty { items.append(text as NSString) }
-    if let url = data.url.flatMap(URL.init(string:)) { items.append(url as NSURL) }
+    if let rawUrl = data.url, !rawUrl.isEmpty {
+      let url = try Self.parseAbsoluteURL(rawUrl)
+      items.append(url as NSURL)
+    }
     guard !items.isEmpty else { throw BakeNativeModuleError(code: "E_ARGUMENT", "nothing to share (give text or url)") }
     // The title is the items' metadata (the sheet's header), through a closure: no item source
     // object (an NSObject subclass) to write.

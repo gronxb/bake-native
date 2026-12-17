@@ -6,6 +6,7 @@ package bakenative.app.lifecycle
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Bundle
 import com.bakenative.generated.AppLifecycleState
 import com.bakenative.generated.LifecycleSpec
@@ -15,9 +16,11 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** `native.Lifecycle` on Android. */
 class LifecycleModule(context: Context) : LifecycleSpec() {
-    private val app: Application? = context.applicationContext as? Application
-    private val started = AtomicInteger(if (context is Activity) 1 else 0)
-    private val resumed = AtomicInteger(if (context is Activity) 1 else 0)
+    private val app: Application? = (context.applicationContext ?: context) as? Application
+    private val isActivity = context.unwrapActivity() != null
+    private val started = AtomicInteger(if (isActivity) 1 else 0)
+    private val resumed = AtomicInteger(if (isActivity) 1 else 0)
+    private val stateLock = Any()
     @Volatile private var currentState: AppLifecycleState = AppLifecycleState.ACTIVE
     private val listeners = CopyOnWriteArrayList<(AppLifecycleState) -> Unit>()
 
@@ -63,21 +66,28 @@ class LifecycleModule(context: Context) : LifecycleSpec() {
     }
 
     private fun recompute() {
-        val next = when {
-            resumed.get() > 0 -> AppLifecycleState.ACTIVE
-            started.get() > 0 -> AppLifecycleState.INACTIVE
-            else -> AppLifecycleState.BACKGROUND
-        }
-        val prev = currentState
-        if (next != prev) {
-            currentState = next
-            for (listener in listeners) {
-                listener(next)
+        val next = synchronized(stateLock) {
+            val computed = when {
+                resumed.get() > 0 -> AppLifecycleState.ACTIVE
+                started.get() > 0 -> AppLifecycleState.INACTIVE
+                else -> AppLifecycleState.BACKGROUND
             }
+            if (computed == currentState) return
+            currentState = computed
+            computed
+        }
+        for (listener in listeners) {
+            listener(next)
         }
     }
 
     companion object {
+        private tailrec fun Context.unwrapActivity(): Activity? = when (this) {
+            is Activity -> this
+            is ContextWrapper -> baseContext?.unwrapActivity()
+            else -> null
+        }
+
         private fun decrementFloorZero(counter: AtomicInteger) {
             while (true) {
                 val cur = counter.get()

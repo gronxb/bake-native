@@ -1,6 +1,6 @@
 {
   "name": "crypto",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Cryptographic hashing (SHA-256, SHA-384, SHA-512, SHA-1, MD5), HMAC, and secure random bytes.",
   "bake": ">=0.0.1"
 }

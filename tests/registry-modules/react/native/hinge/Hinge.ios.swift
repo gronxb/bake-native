@@ -64,7 +64,9 @@ public final class HingeModule: HingeSpec, BakeNativeAnchoredModule, @unchecked 
       case .fullyOpen: status = .fullyOpen
       default: status = .unknown
       }
-      self?.publish(HingeState(angle: Double(hinge.angle) * 180 / .pi, status: status))
+      let degrees = Double(hinge.angle) * 180 / .pi
+      guard degrees.isFinite else { return }
+      self?.publish(HingeState(angle: min(max(degrees, 0), 180), status: status))
     }
     interaction = observer
     anchor.addInteraction(observer)

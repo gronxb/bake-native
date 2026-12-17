@@ -1,0 +1,147 @@
+{
+  "format": 2,
+  "name": "hinge",
+  "module": "Hinge",
+  "version": "1.0.2",
+  "description": "Observe hinge angle in degrees and system posture on iPhone Duo and Android foldables.",
+  "bake": ">=0.0.1",
+  "dependencies": [],
+  "platforms": [
+    "web",
+    "ios",
+    "android",
+    "mac",
+    "windows"
+  ],
+  "files": [
+    {
+      "path": "Hinge.ios.swift",
+      "role": "impl",
+      "platforms": [
+        "ios"
+      ],
+      "sha256": "f7f41159b64bd5f6593fc5e589b1145e2ea8a7c3f0b1e10833b4d5bc9409571a",
+      "content": "#if canImport(UIKit)\n#if canImport(BakeNativeApple)\nimport BakeNativeApple\n#elseif canImport(BakeNativeKit)\nimport BakeNativeKit\n#elseif canImport(BakeNativeAppKit)\nimport BakeNativeAppKit\n#endif\nimport UIKit\n\npublic final class HingeModule: HingeSpec, BakeNativeAnchoredModule, @unchecked Sendable {\n  private let lock = NSLock()\n  private var sample: HingeState?\n  private var sinks: [UUID: @Sendable (HingeState?) -> Void] = [:]\n  @MainActor private weak var interaction: UIInteraction?\n  @MainActor public weak var anchor: UIView? {\n    didSet { attach() }\n  }\n\n  public init() {}\n\n  public func isAvailable() throws -> Bool {\n    // The iOS 27.1 SDK ships SwiftUI 8.0.85. UIKit can lack version metadata after import.\n    #if canImport(SwiftUI, _version: 8.0.85) && os(iOS)\n    if #available(iOS 27.1, *) { return true }\n    #endif\n    return false\n  }\n\n  public func getState() throws -> HingeState? { lock.withLock { sample } }\n\n  public func onChange(emit: @escaping @Sendable (HingeState?) -> Void) throws -> BakeNativeSubscription {\n    let key = UUID()\n    lock.withLock { sinks[key] = emit }\n    return BakeNativeSubscription { [weak self] in\n      self?.lock.withLock { self?.sinks[key] = nil }\n    }\n  }\n\n  private func publish(_ next: HingeState?) {\n    let listeners = lock.withLock { () -> [@Sendable (HingeState?) -> Void] in\n      guard sample?.angle != next?.angle || sample?.status != next?.status else { return [] }\n      sample = next\n      return Array(sinks.values)\n    }\n    for listener in listeners { listener(next) }\n  }\n\n  @MainActor private func attach() {\n    #if canImport(SwiftUI, _version: 8.0.85) && os(iOS)\n    guard #available(iOS 27.1, *) else { return }\n    if let interaction {\n      if interaction.view === anchor { return }\n      interaction.view?.removeInteraction(interaction)\n      publish(nil)\n    }\n    guard let anchor else { return }\n    let observer = UIHingeInteraction { [weak self] _, update in\n      guard let hinge = update.hinge else { self?.publish(nil); return }\n      let status: HingeStatus\n      switch hinge.status {\n      case .closed: status = .closed\n      case .partiallyOpen: status = .partiallyOpen\n      case .fullyOpen: status = .fullyOpen\n      default: status = .unknown\n      }\n      let degrees = Double(hinge.angle) * 180 / .pi\n      guard degrees.isFinite else { return }\n      self?.publish(HingeState(angle: min(max(degrees, 0), 180), status: status))\n    }\n    interaction = observer\n    anchor.addInteraction(observer)\n    #endif\n  }\n}\n#endif\n"
+    },
+    {
+      "path": "Hinge.kt",
+      "role": "impl",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "7d918bc844b47b93ecc1af1291e936ab52e912d5a5b383c8febf394cdde6e852",
+      "content": "package bakenative.app.hinge\n\nimport android.app.Activity\nimport android.app.Application\nimport android.content.Context\nimport android.content.ContextWrapper\nimport android.hardware.Sensor\nimport android.hardware.SensorEvent\nimport android.hardware.SensorEventListener\nimport android.hardware.SensorManager\nimport android.os.Build\nimport android.os.Bundle\nimport android.os.Handler\nimport android.os.Looper\nimport androidx.window.layout.FoldingFeature\nimport androidx.window.layout.WindowInfoTracker\nimport com.bakenative.generated.HingeSpec\nimport com.bakenative.generated.HingeState\nimport com.bakenative.generated.HingeStatus\nimport com.bakenative.modules.BakeNativeSubscription\nimport java.util.concurrent.CopyOnWriteArrayList\nimport java.util.concurrent.atomic.AtomicBoolean\nimport kotlinx.coroutines.CoroutineScope\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.Job\nimport kotlinx.coroutines.launch\n\nclass HingeModule(context: Context) : HingeSpec(), SensorEventListener, Application.ActivityLifecycleCallbacks {\n    private val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }\n        .filterIsInstance<Activity>().firstOrNull()\n    private val manager = context.getSystemService(SensorManager::class.java)\n    private class ListenerEntry(val emit: (HingeState?) -> Unit)\n    private val listeners = CopyOnWriteArrayList<ListenerEntry>()\n    private var job: Job? = null\n    private var status = HingeStatus.UNKNOWN\n    @Volatile private var sample: HingeState? = null\n\n    private val main = Handler(Looper.getMainLooper())\n    private var registered = false\n    private val finishRead = Runnable { if (listeners.isEmpty()) detach(keepReading = true) }\n\n    override fun isAvailable() = Build.VERSION.SDK_INT >= 30\n    override fun getState(): HingeState? {\n        // A synchronous read returns the last sample and requests a bounded refresh.\n        // Polling alone must never keep a sensor or Activity subscription alive.\n        if (listeners.isEmpty()) main.post {\n            if (!registered && listeners.isEmpty()) {\n                observe()\n                if (registered) main.postDelayed(finishRead, 1000)\n            }\n        }\n        return sample\n    }\n    override fun onChange(emit: (HingeState?) -> Unit): BakeNativeSubscription {\n        val entry = ListenerEntry(emit)\n        listeners.add(entry)\n        main.post {\n            main.removeCallbacks(finishRead)\n            if (listeners.isNotEmpty()) observe()\n        }\n        val active = AtomicBoolean(true)\n        return BakeNativeSubscription {\n            if (!active.getAndSet(false)) return@BakeNativeSubscription\n            listeners.remove(entry)\n            main.post { if (listeners.isEmpty()) detach() }\n        }\n    }\n\n    private fun observe() {\n        val owner = activity ?: return\n        if (!isAvailable() || owner.isDestroyed || registered ||\n            manager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) == null) return\n        registered = true\n        owner.registerActivityLifecycleCallbacks(this)\n        start(owner)\n    }\n\n    private fun detach(keepReading: Boolean = false) {\n        main.removeCallbacks(finishRead)\n        if (!keepReading) sample = null\n        if (!registered) return\n        registered = false\n        activity?.unregisterActivityLifecycleCallbacks(this)\n        manager?.unregisterListener(this)\n        job?.cancel()\n        job = null\n        status = HingeStatus.UNKNOWN\n    }\n\n    private fun start(activity: Activity) {\n        if (job != null || !isAvailable()) return\n        val sensor = manager?.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE) ?: return\n        if (!manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI)) return\n        job = CoroutineScope(Dispatchers.Main.immediate).launch {\n            WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->\n                val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()\n                handleFoldState(fold?.state)\n            }\n        }\n    }\n\n    internal fun handleFoldState(foldState: FoldingFeature.State?) {\n        status = when (foldState) {\n            FoldingFeature.State.HALF_OPENED -> HingeStatus.PARTIALLY_OPEN\n            FoldingFeature.State.FLAT -> HingeStatus.FULLY_OPEN\n            else -> HingeStatus.UNKNOWN\n        }\n        publish(sample?.copy(status = status))\n    }\n\n    internal fun handleAngle(angle: Double) {\n        if (angle.isFinite()) publish(HingeState(angle.coerceIn(0.0, 180.0), status))\n    }\n\n    private fun publish(value: HingeState?) {\n        if (sample == value) return\n        sample = value\n        for (listener in listeners) listener.emit(value)\n    }\n\n    override fun onSensorChanged(event: SensorEvent) {\n        val angle = event.values?.firstOrNull()?.toDouble() ?: return\n        handleAngle(angle)\n    }\n    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}\n    override fun onActivityResumed(activity: Activity) = start(activity)\n    override fun onActivityPaused(activity: Activity) {\n        manager?.unregisterListener(this)\n        job?.cancel()\n        job = null\n        status = HingeStatus.UNKNOWN\n        publish(null)\n    }\n    override fun onActivityDestroyed(activity: Activity) {\n        onActivityPaused(activity)\n        detach()\n        listeners.clear()\n    }\n    override fun onActivityCreated(activity: Activity, state: Bundle?) {}\n    override fun onActivityStarted(activity: Activity) {}\n    override fun onActivityStopped(activity: Activity) {}\n    override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) {}\n}\n"
+    },
+    {
+      "path": "Hinge.mac.swift",
+      "role": "impl",
+      "platforms": [
+        "mac"
+      ],
+      "sha256": "1da3ae01693f1f6310cd2aa5b340b247486abe69bc6db6ba5b290a35126bd268",
+      "content": "#if os(macOS)\n#if canImport(BakeNativeApple)\nimport BakeNativeApple\n#elseif canImport(BakeNativeKit)\nimport BakeNativeKit\n#elseif canImport(BakeNativeAppKit)\nimport BakeNativeAppKit\n#endif\npublic final class HingeModule: HingeSpec, Sendable {\n  public init() {}\n  public func isAvailable() throws -> Bool { false }\n  public func getState() throws -> HingeState? { nil }\n  public func onChange(emit: @escaping @Sendable (HingeState?) -> Void) throws -> BakeNativeSubscription {\n    BakeNativeSubscription {}\n  }\n}\n#endif\n"
+    },
+    {
+      "path": "Hinge.native.json",
+      "role": "doc",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "c3c7902c535f2cf07293042af369cbdbbe401bd79c74683ee57d36915a141700",
+      "content": "{\n  \"android\": {\n    \"maven\": [\n      { \"coordinate\": \"androidx.window:window:1.5.1\", \"license\": \"Apache-2.0\" },\n      { \"coordinate\": \"org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0\", \"license\": \"Apache-2.0\" }\n    ]\n  }\n}\n"
+    },
+    {
+      "path": "Hinge.native.ts",
+      "role": "spec",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "c5e08c0a3259a771bebf126e748a7839b00636cf61ae9255ac40453e68b1390e",
+      "content": "import { NativeModuleRegistry, type NativeModule, type Unsubscribe } from '@bake-native/core';\n\nexport type HingeStatus = 'unknown' | 'closed' | 'partiallyOpen' | 'fullyOpen';\n\nexport interface HingeState {\n  /** Degrees from closed (0) to flat (180). */\n  angle: number;\n  /** Android reports unknown when the window does not span the fold. */\n  status: HingeStatus;\n}\n\nexport interface Hinge extends NativeModule {\n  /** API availability, independent of whether this window has a hinge. */\n  isAvailable(): boolean;\n  /** Last sensor sample, or null when unavailable. Read after mounting. */\n  getState(): HingeState | null;\n  onChange(listener: (state: HingeState | null) => void): Unsubscribe;\n}\nexport const Hinge = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<Hinge>('Hinge');\ndeclare module '@bake-native/core' {\n  interface NativeModules { Hinge: Hinge }\n}\n"
+    },
+    {
+      "path": "Hinge.web.ts",
+      "role": "impl",
+      "platforms": [
+        "web"
+      ],
+      "sha256": "e7f01a2661ac268ffff76b3e839c2a860135fce0db286f429a960b8b157ba511",
+      "content": "import { registerWebModule } from '@bake-native/core';\n\nregisterWebModule('Hinge', {\n  isAvailable: () => false,\n  getState: () => null,\n  onChange: () => () => {},\n});\n"
+    },
+    {
+      "path": "HingeTest.kt",
+      "role": "test",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "5aeb544d65043a936925c959c7d0f6b9a4eb6a303438c7a5c98395bb13a5a6a6",
+      "content": "@file:OptIn(com.bakenative.BakeNativeTestingApi::class)\n\npackage bakenative.app.hinge\n\nimport android.app.Activity\nimport androidx.window.layout.FoldingFeature\nimport com.bakenative.modules.BakeNativeModuleError\nimport com.bakenative.modules.invoke\nimport com.bakenative.modules.subscribe\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertNull\nimport org.junit.Assert.assertThrows\nimport org.junit.Test\nimport org.junit.runner.RunWith\nimport org.robolectric.Robolectric\nimport org.robolectric.RobolectricTestRunner\nimport org.robolectric.RuntimeEnvironment\nimport org.robolectric.annotation.Config\n\n/**\n * Tests for Hinge.kt via JS-facing `invoke` / `subscribe` and deterministic sensor/posture transitions.\n */\n@RunWith(RobolectricTestRunner::class)\n@Config(sdk = [34])\nclass HingeTest {\n    @Test fun availabilityAndInitialNullState() {\n        val m = HingeModule(RuntimeEnvironment.getApplication())\n        assertEquals(true, m.invoke(\"isAvailable\"))\n        assertNull(m.invoke(\"getState\"))\n    }\n\n    @Test fun angleClampingDeduplicationAndNonFiniteRejection() {\n        val m = HingeModule(RuntimeEnvironment.getApplication())\n        val seen = mutableListOf<Any?>()\n        val sub = m.subscribe(\"onChange\") { seen.add(it) }\n\n        m.handleAngle(-15.0)\n        m.handleAngle(0.0) // duplicate after clamp -> ignored\n        m.handleAngle(Double.NaN) // non-finite -> ignored\n        m.handleAngle(Double.POSITIVE_INFINITY) // non-finite -> ignored\n        m.handleAngle(Double.NEGATIVE_INFINITY) // non-finite -> ignored\n        m.handleAngle(92.5)\n        m.handleAngle(240.0) // clamped to 180.0\n\n        assertEquals(3, seen.size)\n        assertEquals(mapOf(\"angle\" to 0.0, \"status\" to \"unknown\"), seen[0])\n        assertEquals(mapOf(\"angle\" to 92.5, \"status\" to \"unknown\"), seen[1])\n        assertEquals(mapOf(\"angle\" to 180.0, \"status\" to \"unknown\"), seen[2])\n        assertEquals(mapOf(\"angle\" to 180.0, \"status\" to \"unknown\"), m.invoke(\"getState\"))\n\n        sub.cancel()\n        sub.cancel() // idempotent\n        m.handleAngle(45.0)\n        assertEquals(3, seen.size)\n    }\n\n    @Test fun foldStateUpdatesStatusAndPauseClearsSample() {\n        val activity = Robolectric.buildActivity(Activity::class.java).create().get()\n        val m = HingeModule(activity)\n        val seen = mutableListOf<Any?>()\n        val sub = m.subscribe(\"onChange\") { seen.add(it) }\n\n        // Status change before any angle sample stays null and does not emit duplicate null.\n        m.handleFoldState(FoldingFeature.State.HALF_OPENED)\n        assertEquals(0, seen.size)\n\n        // First angle inherits current HALF_OPENED status.\n        m.handleAngle(110.0)\n        assertEquals(listOf<Any?>(mapOf(\"angle\" to 110.0, \"status\" to \"partiallyOpen\")), seen)\n\n        // Transitioning to FLAT republishes updated status with same angle.\n        m.handleFoldState(FoldingFeature.State.FLAT)\n        assertEquals(mapOf(\"angle\" to 110.0, \"status\" to \"fullyOpen\"), seen.last())\n\n        // Pausing clears reading and notifies active subscribers with null.\n        m.onActivityPaused(activity)\n        assertNull(seen.last())\n        assertNull(m.invoke(\"getState\"))\n\n        // Destroying clears listeners so subsequent samples emit nothing.\n        m.onActivityDestroyed(activity)\n        val countAfterDestroy = seen.size\n        m.handleAngle(90.0)\n        assertEquals(countAfterDestroy, seen.size)\n        sub.cancel()\n    }\n\n    @Test fun duplicateListenerReferenceDoubleCancelDoesNotDropOtherSubscription() {\n        val m = HingeModule(RuntimeEnvironment.getApplication())\n        val seen = mutableListOf<Any?>()\n        val emit: (Any?) -> Unit = { seen.add(it) }\n        val sub1 = m.subscribe(\"onChange\", emit)\n        val sub2 = m.subscribe(\"onChange\", emit)\n\n        sub1.cancel()\n        sub1.cancel() // must not remove sub2\n        m.handleAngle(75.0)\n        assertEquals(1, seen.size)\n        assertEquals(mapOf(\"angle\" to 75.0, \"status\" to \"unknown\"), seen[0])\n\n        sub2.cancel()\n    }\n\n    @Test fun unknownAndInvalidCallsFailClosed() {\n        val m = HingeModule(RuntimeEnvironment.getApplication())\n        assertEquals(\"E_UNKNOWN_FUNCTION\", assertThrows(BakeNativeModuleError::class.java) { m.invoke(\"nope\") }.code)\n        assertEquals(\"E_NATIVE\", assertThrows(BakeNativeModuleError::class.java) { m.invoke(\"onChange\") }.code)\n        assertEquals(\"E_NATIVE\", assertThrows(BakeNativeModuleError::class.java) { m.subscribe(\"getState\") {} }.code)\n        assertEquals(\"E_ARGUMENT\", assertThrows(BakeNativeModuleError::class.java) { m.invoke(\"isAvailable\", true) }.code)\n        assertEquals(\"E_ARGUMENT\", assertThrows(BakeNativeModuleError::class.java) { m.invoke(\"getState\", 1) }.code)\n    }\n}\n"
+    },
+    {
+      "path": "HingeTests.swift",
+      "role": "test",
+      "platforms": [
+        "ios",
+        "mac"
+      ],
+      "sha256": "b52278f45d15e2056f08e674a8cf48b6e8809e0a335816d8574c6fa181fe2663",
+      "content": "// Tests for Hinge.mac.swift and Hinge.ios.swift: the members as JS calls them (invoke/subscribe).\nimport XCTest\n#if canImport(BakeNativeApple)\nimport BakeNativeApple\n#elseif canImport(BakeNativeKit)\nimport BakeNativeKit\n#elseif canImport(BakeNativeAppKit)\nimport BakeNativeAppKit\n#endif\n@testable import BakeNativeAppModules\n\nfinal class HingeTests: XCTestCase {\n  func testAvailabilityAndInitialState() throws {\n    let m = HingeModule()\n    let available = try XCTUnwrap(try m.invoke(\"isAvailable\") as? Bool)\n    #if os(macOS)\n    XCTAssertFalse(available)\n    #else\n    _ = available\n    #endif\n    XCTAssertTrue(try m.invoke(\"getState\") is NSNull)\n  }\n\n  func testSubscribeAndIdempotentCancel() throws {\n    let m = HingeModule()\n    let sub = try m.subscribe(\"onChange\") { _ in }\n    sub.cancel()\n    sub.cancel()\n    XCTAssertTrue(try m.invoke(\"getState\") is NSNull)\n  }\n\n  func testUnknownAndWrongKindCallsFailClosed() {\n    let m = HingeModule()\n    XCTAssertThrowsError(try m.invoke(\"doesNotExist\")) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_UNKNOWN_FUNCTION\")\n    }\n    XCTAssertThrowsError(try m.invoke(\"onChange\")) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_NATIVE\")\n    }\n    XCTAssertThrowsError(try m.subscribe(\"getState\") { _ in }) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_NATIVE\")\n    }\n    XCTAssertThrowsError(try m.subscribe(\"doesNotExist\") { _ in }) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_UNKNOWN_FUNCTION\")\n    }\n    XCTAssertThrowsError(try m.invoke(\"isAvailable\", [true])) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_ARGUMENT\")\n    }\n    XCTAssertThrowsError(try m.invoke(\"getState\", [\"unexpected\"])) { error in\n      XCTAssertEqual((error as? BakeNativeModuleError)?.code, \"E_ARGUMENT\")\n    }\n  }\n}\n"
+    },
+    {
+      "path": "hinge.rs",
+      "role": "impl",
+      "platforms": [
+        "windows"
+      ],
+      "sha256": "c21ee4c3cde930999960e5b53714a3fcf6cdb2d1be6102a3a62d809c1aa6982d",
+      "content": "use crate::hinge_spec::*;\nuse bake_runtime::modules::{ModuleError, Subscription};\n\n#[derive(Default)]\npub struct HingeModule;\n\nimpl HingeSpec for HingeModule {\n    fn is_available(&self) -> Result<bool, ModuleError> {\n        Ok(false)\n    }\n    fn get_state(&self) -> Result<Option<HingeState>, ModuleError> {\n        Ok(None)\n    }\n    fn on_change(\n        &self,\n        _: Box<dyn Fn(Option<HingeState>) + Send + Sync>,\n    ) -> Result<Subscription, ModuleError> {\n        Ok(Box::new(|| {}))\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use bake_runtime::modules::Any;\n    use std::sync::atomic::{AtomicUsize, Ordering};\n    use std::sync::Arc;\n\n    #[test]\n    fn reports_unavailable_and_null_state_through_module_bridge() {\n        let module = hinge_module(HingeModule::default());\n        assert_eq!(module.invoke(\"isAvailable\", &[]).unwrap(), Any::Bool(false));\n        assert_eq!(module.invoke(\"getState\", &[]).unwrap(), Any::Null);\n    }\n\n    #[test]\n    fn subscription_lifecycle_is_silent_and_idempotent() {\n        let hinge = HingeModule::default();\n        let calls = Arc::new(AtomicUsize::new(0));\n        let calls_clone = Arc::clone(&calls);\n        let unsubscribe = hinge\n            .on_change(Box::new(move |_| {\n                calls_clone.fetch_add(1, Ordering::SeqCst);\n            }))\n            .unwrap();\n        unsubscribe();\n        assert_eq!(calls.load(Ordering::SeqCst), 0);\n        assert_eq!(hinge.is_available().unwrap(), false);\n        assert!(hinge.get_state().unwrap().is_none());\n    }\n\n    #[test]\n    fn rejects_unexpected_arguments_and_unknown_members_fail_closed() {\n        let module = hinge_module(HingeModule::default());\n\n        let extra_arg = module.invoke(\"isAvailable\", &[Any::Bool(true)]).unwrap_err();\n        assert_eq!(extra_arg.code, \"E_ARGUMENT\");\n\n        let extra_state_arg = module.invoke(\"getState\", &[Any::from(1)]).unwrap_err();\n        assert_eq!(extra_state_arg.code, \"E_ARGUMENT\");\n\n        let unknown = module.invoke(\"doesNotExist\", &[]).unwrap_err();\n        assert_eq!(unknown.code, \"E_ARGUMENT\");\n\n        let wrong_worker = module.invoke_async(\"isAvailable\", &[]).unwrap_err();\n        assert_eq!(wrong_worker.code, \"E_ARGUMENT\");\n    }\n}\n"
+    },
+    {
+      "path": "index.tsrx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "04a476360cd7a60d87bdc28a31e0ecb604ae7a898d6693a3878882a29d20fac0",
+      "content": "import { useEffect, useRef, useState } from 'octane';\nimport { Hinge } from './Hinge.native';\nimport { bindMotion, observeHinge } from './observer';\nexport { Hinge };\n\nexport function useHingeSelector(select) {\n  const current = useRef(null);\n  const selector = useRef(select);\n  selector.current = select;\n  const [, refresh] = useState(0);\n  useEffect(() => observeHinge(Hinge, value => {\n    const before = selector.current(current.current);\n    current.current = value;\n    if (!Object.is(before, selector.current(value))) refresh(n => n + 1);\n  }), []);\n  return select(current.current);\n}\nexport function useHinge() { return useHingeSelector(value => value); }\nexport function bindHinge(ref, write) { return bindMotion(Hinge, ref, write); }\n"
+    },
+    {
+      "path": "index.tsx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "b6cd344045d454c6997c5a653a33f6d9367935f06590375bcb1e9e92c0f5513a",
+      "content": "import { useEffect, useRef, useState } from 'react';\nimport { Hinge, type HingeState } from './Hinge.native';\nimport { bindMotion, observeHinge } from './observer';\nexport { Hinge };\nexport type { HingeStatus, HingeState } from './Hinge.native';\n\nexport function useHingeSelector<T>(select: (value: HingeState | null) => T): T {\n  const current = useRef<HingeState | null>(null);\n  const selector = useRef(select);\n  selector.current = select;\n  const [, refresh] = useState(0);\n  useEffect(() => observeHinge(Hinge, value => {\n    const before = selector.current(current.current);\n    current.current = value;\n    if (!Object.is(before, selector.current(value))) refresh(n => n + 1);\n  }), []);\n  return select(current.current);\n}\n\nexport function useHinge() { return useHingeSelector(value => value); }\n\n/** Call from an effect. Writes straight to the Signal Engine view ref without a component render. */\nexport function bindHinge(ref: Parameters<typeof bindMotion>[1], write: Parameters<typeof bindMotion>[2]) {\n  return bindMotion(Hinge, ref, write);\n}\n"
+    },
+    {
+      "path": "observer.ts",
+      "role": "doc",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "11a502853ed21d47d7794c8eb4466146b594f9fa55664f8f063cc9b3b6eb1d98",
+      "content": "import type { Hinge, HingeState } from './Hinge.native';\nimport type { ViewRef } from '@bake-native/core';\n\n// Subscribe before sampling so a change between mount and the first read is never lost.\nexport function observeHinge(source: Hinge, receive: (value: HingeState | null) => void) {\n  const stop = source.onChange(receive);\n  try {\n    receive(source.getState());\n    return stop;\n  } catch (error) {\n    stop();\n    throw error;\n  }\n}\n\nexport function bindMotion(source: Hinge, ref: { current: ViewRef | null },\n  write: (view: ViewRef, state: HingeState | null) => void) {\n  return observeHinge(source, value => {\n    if (ref.current) write(ref.current, value);\n  });\n}\n"
+    }
+  ]
+}

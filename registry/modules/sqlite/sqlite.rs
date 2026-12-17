@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -41,18 +41,18 @@ impl Drop for SqliteModule {
 
 impl SqliteSpec for SqliteModule {
     fn open(&self, name: String) -> Result<String, ModuleError> {
-        if name.is_empty() {
-            return Err(ModuleError::new("E_ARGUMENT", "Sqlite.open: database name is empty"));
-        }
+        let dir = default_db_dir();
+        let path = resolve_db_path(&name, &dir)?;
+        let c_path = CString::new(path.as_str())
+            .map_err(|_| ModuleError::new("E_ARGUMENT", "Sqlite.open: path has NUL byte"))?;
         let api = winsqlite::api()?;
-        let path = if name == ":memory:" || name.contains('\\') || name.contains('/') || name.contains(':') {
-            name
-        } else {
-            let dir = default_db_dir();
-            let _ = std::fs::create_dir_all(&dir);
-            dir.join(name).to_string_lossy().into_owned()
-        };
-        let c_path = CString::new(path).map_err(|_| ModuleError::new("E_ARGUMENT", "Sqlite.open: path has NUL byte"))?;
+        if path != ":memory:" {
+            if let Some(parent) = Path::new(&path).parent() {
+                if !parent.as_os_str().is_empty() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+            }
+        }
         let mut db: *mut c_void = std::ptr::null_mut();
         let flags = winsqlite::SQLITE_OPEN_READWRITE | winsqlite::SQLITE_OPEN_CREATE | winsqlite::SQLITE_OPEN_FULLMUTEX;
         let rc = unsafe { (api.open_v2)(c_path.as_ptr(), &mut db, flags, std::ptr::null()) };
@@ -67,13 +67,13 @@ impl SqliteSpec for SqliteModule {
             return Err(ModuleError::new("E_FAILED", format!("Sqlite.open: {msg}")));
         }
         let handle = format!("db-{}", self.next_id.fetch_add(1, Ordering::Relaxed));
-        self.databases.lock().unwrap().insert(handle.clone(), DbPtr(db));
+        self.databases.lock().unwrap_or_else(|e| e.into_inner()).insert(handle.clone(), DbPtr(db));
         Ok(handle)
     }
 
     fn close(&self, handle: String) -> Result<(), ModuleError> {
         let api = winsqlite::api()?;
-        let db = self.databases.lock().unwrap().remove(&handle);
+        let db = self.databases.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
         if let Some(db) = db {
             let rc = unsafe { (api.close_v2)(db.0) };
             if rc != winsqlite::SQLITE_OK {
@@ -84,17 +84,14 @@ impl SqliteSpec for SqliteModule {
     }
 
     fn execute(&self, handle: String, sql: String, params: Option<Vec<Any>>) -> Result<SqliteExecuteResult, ModuleError> {
-        if sql.trim().is_empty() {
-            return Err(ModuleError::new("E_ARGUMENT", "Sqlite.execute: SQL statement is empty"));
-        }
+        let c_sql = validate_sql("Sqlite.execute", &sql)?;
         let api = winsqlite::api()?;
-        let map = self.databases.lock().unwrap();
+        let map = self.databases.lock().unwrap_or_else(|e| e.into_inner());
         let db = map
             .get(&handle)
-            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown handle \"{handle}\"")))?
+            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown or closed handle \"{handle}\"")))?
             .0;
 
-        let c_sql = CString::new(sql).map_err(|_| ModuleError::new("E_ARGUMENT", "Sqlite.execute: SQL has NUL byte"))?;
         let mut stmt: *mut c_void = std::ptr::null_mut();
         if unsafe { (api.prepare_v2)(db, c_sql.as_ptr(), -1, &mut stmt, std::ptr::null_mut()) } != winsqlite::SQLITE_OK {
             return Err(ModuleError::new("E_FAILED", format!("Sqlite.execute: {}", winsqlite::err_msg(api, db))));
@@ -130,17 +127,14 @@ impl SqliteSpec for SqliteModule {
     }
 
     fn query(&self, handle: String, sql: String, params: Option<Vec<Any>>) -> Result<SqliteQueryResult, ModuleError> {
-        if sql.trim().is_empty() {
-            return Err(ModuleError::new("E_ARGUMENT", "Sqlite.query: SQL statement is empty"));
-        }
+        let c_sql = validate_sql("Sqlite.query", &sql)?;
         let api = winsqlite::api()?;
-        let map = self.databases.lock().unwrap();
+        let map = self.databases.lock().unwrap_or_else(|e| e.into_inner());
         let db = map
             .get(&handle)
-            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown handle \"{handle}\"")))?
+            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown or closed handle \"{handle}\"")))?
             .0;
 
-        let c_sql = CString::new(sql).map_err(|_| ModuleError::new("E_ARGUMENT", "Sqlite.query: SQL has NUL byte"))?;
         let mut stmt: *mut c_void = std::ptr::null_mut();
         if unsafe { (api.prepare_v2)(db, c_sql.as_ptr(), -1, &mut stmt, std::ptr::null_mut()) } != winsqlite::SQLITE_OK {
             return Err(ModuleError::new("E_FAILED", format!("Sqlite.query: {}", winsqlite::err_msg(api, db))));
@@ -182,11 +176,13 @@ impl SqliteSpec for SqliteModule {
                         winsqlite::SQLITE_INTEGER => serde_json::json!(unsafe { (api.column_int64)(stmt, i) }),
                         winsqlite::SQLITE_FLOAT => serde_json::json!(unsafe { (api.column_double)(stmt, i) }),
                         winsqlite::SQLITE_TEXT => {
+                            let len = unsafe { (api.column_bytes)(stmt, i) };
                             let ptr = unsafe { (api.column_text)(stmt, i) };
-                            if ptr.is_null() {
-                                Any::Null
+                            if len > 0 && !ptr.is_null() {
+                                let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+                                serde_json::json!(String::from_utf8_lossy(bytes))
                             } else {
-                                serde_json::json!(unsafe { CStr::from_ptr(ptr.cast()) }.to_string_lossy())
+                                serde_json::json!("")
                             }
                         }
                         winsqlite::SQLITE_BLOB => {
@@ -212,11 +208,16 @@ impl SqliteSpec for SqliteModule {
     }
 
     fn execute_batch(&self, handle: String, statements: Vec<String>) -> Result<(), ModuleError> {
+        for sql in &statements {
+            if sql.contains('\0') {
+                return Err(ModuleError::new("E_ARGUMENT", "Sqlite.executeBatch: SQL has NUL byte"));
+            }
+        }
         let api = winsqlite::api()?;
-        let map = self.databases.lock().unwrap();
+        let map = self.databases.lock().unwrap_or_else(|e| e.into_inner());
         let db = map
             .get(&handle)
-            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown handle \"{handle}\"")))?
+            .ok_or_else(|| ModuleError::new("E_ARGUMENT", format!("Sqlite: unknown or closed handle \"{handle}\"")))?
             .0;
 
         winsqlite::exec_raw(api, db, "BEGIN IMMEDIATE")?;
@@ -226,7 +227,84 @@ impl SqliteSpec for SqliteModule {
                 return Err(err);
             }
         }
-        winsqlite::exec_raw(api, db, "COMMIT")
+        if let Err(err) = winsqlite::exec_raw(api, db, "COMMIT") {
+            let _ = winsqlite::exec_raw(api, db, "ROLLBACK");
+            return Err(err);
+        }
+        Ok(())
+    }
+}
+
+fn is_absolute_db_path(name: &str) -> bool {
+    if name.starts_with('/') || name.starts_with("\\\\") {
+        return true;
+    }
+    let bytes = name.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/')
+}
+
+fn resolve_db_path(name: &str, base_dir: &Path) -> Result<String, ModuleError> {
+    if name.trim().is_empty() {
+        return Err(ModuleError::new("E_ARGUMENT", "Sqlite.open: database name is empty"));
+    }
+    if name.contains('\0') {
+        return Err(ModuleError::new("E_ARGUMENT", "Sqlite.open: database name contains NUL byte"));
+    }
+    if name == ":memory:" {
+        return Ok(":memory:".into());
+    }
+    if name.split(['/', '\\']).any(|seg| seg == "..") {
+        return Err(ModuleError::new("E_ARGUMENT", "Sqlite.open: database path must not contain \"..\""));
+    }
+    if is_absolute_db_path(name) {
+        return Ok(name.to_owned());
+    }
+    if name == "." || name.contains('/') || name.contains('\\') || name.contains(':') {
+        return Err(ModuleError::new(
+            "E_ARGUMENT",
+            "Sqlite.open: relative database name must not contain path separators or colons",
+        ));
+    }
+    Ok(base_dir.join(name).to_string_lossy().into_owned())
+}
+
+fn validate_sql(op: &str, sql: &str) -> Result<CString, ModuleError> {
+    if sql.trim().is_empty() {
+        return Err(ModuleError::new("E_ARGUMENT", format!("{op}: SQL statement is empty")));
+    }
+    CString::new(sql).map_err(|_| ModuleError::new("E_ARGUMENT", format!("{op}: SQL has NUL byte")))
+}
+
+#[derive(Debug, PartialEq)]
+enum BoundValue {
+    Null,
+    Int(i64),
+    Float(f64),
+    Text(String),
+}
+
+fn classify_param(v: &Any) -> BoundValue {
+    match v {
+        Any::Null => BoundValue::Null,
+        Any::Bool(b) => BoundValue::Int(if *b { 1 } else { 0 }),
+        Any::Number(n) => {
+            if let Some(iv) = n.as_i64() {
+                BoundValue::Int(iv)
+            } else if let Some(fv) = n.as_f64() {
+                if fv.is_finite() && fv.fract() == 0.0 && fv >= (i64::MIN as f64) && fv < 9_223_372_036_854_775_808.0 {
+                    BoundValue::Int(fv as i64)
+                } else {
+                    BoundValue::Float(fv)
+                }
+            } else {
+                BoundValue::Float(0.0)
+            }
+        }
+        Any::String(s) => BoundValue::Text(s.clone()),
+        other => BoundValue::Text(other.to_string()),
     }
 }
 
@@ -391,21 +469,11 @@ mod winsqlite {
     pub fn bind_params(api: &Api, stmt: *mut c_void, params: &[Any]) -> Result<(), ModuleError> {
         for (i, v) in params.iter().enumerate() {
             let idx = (i + 1) as c_int;
-            let rc = match v {
-                Any::Null => unsafe { (api.bind_null)(stmt, idx) },
-                Any::Bool(b) => unsafe { (api.bind_int64)(stmt, idx, if *b { 1 } else { 0 }) },
-                Any::Number(n) => {
-                    if let Some(iv) = n.as_i64() {
-                        unsafe { (api.bind_int64)(stmt, idx, iv) }
-                    } else {
-                        unsafe { (api.bind_double)(stmt, idx, n.as_f64().unwrap_or(0.0)) }
-                    }
-                }
-                Any::String(s) => {
-                    unsafe { (api.bind_text)(stmt, idx, s.as_ptr().cast(), s.len() as c_int, SQLITE_TRANSIENT) }
-                }
-                other => {
-                    let s = other.to_string();
+            let rc = match classify_param(v) {
+                BoundValue::Null => unsafe { (api.bind_null)(stmt, idx) },
+                BoundValue::Int(iv) => unsafe { (api.bind_int64)(stmt, idx, iv) },
+                BoundValue::Float(fv) => unsafe { (api.bind_double)(stmt, idx, fv) },
+                BoundValue::Text(s) => {
                     unsafe { (api.bind_text)(stmt, idx, s.as_ptr().cast(), s.len() as c_int, SQLITE_TRANSIENT) }
                 }
             };
@@ -417,5 +485,163 @@ mod winsqlite {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_db_path_validates_names_and_blocks_traversal() {
+        let base = Path::new("C:\\AppData\\BakeNative\\sqlite");
+        assert_eq!(resolve_db_path(":memory:", base).unwrap(), ":memory:");
+        assert_eq!(resolve_db_path("app.db", base).unwrap(), base.join("app.db").to_string_lossy());
+        assert_eq!(resolve_db_path("C:\\temp\\test.db", base).unwrap(), "C:\\temp\\test.db");
+        assert_eq!(resolve_db_path("/tmp/test.db", base).unwrap(), "/tmp/test.db");
+
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "../escape.db",
+            "a/../b.db",
+            "sub/app.db",
+            "sub\\app.db",
+            "file:app.db?mode=ro",
+            "bad\0name.db",
+            "C:\\temp\\..\\escape.db",
+        ] {
+            assert_eq!(resolve_db_path(bad, base).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn validate_sql_rejects_empty_and_nul_bytes() {
+        assert!(validate_sql("Sqlite.query", "SELECT 1").is_ok());
+        assert_eq!(validate_sql("Sqlite.query", "").unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(validate_sql("Sqlite.query", "  \n\t ").unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(validate_sql("Sqlite.query", "SELECT 1\0; DROP TABLE x").unwrap_err().code, "E_ARGUMENT");
+    }
+
+    #[test]
+    fn classify_param_and_base64_handle_all_value_types() {
+        assert_eq!(classify_param(&Any::Null), BoundValue::Null);
+        assert_eq!(classify_param(&serde_json::json!(true)), BoundValue::Int(1));
+        assert_eq!(classify_param(&serde_json::json!(false)), BoundValue::Int(0));
+        assert_eq!(classify_param(&serde_json::json!(42)), BoundValue::Int(42));
+        assert_eq!(classify_param(&serde_json::json!(42.0)), BoundValue::Int(42));
+        assert_eq!(classify_param(&serde_json::json!(3.5)), BoundValue::Float(3.5));
+        assert_eq!(classify_param(&serde_json::json!("hello 🐙")), BoundValue::Text("hello 🐙".into()));
+        assert_eq!(classify_param(&serde_json::json!([1, 2])), BoundValue::Text("[1,2]".into()));
+
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(&[0x00, 0xff, 0x10]), "AP8Q");
+    }
+
+    #[test]
+    fn spec_invocation_validates_arguments_before_touching_sqlite() {
+        let m = sqlite_module(SqliteModule::default());
+        assert_eq!(m.invoke_async("open", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("open", &[serde_json::json!(123)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("open", &[serde_json::json!("")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("open", &[serde_json::json!("../evil.db")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("execute", &[serde_json::json!("h"), serde_json::json!("   ")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("query", &[serde_json::json!("h"), serde_json::json!("SELECT 1\0")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(
+            m.invoke_async("executeBatch", &[serde_json::json!("h"), serde_json::json!(["SELECT 1\0"])]).unwrap_err().code,
+            "E_ARGUMENT"
+        );
+        assert_eq!(
+            m.invoke_async("executeBatch", &[serde_json::json!("h"), serde_json::json!("not-an-array")]).unwrap_err().code,
+            "E_ARGUMENT"
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn winsqlite_end_to_end_crud_transactions_and_fail_closed() {
+        let m = sqlite_module(SqliteModule::default());
+        let handle = m.invoke_async("open", &[serde_json::json!(":memory:")]).unwrap();
+        let handle_str = handle.as_str().unwrap().to_owned();
+
+        m.invoke_async(
+            "execute",
+            &[
+                serde_json::json!(handle_str),
+                serde_json::json!("CREATE TABLE items (id INTEGER PRIMARY KEY, n INTEGER, f REAL, s TEXT, b BLOB, opt TEXT)"),
+            ],
+        )
+        .unwrap();
+
+        let ins = m
+            .invoke_async(
+                "execute",
+                &[
+                    serde_json::json!(handle_str),
+                    serde_json::json!("INSERT INTO items (n, f, s, b, opt) VALUES (?, ?, ?, X'6869', ?)"),
+                    serde_json::json!([true, 3.25, "", null]),
+                ],
+            )
+            .unwrap();
+        assert_eq!(ins["changes"], serde_json::json!(1));
+        assert_eq!(ins["lastInsertRowId"], serde_json::json!(1));
+
+        let res = m
+            .invoke_async(
+                "query",
+                &[
+                    serde_json::json!(handle_str),
+                    serde_json::json!("SELECT n, f, s, b, opt FROM items WHERE id = ?"),
+                    serde_json::json!([1]),
+                ],
+            )
+            .unwrap();
+        assert_eq!(res["columns"], serde_json::json!(["n", "f", "s", "b", "opt"]));
+        assert_eq!(res["rows"], serde_json::json!([[1, 3.25, "", "aGk=", null]]));
+
+        // Batch rollback on failure leaves table unchanged.
+        let batch_err = m
+            .invoke_async(
+                "executeBatch",
+                &[
+                    serde_json::json!(handle_str),
+                    serde_json::json!([
+                        "INSERT INTO items (n, f, s) VALUES (2, 1.0, 'rolled-back')",
+                        "INVALID SQL SYNTAX"
+                    ]),
+                ],
+            )
+            .unwrap_err();
+        assert_eq!(batch_err.code, "E_FAILED");
+        let count = m
+            .invoke_async("query", &[serde_json::json!(handle_str), serde_json::json!("SELECT COUNT(*) FROM items")])
+            .unwrap();
+        assert_eq!(count["rows"], serde_json::json!([[1]]));
+
+        // Extra bound parameters -> E_ARGUMENT.
+        assert_eq!(
+            m.invoke_async(
+                "query",
+                &[serde_json::json!(handle_str), serde_json::json!("SELECT ?"), serde_json::json!([1, 2])],
+            )
+            .unwrap_err()
+            .code,
+            "E_ARGUMENT"
+        );
+
+        // Close is idempotent; closed handle fails closed with E_ARGUMENT.
+        m.invoke_async("close", &[serde_json::json!(handle_str)]).unwrap();
+        m.invoke_async("close", &[serde_json::json!(handle_str)]).unwrap();
+        assert_eq!(
+            m.invoke_async("query", &[serde_json::json!(handle_str), serde_json::json!("SELECT 1")])
+                .unwrap_err()
+                .code,
+            "E_ARGUMENT"
+        );
     }
 }

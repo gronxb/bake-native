@@ -3,8 +3,11 @@
 package bakenative.app.storereview
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import com.google.android.play.core.review.model.ReviewErrorCode
 import com.bakenative.modules.BakeNativeModuleError
+import com.bakenative.modules.invoke
 import com.bakenative.modules.invokeAsync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -31,7 +34,7 @@ class StoreReviewTest {
     }
 
     private val activity = Activity()
-    private fun module(play: FakePlay, context: Activity? = activity) = StoreReviewModule(context, play) { it.run() }
+    private fun module(play: StoreReviewModule.Play, context: Context? = activity) = StoreReviewModule(context, play) { it.run() }
     private fun code(block: () -> Unit) = assertThrows(BakeNativeModuleError::class.java, block).code
 
     @Test fun requestReviewLaunchesTheFlowItGotOverTheActivity() {
@@ -80,5 +83,51 @@ class StoreReviewTest {
         assertEquals("E_UNAVAILABLE", StoreReviewModule.errorFor(StoreReviewModule.PlayError(-1, "x")).code)
         assertEquals("E_FAILED", StoreReviewModule.errorFor(StoreReviewModule.PlayError(ReviewErrorCode.INVALID_REQUEST, "x")).code)
         assertEquals("E_FAILED", StoreReviewModule.errorFor(IllegalStateException("x")).code)
+    }
+
+    @Test fun contextWrapperUnwrapsActivityAndNullBaseFailsClosed() {
+        val play = FakePlay(Result.success(flow))
+        val wrapped = object : ContextWrapper(null) {
+            override fun getBaseContext(): Context = activity
+        }
+        module(play, context = wrapped).invokeAsync("requestReview")
+        assertSame(activity, play.launchedOver)
+
+        // A ContextWrapper whose baseContext is null must fail closed with E_UNAVAILABLE (never NPE).
+        val nullBase = ContextWrapper(null)
+        assertEquals("E_UNAVAILABLE", code { module(play, context = nullBase).invokeAsync("requestReview") })
+    }
+
+    @Test fun synchronousPlayExceptionAndDoubleSettlementHandledCleanly() {
+        val throwing = object : StoreReviewModule.Play {
+            override fun requestFlow(done: (Result<Any>) -> Unit) {
+                throw SecurityException("Play services binder denied")
+            }
+            override fun launchFlow(activity: Activity, flow: Any, done: (Result<Unit>) -> Unit) {}
+        }
+        val mThrowing = module(throwing)
+        assertEquals(false, mThrowing.invokeAsync("isAvailable"))
+        assertEquals("E_FAILED", code { mThrowing.invokeAsync("requestReview") })
+
+        val doubleSettling = object : StoreReviewModule.Play {
+            override fun requestFlow(done: (Result<Any>) -> Unit) {
+                done(Result.success(flow))
+                done(Result.failure(IllegalStateException("duplicate")))
+            }
+            override fun launchFlow(activity: Activity, flow: Any, done: (Result<Unit>) -> Unit) {
+                done(Result.success(Unit))
+                done(Result.failure(IllegalStateException("duplicate")))
+            }
+        }
+        module(doubleSettling).invokeAsync("requestReview")
+    }
+
+    @Test fun badArgumentsAndUnknownMembersFailClosed() {
+        val m = module(FakePlay(Result.success(flow)))
+        assertEquals("E_ARGUMENT", code { m.invokeAsync("isAvailable", "extra") })
+        assertEquals("E_ARGUMENT", code { m.invokeAsync("requestReview", 1) })
+        assertEquals("E_NATIVE", code { m.invoke("isAvailable") })
+        assertEquals("E_NATIVE", code { m.invoke("requestReview") })
+        assertEquals("E_UNKNOWN_FUNCTION", code { m.invokeAsync("noSuchMember") })
     }
 }

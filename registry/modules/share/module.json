@@ -1,6 +1,6 @@
 {
   "name": "share",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "description": "The system share sheet for text and URLs, named after the web's navigator.share.",
   "bake": ">=0.0.1"
 }

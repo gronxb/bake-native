@@ -8,19 +8,59 @@
 use crate::clipboard_spec::*;
 use bake_runtime::modules::ModuleError;
 
+trait Backend: Send + Sync {
+    fn write_text(&self, text: &str) -> Result<(), String>;
+    fn read_text(&self) -> Result<Option<String>, String>;
+}
+
+struct Win32Backend;
+
+impl Backend for Win32Backend {
+    fn write_text(&self, text: &str) -> Result<(), String> {
+        win32::write_text(text)
+    }
+
+    fn read_text(&self) -> Result<Option<String>, String> {
+        win32::read_text()
+    }
+}
+
 /// `native.Clipboard.writeText(text)`, `.readText()`: async in the spec, so the generated glue calls
 /// them on a worker thread.
-#[derive(Default)]
-pub struct ClipboardModule;
+pub struct ClipboardModule {
+    backend: Box<dyn Backend>,
+}
+
+impl Default for ClipboardModule {
+    fn default() -> Self {
+        Self { backend: Box::new(Win32Backend) }
+    }
+}
+
+#[cfg(test)]
+impl ClipboardModule {
+    fn with_backend(backend: impl Backend + 'static) -> Self {
+        Self { backend: Box::new(backend) }
+    }
+}
 
 impl ClipboardSpec for ClipboardModule {
     fn write_text(&self, text: String) -> Result<(), ModuleError> {
-        win32::write_text(&text).map_err(|e| ModuleError::new("E_FAILED", e))
+        self.backend.write_text(&text).map_err(|e| ModuleError::new("E_FAILED", e))
     }
 
     fn read_text(&self) -> Result<Option<String>, ModuleError> {
-        win32::read_text().map_err(|e| ModuleError::new("E_FAILED", e))
+        self.backend.read_text().map_err(|e| ModuleError::new("E_FAILED", e))
     }
+}
+
+fn encode_utf16_nul(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+fn decode_utf16_nul(wide: &[u16]) -> String {
+    let end = wide.iter().position(|&c| c == 0).unwrap_or(wide.len());
+    String::from_utf16_lossy(&wide[..end])
 }
 
 mod win32 {
@@ -99,7 +139,7 @@ mod win32 {
     }
 
     pub fn write_text(text: &str) -> Result<(), String> {
-        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let wide = super::encode_utf16_nul(text);
         let owner = Owner::new()?;
         let _open = Open::new(owner.0)?;
         unsafe {
@@ -148,7 +188,7 @@ mod win32 {
             while *src.add(len) != 0 {
                 len += 1;
             }
-            let text = String::from_utf16_lossy(std::slice::from_raw_parts(src, len));
+            let text = super::decode_utf16_nul(std::slice::from_raw_parts(src, len + 1));
             GlobalUnlock(mem);
             Ok(Some(text))
         }
@@ -158,11 +198,81 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bake_runtime::modules::Any;
+    use std::sync::Mutex;
+
+    struct MemoryClipboard {
+        value: Mutex<Option<String>>,
+        write_err: Option<String>,
+        read_err: Option<String>,
+    }
+
+    impl MemoryClipboard {
+        fn new() -> Self {
+            Self { value: Mutex::new(None), write_err: None, read_err: None }
+        }
+    }
+
+    impl Backend for MemoryClipboard {
+        fn write_text(&self, text: &str) -> Result<(), String> {
+            if let Some(err) = &self.write_err {
+                return Err(err.clone());
+            }
+            *self.value.lock().unwrap() = Some(text.to_owned());
+            Ok(())
+        }
+
+        fn read_text(&self) -> Result<Option<String>, String> {
+            if let Some(err) = &self.read_err {
+                return Err(err.clone());
+            }
+            Ok(self.value.lock().unwrap().clone())
+        }
+    }
+
+    #[test]
+    fn round_trips_via_spec_and_handles_empty() {
+        let m = clipboard_module(ClipboardModule::with_backend(MemoryClipboard::new()));
+        assert_eq!(m.invoke_async("readText", &[]).unwrap(), Any::Null);
+        m.invoke_async("writeText", &[serde_json::json!("hello 🐙")]).unwrap();
+        assert_eq!(m.invoke_async("readText", &[]).unwrap(), serde_json::json!("hello 🐙"));
+        m.invoke_async("writeText", &[serde_json::json!("")]).unwrap();
+        assert_eq!(m.invoke_async("readText", &[]).unwrap(), serde_json::json!(""));
+    }
+
+    #[test]
+    fn maps_backend_errors_to_e_failed() {
+        let m = clipboard_module(ClipboardModule::with_backend(MemoryClipboard {
+            value: Mutex::new(None),
+            write_err: Some("locked by another app".into()),
+            read_err: Some("GlobalLock failed".into()),
+        }));
+        assert_eq!(m.invoke_async("writeText", &[serde_json::json!("x")]).unwrap_err().code, "E_FAILED");
+        assert_eq!(m.invoke_async("readText", &[]).unwrap_err().code, "E_FAILED");
+    }
+
+    #[test]
+    fn bad_arguments_fail_closed() {
+        let m = clipboard_module(ClipboardModule::with_backend(MemoryClipboard::new()));
+        assert_eq!(m.invoke_async("writeText", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("writeText", &[serde_json::json!(42)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("readText", &[serde_json::json!("extra")]).unwrap_err().code, "E_ARGUMENT");
+    }
+
+    #[test]
+    fn utf16_encoding_and_decoding_handles_unicode_and_nul() {
+        let link = "example://connect?name=My%20PC%20🐙";
+        let wide = encode_utf16_nul(link);
+        assert_eq!(wide.last(), Some(&0));
+        assert_eq!(decode_utf16_nul(&wide), link);
+        assert_eq!(decode_utf16_nul(&[0]), "");
+        assert_eq!(decode_utf16_nul(&encode_utf16_nul("a\0b")), "a");
+    }
 
     #[test]
     #[ignore = "run on an isolated Windows desktop because it replaces the system clipboard"]
     fn clipboard_text_remains_after_writer_window_closes() {
-        let module = ClipboardModule;
+        let module = ClipboardModule::default();
         let link = "example://connect?name=My%20PC%20🐙";
         module.write_text(link.into()).unwrap();
         // The temporary writer HWND and the clipboard lock have both been released.

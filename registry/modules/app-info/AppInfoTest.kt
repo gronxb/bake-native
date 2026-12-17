@@ -2,9 +2,12 @@
 
 package bakenative.app.appinfo
 
+import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.invoke
+import com.bakenative.modules.invokeAsync
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 /** AppInfo.kt's members as JS reads them (`invoke`), without a runtime or a device. */
@@ -26,8 +29,28 @@ class AppInfoTest {
     }
 
     @Test fun missingValuesAreNull() {
-        val m = AppInfoModule(null, values.copy(appVersion = null, deviceName = null))
+        val m = AppInfoModule(
+            null,
+            values.copy(appVersion = null, buildNumber = null, bundleId = null, deviceModel = null, deviceName = null, osVersion = ""),
+        )
         assertNull(m.invoke("appVersion"))
+        assertNull(m.invoke("buildNumber"))
+        assertNull(m.invoke("bundleId"))
+        assertNull(m.invoke("deviceModel"))
         assertNull(m.invoke("deviceName"))
+        assertEquals("Android", m.invoke("osName"))
+        assertEquals("", m.invoke("osVersion"))
+    }
+
+    @Test fun requiresContextOrValues() {
+        assertThrows(IllegalArgumentException::class.java) { AppInfoModule(null, null) }
+    }
+
+    @Test fun unknownMemberAndAsyncInvocationFailClosed() {
+        val m = AppInfoModule(null, values)
+        val unknown = assertThrows(BakeNativeModuleError::class.java) { m.invoke("noSuchMember") }
+        assertEquals("E_UNKNOWN_FUNCTION", unknown.code)
+        val wrongMode = assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("osName") }
+        assertEquals("E_NATIVE", wrongMode.code)
     }
 }

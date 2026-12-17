@@ -13,60 +13,101 @@ import Network
 
 /// `native.Network`: connectivity state and change notifications via `NWPathMonitor`.
 public final class NetworkModule: NetworkSpec {
-  private let queue = DispatchQueue(label: "bakenative.network.monitor", qos: .utility)
+  typealias MonitorStarter = @Sendable (@escaping @Sendable (NetworkState) -> Void) -> (@Sendable () -> Void)
 
-  public init() {}
+  private let queue = DispatchQueue(label: "bakenative.network.monitor", qos: .utility)
+  private let startMonitor: MonitorStarter?
+
+  public init() {
+    self.startMonitor = nil
+  }
+
+  init(startMonitor: @escaping MonitorStarter) {
+    self.startMonitor = startMonitor
+  }
+
+  private func begin(_ handler: @escaping @Sendable (NetworkState) -> Void) -> (@Sendable () -> Void) {
+    if let custom = startMonitor {
+      return custom(handler)
+    }
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { path in
+      handler(Self.state(from: path))
+    }
+    monitor.start(queue: queue)
+    return { monitor.cancel() }
+  }
 
   public func getState() async throws -> NetworkState {
-    await withCheckedContinuation { (continuation: CheckedContinuation<NetworkState, Never>) in
-      let monitor = NWPathMonitor()
+    final class State: @unchecked Sendable {
       let lock = NSLock()
       var resumed = false
-      monitor.pathUpdateHandler = { path in
-        lock.lock()
-        let shouldResume = !resumed
-        resumed = true
-        lock.unlock()
-        guard shouldResume else { return }
-        let state = Self.state(from: path)
-        monitor.cancel()
+      var cancelFn: (@Sendable () -> Void)?
+    }
+    return await withCheckedContinuation { (continuation: CheckedContinuation<NetworkState, Never>) in
+      let box = State()
+      let cancel = begin { state in
+        let result: (Bool, (@Sendable () -> Void)?) = box.lock.withLock {
+          guard !box.resumed else { return (false, nil) }
+          box.resumed = true
+          return (true, box.cancelFn)
+        }
+        guard result.0 else { return }
+        result.1?()
         continuation.resume(returning: state)
       }
-      monitor.start(queue: queue)
+      let alreadyResumed = box.lock.withLock { () -> Bool in
+        box.cancelFn = cancel
+        return box.resumed
+      }
+      if alreadyResumed {
+        cancel()
+      }
     }
   }
 
   public func onChange(emit: @escaping @Sendable (NetworkState) -> Void) throws -> BakeNativeSubscription {
-    let monitor = NWPathMonitor()
-    monitor.pathUpdateHandler = { path in
-      emit(Self.state(from: path))
-    }
-    monitor.start(queue: queue)
+    let cancel = begin(emit)
     return BakeNativeSubscription {
-      monitor.cancel()
+      cancel()
     }
   }
 
-  private static func state(from path: NWPath) -> NetworkState {
-    let connected = path.status == .satisfied
+  static func mapState(
+    satisfied: Bool,
+    wifi: Bool = false,
+    cellular: Bool = false,
+    ethernet: Bool = false,
+    other: Bool = false
+  ) -> NetworkState {
     let connectionType: NetworkType
-    if !connected {
+    if !satisfied {
       connectionType = .none
-    } else if path.usesInterfaceType(.wifi) {
+    } else if wifi {
       connectionType = .wifi
-    } else if path.usesInterfaceType(.cellular) {
+    } else if cellular {
       connectionType = .cellular
-    } else if path.usesInterfaceType(.wiredEthernet) {
+    } else if ethernet {
       connectionType = .ethernet
-    } else if path.usesInterfaceType(.other) || path.usesInterfaceType(.loopback) {
+    } else if other {
       connectionType = .other
     } else {
       connectionType = .unknown
     }
     return NetworkState(
-      isConnected: connected,
-      isInternetReachable: connected,
+      isConnected: satisfied,
+      isInternetReachable: satisfied,
       connectionType: connectionType
+    )
+  }
+
+  private static func state(from path: NWPath) -> NetworkState {
+    mapState(
+      satisfied: path.status == .satisfied,
+      wifi: path.usesInterfaceType(.wifi),
+      cellular: path.usesInterfaceType(.cellular),
+      ethernet: path.usesInterfaceType(.wiredEthernet),
+      other: path.usesInterfaceType(.other) || path.usesInterfaceType(.loopback)
     )
   }
 }

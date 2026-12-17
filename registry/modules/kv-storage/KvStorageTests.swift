@@ -21,7 +21,7 @@ final class KvStorageTests: XCTestCase {
   }
 
   override func tearDown() {
-    for id in ["default", "cache", "other"] { UserDefaults.standard.removePersistentDomain(forName: prefix + id) }
+    for id in ["default", "cache", "other", "a.b_c-1"] { UserDefaults.standard.removePersistentDomain(forName: prefix + id) }
   }
 
   private func code(_ call: () throws -> Any?) -> String? {
@@ -77,13 +77,24 @@ final class KvStorageTests: XCTestCase {
   func testBadArgumentsFailClosed() {
     XCTAssertEqual(code { try self.m.invoke("getString", [""]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("set", ["", "v"]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("delete", [""]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("contains", [""]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("getString", []) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("set", ["k"]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": "default"], "extra"]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getString", [1]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("set", ["k", 1]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("set", ["k", NSNull()]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": ""]]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": "a/b"]]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("set", ["k", "v", ["id": "a/b"]]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("delete", ["k", ["id": "a/b"]]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("contains", ["k", ["id": "a/b"]]) }, "E_ARGUMENT")
+    XCTAssertEqual(code { try self.m.invoke("clearAll", [["id": "a/b"]]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": String(repeating: "x", count: 65)]]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": 3]]) }, "E_ARGUMENT")
     XCTAssertEqual(code { try self.m.invoke("getAllKeys", [["id": String(repeating: "x", count: 64)]]) }, nil)
+    XCTAssertEqual(code { try self.m.invoke("set", ["k", "v", ["id": "a.b_c-1"]]) }, nil)
+    XCTAssertEqual(code { try self.m.invoke("noSuchMember", []) }, "E_UNKNOWN_FUNCTION")
   }
 }

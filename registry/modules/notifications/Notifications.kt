@@ -26,12 +26,28 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
-/** `native.Notifications`. `context`: the view's context. */
-class NotificationsModule(context: Context) : NotificationsSpec() {
-    private val appContext: Context = context.applicationContext ?: context
+/** `native.Notifications`. `context`: the view's context. `backend` replaces Android NotificationManager in tests. */
+class NotificationsModule(
+    context: Context?,
+    private val backend: Backend? = null,
+) : NotificationsSpec() {
+    /** Injectable notification platform backend for JVM unit tests. */
+    interface Backend {
+        val hasManager: Boolean
+        val hasPostPermission: Boolean
+        val appId: String
+        val installationId: String
+        fun post(id: String, title: String, request: LocalNotificationRequest)
+        fun cancel(id: String)
+        fun cancelAll()
+    }
+
+    private val appContext: Context? = context?.applicationContext ?: context
     private val manager: NotificationManager? =
-        appContext.getSystemService(NotificationManager::class.java)
-    private val scheduler = Executors.newSingleThreadScheduledExecutor()
+        appContext?.getSystemService(NotificationManager::class.java)
+    private val scheduler = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "bakenative-notifications").apply { isDaemon = true }
+    }
     private val pending = ConcurrentHashMap<String, ScheduledFuture<*>>()
 
     override suspend fun scheduleLocal(request: LocalNotificationRequest): String {
@@ -50,18 +66,30 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
         if (badge != null && badge < 0L) {
             throw BakeNativeModuleError("E_ARGUMENT", "Notifications.scheduleLocal: badge must be >= 0")
         }
-        val nm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "NotificationManager is unavailable")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-                PackageManager.PERMISSION_GRANTED
-            if (!granted) {
+        if (backend != null) {
+            if (!backend.hasManager) {
+                throw BakeNativeModuleError("E_UNAVAILABLE", "NotificationManager is unavailable")
+            }
+            if (!backend.hasPostPermission) {
                 throw BakeNativeModuleError(
                     "E_PERMISSION",
                     "Notifications.scheduleLocal requires android.permission.POST_NOTIFICATIONS",
                 )
             }
+        } else {
+            val nm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "NotificationManager is unavailable")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = appContext?.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    throw BakeNativeModuleError(
+                        "E_PERMISSION",
+                        "Notifications.scheduleLocal requires android.permission.POST_NOTIFICATIONS",
+                    )
+                }
+            }
+            ensureChannel(nm)
         }
-        ensureChannel(nm)
         val id = request.id?.takeIf { it.isNotEmpty() } ?: UUID.randomUUID().toString()
         val delayMs = (delaySeconds * 1000.0).toLong()
 
@@ -70,21 +98,25 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
             val deliver = Runnable {
                 pending.remove(id)
                 try {
-                    postNotification(nm, id, title, request)
+                    deliverNotification(id, title, request)
                 } catch (_: BakeNativeModuleError) {
                     // Permission revoked between schedule and fire time.
                 }
             }
             pending[id] = scheduler.schedule(deliver, delayMs, TimeUnit.MILLISECONDS)
         } else {
-            postNotification(nm, id, title, request)
+            deliverNotification(id, title, request)
         }
         return id
     }
 
     override suspend fun cancel(id: String) {
         pending.remove(id)?.cancel(false)
-        manager?.cancel(id, id.hashCode())
+        if (backend != null) {
+            backend.cancel(id)
+        } else {
+            manager?.cancel(id, id.hashCode())
+        }
     }
 
     override suspend fun cancelAll() {
@@ -92,7 +124,11 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
             future.cancel(false)
         }
         pending.clear()
-        manager?.cancelAll()
+        if (backend != null) {
+            backend.cancelAll()
+        } else {
+            manager?.cancelAll()
+        }
     }
 
     override suspend fun getBadgeCount(): Long = badgeCount.get().toLong()
@@ -109,7 +145,9 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
     override suspend fun getDevicePushToken(): DevicePushToken? {
         val token = tokenProvider?.invoke() ?: pushToken ?: return null
         setPushToken(token)
-        return DevicePushToken("fcm", token, installationId(appContext), appContext.packageName, false)
+        val installId = backend?.installationId ?: appContext?.let { installationId(it) } ?: return null
+        val appId = backend?.appId ?: appContext?.packageName ?: return null
+        return DevicePushToken("fcm", token, installId, appId, false)
     }
 
     override fun onTokenChange(emit: (String) -> Unit): BakeNativeSubscription {
@@ -134,8 +172,35 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
         val key = UUID.randomUUID()
         synchronized(responseListeners) { responseListeners[key] = emit }
         return BakeNativeSubscription {
-            responseListeners.remove(key)
+            synchronized(responseListeners) { responseListeners.remove(key) }
         }
+    }
+
+    private fun deliverNotification(id: String, title: String, request: LocalNotificationRequest) {
+        if (backend != null) {
+            request.badge?.let {
+                badgeCount.set(it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            }
+            try {
+                backend.post(id, title, request)
+                dispatchReceive(
+                    NotificationPayload(
+                        id = id,
+                        title = title,
+                        body = request.body,
+                        data = request.data,
+                    )
+                )
+            } catch (e: SecurityException) {
+                throw BakeNativeModuleError(
+                    "E_PERMISSION",
+                    e.message ?: "Notifications requires android.permission.POST_NOTIFICATIONS",
+                )
+            }
+            return
+        }
+        val nm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "NotificationManager is unavailable")
+        postNotification(nm, id, title, request)
     }
 
     private fun ensureChannel(nm: NotificationManager) {
@@ -155,11 +220,12 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
         title: String,
         request: LocalNotificationRequest,
     ) {
+        val ctx = appContext ?: throw BakeNativeModuleError("E_UNAVAILABLE", "NotificationManager is unavailable")
         val extras = Bundle()
         request.data?.forEach { (k, v) -> extras.putString(k, v) }
-        val builder = Notification.Builder(appContext, DEFAULT_CHANNEL_ID)
+        val builder = Notification.Builder(ctx, DEFAULT_CHANNEL_ID)
             .setContentTitle(title)
-            .setSmallIcon(appContext.applicationInfo.icon)
+            .setSmallIcon(ctx.applicationInfo.icon)
             .setAutoCancel(true)
             .addExtras(extras)
         request.body?.let { builder.setContentText(it) }
@@ -196,6 +262,18 @@ class NotificationsModule(context: Context) : NotificationsSpec() {
         private var pendingResponse: NotificationPayload? = null
         private val tokenListeners = ConcurrentHashMap<UUID, (String) -> Unit>()
         @Volatile var tokenProvider: (suspend () -> String)? = null
+
+        internal fun resetForTests() {
+            badgeCount.set(0)
+            pushToken = null
+            tokenProvider = null
+            receiveListeners.clear()
+            synchronized(responseListeners) {
+                responseListeners.clear()
+                pendingResponse = null
+            }
+            tokenListeners.clear()
+        }
 
         @Synchronized private fun installationId(context: Context): String {
             val prefs = context.getSharedPreferences("bakenative.push", Context.MODE_PRIVATE)

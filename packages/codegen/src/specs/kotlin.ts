@@ -129,7 +129,7 @@ function kotlinUnion(spec: ModuleSpec, u: ModuleSpecUnion): string {
         `        val ${kotlinId(f.name)}: ${kotlinType(f.type)}${f.type.t === 'nullable' || optionalUnknown(f) ? ' = null' : ''},\n`,
       );
     L.push(
-      `    ) : ${u.name} {\n        override fun toJS(): Map<String, Any?> = buildMap {\n            put(${q(u.tag)}, ${q(c.value)})\n${kotlinPuts(c.fields, '            ')}        }\n    }\n`,
+      `    ) : ${u.name} {\n        override fun toJS(): Map<String, Any?> = buildMap {\n            put(${q(u.tag)}, ${q(c.value)})\n${kotlinPuts(c.fields, '            ', `this@${cls}.`)}        }\n    }\n`,
     );
   }
   L.push(
@@ -196,7 +196,7 @@ export function kotlinSpec(
       );
     // An absent optional field stays absent on the way back (as on the Apple and Rust hosts).
     L.push(`) {\n    fun toJS(): Map<String, Any?> = buildMap {\n`);
-    L.push(kotlinPuts(r.fields, '        '));
+    L.push(kotlinPuts(r.fields, '        ', `this@${r.name}.`));
     L.push(
       `    }\n\n    companion object {\n        const val TYPE_SCRIPT = ${q(tsType(spec, { t: 'record', name: r.name }))}\n`,
     );

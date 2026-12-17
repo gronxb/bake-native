@@ -27,8 +27,11 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
 
   private let lock = NSLock()
   private var databases: [String: DatabaseEntry] = [:]
+  private let baseDirectory: URL?
 
-  public init() {}
+  public init(baseDirectory: URL? = nil) {
+    self.baseDirectory = baseDirectory
+  }
 
   deinit {
     lock.lock()
@@ -45,18 +48,44 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     }
   }
 
-  public func open(name: String) async throws -> String {
-    guard !name.isEmpty else {
+  private static func validateDatabaseName(_ name: String) throws {
+    guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.open: database name is empty")
     }
+    guard !name.contains("\0") else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.open: database name contains NUL byte")
+    }
+    if name == ":memory:" { return }
+    let segments = name.split(whereSeparator: { $0 == "/" || $0 == "\\" })
+    if segments.contains("..") {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.open: database path must not contain \"..\"")
+    }
+    if !name.hasPrefix("/") {
+      if name == "." || name.contains("/") || name.contains("\\") {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.open: relative database name must not contain path separators")
+      }
+    }
+  }
+
+  public func open(name: String) async throws -> String {
+    try Self.validateDatabaseName(name)
     let path: String
     if name == ":memory:" || name.hasPrefix("/") {
       path = name
     } else {
-      let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        ?? FileManager.default.temporaryDirectory
-      let dbDir = baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
-      try FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
+      let dbDir: URL
+      if let baseDirectory {
+        dbDir = baseDirectory
+      } else {
+        let baseDir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+          ?? FileManager.default.temporaryDirectory
+        dbDir = baseDir.appendingPathComponent("bakenative-sqlite", isDirectory: true)
+      }
+      do {
+        try FileManager.default.createDirectory(at: dbDir, withIntermediateDirectories: true)
+      } catch {
+        throw BakeNativeModuleError(code: "E_FAILED", "Sqlite.open: \(error.localizedDescription)")
+      }
       path = dbDir.appendingPathComponent(name).path
     }
 
@@ -70,24 +99,24 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     }
 
     let handle = UUID().uuidString
-    lock.lock()
-    databases[handle] = DatabaseEntry(pointer: handlePtr)
-    lock.unlock()
+    lock.withLock {
+      databases[handle] = DatabaseEntry(pointer: handlePtr)
+    }
     return handle
   }
 
   public func close(handle: String) async throws {
-    lock.lock()
-    let entry = databases.removeValue(forKey: handle)
-    lock.unlock()
+    let entry = lock.withLock {
+      databases.removeValue(forKey: handle)
+    }
     guard let entry else { return }
-    entry.lock.lock()
-    defer { entry.lock.unlock() }
-    guard !entry.isClosed else { return }
-    entry.isClosed = true
-    let rc = sqlite3_close_v2(entry.pointer)
-    if rc != SQLITE_OK {
-      throw BakeNativeModuleError(code: "E_FAILED", "Sqlite.close failed (\(rc))")
+    try entry.lock.withLock {
+      guard !entry.isClosed else { return }
+      entry.isClosed = true
+      let rc = sqlite3_close_v2(entry.pointer)
+      if rc != SQLITE_OK {
+        throw BakeNativeModuleError(code: "E_FAILED", "Sqlite.close failed (\(rc))")
+      }
     }
   }
 
@@ -95,131 +124,143 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
     guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.execute: SQL statement is empty")
     }
+    guard !sql.contains("\0") else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.execute: SQL contains NUL byte")
+    }
     let entry = try requireEntry(handle)
-    entry.lock.lock()
-    defer { entry.lock.unlock() }
-    guard !entry.isClosed else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
-    }
-    let db = entry.pointer
+    return try entry.lock.withLock {
+      guard !entry.isClosed else {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
+      }
+      let db = entry.pointer
 
-    var stmt: OpaquePointer?
-    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-      throw sqliteError(db, "Sqlite.execute prepare")
-    }
-    guard let stmt else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.execute: SQL contains no executable statement")
-    }
-    defer { sqlite3_finalize(stmt) }
+      var stmt: OpaquePointer?
+      guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw sqliteError(db, "Sqlite.execute prepare")
+      }
+      guard let stmt else {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.execute: SQL contains no executable statement")
+      }
+      defer { sqlite3_finalize(stmt) }
 
-    try bind(stmt, params: params ?? [])
+      try bind(stmt, params: params ?? [])
 
-    while true {
-      let rc = sqlite3_step(stmt)
-      if rc == SQLITE_DONE { break }
-      if rc == SQLITE_ROW { continue }
-      throw sqliteError(db, "Sqlite.execute step")
+      while true {
+        let rc = sqlite3_step(stmt)
+        if rc == SQLITE_DONE { break }
+        if rc == SQLITE_ROW { continue }
+        throw sqliteError(db, "Sqlite.execute step")
+      }
+      return SqliteExecuteResult(
+        changes: Int(sqlite3_changes(db)),
+        lastInsertRowId: Int(sqlite3_last_insert_rowid(db))
+      )
     }
-    return SqliteExecuteResult(
-      changes: Int(sqlite3_changes(db)),
-      lastInsertRowId: Int(sqlite3_last_insert_rowid(db))
-    )
   }
 
   public func query(handle: String, sql: String, params: [BakeNativeAny]?) async throws -> SqliteQueryResult {
     guard !sql.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.query: SQL statement is empty")
     }
+    guard !sql.contains("\0") else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.query: SQL contains NUL byte")
+    }
     let entry = try requireEntry(handle)
-    entry.lock.lock()
-    defer { entry.lock.unlock() }
-    guard !entry.isClosed else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
-    }
-    let db = entry.pointer
-
-    var stmt: OpaquePointer?
-    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-      throw sqliteError(db, "Sqlite.query prepare")
-    }
-    guard let stmt else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.query: SQL contains no executable statement")
-    }
-    defer { sqlite3_finalize(stmt) }
-
-    try bind(stmt, params: params ?? [])
-
-    let colCount = Int(sqlite3_column_count(stmt))
-    var columns: [String] = []
-    columns.reserveCapacity(colCount)
-    for i in 0..<colCount {
-      let name = sqlite3_column_name(stmt, Int32(i)).map { String(cString: $0) } ?? "col_\(i)"
-      columns.append(name)
-    }
-
-    var rows: [[BakeNativeAny]] = []
-    while true {
-      let rc = sqlite3_step(stmt)
-      if rc == SQLITE_DONE { break }
-      guard rc == SQLITE_ROW else {
-        throw sqliteError(db, "Sqlite.query step")
+    return try entry.lock.withLock {
+      guard !entry.isClosed else {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
       }
-      var row: [BakeNativeAny] = []
-      row.reserveCapacity(colCount)
+      let db = entry.pointer
+
+      var stmt: OpaquePointer?
+      guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+        throw sqliteError(db, "Sqlite.query prepare")
+      }
+      guard let stmt else {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.query: SQL contains no executable statement")
+      }
+      defer { sqlite3_finalize(stmt) }
+
+      try bind(stmt, params: params ?? [])
+
+      let colCount = Int(sqlite3_column_count(stmt))
+      var columns: [String] = []
+      columns.reserveCapacity(colCount)
       for i in 0..<colCount {
-        let idx = Int32(i)
-        let jsVal: Any
-        switch sqlite3_column_type(stmt, idx) {
-        case SQLITE_NULL:
-          jsVal = NSNull()
-        case SQLITE_INTEGER:
-          jsVal = Int(sqlite3_column_int64(stmt, idx))
-        case SQLITE_FLOAT:
-          jsVal = sqlite3_column_double(stmt, idx)
-        case SQLITE_TEXT:
-          jsVal = sqlite3_column_text(stmt, idx).map { String(cString: $0) } ?? ""
-        case SQLITE_BLOB:
-          let count = Int(sqlite3_column_bytes(stmt, idx))
-          if count > 0, let ptr = sqlite3_column_blob(stmt, idx) {
-            jsVal = Data(bytes: ptr, count: count).base64EncodedString()
-          } else {
-            jsVal = ""
-          }
-        default:
-          jsVal = NSNull()
-        }
-        row.append(try BakeNativeAny.fromJS(jsVal))
+        let name = sqlite3_column_name(stmt, Int32(i)).map { String(cString: $0) } ?? "col_\(i)"
+        columns.append(name)
       }
-      rows.append(row)
-    }
 
-    return SqliteQueryResult(columns: columns, rows: rows)
+      var rows: [[BakeNativeAny]] = []
+      while true {
+        let rc = sqlite3_step(stmt)
+        if rc == SQLITE_DONE { break }
+        guard rc == SQLITE_ROW else {
+          throw sqliteError(db, "Sqlite.query step")
+        }
+        var row: [BakeNativeAny] = []
+        row.reserveCapacity(colCount)
+        for i in 0..<colCount {
+          let idx = Int32(i)
+          let jsVal: Any
+          switch sqlite3_column_type(stmt, idx) {
+          case SQLITE_NULL:
+            jsVal = NSNull()
+          case SQLITE_INTEGER:
+            jsVal = Int(sqlite3_column_int64(stmt, idx))
+          case SQLITE_FLOAT:
+            jsVal = sqlite3_column_double(stmt, idx)
+          case SQLITE_TEXT:
+            let count = Int(sqlite3_column_bytes(stmt, idx))
+            if count > 0, let ptr = sqlite3_column_text(stmt, idx) {
+              jsVal = String(decoding: UnsafeBufferPointer(start: ptr, count: count), as: UTF8.self)
+            } else {
+              jsVal = ""
+            }
+          case SQLITE_BLOB:
+            let count = Int(sqlite3_column_bytes(stmt, idx))
+            if count > 0, let ptr = sqlite3_column_blob(stmt, idx) {
+              jsVal = Data(bytes: ptr, count: count).base64EncodedString()
+            } else {
+              jsVal = ""
+            }
+          default:
+            jsVal = NSNull()
+          }
+          row.append(try BakeNativeAny.fromJS(jsVal))
+        }
+        rows.append(row)
+      }
+
+      return SqliteQueryResult(columns: columns, rows: rows)
+    }
   }
 
   public func executeBatch(handle: String, statements: [String]) async throws {
-    let entry = try requireEntry(handle)
-    entry.lock.lock()
-    defer { entry.lock.unlock() }
-    guard !entry.isClosed else {
-      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
+    for sql in statements where sql.contains("\0") {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite.executeBatch: SQL contains NUL byte")
     }
-    let db = entry.pointer
-    try execRaw(db, "BEGIN IMMEDIATE")
-    do {
-      for sql in statements {
-        try execRaw(db, sql)
+    let entry = try requireEntry(handle)
+    try entry.lock.withLock {
+      guard !entry.isClosed else {
+        throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
       }
-      try execRaw(db, "COMMIT")
-    } catch {
-      _ = try? execRaw(db, "ROLLBACK")
-      throw error
+      let db = entry.pointer
+      try execRaw(db, "BEGIN IMMEDIATE")
+      do {
+        for sql in statements {
+          try execRaw(db, sql)
+        }
+        try execRaw(db, "COMMIT")
+      } catch {
+        _ = try? execRaw(db, "ROLLBACK")
+        throw error
+      }
     }
   }
 
   private func requireEntry(_ handle: String) throws -> DatabaseEntry {
-    lock.lock()
-    let entry = databases[handle]
-    lock.unlock()
+    let entry = lock.withLock { databases[handle] }
     guard let entry else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Sqlite: unknown or closed database handle \"\(handle)\"")
     }
@@ -250,7 +291,7 @@ public final class SqliteModule: SqliteSpec, @unchecked Sendable {
       } else if let n = raw as? Int64 {
         rc = sqlite3_bind_int64(stmt, idx, n)
       } else if let d = raw as? Double {
-        if d.rounded() == d && d >= Double(Int64.min) && d <= Double(Int64.max) {
+        if d.isFinite && d.rounded() == d && d >= Double(Int64.min) && d < 9223372036854775808.0 {
           rc = sqlite3_bind_int64(stmt, idx, Int64(d))
         } else {
           rc = sqlite3_bind_double(stmt, idx, d)

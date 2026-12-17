@@ -89,6 +89,33 @@ describe('module specs', () => {
     assert.match(webSpec(spec), /webSpec\("Demo", \{/);
   });
 
+  test('kotlinSpec qualifies record and union fields inside buildMap so MutableMap.size cannot shadow them', () => {
+    const spec = parseModuleSpec(
+      `import type { Int, NativeModule } from '@bake-native/core';
+import { NativeModuleRegistry } from '@bake-native/core';
+
+export interface FileMeta {
+  uri: string;
+  size?: Int;
+  keys: string[];
+}
+
+export type Entry = { kind: 'file'; size: Int } | { kind: 'empty' };
+
+export interface Box extends NativeModule {
+  info(): FileMeta;
+  entry(): Entry;
+}
+
+export const Box = NativeModuleRegistry.getEnforcing<Box>('Box');`,
+      'Box.native.ts',
+    );
+    const kt = kotlinSpec(spec, 'com.example');
+    assert.match(kt, /this@FileMeta\.size\?\.let \{ put\("size", it\.toDouble\(\)\) \}/);
+    assert.match(kt, /put\("keys", this@FileMeta\.keys\.map/);
+    assert.match(kt, /put\("size", this@File\.size\.toDouble\(\)\)/);
+  });
+
   test('validates unsupported: noop and rejects invalid specs fail-closed', () => {
     const noopOk = parseModuleSpec(
       `import type { NativeModule } from '@bake-native/core';

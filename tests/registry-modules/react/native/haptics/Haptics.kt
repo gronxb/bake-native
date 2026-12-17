@@ -13,17 +13,27 @@ import com.bakenative.generated.HapticsSpec
 import com.bakenative.generated.ImpactStyle
 import com.bakenative.generated.NotificationType
 
-/** `Haptics.impact(style?)`, `.notification(type?)`, `.selection()`. */
-class HapticsModule(private val context: Context) : HapticsSpec() {
+/** `Haptics.impact(style?)`, `.notification(type?)`, `.selection()`. `player` replaces Vibrator in tests. */
+class HapticsModule(
+    private val context: Context?,
+    private val player: ((Int) -> Unit)? = null,
+) : HapticsSpec() {
     private val vibrator: Vibrator?
-        get() = if (Build.VERSION.SDK_INT >= 31) {
-            (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        get() {
+            val ctx = context ?: return null
+            return if (Build.VERSION.SDK_INT >= 31) {
+                (ctx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
         }
 
     private fun play(effect: Int) {
+        if (player != null) {
+            player.invoke(effect)
+            return
+        }
         val v = vibrator ?: return
         if (!v.hasVibrator()) return
         try { v.vibrate(VibrationEffect.createPredefined(effect)) } catch (_: RuntimeException) {}

@@ -35,40 +35,47 @@ function deliver(id: string, request: LocalNotificationRequest): void {
     badgeCount = Math.max(0, Math.trunc(request.badge));
   }
   if (typeof globalThis.Notification === 'function' && globalThis.Notification.permission === 'granted') {
-    const n = new globalThis.Notification(request.title, {
-      body: request.body,
-      tag: id,
-      data: request.data,
-    });
-    shown.set(id, n);
-    n.onclick = () => {
-      for (const fn of responseListeners) fn(payload);
-    };
-    n.onclose = () => {
-      shown.delete(id);
-    };
+    try {
+      const n = new globalThis.Notification(request.title, {
+        body: request.body,
+        tag: id,
+        data: request.data,
+      });
+      shown.set(id, n);
+      n.onclick = () => {
+        for (const fn of responseListeners) fn(payload);
+      };
+      n.onclose = () => {
+        shown.delete(id);
+      };
+    } catch {
+      // Some browser environments (e.g. mobile Chrome) disallow `new Notification()` outside a ServiceWorker.
+    }
   }
   for (const fn of receiveListeners) fn(payload);
 }
 
 const web: Notifications = {
   async scheduleLocal(request) {
-    const title = request?.title?.trim() ?? '';
+    if (!request || typeof request !== 'object' || Array.isArray(request)) {
+      throw failure('E_ARGUMENT', 'Notifications.scheduleLocal: request must be an object');
+    }
+    const title = typeof request.title === 'string' ? request.title.trim() : '';
     if (!title) {
       throw failure('E_ARGUMENT', 'Notifications.scheduleLocal: title must not be empty');
     }
     if (request.delaySeconds !== undefined) {
-      if (!Number.isFinite(request.delaySeconds) || request.delaySeconds < 0) {
+      if (typeof request.delaySeconds !== 'number' || !Number.isFinite(request.delaySeconds) || request.delaySeconds < 0) {
         throw failure('E_ARGUMENT', 'Notifications.scheduleLocal: delaySeconds must be finite and >= 0');
       }
     }
     if (request.badge !== undefined) {
-      if (!Number.isInteger(request.badge) || request.badge < 0) {
+      if (typeof request.badge !== 'number' || !Number.isInteger(request.badge) || request.badge < 0) {
         throw failure('E_ARGUMENT', 'Notifications.scheduleLocal: badge must be an integer >= 0');
       }
     }
     const normalized: LocalNotificationRequest = { ...request, title };
-    const id = normalized.id && normalized.id.length > 0 ? normalized.id : nextId();
+    const id = typeof normalized.id === 'string' && normalized.id.length > 0 ? normalized.id : nextId();
     const prev = timers.get(id);
     if (prev !== undefined) clearTimeout(prev);
     const delayMs = (normalized.delaySeconds ?? 0) * 1000;
@@ -83,6 +90,9 @@ const web: Notifications = {
     return id;
   },
   async cancel(id) {
+    if (typeof id !== 'string') {
+      throw failure('E_ARGUMENT', 'Notifications.cancel: id must be a string');
+    }
     const t = timers.get(id);
     if (t !== undefined) {
       clearTimeout(t);
@@ -104,7 +114,7 @@ const web: Notifications = {
     return badgeCount;
   },
   async setBadgeCount(count) {
-    if (!Number.isInteger(count) || count < 0) {
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
       throw failure('E_ARGUMENT', 'Notifications.setBadgeCount: count must be an integer >= 0');
     }
     badgeCount = count;

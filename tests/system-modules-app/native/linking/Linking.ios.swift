@@ -15,7 +15,7 @@ import UIKit
 
 /// `native.Linking.openURL(url)`, `.canOpenURL(url)`, `.getInitialURL()`, `.openSettings()`,
 /// `.openNotificationSettings()`; incoming URLs are the host event `url` (`BakeNativeLinking`).
-public final class LinkingModule: LinkingSpec {
+public final class LinkingModule: LinkingSpec, Sendable {
 
   /// Opens URLs with the system (tests replace it).
   public struct Opener: Sendable {
@@ -33,6 +33,27 @@ public final class LinkingModule: LinkingSpec {
       canOpen: { UIApplication.shared.canOpenURL($0) })
   }
 
+  private static let blockedSchemes: Set<String> = ["javascript", "data", "blob", "about"]
+
+  /// Validates an absolute URL and refuses script/inline schemes (`javascript:`, `data:`, `blob:`, `about:`).
+  static func validatedURL(_ raw: String) throws -> URL {
+    guard !raw.isEmpty,
+          raw.first?.isWhitespace != true,
+          let link = URL(string: raw),
+          let scheme = link.scheme?.lowercased(),
+          let first = scheme.utf8.first,
+          (first >= 0x61 && first <= 0x7A),
+          scheme.utf8.allSatisfy({ c in
+            (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) || c == 0x2B || c == 0x2D || c == 0x2E
+          }) else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "\"\(raw)\" is not an absolute URL")
+    }
+    if blockedSchemes.contains(scheme) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "\(scheme): URLs cannot be opened")
+    }
+    return link
+  }
+
   private let opener: Opener
   private let initialURL: String?
   @MainActor public init(opener: Opener = .system) {
@@ -40,8 +61,13 @@ public final class LinkingModule: LinkingSpec {
     self.initialURL = BakeNativeLinking.initialURL
   }
 
+  @MainActor public init(opener: Opener = .system, initialURL: String?) {
+    self.opener = opener
+    self.initialURL = initialURL
+  }
+
   @MainActor public func openURL(url: String) async throws {
-    guard let link = URL(string: url) else { throw BakeNativeModuleError(code: "E_ARGUMENT", "\"\(url)\" is not a URL") }
+    let link = try Self.validatedURL(url)
     let ok = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
       opener.open(link) { done.resume(returning: $0) }
     }
@@ -49,7 +75,7 @@ public final class LinkingModule: LinkingSpec {
   }
 
   @MainActor public func canOpenURL(url: String) async throws -> Bool {
-    guard let link = URL(string: url) else { return false }
+    guard let link = try? Self.validatedURL(url) else { return false }
     return opener.canOpen(link)
   }
 

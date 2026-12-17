@@ -17,23 +17,26 @@ import Foundation
 public final class LifecycleModule: LifecycleSpec, @unchecked Sendable {
   private let lock = NSLock()
   private var currentState: AppLifecycleState = .active
+  private var hasObservedTransition = false
   private var listeners: [UUID: @Sendable (AppLifecycleState) -> Void] = [:]
   private var trackingTokens: [NSObjectProtocol] = []
   private let center: NotificationCenter
 
   public init(center: NotificationCenter = .default) {
     self.center = center
-    DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      let state: AppLifecycleState
-      if NSApplication.shared.isHidden {
-        state = .background
-      } else if NSApplication.shared.isActive {
-        state = .active
-      } else {
-        state = .inactive
+    if center === NotificationCenter.default {
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        let state: AppLifecycleState
+        if NSApplication.shared.isHidden {
+          state = .background
+        } else if NSApplication.shared.isActive {
+          state = .active
+        } else {
+          state = .inactive
+        }
+        self.applyInitialStateIfUnobserved(state)
       }
-      self.updateState(state)
     }
     trackingTokens = [
       center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
@@ -76,9 +79,25 @@ public final class LifecycleModule: LifecycleSpec, @unchecked Sendable {
     }
   }
 
+  private func applyInitialStateIfUnobserved(_ next: AppLifecycleState) {
+    let snapshot: [@Sendable (AppLifecycleState) -> Void]
+    lock.lock()
+    if hasObservedTransition || currentState == next {
+      lock.unlock()
+      return
+    }
+    currentState = next
+    snapshot = Array(listeners.values)
+    lock.unlock()
+    for emit in snapshot {
+      emit(next)
+    }
+  }
+
   private func updateState(_ next: AppLifecycleState) {
     let snapshot: [@Sendable (AppLifecycleState) -> Void]
     lock.lock()
+    hasObservedTransition = true
     if currentState == next {
       lock.unlock()
       return

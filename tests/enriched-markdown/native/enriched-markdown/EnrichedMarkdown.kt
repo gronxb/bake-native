@@ -33,8 +33,8 @@ import kotlin.math.max
  * `ClickableSpan` link callbacks, and width-dependent auto-height (`setIntrinsicSizeReporter`).
  */
 class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeCustomView {
-    private val density = context.resources.displayMetrics.density
-    private val textView = TextView(context).apply {
+    private val density = context.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+    internal val textView = TextView(context).apply {
         layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         setBackgroundColor(Color.TRANSPARENT)
         includeFontPadding = false
@@ -48,6 +48,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
     private var lastMarkdown: String = ""
     private var lastStyleKey: String = ""
     private var currentSelectable: Boolean = true
+    private var currentAllowFontScaling: Boolean = true
     private var lastReportedWDp: Float = 0f
     private var lastReportedHDp: Float = 0f
 
@@ -88,7 +89,11 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
         val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return
         val markdown = obj.optString("markdown", "")
         val selectable = obj.optBoolean("selectable", true)
-        val styleObj = obj.optJSONObject("markdownStyle") ?: JSONObject()
+        val allowFontScaling = obj.optBoolean("allowFontScaling", true)
+        val styleObj = obj.optJSONObject("markdownStyle")
+            ?: obj.optString("markdownStyleJson", "").takeIf { it.isNotEmpty() }
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject()
         val styleKey = styleObj.toString()
 
         if (selectable != currentSelectable) {
@@ -97,12 +102,18 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             textView.movementMethod = LinkMovementMethod.getInstance()
         }
 
-        if (markdown != lastMarkdown || styleKey != lastStyleKey) {
+        val scalingChanged = allowFontScaling != currentAllowFontScaling
+        if (scalingChanged) {
+            currentAllowFontScaling = allowFontScaling
+        }
+
+        if (markdown != lastMarkdown || styleKey != lastStyleKey || scalingChanged) {
             lastMarkdown = markdown
             lastStyleKey = styleKey
             val theme = MarkdownTheme.fromJson(styleObj, density)
             textView.setTextColor(theme.textColor)
-            textView.setTextSize(TypedValue.COMPLEX_UNIT_SP, theme.fontSizeSp)
+            val sizeUnit = if (allowFontScaling) TypedValue.COMPLEX_UNIT_SP else TypedValue.COMPLEX_UNIT_DIP
+            textView.setTextSize(sizeUnit, theme.fontSizeSp)
             textView.setLineSpacing(max(0f, (theme.lineHeightSp - theme.fontSizeSp) * density * 0.65f), 1.0f)
             val spannable = buildMarkdownSpannable(markdown, theme)
             textView.text = spannable
@@ -185,7 +196,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             }
 
             // Horizontal rule
-            if (trimmed == "---" || trimmed == "***" || trimmed == "___") {
+            if (isHorizontalRule(trimmed)) {
                 appendBlockBreak()
                 val start = sb.length
                 sb.append("────────────────────────")
@@ -309,7 +320,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             while (i < lines.size) {
                 val nxt = lines[i]
                 val nt = nxt.trim()
-                if (nt.isEmpty() || nt.startsWith("```") || nt == "---" || nt == "***" || nt == "___" ||
+                if (nt.isEmpty() || nt.startsWith("```") || isHorizontalRule(nt) ||
                     parseHeading(nt) != null || nt.startsWith(">") ||
                     parseBullet(nxt) != null || parseOrdered(nxt) != null ||
                     (nxt.contains("|") && i + 1 < lines.size && isTableSeparator(lines[i + 1]))
@@ -395,8 +406,13 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
             // Bold: **...** or __...__
             if (text.startsWith("**", i) || text.startsWith("__", i)) {
                 val delim = text.substring(i, i + 2)
-                val close = text.indexOf(delim, i + 2)
+                var close = text.indexOf(delim, i + 2)
                 if (close > i + 2) {
+                    if (delim == "**" && close + 2 < n && text[close + 2] == '*') {
+                        var stars = 0
+                        for (k in (i + 2) until close) if (text[k] == '*') stars++
+                        if (stars % 2 == 1) close++
+                    }
                     val start = sb.length
                     appendInline(sb, text.substring(i + 2, close), theme)
                     val end = sb.length
@@ -443,10 +459,20 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
     private data class BulletItem(val depth: Int, val checked: Boolean?, val text: String)
     private data class OrderedItem(val depth: Int, val index: Int, val text: String)
 
-    private fun isSafeUrl(url: String): Boolean {
-        val lower = url.lowercase()
+    internal fun isSafeUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) return false
+        val lower = trimmed.lowercase()
         return lower.startsWith("https://") || lower.startsWith("http://") ||
             lower.startsWith("mailto:") || lower.startsWith("tel:")
+    }
+
+    private fun isHorizontalRule(trimmed: String): Boolean {
+        if (trimmed.length < 3) return false
+        val first = trimmed[0]
+        if (first != '-' && first != '*' && first != '_') return false
+        return trimmed.all { it == first }
     }
 
     private fun parseHeading(trimmed: String): Pair<Int, String>? {
@@ -571,6 +597,7 @@ class EnrichedMarkdownView(context: Context) : FrameLayout(context), BakeNativeC
                 if (s.isEmpty()) return null
                 if (s.startsWith("#")) {
                     val hex = s.substring(1)
+                    if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
                     return runCatching {
                         when (hex.length) {
                             6 -> (0xFF000000L or hex.toLong(16)).toInt()

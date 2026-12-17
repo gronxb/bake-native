@@ -1,0 +1,134 @@
+// Tests for ScreenUtils (.mac.swift / .ios.swift): keep-awake toggle/idempotence, brightness
+// bounds validation, orientation mapping & notifications, lock/unlock, and screen capture prevention.
+import Foundation
+import XCTest
+#if canImport(AppKit)
+import AppKit
+#endif
+#if canImport(BakeNativeApple)
+import BakeNativeApple
+#elseif canImport(BakeNativeKit)
+import BakeNativeKit
+#elseif canImport(BakeNativeAppKit)
+import BakeNativeAppKit
+#endif
+@testable import BakeNativeAppModules
+
+final class ScreenUtilsTests: XCTestCase {
+  private func code(_ call: () async throws -> Any?) async -> String? {
+    do {
+      _ = try await call()
+      return nil
+    } catch {
+      return (error as? BakeNativeModuleError)?.code ?? "\(error)"
+    }
+  }
+
+  func testBrightnessValidationFailsClosedWithEArgument() async {
+    let m = ScreenUtilsModule()
+    for bad in [-0.01, 1.01, Double.nan, Double.infinity, -Double.infinity] {
+      let c = await code { try await m.invokeAsync("setBrightness", [bad]) }
+      XCTAssertEqual(c, "E_ARGUMENT", "brightness=\(bad)")
+    }
+    let badLock = await code { try await m.invokeAsync("lockOrientation", ["upsideDown"]) }
+    XCTAssertEqual(badLock, "E_ARGUMENT")
+  }
+
+  #if os(macOS)
+  func testMacKeepAwakeIdempotenceAndDeinitRelease() async throws {
+    final class Counter: @unchecked Sendable {
+      var begins = 0
+      var ends = 0
+    }
+    let counter = Counter()
+    do {
+      let m = ScreenUtilsModule(hooks: .init(
+        beginSleepActivity: { counter.begins += 1; return NSObject() },
+        endSleepActivity: { _ in counter.ends += 1 },
+        screenFrame: { CGRect(x: 0, y: 0, width: 1440, height: 900) },
+        setWindowSharing: { _ in },
+        center: NotificationCenter()
+      ))
+      _ = try await m.invokeAsync("setKeepAwake", [true])
+      _ = try await m.invokeAsync("setKeepAwake", [true])
+      XCTAssertEqual(counter.begins, 1)
+      XCTAssertEqual(counter.ends, 0)
+
+      _ = try await m.invokeAsync("setKeepAwake", [false])
+      _ = try await m.invokeAsync("setKeepAwake", [false])
+      XCTAssertEqual(counter.ends, 1)
+
+      _ = try await m.invokeAsync("setKeepAwake", [true])
+      XCTAssertEqual(counter.begins, 2)
+    }
+    XCTAssertEqual(counter.ends, 2)
+  }
+
+  func testMacBrightnessAndLockUnavailable() async throws {
+    let m = ScreenUtilsModule()
+    let getBright = await code { try await m.invokeAsync("getBrightness", []) }
+    let setBright = await code { try await m.invokeAsync("setBrightness", [0.5]) }
+    let lock = await code { try await m.invokeAsync("lockOrientation", ["portrait"]) }
+    XCTAssertEqual(getBright, "E_UNAVAILABLE")
+    XCTAssertEqual(setBright, "E_UNAVAILABLE")
+    XCTAssertEqual(lock, "E_UNAVAILABLE")
+    _ = try await m.invokeAsync("unlockOrientation", [])
+  }
+
+  func testMacOrientationCapturePreventionAndNotifications() async throws {
+    final class State: @unchecked Sendable {
+      var frame: CGRect? = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+      var sharing: [NSWindow.SharingType] = []
+    }
+    let state = State()
+    let center = NotificationCenter()
+    let m = ScreenUtilsModule(hooks: .init(
+      beginSleepActivity: { NSObject() },
+      endSleepActivity: { _ in },
+      screenFrame: { state.frame },
+      setWindowSharing: { state.sharing.append($0) },
+      center: center
+    ))
+
+    let landscape = try await m.invokeAsync("getOrientation", []) as? String
+    XCTAssertEqual(landscape, "landscapeLeft")
+
+    state.frame = CGRect(x: 0, y: 0, width: 900, height: 1600)
+    let portrait = try await m.invokeAsync("getOrientation", []) as? String
+    XCTAssertEqual(portrait, "portrait")
+
+    state.frame = nil
+    let unknown = try await m.invokeAsync("getOrientation", []) as? String
+    XCTAssertEqual(unknown, "unknown")
+
+    _ = try await m.invokeAsync("preventScreenCapture", [true])
+    _ = try await m.invokeAsync("preventScreenCapture", [false])
+    XCTAssertEqual(state.sharing, [.none, .readOnly])
+
+    let exp = expectation(description: "orientation notification")
+    final class Box: @unchecked Sendable { var values: [String] = [] }
+    let box = Box()
+    let sub = try m.subscribe("onOrientationChange") { payload in
+      if let s = payload as? String {
+        box.values.append(s)
+        exp.fulfill()
+      }
+    }
+    state.frame = CGRect(x: 0, y: 0, width: 800, height: 1200)
+    center.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    await fulfillment(of: [exp], timeout: 2.0)
+    sub.cancel()
+    XCTAssertEqual(box.values, ["portrait"])
+  }
+  #endif
+
+  #if os(iOS)
+  func testIosDefaultKeepAwakeAndOrientation() async throws {
+    let m = ScreenUtilsModule()
+    _ = try await m.invokeAsync("setKeepAwake", [true])
+    _ = try await m.invokeAsync("setKeepAwake", [false])
+    let ori = try await m.invokeAsync("getOrientation", []) as? String
+    XCTAssertNotNil(ori)
+  }
+  #endif
+}

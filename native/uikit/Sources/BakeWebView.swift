@@ -13,6 +13,16 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
   static let customTypeId: UInt32 = 202
   private static let handlerName = "bakeWebView"
 
+  internal static func isAllowedUrl(_ raw: String) -> Bool {
+    guard !raw.isEmpty else { return false }
+    if raw.unicodeScalars.contains(where: { $0.value <= 0x1F || $0.value == 0x7F || CharacterSet.whitespacesAndNewlines.contains($0) }) {
+      return false
+    }
+    if raw.lowercased() == "about:blank" { return true }
+    guard let url = URL(string: raw), let scheme = url.scheme?.lowercased() else { return false }
+    return scheme == "http" || scheme == "https"
+  }
+
   var onCustomEvent: (@MainActor (_ event: String, _ payloadJson: String?) -> Void)?
 
   private var webView: WKWebView?
@@ -24,6 +34,7 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
   private var lastEvalId: Int = -1
   private(set) var injectedJavaScript: String?
   private(set) var injectedJavaScriptBeforeContentLoaded: String?
+  private(set) var jsEnabled: Bool = true
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -85,7 +96,7 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
     let nav = NavigationProxy(
       onFinish: { [weak self, weak wv] url in
         guard let self else { return }
-        if let script = self.injectedJavaScript, !script.isEmpty {
+        if self.jsEnabled, let script = self.injectedJavaScript, !script.isEmpty {
           wv?.evaluateJavaScript(script, completionHandler: nil)
         }
         self.onCustomEvent?("load", self.encodeJson(["url": url]))
@@ -111,6 +122,12 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
 
     let wv = ensureWebView()
 
+    let prevJsEnabled = jsEnabled
+    if let enabled = obj["javaScriptEnabled"] as? Bool {
+      jsEnabled = enabled
+      wv.configuration.defaultWebpagePreferences.allowsContentJavaScript = enabled
+    }
+
     if let bg = obj["backgroundColor"] as? String, let color = parseHexColor(bg) {
       backgroundColor = color
       wv.backgroundColor = color
@@ -131,26 +148,28 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
     } else {
       nextBeforeLoad = injectedJavaScriptBeforeContentLoaded
     }
-    if nextBeforeLoad != injectedJavaScriptBeforeContentLoaded {
+    if nextBeforeLoad != injectedJavaScriptBeforeContentLoaded || jsEnabled != prevJsEnabled {
       injectedJavaScriptBeforeContentLoaded = nextBeforeLoad
       let ucc = wv.configuration.userContentController
       ucc.removeAllUserScripts()
-      let bridgeScript = """
-        window.ReactNativeWebView = window.ReactNativeWebView || {
-          postMessage: function(data) {
-            if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(Self.handlerName)) {
-              window.webkit.messageHandlers.\(Self.handlerName).postMessage(String(data));
+      if jsEnabled {
+        let bridgeScript = """
+          window.ReactNativeWebView = window.ReactNativeWebView || {
+            postMessage: function(data) {
+              if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(Self.handlerName)) {
+                window.webkit.messageHandlers.\(Self.handlerName).postMessage(String(data));
+              }
             }
-          }
-        };
-        """
-      ucc.addUserScript(
-        WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
-      )
-      if let before = nextBeforeLoad, !before.isEmpty {
+          };
+          """
         ucc.addUserScript(
-          WKUserScript(source: before, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+          WKUserScript(source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
+        if let before = nextBeforeLoad, !before.isEmpty {
+          ucc.addUserScript(
+            WKUserScript(source: before, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+          )
+        }
       }
     }
 
@@ -167,15 +186,19 @@ internal final class BakeWebView: UIView, BakeNativeCustomView {
         wv.loadHTMLString(html, baseURL: baseURL)
       }
     } else if let uri, !uri.isEmpty, uri != loadedUri {
-      loadedUri = uri
-      loadedHtml = nil
-      lastBaseUrl = nil
-      if let url = URL(string: uri) {
-        wv.load(URLRequest(url: url))
+      if !Self.isAllowedUrl(uri) {
+        onCustomEvent?("error", encodeJson(["code": -1, "description": "Blocked disallowed WebView URL scheme"]))
+      } else {
+        loadedUri = uri
+        loadedHtml = nil
+        lastBaseUrl = nil
+        if let url = URL(string: uri) {
+          wv.load(URLRequest(url: url))
+        }
       }
     }
 
-    if let evalJs = obj["evalJs"] as? String, !evalJs.isEmpty {
+    if jsEnabled, let evalJs = obj["evalJs"] as? String, !evalJs.isEmpty {
       let evalId = (obj["evalId"] as? Int) ?? (obj["evalId"] as? Double).map { Int($0) } ?? -1
       if evalId != lastEvalId {
         lastEvalId = evalId

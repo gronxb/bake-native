@@ -73,7 +73,17 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
 
     let markdown = obj["markdown"] as? String ?? ""
     let selectable = obj["selectable"] as? Bool ?? true
-    let styleDict = obj["markdownStyle"] as? [String: Any] ?? [:]
+    let styleDict: [String: Any]
+    if let dict = obj["markdownStyle"] as? [String: Any] {
+      styleDict = dict
+    } else if let jsonStr = obj["markdownStyleJson"] as? String,
+              let styleData = jsonStr.data(using: .utf8),
+              let parsed = try? JSONSerialization.jsonObject(with: styleData) as? [String: Any]
+    {
+      styleDict = parsed
+    } else {
+      styleDict = [:]
+    }
     let styleKey = (try? String(
       data: JSONSerialization.data(withJSONObject: styleDict, options: [.sortedKeys]),
       encoding: .utf8
@@ -143,6 +153,7 @@ public final class EnrichedMarkdownView: UIView, BakeNativeCustomViewMeasuring, 
     in characterRange: NSRange,
     interaction: UITextItemInteraction
   ) -> Bool {
+    guard MarkdownAttributedBuilder.isSafeUrl(URL.absoluteString) else { return false }
     let eventName = interaction == .presentActions ? "linkLongPress" : "linkPress"
     emit(event: eventName, dict: ["url": URL.absoluteString])
     return false
@@ -252,8 +263,14 @@ private struct MarkdownTheme {
     }
     if raw.hasPrefix("#") {
       let hex = String(raw.dropFirst())
-      var v: UInt64 = 0
-      guard Scanner(string: hex).scanHexInt64(&v) else { return nil }
+      guard hex.count == 6 || hex.count == 8,
+            hex.unicodeScalars.allSatisfy({
+              ($0.value >= 48 && $0.value <= 57) ||
+              ($0.value >= 65 && $0.value <= 70) ||
+              ($0.value >= 97 && $0.value <= 102)
+            }),
+            let v = UInt64(hex, radix: 16)
+      else { return nil }
       switch hex.count {
       case 6:
         return UIColor(
@@ -345,7 +362,7 @@ private struct MarkdownAttributedBuilder {
       }
 
       // Horizontal rule
-      if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+      if isHorizontalRule(trimmed) {
         appendNewlineIfNeeded()
         let para = NSMutableParagraphStyle()
         para.paragraphSpacing = theme.paragraphSpacing
@@ -474,7 +491,7 @@ private struct MarkdownAttributedBuilder {
       while i < lines.count {
         let nxt = lines[i]
         let nt = nxt.trimmingCharacters(in: .whitespaces)
-        if nt.isEmpty || nt.hasPrefix("```") || nt == "---" || nt == "***" || nt == "___"
+        if nt.isEmpty || nt.hasPrefix("```") || isHorizontalRule(nt)
           || parseHeading(nt) != nil || nt.hasPrefix(">")
           || parseBullet(nxt) != nil || parseOrdered(nxt) != nil
           || (nxt.contains("|") && i + 1 < lines.count && isTableSeparator(lines[i + 1]))
@@ -578,7 +595,7 @@ private struct MarkdownAttributedBuilder {
       {
         let label = String(chars[(i + 1)..<closeB])
         let urlStr = String(chars[(closeB + 2)..<closeP]).trimmingCharacters(in: .whitespaces)
-        if let url = URL(string: urlStr), isSafeUrl(urlStr) {
+        if Self.isSafeUrl(urlStr), let url = URL(string: urlStr) {
           flushPlain()
           let inner = NSMutableAttributedString(attributedString: buildInline(label, baseFont: baseFont, baseColor: theme.linkColor, para: para, isBold: isBold, isItalic: isItalic))
           let range = NSRange(location: 0, length: inner.length)
@@ -608,7 +625,12 @@ private struct MarkdownAttributedBuilder {
       // Bold: **...** or __...__
       if i + 1 < n, (chars[i] == "*" && chars[i + 1] == "*") || (chars[i] == "_" && chars[i + 1] == "_") {
         let d = [chars[i], chars[i + 1]]
-        if let close = findSub(d, from: i + 2), close > i + 2 {
+        if var close = findSub(d, from: i + 2), close > i + 2 {
+          if chars[i] == "*", close + 2 < n, chars[close + 2] == "*" {
+            var stars = 0
+            for k in (i + 2)..<close where chars[k] == "*" { stars += 1 }
+            if stars % 2 == 1 { close += 1 }
+          }
           flushPlain()
           let inner = String(chars[(i + 2)..<close])
           let f = fontWithTraits(size: baseFont.pointSize, bold: true, italic: isItalic)
@@ -651,9 +673,19 @@ private struct MarkdownAttributedBuilder {
     return out
   }
 
-  private func isSafeUrl(_ url: String) -> Bool {
-    let lower = url.lowercased()
+  static func isSafeUrl(_ url: String) -> Bool {
+    let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    if trimmed.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { return false }
+    let lower = trimmed.lowercased()
     return lower.hasPrefix("https://") || lower.hasPrefix("http://") || lower.hasPrefix("mailto:") || lower.hasPrefix("tel:")
+  }
+
+  private func isHorizontalRule(_ trimmed: String) -> Bool {
+    guard trimmed.count >= 3, let first = trimmed.first, first == "-" || first == "*" || first == "_" else {
+      return false
+    }
+    return trimmed.allSatisfy { $0 == first }
   }
 
   private func parseHeading(_ trimmed: String) -> (Int, String)? {

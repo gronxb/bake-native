@@ -1,6 +1,6 @@
 {
   "name": "clipboard",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "description": "Plain-text clipboard: writeText and readText, named after the web's navigator.clipboard.",
   "bake": ">=0.0.1"
 }

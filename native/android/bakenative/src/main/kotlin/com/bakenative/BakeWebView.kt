@@ -26,6 +26,15 @@ import org.json.JSONObject
 internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeCustomView {
     companion object {
         internal const val CUSTOM_TYPE_ID = 202
+
+        internal fun isAllowedUrl(raw: String): Boolean {
+            if (raw.isEmpty()) return false
+            if (raw.any { it.code <= 0x1F || it.code == 0x7F || it.isWhitespace() }) return false
+            if (raw.equals("about:blank", ignoreCase = true)) return true
+            val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*):").find(raw)?.groupValues?.get(1)?.lowercase()
+                ?: return false
+            return scheme == "http" || scheme == "https"
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -62,7 +71,7 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val script = injectedJavaScript
-                    if (!script.isNullOrEmpty() && view != null) {
+                    if (jsEnabled && !script.isNullOrEmpty() && view != null) {
                         view.evaluateJavascript(script, null)
                     }
                     val json = JSONObject().put("url", url ?: "").toString()
@@ -139,26 +148,38 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
                 lastHtml = html
                 lastBaseUrl = baseUrl
                 lastUri = null
-                val finalHtml = if (!beforeLoad.isNullOrEmpty()) {
+                val finalHtml = if (jsEnabled && !beforeLoad.isNullOrEmpty()) {
                     val snippet = "<script>$beforeLoad</script>"
-                    val headIdx = html.indexOf("<head>", ignoreCase = true)
-                    if (headIdx >= 0) html.substring(0, headIdx + 6) + snippet + html.substring(headIdx + 6)
-                    else snippet + html
+                    val headMatch = Regex("<head\\b[^>]*>", RegexOption.IGNORE_CASE).find(html)
+                    if (headMatch != null) {
+                        val insertAt = headMatch.range.last + 1
+                        html.substring(0, insertAt) + snippet + html.substring(insertAt)
+                    } else {
+                        snippet + html
+                    }
                 } else {
                     html
                 }
                 wv.loadDataWithBaseURL(baseUrl ?: "https://localhost/", finalHtml, "text/html", "utf-8", null)
             }
         } else if (!uri.isNullOrEmpty() && uri != lastUri) {
-            lastUri = uri
-            lastHtml = null
-            lastBaseUrl = null
-            wv.loadUrl(uri)
+            if (!isAllowedUrl(uri)) {
+                val err = JSONObject()
+                    .put("code", -1)
+                    .put("description", "Blocked disallowed WebView URL scheme")
+                    .toString()
+                eventEmitter?.invoke("error", err)
+            } else {
+                lastUri = uri
+                lastHtml = null
+                lastBaseUrl = null
+                wv.loadUrl(uri)
+            }
         }
 
         val evalJs = if (json.has("evalJs") && !json.isNull("evalJs")) json.optString("evalJs", "") else null
         val evalId = json.optInt("evalId", -1)
-        if (!evalJs.isNullOrEmpty() && evalId != lastEvalId) {
+        if (jsEnabled && !evalJs.isNullOrEmpty() && evalId != lastEvalId) {
             lastEvalId = evalId
             wv.evaluateJavascript(evalJs, null)
         }

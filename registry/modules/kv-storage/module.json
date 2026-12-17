@@ -1,6 +1,6 @@
 {
   "name": "kv-storage",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "A synchronous key/value store of strings that persists across restarts (UserDefaults, SharedPreferences, a JSON file on Windows, localStorage), in named stores: a replacement for react-native-mmkv.",
   "bake": ">=0.0.1"
 }

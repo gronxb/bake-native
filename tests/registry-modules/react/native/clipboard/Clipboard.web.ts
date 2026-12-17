@@ -24,6 +24,10 @@ function legacyCopy(text: string): boolean {
   return ok;
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 const web: Clipboard = {
   async writeText(text) {
     const clipboard = globalThis.navigator?.clipboard;
@@ -33,14 +37,14 @@ const web: Clipboard = {
     }
     if (legacyCopy(text)) return;
     throw failure(error ? 'E_PERMISSION' : 'E_FAILED',
-      `Clipboard.writeText: ${error ? (error as Error).message : 'this browser has no clipboard API (navigator.clipboard needs https or localhost)'}`, error ?? undefined);
+      `Clipboard.writeText: ${error ? errorMessage(error) : 'this browser has no clipboard API (navigator.clipboard needs https or localhost)'}`, error ?? undefined);
   },
   async readText() {
     const clipboard = globalThis.navigator?.clipboard;
     if (typeof clipboard?.readText !== 'function') {
       throw failure('E_FAILED', 'Clipboard.readText: this browser cannot read the clipboard (navigator.clipboard.readText needs https or localhost)');
     }
-    try { return await clipboard.readText(); } catch (e) { throw failure('E_PERMISSION', `Clipboard.readText: ${(e as Error).message}`, e); }
+    try { return await clipboard.readText(); } catch (e) { throw failure('E_PERMISSION', `Clipboard.readText: ${errorMessage(e)}`, e); }
   },
 };
 

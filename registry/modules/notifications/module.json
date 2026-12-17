@@ -1,6 +1,6 @@
 {
   "name": "notifications",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Local notification scheduling, badge count management, push token retrieval, and notification events.",
   "bake": ">=0.0.1",
   "dependencies": [

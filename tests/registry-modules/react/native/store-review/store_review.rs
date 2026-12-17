@@ -23,11 +23,25 @@ impl StoreReviewSpec for StoreReviewModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
 
     #[test]
     fn unavailable_on_windows() {
         let m = StoreReviewModule;
         assert_eq!(m.is_available().unwrap(), false);
         assert_eq!(m.request_review().unwrap_err().code, "E_UNAVAILABLE");
+    }
+
+    #[test]
+    fn spec_invoke_and_argument_checks_fail_closed() {
+        let m = store_review_module(StoreReviewModule);
+        assert_eq!(m.invoke_async("isAvailable", &[]).unwrap().as_bool(), Some(false));
+        assert_eq!(m.invoke_async("requestReview", &[]).unwrap_err().code, "E_UNAVAILABLE");
+        // Unexpected arguments, sync invocations, and unknown members fail closed.
+        assert_eq!(m.invoke_async("isAvailable", &[Any::from("extra")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("requestReview", &[Any::from(1)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("isAvailable", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("requestReview", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("noSuchMember", &[]).unwrap_err().code, "E_ARGUMENT");
     }
 }
