@@ -1,9 +1,11 @@
 // Host elements `bake build` cannot read are checked when they are created: props spread onto a
 // host, an element type chosen at run time, and cloneElement. The React compiler wraps those
 // sites in `host` and `clone`. The check is the build's own (native-support.json through
-// markup-support.js) on the real tag and props. During the build's first-frame bake, unsupported
-// markup fails with the site and supported alternative. On device, unsupported attributes from
-// spread props are reported once and omitted so the rest of the element can render.
+// markup-support.js) on the real tag and props. During the build's first-frame bake (or when
+// opt-in strict host mode is enabled via `globalThis.__bakeStrictHost === true` or
+// `process.env.BAKE_STRICT_HOST === '1'`), unsupported markup fails with the site and supported
+// alternative. Otherwise on device, unsupported attributes from spread props are reported once
+// and omitted so the rest of the element can render.
 import { checkElement, valueChecked } from '@bake-native/core/host';
 
 // Strict, value-validated dynamic inline style allowlist: ONLY CSS properties and values that
@@ -88,6 +90,12 @@ const INLINE_STYLE_RULES = {
 const passed = new Set();
 const reported = new Set();
 
+function isStrictHostMode() {
+  return (
+    globalThis.__bakeStrictHost === true || (typeof process !== 'undefined' && process?.env?.BAKE_STRICT_HOST === '1')
+  );
+}
+
 // `bakeHostErrors` is what `bake build` reports when the site is on the first screen: the rule,
 // the place and the message, as for an element it reads itself.
 function fail(at, message, issues = [{ id: 'react-host-props', message }]) {
@@ -156,7 +164,8 @@ function check(at, target, tag, props, dropAttributes = false) {
   const issues = checkElement(tag, attributes, handlers, target);
   if (issues.length) {
     const baking = globalThis.__bakeBaking === true || globalThis.__bakeBakePreview === true;
-    const fatal = dropAttributes && !baking ? issues.filter((issue) => !issue.id.startsWith('attribute-')) : issues;
+    const strict = baking || isStrictHostMode();
+    const fatal = dropAttributes && !strict ? issues.filter((issue) => !issue.id.startsWith('attribute-')) : issues;
     if (fatal.length) fail(at, fatal.map((issue) => issue.message).join(' '), fatal);
     const filtered = { ...props };
     for (const issue of issues) {

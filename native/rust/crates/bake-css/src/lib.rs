@@ -50,6 +50,7 @@ mod selectors;
 mod shorthands;
 mod stylesheet;
 mod support;
+mod svg;
 mod text;
 mod types;
 mod user_agent;
