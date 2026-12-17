@@ -1,0 +1,303 @@
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { describe, test, vi } from 'vitest';
+import type { DevOptions } from '../../cli/dev.js';
+import type { NativeDevResult, Preflight } from '../build.ts';
+import type { NativeSession } from '../dev-native-session.ts';
+import type { DevErrorPayload } from '../dev-symbolicate.ts';
+import type { DevToolsServer } from '../devtools/cdp-server.ts';
+import { buildRoundOptions, createDevRoundRunner, selectSteppedTargets, summarizeNativeDevResult } from './round.ts';
+import type { ErrorStore } from './session-controls.ts';
+import type { WebRunner } from './types.ts';
+
+function makeBaseOpts(overrides: Partial<DevOptions> = {}): DevOptions {
+  return {
+    root: '/virtual/app',
+    out: '/virtual/app/.bake/dev',
+    targets: ['web', 'mac'],
+    port: 5180,
+    open: false,
+    openDevtools: true,
+    debounce: 20,
+    json: false,
+    once: false,
+    bundleId: 'com.example.app',
+    package: 'com.example.app',
+    ...overrides,
+  } as unknown as DevOptions;
+}
+
+function makeFakeErrorStore(): ErrorStore & { recorded: DevErrorPayload[]; cleared: number } {
+  let last: DevErrorPayload | null = null;
+  const recorded: DevErrorPayload[] = [];
+  let cleared = 0;
+  return {
+    recorded,
+    get cleared() {
+      return cleared;
+    },
+    getLastError: () => last,
+    recordLastError(payload) {
+      last = payload;
+      recorded.push(payload);
+    },
+    clearLastError() {
+      last = null;
+      cleared++;
+    },
+    copyErrorPromptForAgent() {},
+  };
+}
+
+describe('round pure helpers', () => {
+  test('selectSteppedTargets runs all targets in watch mode and only web in --once mode', () => {
+    assert.deepEqual(selectSteppedTargets(['web', 'mac', 'ios'], false), ['web', 'mac', 'ios']);
+    assert.deepEqual(selectSteppedTargets(['web', 'mac', 'ios'], true), ['web']);
+    assert.deepEqual(selectSteppedTargets(['mac', 'ios'], true), []);
+  });
+
+  test('buildRoundOptions sets defaults and attaches DevTools preamble only when present', () => {
+    const baseOpts = makeBaseOpts();
+    const change = { at: 10, reason: 'save', files: ['src/App.tsx'], structural: true };
+
+    const plain = buildRoundOptions(baseOpts, '/virtual/app/.bake/dev/1', change, null);
+    assert.equal(plain.out, '/virtual/app/.bake/dev/1');
+    assert.equal(plain.bake, false);
+    assert.equal(plain.viewport, '800x600');
+    assert.equal(plain.json, true);
+    assert.deepEqual(plain.changedFiles, ['src/App.tsx']);
+    assert.equal(plain.structural, true);
+    assert.equal('devPreamble' in plain, false);
+
+    const withDt = buildRoundOptions(makeBaseOpts({ viewport: '393x852' }), '/virtual/app/.bake/dev/2', change, {
+      nativeDevPreamble: () => 'globalThis.__DEV_PREAMBLE__ = true;',
+      devOnlyModulePatterns: () => [/^@devtools\//],
+    });
+    assert.equal(withDt.viewport, '393x852');
+    assert.equal(withDt.devPreamble, 'globalThis.__DEV_PREAMBLE__ = true;');
+    assert.deepEqual(withDt.devOnlyModulePatterns, [/^@devtools\//]);
+  });
+
+  test('summarizeNativeDevResult formats full, css, and patch results', () => {
+    const full = {
+      kind: 'full',
+      dir: '/out/1/mac',
+      warnings: ['w1'],
+      state: { target: 'mac', modules: new Map(), css: '', base: '', dir: '/out/1/mac' },
+    } as unknown as NativeDevResult;
+    assert.deepEqual(summarizeNativeDevResult(full, 12.5), {
+      ok: true,
+      ms: 12.5,
+      kind: 'full',
+      warnings: ['w1'],
+      dir: '/out/1/mac',
+    });
+
+    const patch = {
+      kind: 'patch',
+      hbc: new Uint8Array([1, 2, 3, 4]),
+      modules: ['src/App.tsx'],
+      warnings: [],
+      state: { target: 'mac', modules: new Map(), css: '', base: '', dir: '/out/1/mac' },
+    } as unknown as NativeDevResult;
+    assert.deepEqual(summarizeNativeDevResult(patch, 4.2), {
+      ok: true,
+      ms: 4.2,
+      kind: 'patch',
+      warnings: [],
+      dir: '/out/1/mac',
+      modules: ['src/App.tsx'],
+      hbcBytes: 4,
+    });
+  });
+});
+
+describe('createDevRoundRunner (isolated in-memory)', () => {
+  test('orchestrates watch rounds, caches preflight, auto-opens DevTools once outside CI, and prunes builds', async () => {
+    const opts = makeBaseOpts({ targets: ['web', 'mac'] });
+    const events: Record<string, any>[] = [];
+    const pruned: [string, (string | undefined)[]][] = [];
+    const preflightCalls: (Preflight | null)[] = [];
+    const openDevToolsForUser = vi.fn(async () => {});
+    const errorStore = makeFakeErrorStore();
+    errorStore.recordLastError({
+      kind: 'build',
+      title: 'prev',
+      message: 'prev',
+      target: 'web',
+      frames: [],
+      codeFrame: null,
+      timestamp: 1,
+    });
+
+    const fakePre = { report: { ok: true, diagnostics: [], targets: {} } } as unknown as Preflight;
+    const web: WebRunner = {
+      url: 'http://localhost:5180/',
+      build: vi.fn(async () => ({ ok: true, ms: 5 })),
+      show: vi.fn(() => ({ shown: Promise.resolve(true), given: Promise.resolve() })),
+      reload: vi.fn(),
+      close: vi.fn(async () => {}),
+    };
+    const macSession = {
+      prev: vi.fn(() => undefined),
+      connected: vi.fn(() => true),
+      dir: vi.fn(() => '/virtual/app/.bake/dev/1/mac'),
+      show: vi.fn(async () => true),
+      showBuildError: vi.fn(async () => {}),
+    } as unknown as NativeSession;
+    const devtools = {
+      nativeDevPreamble: () => '',
+      devOnlyModulePatterns: () => [],
+      emitException: vi.fn(),
+    } as unknown as DevToolsServer;
+
+    let tick = 100;
+    const runner = createDevRoundRunner(
+      {
+        opts,
+        targets: ['web', 'mac'],
+        natives: ['mac'],
+        emit: (e) => events.push(e),
+        web,
+        sessions: { mac: macSession },
+        devtools,
+        errorStore,
+        restoreNodeEnv: vi.fn(),
+        openDevToolsForUser,
+      },
+      {
+        env: { NODE_ENV: 'development' },
+        now: () => (tick += 10),
+        preflight: vi.fn(async (_o, prev) => {
+          preflightCalls.push(prev ?? null);
+          return fakePre;
+        }),
+        buildNativeDev: vi.fn(async () => ({
+          kind: 'full',
+          dir: '/virtual/app/.bake/dev/1/mac',
+          warnings: [],
+          state: { target: 'mac', modules: new Map(), css: '', base: '', dir: '/virtual/app/.bake/dev/1/mac' },
+        })) as any,
+        pruneDevBuilds: (out, dirs) => pruned.push([out, dirs]),
+      },
+    );
+
+    const ok1 = await runner.runRound({ at: 50, reason: 'start', files: [], structural: false });
+    assert.equal(ok1, true);
+    assert.equal(runner.currentBuild(), 1);
+    assert.equal(errorStore.cleared, 1);
+    assert.equal(openDevToolsForUser.mock.calls.length, 1);
+    assert.deepEqual(pruned, [[join(opts.out, '1'), ['/virtual/app/.bake/dev/1/mac']]]);
+
+    // Second round reuses cached preflight and does not auto-open DevTools a second time.
+    await runner.runRound({ at: 200, reason: 'save', files: ['src/App.tsx'], structural: false });
+    assert.deepEqual(preflightCalls, [null, fakePre]);
+    assert.equal(openDevToolsForUser.mock.calls.length, 1);
+
+    // Resetting preflight cache passes null on the next round.
+    runner.resetPreflightCache();
+    await runner.runRound({ at: 300, reason: 'reload', files: [], structural: true });
+    assert.equal(preflightCalls[2], null);
+  });
+
+  test('routes build errors to devtools, errorStore, and native session modal without clearing last error', async () => {
+    const opts = makeBaseOpts({ targets: ['mac'] });
+    const errorStore = makeFakeErrorStore();
+    const emitException = vi.fn();
+    const showBuildError = vi.fn(async () => {});
+    const openDevToolsForUser = vi.fn(async () => {});
+    const macSession = {
+      prev: () => undefined,
+      connected: () => true,
+      dir: () => undefined,
+      show: vi.fn(async () => true),
+      showBuildError,
+    } as unknown as NativeSession;
+    const devtools = {
+      nativeDevPreamble: () => '',
+      devOnlyModulePatterns: () => [],
+      emitException,
+    } as unknown as DevToolsServer;
+
+    const runner = createDevRoundRunner(
+      {
+        opts,
+        targets: ['mac'],
+        natives: ['mac'],
+        emit: () => {},
+        web: null,
+        sessions: { mac: macSession },
+        devtools,
+        errorStore,
+        restoreNodeEnv: () => {},
+        openDevToolsForUser,
+      },
+      {
+        env: {},
+        preflight: vi.fn(async () => ({
+          report: {
+            ok: false,
+            diagnostics: ['src/App.tsx:1:1 bad'],
+            targets: { mac: { ok: false, ms: 3, diagnostics: ['failed'], errors: [] } },
+          },
+        })) as any,
+        pruneDevBuilds: () => {},
+      },
+    );
+
+    const ok = await runner.runRound({ at: 0, reason: 'save', files: ['src/App.tsx'], structural: false });
+    assert.equal(ok, false);
+    assert.equal(errorStore.recorded.length, 1);
+    assert.equal(emitException.mock.calls.length, 1);
+    assert.equal(showBuildError.mock.calls.length, 1);
+    assert.equal(openDevToolsForUser.mock.calls.length, 0);
+  });
+
+  test('runs --once native builds with injected env without mutating process.env and records settled promises', async () => {
+    const opts = makeBaseOpts({ targets: ['mac'], once: true });
+    const fakeEnv: Record<string, string | undefined> = { NODE_ENV: 'development', CI: '1' };
+    const envSnapshots: (string | undefined)[] = [];
+    const restoreNodeEnv = vi.fn(() => {
+      fakeEnv.NODE_ENV = 'production';
+    });
+    const start = vi.fn(async () => true);
+    const macSession = {
+      dir: () => '/virtual/app/.bake/dev/1/mac',
+      start,
+    } as unknown as NativeSession;
+
+    const runner = createDevRoundRunner(
+      {
+        opts,
+        targets: ['mac'],
+        natives: ['mac'],
+        emit: () => {},
+        web: null,
+        sessions: { mac: macSession },
+        devtools: null,
+        errorStore: makeFakeErrorStore(),
+        restoreNodeEnv,
+        openDevToolsForUser: async () => {},
+      },
+      {
+        env: fakeEnv,
+        buildTargets: vi.fn(async () => {
+          envSnapshots.push(fakeEnv.NODE_ENV);
+          return {
+            diagnostics: [],
+            targets: { mac: { ok: true, ms: 12, diagnostics: [], warnings: [], errors: [], dir: '/out/1/mac' } },
+          };
+        }) as any,
+        pruneDevBuilds: () => {},
+      },
+    );
+
+    const ok = await runner.runRound({ at: 0, reason: 'start', files: [], structural: false });
+    assert.equal(ok, true);
+    assert.equal(restoreNodeEnv.mock.calls.length, 1);
+    assert.deepEqual(envSnapshots, ['production']);
+    assert.equal(fakeEnv.NODE_ENV, 'development');
+    assert.equal(start.mock.calls.length, 1);
+    assert.deepEqual(await Promise.all(runner.settledOnce()), [true]);
+  });
+});

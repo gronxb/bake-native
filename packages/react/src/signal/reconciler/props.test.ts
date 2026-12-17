@@ -1,0 +1,237 @@
+import assert from 'node:assert/strict';
+import { test } from 'vitest';
+import { STYLE_KEY, TAG_ID, UNIT_POINT, UNIT_UNSET } from '@bake-native/core/host';
+import {
+  applyHtmlSizeAttrs,
+  applyInitialOrHydratedProps,
+  applyUpdatedProps,
+  buildRangePayload,
+  buildTextInputPayload,
+  syncAttributes,
+  syncInputPayload,
+} from './props.js';
+import { createRendererState } from './state.js';
+
+function createStubBn() {
+  let nextKey = 1;
+  const keys = new WeakMap();
+  const log: Array<any[]> = [];
+  return {
+    log,
+    key(h: any) {
+      if (!keys.has(h)) keys.set(h, nextKey++);
+      return keys.get(h);
+    },
+    attr: (h: any, k: string, v: any) => log.push(['attr', k, v]),
+    className: (h: any, c: string) => log.push(['className', c]),
+    style: (h: any, k: number, v: number, u: number) => log.push(['style', k, v, u]),
+    text: (h: any, t: string) => log.push(['text', t]),
+    image: (h: any, s: string) => log.push(['image', s]),
+    chart: (h: any, pts: Float32Array) => log.push(['chart', [...pts]]),
+    customPayload: (h: any, p: string) => log.push(['customPayload', p]),
+    showModal: () => log.push(['showModal']),
+    hideOverlay: () => log.push(['hideOverlay']),
+    handlers: (h: any, m: number) => log.push(['handlers', m]),
+  };
+}
+
+test('buildRangePayload computes defaults, initial defaultValue, and step', () => {
+  assert.deepEqual(buildRangePayload({}, true), { min: 0, max: 1, value: 0 });
+  assert.deepEqual(buildRangePayload({ min: 10, max: 50, defaultValue: 25, step: 5 }, true), {
+    min: 10,
+    max: 50,
+    value: 25,
+    step: 5,
+  });
+  // On updates (isInitial = false), defaultValue is ignored in favor of min when value is omitted
+  assert.deepEqual(buildRangePayload({ min: 10, max: 50, defaultValue: 25 }, false), {
+    min: 10,
+    max: 50,
+    value: 10,
+  });
+});
+
+test('buildTextInputPayload infers keyboardType, secureTextEntry, spellCheck, and lowercase HTML aliases', () => {
+  const pw = buildTextInputPayload(
+    {
+      type: 'password',
+      placeholder: 'Secret',
+      defaultValue: 'abc',
+      maxLength: '12',
+      readOnly: true,
+      enterkeyhint: 'done',
+      autocapitalize: 'none',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      autocomplete: 'current-password',
+    },
+    true,
+    'password',
+  );
+  assert.equal(pw.secure, true);
+  assert.deepEqual(pw.payload, {
+    placeholder: 'Secret',
+    value: 'abc',
+    defaultValue: 'abc',
+    secureTextEntry: true,
+    type: 'password',
+    readOnly: true,
+    maxLength: 12,
+    enterKeyHint: 'done',
+    autoCapitalize: 'none',
+    autoCorrect: 'off',
+    spellCheck: false,
+    autoComplete: 'current-password',
+    returnKeyType: 'done',
+  });
+
+  assert.equal(buildTextInputPayload({ type: 'email' }, true, 'email').payload.keyboardType, 'email-address');
+  assert.equal(buildTextInputPayload({ inputmode: 'numeric' }, true, '').payload.keyboardType, 'number-pad');
+  assert.equal(buildTextInputPayload({ inputMode: 'decimal' }, true, '').payload.keyboardType, 'decimal-pad');
+  assert.equal(buildTextInputPayload({ type: 'tel' }, true, 'tel').payload.keyboardType, 'phone-pad');
+  assert.equal(buildTextInputPayload({ type: 'url' }, true, 'url').payload.keyboardType, 'url');
+  assert.equal(
+    buildTextInputPayload({ type: 'email', keyboardType: 'ascii-capable' }, true, 'email').payload.keyboardType,
+    'ascii-capable',
+  );
+});
+
+test('syncInputPayload skips non-text inputs and deduplicates unchanged payloads', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+  const handle = {};
+  const meta = state.getMeta(handle);
+
+  syncInputPayload(bn, handle, meta, 'input', { type: 'checkbox' }, true);
+  assert.equal(bn.log.length, 0);
+
+  syncInputPayload(bn, handle, meta, 'input', { type: 'range', min: 0, max: 10, value: 4 }, true);
+  assert.deepEqual(bn.log, [['customPayload', '{"min":0,"max":10,"value":4}']]);
+
+  // Identical payload is not re-sent
+  syncInputPayload(bn, handle, meta, 'input', { type: 'range', min: 0, max: 10, value: 4 }, false);
+  assert.equal(bn.log.length, 1);
+
+  // Initial defaultValue sets value attr and password sets secureTextEntry attr
+  const pwHandle = {};
+  const pwMeta = state.getMeta(pwHandle);
+  bn.log.length = 0;
+  syncInputPayload(bn, pwHandle, pwMeta, 'input', { type: 'password', defaultValue: 'init' }, true);
+  assert.deepEqual(bn.log.slice(0, 2), [
+    ['attr', 'value', 'init'],
+    ['attr', 'secureTextEntry', 'true'],
+  ]);
+});
+
+test('syncAttributes handles passthrough/data-/aria-, dialog open, Switch value, and removals', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+  const dialog = {};
+  const dialogMeta = state.getMeta(dialog);
+  dialogMeta.tagName = 'dialog';
+
+  syncAttributes(bn, dialog, dialogMeta, {
+    id: 'dlg',
+    open: true,
+    'data-role': 'modal',
+    'aria-hidden': true,
+    ignoredProp: 'nope',
+    disabled: false,
+  });
+  assert.deepEqual(bn.log, [
+    ['attr', 'id', 'dlg'],
+    ['attr', 'open', ''],
+    ['attr', 'data-role', 'modal'],
+    ['attr', 'aria-hidden', 'true'],
+  ]);
+
+  // Removing open clears attr without touching unchanged attrs
+  bn.log.length = 0;
+  syncAttributes(bn, dialog, dialogMeta, { id: 'dlg', 'data-role': 'modal', 'aria-hidden': true });
+  assert.deepEqual(bn.log, [['attr', 'open', null]]);
+
+  // Switch maps boolean value to checked and keeps __switchChecked across updates
+  const sw = {};
+  const swMeta = state.getMeta(sw);
+  swMeta.kind = TAG_ID.Switch;
+  bn.log.length = 0;
+  syncAttributes(bn, sw, swMeta, { value: true });
+  assert.deepEqual(bn.log, [
+    ['attr', 'value', 'true'],
+    ['attr', 'checked', 'true'],
+  ]);
+  bn.log.length = 0;
+  syncAttributes(bn, sw, swMeta, { value: false });
+  assert.deepEqual(bn.log, [
+    ['attr', 'value', null],
+    ['attr', 'checked', 'false'],
+  ]);
+});
+
+test('applyHtmlSizeAttrs applies width/height only on img, Image, svg when missing from styleMap', () => {
+  const map = new Map();
+  applyHtmlSizeAttrs('div', { width: 100, height: 50 }, map);
+  assert.equal(map.size, 0);
+
+  applyHtmlSizeAttrs('img', { width: 100, height: 50 }, map);
+  assert.deepEqual(map.get(STYLE_KEY.width), { value: 100, unit: UNIT_POINT });
+  assert.deepEqual(map.get(STYLE_KEY.height), { value: 50, unit: UNIT_POINT });
+
+  // Does not overwrite existing styleMap entries
+  const existing = new Map([[STYLE_KEY.width, { value: 200, unit: UNIT_POINT }]]);
+  applyHtmlSizeAttrs('svg', { width: 10, height: 20 }, existing);
+  assert.equal(existing.get(STYLE_KEY.width)?.value, 200);
+  assert.equal(existing.get(STYLE_KEY.height)?.value, 20);
+});
+
+test('applyInitialOrHydratedProps and applyUpdatedProps diff styles, className, images, charts, and modals', () => {
+  const bn = createStubBn();
+  const state = createRendererState();
+
+  const img = {};
+  applyInitialOrHydratedProps(state, bn, img, 'img', {
+    className: 'hero',
+    width: 120,
+    src: 'https://a.test/a.png',
+    style: { opacity: 0.5 },
+  });
+  assert.ok(bn.log.some(([op, c]) => op === 'className' && c === 'hero'));
+  assert.ok(bn.log.some(([op, s]) => op === 'image' && s === 'https://a.test/a.png'));
+  assert.ok(bn.log.some(([op, k, v]) => op === 'style' && k === STYLE_KEY.width && v === 120));
+
+  bn.log.length = 0;
+  applyUpdatedProps(
+    state,
+    bn,
+    img,
+    'img',
+    { className: 'hero', width: 120, src: 'https://a.test/a.png', style: { opacity: 0.5 } },
+    { src: 'https://a.test/b.png', style: {} },
+  );
+  assert.ok(bn.log.some(([op, c]) => op === 'className' && c === ''));
+  assert.ok(bn.log.some(([op, s]) => op === 'image' && s === 'https://a.test/b.png'));
+  assert.ok(bn.log.some(([op, k, _v, u]) => op === 'style' && k === STYLE_KEY.opacity && u === UNIT_UNSET));
+
+  // Chart floats diffing
+  const chart = {};
+  bn.log.length = 0;
+  applyInitialOrHydratedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] });
+  assert.ok(bn.log.some(([op, pts]) => op === 'chart' && pts.length === 3));
+  bn.log.length = 0;
+  applyUpdatedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] }, { points: [1, 2, 3] });
+  assert.equal(
+    bn.log.some(([op]) => op === 'chart'),
+    false,
+  );
+  applyUpdatedProps(state, bn, chart, 'Chart', { points: [1, 2, 3] }, { points: [4, 5] });
+  assert.ok(bn.log.some(([op, pts]) => op === 'chart' && pts.length === 2));
+
+  // Modal open/close transitions
+  const modal = {};
+  bn.log.length = 0;
+  applyInitialOrHydratedProps(state, bn, modal, 'Modal', { visible: true });
+  assert.ok(bn.log.some(([op]) => op === 'showModal'));
+  bn.log.length = 0;
+  applyUpdatedProps(state, bn, modal, 'Modal', { visible: true }, { visible: false });
+  assert.ok(bn.log.some(([op]) => op === 'hideOverlay'));
+});
