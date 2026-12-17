@@ -230,6 +230,9 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
           boxRef.current.getBoundingClientRect();
           boxRef.current.focus();
           boxRef.current.addEventListener('click', () => {});
+          boxRef.current.addEventListener('cancel', () => {});
+          boxRef.current.addEventListener('close', () => {});
+          boxRef.current.addEventListener('toggle', () => {});
           canvasRef.current.getContext('webgpu');
           boxRef.current.querySelector('.child');
           const el = boxRef.current;
