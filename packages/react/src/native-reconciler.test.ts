@@ -597,6 +597,44 @@ test('an unsupported attribute in a runtime spread is dropped and reported once'
   assert.match(reports[0].message, /Screen\.tsx:7:15:.*aria-keyshortcuts.*Instead:/);
 });
 
+test('strict host mode throws with bakeHostErrors on unsupported runtime spread attributes', () => {
+  const prevStrict = globalThis.__bakeStrictHost;
+  const prevEnv = process.env.BAKE_STRICT_HOST;
+  onTestFinished(() => {
+    globalThis.__bakeStrictHost = prevStrict;
+    if (prevEnv === undefined) delete process.env.BAKE_STRICT_HOST;
+    else process.env.BAKE_STRICT_HOST = prevEnv;
+  });
+
+  globalThis.__bakeStrictHost = true;
+  assert.throws(
+    () => checkedHost('Screen.tsx:12:5', 'ios', 'input', { 'aria-keyshortcuts': 'Alt+S', value: 'x' }),
+    (err) => {
+      assert.ok(err instanceof TypeError);
+      assert.ok(Array.isArray(err.bakeHostErrors));
+      assert.equal(err.bakeHostErrors.length, 1);
+      assert.equal(err.bakeHostErrors[0].at, 'Screen.tsx:12:5');
+      assert.match(err.bakeHostErrors[0].id, /^attribute-/);
+      assert.match(err.bakeHostErrors[0].message, /aria-keyshortcuts/);
+      return true;
+    },
+  );
+
+  globalThis.__bakeStrictHost = false;
+  process.env.BAKE_STRICT_HOST = '1';
+  assert.throws(
+    () => checkedHost('Screen.tsx:13:5', 'android', 'div', { contentEditable: 'true' }),
+    (err) => {
+      assert.ok(err instanceof TypeError);
+      assert.ok(Array.isArray(err.bakeHostErrors));
+      assert.equal(err.bakeHostErrors[0].at, 'Screen.tsx:13:5');
+      assert.match(err.bakeHostErrors[0].id, /^attribute-/);
+      assert.match(err.bakeHostErrors[0].message, /contentEditable/i);
+      return true;
+    },
+  );
+});
+
 test('Signal Engine direct fast paths update text, frozen styles, overlays, and charts with zero batch commands', async () => {
   const { createMockHost } = await import('../../core/src/signal/mock-host.js');
   const { createSignalSession } = await import('../../core/src/signal/signal-driver.js');
@@ -696,7 +734,15 @@ test('adopting the baked first screen keeps a nested Text between its text runs 
     h(
       'bake-container',
       null,
-      h('bake-text', { style: { fontWeight: '700' } }, 'Outer bold', ' ', h('bake-text', { style: { color: '#2563eb' } }, 'accent'), ' ', 'tail'),
+      h(
+        'bake-text',
+        { style: { fontWeight: '700' } },
+        'Outer bold',
+        ' ',
+        h('bake-text', { style: { color: '#2563eb' } }, 'accent'),
+        ' ',
+        'tail',
+      ),
     );
   const { root, batches } = nativeRoot();
   root.render(Nested, {});
@@ -724,11 +770,20 @@ test('the host follows external keys, retains an exiting screen and only reports
   const calls = [];
   const mounted = new Set();
   registerWebModule('BakeNativeScreen', {
-    push(id, template, args) { calls.push([id, template, args.context]); return true; },
-    pop() { calls.push('pop'); },
-    reset() { calls.push('reset'); },
+    push(id, template, args) {
+      calls.push([id, template, args.context]);
+      return true;
+    },
+    pop() {
+      calls.push('pop');
+    },
+    reset() {
+      calls.push('reset');
+    },
     postponeEnterTransition() {},
-    startPostponedEnterTransition() { calls.push('release'); },
+    startPostponedEnterTransition() {
+      calls.push('release');
+    },
   });
   const home = { key: 'list' };
   const photo = { key: 'A', template: 'zoom', context: { sourceId: 'preview' } };
@@ -738,7 +793,9 @@ test('the host follows external keys, retains an exiting screen and only reports
   function Content({ id }) {
     useEffect(() => {
       mounted.add(id);
-      return () => { mounted.delete(id); };
+      return () => {
+        mounted.delete(id);
+      };
     }, []);
     return h('div', {}, id);
   }
@@ -752,9 +809,10 @@ test('the host follows external keys, retains an exiting screen and only reports
     });
   }
   const { root } = nativeRoot();
-  const event = (name, id) => root.runInput(() => {
-    for (const listener of globalThis.__bakeHostListeners.get('BakeNativeScreen.' + name)) listener(id);
-  });
+  const event = (name, id) =>
+    root.runInput(() => {
+      for (const listener of globalThis.__bakeHostListeners.get('BakeNativeScreen.' + name)) listener(id);
+    });
   root.render(ExternalApp, {});
   try {
     root.runInput(() => set([home, photo, editor]));

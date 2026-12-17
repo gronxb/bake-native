@@ -114,6 +114,74 @@ test('fail-closed: checked-host & markup-support reject unsupported tags, handle
   }
 });
 
+test('fail-closed: checked-host defaults to drop+warn on spread attributes and throws in opt-in strict host mode', () => {
+  const prevStrict = (globalThis as any).__bakeStrictHost;
+  const prevBaking = (globalThis as any).__bakeBaking;
+  const prevPreview = (globalThis as any).__bakeBakePreview;
+  const prevWarning = (globalThis as any).__bakeReportWarning;
+  const prevEnv = process.env.BAKE_STRICT_HOST;
+  const warnings: any[] = [];
+  (globalThis as any).__bakeStrictHost = false;
+  (globalThis as any).__bakeBaking = false;
+  (globalThis as any).__bakeBakePreview = false;
+  delete process.env.BAKE_STRICT_HOST;
+  (globalThis as any).__bakeReportWarning = (report: any) => warnings.push(report);
+  try {
+    // Default non-baking runtime: unsupported spread attribute-* props are dropped and reported once.
+    const first = host('StrictHost.tsx:1', 'ios', 'div', { contentEditable: 'true', id: 'keep' });
+    const second = host('StrictHost.tsx:1', 'ios', 'div', { contentEditable: 'true', id: 'keep' });
+    assert.deepEqual(first, { id: 'keep' });
+    assert.deepEqual(second, { id: 'keep' });
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].kind, 'warning');
+    assert.match(warnings[0].code, /^attribute-/);
+    assert.match(warnings[0].message, /StrictHost\.tsx:1:.*contentEditable/i);
+
+    // Opt-in globalThis.__bakeStrictHost throws immediately with bakeHostErrors.
+    (globalThis as any).__bakeStrictHost = true;
+    assert.throws(
+      () => host('StrictHost.tsx:2', 'mac', 'div', { contentEditable: 'true', id: 'keep' }),
+      (err: any) => {
+        assert.ok(err instanceof TypeError);
+        assert.ok(Array.isArray(err.bakeHostErrors));
+        assert.equal(err.bakeHostErrors.length, 1);
+        assert.equal(err.bakeHostErrors[0].at, 'StrictHost.tsx:2');
+        assert.match(err.bakeHostErrors[0].id, /^attribute-/);
+        assert.match(err.bakeHostErrors[0].message, /contentEditable/i);
+        return true;
+      },
+    );
+    assert.throws(
+      () => host('StrictHost.tsx:3', 'android', 'div', { role: 'marquee' }),
+      (err: any) =>
+        err instanceof TypeError &&
+        Array.isArray(err.bakeHostErrors) &&
+        err.bakeHostErrors[0]?.at === 'StrictHost.tsx:3' &&
+        /^attribute-/.test(err.bakeHostErrors[0]?.id ?? ''),
+    );
+
+    // Opt-in process.env.BAKE_STRICT_HOST === '1' also enforces zero silent attribute drops.
+    (globalThis as any).__bakeStrictHost = false;
+    process.env.BAKE_STRICT_HOST = '1';
+    assert.throws(
+      () => host('StrictHost.tsx:4', 'windows', 'div', { draggable: 'true' }),
+      (err: any) =>
+        err instanceof TypeError &&
+        Array.isArray(err.bakeHostErrors) &&
+        err.bakeHostErrors[0]?.at === 'StrictHost.tsx:4' &&
+        /^attribute-/.test(err.bakeHostErrors[0]?.id ?? '') &&
+        /draggable/i.test(err.bakeHostErrors[0]?.message ?? ''),
+    );
+  } finally {
+    (globalThis as any).__bakeStrictHost = prevStrict;
+    (globalThis as any).__bakeBaking = prevBaking;
+    (globalThis as any).__bakeBakePreview = prevPreview;
+    (globalThis as any).__bakeReportWarning = prevWarning;
+    if (prevEnv === undefined) delete process.env.BAKE_STRICT_HOST;
+    else process.env.BAKE_STRICT_HOST = prevEnv;
+  }
+});
+
 test('fail-closed: RN primitive contract rejects unsupported props, roles, states, and invalid values', () => {
   // Unsupported props (including view flattening prop!)
   assert.throws(() => validatePrimitiveProp('View', 'collapsable', true), /Unsupported View prop "collapsable"/);

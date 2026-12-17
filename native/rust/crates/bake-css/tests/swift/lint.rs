@@ -323,3 +323,243 @@ fn nested_custom_properties_are_linted() {
     assert!(lint(".a { &:hover { --x: 4px; translate: var(--x) 0 } }").is_empty());
     assert!(!lint(".a { &:hover { --x: red; translate: var(--x) 0 } }").is_empty());
 }
+
+/// Every property in `SVG_PROPERTIES` is value-validated against the subset `bake-svg` parses
+/// and renders, failing closed on unsupported/invalid values while accepting CSS-wide keywords,
+/// `var(...)`, and supported SVG values.
+#[test]
+fn svg_properties_validate_values_fail_closed() {
+    let table: &[(&str, &[&str], &[(&str, &str)])] = &[
+        (
+            "clip-rule",
+            &["nonzero", "evenodd", "EvenOdd"],
+            &[("bogus", "css-value"), ("auto", "css-value"), ("none", "css-value"), ("nonzero evenodd", "css-value")],
+        ),
+        (
+            "dominant-baseline",
+            &[
+                "auto",
+                "alphabetic",
+                "middle",
+                "central",
+                "hanging",
+                "text-before-edge",
+                "text-top",
+                "text-after-edge",
+                "text-bottom",
+                "ideographic",
+                "mathematical",
+            ],
+            &[
+                ("use-script", "css-value"),
+                ("no-change", "css-value"),
+                ("reset-size", "css-value"),
+                ("baseline", "css-value"),
+                ("bogus", "css-value"),
+            ],
+        ),
+        (
+            "fill",
+            &[
+                "none",
+                "currentColor",
+                "transparent",
+                "#ff0000",
+                "#0f8",
+                "rebeccapurple",
+                "rgb(255 0 0 / 50%)",
+                "hsl(120, 100%, 50%)",
+                "url(#grad)",
+                "url('#grad')",
+                r##"url("#grad") none"##,
+                "url(#grad) red",
+                "url(#grad) currentColor",
+            ],
+            &[
+                ("context-fill", "css-svg-paint-server"),
+                ("context-stroke", "css-svg-paint-server"),
+                ("url(#grad) context-fill", "css-svg-paint-server"),
+                ("color(display-p3 1 0 0)", "css-color-p3"),
+                ("url(https://example.com/a.svg#grad)", "css-value"),
+                ("url(other.svg#grad)", "css-value"),
+                ("url(#)", "css-value"),
+                ("url()", "css-value"),
+                ("url(#grad) bogus", "css-value"),
+                ("url(#grad) red blue", "css-value"),
+                ("bogus", "css-value"),
+                ("12px", "css-value"),
+            ],
+        ),
+        (
+            "fill-opacity",
+            &["0", "0.5", ".25", "1", "0%", "50%", "100%"],
+            &[("none", "css-value"), ("auto", "css-value"), ("10px", "css-value"), ("opaque", "css-value"), ("0.5 0.5", "css-value")],
+        ),
+        (
+            "fill-rule",
+            &["nonzero", "evenodd", "NONZERO"],
+            &[("bogus", "css-value"), ("winding", "css-value"), ("auto", "css-value"), ("none", "css-value")],
+        ),
+        (
+            "mask-type",
+            &["luminance", "alpha", "ALPHA"],
+            &[("auto", "css-value"), ("none", "css-value"), ("match-source", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stop-color",
+            &[
+                "currentColor",
+                "transparent",
+                "#10b981",
+                "#fff",
+                "#11223380",
+                "red",
+                "rgb(16, 185, 129)",
+                "rgba(16, 185, 129, 0.5)",
+                "hsl(160 84% 39% / 50%)",
+            ],
+            &[
+                ("color(display-p3 1 0 0)", "css-color-p3"),
+                ("none", "css-value"),
+                ("url(#grad)", "css-value"),
+                ("context-fill", "css-value"),
+                ("hwb(0 0% 0%)", "css-value"),
+                ("light-dark(red, blue)", "css-value"),
+                ("Canvas", "css-value"),
+                ("bogus", "css-value"),
+                ("12px", "css-value"),
+            ],
+        ),
+        (
+            "stop-opacity",
+            &["0", "0.45", ".5", "1", "0%", "45%", "100%"],
+            &[("none", "css-value"), ("auto", "css-value"), ("5px", "css-value"), ("50%%", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke",
+            &[
+                "none",
+                "currentColor",
+                "#14111c",
+                "blue",
+                "rgb(0 0 255)",
+                "url(#coil)",
+                "url('#coil') #ffb347",
+                "url(#coil) none",
+            ],
+            &[
+                ("context-stroke", "css-svg-paint-server"),
+                ("context-fill", "css-svg-paint-server"),
+                ("url(#coil) context-stroke", "css-svg-paint-server"),
+                ("url(https://example.com/a.svg#coil)", "css-value"),
+                ("url(#)", "css-value"),
+                ("url(#coil) bogus", "css-value"),
+                ("bogus", "css-value"),
+            ],
+        ),
+        (
+            "stroke-dasharray",
+            &["none", "0", "0 0", "4", "4 2", "4, 2", "4,2", "4, 2, 1", "4px 2.5px", "10% 5%", "1em 0.5rem", "1pt 2pc 0.1in 1cm 2mm 4q"],
+            &[
+                ("solid", "css-value"),
+                ("dashed", "css-value"),
+                ("auto", "css-value"),
+                ("-4 2", "css-value"),
+                ("4 -2px", "css-value"),
+                (",4", "css-value"),
+                ("4,", "css-value"),
+                ("4,,2", "css-value"),
+                ("none 4", "css-value"),
+                ("4vw 2vw", "css-value"),
+                ("calc(4px + 2px)", "css-value"),
+                ("2ex 2px", "css-unit"),
+                ("2ch 1ch", "css-unit"),
+            ],
+        ),
+        (
+            "stroke-dashoffset",
+            &["0", "4", "-4", "4.5px", "-2.5px", "10%", "-50%", "1em", "0.5rem", "1pt", "1pc", "0.1in", "1cm", "2mm", "4q"],
+            &[
+                ("none", "css-value"),
+                ("auto", "css-value"),
+                ("bogus", "css-value"),
+                ("4 2", "css-value"),
+                ("10vw", "css-value"),
+                ("calc(4px)", "css-value"),
+                ("2ch", "css-unit"),
+                ("2ex", "css-unit"),
+            ],
+        ),
+        (
+            "stroke-linecap",
+            &["butt", "round", "square", "ROUND"],
+            &[("miter", "css-value"), ("bevel", "css-value"), ("flat", "css-value"), ("none", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-linejoin",
+            &["miter", "miter-clip", "round", "bevel", "BEVEL"],
+            &[("arcs", "css-value"), ("butt", "css-value"), ("square", "css-value"), ("none", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-miterlimit",
+            &["1", "1.0", "4", "10.5", "+4"],
+            &[("0", "css-value"), ("0.5", "css-value"), ("0.99", "css-value"), ("-4", "css-value"), ("4px", "css-value"), ("4%", "css-value"), ("auto", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-opacity",
+            &["0", "0.8", ".5", "1", "0%", "80%", "100%"],
+            &[("none", "css-value"), ("auto", "css-value"), ("2px", "css-value"), ("bogus", "css-value")],
+        ),
+        (
+            "stroke-width",
+            &["0", "1", "1.5", "2px", "0.5em", "1rem", "10%", "1pt"],
+            &[
+                ("-1", "css-value"),
+                ("-2px", "css-value"),
+                ("none", "css-value"),
+                ("auto", "css-value"),
+                ("thin", "css-value"),
+                ("bogus", "css-value"),
+                ("2ch", "css-unit"),
+                ("2ex", "css-unit"),
+            ],
+        ),
+        (
+            "text-anchor",
+            &["start", "middle", "end", "MIDDLE"],
+            &[("left", "css-value"), ("right", "css-value"), ("center", "css-value"), ("justify", "css-value"), ("bogus", "css-value")],
+        ),
+    ];
+
+    let mut tested: Vec<&str> = table.iter().map(|(p, _, _)| *p).collect();
+    tested.sort_unstable();
+    let mut expected: Vec<&str> = SVG_PROPERTIES.to_vec();
+    expected.sort_unstable();
+    assert_eq!(tested, expected, "test table must cover every property in SVG_PROPERTIES");
+
+    for (prop, ok_values, bad_values) in table {
+        // CSS-wide keywords and undeclared custom properties always pass.
+        for wide in ["inherit", "initial", "unset", "revert", "revert-layer", "var(--runtime-svg)"] {
+            let css = format!(".icon {{ {prop}: {wide}; }}");
+            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+        }
+        // Supported values pass directly and through var().
+        for val in *ok_values {
+            let css = format!(".icon {{ {prop}: {val}; }}");
+            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+            let via_var = format!(":root {{ --v: {val}; }} .icon {{ {prop}: var(--v); }}");
+            assert!(lint(&via_var).is_empty(), "{via_var}: {:?}", lint(&via_var));
+        }
+        // Unsupported/invalid values fail closed directly and through var().
+        for (val, want_id) in *bad_values {
+            let css = format!(".icon {{ {prop}: {val}; }}");
+            assert_eq!(ids(&css), [*want_id], "{css}");
+            let via_var = format!(":root {{ --v: {val}; }} .icon {{ {prop}: var(--v); }}");
+            assert_eq!(ids(&via_var), [*want_id], "{via_var}");
+        }
+    }
+
+    // Unclosed paint server url() at end of declaration block also fails closed.
+    assert_eq!(ids(".icon { fill: url(#grad }"), ["css-value"]);
+    assert_eq!(ids(".icon { stroke: url(#grad }"), ["css-value"]);
+}

@@ -64,10 +64,10 @@ pub const IGNORED_HINTS: [&str; 6] = [
     "-webkit-tap-highlight-color", "-webkit-text-size-adjust", "text-size-adjust",
 ];
 
-/// SVG presentation properties the cascade has no property for: inline SVG draws them (bake-svg;
-/// the core hands each SVG element the app rules that match it), HTML boxes ignore them
-/// as Chromium does. Accepted without a value check. bake-document's tests keep it within bake-svg's
-/// `CSS_PROPERTIES`.
+/// SVG presentation properties supported by inline SVG (`bake-svg`; the core hands each SVG
+/// element the app rules that match it, while HTML boxes ignore them as Chromium does). Values are
+/// validated against the subset `bake-svg` parses and renders; `bake-document`'s tests keep this
+/// list within `bake-svg`'s `CSS_PROPERTIES`.
 pub const SVG_PROPERTIES: [&str; 17] = [
     "clip-rule", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "mask-type", "stop-color", "stop-opacity",
     "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
@@ -721,6 +721,9 @@ impl<'a> Linter<'a> {
             }
             i += 1;
         }
+        if item_start < end {
+            self.declaration(item_start, end);
+        }
     }
 
     fn declaration(&mut self, start: usize, end: usize) {
@@ -817,10 +820,9 @@ impl<'a> Linter<'a> {
             }
             return;
         }
-        if Prop::by_name(&name).is_none() && shorthands::longhands(&name).is_none() {
-            if !SVG_PROPERTIES.contains(&name.as_str()) {
-                self.report(DiagnosticKind::Property, "css-property", at, format!("the property `{name}`"));
-            }
+        let is_svg_only = Prop::by_name(&name).is_none() && shorthands::longhands(&name).is_none();
+        if is_svg_only && !SVG_PROPERTIES.contains(&name.as_str()) {
+            self.report(DiagnosticKind::Property, "css-property", at, format!("the property `{name}`"));
             return;
         }
         // A value with var() is checked with every value its custom properties are declared with.
@@ -831,7 +833,12 @@ impl<'a> Linter<'a> {
             } else {
                 candidate
             };
-            if let Some((kind, id, what)) = self.check_value(&name, &candidate) {
+            let diag = if is_svg_only {
+                crate::svg::check_property(&name, &candidate).map(|(id, what)| (DiagnosticKind::Value, id, what))
+            } else {
+                self.check_value(&name, &candidate)
+            };
+            if let Some((kind, id, what)) = diag {
                 let what = if candidate == value { what } else { format!("{what} (from `{name}: {value}`)") };
                 self.report(kind, id, at, what);
                 return;

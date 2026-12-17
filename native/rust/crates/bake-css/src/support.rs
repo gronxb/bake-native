@@ -320,6 +320,10 @@ const BAD_UNITS: [&str; 18] = [
     "ch", "ex", "cap", "ic", "lh", "rlh", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax", "rch", "rex", "rcap", "ric", "vb", "vi",
 ];
 
+pub(crate) fn is_bad_unit(unit: &str) -> bool {
+    BAD_UNITS.contains(&unit)
+}
+
 /// The unsupported input in one parsed longhand declaration (`value` already parses), if any.
 /// `target`: the native target being built (None: checks that hold for every target).
 pub fn check_longhand(prop: Prop, value: &str, target: Option<&str>) -> Option<(&'static str, String)> {
@@ -395,7 +399,12 @@ pub fn check_longhand(prop: Prop, value: &str, target: Option<&str>) -> Option<(
         ) => "css-cursor",
         P::ListStyleType if t != "none" => "css-list-style",
         // Url() paint servers (gradients) are drawn by inline SVG; context paints are not.
-        P::Fill | P::Stroke if t.starts_with("context-") => "css-svg-paint-server",
+        P::Fill | P::Stroke
+            if t.starts_with("context-")
+                || words.iter().any(|w| *w == "context-fill" || *w == "context-stroke") =>
+        {
+            "css-svg-paint-server"
+        }
         P::BackgroundRepeat if words.iter().any(|w| matches!(*w, "space" | "round")) => "css-background-repeat",
         P::BackgroundClip if !matches!(t.as_str(), "border-box" | "padding-box") => "css-background-clip",
         P::TabSize if lengths::parse_number(&t).is_none() => "css-tab-size",

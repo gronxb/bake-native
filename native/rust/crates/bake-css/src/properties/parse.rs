@@ -452,13 +452,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
                 return Some(Spec::Paint(None));
             }
             if t.starts_with("url(") {
-                let parts = text::components(value);
-                if parts.len() >= 2
-                    && let Some(c) = colors::parse(&parts[1])
-                {
-                    return Some(Spec::Paint(Some(c)));
-                }
-                return Some(Spec::Paint(None));
+                return crate::svg::parse_paint_url(value).map(Spec::Paint);
             }
             if t == "context-fill" || t == "context-stroke" {
                 return Some(Spec::Paint(None));
