@@ -1,5 +1,66 @@
 # bake-native
 
+## 0.10.0
+
+### Minor Changes
+
+- 1e541d9: Add localhost Baked Inspector web UI (`bake inspect baked [PATH] --ui` / `--open`, `--port`, `--param`) with Rust `bake-core.wasm` live preview, multi-screen bundle discovery, automatic local asset serving, and a dedicated Query & Params bar (`?key=value`, `:route`, custom query params, and URL query sync) shared with the docs Bake Inspector.
+- 5b5632c: Strengthen native fail-closed checks with closed-by-default allow-lists and a react-doctor-style rule registry and diagnostic pipeline:
+  
+  - Expand `native-support.json` with closed member allow-lists for partial-spec globals (`performance`, `URL`, `console`, `crypto`, `AbortSignal`, `Response`, `WebSocket`, `FileReader`, `DOMException`, `visualViewport`, `document`), page elements (`document.documentElement` / `document.body`), native element ref handles, API event listeners, and Node.js/`react-dom` imports.
+  - Enforce polarity-aware feature guards (`typeof X === 'undefined'` no longer bypasses checks), early-return guard propagation, and `globalThis` / API `const` alias tracking.
+  - Add static checks for timer string callbacks, `new FormData(form)`, unsupported `fetch`/`Request`/`Blob`/`File`/`Response` options and methods, `getComputedStyle(el, pseudo)`, tracked element handle members/events/canvas contexts, direct `<table><tr>`, Node.js built-in imports, unsupported `react-dom` imports, and Dedicated Worker member/Intl/`importScripts` calls.
+  - Add declarative rule metadata, categorized diagnostic pipeline, vendor `importedVia` import-chain attribution for post-bundle `node_modules` findings, post-treeshake `react-dom` / Node.js built-in checks, and `bake check --list-rules`, `bake check --explain <rule>`, `bake check --verbose`, and `bake check --typecheck`.
+- 86d7aa0: Add zero-API Baked Frame-0 `fetch()` prefetching across Web, Desktop GPUI, Android, and iOS: `bake build` / `bake check` automatically capture deterministic first-frame `fetch()` calls via differential probing into OTA-compatible `manifest.json` prefetch entries (failing closed on unbakeable calls with 8 `first-screen-fetch-*` rules and `prefetch: false` opt-out), native hosts and Web `<head>` fire safe GET/HEAD prefetches on Frame 0 before hydration, and `fetch()` transparently claims each response once.
+- b835cb0: Add `decodeBaked` (fail-closed binary `.baked` decoder matching Rust `BakedError`) to `@bake-native/core/host` and `bake inspect baked <path>` to inspect offline `.baked` snapshots and built bundle directories (header, section breakdown, view tree, styles, embedded CSS, `bn:param` placeholders, `app.hbc` / `manifest.json` pairing, diagnostics, and `--json`).
+
+### Patch Changes
+
+- be47d31: Android behaves more like the web and iOS:
+  - Keyboard events fire on API 30–34. The app window draws under the system bars, and the root view reads the keyboard height from the window's insets.
+  - Light dismiss closes a popover only if it was open when the press started, so a popover the press itself opened stays open.
+  - A finger held still sends no `pointermove`, so long presses are not cancelled.
+  - A focusable button responds to the first tap instead of spending it on taking focus.
+  - A transparent select stays in accessibility.
+  - Scroll containers can be scrolled through accessibility.
+  - A page opened after key input no longer focuses its first text field.
+  - A heading that holds a button no longer takes the button's name.
+  - Plain views with no text, role, name, test id, focus or handlers stay out of the accessibility tree, as in Chromium, even for tools that ask for every view. Reading the tree of a screen of 2,400 animated tiles takes under half a second instead of 20–30 seconds.
+  - A drag on a modal's backdrop no longer closes it; only a tap does.
+  - A bottom sheet's background reaches the bottom edge of the screen.
+  - While the keyboard covers a scroll-locked page, a vertical drag moves the page above the keyboard.
+- 98361f6: Render empty image and text nodes as skeleton placeholders in the localhost Baked Inspector UI so skeleton-first `.baked` snapshots fill cleanly as query parameters are entered.
+- be47d31: On iOS:
+  - A press outside an auto popover closes it, as on the web, and the pressed control still receives the press.
+  - A checkbox is announced as a checkbox with its checked state.
+  - A transparent control can still be tapped and reached by accessibility.
+  - A button inside a heading can be reached by accessibility.
+  - An invalid field's `aria-errormessage` reaches VoiceOver.
+- 468b733: Harden cross-platform runtime, host, and build parity:
+  - Add `BackHandler` (`hardwareBackPress` over `CloseWatcher`), `Text.onPress`, `Pressable.onLongPress`/`delayLongPress`, and `Modal.onDismiss` across `@bake-native/react` and `@bake-native/octane`.
+  - Serialize `Alert.alert` calls, add native `BakeDialogs.showAlert` support on desktop GPUI (macOS `NSAlert` and Windows `TaskDialogIndirect`), guard duplicate iOS `.cancel` alert actions, and preserve Android 2-button cancel placement.
+  - Buffer early `Linking` URL events before listener mount, wire iOS `inactive`/`active` `AppState` notifications, reset `Dimensions` cache when listeners drop to zero, sync Octane `useWindowDimensions` on mount, and dispatch desktop resize events on DPR changes.
+  - Fix top-layer modal `getBoundingClientRect()` and hit-testing under ancestor rotations and `direct_transform`, Android multiline `\n` text height measurement and surrogate-safe ellipsis clamping, iOS custom-font ellipsis re-measurement, multi-finger UIKit touch/back-swipe handling, iOS `layoutSubviews` safe-area change detection, Android modal safe-area insets on rotation, and SwiftUI `BottomSheet` `preferredColorScheme` inheritance.
+  - Support nested iOS `Info.plist` dictionaries/arrays, emit greenfield iOS module dependencies into `settings.yml` without duplicating `Info.plist` keys, support binary `ExportOptions.plist`, wire Android greenfield `sources.txt` with Configuration Cache-safe Gradle reads, fix `var` hoisting and `switch`/`export` tracking in lexical `getComputedStyle` checks, and expand no-DOM `Element`/`HTMLElement` typings.
+- ad0a6be: Fix iOS multi-touch pointer delivery, production `Dimensions` and safe-area rotation notifications, native `Alert.alert` / `AppState` / `Linking.addEventListener`, `getBoundingClientRect()` under CSS `rotate()` transforms, `ScrollView` intrinsic sizing, Android `Modal` first-frame safe-area insets and root Back routing, iOS SwiftUI `scrollsPage` cutout avoidance and `BottomSheet` `colorScheme` inheritance, inline `fontFamily` / Android generic `monospace` and `@font-face` font loading, iOS `@font-face` ellipsis measurement, `TextInput` `autoCapitalize`/`autoCorrect` and native border reset, lexical `getComputedStyle` scope checking, no-DOM `Element` pointer-capture typings, and greenfield iOS/Android native module linking and App Store Connect packaging.
+- 1e541d9: Stop naming the first-screen snapshot format by its magic letters: decodeBaked() reports `header.magic` as the number `BAKED_MAGIC`, and `bake inspect baked` prints `binary .baked format 2`. The retired name is now rejected in tracked text by `tools/check-legacy-names.ts`.
+- Updated dependencies [f32eed4]
+- Updated dependencies [be47d31]
+- Updated dependencies [c3df1a9]
+- Updated dependencies [5b5632c]
+- Updated dependencies [86d7aa0]
+- Updated dependencies [b835cb0]
+- Updated dependencies [be47d31]
+- Updated dependencies [468b733]
+- Updated dependencies [ad0a6be]
+- Updated dependencies [be47d31]
+- Updated dependencies [be47d31]
+- Updated dependencies [1e541d9]
+  - @bake-native/core@0.10.0
+  - @bake-native/compiler@0.10.0
+  - @bake-native/codegen@0.10.0
+  - @bake-native/bundler-vite@0.10.0
+
 ## 0.9.0
 
 ### Minor Changes

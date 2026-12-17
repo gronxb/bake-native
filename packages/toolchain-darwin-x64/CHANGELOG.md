@@ -1,5 +1,21 @@
 # @bake-native/toolchain-darwin-x64
 
+## 0.10.0
+
+### Patch Changes
+
+- be47d31: The desktop host:
+  - Supports `Platform.delay`.
+  - Reports a node that the window shows none of as offscreen to UI Automation, as Chromium does.
+  - Treats an accessibility press as a full click, so the popover source rule and sheets apply.
+  - Sends `blur` and `focus` when script moves focus.
+  - Lets a click that light-dismisses a popover reach the control under it.
+  - Exposes a native select's options as a menu on macOS, and opens a node's context menu on an accessibility show-menu action.
+- be47d31: The desktop host respects more of what the web and the mobile hosts do. A text field fires `change` on Return, a drag keeps receiving pointer events after the pointer leaves the element it started on (pointer capture), the secondary mouse button reaches apps as `pointerdown`/`pointerup` with `button: 2`, and a slider's value can be read and set through the accessibility API. The host also accepts `--args-file <path>` (further arguments as a JSON array of strings), ignores Cocoa `-Name value` arguments instead of taking one as the bundle, and `--fresh-state` starts without the saved screen group.
+- be47d31: The desktop host's built-in `Share.share()` rejects with `E_ARGUMENT` when there is nothing to share (no `text` and no `url`), as the other platforms and the `share` registry module do; before, it resolved `shared`. On Windows, an element that can take keyboard focus by its `tabindex` (a resizable panel's separator, for example) is keyboard-focusable in UI Automation, so a client can focus it and send it keys.
+- be47d31: `measureText` and `createMeasureContext().measureText` on native targets measure in the font's own family list and style (`15px "Helvetica Neue", Arial, sans-serif`, `italic 16px Inter`), as the page lays that text out. Before, every native measure used the host's default font, so text laid out from the measured widths (Pretext, shrink-wrapped chat bubbles) wrapped one word early where the default font was narrower than the page's. Native hosts get it through the new `bake_doc_measure_font_text`.
+- be47d31: A popover shown with `showPopover({ source })` or `togglePopover({ source })` now treats its source as part of it, as the web does: a press on the trigger of an open menu reaches the trigger, whose handler closes the menu, instead of the light dismiss closing it first. On the desktop hosts, a press on another menubar trigger now opens that menu; before, the new menu was light-dismissed by the same press. A `popovertarget` button now shows, hides or toggles its popover on every native target (`popovertargetaction` is respected), with the button as the source. Native hosts get the source through the new `bake_node_show_popover_from(node, light_dismiss, source)`.
+
 ## 0.9.0
 
 ### Patch Changes
