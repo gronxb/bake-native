@@ -3,7 +3,6 @@
 import * as React from 'react';
 import { composeEventHandlers } from '@radix-ui/primitive';
 import { createCollection } from '@radix-ui/react-collection';
-import { useComposedRefs } from '@radix-ui/react-compose-refs';
 import { createContextScope } from '@radix-ui/react-context';
 import { useId } from '@radix-ui/react-id';
 import { Primitive } from '@radix-ui/react-primitive';
@@ -65,11 +64,9 @@ const RovingFocusGroupImpl = React.forwardRef(function RovingFocusGroupImpl(prop
     defaultCurrentTabStopId,
     onCurrentTabStopIdChange,
     onEntryFocus,
-    preventScrollOnEntryFocus: _preventScroll = false,
+    preventScrollOnEntryFocus: _preventScroll,
     ...groupProps
   } = props;
-  const ref = React.useRef(null);
-  const composedRefs = useComposedRefs(forwardedRef, ref);
   const direction = useDirection(dir);
   const [currentTabStopId, setCurrentTabStopId] = useControllableState({
     prop: currentTabStopIdProp,
@@ -97,8 +94,7 @@ const RovingFocusGroupImpl = React.forwardRef(function RovingFocusGroupImpl(prop
       tabIndex: isTabbingBackOut || focusableItemsCount === 0 ? -1 : 0,
       'data-orientation': orientation,
       ...groupProps,
-      ref: composedRefs,
-      ...(props.style ? { style: props.style } : null),
+      ref: forwardedRef,
       onPointerDown: composeEventHandlers(props.onPointerDown, () => {
         isClickFocusRef.current = true;
       }),
@@ -133,10 +129,7 @@ const RovingFocusGroupImpl = React.forwardRef(function RovingFocusGroupImpl(prop
 export const RovingFocusGroup = React.forwardRef(function RovingFocusGroup(props, forwardedRef) {
   return jsx(Collection.Provider, {
     scope: props.__scopeRovingFocusGroup,
-    children: jsx(Collection.Slot, {
-      scope: props.__scopeRovingFocusGroup,
-      children: jsx(RovingFocusGroupImpl, { ...props, ref: forwardedRef }),
-    }),
+    children: jsx(RovingFocusGroupImpl, { ...props, ref: forwardedRef }),
   });
 });
 RovingFocusGroup.displayName = GROUP_NAME;

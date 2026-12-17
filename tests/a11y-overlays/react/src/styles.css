@@ -1,18 +1,26 @@
 /* The scoped <style> of tests/a11y-overlays (src/App.tsrx), as the React screen's stylesheet. */
-.page { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: var(--font-sans, system-ui); }
-.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.b { padding: 6px 12px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
+.page { display: flex; flex-direction: column; gap: 8px; padding: 12px; font-family: var(--font-sans, system-ui); font-size: 13px; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.meta { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; font-size: 12px; }
+.b { padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
 .scrim { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.4); }
-.dialog { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background: white; width: 260px; }
-.menu { display: flex; flex-direction: column; border: 1px solid #888; border-radius: 6px; padding: 4px; width: 160px; }
-.item { padding: 6px 8px; }
-.opt { padding: 4px 8px; }
+.dialog { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 12px; background: white; width: 260px; }
+.menu { display: flex; flex-direction: column; border: 1px solid #888; border-radius: 6px; padding: 4px; width: 160px; background: white; }
+.item { padding: 4px 8px; }
+.panel { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #f8fafc; }
+.opt { padding: 3px 8px; }
 .opt-on { background: #dbeafe; }
 .table { display: flex; flex-direction: column; }
 .tr { display: grid; grid-template-columns: 1fr 1fr; }
-.cal { display: flex; flex-direction: column; gap: 4px; }
-.tr7 { display: grid; grid-template-columns: 48px 48px 48px; }
-.tip { padding: 4px 8px; border-radius: 4px; background: #111; color: white; font-size: 12px; }
-.radio { display: flex; gap: 6px; align-items: center; }
-.aria-radio { padding: 4px 8px; border: 1px solid #888; border-radius: 999px; }
+.cal { display: flex; flex-direction: column; gap: 2px; }
+.tr7 { display: grid; grid-template-columns: 44px 44px 44px; }
+.tip { padding: 3px 8px; border-radius: 4px; background: #111; color: white; font-size: 12px; }
+.radio { display: flex; gap: 4px; align-items: center; }
+.aria-radio { padding: 3px 8px; border: 1px solid #888; border-radius: 999px; }
 .aria-radio-on { background: #2563eb; color: white; }
+.aria-disabled { opacity: 0.45; }
+.toggle { padding: 3px 8px; border: 1px solid #888; border-radius: 6px; background: #f8fafc; }
+.toggle-on { background: #dcfce7; border-color: #16a34a; }
+.tabs { display: flex; flex-direction: column; gap: 4px; }
+.tab { padding: 4px 8px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
+.tab-on { background: #111; color: white; }
