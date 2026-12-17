@@ -312,8 +312,7 @@ class TextOverflowTest {
         modal.applyFrame(10, 10, 40, 30)
 
         var blurredDims = Pair(0, 0)
-        var capturedRedCenter = -1
-        var capturedBlueCenter = -1
+        var capturedBytes = IntArray(4)
         refreshBackdropBlur(
             target = overlay,
             snapshotRoot = root,
@@ -323,18 +322,23 @@ class TextOverflowTest {
             blurredDims = Pair(w, h)
             assertEquals(8f, sigma, 0.01f)
             val off = (20 * w + 25) * 4
-            capturedRedCenter = buf.get(off).toInt() and 0xFF
-            capturedBlueCenter = buf.get(off + 2).toInt() and 0xFF
+            for (i in 0 until 4) capturedBytes[i] = buf.get(off + i).toInt() and 0xFF
         }
 
         assertEquals(Pair(60, 40), blurredDims)
+        assertTrue(overlay.backdropBlur?.hasBitmap == true)
         // Center pixel (25, 20) sits under `modal` (RED), so it must capture `under` (40, 120, 220),
-        // NOT the foreground `modal` red panel.
-        assertEquals(40, capturedRedCenter)
-        assertEquals(220, capturedBlueCenter)
+        // NOT the foreground `modal` red panel. Read via Bitmap.getPixel so the assertion is
+        // independent of host Skia's kN32_SkColorType byte order (RGBA on macOS/Android, BGRA on
+        // Linux/Windows Robolectric native runtime).
+        val capturedPx = overlay.backdropBlur!!.bitmap!!.getPixel(25, 20)
+        assertEquals(40, Color.red(capturedPx))
+        assertEquals(120, Color.green(capturedPx))
+        assertEquals(220, Color.blue(capturedPx))
+        assertEquals(120, capturedBytes[1])
+        assertEquals(setOf(40, 220), setOf(capturedBytes[0], capturedBytes[2]))
         assertEquals(android.view.View.VISIBLE, overlay.visibility)
         assertEquals(android.view.View.VISIBLE, modal.visibility)
-        assertTrue(overlay.backdropBlur?.hasBitmap == true)
     }
 
     @Test
