@@ -340,16 +340,31 @@ impl Doc {
             return;
         }
 
+        let list_order_attr = ((*node).kind == Tag::Ol
+            && (name.eq_ignore_ascii_case("start") || name.eq_ignore_ascii_case("reversed")))
+            || (((*node).kind == Tag::Li || super::list_marker::is_list_item_node(&*node))
+                && name.eq_ignore_ascii_case("value"));
         let spans = matches!((*node).kind, Tag::Td | Tag::Th)
             && (name.eq_ignore_ascii_case("colspan") || name.eq_ignore_ascii_case("rowspan"));
-        if (*node).set_attr(name, value)
-            && (!self.css.is_empty()
+        if (*node).set_attr(name, value) {
+            if list_order_attr {
+                self.layout_state.invalidate();
+                if (*node).kind == Tag::Ol {
+                    mark_dirty(node, DIRTY_STYLE | DIRTY_CHILDREN | DIRTY_RESTYLE_SUBTREE | DIRTY_LAYOUT);
+                } else {
+                    mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT);
+                    if !(*node).parent.is_null() {
+                        mark_dirty((*node).parent, DIRTY_CHILDREN);
+                    }
+                }
+            } else if !self.css.is_empty()
                 || (matches!((*node).kind, Tag::Svg | Tag::Canvas | Tag::Img | Tag::Image)
                     && (name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height")))
-                || spans)
-        {
-            self.layout_state.invalidate();
-            mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL);
+                || spans
+            {
+                self.layout_state.invalidate();
+                mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL);
+            }
         }
     }
 

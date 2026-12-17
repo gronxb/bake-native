@@ -15,8 +15,9 @@
 extern "C" {
 #endif
 
-/// Host-installed styled text measurement callback receiving CSS `font-family` CSV + `italic`.
-/// Returns true when a custom face handled the measurement; false falls back to `bake_host.measure_text`.
+/// Host-installed styled text measurement callback receiving CSS `font-family` CSV, `italic`,
+/// and `font-variant-numeric` bitmask (bit 0=`lnum`, bit 1=`onum`, bit 2=`pnum`, bit 3=`tnum`, bit 4=`zero`).
+/// Returns true when a custom face or numeric variant handled the measurement; false falls back to `bake_host.measure_text`.
 typedef bool (*bake_apple_styled_measure_fn)(
     void *ctx,
     const char *families_csv,
@@ -28,6 +29,7 @@ typedef bool (*bake_apple_styled_measure_fn)(
     uint8_t italic,
     uint8_t max_lines,
     float max_w,
+    uint8_t font_variant_numeric,
     float *out_w,
     float *out_h);
 
@@ -63,8 +65,11 @@ typedef void (*bake_apple_effects_cb)(
 /// Called when a view no longer needs an effects bitmap.
 typedef void (*bake_apple_clear_effects_cb)(void *ctx, void *view);
 
-/// Called for each text/control view whose `font-family`, `font-synthesis`, or `text-shadow`
+/// Called for each text/control/input/textarea view whose `font-family`, `font-synthesis`,
+/// `text-shadow`, `font-variant-numeric`, `text-underline-offset`, or `::placeholder` color
 /// changed since the last sync.
+/// `underline_offset_px` is `NAN` when `auto`, or finite CSS px otherwise.
+/// `placeholder_color_argb` is packed `0xAARRGGBB` when `has_placeholder_color != 0`.
 typedef void (*bake_apple_text_extras_cb)(
     void *ctx,
     void *view,
@@ -72,7 +77,11 @@ typedef void (*bake_apple_text_extras_cb)(
     size_t families_len,
     uint8_t font_synthesis,
     const char *text_shadow_spec,
-    size_t text_shadow_len);
+    size_t text_shadow_len,
+    uint8_t font_variant_numeric,
+    float underline_offset_px,
+    uint32_t placeholder_color_argb,
+    uint8_t has_placeholder_color);
 
 /// Installs Apple styled text callbacks on `doc` (`Doc::styled_measure` and `Doc::styled_font_metrics`).
 void bake_apple_doc_install_styled_text(

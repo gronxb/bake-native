@@ -394,13 +394,18 @@ impl CssEngine {
     }
 
     /// True when any stylesheet `cx` resolves with defines a `::before` / `::after` /
-    /// `::backdrop` rule.
+    /// `::backdrop` / `::placeholder` rule.
     pub fn has_pseudo_rules(&self, cx: StyleContext) -> bool {
         self.pick(cx).is_some_and(|(r, _)| r.has_pseudo_rules())
     }
 
-    /// Resolve a pseudo-element's full `CssComputed` style (`::before`, `::after`) inheriting
-    /// from `base_style`. Returns `None` when no rule styles that pseudo-element.
+    /// True when any stylesheet `cx` resolves with defines a rule for `pe`.
+    pub fn has_pseudo_rules_for(&self, pe: PseudoElement, cx: StyleContext) -> bool {
+        self.pick(cx).is_some_and(|(r, _)| r.has_pseudo_rules_for(pe))
+    }
+
+    /// Resolve a pseudo-element's full `CssComputed` style (`::before`, `::after`, `::placeholder`)
+    /// inheriting from `base_style`. Returns `None` when no rule styles that pseudo-element.
     pub fn resolve_pseudo_style(
         &self,
         node: *const Node,
@@ -412,7 +417,7 @@ impl CssEngine {
             return None;
         }
         let (resolver, _) = self.pick(cx)?;
-        if !resolver.has_pseudo_rules() {
+        if !resolver.has_pseudo_rules_for(pe) {
             return None;
         }
         let handle = NodeCssHandle(node);

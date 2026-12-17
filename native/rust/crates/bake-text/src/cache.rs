@@ -7,7 +7,8 @@
 //! A paragraph's [`TextKey`] has two parts the core can compare cheaply:
 //!
 //! - **Shaping** ([`ShapeKey`]): the run text (concatenated, with run boundaries), each run's
-//!   [`TextStyleKey`] (font family list, size, weight, italic, letter-spacing) and the block's
+//!   [`TextStyleKey`] (font family list, size, weight, italic, letter-spacing, font-variant-numeric)
+//!   and the block's
 //!   [`BlockKey`] (block font — line box metrics and tab stops come from it —, `line-height`,
 //!   `white-space`). Advances, break opportunities and every line-breaking result depend on these
 //!   and nothing else, so one [`TextLayout`] (with its line cache) serves every paragraph with an
@@ -69,6 +70,7 @@ pub struct TextStyleKey {
     font_weight: i64,
     italic: bool,
     letter_spacing: u64,
+    font_variant_numeric: u8,
     ellipsis: bool,
 }
 
@@ -80,6 +82,7 @@ impl From<&TextStyle> for TextStyleKey {
             font_weight: s.font_weight,
             italic: s.italic,
             letter_spacing: s.letter_spacing.to_bits(),
+            font_variant_numeric: s.font_variant_numeric,
             ellipsis: s.ellipsis,
         }
     }
@@ -91,6 +94,7 @@ impl PartialEq for TextStyleKey {
             && self.font_weight == o.font_weight
             && self.italic == o.italic
             && self.letter_spacing == o.letter_spacing
+            && self.font_variant_numeric == o.font_variant_numeric
             && self.ellipsis == o.ellipsis
             && (Arc::ptr_eq(&self.font_family, &o.font_family) || self.font_family == o.font_family)
     }
@@ -98,7 +102,15 @@ impl PartialEq for TextStyleKey {
 impl Eq for TextStyleKey {}
 impl Hash for TextStyleKey {
     fn hash<H: Hasher>(&self, h: &mut H) {
-        (self.font_size, self.font_weight, self.italic, self.letter_spacing, self.ellipsis).hash(h);
+        (
+            self.font_size,
+            self.font_weight,
+            self.italic,
+            self.letter_spacing,
+            self.font_variant_numeric,
+            self.ellipsis,
+        )
+            .hash(h);
         self.font_family.hash(h);
     }
 }
@@ -525,4 +537,44 @@ fn run_ranges(runs: &[TextRun]) -> Box<[(Range<usize>, TextStyle)]> {
         start += len;
     }
     out.into()
+}
+
+#[cfg(test)]
+mod font_variant_numeric_tests {
+    use super::*;
+    use bake_css::FontVariantNumeric;
+
+    #[test]
+    fn shape_key_distinguishes_font_variant_numeric() {
+        let base_style = TextStyle::default();
+        assert_eq!(base_style.font_variant_numeric, 0);
+
+        let mut tnum_style = base_style.clone();
+        tnum_style.font_variant_numeric = FontVariantNumeric::TABULAR_NUMS.bits();
+
+        let block_normal = BlockStyle { text: base_style.clone(), ..BlockStyle::default() };
+        let block_tnum = BlockStyle { text: tnum_style.clone(), ..BlockStyle::default() };
+
+        let k_normal = TextKey::new(&[TextRun::new("12345", base_style.clone())], &block_normal);
+        let k_tnum_run = TextKey::new(&[TextRun::new("12345", tnum_style.clone())], &block_normal);
+        let k_tnum_both = TextKey::new(&[TextRun::new("12345", tnum_style)], &block_tnum);
+
+        assert!(!k_normal.same_shaping(&k_tnum_run));
+        assert!(!k_tnum_run.same_shaping(&k_tnum_both));
+        assert_eq!(
+            k_normal.shape,
+            TextKey::new(&[TextRun::new("12345", base_style)], &block_normal).shape
+        );
+    }
+
+    #[test]
+    fn text_style_from_computed_copies_font_variant_numeric_bits() {
+        let mut cs = bake_css::ComputedStyle::default();
+        let expected = FontVariantNumeric::from_bits(
+            FontVariantNumeric::TABULAR_NUMS.bits() | FontVariantNumeric::SLASHED_ZERO.bits(),
+        );
+        cs.c1.write().font_variant_numeric = expected;
+        let ts = TextStyle::from(&cs);
+        assert_eq!(ts.font_variant_numeric, expected.bits());
+    }
 }

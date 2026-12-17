@@ -38,6 +38,7 @@ fn bake_text_style(
     font_synthesis_weight: bool,
     font_synthesis_style: bool,
     letter_spacing: f32,
+    font_variant_numeric: u8,
     color: bake_css::Rgba,
     scale: f64,
 ) -> bake_text::TextStyle {
@@ -48,6 +49,7 @@ fn bake_text_style(
         italic,
         font_synthesis_weight,
         font_synthesis_style,
+        font_variant_numeric,
         letter_spacing: f64::from(letter_spacing),
         color,
         scale: scale.max(1.0),
@@ -76,6 +78,7 @@ pub(crate) fn line_metrics_with_backend(
         true,
         true,
         0.0,
+        0,
         bake_css::Rgba {
             r: 0.0,
             g: 0.0,
@@ -107,6 +110,7 @@ pub(crate) fn measure_line_width_with_backend(
     font_size: f32,
     weight: u16,
     italic: bool,
+    font_variant_numeric: u8,
     scale: f64,
 ) -> f32 {
     measure_line_width_directed_with_backend(
@@ -117,6 +121,7 @@ pub(crate) fn measure_line_width_with_backend(
         font_size,
         weight,
         italic,
+        font_variant_numeric,
         scale,
         false,
     )
@@ -134,6 +139,7 @@ pub(crate) fn measure_line_width_directed_with_backend(
     font_size: f32,
     weight: u16,
     italic: bool,
+    font_variant_numeric: u8,
     scale: f64,
     rtl: bool,
 ) -> f32 {
@@ -149,6 +155,7 @@ pub(crate) fn measure_line_width_directed_with_backend(
         true,
         true,
         0.0,
+        font_variant_numeric,
         bake_css::Rgba {
             r: 0.0,
             g: 0.0,
@@ -214,6 +221,7 @@ pub(crate) fn ellipsis_spec_with_backend(
         true,
         true,
         0.0,
+        0,
         bake_css::Rgba {
             r: 0.0,
             g: 0.0,
@@ -242,6 +250,7 @@ pub(crate) fn measure_wrapped_with_backend(
     max_lines: u8,
     max_w: f32,
     word_break: u8,
+    font_variant_numeric: u8,
     scale: f64,
 ) -> (f32, f32) {
     let (_, _, line_h) = line_metrics_with_backend(
@@ -279,6 +288,7 @@ pub(crate) fn measure_wrapped_with_backend(
                 font_size,
                 weight,
                 italic,
+                font_variant_numeric,
                 scale,
             ) <= clamp_w
         {
@@ -294,6 +304,7 @@ pub(crate) fn measure_wrapped_with_backend(
                 font_size,
                 weight,
                 italic,
+                font_variant_numeric,
                 scale,
             )
         };
@@ -312,6 +323,7 @@ pub(crate) fn measure_wrapped_with_backend(
             font_size,
             weight,
             italic,
+            font_variant_numeric,
             scale,
         );
         if w > max_line_w {
@@ -364,6 +376,7 @@ pub(crate) fn raster_line_with_backend(
     quarter_x: u8,
     letter_spacing: f32,
     rtl: bool,
+    font_variant_numeric: u8,
 ) -> Option<RasterizedLine> {
     if line.is_empty() && !has_ell {
         return None;
@@ -392,6 +405,7 @@ pub(crate) fn raster_line_with_backend(
         font_synthesis_weight,
         font_synthesis_style,
         letter_spacing,
+        font_variant_numeric,
         mask_color,
         s,
     );
@@ -539,6 +553,7 @@ mod tests {
     fn bake_text_helpers_measure_wrap_and_rasterize_straight_bgra_with_synthesis_flags() {
         struct RecordingBackend {
             seen_synth: Mutex<Vec<(bool, bool)>>,
+            seen_fvn: Mutex<Vec<u8>>,
             seen_runs: Mutex<Vec<Vec<(usize, usize, bool)>>>,
             seen_origins: Mutex<Vec<(f64, f64)>>,
             seen_mask_colors: Mutex<Vec<[f64; 4]>>,
@@ -561,6 +576,10 @@ mod tests {
                         .lock()
                         .unwrap()
                         .push((r.style.font_synthesis_weight, r.style.font_synthesis_style));
+                    self.seen_fvn
+                        .lock()
+                        .unwrap()
+                        .push(r.style.font_variant_numeric);
                 }
                 self.seen_runs.lock().unwrap().push(
                     runs.iter()
@@ -607,6 +626,7 @@ mod tests {
 
         let backend = RecordingBackend {
             seen_synth: Mutex::new(Vec::new()),
+            seen_fvn: Mutex::new(Vec::new()),
             seen_runs: Mutex::new(Vec::new()),
             seen_origins: Mutex::new(Vec::new()),
             seen_mask_colors: Mutex::new(Vec::new()),
@@ -626,6 +646,8 @@ mod tests {
         );
         assert_eq!((asc, desc, lh), (16.0, 4.0, 20.0));
 
+        let tnum_zero = bake_css::FontVariantNumeric::TABULAR_NUMS.bits()
+            | bake_css::FontVariantNumeric::SLASHED_ZERO.bits();
         let (w_space, h_space) = measure_wrapped_with_backend(
             &backend,
             "2. ",
@@ -637,9 +659,11 @@ mod tests {
             0,
             240.0,
             0,
+            tnum_zero,
             1.0,
         );
         assert_eq!((w_space, h_space), (30.0, 20.0));
+        assert_eq!(*backend.seen_fvn.lock().unwrap().last().unwrap(), tnum_zero);
 
         let (w, h) = measure_wrapped_with_backend(
             &backend,
@@ -652,6 +676,7 @@ mod tests {
             0,
             40.0,
             1,
+            0,
             1.0,
         );
         assert_eq!(w, 40.0);
@@ -674,8 +699,10 @@ mod tests {
             3,
             0.0,
             false,
+            tnum_zero,
         )
         .expect("expected rasterized line");
+        assert_eq!(*backend.seen_fvn.lock().unwrap().last().unwrap(), tnum_zero);
         assert_eq!(rl.image.width(), 6);
         assert_eq!(rl.image.height(), 8);
         assert_eq!(rl.offset_x, 1.0);
@@ -796,6 +823,7 @@ mod tests {
             16.0,
             400,
             false,
+            0,
             1.0,
             true,
         );
@@ -817,6 +845,7 @@ mod tests {
             0,
             0.0,
             true,
+            0,
         )
         .expect("RTL rasterized line");
         assert_eq!(rl.advance, 44.0);

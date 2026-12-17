@@ -11,7 +11,7 @@ const repo = resolve(here, '../..');
 
 // Burn-down ceiling for examples/react-shadcn/bake.config.ts `css.webOnly`.
 // Lower this constant every time a CSS feature lands natively and is removed from webOnly.
-const MAX_SHADCN_WEB_ONLY = 12;
+const MAX_SHADCN_WEB_ONLY = 8;
 
 // CLI-unmodified shadcn/ui components (must remain free of `./primitives/` stand-in imports).
 // Grow this list as each component graduates from stand-in / app-owned rewrite to unmodified CLI source.

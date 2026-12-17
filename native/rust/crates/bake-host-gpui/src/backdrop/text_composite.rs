@@ -53,6 +53,7 @@ pub(super) fn composite_record_text(
         nowrap,
         word_break,
         rtl,
+        font_variant_numeric,
         letter_spacing,
         insets,
         ..
@@ -122,6 +123,7 @@ pub(super) fn composite_record_text(
                         *font_weight,
                         *italic,
                         *rtl,
+                        *font_variant_numeric,
                     )
                     .unwrap_or(0.0);
                 if has_ls && seg != "…" {
@@ -174,6 +176,7 @@ pub(super) fn composite_record_text(
                     *font_weight,
                     *italic,
                     *rtl,
+                    *font_variant_numeric,
                 )
                 .unwrap_or(0.0);
             let line_w = if has_ls {
@@ -209,6 +212,7 @@ pub(super) fn composite_record_text(
                 quarter_x,
                 ls,
                 *rtl,
+                *font_variant_numeric,
             ) {
                 let dx = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
                 let dy = ((target_baseline + rl.offset_y) * scale).round() as i32;
@@ -242,6 +246,7 @@ pub(super) fn composite_record_text(
         } else {
             FontStyle::Normal
         };
+        font.features = crate::fonts::font_variant_numeric_to_gpui_features(*font_variant_numeric);
         let fid = window.text_system().resolve_font(&font);
         let asc: f32 = f32::from(window.text_system().ascent(fid, px(*font_size))).abs();
         let desc: f32 = f32::from(window.text_system().descent(fid, px(*font_size))).abs();
@@ -526,6 +531,7 @@ pub(super) fn composite_record_text(
                 *nowrap,
                 *word_break,
                 *rtl,
+                *font_variant_numeric,
                 *letter_spacing,
                 content_x,
                 content_y,
@@ -569,6 +575,7 @@ fn composite_text_with_bake_text(
     nowrap: bool,
     word_break: u8,
     rtl: bool,
+    font_variant_numeric: u8,
     letter_spacing: f32,
     content_x: f32,
     content_y: f32,
@@ -595,6 +602,7 @@ fn composite_text_with_bake_text(
         italic,
         font_synthesis_weight,
         font_synthesis_style,
+        font_variant_numeric,
         letter_spacing: f64::from(letter_spacing),
         color: bake_css::Rgba { r, g, b, a },
         scale: s,
@@ -801,6 +809,7 @@ mod tests {
             false,
             0,
             false,
+            0,
             0.0,
             4.0,
             6.0,
@@ -902,6 +911,7 @@ mod tests {
             false,
             0,
             true, // rtl
+            0,    // font_variant_numeric
             0.0,
             0.0,
             4.0,

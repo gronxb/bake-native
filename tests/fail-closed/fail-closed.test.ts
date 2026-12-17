@@ -82,7 +82,6 @@ test('every CSS fixture fails with its rule (and clean.css passes)', () => {
   const features = JSON.parse(execFileSync(lint, ['--supported-features'], { encoding: 'utf8' }));
   const treeOnly = new Set([
     'css-inline-formatting',
-    'css-list-marker',
     'css-inline-isolate',
     'css-inline-relative',
     'css-inline-percent-edge',

@@ -18,6 +18,7 @@ type CFTypeRef = *const c_void;
 type CFAllocatorRef = *const c_void;
 type CFDataRef = *const c_void;
 type CFArrayRef = *const c_void;
+type CFMutableArrayRef = *mut c_void;
 type CFStringRef = *const c_void;
 type CFDictionaryRef = *const c_void;
 type CFNumberRef = *const c_void;
@@ -56,11 +57,18 @@ const WGHT_AXIS_TAG: i32 = 0x7767_6874; // 'wght'
 
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
+    static kCFTypeArrayCallBacks: c_void;
     static kCFTypeDictionaryKeyCallBacks: c_void;
     static kCFTypeDictionaryValueCallBacks: c_void;
     fn CFRelease(cf: CFTypeRef);
     fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
     fn CFDataCreate(alloc: CFAllocatorRef, bytes: *const u8, length: CFIndex) -> CFDataRef;
+    fn CFArrayCreateMutable(
+        alloc: CFAllocatorRef,
+        capacity: CFIndex,
+        call_backs: *const c_void,
+    ) -> CFMutableArrayRef;
+    fn CFArrayAppendValue(arr: CFMutableArrayRef, value: *const c_void);
     fn CFArrayGetCount(arr: CFArrayRef) -> CFIndex;
     fn CFArrayGetValueAtIndex(arr: CFArrayRef, idx: CFIndex) -> CFTypeRef;
     fn CFStringCreateWithBytes(
@@ -105,6 +113,11 @@ unsafe extern "C" {
 unsafe extern "C" {
     static kCTFontAttributeName: CFStringRef;
     static kCTFontVariationAttribute: CFStringRef;
+    static kCTFontFeatureSettingsAttribute: CFStringRef;
+    static kCTFontOpenTypeFeatureTag: CFStringRef;
+    static kCTFontOpenTypeFeatureValue: CFStringRef;
+    static kCTFontFeatureTypeIdentifierKey: CFStringRef;
+    static kCTFontFeatureSelectorIdentifierKey: CFStringRef;
     static kCTKernAttributeName: CFStringRef;
     static kCTParagraphStyleAttributeName: CFStringRef;
     fn CTParagraphStyleCreate(
@@ -160,7 +173,7 @@ unsafe extern "C" {
 #[derive(Default)]
 pub(super) struct CtFaceCache {
     descriptors: HashMap<PathBuf, Option<CTFontDescriptorRef>>,
-    fonts: HashMap<(PathBuf, u32, u32), Option<CTFontRef>>,
+    fonts: HashMap<(PathBuf, u32, u32, u8), Option<CTFontRef>>,
     glyph_coverage: HashMap<(PathBuf, u32), bool>,
 }
 
@@ -178,6 +191,132 @@ impl Drop for CtFaceCache {
                 }
             }
         }
+    }
+}
+
+/// AAT feature `(type_id, selector_id)` pairs corresponding to `font-variant-numeric` bits
+/// (from Apple `SFNTLayoutTypes.h`), emitted alongside OpenType tags so both OpenType (`GSUB`)
+/// and AAT (`morx`) faces respond in CoreText.
+fn aat_numeric_selectors(bits: u8) -> Vec<(i32, i32)> {
+    use bake_css::FontVariantNumeric;
+    const K_NUMBER_SPACING_TYPE: i32 = 6;
+    const K_MONOSPACED_NUMBERS_SELECTOR: i32 = 0;
+    const K_PROPORTIONAL_NUMBERS_SELECTOR: i32 = 1;
+    const K_TYPOGRAPHIC_EXTRAS_TYPE: i32 = 14;
+    const K_SLASHED_ZERO_ON_SELECTOR: i32 = 4;
+    const K_NUMBER_CASE_TYPE: i32 = 21;
+    const K_LOWER_CASE_NUMBERS_SELECTOR: i32 = 0;
+    const K_UPPER_CASE_NUMBERS_SELECTOR: i32 = 1;
+
+    let fvn = FontVariantNumeric::from_bits(bits);
+    let mut out = Vec::new();
+    if fvn.contains(FontVariantNumeric::LINING_NUMS) {
+        out.push((K_NUMBER_CASE_TYPE, K_UPPER_CASE_NUMBERS_SELECTOR));
+    } else if fvn.contains(FontVariantNumeric::OLDSTYLE_NUMS) {
+        out.push((K_NUMBER_CASE_TYPE, K_LOWER_CASE_NUMBERS_SELECTOR));
+    }
+    if fvn.contains(FontVariantNumeric::PROPORTIONAL_NUMS) {
+        out.push((K_NUMBER_SPACING_TYPE, K_PROPORTIONAL_NUMBERS_SELECTOR));
+    } else if fvn.contains(FontVariantNumeric::TABULAR_NUMS) {
+        out.push((K_NUMBER_SPACING_TYPE, K_MONOSPACED_NUMBERS_SELECTOR));
+    }
+    if fvn.contains(FontVariantNumeric::SLASHED_ZERO) {
+        out.push((K_TYPOGRAPHIC_EXTRAS_TYPE, K_SLASHED_ZERO_ON_SELECTOR));
+    }
+    out
+}
+
+unsafe fn build_numeric_feature_array(font_variant_numeric: u8) -> Option<CFMutableArrayRef> {
+    if font_variant_numeric == 0 {
+        return None;
+    }
+    let ot_tags = bake_css::FontVariantNumeric::from_bits(font_variant_numeric).open_type_tags();
+    if ot_tags.is_empty() {
+        return None;
+    }
+    unsafe {
+        let arr = CFArrayCreateMutable(std::ptr::null(), 0, &kCFTypeArrayCallBacks);
+        if arr.is_null() {
+            return None;
+        }
+        for (tag, val) in ot_tags {
+            let cf_tag = CFStringCreateWithBytes(
+                std::ptr::null(),
+                tag.as_ptr(),
+                tag.len() as CFIndex,
+                K_CF_STRING_ENCODING_UTF8,
+                0,
+            );
+            let val_i32 = val as i32;
+            let cf_val = CFNumberCreate(
+                std::ptr::null(),
+                K_CF_NUMBER_SINT32_TYPE,
+                (&val_i32 as *const i32).cast(),
+            );
+            if !cf_tag.is_null() && !cf_val.is_null() {
+                let keys = [
+                    kCTFontOpenTypeFeatureTag as CFTypeRef,
+                    kCTFontOpenTypeFeatureValue as CFTypeRef,
+                ];
+                let vals = [cf_tag as CFTypeRef, cf_val as CFTypeRef];
+                let dict = CFDictionaryCreate(
+                    std::ptr::null(),
+                    keys.as_ptr(),
+                    vals.as_ptr(),
+                    2,
+                    &kCFTypeDictionaryKeyCallBacks,
+                    &kCFTypeDictionaryValueCallBacks,
+                );
+                if !dict.is_null() {
+                    CFArrayAppendValue(arr, dict);
+                    CFRelease(dict);
+                }
+            }
+            if !cf_tag.is_null() {
+                CFRelease(cf_tag);
+            }
+            if !cf_val.is_null() {
+                CFRelease(cf_val);
+            }
+        }
+        for (feat_type, feat_sel) in aat_numeric_selectors(font_variant_numeric) {
+            let cf_type = CFNumberCreate(
+                std::ptr::null(),
+                K_CF_NUMBER_SINT32_TYPE,
+                (&feat_type as *const i32).cast(),
+            );
+            let cf_sel = CFNumberCreate(
+                std::ptr::null(),
+                K_CF_NUMBER_SINT32_TYPE,
+                (&feat_sel as *const i32).cast(),
+            );
+            if !cf_type.is_null() && !cf_sel.is_null() {
+                let keys = [
+                    kCTFontFeatureTypeIdentifierKey as CFTypeRef,
+                    kCTFontFeatureSelectorIdentifierKey as CFTypeRef,
+                ];
+                let vals = [cf_type as CFTypeRef, cf_sel as CFTypeRef];
+                let dict = CFDictionaryCreate(
+                    std::ptr::null(),
+                    keys.as_ptr(),
+                    vals.as_ptr(),
+                    2,
+                    &kCFTypeDictionaryKeyCallBacks,
+                    &kCFTypeDictionaryValueCallBacks,
+                );
+                if !dict.is_null() {
+                    CFArrayAppendValue(arr, dict);
+                    CFRelease(dict);
+                }
+            }
+            if !cf_type.is_null() {
+                CFRelease(cf_type);
+            }
+            if !cf_sel.is_null() {
+                CFRelease(cf_sel);
+            }
+        }
+        Some(arr)
     }
 }
 
@@ -225,6 +364,7 @@ impl CtFaceCache {
         face: &FontFace,
         point_size: f32,
         requested_weight: u16,
+        font_variant_numeric: u8,
     ) -> Option<CTFontRef> {
         let path = face_file_path(face)?.clone();
         let is_variable = face.rule.weight.0 < face.rule.weight.1;
@@ -233,12 +373,20 @@ impl CtFaceCache {
         } else {
             0.0
         };
-        let key = (path.clone(), point_size.to_bits(), eff_weight.to_bits());
+        let key = (
+            path.clone(),
+            point_size.to_bits(),
+            eff_weight.to_bits(),
+            font_variant_numeric,
+        );
         if let Some(cached) = self.fonts.get(&key) {
             return *cached;
         }
         let base_desc = self.descriptor_for(&path)?;
         let ct_font = unsafe {
+            let mut attr_keys: Vec<CFTypeRef> = Vec::with_capacity(2);
+            let mut attr_vals: Vec<CFTypeRef> = Vec::with_capacity(2);
+            let mut owned_vals: Vec<CFTypeRef> = Vec::with_capacity(2);
             if is_variable {
                 let axis_tag = WGHT_AXIS_TAG;
                 let axis_val = f64::from(eff_weight);
@@ -264,19 +412,40 @@ impl CtFaceCache {
                 );
                 CFRelease(k_num);
                 CFRelease(v_num);
-                let attr_keys = [kCTFontVariationAttribute as CFTypeRef];
-                let attr_vals = [var_dict as CFTypeRef];
+                if !var_dict.is_null() {
+                    attr_keys.push(kCTFontVariationAttribute as CFTypeRef);
+                    attr_vals.push(var_dict as CFTypeRef);
+                    owned_vals.push(var_dict as CFTypeRef);
+                }
+            }
+            if let Some(feat_arr) = build_numeric_feature_array(font_variant_numeric) {
+                attr_keys.push(kCTFontFeatureSettingsAttribute as CFTypeRef);
+                attr_vals.push(feat_arr as CFTypeRef);
+                owned_vals.push(feat_arr as CFTypeRef);
+            }
+            if attr_keys.is_empty() {
+                let f =
+                    CTFontCreateWithFontDescriptor(base_desc, f64::from(point_size), std::ptr::null());
+                if f.is_null() { None } else { Some(f) }
+            } else {
                 let attrs = CFDictionaryCreate(
                     std::ptr::null(),
                     attr_keys.as_ptr(),
                     attr_vals.as_ptr(),
-                    1,
+                    attr_keys.len() as CFIndex,
                     &kCFTypeDictionaryKeyCallBacks,
                     &kCFTypeDictionaryValueCallBacks,
                 );
-                CFRelease(var_dict);
-                let varied_desc = CTFontDescriptorCreateCopyWithAttributes(base_desc, attrs);
-                CFRelease(attrs);
+                for v in owned_vals {
+                    CFRelease(v);
+                }
+                let varied_desc = if attrs.is_null() {
+                    std::ptr::null()
+                } else {
+                    let d = CTFontDescriptorCreateCopyWithAttributes(base_desc, attrs);
+                    CFRelease(attrs);
+                    d
+                };
                 let f = if varied_desc.is_null() {
                     CTFontCreateWithFontDescriptor(
                         base_desc,
@@ -293,10 +462,6 @@ impl CtFaceCache {
                     f
                 };
                 if f.is_null() { None } else { Some(f) }
-            } else {
-                let f =
-                    CTFontCreateWithFontDescriptor(base_desc, f64::from(point_size), std::ptr::null());
-                if f.is_null() { None } else { Some(f) }
             }
         };
         self.fonts.insert(key, ct_font);
@@ -311,7 +476,7 @@ impl CtFaceCache {
         if let Some(&cached) = self.glyph_coverage.get(&key) {
             return cached;
         }
-        let covered = self.font_for(face, 16.0, weight).is_some_and(|ct_font| unsafe {
+        let covered = self.font_for(face, 16.0, weight, 0).is_some_and(|ct_font| unsafe {
             let mut u16_buf = [0u16; 2];
             let slice = ch.encode_utf16(&mut u16_buf);
             let mut glyphs = [0u16; 2];
@@ -333,7 +498,7 @@ impl CtFaceCache {
         weight: u16,
         scale: f64,
     ) -> Option<(f32, f32, f32)> {
-        let f = self.font_for(face, font_size, weight)?;
+        let f = self.font_for(face, font_size, weight, 0)?;
         let (asc, desc) = unsafe { (CTFontGetAscent(f).abs(), CTFontGetDescent(f).abs()) };
         let a = bake_text::round_device(asc, scale) as f32;
         let d = bake_text::round_device(desc, scale) as f32;
@@ -347,10 +512,11 @@ impl CtFaceCache {
         weight: u16,
         letter_spacing_px: f32,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<CTLineRef> {
         let mut resolved: Vec<(&str, CTFontRef)> = Vec::with_capacity(runs.len());
         for (s, face) in runs {
-            let f = self.font_for(face, point_size, weight)?;
+            let f = self.font_for(face, point_size, weight, font_variant_numeric)?;
             resolved.push((s.as_str(), f));
         }
         unsafe {
@@ -429,8 +595,9 @@ impl CtFaceCache {
         runs: &[(String, FontFace)],
         font_size: f32,
         weight: u16,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
-        self.measure_runs_width_directed(runs, font_size, weight, false)
+        self.measure_runs_width_directed(runs, font_size, weight, false, font_variant_numeric)
     }
 
     pub(super) fn measure_runs_width_directed(
@@ -439,8 +606,9 @@ impl CtFaceCache {
         font_size: f32,
         weight: u16,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<f32> {
-        let line = self.build_line(runs, font_size, weight, 0.0, rtl)?;
+        let line = self.build_line(runs, font_size, weight, 0.0, rtl, font_variant_numeric)?;
         unsafe {
             let (mut a, mut d, mut l) = (0.0f64, 0.0f64, 0.0f64);
             let w = CTLineGetTypographicBounds(line, &mut a, &mut d, &mut l);
@@ -461,9 +629,17 @@ impl CtFaceCache {
         quarter_x: u8,
         letter_spacing: f32,
         rtl: bool,
+        font_variant_numeric: u8,
     ) -> Option<RasterizedLine> {
         let s = scale.max(1.0);
-        let line = self.build_line(runs, font_size * s, weight, letter_spacing * s, rtl)?;
+        let line = self.build_line(
+            runs,
+            font_size * s,
+            weight,
+            letter_spacing * s,
+            rtl,
+            font_variant_numeric,
+        )?;
         let shift_x = f64::from(quarter_x) * 0.25;
         unsafe {
             let (mut asc_px, mut desc_px, mut lead_px) = (0.0f64, 0.0f64, 0.0f64);

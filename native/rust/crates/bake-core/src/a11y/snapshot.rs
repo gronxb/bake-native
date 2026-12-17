@@ -94,7 +94,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         || is_clickable_role(role);
     let is_heading = role == AxRole::Heading || heading_level > 0;
     let mut flags = 0u32;
-    if n.a11y.hidden || n.computed.is_hidden() {
+    if n.a11y.hidden || n.computed.is_hidden() || n.generated == Some(crate::node::GeneratedKind::Marker) {
         flags |= BAKE_A11Y_HIDDEN;
     }
     if n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled) {

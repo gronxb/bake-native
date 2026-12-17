@@ -251,7 +251,13 @@ final class BakeFontFaceRegistry {
   /// The installed face for a CSS generic family (Menlo / Times New Roman, present on iOS and
   /// macOS), with bold (CSS weight >= 600) and italic applied as symbolic traits. CoreText only, so
   /// the shared Apple sources build for both UIKit and AppKit.
-  static func resolveGenericFont(lower: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
+  static func resolveGenericFont(
+    lower: String,
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool,
+    fontVariantNumeric: UInt8 = 0
+  ) -> CTFont? {
     let names: [String]
     switch lower {
     case "monospace", "ui-monospace": names = ["Menlo-Regular", "Courier"]
@@ -273,6 +279,9 @@ final class BakeFontFaceRegistry {
     if italic { traits.insert(.traitItalic) }
     if !traits.isEmpty, let styled = CTFontCreateCopyWithSymbolicTraits(font, safeSize, nil, traits, traits) {
       font = styled
+    }
+    if fontVariantNumeric != 0 {
+      font = BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: font)
     }
     return font
   }
@@ -324,14 +333,15 @@ final class BakeFontFaceRegistry {
     return first
   }
 
-  /// Creates a `CTFont` for `rule` at `size`, clamping `wght` for variable faces and applying
-  /// synthetic oblique only when allowed by `synthesis`.
+  /// Creates a `CTFont` for `rule` at `size`, clamping `wght` for variable faces, applying
+  /// synthetic oblique only when allowed by `synthesis`, and attaching `font-variant-numeric` features.
   func makeCTFont(
     for rule: BakeFontFaceRule,
     size: CGFloat,
     weight: UInt16,
     italic: Bool,
-    synthesis: UInt8
+    synthesis: UInt8,
+    fontVariantNumeric: UInt8 = 0
   ) -> CTFont? {
     guard let url = rule.fileURL, let baseDesc = loadDescriptor(for: url) else { return nil }
     let safeSize = max(1, size)
@@ -339,16 +349,24 @@ final class BakeFontFaceRegistry {
       ? max(rule.weightMin, min(rule.weightMax, Int(weight)))
       : rule.weightMin
     let applyOblique = italic && !rule.italic && (synthesis & bakeFontSynthesisStyle) != 0
-    let cacheKey = "\(url.path)|\(safeSize.bitPattern)|\(clampedWeight)|\(applyOblique ? 1 : 0)"
+    let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    let cacheKey = "\(url.path)|\(safeSize.bitPattern)|\(clampedWeight)|\(applyOblique ? 1 : 0)|\(numericBits)"
     if let cached = ctFontCache[cacheKey] { return cached }
 
     var desc = baseDesc
+    var attrs: [CFString: Any] = [:]
     if rule.isVariable {
       // 'wght' OpenType variation axis tag = 0x77676874
       let wghtTag = NSNumber(value: 0x7767_6874 as UInt32)
-      let attrs: [CFString: Any] = [
-        kCTFontVariationAttribute: [wghtTag: NSNumber(value: Double(clampedWeight))],
-      ]
+      attrs[kCTFontVariationAttribute] = [wghtTag: NSNumber(value: Double(clampedWeight))]
+    }
+    if numericBits != 0 {
+      let features = BakeTextTypography.ctFeatureSettings(for: numericBits)
+      if !features.isEmpty {
+        attrs[kCTFontFeatureSettingsAttribute] = features
+      }
+    }
+    if !attrs.isEmpty {
       desc = CTFontDescriptorCreateCopyWithAttributes(baseDesc, attrs as CFDictionary)
     }
 
@@ -402,10 +420,17 @@ final class BakeFontFaceRegistry {
   }
 
   /// Resolves an installed non-generic platform font family without silent system-font fallback.
-  private static func resolveInstalledPlatformFont(family: String, size: CGFloat) -> CTFont? {
+  private static func resolveInstalledPlatformFont(
+    family: String,
+    size: CGFloat,
+    fontVariantNumeric: UInt8 = 0
+  ) -> CTFont? {
     let attrs: [CFString: Any] = [kCTFontFamilyNameAttribute: family]
     let desc = CTFontDescriptorCreateWithAttributes(attrs as CFDictionary)
-    guard let matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
+    guard var matched = CTFontDescriptorCreateMatchingFontDescriptor(desc, nil) else { return nil }
+    if fontVariantNumeric != 0 {
+      matched = BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: matched)
+    }
     return CTFontCreateWithFontDescriptor(matched, max(1, size), nil)
   }
 
@@ -416,25 +441,43 @@ final class BakeFontFaceRegistry {
     weight: UInt16,
     italic: Bool,
     synthesis: UInt8,
-    fallbackFont: CTFont
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8 = 0
   ) -> (font: CTFont, familyName: String)? {
     guard !familiesCSV.isEmpty else { return nil }
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
     for item in chain {
       if let rule = item.rule {
         if rule.coversCodePoint(0x20),
-           let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+           let ct = makeCTFont(
+             for: rule,
+             size: size,
+             weight: weight,
+             italic: italic,
+             synthesis: synthesis,
+             fontVariantNumeric: fontVariantNumeric
+           ) {
           return (ct, rule.family)
         }
       } else if let pf = item.platformFamily {
         let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(lower: lower, size: size, weight: weight, italic: italic) {
+        if let generic = Self.resolveGenericFont(
+          lower: lower,
+          size: size,
+          weight: weight,
+          italic: italic,
+          fontVariantNumeric: fontVariantNumeric
+        ) {
           return (generic, pf)
         }
         if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
           return (fallbackFont, pf)
         }
-        if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
+        if let ct = Self.resolveInstalledPlatformFont(
+          family: pf,
+          size: size,
+          fontVariantNumeric: fontVariantNumeric
+        ) {
           return (ct, pf)
         }
       }
@@ -442,7 +485,14 @@ final class BakeFontFaceRegistry {
     // Fallback to first loadable declared face even if its unicode-range omits space.
     for item in chain {
       if let rule = item.rule,
-         let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+         let ct = makeCTFont(
+           for: rule,
+           size: size,
+           weight: weight,
+           italic: italic,
+           synthesis: synthesis,
+           fontVariantNumeric: fontVariantNumeric
+         ) {
         return (ct, rule.family)
       }
     }
@@ -459,7 +509,8 @@ final class BakeFontFaceRegistry {
     italic: Bool,
     synthesis: UInt8,
     fallbackFont: CTFont,
-    extraAttrs: [NSAttributedString.Key: Any] = [:]
+    extraAttrs: [NSAttributedString.Key: Any] = [:],
+    fontVariantNumeric: UInt8 = 0
   ) -> (attributed: NSMutableAttributedString, primaryFamily: String, primaryFont: CTFont)? {
     guard !familiesCSV.isEmpty else { return nil }
     let chain = resolvedChain(familiesCSV: familiesCSV, weight: weight, italic: italic)
@@ -469,16 +520,33 @@ final class BakeFontFaceRegistry {
     var resolvedEntries: [(rule: BakeFontFaceRule?, font: CTFont, family: String)] = []
     for item in chain {
       if let rule = item.rule {
-        if let ct = makeCTFont(for: rule, size: size, weight: weight, italic: italic, synthesis: synthesis) {
+        if let ct = makeCTFont(
+          for: rule,
+          size: size,
+          weight: weight,
+          italic: italic,
+          synthesis: synthesis,
+          fontVariantNumeric: fontVariantNumeric
+        ) {
           resolvedEntries.append((rule, ct, rule.family))
         }
       } else if let pf = item.platformFamily {
         let lower = pf.lowercased()
-        if let generic = Self.resolveGenericFont(lower: lower, size: size, weight: weight, italic: italic) {
+        if let generic = Self.resolveGenericFont(
+          lower: lower,
+          size: size,
+          weight: weight,
+          italic: italic,
+          fontVariantNumeric: fontVariantNumeric
+        ) {
           resolvedEntries.append((nil, generic, pf))
         } else if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" {
           resolvedEntries.append((nil, fallbackFont, pf))
-        } else if let ct = Self.resolveInstalledPlatformFont(family: pf, size: size) {
+        } else if let ct = Self.resolveInstalledPlatformFont(
+          family: pf,
+          size: size,
+          fontVariantNumeric: fontVariantNumeric
+        ) {
           resolvedEntries.append((nil, ct, pf))
         }
       }
@@ -541,7 +609,8 @@ final class BakeFontFaceRegistry {
     maxW: Float,
     scale: Double,
     defaultFamily: String?,
-    fallbackFont: CTFont
+    fallbackFont: CTFont,
+    fontVariantNumeric: UInt8 = 0
   ) -> (Float, Float)? {
     guard hasCustomMatch(familiesCSV: familiesCSV, defaultFamily: defaultFamily, text: text) else { return nil }
     guard let first = firstAvailableFont(
@@ -550,7 +619,8 @@ final class BakeFontFaceRegistry {
       weight: weight,
       italic: italic,
       synthesis: 0,
-      fallbackFont: fallbackFont
+      fallbackFont: fallbackFont,
+      fontVariantNumeric: fontVariantNumeric
     ) else { return nil }
 
     let lineH = CGFloat(BakeTextMeasure.lineHeight(first.font, scale: scale))
@@ -566,7 +636,8 @@ final class BakeFontFaceRegistry {
         weight: weight,
         italic: italic,
         synthesis: 0,
-        fallbackFont: fallbackFont
+        fallbackFont: fallbackFont,
+        fontVariantNumeric: fontVariantNumeric
       ) else { return (0, 1, false) }
       let attr = built.attributed as CFAttributedString
       let advance = BakeTextMeasure.advance(CTLineCreateWithAttributedString(attr))

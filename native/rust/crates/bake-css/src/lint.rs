@@ -147,9 +147,12 @@ pub fn collect_vars(css: &str, vars: &mut Vars) {
                 {
                     value = text::trim(&value[..bang]).to_owned();
                 }
-                let list = vars.entry(name).or_default();
-                if !list.contains(&value) {
-                    list.push(value);
+                let lower_val = text::lower(&value);
+                if !matches!(lower_val.as_str(), "initial" | "inherit" | "unset" | "revert" | "revert-layer") {
+                    let list = vars.entry(name).or_default();
+                    if !list.contains(&value) {
+                        list.push(value);
+                    }
                 }
                 i = e;
                 continue;
@@ -163,31 +166,161 @@ pub fn collect_vars(css: &str, vars: &mut Vars) {
 
 /// `value` with every `var()` replaced, once per combination of declared values (and fallbacks).
 /// Empty when a `var()` has neither: a value set at run time (inline style) is not checked.
-fn substitutions(value: &str, vars: &Vars, depth: u32) -> Vec<String> {
-    let lower = text::lower(value);
-    let Some(at) = lower.find("var(") else { return vec![value.to_owned()] };
-    if depth > 4 {
+///
+/// Sequential sibling `var()` calls (e.g. Tailwind's 5-slot `font-variant-numeric`) do not consume
+/// nesting depth; only recursive expansion of a custom property's own value increments `nest_depth`.
+/// When the cartesian product exceeds 64 combinations, every slot's distinct candidates are still
+/// swept individually with default/fallback values in the other slots so no unsupported value can
+/// fail open behind the cap.
+fn substitutions(value: &str, vars: &Vars, nest_depth: u32) -> Vec<String> {
+    let mut active = Vec::new();
+    substitutions_inner(value, vars, nest_depth, &mut active)
+}
+
+fn substitutions_inner(value: &str, vars: &Vars, nest_depth: u32, active: &mut Vec<String>) -> Vec<String> {
+    const MAX_NEST_DEPTH: u32 = 8;
+    const MAX_CARTESIAN: usize = 64;
+
+    if nest_depth > MAX_NEST_DEPTH {
         return Vec::new();
     }
+
+    // Split `value` into literal spans and top-level `var(...)` slots.
+    let mut literals: Vec<&str> = Vec::new();
+    let mut slots: Vec<(String, Option<String>)> = Vec::new();
+    let mut cursor = 0usize;
     let b = value.as_bytes();
-    let Some(close) = text::matching_paren(b, at + 3) else { return Vec::new() };
-    let args = &value[at + 4..close];
-    let parts = text::split_top_level(args, b',');
-    let name = text::trim(parts.first().map(String::as_str).unwrap_or(""));
-    let fallback = args.find(',').map(|c| text::trim(&args[c + 1..]).to_owned());
-    let mut candidates: Vec<String> = vars.get(name).cloned().unwrap_or_default();
-    if let Some(f) = fallback {
-        candidates.push(f);
+    while cursor < b.len() {
+        let lower_rest = text::lower(&value[cursor..]);
+        let Some(rel) = lower_rest.find("var(") else { break };
+        let at = cursor + rel;
+        let Some(close) = text::matching_paren(b, at + 3) else { return Vec::new() };
+        literals.push(&value[cursor..at]);
+        let args = &value[at + 4..close];
+        let parts = text::split_top_level(args, b',');
+        let name = text::trim(parts.first().map(String::as_str).unwrap_or("")).to_owned();
+        let fallback = args.find(',').map(|c| text::trim(&args[c + 1..]).to_owned());
+        slots.push((name, fallback));
+        cursor = close + 1;
     }
-    let mut out = Vec::new();
-    for c in candidates {
-        let replaced = format!("{}{}{}", &value[..at], c, &value[close + 1..]);
-        for r in substitutions(&replaced, vars, depth + 1) {
-            if !out.contains(&r) {
-                out.push(r);
+    if slots.is_empty() {
+        return vec![value.to_owned()];
+    }
+    literals.push(&value[cursor..]);
+
+    // Expand each slot's declared values + fallback independently.
+    let mut slot_values: Vec<Vec<String>> = Vec::with_capacity(slots.len());
+    let mut slot_defaults: Vec<String> = Vec::with_capacity(slots.len());
+    for (name, fallback) in slots {
+        let mut expanded: Vec<String> = Vec::new();
+        let push_unique = |list: &mut Vec<String>, s: String| {
+            if !list.contains(&s) {
+                list.push(s);
             }
-            if out.len() >= 64 {
-                return out;
+        };
+        if !active.iter().any(|a| a == &name) {
+            if let Some(decls) = vars.get(&name) {
+                active.push(name.clone());
+                for d in decls {
+                    for r in substitutions_inner(d, vars, nest_depth + 1, active) {
+                        push_unique(&mut expanded, r);
+                    }
+                }
+                active.pop();
+            }
+        }
+        let mut default_val: Option<String> = None;
+        if let Some(fb) = fallback {
+            for r in substitutions_inner(&fb, vars, nest_depth + 1, active) {
+                if default_val.is_none() {
+                    default_val = Some(r.clone());
+                }
+                push_unique(&mut expanded, r);
+            }
+        }
+        if expanded.is_empty() {
+            return Vec::new();
+        }
+        let def = default_val.unwrap_or_else(|| expanded[0].clone());
+        slot_defaults.push(def);
+        slot_values.push(expanded);
+    }
+
+    // CSS Variables Level 1: adjacent `var()` calls (e.g. minified `var(--a)var(--b)`)
+    // remain separate tokens and must not glue into a single identifier/dimension.
+    fn push_piece(out: &mut String, piece: &str) {
+        if piece.is_empty() {
+            return;
+        }
+        if let (Some(&prev), Some(&next)) = (out.as_bytes().last(), piece.as_bytes().first())
+            && !prev.is_ascii_whitespace()
+            && !matches!(prev, b'(' | b'[' | b',' | b'/' | b':' | b';')
+            && !next.is_ascii_whitespace()
+            && !matches!(next, b')' | b']' | b',' | b'/' | b':' | b';')
+        {
+            out.push(' ');
+        }
+        out.push_str(piece);
+    }
+
+    let build = |chosen: &[&str]| -> String {
+        let mut s = String::new();
+        for (i, c) in chosen.iter().enumerate() {
+            push_piece(&mut s, literals[i]);
+            push_piece(&mut s, c);
+        }
+        push_piece(&mut s, literals[chosen.len()]);
+        s
+    };
+
+    let mut total: usize = 1;
+    for sv in &slot_values {
+        total = total.saturating_mul(sv.len());
+    }
+
+    let mut out: Vec<String> = Vec::new();
+    let mut chosen: Vec<&str> = Vec::with_capacity(slot_values.len());
+    fn emit_cartesian<'a>(
+        idx: usize,
+        slot_values: &'a [Vec<String>],
+        chosen: &mut Vec<&'a str>,
+        build: &dyn Fn(&[&str]) -> String,
+        out: &mut Vec<String>,
+        limit: usize,
+    ) {
+        if out.len() >= limit {
+            return;
+        }
+        if idx == slot_values.len() {
+            let s = build(chosen);
+            if !out.contains(&s) {
+                out.push(s);
+            }
+            return;
+        }
+        for v in &slot_values[idx] {
+            chosen.push(v.as_str());
+            emit_cartesian(idx + 1, slot_values, chosen, build, out, limit);
+            chosen.pop();
+            if out.len() >= limit {
+                return;
+            }
+        }
+    }
+    emit_cartesian(0, &slot_values, &mut chosen, &build, &mut out, MAX_CARTESIAN);
+
+    // If the cartesian product overflowed MAX_CARTESIAN, sweep every candidate of every slot
+    // against defaults for all other slots so no unsupported value in any slot can hide past the cap.
+    if total > MAX_CARTESIAN {
+        let base: Vec<&str> = slot_defaults.iter().map(String::as_str).collect();
+        for (slot_idx, sv) in slot_values.iter().enumerate() {
+            let mut row = base.clone();
+            for v in sv {
+                row[slot_idx] = v.as_str();
+                let s = build(&row);
+                if !out.contains(&s) {
+                    out.push(s);
+                }
             }
         }
     }
@@ -310,6 +443,8 @@ struct Linter<'a> {
     /// The declarations (lowercased name, value) of the rule being linted: CSS c1 checks
     /// properties that only work together (the line clamp idiom).
     block: Vec<(String, String)>,
+    /// True while linting declarations directly belonging to a selector targeting `::placeholder`.
+    in_placeholder: bool,
 }
 
 impl<'a> Linter<'a> {
@@ -320,7 +455,16 @@ impl<'a> Linter<'a> {
                 starts.push(k + 1);
             }
         }
-        Linter { b, line_starts: starts, target, android_min_sdk: crate::support::ANDROID_DEFAULT_MIN_SDK, vars, out: Vec::new(), block: Vec::new() }
+        Linter {
+            b,
+            line_starts: starts,
+            target,
+            android_min_sdk: crate::support::ANDROID_DEFAULT_MIN_SDK,
+            vars,
+            out: Vec::new(),
+            block: Vec::new(),
+            in_placeholder: false,
+        }
     }
 
     fn str(&self, start: usize, end: usize) -> String {
@@ -453,8 +597,13 @@ impl<'a> Linter<'a> {
     /// as the parser lowers them ([`crate::nesting`]).
     fn style_rule(&mut self, selector: &str, at: usize, start: usize, end: usize) {
         self.selector_text(selector, at);
+        let prev_placeholder = self.in_placeholder;
+        self.in_placeholder = selectors::parse_list(selector, false).is_some_and(|list| {
+            list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder))
+        });
         if !nesting::has_nested_rule(self.b, start, end) {
             self.declarations(start, end);
+            self.in_placeholder = prev_placeholder;
             return;
         }
         let items = nesting::split_body(self.b, start, end);
@@ -465,6 +614,7 @@ impl<'a> Linter<'a> {
             self.declaration(s, e);
         }
         self.block.clear();
+        self.in_placeholder = prev_placeholder;
         for item in items {
             let nesting::BodyItem::Rule { prelude, body } = item else { continue };
             let p_at = self.first_non_ws(prelude.0, prelude.1);
@@ -739,6 +889,15 @@ impl<'a> Linter<'a> {
         if name.starts_with("--") || IGNORED_HINTS.contains(&name.as_str()) {
             return;
         }
+        if self.in_placeholder && !matches!(name.as_str(), "color" | "opacity") {
+            self.report(
+                DiagnosticKind::Property,
+                "css-placeholder-property",
+                at,
+                format!("`{name}` in ::placeholder"),
+            );
+            return;
+        }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
             // Targets with native backdrop blur (currently all four native targets) accept
@@ -808,7 +967,14 @@ impl<'a> Linter<'a> {
             return;
         }
         // A value with var() is checked with every value its custom properties are declared with.
+        let has_var = text::lower(&value).contains("var(");
         for candidate in substitutions(&value, self.vars, 0) {
+            // Tailwind's composed utilities (`var(--tw-a,) var(--tw-b,)`) produce an empty
+            // candidate when every optional slot falls back to empty (invalid at computed-value
+            // time -> `unset` in Chromium, never a silent native approximation).
+            if has_var && text::trim(&candidate).is_empty() {
+                continue;
+            }
             // env(safe-area-inset-*) is a length on every host (0px where there is no safe area).
             let candidate = if resolver::has_env(candidate.as_bytes()) {
                 resolver::substitute_env(&candidate, &SafeAreaInsets::default()).unwrap_or(candidate)
@@ -851,6 +1017,14 @@ impl<'a> Linter<'a> {
         }
         if name == "animation" && text::split_spaces(&text::lower(value)).contains(&"paused") {
             return Some((DiagnosticKind::Value, "css-animation-paused", decl()));
+        }
+        if name == "list-style" {
+            for tok in text::components(value) {
+                let lt = text::lower(&tok);
+                if lt == "inside" || lt.starts_with("url(") {
+                    return Some((DiagnosticKind::Value, "css-list-style", decl()));
+                }
+            }
         }
         let pairs: Vec<(Prop, String)> = if let Some(p) = Prop::by_name(name) {
             vec![(p, value.to_owned())]

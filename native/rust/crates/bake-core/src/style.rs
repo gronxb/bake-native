@@ -149,6 +149,10 @@ pub struct InheritedStyle {
     pub tab_size: u8,
     /// CSS Text 4 `text-wrap`: 0=wrap, 1=nowrap, 2=balance, 3=pretty.
     pub text_wrap: u8,
+    /// CSS Fonts 4 `font-variant-numeric` bitmask (`0` == `normal`).
+    pub font_variant_numeric: u8,
+    /// Resolved CSS `text-underline-offset` in CSS px (`f32::NAN.to_bits()` == `auto`).
+    pub underline_offset_bits: u32,
 }
 
 impl Default for InheritedStyle {
@@ -172,6 +176,8 @@ impl Default for InheritedStyle {
             user_select: 0,
             tab_size: 8,
             text_wrap: 0,
+            font_variant_numeric: 0,
+            underline_offset_bits: f32::NAN.to_bits(),
         }
     }
 }
@@ -537,6 +543,8 @@ impl StyleComputed {
             user_select: u8_val(StyleKey::UserSelect, parent_inherited.user_select),
             tab_size: parent_inherited.tab_size,
             text_wrap: parent_inherited.text_wrap,
+            font_variant_numeric: parent_inherited.font_variant_numeric,
+            underline_offset_bits: parent_inherited.underline_offset_bits,
         };
 
         let radius_px = |k: StyleKey, font_size: f32| -> Option<f32> {

@@ -124,9 +124,11 @@ pub struct StyleResolver {
     by_class: FxHashMap<String, Vec<Entry>>,
     by_tag: FxHashMap<String, Vec<Entry>>,
     universal: Vec<Entry>,
-    /// Rules whose subject is a `::before` / `::after` (never matched against the
-    /// element itself; [`Self::resolve_pseudo`] tests them all).
+    /// Rules whose subject is a `::before` / `::after` / `::backdrop` / `::placeholder` (never
+    /// matched against the element itself; [`Self::resolve_pseudo`] tests them).
     pseudo_entries: Vec<(PseudoElement, Entry)>,
+    /// Bitmask of [`PseudoElement`] kinds present in `pseudo_entries`.
+    pseudo_mask: u8,
     initial: ComputedStyle,
     /// True when an active rule's match depends on an element's siblings or position
     /// (`+`, `~`, `:nth-*`, `:first/last/only-*`): then a change to a child list can restyle
@@ -184,6 +186,7 @@ impl StyleResolver {
             by_tag: FxHashMap::default(),
             universal: Vec::new(),
             pseudo_entries: Vec::new(),
+            pseudo_mask: 0,
             initial: ini,
             has_structural_selectors: false,
             has_container_queries: false,
@@ -245,6 +248,7 @@ impl StyleResolver {
                     };
                     let subject = sel.subject();
                     if let Some(pe) = subject.pseudo_element {
+                        r.pseudo_mask |= pe.bit();
                         r.pseudo_entries.push((pe, e));
                     } else if let Some(id) = &subject.id {
                         r.by_id.entry(id.clone()).or_default().push(e);
@@ -271,16 +275,21 @@ impl StyleResolver {
         self.read_safe_area.get()
     }
 
-    /// True when some active rule styles a `::before` / `::after`.
+    /// True when some active rule styles a `::before` / `::after` / `::backdrop` / `::placeholder`.
     pub fn has_pseudo_rules(&self) -> bool {
         !self.pseudo_entries.is_empty()
+    }
+
+    /// True when some active rule styles the specific pseudo-element `pe`.
+    pub fn has_pseudo_rules_for(&self, pe: PseudoElement) -> bool {
+        (self.pseudo_mask & pe.bit()) != 0
     }
 
     /// The computed style of `element`'s pseudo-element `pe`, inheriting from the
     /// element's own computed `style`; None when no rule styles it (it is not generated). The
     /// element's presentation hints and inline style do not apply to it.
     pub fn resolve_pseudo<E: CssElement>(&self, element: &E, pe: PseudoElement, style: &ComputedStyle) -> Option<ComputedStyle> {
-        if self.pseudo_entries.is_empty() {
+        if !self.has_pseudo_rules_for(pe) {
             return None;
         }
         self.html_style();

@@ -26,6 +26,9 @@ pub struct TextStyle {
     /// CSS `font-synthesis-style: auto`: a backend may draw a synthetic oblique when the resolved
     /// face is upright and italic was asked for. Paint only.
     pub font_synthesis_style: bool,
+    /// CSS `font-variant-numeric` bitmask (`bake_css::FontVariantNumeric::bits()`, `0` == `normal`).
+    /// Affects shaping and glyph advances (`tnum`/`pnum`/`lnum`/`onum`/`zero`).
+    pub font_variant_numeric: u8,
     /// An ellipsis the layout inserted (`text-overflow: ellipsis`, `-webkit-line-clamp`), not
     /// content. Blink shapes it on its own (`LineTruncator::SetupEllipsis`): script Common, so
     /// the font's DFLT forms (a CJK face's centred "⋯" where Latin text gets a baseline "…"),
@@ -52,6 +55,7 @@ impl Default for TextStyle {
             line_through: false,
             font_synthesis_weight: true,
             font_synthesis_style: true,
+            font_variant_numeric: 0,
             ellipsis: false,
             scale: 1.0,
         }
@@ -71,6 +75,7 @@ impl From<&ComputedStyle> for TextStyle {
             line_through: s.line_through_in_effect,
             font_synthesis_weight: s.font_synthesis_weight,
             font_synthesis_style: s.font_synthesis_style,
+            font_variant_numeric: s.c1.font_variant_numeric.bits(),
             ellipsis: false,
             scale: s.device_scale,
         }

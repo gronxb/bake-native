@@ -16,7 +16,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var rawText: String = ""
   var clampedPrefix: String?
   private var lastClampedWidth: CGFloat = -1
-  private var lastAttributedAttrs: [NSAttributedString.Key: Any]?
+  var lastAttributedAttrs: [NSAttributedString.Key: Any]?
   var lastWasPlainText: Bool = true
   var lastCornerRadius: CGFloat = 0
   var lastOverflowClip: Bool = false
@@ -46,6 +46,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var customFontFamilyCSV: String = ""
   var fontSynthesis: UInt8 = bakeFontSynthesisAll
   var textShadows: [BakeTextShadow] = []
+  var fontVariantNumeric: UInt8 = BakeFontVariantNumeric.normal
+  var underlineOffset: CGFloat?
   var inlineFragments: [BakeInlineFragment] = []
   var resolvedFontFamily: String?
 
@@ -103,15 +105,47 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     applyText(rawText, meta: meta)
   }
 
-  func applyTextExtras(fontFamilyCSV: String, fontSynthesis: UInt8, textShadowSpec: String) {
+  func applyTextExtras(
+    fontFamilyCSV: String,
+    fontSynthesis: UInt8,
+    textShadowSpec: String,
+    fontVariantNumeric: UInt8 = 0,
+    underlineOffset: CGFloat? = nil
+  ) {
     let newShadows = parseBakeTextShadows(textShadowSpec)
-    if customFontFamilyCSV == fontFamilyCSV && self.fontSynthesis == fontSynthesis && textShadows == newShadows {
+    let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    let normalizedUnderlineOffset = underlineOffset.flatMap { $0.isFinite ? $0 : nil }
+    if customFontFamilyCSV == fontFamilyCSV
+      && self.fontSynthesis == fontSynthesis
+      && textShadows == newShadows
+      && self.fontVariantNumeric == numericBits
+      && self.underlineOffset == normalizedUnderlineOffset
+    {
       return
     }
-    let fontChanged = customFontFamilyCSV != fontFamilyCSV || self.fontSynthesis != fontSynthesis
+    let numericChanged = self.fontVariantNumeric != numericBits
+    let fontChanged = customFontFamilyCSV != fontFamilyCSV || self.fontSynthesis != fontSynthesis || numericChanged
     customFontFamilyCSV = fontFamilyCSV
     self.fontSynthesis = fontSynthesis
     textShadows = newShadows
+    self.fontVariantNumeric = numericBits
+    self.underlineOffset = normalizedUnderlineOffset
+    if numericChanged, let meta = lastMeta {
+      let updatedFont = bakeFont(
+        size: CGFloat(meta.font_size),
+        weight: meta.weight,
+        italic: meta.italic != 0,
+        fontVariantNumeric: numericBits
+      )
+      font = updatedFont
+      if var attrs = lastAttributedAttrs {
+        attrs[.font] = updatedFont
+        lastAttributedAttrs = attrs
+        if overflowTextView == nil, !lastWasPlainText, let cur = attributedText?.string {
+          attributedText = NSAttributedString(string: cur, attributes: attrs)
+        }
+      }
+    }
     if !customFontFamilyCSV.isEmpty,
        let meta = lastMeta,
        let f = font,
@@ -126,7 +160,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
          weight: meta.weight,
          italic: meta.italic != 0,
          synthesis: fontSynthesis,
-         fallbackFont: f as CTFont
+         fallbackFont: f as CTFont,
+         fontVariantNumeric: numericBits
        )
     {
       resolvedFontFamily = first.familyName
@@ -227,11 +262,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     // A plain label (or undecorated label handled by CoreText) already shapes and positions
     // its own lines. Avoid asking UILabel to lay out the same text first. Use the full bounds even
     // when only part of the layer is dirty.
+    let needsCoreTextTypography = underlineOffset != nil || fontVariantNumeric != 0
     let usesCoreTextDirect = clampedPrefix == nil && (
       lastWasPlainText || (
-        !rawText.isEmpty && font != nil && lastMeta.map {
-          $0.direction == 0 && textAlignment != .justified
-        } == true
+        !rawText.isEmpty && font != nil && lastMeta != nil && (textAlignment != .justified || needsCoreTextTypography)
       )
     )
     if usesCoreTextDirect {
@@ -246,7 +280,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       drawInlineFragments(in: ctx)
       return
     }
-    if drawClampedWithCmapEllipsis(in: rect) || drawSingleLineWithCoreText(in: rect) {
+    if let ctx = UIGraphicsGetCurrentContext(),
+       drawClampedWithCmapEllipsis(in: rect, ctx: ctx) || drawCoreText(in: rect, ctx: ctx)
+    {
       return
     }
     let box = effectiveDrawTextRect(for: rect)
@@ -261,17 +297,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     let hadMulti = inlineFragments.count > 1
     inlineFragments = fragments
     let isMulti = fragments.count > 1
-    if isMulti {
+    if isMulti || hadMulti {
       // Multi-line wrapped inline boxes paint per-fragment backgrounds in `drawInlineFragments`
       // instead of filling the union bounding box.
       syncTextLayerBackground()
-      if let ov = overflowTextView {
-        ov.removeFromSuperview()
-        overflowTextView = nil
-      }
-    } else if hadMulti {
-      syncTextLayerBackground()
     }
+    updateOverflowTextLayer()
     overflowTextView?.setNeedsDisplay()
     setNeedsDisplay()
   }
@@ -336,7 +367,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           return
         }
         if rawChanged || (lastMaxLines > 0 && lastEllipsis && abs((bounds.width - contentInsets.left - contentInsets.right) - lastClampedWidth) > 0.25) {
-          let f = font ?? bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+          let f = font ?? bakeFont(
+            size: CGFloat(meta.font_size),
+            weight: meta.weight,
+            italic: meta.italic != 0,
+            fontVariantNumeric: fontVariantNumeric
+          )
           lastClampedWidth = bounds.width - contentInsets.left - contentInsets.right
           let (displayed, prefix) = displayStringForCurrentWidth(str, font: f, letterSpacing: meta.letter_spacing)
           if clampedPrefix != prefix {
@@ -371,7 +407,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         && prev.inset_bottom == meta.inset_bottom
         && prev.inset_left == meta.inset_left
       {
-        let f = font ?? bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+        let f = font ?? bakeFont(
+          size: CGFloat(meta.font_size),
+          weight: meta.weight,
+          italic: meta.italic != 0,
+          fontVariantNumeric: fontVariantNumeric
+        )
         if shouldApplyLineHeight(meta: meta, font: f, str: str) == hasAppliedLineHeight {
           lastMeta = meta
           resolvedTextColor = bakeColor(meta.argb)
@@ -400,7 +441,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       contentInsets = newInsets
       setNeedsDisplay()
     }
-    let resolvedFont = bakeFont(size: CGFloat(meta.font_size), weight: meta.weight, italic: meta.italic != 0)
+    let resolvedFont = bakeFont(
+      size: CGFloat(meta.font_size),
+      weight: meta.weight,
+      italic: meta.italic != 0,
+      fontVariantNumeric: fontVariantNumeric
+    )
     let resolvedColor = bakeColor(meta.argb)
     font = resolvedFont
     resolvedTextColor = resolvedColor

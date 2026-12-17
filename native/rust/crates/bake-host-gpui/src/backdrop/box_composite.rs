@@ -56,12 +56,16 @@ pub(super) fn fingerprint_backdrop(
                 text,
                 color_argb,
                 font_size,
+                font_variant_numeric,
+                underline_offset,
                 ..
             } => {
                 1u8.hash(&mut h);
                 text.hash(&mut h);
                 color_argb.hash(&mut h);
                 font_size.to_bits().hash(&mut h);
+                font_variant_numeric.hash(&mut h);
+                underline_offset.map(f32::to_bits).hash(&mut h);
             }
             PaintContent::Svg { xml, color_argb } => {
                 2u8.hash(&mut h);
@@ -76,12 +80,16 @@ pub(super) fn fingerprint_backdrop(
                 checked,
                 fraction,
                 value,
+                placeholder_color_argb,
+                font_variant_numeric,
                 ..
             } => {
                 4u8.hash(&mut h);
                 checked.hash(&mut h);
                 fraction.to_bits().hash(&mut h);
                 value.hash(&mut h);
+                placeholder_color_argb.hash(&mut h);
+                font_variant_numeric.hash(&mut h);
             }
             _ => {}
         }

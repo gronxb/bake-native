@@ -34,12 +34,27 @@ pub(super) struct ControlPaintParams<'a> {
     pub selection_utf8: (usize, usize),
     pub marked_utf8: Option<(usize, usize)>,
     pub color_argb: u32,
+    pub placeholder_color_argb: Option<u32>,
+    pub font_variant_numeric: u8,
     pub font_size: f32,
     pub font_weight: u16,
     pub text_align: u8,
     pub letter_spacing: f32,
     pub insets: [f32; 4],
     pub dark_mode: bool,
+}
+
+/// Resolve placeholder text HSLA color: uses explicit `::placeholder` ARGB (with `ctrl_opacity`
+/// applied) when styled, otherwise falls back to `resolved_color` at half `ctrl_opacity`.
+pub(super) fn resolve_placeholder_hsla(
+    placeholder_color_argb: Option<u32>,
+    resolved_color: u32,
+    ctrl_opacity: f32,
+) -> Hsla {
+    match placeholder_color_argb {
+        Some(argb) => argb_to_hsla(argb, ctrl_opacity),
+        None => argb_to_hsla(resolved_color, ctrl_opacity * 0.5),
+    }
 }
 
 /// Map a UTF-8 byte offset in `raw_value` into the corresponding UTF-8 byte offset in the
@@ -264,6 +279,7 @@ fn paint_text_control(
     } else {
         font_weight_for_gpui_family(p.font_weight, font.family.as_ref())
     };
+    font.features = crate::fonts::font_variant_numeric_to_gpui_features(p.font_variant_numeric);
     let align_x = |line_w: f32| -> Pixels {
         let inner_w: f32 = inner.size.width.into();
         let extra = (inner_w - line_w).max(0.0);
@@ -385,7 +401,7 @@ fn paint_text_control(
                     p.placeholder,
                     ph_x,
                     base_y,
-                    argb_to_hsla(resolved_color, ctrl_opacity * 0.5),
+                    resolve_placeholder_hsla(p.placeholder_color_argb, resolved_color, ctrl_opacity),
                     &font,
                     window,
                     cx,
@@ -591,5 +607,17 @@ mod tests {
         // "hé" is 2 chars -> 2 * "•".len() = 6 bytes
         assert_eq!(map_display_utf8_offset(plain, &bullets, "hé".len(), true), 2 * "•".len());
         assert_eq!(map_display_utf8_offset(plain, &bullets, plain.len(), true), bullets.len());
+    }
+
+    #[test]
+    fn resolve_placeholder_hsla_uses_styled_argb_or_half_opacity_fallback() {
+        let styled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 1.0);
+        assert_eq!(styled, argb_to_hsla(0x8020_4060, 1.0));
+
+        let styled_disabled = resolve_placeholder_hsla(Some(0x8020_4060), 0xFF11_1111, 0.45);
+        assert_eq!(styled_disabled, argb_to_hsla(0x8020_4060, 0.45));
+
+        let fallback = resolve_placeholder_hsla(None, 0xFF11_1111, 1.0);
+        assert_eq!(fallback, argb_to_hsla(0xFF11_1111, 0.5));
     }
 }

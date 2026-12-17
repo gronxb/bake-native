@@ -12,6 +12,7 @@ use crate::types::{ColorScheme, Rgba};
 pub(crate) enum ColorSpec {
     Rgba(Rgba),
     CurrentColor,
+    CurrentColorAlpha(f64),
     System(String),
     LightDark(Box<ColorSpec>, Box<ColorSpec>),
 }
@@ -21,6 +22,13 @@ impl ColorSpec {
         match self {
             ColorSpec::Rgba(c) => *c,
             ColorSpec::CurrentColor => current,
+            ColorSpec::CurrentColorAlpha(factor) => {
+                if *factor <= 0.0 {
+                    Rgba::TRANSPARENT
+                } else {
+                    Rgba::new(current.r, current.g, current.b, clamp01(current.a * *factor))
+                }
+            }
             ColorSpec::System(name) => system_color(name, scheme).unwrap_or(current),
             ColorSpec::LightDark(l, d) => {
                 if scheme == ColorScheme::Dark { d.resolve(current, scheme) } else { l.resolve(current, scheme) }
@@ -198,6 +206,7 @@ pub(crate) fn parse(raw: &str) -> Option<ColorSpec> {
             let d = parse(&parts[1])?;
             Some(ColorSpec::LightDark(Box::new(l), Box::new(d)))
         }
+        "color-mix" => crate::colors_mix::parse_currentcolor_transparent_mix(args).map(ColorSpec::CurrentColorAlpha),
         "color" => {
             // color(srgb r g b / a)
             let (mut comps, alpha) = split_modern(args);
@@ -444,7 +453,7 @@ pub fn named_colors() -> &'static HashMap<&'static str, Rgba> {
 /// stylesheet, e.g. a color prop of a native component. `currentColor` has no context: None.
 pub fn parse_color(raw: &str, scheme: ColorScheme) -> Option<Rgba> {
     let spec = parse(text::trim(raw))?;
-    if spec == ColorSpec::CurrentColor {
+    if matches!(spec, ColorSpec::CurrentColor | ColorSpec::CurrentColorAlpha(_)) {
         return None;
     }
     Some(spec.resolve(Rgba::rgb(0.0, 0.0, 0.0), scheme))

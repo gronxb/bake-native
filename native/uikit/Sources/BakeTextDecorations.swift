@@ -239,7 +239,8 @@ extension BakeText {
       // Keep `UILabel.text` intact for accessibility/tests while suppressing `_UILabelLayer`
       // drawing so only `BakeOverflowTextView` paints the unclipped CoreText glyphs on top of effects.
       if attributedText != nil { attributedText = nil }
-      if text != rawText { text = rawText }
+      let accessibleText = clampedPrefix.map { $0 + "…" } ?? rawText
+      if text != accessibleText { text = accessibleText }
       textColor = .clear
       ov.setNeedsDisplay()
       setNeedsDisplay()
@@ -252,6 +253,10 @@ extension BakeText {
       overflowPadRight = 0
       overflowPadBottom = 0
       textColor = resolvedTextColor
+      if !lastWasPlainText, let attrs = lastAttributedAttrs {
+        let displayText = clampedPrefix.map { $0 + "…" } ?? rawText
+        attributedText = NSAttributedString(string: displayText, attributes: attrs)
+      }
       setNeedsDisplay()
     }
   }
@@ -261,6 +266,8 @@ extension BakeText {
     ctx.translateBy(x: overflowPadLeft, y: overflowPadTop)
     if !inlineFragments.isEmpty {
       drawInlineFragments(in: ctx)
+    } else if clampedPrefix != nil {
+      _ = drawClampedWithCmapEllipsis(in: bounds, ctx: ctx)
     } else {
       _ = drawCoreText(in: bounds, ctx: ctx)
     }

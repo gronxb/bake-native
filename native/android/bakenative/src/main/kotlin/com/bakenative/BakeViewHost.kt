@@ -419,12 +419,31 @@ class BakeViewHost(
         fontFamilyCsv: String,
         fontSynthesis: Int,
         textShadowSpec: String,
+        fontVariantNumeric: Int,
+        underlineOffsetDp: Float,
     ) {
-        ((view as? BakeControlView)?.authorLabel ?: view as? BakeText)?.applyTextExtras(
-            fontFamilyCsv = fontFamilyCsv,
-            fontSynthesis = fontSynthesis,
-            textShadowSpec = textShadowSpec,
-        )
+        when (view) {
+            is BakeControlView -> view.authorLabel?.applyTextExtras(
+                fontFamilyCsv = fontFamilyCsv,
+                fontSynthesis = fontSynthesis,
+                textShadowSpec = textShadowSpec,
+                fontVariantNumeric = fontVariantNumeric,
+                underlineOffsetDp = underlineOffsetDp,
+            )
+            is BakeText -> view.applyTextExtras(
+                fontFamilyCsv = fontFamilyCsv,
+                fontSynthesis = fontSynthesis,
+                textShadowSpec = textShadowSpec,
+                fontVariantNumeric = fontVariantNumeric,
+                underlineOffsetDp = underlineOffsetDp,
+            )
+            is BakeTextInput -> view.applyFontVariantNumeric(fontVariantNumeric)
+        }
+    }
+
+    @JvmName("applyPlaceholderColor")
+    internal fun applyPlaceholderColor(view: View, hasColor: Boolean, argb: Int) {
+        (view as? BakeTextInput)?.applyPlaceholderColor(hasColor, argb)
     }
 
     @Suppress("unused")
@@ -563,8 +582,9 @@ class BakeViewHost(
         maxLines: Int,
         maxWidthDp: Float,
         fontSynthesis: Int,
+        fontVariantNumeric: Int,
     ): Long = measurer.measureStyled(
-        fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis,
+        fontFamilyCsv, text, fontSizeDp, weight, italic, maxLines, maxWidthDp, fontSynthesis, fontVariantNumeric,
     )
 
     private fun styledFontMetrics(

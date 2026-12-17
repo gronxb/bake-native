@@ -188,6 +188,7 @@ pub(super) unsafe fn measurer(
         let weight = n.computed.inherited.font_weight;
         let italic = n.computed.inherited.font_style != 0;
         let families = node_font_families(n);
+        let font_variant_numeric = crate::text_extras::inherited_font_variant_numeric(node_ptr);
         let ws = n.computed.inherited.white_space;
         let nowrap = ws == 1;
         let pre = ws == 2;
@@ -205,7 +206,7 @@ pub(super) unsafe fn measurer(
                 0.0
             };
             if let Some(sm) = styled_measure {
-                if !families.is_empty() {
+                if !families.is_empty() || font_variant_numeric != 0 {
                     let host_max_w = if eff_max_w.is_finite() && eff_max_w > 0.0 && extra_w < 0.0 {
                         eff_max_w - extra_w
                     } else {
@@ -221,6 +222,7 @@ pub(super) unsafe fn measurer(
                         ml,
                         host_max_w,
                         n.computed.inherited.word_break,
+                        font_variant_numeric,
                     ) {
                         if extra_w.abs() > 0.001 && out_w > 0.0 {
                             out_w = (out_w + extra_w).max(0.0);
@@ -499,7 +501,7 @@ impl Doc {
     /// Without a styled measure, or with no family list, the host's default font.
     pub unsafe fn measure_font_text(&self, families: &str, italic: bool, text: &str, font_size: f32, weight: u16) -> f32 {
         if let (Some(measure), Some(families)) = (self.styled_measure, bake_css::parse_font_family_list(families.trim())) {
-            if let Some((w, _)) = measure(self.host.ctx, &families, text, font_size, weight, italic, 1, f32::INFINITY, 0) {
+            if let Some((w, _)) = measure(self.host.ctx, &families, text, font_size, weight, italic, 1, f32::INFINITY, 0, 0) {
                 return w;
             }
         }

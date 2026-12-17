@@ -209,6 +209,14 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             }
         }
         P::TextWrap => kw(matches!(t.as_str(), "wrap" | "nowrap" | "balance" | "pretty" | "stable")),
+        P::TextUnderlineOffset => {
+            if t == "auto" {
+                Some(Spec::Len(LenSpec::Auto))
+            } else {
+                lengths::spec(value, lengths::ANY).map(Spec::Len)
+            }
+        }
+        P::FontVariantNumeric => super::parse_font_variant_numeric(value).map(Spec::FontVariantNumeric),
         P::BorderTopWidth | P::BorderRightWidth | P::BorderBottomWidth | P::BorderLeftWidth => {
             border_width(&t).map(Spec::Len)
         }

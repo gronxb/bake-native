@@ -39,8 +39,10 @@ rules! {
         "a supported value (see the support list)";
     "css-not-declaration" => "text that is not a declaration", "the engine would skip it", "property: value;";
     "css-selector" => "selectors the engine cannot parse", "the whole rule would be dropped", "a supported selector";
-    "css-pseudo-element" => "pseudo-elements other than ::before / ::after (::first-line, ::first-letter, ::marker, ::placeholder, ::selection, ...)",
-        "native generates only ::before / ::after", "a real element";
+    "css-pseudo-element" => "pseudo-elements other than ::before / ::after / ::backdrop / ::placeholder (::first-line, ::first-letter, ::marker, ::selection, ...)",
+        "native supports only ::before / ::after / ::backdrop / ::placeholder", "a real element";
+    "css-placeholder-property" => "properties other than color and opacity inside ::placeholder",
+        "native hosts style ::placeholder text color and opacity only", "color or opacity in ::placeholder, or style the input element directly";
     "css-pseudo-native-control" => "::before / ::after content in a natively drawn control (an unstyled <button>)",
         "the generated box would turn the platform button into an author-styled one", "style the button (appearance: none, a background or a border), or a real element";
     "css-appearance-select" => "appearance: none on a <select>",
@@ -123,7 +125,8 @@ rules! {
     "css-cursor" => "cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu",
         "native desktop hosts map only that cursor set (touch screens have no hover pointer)",
         "auto, default, pointer, text, not-allowed, grab, grabbing, crosshair, col-resize, row-resize, ew-resize, ns-resize, none, copy, alias or context-menu";
-    "css-list-style" => "list-style-type other than none", "native draws no list markers", "list-style: none and draw your own marker";
+    "css-list-style" => "list-style-type other than none / disc / circle / square / decimal / decimal-leading-zero / lower-alpha / lower-latin / upper-alpha / upper-latin / lower-roman / upper-roman, or list-style inside / url()",
+        "native draws only those outside list markers", "one of the supported list-style-type values, or list-style: none and draw your own marker";
     "css-background-clip" => "background-clip: content-box / text",
         "native paints a background within the border box or the padding box only (no content-box inset, no glyph mask)",
         "border-box or padding-box (padding on an inner element for content-box)";
@@ -161,8 +164,6 @@ rules! {
     "css-unicode-bidi" => "unicode-bidi other than normal and isolate (embed, bidi-override, isolate-override, plaintext)",
         "embeddings, overrides and plaintext paragraphs are not implemented",
         "unicode-bidi: isolate, or the dir attribute";
-    "css-list-marker" => "list items with a marker (display: list-item, list-style-type other than none)", "native draws no list markers",
-        "list-style: none on the list, and draw your own marker";
     "css-tab-size" => "tab-size with a length value", "native expands tabs in units of space characters (non-negative integer / number), not CSS lengths",
         "a non-negative number (e.g. tab-size: 4)";
     "css-clip-path" => "clip-path shapes other than none and empty inset(>=50%)", "native hosts do not clip arbitrary clip-path geometry yet",
@@ -173,6 +174,9 @@ rules! {
         "font-feature-settings: normal, or wrap in @supports not (-bake-native: true)";
     "css-font-variation-settings" => "font-variation-settings other than normal", "variable font axes are not forwarded to all native text backends yet",
         "font-variation-settings: normal, or wrap in @supports not (-bake-native: true)";
+    "css-font-variant-numeric" => "font-variant-numeric values ordinal, diagonal-fractions or stacked-fractions",
+        "native hosts forward tabular-nums, proportional-nums, lining-nums, oldstyle-nums and slashed-zero only",
+        "normal, tabular-nums, proportional-nums, lining-nums, oldstyle-nums or slashed-zero";
     "css-text-wrap" => "text-wrap: stable", "editing-stable line wrapping is not implemented on native targets",
         "text-wrap: wrap, nowrap, balance or pretty";
 }
@@ -356,7 +360,26 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
             | "col-resize" | "row-resize" | "ew-resize" | "ns-resize"
             | "none" | "copy" | "alias" | "context-menu"
         ) => "css-cursor",
-        P::ListStyleType if t != "none" => "css-list-style",
+        P::ListStyleType if !matches!(
+            t.as_str(),
+            "none"
+                | "disc"
+                | "circle"
+                | "square"
+                | "decimal"
+                | "decimal-leading-zero"
+                | "lower-alpha"
+                | "lower-latin"
+                | "upper-alpha"
+                | "upper-latin"
+                | "lower-roman"
+                | "upper-roman"
+        ) => "css-list-style",
+        P::FontVariantNumeric
+            if properties::parse_font_variant_numeric(&t).is_some_and(|v| v.has_unsupported_native()) =>
+        {
+            "css-font-variant-numeric"
+        }
         // Url() paint servers (gradients) are drawn by inline SVG; context paints are not.
         P::Fill | P::Stroke
             if t.starts_with("context-")
@@ -499,6 +522,7 @@ pub const KEYWORD_CORPUS: &[&str] = &[
     "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom", "dense", "row dense", "column dense", "dense row",
     "dense column", "pan-x", "pan-y", "pan-x pan-y", "isolate", "manipulation", "pinch-zoom", "pan-left", "ellipsis", "fade", "break-all", "keep-all", "break-word", "anywhere", "auto-phrase", "all", "contain",
     "horizontal", "vertical", "inline-axis", "block-axis", "visiblepainted", "painted", "fill", "stroke",
+    "lining-nums", "oldstyle-nums", "proportional-nums", "tabular-nums", "slashed-zero", "ordinal", "diagonal-fractions", "stacked-fractions",
 ];
 
 /// Longhands whose value is one of a closed set of keywords (the docs list their accepted values).
@@ -511,6 +535,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
         P::OutlineStyle, P::BackgroundClip, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::FontVariantNumeric,
     ]
     .iter()
     .map(|p| p.name())

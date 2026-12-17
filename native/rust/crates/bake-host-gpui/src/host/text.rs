@@ -382,6 +382,7 @@ pub(super) unsafe fn gpui_styled_measure_text(
     max_lines: u8,
     max_w: f32,
     word_break: u8,
+    font_variant_numeric: u8,
 ) -> Option<(f32, f32)> {
     if ctx.is_null() {
         return None;
@@ -391,9 +392,84 @@ pub(super) unsafe fn gpui_styled_measure_text(
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, Some(text), false) {
-        return None;
+        if font_variant_numeric == 0 {
+            return None;
+        }
+        drop(reg);
+        let ts = st.text_system.as_ref()?;
+        let mut font = gpui_measure_font(Some(st), weight);
+        font.style = if italic { FontStyle::Italic } else { FontStyle::Normal };
+        font.features = crate::fonts::font_variant_numeric_to_gpui_features(font_variant_numeric);
+        return Some(gpui_measure_wrapped_with_text_system(
+            ts,
+            &font,
+            text,
+            font_size,
+            max_lines,
+            max_w,
+            word_break,
+        ));
     }
-    reg.measure_wrapped(text, families, default_font, font_size, weight, italic, max_lines, max_w, word_break)
+    reg.measure_wrapped(
+        text,
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        max_lines,
+        max_w,
+        word_break,
+        font_variant_numeric,
+    )
+}
+
+fn gpui_measure_wrapped_with_text_system(
+    ts: &WindowTextSystem,
+    font: &Font,
+    text: &str,
+    font_size: f32,
+    max_lines: u8,
+    max_w: f32,
+    word_break: u8,
+) -> (f32, f32) {
+    let (_, _, line_h) = gpui_line_metrics(ts, font, font_size);
+    if text.is_empty() {
+        return (0.0, line_h);
+    }
+    let measure_run = |s: &str| -> f32 {
+        if s.is_empty() {
+            return 0.0;
+        }
+        let run = TextRun {
+            len: s.len(),
+            font: font.clone(),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        f32::from(
+            ts.shape_line(SharedString::from(s.to_owned()), px(font_size), &[run], None)
+                .width,
+        )
+    };
+    let lines = wrap_text_lines_styled(text, max_w, max_lines, true, false, false, word_break, measure_run);
+    let has_max_w = max_w.is_finite() && max_w > 0.0;
+    let w = if lines.len() > 1 && has_max_w {
+        max_w
+    } else {
+        let mut widest = 0.0f32;
+        for (l, has_ell) in &lines {
+            let mut lw = measure_run(l);
+            if *has_ell {
+                lw += measure_run("…");
+            }
+            widest = widest.max(lw);
+        }
+        if has_max_w { widest.min(max_w) } else { widest }
+    };
+    (w, (lines.len().max(1) as f32) * line_h)
 }
 
 fn gpui_measure_font(st: Option<&SharedHostState>, weight: u16) -> Font {

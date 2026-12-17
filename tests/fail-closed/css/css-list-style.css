@@ -1,2 +1,2 @@
 /* expect: css-list-style */
-ul { list-style: square; }
+ul { list-style-type: hebrew; }

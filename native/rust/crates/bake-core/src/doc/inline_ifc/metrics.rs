@@ -46,8 +46,9 @@ impl Doc {
         let i = &(*node).computed.inherited;
         let dpr = self.dpr.max(1.0);
         let families = super::super::text_measure::node_font_families(&*node);
+        let fvn = crate::text_extras::inherited_font_variant_numeric(node);
         let raw_w = if let Some(sm) = self.styled_measure {
-            if !families.is_empty() {
+            if !families.is_empty() || fvn != 0 {
                 sm(
                     self.host.ctx,
                     families,
@@ -58,6 +59,7 @@ impl Doc {
                     1,
                     f32::INFINITY,
                     i.word_break,
+                    fvn,
                 )
                 .map(|(w, _)| w)
             } else {

@@ -1,0 +1,2 @@
+/* expect: css-font-variant-numeric */
+.a { font-variant-numeric: diagonal-fractions; }

@@ -64,13 +64,20 @@ enum BakeViewFontWeightBucket: Int, Equatable, Sendable {
   }
 }
 
-/// Packs font size (quarter-point quantized), normalized weight bucket, and italic bit into a cache key.
+/// Packs font size (quarter-point quantized), numeric variant bits, normalized weight bucket,
+/// and italic bit into a cache key.
 @inline(__always)
-func bakeFontCacheKey(size: CGFloat, weight: UInt16, italic: Bool) -> UInt64 {
+func bakeFontCacheKey(
+  size: CGFloat,
+  weight: UInt16,
+  italic: Bool,
+  fontVariantNumeric: UInt8 = 0
+) -> UInt64 {
   let safeSize: CGFloat = size.isFinite ? max(1, min(size, 65_535)) : 1
   let sizeQ = UInt64((safeSize * 4.0).rounded())
   let wBucket = UInt64(BakeViewFontWeightBucket(weight: weight).rawValue)
-  return (sizeQ << 5) | (wBucket << 1) | (italic ? 1 : 0)
+  let numericBits = UInt64(fontVariantNumeric & BakeFontVariantNumeric.supportedMask)
+  return (sizeQ << 13) | (numericBits << 5) | (wBucket << 1) | (italic ? 1 : 0)
 }
 
 /// Platform-independent edge insets value type mirroring `UIEdgeInsets`.

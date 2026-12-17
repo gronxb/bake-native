@@ -110,6 +110,10 @@ pub enum PaintContent {
         /// GPUI's linear-sRGB monochrome glyph blend on light-on-dark text.
         bg_argb: u32,
         text_decoration: u8,
+        /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
+        font_variant_numeric: u8,
+        /// Resolved inherited CSS `text-underline-offset` in CSS px (`None` == `auto`).
+        underline_offset: Option<f32>,
         letter_spacing: f32,
         insets: [f32; 4], // top, right, bottom, left
     },
@@ -146,6 +150,10 @@ pub enum PaintContent {
         selection_utf8: (usize, usize),
         marked_utf8: Option<(usize, usize)>,
         color_argb: u32,
+        /// Resolved `::placeholder` text color (`0xAARRGGBB`, opacity already applied), if styled.
+        placeholder_color_argb: Option<u32>,
+        /// Inherited CSS `font-variant-numeric` bitmask (`0` == `normal`).
+        font_variant_numeric: u8,
         font_size: f32,
         font_weight: u16,
         text_align: u8,

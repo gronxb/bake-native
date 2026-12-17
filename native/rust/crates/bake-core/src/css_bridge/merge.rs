@@ -241,6 +241,14 @@ pub fn merge_css_and_inline(
         text_decoration |= 4;
     }
 
+    let underline_offset_bits = crate::text_extras::resolve_underline_offset(
+        css.c1.text_underline_offset,
+        font_size,
+    )
+    .filter(|v| v.is_finite())
+    .map(|v| if v == 0.0 { 0.0f32.to_bits() } else { v.to_bits() })
+    .unwrap_or_else(|| f32::NAN.to_bits());
+
     let css_inherited = InheritedStyle {
         direction,
         color: rgba_to_argb(css.color),
@@ -260,6 +268,8 @@ pub fn merge_css_and_inline(
         user_select: 0,
         tab_size: css.c1.tab_size,
         text_wrap,
+        font_variant_numeric: css.c1.font_variant_numeric.bits(),
+        underline_offset_bits,
     };
 
     let box_w_hint = css.width.resolve(Some(viewport_w as f64)).unwrap_or(0.0) as f32;

@@ -28,7 +28,10 @@ unsafe fn collect_text_ex(
         return;
     }
     let n = &*node;
-    if n.removed || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden)) {
+    if n.removed
+        || n.generated == Some(crate::node::GeneratedKind::Marker)
+        || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden))
+    {
         return;
     }
     let mut push = |t: &str| {

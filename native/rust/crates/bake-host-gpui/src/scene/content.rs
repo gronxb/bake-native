@@ -142,6 +142,11 @@ unsafe fn build_text_content(
         rtl: n.computed.inherited.direction == 1,
         bg_argb: effective_bg_argb,
         text_decoration: meta.map_or(n.computed.text_decoration, |m| m.text_decoration),
+        font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(
+            n as *const Node,
+        ),
+        underline_offset: bake_core::text_extras::inherited_underline_offset(n as *const Node)
+            .map(|v| v * scale_y),
         letter_spacing: meta.map_or(n.computed.inherited.letter_spacing, |m| m.letter_spacing)
             * scale_x,
         insets,
@@ -183,7 +188,7 @@ fn build_image_content(doc: &Doc, n: &Node, scale_x: f32, scale_y: f32) -> Paint
     }
 }
 
-fn build_control_content(
+unsafe fn build_control_content(
     doc: &Doc,
     node: *mut Node,
     n: &Node,
@@ -237,6 +242,8 @@ fn build_control_content(
         selection_utf8,
         marked_utf8,
         color_argb: n.computed.inherited.color,
+        placeholder_color_argb: bake_core::text_extras::placeholder_color_argb(node),
+        font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         font_size: n.computed.inherited.font_size * font_scale,
         font_weight: n.computed.inherited.font_weight,
         text_align: n.computed.inherited.text_align,
