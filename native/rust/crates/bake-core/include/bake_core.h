@@ -421,6 +421,17 @@ int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 char *out_group, size_t out_group_cap,
                                 char *out_frame_path, size_t out_frame_path_cap,
                                 char *out_params_json, size_t out_params_json_cap);
+/* Unique `prop:` and `storage:` keys referenced by the screen's prefetches as JSON, or null.
+   Free with bake_core_string_free. */
+char       *bake_prefetch_input_keys_json(const char *manifest_json, size_t manifest_len,
+                                          const char *resolved_screen);
+/* Validated Frame-0 HTTP prefetches as a JSON array, or null. Free with bake_core_string_free. */
+char       *bake_resolve_prefetches_json(const char *manifest_json, size_t manifest_len,
+                                         const char *resolved_screen,
+                                         const char *frame_params_json,
+                                         const char *initial_props_json,
+                                         const char *storage_json,
+                                         uint8_t allow_http);
 
 #ifdef __cplusplus
 }

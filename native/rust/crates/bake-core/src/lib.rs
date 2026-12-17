@@ -24,6 +24,7 @@ pub mod node;
 mod node_release;
 pub mod overlay;
 pub mod paint_effects;
+pub mod prefetch;
 pub mod screen;
 pub mod sticky;
 pub mod style;

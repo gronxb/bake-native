@@ -55,7 +55,7 @@ pub struct KeyDownOutcome {
     pub stop_propagation: bool,
 }
 
-pub(super) enum HostCommand {
+pub(crate) enum HostCommand {
     /// `epoch`: the JS runtime that asked ([`DesktopHostHandle`]); an answer for a runtime a
     /// reload replaced is dropped even if the request ID has wrapped around.
     SettlePromise {
@@ -93,6 +93,7 @@ pub(super) enum HostCommand {
         payload: JsiValue,
     },
     StreamChunk {
+        epoch: u32,
         stream_id: u32,
         bytes: Vec<u8>,
     },
@@ -281,9 +282,29 @@ impl DesktopHostHandle {
 
     pub(crate) fn emit_stream_chunk(&self, stream_id: u32, bytes: Vec<u8>) {
         if let Ok(tx) = self.tx.lock() {
-            let _ = tx.send(HostCommand::StreamChunk { stream_id, bytes });
+            let _ = tx.send(HostCommand::StreamChunk {
+                epoch: self.epoch,
+                stream_id,
+                bytes,
+            });
             self.pending.store(true, Ordering::Release);
         }
+        self.wake.notify();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test() -> (Self, mpsc::Receiver<HostCommand>) {
+        let (tx, rx) = mpsc::channel();
+        (
+            Self {
+                tx: Arc::new(Mutex::new(tx)),
+                pending: Arc::new(AtomicBool::new(false)),
+                wake: Arc::new(WakeSignal::default()),
+                epoch: 0,
+                subscription: false,
+            },
+            rx,
+        )
     }
 
     pub fn set_visibility(&self, visible: bool) {
@@ -404,6 +425,7 @@ pub(super) struct SharedHostState {
     pub(super) stream_cancels: Arc<Mutex<HashMap<u32, Arc<AtomicBool>>>>,
     pub(super) sockets: HashMap<u32, crate::websocket::Socket>,
     pub(super) next_stream_id: Arc<AtomicU32>,
+    pub(super) prefetch: Arc<crate::prefetch::GpuiPrefetchStore>,
 }
 
 impl Default for SharedHostState {
@@ -447,6 +469,7 @@ impl Default for SharedHostState {
             stream_cancels: Arc::new(Mutex::new(HashMap::new())),
             sockets: HashMap::new(),
             next_stream_id: Arc::new(AtomicU32::new(1)),
+            prefetch: Arc::new(crate::prefetch::GpuiPrefetchStore::new()),
         }
     }
 }

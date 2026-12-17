@@ -1125,11 +1125,22 @@
       "bundle": "layout-events"
     },
     {
+      "id": "frame-prefetch",
+      "renderer": "react",
+      "category": "apps",
+      "section": "screen",
+      "order": 85,
+      "title": "Frame-0 prefetch",
+      "description": "Zero-API first-frame fetch() prefetched before Hermes boots and claimed once on hydration (tests/e2e/scenarios/frame-prefetch)",
+      "example": "examples/frame-prefetch",
+      "bundle": "frame-prefetch"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 85,
+      "order": 86,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

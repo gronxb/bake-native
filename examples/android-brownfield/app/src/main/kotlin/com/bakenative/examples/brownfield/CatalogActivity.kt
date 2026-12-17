@@ -506,6 +506,13 @@ class CatalogActivity : ComponentActivity() {
         if (!hydration.isNullOrBlank()) {
             target.putExtra(ExampleActivity.EXTRA_HYDRATION, hydration)
         }
+        val allowHttpPrefetch = intent.getStringExtra(ExampleActivity.EXTRA_ALLOW_HTTP_PREFETCH)
+            ?: intent.getStringExtra("BakeAllowHttpPrefetch")
+        if (allowHttpPrefetch == "1" || allowHttpPrefetch.equals("true", ignoreCase = true) ||
+            intent.getBooleanExtra(ExampleActivity.EXTRA_ALLOW_HTTP_PREFETCH, false)
+        ) {
+            target.putExtra(ExampleActivity.EXTRA_ALLOW_HTTP_PREFETCH, true)
+        }
         launchWithOptions(target, tapNs)
     }
 

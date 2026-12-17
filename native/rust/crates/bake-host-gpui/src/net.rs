@@ -566,11 +566,29 @@ pub fn stream_request<FOpen, FChunk>(
     body: &[u8],
     cancel: &AtomicBool,
     timeout: Duration,
-    on_open: FOpen,
+    mut on_open: FOpen,
     on_chunk: FChunk,
 ) -> Result<(), String>
 where
     FOpen: FnMut(i32, &HashMap<String, String>),
+    FChunk: FnMut(&[u8]) -> bool,
+{
+    stream_request_with(&tls_client_config, url, method, headers, body, cancel, timeout, |s, h, _, _| on_open(s, h), on_chunk)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn stream_request_with_meta<FOpen, FChunk>(
+    url: &str,
+    method: &str,
+    headers: &[(String, String)],
+    body: &[u8],
+    cancel: &AtomicBool,
+    timeout: Duration,
+    on_open: FOpen,
+    on_chunk: FChunk,
+) -> Result<(), String>
+where
+    FOpen: FnMut(i32, &HashMap<String, String>, &str, bool),
     FChunk: FnMut(&[u8]) -> bool,
 {
     stream_request_with(&tls_client_config, url, method, headers, body, cancel, timeout, on_open, on_chunk)
@@ -589,7 +607,7 @@ fn stream_request_with<FOpen, FChunk>(
     mut on_chunk: FChunk,
 ) -> Result<(), String>
 where
-    FOpen: FnMut(i32, &HashMap<String, String>),
+    FOpen: FnMut(i32, &HashMap<String, String>, &str, bool),
     FChunk: FnMut(&[u8]) -> bool,
 {
     let deadline = std::time::Instant::now() + timeout;
@@ -597,6 +615,7 @@ where
     let mut cur_method = method;
     let mut cur_body = body;
     let mut cur_headers = Cow::Borrowed(headers);
+    let mut redirected = false;
 
     for _hop in 0..=5 {
         let parsed = parse_url(&cur_url)?;
@@ -612,7 +631,22 @@ where
         )?;
         if matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp_headers.get("location") {
-                cur_url = resolve_redirect(&parsed, loc)?;
+                let next_url = resolve_redirect(&parsed, loc)?;
+                if let Ok(next_parsed) = parse_url(&next_url) {
+                    let cross_origin = next_parsed.https != parsed.https
+                        || !next_parsed.host.eq_ignore_ascii_case(&parsed.host)
+                        || next_parsed.port != parsed.port;
+                    if cross_origin {
+                        cur_headers.to_mut().retain(|(name, _)| {
+                            !matches!(
+                                name.to_ascii_lowercase().as_str(),
+                                "authorization" | "cookie" | "proxy-authorization"
+                            )
+                        });
+                    }
+                }
+                cur_url = next_url;
+                redirected = true;
                 if (matches!(status, 301 | 302) && cur_method.eq_ignore_ascii_case("POST"))
                     || (status == 303
                         && !cur_method.eq_ignore_ascii_case("GET")
@@ -631,7 +665,7 @@ where
                 continue;
             }
         }
-        on_open(status, &resp_headers);
+        on_open(status, &resp_headers, &cur_url, redirected);
         return pump_response_body(
             &mut reader,
             status,

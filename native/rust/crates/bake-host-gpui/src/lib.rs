@@ -29,6 +29,7 @@ mod modules;
 pub mod net;
 pub mod platform;
 pub mod plugin;
+pub mod prefetch;
 pub mod scene;
 pub mod text_edit;
 pub mod text_measure;

@@ -264,8 +264,8 @@ export function prepare(
       ...webDirection,
       `const __bakeRoot = createRoot(document.getElementById('root'));`,
       react
-        ? `const __bakeRender = () => __bakeRoot.render(createElement(C));`
-        : `const __bakeRender = () => __bakeRoot.render(C, {});`,
+        ? `const __bakeRender = () => __bakeRoot.render(createElement(C, globalThis.__bakeInitialProps || null));`
+        : `const __bakeRender = () => __bakeRoot.render(C, globalThis.__bakeInitialProps || {});`,
       // bake dev: the dev client renders the app again once a render error has unmounted it and
       // new JavaScript ran (dev-web-client.ts). Set before the first render, which can throw too.
       `if (import.meta.hot) window.__bakeRenderApp = __bakeRender;`,

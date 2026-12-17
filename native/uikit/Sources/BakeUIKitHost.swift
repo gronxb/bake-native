@@ -82,6 +82,19 @@ final class BakeUIKitHost {
     cfg.timeoutIntervalForResource = 86400
     return URLSession(configuration: cfg)
   }()
+  lazy var prefetchStore: BakePrefetchStore = BakePrefetchStore(session: streamSession) { [weak self] name, payload in
+    self?.onDispatchHostEvent?(name, payload)
+  }
+
+  func readStorageScalar(key: String) -> String? {
+    guard let raw = UserDefaults.standard.string(forKey: "bn.\(key)"),
+          let decoded = Self.decodeStorageDiskValue(raw)
+    else { return nil }
+    if let s = decoded as? String { return s }
+    if let b = decoded as? Bool { return b ? "true" : "false" }
+    if let n = decoded as? NSNumber { return n.stringValue }
+    return nil
+  }
   private var pendingRafs: [UInt32] = []
   private var displayLink: BakeNativeDisplayLink?
   private let startTime = CFAbsoluteTimeGetCurrent()
@@ -2103,6 +2116,7 @@ final class BakeUIKitHost {
     displayLink = nil
     for task in httpStreams.values { task.cancel() }
     httpStreams.removeAll()
+    prefetchStore.cancelAll()
     webSockets.cancelAll()
   }
 
@@ -2581,6 +2595,9 @@ final class BakeUIKitHost {
       } else {
         0
       }
+      if prefetchStore.abort(streamId: sid) {
+        return .sync(true)
+      }
       if let task = httpStreams.removeValue(forKey: sid) {
         task.cancel()
         return .sync(true)
@@ -2661,19 +2678,27 @@ final class BakeUIKitHost {
     }
     let opts = (args.count > 1 ? args[1] as? [String: Any] : nil) ?? [:]
     let method = (opts["method"] as? String)?.isEmpty == false ? (opts["method"] as! String) : "GET"
+    let credentials = opts["credentials"] as? String ?? "same-origin"
     var req = URLRequest(url: url)
     req.httpMethod = method
+    req.httpShouldHandleCookies = credentials != "omit"
+    var normalizedHeaders: [String: String] = [:]
     if let hdrs = opts["headers"] as? [String: Any] {
       for (k, v) in hdrs {
         if v is NSNull { continue }
-        req.setValue((v as? String) ?? String(describing: v), forHTTPHeaderField: k)
+        let s = (v as? String) ?? String(describing: v)
+        normalizedHeaders[k] = s
+        req.setValue(s, forHTTPHeaderField: k)
       }
     }
+    var hasBody = false
     if method != "GET", method != "HEAD" {
-      if let data = opts["body"] as? Data {
+      if let data = opts["body"] as? Data, !data.isEmpty {
         req.httpBody = data
+        hasBody = true
       } else if let text = opts["body"] as? String, !text.isEmpty {
         req.httpBody = Data(text.utf8)
+        hasBody = true
       }
     }
     let binary = opts["binary"] as? Bool == true
@@ -2682,6 +2707,17 @@ final class BakeUIKitHost {
     let streamId = nextHttpStreamId
     nextHttpStreamId &+= 1
     if nextHttpStreamId == 0 { nextHttpStreamId = 1 }
+
+    if !hasBody && prefetchStore.claim(
+      streamId: streamId,
+      method: method,
+      url: urlStr,
+      headers: normalizedHeaders,
+      credentials: credentials,
+      binary: binary
+    ) {
+      return .sync(Int(streamId))
+    }
     let session = streamSession
 
     let task = Task { [weak self] in
@@ -2690,10 +2726,15 @@ final class BakeUIKitHost {
         if buffered {
           let (data, response) = try await URLSession.shared.data(for: req)
           let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+          let finalUrl = response.url?.absoluteString ?? urlStr
           self?.httpStreams.removeValue(forKey: streamId)
           if Task.isCancelled { return }
           self?.onDispatchHostEvent?("HttpStream.open", [
-            "id": Int(streamId), "status": status, "headers": Self.serializeResponseHeaders(response),
+            "id": Int(streamId),
+            "status": status,
+            "headers": Self.serializeResponseHeaders(response),
+            "url": finalUrl,
+            "redirected": finalUrl != urlStr,
           ])
           if !data.isEmpty {
             self?.onDispatchHostEvent?("HttpStream.chunk", ["id": Int(streamId), "chunk": data])

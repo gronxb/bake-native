@@ -1,0 +1,14 @@
+{
+  "name": "@bake-native/example-frame-prefetch",
+  "private": true,
+  "type": "module",
+  "description": "Zero-API baked Frame-0 fetch() prefetch with 1-shot hydration claim and single-use refetch",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "@bake-native/react-router": "*",
+    "@bake-native/screens": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

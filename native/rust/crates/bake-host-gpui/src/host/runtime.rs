@@ -54,6 +54,7 @@ impl BakeDesktopHost {
             active_screen: None,
             active_screen_group: None,
             active_screen_params_json: None,
+            initial_props_json: None,
             views: HashMap::new(),
             virtual_lists: HashMap::new(),
             synced_images: HashMap::new(),
@@ -159,6 +160,7 @@ impl BakeDesktopHost {
         st.timers.clear();
         st.rafs.clear();
         st.last_commit = CommitStats::default();
+        st.prefetch.cancel_all();
         for cancels in [&st.fetch_cancels, &st.stream_cancels] {
             if let Ok(mut map) = cancels.lock() {
                 for cancel in map.values() {
@@ -383,6 +385,21 @@ impl BakeDesktopHost {
         } else {
             Some(bake_core::screen::params_to_json(&merged))
         };
+        if let Some(ref manifest) = manifest_json {
+            let allow_http = std::env::var("BAKE_ALLOW_HTTP_PREFETCH")
+                .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+            let prefetches = bake_core::prefetch::resolve_prefetches(
+                manifest,
+                resolved.screen.as_deref(),
+                self.active_screen_params_json.as_deref(),
+                self.initial_props_json.as_deref(),
+                None,
+                allow_http,
+            );
+            if !prefetches.is_empty() {
+                self.state.prefetch.start(prefetches);
+            }
+        }
         if let Some(ref rel) = resolved.frame_rel_path {
             let frame_path = bundle_dir.join(rel);
             if let Ok(bytes) = std::fs::read(&frame_path) {
@@ -479,6 +496,18 @@ impl BakeDesktopHost {
                 rt.set_screen_params(Some(&val));
             }
         }
+        if let Some(ref props_json) = self.initial_props_json {
+            let parsed = bake_core::prefetch::parse_nested_scalar_json(props_json);
+            if !parsed.is_empty() {
+                let val = JsiValue::Object(
+                    parsed
+                        .into_iter()
+                        .map(|(k, v)| (k, JsiValue::String(v)))
+                        .collect(),
+                );
+                rt.set_global("__bakeInitialProps", &val);
+            }
+        }
         if !self.state.modules.is_empty() {
             let modules = self
                 .state
@@ -504,6 +533,9 @@ impl BakeDesktopHost {
         self.flush_due_timers();
         self.commit_current();
         self.views_created_on_adopt = self.state.views_created.saturating_sub(before);
+        self.state
+            .prefetch
+            .schedule_grace_cleanup(std::time::Duration::from_secs(3));
 
         let pending = std::mem::take(&mut self.pending_host_events);
         let had_pending = !pending.is_empty();

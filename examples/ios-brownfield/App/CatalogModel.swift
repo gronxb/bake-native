@@ -298,6 +298,9 @@ enum E2E {
   /// Optional hydration mode (`-BakeHydration manual|load`).
   static var hydration: String? { argValue(["BakeHydration"])?.lowercased() }
 
+  /// Allow cleartext `http://` Frame-0 prefetches for LAN E2E servers (`-BakeAllowHttpPrefetch 1`).
+  static var allowHttpPrefetch: Bool { boolFlag(["BakeAllowHttpPrefetch"]) }
+
   /// Explicit launch screen override (`-BakeE2EScreen <name>` or `-BakeScreen <name>`).
   static var screen: String? { argValue(["BakeE2EScreen", "BakeScreen"]) }
 

@@ -40,9 +40,11 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView();
     fn Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativePreHermesInput();
+    fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys();
     fn Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeReset();
     fn Java_com_bakenative_BakeNativeRootView_nativeResolveFetch();
+    fn Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches();
     fn Java_com_bakenative_BakeNativeRootView_nativeResolveScreen();
     fn Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb();
     fn Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked();
@@ -103,9 +105,11 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeOpenSheetView", c"(J)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeOpenSheetView),
             (c"nativeOverlayBackdropArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeOverlayBackdropArgb),
             (c"nativePreHermesInput", c"(Ljava/lang/String;IZZZ)I", Java_com_bakenative_BakeNativeRootView_nativePreHermesInput),
+            (c"nativePrefetchInputKeys", c"(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys),
             (c"nativeRasterizeSvgViewport", c"(Ljava/lang/String;IIFFFI)[B", Java_com_bakenative_BakeNativeRootView_nativeRasterizeSvgViewport),
             (c"nativeReset", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeReset),
             (c"nativeResolveFetch", c"(JIILjava/lang/Object;[BLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeResolveFetch),
+            (c"nativeResolvePrefetches", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches),
             (c"nativeResolveScreen", c"(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)[Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeResolveScreen),
             (c"nativeRootBgArgb", c"(J)I", Java_com_bakenative_BakeNativeRootView_nativeRootBgArgb),
             (c"nativeRootScrollLocked", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeRootScrollLocked),

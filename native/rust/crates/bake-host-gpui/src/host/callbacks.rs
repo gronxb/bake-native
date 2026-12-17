@@ -334,6 +334,10 @@ fn handle_http_stream_module(
                 .and_then(|o| o.get("headers"))
                 .map(JsiValue::to_string_pairs)
                 .unwrap_or_default();
+            let credentials = opts
+                .and_then(|o| o.get("credentials"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("same-origin");
             let body_bytes = opts
                 .and_then(|o| o.get("body"))
                 .map(|v| match v {
@@ -349,6 +353,18 @@ fn handle_http_stream_module(
                 _ => Duration::from_secs(3600),
             };
             let stream_id = st.next_stream_id.fetch_add(1, Ordering::Relaxed);
+            if body_bytes.is_empty()
+                && st.prefetch.claim(
+                    stream_id,
+                    &http_method,
+                    &url,
+                    &req_headers,
+                    credentials,
+                    &st.host_handle,
+                )
+            {
+                return Some(Ok(JsiValue::Number(stream_id as f64)));
+            }
             let cancel = Arc::new(AtomicBool::new(false));
             if let Ok(mut map) = st.stream_cancels.lock() {
                 map.insert(stream_id, cancel.clone());
@@ -357,14 +373,14 @@ fn handle_http_stream_module(
             let handle = st.host_handle.clone();
             std::thread::spawn(move || {
                 let mut status_code = 200i32;
-                let res = crate::net::stream_request(
+                let res = crate::net::stream_request_with_meta(
                     &url,
                     &http_method,
                     &req_headers,
                     &body_bytes,
                     &cancel,
                     timeout,
-                    |status, hdrs| {
+                    |status, hdrs, final_url, redirected| {
                         status_code = status;
                         let hdr_val = JsiValue::Object(
                             hdrs.iter()
@@ -375,6 +391,8 @@ fn handle_http_stream_module(
                             ("id".to_owned(), JsiValue::Number(stream_id as f64)),
                             ("status".to_owned(), JsiValue::Number(status as f64)),
                             ("headers".to_owned(), hdr_val),
+                            ("url".to_owned(), JsiValue::String(final_url.to_owned())),
+                            ("redirected".to_owned(), JsiValue::Bool(redirected)),
                         ]);
                         handle.emit_host_event("HttpStream.open", payload);
                     },
@@ -414,7 +432,7 @@ fn handle_http_stream_module(
         }
         "abort" => {
             let sid = args.first().and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-            let mut aborted = false;
+            let mut aborted = st.prefetch.abort(sid);
             if let Ok(mut map) = st.stream_cancels.lock() {
                 if let Some(flag) = map.remove(&sid) {
                     flag.store(true, Ordering::Release);

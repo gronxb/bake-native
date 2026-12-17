@@ -404,7 +404,7 @@ export function installSignalFetch(g) {
     });
   }
 
-  function streamFetch(url, method, headersObj, body, signal, stream) {
+  function streamFetch(url, method, headersObj, body, signal, stream, credentials) {
     return new Promise((resolve, reject) => {
       let streamId = null;
       let opened = false;
@@ -453,7 +453,23 @@ export function installSignalFetch(g) {
       function handleOpen(ev) {
         if (finished || opened) return;
         opened = true;
-        resolve(makeResponse({ status: ev?.status ?? 200, headers: ev?.headers ?? {}, url, method }, ctrl));
+        if (ev?.prefetched === true) {
+          const stats = (g.__bakePrefetchStats ??= { claimed: 0 });
+          stats.claimed = (Number(stats.claimed) || 0) + 1;
+        }
+        resolve(
+          makeResponse(
+            {
+              status: ev?.status ?? 200,
+              statusText: typeof ev?.statusText === 'string' ? ev.statusText : '',
+              headers: ev?.headers ?? {},
+              url: typeof ev?.url === 'string' && ev.url ? ev.url : url,
+              redirected: Boolean(ev?.redirected),
+              method,
+            },
+            ctrl,
+          ),
+        );
       }
 
       function handleBinaryChunk(bytes) {
@@ -523,7 +539,14 @@ export function installSignalFetch(g) {
       try {
         rawId = bn.invokeModule('HttpStream', 'open', [
           url,
-          { method, headers: headersObj, body, binary: true, stream },
+          {
+            method,
+            headers: headersObj,
+            body,
+            binary: true,
+            stream,
+            ...(credentials !== 'same-origin' ? { credentials } : {}),
+          },
         ]);
       } catch (e) {
         cleanup();
@@ -563,6 +586,31 @@ export function installSignalFetch(g) {
     }
     const method = String(init.method !== undefined ? init.method : isReq ? input.method : 'GET').toUpperCase();
     const headersObj = normalizeHeaders(init.headers !== undefined ? init.headers : isReq ? input.headers : undefined);
+    const rawCreds = init.credentials !== undefined ? init.credentials : isReq ? input.credentials : 'same-origin';
+    const credentials = rawCreds === 'include' || rawCreds === 'omit' ? rawCreds : 'same-origin';
+    if (typeof g.__bakeRecordPrefetchProbe === 'function') {
+      let body;
+      let unsupportedReason = null;
+      if (init.redirect === 'manual' || (isReq && input.redirect === 'manual')) {
+        unsupportedReason = "redirect: 'manual'";
+      }
+      try {
+        body = signalRequestBody(g, input, init, headersObj, method);
+      } catch (error) {
+        unsupportedReason = String(error?.message || error || 'unsupported request body');
+      }
+      const hasBody = typeof body === 'string' ? body.length > 0 : body != null && (body.byteLength ?? 0) > 0;
+      g.__bakeRecordPrefetchProbe({
+        method,
+        url,
+        headers: headersObj,
+        credentials,
+        hasBody,
+        unsupportedReason,
+        stack: String(new Error().stack ?? ''),
+      });
+      return new Promise(() => {});
+    }
     let body;
     try {
       body = signalRequestBody(g, input, init, headersObj, method);
@@ -576,7 +624,7 @@ export function installSignalFetch(g) {
 
     // Even a plain GET can return arbitrary bytes. fetchStart's C string ABI is text-only.
     if (typeof bn.invokeModule === 'function') {
-      return streamFetch(url, method, headersObj, body, signal, wantsStream);
+      return streamFetch(url, method, headersObj, body, signal, wantsStream, credentials);
     }
     return bufferedFetch(url, method, headersObj, body, signal);
   };

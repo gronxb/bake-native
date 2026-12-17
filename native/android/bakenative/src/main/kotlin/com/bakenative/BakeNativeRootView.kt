@@ -81,6 +81,8 @@ data class BakeNativeMetrics(
     val evalMs: Double = 0.0,
     val lastLayoutMs: Double = 0.0,
     val lastHostCalls: Long = 0L,
+    val prefetchesStarted: Int = 0,
+    val prefetchesClaimed: Int = 0,
 )
 
 /**
@@ -757,6 +759,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
 
     /** Optional map assigned to `globalThis.__bakeInitialProps` before evaluating `app.hbc`. */
     var initialProps: Map<String, Any?>? = null
+    /** Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in). */
+    var allowHttpPrefetch: Boolean = false
+    /** Optional Brownfield hook invoked before each Frame-0 prefetch request starts. Return false to skip. */
+    var onPreparePrefetch: ((BakePrefetchRequest) -> Boolean)? = null
 
     /** When true, holds the baked snapshot frame until [hydrate] is called explicitly. */
     var holdHydration: Boolean = false
@@ -1676,6 +1682,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
+        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1727,6 +1734,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         nativeSetScreen(h, activeScreen)
         nativeSetScreenGroup(h, activeGroup)
         nativeSetScreenParams(h, resolvedParamsJson)
+        startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
 
         var bakedBytes: ByteArray? = null
         if (!frameRelPath.isNullOrEmpty()) {
@@ -1740,6 +1748,66 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             }
         }
         loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
+    }
+
+    private fun startPrefetchesForManifest(
+        manifestJson: String?,
+        resolvedScreen: String?,
+        resolvedParamsJson: String?,
+    ) {
+        host.prefetchStore.cancelAll()
+        if (manifestJson.isNullOrEmpty()) return
+        val keysJson = nativePrefetchInputKeys(manifestJson, resolvedScreen) ?: return
+        val keysObj = runCatching { JSONObject(keysJson) }.getOrNull() ?: return
+
+        val propsObj = JSONObject()
+        val propKeys = keysObj.optJSONArray("props")
+        if (propKeys != null && initialProps != null) {
+            for (i in 0 until propKeys.length()) {
+                val path = propKeys.optString(i, "")
+                if (path.isEmpty()) continue
+                val scalar = readNestedPropScalar(initialProps!!, path)
+                if (scalar != null) propsObj.put(path, scalar)
+            }
+        }
+
+        val storageObj = JSONObject()
+        val storageKeys = keysObj.optJSONArray("storage")
+        if (storageKeys != null) {
+            for (i in 0 until storageKeys.length()) {
+                val key = storageKeys.optString(i, "")
+                if (key.isEmpty()) continue
+                val scalar = host.readStorageScalar(key)
+                if (scalar != null) storageObj.put(key, scalar)
+            }
+        }
+
+        val resolvedJson = nativeResolvePrefetches(
+            manifestJson,
+            resolvedScreen,
+            resolvedParamsJson,
+            if (propsObj.length() > 0) propsObj.toString() else null,
+            if (storageObj.length() > 0) storageObj.toString() else null,
+            allowHttpPrefetch,
+        ) ?: return
+        host.prefetchStore.startFromResolvedJson(resolvedJson, onPreparePrefetch)
+        metrics = metrics.copy(
+            prefetchesStarted = host.prefetchStore.startedCount,
+            prefetchesClaimed = host.prefetchStore.claimedCount,
+        )
+    }
+
+    private fun readNestedPropScalar(root: Map<String, Any?>, dottedPath: String): String? {
+        val parts = dottedPath.split('.')
+        var cur: Any? = root
+        for (p in parts) {
+            cur = (cur as? Map<*, *>)?.get(p) ?: return null
+        }
+        return when (cur) {
+            is String -> cur
+            is Number, is Boolean -> cur.toString()
+            else -> null
+        }
     }
 
     private fun encodeParamsJson(params: Map<String, String>?): String? {
@@ -2063,7 +2131,10 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             adoptedNodes = adoptedNodes,
             hermesCreateMs = hermesCreateMs,
             evalMs = evalMs,
+            prefetchesStarted = host.prefetchStore.startedCount,
+            prefetchesClaimed = host.prefetchStore.claimedCount,
         )
+        host.prefetchStore.scheduleGraceCleanup(3_000L)
         onMetricsUpdated?.invoke(metrics)
         onAfterNativeMutation()
         notifyJsViewportChange()
@@ -4022,6 +4093,18 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         savedGroup: String?,
         explicitParamsJson: String?,
     ): Array<String?>?
+    private external fun nativePrefetchInputKeys(
+        manifestJson: String?,
+        resolvedScreen: String?,
+    ): String?
+    private external fun nativeResolvePrefetches(
+        manifestJson: String?,
+        resolvedScreen: String?,
+        frameParamsJson: String?,
+        initialPropsJson: String?,
+        storageJson: String?,
+        allowHttp: Boolean,
+    ): String?
     private external fun nativeSetEnvironment(handle: Long, dark: Boolean, dpr: Float, rtl: Boolean, locale: String)
     private external fun nativeLayoutDumpJson(handle: Long): String?
     private external fun nativeViewForNode(handle: Long, nodePtr: Long): View?

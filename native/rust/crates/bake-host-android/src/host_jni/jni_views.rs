@@ -716,6 +716,88 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
 }
 
 #[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativePrefetchInputKeys<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    manifest_json: JString<'local>,
+    resolved_screen: JString<'local>,
+) -> jobject {
+    let manifest: Option<String> = if !manifest_json.is_null() {
+        env.get_string(&manifest_json).ok().map(String::from)
+    } else {
+        None
+    };
+    let Some(manifest_str) = manifest.as_deref().filter(|s| !s.is_empty()) else {
+        return std::ptr::null_mut();
+    };
+    let screen: Option<String> = if !resolved_screen.is_null() {
+        env.get_string(&resolved_screen)
+            .ok()
+            .map(String::from)
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+    let Some(keys) = bake_core::prefetch::prefetch_input_keys(manifest_str, screen.as_deref())
+    else {
+        return std::ptr::null_mut();
+    };
+    let json = bake_core::prefetch::input_keys_to_json(&keys);
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResolvePrefetches<
+    'local,
+>(
+    mut env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    manifest_json: JString<'local>,
+    resolved_screen: JString<'local>,
+    frame_params_json: JString<'local>,
+    initial_props_json: JString<'local>,
+    storage_json: JString<'local>,
+    allow_http: jboolean,
+) -> jobject {
+    let get_opt = |env: &mut JNIEnv<'local>, js: &JString<'local>| -> Option<String> {
+        if js.is_null() {
+            None
+        } else {
+            env.get_string(js)
+                .ok()
+                .map(String::from)
+                .filter(|s| !s.is_empty())
+        }
+    };
+    let Some(manifest_str) = get_opt(&mut env, &manifest_json) else {
+        return std::ptr::null_mut();
+    };
+    let screen = get_opt(&mut env, &resolved_screen);
+    let params = get_opt(&mut env, &frame_params_json);
+    let props = get_opt(&mut env, &initial_props_json);
+    let storage = get_opt(&mut env, &storage_json);
+    let items = bake_core::prefetch::resolve_prefetches(
+        &manifest_str,
+        screen.as_deref(),
+        params.as_deref(),
+        props.as_deref(),
+        storage.as_deref(),
+        allow_http != 0,
+    );
+    if items.is_empty() {
+        return std::ptr::null_mut();
+    }
+    let json = bake_core::prefetch::resolved_prefetches_to_json(&items);
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeViewForNode<'local>(
     env: JNIEnv<'local>,
     _thiz: JClass<'local>,

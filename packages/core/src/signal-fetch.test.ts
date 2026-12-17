@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { installWebFetch } from './web-fetch.js';
 import { installSignalFetch } from './signal-fetch.js';
 
-function createSignalEnv(overrides: {
-  fetchStart?: (url: string, method: string, headers: Record<string, string>, body: string) => Promise<any>;
-  invokeModule?: (mod: string, method: string, args: any[]) => any;
-} = {}) {
+function createSignalEnv(
+  overrides: {
+    fetchStart?: (url: string, method: string, headers: Record<string, string>, body: string) => Promise<any>;
+    invokeModule?: (mod: string, method: string, args: any[]) => any;
+  } = {},
+) {
   const g: any = {
     setTimeout,
     clearTimeout,
@@ -434,5 +436,51 @@ describe('Response.clone', () => {
     const res = await g.fetch('https://example.test/data');
     await res.text();
     expect(() => res.clone()).toThrow(TypeError);
+  });
+});
+
+describe('installSignalFetch prefetch metadata & credentials', () => {
+  it('tracks prefetched claims and preserves url, redirected, and statusText from HttpStream.open', async () => {
+    const invokeModule = vi.fn((mod: string, method: string) => {
+      if (mod === 'HttpStream' && method === 'open') return 21;
+      return undefined;
+    });
+    const { g, emit } = createSignalEnv({ invokeModule });
+
+    const pending = g.fetch('https://api.example.test/items?id=7', {
+      headers: { accept: 'application/json' },
+      credentials: 'include',
+    });
+
+    expect(invokeModule).toHaveBeenCalledWith('HttpStream', 'open', [
+      'https://api.example.test/items?id=7',
+      {
+        method: 'GET',
+        headers: { accept: 'application/json' },
+        binary: true,
+        stream: false,
+        body: '',
+        credentials: 'include',
+      },
+    ]);
+
+    emit('HttpStream.open', {
+      id: 21,
+      status: 200,
+      statusText: 'OK',
+      url: 'https://cdn.example.test/items/7',
+      redirected: true,
+      prefetched: true,
+      headers: { 'content-type': 'application/json' },
+    });
+    emit('HttpStream.chunk', { id: 21, chunk: '{"ok":true}' });
+    emit('HttpStream.done', { id: 21, status: 200, aborted: false });
+
+    const res = await pending;
+    expect(res.url).toBe('https://cdn.example.test/items/7');
+    expect(res.redirected).toBe(true);
+    expect(res.statusText).toBe('OK');
+    expect(await res.json()).toEqual({ ok: true });
+    expect(g.__bakePrefetchStats?.claimed).toBe(1);
   });
 });

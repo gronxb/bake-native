@@ -1017,16 +1017,23 @@ export function mountNative(App, adapter) {
   // or a native member throws (first-screen.js). The host's props follow right after the first
   // commit, as an update.
   const props = globalThis.__bakeInitialProps ?? {};
-  const restore = globalThis.__bakeBaking ? installBakeTraps() : null;
+  const prefetchProbe = globalThis.__bakePrefetchProbe === true;
+  const restore = !prefetchProbe && globalThis.__bakeBaking ? installBakeTraps() : null;
   // bake-frame, and bake build's layout preview of an app it bakes (`__bakeBakePreview`, without the
   // traps): the render is recorded before its refs and effects are committed, which need the
   // live host. Nothing after the first render runs in a bake.
-  const prepared = !!restore || globalThis.__bakeBakePreview === true;
+  const prepared = !prefetchProbe && (!!restore || globalThis.__bakeBakePreview === true);
   // An app bake.config.ts leaves unbaked (bake: false) has no first screen to match: its first
   // render gets the host's props.
   const excluded = typeof __BAKE_FRAME_EXCLUDED__ !== 'undefined' && __BAKE_FRAME_EXCLUDED__;
   try {
-    const first = excluded ? props : restore ? bakeProps(adapter.reservedRootProps) : {};
+    const first = prefetchProbe
+      ? (globalThis.__bakeProbeProps ?? {})
+      : excluded
+        ? props
+        : restore
+          ? bakeProps(adapter.reservedRootProps)
+          : {};
     if (prepared) {
       const attempt = root.prepare(App, first);
       if (attempt.status === 'prepared') {
@@ -1053,5 +1060,5 @@ export function mountNative(App, adapter) {
   } finally {
     restore?.();
   }
-  if (!excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
+  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
 }

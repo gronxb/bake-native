@@ -277,18 +277,20 @@ impl BakeDesktopHost {
                         }
                         pass_processed += 1;
                     }
-                    HostCommand::StreamChunk { stream_id, bytes } => {
-                        let handled = self
-                            .runtime
-                            .as_ref()
-                            .is_some_and(|rt| rt.dispatch_stream_chunk(stream_id, &bytes));
-                        if !handled {
-                            let text = String::from_utf8_lossy(&bytes).into_owned();
-                            let payload = JsiValue::Object(vec![
-                                ("id".to_owned(), JsiValue::Number(stream_id as f64)),
-                                ("chunk".to_owned(), JsiValue::String(text)),
-                            ]);
-                            self.dispatch_or_queue_host_event("HttpStream.chunk", payload);
+                    HostCommand::StreamChunk { epoch, stream_id, bytes } => {
+                        if epoch == self.state.host_handle.epoch {
+                            let handled = self
+                                .runtime
+                                .as_ref()
+                                .is_some_and(|rt| rt.dispatch_stream_chunk(stream_id, &bytes));
+                            if !handled {
+                                let text = String::from_utf8_lossy(&bytes).into_owned();
+                                let payload = JsiValue::Object(vec![
+                                    ("id".to_owned(), JsiValue::Number(stream_id as f64)),
+                                    ("chunk".to_owned(), JsiValue::String(text)),
+                                ]);
+                                self.dispatch_or_queue_host_event("HttpStream.chunk", payload);
+                            }
                         }
                         pass_processed += 1;
                     }
