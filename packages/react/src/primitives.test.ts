@@ -184,7 +184,7 @@ test('native activation updates the RN screen, then disabling the button removes
 });
 
 test('unsupported runtime input fails with a supported rewrite', () => {
-  assert.throws(() => renderToStaticMarkup(h(Pressable, { onLongPress() {} })), /onLongPress.*onPress/);
+  assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
   assert.throws(() => renderToStaticMarkup(h(View, { style: [{}, { fontSize: 22 }] })), /fontSize.*Text/);
   assert.throws(() => StyleSheet.create({ title: { fontWeight: 'heavy' } }), /fontWeight.*bold/);
 });
@@ -377,4 +377,23 @@ test('ActivityIndicator on the web is a ring in its color at its size, not an em
     assert.ok(html.includes(part), `${part} in ${html}`);
   }
   assert.equal(renderToStaticMarkup(h(ActivityIndicator, { animating: false })), '');
+});
+
+test('Text accepts onPress, Pressable supports onLongPress/delayLongPress, and Modal supports onDismiss', () => {
+  const html = renderToStaticMarkup(
+    h(
+      View,
+      null,
+      h(Text, { onPress() {} }, 'Link'),
+      h(Pressable, { onPress() {}, onLongPress() {}, delayLongPress: 250 }, 'Hold'),
+      h(Modal, { visible: true, onDismiss() {} }, h(Text, null, 'Body')),
+    ),
+  );
+  assert.match(html, /Link/);
+  assert.match(html, /Hold/);
+  assert.match(html, /Body/);
+  assert.throws(
+    () => renderToStaticMarkup(h(Pressable, { delayLongPress: -1 })),
+    /delayLongPress must be a non-negative finite number/,
+  );
 });

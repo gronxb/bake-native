@@ -72,11 +72,24 @@ describe('permissions', () => {
       FlagOn: true,
       Modes: ['audio'],
     });
-    assert.match(plist, /<key>NSCameraUsageDescription<\/key>\n  <string>Take &quot;photos&quot; &amp; &lt;videos&gt;<\/string>/);
+    assert.match(
+      plist,
+      /<key>NSCameraUsageDescription<\/key>\n  <string>Take &quot;photos&quot; &amp; &lt;videos&gt;<\/string>/,
+    );
     assert.match(plist, /<key>EmptyList<\/key>\n  <array\/>/);
     assert.match(plist, /<key>FlagOff<\/key>\n  <false\/>/);
     assert.match(plist, /<key>FlagOn<\/key>\n  <true\/>/);
     assert.equal(renderIosInfoPlistFragment({}), '');
+
+    const nested = renderIosInfoPlistFragment({
+      CFBundleURLTypes: [{ CFBundleURLName: 'app', CFBundleURLSchemes: ['myapp'] }],
+      NSAppTransportSecurity: { NSAllowsLocalNetworking: true },
+      CustomVersion: 2,
+    });
+    assert.match(nested, /<key>CFBundleURLTypes<\/key>\n  <array>\n    <dict>/);
+    assert.match(nested, /<key>CFBundleURLSchemes<\/key>\n      <array>\n        <string>myapp<\/string>/);
+    assert.match(nested, /<key>NSAllowsLocalNetworking<\/key>\n    <true\/>/);
+    assert.match(nested, /<key>CustomVersion<\/key>\n  <integer>2<\/integer>/);
 
     const manifest = renderAndroidPermissionsManifest(
       ['android.permission.CAMERA', 'android.permission.CAMERA'],

@@ -35,7 +35,12 @@ export type BakePermissionValue =
 export type BakePermissionsConfig = Readonly<Partial<Record<BakePermissionName, BakePermissionValue>>>;
 
 /** Supported value types for iOS `Info.plist` entries in `bake.config.ts`. */
-export type BakeIosInfoPlistValue = string | boolean | readonly string[];
+export type BakeIosInfoPlistValue =
+  | string
+  | boolean
+  | number
+  | readonly BakeIosInfoPlistValue[]
+  | { readonly [key: string]: BakeIosInfoPlistValue };
 
 /** One `<uses-feature>` entry inside an Android target configuration. */
 export interface BakeAndroidFeature {
@@ -69,7 +74,7 @@ export interface BakePermissionSpec {
 
 export interface ResolvedPermissions {
   declared: BakePermissionName[];
-  iosInfoPlist: Record<string, string | boolean | string[]>;
+  iosInfoPlist: Record<string, BakeIosInfoPlistValue>;
   androidUsesPermissions: string[];
   androidUsesFeatures: ResolvedAndroidFeature[];
 }
@@ -171,8 +176,16 @@ function resolveAndroidPermissionsList(spec: BakePermissionSpec, value: BakePerm
   return [...spec.androidPermissions];
 }
 
-function normalizePlistValue(value: BakeIosInfoPlistValue): string | boolean | string[] {
-  return Array.isArray(value) ? [...value] : (value as string | boolean);
+function normalizePlistValue(value: BakeIosInfoPlistValue): BakeIosInfoPlistValue {
+  if (Array.isArray(value)) return value.map((item) => normalizePlistValue(item));
+  if (typeof value === 'object' && value !== null) {
+    const out: Record<string, BakeIosInfoPlistValue> = {};
+    for (const key of sortStrings(Object.keys(value))) {
+      out[key] = normalizePlistValue((value as Record<string, BakeIosInfoPlistValue>)[key]);
+    }
+    return out;
+  }
+  return value;
 }
 
 /**
@@ -203,7 +216,7 @@ export function resolvePermissions(input: {
   }
 
   const declared = new Set<BakePermissionName>();
-  const rawIosPlist: Record<string, string | boolean | string[]> = {};
+  const rawIosPlist: Record<string, BakeIosInfoPlistValue> = {};
   const androidPerms = new Set<string>();
   const androidFeatureMap = new Map<string, boolean>();
 
@@ -263,7 +276,7 @@ export function resolvePermissions(input: {
     }
   }
 
-  const iosInfoPlist: Record<string, string | boolean | string[]> = {};
+  const iosInfoPlist: Record<string, BakeIosInfoPlistValue> = {};
   for (const key of sortStrings(Object.keys(rawIosPlist))) {
     iosInfoPlist[key] = rawIosPlist[key];
   }
@@ -298,6 +311,38 @@ function unescapeXml(value: string): string {
     .replace(/&amp;/g, '&');
 }
 
+function renderPlistValue(val: BakeIosInfoPlistValue, indent: string, lines: string[]): void {
+  if (typeof val === 'string') {
+    lines.push(`${indent}<string>${escapeXml(val)}</string>`);
+  } else if (typeof val === 'boolean') {
+    lines.push(val ? `${indent}<true/>` : `${indent}<false/>`);
+  } else if (typeof val === 'number') {
+    lines.push(Number.isInteger(val) ? `${indent}<integer>${val}</integer>` : `${indent}<real>${val}</real>`);
+  } else if (Array.isArray(val)) {
+    if (!val.length) {
+      lines.push(`${indent}<array/>`);
+    } else {
+      lines.push(`${indent}<array>`);
+      for (const item of val) {
+        renderPlistValue(item, `${indent}  `, lines);
+      }
+      lines.push(`${indent}</array>`);
+    }
+  } else if (typeof val === 'object' && val !== null) {
+    const entries = sortStrings(Object.keys(val));
+    if (!entries.length) {
+      lines.push(`${indent}<dict/>`);
+    } else {
+      lines.push(`${indent}<dict>`);
+      for (const k of entries) {
+        lines.push(`${indent}  <key>${escapeXml(k)}</key>`);
+        renderPlistValue((val as Record<string, BakeIosInfoPlistValue>)[k], `${indent}  `, lines);
+      }
+      lines.push(`${indent}</dict>`);
+    }
+  }
+}
+
 /**
  * Renders a deterministic XML Info.plist `<dict>` body fragment (sorted keys, XML-escaped).
  * Returns an empty string when `iosInfoPlist` has no entries.
@@ -307,23 +352,8 @@ export function renderIosInfoPlistFragment(iosInfoPlist: Readonly<Record<string,
   if (!keys.length) return '';
   const lines: string[] = [];
   for (const key of keys) {
-    const val = iosInfoPlist[key];
     lines.push(`  <key>${escapeXml(key)}</key>`);
-    if (typeof val === 'string') {
-      lines.push(`  <string>${escapeXml(val)}</string>`);
-    } else if (typeof val === 'boolean') {
-      lines.push(val ? '  <true/>' : '  <false/>');
-    } else if (Array.isArray(val)) {
-      if (!val.length) {
-        lines.push('  <array/>');
-      } else {
-        lines.push('  <array>');
-        for (const item of val) {
-          lines.push(`    <string>${escapeXml(item)}</string>`);
-        }
-        lines.push('  </array>');
-      }
-    }
+    renderPlistValue(iosInfoPlist[key], '  ', lines);
   }
   return lines.join('\n') + '\n';
 }

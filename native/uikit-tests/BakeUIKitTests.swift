@@ -1306,5 +1306,47 @@ final class BakeUIKitTests: XCTestCase {
     }
     XCTAssertEqual(rows[5] ?? .nan, 30, accuracy: 0.5, "row 5, 150 scrolled, 36pt rows; rows=\(rows)")
   }
+
+  @MainActor
+  func testMultiTouchEnabledOnInteractiveAndContainerViews() {
+    XCTAssertTrue(BakeScrollView(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeChartView(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeTextInput(frame: .zero).isMultipleTouchEnabled)
+    XCTAssertTrue(BakeControlContainer(frame: .zero).isMultipleTouchEnabled)
+  }
+
+  @MainActor
+  func testShowAlertGuardsMultipleCancelActionsWithoutCrashing() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let vc = UIViewController()
+    let root = BakeNativeRootView(frame: window.bounds)
+    vc.view.addSubview(root)
+    window.rootViewController = vc
+    window.makeKeyAndVisible()
+    defer { root.destroy() }
+
+    let js = """
+      native.BakeDialogs.showAlert(JSON.stringify({
+        title: "Confirm",
+        message: "Choose",
+        buttons: [
+          { text: "No", style: "cancel" },
+          { text: "Abort", style: "cancel" },
+          { text: "Yes", style: "default" }
+        ],
+        cancelable: true
+      }));
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: window.bounds.size, deferHermes: false)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    if let presented = vc.presentedViewController as? UIAlertController {
+      XCTAssertEqual(presented.actions.count, 3)
+      let cancelCount = presented.actions.filter { $0.style == .cancel }.count
+      XCTAssertEqual(cancelCount, 1)
+      presented.dismiss(animated: false)
+    } else {
+      XCTFail("expected UIAlertController to be presented")
+    }
+  }
 }
 #endif

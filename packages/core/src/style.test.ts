@@ -64,3 +64,21 @@ test('Alert.alert invokes confirm/cancel button callbacks for multi-button dialo
     (globalThis as Record<string, unknown>).native = prevNative;
   }
 });
+
+test('hostStyle flex shorthand overrides earlier flexGrow/flexShrink defaults and accepts font stacks', () => {
+  const { hostStyle, styleKind } = createStyleEngine(false);
+  const scrollKind = styleKind('ScrollView');
+  const s = hostStyle(scrollKind, [{ flexGrow: 1, flexShrink: 1 }, { flex: 0 }]);
+  assert.equal(s.flexGrow, 0);
+  assert.equal(s.flexShrink, 0);
+  assert.equal(s.flexBasis, 'auto');
+
+  const grown = hostStyle(scrollKind, [{ flexGrow: 1, flexShrink: 1 }, { flex: 2 }]);
+  assert.equal(grown.flexGrow, 2);
+  assert.equal(grown.flexShrink, 1);
+  assert.equal(grown.flexBasis, 0);
+
+  const textKind = styleKind('Text');
+  const font = hostStyle(textKind, { fontFamily: "'JetBrains Mono', ui-monospace, monospace" });
+  assert.equal(font.fontFamily, "'JetBrains Mono', ui-monospace, monospace");
+});

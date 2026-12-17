@@ -94,6 +94,15 @@ export interface AppStateStatic {
 
 export const AppState: AppStateStatic;
 
+export type BackHandlerEventName = 'hardwareBackPress';
+
+export interface BackHandlerStatic {
+  addEventListener(eventName: BackHandlerEventName, handler: () => boolean | null | undefined): EventSubscription;
+  exitApp(): void;
+}
+
+export const BackHandler: BackHandlerStatic;
+
 export type KeyboardEventName =
   | 'keyboardWillShow'
   | 'keyboardDidShow'

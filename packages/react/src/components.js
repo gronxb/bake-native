@@ -174,6 +174,9 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   const isNative = isNativeHost();
   const tag = multiline ? 'textarea' : isNative ? 'bake-textinput' : 'input';
   const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
+  if (multiline && isNative) {
+    hostProps.className = hostProps.className ? `${hostProps.className} bake-textinput` : 'bake-textinput';
+  }
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;
   if (placeholder !== undefined) hostProps.placeholder = placeholder;
@@ -271,7 +274,16 @@ export const Switch = forwardRef(function Switch(props, ref) {
 // Only a View takes a ref: a ref on a Modal fails in checked builds.
 export function Modal(props) {
   validateComponentProps('Modal', props);
-  const { visible = false, transparent = false, onRequestClose, onKeyDown, children } = props;
+  const { visible = false, transparent = false, onRequestClose, onDismiss, onKeyDown, children } = props;
+  const prevVisibleRef = useRef(visible);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+  useEffect(() => {
+    if (prevVisibleRef.current && !visible) {
+      onDismissRef.current?.();
+    }
+    prevVisibleRef.current = visible;
+  }, [visible]);
   if (!visible) return null;
   const isNative = isNativeHost();
   const tag = isNative ? 'bake-modal' : 'div';

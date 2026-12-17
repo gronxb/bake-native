@@ -418,3 +418,61 @@ test('iOS greenfield build links module packages, binaryTargets, frameworks, ASC
   assert.throws(() => buildMobileApp({ ...opts, ipa: true }, failTools), /Archive preserved at .*Sample\.xcarchive/);
   assert.ok(existsSync(join(opts.out, 'standalone/ios-device/Sample.xcarchive')));
 });
+
+test('iOS build avoids duplicating Info.plist keys from settings.yml and detects binary ExportOptions.plist upload', () => {
+  const opts = fixture('ios');
+  put(
+    join(opts.root, 'dist/ios/native-app/settings.yml'),
+    JSON.stringify({
+      targetTemplates: {
+        BakeNativeBranding: {
+          info: {
+            properties: { UILaunchScreen: {}, UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'] },
+          },
+          dependencies: [{ sdk: 'SystemConfiguration.framework' }],
+        },
+      },
+    }),
+  );
+  const binPlist = join(opts.root, 'BinaryUpload.plist');
+  put(binPlist, Buffer.concat([Buffer.from('bplist00'), Buffer.from('stub')]));
+
+  let specJson: any = null;
+  let plutilCalled = false;
+  const tools = fakeTools((file, args) => {
+    if (file === 'plutil') {
+      plutilCalled = true;
+      return '<plist><dict><key>destination</key><string>upload</string></dict></plist>';
+    }
+    if (file === 'xcodegen') {
+      specJson = JSON.parse(readFileSync(args[args.indexOf('--spec') + 1]!, 'utf8'));
+    }
+    if (file === 'xcodebuild') {
+      const archIdx = args.indexOf('-archivePath');
+      if (args.includes('archive') && archIdx !== -1) put(join(args[archIdx + 1]!, 'Info.plist'), 'archive');
+    }
+    return '';
+  });
+
+  const res = buildMobileApp(
+    {
+      ...opts,
+      ipa: true,
+      exportOptions: binPlist,
+      permissions: {
+        declared: [],
+        androidUsesPermissions: [],
+        androidUsesFeatures: [],
+        iosInfoPlist: {
+          UISupportedInterfaceOrientations: ['UIInterfaceOrientationPortrait'],
+          ExtraKey: 'kept',
+        },
+      },
+    },
+    tools,
+  );
+  assert.equal(plutilCalled, true);
+  assert.deepEqual(specJson.targets.Sample.info.properties, { ExtraKey: 'kept' });
+  assert.equal(specJson.targetTemplates, undefined);
+  assert.ok(res.output.endsWith('Sample.xcarchive'));
+});

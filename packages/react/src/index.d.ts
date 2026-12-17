@@ -160,6 +160,7 @@ export interface ViewProps {
 export interface TextProps extends Omit<ViewProps, 'onLayout' | 'onKeyDown' | 'ref' | 'aria-hidden'> {
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
+  onPress?: (event: PressEvent) => void;
 }
 
 export interface ImageProps extends Omit<ViewProps, 'children' | 'onLayout' | 'onKeyDown' | 'ref' | 'aria-hidden'> {
@@ -196,6 +197,8 @@ export interface PressableProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 
   style?: StyleProp<ViewStyle> | ((state: PressableStateCallbackType) => StyleProp<ViewStyle>);
   children?: ReactNode | ((state: PressableStateCallbackType) => ReactNode);
   onPress?: (event: PressEvent) => void;
+  onLongPress?: (event: PressEvent) => void;
+  delayLongPress?: number;
   onPressIn?: (event: unknown) => void;
   onPressOut?: (event: unknown) => void;
   disabled?: boolean;
@@ -275,6 +278,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onL
   visible?: boolean;
   transparent?: boolean;
   onRequestClose?: () => void;
+  onDismiss?: () => void;
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 

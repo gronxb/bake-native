@@ -360,7 +360,7 @@ test('React refuses an unsupported native prop even in a component reached after
   source(`import { useState } from 'react';
 import { Pressable, Text } from '@bake-native/react';
 function Details() {
-  return <Pressable onLongPress={() => {}}><Text>Edit</Text></Pressable>;
+  return <Pressable onHoverIn={() => {}}><Text>Edit</Text></Pressable>;
 }
 export function App() {
   const [open, setOpen] = useState(false);
@@ -370,7 +370,7 @@ export function App() {
   assert.equal(report.ok, false);
   assert.ok(
     report.errors?.some(
-      (e) => e.file === 'src/App.tsx' && e.line === 4 && /onLongPress/.test(e.message) && /onPress/.test(e.message),
+      (e) => e.file === 'src/App.tsx' && e.line === 4 && /onHoverIn/.test(e.message) && /onPress/.test(e.message),
     ),
     JSON.stringify(report),
   );
@@ -1105,7 +1105,7 @@ test('the checks of a rewritten React view read the source as it is written', (t
   const screen = (target) =>
     source(`import { Pressable, Text, View } from '@bake-native/react';
 export default function App() {
-  return import.meta.env.BAKE_TARGET === '${target}' ? <View className="screen"><Text>Ready</Text></View> : <Pressable onLongPress={() => {}}><Text>Hold</Text></Pressable>;
+  return import.meta.env.BAKE_TARGET === '${target}' ? <View className="screen"><Text>Ready</Text></View> : <Pressable onHoverIn={() => {}}><Text>Hold</Text></Pressable>;
 }`);
   // Code for another target is not in this bundle, and nothing of it is reported: the rewrite of
   // the view before it moves no position onto it.
@@ -1115,7 +1115,7 @@ export default function App() {
   screen('web');
   const report = build('ios');
   assert.equal(report.ok, false);
-  const error = report.errors?.find((e) => /onLongPress/.test(e.message));
+  const error = report.errors?.find((e) => /onHoverIn/.test(e.message));
   assert.ok(error, JSON.stringify(report));
   assert.deepEqual([error.file, error.line], ['src/App.tsx', 3]);
   assert.match(error.message, /onPress/);

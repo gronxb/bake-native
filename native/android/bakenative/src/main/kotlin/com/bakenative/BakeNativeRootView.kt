@@ -1654,6 +1654,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val h = nativeHandle
         if (h == 0L) return
         bundleDir = directory
+        bundleAssetPrefix = null
         bundleScreen = screen
         bundleParams = params
         screenGroupStorageKey = "dir:${directory.absolutePath}"
@@ -1705,6 +1706,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         val h = nativeHandle
         if (h == 0L) return
         val prefix = assetPrefix.trimEnd('/')
+        bundleDir = null
         bundleAssetPrefix = prefix
         bundleScreen = screen
         bundleParams = params
@@ -1878,7 +1880,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 val sources = entry.optJSONArray("sources") ?: continue
                 for (j in 0 until sources.length()) {
                     val src = sources.optJSONObject(j) ?: continue
-                    val rawUrl = src.optString("url").trim().trimStart('/')
+                    var rawUrl = src.optString("url").trim()
+                    while (rawUrl.startsWith("./")) rawUrl = rawUrl.removePrefix("./")
+                    rawUrl = rawUrl.trimStart('/')
                     if (rawUrl.isEmpty()) continue
                     val lower = rawUrl.lowercase()
                     if (!lower.endsWith(".ttf") && !lower.endsWith(".otf")) continue
@@ -1900,6 +1904,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                                     isVariable = isVariable,
                                 ),
                             )
+                            break
                         }
                     } else if (!prefix.isNullOrEmpty()) {
                         val assetPath = "$prefix/$rawUrl"
@@ -1918,6 +1923,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                                 isVariable = isVariable,
                             ),
                         )
+                        break
                     }
                 }
             }
@@ -2585,8 +2591,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                 clipChildren = false
                 clipToPadding = false
                 addView(newBackdrop)
+                var lastModalInsets: WindowInsets? = null
                 setOnApplyWindowInsetsListener { v, insets ->
-                    updateModalViewport(v.width, v.height, insets)
+                    lastModalInsets = insets
+                    val wPx = if (v.width > 0) v.width else act.window?.decorView?.width ?: width
+                    val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: height
+                    updateModalViewport(wPx, hPx, insets)
                     applyImeWindowInsets(insets)
                     insets
                 }
@@ -2594,7 +2604,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                     setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
                 }
                 addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                    updateModalViewport(v.width, v.height, v.rootWindowInsets)
+                    updateModalViewport(v.width, v.height, v.rootWindowInsets ?: lastModalInsets)
                 }
             }
             val newDialog = object : Dialog(act, android.R.style.Theme_Translucent_NoTitleBar) {
@@ -2649,8 +2659,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                             View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                     }
                     win.attributes = win.attributes.apply {
-                        layoutInDisplayCutoutMode =
+                        layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        } else {
                             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                        }
                     }
                 }
             }
@@ -3705,6 +3718,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
                             lastDisplayRotation = nextRotation
                             // A 180-degree landscape flip keeps width/height equal while moving the cutout.
                             requestApplyInsets()
+                            modalContainer?.requestApplyInsets()
                         }
                     }
                 }

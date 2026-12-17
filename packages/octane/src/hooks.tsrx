@@ -4,6 +4,10 @@ import { Dimensions, Keyboard } from '@bake-native/core';
 export function useWindowDimensions() {
   const [dims, setDims] = useState(() => Dimensions.get('window'));
   useEffect(() => {
+    const current = Dimensions.get('window');
+    setDims((prev) =>
+      prev.width === current.width && prev.height === current.height && prev.scale === current.scale ? prev : current,
+    );
     const sub = Dimensions.addEventListener('change', ({ window: w }) => setDims(w));
     return () => sub.remove();
   }, []);
