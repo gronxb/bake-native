@@ -795,9 +795,14 @@ public final class BakeNativeRootView: UIView {
     addGestureRecognizer(backSwipe)
     addGestureRecognizer(dismissTap)
     dismissKeyboardTap = dismissTap
-    addGestureRecognizer(BakeLightDismissTapGesture { [weak self] tap in
+    let lightDismissTap = BakeLightDismissTapGesture { [weak self] tap in
       self?.lightDismiss(at: tap.location(in: tap.view))
-    })
+    }
+    lightDismissTap.began = { [weak self] in
+      guard let self else { return }
+      self.lightDismissOpenAtStart = self.doc.flatMap { bake_doc_light_dismiss_target($0, nil) }
+    }
+    addGestureRecognizer(lightDismissTap)
 
     // A hovering pointer (iPad trackpad or mouse, Mac Catalyst): the node under it, for the
     // boundary events. A touch has no hover; the renderer enters and leaves around its press.
@@ -2561,9 +2566,14 @@ public final class BakeNativeRootView: UIView {
     }
   }
 
+  /// The popover a press would close as the current press began (HTML's pointerdown record).
+  private var lightDismissOpenAtStart: OpaquePointer?
+
   /// A press in the page outside a light-dismiss popover with no scrim (a transparent `::backdrop`
   /// lets presses through): the popover the core names closes, and the press goes on.
   private func lightDismiss(at point: CGPoint) {
+    let openAtStart = lightDismissOpenAtStart
+    lightDismissOpenAtStart = nil
     guard let doc, bake_doc_top_overlay_view(doc) != nil, bake_doc_top_overlay_is_modal(doc) == 0 else { return }
     let view = hitTest(point, with: nil)
     // A press on the scrim is the scrim's (handleScrimTap).
@@ -2575,7 +2585,7 @@ public final class BakeNativeRootView: UIView {
         bake_node_hide_overlay(popover)
         self?.overlayDismissed(doc: doc, node: popover)
       }
-    ).press(on: view)
+    ).press(on: view, openAtStart: openAtStart)
   }
 
   /// After a light dismiss: the page hears the popover close, and the screen commits without it.
@@ -2741,6 +2751,7 @@ public final class BakeNativeRootView: UIView {
     overrideBg: UIColor? = nil
   ) -> (color: UIColor, baseColor: UIColor)? {
     if view.isHidden { return nil }
+    if (view as? BakeView)?.bakePassesPointerThrough == true { return nil }
     if !allowZeroAlpha && view.alpha <= 0.04 { return nil }
     guard view.bakeIsFixedPosition else { return nil }
     let layoutRect = (view.bakeLayoutFrame.width > 0 || view.bakeLayoutFrame.height > 0)
@@ -2812,7 +2823,7 @@ public final class BakeNativeRootView: UIView {
 
   private func ensureFixedOverlayContainer(in hostContainer: UIView) -> UIView {
     let container = fixedOverlayContainer ?? {
-      let v = UIView()
+      let v = BakePassThroughContainerView()
       v.backgroundColor = .clear
       v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
       let dismissKb = BakeDismissKeyboardTapGesture { [weak v] _ in
@@ -2890,7 +2901,7 @@ public final class BakeNativeRootView: UIView {
       return
     }
 
-    let isLeafScrim = match.view.subviews.isEmpty
+    let isLeafScrim = !match.view.subviews.contains { !($0 is BakeDecorationView) }
     if activeFixedScrimView != nil {
       let switchedView = activeFixedScrimView !== match.view
       let switchedMode = (isLeafScrim && fixedWrapperBackdropView != nil)
@@ -3010,7 +3021,10 @@ public final class BakeNativeRootView: UIView {
         applyFixedHoistedFrame(v, raw.offsetBy(dx: offset.x, dy: offset.y))
         container.bringSubviewToFront(v)
       }
+      let scrimPassingThrough = (match.view as? BakeView)?.bakePassesPointerThrough == true
+      container.isUserInteractionEnabled = !(scrimPassingThrough && hoistedFixedForegroundViews.isEmpty)
     } else {
+      container.isUserInteractionEnabled = true
       // Wrapper scrim fallback: match.view has children, so mount a single full-screen backdrop
       // behind match.view and clear match.view's own background to prevent double-darkening.
       let backdrop = fixedWrapperBackdropView ?? {
@@ -4596,6 +4610,16 @@ public final class BakeNativeRootView: UIView {
 
 /// Holds the page's hoisted overlays (a fixed dialog over the navigation bar) outside the root
 /// view; VoiceOver's escape inside it is the page's close request.
+/// Transparent host wrapper that forwards hit-tests only to its subviews (never intercepting
+/// touches itself when a hoisted scrim sets `pointer-events: none` while fading out).
+@MainActor
+private final class BakePassThroughContainerView: UIView {
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    return hit === self ? nil : hit
+  }
+}
+
 @MainActor
 final class BakeOverlayContainerView: UIView {
   var canPan: (() -> Bool)?

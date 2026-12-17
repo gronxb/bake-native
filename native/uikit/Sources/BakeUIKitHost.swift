@@ -2034,26 +2034,18 @@ final class BakeUIKitHost {
       }
     } else if let sv = view as? BakeScrollView {
       sv.nodePtr = node
-      if (mask & BAKE_HANDLER_SCROLL) != 0 {
-        sv.setScrollHandler { [weak self] offset, size in
-          guard let self else { return }
-          self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
-          self.onDispatchHostEvent?("scroll", [
-            "x": Double(offset.x),
-            "y": Double(offset.y),
-            "width": Double(size.width),
-            "height": Double(size.height),
-          ])
-        }
-      } else {
-        sv.setScrollHandler { [weak self] offset, size in
-          self?.onDispatchHostEvent?("scroll", [
-            "x": Double(offset.x),
-            "y": Double(offset.y),
-            "width": Double(size.width),
-            "height": Double(size.height),
-          ])
-        }
+      // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
+      // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
+      // listener. JS updates cached offsets and invokes user listeners only if registered.
+      sv.setScrollHandler { [weak self] offset, size in
+        guard let self else { return }
+        self.onDispatchEvent?(node, "scroll", Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
+        self.onDispatchHostEvent?("scroll", [
+          "x": Double(offset.x),
+          "y": Double(offset.y),
+          "width": Double(size.width),
+          "height": Double(size.height),
+        ])
       }
     } else if let tf = view as? BakeTextInput {
       // Keep text editing, focus, blur, change, and submit wired unconditionally so

@@ -119,3 +119,37 @@ fn spread_only_box_shadow_ring_sets_border_curve_ring_bit() {
         assert_eq!(bv.border_width, 1.0);
     }
 }
+
+#[test]
+fn pointer_events_pass_through_sets_border_curve_bit() {
+    let css = r#"
+        .auto { width: 100px; height: 40px; pointer-events: auto; }
+        .none { width: 100px; height: 40px; pointer-events: none; }
+    "#;
+    let mut doc = Doc::new(callbacks(), 1 as *mut c_void);
+    unsafe {
+        doc.load_stylesheet(css);
+        let auto_node = doc.create_node(Tag::Div);
+        doc.set_class_list(auto_node, "auto");
+        doc.insert_node(doc.root, auto_node, std::ptr::null_mut());
+        let none_node = doc.create_node(Tag::Div);
+        doc.set_class_list(none_node, "none");
+        doc.insert_node(doc.root, none_node, std::ptr::null_mut());
+        let auto_child = doc.create_node(Tag::Div);
+        doc.set_class_list(auto_child, "auto");
+        doc.insert_node(none_node, auto_child, std::ptr::null_mut());
+        let box_none_node = doc.create_node(Tag::Div);
+        doc.set_class_list(box_none_node, "auto");
+        doc.set_style(box_none_node, bake_core::style_keys::StyleKey::PointerEvents, 2.0, 0);
+        doc.insert_node(doc.root, box_none_node, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        let av = (*auto_node).applied.visual.expect("auto visual");
+        let nv = (*none_node).applied.visual.expect("none visual");
+        let cv = (*auto_child).applied.visual.expect("auto child visual");
+        let bv = (*box_none_node).applied.visual.expect("box-none visual");
+        assert_eq!(av.border_curve & 0x08, 0, "pointer-events: auto must clear pass-through bit");
+        assert_ne!(nv.border_curve & 0x08, 0, "pointer-events: none must set pass-through bit");
+        assert_eq!(cv.border_curve & 0x08, 0, "pointer-events: auto child under none must clear pass-through bit");
+        assert_ne!(bv.border_curve & 0x08, 0, "pointer-events: box-none must set pass-through bit");
+    }
+}

@@ -1716,6 +1716,16 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     set { super.accessibilityElements = newValue }
   }
 
+  /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
+  var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
+
+  private func syncPointerInteraction(ignoring removed: UIView? = nil) {
+    // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
+    if isHidden && accessibilityElementsHidden { return }
+    let hasContentChildren = subviews.contains { $0 !== removed && !($0 is BakeDecorationView) }
+    isUserInteractionEnabled = !(bakePassesPointerThrough && !hasContentChildren)
+  }
+
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
     if isHidden || !isUserInteractionEnabled || alpha <= 0.01 { return nil }
     let inside = self.point(inside: point, with: event)
@@ -1738,7 +1748,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         return hit
       }
     }
-    return inside ? self : nil
+    // Bit 3 (0x08) marks `pointer-events: none` / `box-none`: children with `pointer-events: auto`
+    // above still receive hits, while self lets taps pass through to underlying views.
+    return (inside && !bakePassesPointerThrough) ? self : nil
   }
 
   private static func hasInteractiveDescendant(from leaf: UIView, upTo ancestor: UIView) -> Bool {
@@ -1783,11 +1795,13 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
+    syncPointerInteraction()
   }
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
     super.willRemoveSubview(subview)
+    syncPointerInteraction(ignoring: subview)
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {
@@ -2023,6 +2037,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       return
     }
     lastVisual = visual
+    syncPointerInteraction()
     applyCommonVisual(self, visual, drawsGradient: true)
 
     // 1. Gradient layer
