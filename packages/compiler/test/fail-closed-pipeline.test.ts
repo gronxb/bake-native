@@ -31,8 +31,8 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
     assert.ok(catalogJson.rules.every((r: any) => r.category === 'global-members'));
 
     const explanation = formatRuleExplanation('global-performance');
-    assert.match(explanation, /performance\.now\(\)/);
-    assert.match(explanation, /Allowed \(1\):\n  now/);
+    assert.match(explanation, /User Timing/);
+    assert.match(explanation, /Allowed \(16\):\n  now, timeOrigin, mark, measure/);
 
     const explanationJson = JSON.parse(formatRuleExplanation('global-url-member', { json: true }));
     assert.equal(explanationJson.category, 'global-members');
@@ -42,7 +42,7 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
   test('normalizes, deduplicates, audits bake-allow suppressions, and formats code frames', () => {
     const appSource = [
       'export function App() {',
-      "  performance.mark('start');",
+      '  performance.memory;',
       '  // bake-allow global-window',
       '  window.open();',
       '  return <div />;',
@@ -56,9 +56,9 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
           line: 2,
           column: 15,
           id: 'global-performance',
-          subject: 'performance.mark',
+          subject: 'performance.memory',
           message:
-            'performance.mark is not supported on native targets: native performance implements only performance.now(). Instead: measure elapsed time with performance.now() (global-performance).',
+            'performance.memory is not supported on native targets: performance.memory is a non-standard Chromium-only property. Instead: remove it (global-performance).',
         },
         // Duplicate should collapse
         {
@@ -66,9 +66,9 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
           line: 2,
           column: 15,
           id: 'global-performance',
-          subject: 'performance.mark',
+          subject: 'performance.memory',
           message:
-            'performance.mark is not supported on native targets: native performance implements only performance.now(). Instead: measure elapsed time with performance.now() (global-performance).',
+            'performance.memory is not supported on native targets: performance.memory is a non-standard Chromium-only property. Instead: remove it (global-performance).',
         },
         // Suppressed by bake-allow comment on line 3
         {
@@ -93,15 +93,15 @@ describe('fail-closed rule registry and diagnostic pipeline', () => {
     assert.deepEqual(result.byRule, { 'global-performance': 1 });
     assert.equal(result.filesAffected, 1);
 
-    const frame = formatCodeFrame(appSource, 2, 15, 'performance.mark');
+    const frame = formatCodeFrame(appSource, 2, 15, 'performance.memory');
     assert.ok(frame);
-    assert.match(frame, /2 \|   performance\.mark\('start'\);/);
-    assert.match(frame, /\^\^\^\^/);
+    assert.match(frame, /2 \|   performance\.memory;/);
+    assert.match(frame, /\^\^\^\^\^\^/);
 
     const summary = formatDiagnosticSummary(result, { root: '/app', codeFrames: true, readFile });
     assert.match(summary, /\[ios\] 1 fail-closed error across 1 file/);
     assert.match(summary, /Partial Global Members: 1/);
     assert.match(summary, /Suppressed via bake-allow: 1/);
-    assert.match(summary, /performance\.mark/);
+    assert.match(summary, /performance\.memory/);
   });
 });

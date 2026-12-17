@@ -145,6 +145,7 @@ export const SCENARIOS = {
   'system-modules': scenario('octane/system', english),
   'system-modules-react': scenario('react/system', english),
   'web-crypto': scenario('octane/web-crypto', english),
+  'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
   'mount-listener-react': scenario('react/mount-listener'),

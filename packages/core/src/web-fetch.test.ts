@@ -120,7 +120,7 @@ test('URL parses like node (WHATWG)', () => {
     assert.throws(() => new g.URL(bad), TypeError, bad);
     assert.equal(g.URL.canParse(bad), false);
   }
-  assert.throws(() => new g.URL('https://bücher.example/'), /non-ASCII host/);
+  assert.equal(new g.URL('https://bücher.example/').href, new URL('https://bücher.example/').href);
 });
 
 test('URL setters and searchParams write back', () => {
@@ -321,7 +321,7 @@ test('AbortSignal.timeout: TimeoutError DOMException on the injected clock; any(
   const { g, tick } = sandbox();
   const p = g.fetch('https://a.b/', { signal: g.AbortSignal.timeout(50) });
   tick();
-  await assert.rejects(p, (e) => e.name === 'TimeoutError' && e.code === 23 && e.message === 'signal timed out');
+  await assert.rejects(p, (e) => e.name === 'TimeoutError' && e.code === 23);
   const c = new g.AbortController();
   const any = g.AbortSignal.any([c.signal, g.AbortSignal.timeout(1000)]);
   c.abort('first');

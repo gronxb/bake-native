@@ -43,6 +43,10 @@ enum class CloneKind : uint8_t {
   Set,
   Error,
   DOMException,
+  BoxedBool,
+  BoxedNumber,
+  BoxedString,
+  BoxedBigInt,
 };
 
 enum class TypedArrayKind : uint8_t {
@@ -72,6 +76,12 @@ struct CloneNode {
   TypedArrayKind typed_kind = TypedArrayKind::Uint8;
   size_t byte_offset = 0;
   size_t byte_length = 0;
+  size_t array_length = 0;
+  bool has_message = false;
+  bool has_cause = false;
+  uint32_t cause_idx = 0;
+  bool has_errors = false;
+  uint32_t errors_idx = 0;
   std::vector<uint32_t> children;
   std::vector<std::pair<std::string, uint32_t>> props;
   std::vector<std::pair<uint32_t, uint32_t>> entries;

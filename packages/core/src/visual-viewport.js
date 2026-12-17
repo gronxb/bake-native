@@ -74,10 +74,22 @@ export function installVisualViewport(g, hostListeners) {
     addEventListener(type, listener, options) {
       check(type, 'addEventListener');
       if (listener == null) return;
+      const signal = typeof options === 'object' && options !== null ? options.signal : null;
+      if (signal?.aborted) return;
       const c = capture(options);
       const list = listeners[type];
       if (list.some((l) => l.fn === listener && l.capture === c)) return;
-      list.push({ fn: listener, capture: c, once: typeof options === 'object' && !!options?.once });
+      const entry = { fn: listener, capture: c, once: typeof options === 'object' && !!options?.once };
+      list.push(entry);
+      if (signal && typeof signal.addEventListener === 'function') {
+        signal.addEventListener(
+          'abort',
+          () => {
+            listeners[type] = listeners[type].filter((x) => x !== entry);
+          },
+          { once: true },
+        );
+      }
     },
     removeEventListener(type, listener, options) {
       check(type, 'removeEventListener');
@@ -137,8 +149,7 @@ export function installVisualViewport(g, hostListeners) {
     const pt = num(payload.pageTop, state.pageTop);
     const sc = num(payload.scale, state.scale);
     const resized = w !== state.width || h !== state.height || sc !== state.scale;
-    const scrolled =
-      ol !== state.offsetLeft || ot !== state.offsetTop || pl !== state.pageLeft || pt !== state.pageTop;
+    const scrolled = ol !== state.offsetLeft || ot !== state.offsetTop || pl !== state.pageLeft || pt !== state.pageTop;
     if (!resized && !scrolled) return;
     state.width = w;
     state.height = h;

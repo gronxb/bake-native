@@ -1,6 +1,27 @@
 // Generator for packages/core/src/native-globals.d.ts from native-support.json.
 import { SUPPORT } from './support.ts';
 
+const CONSOLE_SIGNATURES: Record<string, string> = {
+  log: 'log(...data: unknown[]): void;',
+  debug: 'debug(...data: unknown[]): void;',
+  info: 'info(...data: unknown[]): void;',
+  warn: 'warn(...data: unknown[]): void;',
+  error: 'error(...data: unknown[]): void;',
+  assert: 'assert(condition?: boolean, ...data: unknown[]): void;',
+  count: 'count(label?: string): void;',
+  countReset: 'countReset(label?: string): void;',
+  group: 'group(...data: unknown[]): void;',
+  groupCollapsed: 'groupCollapsed(...data: unknown[]): void;',
+  groupEnd: 'groupEnd(): void;',
+  table: 'table(tabularData?: unknown, properties?: string[]): void;',
+  time: 'time(label?: string): void;',
+  timeEnd: 'timeEnd(label?: string): void;',
+  timeLog: 'timeLog(label?: string, ...data: unknown[]): void;',
+  trace: 'trace(...data: unknown[]): void;',
+  dir: 'dir(item?: unknown, options?: { depth?: number | null }): void;',
+  clear: 'clear(): void;',
+};
+
 /** native-globals.d.ts: the globals a native bundle may use (no DOM). */
 export function nativeGlobalsDts(): string {
   const g = SUPPORT.globals;
@@ -12,7 +33,7 @@ export function nativeGlobalsDts(): string {
 // error, as it is a build error in \`bake build\`.
 
 interface Console {
-${g.console.map((m: string) => `  ${m}(...data: unknown[]): void;`).join('\n')}
+${g.console.map((m: string) => `  ${CONSOLE_SIGNATURES[m] ?? `${m}(...data: unknown[]): void;`}`).join('\n')}
 }
 declare var console: Console;
 
@@ -22,10 +43,121 @@ declare function clearTimeout(id: number | undefined): void;
 declare function clearInterval(id: number | undefined): void;
 declare function requestAnimationFrame(callback: (time: number) => void): number;
 declare function cancelAnimationFrame(id: number): void;
+interface IdleDeadline { readonly didTimeout: boolean; timeRemaining(): number }
+interface IdleRequestOptions { timeout?: number }
+declare function requestIdleCallback(callback: (deadline: IdleDeadline) => void, options?: IdleRequestOptions): number;
+declare function cancelIdleCallback(handle: number): void;
 declare function queueMicrotask(callback: () => void): void;
 declare function atob(data: string): string;
 declare function btoa(data: string): string;
-declare var performance: { now(): number };
+
+type Transferable = ArrayBuffer;
+interface StructuredSerializeOptions { transfer?: Transferable[] }
+declare function structuredClone<T>(value: T, options?: StructuredSerializeOptions): T;
+
+interface EventInit { bubbles?: boolean; cancelable?: boolean; composed?: boolean }
+interface Event {
+  readonly type: string;
+  readonly target: EventTarget | null;
+  readonly srcElement: EventTarget | null;
+  readonly currentTarget: EventTarget | null;
+  readonly eventPhase: number;
+  readonly bubbles: boolean;
+  readonly cancelable: boolean;
+  readonly composed: boolean;
+  readonly defaultPrevented: boolean;
+  readonly isTrusted: boolean;
+  readonly timeStamp: number;
+  cancelBubble: boolean;
+  returnValue: boolean;
+  readonly NONE: 0;
+  readonly CAPTURING_PHASE: 1;
+  readonly AT_TARGET: 2;
+  readonly BUBBLING_PHASE: 3;
+  composedPath(): EventTarget[];
+  stopPropagation(): void;
+  stopImmediatePropagation(): void;
+  preventDefault(): void;
+  initEvent(type: string, bubbles?: boolean, cancelable?: boolean): void;
+}
+declare var Event: {
+  new (type: string, eventInitDict?: EventInit): Event;
+  prototype: Event;
+  readonly NONE: 0;
+  readonly CAPTURING_PHASE: 1;
+  readonly AT_TARGET: 2;
+  readonly BUBBLING_PHASE: 3;
+};
+interface CustomEventInit<T = any> extends EventInit { detail?: T }
+interface CustomEvent<T = any> extends Event {
+  readonly detail: T;
+  initCustomEvent(type: string, bubbles?: boolean, cancelable?: boolean, detail?: T): void;
+}
+declare var CustomEvent: {
+  new <T = any>(type: string, eventInitDict?: CustomEventInit<T>): CustomEvent<T>;
+  prototype: CustomEvent;
+};
+type EventListener = (evt: Event) => void;
+interface EventListenerObject { handleEvent(object: Event): void }
+type EventListenerOrEventListenerObject = EventListener | EventListenerObject;
+interface EventListenerOptions { capture?: boolean }
+interface AddEventListenerOptions extends EventListenerOptions { once?: boolean; passive?: boolean; signal?: AbortSignal }
+interface EventTarget {
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
+  dispatchEvent(event: Event): boolean;
+}
+declare var EventTarget: { new (): EventTarget; prototype: EventTarget };
+
+interface PerformanceEntry {
+  readonly name: string;
+  readonly entryType: string;
+  readonly startTime: number;
+  readonly duration: number;
+  toJSON(): Record<string, unknown>;
+}
+declare var PerformanceEntry: { prototype: PerformanceEntry };
+interface PerformanceMarkOptions { detail?: any; startTime?: number }
+interface PerformanceMark extends PerformanceEntry { readonly detail: any }
+declare var PerformanceMark: { new (markName: string, markOptions?: PerformanceMarkOptions): PerformanceMark; prototype: PerformanceMark };
+interface PerformanceMeasureOptions { detail?: any; start?: string | number; duration?: number; end?: string | number }
+interface PerformanceMeasure extends PerformanceEntry { readonly detail: any }
+declare var PerformanceMeasure: { prototype: PerformanceMeasure };
+interface PerformanceObserverEntryList {
+  getEntries(): PerformanceEntry[];
+  getEntriesByName(name: string, type?: string): PerformanceEntry[];
+  getEntriesByType(type: string): PerformanceEntry[];
+}
+declare var PerformanceObserverEntryList: { prototype: PerformanceObserverEntryList };
+type PerformanceObserverCallback = (entries: PerformanceObserverEntryList, observer: PerformanceObserver) => void;
+interface PerformanceObserverInit { entryTypes?: string[]; type?: string; buffered?: boolean }
+interface PerformanceObserver {
+  observe(options?: PerformanceObserverInit): void;
+  disconnect(): void;
+  takeRecords(): PerformanceEntry[];
+}
+declare var PerformanceObserver: {
+  new (callback: PerformanceObserverCallback): PerformanceObserver;
+  prototype: PerformanceObserver;
+  readonly supportedEntryTypes: readonly string[];
+};
+interface Performance extends EventTarget {
+  readonly timeOrigin: number;
+  now(): number;
+  mark(markName: string, markOptions?: PerformanceMarkOptions): PerformanceMark;
+  clearMarks(markName?: string): void;
+  measure(measureName: string, startOrMeasureOptions?: string | PerformanceMeasureOptions, endMark?: string): PerformanceMeasure;
+  clearMeasures(measureName?: string): void;
+  getEntries(): PerformanceEntry[];
+  getEntriesByName(name: string, type?: string): PerformanceEntry[];
+  getEntriesByType(type: string): PerformanceEntry[];
+  clearResourceTimings(): void;
+  setResourceTimingBufferSize(maxSize: number): void;
+  onresourcetimingbufferfull: ((this: Performance, ev: Event) => unknown) | null;
+  toJSON(): { timeOrigin: number };
+}
+declare var Performance: { prototype: Performance };
+declare var performance: Performance;
 
 interface TextEncoder { encode(input?: string): Uint8Array; readonly encoding: string }
 declare var TextEncoder: { new (): TextEncoder; prototype: TextEncoder };
@@ -50,7 +182,7 @@ interface FetchByteStream extends AsyncIterable<Uint8Array> {
 interface Body {
   readonly bodyUsed: boolean;
   readonly body: FetchByteStream | null;
-  text(): Promise<string>; json(): Promise<any>; arrayBuffer(): Promise<ArrayBuffer>; bytes(): Promise<Uint8Array>; blob(): Promise<Blob>;
+  text(): Promise<string>; json(): Promise<any>; arrayBuffer(): Promise<ArrayBuffer>; bytes(): Promise<Uint8Array>; blob(): Promise<Blob>; formData(): Promise<FormData>;
 }
 interface RequestInit {
   stream?: boolean; method?: string; headers?: HeadersInit; body?: BodyInit | null; signal?: AbortSignal | null; redirect?: 'follow' | 'error';
@@ -91,10 +223,12 @@ interface WebSocket extends WebSocketStates {
   removeEventListener<K extends keyof WebSocketEvents>(type: K, listener: WebSocketListener<K>): void;
 }
 declare var WebSocket: WebSocketStates & { new (url: string | URL, protocols?: string | string[]): WebSocket; prototype: WebSocket };
-interface AbortSignal {
-  readonly aborted: boolean; readonly reason: any; onabort: ((event: { type: 'abort' }) => void) | null; throwIfAborted(): void;
-  addEventListener(type: 'abort', listener: (event: { type: 'abort' }) => void, options?: { once?: boolean }): void;
-  removeEventListener(type: 'abort', listener: (event: { type: 'abort' }) => void): void;
+interface AbortSignal extends EventTarget {
+  readonly aborted: boolean; readonly reason: any; onabort: ((this: AbortSignal, event: Event) => void) | null; throwIfAborted(): void;
+  addEventListener(type: 'abort', listener: (this: AbortSignal, event: Event) => void, options?: boolean | AddEventListenerOptions): void;
+  addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void;
+  removeEventListener(type: 'abort', listener: (this: AbortSignal, event: Event) => void, options?: boolean | EventListenerOptions): void;
+  removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void;
 }
 declare var AbortSignal: { prototype: AbortSignal; abort(reason?: any): AbortSignal; timeout(ms: number): AbortSignal; any(signals: Iterable<AbortSignal>): AbortSignal };
 interface AbortController { readonly signal: AbortSignal; abort(reason?: any): void }
@@ -109,8 +243,17 @@ interface CloseWatcher {
   removeEventListener(type: 'cancel' | 'close', listener: (event: CloseWatcherEvent) => void): void;
 }
 declare var CloseWatcher: { new (options?: { signal?: AbortSignal }): CloseWatcher; prototype: CloseWatcher };
-interface DOMException extends Error { readonly name: string; readonly code: number }
-declare var DOMException: { new (message?: string, name?: string): DOMException; prototype: DOMException; readonly ABORT_ERR: 20; readonly TIMEOUT_ERR: 23 };
+interface DOMExceptionConstants {
+  readonly INDEX_SIZE_ERR: 1; readonly DOMSTRING_SIZE_ERR: 2; readonly HIERARCHY_REQUEST_ERR: 3; readonly WRONG_DOCUMENT_ERR: 4;
+  readonly INVALID_CHARACTER_ERR: 5; readonly NO_DATA_ALLOWED_ERR: 6; readonly NO_MODIFICATION_ALLOWED_ERR: 7; readonly NOT_FOUND_ERR: 8;
+  readonly NOT_SUPPORTED_ERR: 9; readonly INUSE_ATTRIBUTE_ERR: 10; readonly INVALID_STATE_ERR: 11; readonly SYNTAX_ERR: 12;
+  readonly INVALID_MODIFICATION_ERR: 13; readonly NAMESPACE_ERR: 14; readonly INVALID_ACCESS_ERR: 15; readonly VALIDATION_ERR: 16;
+  readonly TYPE_MISMATCH_ERR: 17; readonly SECURITY_ERR: 18; readonly NETWORK_ERR: 19; readonly ABORT_ERR: 20;
+  readonly URL_MISMATCH_ERR: 21; readonly QUOTA_EXCEEDED_ERR: 22; readonly TIMEOUT_ERR: 23; readonly INVALID_NODE_TYPE_ERR: 24;
+  readonly DATA_CLONE_ERR: 25;
+}
+interface DOMException extends Error, DOMExceptionConstants { readonly name: string; readonly code: number }
+declare var DOMException: DOMExceptionConstants & { new (message?: string, name?: string): DOMException; prototype: DOMException };
 interface URLSearchParams {
   readonly size: number; append(name: string, value: string): void; delete(name: string, value?: string): void;
   get(name: string): string | null; getAll(name: string): string[]; has(name: string, value?: string): boolean;
@@ -127,9 +270,9 @@ interface URL {
 declare var URL: { new (url: string | URL, base?: string | URL): URL; prototype: URL; canParse(url: string | URL, base?: string | URL): boolean; parse(url: string | URL, base?: string | URL): URL | null };
 interface Blob { readonly size: number; readonly type: string; slice(start?: number, end?: number, type?: string): Blob; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer>; bytes(): Promise<Uint8Array> }
 type BlobPart = string | ArrayBuffer | ArrayBufferView | Blob;
-declare var Blob: { new (parts?: BlobPart[], options?: { type?: string }): Blob; prototype: Blob };
-interface File extends Blob { readonly name: string; readonly lastModified: number }
-declare var File: { new (parts: BlobPart[], name: string, options?: { type?: string; lastModified?: number }): File; prototype: File };
+declare var Blob: { new (parts?: BlobPart[], options?: { type?: string; endings?: 'transparent' | 'native' }): Blob; prototype: Blob };
+interface File extends Blob { readonly name: string; readonly lastModified: number; readonly webkitRelativePath: string }
+declare var File: { new (parts: BlobPart[], name: string, options?: { type?: string; endings?: 'transparent' | 'native'; lastModified?: number }): File; prototype: File };
 type FormDataEntryValue = string | File;
 interface FormData {
   append(name: string, value: string | Blob): void; append(name: string, blob: Blob, filename?: string): void;

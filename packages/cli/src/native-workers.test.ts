@@ -117,7 +117,7 @@ test('checkWorkerChunkGlobals enforces worker runtime global allowlist', () => {
 
     const memberBadWorker = {
       ...okWorker,
-      code: 'self.onmessage = () => { importScripts("a.js"); performance.mark("x"); URL.createObjectURL(b); console.table([]); crypto.subtle; setTimeout("1", 10); new Intl.PluralRules("en"); };',
+      code: 'self.onmessage = () => { importScripts("a.js"); performance.memory; URL.createObjectURL(b); console.timeStamp("x"); crypto.subtle; setTimeout("1", 10); new Intl.PluralRules("en"); };',
     };
     const memberIds = new Set(checkWorkerChunkGlobals(memberBadWorker, parseAst, dir, 'ios').map((e) => e.id));
     for (const id of [

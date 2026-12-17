@@ -91,3 +91,122 @@ it('reports exceptions from progress handlers without failing the read or skippi
   expect(g.console.error).toHaveBeenCalledTimes(2);
   expect(g.console.error).toHaveBeenCalledWith(failed);
 });
+
+it('exposes FileReader constants, Symbol.toStringTag, and validates arguments and state', () => {
+  const g = environment();
+  const { FileReader, Blob } = g;
+  expect(FileReader.EMPTY).toBe(0);
+  expect(FileReader.LOADING).toBe(1);
+  expect(FileReader.DONE).toBe(2);
+  expect(FileReader.prototype.EMPTY).toBe(0);
+  expect(FileReader.prototype.LOADING).toBe(1);
+  expect(FileReader.prototype.DONE).toBe(2);
+
+  const reader = new FileReader();
+  expect(reader.readyState).toBe(FileReader.EMPTY);
+  expect(reader.result).toBeNull();
+  expect(reader.error).toBeNull();
+  expect(Object.prototype.toString.call(reader)).toBe('[object FileReader]');
+
+  // Non-Blob arguments throw TypeError.
+  for (const method of ['readAsArrayBuffer', 'readAsText', 'readAsDataURL', 'readAsBinaryString'] as const) {
+    for (const bad of [undefined, null, 'hello', {}, new Uint8Array([1])]) {
+      expect(() => (reader as any)[method](bad)).toThrow(TypeError);
+    }
+  }
+
+  // Starting a second read while LOADING throws DOMException InvalidStateError.
+  reader.readAsText(new Blob(['abc']));
+  let stateErr: any;
+  try {
+    reader.readAsArrayBuffer(new Blob(['def']));
+  } catch (e) {
+    stateErr = e;
+  }
+  expect(stateErr).toBeInstanceOf(g.DOMException);
+  expect(stateErr.name).toBe('InvalidStateError');
+  reader.abort();
+
+  // Brand checks on prototype getters/methods.
+  expect(() => Object.getOwnPropertyDescriptor(FileReader.prototype, 'readyState')!.get!.call({})).toThrow(TypeError);
+  expect(() => FileReader.prototype.abort.call({})).toThrow(TypeError);
+});
+
+it('readAsText strips UTF-8 BOM and falls back to UTF-8 on unrecognized encoding labels', async () => {
+  const g = environment();
+  const reader = new g.FileReader();
+  const readText = (blob: any, enc?: any) =>
+    new Promise<string>((resolve) => {
+      reader.onloadend = () => resolve(reader.result as string);
+      reader.readAsText(blob, enc);
+    });
+
+  expect(await readText(new g.Blob([new Uint8Array([0xef, 0xbb, 0xbf, 0x68, 0x69])]))).toBe('hi');
+  expect(await readText(new g.Blob(['\uFEFFhello']), 'utf-8')).toBe('hello');
+  expect(await readText(new g.Blob(['\uFEFFfallback']), 'x-unknown-encoding')).toBe('fallback');
+  expect(await readText(new g.Blob(['ok']), '')).toBe('ok');
+});
+
+it('readAsDataURL handles empty blobs, typed blobs, and binary strings without global btoa', async () => {
+  const g = environment();
+  const reader = new g.FileReader();
+  const read = (fn: () => void) =>
+    new Promise<any>((resolve) => {
+      reader.onloadend = () => resolve(reader.result);
+      fn();
+    });
+
+  expect(await read(() => reader.readAsDataURL(new g.Blob([])))).toBe('data:application/octet-stream;base64,');
+  expect(await read(() => reader.readAsDataURL(new g.Blob(['A'], { type: 'text/plain' })))).toBe(
+    'data:text/plain;base64,QQ==',
+  );
+  expect(await read(() => reader.readAsDataURL(new g.Blob(['AB'], { type: 'text/plain;charset=utf-8' })))).toBe(
+    'data:text/plain;charset=utf-8;base64,QUI=',
+  );
+  expect(await read(() => reader.readAsDataURL(new g.Blob(['ABC'])))).toBe('data:application/octet-stream;base64,QUJD');
+  expect(await read(() => reader.readAsBinaryString(new g.Blob([new Uint8Array([0, 65, 255])])))).toBe('\u0000A\u00ff');
+});
+
+it('abort() on EMPTY or DONE clears result without firing events, and supports handleEvent / non-function on*', async () => {
+  const g = environment();
+  const reader = new g.FileReader();
+  const events: string[] = [];
+  const objListener = {
+    handleEvent(ev: any) {
+      events.push('obj:' + ev.type);
+    },
+  };
+  reader.addEventListener('abort', objListener);
+  reader.addEventListener('loadend', objListener);
+
+  // Non-function event handler coerces to null.
+  (reader as any).onload = 'not-a-function';
+  expect(reader.onload).toBeNull();
+
+  // abort() in EMPTY fires nothing.
+  reader.abort();
+  expect(reader.readyState).toBe(g.FileReader.EMPTY);
+  expect(reader.result).toBeNull();
+  expect(events).toEqual([]);
+
+  // Complete a read, then abort() in DONE clears result and fires nothing.
+  await new Promise<void>((resolve) => {
+    reader.addEventListener('loadend', () => resolve(), { once: true });
+    reader.readAsText(new g.Blob(['done-text']));
+  });
+  expect(reader.readyState).toBe(g.FileReader.DONE);
+  expect(reader.result).toBe('done-text');
+  events.length = 0;
+
+  reader.abort();
+  expect(reader.readyState).toBe(g.FileReader.DONE);
+  expect(reader.result).toBeNull();
+  expect(events).toEqual([]);
+
+  // removeEventListener stops notifications.
+  reader.removeEventListener('abort', objListener);
+  reader.removeEventListener('loadend', objListener);
+  reader.readAsText(new g.Blob(['will-abort']));
+  reader.abort();
+  expect(events).toEqual([]);
+});

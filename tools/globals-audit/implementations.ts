@@ -60,7 +60,7 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     provider: 'bake-jsi',
     specCoverage: 'partial',
     sources: ['native/jsi/bake_jsi.cpp'],
-    specNotes: 'Driven by host frame clock; non-function callbacks return 0 instead of throwing TypeError.',
+    specNotes: 'Driven by host frame clock with strict function callback validation.',
   },
   cancelAnimationFrame: {
     provider: 'bake-jsi',
@@ -68,25 +68,12 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
     sources: ['native/jsi/bake_jsi.cpp'],
     specNotes: 'Cancels pending rAF IDs in the JSI host map.',
   },
-  console: {
-    provider: 'bake-jsi',
-    specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'native/jsi/bake_console_format.h'],
-    specNotes:
-      'Only log, info, warn, error registered at runtime (missing debug, assert, time/timeEnd, trace, group*, count*, table).',
-  },
-  performance: {
-    provider: 'bake-jsi',
-    specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp'],
-    specNotes:
-      'Only performance.now() is implemented (no timeOrigin, mark, measure, getEntries*, PerformanceObserver).',
-  },
   crypto: {
     provider: 'bake-jsi',
     specCoverage: 'partial',
     sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-crypto.js'],
-    specNotes: 'OS CSPRNG getRandomValues() and randomUUID() only; no crypto.subtle.',
+    specNotes:
+      'OS CSPRNG getRandomValues() (with 65536-byte QuotaExceededError and TypeMismatchError validation) and randomUUID() only; no crypto.subtle.',
   },
   Worker: {
     provider: 'bake-jsi',
@@ -97,38 +84,54 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
   },
   DOMException: {
     provider: 'bake-jsi',
-    specCoverage: 'partial',
+    specCoverage: 'full',
     sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/dom-exception.js'],
-    specNotes: 'Subset of standard error names/legacy codes (ABORT_ERR, TIMEOUT_ERR, DataCloneError, etc.).',
+    specNotes: 'WHATWG WebIDL DOMException with all 25 standard legacy error code constants and name-to-code mapping.',
   },
   AbortController: {
     provider: 'bake-jsi',
-    specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-fetch.js'],
-    specNotes: 'Supports signal + abort(reason); signal does not inherit from a global EventTarget yet.',
+    specCoverage: 'full',
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/web-fetch.js'],
+    specNotes:
+      'WHATWG DOM AbortController whose signal inherits from EventTarget with spec-compliant abort propagation.',
   },
   AbortSignal: {
     provider: 'bake-jsi',
-    specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-fetch.js'],
+    specCoverage: 'full',
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-abort.js', 'packages/core/src/web-fetch.js'],
     specNotes:
-      'Supports abort(), timeout(), any(), throwIfAborted(), onabort, add/removeEventListener("abort"); no EventTarget base class.',
+      'WHATWG DOM AbortSignal extending EventTarget with abort(), timeout(), any(), throwIfAborted(), and onabort.',
   },
   URL: {
     provider: 'bake-jsi',
     specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-fetch.js'],
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-url.js', 'packages/core/src/web-fetch.js'],
     specNotes:
-      'Rust-backed URL parser with parse()/canParse() and searchParams; no createObjectURL()/revokeObjectURL().',
+      'WHATWG URL parser with IDNA/Punycode, IPv4/IPv6, parse()/canParse(), and live searchParams; no createObjectURL()/revokeObjectURL().',
   },
   URLSearchParams: {
     provider: 'bake-jsi',
-    specCoverage: 'partial',
-    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-fetch.js'],
-    specNotes: 'Core WHATWG URLSearchParams methods (size, append, delete, get, getAll, has, set, sort, iterators).',
+    specCoverage: 'full',
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-url.js', 'packages/core/src/web-fetch.js'],
+    specNotes:
+      'WHATWG URLSearchParams (size, append, delete(name, value), get, getAll, has(name, value), set, sort, iterators).',
   },
 
   // --- BakeNative JSI base + JS runtime upgrade ---
+  console: {
+    provider: 'bake-jsi+js',
+    specCoverage: 'partial',
+    sources: ['native/jsi/bake_jsi.cpp', 'native/jsi/bake_console_format.h', 'packages/core/src/web-console.js'],
+    specNotes:
+      'WHATWG Console (log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear) with %s/%d/%i/%f/%o/%O/%c formatting; no DevTools timeStamp/createTask.',
+  },
+  performance: {
+    provider: 'bake-jsi+js',
+    specCoverage: 'partial',
+    sources: ['native/jsi/bake_jsi.cpp', 'packages/core/src/web-performance.js'],
+    specNotes:
+      'W3C HR-Time (now, timeOrigin, toJSON), User Timing Level 3 (mark, measure, clearMarks, clearMeasures), and Performance Timeline (getEntries*, PerformanceObserver); no Navigation/Resource/Event Timing or memory.',
+  },
   fetch: {
     provider: 'bake-jsi+js',
     specCoverage: 'partial',
@@ -138,57 +141,137 @@ export const BAKE_IMPLEMENTATIONS: Record<string, BakeImplementationMeta> = {
   },
 
   // --- BakeNative JS runtime (`packages/core/src/`) ---
+  Event: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-events.js'],
+    specNotes:
+      'WHATWG DOM Event (phases, composedPath, stopPropagation, stopImmediatePropagation, preventDefault, cancelBubble, returnValue, initEvent, isTrusted).',
+  },
+  CustomEvent: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-events.js'],
+    specNotes: 'WHATWG DOM CustomEvent subclass of Event with detail and initCustomEvent().',
+  },
+  EventTarget: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-events.js'],
+    specNotes:
+      'WHATWG DOM EventTarget (capture, once, passive, AbortSignal cleanup, handleEvent objects, dispatchEvent).',
+  },
+  structuredClone: {
+    provider: 'bake-jsi+js',
+    specCoverage: 'partial',
+    sources: ['native/jsi/bake_jsi.cpp', 'native/jsi/bake_clone.cpp', 'packages/core/src/structured-clone.js'],
+    specNotes:
+      'WHATWG HTML structuredClone() backed by native/jsi/bake_clone.cpp and JS runtime fallback (cyclic/shared refs, ArrayBuffer transfer, TypedArrays, Date, RegExp, Map, Set, Error/AggregateError/DOMException, Blob/File); no MessagePort/ImageBitmap.',
+  },
+  requestIdleCallback: {
+    provider: 'bake-js',
+    specCoverage: 'partial',
+    sources: ['packages/core/src/idle-callback.js'],
+    specNotes:
+      'W3C Cooperative Scheduling requestIdleCallback with IdleDeadline (didTimeout, timeRemaining capped at 50ms) and timeout option.',
+  },
+  cancelIdleCallback: {
+    provider: 'bake-js',
+    specCoverage: 'partial',
+    sources: ['packages/core/src/idle-callback.js'],
+    specNotes: 'Cancels pending requestIdleCallback handles.',
+  },
+  Performance: {
+    provider: 'bake-js',
+    specCoverage: 'partial',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes:
+      'W3C HR-Time, User Timing Level 3, and Performance Timeline Level 2 class extending EventTarget; no Navigation/Resource/Event Timing.',
+  },
+  PerformanceEntry: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes: 'W3C PerformanceEntry base class (name, entryType, startTime, duration, toJSON).',
+  },
+  PerformanceMark: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes: 'W3C User Timing Level 3 PerformanceMark with structured-cloned detail and startTime.',
+  },
+  PerformanceMeasure: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes: 'W3C User Timing Level 3 PerformanceMeasure with structured-cloned detail.',
+  },
+  PerformanceObserver: {
+    provider: 'bake-js',
+    specCoverage: 'partial',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes:
+      'W3C PerformanceObserver (observe with type/entryTypes/buffered, disconnect, takeRecords, supportedEntryTypes: ["mark", "measure"]).',
+  },
+  PerformanceObserverEntryList: {
+    provider: 'bake-js',
+    specCoverage: 'full',
+    sources: ['packages/core/src/web-performance.js'],
+    specNotes: 'W3C PerformanceObserverEntryList (getEntries, getEntriesByName, getEntriesByType).',
+  },
   Headers: {
     provider: 'bake-js',
     specCoverage: 'partial',
-    sources: ['packages/core/src/web-fetch.js'],
-    specNotes: 'Core Fetch Headers API (append/delete/get/getSetCookie/has/set/iterators); simplified guard modes.',
+    sources: ['packages/core/src/web-headers.js'],
+    specNotes:
+      'WHATWG Fetch Headers with token/ByteString validation, live sorted pair iterators, getSetCookie(), and request/response/immutable guards.',
   },
   Request: {
     provider: 'bake-js',
     specCoverage: 'partial',
-    sources: ['packages/core/src/web-fetch.js'],
+    sources: ['packages/core/src/web-fetch.js', 'packages/core/src/web-headers.js', 'packages/core/src/web-files.js'],
     specNotes:
-      'Buffered BodyInit request subset; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies.',
+      'Buffered BodyInit request subset with formData() parsing; browser-only fields (cache, mode, credentials, integrity) are stored but not enforced as browser policies.',
   },
   Response: {
     provider: 'bake-js',
     specCoverage: 'partial',
-    sources: ['packages/core/src/web-fetch.js', 'packages/core/src/signal-fetch.js'],
+    sources: ['packages/core/src/web-fetch.js', 'packages/core/src/signal-fetch.js', 'packages/core/src/web-files.js'],
     specNotes:
-      'Supports text/json/arrayBuffer/bytes/blob/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream.',
+      'Supports text/json/arrayBuffer/bytes/blob/formData/clone + error()/json()/redirect(); response.body is FetchByteStream, not full WHATWG ReadableStream.',
   },
   Blob: {
     provider: 'bake-js',
     specCoverage: 'partial',
-    sources: ['packages/core/src/web-fetch.js', 'packages/core/src/web-files.js'],
-    specNotes: 'In-memory Blob (size, type, slice, text, arrayBuffer, bytes); no Blob.stream().',
+    sources: ['packages/core/src/web-files.js'],
+    specNotes: 'In-memory Blob (size, type, endings, slice, text, arrayBuffer, bytes); no Blob.stream().',
   },
   File: {
     provider: 'bake-js',
     specCoverage: 'partial',
     sources: ['packages/core/src/web-files.js'],
-    specNotes: 'In-memory File subclass of Blob (name, lastModified); no webkitRelativePath or stream().',
+    specNotes: 'In-memory File subclass of Blob (name, lastModified, webkitRelativePath); no File.stream().',
   },
   FormData: {
     provider: 'bake-js',
     specCoverage: 'partial',
     sources: ['packages/core/src/web-files.js'],
-    specNotes: 'In-memory multipart key/value & Blob/File entries; no HTMLFormElement constructor binding.',
+    specNotes:
+      'In-memory multipart/urlencoded FormData with live WebIDL iterators and Response/Request.formData() parsing; no HTMLFormElement constructor binding.',
   },
   FileReader: {
     provider: 'bake-js',
     specCoverage: 'partial',
     sources: ['packages/core/src/file-reader.js'],
     specNotes:
-      'Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events; UTF-8 text decoding subset.',
+      'Supports readAsArrayBuffer/Text/DataURL/BinaryString, abort(), and load* events with self-contained base64; UTF-8 text decoding subset.',
   },
   WebSocket: {
     provider: 'bake-js',
     specCoverage: 'partial',
     sources: ['packages/core/src/web-socket.js'],
     specNotes:
-      'Native host WebSocket transport with binaryType "blob"|"arraybuffer"; simplified EventTarget listener options.',
+      'Native host WebSocket transport with protocol/close-code validation and binaryType "blob"|"arraybuffer".',
   },
   alert: {
     provider: 'bake-js',

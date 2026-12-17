@@ -445,7 +445,9 @@ export function buildAuditReport(opts: {
         : objName === 'crypto'
           ? nativeSupport.crypto
           : objName === 'performance'
-            ? ['now']
+            ? (nativeSupport.members?.performance ?? ['now']).filter(
+                (m) => m !== 'addEventListener' && m !== 'removeEventListener' && m !== 'dispatchEvent',
+              )
             : objName === 'Intl'
               ? ['Collator', 'DateTimeFormat', 'NumberFormat', 'getCanonicalLocales']
               : [],

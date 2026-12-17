@@ -255,9 +255,9 @@ Not supported (a build error; any other handler is `event-unknown`):
 
 ## JavaScript globals
 
-Native bundles may use the ECMAScript globals Hermes defines: `NaN`, `Infinity`, `undefined`, `parseInt`, `parseFloat`, `Object`, `Error`, `AggregateError`, `EvalError`, `RangeError`, `ReferenceError`, `SyntaxError`, `TypeError`, `URIError`, `String`, `BigInt`, `Function`, `Number`, `Boolean`, `Date`, `RegExp`, `Array`, `ArrayBuffer`, `DataView`, `Uint8Array`, `Int8Array`, `Uint8ClampedArray`, `Uint16Array`, `Int16Array`, `Uint32Array`, `Int32Array`, `Float32Array`, `Float64Array`, `BigUint64Array`, `BigInt64Array`, `Set`, `Map`, `WeakMap`, `WeakSet`, `FinalizationRegistry`, `WeakRef`, `Symbol`, `Proxy`, `Math`, `JSON`, `Reflect`, `isNaN`, `isFinite`, `escape`, `unescape`, `atob`, `btoa`, `queueMicrotask`, `decodeURI`, `decodeURIComponent`, `encodeURI`, `encodeURIComponent`, `globalThis`, `Promise`, `Iterator`, `TextEncoder`, `TextDecoder`, `console`.
+Native bundles may use the ECMAScript globals Hermes defines: `NaN`, `Infinity`, `undefined`, `parseInt`, `parseFloat`, `Object`, `Error`, `AggregateError`, `EvalError`, `RangeError`, `ReferenceError`, `SyntaxError`, `TypeError`, `URIError`, `String`, `BigInt`, `Function`, `Number`, `Boolean`, `Date`, `RegExp`, `Array`, `ArrayBuffer`, `DataView`, `Uint8Array`, `Int8Array`, `Uint8ClampedArray`, `Uint16Array`, `Int16Array`, `Uint32Array`, `Int32Array`, `Float16Array`, `Float32Array`, `Float64Array`, `BigUint64Array`, `BigInt64Array`, `Set`, `Map`, `WeakMap`, `WeakSet`, `FinalizationRegistry`, `WeakRef`, `Symbol`, `Proxy`, `Math`, `JSON`, `Reflect`, `isNaN`, `isFinite`, `escape`, `unescape`, `atob`, `btoa`, `queueMicrotask`, `decodeURI`, `decodeURIComponent`, `encodeURI`, `encodeURIComponent`, `globalThis`, `Promise`, `Iterator`, `TextEncoder`, `TextDecoder`, `console`.
 
-From BakeNative: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame`, `performance` (`performance.now()` only), `native`, `getComputedStyle`, `CloseWatcher`, `Worker`, `fetch`, `Request`, `Response`, `Headers`, `AbortController`, `AbortSignal`, `DOMException`, `URL`, `URLSearchParams`, `Blob`, `File`, `FileReader`, `FormData`, `WebSocket`, `visualViewport`, `crypto.{getRandomValues, randomUUID}` (from the OS random source; no `crypto.subtle`), `alert`, `confirm` and `prompt` as the system dialog (they return a Promise on native: `await confirm(x)`, `await prompt(x)`), and `console.{log, debug, info, warn, error}`. `Intl` exists on every native target: Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead.
+From BakeNative: `setTimeout`, `setInterval`, `clearTimeout`, `clearInterval`, `requestAnimationFrame`, `cancelAnimationFrame`, `requestIdleCallback`, `cancelIdleCallback`, `performance`, `Performance`, `PerformanceEntry`, `PerformanceMark`, `PerformanceMeasure`, `PerformanceObserver`, `PerformanceObserverEntryList`, `Event`, `CustomEvent`, `EventTarget`, `structuredClone`, `native`, `getComputedStyle`, `CloseWatcher`, `Worker`, `fetch`, `Request`, `Response`, `Headers`, `AbortController`, `AbortSignal`, `DOMException`, `URL`, `URLSearchParams`, `Blob`, `File`, `FileReader`, `FormData`, `WebSocket`, `visualViewport`, `crypto.{getRandomValues, randomUUID}` (from the OS random source; no `crypto.subtle`), `alert`, `confirm` and `prompt` as the system dialog (they return a Promise on native: `await confirm(x)`, `await prompt(x)`), and `console.{log, debug, info, warn, error, assert, count, countReset, group, groupCollapsed, groupEnd, table, time, timeEnd, timeLog, trace, dir, clear}`. `Intl` exists on every native target: Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead.
 
 Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):
 
@@ -267,15 +267,15 @@ Native globals with partial spec coverage fail closed on unlisted members (dot r
 
 | Global | Allowed members |
 | --- | --- |
-| `console` | `log`, `debug`, `info`, `warn`, `error` |
-| `performance` | `now` |
+| `console` | `log`, `debug`, `info`, `warn`, `error`, `assert`, `count`, `countReset`, `group`, `groupCollapsed`, `groupEnd`, `table`, `time`, `timeEnd`, `timeLog`, `trace`, `dir`, `clear` |
+| `performance` | `now`, `timeOrigin`, `mark`, `measure`, `clearMarks`, `clearMeasures`, `getEntries`, `getEntriesByName`, `getEntriesByType`, `clearResourceTimings`, `setResourceTimingBufferSize`, `onresourcetimingbufferfull`, `toJSON`, `addEventListener`, `removeEventListener`, `dispatchEvent` |
 | `crypto` | `getRandomValues`, `randomUUID` |
 | `URL` | `parse`, `canParse` |
 | `AbortSignal` | `abort`, `timeout`, `any` |
 | `Response` | `error`, `json`, `redirect` |
 | `WebSocket` | `CONNECTING`, `OPEN`, `CLOSING`, `CLOSED` |
 | `FileReader` | `EMPTY`, `LOADING`, `DONE` |
-| `DOMException` | `ABORT_ERR`, `TIMEOUT_ERR`, `NETWORK_ERR`, `TYPE_MISMATCH_ERR`, `QUOTA_EXCEEDED_ERR` |
+| `DOMException` | `INDEX_SIZE_ERR`, `DOMSTRING_SIZE_ERR`, `HIERARCHY_REQUEST_ERR`, `WRONG_DOCUMENT_ERR`, `INVALID_CHARACTER_ERR`, `NO_DATA_ALLOWED_ERR`, `NO_MODIFICATION_ALLOWED_ERR`, `NOT_FOUND_ERR`, `NOT_SUPPORTED_ERR`, `INUSE_ATTRIBUTE_ERR`, `INVALID_STATE_ERR`, `SYNTAX_ERR`, `INVALID_MODIFICATION_ERR`, `NAMESPACE_ERR`, `INVALID_ACCESS_ERR`, `VALIDATION_ERR`, `TYPE_MISMATCH_ERR`, `SECURITY_ERR`, `NETWORK_ERR`, `ABORT_ERR`, `URL_MISMATCH_ERR`, `QUOTA_EXCEEDED_ERR`, `TIMEOUT_ERR`, `INVALID_NODE_TYPE_ERR`, `DATA_CLONE_ERR` |
 | `visualViewport` | `width`, `height`, `offsetLeft`, `offsetTop`, `pageLeft`, `pageTop`, `scale`, `onresize`, `onscroll`, `addEventListener`, `removeEventListener` |
 | `document` | `visibilityState`, `hidden`, `addEventListener`, `removeEventListener` |
 
@@ -305,15 +305,11 @@ Native globals with partial spec coverage fail closed on unlisted members (dot r
 | `XMLHttpRequest` | there is no XMLHttpRequest on native targets | fetch |
 | `EventSource` | there is no EventSource on native targets | a native module |
 | `crypto.subtle` | there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source) | a native module, or branch on import.meta.env.BAKE_TARGET |
-| `structuredClone` | Hermes has no structuredClone | JSON.parse(JSON.stringify(x)) or a copy function |
 | `matchMedia` | there is no matchMedia on native targets | CSS @media |
 | `ResizeObserver` | there are no DOM observers on native targets | onLayout |
 | `IntersectionObserver` | there are no DOM observers on native targets | List from @bake-native/react or List from @bake-native/octane |
 | `MutationObserver` | there are no DOM observers on native targets | update component state when the underlying data changes |
 | `Image` | there is no DOM Image constructor on native targets | &lt;img src> with onLoad / onError |
-| `Event` | there are no DOM events on native targets | plain callbacks |
-| `CustomEvent` | there are no DOM events on native targets | plain callbacks |
-| `EventTarget` | there are no DOM events on native targets | plain callbacks |
 | `MessageChannel` | there are no message channels on native targets | queueMicrotask / setTimeout |
 | `setImmediate` | there is no setImmediate on native targets | setTimeout(fn, 0) |
 | `process` | there is no Node.js process on native targets | import.meta.env |

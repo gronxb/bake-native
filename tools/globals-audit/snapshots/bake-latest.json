@@ -1,8 +1,8 @@
 {
   "format": 1,
   "runtime": "bakenative",
-  "platform": "macos",
-  "capturedAt": "2026-12-16T01:28:27.376Z",
+  "platform": "win32",
+  "capturedAt": "2026-12-17T04:10:53.226Z",
   "bare": {
     "label": "bake-bare",
     "hermesVersion": {
@@ -17,7 +17,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 102,
+    "count": 104,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -82,6 +82,7 @@
       "WeakRef",
       "WeakSet",
       "Worker",
+      "__bakeConsoleInspect",
       "__bakeMeasureText",
       "__bn",
       "__bnDir",
@@ -119,6 +120,7 @@
       "requestAnimationFrame",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape"
     ],
@@ -780,6 +782,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bakeConsoleInspect": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bakeMeasureText": {
         "type": "function",
         "ctor": "Function",
@@ -940,6 +952,7 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "debug",
             "error",
             "info",
             "log",
@@ -1114,7 +1127,8 @@
         "accessor": false,
         "subKeys": {
           "own": [
-            "now"
+            "now",
+            "timeOrigin"
           ],
           "proto": []
         }
@@ -1169,6 +1183,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "structuredClone": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "undefined": {
         "type": "undefined",
         "ctor": null,
@@ -1205,7 +1229,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 113,
+    "count": 126,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -1219,12 +1243,15 @@
       "Boolean",
       "CloseWatcher",
       "Collator",
+      "CustomEvent",
       "DOMException",
       "DataView",
       "Date",
       "DateTimeFormat",
       "Error",
       "EvalError",
+      "Event",
+      "EventTarget",
       "FinalizationRegistry",
       "Float16Array",
       "Float32Array",
@@ -1245,6 +1272,12 @@
       "Number",
       "NumberFormat",
       "Object",
+      "Performance",
+      "PerformanceEntry",
+      "PerformanceMark",
+      "PerformanceMeasure",
+      "PerformanceObserver",
+      "PerformanceObserverEntryList",
       "Promise",
       "Proxy",
       "QuitError",
@@ -1272,6 +1305,7 @@
       "WeakSet",
       "Worker",
       "__bakeAdopting",
+      "__bakeConsoleInspect",
       "__bakeElement",
       "__bakeElementChildren",
       "__bakeFirstTabbable",
@@ -1294,6 +1328,7 @@
       "atob",
       "btoa",
       "cancelAnimationFrame",
+      "cancelIdleCallback",
       "clearInterval",
       "clearTimeout",
       "console",
@@ -1316,8 +1351,10 @@
       "print",
       "queueMicrotask",
       "requestAnimationFrame",
+      "requestIdleCallback",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape"
     ],
@@ -1444,6 +1481,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "CustomEvent": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "DOMException": {
         "type": "function",
         "ctor": "Function",
@@ -1495,6 +1542,26 @@
         "subKeys": null
       },
       "EvalError": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "Event": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "EventTarget": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -1720,6 +1787,66 @@
         "subKeys": null
       },
       "Object": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "Performance": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceEntry": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceMark": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceMeasure": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceObserver": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceObserverEntryList": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -1999,6 +2126,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "__bakeConsoleInspect": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "__bakeElement": {
         "type": "function",
         "ctor": "Function",
@@ -2219,6 +2356,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "cancelIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "clearInterval": {
         "type": "function",
         "ctor": "Function",
@@ -2249,9 +2396,23 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "assert",
+            "clear",
+            "count",
+            "countReset",
+            "debug",
+            "dir",
             "error",
+            "group",
+            "groupCollapsed",
+            "groupEnd",
             "info",
             "log",
+            "table",
+            "time",
+            "timeEnd",
+            "timeLog",
+            "trace",
             "warn"
           ],
           "proto": []
@@ -2415,17 +2576,32 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "BakePerformance",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
           "own": [
-            "now"
+            "_listeners"
           ],
-          "proto": []
+          "proto": [
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "constructor",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
         }
       },
       "print": {
@@ -2458,6 +2634,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "requestIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "setInterval": {
         "type": "function",
         "ctor": "Function",
@@ -2469,6 +2655,16 @@
         "subKeys": null
       },
       "setTimeout": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "structuredClone": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -2514,7 +2710,7 @@
       "Debugger Enabled": false,
       "CommonJS Modules": "None"
     },
-    "count": 140,
+    "count": 153,
     "ownNames": [
       "$SHBuiltin",
       "AbortController",
@@ -2529,12 +2725,15 @@
       "Boolean",
       "CloseWatcher",
       "Collator",
+      "CustomEvent",
       "DOMException",
       "DataView",
       "Date",
       "DateTimeFormat",
       "Error",
       "EvalError",
+      "Event",
+      "EventTarget",
       "File",
       "FileReader",
       "FinalizationRegistry",
@@ -2559,6 +2758,12 @@
       "Number",
       "NumberFormat",
       "Object",
+      "Performance",
+      "PerformanceEntry",
+      "PerformanceMark",
+      "PerformanceMeasure",
+      "PerformanceObserver",
+      "PerformanceObserverEntryList",
       "Promise",
       "Proxy",
       "QuitError",
@@ -2591,6 +2796,7 @@
       "__bakeActiveElement",
       "__bakeAdopting",
       "__bakeBufferUsage",
+      "__bakeConsoleInspect",
       "__bakeDocument",
       "__bakeElement",
       "__bakeElementChildren",
@@ -2624,6 +2830,7 @@
       "atob",
       "btoa",
       "cancelAnimationFrame",
+      "cancelIdleCallback",
       "clearInterval",
       "clearTimeout",
       "confirm",
@@ -2650,9 +2857,11 @@
       "prompt",
       "queueMicrotask",
       "requestAnimationFrame",
+      "requestIdleCallback",
       "self",
       "setInterval",
       "setTimeout",
+      "structuredClone",
       "undefined",
       "unescape",
       "visualViewport"
@@ -2790,6 +2999,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "CustomEvent": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "DOMException": {
         "type": "function",
         "ctor": "Function",
@@ -2841,6 +3060,26 @@
         "subKeys": null
       },
       "EvalError": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "Event": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "EventTarget": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -3106,6 +3345,66 @@
         "subKeys": null
       },
       "Object": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "Performance": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceEntry": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceMark": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceMeasure": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceObserver": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "PerformanceObserverEntryList": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,
@@ -3430,6 +3729,16 @@
         "ctor": "Object",
         "sameAsGlobal": false,
         "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "__bakeConsoleInspect": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
@@ -3765,6 +4074,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "cancelIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "clearInterval": {
         "type": "function",
         "ctor": "Function",
@@ -3805,9 +4124,23 @@
         "accessor": false,
         "subKeys": {
           "own": [
+            "assert",
+            "clear",
+            "count",
+            "countReset",
+            "debug",
+            "dir",
             "error",
+            "group",
+            "groupCollapsed",
+            "groupEnd",
             "info",
             "log",
+            "table",
+            "time",
+            "timeEnd",
+            "timeLog",
+            "trace",
             "warn"
           ],
           "proto": []
@@ -3996,17 +4329,32 @@
       },
       "performance": {
         "type": "object",
-        "ctor": "Object",
+        "ctor": "BakePerformance",
         "sameAsGlobal": false,
-        "enumerable": true,
+        "enumerable": false,
         "writable": true,
         "configurable": true,
         "accessor": false,
         "subKeys": {
           "own": [
-            "now"
+            "_listeners"
           ],
-          "proto": []
+          "proto": [
+            "clearMarks",
+            "clearMeasures",
+            "clearResourceTimings",
+            "constructor",
+            "getEntries",
+            "getEntriesByName",
+            "getEntriesByType",
+            "mark",
+            "measure",
+            "now",
+            "onresourcetimingbufferfull",
+            "setResourceTimingBufferSize",
+            "timeOrigin",
+            "toJSON"
+          ]
         }
       },
       "print": {
@@ -4049,6 +4397,16 @@
         "accessor": false,
         "subKeys": null
       },
+      "requestIdleCallback": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": false,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
       "self": {
         "type": "object",
         "ctor": "Object",
@@ -4070,6 +4428,16 @@
         "subKeys": null
       },
       "setTimeout": {
+        "type": "function",
+        "ctor": "Function",
+        "sameAsGlobal": false,
+        "enumerable": true,
+        "writable": true,
+        "configurable": true,
+        "accessor": false,
+        "subKeys": null
+      },
+      "structuredClone": {
         "type": "function",
         "ctor": "Function",
         "sameAsGlobal": false,

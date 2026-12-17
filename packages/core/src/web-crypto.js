@@ -31,6 +31,10 @@ const INTEGER_ARRAYS = new Set([
 ]);
 const HEX = Array.from({ length: 256 }, (_, i) => (i < 16 ? '0' : '') + i.toString(16));
 
+// Genuine internal [[TypedArrayName]] getter so spoofed Symbol.toStringTag cannot bypass checks.
+const TypedArrayProto = Object.getPrototypeOf(Uint8Array.prototype);
+const getTypedArrayName = Object.getOwnPropertyDescriptor(TypedArrayProto, Symbol.toStringTag)?.get;
+
 /**
  * Installs `g.crypto` (when the engine has none). `words(count)` returns `count` random u32
  * numbers; by default the core's `__bakeRandomWords`, read at call time.
@@ -69,7 +73,7 @@ export function installWebCrypto(
     if (arguments.length < 1) throw new TypeError(fail('getRandomValues') + '1 argument required, but only 0 present.');
     if (!ArrayBuffer.isView(array))
       throw new TypeError(fail('getRandomValues') + "parameter 1 is not of type 'ArrayBufferView'.");
-    const kind = array[Symbol.toStringTag];
+    const kind = getTypedArrayName ? getTypedArrayName.call(array) : array[Symbol.toStringTag];
     if (!INTEGER_ARRAYS.has(kind)) {
       const type = kind === undefined || kind === 'DataView' ? 'DataView' : kind.replace(/Array$/, '');
       throw new DOMException(
@@ -78,15 +82,17 @@ export function installWebCrypto(
         'TypeMismatchError',
       );
     }
-    if (array.byteLength > MAX_RANDOM_BYTES) {
+    const byteLength = array.byteLength;
+    if (byteLength > MAX_RANDOM_BYTES) {
       throw new DOMException(
         fail('getRandomValues') +
-          `The ArrayBufferView's byte length (${array.byteLength}) exceeds the number of bytes of entropy available via this API (${MAX_RANDOM_BYTES}).`,
+          `The ArrayBufferView's byte length (${byteLength}) exceeds the number of bytes of entropy available via this API (${MAX_RANDOM_BYTES}).`,
         'QuotaExceededError',
       );
     }
+    if (byteLength === 0) return array;
     // Only the view's own bytes: a subarray leaves the rest of its buffer as it was.
-    fill(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
+    fill(new Uint8Array(array.buffer, array.byteOffset, byteLength));
     return array;
   }
   function randomUUID() {

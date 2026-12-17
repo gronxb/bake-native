@@ -1,8 +1,10 @@
 #include "bake_jsi.h"
+#include "bake_clone.h"
 #include "bake_console_format.h"
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -224,6 +226,16 @@ jsi::JSError makeDOMException(jsi::Runtime &rt, const std::string &msg, const ch
     return jsi::JSError(rt, std::move(err));
   }
   return jsi::JSError(rt, msg);
+}
+
+double toJsNumber(jsi::Runtime &rt, const jsi::Value &v) {
+  if (v.isNumber()) return v.getNumber();
+  if (v.isUndefined()) return std::numeric_limits<double>::quiet_NaN();
+  if (v.isNull()) return 0.0;
+  if (v.isBool()) return v.getBool() ? 1.0 : 0.0;
+  jsi::Function numFn = rt.global().getPropertyAsFunction(rt, "Number");
+  jsi::Value coerced = numFn.call(rt, v);
+  return coerced.isNumber() ? coerced.getNumber() : std::numeric_limits<double>::quiet_NaN();
 }
 
 bool isIntegerTypedArrayTag(const std::string &tag) {
@@ -1931,7 +1943,13 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           if (count < 1 || !args[0].isObject() || !args[0].getObject(rt).isFunction(rt)) {
             return jsi::Value(0);
           }
-          double delay = (count >= 2 && args[1].isNumber()) ? args[1].getNumber() : 0.0;
+          double delay = 0.0;
+          if (count >= 2 && !args[1].isUndefined()) {
+            double d = toJsNumber(rt, args[1]);
+            if (std::isfinite(d) && d > 0.0) {
+              delay = d;
+            }
+          }
           uint32_t id = next_timer_id_++;
           TimerEntry entry;
           entry.fn = std::make_shared<jsi::Function>(args[0].getObject(rt).getFunction(rt));
@@ -1949,11 +1967,15 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           return jsi::Value(static_cast<double>(id));
         });
   };
-  auto clearTimerFn = [this](jsi::Runtime &, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-    if (count >= 1 && args[0].isNumber()) {
-      uint32_t id = static_cast<uint32_t>(args[0].getNumber());
-      timers_.erase(id);
-      if (env_.cancel_timeout) env_.cancel_timeout(env_.ctx, id);
+  auto clearTimerFn = [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+    if (count >= 1 && !args[0].isUndefined() && !args[0].isNull()) {
+      double d = toJsNumber(rt, args[0]);
+      if (std::isfinite(d) && d > 0.0 &&
+          d <= static_cast<double>(std::numeric_limits<uint32_t>::max())) {
+        uint32_t id = static_cast<uint32_t>(d);
+        timers_.erase(id);
+        if (env_.cancel_timeout) env_.cancel_timeout(env_.ctx, id);
+      }
     }
     return jsi::Value::undefined();
   };
@@ -1971,8 +1993,13 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           jsi::PropNameID::forAscii(rt_, "requestAnimationFrame"),
           1,
           [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count < 1 || !args[0].isObject() || !args[0].getObject(rt).isFunction(rt)) {
-              return jsi::Value(0);
+            if (count < 1) {
+              throw makeTypeError(
+                  rt, "Failed to execute 'requestAnimationFrame': 1 argument required, but only 0 present.");
+            }
+            if (!args[0].isObject() || !args[0].getObject(rt).isFunction(rt)) {
+              throw makeTypeError(
+                  rt, "Failed to execute 'requestAnimationFrame': parameter 1 is not of type 'Function'.");
             }
             uint32_t id = next_raf_id_++;
             rafs_[id] = std::make_shared<jsi::Function>(args[0].getObject(rt).getFunction(rt));
@@ -1986,17 +2013,24 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           rt_,
           jsi::PropNameID::forAscii(rt_, "cancelAnimationFrame"),
           1,
-          [this](jsi::Runtime &, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
-            if (count >= 1 && args[0].isNumber()) {
-              uint32_t id = static_cast<uint32_t>(args[0].getNumber());
-              rafs_.erase(id);
-              if (env_.cancel_raf) env_.cancel_raf(env_.ctx, id);
+          [this](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+            if (count >= 1 && !args[0].isUndefined() && !args[0].isNull()) {
+              double d = toJsNumber(rt, args[0]);
+              if (std::isfinite(d) && d > 0.0 &&
+                  d <= static_cast<double>(std::numeric_limits<uint32_t>::max())) {
+                uint32_t id = static_cast<uint32_t>(d);
+                rafs_.erase(id);
+                if (env_.cancel_raf) env_.cancel_raf(env_.ctx, id);
+              }
             }
             return jsi::Value::undefined();
           }));
 
-  // performance.now()
+  // performance.now() and performance.timeOrigin
+  const double time_origin_ms = std::chrono::duration<double, std::milli>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
   jsi::Object perf(rt_);
+  perf.setProperty(rt_, "timeOrigin", jsi::Value(time_origin_ms));
   perf.setProperty(
       rt_,
       "now",
@@ -2010,6 +2044,50 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           }));
   global.setProperty(rt_, "performance", std::move(perf));
 
+  // globalThis.structuredClone(value, options?)
+  global.setProperty(
+      rt_,
+      "structuredClone",
+      jsi::Function::createFromHostFunction(
+          rt_,
+          jsi::PropNameID::forAscii(rt_, "structuredClone"),
+          1,
+          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+            if (count < 1) {
+              throw makeTypeError(
+                  rt, "Failed to execute 'structuredClone': 1 argument required, but only 0 present.");
+            }
+            const jsi::Value *options = (count >= 2 && !args[1].isUndefined()) ? &args[1] : nullptr;
+            CloneGraph graph = structuredCloneSerialize(rt, args[0], options);
+            return structuredCloneDeserialize(rt, graph);
+          }));
+
+  // Capture intrinsic %TypedArray%.prototype[Symbol.toStringTag] getter at init to prevent spoofing.
+  jsi::Object objectCtor = global.getPropertyAsObject(rt_, "Object");
+  jsi::Object symCtor = global.getPropertyAsObject(rt_, "Symbol");
+  jsi::Value toStringTagSym = symCtor.getProperty(rt_, "toStringTag");
+  std::shared_ptr<jsi::Function> typedArrayTagGetter;
+  if (toStringTagSym.isSymbol()) {
+    jsi::Value u8Ctor = global.getProperty(rt_, "Uint8Array");
+    if (u8Ctor.isObject()) {
+      jsi::Value u8Proto = u8Ctor.getObject(rt_).getProperty(rt_, "prototype");
+      if (u8Proto.isObject()) {
+        jsi::Value taProto = objectCtor.getPropertyAsFunction(rt_, "getPrototypeOf").call(rt_, u8Proto);
+        if (taProto.isObject()) {
+          jsi::Value desc = objectCtor.getPropertyAsFunction(rt_, "getOwnPropertyDescriptor")
+              .call(rt_, taProto, toStringTagSym);
+          if (desc.isObject()) {
+            jsi::Value getter = desc.getObject(rt_).getProperty(rt_, "get");
+            if (getter.isObject() && getter.getObject(rt_).isFunction(rt_)) {
+              typedArrayTagGetter = std::make_shared<jsi::Function>(
+                  getter.getObject(rt_).getFunction(rt_));
+            }
+          }
+        }
+      }
+    }
+  }
+
   // crypto.getRandomValues + crypto.randomUUID (W3C Web Crypto over OS CSPRNG)
   // Methods live on a prototype with Symbol.toStringTag = 'Crypto' (matching Chromium and
   // allowing bake-prelude.js traps to shadow them as own properties during baking).
@@ -2021,7 +2099,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           rt_,
           jsi::PropNameID::forAscii(rt_, "getRandomValues"),
           1,
-          [](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
+          [typedArrayTagGetter](jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args, size_t count) -> jsi::Value {
             jsi::Value gCrypto = rt.global().getProperty(rt, "crypto");
             if (!thisVal.isObject() || !gCrypto.isObject() ||
                 !jsi::Object::strictEquals(rt, thisVal.getObject(rt), gCrypto.getObject(rt))) {
@@ -2039,11 +2117,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
                   rt, "Failed to execute 'getRandomValues' on 'Crypto': parameter 1 is not of type 'ArrayBufferView'.");
             }
             jsi::Object view = args[0].getObject(rt);
-            jsi::Object symCtor = rt.global().getPropertyAsObject(rt, "Symbol");
-            jsi::Value toStringTagSym = symCtor.getProperty(rt, "toStringTag");
             std::string tag;
-            if (toStringTagSym.isSymbol()) {
-              jsi::Value tagVal = view.getProperty(rt, jsi::PropNameID::forSymbol(rt, toStringTagSym.getSymbol(rt)));
+            if (typedArrayTagGetter) {
+              jsi::Value tagVal = typedArrayTagGetter->callWithThis(rt, view);
               if (tagVal.isString()) tag = tagVal.getString(rt).utf8(rt);
             }
             if (!isIntegerTypedArrayTag(tag)) {
@@ -2069,7 +2145,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             if (byte_len > 0) {
               jsi::ArrayBuffer ab = view.getProperty(rt, "buffer").getObject(rt).getArrayBuffer(rt);
               size_t byte_off = static_cast<size_t>(view.getProperty(rt, "byteOffset").getNumber());
-              if (byte_off + byte_len <= ab.size(rt)) {
+              if (!ab.detached(rt) && byte_off + byte_len <= ab.size(rt)) {
                 fillRandomBytes(ab.data(rt) + byte_off, byte_len);
               }
             }
@@ -2101,9 +2177,6 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
                 b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
             return jsi::String::createFromUtf8(rt, out);
           }));
-  jsi::Object objectCtor = global.getPropertyAsObject(rt_, "Object");
-  jsi::Object symCtor = global.getPropertyAsObject(rt_, "Symbol");
-  jsi::Value toStringTagSym = symCtor.getProperty(rt_, "toStringTag");
   if (toStringTagSym.isSymbol()) {
     jsi::Object tagDesc(rt_);
     tagDesc.setProperty(rt_, "value", jsi::String::createFromAscii(rt_, "Crypto"));
@@ -2115,7 +2188,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
   objectCtor.getPropertyAsFunction(rt_, "setPrototypeOf").call(rt_, cryptoObj, cryptoProto);
   global.setProperty(rt_, "crypto", std::move(cryptoObj));
 
-  // console.{log, info, warn, error}
+  // console.{log, debug, info, warn, error}
   jsi::Object consoleObj(rt_);
   auto makeLogFn = [this](const char *name, int level) {
     return jsi::Function::createFromHostFunction(
@@ -2135,6 +2208,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
         });
   };
   consoleObj.setProperty(rt_, "log", makeLogFn("log", 0));
+  consoleObj.setProperty(rt_, "debug", makeLogFn("debug", 0));
   consoleObj.setProperty(rt_, "info", makeLogFn("info", 0));
   consoleObj.setProperty(rt_, "warn", makeLogFn("warn", 1));
   consoleObj.setProperty(rt_, "error", makeLogFn("error", 2));
@@ -2161,29 +2235,53 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
       }
 
       if (typeof g.DOMException === 'undefined') {
-        var DOM_CODES = {
+        var DE = Symbol('bake.domex');
+        var DOM_CODES = Object.assign(Object.create(null), {
           IndexSizeError: 1, HierarchyRequestError: 3, WrongDocumentError: 4, InvalidCharacterError: 5,
-          NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InvalidStateError: 11,
-          SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14, InvalidAccessError: 15,
-          TypeMismatchError: 17, SecurityError: 18, NetworkError: 19, AbortError: 20, URLMismatchError: 21,
-          QuotaExceededError: 22, TimeoutError: 23, InvalidNodeTypeError: 24, DataCloneError: 25
-        };
+          NoModificationAllowedError: 7, NotFoundError: 8, NotSupportedError: 9, InUseAttributeError: 10,
+          InvalidStateError: 11, SyntaxError: 12, InvalidModificationError: 13, NamespaceError: 14,
+          InvalidAccessError: 15, TypeMismatchError: 17, SecurityError: 18, NetworkError: 19,
+          AbortError: 20, URLMismatchError: 21, QuotaExceededError: 22, TimeoutError: 23,
+          InvalidNodeTypeError: 24, DataCloneError: 25
+        });
+        var DOM_CONSTS = [
+          ['INDEX_SIZE_ERR', 1], ['DOMSTRING_SIZE_ERR', 2], ['HIERARCHY_REQUEST_ERR', 3],
+          ['WRONG_DOCUMENT_ERR', 4], ['INVALID_CHARACTER_ERR', 5], ['NO_DATA_ALLOWED_ERR', 6],
+          ['NO_MODIFICATION_ALLOWED_ERR', 7], ['NOT_FOUND_ERR', 8], ['NOT_SUPPORTED_ERR', 9],
+          ['INUSE_ATTRIBUTE_ERR', 10], ['INVALID_STATE_ERR', 11], ['SYNTAX_ERR', 12],
+          ['INVALID_MODIFICATION_ERR', 13], ['NAMESPACE_ERR', 14], ['INVALID_ACCESS_ERR', 15],
+          ['VALIDATION_ERR', 16], ['TYPE_MISMATCH_ERR', 17], ['SECURITY_ERR', 18],
+          ['NETWORK_ERR', 19], ['ABORT_ERR', 20], ['URL_MISMATCH_ERR', 21],
+          ['QUOTA_EXCEEDED_ERR', 22], ['TIMEOUT_ERR', 23], ['INVALID_NODE_TYPE_ERR', 24],
+          ['DATA_CLONE_ERR', 25]
+        ];
         class DOMException extends Error {
           constructor(message, name) {
-            super(message === undefined ? '' : String(message));
-            Object.defineProperty(this, 'name', {
-              value: name === undefined ? 'Error' : String(name),
-              configurable: true,
-              writable: true,
-            });
+            super();
+            this[DE] = {
+              message: message === undefined ? '' : String(message),
+              name: name === undefined ? 'Error' : String(name)
+            };
           }
-          get code() { return DOM_CODES[this.name] || 0; }
+          get name() {
+            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
+            return this[DE].name;
+          }
+          get message() {
+            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
+            return this[DE].message;
+          }
+          get code() {
+            if (!this || !this[DE]) throw new TypeError('Illegal invocation');
+            return DOM_CODES[this[DE].name] || 0;
+          }
         }
-        DOMException.ABORT_ERR = 20;
-        DOMException.TIMEOUT_ERR = 23;
-        DOMException.NETWORK_ERR = 19;
-        DOMException.TYPE_MISMATCH_ERR = 17;
-        DOMException.QUOTA_EXCEEDED_ERR = 22;
+        for (var ci = 0; ci < DOM_CONSTS.length; ci++) {
+          var cd = { value: DOM_CONSTS[ci][1], enumerable: true, writable: false, configurable: false };
+          Object.defineProperty(DOMException, DOM_CONSTS[ci][0], cd);
+          Object.defineProperty(DOMException.prototype, DOM_CONSTS[ci][0], cd);
+        }
+        Object.defineProperty(DOMException.prototype, Symbol.toStringTag, { value: 'DOMException', configurable: true });
         def('DOMException', DOMException);
       }
 
@@ -2297,7 +2395,7 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
         };
         class URLSearchParams {
           constructor(init) {
-            if (init === undefined) init = '';
+            if (init === undefined || init === null) init = '';
             this[US] = { list: [], update: noUpdate };
             if (init instanceof URLSearchParams) {
               this[US].list = init[US].list.map(function(p) { return [p[0], p[1]]; });
@@ -2322,10 +2420,16 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           }
           get size() { return this[US].list.length; }
           append(name, value) {
+            if (arguments.length < 2) {
+              throw new TypeError("Failed to execute 'append' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
+            }
             this[US].list.push([usv(name), usv(value)]);
             this[US].update();
           }
           delete(name, value) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'delete' on 'URLSearchParams': 1 argument required, but only 0 present.");
+            }
             name = usv(name);
             var hasVal = value !== undefined;
             var val = hasVal ? usv(value) : '';
@@ -2333,12 +2437,18 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             this[US].update();
           }
           get(name) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'get' on 'URLSearchParams': 1 argument required, but only 0 present.");
+            }
             name = usv(name);
             var list = this[US].list;
             for (var i = 0; i < list.length; i++) if (list[i][0] === name) return list[i][1];
             return null;
           }
           getAll(name) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'getAll' on 'URLSearchParams': 1 argument required, but only 0 present.");
+            }
             name = usv(name);
             var out = [];
             var list = this[US].list;
@@ -2346,6 +2456,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             return out;
           }
           has(name, value) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'has' on 'URLSearchParams': 1 argument required, but only 0 present.");
+            }
             name = usv(name);
             var hasVal = value !== undefined;
             var val = hasVal ? usv(value) : '';
@@ -2356,6 +2469,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             return false;
           }
           set(name, value) {
+            if (arguments.length < 2) {
+              throw new TypeError("Failed to execute 'set' on 'URLSearchParams': 2 arguments required, but only " + arguments.length + " present.");
+            }
             name = usv(name);
             value = usv(value);
             var list = this[US].list;
@@ -2376,6 +2492,12 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             this[US].update();
           }
           forEach(fn, thisArg) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': 1 argument required, but only 0 present.");
+            }
+            if (typeof fn !== 'function') {
+              throw new TypeError("Failed to execute 'forEach' on 'URLSearchParams': parameter 1 is not of type 'Function'.");
+            }
             var snap = this[US].list.slice();
             for (var i = 0; i < snap.length; i++) fn.call(thisArg, snap[i][1], snap[i][0], this);
           }
@@ -2399,6 +2521,9 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
 
         class URL {
           constructor(url, base) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to construct 'URL': 1 argument required, but only 0 present.");
+            }
             var uStr = url instanceof URL ? url.href : String(url);
             var h = base === undefined
               ? g.__bn.urlParse(uStr)
@@ -2413,9 +2538,15 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
             this[US] = { h: h, params: params };
           }
           static canParse(url, base) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'canParse' on 'URL': 1 argument required, but only 0 present.");
+            }
             try { new URL(url, base); return true; } catch (_) { return false; }
           }
           static parse(url, base) {
+            if (arguments.length < 1) {
+              throw new TypeError("Failed to execute 'parse' on 'URL': 1 argument required, but only 0 present.");
+            }
             try { return new URL(url, base); } catch (_) { return null; }
           }
           get href() { return g.__bn.urlGet(this[US].h, 0); }
@@ -2446,8 +2577,8 @@ void JsiBridge::install(float viewport_w, float viewport_h, float dpr) {
           set search(v) {
             var s = String(v);
             g.__bn.urlSet(this[US].h, 9, s);
-            var trimmed = s.length > 0 && s[0] === '?' ? s.slice(1) : s;
-            this[US].params[US].list = trimmed.length > 0 ? g.__bn.formParse(trimmed) : [];
+            var q = g.__bn.urlGet(this[US].h, 9);
+            this[US].params[US].list = q.length > 1 ? g.__bn.formParse(q.slice(1)) : [];
           }
           get searchParams() { return this[US].params; }
           get hash() { return g.__bn.urlGet(this[US].h, 10); }

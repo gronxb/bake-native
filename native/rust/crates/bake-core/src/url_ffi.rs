@@ -3,6 +3,7 @@
 //! Consumed internally by `native/jsi/bake_jsi.cpp` so Signal Engine runtimes expose native
 //! `URL` and `URLSearchParams` with full WHATWG compliance including UTS #46 IDNA / Punycode.
 
+use std::borrow::Cow;
 use std::ptr;
 use std::slice;
 use url::{form_urlencoded, Url};
@@ -23,12 +24,141 @@ pub const PART_PATHNAME: u32 = 8;
 pub const PART_SEARCH: u32 = 9;
 pub const PART_HASH: u32 = 10;
 
-fn slice_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
+fn slice_to_str<'a>(ptr: *const u8, len: usize) -> Cow<'a, str> {
     if ptr.is_null() || len == 0 {
-        return "";
+        return Cow::Borrowed("");
     }
     let bytes = unsafe { slice::from_raw_parts(ptr, len) };
-    std::str::from_utf8(bytes).unwrap_or("")
+    String::from_utf8_lossy(bytes)
+}
+
+fn strip_ascii_tab_or_newline(s: &str) -> Cow<'_, str> {
+    if s.bytes().any(|b| matches!(b, b'\t' | b'\n' | b'\r')) {
+        Cow::Owned(
+            s.chars()
+                .filter(|&c| !matches!(c, '\t' | '\n' | '\r'))
+                .collect(),
+        )
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+fn cannot_have_username_password_or_port(u: &Url) -> bool {
+    u.cannot_be_a_base()
+        || u.scheme() == "file"
+        || matches!(u.host_str(), None | Some(""))
+}
+
+fn is_windows_drive_letter(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && matches!(b[1], b':' | b'|')
+}
+
+fn is_normalized_windows_drive_letter(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 2 && b[0].is_ascii_alphabetic() && b[1] == b':'
+}
+
+fn is_single_dot_segment(s: &str) -> bool {
+    s == "." || s.eq_ignore_ascii_case("%2e")
+}
+
+fn is_double_dot_segment(s: &str) -> bool {
+    s == ".."
+        || s.eq_ignore_ascii_case(".%2e")
+        || s.eq_ignore_ascii_case("%2e.")
+        || s.eq_ignore_ascii_case("%2e%2e")
+}
+
+fn percent_encode_path_segment(seg: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(seg.len());
+    for &b in seg.as_bytes() {
+        // WHATWG path percent-encode set:
+        // C0 controls (<= 0x1F) + > 0x7E + ' ', '"', '#', '<', '>', '?', '`', '{', '}'
+        if b <= 0x1F
+            || b >= 0x7F
+            || matches!(
+                b,
+                b' ' | b'"' | b'#' | b'<' | b'>' | b'?' | b'`' | b'{' | b'}'
+            )
+        {
+            out.push('%');
+            out.push(HEX[(b >> 4) as usize] as char);
+            out.push(HEX[(b & 0x0F) as usize] as char);
+        } else {
+            out.push(b as char);
+        }
+    }
+    out
+}
+
+/// Implements WHATWG `path start state` + `path state` with state override.
+fn normalize_whatwg_path(scheme: &str, has_host: bool, raw: &str) -> String {
+    let cleaned = strip_ascii_tab_or_newline(raw);
+    let special = is_special_scheme(scheme);
+    let is_file = scheme == "file";
+
+    if cleaned.is_empty() {
+        if special || !has_host {
+            return "/".to_owned();
+        }
+        return String::new();
+    }
+
+    let rest = if let Some(r) = cleaned.strip_prefix('/') {
+        r
+    } else if special {
+        cleaned.strip_prefix('\\').unwrap_or(&cleaned)
+    } else {
+        &cleaned
+    };
+
+    let mut segments: Vec<String> = Vec::new();
+    let mut start = 0usize;
+    let bytes = rest.as_bytes();
+    let mut i = 0usize;
+    loop {
+        let at_end = i == bytes.len();
+        let is_sep = !at_end && (bytes[i] == b'/' || (special && bytes[i] == b'\\'));
+        if at_end || is_sep {
+            let raw_seg = &rest[start..i];
+            let mut encoded = percent_encode_path_segment(raw_seg);
+            if is_double_dot_segment(&encoded) {
+                if !(is_file
+                    && segments.len() == 1
+                    && is_normalized_windows_drive_letter(&segments[0]))
+                {
+                    segments.pop();
+                }
+                if at_end {
+                    segments.push(String::new());
+                }
+            } else if is_single_dot_segment(&encoded) {
+                if at_end {
+                    segments.push(String::new());
+                }
+            } else {
+                if is_file && segments.is_empty() && is_windows_drive_letter(&encoded) {
+                    encoded.replace_range(1..2, ":");
+                }
+                segments.push(encoded);
+            }
+            if at_end {
+                break;
+            }
+            start = i + 1;
+        }
+        i += 1;
+    }
+
+    let mut out = String::new();
+    for seg in &segments {
+        out.push('/');
+        out.push_str(seg);
+    }
+    out
 }
 
 fn write_out(src: &[u8], out_buf: *mut u8, out_cap: usize) -> usize {
@@ -58,12 +188,12 @@ pub unsafe extern "C" fn bake_url_parse(
     let input_str = slice_to_str(input, input_len);
     let parsed = if has_base != 0 {
         let base_str = slice_to_str(base, base_len);
-        match Url::parse(base_str) {
-            Ok(base_url) => base_url.join(input_str),
+        match Url::parse(&base_str) {
+            Ok(base_url) => base_url.join(&input_str),
             Err(e) => Err(e),
         }
     } else {
-        Url::parse(input_str)
+        Url::parse(&input_str)
     };
     match parsed {
         Ok(inner) => Box::into_raw(Box::new(BakeUrl { inner })),
@@ -163,7 +293,7 @@ pub unsafe extern "C" fn bake_url_set(
     let u = &mut (*url).inner;
     let s = slice_to_str(val, val_len);
     match part {
-        PART_HREF => match Url::parse(s) {
+        PART_HREF => match Url::parse(&s) {
             Ok(next) => {
                 *u = next;
                 1
@@ -171,20 +301,21 @@ pub unsafe extern "C" fn bake_url_set(
             Err(_) => 0,
         },
         PART_PROTOCOL => {
+            let cleaned = strip_ascii_tab_or_newline(&s);
             // WHATWG: parse up to first ':' (ignore anything after it).
-            let scheme = s.split(':').next().unwrap_or("");
+            let scheme = cleaned.split(':').next().unwrap_or("");
             let _ = u.set_scheme(scheme);
             1
         }
         PART_USERNAME => {
-            if !u.cannot_be_a_base() && u.has_host() && u.scheme() != "file" {
-                let _ = u.set_username(s);
+            if !cannot_have_username_password_or_port(u) {
+                let _ = u.set_username(&s);
             }
             1
         }
         PART_PASSWORD => {
-            if !u.cannot_be_a_base() && u.has_host() && u.scheme() != "file" {
-                let _ = u.set_password(if s.is_empty() { None } else { Some(s) });
+            if !cannot_have_username_password_or_port(u) {
+                let _ = u.set_password(if s.is_empty() { None } else { Some(&s) });
             }
             1
         }
@@ -192,13 +323,25 @@ pub unsafe extern "C" fn bake_url_set(
             if u.cannot_be_a_base() {
                 return 1;
             }
+            let cleaned = strip_ascii_tab_or_newline(&s);
             let special = is_special_scheme(u.scheme());
-            let end = s
+            let is_file = u.scheme() == "file";
+            let end = cleaned
                 .find(|c| c == '/' || c == '?' || c == '#' || (special && c == '\\'))
-                .unwrap_or(s.len());
-            let authority = &s[..end];
-            // Split host and optional :port, respecting [IPv6] brackets.
-            let (host_part, port_part) = if let Some(rest) = authority.strip_prefix('[') {
+                .unwrap_or(cleaned.len());
+            let authority = &cleaned[..end];
+
+            // For `file:` URLs, WHATWG `file host state` forbids ports and any `:` outside `[IPv6]`.
+            let (host_part, port_part) = if is_file {
+                if let Some(rest) = authority.strip_prefix('[') {
+                    if rest.find(']') != Some(rest.len().saturating_sub(1)) {
+                        return 1;
+                    }
+                } else if authority.contains(':') {
+                    return 1;
+                }
+                (authority, None)
+            } else if let Some(rest) = authority.strip_prefix('[') {
                 if let Some(close) = rest.find(']') {
                     let after = &rest[close + 1..];
                     if let Some(p) = after.strip_prefix(':') {
@@ -211,13 +354,13 @@ pub unsafe extern "C" fn bake_url_set(
                 } else {
                     return 1;
                 }
-            } else if let Some(colon) = authority.rfind(':') {
+            } else if let Some(colon) = authority.find(':') {
                 (&authority[..colon], Some(&authority[colon + 1..]))
             } else {
                 (authority, None)
             };
 
-            if host_part.is_empty() && special && u.scheme() != "file" {
+            if host_part.is_empty() && special && !is_file {
                 return 1;
             }
             let mut next = u.clone();
@@ -230,16 +373,13 @@ pub unsafe extern "C" fn bake_url_set(
                 return 1;
             }
             if let Some(p_str) = port_part {
-                if p_str.is_empty() {
-                    let _ = next.set_port(None);
-                } else if p_str.bytes().all(|b| b.is_ascii_digit()) {
-                    if let Ok(p) = p_str.parse::<u16>() {
+                // WHATWG state-override port termination: commit leading ASCII digits if valid u16;
+                // empty port (`"example.com:"`), non-digit start, or overflow preserves existing port.
+                let digits_end = p_str.bytes().take_while(|b| b.is_ascii_digit()).count();
+                if digits_end > 0 {
+                    if let Ok(p) = p_str[..digits_end].parse::<u16>() {
                         let _ = next.set_port(Some(p));
-                    } else {
-                        return 1;
                     }
-                } else {
-                    return 1;
                 }
             }
             *u = next;
@@ -249,19 +389,20 @@ pub unsafe extern "C" fn bake_url_set(
             if u.cannot_be_a_base() {
                 return 1;
             }
+            let cleaned = strip_ascii_tab_or_newline(&s);
             let special = is_special_scheme(u.scheme());
-            let host_part = if let Some(rest) = s.strip_prefix('[') {
-                if let Some(close) = rest.find(']') {
-                    &s[..close + 2]
-                } else {
+            let end = cleaned
+                .find(|c| c == '/' || c == '?' || c == '#' || (special && c == '\\'))
+                .unwrap_or(cleaned.len());
+            let host_part = &cleaned[..end];
+            if let Some(rest) = host_part.strip_prefix('[') {
+                // Reject unclosed IPv6 bracket or any trailing chars after `]`.
+                if rest.find(']') != Some(rest.len().saturating_sub(1)) {
                     return 1;
                 }
-            } else {
-                let end = s
-                    .find(|c| c == ':' || c == '/' || c == '?' || c == '#' || (special && c == '\\'))
-                    .unwrap_or(s.len());
-                &s[..end]
-            };
+            } else if host_part.contains(':') {
+                return 1;
+            }
             if host_part.is_empty() && special && u.scheme() != "file" {
                 return 1;
             }
@@ -273,21 +414,22 @@ pub unsafe extern "C" fn bake_url_set(
             1
         }
         PART_PORT => {
-            if !u.has_host() || u.scheme() == "file" {
+            if cannot_have_username_password_or_port(u) {
                 return 1;
             }
-            if s.is_empty() {
+            let cleaned = strip_ascii_tab_or_newline(&s);
+            if cleaned.is_empty() {
                 let _ = u.set_port(None);
                 return 1;
             }
-            let digits_end = s
+            let digits_end = cleaned
                 .bytes()
                 .take_while(|b| b.is_ascii_digit())
                 .count();
             if digits_end == 0 {
                 return 1;
             }
-            if let Ok(p) = s[..digits_end].parse::<u16>() {
+            if let Ok(p) = cleaned[..digits_end].parse::<u16>() {
                 let _ = u.set_port(Some(p));
             }
             1
@@ -297,48 +439,51 @@ pub unsafe extern "C" fn bake_url_set(
                 return 1;
             }
             let special = is_special_scheme(u.scheme());
-            // Use WHATWG path normalization by rebuilding via a base with the same authority/scheme
-            // so `.` / `..` / `\` (for special schemes) and percent-encoding match Chromium & Node.
-            let mut candidate = String::with_capacity(s.len() + 1);
-            if !s.starts_with('/') && !(special && s.starts_with('\\')) {
-                candidate.push('/');
-            }
-            for ch in s.chars() {
-                if ch == '?' {
-                    candidate.push_str("%3F");
-                } else if ch == '#' {
-                    candidate.push_str("%23");
-                } else if special && ch == '\\' {
-                    candidate.push('/');
-                } else {
-                    candidate.push(ch);
+            let has_host = u.has_host();
+            let normalized = normalize_whatwg_path(u.scheme(), has_host, &s);
+            if !special && !has_host && normalized.starts_with("//") {
+                // Non-special hostless URL whose path begins with `//` needs `/.` prefix so
+                // serialization doesn't confuse the path with an authority.
+                let mut rebuilt = String::with_capacity(
+                    u.scheme().len() + 3 + normalized.len() + u.query().map_or(0, |q| q.len() + 1)
+                        + u.fragment().map_or(0, |f| f.len() + 1),
+                );
+                rebuilt.push_str(u.scheme());
+                rebuilt.push_str(":/.");
+                rebuilt.push_str(&normalized);
+                if let Some(q) = u.query() {
+                    rebuilt.push('?');
+                    rebuilt.push_str(q);
+                }
+                if let Some(f) = u.fragment() {
+                    rebuilt.push('#');
+                    rebuilt.push_str(f);
+                }
+                if let Ok(next) = Url::parse(&rebuilt) {
+                    *u = next;
+                    return 1;
                 }
             }
-            let mut probe = u.clone();
-            probe.set_query(None);
-            probe.set_fragment(None);
-            if let Ok(joined) = probe.join(&candidate) {
-                u.set_path(joined.path());
-            } else {
-                u.set_path(s);
-            }
+            u.set_path(&normalized);
             1
         }
         PART_SEARCH => {
-            let trimmed = s.strip_prefix('?').unwrap_or(s);
-            if trimmed.is_empty() {
+            if s.is_empty() {
                 u.set_query(None);
             } else {
-                u.set_query(Some(trimmed));
+                let raw = s.strip_prefix('?').unwrap_or(&s);
+                let cleaned = strip_ascii_tab_or_newline(raw);
+                u.set_query(Some(&cleaned));
             }
             1
         }
         PART_HASH => {
-            let trimmed = s.strip_prefix('#').unwrap_or(s);
-            if trimmed.is_empty() {
+            if s.is_empty() {
                 u.set_fragment(None);
             } else {
-                u.set_fragment(Some(trimmed));
+                let raw = s.strip_prefix('#').unwrap_or(&s);
+                let cleaned = strip_ascii_tab_or_newline(raw);
+                u.set_fragment(Some(&cleaned));
             }
             1
         }
@@ -416,16 +561,16 @@ pub unsafe extern "C" fn bake_url_form_encode(
         if off + kl + 4 > data.len() {
             break;
         }
-        let k = std::str::from_utf8(&data[off..off + kl]).unwrap_or("");
+        let k = String::from_utf8_lossy(&data[off..off + kl]);
         off += kl;
         let vl = u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]) as usize;
         off += 4;
         if off + vl > data.len() {
             break;
         }
-        let v = std::str::from_utf8(&data[off..off + vl]).unwrap_or("");
+        let v = String::from_utf8_lossy(&data[off..off + vl]);
         off += vl;
-        ser.append_pair(k, v);
+        ser.append_pair(&k, &v);
     }
     let encoded = ser.finish();
     write_out(encoded.as_bytes(), out_buf, out_cap)
@@ -495,6 +640,149 @@ mod tests {
             let bad_href = "not a url";
             assert_eq!(bake_url_set(u, PART_HREF, bad_href.as_ptr(), bad_href.len()), 0);
             bake_url_free(u);
+        }
+    }
+
+    fn set_str(u: *mut BakeUrl, part: u32, val: &str) -> u8 {
+        unsafe { bake_url_set(u, part, val.as_ptr(), val.len()) }
+    }
+
+    fn parse_str(s: &str) -> *mut BakeUrl {
+        unsafe { bake_url_parse(s.as_ptr(), s.len(), ptr::null(), 0, 0) }
+    }
+
+    #[test]
+    fn pathname_override_preserves_double_slash_spaces_and_strips_tabs() {
+        unsafe {
+            let u = parse_str("https://example.com/a");
+            assert!(!u.is_null());
+
+            // Leading // must NOT be hijacked as a scheme-relative host.
+            set_str(u, PART_PATHNAME, "//foo");
+            assert_eq!(get_str(u, PART_HOST), "example.com");
+            assert_eq!(get_str(u, PART_PATHNAME), "//foo");
+            assert_eq!(get_str(u, PART_HREF), "https://example.com//foo");
+
+            // Leading/trailing spaces are percent-encoded, NOT trimmed.
+            set_str(u, PART_PATHNAME, "  foo  ");
+            assert_eq!(get_str(u, PART_PATHNAME), "/%20%20foo%20%20");
+
+            // ASCII \t\n\r stripped and dot segments resolved cleanly.
+            set_str(u, PART_PATHNAME, "/a\tb\nc\rd/x/../y");
+            assert_eq!(get_str(u, PART_PATHNAME), "/abcd/y");
+            set_str(u, PART_PATHNAME, "/a/b/..");
+            assert_eq!(get_str(u, PART_PATHNAME), "/a/");
+            set_str(u, PART_PATHNAME, "/a/%2e%2e/c");
+            assert_eq!(get_str(u, PART_PATHNAME), "/c");
+            set_str(u, PART_PATHNAME, "a\\b\\c");
+            assert_eq!(get_str(u, PART_PATHNAME), "/a/b/c");
+            set_str(u, PART_PATHNAME, "");
+            assert_eq!(get_str(u, PART_PATHNAME), "/");
+            bake_url_free(u);
+
+            // Non-special URLs: empty pathname with host, leading ?/#, and hostless //foo.
+            let ns = parse_str("foo://host/a");
+            set_str(ns, PART_PATHNAME, "");
+            assert_eq!(get_str(ns, PART_HREF), "foo://host");
+            set_str(ns, PART_PATHNAME, "?bar#baz");
+            assert_eq!(get_str(ns, PART_PATHNAME), "/%3Fbar%23baz");
+            set_str(ns, PART_PATHNAME, "//foo");
+            assert_eq!(get_str(ns, PART_HREF), "foo://host//foo");
+            bake_url_free(ns);
+
+            let hostless = parse_str("foo:/a");
+            set_str(hostless, PART_PATHNAME, "");
+            assert_eq!(get_str(hostless, PART_HREF), "foo:/");
+            set_str(hostless, PART_PATHNAME, "//foo");
+            assert_eq!(get_str(hostless, PART_HREF), "foo:/.//foo");
+            assert_eq!(get_str(hostless, PART_PATHNAME), "//foo");
+            bake_url_free(hostless);
+        }
+    }
+
+    #[test]
+    fn search_and_hash_preserve_empty_delimiter_and_strip_tab_newline() {
+        unsafe {
+            let u = parse_str("https://example.com/a?x=1#top");
+            assert!(!u.is_null());
+
+            set_str(u, PART_SEARCH, "?");
+            assert_eq!(get_str(u, PART_SEARCH), "");
+            assert_eq!(get_str(u, PART_HREF), "https://example.com/a?#top");
+
+            set_str(u, PART_SEARCH, "");
+            assert_eq!(get_str(u, PART_HREF), "https://example.com/a#top");
+
+            set_str(u, PART_SEARCH, "?a=1\t2\n3\r4");
+            assert_eq!(get_str(u, PART_SEARCH), "?a=1234");
+
+            set_str(u, PART_SEARCH, "\t?k=v");
+            assert_eq!(get_str(u, PART_SEARCH), "??k=v");
+
+            set_str(u, PART_HASH, "#");
+            assert_eq!(get_str(u, PART_HASH), "");
+            assert_eq!(get_str(u, PART_HREF), "https://example.com/a??k=v#");
+
+            set_str(u, PART_HASH, "");
+            assert_eq!(get_str(u, PART_HREF), "https://example.com/a??k=v");
+
+            set_str(u, PART_HASH, "#a\tb\nc\rd");
+            assert_eq!(get_str(u, PART_HASH), "#abcd");
+            bake_url_free(u);
+        }
+    }
+
+    #[test]
+    fn protocol_host_hostname_port_and_utf8_lossy_conform_to_whatwg() {
+        unsafe {
+            // PART_PROTOCOL strips ASCII \t\n\r before splitting on ':'
+            let u = parse_str("https://example.com:8080/a");
+            set_str(u, PART_PROTOCOL, "ht\ttp\n:");
+            assert_eq!(get_str(u, PART_PROTOCOL), "http:");
+
+            // PART_HOST: empty port preserves existing port; trailing non-digits commit leading digits
+            set_str(u, PART_HOST, "example.org:");
+            assert_eq!(get_str(u, PART_HOST), "example.org:8080");
+            set_str(u, PART_HOST, "example.net:90abc");
+            assert_eq!(get_str(u, PART_HOST), "example.net:90");
+            set_str(u, PART_HOST, "example.edu:\t77\n");
+            assert_eq!(get_str(u, PART_HOST), "example.edu:77");
+            set_str(u, PART_HOST, "example.io:abc");
+            assert_eq!(get_str(u, PART_HOST), "example.io:77");
+
+            // PART_HOSTNAME: strips \t\n\r and rejects trailing chars after IPv6 ']'
+            set_str(u, PART_HOSTNAME, "[::1]extra");
+            assert_eq!(get_str(u, PART_HOSTNAME), "example.io");
+            set_str(u, PART_HOSTNAME, "[::1]:99");
+            assert_eq!(get_str(u, PART_HOSTNAME), "example.io");
+            set_str(u, PART_HOSTNAME, "[::1]\t");
+            assert_eq!(get_str(u, PART_HOSTNAME), "[::1]");
+            set_str(u, PART_PORT, "\t9090\r\n");
+            assert_eq!(get_str(u, PART_PORT), "9090");
+            bake_url_free(u);
+
+            // file: URL rejects host with port without mutating host
+            let f = parse_str("file:///tmp/a");
+            set_str(f, PART_HOST, "example.com:80");
+            assert_eq!(get_str(f, PART_HREF), "file:///tmp/a");
+            bake_url_free(f);
+
+            // Empty-domain URL forbids setting port, username, password
+            let empty_host = parse_str("foo:///path");
+            set_str(empty_host, PART_PORT, "8080");
+            set_str(empty_host, PART_USERNAME, "alice");
+            set_str(empty_host, PART_PASSWORD, "secret");
+            assert_eq!(get_str(empty_host, PART_HREF), "foo:///path");
+            bake_url_free(empty_host);
+
+            // Invalid UTF-8 bytes become U+FFFD (percent-encoded as %EF%BF%BD) instead of dropping string
+            let mut raw = b"https://example.com/a".to_vec();
+            raw.push(0xFF);
+            raw.extend_from_slice(b"b");
+            let lossy = bake_url_parse(raw.as_ptr(), raw.len(), ptr::null(), 0, 0);
+            assert!(!lossy.is_null());
+            assert_eq!(get_str(lossy, PART_PATHNAME), "/a%EF%BF%BDb");
+            bake_url_free(lossy);
         }
     }
 }

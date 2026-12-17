@@ -354,8 +354,8 @@ describe('globals-audit', () => {
     const json = buildSupportListJsonObject(report);
 
     expect(json.bakeNative.webStandardByProvider.hermes).toEqual(['atob']);
-    expect(json.bakeNative.webStandardByProvider.bakeJsi).toEqual(['console', 'crypto', 'performance', 'setTimeout']);
-    expect(json.bakeNative.webStandardByProvider.bakeJsiAndJs).toEqual(['fetch']);
+    expect(json.bakeNative.webStandardByProvider.bakeJsi).toEqual(['crypto', 'setTimeout']);
+    expect(json.bakeNative.webStandardByProvider.bakeJsiAndJs).toEqual(['console', 'fetch', 'performance']);
     expect(json.bakeNative.webStandardByProvider.bakeJs).toEqual(['Headers']);
     expect(json.bakeNative.implementations.crypto.provider).toBe('bake-jsi');
     expect(json.bakeNative.implementations.crypto.specCoverage).toBe('partial');

@@ -1136,11 +1136,22 @@
       "bundle": "frame-prefetch"
     },
     {
+      "id": "web-standards",
+      "renderer": "react",
+      "category": "modules",
+      "section": "screen",
+      "order": 86,
+      "title": "Web standards",
+      "description": "Event/EventTarget, DOMException, AbortSignal, Headers/Request/Response/Blob/File/FormData/FileReader, URL/URLSearchParams, crypto, structuredClone, console, performance/PerformanceObserver, requestIdleCallback, Float16Array (tests/e2e/scenarios/web-standards)",
+      "example": "tests/web-standards",
+      "bundle": "web-standards"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 86,
+      "order": 87,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",

@@ -72,34 +72,65 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
   test('closes partial global members by default (dot, computed, destructuring, aliases, globalThis)', () => {
     const ok = parseAst(`
       performance.now();
+      performance.timeOrigin;
+      performance.mark('a');
+      performance.measure('m', 'a');
+      performance.clearMarks('a');
+      performance.clearMeasures('m');
+      performance.getEntries();
+      performance.getEntriesByName('a');
+      performance.getEntriesByType('mark');
+      performance.toJSON();
       URL.parse('https://example.com');
       URL.canParse('https://example.com');
       console.log('a');
+      console.debug('d');
       console.warn('b');
+      console.assert(true);
+      console.count('c');
+      console.countReset('c');
+      console.group('g');
+      console.groupCollapsed('gc');
+      console.groupEnd();
+      console.table([]);
+      console.time('t');
+      console.timeLog('t');
+      console.timeEnd('t');
+      console.trace('tr');
+      console.dir({});
+      console.clear();
       crypto.randomUUID();
       AbortSignal.timeout(100);
       Response.json({ ok: true });
       const s = WebSocket.OPEN;
       const d = FileReader.DONE;
-      const e = DOMException.ABORT_ERR;
+      const e = DOMException.ABORT_ERR + DOMException.DATA_CLONE_ERR + DOMException.INDEX_SIZE_ERR;
       const w = visualViewport.width;
-      if (typeof performance.mark === 'function') { performance.mark('guarded'); }
-      performance.measure?.('optional');
+      const f16 = new Float16Array(2);
+      const et = new EventTarget();
+      et.addEventListener('custom-evt', () => {});
+      et.dispatchEvent(new CustomEvent('custom-evt', { detail: structuredClone({ ok: true }) }));
+      const ev = new Event('ping');
+      const idleId = requestIdleCallback(() => {});
+      cancelIdleCallback(idleId);
+      const po = new PerformanceObserver(() => {});
+      if (typeof performance.memory !== 'undefined') { performance.memory; }
+      performance.eventCounts?.get?.('click');
     `);
     assert.deepEqual(globalIssues(ok), []);
 
     const bad = parseAst(`
-      performance.mark('a');
-      performance['measure']('a', 'b');
-      const { timeOrigin } = performance;
+      performance.memory;
+      performance['eventCounts'];
+      const { memory } = performance;
       const p = performance;
-      p.getEntries();
+      p.eventCounts;
       URL.createObjectURL(blob);
       URL['revokeObjectURL'](u);
       const { createObjectURL } = URL;
-      console['table']([]);
-      const { trace } = console;
-      globalThis.console.group('g');
+      console['timeStamp']('x');
+      const { createTask } = console;
+      globalThis.console.timeStamp('g');
       crypto['subtle'];
       const { subtle } = crypto;
       const c = crypto;
@@ -110,7 +141,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       FileReader.NONEXISTENT;
       DOMException.NONEXISTENT;
       visualViewport.zoom;
-      if (typeof performance.mark === 'undefined') { performance.mark('inverted'); }
+      if (typeof performance.memory === 'undefined') { performance.memory; }
     `);
     const ids = new Set(globalIssues(bad).map((i) => i.id));
     for (const expected of [
@@ -158,11 +189,12 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       async function load() {
         const res = await fetch('https://example.com/api', { redirect: 'follow' });
         await res.json();
+        await res.formData();
       }
-      const b = new Blob(['hi']);
+      const b = new Blob(['hi'], { endings: 'native' });
       b.bytes();
       const f = new File(['hi'], 'a.txt');
-      const n = f.name;
+      const n = f.name + f.webkitRelativePath;
       getComputedStyle(el).opacity;
       getComputedStyle(el, null).opacity;
       const cw = new CloseWatcher();
@@ -171,6 +203,8 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       ws.addEventListener('message', () => {});
       const ac = new AbortController();
       ac.signal.addEventListener('abort', () => {});
+      const et = new EventTarget();
+      et.addEventListener('anything', () => {});
       new Worker('./w.js', { type: 'module', name: 'w' });
     `);
     assert.deepEqual(
@@ -186,12 +220,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       fetch('https://example.com', { redirect: 'manual' });
       const b = new Blob(['hi']);
       b.stream();
-      const f = new File(['hi'], 'a.txt');
-      f.webkitRelativePath;
-      async function load() {
-        const res = await fetch('https://example.com');
-        return res.formData();
-      }
       getComputedStyle(el, '::before').opacity;
       getComputedStyle(el)['boxShadow'];
       const { filter } = getComputedStyle(el);
@@ -210,8 +238,6 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       'global-fetch-scheme',
       'global-fetch-option',
       'global-blob-stream',
-      'global-file-member',
-      'global-body-formdata',
       'element-computed-style-pseudo',
       'element-computed-style',
       'api-event-unsupported',

@@ -84,6 +84,7 @@ export interface NativeSupportGlobalsSpec {
   runtime: string[];
   bundles: Record<string, string[]>;
   crypto: string[];
+  members?: Record<string, string[]>;
   runtimePrefixes?: string[];
   intl?: { targets?: string[]; note?: string };
   unsupported: Record<string, { why?: string; instead?: string | Record<string, string> }>;

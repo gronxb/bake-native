@@ -63,15 +63,16 @@ test('native global syntax selects the same runtime bundle without matching shad
   }
 });
 
-test('the web fetch bundle installs exactly the declared globals beyond Hermes built-ins', () => {
+test('the web fetch bundle installs exactly the declared globals beyond Hermes and runtime built-ins', () => {
   const g: any = {};
   installWebFetch(g, null);
-  const actual = Object.getOwnPropertyNames(g).filter(
-    (name) => !name.startsWith('__') && !SUPPORT.globals.hermes.includes(name),
+  const installed = Object.getOwnPropertyNames(g).filter((name) => !name.startsWith('__'));
+  const actual = installed.filter(
+    (name) => !SUPPORT.globals.hermes.includes(name) && !SUPPORT.globals.runtime.includes(name),
   );
   assert.deepEqual(actual.sort(), [...SUPPORT.globals.bundles.webFetch].sort());
   const types = nativeGlobalsDts();
-  for (const name of actual) assert.match(types, new RegExp(`declare (?:var|function) ${name}\\b`));
+  for (const name of installed) assert.match(types, new RegExp(`declare (?:var|function) ${name}\\b`));
 });
 
 // Shared with the Rust engine (bake_document::native_support tests): both checkers must agree.
@@ -197,10 +198,12 @@ test('free references: hoisting, shadowing, typeof and globalThis', () => {
 test('global issues use the allow list', () => {
   const ids = (code) => globalIssues(parseAst(code)).map((i) => i.id);
   assert.deepEqual(
-    ids(`setTimeout(() => console.log(new Map(), JSON.stringify([]), Promise.resolve(), performance.now()), 0)`),
+    ids(
+      `setTimeout(() => console.log(new Map(), JSON.stringify([]), Promise.resolve(), performance.now(), performance.mark('a'), console.table([1]), new Float16Array(1), new Event('x'), new CustomEvent('y', { detail: 1 }), new EventTarget(), structuredClone({ a: 1 }), requestIdleCallback(() => {})), 0)`,
+    ),
     [],
   );
-  assert.deepEqual(ids(`document.body; new EventSource('/'); someThing; console.table(1); __bakePost('x')`), [
+  assert.deepEqual(ids(`document.body; new EventSource('/'); someThing; console.timeStamp('x'); __bakePost('x')`), [
     'global-document',
     'global-EventSource',
     'global-unknown',

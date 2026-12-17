@@ -243,30 +243,6 @@ export function fetchAndBodyIssues(
             ),
             start: node.property.start,
           });
-        } else if (kind === 'file' && prop === 'webkitRelativePath') {
-          out.push({
-            ...issue(
-              'global-file-member',
-              'File.webkitRelativePath',
-              '`File.webkitRelativePath`',
-              null,
-              'native File is an in-memory subclass of Blob with only name, lastModified, size, and type',
-              'use `file.name`',
-            ),
-            start: node.property.start,
-          });
-        } else if (kind === 'body' && prop === 'formData') {
-          out.push({
-            ...issue(
-              'global-body-formdata',
-              'Body.formData',
-              '`response.formData()` / `request.formData()`',
-              null,
-              'native Response/Request body parsing does not implement formData() (it rejects with E_UNSUPPORTED)',
-              'use `await res.text()` with `new URLSearchParams(...)` or `await res.json()`',
-            ),
-            start: node.property.start,
-          });
         }
       }
     },

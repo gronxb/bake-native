@@ -3,43 +3,36 @@
   "format": 1,
   "globals": {
     "Float16Array": {
-      "status": "planned",
-      "priority": "p0",
-      "note": "Built into BakeNative Hermes (bytecode v100); promote from hermesInternal to hermes in native-support.json"
+      "status": "supported",
+      "note": "Built into BakeNative Hermes (bytecode v100); allowed under globals.hermes in native-support.json"
     },
     "eval": {
       "status": "wontfix",
       "note": "Blocked intentionally for static bundle analysis, security, and AOT checks (hermesInternal)"
     },
     "Event": {
-      "status": "planned",
-      "priority": "p1",
-      "note": "Standard Web Event constructor needed by third-party JS/Web SDKs"
+      "status": "supported",
+      "note": "Standard WHATWG DOM Event constructor (packages/core/src/web-events.js)"
     },
     "CustomEvent": {
-      "status": "planned",
-      "priority": "p1",
-      "note": "Standard CustomEvent companion to Event"
+      "status": "supported",
+      "note": "Standard WHATWG DOM CustomEvent constructor (packages/core/src/web-events.js)"
     },
     "EventTarget": {
-      "status": "planned",
-      "priority": "p1",
-      "note": "Shared base for Event, AbortSignal, WebSocket, CloseWatcher, and external JS SDKs"
+      "status": "supported",
+      "note": "Standard WHATWG DOM EventTarget base class (packages/core/src/web-events.js)"
     },
     "structuredClone": {
-      "status": "planned",
-      "priority": "p1",
-      "note": "Standard deep-clone global; can reuse the Worker structured-clone engine (native/jsi/bake_clone.cpp)"
+      "status": "supported",
+      "note": "Standard HTML structuredClone() deep-clone global (packages/core/src/structured-clone.js)"
     },
     "requestIdleCallback": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Standard idle-period scheduling API"
+      "status": "supported",
+      "note": "Standard W3C Cooperative Scheduling idle callback API (packages/core/src/idle-callback.js)"
     },
     "cancelIdleCallback": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Cancels a callback scheduled with requestIdleCallback"
+      "status": "supported",
+      "note": "Cancels a callback scheduled with requestIdleCallback (packages/core/src/idle-callback.js)"
     },
     "setImmediate": {
       "status": "wontfix",
@@ -77,34 +70,28 @@
       "instead": "import.meta.env"
     },
     "Performance": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Expose alongside User Timing API support"
+      "status": "supported",
+      "note": "W3C HR-Time, User Timing, and Performance Timeline class (packages/core/src/web-performance.js)"
     },
     "PerformanceEntry": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Base entry type for performance.mark and performance.measure"
+      "status": "supported",
+      "note": "Base entry type for performance.mark and performance.measure (packages/core/src/web-performance.js)"
     },
     "PerformanceMark": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "User Timing mark entry"
+      "status": "supported",
+      "note": "User Timing mark entry (packages/core/src/web-performance.js)"
     },
     "PerformanceMeasure": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "User Timing measure entry"
+      "status": "supported",
+      "note": "User Timing measure entry (packages/core/src/web-performance.js)"
     },
     "PerformanceObserver": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Performance Timeline observer"
+      "status": "supported",
+      "note": "Performance Timeline observer (packages/core/src/web-performance.js)"
     },
     "PerformanceObserverEntryList": {
-      "status": "planned",
-      "priority": "p2",
-      "note": "Callback list argument for PerformanceObserver"
+      "status": "supported",
+      "note": "Callback list argument for PerformanceObserver (packages/core/src/web-performance.js)"
     },
     "PerformanceEventTiming": {
       "status": "wontfix",
@@ -179,59 +166,60 @@
   "members": {
     "console": {
       "debug": {
-        "status": "planned",
-        "priority": "p0",
-        "note": "Already declared in native-support.json and native-globals.d.ts; register in native/jsi/bake_jsi.cpp"
+        "status": "supported",
+        "note": "Standard Console debug logging (native/jsi/bake_jsi.cpp, packages/core/src/web-console.js)"
       },
       "assert": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Standard Console API assertion method"
+        "status": "supported",
+        "note": "Standard Console assertion method (packages/core/src/web-console.js)"
       },
       "time": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Standard Console timer start"
+        "status": "supported",
+        "note": "Standard Console timer start (packages/core/src/web-console.js)"
       },
       "timeEnd": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Standard Console timer end"
+        "status": "supported",
+        "note": "Standard Console timer end (packages/core/src/web-console.js)"
+      },
+      "timeLog": {
+        "status": "supported",
+        "note": "Standard Console intermediate timer log (packages/core/src/web-console.js)"
       },
       "trace": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Standard Console stack trace logging"
+        "status": "supported",
+        "note": "Standard Console stack trace logging (packages/core/src/web-console.js)"
       },
       "group": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console group start"
+        "status": "supported",
+        "note": "Standard Console group start (packages/core/src/web-console.js)"
       },
       "groupCollapsed": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console collapsed group start"
+        "status": "supported",
+        "note": "Standard Console collapsed group start (packages/core/src/web-console.js)"
       },
       "groupEnd": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console group end"
+        "status": "supported",
+        "note": "Standard Console group end (packages/core/src/web-console.js)"
       },
       "count": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console counter"
+        "status": "supported",
+        "note": "Standard Console counter (packages/core/src/web-console.js)"
       },
       "countReset": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console counter reset"
+        "status": "supported",
+        "note": "Standard Console counter reset (packages/core/src/web-console.js)"
       },
       "table": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Standard Console tabular output"
+        "status": "supported",
+        "note": "Standard Console tabular output (packages/core/src/web-console.js)"
+      },
+      "dir": {
+        "status": "supported",
+        "note": "Standard Console object inspection (packages/core/src/web-console.js)"
+      },
+      "clear": {
+        "status": "supported",
+        "note": "Standard Console clear and group reset (packages/core/src/web-console.js)"
       },
       "timeStamp": {
         "status": "wontfix",
@@ -244,44 +232,40 @@
     },
     "performance": {
       "timeOrigin": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "HR-Time standard origin timestamp"
+        "status": "supported",
+        "note": "HR-Time standard origin timestamp (packages/core/src/web-performance.js)"
       },
       "mark": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "User Timing mark"
+        "status": "supported",
+        "note": "User Timing mark (packages/core/src/web-performance.js)"
       },
       "measure": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "User Timing measure"
+        "status": "supported",
+        "note": "User Timing measure (packages/core/src/web-performance.js)"
       },
       "clearMarks": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Clear User Timing marks"
+        "status": "supported",
+        "note": "Clear User Timing marks (packages/core/src/web-performance.js)"
       },
       "clearMeasures": {
-        "status": "planned",
-        "priority": "p1",
-        "note": "Clear User Timing measures"
+        "status": "supported",
+        "note": "Clear User Timing measures (packages/core/src/web-performance.js)"
       },
       "getEntries": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Query Performance Timeline entries"
+        "status": "supported",
+        "note": "Query Performance Timeline entries (packages/core/src/web-performance.js)"
       },
       "getEntriesByName": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Query Performance Timeline entries by name"
+        "status": "supported",
+        "note": "Query Performance Timeline entries by name (packages/core/src/web-performance.js)"
       },
       "getEntriesByType": {
-        "status": "planned",
-        "priority": "p2",
-        "note": "Query Performance Timeline entries by type"
+        "status": "supported",
+        "note": "Query Performance Timeline entries by type (packages/core/src/web-performance.js)"
+      },
+      "toJSON": {
+        "status": "supported",
+        "note": "HR-Time JSON serializer (packages/core/src/web-performance.js)"
       },
       "eventCounts": {
         "status": "wontfix",

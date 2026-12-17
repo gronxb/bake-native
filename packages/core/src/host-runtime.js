@@ -9,6 +9,13 @@
 import { transform } from './transform.js';
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createSignalSession } from './signal/signal-driver.js';
+import { installDOMException } from './dom-exception.js';
+import { installWebEvents } from './web-events.js';
+import { installWebAbort } from './web-abort.js';
+import { installWebConsole } from './web-console.js';
+import { installWebPerformance } from './web-performance.js';
+import { installStructuredClone } from './structured-clone.js';
+import { installIdleCallback } from './idle-callback.js';
 import { blobBytes, installWebFetch } from './web-fetch.js';
 import { installWebSocket } from './web-socket.js';
 import { installSignalFetch } from './signal-fetch.js';
@@ -378,13 +385,16 @@ const timers = new Map();
 function schedule(fn, ms, args, repeat, frame = false) {
   if (typeof fn !== 'function') throw new TypeError('Timer callback must be a function');
   const id = nextTimer++;
-  ms = Math.max(0, Number(ms) || 0);
+  const n = Number(ms);
+  ms = Number.isFinite(n) && n > 0 ? Math.min(Math.trunc(n), 0x7fffffff) : 0;
   timers.set(id, { fn, args, ms, repeat, frame });
   post('timer', JSON.stringify({ id, ms, frame }));
   return id;
 }
 function cancel(id) {
-  timers.delete(id);
+  if (id == null) return;
+  const num = Math.trunc(Number(id));
+  if (Number.isFinite(num)) timers.delete(num);
 }
 if (!signalSession || typeof globalThis.setTimeout !== 'function') {
   globalThis.setTimeout = (fn, ms, ...args) => schedule(fn, ms, args, false);
@@ -399,6 +409,33 @@ globalThis.__bakeTimer = (id, time) => {
   if (t.frame) t.fn(time);
   else t.fn(...t.args);
 };
+// Standard Web/JS runtime globals always available in both minimal and full builds:
+// DOMException (upgrades bare bake_jsi DOMException), Event / CustomEvent / EventTarget,
+// AbortController / AbortSignal (upgrades bare bake_jsi AbortSignal to inherit EventTarget),
+// console (WHATWG formatters & methods over the native sink), performance (Timeline & User Timing
+// over native performance.now(), skipped during first-screen baking so bake-prelude traps hold),
+// structuredClone, and requestIdleCallback / cancelIdleCallback.
+installDOMException(globalThis, { force: !globalThis.DOMException?.INDEX_SIZE_ERR });
+installWebEvents(globalThis);
+{
+  const abortProto = typeof globalThis.AbortSignal === 'function' ? globalThis.AbortSignal.prototype : null;
+  const abortParent = abortProto ? Object.getPrototypeOf(abortProto) : null;
+  const hasCompliantAbort =
+    abortProto !== null &&
+    typeof globalThis.AbortController === 'function' &&
+    ((typeof globalThis.EventTarget === 'function' && abortProto instanceof globalThis.EventTarget) ||
+      (abortParent !== null && abortParent !== Object.prototype && typeof abortParent.addEventListener === 'function'));
+  const needsAbortUpgrade =
+    (typeof globalThis.AbortSignal === 'function' || typeof globalThis.AbortController === 'function') &&
+    !hasCompliantAbort;
+  installWebAbort(globalThis, { force: needsAbortUpgrade });
+}
+installWebConsole(globalThis);
+if (!globalThis.__bakeBaking) {
+  installWebPerformance(globalThis);
+}
+installStructuredClone(globalThis);
+installIdleCallback(globalThis);
 // fetch, Request / Response / Headers, AbortController, URL, URLSearchParams, Blob, ...:
 // bake_jsi installs native URL/URLSearchParams/DOMException/AbortController/minimal fetch on
 // Signal Engine hosts. `installWebFetch` fills in any remaining Web globals (Headers, Request,

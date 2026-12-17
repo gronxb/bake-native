@@ -1,16 +1,17 @@
 // node --test packages/core/src/web-crypto.test.ts
 // crypto.getRandomValues / randomUUID on the native targets (web-crypto.js), checked against
-// node's own Web Crypto (the same errors Chromium throws) with a fake core random source.
+// node's own Web Crypto (the same errors Chromium throws) with a fake core random source,
+// plus ported Bun & Deno conformance tests.
 import assert from 'node:assert/strict';
 import { randomBytes, webcrypto } from 'node:crypto';
-import { test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { MAX_RANDOM_BYTES, installWebCrypto } from './web-crypto.js';
 
 /** A Hermes-like global and a fake `__bakeRandomWords` that records each count. */
-function sandbox(words = (n) => [...new Uint32Array(randomBytes(n * 4).buffer)]) {
-  const calls = [];
-  const g = {
-    __bakeRandomWords: (n) => {
+function sandbox(words = (n: number) => [...new Uint32Array(randomBytes(n * 4).buffer)]) {
+  const calls: number[] = [];
+  const g: any = {
+    __bakeRandomWords: (n: number) => {
       calls.push(n);
       return words(n);
     },
@@ -80,7 +81,7 @@ test('getRandomValues: 65536 bytes fill, 65537 is a QuotaExceededError (as Chrom
   for (const c of [g.crypto, webcrypto]) {
     assert.throws(
       () => c.getRandomValues(new Uint8Array(MAX_RANDOM_BYTES + 1)),
-      (e) => e.name === 'QuotaExceededError' && e.code === 22,
+      (e: any) => e.name === 'QuotaExceededError' && e.code === 22,
     );
   }
   assert.deepEqual(calls, [16384, 16384]);
@@ -92,13 +93,13 @@ test('getRandomValues: float arrays and DataView are a TypeMismatchError; non-vi
     for (const a of [new Float32Array(4), new Float64Array(4), new DataView(new ArrayBuffer(4))]) {
       assert.throws(
         () => c.getRandomValues(a),
-        (e) => e.name === 'TypeMismatchError' && e.code === 17,
+        (e: any) => e.name === 'TypeMismatchError' && e.code === 17,
         `${a}`,
       );
     }
   }
   // Chromium's WebIDL check (node throws TypeMismatchError here instead).
-  for (const a of [[1, 2, 3], new ArrayBuffer(4), null, 'abc', 4]) {
+  for (const a of [[1, 2, 3], new ArrayBuffer(4), null, undefined, {}, 'abc', 4]) {
     assert.throws(
       () => g.crypto.getRandomValues(a),
       {
@@ -131,18 +132,168 @@ test('crypto.subtle is undefined, the methods live on the prototype (the bake tr
 
 test('an existing crypto is kept; a runtime without the random source fails with NotSupportedError', () => {
   const own = {};
-  const g = { crypto: own };
+  const g: any = { crypto: own };
   assert.equal(installWebCrypto(g), own);
-  const old = {};
+  const old: any = {};
   installWebCrypto(old);
   assert.throws(
     () => old.crypto.randomUUID(),
-    (e) => e.name === 'NotSupportedError' && /update the app binary/.test(e.message),
+    (e: any) => e.name === 'NotSupportedError' && /update the app binary/.test(e.message),
   );
 });
 
 test("bake build's layout preview (no core) gets zero bytes instead of an error", () => {
-  const g = { __bakeBakePreview: true };
+  const g: any = { __bakeBakePreview: true };
   installWebCrypto(g);
   assert.equal(g.crypto.randomUUID(), '00000000-0000-4000-8000-000000000000');
+});
+
+// ------------------------------------------------------------------ Ported from Bun / Deno Web Crypto conformance tests
+
+describe('Deno random.test.ts conformance', () => {
+  const { g } = sandbox();
+
+  test('getRandomValues fills Int8Array', () => {
+    const arr = new Int8Array(32);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Int8Array(32));
+  });
+
+  test('getRandomValues fills Uint8Array', () => {
+    const arr = new Uint8Array(32);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Uint8Array(32));
+  });
+
+  test('getRandomValues fills Uint8ClampedArray', () => {
+    const arr = new Uint8ClampedArray(32);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Uint8ClampedArray(32));
+  });
+
+  test('getRandomValues fills Int16Array', () => {
+    const arr = new Int16Array(16);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Int16Array(16));
+  });
+
+  test('getRandomValues fills Uint16Array', () => {
+    const arr = new Uint16Array(16);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Uint16Array(16));
+  });
+
+  test('getRandomValues fills Int32Array', () => {
+    const arr = new Int32Array(8);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Int32Array(8));
+  });
+
+  test('getRandomValues fills Uint32Array', () => {
+    const arr = new Uint32Array(8);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Uint32Array(8));
+  });
+
+  test('getRandomValues fills BigInt64Array', () => {
+    const arr = new BigInt64Array(8);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new BigInt64Array(8));
+  });
+
+  test('getRandomValues fills BigUint64Array', () => {
+    const arr = new BigUint64Array(8);
+    g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new BigUint64Array(8));
+  });
+
+  test('getRandomValues returns exact same reference', () => {
+    const arr = new Uint32Array(8);
+    const rtn = g.crypto.getRandomValues(arr);
+    expect(arr).not.toEqual(new Uint32Array(8));
+    expect(rtn).toBe(arr);
+  });
+});
+
+describe('Bun web-crypto.test.ts conformance (getRandomValues & randomUUID)', () => {
+  test('getRandomValues and randomUUID have WebIDL lengths', () => {
+    const { g } = sandbox();
+    expect(g.crypto.getRandomValues.length).toBe(1);
+    expect(g.crypto.randomUUID.length).toBe(0);
+  });
+
+  test('accepts SharedArrayBuffer and resizable ArrayBuffer views', () => {
+    const { g } = sandbox((n) => Array(n).fill(0x5a5a5a5a));
+    if (typeof SharedArrayBuffer !== 'undefined') {
+      const sabView = new Uint8Array(new SharedArrayBuffer(4));
+      expect(g.crypto.getRandomValues(sabView)).toBe(sabView);
+      expect([...sabView]).toEqual([0x5a, 0x5a, 0x5a, 0x5a]);
+    }
+    const rab = new ArrayBuffer(4, { maxByteLength: 8 });
+    const rabView = new Uint8Array(rab);
+    expect(g.crypto.getRandomValues(rabView)).toBe(rabView);
+    expect([...rabView]).toEqual([0x5a, 0x5a, 0x5a, 0x5a]);
+  });
+
+  test('rejects Float16Array, Float32Array, Float64Array, DataView (including zero-length and >65536) with TypeMismatchError', () => {
+    const { g } = sandbox();
+    const rejected: [string, () => ArrayBufferView][] = [
+      ['Float32Array', () => new Float32Array(4)],
+      ['Float32Array(0)', () => new Float32Array(0)],
+      ['Float32Array(>65536 bytes)', () => new Float32Array(20000)],
+      ['Float64Array', () => new Float64Array(4)],
+      ['DataView', () => new DataView(new ArrayBuffer(4))],
+      ['DataView(0)', () => new DataView(new ArrayBuffer(0))],
+    ];
+    if (typeof (globalThis as any).Float16Array === 'function') {
+      rejected.push(['Float16Array', () => new (globalThis as any).Float16Array(4)]);
+    }
+    for (const [name, make] of rejected) {
+      assert.throws(
+        () => g.crypto.getRandomValues(make()),
+        (e: any) => e instanceof g.DOMException && e.name === 'TypeMismatchError' && e.code === 17,
+        name,
+      );
+    }
+  });
+
+  test('spoofed Symbol.toStringTag cannot bypass integer TypedArray check', () => {
+    const { g } = sandbox();
+    const spoofedFloat = new Float32Array(4);
+    Object.defineProperty(spoofedFloat, Symbol.toStringTag, { value: 'Uint8Array' });
+    assert.throws(
+      () => g.crypto.getRandomValues(spoofedFloat),
+      (e: any) => e.name === 'TypeMismatchError' && e.code === 17,
+    );
+
+    const spoofedView = new DataView(new ArrayBuffer(4));
+    Object.defineProperty(spoofedView, Symbol.toStringTag, { value: 'Uint8Array' });
+    assert.throws(
+      () => g.crypto.getRandomValues(spoofedView),
+      (e: any) => e.name === 'TypeMismatchError' && e.code === 17,
+    );
+
+    // Conversely, an integer TypedArray with an overridden Symbol.toStringTag is still accepted.
+    const valid = new Uint8Array(4);
+    Object.defineProperty(valid, Symbol.toStringTag, { value: 'Custom' });
+    expect(g.crypto.getRandomValues(valid)).toBe(valid);
+  });
+
+  test('byteOffset slicing on multi-byte integer views preserves adjacent bytes', () => {
+    const { g } = sandbox((n) => Array(n).fill(0x11223344));
+    const raw = new Uint8Array(24);
+    raw.fill(0xee);
+    const slice32 = new Uint32Array(raw.buffer, 8, 2); // bytes [8..16)
+    expect(g.crypto.getRandomValues(slice32)).toBe(slice32);
+    expect([...raw.slice(0, 8)]).toEqual(Array(8).fill(0xee));
+    expect([...raw.slice(8, 16)]).toEqual([0x44, 0x33, 0x22, 0x11, 0x44, 0x33, 0x22, 0x11]);
+    expect([...raw.slice(16, 24)]).toEqual(Array(8).fill(0xee));
+  });
+
+  test('rejects SharedArrayBuffer directly (not a view) with TypeError', () => {
+    const { g } = sandbox();
+    if (typeof SharedArrayBuffer !== 'undefined') {
+      assert.throws(() => g.crypto.getRandomValues(new SharedArrayBuffer(4)), TypeError);
+    }
+  });
 });
