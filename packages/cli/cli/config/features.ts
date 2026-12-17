@@ -4,7 +4,7 @@ import { locate } from './source.ts';
 import type { FailFn, ResolvedDevtoolsConfig } from './types.ts';
 
 /** The targets that do not lay out right to left yet (bake-css RTL_PENDING_TARGETS). */
-const RTL_PENDING_TARGETS = ['windows'];
+const RTL_PENDING_TARGETS: string[] = [];
 
 export function validateSourcemap(value: unknown, text: string, fail: FailFn): boolean {
   if (value === undefined || value === true || value === 'hidden') return true;

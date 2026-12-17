@@ -11,27 +11,22 @@ use std::ffi::c_void;
 
 use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
-use bake_core::paint_effects::{
-    BoxEffectSpec, EffectChildBox, effects_outsets_for_spec, needs_effects_or_complex_gradient,
-    raster_box_effects_premul_rgba,
-};
 use bake_core::tags::{
-    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
-    VIEW_KIND_VIEW,
+    DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_LIST, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
 };
-use bake_css::{CssFilterOp, CssOutlineStyle, CssShadow, Rgba};
+use bake_css::{CssFilterOp, CssShadow, Rgba};
 use jni::JNIEnv;
 use jni::objects::{JFloatArray, JObject, JValue};
 use jni::signature::{Primitive, ReturnType};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jint};
 
+use crate::css_effects::{PreparedEffects, prepare_node_box_effects, rasterize_prepared_effects};
 use crate::host_jni::{AndroidDirectInstance, METHODS, view_obj};
 
 #[derive(Clone, PartialEq)]
 pub(crate) struct CachedEffectsKey {
-    spec: BoxEffectSpec,
+    prepared: PreparedEffects,
     dpr_bits: u32,
-    suppress_children: bool,
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -152,6 +147,29 @@ unsafe fn walk_node(
     }
 }
 
+unsafe fn clear_cached_effects(
+    inst: &AndroidDirectInstance,
+    env: &mut JNIEnv,
+    view_key: usize,
+    view: *mut c_void,
+) {
+    let had = inst.effects_cache.borrow_mut().remove(&view_key).is_some();
+    if had {
+        let m = METHODS.get().unwrap();
+        let v = JObject::from_raw(view_obj(view));
+        let res = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.clear_effects_bitmap,
+            ReturnType::Primitive(Primitive::Void),
+            &[JValue::Object(&v).as_jni()],
+        );
+        if res.is_err() {
+            let _ = env.exception_clear();
+        }
+        std::mem::forget(v);
+    }
+}
+
 unsafe fn sync_box_effects(
     inst: &AndroidDirectInstance,
     env: &mut JNIEnv,
@@ -159,153 +177,21 @@ unsafe fn sync_box_effects(
     dpr: f32,
 ) {
     let n = &*node;
-    let vk = n.effective_view_kind();
     let view_key = n.view as usize;
 
-    let eligible_view = matches!(vk, VIEW_KIND_VIEW | VIEW_KIND_TEXT);
-    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
-    let css = n.css_computed.as_deref();
-
-    let has_author_outline = css.is_some_and(|cs| {
-        cs.fx.outline_style != CssOutlineStyle::None && cs.fx.outline_width > 0.0
-    });
-    let ua_focus_ring = inst.doc.input.focused == node
-        && inst.doc.input.focus_visible
-        && n.computed.ring_width <= 0.0
-        && !n.computed.border_is_ring
-        && !matches!(vk, VIEW_KIND_CONTROL | VIEW_KIND_INPUT)
-        && !has_author_outline;
-
-    let has_unequal_border_bgclip = n.computed.background_clip == 1
-        && [
-            n.computed.border_width_top,
-            n.computed.border_width_right,
-            n.computed.border_width_bottom,
-            n.computed.border_width_left,
-        ]
-        .iter()
-        .any(|&w| w > 0.0);
-    let needs_raster = eligible_view
-        && !hidden
-        && (ua_focus_ring
-            || has_unequal_border_bgclip
-            || css.is_some_and(|cs| {
-                needs_effects_or_complex_gradient(&cs.bg, &cs.fx, n.computed.border_is_ring)
-            }));
-
-    if !needs_raster {
-        let had = inst.effects_cache.borrow_mut().remove(&view_key).is_some();
-        if had {
-            let m = METHODS.get().unwrap();
-            let v = JObject::from_raw(view_obj(n.view));
-            let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
-                m.clear_effects_bitmap,
-                ReturnType::Primitive(Primitive::Void),
-                &[JValue::Object(&v).as_jni()],
-            );
-            std::mem::forget(v);
-        }
+    let Some(prepared) = prepare_node_box_effects(
+        node,
+        inst.doc.input.focused == node,
+        inst.doc.input.focus_visible,
+        dpr,
+    ) else {
+        clear_cached_effects(inst, env, view_key, n.view);
         return;
-    }
-
-    let cs_bg = css.map(|cs| cs.bg.clone()).unwrap_or_default();
-    let cs_fx = css.map(|cs| cs.fx.clone()).unwrap_or_default();
-    let frame = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
-    if !(frame.w > 0.0 && frame.h > 0.0) {
-        return;
-    }
-
-    let has_filter = cs_fx.filter.iter().any(CssFilterOp::is_supported);
-    let mut effect_children: Vec<EffectChildBox> = Vec::new();
-    let mut suppress_children = false;
-    if has_filter && !n.children.is_empty() && vk == VIEW_KIND_VIEW {
-        let all_simple = n.children.iter().all(|&c| {
-            let cn = &*c;
-            !cn.removed
-                && cn.computed.display != DISPLAY_NONE
-                && cn.computed.inherited.visibility != 1
-                && !cn.computed.clip_path_empty
-                && cn.effective_view_kind() == VIEW_KIND_VIEW
-                && cn.children.is_empty()
-                && cn.text.is_none()
-                && cn.computed.transform.is_identity()
-                && cn.handlers == 0
-        });
-        if all_simple {
-            for &c in &n.children {
-                let cn = &*c;
-                let cf = cn.applied.snapped_frame.or(cn.applied.frame).unwrap_or_default();
-                effect_children.push(EffectChildBox {
-                    x: cf.x,
-                    y: cf.y,
-                    w: cf.w,
-                    h: cf.h,
-                    radii: [
-                        cn.computed.border_radius_tl,
-                        cn.computed.border_radius_tr,
-                        cn.computed.border_radius_br,
-                        cn.computed.border_radius_bl,
-                    ],
-                    bg_argb: cn.computed.background_color,
-                    border_widths: [
-                        cn.computed.border_width_top,
-                        cn.computed.border_width_right,
-                        cn.computed.border_width_bottom,
-                        cn.computed.border_width_left,
-                    ],
-                    border_color: cn.computed.active_border_color(),
-                    css_background: cn
-                        .css_computed
-                        .as_deref()
-                        .map(|s| s.bg.clone())
-                        .unwrap_or_default(),
-                    svg_rgba: None,
-                });
-            }
-            suppress_children = true;
-        }
-    }
-
-    let real_border = !n.computed.border_is_ring;
-    let spec = BoxEffectSpec {
-        w: frame.w,
-        h: frame.h,
-        radii: [
-            n.computed.border_radius_tl,
-            n.computed.border_radius_tr,
-            n.computed.border_radius_br,
-            n.computed.border_radius_bl,
-        ],
-        border_widths: if real_border {
-            [
-                n.computed.border_width_top,
-                n.computed.border_width_right,
-                n.computed.border_width_bottom,
-                n.computed.border_width_left,
-            ]
-        } else {
-            [0.0; 4]
-        },
-        border_color: if real_border {
-            n.computed.active_border_color()
-        } else {
-            0
-        },
-        bg_argb: n.computed.background_color,
-        text_color_argb: n.computed.inherited.color,
-        background_clip: n.computed.background_clip,
-        css_background: cs_bg,
-        css_effects: cs_fx,
-        children: effect_children,
-        clip_children: n.computed.overflow_x != 0 || n.computed.overflow_y != 0,
-        ua_focus_ring,
     };
 
     let key = CachedEffectsKey {
-        spec,
+        prepared,
         dpr_bits: dpr.to_bits(),
-        suppress_children,
     };
     {
         let cache = inst.effects_cache.borrow();
@@ -314,36 +200,42 @@ unsafe fn sync_box_effects(
         }
     }
 
-    let outsets = effects_outsets_for_spec(&key.spec, dpr);
-    let Some(mut bmp) = raster_box_effects_premul_rgba(&key.spec, dpr) else {
+    let Some(mut rendered) = rasterize_prepared_effects(&key.prepared, dpr) else {
+        clear_cached_effects(inst, env, view_key, n.view);
         return;
     };
-    let Ok(buffer) =
-        env.new_direct_byte_buffer(bmp.premul_rgba.as_mut_ptr(), bmp.premul_rgba.len())
-    else {
+    let Ok(buffer) = env.new_direct_byte_buffer(
+        rendered.bitmap.premul_rgba.as_mut_ptr(),
+        rendered.bitmap.premul_rgba.len(),
+    ) else {
+        let _ = env.exception_clear();
         return;
     };
     let m = METHODS.get().unwrap();
     let v = JObject::from_raw(view_obj(n.view));
-    let _ = env.call_method_unchecked(
+    let call_res = env.call_method_unchecked(
         inst.host_ref.as_obj(),
         m.apply_effects_bitmap,
         ReturnType::Primitive(Primitive::Void),
         &[
             JValue::Object(&v).as_jni(),
-            JValue::Float((outsets[3] * dpr).round()).as_jni(),
-            JValue::Float((outsets[0] * dpr).round()).as_jni(),
-            JValue::Float((outsets[1] * dpr).round()).as_jni(),
-            JValue::Float((outsets[2] * dpr).round()).as_jni(),
-            JValue::Int(bmp.width as jint).as_jni(),
-            JValue::Int(bmp.height as jint).as_jni(),
+            JValue::Float(rendered.outsets_px[0]).as_jni(),
+            JValue::Float(rendered.outsets_px[1]).as_jni(),
+            JValue::Float(rendered.outsets_px[2]).as_jni(),
+            JValue::Float(rendered.outsets_px[3]).as_jni(),
+            JValue::Int(rendered.bitmap.width as jint).as_jni(),
+            JValue::Int(rendered.bitmap.height as jint).as_jni(),
             JValue::Object(&buffer).as_jni(),
-            JValue::Bool(if suppress_children { JNI_TRUE } else { JNI_FALSE }).as_jni(),
+            JValue::Bool(if rendered.suppress_children { JNI_TRUE } else { JNI_FALSE }).as_jni(),
         ],
     );
     let _ = env.delete_local_ref(buffer);
     std::mem::forget(v);
-    inst.effects_cache.borrow_mut().insert(view_key, key);
+    if call_res.is_ok() {
+        inst.effects_cache.borrow_mut().insert(view_key, key);
+    } else {
+        let _ = env.exception_clear();
+    }
 }
 
 unsafe fn sync_text_extras(

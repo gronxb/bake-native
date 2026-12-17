@@ -113,6 +113,17 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         invalidate()
     }
 
+    internal var visualOpacity: Float = 1f
+
+    private fun syncEffectsAlpha() {
+        val targetAlpha = if (effectsOverlay?.isActive == true && visualOpacity > 0f && visualOpacity < 1f) {
+            1f
+        } else {
+            visualOpacity
+        }
+        if (alpha != targetAlpha) alpha = targetAlpha
+    }
+
     internal fun applyEffectsBitmap(
         outsetLeftPx: Float,
         outsetTopPx: Float,
@@ -128,6 +139,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             widthPx, heightPx, rgba, suppressChildren = false,
         )
         if (elevation != 0f) elevation = 0f
+        syncEffectsAlpha()
         invalidate()
         (parent as? View)?.invalidate()
     }
@@ -135,6 +147,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal fun clearEffectsBitmap() {
         val ov = effectsOverlay ?: return
         if (ov.clear()) {
+            syncEffectsAlpha()
             invalidate()
             (parent as? View)?.invalidate()
         }
@@ -234,7 +247,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         borderStyle: Int,
     ) {
         box.applyVisual(bgArgb, rTL, rTR, rBR, rBL, borderWidthPx, borderArgb, borderStyle, overflowClip)
-        if (alpha != opacity) alpha = opacity
+        visualOpacity = opacity.coerceIn(0f, 1f)
+        syncEffectsAlpha()
         if (elevation != elevationPx) elevation = elevationPx
         val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
             BakeStickyHelper.stickyMinZPx(this)

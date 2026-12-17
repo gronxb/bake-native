@@ -144,20 +144,22 @@ fn approximations_are_errors() {
 
 #[test]
 fn right_to_left_is_a_target_rule() {
-    // `:dir()` matches on every target (the shared cascade), and `unicode-bidi: isolate` is the
-    // UA's for `[dir]`; `direction: rtl` holds only where the text backend shapes rtl.
-    for css in [":dir(rtl) { color: red }", ":dir(ltr) { color: red }", ".a { unicode-bidi: isolate }", ".a { direction: ltr }"] {
+    // `:dir()`, `direction: rtl`, and `unicode-bidi: isolate` are supported on every native target.
+    for css in [
+        ":dir(rtl) { color: red }",
+        ":dir(ltr) { color: red }",
+        ".a { unicode-bidi: isolate }",
+        ".a { direction: ltr }",
+        ".a { direction: rtl }",
+        ":root { --d: rtl } .a { direction: var(--d) }",
+    ] {
         for target in ["ios", "mac", "windows", "android"] {
             assert!(ids_for(css, target).is_empty(), "{css} {target}");
         }
         assert!(ids(css).is_empty(), "{css}");
     }
-    for target in bake_css::RTL_PENDING_TARGETS {
-        assert_eq!(ids_for(".a { direction: rtl }", target), ["css-direction"], "{target}");
-        assert_eq!(ids_for(":root { --d: rtl } .a { direction: var(--d) }", target), ["css-direction"], "{target}");
-    }
+    assert!(bake_css::RTL_PENDING_TARGETS.is_empty());
     assert_eq!(bake_css::rule_targets("css-direction"), bake_css::RTL_PENDING_TARGETS);
-    assert!(ids(".a { direction: rtl }").is_empty(), "a target rule");
 }
 
 #[test]

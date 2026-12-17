@@ -83,7 +83,6 @@ test('every CSS fixture fails with its rule (and clean.css passes)', () => {
   const treeOnly = new Set([
     'css-inline-formatting',
     'css-list-marker',
-    'css-inline-bidi',
     'css-inline-isolate',
     'css-inline-relative',
     'css-inline-percent-edge',
@@ -292,12 +291,10 @@ test('every app fixture fails with its errors (and escape-hatches builds clean)'
   const doc = results.find((r) => r.name === 'global-document');
   assert.deepEqual([doc.errors[0].file, doc.errors[0].line], ['src/App.tsrx', 4]);
   // A system module without a host implementation points at the app's import of it.
-  // filter: blur() / drop-shadow() below android.minSdk 31: the stylesheet's and the inline
-  // style's, each naming the way out (minSdk 31).
+  // filter: blur() / drop-shadow() at android.minSdk 29 builds cleanly now (software-rasterized).
   const sdk29 = results.find((r) => r.name === 'effects-android-min-sdk-29');
-  assert.equal(sdk29.errors.length, 2, sdk29.errors.map((e) => e.message).join('\n'));
-  for (const e of sdk29.errors)
-    assert.match(e.message, /raise the app's minSdk to 31 or higher \(android: \{ minSdk: 31 \} in bake\.config\.ts\)/);
+  assert.equal(sdk29.ok, true, sdk29.errors.map((e) => e.message).join('\n'));
+  assert.equal(sdk29.errors.length, 0, sdk29.errors.map((e) => e.message).join('\n'));
   // An old system module subpath points at the app's import of it; a module without an
   // implementation for the target points at the live call.
   const clip = results.find((r) => r.name === 'subpath-clipboard');
@@ -478,7 +475,9 @@ export function App() @{
     join(root, 'src/fallback.js'),
     "import { NativeModuleRegistry } from '@bake-native/octane'; export function run() { NativeModuleRegistry.getEnforcing('Share').share({ title: 'mobile only' }); }",
   );
-  app(`const share = registry.get('Share'); if (share) { share.share({ title: 'Hi' }); } else import('./fallback').then((m) => m.run());`);
+  app(
+    `const share = registry.get('Share'); if (share) { share.share({ title: 'Hi' }); } else import('./fallback').then((m) => m.run());`,
+  );
   assert.equal(run('check', 'web').targets.web.errors[0].file, 'src/fallback.js');
 });
 

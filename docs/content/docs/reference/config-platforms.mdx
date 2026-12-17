@@ -55,7 +55,7 @@ export default defineConfig({
 });
 ```
 
-Choose an API level from 29 (default) through 37. Android `filter: blur()` and `filter: drop-shadow()` require API 31 or later.
+Choose an API level from 29 (default) through 37. `filter: blur()` and `filter: drop-shadow()` work on every supported API level, including 29 and 30.
 
 Run `npx bake check` to check your CSS against that minimum. Raising it excludes older Android devices.
 

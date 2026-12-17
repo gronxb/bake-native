@@ -51,6 +51,11 @@ internal class BakeEffectsOverlay {
         rgba: ByteBuffer,
         suppressChildren: Boolean,
     ) {
+        val requiredBytes = widthPx.toLong() * heightPx.toLong() * 4L
+        if (widthPx <= 0 || heightPx <= 0 || requiredBytes <= 0L || rgba.limit().toLong() < requiredBytes) {
+            clear()
+            return
+        }
         this.outsetLeftPx = outsetLeftPx
         this.outsetTopPx = outsetTopPx
         this.outsetRightPx = outsetRightPx

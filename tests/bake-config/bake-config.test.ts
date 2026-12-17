@@ -206,18 +206,13 @@ test('a bad config is an error that names the file, line and column', (t) => {
   }
 });
 
-test('a Windows build rejects an RTL locale before writing a bundle', (t) => {
+test('a Windows build accepts an RTL locale in bake.config.ts', (t) => {
   const root = app(t, {
     'bake.config.ts': "export default { targets: ['ios', 'windows'], locales: ['en', 'ar'] };\n",
   });
   const r = run(['build', '--root', root, '--target', 'windows']);
-  assert.equal(r.status, 2, r.stdout + r.stderr);
-  assert.match(
-    r.stderr,
-    /bake\.config\.ts:1:\d+: locales\[1\]: "ar" is written right to left, and windows does not lay out right-to-left text yet/,
-  );
-  assert.match(r.stderr, /Declare targets without windows, or leave "ar" out for now/);
-  assert.equal(existsSync(join(root, 'dist')), false);
+  assert.doesNotMatch(r.stderr, /does not lay out right-to-left text yet/);
+  assert.match(r.stderr, NO_ENTRY);
 });
 
 test('two config files in one root are an error', (t) => {

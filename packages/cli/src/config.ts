@@ -319,7 +319,7 @@ export interface BakeConfig {
    * `bake build` bakes a first screen per locale (`frame.<tag>.baked`), each host opens the
    * one matching the user's preferred languages, and the bundle reads it with `locale()` from
    * `@bake-native/core`. Without it the app has one locale, `en`. Right-to-left locales are
-   * refused until the layout supports them. An explicit list selects FormatJS data for
+   * supported on every target (web, iOS, macOS, Android, and Windows). An explicit list selects FormatJS data for
    * statically referenced Intl APIs. On Android, iOS, macOS and Windows the build fetches
    * and caches the SDK for used Hermes extensions. Web loads polyfills for missing APIs
    * when the module that uses them runs.
@@ -486,8 +486,7 @@ export interface BakeAndroidConfig {
   /**
    * The lowest Android API level the app runs on: 29 (the BakeNative host's own minimum) through 37.
    * `bake build --target android` writes it into the generated `.bake/native/android` module, whose
-   * `min-sdk` file the app's Gradle build reads for `minSdk`, and the CSS check follows it:
-   * `filter: blur()` / `drop-shadow()` (RenderEffect, API 31) are a build error below 31.
+   * `min-sdk` file the app's Gradle build reads for `minSdk`.
    * Default: 29.
    */
   minSdk?: number;

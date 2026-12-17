@@ -168,8 +168,7 @@
     },
     "valueTargets": {
       "enterkeyhint": { "previous": { "targets": ["android", "mac", "windows"], "why": "UIKit has no Previous return key", "instead": "choose another enterkeyhint for iOS" } },
-      "enterKeyHint": { "previous": { "targets": ["android", "mac", "windows"], "why": "UIKit has no Previous return key", "instead": "choose another enterKeyHint for iOS" } },
-      "dir": { "rtl": { "targets": ["ios", "mac", "android"], "why": "the text backend of this target shapes paragraphs left to right (the same as `direction: rtl`, css-direction)", "instead": "leave the default (ltr) on this target" } }
+      "enterKeyHint": { "previous": { "targets": ["android", "mac", "windows"], "why": "UIKit has no Previous return key", "instead": "choose another enterKeyHint for iOS" } }
     },
     "unsupported": {
       "disabled": { "why": "only form controls (button, input, select, textarea, option, optgroup) take it on native targets: a disabled <fieldset> does not disable its controls", "instead": "disabled on each control" },

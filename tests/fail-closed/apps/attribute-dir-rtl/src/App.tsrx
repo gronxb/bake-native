@@ -1,4 +1,4 @@
-// expect: attribute-value-target
+// expect: (none)
 // target: windows
 
 export function App() @{

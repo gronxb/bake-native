@@ -525,19 +525,6 @@ impl<'a> Linter<'a> {
                         self.report(DiagnosticKind::Property, "css-keyframes-property", at, format!("`{name}` in @keyframes"));
                     } else if name == "filter" && keyframe_filter_unsupported(&item[colon + 1..]) {
                         self.report(DiagnosticKind::Value, "css-filter-function", at, format!("`{}` in @keyframes", text::trim(&item)));
-                    } else if name == "box-shadow"
-                        && self.target.is_some_and(|t| support::EFFECTS_PENDING_TARGETS.contains(&t))
-                    {
-                        // A keyframed shadow draws through the Effects record too.
-                        self.report(DiagnosticKind::Value, "css-effects-host", at, format!("`{}` in @keyframes", text::trim(&item)));
-                    } else if name == "filter"
-                        && self.target.is_some_and(|t| support::EFFECTS_PENDING_TARGETS.contains(&t))
-                        && substitutions(text::trim(&item[colon + 1..]), self.vars, 0)
-                            .iter()
-                            .any(|c| support::has_blur_filter(c))
-                    {
-                        // A keyframed non-zero blur() / drop-shadow() draws through RenderEffect (API 31+).
-                        self.report(DiagnosticKind::Value, "css-effects-host", at, format!("`{}` in @keyframes", text::trim(&item)));
                     } else if let Some(call) = bad_env(&item[colon + 1..]) {
                         self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in @keyframes `{}`)", text::trim(&item)));
                     }
@@ -792,19 +779,14 @@ impl<'a> Linter<'a> {
             self.report(DiagnosticKind::Property, "css-line-clamp", at, "the property `line-clamp`".to_owned());
             return;
         }
-        // `direction: rtl` is laid out right to left on the targets whose text backend shapes
-        // rtl paragraphs (`css-direction` holds on the others); `unicode-bidi` is `normal` or
-        // `isolate`. Anything else fails the build instead of being dropped.
+        // `direction: ltr | rtl` and `unicode-bidi: normal | isolate` are supported on every
+        // native target; anything else fails the build instead of being dropped.
         if name == "direction" || name == "unicode-bidi" {
-            // A target rule: target-independent linting (no target) does not report it.
-            let rtl_pending = self.target.is_some_and(|t| support::RTL_PENDING_TARGETS.contains(&t));
             for candidate in substitutions(&value, self.vars, 0) {
                 let v = text::lower(text::trim(&candidate));
                 let id = match (name.as_str(), v.as_str()) {
                     (_, "inherit" | "initial" | "unset" | "revert" | "revert-layer") => None,
-                    ("direction", "ltr") | ("unicode-bidi", "normal" | "isolate") => None,
-                    ("direction", "rtl") if !rtl_pending => None,
-                    ("direction", "rtl") => Some("css-direction"),
+                    ("direction", "ltr" | "rtl") | ("unicode-bidi", "normal" | "isolate") => None,
                     ("direction", _) => Some("css-value"),
                     _ => Some("css-unicode-bidi"),
                 };

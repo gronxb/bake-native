@@ -30,40 +30,28 @@ use crate::backend::{DwParagraph, Item};
 pub(crate) fn draw(factory: &IDWriteFactory4, p: &DwParagraph, lines: &[LineBox], origin: (f64, f64), target: PaintTarget) {
     let Some(rt) = (unsafe { ID2D1RenderTarget::from_raw_borrowed(&target.0) }) else { return };
     let color = ColorGlyphs { factory, dc: rt.cast::<ID2D1DeviceContext4>().ok() };
+    let base = crate::bidi::base_level(p.rtl);
     for line in lines {
-        let mut pieces: Vec<(&Item, Range<usize>)> = p
-            .items
-            .iter()
-            .filter(|i| i.range.start < line.end && i.range.end > line.start)
-            .map(|i| (i, i.glyph_range(i.range.start.max(line.start)..i.range.end.min(line.end))))
-            .filter(|(_, g)| !g.is_empty())
-            .collect();
-        reorder(&mut pieces);
-        let mut x = (origin.0 + line.x) as f32;
-        let baseline = (origin.1 + line.baseline) as f32;
-        for (item, g) in pieces {
-            x += draw_piece(rt, &color, item, g, x, baseline);
-        }
-    }
-}
-
-/// UAX #9 L2: from the highest level down to the lowest odd level, reverse every maximal
-/// sequence of pieces at that level or higher.
-pub(crate) fn reorder<T>(pieces: &mut [(&Item, T)]) {
-    let Some(highest) = pieces.iter().map(|(i, _)| i.level).max() else { return };
-    let Some(lowest_odd) = pieces.iter().map(|(i, _)| i.level).filter(|l| l & 1 == 1).min() else { return };
-    for level in (lowest_odd..=highest).rev() {
-        let mut k = 0;
-        while k < pieces.len() {
-            if pieces[k].0.level < level {
-                k += 1;
+        let l1_start = crate::bidi::trailing_l1_start(&p.text, line.start..line.end);
+        let mut pieces: Vec<(u8, (&Item, Range<usize>))> = Vec::new();
+        for item in &p.items {
+            if item.range.start >= line.end || item.range.end <= line.start {
                 continue;
             }
-            let start = k;
-            while k < pieces.len() && pieces[k].0.level >= level {
-                k += 1;
+            let sub = item.range.start.max(line.start)..item.range.end.min(line.end);
+            let (first, second) = crate::bidi::split_for_l1(sub, item.level, l1_start, base);
+            for (r, lvl) in [first, second].into_iter().flatten() {
+                let g = item.glyph_range(r);
+                if !g.is_empty() {
+                    pieces.push((lvl, (item, g)));
+                }
             }
-            pieces[start..k].reverse();
+        }
+        crate::bidi::reorder_levels(&mut pieces);
+        let mut x = (origin.0 + line.x) as f32;
+        let baseline = (origin.1 + line.baseline) as f32;
+        for (_, (item, g)) in pieces {
+            x += draw_piece(rt, &color, item, g, x, baseline);
         }
     }
 }
@@ -155,6 +143,8 @@ fn draw_piece(rt: &ID2D1RenderTarget, color_glyphs: &ColorGlyphs<'_>, item: &Ite
         glyphAdvances: item.advances[g.clone()].as_ptr(),
         glyphOffsets: item.offsets[g.clone()].as_ptr(),
         isSideways: false.into(),
+        // Always use the shaping level (`item.level`) so glyph placement direction matches
+        // `GetGlyphPlacements`; L1-adjusted levels only control UAX #9 L2 visual run order.
         bidiLevel: item.level as u32,
     };
     // Right-to-left runs draw leftwards from their right edge.

@@ -2,13 +2,14 @@
 //! `IDWriteFontFace::GetGlyphRunOutline` into a geometry sink that records path verbs.
 
 use std::cell::RefCell;
+use std::ops::Range;
 
 use bake_text::OutlineVerb;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::core::{Result, implement};
 use windows_numerics::Vector2;
 
-use crate::backend::DwParagraph;
+use crate::backend::{DwParagraph, Item};
 
 #[implement(ID2D1SimplifiedGeometrySink)]
 struct Sink {
@@ -50,16 +51,30 @@ impl ID2D1SimplifiedGeometrySink_Impl for Sink_Impl {
     }
 }
 
+fn ordered_pieces(p: &DwParagraph) -> Vec<(u8, (&Item, Range<usize>))> {
+    let base = crate::bidi::base_level(p.rtl);
+    let l1_start = crate::bidi::trailing_l1_start(&p.text, 0..p.text.len());
+    let mut pieces: Vec<(u8, (&Item, Range<usize>))> = Vec::new();
+    for item in &p.items {
+        let (first, second) = crate::bidi::split_for_l1(item.range.clone(), item.level, l1_start, base);
+        for (r, lvl) in [first, second].into_iter().flatten() {
+            let g = item.glyph_range(r);
+            if !g.is_empty() {
+                pieces.push((lvl, (item, g)));
+            }
+        }
+    }
+    crate::bidi::reorder_levels(&mut pieces);
+    pieces
+}
+
 pub(crate) fn outline(p: &DwParagraph) -> Option<Vec<OutlineVerb>> {
-    let mut pieces: Vec<(&crate::backend::Item, ())> = p.items.iter().map(|i| (i, ())).collect();
-    crate::draw::reorder(&mut pieces);
+    let pieces = ordered_pieces(p);
     let mut out = Vec::new();
     let mut x = 0.0f64;
-    for (item, ()) in pieces {
-        let width: f64 = item.advances.iter().map(|&a| a as f64).sum();
-        if item.glyphs.is_empty() {
-            continue;
-        }
+    for (_, (item, g)) in pieces {
+        let width: f64 = item.advances[g.clone()].iter().map(|&a| a as f64).sum();
+        // Use the shaping level (`item.level`) so glyph placement matches `GetGlyphPlacements`.
         let rtl = item.level & 1 == 1;
         let start = if rtl { x + width } else { x };
         let sink = windows_core::ComObject::new(Sink { verbs: RefCell::new(Vec::new()), origin: (start, 0.0) });
@@ -67,10 +82,10 @@ pub(crate) fn outline(p: &DwParagraph) -> Option<Vec<OutlineVerb>> {
         unsafe {
             face.GetGlyphRunOutline(
                 item.size,
-                item.glyphs.as_ptr(),
-                Some(item.advances.as_ptr()),
-                Some(item.offsets.as_ptr()),
-                item.glyphs.len() as u32,
+                item.glyphs[g.clone()].as_ptr(),
+                Some(item.advances[g.clone()].as_ptr()),
+                Some(item.offsets[g.clone()].as_ptr()),
+                g.len() as u32,
                 false,
                 rtl,
                 &sink.to_interface::<ID2D1SimplifiedGeometrySink>(),
@@ -93,30 +108,28 @@ pub(crate) fn masks(
     color: [f64; 4],
 ) -> Option<Vec<bake_text::GlyphMask>> {
     use windows::Win32::Graphics::DirectWrite::DWRITE_GLYPH_RUN;
-    let mut pieces: Vec<(&crate::backend::Item, ())> = p.items.iter().map(|i| (i, ())).collect();
-    crate::draw::reorder(&mut pieces);
+    let pieces = ordered_pieces(p);
     let c = D2D1_COLOR_F { r: color[0] as f32, g: color[1] as f32, b: color[2] as f32, a: color[3] as f32 };
     let mut out = Vec::new();
     let mut x = 0.0f64;
-    for (item, ()) in pieces {
-        let width: f64 = item.advances.iter().map(|&a| a as f64).sum();
-        if !item.glyphs.is_empty() {
-            let rtl = item.level & 1 == 1;
-            let start = if rtl { x + width } else { x };
-            let run = DWRITE_GLYPH_RUN {
-                // Borrowed without AddRef: the run does not outlive `item.font`.
-                fontFace: unsafe { std::mem::transmute_copy(item.font.draw_face(item.style.font_synthesis_weight, item.style.font_synthesis_style)) },
-                fontEmSize: item.size,
-                glyphCount: item.glyphs.len() as u32,
-                glyphIndices: item.glyphs.as_ptr(),
-                glyphAdvances: item.advances.as_ptr(),
-                glyphOffsets: item.offsets.as_ptr(),
-                isSideways: false.into(),
-                bidiLevel: item.level as u32,
-            };
-            let at = ((origin.0 + start * scale) as f32, origin.1 as f32);
-            out.push(crate::mask::coverage(factory, &run, at, scale as f32, c)?);
-        }
+    for (_, (item, g)) in pieces {
+        let width: f64 = item.advances[g.clone()].iter().map(|&a| a as f64).sum();
+        // Use the shaping level (`item.level`) so glyph placement matches `GetGlyphPlacements`.
+        let rtl = item.level & 1 == 1;
+        let start = if rtl { x + width } else { x };
+        let run = DWRITE_GLYPH_RUN {
+            // Borrowed without AddRef: the run does not outlive `item.font`.
+            fontFace: unsafe { std::mem::transmute_copy(item.font.draw_face(item.style.font_synthesis_weight, item.style.font_synthesis_style)) },
+            fontEmSize: item.size,
+            glyphCount: g.len() as u32,
+            glyphIndices: item.glyphs[g.clone()].as_ptr(),
+            glyphAdvances: item.advances[g.clone()].as_ptr(),
+            glyphOffsets: item.offsets[g.clone()].as_ptr(),
+            isSideways: false.into(),
+            bidiLevel: item.level as u32,
+        };
+        let at = ((origin.0 + start * scale) as f32, origin.1 as f32);
+        out.push(crate::mask::coverage(factory, &run, at, scale as f32, c)?);
         x += width;
     }
     Some(out)

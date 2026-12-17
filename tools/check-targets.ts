@@ -37,10 +37,6 @@ const NOT_ON = {
     windows: 'app-declared native view (Swatch): the example implements it for iOS, macOS and the web only',
     android: 'app-declared native view (Swatch): the example implements it for iOS, macOS and the web only',
   },
-  'examples/transitions': {
-    android:
-      'filter: blur() enter / exit motion (css-effects-host): blur() and drop-shadow() stay blocked on Android below android.minSdk 31',
-  },
 };
 
 /** Example apps whose build must fail on a target with exactly that rule, until a host implements

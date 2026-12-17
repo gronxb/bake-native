@@ -1,3 +1,0 @@
-/* expect: css-effects-host
-   target: android */
-.hero { filter: brightness(1.1) blur(2px); }

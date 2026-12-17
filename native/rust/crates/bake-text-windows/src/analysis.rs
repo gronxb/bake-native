@@ -13,17 +13,20 @@ pub const LOCALE: &[u16] = &[b'e' as u16, b'n' as u16, b'-' as u16, b'u' as u16,
 #[implement(IDWriteTextAnalysisSource, IDWriteTextAnalysisSink)]
 pub struct Analysis {
     pub text: Vec<u16>,
+    pub rtl: bool,
     pub scripts: RefCell<Vec<(u32, u32, DWRITE_SCRIPT_ANALYSIS)>>,
     pub levels: RefCell<Vec<u8>>,
     pub breakpoints: RefCell<Vec<DWRITE_LINE_BREAKPOINT>>,
 }
 
 impl Analysis {
-    pub fn new(text: &[u16]) -> Self {
+    pub fn new(text: &[u16], rtl: bool) -> Self {
+        let base = crate::bidi::base_level(rtl);
         Analysis {
             text: text.to_vec(),
+            rtl,
             scripts: RefCell::new(Vec::new()),
-            levels: RefCell::new(vec![0; text.len()]),
+            levels: RefCell::new(vec![base; text.len()]),
             breakpoints: RefCell::new(vec![DWRITE_LINE_BREAKPOINT::default(); text.len()]),
         }
     }
@@ -59,7 +62,11 @@ impl IDWriteTextAnalysisSource_Impl for Analysis_Impl {
     }
 
     fn GetParagraphReadingDirection(&self) -> DWRITE_READING_DIRECTION {
-        DWRITE_READING_DIRECTION_LEFT_TO_RIGHT
+        if self.rtl {
+            DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
+        } else {
+            DWRITE_READING_DIRECTION_LEFT_TO_RIGHT
+        }
     }
 
     fn GetLocaleName(&self, position: u32, length: *mut u32, locale: *mut *mut u16) -> Result<()> {

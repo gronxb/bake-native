@@ -109,6 +109,34 @@ pub(crate) fn measure_line_width_with_backend(
     italic: bool,
     scale: f64,
 ) -> f32 {
+    measure_line_width_directed_with_backend(
+        backend,
+        line,
+        families,
+        default_font,
+        font_size,
+        weight,
+        italic,
+        scale,
+        false,
+    )
+}
+
+/// Exact single-line advance width shaped with explicit base direction `rtl` so RTL contextual
+/// shaping / mirroring advances match [`raster_line_with_backend`].
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn measure_line_width_directed_with_backend(
+    backend: &dyn bake_text::TextBackend,
+    line: &str,
+    families: &[String],
+    default_font: Option<&str>,
+    font_size: f32,
+    weight: u16,
+    italic: bool,
+    scale: f64,
+    rtl: bool,
+) -> f32 {
     if line.is_empty() {
         return 0.0;
     }
@@ -129,7 +157,39 @@ pub(crate) fn measure_line_width_with_backend(
         },
         scale,
     );
-    bake_text::single_line_width(backend, line, &style) as f32
+    if !rtl {
+        return bake_text::single_line_width(backend, line, &style) as f32;
+    }
+    let utf16: Vec<u16> = line.encode_utf16().collect();
+    if utf16.is_empty() {
+        return 0.0;
+    }
+    let shaped = backend.shape_directed(
+        &utf16,
+        &[bake_text::ShapeRun {
+            range: 0..utf16.len(),
+            style: &style,
+        }],
+        true,
+    );
+    shaped.advances.iter().sum::<f64>() as f32
+}
+
+/// Slice of a wrapped line passed to rasterization so trailing spaces stripped from alignment
+/// measurement (or collapsible trailing spaces on wrapped RTL lines under any alignment) do not
+/// land on the visual left of an RTL line and shift visible glyphs right.
+pub(crate) fn line_paint_slice(
+    line: &str,
+    text_align: u8,
+    has_ell: bool,
+    preserve_spaces: bool,
+    rtl: bool,
+) -> &str {
+    if rtl && !has_ell && (!preserve_spaces || matches!(text_align, 1 | 2)) {
+        line.trim_end_matches(' ')
+    } else {
+        line
+    }
 }
 
 /// Blink-matched inserted ellipsis string (`"…"` or `"..."`) and ceiled width from any
@@ -671,5 +731,105 @@ mod tests {
         let (asc, desc, lh) =
             line_metrics_with_backend(&LeadingBackend, &["Times New Roman".into()], None, 24.0, 700, false, 1.0);
         assert_eq!((asc, desc, lh), (21.0, 5.0, 27.0));
+    }
+
+    #[test]
+    fn directed_measure_and_raster_forward_rtl_and_trim_aligned_trailing_spaces() {
+        struct DirectedBackend {
+            seen_rtl: Mutex<Vec<bool>>,
+        }
+        impl bake_text::TextBackend for DirectedBackend {
+            fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+                bake_text::FontMetrics {
+                    ascent: style.font_size * 0.8,
+                    descent: style.font_size * 0.2,
+                    leading: 0.0,
+                    normal_line_height: style.font_size,
+                    space_advance: 5.0,
+                }
+            }
+            fn shape(&self, utf16: &[u16], runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+                self.shape_directed(utf16, runs, false)
+            }
+            fn shape_directed(
+                &self,
+                utf16: &[u16],
+                _runs: &[bake_text::ShapeRun<'_>],
+                rtl: bool,
+            ) -> bake_text::Shaped {
+                self.seen_rtl.lock().unwrap().push(rtl);
+                let adv = if rtl { 11.0 } else { 9.0 };
+                bake_text::Shaped {
+                    advances: vec![adv; utf16.len()],
+                    paragraph: bake_text::Paragraph::none(),
+                }
+            }
+            fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+                Vec::new()
+            }
+            fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+            fn glyph_mask(
+                &self,
+                _: &bake_text::Paragraph,
+                _: (f64, f64),
+                _: f64,
+                _: [f64; 4],
+            ) -> Option<Vec<bake_text::GlyphMask>> {
+                Some(vec![bake_text::GlyphMask {
+                    left: 0,
+                    top: -10,
+                    width: 4,
+                    height: 6,
+                    coverage: vec![255u8; 24],
+                }])
+            }
+        }
+
+        let backend = DirectedBackend {
+            seen_rtl: Mutex::new(Vec::new()),
+        };
+        let w_rtl = measure_line_width_directed_with_backend(
+            &backend,
+            "שלום",
+            &["system-ui".into()],
+            None,
+            16.0,
+            400,
+            false,
+            1.0,
+            true,
+        );
+        assert_eq!(w_rtl, 44.0);
+        let rl = raster_line_with_backend(
+            &backend,
+            "שלום",
+            false,
+            &["system-ui".into()],
+            None,
+            16.0,
+            400,
+            false,
+            true,
+            true,
+            0xFF00_0000,
+            0xFF00_0000,
+            1.0,
+            0,
+            0.0,
+            true,
+        )
+        .expect("RTL rasterized line");
+        assert_eq!(rl.advance, 44.0);
+        assert_eq!(*backend.seen_rtl.lock().unwrap(), vec![true, true]);
+
+        // Trailing spaces are trimmed for RTL lines without ellipsis (all alignments when spaces
+        // collapse, and center/right when spaces are preserved to match `align_str`).
+        assert_eq!(line_paint_slice("שלום  ", 2, false, false, true), "שלום");
+        assert_eq!(line_paint_slice("שלום  ", 1, false, false, true), "שלום");
+        assert_eq!(line_paint_slice("שלום  ", 0, false, false, true), "שלום");
+        assert_eq!(line_paint_slice("שלום  ", 0, false, true, true), "שלום  ");
+        assert_eq!(line_paint_slice("שלום  ", 2, false, true, true), "שלום");
+        assert_eq!(line_paint_slice("שלום  ", 2, true, false, true), "שלום  ");
+        assert_eq!(line_paint_slice("Hello ", 2, false, false, false), "Hello ");
     }
 }

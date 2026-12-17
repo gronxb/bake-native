@@ -430,7 +430,17 @@ impl CtFaceCache {
         font_size: f32,
         weight: u16,
     ) -> Option<f32> {
-        let line = self.build_line(runs, font_size, weight, 0.0, false)?;
+        self.measure_runs_width_directed(runs, font_size, weight, false)
+    }
+
+    pub(super) fn measure_runs_width_directed(
+        &mut self,
+        runs: &[(String, FontFace)],
+        font_size: f32,
+        weight: u16,
+        rtl: bool,
+    ) -> Option<f32> {
+        let line = self.build_line(runs, font_size, weight, 0.0, rtl)?;
         unsafe {
             let (mut a, mut d, mut l) = (0.0f64, 0.0f64, 0.0f64);
             let w = CTLineGetTypographicBounds(line, &mut a, &mut d, &mut l);

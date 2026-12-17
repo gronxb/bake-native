@@ -68,9 +68,6 @@ rules! {
     "css-filter-function" => "filter functions other than blur() / brightness() / contrast() / grayscale() / opacity() / saturate() / drop-shadow() (sepia(), invert(), hue-rotate(), url())",
         "native implements only these color matrices, blurs and shadows: the function would be dropped",
         "the supported functions, or wrap the rule in @supports not (-bake-native: true)";
-    "css-effects-host" => "filter: blur() / drop-shadow() on Android below minSdk 31",
-        "Android draws them with RenderEffect (API 31), which API 29 and 30 do not have: the blur would be dropped there; the color functions are drawn on every API level",
-        "raise the app's minSdk to 31 or higher (android: { minSdk: 31 } in bake.config.ts) to use them; or brightness() / contrast() / grayscale() / opacity() / saturate(), a box-shadow, or wrap the rule in @supports not (-bake-native: true)";
     "css-text-overflow-bidi" => "text-overflow: ellipsis or -webkit-line-clamp on right-to-left text",
         "the line is truncated left to right: Chromium cuts and places the ellipsis by visual order", "keep right-to-left text untruncated";
     "css-pseudo-never" => "pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)",
@@ -148,9 +145,6 @@ rules! {
     "css-inline-formatting" => "inline boxes sharing a line with text or other boxes next to block-level siblings",
         "a block container that mixes block-level children with inline content gets no anonymous block boxes: the inline boxes would stack vertically",
         "wrap the inline content in its own element (a <p> or <div>), or use display: flex for the row";
-    "css-inline-bidi" => "right-to-left text in an inline formatting context (text with inline boxes or atomic inlines)",
-        "lines are laid out left to right: bidi reordering across inline boxes and atomic inlines is not implemented",
-        "keep right-to-left text in a block of its own text (no inline-blocks, no inline padding / font changes)";
     "css-inline-relative" => "position: relative offsets on inline (non-atomic) elements in an inline formatting context",
         "the element's line fragments would not move", "display: inline-block on the element, or no offset";
     "css-inline-percent-edge" => "percentage inline-axis margins / padding on inline (non-atomic) elements in an inline formatting context",
@@ -161,9 +155,6 @@ rules! {
     "css-inline-white-space" => "white-space on inline elements that differs from their block's, other than nowrap / pre inside a block that wraps",
         "lines are broken and white space hangs with the block's white-space", "white-space on the block, or nowrap on the inline element";
     "css-text-justify" => "text-align: justify", "lines are not justified: it would lay out as start", "text-align: start";
-    "css-direction" => "direction: rtl on a target whose text backend does not shape right-to-left paragraphs yet",
-        "boxes are laid out right to left, but the text backend would shape and draw paragraphs left to right (bidi order, start / end)",
-        "leave the default direction (ltr) on this target, or wrap the rule in @supports not (-bake-native: true)";
     "css-inline-isolate" => "an inline element that isolates its content (unicode-bidi: isolate, or a dir attribute) in a paragraph with right-to-left text",
         "its content takes part in the paragraph's bidi order instead of being isolated",
         "put the differently directed text in a block of its own, or drop the dir attribute on the inline element";
@@ -204,29 +195,27 @@ pub const INTERACTION_PSEUDOS: [&str; 5] = ["hover", "focus", "focus-visible", "
 pub const INPUT_TARGETS: [&str; 4] = ["windows", "mac", "ios", "android"];
 
 /// Targets whose host does not draw `filter: blur()` / `drop-shadow()` on every OS version it
-/// supports (Android: `RenderEffect` is API 31, the host's minimum is 29). Every host draws the
-/// rest of the `Effects` record, radial / conic gradients, the line-breaking fields and the
-/// pass-through flag.
-pub const EFFECTS_PENDING_TARGETS: [&str; 1] = ["android"];
+/// supports (now empty: every host draws them across all supported OS versions, including Android
+/// API 29–30 via `bake-core::paint_effects` software rasterization).
+pub const EFFECTS_PENDING_TARGETS: [&str; 0] = [];
 
-/// The native targets that do not lay out `direction: rtl` yet (`css-direction` holds there):
-/// their text backend shapes paragraphs left to right ([`bake_text`'s `shape_directed`]).
-pub const RTL_PENDING_TARGETS: [&str; 1] = ["windows"];
+/// Native targets that do not lay out `direction: rtl` yet (now empty: every native text backend
+/// shapes right-to-left paragraphs through [`bake_text`'s `shape_directed`]).
+pub const RTL_PENDING_TARGETS: [&str; 0] = [];
 
 /// Native targets whose host does not render `backdrop-filter: blur(...)` yet.
 pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 0] = [];
 
-/// The Android API level that draws `filter: blur()` / `drop-shadow()` (`RenderEffect`): an app
-/// whose minSdk (`android: { minSdk }` in bake.config.ts) is at least this passes `css-effects-host`.
+/// The Android API level where `RenderEffect` was introduced (`filter: blur()` / `drop-shadow()`
+/// are now software-rasterized via `bake-core::paint_effects` on every supported API level, 29+).
 pub const ANDROID_RENDER_EFFECT_SDK: u32 = 31;
 
 /// The Android host's own minSdk: an app's minSdk when its bake.config.ts does not set one.
 pub const ANDROID_DEFAULT_MIN_SDK: u32 = 29;
 
-/// Whether rule `id` holds on `target` for an Android app whose minSdk is `android_min_sdk`
-/// (other targets ignore it): `css-effects-host` is lifted from the API level that draws them.
-pub fn rule_applies(id: &str, target: Option<&str>, android_min_sdk: u32) -> bool {
-    !(id == "css-effects-host" && target == Some("android") && android_min_sdk >= ANDROID_RENDER_EFFECT_SDK)
+/// Whether rule `id` holds on `target` for an Android app whose minSdk is `android_min_sdk`.
+pub fn rule_applies(_id: &str, _target: Option<&str>, _android_min_sdk: u32) -> bool {
+    true
 }
 
 /// Every native target `bake build` checks.
@@ -283,35 +272,6 @@ fn has_unsupported_filter(value: &str) -> bool {
         .is_some_and(|ops| ops.iter().any(|o| !o.is_supported()))
 }
 
-/// A `filter` value with a non-zero blur() or drop-shadow() (the functions a pending target lacks).
-/// A zero-radius `blur(0)` is an identity transform on every OS version.
-pub(crate) fn has_blur_filter(value: &str) -> bool {
-    use crate::effects::CssFilterOp;
-    let len = |t: &str| {
-        crate::lengths::lin(t).filter(|l| !l.has_pct).map(|l| {
-            if l.is_negative() {
-                -1.0
-            } else if l.px == 0.0
-                && l.em == 0.0
-                && l.rem == 0.0
-                && l.vw == 0.0
-                && l.vh == 0.0
-                && l.vmin == 0.0
-                && l.vmax == 0.0
-            {
-                0.0
-            } else {
-                1.0
-            }
-        })
-    };
-    let col = |t: &str| crate::colors::parse(t).map(|_| crate::types::Rgba::rgb(0.0, 0.0, 0.0));
-    crate::effects::filters(value, &len, &col, crate::types::Rgba::rgb(0.0, 0.0, 0.0)).is_some_and(|ops| {
-        ops.iter()
-            .any(|o| matches!(o, CssFilterOp::Blur(r) if *r > 0.0) || matches!(o, CssFilterOp::DropShadow(_)))
-    })
-}
-
 const TABLE_DISPLAYS: [&str; 10] = [
     "table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
     "table-column", "table-column-group", "table-caption",
@@ -326,7 +286,7 @@ pub(crate) fn is_bad_unit(unit: &str) -> bool {
 
 /// The unsupported input in one parsed longhand declaration (`value` already parses), if any.
 /// `target`: the native target being built (None: checks that hold for every target).
-pub fn check_longhand(prop: Prop, value: &str, target: Option<&str>) -> Option<(&'static str, String)> {
+pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<(&'static str, String)> {
     let t = text::lower(text::trim(value));
     if properties::wide(&t).is_some() {
         return None;
@@ -388,7 +348,6 @@ pub fn check_longhand(prop: Prop, value: &str, target: Option<&str>) -> Option<(
         // Paint effects.
         P::OutlineStyle if !matches!(t.as_str(), "none" | "solid" | "dashed" | "dotted") => "css-outline-style",
         P::Filter if has_unsupported_filter(value) => "css-filter-function",
-        P::Filter if target.is_some_and(|t| EFFECTS_PENDING_TARGETS.contains(&t)) && has_blur_filter(value) => "css-effects-host",
         P::Appearance if !matches!(t.as_str(), "none" | "auto" | "button") => "css-appearance",
         P::Cursor if !matches!(
             t.as_str(),
@@ -624,16 +583,12 @@ mod tests {
     /// The docs' target table reads `rule_targets`: it must say where the lint rejects.
     #[test]
     fn rule_targets_match_the_lint() {
-        for (prop, value, id) in [("filter", "blur(2px)", "css-effects-host"), ("filter", "brightness(0.5) drop-shadow(0 1px 2px red)", "css-effects-host")] {
-            let p = Prop::by_name(prop).unwrap();
-            for t in NATIVE_TARGETS {
-                let got = check_longhand(p, value, Some(t)).map(|(i, _)| i);
-                let want = rule_targets(id).contains(&t).then_some(id);
-                assert_eq!(got, want, "{prop}: {value} on {t}");
-            }
-        }
-        // Drawn by every host now (Android included).
+        assert!(EFFECTS_PENDING_TARGETS.is_empty());
+        assert!(RTL_PENDING_TARGETS.is_empty());
+        // Drawn by every host now (Android API 29+ and Windows included).
         for (prop, value) in [
+            ("filter", "blur(2px)"),
+            ("filter", "brightness(0.5) drop-shadow(0 1px 2px red)"),
             ("pointer-events", "none"),
             ("word-break", "break-all"),
             ("overflow-wrap", "anywhere"),

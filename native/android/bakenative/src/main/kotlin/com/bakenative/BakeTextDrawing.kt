@@ -118,6 +118,26 @@ internal fun BakeText.drawBakeText(canvas: Canvas) {
     val w = width.toFloat()
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
+    val activeOv = effectsOverlay?.takeIf { it.isActive }
+    val opacityLayer = if (activeOv != null && visualOpacity > 0f && visualOpacity < 1f) {
+        canvas.saveLayerAlpha(
+            -activeOv.outsetLeftPx,
+            -activeOv.outsetTopPx,
+            w + activeOv.outsetRightPx,
+            h + activeOv.outsetBottomPx,
+            (visualOpacity * 255f).roundToInt().coerceIn(0, 255),
+        )
+    } else {
+        -1
+    }
+    try {
+        drawBakeTextBody(canvas, w, h)
+    } finally {
+        if (opacityLayer >= 0) canvas.restoreToCount(opacityLayer)
+    }
+}
+
+private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
     val fragRects = inlineFragmentRects
     val fragTexts = inlineFragmentTexts
     if (fragRects != null && fragTexts != null && fragTexts.isNotEmpty() && fragRects.size >= fragTexts.size * 8) {

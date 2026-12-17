@@ -417,12 +417,21 @@ test('markup in host plans, with dead plans and component props skipped', () => 
   const { issues, styles } = markupIssues(parseAst(code), 'windows');
   assert.deepEqual(issues.map((i) => i.id).sort(), [
     'attribute-title',
-    'attribute-value-target',
     'element-iframe',
     'element-picture',
     'event-onPointer',
     'markup-spread',
   ]);
+  const iosTarget = markupIssues(
+    parseAst(
+      `const P = universalPlan('native', { kind: 'host', type: 'input', props: { enterkeyhint: 'previous' } }); function App() { return universalValue(P, []); }`,
+    ),
+    'ios',
+  );
+  assert.deepEqual(
+    iosTarget.issues.map((i) => i.id),
+    ['attribute-value-target'],
+  );
   assert.deepEqual(
     styles.map((s) => s.css),
     ['x { position: sticky; z-index: 2; color: initial }'],

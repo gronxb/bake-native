@@ -185,6 +185,14 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         }
     }
 
+    private fun resyncGroupAlpha() {
+        val current = alpha
+        if (current < 1f) {
+            alpha = 1f
+            alpha = current
+        }
+    }
+
     internal fun applyEffectsBitmap(
         outsetLeftPx: Float,
         outsetTopPx: Float,
@@ -195,12 +203,16 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         rgba: ByteBuffer,
         suppressChildren: Boolean,
     ) {
+        val wasActive = effectsOverlay?.isActive == true
         val ov = effectsOverlay ?: BakeEffectsOverlay().also { effectsOverlay = it }
         ov.update(
             outsetLeftPx, outsetTopPx, outsetRightPx, outsetBottomPx,
             widthPx, heightPx, rgba, suppressChildren,
         )
         if (elevation != 0f) elevation = 0f
+        if (wasActive != ov.isActive) {
+            resyncGroupAlpha()
+        }
         updateWillNotDraw()
         invalidate()
         (parent as? View)?.invalidate()
@@ -208,7 +220,11 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     internal fun clearEffectsBitmap() {
         val ov = effectsOverlay ?: return
+        val wasActive = ov.isActive
         if (ov.clear()) {
+            if (wasActive) {
+                resyncGroupAlpha()
+            }
             updateWillNotDraw()
             invalidate()
             (parent as? View)?.invalidate()
@@ -488,24 +504,28 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         }
         val ov = effectsOverlay?.takeIf { it.isActive }
         val save = if (ov != null && (box.overflowClip || childCount == 0 || ov.suppressChildren)) {
+            val sx = scrollX.toFloat()
+            val sy = scrollY.toFloat()
             canvas.saveLayerAlpha(
-                -ov.outsetLeftPx,
-                -ov.outsetTopPx,
-                width.toFloat() + ov.outsetRightPx,
-                height.toFloat() + ov.outsetBottomPx,
+                sx - ov.outsetLeftPx,
+                sy - ov.outsetTopPx,
+                sx + width.toFloat() + ov.outsetRightPx,
+                sy + height.toFloat() + ov.outsetBottomPx,
                 groupAlpha,
             )
         } else if (box.overflowClip || childCount == 0) {
             canvas.saveLayerAlpha(null, groupAlpha)
         } else {
             // On a recording canvas getClipBounds() only covers this view's display list.
+            val sx = scrollX.toFloat()
+            val sy = scrollY.toFloat()
             val p = parent as? View
-            val x0 = (p?.scrollX ?: 0) - x
-            val y0 = (p?.scrollY ?: 0) - y
-            val left = min(if (ov != null) -ov.outsetLeftPx else 0f, x0)
-            val top = min(if (ov != null) -ov.outsetTopPx else 0f, y0)
-            val right = max(width.toFloat() + (ov?.outsetRightPx ?: 0f), x0 + (p?.width ?: 0))
-            val bottom = max(height.toFloat() + (ov?.outsetBottomPx ?: 0f), y0 + (p?.height ?: 0))
+            val x0 = sx + (p?.scrollX ?: 0) - x
+            val y0 = sy + (p?.scrollY ?: 0) - y
+            val left = min(sx - (ov?.outsetLeftPx ?: 0f), x0)
+            val top = min(sy - (ov?.outsetTopPx ?: 0f), y0)
+            val right = max(sx + width.toFloat() + (ov?.outsetRightPx ?: 0f), x0 + (p?.width ?: 0))
+            val bottom = max(sy + height.toFloat() + (ov?.outsetBottomPx ?: 0f), y0 + (p?.height ?: 0))
             canvas.saveLayerAlpha(left, top, right, bottom, groupAlpha)
         }
         super.draw(canvas)

@@ -105,10 +105,11 @@ fn keyframe_animations() {
     assert!(lint("@keyframes x { to { height: var(--h) } }").is_empty());
     assert!(!lint("@keyframes x { to { min-height: 10px } }").is_empty());
     assert!(!lint("@keyframes x { to { filter: sepia(1) } }").is_empty());
-    // Keyframed shadows / filters need a host that draws the Effects record.
+    // Keyframed shadows / filters are supported on every native target (including Android API 29+).
     let shadow = "@keyframes x { to { box-shadow: 0 0 4px red } }";
-    assert!(lint_with(shadow, Some("ios"), &Vars::default()).is_empty());
-    assert!(lint_with(shadow, Some("android"), &Vars::default()).iter().any(|d| d.id == "css-effects-host"));
+    for target in ["ios", "mac", "windows", "android"] {
+        assert!(lint_with(shadow, Some(target), &Vars::default()).is_empty(), "{target}");
+    }
 }
 
 #[test]

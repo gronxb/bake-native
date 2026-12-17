@@ -23,5 +23,5 @@ runtime-aar = ["hermes"]
 bake-core = { path = "../bake-core" }
 bake-css = { path = "../bake-css" }
 bake-jsi = { path = "../bake-jsi", optional = true }
-bake-svg = { path = "../bake-svg", features = ["raster"] }
+bake-svg = { path = "../bake-svg", features = ["json", "raster"] }
 jni = { version = "0.21", default-features = false }
