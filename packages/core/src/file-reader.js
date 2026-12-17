@@ -151,7 +151,7 @@ export function installFileReader(g, define, bytesToLatin1) {
     }
   }
 
-  for (const name of HANDLER_EVENTS) {
+  HANDLER_EVENTS.forEach((name) => {
     Object.defineProperty(FileReader.prototype, 'on' + name, {
       enumerable: true,
       configurable: true,
@@ -164,7 +164,7 @@ export function installFileReader(g, define, bytesToLatin1) {
         setEventHandler(this, name, fn);
       },
     });
-  }
+  });
 
   makeEnumerableProps(FileReader.prototype);
   const constants = {

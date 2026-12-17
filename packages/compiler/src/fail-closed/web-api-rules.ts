@@ -111,8 +111,19 @@ export function fetchAndBodyIssues(
     );
   };
 
-  const kindByBinding = new Map<Set<string>, Map<string, 'blob' | 'file' | 'body'>>();
-  const setKind = (id: any, kind: 'blob' | 'file' | 'body') => {
+  type ExprKind = 'blob' | 'file' | 'request' | 'constructed-response' | 'fetched-response';
+
+  const isNullishArg = (arg: any): boolean => {
+    const u = unwrap(arg);
+    if (!u) return true;
+    if (u.type === 'Literal' && u.value === null) return true;
+    if (u.type === 'Identifier' && u.name === 'undefined') return true;
+    if (u.type === 'UnaryExpression' && u.operator === 'void') return true;
+    return false;
+  };
+
+  const kindByBinding = new Map<Set<string>, Map<string, ExprKind>>();
+  const setKind = (id: any, kind: ExprKind) => {
     if (id?.type !== 'Identifier') return;
     const s = scopes.get(id);
     if (!s) return;
@@ -120,16 +131,30 @@ export function fetchAndBodyIssues(
     kindByBinding.get(s)!.set(id.name, kind);
   };
 
-  const exprKind = (node: any): 'blob' | 'file' | 'body' | null => {
+  const exprKind = (node: any): ExprKind | null => {
     const u = unwrap(node);
     if (!u) return null;
     if (u.type === 'AwaitExpression') return exprKind(u.argument);
     if (u.type === 'NewExpression') {
       if (isCallee(u.callee, fileNodes)) return 'file';
       if (isCallee(u.callee, blobNodes)) return 'blob';
-      if (isCallee(u.callee, requestNodes) || isCallee(u.callee, responseNodes)) return 'body';
+      if (isCallee(u.callee, requestNodes)) return 'request';
+      if (isCallee(u.callee, responseNodes)) {
+        if (!u.arguments?.length || isNullishArg(u.arguments[0])) return null;
+        return 'constructed-response';
+      }
     }
-    if (u.type === 'CallExpression' && isCallee(u.callee, fetchNodes)) return 'body';
+    if (u.type === 'CallExpression') {
+      if (isCallee(u.callee, fetchNodes)) return 'fetched-response';
+      const callee = unwrap(u.callee);
+      if (
+        callee?.type === 'MemberExpression' &&
+        isCallee(callee.object, responseNodes) &&
+        staticPropName(callee.property, callee.computed) === 'json'
+      ) {
+        return 'constructed-response';
+      }
+    }
     if (u.type === 'Identifier') {
       const s = scopes.get(u);
       return (s ? kindByBinding.get(s)?.get(u.name) : undefined) ?? null;
@@ -240,6 +265,19 @@ export function fetchAndBodyIssues(
               null,
               'native Blob/File does not implement ReadableStream (Blob.stream() throws E_UNSUPPORTED)',
               'use `await blob.bytes()`, `await blob.arrayBuffer()`, or `await blob.text()`',
+            ),
+            start: node.property.start,
+          });
+        }
+        if (kind === 'constructed-response' && prop === 'body') {
+          out.push({
+            ...issue(
+              'global-response-body',
+              'Response.body',
+              '`Response.body` on a constructed Response',
+              null,
+              'native constructed Response buffers its body and does not expose a ReadableStream (reading .body throws E_UNSUPPORTED; only fetched responses expose a byte stream)',
+              'use `await response.text()`, `await response.json()`, `await response.bytes()`, `await response.arrayBuffer()`, or `await response.blob()`',
             ),
             start: node.property.start,
           });

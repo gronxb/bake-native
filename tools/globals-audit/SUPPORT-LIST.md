@@ -11,7 +11,7 @@
 - **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
 - **Web / JS Standard APIs**: supported **47** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 49)*
 - **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **42** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **25**) · **partial spec coverage: 33**
-- **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **37** · planned **0** *(total 41)*
+- **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **40** · planned **0** *(total 44)*
 - **Drifts**: **2**
 
 ## Runtime ↔ Spec Drifts
@@ -198,7 +198,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `console.clear` | — | ✅ | `allowed` | Standard Console clear and group reset (packages/core/src/web-console.js) |
 | `[x]` supported | `console.count` | ✅ | ✅ | `allowed` | Standard Console counter (packages/core/src/web-console.js) |
 | `[x]` supported | `console.countReset` | ✅ | ✅ | `allowed` | Standard Console counter reset (packages/core/src/web-console.js) |
-| `[-]` wontfix | `console.createTask` | ✅ | — | `unlisted` | Chromium/RN async stack DevTools hook |
+| `[-]` wontfix | `console.createTask` | ✅ | — | `unsupported` | Chromium/RN async stack DevTools hook |
 | `[x]` supported | `console.debug` | ✅ | ✅ | `allowed` | Standard Console debug logging (native/jsi/bake_jsi.cpp, packages/core/src/web-console.js) |
 | `[x]` supported | `console.dir` | — | ✅ | `allowed` | Standard Console object inspection (packages/core/src/web-console.js) |
 | `[x]` supported | `console.error` | ✅ | ✅ | `allowed` |  |
@@ -211,26 +211,29 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[x]` supported | `console.time` | ✅ | ✅ | `allowed` | Standard Console timer start (packages/core/src/web-console.js) |
 | `[x]` supported | `console.timeEnd` | ✅ | ✅ | `allowed` | Standard Console timer end (packages/core/src/web-console.js) |
 | `[x]` supported | `console.timeLog` | — | ✅ | `allowed` | Standard Console intermediate timer log (packages/core/src/web-console.js) |
-| `[-]` wontfix | `console.timeStamp` | ✅ | — | `unlisted` | DevTools timeline hook |
+| `[-]` wontfix | `console.timeStamp` | ✅ | — | `unsupported` | DevTools timeline hook |
 | `[x]` supported | `console.trace` | ✅ | ✅ | `allowed` | Standard Console stack trace logging (packages/core/src/web-console.js) |
 | `[x]` supported | `console.warn` | ✅ | ✅ | `allowed` |  |
 
-### `performance` (15)
+### `performance` (18)
 
 | Status | Member | RN | Bake | native-support | Note |
 | --- | --- | --- | --- | --- | --- |
+| `[x]` supported | `performance.addEventListener` | — | ✅ | `allowed` |  |
 | `[x]` supported | `performance.clearMarks` | ✅ | ✅ | `allowed` | Clear User Timing marks (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.clearMeasures` | ✅ | ✅ | `allowed` | Clear User Timing measures (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.clearResourceTimings` | — | ✅ | `allowed` |  |
-| `[-]` wontfix | `performance.eventCounts` | ✅ | — | `unlisted` | Browser/RN Event Timing map |
+| `[x]` supported | `performance.dispatchEvent` | — | ✅ | `allowed` |  |
+| `[-]` wontfix | `performance.eventCounts` | ✅ | — | `unsupported` | Browser/RN Event Timing map |
 | `[x]` supported | `performance.getEntries` | ✅ | ✅ | `allowed` | Query Performance Timeline entries (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.getEntriesByName` | ✅ | ✅ | `allowed` | Query Performance Timeline entries by name (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.getEntriesByType` | ✅ | ✅ | `allowed` | Query Performance Timeline entries by type (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.mark` | ✅ | ✅ | `allowed` | User Timing mark (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.measure` | ✅ | ✅ | `allowed` | User Timing measure (packages/core/src/web-performance.js) |
-| `[-]` wontfix | `performance.memory` | ✅ | — | `unlisted` | Non-standard Chromium/RN memory object |
+| `[-]` wontfix | `performance.memory` | ✅ | — | `unsupported` | Non-standard Chromium/RN memory object |
 | `[x]` supported | `performance.now` | ✅ | ✅ | `allowed` |  |
 | `[x]` supported | `performance.onresourcetimingbufferfull` | — | ✅ | `allowed` |  |
+| `[x]` supported | `performance.removeEventListener` | — | ✅ | `allowed` |  |
 | `[x]` supported | `performance.setResourceTimingBufferSize` | — | ✅ | `allowed` |  |
 | `[x]` supported | `performance.timeOrigin` | ✅ | ✅ | `allowed` | HR-Time standard origin timestamp (packages/core/src/web-performance.js) |
 | `[x]` supported | `performance.toJSON` | — | ✅ | `allowed` | HR-Time JSON serializer (packages/core/src/web-performance.js) |

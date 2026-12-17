@@ -23,29 +23,31 @@ function setWebIdlName(ctor, name) {
   });
 }
 
+const hasOwn = Object.prototype.hasOwnProperty;
+
 function getEntryState(self) {
-  if (self == null || typeof self !== 'object' || !(ENTRY_STATE in self)) {
+  if (self == null || typeof self !== 'object' || !hasOwn.call(self, ENTRY_STATE)) {
     throw new TypeError('Illegal invocation');
   }
   return self[ENTRY_STATE];
 }
 
 function getMarkState(self) {
-  if (self == null || typeof self !== 'object' || !(MARK_STATE in self)) {
+  if (self == null || typeof self !== 'object' || !hasOwn.call(self, MARK_STATE)) {
     throw new TypeError('Illegal invocation');
   }
   return self[MARK_STATE];
 }
 
 function getMeasureState(self) {
-  if (self == null || typeof self !== 'object' || !(MEASURE_STATE in self)) {
+  if (self == null || typeof self !== 'object' || !hasOwn.call(self, MEASURE_STATE)) {
     throw new TypeError('Illegal invocation');
   }
   return self[MEASURE_STATE];
 }
 
 function getPerformanceState(self) {
-  if (self == null || typeof self !== 'object' || !(STATE in self)) {
+  if (self == null || typeof self !== 'object' || !hasOwn.call(self, STATE)) {
     throw new TypeError('Illegal invocation');
   }
   return self[STATE];

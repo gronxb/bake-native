@@ -8,9 +8,11 @@ import {
 } from './globals-audit/format.ts';
 import {
   buildBakeBareProbeScript,
+  buildInspectGlobalFnSource,
   extractDumpFromLog,
   GLOBAL_DUMP_BEGIN,
   GLOBAL_DUMP_END,
+  INSPECTED_API_CONSTRUCTORS,
 } from './globals-audit/probe-script.ts';
 import type {
   BakeLatestDump,
@@ -391,5 +393,79 @@ describe('globals-audit', () => {
     const payload = { ok: true, count: 42 };
     const log = `{"ok":true}\nconsole[0]: ${GLOBAL_DUMP_BEGIN}${JSON.stringify(payload)}${GLOBAL_DUMP_END}\ndone\n`;
     expect(extractDumpFromLog(log)).toEqual(payload);
+  });
+
+  test('buildAuditReport classifies flat-key memberUnsupported entries as unsupported (not unlisted)', () => {
+    const { rn, bake, decisions } = makeFixtures();
+    rn.afterMount.entries.console.subKeys = {
+      own: ['log', 'info', 'warn', 'error', 'debug', 'createTask', 'timeStamp'],
+      proto: [],
+    };
+    rn.afterMount.entries.performance.subKeys = {
+      own: ['now'],
+      proto: ['eventCounts', 'memory'],
+    };
+    const supportWithUnsupported: NativeSupportGlobalsSpec = {
+      ...SAMPLE_SUPPORT,
+      memberUnsupported: {
+        'console.createTask': { why: 'DevTools hook', instead: 'remove it' },
+        'console.timeStamp': { why: 'DevTools hook', instead: 'performance.mark()' },
+        'performance.eventCounts': { why: 'no Event Timing', instead: 'performance.mark()' },
+        'performance.memory': { why: 'Chromium-only', instead: 'remove it' },
+      },
+    };
+    const report = buildAuditReport({
+      rn,
+      bake,
+      nativeSupport: supportWithUnsupported,
+      decisions,
+      generatedAt: '2026-12-16T00:00:00.000Z',
+    });
+
+    const findMember = (obj: string, mem: string) =>
+      report.memberRows.find((m) => m.object === obj && m.member === mem);
+    expect(findMember('console', 'createTask')?.inNativeSupport).toBe('unsupported');
+    expect(findMember('console', 'timeStamp')?.inNativeSupport).toBe('unsupported');
+    expect(findMember('performance', 'eventCounts')?.inNativeSupport).toBe('unsupported');
+    expect(findMember('performance', 'memory')?.inNativeSupport).toBe('unsupported');
+
+    const json = buildSupportListJsonObject(report);
+    expect(json.surfaceAudit.auditedApiCount).toBeGreaterThan(0);
+  });
+
+  test('buildInspectGlobalFnSource captures static and prototype members for INSPECTED_API_CONSTRUCTORS', () => {
+    const src = buildInspectGlobalFnSource();
+    for (const ctor of INSPECTED_API_CONSTRUCTORS) {
+      expect(src).toContain(JSON.stringify(ctor));
+    }
+
+    class BaseObs {
+      static get supportedEntryTypes() {
+        return ['mark'];
+      }
+      observe() {}
+    }
+    class PerformanceObserver extends BaseObs {}
+    class URL {
+      static parse() {}
+      get href() {
+        return '';
+      }
+    }
+    const sandbox = { PerformanceObserver, URL };
+    const run = new Function(
+      '__g',
+      `${src.replace('var g = globalThis;', 'var g = __g;')}\nreturn __auditInspectGlobal('ctor-test');`,
+    ) as (g: unknown) => RuntimeSnapshot;
+    const snap = run(sandbox);
+
+    expect(snap.entries.PerformanceObserver.subKeys).toEqual({
+      own: ['supportedEntryTypes'],
+      proto: ['observe'],
+    });
+    expect(snap.entries.URL.subKeys).toEqual({
+      own: ['parse'],
+      proto: ['href'],
+    });
   });
 });

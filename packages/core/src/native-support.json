@@ -379,7 +379,8 @@
       "WebSocket": ["CONNECTING", "OPEN", "CLOSING", "CLOSED", "prototype"],
       "FileReader": ["EMPTY", "LOADING", "DONE", "prototype"],
       "DOMException": ["INDEX_SIZE_ERR", "DOMSTRING_SIZE_ERR", "HIERARCHY_REQUEST_ERR", "WRONG_DOCUMENT_ERR", "INVALID_CHARACTER_ERR", "NO_DATA_ALLOWED_ERR", "NO_MODIFICATION_ALLOWED_ERR", "NOT_FOUND_ERR", "NOT_SUPPORTED_ERR", "INUSE_ATTRIBUTE_ERR", "INVALID_STATE_ERR", "SYNTAX_ERR", "INVALID_MODIFICATION_ERR", "NAMESPACE_ERR", "INVALID_ACCESS_ERR", "VALIDATION_ERR", "TYPE_MISMATCH_ERR", "SECURITY_ERR", "NETWORK_ERR", "ABORT_ERR", "URL_MISMATCH_ERR", "QUOTA_EXCEEDED_ERR", "TIMEOUT_ERR", "INVALID_NODE_TYPE_ERR", "DATA_CLONE_ERR", "prototype"],
-      "visualViewport": ["width", "height", "offsetLeft", "offsetTop", "pageLeft", "pageTop", "scale", "onresize", "onscroll", "addEventListener", "removeEventListener"],
+      "PerformanceObserver": ["supportedEntryTypes", "prototype"],
+      "visualViewport": ["width", "height", "offsetLeft", "offsetTop", "pageLeft", "pageTop", "scale", "onresize", "onscroll", "addEventListener", "removeEventListener", "dispatchEvent"],
       "document": ["visibilityState", "hidden", "addEventListener", "removeEventListener"]
     },
     "eventsByApi": {
@@ -397,7 +398,8 @@
       "URL.createObjectURL": { "why": "native URL does not support blob object URLs", "instead": "a data: URL, a bundled asset, or an https: URL" },
       "URL.revokeObjectURL": { "why": "native URL does not support blob object URLs", "instead": "remove it or branch on import.meta.env.BAKE_TARGET === 'web'" },
       "console.timeStamp": { "why": "console.timeStamp is a browser DevTools timeline hook", "instead": "performance.mark() or console.timeLog()" },
-      "console.createTask": { "why": "console.createTask is a Chromium async stack DevTools hook", "instead": "remove it or guard with typeof console.createTask === 'function'" }
+      "console.createTask": { "why": "console.createTask is a Chromium async stack DevTools hook", "instead": "remove it or guard with typeof console.createTask === 'function'" },
+      "console.dirxml": { "why": "native targets have no DOM or XML tree inspector for console.dirxml", "instead": "console.dir() or console.log()" }
     },
     "runtimePrefixes": ["__bake", "__BAKE", "__host"],
     "intl": { "targets": ["ios", "mac", "android", "windows"], "note": "Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead" },

@@ -1,4 +1,5 @@
 import { resolveBakeImplementation } from './implementations.ts';
+import { auditApiSurfaces } from './surface-audit.ts';
 import type {
   AuditReport,
   AuditSummary,
@@ -446,7 +447,10 @@ export function buildAuditReport(opts: {
           ? nativeSupport.crypto
           : objName === 'performance'
             ? (nativeSupport.members?.performance ?? ['now']).filter(
-                (m) => m !== 'addEventListener' && m !== 'removeEventListener' && m !== 'dispatchEvent',
+                (m) =>
+                  (m !== 'addEventListener' && m !== 'removeEventListener' && m !== 'dispatchEvent') ||
+                  bakeMembers.has(m) ||
+                  rnMembers.has(m),
               )
             : objName === 'Intl'
               ? ['Collator', 'DateTimeFormat', 'NumberFormat', 'getCanonicalLocales']
@@ -457,7 +461,8 @@ export function buildAuditReport(opts: {
     for (const member of [...allMembers].sort()) {
       const inRn = rnMembers.has(member);
       const inBake = bakeMembers.has(member);
-      const unsupportedMember = nativeSupport.memberUnsupported?.[objName]?.[member];
+      const fullKey = `${objName}.${member}`;
+      const unsupportedMember = nativeSupport.memberUnsupported?.[fullKey] ?? nativeSupport.unsupported?.[fullKey];
       const inNativeSupport = specMembers.has(member) ? 'allowed' : unsupportedMember ? 'unsupported' : 'unlisted';
       const explicit = decisionMap[member];
       const decision = explicit?.status ?? (inBake ? 'supported' : 'unclassified');
@@ -476,7 +481,15 @@ export function buildAuditReport(opts: {
     }
   }
 
-  const drifts = detectDrifts({ ecmascriptRows, webRows, memberRows, bake, nativeSupport });
+  const surfaceResult = auditApiSurfaces(bake.full, nativeSupport);
+  const drifts = detectDrifts({
+    ecmascriptRows,
+    webRows,
+    memberRows,
+    bake,
+    nativeSupport,
+    surfaceDrifts: surfaceResult.drifts,
+  });
 
   const allOfficialBakeRows = [...ecmascriptRows, ...webRows].filter((r) => r.inBake && r.bakeLayer !== 'canvas-only');
 
@@ -532,6 +545,12 @@ export function buildAuditReport(opts: {
     ecmascriptRows,
     webRows,
     memberRows,
+    surfaceAudit: {
+      auditedApiCount: surfaceResult.apis.length,
+      untrackedMissingCount: surfaceResult.drifts.filter((d) => d.id === 'untracked-missing-api-member').length,
+      unsupportedNowLiveCount: surfaceResult.drifts.filter((d) => d.id === 'unsupported-member-now-live').length,
+      apis: surfaceResult.apis,
+    },
     drifts,
     compileTimeRewrites: [
       {
@@ -559,8 +578,9 @@ export function detectDrifts(opts: {
   memberRows: MemberAuditRow[];
   bake: BakeLatestDump;
   nativeSupport: NativeSupportGlobalsSpec;
+  surfaceDrifts?: DriftIssue[];
 }): DriftIssue[] {
-  const { ecmascriptRows, webRows, memberRows, bake, nativeSupport } = opts;
+  const { ecmascriptRows, webRows, memberRows, bake, nativeSupport, surfaceDrifts } = opts;
   const drifts: DriftIssue[] = [];
   const bakeFullSet = new Set(bake.full.ownNames);
 
@@ -652,6 +672,10 @@ export function detectDrifts(opts: {
       });
     }
   }
+
+  // 7. Member-level API surface drifts (missing untracked standard members or unsupported members now live)
+  const resolvedSurfaceDrifts = surfaceDrifts ?? auditApiSurfaces(bake.full, nativeSupport).drifts;
+  drifts.push(...resolvedSurfaceDrifts);
 
   return drifts;
 }

@@ -440,7 +440,7 @@ export function installWebSocket(g, blobBytes) {
   }
 
   // Replacing an on* handler preserves its position among addEventListener registrations.
-  for (const type of ['open', 'message', 'error', 'close']) {
+  ['open', 'message', 'error', 'close'].forEach((type) => {
     Object.defineProperty(WebSocket.prototype, 'on' + type, {
       configurable: true,
       enumerable: true,
@@ -453,7 +453,7 @@ export function installWebSocket(g, blobBytes) {
         setEventHandler(this, type, fn);
       },
     });
-  }
+  });
   for (const [name, value] of Object.entries({ CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 })) {
     Object.defineProperty(WebSocket, name, { value, enumerable: true });
     Object.defineProperty(WebSocket.prototype, name, { value, enumerable: true });

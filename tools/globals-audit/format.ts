@@ -211,6 +211,12 @@ export function buildSupportListJsonObject(report: AuditReport) {
       wontfixGlobals,
       drifts: report.drifts,
     },
+    surfaceAudit: report.surfaceAudit ?? {
+      auditedApiCount: 0,
+      untrackedMissingCount: 0,
+      unsupportedNowLiveCount: 0,
+      apis: [],
+    },
   };
 }
 
@@ -553,10 +559,12 @@ export function formatDesignDocMarkdown(
     ];
   });
 
+  const shownDrifts = report.drifts.slice(0, 3);
   const driftSummary =
     report.drifts.length === 0
       ? 'No drifts between live runtime and `native-support.json`.'
-      : report.drifts.map((d) => `\`${d.target}\` (${d.id})`).join(', ');
+      : shownDrifts.map((d) => `\`${d.target}\` (${d.id})`).join(', ') +
+        (report.drifts.length > shownDrifts.length ? `, and ${report.drifts.length - shownDrifts.length} more` : '');
 
   const plannedGlobalsCount = jsonObj.checklist.plannedGlobals.length;
   const plannedMembersCount = jsonObj.checklist.plannedMembers.length;

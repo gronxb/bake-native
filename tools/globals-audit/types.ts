@@ -85,7 +85,7 @@ export interface NativeSupportGlobalsSpec {
   bundles: Record<string, string[]>;
   crypto: string[];
   members?: Record<string, string[]>;
-  memberUnsupported?: Record<string, Record<string, { why?: string; instead?: string }>>;
+  memberUnsupported?: Record<string, { why?: string; instead?: string }>;
   runtimePrefixes?: string[];
   intl?: { targets?: string[]; note?: string };
   unsupported: Record<string, { why?: string; instead?: string | Record<string, string> }>;
@@ -144,6 +144,25 @@ export interface MemberAuditRow {
   readyToGraduate: boolean;
 }
 
+export interface ApiSurfaceAuditRow {
+  api: string;
+  kind: 'singleton' | 'constructor';
+  expectedStaticCount: number;
+  presentStaticCount: number;
+  expectedProtoCount: number;
+  presentProtoCount: number;
+  trackedUnsupported: string[];
+  missingUntracked: string[];
+  extraLive: string[];
+}
+
+export interface SurfaceAuditReport {
+  auditedApiCount: number;
+  untrackedMissingCount: number;
+  unsupportedNowLiveCount: number;
+  apis: ApiSurfaceAuditRow[];
+}
+
 export interface DriftIssue {
   id:
     | 'declared-console-missing-at-runtime'
@@ -152,7 +171,9 @@ export interface DriftIssue {
     | 'unsupported-global-leaked-at-runtime'
     | 'supported-decision-missing-at-runtime'
     | 'planned-already-live'
-    | 'custom-global-missing-spec-metadata';
+    | 'custom-global-missing-spec-metadata'
+    | 'untracked-missing-api-member'
+    | 'unsupported-member-now-live';
   target: string;
   message: string;
 }
@@ -207,6 +228,7 @@ export interface AuditReport {
   ecmascriptRows: GlobalAuditRow[];
   webRows: GlobalAuditRow[];
   memberRows: MemberAuditRow[];
+  surfaceAudit?: SurfaceAuditReport;
   drifts: DriftIssue[];
   compileTimeRewrites: Array<{ api: string; backing: string; note: string }>;
 }

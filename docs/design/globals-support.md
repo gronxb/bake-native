@@ -38,7 +38,7 @@ Counts exclude 2 `canvas-only` globals (`navigator`, `self`), kept under `canvas
 | Object | RN 0.88.1 | BakeNative | Only in RN (Gap) | Only in BakeNative |
 | --- | --- | --- | --- | --- |
 | `console` | 17 | 18 | `createTask`, `timeStamp` | `clear`, `dir`, `timeLog` |
-| `performance` | 11 | 13 | `eventCounts`, `memory` | `clearResourceTimings`, `onresourcetimingbufferfull`, `setResourceTimingBufferSize`, `toJSON` |
+| `performance` | 11 | 16 | `eventCounts`, `memory` | `addEventListener`, `clearResourceTimings`, `dispatchEvent`, `onresourcetimingbufferfull`, `removeEventListener`, +2 |
 | `Intl` | 4 | 4 | — | — |
 | `crypto` | 0 | 2 | — | `getRandomValues`, `randomUUID` |
 

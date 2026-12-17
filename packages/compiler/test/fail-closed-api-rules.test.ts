@@ -106,6 +106,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       const d = FileReader.DONE;
       const e = DOMException.ABORT_ERR + DOMException.DATA_CLONE_ERR + DOMException.INDEX_SIZE_ERR;
       const w = visualViewport.width;
+      visualViewport.dispatchEvent(new Event('resize'));
       const f16 = new Float16Array(2);
       const et = new EventTarget();
       et.addEventListener('custom-evt', () => {});
@@ -114,6 +115,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       const idleId = requestIdleCallback(() => {});
       cancelIdleCallback(idleId);
       const po = new PerformanceObserver(() => {});
+      const types = PerformanceObserver.supportedEntryTypes;
       if (typeof performance.memory !== 'undefined') { performance.memory; }
       performance.eventCounts?.get?.('click');
     `);
@@ -129,6 +131,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       URL['revokeObjectURL'](u);
       const { createObjectURL } = URL;
       console['timeStamp']('x');
+      console.dirxml({});
       const { createTask } = console;
       globalThis.console.timeStamp('g');
       crypto['subtle'];
@@ -140,6 +143,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       WebSocket.NONEXISTENT;
       FileReader.NONEXISTENT;
       DOMException.NONEXISTENT;
+      PerformanceObserver.foo;
       visualViewport.zoom;
       if (typeof performance.memory === 'undefined') { performance.memory; }
     `);
@@ -154,6 +158,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       'global-websocket-member',
       'global-filereader-member',
       'global-dom-exception-member',
+      'global-performance-observer-member',
       'global-visual-viewport-member',
     ]) {
       assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
@@ -188,8 +193,14 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       fd.append('k', 'v');
       async function load() {
         const res = await fetch('https://example.com/api', { redirect: 'follow' });
+        const stream = res.body;
+        const stream2 = (await fetch('https://a.com')).body;
         await res.json();
         await res.formData();
+        const emptyRes = new Response(null);
+        const nullBody = emptyRes.body;
+        const nullBody2 = new Response(null).body;
+        const emptyBody = new Response().body;
       }
       const b = new Blob(['hi'], { endings: 'native' });
       b.bytes();
@@ -220,6 +231,10 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       fetch('https://example.com', { redirect: 'manual' });
       const b = new Blob(['hi']);
       b.stream();
+      const r = new Response('hi');
+      r.body;
+      new Response('hi').body;
+      Response.json({ ok: true }).body;
       getComputedStyle(el, '::before').opacity;
       getComputedStyle(el)['boxShadow'];
       const { filter } = getComputedStyle(el);
@@ -238,6 +253,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
       'global-fetch-scheme',
       'global-fetch-option',
       'global-blob-stream',
+      'global-response-body',
       'element-computed-style-pseudo',
       'element-computed-style',
       'api-event-unsupported',
@@ -245,6 +261,7 @@ describe('fail-closed partial-spec global members & Web API call-sites', () => {
     ]) {
       assert.ok(ids.has(expected), `expected ${expected} in ${[...ids].join(', ')}`);
     }
+    assert.equal(globalIssues(bad).filter((i) => i.id === 'global-response-body').length, 3);
   });
 
   test('enforces closed element handle members, ref events, and canvas context types', () => {

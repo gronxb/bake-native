@@ -109,6 +109,15 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: `${SUPPORT_DOCS}#javascript-globals`,
   },
   {
+    id: 'global-response-body',
+    category: 'globals',
+    severity: 'error',
+    summary: 'Disallow reading .body on constructed non-null Response instances',
+    why: 'Native Response.body exposes FetchByteStream on fetched responses only; reading .body on a constructed non-null Response throws E_UNSUPPORTED.',
+    fix: 'Consume constructed responses with `await response.bytes()`, `await response.arrayBuffer()`, `await response.text()`, or `await response.json()`.',
+    docs: `${SUPPORT_DOCS}#javascript-globals`,
+  },
+  {
     id: 'global-confirm-sync',
     category: 'globals',
     severity: 'error',
@@ -156,6 +165,16 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     fix: 'Use a supported performance member (now, timeOrigin, mark, measure, clearMarks, clearMeasures, getEntries*, toJSON), or guard with `typeof performance.<member> !== "undefined"`.',
     docs: `${SUPPORT_DOCS}#javascript-globals`,
     allowlist: () => SUPPORT.globals?.members?.performance ?? ['now'],
+  },
+  {
+    id: 'global-performance-observer-member',
+    category: 'global-members',
+    severity: 'error',
+    summary: 'Allow only supported static PerformanceObserver.* members',
+    why: 'Native PerformanceObserver exposes `supportedEntryTypes` only on its constructor.',
+    fix: 'Use `PerformanceObserver.supportedEntryTypes`, or guard with `typeof PerformanceObserver.<member> !== "undefined"`.',
+    docs: `${SUPPORT_DOCS}#javascript-globals`,
+    allowlist: () => SUPPORT.globals?.members?.PerformanceObserver ?? [],
   },
   {
     id: 'global-crypto-subtle',
