@@ -1550,10 +1550,15 @@ fn hermes_adversarial_critic_fixes_crypto_perf_timers_clone_console_url() {
         delete Object.prototype.__cloneTrap;
       }
 
-      // Raw Array rejected as options in structuredClone
+      // WebIDL StructuredSerializeOptions dictionary: raw Array is an object with
+      // `transfer === undefined`, so it does not throw and does NOT transfer/detach `abForOpt`
+      // (unlike Worker.postMessage(msg, [ab])); non-object primitives still throw TypeError.
       var abForOpt = new ArrayBuffer(4);
-      assertThrows(function() { structuredClone(1, []); }, isTypeErr, 'structuredClone raw empty Array options');
-      assertThrows(function() { structuredClone(abForOpt, [abForOpt]); }, isTypeErr, 'structuredClone raw Array transfer');
+      assertEq(structuredClone(1, []), 1, 'structuredClone empty Array options uses default transfer');
+      var abNotTransferred = structuredClone(abForOpt, [abForOpt]);
+      assertEq(abNotTransferred.byteLength, 4, 'structuredClone raw Array options clones buffer');
+      assertEq(abForOpt.byteLength, 4, 'structuredClone raw Array options must not detach original');
+      assertThrows(function() { structuredClone(1, 42); }, isTypeErr, 'structuredClone primitive options');
 
       // Fake DOMException does not crash; real DOMException preserves .cause (including cyclic)
       var fakeDe = Object.setPrototypeOf({ tag: 'plain' }, DOMException.prototype);

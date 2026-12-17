@@ -455,6 +455,7 @@ dependencies = [
  "bake-css",
  "bake-svg",
  "roxmltree 0.21.2",
+ "serde_json",
  "taffy 0.16.1",
  "url",
 ]

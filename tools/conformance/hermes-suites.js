@@ -3,6 +3,8 @@
 // Runs AFTER `packages/core/src/host-runtime.js` bootstraps `globalThis` and exercises
 // ONLY the live `globalThis.*` APIs (never re-importing polyfills directly).
 
+import { runBareStructuredCloneSuite } from './bare-clone-suite.js';
+
 export const CONFORMANCE_RESULT_BEGIN = 'CONFORMANCE_RESULT_BEGIN:';
 export const CONFORMANCE_RESULT_END = ':CONFORMANCE_RESULT_END';
 
@@ -425,7 +427,7 @@ function runAbortSuite(r) {
 
 // ------------------------------------------------------------------ 4. URL & URLSearchParams (WPT 1,230 cases!)
 
-function runUrlSuite(r, wpt) {
+function runUrlSuite(r, wpt, { includeCreateObjectUrlXfail = true } = {}) {
   const g = globalThis;
   const { test } = r;
   const URL = g.URL;
@@ -727,13 +729,17 @@ function runUrlSuite(r, wpt) {
     const spoof = Object.create(u);
     assertThrows(() => spoof.href, TypeError, 'spoof URL.href');
     assertThrows(() => spoof.toString(), TypeError, 'spoof URL.toString');
+    assertThrows(() => URL.prototype.toString.call({ href: 'fake' }), TypeError, 'fake receiver toString');
+    assertThrows(() => URL.prototype.toJSON.call({ href: 'fake' }), TypeError, 'fake receiver toJSON');
   });
 
-  // Documented XFAIL gap for URL
-  test('URL', 'url', 'URL.createObjectURL and URL.revokeObjectURL are functions', () => {
-    assert(typeof URL.createObjectURL === 'function', 'URL.createObjectURL is missing');
-    assert(typeof URL.revokeObjectURL === 'function', 'URL.revokeObjectURL is missing');
-  });
+  if (includeCreateObjectUrlXfail) {
+    // Documented XFAIL gap for URL
+    test('URL', 'url', 'URL.createObjectURL and URL.revokeObjectURL are functions', () => {
+      assert(typeof URL.createObjectURL === 'function', 'URL.createObjectURL is missing');
+      assert(typeof URL.revokeObjectURL === 'function', 'URL.revokeObjectURL is missing');
+    });
+  }
 
   // --- URLSearchParams (specCoverage: 'full') ---
   test(
@@ -1524,6 +1530,28 @@ export function runConformanceSuites(wpt) {
   runIdleCallbackSuite(runner);
   runVisualViewportSuite(runner);
   runTimersAndEngineSuite(runner);
+
+  Promise.all(runner.asyncTasks).then(() => {
+    const payload = {
+      format: 1,
+      hermesVersion:
+        typeof globalThis.HermesInternal !== 'undefined' && globalThis.HermesInternal.getRuntimeProperties
+          ? globalThis.HermesInternal.getRuntimeProperties()
+          : null,
+      wptSummary,
+      results: runner.results,
+    };
+    globalThis.console.log(CONFORMANCE_RESULT_BEGIN + JSON.stringify(payload) + CONFORMANCE_RESULT_END);
+  });
+}
+
+// Bare JSI (`bake_jsi.cpp` + `url_ffi.rs` + `bake_clone.cpp`) parity runner executed WITHOUT
+// `packages/core/src/host-runtime.js` overwriting `URL`, `URLSearchParams`, or `structuredClone`.
+export function runBareJsiParitySuites(wpt) {
+  const runner = createRunner();
+
+  const wptSummary = runUrlSuite(runner, wpt, { includeCreateObjectUrlXfail: false });
+  runBareStructuredCloneSuite(runner);
 
   Promise.all(runner.asyncTasks).then(() => {
     const payload = {

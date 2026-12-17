@@ -94,6 +94,7 @@ fn main() {
         "bake_worker.cpp",
         "bake_intl.h",
         "bake_console_format.h",
+        "bake_url_bootstrap.h",
     ] {
         println!("cargo:rerun-if-changed={}", jsi_dir.join(f).display());
     }

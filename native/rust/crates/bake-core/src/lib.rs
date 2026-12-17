@@ -33,3 +33,5 @@ pub mod table;
 pub mod tags;
 #[cfg(feature = "url-ffi")]
 pub mod url_ffi;
+#[cfg(feature = "url-ffi")]
+mod url_whatwg;
