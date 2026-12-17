@@ -1,6 +1,29 @@
 use super::*;
 use std::cell::RefCell;
 
+/// Splits text into hard-break paragraphs on `\r\n`, `\n`, or standalone `\r`,
+/// matching Android (`BakeTextMeasurer`), iOS (`CoreText`), and CSS line-break rules.
+fn split_hard_breaks(s: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(s);
+    std::iter::from_fn(move || {
+        let cur = rest?;
+        if let Some(pos) = cur.find(['\n', '\r']) {
+            let line = &cur[..pos];
+            let next_start =
+                if cur.as_bytes()[pos] == b'\r' && cur.as_bytes().get(pos + 1) == Some(&b'\n') {
+                    pos + 2
+                } else {
+                    pos + 1
+                };
+            rest = Some(&cur[next_start..]);
+            Some(line)
+        } else {
+            rest = None;
+            Some(cur)
+        }
+    })
+}
+
 pub(super) fn node_font_families(n: &Node) -> &[String] {
     if let Some(cs) = &n.css_computed {
         if !cs.font_family.is_empty() {
@@ -319,8 +342,7 @@ pub(super) unsafe fn measurer(
                 };
                 let mut total_lines = 0.0f32;
                 let mut max_line_w = 0.0f32;
-                for para in s.split('\n') {
-                    let para = para.strip_suffix('\r').unwrap_or(para);
+                for para in split_hard_breaks(s) {
                     let pc = para.chars().count();
                     let p_extra = if letter_spacing.abs() > 0.001 && pc > 0 {
                         (pc as f32) * letter_spacing
@@ -452,8 +474,7 @@ impl Doc {
         let line_h = (font_size * 1.25).ceil();
         let mut total_lines = 0.0f32;
         let mut max_line_w = 0.0f32;
-        for para in text.split('\n') {
-            let para = para.strip_suffix('\r').unwrap_or(para);
+        for para in split_hard_breaks(text) {
             let pw = (para.chars().count() as f32) * char_w;
             if max_w.is_finite() && max_w > 0.0 && pw > max_w {
                 total_lines += (pw / max_w).ceil().max(1.0);

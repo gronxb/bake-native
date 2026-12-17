@@ -610,10 +610,21 @@ func bakeRasterizeSvgXml(
 final class BakeDecodedImage: @unchecked Sendable {
   let image: UIImage
   let naturalSize: CGSize
+  let animation: BakeAnimatedImageData?
+  let memoryCost: Int
 
-  init(image: UIImage, naturalSize: CGSize) {
+  init(image: UIImage, naturalSize: CGSize, animation: BakeAnimatedImageData? = nil) {
     self.image = image
     self.naturalSize = naturalSize
+    self.animation = animation
+    if let animation {
+      self.memoryCost = max(1, animation.totalByteCount)
+    } else if let cg = image.cgImage {
+      self.memoryCost = max(1, cg.bytesPerRow * cg.height)
+    } else {
+      let s = image.scale > 0 ? image.scale : 1.0
+      self.memoryCost = max(1, Int(image.size.width * s) * Int(image.size.height * s) * 4)
+    }
   }
 }
 
@@ -784,71 +795,8 @@ final class BakeBgImageLayerView: UIView, BakeDecorationView {
   }
 }
 
-/// Extracts a frame's animation delay (in seconds) from ImageIO frame properties (APNG, GIF, WebP).
-private func bakeImageFrameDelay(_ src: CGImageSource, index: Int) -> Double {
-  guard let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any] else {
-    return 0.1
-  }
-  let dicts: [(CFString, CFString, CFString)] = [
-    (kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime),
-    (kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime),
-    (kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime),
-  ]
-  for (dictKey, unclampedKey, clampedKey) in dicts {
-    if let dict = props[dictKey] as? [CFString: Any] {
-      if let d = (dict[unclampedKey] as? NSNumber)?.doubleValue, d > 0 { return max(0.01, d) }
-      if let d = (dict[clampedKey] as? NSNumber)?.doubleValue, d > 0 { return max(0.01, d) }
-    }
-  }
-  return 0.1
-}
-
-/// Decodes a multi-frame APNG, GIF, or WebP from a `CGImageSource` into an animated `UIImage`.
-private func bakeDecodeAnimatedImage(from src: CGImageSource, uiOrientation: UIImage.Orientation, natSize: CGSize) -> BakeDecodedImage? {
-  let count = CGImageSourceGetCount(src)
-  guard count > 1 else { return nil }
-  let limit = min(count, 240)
-  let opts: [CFString: Any] = [
-    kCGImageSourceShouldCache: true,
-    kCGImageSourceShouldCacheImmediately: true,
-  ]
-  var rawFrames: [(UIImage, Int)] = []
-  rawFrames.reserveCapacity(limit)
-  var totalMs = 0
-  for i in 0..<limit {
-    guard let cg = CGImageSourceCreateImageAtIndex(src, i, opts as CFDictionary) else { continue }
-    let ms = max(10, Int((bakeImageFrameDelay(src, index: i) * 1000.0).rounded()))
-    rawFrames.append((UIImage(cgImage: cg, scale: 1.0, orientation: uiOrientation), ms))
-    totalMs += ms
-  }
-  guard rawFrames.count > 1, totalMs > 0 else { return nil }
-  // Preserve variable per-frame durations by expanding to a coarse GCD timebase (capped at 360 steps).
-  func gcd(_ a: Int, _ b: Int) -> Int { b == 0 ? a : gcd(b, a % b) }
-  var stepMs = rawFrames[0].1
-  for (_, ms) in rawFrames.dropFirst() { stepMs = gcd(stepMs, ms) }
-  stepMs = max(10, stepMs)
-  let totalSteps = totalMs / stepMs
-  let expanded: [UIImage]
-  if totalSteps <= 360 {
-    var list: [UIImage] = []
-    list.reserveCapacity(totalSteps)
-    for (img, ms) in rawFrames {
-      let reps = max(1, ms / stepMs)
-      for _ in 0..<reps { list.append(img) }
-    }
-    expanded = list
-  } else {
-    expanded = rawFrames.map { $0.0 }
-  }
-  guard let animated = UIImage.animatedImage(with: expanded, duration: Double(totalMs) / 1000.0) else {
-    return nil
-  }
-  let size = (natSize.width > 0 && natSize.height > 0) ? natSize : rawFrames[0].0.size
-  return BakeDecodedImage(image: animated, naturalSize: size)
-}
-
 /// Decodes and pre-decompresses a local raster or SVG file off the main thread via ImageIO.
-func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int) -> BakeDecodedImage? {
+func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, decodeAnimated: Bool = true) -> BakeDecodedImage? {
   if url.pathExtension.lowercased() == "svg" {
     guard let data = try? Data(contentsOf: url, options: .mappedIfSafe),
           let svgImg = bakeRasterizeSvgData(data, scale: scale) else { return nil }
@@ -870,9 +818,14 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int) -> 
         natH = CGFloat(rawH)
       }
     }
-    if CGImageSourceGetCount(src) > 1 {
+    if decodeAnimated, bakeIsAnimatedImageSource(src) {
       let uiOri = bakeUIImageOrientation(fromExif: exifOri)
-      if let animated = bakeDecodeAnimatedImage(from: src, uiOrientation: uiOri, natSize: CGSize(width: natW, height: natH)) {
+      if let animated = bakeDecodeAnimatedImage(
+        from: src,
+        uiOrientation: uiOri,
+        natSize: CGSize(width: natW, height: natH),
+        maxPixelSize: maxPixelSize
+      ) {
         return animated
       }
     }
@@ -916,15 +869,31 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int) -> 
 }
 
 /// Decodes an image (raster or SVG) from raw HTTP response bytes off the main thread.
-func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat) -> BakeDecodedImage? {
+func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat, maxPixelSize: Int = 0, decodeAnimated: Bool = true) -> BakeDecodedImage? {
   if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+    var natW: CGFloat = 0
+    var natH: CGFloat = 0
     var exifOri = 1
     if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+      let rawW = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+      let rawH = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
       exifOri = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+      if exifOri >= 5 && exifOri <= 8 {
+        natW = CGFloat(rawH)
+        natH = CGFloat(rawW)
+      } else {
+        natW = CGFloat(rawW)
+        natH = CGFloat(rawH)
+      }
     }
-    if CGImageSourceGetCount(src) > 1 {
+    if decodeAnimated, bakeIsAnimatedImageSource(src) {
       let uiOri = bakeUIImageOrientation(fromExif: exifOri)
-      if let animated = bakeDecodeAnimatedImage(from: src, uiOrientation: uiOri, natSize: .zero) {
+      if let animated = bakeDecodeAnimatedImage(
+        from: src,
+        uiOrientation: uiOri,
+        natSize: CGSize(width: natW, height: natH),
+        maxPixelSize: maxPixelSize
+      ) {
         return animated
       }
     }
@@ -946,7 +915,7 @@ func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat) -> BakeDecodedI
 
 /// Decodes an image (raster or SVG) from a data URI or local file URL synchronously.
 @MainActor
-func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFloat) -> BakeDecodedImage? {
+func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFloat, decodeAnimated: Bool = true) -> BakeDecodedImage? {
   if src.hasPrefix("data:") {
     let lower = src.lowercased()
     if lower.hasPrefix("data:image/svg+xml") {
@@ -970,7 +939,7 @@ func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFlo
     if let range = src.range(of: ";base64,", options: .caseInsensitive) {
       let b64 = String(src[range.upperBound...])
       if let data = Data(base64Encoded: b64, options: .ignoreUnknownCharacters) {
-        return bakeDecodeNetworkImageOffMain(data, scale: scale)
+        return bakeDecodeNetworkImageOffMain(data, scale: scale, decodeAnimated: decodeAnimated)
       }
       return nil
     }
@@ -989,7 +958,7 @@ func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFlo
   }
 
   guard let fileURL else { return nil }
-  return bakeDecodeFileImageOffMain(url: fileURL, scale: scale, maxPixelSize: 0)
+  return bakeDecodeFileImageOffMain(url: fileURL, scale: scale, maxPixelSize: 0, decodeAnimated: decodeAnimated)
 }
 
 /// The border width of each side (`border_widths`: top, right, bottom, left).
@@ -1967,10 +1936,10 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
     if url.hasPrefix("http://") || url.hasPrefix("https://"), let remoteURL = URL(string: url) {
       let task = URLSession.shared.dataTask(with: remoteURL) { data, _, _ in
-        guard let data, let decoded = bakeDecodeNetworkImageOffMain(data, scale: scale) else { return }
+        guard let data, let decoded = bakeDecodeNetworkImageOffMain(data, scale: scale, decodeAnimated: false) else { return }
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
-            bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString)
+            bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString, cost: decoded.memoryCost)
             onReady(decoded)
           }
         }
@@ -1980,8 +1949,8 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       return
     }
 
-    if let decoded = bakeDecodeLocalOrDataImage(src: url, bundleDirectory: bundleDirectory, scale: scale) {
-      bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString)
+    if let decoded = bakeDecodeLocalOrDataImage(src: url, bundleDirectory: bundleDirectory, scale: scale, decodeAnimated: false) {
+      bgImageCache.setObject(decoded, forKey: cacheKeyStr as NSString, cost: decoded.memoryCost)
       onReady(decoded)
     } else {
       onReady(nil)
@@ -4144,14 +4113,11 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
   }
 
   private static func imageCost(_ decoded: BakeDecodedImage) -> Int {
-    if let cg = decoded.image.cgImage {
-      return cg.bytesPerRow * cg.height
-    }
-    let s = decoded.image.scale > 0 ? decoded.image.scale : 1.0
-    return max(1, Int(decoded.image.size.width * s) * Int(decoded.image.size.height * s) * 4)
+    decoded.memoryCost
   }
   private let contentClipView = UIView()
   private let imageView = UIImageView()
+  private lazy var animationPlayer = BakeAnimatedImagePlayer(imageView: imageView)
   private var tapGesture: BakeNativeTapGesture?
   private var activeTask: URLSessionDataTask?
   private var decodeGeneration: UInt64 = 0
@@ -4220,6 +4186,27 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
           cb(self.lastErrorMessage)
         }
       }
+    }
+  }
+
+  override var isHidden: Bool {
+    didSet {
+      animationPlayer.setActive(window != nil && !isHidden)
+    }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    animationPlayer.setActive(window != nil && !isHidden)
+  }
+
+  private func applyDecodedImage(_ decoded: BakeDecodedImage?) {
+    currentDecoded = decoded
+    if let decoded, let animation = decoded.animation {
+      animationPlayer.setAnimation(animation, active: window != nil && !isHidden)
+    } else {
+      animationPlayer.setAnimation(nil, active: false)
+      imageView.image = decoded?.image
     }
   }
 
@@ -4409,8 +4396,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
     notifiedSource = nil
 
     if src.isEmpty {
-      currentDecoded = nil
-      imageView.image = nil
+      applyDecodedImage(nil)
       lastNaturalSize = .zero
       layoutImageContent()
       return
@@ -4420,8 +4406,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
     let cacheKeyStr = "\(bundleDirectory?.path ?? "")|\(src)"
     let cacheKey = cacheKeyStr as NSString
     if let cached = Self.cache.object(forKey: cacheKey) {
-      currentDecoded = cached
-      imageView.image = cached.image
+      applyDecodedImage(cached)
       layoutImageContent()
       if bounds.width <= 1 || bounds.height <= 1 {
         notifyNaturalSize(of: cached)
@@ -4433,12 +4418,14 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
 
     // 1. Remote HTTP(S) URL
     if src.hasPrefix("http://") || src.hasPrefix("https://"), let url = URL(string: src) {
-      currentDecoded = nil
-      imageView.image = nil
+      applyDecodedImage(nil)
       let expectedSrc = src
       let gen = decodeGeneration
+      let maxPx = bounds.width > 1 && bounds.height > 1
+        ? Int((max(bounds.width, bounds.height) * scale).rounded())
+        : 0
       let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, error in
-        let decoded = data.flatMap { bakeDecodeNetworkImageOffMain($0, scale: scale) }
+        let decoded = data.flatMap { bakeDecodeNetworkImageOffMain($0, scale: scale, maxPixelSize: maxPx) }
         let errMsg = error?.localizedDescription ?? "decode failed: \(expectedSrc)"
         DispatchQueue.main.async {
           MainActor.assumeIsolated {
@@ -4447,8 +4434,7 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
             }
             guard let self, self.decodeGeneration == gen, self.sourceUri == expectedSrc else { return }
             if let decoded {
-              self.currentDecoded = decoded
-              self.imageView.image = decoded.image
+              self.applyDecodedImage(decoded)
               self.layoutImageContent()
               if self.bounds.width <= 1 || self.bounds.height <= 1 {
                 self.notifyNaturalSize(of: decoded)
@@ -4523,16 +4509,14 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
             }
             guard let self, self.decodeGeneration == gen, self.sourceUri == expectedSrc else { return }
             if let decoded {
-              self.currentDecoded = decoded
-              self.imageView.image = decoded.image
+              self.applyDecodedImage(decoded)
               self.layoutImageContent()
               if self.bounds.width <= 1 || self.bounds.height <= 1 {
                 self.notifyNaturalSize(of: decoded)
               }
               self.loadState = 1
             } else {
-              self.currentDecoded = nil
-              self.imageView.image = nil
+              self.applyDecodedImage(nil)
               self.loadState = 2
               self.lastErrorMessage = "decode failed: \(expectedSrc)"
             }
@@ -4552,16 +4536,14 @@ final class BakeImageView: UIView, BakeFramedView, BakePressableView {
     let decoded = bakeDecodeLocalOrDataImage(src: src, bundleDirectory: bundleDirectory, scale: scale)
     if let decoded {
       Self.cache.setObject(decoded, forKey: cacheKey, cost: Self.imageCost(decoded))
-      currentDecoded = decoded
-      imageView.image = decoded.image
+      applyDecodedImage(decoded)
       layoutImageContent()
       if bounds.width <= 1 || bounds.height <= 1 {
         notifyNaturalSize(of: decoded)
       }
       loadState = 1
     } else {
-      currentDecoded = nil
-      imageView.image = nil
+      applyDecodedImage(nil)
       layoutImageContent()
       loadState = 2
       lastErrorMessage = "missing image: \(src)"
@@ -4722,7 +4704,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   override func placeholderRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
 
   private func applyProgrammaticText(_ value: String) {
-    guard markedTextRange == nil, (text ?? "") != value else { return }
+    guard (text ?? "") != value else { return }
+    if markedTextRange != nil {
+      unmarkText()
+    }
     suppressTextChange = true
     text = value
     suppressTextChange = false
@@ -4991,7 +4976,10 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   }
 
   private func applyProgrammaticText(_ value: String) {
-    guard markedTextRange == nil, (text ?? "") != value else { return }
+    guard (text ?? "") != value else { return }
+    if markedTextRange != nil {
+      unmarkText()
+    }
     suppressTextChange = true
     text = value
     suppressTextChange = false

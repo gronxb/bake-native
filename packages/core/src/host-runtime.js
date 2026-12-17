@@ -747,15 +747,15 @@ const elementProtoMethods = {
     signalSession.scrollIntoView(this.id, arg);
   },
   get value() {
+    if (Object.prototype.hasOwnProperty.call(this, '__bakeExpandoValue')) return this.__bakeExpandoValue;
     if (signalSession) return signalSession.getControlValue(this.id);
-    return this.__bakeValue ?? '';
+    return undefined;
   },
   set value(v) {
-    if (signalSession) {
-      signalSession.setControlValue(this.id, v);
+    if (signalSession && signalSession.setControlValue(this.id, v)) {
       return;
     }
-    this.__bakeValue = v == null ? '' : String(v);
+    this.__bakeExpandoValue = v;
   },
 };
 const elementProtos = new WeakMap();

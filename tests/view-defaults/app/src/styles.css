@@ -8,3 +8,15 @@ body { background-color: #ffffff; color: #111827; font-family: system-ui; font-s
 .label { font-size: 20px; line-height: 24px; white-space: nowrap; }
 .tag { display: block; }
 .narrow { width: 120px; overflow: hidden; }
+.preline-stack { display: flex; flex-direction: column; gap: 4px; }
+.preline-title { margin: 0; font-size: 16px; line-height: 22px; white-space: pre-line; }
+.preline-after { margin: 0; font-size: 14px; line-height: 18px; }
+.strike-sample { margin: 0; font-size: 15px; line-height: 20px; text-decoration: line-through; }
+@keyframes fadeOutBox {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+.fade-row { display: flex; flex-direction: row; align-items: center; gap: 8px; flex-wrap: wrap; }
+.fade-box { width: 40px; height: 24px; background-color: #16a34a; opacity: 1; }
+.fade-box.faded { animation: fadeOutBox 120ms linear forwards; }
+.fade-box.wider { width: 72px; }

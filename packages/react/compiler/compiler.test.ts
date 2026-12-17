@@ -73,20 +73,38 @@ describe('react compiler fail-closed checks', () => {
       }
     `);
     assert.deepEqual(res.errors, []);
+
+    // Third-party / framework package `.Provider` or `.Consumer` must still fail closed.
+    const badPkg = await checkJsx(`
+      import { View } from '@bake-native/react';
+      import { Foo } from 'some-unsupported-pkg';
+      export function App() {
+        return (
+          <View.Provider value={1}>
+            <Foo.Consumer>{() => null}</Foo.Consumer>
+          </View.Provider>
+        );
+      }
+    `);
+    assert.ok(
+      badPkg.errors.filter((e) => e.id === 'react-element').length === 2,
+      `expected package .Provider/.Consumer to fail closed, got: ${JSON.stringify(badPkg.errors)}`,
+    );
   });
 
-  test('validates View style objects returned by useMemo', async () => {
+  test('validates View style objects returned by useMemo including conditional branches', async () => {
     const ok = await checkJsx(`
-      import { useMemo } from 'react';
+      import React, { useMemo } from 'react';
       import { View } from '@bake-native/react';
-      export function App({ top }: { top: number }) {
+      export function App({ top, active }: { top: number; active: boolean }) {
         const boxStyle = useMemo(() => ({ paddingTop: top, opacity: 1 }), [top]);
-        const blockStyle = useMemo(() => {
-          return { marginBottom: 8 };
-        }, []);
+        const branchStyle = React.useMemo(() => {
+          if (active) return { marginBottom: 8 };
+          return { marginBottom: 16 };
+        }, [active]);
         return (
           <View style={boxStyle}>
-            <View style={blockStyle} />
+            <View style={branchStyle} />
           </View>
         );
       }
@@ -96,14 +114,17 @@ describe('react compiler fail-closed checks', () => {
     const bad = await checkJsx(`
       import { useMemo } from 'react';
       import { View } from '@bake-native/react';
-      export function App() {
-        const badStyle = useMemo(() => ({ backdropFilter: 'blur(4px)' }), []);
+      export function App({ active }: { active: boolean }) {
+        const badStyle = useMemo(() => {
+          if (active) return { backdropFilter: 'blur(4px)' };
+          return { opacity: 1 };
+        }, [active]);
         return <View style={badStyle} />;
       }
     `);
     assert.ok(
       bad.errors.some((e) => e.id === 'react-style'),
-      `expected useMemo style with unsupported key to fail closed, got: ${JSON.stringify(bad.errors)}`,
+      `expected conditional useMemo branch with unsupported key to fail closed, got: ${JSON.stringify(bad.errors)}`,
     );
   });
 });

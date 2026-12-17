@@ -38,6 +38,26 @@ import { createSubtrees } from './subtrees.js';
 import { swiftUiTag } from './swift-ui.js';
 import { hasDocumentPointerDown, watchDocumentPointerDown } from '../document-pointer.js';
 
+const VALUE_CONTROL_TAGS = new Set([
+  'input',
+  'textarea',
+  'select',
+  'option',
+  'button',
+  'progress',
+  'meter',
+  'output',
+  'data',
+  'TextInput',
+  'bake-textinput',
+  'swiftui-textfield',
+  'swiftui-securefield',
+  'swiftui-slider',
+  'swiftui-picker',
+  'Picker',
+  'Slider',
+]);
+
 export { composeBakeTransformMatrix };
 
 const LEAF_TEXT_TAGS = new Set([
@@ -1162,7 +1182,7 @@ export function createSignalSession(bn, opts = {}) {
     },
     getControlValue(id) {
       const rec = nodes.get(id);
-      if (!rec) return '';
+      if (!rec || !VALUE_CONTROL_TAGS.has(rec.type)) return undefined;
       if (rec.type === 'input' && (rec.props?.type === 'checkbox' || rec.props?.type === 'radio')) {
         return String(rec.props?.value ?? 'on');
       }
@@ -1174,7 +1194,7 @@ export function createSignalSession(bn, opts = {}) {
     },
     setControlValue(id, value) {
       const rec = nodes.get(id);
-      if (!rec || rec.destroyed) return;
+      if (!rec || rec.destroyed || !VALUE_CONTROL_TAGS.has(rec.type)) return false;
       const str = value == null ? '' : String(value);
       rec.lastValue = str;
       rec.controlValue = str;
@@ -1183,6 +1203,7 @@ export function createSignalSession(bn, opts = {}) {
         if (rec.attrs?.has('value')) rec.attrs.set('value', str);
       }
       scheduleDirectCommit();
+      return true;
     },
     getRect(id) {
       const rec = nodes.get(id);

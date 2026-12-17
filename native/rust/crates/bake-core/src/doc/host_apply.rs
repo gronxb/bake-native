@@ -222,13 +222,18 @@ impl Doc {
             dirty |= (*node).dirty;
         }
 
-        // Post-layout resolution of percentage CSS/inline `transform` / `translate` against actual laid-out box.
+        // Post-layout resolution of percentage CSS/inline `transform` / `translate` (or completed
+        // `forwards`/`both` keyframe transforms) against the actual laid-out box.
         let mut transform_resolved_post_layout = false;
         if !(*node).is_root
             && (*node).direct_transform.is_none()
             && !self.motion.is_transform_animated(node)
         {
-            if let Some(t) = resolve_inline_percent_transform(node, exact_frame.w, exact_frame.h) {
+            if self.motion.has_completed_transform_fill(node) {
+                if self.motion.resolve_completed_transform_fill(node, exact_frame.w, exact_frame.h) {
+                    transform_resolved_post_layout = true;
+                }
+            } else if let Some(t) = resolve_inline_percent_transform(node, exact_frame.w, exact_frame.h) {
                 (*node).computed.transform = t;
                 transform_resolved_post_layout = true;
             } else if let Some(css) = (*node).css_computed.as_deref() {

@@ -161,10 +161,77 @@ fn pre_line_hard_newlines_measure_multi_line_height() {
         doc.set_text(two, "Hello\nWorld");
         doc.insert_node(root, two, std::ptr::null_mut());
 
+        let cr = doc.create_node(Tag::P);
+        doc.set_attr(cr, "class", Some("t"));
+        doc.set_text(cr, "Hello\rWorld");
+        doc.insert_node(root, cr, std::ptr::null_mut());
+
         doc.commit(320.0, 640.0);
         let h1 = (*single).applied.frame.unwrap().h;
         let h2 = (*two).applied.frame.unwrap().h;
+        let hcr = (*cr).applied.frame.unwrap().h;
         assert!((h1 - 20.0).abs() < 0.5, "expected 1-line height 20, got {h1}");
         assert!((h2 - 40.0).abs() < 0.5, "expected 2-line height 40, got {h2}");
+        assert!((hcr - 40.0).abs() < 0.5, "expected 2-line height 40 for standalone CR, got {hcr}");
+    }
+}
+
+#[test]
+fn forwards_transform_animation_sets_has_transform_survives_percent_base_and_clears_on_fill_none() {
+    let mut doc = Doc::new(
+        HostCallbacks {
+            create_view: Some(create_view),
+            ..HostCallbacks::default()
+        },
+        std::ptr::null_mut(),
+    );
+    unsafe {
+        doc.load_stylesheet(
+            r#"
+        @keyframes slideOut {
+            from { transform: translateX(0px); }
+            to { transform: translateX(48px); }
+        }
+        .card { width: 100px; height: 40px; transform: translateX(10%); }
+        .slide { animation: slideOut 100ms linear forwards; }
+        .slide-none { animation: slideOut 100ms linear none; }
+        .wider { width: 200px; }
+        "#,
+        );
+        let root = doc.root;
+        let node = doc.create_node(Tag::Div);
+        doc.set_attr(node, "class", Some("card slide"));
+        doc.insert_node(root, node, std::ptr::null_mut());
+        doc.commit(320.0, 640.0);
+
+        // Advance animation past completion.
+        doc.tick_motion_and_flush(0.0);
+        doc.tick_motion_and_flush(150.0);
+        doc.commit(320.0, 640.0);
+        assert!((*node).computed.has_transform, "forwards transform must mark has_transform");
+        assert!(
+            ((*node).computed.transform.tx - 48.0).abs() < 0.5,
+            "expected tx=48 after forwards animation, got {}",
+            (*node).computed.transform.tx
+        );
+
+        // Relayout with a wider box must NOT let the base `translateX(10%)` clobber the forwards fill.
+        doc.set_attr(node, "class", Some("card slide wider"));
+        doc.commit(320.0, 640.0);
+        assert!((*node).computed.has_transform, "has_transform must stay true across relayout");
+        assert!(
+            ((*node).computed.transform.tx - 48.0).abs() < 0.5,
+            "base percent transform must not clobber forwards transform fill, got {}",
+            (*node).computed.transform.tx
+        );
+
+        // Switching the same animation's fill-mode to `none` clears the retained fill and restores `10%` of 200px = 20px.
+        doc.set_attr(node, "class", Some("card slide-none wider"));
+        doc.commit(320.0, 640.0);
+        assert!(
+            ((*node).computed.transform.tx - 20.0).abs() < 0.5,
+            "switching fill-mode to none should restore base transform (20px), got {}",
+            (*node).computed.transform.tx
+        );
     }
 }

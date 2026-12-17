@@ -33,6 +33,8 @@ internal class BakeAnimatedFrames(
     val height: Int,
     val repeatCount: Int, // 0 = infinite
 ) {
+    val byteSizeKb: Int = ((width.toLong() * height.toLong() * 4L * frames.size) / 1024L).toInt().coerceAtLeast(1)
+
     fun createDrawable(): BakeAnimatedDrawable = BakeAnimatedDrawable(this)
 }
 
@@ -49,6 +51,7 @@ internal class BakeAnimatedDrawable(
     private var frameIndex = 0
     private var completedLoops = 0
     private var running = false
+    private var pausedByVisibility = false
 
     private val ticker = Runnable {
         if (!running || data.frames.size <= 1) return@Runnable
@@ -80,6 +83,7 @@ internal class BakeAnimatedDrawable(
     }
 
     override fun start() {
+        pausedByVisibility = false
         if (running || data.frames.size <= 1) return
         running = true
         if (data.repeatCount > 0 && completedLoops >= data.repeatCount) {
@@ -90,12 +94,36 @@ internal class BakeAnimatedDrawable(
     }
 
     override fun stop() {
+        pausedByVisibility = false
         if (!running) return
         running = false
         handler.removeCallbacks(ticker)
     }
 
     override fun isRunning(): Boolean = running
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        val changed = super.setVisible(visible, restart)
+        if (!visible) {
+            if (running) {
+                pausedByVisibility = true
+                running = false
+                handler.removeCallbacks(ticker)
+            }
+        } else if (restart || pausedByVisibility) {
+            if (restart) {
+                frameIndex = 0
+                completedLoops = 0
+            }
+            if (pausedByVisibility || running) {
+                pausedByVisibility = false
+                running = true
+                handler.removeCallbacks(ticker)
+                scheduleNext()
+            }
+        }
+        return changed
+    }
 
     override fun draw(canvas: Canvas) {
         val frame = data.frames.getOrNull(frameIndex) ?: return
@@ -129,6 +157,7 @@ internal class BakeAnimatedDrawable(
 internal object BakeAnimatedImageDecoder {
     private const val MAX_FRAMES = 240
     private const val MAX_CANVAS_DIM = 2048
+    private const val MAX_DECODED_BYTES = 24L * 1024L * 1024L
 
     private val PNG_SIG = byteArrayOf(
         0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -177,7 +206,8 @@ internal object BakeAnimatedImageDecoder {
         ) {
             return true
         }
-        if (bytes.size >= 21 &&
+        // WebP extended format (RIFF....WEBPVP8X): animation bit is bit 1 (0x02) of byte 20.
+        if (bytes.size >= 30 &&
             bytes[0] == 'R'.code.toByte() &&
             bytes[1] == 'I'.code.toByte() &&
             bytes[2] == 'F'.code.toByte() &&
@@ -185,19 +215,13 @@ internal object BakeAnimatedImageDecoder {
             bytes[8] == 'W'.code.toByte() &&
             bytes[9] == 'E'.code.toByte() &&
             bytes[10] == 'B'.code.toByte() &&
-            bytes[11] == 'P'.code.toByte()
+            bytes[11] == 'P'.code.toByte() &&
+            bytes[12] == 'V'.code.toByte() &&
+            bytes[13] == 'P'.code.toByte() &&
+            bytes[14] == '8'.code.toByte() &&
+            bytes[15] == 'X'.code.toByte()
         ) {
-            // Animated WebP carries an 'ANIM' chunk near the start of the RIFF container.
-            val limit = minOf(bytes.size - 4, 256)
-            for (i in 12..limit) {
-                if (bytes[i] == 'A'.code.toByte() &&
-                    bytes[i + 1] == 'N'.code.toByte() &&
-                    bytes[i + 2] == 'I'.code.toByte() &&
-                    bytes[i + 3] == 'M'.code.toByte()
-                ) {
-                    return true
-                }
-            }
+            return (bytes[20].toInt() and 0x02) != 0
         }
         return false
     }
@@ -218,7 +242,7 @@ internal object BakeAnimatedImageDecoder {
         while (pos + 12 <= bytes.size) {
             val len = readIntBE(bytes, pos)
             val type = readIntBE(bytes, pos + 4)
-            if (len < 0 || pos + 12L + len > bytes.size) return false
+            if (len < 0 || pos.toLong() + 12L + len.toLong() > bytes.size.toLong()) return false
             if (type == CHUNK_ACTL && len >= 8) {
                 val numFrames = readIntBE(bytes, pos + 8)
                 return numFrames > 1
@@ -245,7 +269,7 @@ internal object BakeAnimatedImageDecoder {
         while (pos + 12 <= bytes.size) {
             val len = readIntBE(bytes, pos)
             val type = readIntBE(bytes, pos + 4)
-            if (len < 0 || pos + 12L + len > bytes.size) return null
+            if (len < 0 || pos.toLong() + 12L + len.toLong() > bytes.size.toLong()) return null
             val dataOff = pos + 8
             when (type) {
                 CHUNK_IHDR -> {
@@ -268,6 +292,8 @@ internal object BakeAnimatedImageDecoder {
                 }
                 CHUNK_FCTL -> {
                     if (len < 26) return null
+                    if (frames.size >= MAX_FRAMES) return null
+                    if (numFrames > 0 && frames.size >= numFrames) return null
                     val fw = readIntBE(bytes, dataOff + 4)
                     val fh = readIntBE(bytes, dataOff + 8)
                     val fx = readIntBE(bytes, dataOff + 12)
@@ -276,7 +302,10 @@ internal object BakeAnimatedImageDecoder {
                     val delayDen = readUShortBE(bytes, dataOff + 22)
                     val disposeOp = bytes[dataOff + 24].toInt() and 0xFF
                     val blendOp = bytes[dataOff + 25].toInt() and 0xFF
-                    if (fw <= 0 || fh <= 0 || fx < 0 || fy < 0 || fx + fw > canvasW || fy + fh > canvasH) {
+                    if (fw <= 0 || fh <= 0 || fx < 0 || fy < 0 ||
+                        fx.toLong() + fw.toLong() > canvasW.toLong() ||
+                        fy.toLong() + fh.toLong() > canvasH.toLong()
+                    ) {
                         return null
                     }
                     val fc = FrameControl(fw, fh, fx, fy, delayNum, delayDen, disposeOp, blendOp)
@@ -306,56 +335,69 @@ internal object BakeAnimatedImageDecoder {
         }
 
         if (ihdrDataOffset < 0 || numFrames <= 1 || !seenIdat || frames.size <= 1) return null
+        val estimatedBytes = canvasW.toLong() * canvasH.toLong() * 4L * frames.size.toLong()
+        if (estimatedBytes > MAX_DECODED_BYTES) return null
 
         val workBitmap = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
-        val workCanvas = Canvas(workBitmap)
-        val srcPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
-        val clearPaint = Paint().apply {
-            color = Color.TRANSPARENT
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
-        }
         val outFrames = ArrayList<BakeAnimatedFrame>(frames.size)
-        val decodeOpts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
-
-        for (fc in frames) {
-            if (fc.dataChunks.isEmpty()) continue
-            val framePng = buildSingleFramePng(bytes, ihdrDataOffset, sharedChunks, fc)
-            val frameBmp = BitmapFactory.decodeByteArray(framePng, 0, framePng.size, decodeOpts) ?: return null
-            val prevSnapshot = if (fc.disposeOp == DISPOSE_PREVIOUS) {
-                workBitmap.copy(Bitmap.Config.ARGB_8888, false)
-            } else {
-                null
+        var succeeded = false
+        try {
+            val workCanvas = Canvas(workBitmap)
+            val srcPaint = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC) }
+            val clearPaint = Paint().apply {
+                color = Color.TRANSPARENT
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
             }
-            val dstRect = Rect(fc.xOffset, fc.yOffset, fc.xOffset + fc.width, fc.yOffset + fc.height)
-            if (fc.blendOp == BLEND_SOURCE) {
-                workCanvas.drawRect(dstRect, clearPaint)
-                workCanvas.drawBitmap(frameBmp, null, dstRect, srcPaint)
-            } else {
-                workCanvas.drawBitmap(frameBmp, null, dstRect, null)
-            }
-            frameBmp.recycle()
+            val decodeOpts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
 
-            val composed = workBitmap.copy(Bitmap.Config.ARGB_8888, false)
-            val den = if (fc.delayDen == 0) 100 else fc.delayDen
-            val delayMs = if (fc.delayNum == 0) 10L else ((fc.delayNum.toLong() * 1000L) / den.toLong()).coerceAtLeast(10L)
-            outFrames.add(BakeAnimatedFrame(composed, delayMs))
-
-            when (fc.disposeOp) {
-                DISPOSE_BACKGROUND -> workCanvas.drawRect(dstRect, clearPaint)
-                DISPOSE_PREVIOUS -> {
-                    if (prevSnapshot != null) {
-                        workCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
-                        workCanvas.drawBitmap(prevSnapshot, 0f, 0f, null)
-                        prevSnapshot.recycle()
+            for (fc in frames) {
+                if (fc.dataChunks.isEmpty()) continue
+                val framePng = buildSingleFramePng(bytes, ihdrDataOffset, sharedChunks, fc)
+                val frameBmp = BitmapFactory.decodeByteArray(framePng, 0, framePng.size, decodeOpts) ?: return null
+                var prevSnapshot: Bitmap? = null
+                try {
+                    if (fc.disposeOp == DISPOSE_PREVIOUS) {
+                        prevSnapshot = workBitmap.copy(Bitmap.Config.ARGB_8888, false)
                     }
+                    val dstRect = Rect(fc.xOffset, fc.yOffset, fc.xOffset + fc.width, fc.yOffset + fc.height)
+                    if (fc.blendOp == BLEND_SOURCE) {
+                        workCanvas.drawRect(dstRect, clearPaint)
+                        workCanvas.drawBitmap(frameBmp, null, dstRect, srcPaint)
+                    } else {
+                        workCanvas.drawBitmap(frameBmp, null, dstRect, null)
+                    }
+
+                    val composed = workBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                    val den = if (fc.delayDen == 0) 100 else fc.delayDen
+                    val delayMs = if (fc.delayNum == 0) 10L else ((fc.delayNum.toLong() * 1000L) / den.toLong()).coerceAtLeast(10L)
+                    outFrames.add(BakeAnimatedFrame(composed, delayMs))
+
+                    when (fc.disposeOp) {
+                        DISPOSE_BACKGROUND -> workCanvas.drawRect(dstRect, clearPaint)
+                        DISPOSE_PREVIOUS -> {
+                            if (prevSnapshot != null) {
+                                workCanvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR)
+                                workCanvas.drawBitmap(prevSnapshot, 0f, 0f, null)
+                            }
+                        }
+                    }
+                } finally {
+                    frameBmp.recycle()
+                    prevSnapshot?.recycle()
                 }
-                else -> prevSnapshot?.recycle()
+            }
+
+            if (outFrames.size <= 1) return null
+            succeeded = true
+            return BakeAnimatedFrames(outFrames, canvasW, canvasH, numPlays)
+        } finally {
+            workBitmap.recycle()
+            if (!succeeded) {
+                for (f in outFrames) {
+                    f.bitmap.recycle()
+                }
             }
         }
-        workBitmap.recycle()
-
-        if (outFrames.size <= 1) return null
-        return BakeAnimatedFrames(outFrames, canvasW, canvasH, numPlays)
     }
 
     private fun buildSingleFramePng(

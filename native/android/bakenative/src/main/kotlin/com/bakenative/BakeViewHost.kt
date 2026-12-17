@@ -1548,19 +1548,27 @@ class BakeViewHost(
      * another view took it), so it stops being focusable in touch mode then, or at once when it
      * could not take focus.
      */
+    private class TouchFocusCleanupListener(
+        private val previous: View.OnFocusChangeListener?,
+    ) : View.OnFocusChangeListener {
+        override fun onFocusChange(v: View, hasFocus: Boolean) {
+            if (!hasFocus) {
+                if (v.onFocusChangeListener === this) {
+                    v.onFocusChangeListener = previous
+                }
+                v.isFocusableInTouchMode = false
+            }
+            previous?.onFocusChange(v, hasFocus)
+        }
+    }
+
     private fun keepTapsAfterFocus(view: View, took: Boolean) {
         if (!took) {
             view.isFocusableInTouchMode = false
             return
         }
-        val prev = view.onFocusChangeListener
-        view.onFocusChangeListener = View.OnFocusChangeListener { v, hasFocus ->
-            if (!hasFocus) {
-                v.onFocusChangeListener = prev
-                v.isFocusableInTouchMode = false
-            }
-            prev?.onFocusChange(v, hasFocus)
-        }
+        if (view.onFocusChangeListener is TouchFocusCleanupListener) return
+        view.onFocusChangeListener = TouchFocusCleanupListener(view.onFocusChangeListener)
     }
 
     fun setFocus(view: View, focused: Boolean) {

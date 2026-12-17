@@ -194,3 +194,41 @@ test(
     await expect(screen.getByRole('button', 'Hidden action')).toHaveCount(0);
   },
 );
+
+test(
+  'pre-line multi-line text does not overlap sibling below, imported Context.Provider and useMemo style render, and forwards fade-out stays invisible across relayout',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    await expect(screen.getByText('ctx-ok')).toBeVisible();
+    await expect(screen.getByTestId('strike-sample')).toBeVisible();
+
+    const unit = await cssUnit(screen);
+    const title = await box(screen, 'preline-title', unit);
+    const after = await box(screen, 'preline-after', unit);
+    expect(title.height, `pre-line 2-line title should be >= 36 CSS px, got ${title.height}`).toBeGreaterThanOrEqual(
+      36,
+    );
+    expect(
+      after.y,
+      `sibling below pre-line title (y=${after.y}) must not overlap title bottom (${title.y + title.height})`,
+    ).toBeGreaterThanOrEqual(title.y + title.height - 1);
+
+    await screen.getByRole('button', 'Fade out').tap();
+    await new Promise((r) => setTimeout(r, 260));
+    await screen.getByRole('button', 'Trigger relayout').tap();
+    await expect(screen.getByText('relayout:1')).toBeVisible();
+
+    const png = PNG.sync.read(readFileSync(await app.screenshot('view-defaults-fade-relayout')));
+    const greenPixels = (() => {
+      let count = 0;
+      const { data } = png;
+      for (let i = 0; i < data.length; i += 4) {
+        // #16a34a => r=22, g=163, b=74
+        if (data[i] < 60 && data[i + 1] > 130 && data[i + 2] < 110) count++;
+      }
+      return count;
+    })();
+    expect(greenPixels, 'forwards fade-out box (#16a34a) must stay invisible after relayout').toBeLessThan(10);
+  },
+);

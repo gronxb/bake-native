@@ -24,3 +24,5 @@
 .bg-tile { background-image: url(./images/tile.png); }
 .bg-x { background-image: url(./images/tile.png); background-repeat: repeat-x; background-position: 0 50%; }
 .bg-pos { background-image: url(./images/badge.svg); background-repeat: no-repeat; background-position: right 4px bottom 4px; background-size: 24px; }
+.scroll-strip { display: flex; flex-direction: row; gap: 8px; align-items: center; height: 48px; overflow-y: auto; background-color: #ffffff; }
+.scroll-pad { width: 8px; height: 96px; }

@@ -1072,18 +1072,24 @@ private fun parseCssColorOrNull(raw: String?): Int? {
 }
 
 internal data class BakeDecodedImage(
-    val bitmap: Bitmap,
+    val bitmap: Bitmap?,
     val naturalWidthDp: Float,
     val naturalHeightDp: Float,
     val svgXml: String? = null,
     val animatedFrames: BakeAnimatedFrames? = null,
     val animatedDrawable: Drawable? = null,
+    val animatedBytes: ByteArray? = null,
 )
 
 internal object BakeImageLoader {
     val bitmapCache = object : LruCache<String, Bitmap>(96) {}
     val svgXmlCache = object : LruCache<String, String>(96) {}
-    val animatedFramesCache = object : LruCache<String, BakeAnimatedFrames>(24) {}
+    val animatedFramesCache = object : LruCache<String, BakeAnimatedFrames>(24 * 1024) {
+        override fun sizeOf(key: String, value: BakeAnimatedFrames): Int = value.byteSizeKb
+    }
+    val animatedBytesCache = object : LruCache<String, ByteArray>(8 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = (value.size / 1024).coerceAtLeast(1)
+    }
     val naturalSizeCache = ConcurrentHashMap<String, Pair<Float, Float>>()
     val pool = Executors.newFixedThreadPool(4)
     val mainHandler = Handler(Looper.getMainLooper())
@@ -1289,23 +1295,36 @@ internal object BakeImageLoader {
         targetWPx: Int,
         targetHPx: Int,
         density: Float,
+        decodeAnimated: Boolean = true,
     ): BakeDecodedImage? {
         if (isSvgUri(src) || isSvgBytes(bytes)) {
             val xml = String(bytes, Charsets.UTF_8)
             return rasterizeSvg(xml, targetWPx, targetHPx, density)
         }
-        if (BakeAnimatedImageDecoder.isApng(bytes)) {
-            BakeAnimatedImageDecoder.decodeApng(bytes)?.let { anim ->
+        if (decodeAnimated) {
+            if (BakeAnimatedImageDecoder.isApng(bytes)) {
+                BakeAnimatedImageDecoder.decodeApng(bytes)?.let { anim ->
+                    return BakeDecodedImage(
+                        bitmap = anim.frames[0].bitmap,
+                        naturalWidthDp = anim.width.toFloat(),
+                        naturalHeightDp = anim.height.toFloat(),
+                        svgXml = null,
+                        animatedFrames = anim,
+                    )
+                }
+            }
+            val animDrawable = BakeAnimatedImageDecoder.decodeAnimatedGifOrWebp(bytes)
+            if (animDrawable != null && animDrawable.intrinsicWidth > 0 && animDrawable.intrinsicHeight > 0) {
                 return BakeDecodedImage(
-                    bitmap = anim.frames[0].bitmap,
-                    naturalWidthDp = anim.width.toFloat(),
-                    naturalHeightDp = anim.height.toFloat(),
+                    bitmap = null,
+                    naturalWidthDp = animDrawable.intrinsicWidth.toFloat(),
+                    naturalHeightDp = animDrawable.intrinsicHeight.toFloat(),
                     svgXml = null,
-                    animatedFrames = anim,
+                    animatedDrawable = animDrawable,
+                    animatedBytes = bytes,
                 )
             }
         }
-        val animDrawable = BakeAnimatedImageDecoder.decodeAnimatedGifOrWebp(bytes)
         val bmp = if (Build.VERSION.SDK_INT >= 28) {
             runCatching {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, _, _ ->
@@ -1343,7 +1362,6 @@ internal object BakeImageLoader {
             naturalWidthDp = bmp.width.toFloat(),
             naturalHeightDp = bmp.height.toFloat(),
             svgXml = null,
-            animatedDrawable = animDrawable,
         )
     }
 
@@ -1355,6 +1373,7 @@ internal object BakeImageLoader {
         targetWPx: Int,
         targetHPx: Int,
         density: Float,
+        decodeAnimated: Boolean = true,
     ): BakeDecodedImage? {
         return try {
             when {
@@ -1367,24 +1386,24 @@ internal object BakeImageLoader {
                     if (idx >= 0) {
                         val b64 = src.substring(idx + 8)
                         val bytes = Base64.decode(b64, Base64.DEFAULT)
-                        decodeBytes(bytes, src, targetWPx, targetHPx, density)
+                        decodeBytes(bytes, src, targetWPx, targetHPx, density, decodeAnimated)
                     } else null
                 }
                 src.startsWith("file://") -> {
                     val f = File(src.removePrefix("file://"))
-                    if (!f.isFile) null else decodeBytes(f.readBytes(), src, targetWPx, targetHPx, density)
+                    if (!f.isFile) null else decodeBytes(f.readBytes(), src, targetWPx, targetHPx, density, decodeAnimated)
                 }
                 src.startsWith("asset://") -> {
                     val name = src.removePrefix("asset://").trimStart('/')
                     val bytes = readBundledBytes(context, name, bundleAssetPrefix, bundleDir) ?: return null
-                    decodeBytes(bytes, src, targetWPx, targetHPx, density)
+                    decodeBytes(bytes, src, targetWPx, targetHPx, density, decodeAnimated)
                 }
                 else -> {
                     val clean = src.trimStart('/')
                     val bytes = readBundledBytes(context, clean, bundleAssetPrefix, bundleDir)
                         ?: runCatching { File(src).takeIf { it.isFile }?.readBytes() }.getOrNull()
                         ?: return null
-                    decodeBytes(bytes, src, targetWPx, targetHPx, density)
+                    decodeBytes(bytes, src, targetWPx, targetHPx, density, decodeAnimated)
                 }
             }
         } catch (_: Throwable) {
@@ -2396,6 +2415,28 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     private val decorationPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
 
+    private fun decorationStartX(originX: Float): Float =
+        if (Build.VERSION.SDK_INT < 35) originX + lastLetterSpacingPx * 0.5f else originX
+
+    private fun measureMixedRunsAdvance(
+        src: CharSequence,
+        start: Int,
+        end: Int,
+        runs: List<BakeFontRun>,
+    ): Float {
+        val rp = runPaint ?: TextPaint(paint).also { runPaint = it }
+        rp.set(paint)
+        var total = 0f
+        for (run in runs) {
+            val rs = max(start, run.start)
+            val re = min(end, run.end)
+            if (re <= rs) continue
+            rp.typeface = run.typeface
+            total += rp.getRunAdvance(src, rs, re, rs, re, false, re)
+        }
+        return total
+    }
+
     private fun drawTextDecorations(
         canvas: Canvas,
         lineX: Float,
@@ -2403,6 +2444,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         baselineY: Float,
     ) {
         if ((lastTextDecoration and 3) == 0 || lineWidth <= 0.5f) return
+        val x = decorationStartX(lineX)
         val thick = if (Build.VERSION.SDK_INT >= 29 && paint.underlineThickness > 0f) {
             max(1f, kotlin.math.round(paint.underlineThickness))
         } else {
@@ -2415,7 +2457,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             } else {
                 kotlin.math.round(baselineY + max(1f, ceil(thick * 0.5f)))
             }
-            canvas.drawRect(lineX, ulTop, lineX + lineWidth, ulTop + thick, decorationPaint)
+            canvas.drawRect(x, ulTop, x + lineWidth, ulTop + thick, decorationPaint)
         }
         if ((lastTextDecoration and 2) != 0) {
             val stThick = if (Build.VERSION.SDK_INT >= 29 && paint.strikeThruThickness > 0f) {
@@ -2428,7 +2470,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             } else {
                 kotlin.math.round(baselineY - paint.textSize * 0.3f - stThick * 0.5f)
             }
-            canvas.drawRect(lineX, stTop, lineX + lineWidth, stTop + stThick, decorationPaint)
+            canvas.drawRect(x, stTop, x + lineWidth, stTop + stThick, decorationPaint)
         }
     }
 
@@ -2535,7 +2577,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
             val hasMixedRuns = runs != null && runs.size > 1
             if (directMeasuredWidthPx != contentW) {
                 directMeasuredWidthPx = contentW
-                if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0) {
+                if (!hasMixedRuns && textDirection == 0 && textAlign != 3 && textValue.indexOf('\n') < 0 && textValue.indexOf('\r') < 0) {
                     // measureText rounds up to a whole pixel, shifting aligned text.
                     val end = textValue.length
                     val tw = paint.getRunAdvance(textValue, 0, end, 0, end, false, end)
@@ -2605,6 +2647,9 @@ class BakeText(context: Context) : View(context), BakeFramedView {
                     val hasDecoration = (lastTextDecoration and 3) != 0
                     val advance = when {
                         textAlign == 0 && !hasDecoration -> 0f
+                        hasMixedRuns && runs != null && lastLetterSpacingPx != 0f -> {
+                            measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
+                        }
                         lastLetterSpacingPx == 0f -> sl.getLineMax(i)
                         else -> {
                             val visibleEnd = sl.getLineVisibleEnd(i)
@@ -3483,6 +3528,21 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
             scheduleLoadNotification(src)
             return
         }
+        val cachedAnimBytes = BakeImageLoader.animatedBytesCache.get(cacheKey)
+        if (cachedAnimBytes != null) {
+            val animDrawable = BakeAnimatedImageDecoder.decodeAnimatedGifOrWebp(cachedAnimBytes)
+            if (animDrawable != null) {
+                val nat = BakeImageLoader.naturalSizeCache[cacheKey]
+                natWDp = nat?.first ?: animDrawable.intrinsicWidth.toFloat()
+                natHDp = nat?.second ?: animDrawable.intrinsicHeight.toFloat()
+                installAnimatedDrawable(animDrawable)
+                updateImageMatrix()
+                onNaturalSize?.invoke(natWDp, natHDp)
+                loadState = 1
+                scheduleLoadNotification(src)
+                return
+            }
+        }
         val cached = BakeImageLoader.bitmapCache.get(cacheKey)
         if (cached != null) {
             stopAnimation()
@@ -3526,7 +3586,9 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
                     if (decoded != null) {
                         if (decoded.animatedFrames != null) {
                             BakeImageLoader.animatedFramesCache.put(cacheKey, decoded.animatedFrames)
-                        } else if (decoded.animatedDrawable == null) {
+                        } else if (decoded.animatedBytes != null) {
+                            BakeImageLoader.animatedBytesCache.put(cacheKey, decoded.animatedBytes)
+                        } else if (decoded.bitmap != null) {
                             BakeImageLoader.bitmapCache.put(cacheKey, decoded.bitmap)
                             decoded.svgXml?.let { BakeImageLoader.svgXmlCache.put(cacheKey, it) }
                         }
@@ -3540,7 +3602,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
                                     installAnimatedDrawable(decoded.animatedFrames.createDrawable())
                                 } else if (decoded.animatedDrawable != null) {
                                     installAnimatedDrawable(decoded.animatedDrawable)
-                                } else if (decoded.svgXml != null) {
+                                } else if (decoded.svgXml != null && decoded.bitmap != null) {
                                     stopAnimation()
                                     lastSvgRasterW = decoded.bitmap.width
                                     lastSvgRasterH = decoded.bitmap.height
@@ -3548,7 +3610,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
                                     if (frameR > frameL && frameB > frameT) {
                                         rerasterizeSvgIfNeeded(decoded.svgXml)
                                     }
-                                } else {
+                                } else if (decoded.bitmap != null) {
                                     stopAnimation()
                                     setImageBitmap(decoded.bitmap)
                                 }
@@ -3584,7 +3646,9 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
         if (decoded != null) {
             if (decoded.animatedFrames != null) {
                 BakeImageLoader.animatedFramesCache.put(cacheKey, decoded.animatedFrames)
-            } else if (decoded.animatedDrawable == null) {
+            } else if (decoded.animatedBytes != null) {
+                BakeImageLoader.animatedBytesCache.put(cacheKey, decoded.animatedBytes)
+            } else if (decoded.bitmap != null) {
                 BakeImageLoader.bitmapCache.put(cacheKey, decoded.bitmap)
                 decoded.svgXml?.let { BakeImageLoader.svgXmlCache.put(cacheKey, it) }
             }
@@ -3596,7 +3660,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
                 installAnimatedDrawable(decoded.animatedFrames.createDrawable())
             } else if (decoded.animatedDrawable != null) {
                 installAnimatedDrawable(decoded.animatedDrawable)
-            } else if (decoded.svgXml != null) {
+            } else if (decoded.svgXml != null && decoded.bitmap != null) {
                 stopAnimation()
                 lastSvgRasterW = decoded.bitmap.width
                 lastSvgRasterH = decoded.bitmap.height
@@ -3604,7 +3668,7 @@ class BakeImageView(context: Context) : ImageView(context), BakeFramedView {
                 if (frameR > frameL && frameB > frameT) {
                     rerasterizeSvgIfNeeded(decoded.svgXml)
                 }
-            } else {
+            } else if (decoded.bitmap != null) {
                 stopAnimation()
                 setImageBitmap(decoded.bitmap)
             }

@@ -1010,6 +1010,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (type === 'beforeinput') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
+      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'submit') {
@@ -1020,6 +1021,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     if (type === 'keydown' || type === 'keyup') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
+      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'change' || (type === 'input' && checkable)) {
@@ -1035,7 +1037,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         targetRec.lastChecked = chk;
         if (targetEl) {
           setWritableProp(targetEl, 'checked', chk);
-          if (checkable) setWritableProp(targetEl, 'value', String(targetRec.props.value ?? 'on'));
+          if (checkable) syncTargetValue(targetEl, String(targetRec.props.value ?? 'on'));
         }
       } else {
         const v = strPayload !== '' ? strPayload : String(numPayload);
@@ -1410,34 +1412,42 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     // Controlled text inputs: if onChange rejected or transformed the input without changing
     // props.value (e.g. numeric clamping or max-length slicing), snap the native control back
-    // to the controlled prop value (matching React DOM's restoreControlledState). Even during
-    // IME composition (Android Gboard often attaches a composing span to digits/words), normal
-    // accepted edits keep `targetRec.lastValue === controlled` so composition is undisturbed;
-    // only an explicit rejection/clamp triggers a snap-back.
-    if (type === 'input' && !targetRec.destroyed) {
-      const p = targetRec.props;
-      const inputType = String(p?.type || '').toLowerCase();
-      const isControlledText =
-        (targetRec.type === 'swiftui-textfield' ||
-          targetRec.type === 'swiftui-securefield' ||
-          targetRec.type === 'TextInput' ||
-          targetRec.type === 'bake-textinput' ||
-          targetRec.type === 'textarea' ||
-          (targetRec.type === 'input' && inputType !== 'checkbox' && inputType !== 'radio' && inputType !== 'range')) &&
-        (p?.value !== undefined || p?.text !== undefined);
-      if (isControlledText) {
-        const controlled = p.value !== undefined ? String(p.value) : String(p.text);
-        if (targetRec.lastValue !== controlled) {
-          targetRec.lastValue = controlled;
-          targetRec.controlValue = controlled;
-          if (targetEl) syncTargetValue(targetEl, controlled);
-          if (targetRec.handle && typeof bn.attr === 'function') {
-            bn.attr(targetRec.handle, 'value', controlled);
-            if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
+    // to the controlled prop value (matching React DOM's restoreControlledState).
+    // Preserve active non-ASCII IME composition (Hangul/CJK syllables) until `compositionend`
+    // so mid-syllable composition is never broken, while still snapping back ASCII/digit edits
+    // even when Android Gboard attaches a composing span (`isComposing: true`).
+    if ((type === 'input' || type === 'compositionend') && !targetRec.destroyed) {
+      const composingSample = inputMetaObj?.data ? String(inputMetaObj.data) : String(targetRec.lastValue ?? '');
+      const isNonAsciiComposing =
+        type === 'input' && Boolean(inputMetaObj?.isComposing) && /[^\x00-\x7F]/.test(composingSample);
+      if (!isNonAsciiComposing) {
+        const p = targetRec.props;
+        const inputType = String(p?.type || '').toLowerCase();
+        const isControlledText =
+          (targetRec.type === 'swiftui-textfield' ||
+            targetRec.type === 'swiftui-securefield' ||
+            targetRec.type === 'TextInput' ||
+            targetRec.type === 'bake-textinput' ||
+            targetRec.type === 'textarea' ||
+            (targetRec.type === 'input' &&
+              inputType !== 'checkbox' &&
+              inputType !== 'radio' &&
+              inputType !== 'range')) &&
+          (p?.value !== undefined || p?.text !== undefined);
+        if (isControlledText) {
+          const controlled = p.value !== undefined ? String(p.value) : String(p.text);
+          if (targetRec.lastValue !== controlled) {
+            targetRec.lastValue = controlled;
+            targetRec.controlValue = controlled;
+            if (targetEl) syncTargetValue(targetEl, controlled);
+            if (targetRec.handle && typeof bn.attr === 'function') {
+              bn.attr(targetRec.handle, 'value', controlled);
+              if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
+            }
+            targetRec.lastInputPayload = '';
+            applyInputPropsPayload(bn, targetRec, p, false);
+            if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
           }
-          targetRec.lastInputPayload = '';
-          applyInputPropsPayload(bn, targetRec, p, false);
-          if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
         }
       }
     }
