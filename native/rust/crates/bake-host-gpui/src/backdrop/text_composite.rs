@@ -114,13 +114,14 @@ pub(super) fn composite_record_text(
             |seg| {
                 let base = app_fonts
                     .borrow_mut()
-                    .measure_line_width(
+                    .measure_line_width_directed(
                         seg,
                         font_family,
                         default_font,
                         *font_size,
                         *font_weight,
                         *italic,
+                        *rtl,
                     )
                     .unwrap_or(0.0);
                 if has_ls && seg != "…" {
@@ -156,15 +157,23 @@ pub(super) fn composite_record_text(
             } else {
                 full_line.as_ref()
             };
+            let paint_str = crate::fonts::line_paint_slice(
+                line.as_str(),
+                *text_align,
+                *has_ell,
+                *preserve_spaces,
+                *rtl,
+            );
             let base_line_w = app_fonts
                 .borrow_mut()
-                .measure_line_width(
+                .measure_line_width_directed(
                     align_str,
                     font_family,
                     default_font,
                     *font_size,
                     *font_weight,
                     *italic,
+                    *rtl,
                 )
                 .unwrap_or(0.0);
             let line_w = if has_ls {
@@ -184,7 +193,7 @@ pub(super) fn composite_record_text(
             let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
             let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
             if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                line.as_str(),
+                paint_str,
                 *has_ell,
                 font_family,
                 default_font,
@@ -608,7 +617,29 @@ fn composite_text_with_bake_text(
         preserve_spaces,
         nowrap,
         word_break,
-        |seg| bake_text::single_line_width(backend, seg, &style) as f32,
+        |seg| {
+            if rtl {
+                let u16s: Vec<u16> = seg.encode_utf16().collect();
+                if u16s.is_empty() {
+                    0.0
+                } else {
+                    backend
+                        .shape_directed(
+                            &u16s,
+                            &[bake_text::ShapeRun {
+                                range: 0..u16s.len(),
+                                style: &style,
+                            }],
+                            true,
+                        )
+                        .advances
+                        .iter()
+                        .sum::<f64>() as f32
+                }
+            } else {
+                bake_text::single_line_width(backend, seg, &style) as f32
+            }
+        },
     );
     let y_start = if center_y && wrapped.len() <= 1 {
         ((content_h - lh_f * (wrapped.len() as f32)) * 0.5).max(0.0)
@@ -632,7 +663,26 @@ fn composite_text_with_bake_text(
         } else {
             full_line.as_ref()
         };
-        let line_w = bake_text::single_line_width(backend, align_str, &style) as f32;
+        let paint_str = crate::fonts::line_paint_slice(full_line.as_ref(), text_align, *has_ell, preserve_spaces, rtl);
+        let line_w = if align_str.is_empty() {
+            0.0
+        } else if rtl {
+            let align_u16: Vec<u16> = align_str.encode_utf16().collect();
+            backend
+                .shape_directed(
+                    &align_u16,
+                    &[bake_text::ShapeRun {
+                        range: 0..align_u16.len(),
+                        style: &style,
+                    }],
+                    true,
+                )
+                .advances
+                .iter()
+                .sum::<f64>() as f32
+        } else {
+            bake_text::single_line_width(backend, align_str, &style) as f32
+        };
         let x_off = match text_align {
             1 => ((content_w - line_w) * 0.5).max(0.0),
             2 => (content_w - line_w).max(0.0),
@@ -641,7 +691,7 @@ fn composite_text_with_bake_text(
         let x_pos = content_x + x_off;
         let y_pos = content_y + y_start + lh_f * (idx as f32);
         let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
-        let utf16: Vec<u16> = full_line.encode_utf16().collect();
+        let utf16: Vec<u16> = paint_str.encode_utf16().collect();
         if utf16.is_empty() {
             continue;
         }
@@ -772,6 +822,106 @@ mod tests {
         assert_eq!(
             canvas.rgba[bg_off], 255,
             "expected untouched white backdrop pixel"
+        );
+    }
+
+    #[test]
+    fn bake_text_backend_backdrop_forwards_rtl_and_trims_trailing_spaces() {
+        use std::sync::Mutex;
+
+        struct RecordingRtlBackend {
+            calls: Mutex<Vec<(String, bool)>>,
+        }
+        impl bake_text::TextBackend for RecordingRtlBackend {
+            fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+                bake_text::FontMetrics {
+                    ascent: (0.8 * style.font_size).round(),
+                    descent: (0.2 * style.font_size).round(),
+                    leading: 0.0,
+                    normal_line_height: style.font_size.round(),
+                    space_advance: 4.0,
+                }
+            }
+            fn shape(&self, text: &[u16], runs: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+                self.shape_directed(text, runs, false)
+            }
+            fn shape_directed(
+                &self,
+                text: &[u16],
+                _runs: &[bake_text::ShapeRun<'_>],
+                rtl: bool,
+            ) -> bake_text::Shaped {
+                let s = String::from_utf16_lossy(text);
+                self.calls.lock().unwrap().push((s, rtl));
+                bake_text::Shaped {
+                    advances: vec![6.0; text.len()],
+                    paragraph: bake_text::Paragraph::none(),
+                }
+            }
+            fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+                Vec::new()
+            }
+            fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+            fn glyph_mask(
+                &self,
+                _: &bake_text::Paragraph,
+                origin: (f64, f64),
+                _: f64,
+                _: [f64; 4],
+            ) -> Option<Vec<bake_text::GlyphMask>> {
+                Some(vec![bake_text::GlyphMask {
+                    left: origin.0.round() as i32,
+                    top: origin.1.round() as i32 - 4,
+                    width: 4,
+                    height: 4,
+                    coverage: vec![255u8; 16],
+                }])
+            }
+        }
+
+        let backend = RecordingRtlBackend {
+            calls: Mutex::new(Vec::new()),
+        };
+        let mut canvas = BackdropCanvas::new(0, 0, 64, 32, 0xFFFF_FFFF);
+        let sc = canvas.full_scissor();
+        composite_text_with_bake_text(
+            &mut canvas,
+            &backend,
+            "שלום ",
+            &["system-ui".to_owned()],
+            10.0,
+            400,
+            false,
+            false,
+            false,
+            10.0,
+            2, // right-aligned (RTL start)
+            0,
+            false,
+            true, // preserve_spaces so trailing space reaches paint
+            false,
+            0,
+            true, // rtl
+            0.0,
+            0.0,
+            4.0,
+            48.0,
+            12.0,
+            false,
+            0xFF00_0000,
+            1.0,
+            1.0,
+            sc,
+        );
+        let calls = backend.calls.lock().unwrap();
+        assert_eq!(
+            *calls,
+            vec![
+                ("שלום ".to_owned(), true),
+                ("שלום".to_owned(), true),
+                ("שלום".to_owned(), true),
+            ],
+            "expected wrapping, alignment measure, and paint calls to forward rtl=true with trimmed align/paint slices",
         );
     }
 }

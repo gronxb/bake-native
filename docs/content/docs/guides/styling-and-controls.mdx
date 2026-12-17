@@ -75,8 +75,6 @@ body { font-size: 1rem; color: light-dark(#111, #f4f4f6); }
 
 - `onAnimationStart`, `onAnimationEnd`, and `onTransitionEnd` fire on the target (non-bubbling) for exit animations.
 - Use `vertical-align`, padding and borders on inline boxes. Mixing inline and block siblings can trigger `css-inline-formatting`.
-- Android requires [`minSdk: 31` or higher](/docs/reference/config#android) for `filter: blur()` and `filter: drop-shadow()`. Use `box-shadow` for a simple shadow on older devices.
-- Windows rejects `direction: rtl` with `css-direction`.
 - Other pseudo-elements (`::marker`, `::placeholder`, `::selection`) fail (`css-pseudo-element`); `::before`/`::after` inside native buttons fail (`css-pseudo-native-control`).
 
 ## Keep content clear of screen edges [#safe-area]

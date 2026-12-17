@@ -363,15 +363,14 @@ export const VARIANTS = {
     patches: CSS_C1_SCREEN,
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // Android: the app's bake.config.ts sets android.minSdk 31, so blur() / drop-shadow() build there.
+  // Full CSS paint effects across all five targets (including Android default minSdk 29+).
   'css-c1-paint': {
     dir: 'examples/app',
-    files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx', 'bake.config.ts': 'configs/min-sdk-31.config.ts' },
+    files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
     patches: CSS_C1_PAINT_SCREEN,
     targets: ['web', 'ios', 'mac', 'windows', 'android'],
   },
-  // The same screen at the default android.minSdk (29) without filter: blur() / drop-shadow()
-  // (css-effects-host there: RenderEffect is API 31); those two tiles keep their box, unfiltered.
+  // Legacy Android baseline variant without filter: blur() / drop-shadow() (unfiltered box parity).
   'css-c1-paint-android': {
     dir: 'examples/app',
     files: { 'src/CssC1Paint.tsrx': 'screens/CssC1Paint.tsrx' },
@@ -410,12 +409,11 @@ export const VARIANTS = {
     },
   },
   'app-engine': { dir: 'examples/app', files: { 'src/Engine.tsrx': 'screens/Engine.tsrx' }, patches: ENGINE_SCREEN },
-  // Right to left on the targets whose text backend shapes rtl paragraphs (bake-css
-  // RTL_PENDING_TARGETS: Windows follows).
+  // Right to left on every target (CoreText, Android, DirectWrite, and the browser).
   'app-rtl': {
     dir: 'examples/app',
     patches: RTL_SCREEN,
-    targets: ['web', 'mac', 'ios', 'android'],
+    targets: ['web', 'mac', 'ios', 'android', 'windows'],
     css: RTL_FONT_CSS,
     fonts: ['Bake Parity Hebrew', 'Bake Parity Arabic'],
     processFonts: ['fonts/BakeParityHebrew-Regular.ttf', 'fonts/BakeParityArabic-Regular.ttf'],
@@ -430,7 +428,7 @@ export const VARIANTS = {
   'app-rtl-root': {
     dir: 'examples/app',
     patches: RTL_ROOT_SCREEN,
-    targets: ['web', 'mac', 'ios', 'android'],
+    targets: ['web', 'mac', 'ios', 'android', 'windows'],
     css: RTL_ROOT_CSS,
     fonts: ['Bake Parity Hebrew'],
     processFonts: ['fonts/BakeParityHebrew-Regular.ttf'],

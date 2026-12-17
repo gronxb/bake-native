@@ -17,6 +17,8 @@
 //! The shared CSS line layout in `bake-text` decides where lines break; this crate only shapes,
 //! measures and draws. On other platforms the crate is empty.
 
+mod bidi;
+
 #[cfg(windows)]
 mod analysis;
 #[cfg(windows)]

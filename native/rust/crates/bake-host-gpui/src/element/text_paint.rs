@@ -102,7 +102,7 @@ fn paint_custom_face_text(
     let single_w = if !p.text.contains('\n') {
         let base = app_fonts
             .borrow_mut()
-            .measure_line_width(p.text, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
+            .measure_line_width_directed(p.text, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
             .unwrap_or(0.0);
         if has_ls {
             (base + ls * (p.text.chars().count() as f32)).max(0.0)
@@ -140,7 +140,7 @@ fn paint_custom_face_text(
                 }
                 let base = app_fonts
                     .borrow_mut()
-                    .measure_line_width(seg, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
+                    .measure_line_width_directed(seg, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
                     .unwrap_or(0.0);
                 if has_ls {
                     (base + ls * (seg.chars().count() as f32)).max(0.0)
@@ -192,17 +192,18 @@ fn paint_custom_face_text(
         if line.is_empty() && !*has_ell {
             continue;
         }
-        let align_str = if matches!(p.text_align, 1 | 2) && !*has_ell {
+        let align_str = if !*has_ell && (matches!(p.text_align, 1 | 2) || (p.rtl && !p.preserve_spaces)) {
             line.trim_end_matches(' ')
         } else {
             line.as_str()
         };
+        let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
         let base_line_w = if align_str.is_empty() {
             0.0
         } else {
             app_fonts
                 .borrow_mut()
-                .measure_line_width(align_str, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
+                .measure_line_width_directed(align_str, p.font_family, p.default_font, p.font_size, p.font_weight, p.italic, p.rtl)
                 .unwrap_or(0.0)
         };
         let ell_w = if *has_ell {
@@ -239,7 +240,7 @@ fn paint_custom_face_text(
                     0xFF00_0000 | (sr << 16) | (sg << 8) | sb
                 };
                 if let Some(rl) = app_fonts.borrow_mut().raster_line(
-                    line.as_str(),
+                    paint_str,
                     *has_ell,
                     p.font_family,
                     p.default_font,
@@ -294,7 +295,7 @@ fn paint_custom_face_text(
             }
         }
         let key = crate::fonts::FontLineKey {
-            text: line.clone(),
+            text: paint_str.to_owned(),
             has_ell: *has_ell,
             families: p.font_family.as_ref().clone(),
             font_size_bits: p.font_size.to_bits(),
@@ -313,7 +314,7 @@ fn paint_custom_face_text(
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
             svg_cache.borrow_mut().get_or_raster_font_line(key, || {
                 app_fonts.borrow_mut().raster_line(
-                    line.as_str(),
+                    paint_str,
                     *has_ell,
                     p.font_family,
                     p.default_font,

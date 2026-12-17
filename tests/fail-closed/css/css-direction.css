@@ -1,9 +1,0 @@
-/* expect: css-direction
-   target: windows
-   direction: rtl fails the build on targets whose text backend shapes paragraphs left to right
-   (support.rs RTL_PENDING_TARGETS); direction: ltr and unicode-bidi: normal / isolate are
-   accepted everywhere. */
-.a { direction: rtl; }
-.c { --dir: rtl; direction: var(--dir); }
-.ok { direction: ltr; unicode-bidi: normal; }
-.iso { unicode-bidi: isolate; }

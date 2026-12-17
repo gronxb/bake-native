@@ -39,7 +39,7 @@
   { "tag": "div", "props": { "dir": "rtl" }, "target": "android", "ids": [] },
   { "tag": "div", "props": { "dir": "rtl" }, "target": "ios", "ids": [] },
   { "tag": "div", "props": { "dir": "rtl" }, "target": "mac", "ids": [] },
-  { "tag": "div", "props": { "dir": "RTL" }, "target": "windows", "ids": ["attribute-value-target"] },
+  { "tag": "div", "props": { "dir": "RTL" }, "target": "windows", "ids": [] },
   { "tag": "input", "props": { "aria-invalid": "true", "aria-errormessage": "error" }, "ids": [] },
   { "tag": "div", "props": { "aria-owns": "x" }, "ids": ["attribute-aria"] },
   { "tag": "div", "props": { "aria-describedby": "x", "aria-labelledby": "y", "aria-level": "2", "aria-valuenow": "3", "aria-modal": "true", "role": "navigation" }, "ids": [] },

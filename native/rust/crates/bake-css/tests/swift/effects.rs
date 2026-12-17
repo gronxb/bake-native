@@ -92,29 +92,27 @@ fn effects_lint() {
     assert_eq!(ids(".a { box-shadow: 0 0 10% red }"), ["css-value"]);
 }
 
-/// filter: blur() / drop-shadow() on Android: a build error below minSdk 31 (RenderEffect), the
-/// default 29 included; allowed from 31. Other targets ignore the minSdk.
+/// filter: blur() / drop-shadow() on Android: software-rasterized via `bake-core::paint_effects`
+/// on every API level (including default minSdk 29 and 30), while unsupported filter functions
+/// still fail closed.
 #[test]
 fn effects_lint_android_min_sdk() {
     let ids = |css: &str, target: &str, sdk: u32| {
         lint_with_min_sdk(css, Some(target), &Vars::new(), sdk).iter().map(|d| d.id.to_owned()).collect::<Vec<_>>()
     };
     for css in [".a { filter: blur(2px) }", ".a { filter: brightness(1.1) drop-shadow(0 1px 2px red) }"] {
-        assert_eq!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK), ["css-effects-host"], "{css}");
-        assert_eq!(ids(css, "android", 30), ["css-effects-host"], "{css}");
+        assert!(ids(css, "android", ANDROID_DEFAULT_MIN_SDK).is_empty(), "{css}");
+        assert!(ids(css, "android", 30).is_empty(), "{css}");
         assert!(ids(css, "android", ANDROID_RENDER_EFFECT_SDK).is_empty(), "{css}");
         assert!(ids(css, "android", 34).is_empty(), "{css}");
         assert!(ids(css, "ios", 29).is_empty(), "{css}");
     }
     let mut vars = Vars::new();
     collect_vars(".a { filter: blur(1px) }", &mut vars);
-    assert_eq!(lint_with(".a { filter: blur(1px) }", Some("android"), &vars).len(), 1, "lint_with: the default minSdk");
-    let d = &lint_with_min_sdk(".a { filter: blur(1px) }", Some("android"), &vars, 29)[0];
-    assert!(d.message.contains("minSdk to 31 or higher"), "{}", d.message);
-    // Another rule on the same declaration still holds from 31.
+    assert!(lint_with(".a { filter: blur(1px) }", Some("android"), &vars).is_empty());
+    // Unsupported filter functions still fail closed on every Android API level.
+    assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 29), ["css-filter-function"]);
     assert_eq!(ids(".a { filter: blur(1px) sepia(1) }", "android", 31), ["css-filter-function"]);
-    // A zero-radius blur (e.g. tw-animate-css's blur(var(--tw-enter-blur, 0))) is an identity no-op
-    // on every Android API level; a non-zero blur variable still fails closed below API 31.
     for css in [
         ".a { filter: blur(0) }",
         ".a { filter: blur(0px) }",
@@ -126,11 +124,8 @@ fn effects_lint_android_min_sdk() {
     let mut blur_vars = Vars::new();
     let blur_css = ":root { --tw-enter-blur: 4px } .a { filter: blur(var(--tw-enter-blur, 0)) } @keyframes enter { from { filter: blur(var(--tw-enter-blur, 0)) } }";
     collect_vars(blur_css, &mut blur_vars);
-    assert_eq!(
-        lint_with_min_sdk(blur_css, Some("android"), &blur_vars, ANDROID_DEFAULT_MIN_SDK)
-            .iter()
-            .map(|d| d.id)
-            .collect::<Vec<_>>(),
-        ["css-effects-host", "css-effects-host"]
+    assert!(
+        lint_with_min_sdk(blur_css, Some("android"), &blur_vars, ANDROID_DEFAULT_MIN_SDK).is_empty(),
+        "non-zero blur variable and keyframed blur must pass on Android API 29+",
     );
 }

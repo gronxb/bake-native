@@ -90,6 +90,7 @@ impl Item {
 /// The paragraph state kept for `line_width` and `draw`.
 pub(crate) struct DwParagraph {
     pub text: Vec<u16>,
+    pub rtl: bool,
     pub items: Vec<Item>,
     pub runs: Vec<(Range<usize>, Font, TextStyle)>,
 }
@@ -388,7 +389,7 @@ impl DirectWriteBackend {
         static LATIN: std::sync::OnceLock<u16> = std::sync::OnceLock::new();
         *LATIN.get_or_init(|| {
             let text = [u16::from(b'A')];
-            let analysis = ComObject::new(Analysis::new(&text));
+            let analysis = ComObject::new(Analysis::new(&text, false));
             let source: IDWriteTextAnalysisSource = analysis.to_interface();
             let sink: IDWriteTextAnalysisSink = analysis.to_interface();
             unsafe { self.analyzer.AnalyzeScript(&source, 0, 1, &sink).expect("AnalyzeScript") };
@@ -404,7 +405,7 @@ impl DirectWriteBackend {
         static COMMON: std::sync::OnceLock<(u16, i32)> = std::sync::OnceLock::new();
         let &(script, shapes) = COMMON.get_or_init(|| {
             let text = [0x2026u16];
-            let analysis = ComObject::new(Analysis::new(&text));
+            let analysis = ComObject::new(Analysis::new(&text, false));
             let source: IDWriteTextAnalysisSource = analysis.to_interface();
             let sink: IDWriteTextAnalysisSink = analysis.to_interface();
             unsafe { self.analyzer.AnalyzeScript(&source, 0, 1, &sink).expect("AnalyzeScript") };
@@ -522,6 +523,9 @@ impl DirectWriteBackend {
                 PCWSTR(LOCALE.as_ptr()),
             )?;
             format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+            if p.rtl {
+                format.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT)?;
+            }
             let layout = self.factory.CreateTextLayout(&p.text[start..end], &format, 1.0e7, 1.0e7)?;
             let layout1: IDWriteTextLayout1 = layout.cast()?;
             for (range, font, style) in &p.runs {
@@ -597,12 +601,16 @@ impl TextBackend for DirectWriteBackend {
     }
 
     fn shape(&self, text: &[u16], runs: &[ShapeRun<'_>]) -> Shaped {
+        self.shape_directed(text, runs, false)
+    }
+
+    fn shape_directed(&self, text: &[u16], runs: &[ShapeRun<'_>], rtl: bool) -> Shaped {
         let n = text.len();
         let mut advances = vec![0.0; n];
         let mut items = Vec::new();
         let mut styled = Vec::new();
         if n > 0 {
-            let analysis = ComObject::new(Analysis::new(text));
+            let analysis = ComObject::new(Analysis::new(text, rtl));
             let source: IDWriteTextAnalysisSource = analysis.to_interface();
             let sink: IDWriteTextAnalysisSink = analysis.to_interface();
             unsafe {
@@ -680,7 +688,7 @@ impl TextBackend for DirectWriteBackend {
                 }
             }
         }
-        Shaped { advances, paragraph: Paragraph(Box::new(DwParagraph { text: text.to_vec(), items, runs: styled })) }
+        Shaped { advances, paragraph: Paragraph(Box::new(DwParagraph { text: text.to_vec(), rtl, items, runs: styled })) }
     }
 
     fn line_width(&self, paragraph: &Paragraph, start: usize, end: usize) -> Option<LineWidth> {
@@ -694,7 +702,7 @@ impl TextBackend for DirectWriteBackend {
         if text.is_empty() {
             return Vec::new();
         }
-        let analysis = ComObject::new(Analysis::new(text));
+        let analysis = ComObject::new(Analysis::new(text, false));
         let source: IDWriteTextAnalysisSource = analysis.to_interface();
         let sink: IDWriteTextAnalysisSink = analysis.to_interface();
         unsafe { self.analyzer.AnalyzeLineBreakpoints(&source, 0, text.len() as u32, &sink).expect("AnalyzeLineBreakpoints") };

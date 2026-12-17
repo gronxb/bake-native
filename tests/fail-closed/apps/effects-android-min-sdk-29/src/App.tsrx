@@ -1,6 +1,6 @@
-// expect: css-effects-host
+// expect: (none)
 // target: android
-// filter: blur() / drop-shadow() with android.minSdk 29 (bake.config.ts): RenderEffect is API 31.
+// filter: blur() / drop-shadow() with android.minSdk 29 (bake.config.ts): software-rasterized via bake-core::paint_effects.
 
 export function App() @{
   <main>

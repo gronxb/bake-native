@@ -1,7 +1,7 @@
 /* expect: (none)
-   target: ios, mac, android, web
-   direction: rtl on the targets whose text backend shapes right-to-left paragraphs (CoreText;
-   Android's java.text.Bidi and Minikin; the browser), with :dir() and unicode-bidi: isolate. */
+   target: ios, mac, android, windows, web
+   direction: rtl on every target (CoreText; Android; DirectWrite; the browser), with :dir()
+   and unicode-bidi: isolate. */
 .a { direction: rtl; }
 .c { --dir: rtl; direction: var(--dir); }
 .d:dir(rtl) { margin-inline-start: 4px; }

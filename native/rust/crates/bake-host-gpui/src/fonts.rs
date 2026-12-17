@@ -14,10 +14,12 @@ use std::path::Path;
 use bake_css::CssFontSmoothing;
 use bake_text::{ChainEntry, FontFace, FontFaceSet};
 
+pub(crate) use backend::line_paint_slice;
 #[cfg(not(target_os = "macos"))]
 use backend::{
-    ellipsis_spec_with_backend, line_metrics_with_backend, measure_line_width_with_backend,
-    measure_wrapped_with_backend, raster_line_with_backend,
+    ellipsis_spec_with_backend, line_metrics_with_backend,
+    measure_line_width_directed_with_backend, measure_wrapped_with_backend,
+    raster_line_with_backend,
 };
 pub(crate) use types::{FaceRun, FontLineKey, RasterizedLine};
 
@@ -288,6 +290,28 @@ impl AppFontRegistry {
         self.mac.measure_runs_width(&runs, font_size, weight)
     }
 
+    #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_line_width_directed(
+        &mut self,
+        line: &str,
+        families: &[String],
+        _default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
+        rtl: bool,
+    ) -> Option<f32> {
+        if line.is_empty() {
+            return Some(0.0);
+        }
+        let runs = self.segment_runs_covered(line, families, weight, italic);
+        if runs.is_empty() {
+            return None;
+        }
+        self.mac.measure_runs_width_directed(&runs, font_size, weight, rtl)
+    }
+
     #[cfg(not(target_os = "macos"))]
     pub fn measure_line_width(
         &mut self,
@@ -298,9 +322,24 @@ impl AppFontRegistry {
         weight: u16,
         italic: bool,
     ) -> Option<f32> {
+        self.measure_line_width_directed(line, families, default_font, font_size, weight, italic, false)
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    #[allow(clippy::too_many_arguments)]
+    pub fn measure_line_width_directed(
+        &mut self,
+        line: &str,
+        families: &[String],
+        default_font: Option<&str>,
+        font_size: f32,
+        weight: u16,
+        italic: bool,
+        rtl: bool,
+    ) -> Option<f32> {
         let backend = bake_text::TextSystem::installed()?;
         let scale = bake_text::TextSystem::device_scale();
-        Some(measure_line_width_with_backend(
+        Some(measure_line_width_directed_with_backend(
             &*backend,
             line,
             families,
@@ -309,6 +348,7 @@ impl AppFontRegistry {
             weight,
             italic,
             scale,
+            rtl,
         ))
     }
 
