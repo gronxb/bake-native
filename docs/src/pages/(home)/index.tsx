@@ -254,12 +254,9 @@ export default async function HomePage() {
             <ArrowDown size={14} aria-hidden="true" />
           </a>
           <h1 className="lp-display">
-            <span>One codebase.</span>{' '}
-            <span className="lp-display-accent-inline">Five platforms.</span>
+            <span>One codebase.</span> <span className="lp-display-accent-inline">Five platforms.</span>
           </h1>
-          <p className="lp-lead">
-            Build for iOS, Android, macOS, Windows and the web with React or Octane.
-          </p>
+          <p className="lp-lead">Build for iOS, Android, macOS, Windows and the web with React or Octane.</p>
           <HeroInstallDock githubUrl={githubUrl} />
         </div>
 
@@ -305,9 +302,7 @@ export default async function HomePage() {
             <h2 id="lp-platforms" className="lp-h2">
               One component, two rendering paths
             </h2>
-            <p className="lp-body">
-              Share the same click handler across native views and the browser DOM.
-            </p>
+            <p className="lp-body">Share the same click handler across native views and the browser DOM.</p>
           </div>
           <div className="lp-write-grid">
             <CounterDemos code={[highlight(heroReactSource, 'tsx'), highlight(heroOctaneSource, 'tsx')]} />
@@ -332,9 +327,7 @@ export default async function HomePage() {
                   <span className="lp-arch-branch-tag">Native targets (4 platforms)</span>
                   <code className="lp-arch-engine">Hermes + Rust bake-core</code>
                 </div>
-                <p className="lp-caption">
-                  Rust handles CSS, layout and accessibility.
-                </p>
+                <p className="lp-caption">Rust handles CSS, layout and accessibility.</p>
                 <div className="lp-arch-hosts">
                   <span>UIKit · iOS</span>
                   <span>Android Views</span>
@@ -346,9 +339,7 @@ export default async function HomePage() {
                   <span className="lp-arch-branch-tag">Web target</span>
                   <code className="lp-arch-engine">Standard Vite build</code>
                 </div>
-                <p className="lp-caption">
-                  Vite builds a standard web bundle.
-                </p>
+                <p className="lp-caption">Vite builds a standard web bundle.</p>
                 <div className="lp-arch-hosts">
                   <span>Browser DOM</span>
                 </div>
@@ -383,9 +374,7 @@ export default async function HomePage() {
             <h2 id="lp-agents" className="lp-h2">
               Native code you can edit
             </h2>
-            <p className="lp-body">
-              Install a module or build one from a TypeScript spec.
-            </p>
+            <p className="lp-body">Install a module or build one from a TypeScript spec.</p>
             <div className="lp-hero-sublinks">
               <Link to="/docs/modules/registry" className="lp-link">
                 Module registry →
@@ -412,9 +401,7 @@ export default async function HomePage() {
             <h2 id="lp-launch" className="lp-h2">
               {landingBenchmarks.launchReplay.warm.firstContentMs.toFixed(1)} ms on screen. Zero views recreated.
             </h2>
-            <p className="lp-body">
-              Norrow cold launch on {landingBenchmarks.launchReplay.deviceLabel}, slowed 20×.
-            </p>
+            <p className="lp-body">Norrow cold launch on {landingBenchmarks.launchReplay.deviceLabel}, slowed 20×.</p>
           </div>
           <LaunchReplay />
         </div>
@@ -480,7 +467,7 @@ export default async function HomePage() {
           <div className="grid gap-4 md:grid-cols-3">
             {[
               { id: 'norrow', title: 'Norrow Shop', desc: '108 nodes, CSS Grid, dark mode.' },
-              { id: 'market-ticker', title: 'Market Ticker', desc: 'Virtualized list + sparklines.' },
+              { id: 'product-detail', title: 'Product Detail', desc: 'Route :id & query ?color, ?size, ?promo.' },
               { id: 'ios-swiftui', title: 'SwiftUI + Sheets', desc: 'NavigationStack, Forms, sheets.' },
             ].map((item) => (
               <Link

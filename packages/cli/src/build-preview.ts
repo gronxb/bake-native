@@ -12,7 +12,7 @@ import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintC
 import { bakePreludeSource } from './build-hermes.ts';
 
 // Evaluate the initial native bundle in Node VM with the Signal Engine mock host (`__bn`),
-// capturing the exact first-screen node tree + scoped CSS stylesheets for BN2B `frame.baked`.
+// capturing the exact first-screen node tree + scoped CSS stylesheets for the binary `frame.baked`.
 export function previewCommit(
   code: string,
   file: string,

@@ -110,6 +110,22 @@ test('queries from arguments', () => {
     css: true,
     strict: false,
     json: true,
+    ui: false,
+    open: false,
+    params: [],
+  });
+  assert.deepEqual(q(['baked', 'dist/ios', '--open', '--port', '4321', '--param', '?tab=recent', '--param', ':id=7']), {
+    query: 'baked',
+    path: 'dist/ios',
+    styles: false,
+    attrs: false,
+    css: false,
+    strict: false,
+    json: false,
+    ui: false,
+    open: true,
+    port: 4321,
+    params: ['?tab=recent', ':id=7'],
   });
   assert.deepEqual(q(['--query', '{"query":"node","id":3}']), { query: 'node', id: 3 });
   const { opts } = parseArgs(['tree', '--pid', '42', '--target', 'android', '--device', 'emulator-5554', '--full']);
@@ -123,6 +139,9 @@ test('misuse is refused with a clear message, never guessed', () => {
     [['baked', 'frame.baked', '--pid', '1'], /does not take --pid/],
     [['baked', 'frame.baked', '--target', 'ios'], /does not take --target/],
     [['baked', 'frame.baked', '--node', 'bad'], /Expected a node index/],
+    [['baked', 'frame.baked', '--port', '4321'], /--port requires --ui or --open/],
+    [['baked', 'frame.baked', '--param', '?a=1'], /--param requires --ui or --open/],
+    [['baked', 'frame.baked', '--ui', '--json'], /--ui\/--open cannot be combined/],
     [['perf', 'maybe'], /Expected one of "on" and "off"/],
     [['tree', 'on'], /Unexpected option or argument: "on"/],
     [['errors', 'all'], /Unexpected option or argument: "all"/],
@@ -336,7 +355,7 @@ test('CLI end to end: bake inspect baked inspects offline snapshots without a ru
 
     const ok = run(['baked', validPath]);
     assert.equal(ok.status, 0, ok.stderr);
-    assert.match(ok.stdout, /BN2B format 2/);
+    assert.match(ok.stdout, /binary \.baked format 2/);
     assert.match(ok.stdout, /#0 View \.root/);
     assert.match(ok.stdout, /#1 Text "Hello Baked"/);
 

@@ -146,7 +146,7 @@ bake inspect a11y: --device --full --pid --target -t
 bake inspect act click: --device --full --pid --target -t
 bake inspect act fill: --device --full --pid --target -t
 bake inspect act: --device --full --pid --target -t
-bake inspect baked: --attrs --css --depth --device --filter --full --hbc --json --node --pid --strict --styles --target -t
+bake inspect baked: --attrs --css --depth --device --filter --full --hbc --json --node --open --param --pid --port --strict --styles --target --ui -t
 bake inspect capture: --device --full --pid --target -t
 bake inspect clock advance: --device --full --pid --target -t
 bake inspect clock driven: --device --full --pid --target -t
@@ -228,7 +228,7 @@ usage bake check [-t/--target TARGETS] [--root PATH] [--style STYLESHEET...] [--
 usage bake dev [-t/--target TARGETS] [--root PATH] [--port PORT] [--open] [--host PATH] [--udid UDID] [--bundle-id ID] [--ios-host PATH] [--serial SERIAL] [--package NAME] [--hermesc PATH] [--hermesc-flags FLAGS] [--style STYLESHEET...] [--json] [--once] [(--strict-aot | --no-strict-aot)] [(--devtools | --no-devtools)] [(--open-devtools | --no-open-devtools)] [--devtools-port PORT]
 usage bake devices [-t/--target PLATFORM] [--json] [PLATFORM]
 usage bake doctor [-t/--target PLATFORM] [--json] [--root PATH] [PLATFORM]
-usage bake inspect (tree | a11y | errors [--clear] | capture [PNG] | baked [--node INDEX] [--styles] [--attrs] [--css] [--depth N] [--filter QUERY] [--hbc PATH] [--strict] [--json] [PATH] | style | layout | hello | list | node REF | perf [--history] [on|off] | state [NAME...] | clock [(driven | live | advance MS | settle [MS] | until (text STRING | no-text STRING | idle | net-idle | timers [COUNT]) [--step MS] [--max MS])] | net [(route [--method METHOD] [--json JSON] [--body STRING] [--status STATUS] [--abort] [--abort-code CODE] [--continue] [--delay MS] [--times COUNT] URL_GLOB | unroute [--method METHOD] [URL_GLOB] | requests [--clear])] | act (click REF | fill REF STRING) | prefer [--scheme SCHEME] [--font-scale system|SCALE] [--locale system|LOCALE]) [--pid PID] [-t/--target TARGET] [--device STRING] [--full]
+usage bake inspect (tree | a11y | errors [--clear] | capture [PNG] | baked [--node INDEX] [--styles] [--attrs] [--css] [--depth N] [--filter QUERY] [--hbc PATH] [--strict] [--json] [--ui] [--open] [--port PORT] [--param KEY=VALUE...] [PATH] | style | layout | hello | list | node REF | perf [--history] [on|off] | state [NAME...] | clock [(driven | live | advance MS | settle [MS] | until (text STRING | no-text STRING | idle | net-idle | timers [COUNT]) [--step MS] [--max MS])] | net [(route [--method METHOD] [--json JSON] [--body STRING] [--status STATUS] [--abort] [--abort-code CODE] [--continue] [--delay MS] [--times COUNT] URL_GLOB | unroute [--method METHOD] [URL_GLOB] | requests [--clear])] | act (click REF | fill REF STRING) | prefer [--scheme SCHEME] [--font-scale system|SCALE] [--locale system|LOCALE]) [--pid PID] [-t/--target TARGET] [--device STRING] [--full]
 usage bake module add [--root PATH] [--registry URL] [--overwrite] [--dry-run] [--json] MODULE...
 usage bake module diff [--root PATH] [--registry URL] [--stat] [--json] [NAME]
 usage bake module gen [--out PATH] [--lang LANG...] [--swift-import MODULE...] [--kotlin-package PACKAGE] [--rust-crate CRATE] [--check] SPEC...

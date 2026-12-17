@@ -209,7 +209,7 @@ test('RN drop-in APIs: StyleSheet, List per-slot onBind/onUnbind, Switch, TextIn
   assert.equal(renderer.dispatch(bn.key(modalNode), 'dismiss', 0), 1);
 });
 
-test('JS-written BN2B .baked loads on real Rust bake-core + Hermes via bake-headless with viewsCreatedOnAdopt === 0', () => {
+test('JS-written binary .baked loads on real Rust bake-core + Hermes via bake-headless with viewsCreatedOnAdopt === 0', () => {
   const targetDir = process.env.CARGO_TARGET_DIR || join(repoRoot, 'native/rust/target');
   const binPath = join(targetDir, 'debug', process.platform === 'win32' ? 'bake_headless.exe' : 'bake_headless');
   if (!existsSync(binPath)) {

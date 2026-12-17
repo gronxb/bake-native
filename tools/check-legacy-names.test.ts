@@ -28,8 +28,12 @@ test('every old name is found, with its line and column', () => {
   assert.deepEqual(ids('style.oct_inline'), ['oct_']);
   assert.deepEqual(ids('OctView and makeOctModuleError'), ['Oct', 'Oct']);
   assert.deepEqual(ids('import OctapusKit'), ['octapus']);
-  assert.deepEqual(ids('BakeNative v2 and BN2B v2 and /target/bake-native-v2/debug'), ['v2', 'v2', 'v2']);
+  assert.deepEqual(ids('BakeNative v2 and /target/bake-native-v2/debug'), ['v2', 'v2']);
   assert.deepEqual(ids('v2 direct bridge and v2 native ABI'), ['v2', 'v2']);
+  // The snapshot format's retired internal name, in any case or spelling it joins.
+  assert.deepEqual(ids('writes BN2B `frame.baked`'), ['BN2B']);
+  assert.deepEqual(ids('const BN2B_MAGIC = 0x42324e42; bn2bHash'), ['BN2B', 'BN2B']);
+  assert.deepEqual(ids('magic: "BN2B" (BN2B v2)'), ['BN2B', 'BN2B']);
 });
 
 test('current names and look-alikes are not old names', () => {
@@ -51,6 +55,8 @@ test('current names and look-alikes are not old names', () => {
     'e.__oct_frag = true',
     'libGLESv2.so',
     'mipmap-anydpi-v26',
+    'binary `.baked` format 2',
+    'BAKED_MAGIC = 0x42324e42',
   ]) {
     assert.deepEqual(ids(text), [], text);
   }
@@ -93,9 +99,19 @@ test('a directory scan reads binaries byte for byte', () => {
     Buffer.concat([Buffer.from([0x7f, 0x45, 0, 0]), Buffer.from('usage: oct-frame <bundle>'), Buffer.from([0])]),
   );
   writeFileSync(join(dir, 'ok.js'), 'export const name = "bake";\n');
+  // A real snapshot starts with the format's magic bytes: that is data, not a name.
+  writeFileSync(
+    join(dir, 'frame.baked'),
+    Buffer.concat([Buffer.from([0x42, 0x4e, 0x32, 0x42, 2, 0]), Buffer.alloc(74)]),
+  );
   assert.deepEqual(
     checkPaths([dir]).map((v) => [v.offset, v.id]),
     [[11, 'oct-']],
+  );
+  writeFileSync(join(dir, 'notes.md'), 'the bn2b header\n');
+  assert.deepEqual(
+    checkPaths([join(dir, 'notes.md')]).map((v) => [v.line, v.id]),
+    [[1, 'BN2B']],
   );
 });
 

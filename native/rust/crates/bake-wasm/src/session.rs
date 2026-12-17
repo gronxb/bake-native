@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bake_core::baked::{load_baked_with_params, BakedError, BakedHeader};
+use bake_core::baked::{load_baked_with_params, BakedError, BakedHeader, BAKED_MAGIC};
 use bake_core::doc::{CommitStats, Doc};
 use bake_core::node::Node;
 use bake_core::style::{Frame, Transform2D};
@@ -248,7 +248,7 @@ impl StudioSession {
             };
 
             let header_dto = self.header.map(|h| HeaderDto {
-                magic: "BN2B",
+                magic: BAKED_MAGIC,
                 version: 2,
                 flags: h.flags,
                 node_count: h.node_count,

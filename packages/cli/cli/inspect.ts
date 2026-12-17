@@ -262,6 +262,24 @@ const baked = object({
   ),
   strict: withDefault(flag('--strict', { description: message`Exit non-zero on warnings as well as errors.` }), false),
   json: withDefault(flag('--json', { description: message`Print the inspection report as JSON.` }), false),
+  ui: withDefault(
+    flag('--ui', { description: message`Start the localhost interactive Baked Inspector web UI.` }),
+    false,
+  ),
+  open: withDefault(
+    flag('--open', { description: message`Start the localhost Baked Inspector web UI and open it in the browser.` }),
+    false,
+  ),
+  port: optional(
+    option('--port', integer({ min: 0, max: 65535, metavar: 'PORT' }), {
+      description: message`Port for the localhost Baked Inspector UI server (0 for a free port; default: 4179).`,
+    }),
+  ),
+  params: multiple(
+    option('--param', string({ metavar: 'KEY=VALUE' }), {
+      description: message`Pre-fill a launch or query parameter in the UI (repeatable; e.g. ?tab=recent, :id=42, or search.q=shoes).`,
+    }),
+  ),
 });
 
 const query = or(
@@ -431,6 +449,21 @@ export function inspectRequest({ query, ...opts }: InferValue<typeof inspectPars
     if (opts.device !== null) throw new Error('bake inspect baked does not take --device');
     if (opts.pipe !== null) throw new Error('bake inspect baked does not take --pipe');
     if (opts.full) throw new Error('bake inspect baked does not take --full');
+    const serveUi = Boolean(query.ui || query.open);
+    if (query.port !== undefined && !serveUi) {
+      throw new Error('bake inspect baked: --port requires --ui or --open');
+    }
+    if (query.params?.length && !serveUi) {
+      throw new Error('bake inspect baked: --param requires --ui or --open');
+    }
+    if (
+      serveUi &&
+      (query.json || query.node !== undefined || query.css || query.styles || query.attrs || query.strict)
+    ) {
+      throw new Error(
+        'bake inspect baked: --ui/--open cannot be combined with CLI output flags (--json, --node, --css, --styles, --attrs, --strict)',
+      );
+    }
   }
   return { query, opts };
 }

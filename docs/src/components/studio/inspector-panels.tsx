@@ -12,10 +12,19 @@ import {
   EyeOff,
   FileCode2,
   Layers,
+  Plus,
+  RotateCcw,
   Search,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { argbToCss, argbToHex, formatBytes, type BakedHeaderDto, type StudioSnapshot, type TreeNodeDto } from './types';
+import {
+  applyQueryStringToParams,
+  classifyBakedParam,
+  formatQueryStringFromParams,
+  groupDetectedParams,
+} from './params-model';
 import { isHiddenSwiftUiSheet, parseSwiftUiPayload } from './swiftui-preview';
 
 interface LeftPanelProps {
@@ -28,6 +37,7 @@ interface LeftPanelProps {
   onHoverNode: (id: number | null) => void;
   onToggleSwiftSheet: (nodeId: number) => void;
   onChangeParam: (key: string, value: string) => void;
+  onResetParams?: () => void;
 }
 
 type LeftTab = 'tree' | 'binary' | 'css';
@@ -262,6 +272,7 @@ export function LeftStudioPanel({
   onHoverNode,
   onToggleSwiftSheet,
   onChangeParam,
+  onResetParams,
 }: LeftPanelProps) {
   const [tab, setTab] = useState<LeftTab>('tree');
   const [treeQuery, setTreeQuery] = useState('');
@@ -413,28 +424,56 @@ export function LeftStudioPanel({
 
               {header.detectedParams.length > 0 && (
                 <div>
-                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)]">
-                    Launch Params (bn:param)
-                  </h3>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-[var(--studio-muted)]">
+                      Query &amp; Launch Params ({header.detectedParams.length})
+                    </h3>
+                    {onResetParams && Object.values(paramValues).some((v) => v !== '') && (
+                      <button
+                        type="button"
+                        onClick={onResetParams}
+                        className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-[var(--studio-muted)] hover:bg-black/5 hover:text-[var(--studio-text)] dark:hover:bg-white/10"
+                      >
+                        <RotateCcw size={10} />
+                        Reset
+                      </button>
+                    )}
+                  </div>
                   <div className="space-y-2 rounded-lg border border-[var(--studio-border)] p-2.5">
                     <p className="text-[11px] text-[var(--studio-muted)]">
-                      Edit baked parameter tokens live in Rust <code className="font-mono">bake-core</code>:
+                      Edit baked query/route tokens live in Rust <code className="font-mono">bake-core</code>:
                     </p>
-                    {header.detectedParams.map((p) => (
-                      <label key={p.key} className="block space-y-1">
-                        <span className="flex items-center justify-between font-mono text-[11px] text-[var(--studio-text)]">
-                          <span>{p.key}</span>
-                          <span className="text-[10px] text-[var(--studio-faint)]">fallback: {p.fallback || '""'}</span>
-                        </span>
-                        <input
-                          type="text"
-                          value={paramValues[p.key] ?? ''}
-                          placeholder={p.fallback}
-                          onChange={(e) => onChangeParam(p.key, e.target.value)}
-                          className="w-full rounded-md border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 py-1 text-xs text-[var(--studio-text)] focus:border-[#b4421c] focus:outline-none dark:focus:border-[#ff8956]"
-                        />
-                      </label>
-                    ))}
+                    {header.detectedParams.map((p) => {
+                      const info = classifyBakedParam(p);
+                      const badgeCls =
+                        info.group === 'query'
+                          ? 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                          : info.group === 'route'
+                            ? 'bg-violet-500/15 text-violet-700 dark:text-violet-300'
+                            : 'bg-black/6 text-[var(--studio-muted)] dark:bg-white/10';
+                      return (
+                        <label key={p.key} className="block space-y-1">
+                          <span className="flex items-center justify-between gap-1 font-mono text-[11px] text-[var(--studio-text)]">
+                            <span className="flex items-center gap-1.5 truncate">
+                              <span className={`rounded px-1 py-0.2 text-[9px] font-semibold uppercase ${badgeCls}`}>
+                                {info.group}
+                              </span>
+                              <span className="truncate">{info.label}</span>
+                            </span>
+                            <span className="shrink-0 text-[10px] text-[var(--studio-faint)]">
+                              fallback: {p.fallback || '""'}
+                            </span>
+                          </span>
+                          <input
+                            type="text"
+                            value={paramValues[p.key] ?? ''}
+                            placeholder={p.fallback}
+                            onChange={(e) => onChangeParam(p.key, e.target.value)}
+                            className="w-full rounded-md border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 py-1 text-xs text-[var(--studio-text)] focus:border-[#b4421c] focus:outline-none dark:focus:border-[#ff8956]"
+                          />
+                        </label>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -769,5 +808,267 @@ export function RightInspectorPanel({
         )}
       </div>
     </aside>
+  );
+}
+
+interface ParamsQueryBarProps {
+  detectedParams: NonNullable<StudioSnapshot['header']>['detectedParams'];
+  paramValues: Record<string, string>;
+  fileName?: string;
+  exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
+  onChangeParam: (key: string, value: string) => void;
+  onReplaceParams: (next: Record<string, string>) => void;
+  onClose?: () => void;
+}
+
+export function ParamsQueryBar({
+  detectedParams,
+  paramValues,
+  fileName = 'frame.baked',
+  exampleQueries,
+  onChangeParam,
+  onReplaceParams,
+  onClose,
+}: ParamsQueryBarProps) {
+  const grouped = useMemo(() => groupDetectedParams(detectedParams), [detectedParams]);
+  const derivedQuery = useMemo(
+    () => formatQueryStringFromParams(detectedParams, paramValues),
+    [detectedParams, paramValues],
+  );
+  const [queryDraft, setQueryDraft] = useState(derivedQuery);
+  const [editingQuery, setEditingQuery] = useState(false);
+  const [newKey, setNewKey] = useState('');
+  const [newValue, setNewValue] = useState('');
+  const [copiedCli, setCopiedCli] = useState(false);
+
+  const customQueryEntries = useMemo(() => {
+    const detectedKeys = new Set(detectedParams.map((d) => d.key));
+    return Object.entries(paramValues).filter(([k, v]) => !detectedKeys.has(k) && v !== '');
+  }, [detectedParams, paramValues]);
+
+  const hasActiveOverrides = useMemo(() => Object.values(paramValues).some((v) => v !== ''), [paramValues]);
+
+  const displayedQuery = editingQuery ? queryDraft : derivedQuery;
+
+  const cliSnippet = useMemo(() => {
+    const quoteArg = (arg: string) => `'${arg.replace(/'/g, "'\\''")}'`;
+    const flags: string[] = [];
+    for (const p of grouped.all) {
+      const val = paramValues[p.rawKey] || p.fallback;
+      if (val) flags.push(`--param ${quoteArg(`${p.label}=${val}`)}`);
+    }
+    for (const [k, v] of customQueryEntries) {
+      const label = k.startsWith('search.') ? `?${k.slice(7)}` : k.startsWith('params.') ? `:${k.slice(7)}` : k;
+      flags.push(`--param ${quoteArg(`${label}=${v}`)}`);
+    }
+    return `npx bake inspect baked ${fileName} --open${flags.length ? ` ${flags.join(' ')}` : ''}`;
+  }, [grouped.all, paramValues, customQueryEntries, fileName]);
+
+  const commitQueryString = (raw: string) => {
+    const next = applyQueryStringToParams(raw, detectedParams, paramValues);
+    onReplaceParams(next);
+  };
+
+  const handleAddCustom = () => {
+    const clean = newKey.trim().replace(/^\?/, '');
+    if (!clean) return;
+    const targetKey = clean.startsWith('search.') || clean.startsWith('params.') ? clean : `search.${clean}`;
+    onChangeParam(targetKey, newValue);
+    setNewKey('');
+    setNewValue('');
+  };
+
+  return (
+    <div
+      data-testid="studio-params-bar"
+      className="space-y-1.5 border-b border-[var(--studio-border)] bg-[var(--studio-surface)]/95 px-3 py-2 text-xs"
+    >
+      {/* Top strip: what params this .baked requires + one-click presets + Copy CLI */}
+      {(grouped.all.length > 0 || (exampleQueries && exampleQueries.length > 0)) && (
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+          {grouped.all.length > 0 && (
+            <span className="text-[var(--studio-muted)]">
+              Requires{' '}
+              <span className="font-mono font-semibold text-[var(--studio-text)]">
+                {grouped.all.map((p) => p.label).join(', ')}
+              </span>
+              <span className="hidden sm:inline"> — edit below, paste a query string, or pass via CLI</span>
+            </span>
+          )}
+          {exampleQueries && exampleQueries.length > 0 && (
+            <span className="inline-flex flex-wrap items-center gap-1">
+              <span className="text-[var(--studio-faint)]">Try:</span>
+              {exampleQueries.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  data-testid={`studio-param-preset-${ex.label}`}
+                  onClick={() => onReplaceParams({ ...ex.params })}
+                  className="rounded-full border border-[#b4421c]/30 bg-[#b4421c]/8 px-2 py-0.5 font-mono text-[10px] font-medium text-[#b4421c] transition-colors hover:bg-[#b4421c]/15 dark:border-[#ff8956]/35 dark:bg-[#ff8956]/10 dark:text-[#ff8956] dark:hover:bg-[#ff8956]/20"
+                >
+                  {ex.label}
+                </button>
+              ))}
+            </span>
+          )}
+          <button
+            type="button"
+            title={cliSnippet}
+            onClick={() => {
+              void navigator.clipboard?.writeText(cliSnippet);
+              setCopiedCli(true);
+              setTimeout(() => setCopiedCli(false), 1500);
+            }}
+            className="ml-auto inline-flex items-center gap-1 rounded border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 py-0.5 font-mono text-[10px] text-[var(--studio-muted)] hover:text-[var(--studio-text)]"
+          >
+            {copiedCli ? <Check size={10} /> : <Copy size={10} />}
+            <span>{copiedCli ? 'Copied CLI' : 'Copy CLI'}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-[var(--studio-muted)]">
+          <SlidersHorizontal size={12} className="text-[#b4421c] dark:text-[#ff8956]" />
+          Query &amp; Params
+        </span>
+
+        {/* Pasteable / editable ?key=value query string */}
+        <div className="flex min-w-[200px] max-w-[360px] flex-1 items-center gap-1">
+          <input
+            type="text"
+            data-testid="studio-query-string-input"
+            value={displayedQuery}
+            placeholder={
+              grouped.query.length > 0
+                ? `?${grouped.query.map((p) => `${p.name}=${p.fallback || 'value'}`).join('&')}`
+                : '?color=Sand&size=Large&promo=SPRING15'
+            }
+            onFocus={() => {
+              setQueryDraft(derivedQuery);
+              setEditingQuery(true);
+            }}
+            onChange={(e) => {
+              setQueryDraft(e.target.value);
+              commitQueryString(e.target.value);
+            }}
+            onBlur={() => setEditingQuery(false)}
+            className="h-7 w-full rounded-md border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2 font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:border-[#b4421c] focus:outline-none dark:focus:border-[#ff8956]"
+          />
+        </div>
+
+        {/* Detected param fields (query, route, plain) */}
+        {grouped.all.map((p) => {
+          const badgeCls =
+            p.group === 'query'
+              ? 'text-sky-700 dark:text-sky-300'
+              : p.group === 'route'
+                ? 'text-violet-700 dark:text-violet-300'
+                : 'text-[var(--studio-muted)]';
+          return (
+            <label
+              key={p.rawKey}
+              className="inline-flex h-7 items-center gap-1.5 rounded-md border border-[var(--studio-border)] bg-[var(--studio-bg)] px-2"
+            >
+              <span className={`font-mono text-[11px] font-semibold ${badgeCls}`} title={p.rawKey}>
+                {p.label}
+              </span>
+              <input
+                type="text"
+                data-testid={`studio-param-${p.rawKey}`}
+                value={paramValues[p.rawKey] ?? ''}
+                placeholder={p.fallback || 'value'}
+                onChange={(e) => onChangeParam(p.rawKey, e.target.value)}
+                className="w-24 bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none"
+              />
+            </label>
+          );
+        })}
+
+        {/* User-added custom query params */}
+        {customQueryEntries.map(([k, v]) => {
+          const label = k.startsWith('search.') ? `?${k.slice(7)}` : k.startsWith('params.') ? `:${k.slice(7)}` : k;
+          return (
+            <span
+              key={k}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/8 px-2 font-mono text-[11px]"
+            >
+              <span className="font-semibold text-sky-700 dark:text-sky-300">{label}=</span>
+              <input
+                type="text"
+                value={v}
+                onChange={(e) => onChangeParam(k, e.target.value)}
+                className="w-20 bg-transparent text-[var(--studio-text)] focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label={`Remove ${label}`}
+                onClick={() => onChangeParam(k, '')}
+                className="text-[var(--studio-faint)] hover:text-[var(--studio-text)]"
+              >
+                <X size={11} />
+              </button>
+            </span>
+          );
+        })}
+
+        {/* Quick add custom query param */}
+        <div className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-[var(--studio-border)] bg-[var(--studio-bg)] px-1.5">
+          <input
+            type="text"
+            value={newKey}
+            onChange={(e) => setNewKey(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleAddCustom();
+            }}
+            placeholder="?key"
+            className="w-16 bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none"
+          />
+          <span className="text-[var(--studio-faint)]">=</span>
+          <input
+            type="text"
+            value={newValue}
+            onChange={(e) => setNewValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') handleAddCustom();
+            }}
+            placeholder="val"
+            className="w-16 bg-transparent font-mono text-[11px] text-[var(--studio-text)] placeholder:text-[var(--studio-faint)] focus:outline-none"
+          />
+          <button
+            type="button"
+            title="Add query parameter"
+            onClick={handleAddCustom}
+            disabled={!newKey.trim()}
+            className="inline-flex h-5 w-5 items-center justify-center rounded text-[var(--studio-muted)] hover:bg-black/5 hover:text-[var(--studio-text)] disabled:opacity-40 dark:hover:bg-white/10"
+          >
+            <Plus size={12} />
+          </button>
+        </div>
+
+        <div className="ml-auto flex items-center gap-1">
+          {hasActiveOverrides && (
+            <button
+              type="button"
+              onClick={() => onReplaceParams({})}
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-[var(--studio-border)] px-2 text-[11px] font-medium text-[var(--studio-muted)] hover:text-[var(--studio-text)]"
+            >
+              <RotateCcw size={11} />
+              Reset
+            </button>
+          )}
+          {onClose && detectedParams.length === 0 && !hasActiveOverrides && (
+            <button
+              type="button"
+              aria-label="Hide params bar"
+              onClick={onClose}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--studio-muted)] hover:bg-black/5 hover:text-[var(--studio-text)] dark:hover:bg-white/10"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,4 +1,4 @@
-//! Binary `.baked` (`BN2B`) reader and writer for BakeNative.
+//! Binary `.baked` reader and writer for BakeNative.
 //! Fail-closed: validates the entire buffer (magic, version, style schema, kind table,
 //! app.hbc identity, 4-byte section alignment, overflow-safe bounds, parent order, UTF-8)
 //! before mutating `Doc`. Builds nodes through the exact same `Doc` setters JSI uses so
@@ -50,7 +50,7 @@ pub fn substitute_baked_params<'a>(input: &'a str, params: &[(String, String)]) 
     Cow::Owned(out)
 }
 
-pub const BAKED_MAGIC: u32 = 0x4232_4E42; // "BN2B"
+pub const BAKED_MAGIC: u32 = 0x4232_4E42; // little-endian file magic of binary `.baked`
 pub const BAKED_VERSION: u16 = 2;
 pub const HEADER_SIZE: usize = 80;
 pub const NODE_ROW_SIZE: usize = 48;

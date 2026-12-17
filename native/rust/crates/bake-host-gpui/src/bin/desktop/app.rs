@@ -372,7 +372,7 @@ mod tests {
             fs::create_dir_all(d).unwrap();
             fs::write(d.join("app.hbc"), b"hbc").unwrap();
         }
-        fs::write(embedded.join("frame.baked"), b"bn2b").unwrap();
+        fs::write(embedded.join("frame.baked"), b"baked").unwrap();
 
         // Embedded fallback when nothing else is set
         let (p, is_dev) = resolve_bundle_path("", None, None, Some(&embedded)).unwrap();
@@ -380,7 +380,7 @@ mod tests {
         assert!(!is_dev);
         assert_eq!(discover_baked_in(&embedded), Some(embedded.join("frame.baked")));
         // A build with a manifest has a frame per screen: the host resolves which one.
-        fs::write(update.join("frame.baked"), b"bn2b").unwrap();
+        fs::write(update.join("frame.baked"), b"baked").unwrap();
         fs::write(update.join("manifest.json"), b"{}").unwrap();
         assert_eq!(discover_baked_in(&update), None);
         assert_eq!(baked_frame_in(&update), Some(update.join("frame.baked")));

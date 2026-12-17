@@ -12,7 +12,8 @@ const repoDir = join(docsDir, '..');
 // Dynamic runtime import keeps untyped JS files under packages/core/src/signal out of docs's strict TS graph.
 const bakedFormatUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'baked-format.js')).href;
 const styleKeysUrl = pathToFileURL(join(repoDir, 'packages', 'core', 'src', 'signal', 'style-keys.js')).href;
-const { encodeBaked } = (await import(bakedFormatUrl)) as {
+const { BAKED_MAGIC, encodeBaked } = (await import(bakedFormatUrl)) as {
+  BAKED_MAGIC: number;
   encodeBaked: (
     rootNode: unknown,
     options?: { cssSource?: string; flags?: number; hbcIdentity?: bigint; refWidth?: number; refHeight?: number },
@@ -118,7 +119,9 @@ function buildWasm() {
   );
 
   // CARGO_TARGET_DIR (pnpm check gives it a directory no long cargo run holds) or the workspace's.
-  const targetDir = process.env.CARGO_TARGET_DIR ? resolve(repoDir, process.env.CARGO_TARGET_DIR) : join(rustDir, 'target');
+  const targetDir = process.env.CARGO_TARGET_DIR
+    ? resolve(repoDir, process.env.CARGO_TARGET_DIR)
+    : join(rustDir, 'target');
   const built = join(targetDir, 'wasm32-unknown-unknown', 'release', 'bake_wasm.wasm');
   if (!existsSync(built)) {
     throw new Error(`Expected built wasm at ${built}`);
@@ -167,76 +170,138 @@ function toMockNode(spec: NodeSpec): any {
   };
 }
 
-function buildMarketTickerSample(): Uint8Array {
+const PARAM_START = '\u001Ebn:param:';
+const PARAM_SEP = '\u001F';
+const PARAM_END = '\u001E';
+const bakedToken = (key: string, fallback: string) => `${PARAM_START}${key}${PARAM_SEP}${fallback}${PARAM_END}`;
+
+function buildProductDetailSample(): Uint8Array {
   const css = `
 :root {
-  --bg: #f8fafc;
+  --bg: #faf8f5;
   --card: #ffffff;
-  --ink: #0f172a;
-  --muted: #64748b;
-  --border: rgba(15, 23, 42, 0.08);
-  --up-bg: rgba(22, 163, 74, 0.12);
-  --up-fg: #15803d;
-  --dn-bg: rgba(220, 38, 38, 0.12);
-  --dn-fg: #b91c1c;
+  --surface: #f2ede6;
+  --ink: #1c1917;
+  --muted: #675e56;
+  --border: rgba(28, 25, 23, 0.1);
+  --accent: #b4421c;
+  --accent-soft: rgba(180, 66, 28, 0.12);
+  --promo-bg: rgba(21, 128, 61, 0.12);
+  --promo-fg: #15803d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #090b10;
-    --card: #12151e;
-    --ink: #f8fafc;
-    --muted: #8b95a7;
-    --border: rgba(255, 255, 255, 0.08);
-    --up-bg: rgba(34, 197, 94, 0.16);
-    --up-fg: #4ade80;
-    --dn-bg: rgba(248, 113, 113, 0.16);
-    --dn-fg: #f87171;
+    --bg: #121110;
+    --card: #1b1917;
+    --surface: #25221f;
+    --ink: #f5f2ee;
+    --muted: #a69d95;
+    --border: rgba(255, 255, 255, 0.1);
+    --accent: #ff8956;
+    --accent-soft: rgba(255, 137, 86, 0.16);
+    --promo-bg: rgba(74, 222, 128, 0.16);
+    --promo-fg: #4ade80;
   }
 }
 body { margin: 0; background-color: var(--bg); color: var(--ink); }
 * { box-sizing: border-box; }
 p { margin: 0; }
 .screen { display: flex; flex-direction: column; height: 100vh; background-color: var(--bg); }
-.top {
+.content { display: flex; flex-direction: column; gap: 16px; padding: 14px 18px 36px 18px; }
+.hero-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 20px 18px 14px 18px;
-  border-bottom: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
   background-color: var(--card);
+  border: 1px solid var(--border);
 }
-.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 0.8px; color: var(--muted); text-transform: uppercase; }
-.balance { font-size: 28px; font-weight: 700; color: var(--ink); }
-.sub { font-size: 13px; color: var(--up-fg); font-weight: 600; }
-.row {
+.hero-photo { width: 100%; height: 240px; object-fit: cover; }
+.hero-body { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.eyebrow-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+.sku { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
+.promo-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background-color: var(--promo-bg);
+  color: var(--promo-fg);
+}
+.title { font-size: 22px; font-weight: 700; color: var(--ink); line-height: 28px; }
+.price-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
+.price { font-size: 20px; font-weight: 700; color: var(--ink); }
+.rating { font-size: 12px; font-weight: 600; color: var(--muted); }
+.section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  background-color: var(--card);
+  border: 1px solid var(--border);
+}
+.section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
+.kv-grid { display: flex; flex-direction: row; gap: 10px; }
+.kv-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background-color: var(--surface);
+}
+.kv-k { font-size: 11px; color: var(--muted); }
+.kv-v { font-size: 14px; font-weight: 700; color: var(--ink); }
+.promo-banner {
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 18px;
-  height: 68px;
-  background-color: var(--card);
+  padding: 12px 14px;
+  border-radius: 12px;
+  background-color: var(--accent-soft);
+}
+.promo-title { font-size: 13px; font-weight: 700; color: var(--accent); }
+.promo-note { font-size: 12px; color: var(--muted); }
+.cta {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  height: 48px;
+  border-radius: 12px;
+  background-color: var(--accent);
+}
+.cta-label { font-size: 15px; font-weight: 700; color: #ffffff; }
+.spec-row {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 8px 0;
   border-bottom: 1px solid var(--border);
 }
-.left { display: flex; flex-direction: column; gap: 2px; width: 106px; }
-.sym { font-size: 15px; font-weight: 700; color: var(--ink); }
-.name { font-size: 12px; color: var(--muted); }
-.right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; width: 100px; }
-.price { font-size: 14px; font-weight: 600; color: var(--ink); }
-.chg-up { padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; background-color: var(--up-bg); color: var(--up-fg); }
-.chg-dn { padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 700; background-color: var(--dn-bg); color: var(--dn-fg); }
+.spec-k { font-size: 13px; color: var(--muted); }
+.spec-v { font-size: 13px; font-weight: 600; color: var(--ink); }
+.desc { font-size: 13px; line-height: 20px; color: var(--muted); }
 `.trim();
 
-  const coins = [
-    ['BTC', 'Bitcoin', '$96,420', '+2.84%', true, [92.1, 93.0, 92.4, 94.2, 95.1, 94.8, 96.4]],
-    ['ETH', 'Ethereum', '$3,412', '+1.62%', true, [3.31, 3.35, 3.33, 3.38, 3.4, 3.39, 3.41]],
-    ['SOL', 'Solana', '$214.80', '+5.19%', true, [198, 202, 200, 206, 209, 212, 214.8]],
-    ['AVAX', 'Avalanche', '$42.15', '-1.24%', false, [43.2, 43.0, 42.8, 42.9, 42.5, 42.3, 42.15]],
-    ['LINK', 'Chainlink', '$24.60', '+3.40%', true, [23.4, 23.6, 23.5, 24.0, 24.1, 24.4, 24.6]],
-    ['DOT', 'Polkadot', '$8.12', '-0.78%', false, [8.25, 8.2, 8.19, 8.22, 8.16, 8.14, 8.12]],
-    ['ARB', 'Arbitrum', '$1.18', '+4.12%', true, [1.11, 1.12, 1.13, 1.15, 1.14, 1.16, 1.18]],
-    ['SUI', 'Sui Network', '$4.42', '+6.25%', true, [4.05, 4.12, 4.18, 4.21, 4.3, 4.35, 4.42]],
-  ] as const;
+  const idTok = bakedToken('params.id', 'NRW-402');
+  const colorTok = bakedToken('search.color', 'Forest');
+  const sizeTok = bakedToken('search.size', 'Medium');
+  const promoTok = bakedToken('search.promo', 'WINTER20');
+
+  const specs: Array<[string, string]> = [
+    ['Product ID (:id)', idTok],
+    ['Color (?color)', colorTok],
+    ['Size (?size)', sizeTok],
+    ['Promo (?promo)', promoTok],
+    ['Material', '18 oz waxed organic cotton canvas'],
+    ['Capacity', '24 L · fits 16-inch laptop'],
+    ['Shipping', 'Free express delivery in 2 days'],
+    ['Warranty', 'Lifetime seam & hardware repair'],
+  ];
 
   const root = {
     children: [
@@ -245,60 +310,136 @@ p { margin: 0; }
         className: 'screen',
         children: [
           {
-            tag: 'div',
-            className: 'top',
-            children: [
-              { tag: 'span', className: 'eyebrow', text: 'SIGNAL ENGINE · 20 HZ WATCHLIST' },
-              { tag: 'p', className: 'balance', text: '$142,890.40' },
-              { tag: 'span', className: 'sub', text: '+$3,412.18 (+2.45%) today' },
-            ],
+            tag: 'NativeHeader',
+            handlers: 1,
+            customPayload: JSON.stringify({
+              title: 'Product Detail',
+              subtitle: `Item #${idTok}`,
+              largeTitle: false,
+            }),
           },
           {
-            tag: 'List',
-            styles: [
-              [keyId('flex'), 1, 0],
-              [keyId('listItemCount'), coins.length, 0],
-              [keyId('listItemHeight'), 68, 0],
+            tag: 'ScrollView',
+            handlers: 2,
+            styles: [[keyId('flex'), 1, 0]],
+            children: [
+              {
+                tag: 'div',
+                className: 'content',
+                children: [
+                  {
+                    tag: 'div',
+                    className: 'hero-card',
+                    children: [
+                      {
+                        tag: 'img',
+                        className: 'hero-photo',
+                        imageSrc: 'asset://backpack.bc323a36.jpg',
+                      },
+                      {
+                        tag: 'div',
+                        className: 'hero-body',
+                        children: [
+                          {
+                            tag: 'div',
+                            className: 'eyebrow-row',
+                            children: [
+                              { tag: 'span', className: 'sku', text: `SKU #${idTok} · NORROW STUDIO` },
+                              { tag: 'span', className: 'promo-pill', text: `CODE ${promoTok}` },
+                            ],
+                          },
+                          { tag: 'p', className: 'title', text: `Alpine Canvas Pack — ${colorTok}` },
+                          {
+                            tag: 'div',
+                            className: 'price-row',
+                            children: [
+                              { tag: 'span', className: 'price', text: '$168.00' },
+                              { tag: 'span', className: 'rating', text: '★ 4.9 (214 reviews)' },
+                            ],
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    tag: 'div',
+                    className: 'section-card',
+                    children: [
+                      { tag: 'span', className: 'section-label', text: 'SELECTED CONFIGURATION (FRAME-0 PARAMS)' },
+                      {
+                        tag: 'div',
+                        className: 'kv-grid',
+                        children: [
+                          {
+                            tag: 'div',
+                            className: 'kv-box',
+                            children: [
+                              { tag: 'span', className: 'kv-k', text: 'Color (?color)' },
+                              { tag: 'span', className: 'kv-v', text: colorTok },
+                            ],
+                          },
+                          {
+                            tag: 'div',
+                            className: 'kv-box',
+                            children: [
+                              { tag: 'span', className: 'kv-k', text: 'Size (?size)' },
+                              { tag: 'span', className: 'kv-v', text: sizeTok },
+                            ],
+                          },
+                        ],
+                      },
+                      {
+                        tag: 'div',
+                        className: 'promo-banner',
+                        children: [
+                          { tag: 'span', className: 'promo-title', text: `Promo ${promoTok} applied` },
+                          { tag: 'span', className: 'promo-note', text: '20% off at checkout' },
+                        ],
+                      },
+                      {
+                        tag: 'Pressable',
+                        className: 'cta',
+                        handlers: 1,
+                        children: [
+                          {
+                            tag: 'Text',
+                            className: 'cta-label',
+                            text: `Add to Bag · ${sizeTok} (${colorTok})`,
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                  {
+                    tag: 'div',
+                    className: 'section-card',
+                    children: [
+                      { tag: 'span', className: 'section-label', text: 'DETAILS & SPECIFICATIONS' },
+                      {
+                        tag: 'p',
+                        className: 'desc',
+                        text: 'Weather-sealed daily pack built for commute and trail. Route and query parameters substitute directly into the native frame before JavaScript boots.',
+                      },
+                      ...specs.map(([k, v]) => ({
+                        tag: 'div',
+                        className: 'spec-row',
+                        children: [
+                          { tag: 'span', className: 'spec-k', text: k },
+                          { tag: 'span', className: 'spec-v', text: v },
+                        ],
+                      })),
+                    ],
+                  },
+                ],
+              },
             ],
-            children: coins.map(([sym, name, price, chg, up, pts]) => ({
-              tag: 'div',
-              className: 'row',
-              handlers: 1,
-              children: [
-                {
-                  tag: 'div',
-                  className: 'left',
-                  children: [
-                    { tag: 'p', className: 'sym', text: sym },
-                    { tag: 'p', className: 'name', text: name },
-                  ],
-                },
-                {
-                  tag: 'Chart',
-                  floats: [...pts],
-                  styles: [
-                    [keyId('width'), 110, 0],
-                    [keyId('height'), 34, 0],
-                    [keyId('lineColor'), up ? 0xff16a34a : 0xffdc2626, 0],
-                  ],
-                },
-                {
-                  tag: 'div',
-                  className: 'right',
-                  children: [
-                    { tag: 'p', className: 'price', text: price },
-                    { tag: 'span', className: up ? 'chg-up' : 'chg-dn', text: chg },
-                  ],
-                },
-              ],
-            })),
           },
         ],
       }),
     ],
   };
 
-  return encodeBaked(root, { cssSource: css, hbcIdentity: 0x434f494e4c495354n, refWidth: 390, refHeight: 844 });
+  return encodeBaked(root, { cssSource: css, hbcIdentity: 0x50524f4444455441n, refWidth: 393, refHeight: 852 });
 }
 
 function buildSwiftUiSample(): Uint8Array {
@@ -553,7 +694,6 @@ function buildSwiftUiSample(): Uint8Array {
 }
 
 interface ParsedBakedHeader {
-  magic: string;
   version: number;
   nodeCount: number;
   styleSchema: number;
@@ -563,8 +703,7 @@ interface ParsedBakedHeader {
 
 function parseBakedHeader(buf: Buffer): ParsedBakedHeader | null {
   if (buf.byteLength < 80) return null;
-  const magic = buf.subarray(0, 4).toString('ascii');
-  if (magic !== 'BN2B') return null;
+  if (buf.readUInt32LE(0) !== BAKED_MAGIC) return null;
   const version = buf.readUInt16LE(4);
   const nodeCount = buf.readUInt32LE(8);
   const styleSchema = buf.readUInt16LE(12);
@@ -576,7 +715,7 @@ function parseBakedHeader(buf: Buffer): ParsedBakedHeader | null {
     const k = buf[nodesOffset + i * 48]!;
     if (k > maxKind) maxKind = k;
   }
-  return { magic, version, nodeCount, styleSchema, kindTable, maxKind };
+  return { version, nodeCount, styleSchema, kindTable, maxKind };
 }
 
 function isStrictCurrentBaked(buf: Buffer): boolean {
@@ -775,6 +914,7 @@ function writeSamples() {
   // Remove obsolete synthetic samples if present
   rmSync(join(samplesDir, 'norrow-shop.baked'), { force: true });
   rmSync(join(samplesDir, 'ios-swiftui-connect.baked'), { force: true });
+  rmSync(join(samplesDir, 'market-ticker.baked'), { force: true });
 
   const norrow = copyRealNorrowSample();
   const generated: Array<{
@@ -782,15 +922,34 @@ function writeSamples() {
     name: string;
     subtitle: string;
     file: string;
+    assetsBaseUrl?: string;
     defaultPreset?: string;
+    exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
     data: Uint8Array;
   }> = [
     {
-      id: 'market-ticker',
-      name: 'Market Ticker',
-      subtitle: 'Virtualized List + Chart sparklines + Dark CSS',
-      file: 'market-ticker.baked',
-      data: buildMarketTickerSample(),
+      id: 'product-detail',
+      name: 'Product Detail',
+      subtitle: 'Route :id + query ?color, ?size, ?promo live substitution',
+      file: 'product-detail.baked',
+      assetsBaseUrl: '/studio/samples/norrow/assets/',
+      defaultPreset: 'iphone-16',
+      exampleQueries: [
+        {
+          label: 'Sand · Large · SPRING15',
+          params: {
+            'params.id': 'NRW-815',
+            'search.color': 'Sand',
+            'search.size': 'Large',
+            'search.promo': 'SPRING15',
+          },
+        },
+        {
+          label: 'Slate · Small · VIP30',
+          params: { 'params.id': 'NRW-901', 'search.color': 'Slate', 'search.size': 'Small', 'search.promo': 'VIP30' },
+        },
+      ],
+      data: buildProductDetailSample(),
     },
     {
       id: 'ios-swiftui',
@@ -816,12 +975,14 @@ function writeSamples() {
       defaultPreset: 'iphone-16',
       bytes: norrow.bytes,
     },
-    ...generated.map(({ id, name, subtitle, file, defaultPreset, data }) => ({
+    ...generated.map(({ id, name, subtitle, file, assetsBaseUrl, defaultPreset, exampleQueries, data }) => ({
       id,
       name,
       subtitle,
       url: `/studio/samples/${file}`,
+      ...(assetsBaseUrl ? { assetsBaseUrl } : {}),
       ...(defaultPreset ? { defaultPreset } : {}),
+      ...(exampleQueries ? { exampleQueries } : {}),
       bytes: data.byteLength,
     })),
   ];

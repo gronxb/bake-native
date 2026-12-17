@@ -229,7 +229,7 @@ test('RN style arrays, nested arrays, falsy entries, shorthands, shadows, and tr
   assert.deepEqual(flattenStyle([{ a: 1 }, false, [{ b: 2 }, { a: 3 }]]), { a: 3, b: 2 });
 });
 
-test('BN2B binary encoder produces valid header, nodes, styles, floats, strings, and embedded CSS', () => {
+test('binary .baked encoder produces valid header, nodes, styles, floats, strings, and embedded CSS', () => {
   const bn = createMockHost();
   const box = bn.create(TAG_ID.View);
   bn.className(box, 'card');

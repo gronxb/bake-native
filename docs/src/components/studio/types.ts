@@ -4,7 +4,8 @@ export interface DetectedParam {
 }
 
 export interface BakedHeaderDto {
-  magic: string;
+  /** The little-endian file magic of binary `.baked` (bake-core `BAKED_MAGIC`). */
+  magic: number;
   version: number;
   flags: number;
   nodeCount: number;
@@ -262,6 +263,7 @@ export interface SampleEntry {
   bytes: number;
   assetsBaseUrl?: string;
   defaultPreset?: string;
+  exampleQueries?: Array<{ label: string; params: Record<string, string> }>;
 }
 
 export interface DevicePreset {

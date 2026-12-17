@@ -4,6 +4,8 @@
 // variables OCTAPUS_* / OCT_* and its Swift and Kotlin symbols Oct*. Someone who installs BakeNative
 // meets none of them: not in the packages, the CLI's help and errors, the templates and the code
 // `bake` generates, the docs and /llms.txt, the registry or the tools' --version lines.
+// Retired internal terms are held to the same rule: the first-screen snapshot is a binary `.baked`
+// file and its magic number is `BAKED_MAGIC`; the four ASCII letters of that magic are never a name.
 //   node tools/check-legacy-names.ts            every tracked file but ALLOWED (part of pnpm check)
 //   node tools/check-legacy-names.ts <path...>  files or directories as they are, binaries too: an
 //                                                unpacked tarball, an app from `bake create`, the
@@ -18,8 +20,8 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** The old names and what replaced each. */
-export const NAMES = [
+/** The old names and what replaced each. `textOnly`: not looked for inside binary files. */
+export const NAMES: { id: string; re: RegExp; now: string; textOnly?: boolean }[] = [
   { id: 'octapus', re: /octapus/gi, now: 'BakeNative: @bake-native/*, bake-native.com, BakeNative* symbols' },
   { id: 'octframe', re: /octframe/gi, now: '.baked' },
   { id: 'oct', re: /(?<![\w./-])oct(?![\w-])/g, now: 'the bake CLI' },
@@ -31,8 +33,16 @@ export const NAMES = [
   { id: 'OCT_', re: /(?<![A-Za-z])OCT_(?=[A-Z0-9])/g, now: 'BAKE_*' },
   {
     id: 'v2',
-    re: /bake-native-v2|\bbakenative\s+v2\b|\bbn2b\s+v2\b|\bv2\s+(?:direct|native|signal)\b/gi,
+    re: /bake-native-v2|\bbakenative\s+v2\b|\bv2\s+(?:direct|native|signal)\b/gi,
     now: 'BakeNative (Signal Engine architecture; no v2 suffix)',
+  },
+  // The snapshot format's internal magic, retired as a name. Every real `.baked` file starts with
+  // those bytes, so binaries are not searched.
+  {
+    id: 'BN2B',
+    re: /bn2b/gi,
+    now: 'binary `.baked` (the format) or BAKED_MAGIC (the magic number)',
+    textOnly: true,
   },
 ];
 
@@ -73,7 +83,7 @@ export const ALLOWED = [
 ];
 
 export const HOW_TO_FIX =
-  'BakeNative was renamed from Octapus. Use the current name (shown after each match). A line that must keep an old name ' +
+  'BakeNative was renamed from Octapus, and some internal terms are retired. Use the current name (shown after each match). A line that must keep an old name ' +
   `(reading a legacy file, accepting a legacy registry) carries the comment ${MARKER}; data recorded before the rename goes in ALLOWED ` +
   'in tools/check-legacy-names.ts with the reason.';
 
@@ -149,7 +159,8 @@ export function checkPaths(paths) {
       return;
     }
     const text = bytes.toString('latin1');
-    for (const { id, re } of NAMES) {
+    for (const { id, re, textOnly } of NAMES) {
+      if (textOnly) continue;
       for (const m of text.matchAll(re)) {
         const around = text.slice(Math.max(0, m.index - 40), m.index + 40).replace(/[^\x20-\x7e]/g, '.');
         out.push({ file: path, offset: m.index, id, match: m[0], text: around });

@@ -1,9 +1,9 @@
-// Binary `.baked` (`BN2B`) writer and HBC identity calculator.
+// Binary `.baked` writer and HBC identity calculator.
 // Byte-for-byte identical to `native/rust/crates/bake-core/src/baked.rs`.
 
 import { KIND_TABLE_VERSION, STYLE_SCHEMA_VERSION, TAG_ID, UNIT_UNSET } from './style-keys.js';
 
-export const BAKED_MAGIC = 0x42324e42; // "BN2B"
+export const BAKED_MAGIC = 0x42324e42; // little-endian file magic of binary `.baked`
 export const BAKED_VERSION = 2;
 export const HEADER_SIZE = 80;
 export const NODE_ROW_SIZE = 48;
@@ -160,7 +160,8 @@ export function encodeBaked(rootNode, options = {}) {
   const stringsOffset = align4(floatsOffset + floats.length * 4);
   const cssOffset = align4(stringsOffset + stringLen);
   const attrsOffset = attrs.length > 0 ? align4(cssOffset + cssBytes.length) : 0;
-  const totalSize = attrs.length > 0 ? align4(attrsOffset + attrs.length * ATTR_ROW_SIZE) : align4(cssOffset + cssBytes.length);
+  const totalSize =
+    attrs.length > 0 ? align4(attrsOffset + attrs.length * ATTR_ROW_SIZE) : align4(cssOffset + cssBytes.length);
 
   const buf = new ArrayBuffer(totalSize);
   const dv = new DataView(buf);

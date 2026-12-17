@@ -15,7 +15,8 @@ pub struct DetectedParam {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HeaderDto {
-    pub magic: &'static str,
+    /// The little-endian file magic (always `bake_core::baked::BAKED_MAGIC`).
+    pub magic: u32,
     pub version: u16,
     pub flags: u16,
     pub node_count: u32,
