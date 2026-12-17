@@ -121,8 +121,9 @@ impl BakeDesktopHost {
         if let Some(baked) = &src.baked_bytes {
             self.set_screen(src.screen.clone());
             self.set_screen_params(src.screen_params.as_deref());
-            self.load_baked_first_frame(baked, Some(&src.bundle_bytes))
-                .map_err(|e| format!("failed to load baked frame: {e:?}"))?;
+            if let Err(err) = self.load_baked_first_frame(baked, Some(&src.bundle_bytes)) {
+                eprintln!("baked frame refused (fail-closed): {err:?}; mounting from JS");
+            }
         } else if let Some(dir) = &src.bundle_dir {
             self.set_screen_params(src.screen_params.as_deref());
             self.resolve_and_load_screen_frame(dir, &src.bundle_bytes, src.screen.as_deref());
@@ -463,7 +464,9 @@ impl BakeDesktopHost {
         if let Some(ref rel) = resolved.frame_rel_path {
             let frame_path = bundle_dir.join(rel);
             if let Ok(bytes) = std::fs::read(&frame_path) {
-                let _ = self.load_baked_first_frame(&bytes, Some(bundle_bytes));
+                if let Err(err) = self.load_baked_first_frame(&bytes, Some(bundle_bytes)) {
+                    eprintln!("baked frame refused (fail-closed): {err:?}; mounting from JS");
+                }
             }
         }
         resolved
@@ -607,5 +610,114 @@ impl BakeDesktopHost {
             self.commit_current();
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_core::baked::encode_baked_from_doc;
+    use bake_core::tags::Tag;
+
+    fn sample_baked(label: &str, hbc_identity: u64) -> Vec<u8> {
+        let mut doc = Doc::new(HostCallbacks::default(), 1 as *mut c_void);
+        unsafe {
+            let n = doc.create_node(Tag::Text);
+            doc.set_text(n, label);
+            doc.insert_node(doc.root, n, std::ptr::null_mut());
+            encode_baked_from_doc(&doc, "", 0, hbc_identity, 400.0, 300.0)
+        }
+    }
+
+    fn text_bundle(label: &str) -> Vec<u8> {
+        format!(
+            r#"
+            var tree = __bn.takeHydrationTree();
+            if (tree && tree.children.length === 1) {{
+                __bn.text(tree.children[0].h, {label:?});
+            }} else {{
+                var n = __bn.create({text});
+                __bn.text(n, {label:?});
+                __bn.insert(__bn.root(), n, null);
+            }}
+            __bn.commit();
+            "#,
+            text = Tag::Text as u32
+        )
+        .into_bytes()
+    }
+
+    fn root_texts(host: &BakeDesktopHost) -> Vec<String> {
+        unsafe {
+            (*host.doc.root)
+                .children
+                .iter()
+                .filter_map(|&child| (*child).text.as_deref().map(str::to_owned))
+                .collect()
+        }
+    }
+
+    #[test]
+    fn load_bundle_falls_back_to_js_when_explicit_baked_mismatches_bundle() {
+        let bundle_bytes = text_bundle("Live B");
+        let wrong_id = compute_hbc_identity(&bundle_bytes) ^ 0xff;
+        let stale_baked = sample_baked("Stale A", wrong_id);
+
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_bundle(&BundleSource {
+            bundle_bytes,
+            source_url: "app.js".to_string(),
+            baked_bytes: Some(stale_baked),
+            bundle_dir: None,
+            screen: None,
+            screen_params: None,
+        })
+        .expect("mismatched baked must fall back to JS instead of aborting load_bundle");
+
+        assert!(!host.baked_loaded, "mismatched baked frame must not be loaded");
+        assert_eq!(host.views_before_hermes, 0, "mismatched baked frame must create zero views");
+        assert_eq!(root_texts(&host), vec!["Live B"]);
+    }
+
+    #[test]
+    fn load_bundle_falls_back_to_js_when_explicit_baked_is_corrupt() {
+        let bundle_bytes = text_bundle("Live After Corrupt");
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_bundle(&BundleSource {
+            bundle_bytes,
+            source_url: "app.js".to_string(),
+            baked_bytes: Some(b"not a valid baked snapshot".to_vec()),
+            bundle_dir: None,
+            screen: None,
+            screen_params: None,
+        })
+        .expect("corrupt baked must fall back to JS instead of aborting load_bundle");
+
+        assert!(!host.baked_loaded);
+        assert_eq!(host.views_before_hermes, 0);
+        assert_eq!(root_texts(&host), vec!["Live After Corrupt"]);
+    }
+
+    #[test]
+    fn load_bundle_adopts_when_explicit_baked_matches_bundle() {
+        let bundle_bytes = text_bundle("Matched Screen");
+        let hbc_id = compute_hbc_identity(&bundle_bytes);
+        let matching_baked = sample_baked("Matched Screen", hbc_id);
+
+        let mut host = BakeDesktopHost::new(400.0, 300.0, 1.0);
+        host.load_bundle(&BundleSource {
+            bundle_bytes,
+            source_url: "app.js".to_string(),
+            baked_bytes: Some(matching_baked),
+            bundle_dir: None,
+            screen: None,
+            screen_params: None,
+        })
+        .expect("matching baked loads and adopts");
+
+        assert!(host.baked_loaded, "matching baked frame should load");
+        assert_eq!(host.views_before_hermes, 1);
+        assert_eq!(host.views_created_on_adopt, 0);
+        assert_eq!(root_texts(&host), vec!["Matched Screen"]);
     }
 }
