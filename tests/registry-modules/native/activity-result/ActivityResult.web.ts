@@ -31,7 +31,7 @@ function validateSelectionLimit(limit: number | undefined, where: string) {
 }
 
 function validateHttpUrl(raw: string, where: string): URL {
-  if (!/^https?:\/\//i.test(raw)) {
+  if (/\s/.test(raw) || !/^https?:\/\//i.test(raw)) {
     throw failure('E_ARGUMENT', `${where}: "${raw}" must be an http:// or https:// URL`);
   }
   let parsed: URL | null = null;
@@ -45,6 +45,9 @@ function validateHttpUrl(raw: string, where: string): URL {
 }
 
 function validateRedirectUrl(raw: string, where: string): string {
+  if (/\s/.test(raw)) {
+    throw failure('E_ARGUMENT', `${where}: invalid redirectUrl "${raw}"`);
+  }
   const match = RFC3986_SCHEME_RE.exec(raw);
   if (!match) {
     throw failure('E_ARGUMENT', `${where}: invalid redirectUrl "${raw}"`);
@@ -142,7 +145,10 @@ const web: ActivityResult = {
 
   async openBrowser(url): Promise<BrowserResult> {
     const parsed = validateHttpUrl(url, 'ActivityResult.openBrowser');
-    const win = globalThis.open?.(parsed.href, '_blank', 'noopener,noreferrer');
+    if (typeof globalThis.open !== 'function') {
+      throw failure('E_UNAVAILABLE', 'ActivityResult.openBrowser: window.open is unavailable');
+    }
+    const win = globalThis.open(parsed.href, '_blank', 'noopener,noreferrer');
     if (!win) return { type: 'cancel' };
     return { type: 'opened' };
   },
@@ -150,6 +156,9 @@ const web: ActivityResult = {
   async openAuthSession(url, redirectUrl): Promise<AuthSessionResult> {
     const parsed = validateHttpUrl(url, 'ActivityResult.openAuthSession');
     const redirectScheme = validateRedirectUrl(redirectUrl, 'ActivityResult.openAuthSession');
+    if (typeof globalThis.open !== 'function') {
+      throw failure('E_UNAVAILABLE', 'ActivityResult.openAuthSession: window.open is unavailable');
+    }
 
     const allowedOrigins = new Set<string>();
     const pageOrigin = globalThis.location?.origin;
@@ -161,7 +170,7 @@ const web: ActivityResult = {
       } catch {}
     }
 
-    const popup = globalThis.open?.(parsed.href, '_blank', 'width=500,height=700');
+    const popup = globalThis.open(parsed.href, '_blank', 'width=500,height=700');
     if (!popup) return { type: 'cancel' };
 
     return new Promise<AuthSessionResult>((resolve) => {

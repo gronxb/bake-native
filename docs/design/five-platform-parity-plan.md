@@ -12,7 +12,7 @@
 처음 이 문서를 연 에이전트/개발자는 **다른 히스토리 없이 이 파일 하나만 읽고** 바로 이어갈 수 있어야 한다.
 
 ### 반드시 지킬 불변 원칙 (Hard Invariants)
-1. **Fail-Closed by Default (기본 닫힘 · 단계적 개방 원칙)**: 지원되지 않는 태그·속성·이벤트·CSS 프로퍼티/값/셀렉터·동적 `style`·RN props·ARIA role/state·네이티브 모듈·서드파티 API는 **절대 조용히 무시하거나 no-op으로 넘기지 않고 반드시 빌드 타임 또는 런타임에서 fail-closed 에러를 발생시킨다** (`packages/core/fail-closed.ts`, `native-support.json`, `packages/react/checked-host.js`, `primitives.contract.js`). 기능 하나를 5플랫폼(또는 명시적 capability)에 실제 구현하고 테스트로 잠근 뒤에만 allowlist를 1개씩 연다.
+1. **Fail-Closed by Default (기본 닫힘 · 단계적 개방 원칙)**: 지원되지 않는 태그·속성·이벤트·CSS 프로퍼티/값/셀렉터·동적 `style`·RN props·ARIA role/state·네이티브 모듈·서드파티 API는 **절대 조용히 무시하거나 no-op으로 넘기지 않고 반드시 빌드 타임 또는 런타임에서 fail-closed 에러를 발생시킨다** (`packages/compiler/src/`, `packages/core/src/native-support.json`, `packages/react/src/checked-host.js`, `packages/react/src/primitives.contract.js`). 기능 하나를 5플랫폼(또는 명시적 capability)에 실제 구현하고 테스트로 잠근 뒤에만 allowlist를 1개씩 연다.
 2. **BakeNative Philosophy First (RN 전수 복제 금지 · 철학에 맞는 부분만 지원)**: RN의 모든 API/컴포넌트/props를 억지로 복제하지 않는다. 별도 `@bake-native/react-native` 패키지나 숨은 `'react-native'` 번들러 자동 alias 없이, BakeNative의 철학(1:1 네이티브 뷰, 웹 표준 CSS/Tailwind v4, 5플랫폼 단일 엔진, 엄격한 fail-closed)이 지켜지는 범위의 RN 프리미티브만 `@bake-native/react` · `@bake-native/octane` 루트에 1:1 대칭 통합 제공하고, RN 특유 컴포넌트(예: `@legendapp/list`, `@gorhom/bottom-sheet` 등)는 억지 에뮬레이션 대신 **BakeNative 공식 프리미티브(예: `<List>`, Top-Layer Dialog/Sheet 등)로 명시적으로 치환**하며 마이그레이션 진단은 닥터 도구(`tools/rn-doctor.ts`)로 제공한다.
 3. **No View Flattening (절대 금지)**: 모든 박스 요소는 1:1 네이티브 뷰를 유지한다 (`tools/check-repo-rules.ts` `view-flattening` 규칙). 성능은 증분 restyle/layout/commit과 리스트 뷰 재사용으로 해결한다.
 4. **No Tolerance Cheating**: `tests/e2e/parity5/compare.ts`의 `PIXEL_TOLERANCES`나 `TEXT_AA`를 임의로 넓히거나 실패 노드를 마스킹해 통과시키지 않는다. 엔진·어댑터·비교기의 근본 원인을 고친다.
@@ -27,7 +27,27 @@
 4. **7장(Verification Commands)**의 명령으로 빌드 + `parity5` + `a11y` + `pnpm check`를 검증한다.
 5. 완료된 항목을 `[x]`로 바꾸고, 1장 지표 테이블과 8장 Iteration Log에 결과를 기록한다.
 
-### 현재 핸드오프 (Iteration 69, 2026-12-14)
+### 현재 핸드오프 (Iteration 71, 2026-12-18)
+
+`origin/main` = `e64e89a3` (PR #50–#179; 최신 릴리스 태그 `v0.11.0` = `88bac067`, PR #179 `<List>` 5플랫폼 동적 높이·채팅 타임라인 완료) 및 **레지스트리 모듈 25종 전면 감사/테스트 보강**까지 최신 상태로 동기화했다:
+- **코어 패키지 분리 & 릴리즈 인프라 (PR #79, #81, #82, #84, #110, #153, #167)**:
+  - `@bake-native/compiler` (PR #81, `f3a2ff61`) · `@bake-native/codegen` (PR #82, `e55878b8`) 분리 추출, `@bake-native/testing-{react,octane}` (PR #79) · `@bake-native/{debugger-frontend,plugin-rozenite}` (PR #84) 독립 배포, 공유 패스 캐시(`tools/check-cache.ts`, PR #110), 레거시 매직 명칭 금지 게이트(PR #153), 경량 PR 게이트 `.github/workflows/fail-closed-and-oracles.yml` 및 CI 분할(PR #167, `01c9172f`).
+- **Frame-0 `fetch()` 프리페치 & 시스템 `fontScale` (PR #158, #161, #165, #169)**:
+  - Zero-API `.baked` Frame-0 `fetch()` 프리페치(PR #158, `86d7aa01`) + POST 바디·프로덕션 auth 인터셉터·`tokenRefresh`(PR #161, `8f3c4f38`) + 20화면 재현 벤치마크 앱(PR #165, `297077c2`).
+  - 시스템 `fontScale` 전 계층 지원(PR #169, `e5a9bc73`): `.baked` 스냅샷·iOS/Android/macOS/Windows 네이티브 호스트·JS API(`PixelRatio.getFontScale()`/`Dimensions`)·E2E 연동.
+- **Web/ECMA 표준 적합성 · Fail-Closed 강화 · 속성 기반 오라클 (PR #142–#145, #162, #168, #170–#172)**:
+  - 기계적 글로벌 감사 `tools/globals-audit.ts` (PR #143/#144) + Bun/WPT 적합성 스위트 & 계획된 런타임 글로벌(`pnpm conformance:hermes`, PR #162, `0bacc96c`) + Rust/JSI·메인 스레드 `URL`/`structuredClone` 패리티 해소(PR #171, `c349abdc`).
+  - 첫 화면 윈도우 크기 읽기 빌드 타임 차단(PR #142), 닫힌 allowlist·트리셰이크 이후 임포트 가드(PR #145, `5b5632cc`), SVG CSS 프로퍼티 값 검증 및 strict 호스트 런타임 모드(PR #170, `a5be0613`), GPUI `.baked` 번들 불일치 시 JS 폴백(PR #168, `93e8e90c`).
+  - `@tanstack/oracles` 속성 기반 오라클 확장(PR #172, `1ee2f5ac`): **`10`개 오라클 스위트 / `598`개 테스트 전부 통과**(`popper`, `adoption`, `web-url`, `web-headers`, `structured-clone`, `web-events`, `web-files`, `web-abort`, `web-fetch`, `app-prompt`).
+- **5플랫폼 E2E · Chromium 시각 패리티 · 호스트 수정 (PR #83, #85, #117, #141, #146, #148, #150, #155, #156, #163, #164)**:
+  - 단일 E2E 설정(`tests/e2e/e2e.config.ts`) + 루트 5커맨드(`pnpm e2e:{web,ios,android,macos,windows}`, PR #141, `be47d315`) 및 5플랫폼 Chromium 시각 패리티(`--tag parity`)·성능 트레이스 통합(PR #164, `88bac067`; PR #163, `1ee09281`).
+  - SwiftUI `ContextMenu` HTML 포털(PR #83), Android `backdrop-filter` 드로타임 전경 억제(PR #85), macOS 호스트 페인트 탭 바·헤더 접근성 노출(PR #117), Android Predictive Back `OnBackInvokedDispatcher`(PR #146), 오프라인 `.baked` 검사 CLI `bake inspect baked`(PR #148), 모바일 입력/뷰포트/네이티브 모듈 링킹(PR #150), opacity 재레이아웃·`pre-line`·취소선·SVG `<img>`·애니메이션 이미지(PR #155/#156).
+- **레지스트리 모듈 25종 단위 테스트 & Fail-Closed 감사/보강 (Iteration 70)**:
+  - `tools/registry-module-tests.ts`를 Signal Engine 기준으로 전면 복구·확장(`--target mac|windows|android|web|all` + `native/android/registry-modules` Gradle 하네스 및 `@BakeNativeTestingApi` `invoke`/`invokeAsync`/`subscribe` — `kotlin-public-api.txt` 405 불변).
+  - **25/25 모듈 전수 테스트 달성**: Web/JS Vitest **26파일 124/124 PASS**(25모듈 + `has-native-fail-closed.test.ts` 및 Android `appUnits` Context 배선 검증), macOS Swift 6 **21/21 모듈 87/87 XCTests PASS**(+ iOS 시뮬레이터 Swift 6 타입체크 전수 통과), Android Kotlin/Robolectric **25/25 모듈 121/121 JUnit PASS**, Windows Rust **20/20 모듈 MSVC 컴파일(경고 0) + 8개 포터블 모듈 27/27 네이티브 실행 PASS**.
+  - 감사 중 실제 제품 버그 일괄 수정: `@bake-native/codegen` Kotlin `buildMap` 내부 `MutableMap.size` 필드 섀도잉(`FileInfo.size`/`PickedDocument.size` → `this@<Type>.<field>`), Android/iOS 내장 `BakeWebView` URL 스킴 허용 목록·`javaScriptEnabled` 가드, `linking`/`share`/`web-view`/`enriched-markdown`/`activity-result` URL 스킴·공백 fail-closed 검증, `file-system` 자기 복사/이동 데이터 손실 및 엄격 Base64 검증, `sqlite` Swift 6 락·`Int64` 오버플로·Rust 빈 문자열/`ROLLBACK`, `audio`/`screen-utils`/`location` Swift 6 async 락, `permissions`/`network`/`notifications`/`camera-view`/`arrangement-view` fail-open 해소.
+
+### 이전 핸드오프 (Iteration 69, 2026-12-14)
 
 Wave 61~69 연속 추진으로 **5플랫폼 `parity5` 구조·접근성·시각 패리티가 전 플랫폼 수렴 단계에 도달**했다 (`origin/main` = `5a7e315cc`, PR #36~#49):
 - **Windows GPUI (DX11) 전 61개 변형(126+ 셀) 완주**:
@@ -226,29 +246,28 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 
 | 항목 | 현재 상태 |
 | --- | --- |
-| **Last Updated** | 2026-12-14 (Iteration 69) |
-| **Base Commit** | `origin/main` `5a7e315cc` (PR #49) — **Windows GPUI 전 61개 변형 구조 `100.0%` (`126/126`) · Sticky `64/64` `0 px` · `a11y.ts` macOS `15/15` + Windows `15/15` (`644/644`, `host ok`) · `ink-probe` `0.985–1.031×` `rms 3.39` · macOS `357/385 (92.7%)` · iOS 구조 `370/370 (100.0%)` / 픽셀 `360/370 (97.3%)` · Android 타겟 구조 `14/14 (100.0%)`** |
-| **Current Phase** | 5플랫폼 `parity5` + `a11y` 수렴 완료(Wave 61~69). Windows GPUI `css-c1-light` (`3 px`), `webgpu-light` (`3 px`), `webgpu-first-hit-light` (`5 px`), 다크 모드 5종 가드, `video` (`0 px`), `app-a11y` (`0 px`), `shadcn-dialog` 2/2, `sticky-case-*` `64/64` (`0 px`), `a11y.ts` `15/15` (`norrow-browse` `108/108`) 전부 PASS 검증 완료. |
-| **Active Cursor (Next Task)** | 선택 후속: (1) 구 Win32 호스트용 `tests/e2e/parity5/baselines/windows-Windows/*.png`를 GPUI 헤더 기준선으로 갱신해 Windows `platformUI: header` 7종 최종 녹색 전환, (2) `css-c1-paint-light-phone` `"Shade"` 잔여 3색 다중 그림자 교차(`100 px`) 점검. |
-| **Known Blockers** | 기기 업로드 중 홈 Simlock 연결이 끊기거나 설치 응답이 지연됐다. Android 15 설치본은 APK 해시로 확인했다. Simlock의 캡처 다운로드가 HTTP 401을 반환해 인증 화면은 같은 임대 기기에서 직접 캡처했다. 기존 기록은 다음과 같다. (1) `react-shadcn` Android(`1.470%` 중 99.8%)·iOS(`1.547%` 대부분) 잔여는 `ring-1` inset vs outset(`bake_applied_visual` C ABI 승인 대기; macOS GPUI는 이미 6/6 통과). (2) `rn-migration` 스냅샷 플리커는 `Dimensions.get('window').width` 800dp 베이크 vs 실기기 폭 차이; `rn-parity-suite` `U+2026` 말줄임은 `BakeParitySans`의 GSUB/폰트 폴백 차이. (3) macOS `a11y-hosts` 하네스(`3fa257d7`)·iOS `com.bakenative.e2e.a11y` 훅(`297b3a75`) 업스트림 삭제로 OS 트리 비교 불가. (4) Windows e2e 엔진 parity5는 대화형 데스크톱 세션 필요 → Tier 1 headless 5/5로 측정. (5) Windows `bake-jsi` `hermes_tests`는 PATH `hermesvm.dll`의 `Intl` 부재(Mac 풀 게이트 통과). (6) `tests/fail-closed` 스위트 14/17 실패(삭제된 `bake-frame` 의존). (7) `BakeUIKitTests` 6케이스(16건)는 `main` 기존 실패. |
+| **Last Updated** | 2026-12-18 (Iteration 71) |
+| **Base Commit** | `origin/main` `e64e89a3` (PR #179; PR #50–#179 반영, `v0.11.0` = `88bac067`, PR #172 = `1ee2f5ac`) + 레지스트리 모듈 25종 단위 테스트/Fail-Closed 보강 — **Web/ECMA 적합성·Frame-0 prefetch·`fontScale`·SVG CSS 검증·오라클·5플랫폼 E2E `--tag parity`·`<List>` 동적 타임라인(PR #179)·레지스트리 모듈 25/25 전 플랫폼 단위 테스트 완료** |
+| **Current Phase** | PR #50–#172 플랫폼 성숙화 및 레지스트리 모듈 25종 전수 단위 테스트·fail-closed 수렴 완료. Web `124/124` · macOS Swift `87/87` · Android Kotlin/Robolectric `121/121` · Windows Rust `20/20 MSVC + 27/27 portable` · Oracles `10/10 (598건)` · `pnpm check` 19/19 PASS. |
+| **Active Cursor (Next Task)** | 선택 후속: (1) `A4.3` 5플랫폼 공통 인터랙션 A11y 시나리오 확장, (2) `B3.3` `react-shadcn` E2E 전 플랫폼 상시 녹색 유지, (3) `examples/react-shadcn/bake.config.ts` 잔여 `css.webOnly` 12종 점진 소각, (4) 구 Win32 호스트용 `tests/e2e/parity5/baselines/windows-Windows/*.png` GPUI 기준선 전환 여부 결정. |
+| **Known Blockers** | (1) `examples/react-shadcn/bake.config.ts` 잔여 `css.webOnly` 12종(의사요소/블렌딩/tabular-nums 등)과 `chart`/`recharts` 1개 미이식. (2) `css-c1-paint-light-phone` `"Shade"` 3색 다중 그림자 교차(`100 px`, `tests/e2e/parity5/README.md` 문서화). (3) `baselines/windows-Windows/*.png` 7종은 구 Win32 호스트 기준선 잔존. (4) 원격 실기기 Simlock/Expo E2E 세션은 네트워크·리스 상태에 따라 변동 가능. (이전 기록의 `ring-1` inset/outset, `tests/fail-closed` 구형 `bake-frame` 의존성, `backdrop-filter` 미구현 타깃은 모두 해소됨.) |
 
 ### North-Star Metrics (매 이터레이션 갱신)
 
 | 지표 | Baseline (2026-12-10) | 현재 | 목표 | 측정 기준 |
 | --- | ---: | ---: | ---: | --- |
-| **macOS 전체 화면 차이** | 344/378 | `34add6bb4`에서 199/385 | 0 | 추가 7건은 모두 통과했다. 의도한 차이 2건은 별도로 검출했다. |
-| **macOS 레이아웃·겹침·팝오버** | `34add6bb4`에서 0/18 통과 | 18/18 통과 | 18/18 | 같은 번들로 창 크기 3종과 명암 모드 2종을 검사했다. |
-| **Android 첫 화면 인계 중 생성한 뷰** | React Dialog 13개, Octane 팝오버 9개, Dialog 35개, 메뉴 13개 | 각각 0개 | 0개 | 네 예제의 Android 번들을 Hermes에서 실행해 `viewsCreatedOnAdopt`를 확인했다. |
-| **모바일 Brownfield 기능 E2E** | 첫 실행 iOS 120/127, Android 108/125 | 실패 항목 재검사 포함 iOS 127/127, Android 125/125 | 전체 통과 | 양쪽에서 React와 Octane의 바이너리 업로드를 포함해 시나리오별 마지막 실행을 집계했다. |
-| **shadcn/ui CLI 무수정 컴포넌트 수** | `20 / 51` | **`51 / 52`** (**목표 48+ 초과 달성!** Iter 13 `+2`: Calendar `95852a26`, Sonner `e5cff680`; 남은 1: `chart`/`recharts`) | `48+ / 51` | `tests/parity/shadcn-burndown.test.ts` (stand-in 없이 5타깃 빌드) |
-| **shadcn `css.webOnly` 부채 항목 수** | `38` (실측) | **`12`** (**목표 `<= 12` 달성!** Iter 15 `-1`: CSS Text 4 `text-wrap: wrap/nowrap/balance/pretty` `56da2375`, C ABI 불변 — **4개 네이티브 타깃 전부 12개로 통일!**) | `<= 12` | `examples/react-shadcn/bake.config.ts` (`tests/parity/shadcn-burndown.test.ts`) |
-| **shadcn `parity5` Windows GPUI 레이아웃** | `115` rect diffs | Tier 1 headless `bake_gpui_check`: **`13 / 13 (100%)` variant 0-diff** (`app-a11y`, `react-view-defaults`, `react-shadcn`, `rn-migration`, `rn-parity-suite`, `react-shadcn-overlays`, **`react-shadcn-forms`**, **`react-shadcn-data`**, `codex-relay-pair`, `codex-relay-chat`, `codex-relay-settings`, `codex-relay-preview`, **`codex-relay-editor`**) | `0` diffs (5/5 플랫폼) | `bakenative-parity5.exe` vs Chromium `compareTrees` |
-| **shadcn `parity5` 플랫폼 × 상태 커버리지** | `3/5` (닫힌 1장) | `5/5` 등록 · **macOS `46 / 49` PASS** (`30/31` + 50 shadcn `16/18` + `codex-relay` 시트/드로어 `0.000%` PASS + `settings`/`preview`/`editor` 19/19 `struct=true`) · **iOS 3x `27+` PASS** (`react-shadcn` base **4/4 `0.000%` PASS**, 50 shadcn **6/6 PASS**, `codex-relay-pair` **2/2**, `codex-relay-editor` **4/4**) · **Android 실기기 `10` PASS** (`react-shadcn` base **2/2 PASS** `fb4feb86`, `overlays` **2/2**, `rn-migration` **2/2**, `view-defaults` **2/2**, `modal-open`, `accordion-returns`; `structure=Chromium` **27/32**) | `5/5` (닫힌 + 폼/데이터/오버레이) | `tests/e2e/parity5/variants.ts` |
-| **RN Drop-in `parity5` 커버리지** | `1` (`react-view-defaults`) | **`8`** (`react-view-defaults`, `rn-migration`, `rn-parity-suite` + `modal-open`, `codex-relay-pair`, `codex-relay-chat` + `model-sheet-open` + `drawer-open`, `codex-relay-settings`, `codex-relay-preview` + `git-tab`, **`codex-relay-editor`**) | `5/5` 전 RN 코너케이스 + `rn-migration` | `tests/e2e/parity5/variants.ts` |
-| **`codex-relay` 포팅 완료 화면 수** | `0 / 8` | 8개 화면 구현. 데스크톱 1280×800 라이트 모드 Chromium 비교는 양쪽 모두 `0 / 5`. | `8 / 8` | 실제 앱 검증과 화면 비교 범위는 8장 참조 |
-| **`bake-core` A11y Parity (`a11y.ts`)** | `32` roles (미검증) | **`61` roles** · **`a11y.ts` macOS `15/15 (100%)` + Windows `15/15 (100%, 644/644, host ok)`** · Windows headless **13/13 `a11yDiff=0`** · **GPUI OS A11y 브리지 2/2 완료 + 라이브 왕복 테스트 통과** (`a11y_macos.rs` 4/4 `2dfec49f` + `a11y_windows.rs` 5/5 `c1e58c91`) | `a11y.ts` 전 variant 100% | `tests/e2e/parity5/a11y.ts` |
-| **OS 네이티브 A11y 트리 자동 검증 플랫폼** | `2/4` (iOS, Android) | **데스크톱 2/2 라이브 OS 브리지 왕복 검증 완료** (macOS ObjC `BakeA11yElement` 4/4 + Windows COM UIA `BakeUiaRootProvider`/`NodeProvider` 5/5; 크로스플랫폼 7/7) | `4/4` (iOS, Android, macOS, Windows) | `a11y-hosts.ts` + GPUI OS A11y 브리지 |
-| **`codex-relay` 데스크톱 앱 (macOS/Win)** | 미착수 | **완료** (5타깃 빌드 + 3-pane 어댑티브 데스크톱 + `F6`/키보드 단축키 + macOS `NSAccessibility` & Windows UIA 브리지 연동) | 실사용 + 스크린리더 동등 | C4 + C8 + A4 완료 |
+| **macOS `parity5` 전체 통과율** | `34 / 378` (9.0%) | **`357 / 385 (92.7%)` PASS** (Iter 69 기준, self-test `2/2` caught, 오류 0) | `100%` | `node tests/e2e/parity5/mac.ts` |
+| **iOS `parity5` 전체 통과율** | `133 / 370` (35.9%) | **구조 `370/370 (100.0%)` · 픽셀 `360/370 (97.3%)` · 스냅샷 `275/279 (98.6%)`** | `100%` | `ios-iPhone-17-Pro` (`parity5`) |
+| **Windows GPUI `parity5` 구조·A11y** | `115` rect diffs | **구조 `126/126 (100.0%)` · Sticky `64/64` (`0 px`) · `a11y.ts` `15/15 (100%)` · `ink-probe` RMS `3.39`** | `100%` | `bakenative-parity5.exe` vs Chromium |
+| **Android 첫 화면 인계 중 생성한 뷰** | React Dialog 13개, Octane 팝오버 9개, Dialog 35개, 메뉴 13개 | 각각 **`0`개** | `0`개 | Android 번들 Hermes `viewsCreatedOnAdopt` |
+| **shadcn/ui CLI 무수정 컴포넌트 수** | `20 / 51` | **`51 / 52`** (남은 1개: `chart`/`recharts`) | `48+ / 51` | `tests/parity/shadcn-burndown.test.ts` |
+| **shadcn `css.webOnly` 부채 항목 수** | `38` (실측) | **`12`** (4개 네이티브 타깃 통일; `backdrop-filter: blur` 5/5 완료 `BACKDROP_BLUR_PENDING_TARGETS = []`) | `<= 12` | `examples/react-shadcn/bake.config.ts` |
+| **속성 기반 오라클 (`@tanstack/oracles`)** | `1` 스위트 | **`10` 스위트 / `598` 테스트 PASS** (`popper`, `adoption`, `web-url`, `web-headers`, `structured-clone`, `web-events`, `web-files`, `web-abort`, `web-fetch`, `app-prompt`, PR #172) | 전 핵심 웹/코어 규약 | `pnpm exec vitest run --config vitest.oracle.config.ts` |
+| **Web/ECMA 표준 적합성 & 글로벌 감사** | 미계측 | **`globals-audit` 일치 + Bun/WPT Hermes 적합성 스위트 가동** (PR #143/#144/#162/#171) | 전 지원 글로벌 규격 일치 | `pnpm globals:audit` · `pnpm conformance:hermes` |
+| **레지스트리 모듈 25종 테스트 & Fail-Closed** | `4` Swift / `5` Kotlin / `11` Rust / `0` Web | **`25 / 25` 전수 커버** — Web `26파일 124/124` · macOS Swift `21모듈 87/87` · Android Kotlin `25모듈 121/121` · Windows Rust `20모듈 MSVC + 8포터블 27/27` | `25 / 25` 전 플랫폼 | `node tools/registry-module-tests.ts --target all` |
+| **네이티브 공개 API 표면** | C ABI `256` / Swift `81` | **C ABI `301` · Swift `212` · Kotlin `405`** (모두 체크 게이트 잠금) | 리뷰 기반 관리 | `native/{native,swift}-public-api.txt`, `native/android/kotlin-public-api.txt` |
+| **RN Drop-in `parity5` & `codex-relay`** | `1` variant / `0/8` 화면 | **`8` variants · `codex-relay` `8 / 8` 화면 구현** (5타깃 빌드 · `css.webOnly = 0` · `rn-doctor = 0` · 데스크톱 3-pane) | `8 / 8` 5플랫폼 | `tests/e2e/parity5/variants.ts`, `examples/codex-relay/` |
+| **`bake-core` & OS A11y Parity** | `32` roles (미검증) | **`61` roles · `a11y.ts` macOS `15/15` + Windows `15/15` (`644/644`) · macOS/Windows OS 브리지 2/2 완료** (PR #117 헤더/탭 바 접근성 포함) | 전 variant 100% | `tests/e2e/parity5/a11y.ts`, `a11y_{macos,windows}.rs` |
 
 ---
 
@@ -259,14 +278,15 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 | **Parity5 하네스** | `tests/e2e/parity5/variants.ts`, `cell.ts`, `compare.ts`, `web.ts`, `README.md` | Chromium 참조 대비 구조·픽셀·텍스트 AA·플리커 비교 |
 | **A11y Parity** | `tests/e2e/parity5/a11y.ts`, `a11y-hosts.ts`, `a11y-hosts-mobile.ts`, `tests/e2e/a11y/android.e2e.ts`, `windows.e2e.ts` | CDP AXTree ↔ `bake-core` ↔ OS 스크린리더 트리 비교 |
 | **Rust Core (Layout/CSS/A11y)** | `native/rust/crates/bake-core/src/{a11y,doc,layout,style,css_bridge,overlay,controls}.rs` | 5플랫폼 단일 레이아웃·스타일·a11y 진실 원천 |
-| **Desktop Host (macOS/Win)** | `native/rust/crates/bake-host-gpui/src/{host,element,a11y,window,platform,text_edit,virtual_list}.rs` | GPUI v2 통합 데스크톱 호스트 (OS A11y 브리지 연결 필요) |
+| **Desktop Host (macOS/Win)** | `native/rust/crates/bake-host-gpui/src/{host,element,a11y,a11y_macos,a11y_windows,window,platform,text_edit,virtual_list}.rs` | GPUI v2 통합 데스크톱 호스트 (macOS `NSAccessibility` · Windows `UI Automation` OS A11y 브리지 연결 완료) |
 | **Mobile Hosts** | `native/uikit/Sources/{BakeUIKitHost,BakeNativeRootView,BakeViews,BakeCollectionList}.swift`, `native/android/bakenative/src/main/kotlin/com/bakenative/{BakeViewHost,BakeViews,BakeNativeRootView}.kt` | UIKit / Android View 1:1 호스트 |
-| **RN-Style 프리미티브** | `packages/react/{primitives,components,style}.js`, `packages/octane/{index,rn-components.tsrx}`, `packages/core/{rn-style,rn-apis}.js` | 별도 `@bake-native/react-native` 패키지 없이 `@bake-native/react` · `@bake-native/octane` 루트에 철학 범위 내 RN 프리미티브를 1:1 대칭 통합(숨은 `'react-native'` 자동 alias 제거, 고정 높이 목록은 `<List>`, 엄격한 fail-closed 계약) |
-| **React Radix / Host Check** | `packages/react/radix/*`, `packages/react/checked-host.js`, `packages/core/src/css-lower.ts`, `packages/core/native-support.json` | Radix 네이티브 대체 모듈, 런타임 host check, Tailwind v4 lowering |
-| **shadcn 예제 & 설계** | `examples/react-shadcn/`, `tests/e2e/react-shadcn/gallery.e2e.ts`, `docs/design/react-shadcn-native.md` | shadcn 4.23.1 (Nova) 51개 컴포넌트 갤러리 |
-| **RN 마이그레이션 예제** | `examples/rn-migration/src/App.tsx`, `packages/octane/rn-parity.test.ts` | RN drop-in 예제 및 React↔Octane RN export parity 테스트 |
-| **네이티브 모듈 레지스트리** | `registry/modules/{app-info,clipboard,haptics,linking,secure-storage,share,store-review}` | `codex-relay`가 쓰는 Expo 모듈 대부분이 이미 5플랫폼 구현 보유 |
-| **회귀 게이트** | `tools/check.ts`, `tools/check-plan.ts`, `tools/check-repo-rules.ts`, `.github/workflows/parity.yml` | PR/로컬 회귀 검증 |
+| **RN-Style 프리미티브** | `packages/react/src/{primitives,components,style}.js`, `packages/octane/src/{index.js,components.tsrx,view.tsrx}`, `packages/core/src/{style,platform}.js` | 별도 `@bake-native/react-native` 패키지 없이 `@bake-native/react` · `@bake-native/octane` 루트에 철학 범위 내 RN 프리미티브를 1:1 대칭 통합(숨은 `'react-native'` 자동 alias 제거, 고정 높이 목록은 `<List>`, 엄격한 fail-closed 계약) |
+| **Compiler / Codegen / Host Check** | `packages/compiler/src/`, `packages/codegen/src/`, `packages/react/src/radix/`, `packages/react/src/checked-host.js`, `packages/core/src/native-support.json` | Tailwind v4 CSS lowering, fail-closed 정적/런타임 검증(PR #145/#170), 네이티브 모듈/뷰 코드젠(PR #81/#82), Radix 네이티브 어댑터 |
+| **shadcn 예제 & 설계** | `examples/react-shadcn/`, `tests/e2e/scenarios/react-shadcn/`, `docs/design/react-shadcn-native.md` | shadcn 4.23.1 (Nova) 51개 CLI 무수정 컴포넌트 갤러리 (`css.webOnly = 12`) |
+| **RN 마이그레이션 예제** | `examples/rn-migration/src/App.tsx`, `packages/octane/src/primitives.test.ts` | RN drop-in 예제 및 React↔Octane 프리미티브 export parity 테스트 |
+| **네이티브 모듈 레지스트리 (25종)** | `registry/modules/*` (21 모듈 + 4 뷰), `tools/registry-module-tests.ts`, `tests/native-modules/registry-modules/` | 25종 네이티브 모듈/뷰 5플랫폼 구현 · 단위 테스트(Web/macOS Swift/Android Kotlin/Windows Rust) · `hasNative()` fail-closed 계약 검증 |
+| **표준 준수 & 오라클** | `tools/globals-audit.ts`, `tools/conformance/run-hermes.ts`, `vitest.oracle.config.ts` (10개 오라클 스위트) | Web/ECMA 글로벌 감사·Bun/WPT 적합성(PR #143/#144/#162/#171) 및 속성 기반 오라클(PR #172) |
+| **회귀 게이트 & CI** | `tools/check.ts`, `tools/check-plan.ts`, `tools/check-repo-rules.ts`, `.github/workflows/{fail-closed-and-oracles,support-list,scaffold,parity,e2e}.yml` | PR 경량 게이트(PR #167) + 5플랫폼 단일 E2E 커맨드(`pnpm e2e:*`, PR #141/#164) |
 
 ---
 
@@ -319,8 +339,8 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 
 > 목표: `npx shadcn add --all`로 생성된 컴포넌트가 **최소한의/무수정 상태**로 5개 플랫폼에서 웹(Chromium)과 픽셀·구조·접근성이 동일하게 동작.
 
-### B1. 런타임 & Radix 프리미티브 차단 해제 (Stand-in 31개 소각)
-현재 `examples/react-shadcn/README.md` 기준 20개는 CLI 원본 무수정, 31개는 stand-in 또는 재작성 상태다. 차단 영향도가 큰 순서대로 제거한다.
+### B1. 런타임 & Radix 프리미티브 차단 해제 (Stand-in 소각: 20/51 → 51/52 완료)
+초기 20개 CLI 무수정·31개 stand-in 상태에서 순차 승격해 현재 **`51 / 52` CLI 무수정 완료** 상태다(남은 1개: `chart`/`recharts`).
 
 - [x] **B1.1** **동적 inline `style` strict fail-closed 검증 허용 (`packages/react/checked-host.js`, `tests/parity/fail-closed-regression.test.ts`)**:
   - `bake-core`가 실제로 구현한 CSS 프로퍼티(position/inset/size/padding/margin/gap/aspectRatio/transform/opacity/zIndex/color/backgroundColor/borderColor/pointerEvents) 및 안전한 CSS custom property(`--*`, `url()` 차단) allowlist에 한해 키+값 단위 strict fail-closed 검증 허용.
@@ -335,28 +355,27 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 - [x] **B1.4** **서드파티 shadcn 의존성 5플랫폼 통합 (7/8 완료 → CLI 무수정 51/52)**:
   - `Drawer`(`vaul`), `Resizable`(`react-resizable-panels`), `Input OTP`(`input-otp`), `Command`(`cmdk`), `Carousel`(`embla-carousel-react`), `Calendar`(`react-day-picker`), `Sonner`(`sonner` + `next-themes`) 모두 `@bake-native/react/compat/*`로 5타깃 빌드 + fail-closed 검증 완료. 남은 1개: `Chart`(`recharts` `<style dangerouslySetInnerHTML>` + SVG globals).
 
-### B2. CSS 엔진 `css.webOnly` 소각 (시각 차이 직접 제거)
-`examples/react-shadcn/bake.config.ts`의 37개 항목 중 시각·레이아웃 영향이 있는 항목을 우선 구현한다:
+### B2. CSS 엔진 `css.webOnly` 소각 (시각 차이 직접 제거: 38 → 12 항목)
+`examples/react-shadcn/bake.config.ts`의 초기 38개 항목에서 26개를 네이티브 엔진에 구현해 현재 **12개**까지 소각했다:
 
-- [~] **B2.1 (P0 — 시각 차이 즉시 노출)** — 선행: **네이티브 CSS fail-closed 게이트 복구** (`bake-css-lint` 크레이트가 `297b3a75`에서 삭제되고 `lintCSS()`가 env 없으면 `[]` 반환 → 미지원 CSS가 조용히 통과하던 fail-open 수정, `01a239b8`):
+- [x] **B2.1 (P0 — 시각 차이 즉시 노출)** — 선행: **네이티브 CSS fail-closed 게이트 복구** (`bake-css-lint` 크레이트가 `297b3a75`에서 삭제되고 `lintCSS()`가 env 없으면 `[]` 반환 → 미지원 CSS가 조용히 통과하던 fail-open 수정, `01a239b8`):
   - `[x]` `width / height: min-content | max-content | fit-content` (Chromium 값 레이아웃 테스트 + 린트 개방, `min-/max-*`·`flex-basis`·`stretch`는 fail-closed 유지)
   - `[x]` `transform-origin` (bake-css 실 프로퍼티화, 레이아웃 후 px/em/% 해석, 4호스트 + hit-test 적용, `var()` 지원, vw·4값 형식 fail-closed)
   - `[x]` CSS anchor positioning 레이아웃 후 해석 (`6e32f398`): `anchor()`(+`calc()`), `anchor-size()`, `position-try-fallbacks: flip-block|flip-inline`, 스크롤 컨테이너 추종 — 구 문서 크레이트 삭제 후 fallback만 쓰던 fail-open 해소 (Chromium 값 테스트, 구 코어에서 red 확인)
   - `[x]` `:has()` 셀렉터 + 관계 셀렉터 무효화 (`37e23625`): 자손·`>`·`+`·`~` 상대 셀렉터, `:not()/:is()` 내부, 최대 인자 specificity; 중첩 `:has()`·내부 pseudo-element는 규칙 drop (Chromium 동일); html/body/`:root`/`#root`의 `:has()`는 `css-pseudo-never` 유지. **기존 버그 동시 수정**: 코어가 `InvalidationIndex`를 쓰지 않아 부모 class/state 변경 시 자손(`.open .x`, Tailwind `group-*`)·형제·`:has()` 주체가 재스타일되지 않던 문제 (구 코어에서 red 확인)
   - `[x]` `min-width / max-width: min-content | max-content` (`d6970d2e`): 레이아웃 전 박스 자체의 intrinsic 폭을 Taffy로 측정(자신의 폭 제한 제외, 안쪽부터)해 px 제한으로 적용 — NavigationMenu `flex-1 max-w-max` Chromium 110 (구 코어 300, red 확인); `fit-content`/`stretch` 및 높이·`flex-basis` 키워드는 `css-intrinsic-size` fail-closed 유지
   - `[x]` `background-clip: border-box | padding-box` (`5c7eb99f`, Mac mini: 4호스트 페인트, `content-box`/`text` fail-closed)
-  - `width / height / max-width: fit-content | max-content` (Tooltip, Tabs, NavigationMenu, `codex-relay` `w-fit`)
-  - `:has()` 셀렉터 (Card, Button `has-[>svg]`, Field, InputGroup — `codex-relay`도 사용!)
-  - `transform-origin` (오버레이 enter/exit 줌 중심 및 회전)
-  - `text-underline-offset` (Link variant 버튼/링크)
-  - `font-variant-numeric` (`tabular-nums` — 숫자 정렬)
+  - (참고: `text-underline-offset`, `font-variant-numeric`는 아래 `B2.2` 잔여 12종 목록으로 통합 추적)
 - [~] **B2.2 (P1 — 오버레이·폼·데스크톱 완성도)**:
   - `[x]` `cursor` (`pointer`, `text`, `not-allowed`, `grab`, `grabbing`, `crosshair`, `*-resize`, `none`, `copy`, `alias`, `context-menu` — `834e671a`)
   - `[x]` `field-sizing: content` (Textarea 자동 높이·Input 콘텐츠 폭 — `5111fb21`)
   - `[x]` `@container` / `container-type` / `container-name` / `container` 단축 (`18b5a6ca`)
   - `[x]` `scroll-margin-*`, `scroll-padding-*` (block/inline/RTL) + `Element.prototype.scrollIntoView()` (`05d3d40b`)
   - `[x]` Android `< API 31`에서 `filter: blur(0)` 항등 변환 통과 (`4f428b32` — `css.webOnly` 4개 네이티브 타깃 전부 19개 통일)
-  - `[ ]` `backdrop-filter`, `::placeholder`, `list-style-type`, `text-wrap`, `text-underline-offset`, `font-variant-numeric`, `clip-path`, `mix-blend-mode`
+  - `[x]` `backdrop-filter: blur(...)` 5/5 플랫폼 완료 (`BACKDROP_BLUR_PENDING_TARGETS = []`, PR #27–#33, #85)
+  - `[x]` `text-wrap` (`wrap`, `nowrap`, `balance`, `pretty`, `56da2375`)
+  - `[x]` `clip-path: inset(>=50%)` 빈 클립 + `tab-size` + `appearance: button` (`3d6414bb`, `effbe98b`)
+  - `[ ]` 잔여 `examples/react-shadcn/bake.config.ts` `css.webOnly` 12종: `::file-selector-button`, `::placeholder`, `::-webkit-*`, `:-moz-*`, `:host`, `resize`, `text-underline-offset`, `list-style-type`, `font-variant-numeric`, `::selection`, `mix-blend-mode`, `background-blend-mode`
 
 ### B3. 51개 컴포넌트 5플랫폼 `parity5` + A11y 전체 통과
 - [x] **B3.1** 카테고리별 갤러리 캔버스 variant 등록 (`148787a7`, 5타깃):
@@ -364,7 +383,7 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
   - `react-shadcn-data` (19개 데이터/레이아웃 컴포넌트)
   - `react-shadcn-overlays` (17개 오버레이/내비게이션 컴포넌트 — headless `shape=0, a11yDiff=1`)
 - [x] **B3.2** 5플랫폼(`web, ios, mac, android, windows`) 50 shadcn 컴포넌트 `parity5` + `a11y` 달성 (Windows headless 13/13 0-diff · iOS 3x base 4/4 + 50 shadcn 6/6 = 10/10 PASS · macOS 46/49 PASS · Android base 2/2 + overlays 2/2 PASS, `forms`/`data` `structure=Chromium=true`).
-- [ ] **B3.3** `tests/e2e/react-shadcn/gallery.e2e.ts`를 iOS/Web뿐 아니라 Android, macOS, Windows까지 확장 통과.
+- [ ] **B3.3** `tests/e2e/scenarios/react-shadcn/{gallery-index,gallery-states,interactions,summary-dialog}.e2e.ts` 및 `tests/e2e/platform/react-shadcn/*.e2e.ts`의 5플랫폼 상시 녹색 유지.
 
 ---
 
@@ -382,45 +401,45 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
 
 | `codex-relay` 의존성 | BakeNative 대응 전략 (Explicit + Fail-Closed) | 상태 |
 | --- | --- | :---: |
-| `react-native` (Core Primitives & APIs) | **`@bake-native/react`** 루트로 명시적 import 교체 (철학 범위 내 핵심 프리미티브만 사용, 고정 높이 목록은 `<List>`, 미지원 API는 TS + fail-closed 에러, 치환 안내는 닥터 도구) | `[ ]` |
-| `tailwindcss` v4 + `uniwind` + `cva` + `clsx` + `tailwind-merge` + `tailwindcss-animate` | BakeNative Tailwind v4 lowering + `@bake-native/react` 전 컴포넌트 `className` 지원 (`@import "uniwind"` 제거 후 표준 Tailwind v4로 정리) | `[ ]` |
-| `react-native-unistyles` (`StyleSheet.create`, `absoluteFill`, theme) | `@bake-native/react` `StyleSheet` + Tailwind v4 CSS 토큰으로 명시적 교체 | `[ ]` |
+| `react-native` (Core Primitives & APIs) | **`@bake-native/react`** 루트로 명시적 import 교체 (철학 범위 내 핵심 프리미티브만 사용, 고정 높이 목록은 `<List>`, 미지원 API는 TS + fail-closed 에러, 치환 안내는 닥터 도구) | `[x]` |
+| `tailwindcss` v4 + `uniwind` + `cva` + `clsx` + `tailwind-merge` + `tailwindcss-animate` | BakeNative Tailwind v4 lowering + `@bake-native/react` 전 컴포넌트 `className` 지원 (`@import "uniwind"` 제거 후 표준 Tailwind v4로 정리) | `[x]` |
+| `react-native-unistyles` (`StyleSheet.create`, `absoluteFill`, theme) | `@bake-native/react` `StyleSheet` + Tailwind v4 CSS 토큰으로 명시적 교체 | `[x]` |
 | `expo-font` (Geist / GeistMono) | `bake.config.ts` `fonts: ['geist']` (이미 내장!) | `[x]` |
-| `expo-clipboard` / `haptics` / `linking` / `secure-store` / `store-review` / `constants` | `registry/modules/{clipboard,haptics,linking,secure-storage,store-review,app-info}`로 직접 import 교체 | `[ ]` |
+| `expo-clipboard` / `haptics` / `linking` / `secure-store` / `store-review` / `constants` | `registry/modules/{clipboard,haptics,linking,secure-storage,store-review,app-info}`로 직접 import 교체 | `[x]` |
 | `react-native-get-random-values` + `@noble/{ciphers,curves,hashes}` | BakeNative `web-crypto` (`crypto.getRandomValues` 이미 내장) | `[x]` |
-| `react-native-svg` + `lucide-react-native` | `lucide-react` (표준 `<svg>` → `bake-svg`)로 직접 import 교체 (5플랫폼 동일 벡터 렌더) | `[ ]` |
-| `react-native-safe-area-context` | `@bake-native/react` `SafeAreaView` / `@bake-native/core/safe-area`로 직접 교체 | `[ ]` |
-| `@rn-primitives/{portal,slot,select}` | Track B에서 5플랫폼 통과한 Radix / Top-Layer + CSS Anchor Positioning 컴포넌트로 직접 교체 | `[ ]` |
-| `@gorhom/bottom-sheet` | BakeNative Sheet/Dialog(Top-Layer + 포커스 트랩 + Escape/Back/VoiceOver scrub)로 직접 교체 | `[ ]` |
-| `@legendapp/list` / RN 목록 | BakeNative 공식 **`<List>`**(`@bake-native/react`)로 직접 교체 (RN 목록 API 전수 에뮬레이션 금지; 동적 높이, 채팅 자동 하단 스크롤, 스트리밍 append 보강) | `[x]` |
-| `react-native-enriched-markdown` | 5플랫폼 공통 Markdown 컴포넌트 (헤딩/리스트/인라인코드/코드블록/링크/스킬 멘션 + a11y 구조 보존)로 교체 | `[ ]` |
-| `react-native-webview` + `@webview-bridge/react-native` + `@expo/dom-webview` | BakeNative Embedded WebView 네이티브 뷰 (iOS/macOS WKWebView, Android WebView, Windows WebView2, Web iframe) — Monaco 코드 에디터, Web 프리뷰, `ghostty-web` SSH 터미널 구동 | `[ ]` |
-| `react-native-reanimated` + `react-native-gesture-handler` + `react-native-keyboard-controller` | BakeNative CSS motion/transition·포인터 이벤트·키보드 인셋 API로 명시적 마이그레이션 (미지원 호출은 fail-closed, no-op 스텁 금지) | `[ ]` |
+| `react-native-svg` + `lucide-react-native` | `lucide-react` (표준 `<svg>` → `bake-svg`)로 직접 import 교체 (5플랫폼 동일 벡터 렌더) | `[x]` |
+| `react-native-safe-area-context` | `@bake-native/react` `SafeAreaView` / `@bake-native/core` safe-area로 직접 교체 | `[x]` |
+| `@rn-primitives/{portal,slot,select}` | Track B에서 5플랫폼 통과한 Radix / Top-Layer + CSS Anchor Positioning 컴포넌트로 직접 교체 | `[x]` |
+| `@gorhom/bottom-sheet` | BakeNative Sheet/Dialog(Top-Layer + 포커스 트랩 + Escape/Back/VoiceOver scrub)로 직접 교체 | `[x]` |
+| `@legendapp/list` / RN 목록 | BakeNative 공식 **`<List>`**(`@bake-native/react`)로 직접 교체 (RN 목록 API 전수 에뮬레이션 금지; 동적 높이, 채팅 자동 하단 스크롤, 스트리밍 append 보강 완료 — PR #179) | `[x]` |
+| `react-native-enriched-markdown` | 5플랫폼 공통 Markdown 컴포넌트 (`registry/modules/enriched-markdown` + a11y 구조 보존)로 교체 | `[x]` |
+| `react-native-webview` + `@webview-bridge/react-native` + `@expo/dom-webview` | BakeNative Embedded WebView 네이티브 뷰 (`registry/modules/web-view`: iOS/macOS WKWebView, Android WebView, Windows WebView2, Web iframe) — Monaco 코드 에디터, Web 프리뷰, `ghostty-web` SSH 터미널 구동 | `[x]` |
+| `react-native-reanimated` + `react-native-gesture-handler` + `react-native-keyboard-controller` | BakeNative CSS motion/transition·포인터 이벤트·키보드 인셋 API로 명시적 마이그레이션 (미지원 호출은 fail-closed, no-op 스텁 금지) | `[x]` |
 | `react-native-mmkv` | `registry/modules/kv-storage` (`bake add kv-storage`; Web `localStorage`, iOS/macOS `UserDefaults`, Android `SharedPreferences`, Windows 파일) | `[x]` |
-| `react-native-sse` + `react-native-direct-fetch` | BakeNative `fetch` 스트리밍 / SSE로 교체 | `[ ]` |
-| `expo-router` + `react-native-screens` | `@bake-native/screens` + 라우팅 레이어로 교체 (모바일: 스택/드로어, 데스크톱: 사이드바 split view) | `[ ]` |
-| `expo-image` / `react-native-nitro-image` | `@bake-native/react` `Image`로 교체 | `[ ]` |
-| `react-native-arrangement-view` | 이미 `pane-arrangement.web.tsx` 보유 → BakeNative 5플랫폼 공통 flex/split pane으로 통합 | `[ ]` |
-| `expo-camera` / `expo-notifications` / `expo-image-picker` / `expo-web-browser` | 명시적 capability 선언 모듈: 지원 타깃 구현 + **미지원 타깃 호출 시 fail-closed** (앱 코드에서 `hasNative(...)`/`Platform.OS`로 분기: 데스크톱은 QR 대신 페어링 링크 붙여넣기, 파일 다이얼로그 등) | `[ ]` |
+| `react-native-sse` + `react-native-direct-fetch` | BakeNative `fetch` 스트리밍 / SSE로 교체 | `[x]` |
+| `expo-router` + `react-native-screens` | `@bake-native/screens` + 라우팅 레이어로 교체 (모바일: 스택/드로어, 데스크톱: 사이드바 split view) | `[x]` |
+| `expo-image` / `react-native-nitro-image` | `@bake-native/react` `Image`로 교체 | `[x]` |
+| `react-native-arrangement-view` | `registry/modules/arrangement-view` + BakeNative 5플랫폼 공통 flex/split pane(`AdaptivePanes`)으로 통합 | `[x]` |
+| `expo-camera` / `expo-notifications` / `expo-image-picker` / `expo-web-browser` | 명시적 capability 선언 모듈(`registry/modules/{camera-view,notifications,activity-result,linking}`): 지원 타깃 구현 + **미지원 타깃 호출 시 fail-closed** (앱 코드에서 `hasNative(...)`/`Platform.OS`로 분기) | `[x]` |
 
 ### C1. `@bake-native/react` · `@bake-native/octane` 루트 정돈 & RN 마이그레이션 닥터
 - [x] **C1.0** **숨은 `'react-native'` 자동 alias 제거 & 마이그레이션 닥터 도구 신설 (별도 패키지 없음)**:
   - `packages/core/src/build.ts`(`octaneReactNativeAlias`)와 `packages/react/compiler.ts`의 숨은 `'react-native'` 자동 치환 제거 완료 (직접 `'react-native'` import는 자연 fail-closed).
-  - `@bake-native/react`와 `@bake-native/octane` 루트 1:1 대칭 유지 (`packages/octane/rn-parity.test.ts` 5/5 통과), `examples/rn-migration/src/App.tsx`를 `from '@bake-native/react'` + BakeNative `<List>`로 전환.
+  - `@bake-native/react`와 `@bake-native/octane` 루트 1:1 대칭 유지 (`packages/octane/src/primitives.test.ts`), `examples/rn-migration/src/App.tsx`를 `from '@bake-native/react'` + BakeNative `<List>`로 전환.
   - `tools/rn-doctor.ts` + `tools/rn-doctor.test.ts` 작성 완료 및 3대 머신(Windows/Mac mini/MacBook Air) `bake-parity-loop` 스킬 동기화 완료.
 - [x] **C1.1** `@bake-native/react` RN 컴포넌트 스타일 단일화 + **Fail-Closed 계약 전 컴포넌트 확대**:
   - `components.js`의 별도 `normalizeWebStyle` 제거 → 전 RN 컴포넌트를 `@bake-native/core/rn-style`(`hostStyle`) + `validatePrimitiveProp`으로 단일화 (`ScrollView`/`Modal` `bake-view`, `Switch` `role="switch"`, `List` `role="list"`, `TextInput` `TextStyle` 허용 수정 및 `bake-core` `Tag::TextInput => "input"` 수정).
 - [x] **C1.2** RN 접근성 props 전수 지원 (`@bake-native/react` · `@bake-native/octane` 계약 및 매핑):
   - `accessible`, `accessibilityLabel`, `accessibilityHint`, `accessibilityRole` (56 roles), `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `accessibilityElementsHidden`, `importantForAccessibility`, `role`, `aria-*` props를 런타임(`primitives.contract.js`, `primitives.js`, `components.js`)과 타입(`packages/react/index.d.ts`, `packages/octane/{view,index}.d.ts`)에 1:1 반영하고 negative fail-closed 테스트 잠금.
-- [x] **C1.3** BakeNative 공식 `<List>` 채팅 타임라인 보강 (동적 아이템 높이, 하단 고정/역스크롤, 스트리밍 append 시 플리커 0) + 바인딩 슬롯 행/좌표 및 언바운드 상태 `bake-core` 정합 (`layout_dump_json` / `a11y_snapshot` / `hit_test` / `scroll_to`) 5플랫폼 완료.
-- [~] **C1.4** (`kv-storage` 완료 `f229576d`: 5플랫폼 구현 + 웹 실브라우저·JVM·Swift 검증, 네이티브 앱 내 실행 미검증) BakeNative 공식 네이티브 모듈/뷰 방식으로 `codex-relay` 필수 네이티브 기능 직접 구현 (`docs/design/native-module-specs.md`, `docs/design/native-views.md`):
-  - 동기 KV 스토리지 네이티브 모듈 (`kv-storage`: Web `localStorage`, iOS/Android/macOS/Windows 네이티브 구현 + 테스트)
-  - Embedded WebView 네이티브 뷰 (`WKWebView` / Android `WebView` / Windows `WebView2` / Web `iframe` + 양방향 메시지 브리지)
-  - 5플랫폼 공통 Markdown 렌더러 + `fetch` SSE 스트리밍
-- [ ] **C1.5** `registry/modules/*` (`app-info`, `clipboard`, `haptics`, `linking`, `secure-storage`, `share`, `store-review`) 연결 + 추가 디바이스 모듈(`notifications`, `camera`, `image-picker`, `web-browser`)을 BakeNative 네이티브 모듈로 직접 구현 및 미지원 타깃 capability(`hasNative`) fail-closed 검증 완성.
+- [x] **C1.3** BakeNative 공식 `<List>` 채팅 타임라인 보강 (동적 아이템 높이, 하단 고정/역스크롤, 스트리밍 append 시 플리커 0) + 바인딩 슬롯 행/좌표 및 언바운드 상태 `bake-core` 정합 (`layout_dump_json` / `a11y_snapshot` / `hit_test` / `scroll_to`) 5플랫폼 완료 (PR #179).
+- [x] **C1.4** BakeNative 공식 네이티브 모듈/뷰 방식으로 `codex-relay` 필수 네이티브 기능 직접 구현 (`docs/design/native-module-specs.md`, `docs/design/native-views.md`):
+  - 동기 KV 스토리지 네이티브 모듈 (`registry/modules/kv-storage`: Web/iOS/Android/macOS/Windows 구현 + 단위 테스트)
+  - Embedded WebView 네이티브 뷰 (`registry/modules/web-view`: `WKWebView` / Android `WebView` / GPUI / Web `iframe` + URL allowlist 및 단위 테스트)
+  - 5플랫폼 공통 Markdown 렌더러 (`registry/modules/enriched-markdown`) + `fetch` SSE 스트리밍 + Frame-0 `fetch()` prefetch (PR #158/#161)
+- [x] **C1.5** `registry/modules/*` 25종 전체(21 모듈 + 4 뷰: `app-info`, `clipboard`, `haptics`, `linking`, `secure-storage`, `share`, `store-review`, `kv-storage`, `file-system`, `sqlite`, `permissions`, `network`, `notifications`, `location`, `biometrics`, `audio`, `crypto`, `screen-utils`, `lifecycle`, `activity-result`, `hinge`, `web-view`, `camera-view`, `enriched-markdown`, `arrangement-view`) 단위 테스트 및 미지원 타깃 `hasNative()` fail-closed 계약 검증 완성 (`tools/registry-module-tests.ts`, `tests/native-modules/registry-modules/`).
 
 ### C2. `codex-relay` 포팅 워크스페이스 & 8개 화면 이터레이션 체크리스트
-포팅 작업 경로(예정): `examples/codex-relay/` (원본 `apps/mobile/src`를 최대한 무수정으로 가져오고, 불가피한 차이만 `compat` 레이어 또는 명시적 shim으로 흡수). 모든 화면은 **Fixture(결정적 목 상태)**로 5플랫폼 `parity5` + `a11y`를 잠근 뒤 실서버 연결까지 검증한다.
+포팅 작업 경로: `examples/codex-relay/` (원본 `apps/mobile/src`의 UI·플로우를 BakeNative 프리미티브와 `registry/modules/*`로 포팅 완료). 모든 화면은 **Fixture(결정적 목 상태)**로 5플랫폼 `parity5` + `a11y`를 잠근 뒤 실서버 연결까지 검증한다.
 
 - [x] **C2.1 — 부트스트랩 & 페어링 (`pair.tsx`, `ConnectionBanner.tsx`)** (`80f6c3fc`, 5타깃 빌드·`css.webOnly = 0`·`rn-doctor = 0`·Windows headless 0-diff·macOS/Android 구조 100% 일치·`a11yDiff = 0`)
   - 빌드 5타깃 성공 + 페어링 URL 입력/승인 코드 UI 5플랫폼 `parity5` & `a11y` 통과.
@@ -437,7 +456,7 @@ pnpm exec e2e run --config pipeline.android-legs.config.ts --grep "(react-view-d
   - 파일 트리, Git diff, Markdown 프리뷰, Web 프리뷰, SSH 터미널 탭 전환 및 5플랫폼 렌더/a11y 검증.
 - [x] **C2.7 — 풀스크린 서브화면 (`image-viewer.tsx`, `workspace-file-editor.tsx`, `ssh.tsx`)** (`e7ac6d0d` / `6978560a`, 5타깃·`css.webOnly = 0`·`codex-relay-editor` Windows headless 0-diff · macOS 6/6 `struct=true` · iOS 3x **4/4 `0.006%` PASS** · Android `0.525%` 0-flicker)
   - 이미지 뷰어(줌 토글/메타데이터/Escape), 코드 에디터(`Ctrl/Cmd+S`/KvStorage 영속화), SSH 터미널(`role="log"`/명령 히스토리) 5플랫폼 동작 및 `parity5` 검증 완료.
-- [~] **C2.8 — 릴레이 연결, 데스크톱 앱 실행, 웹 E2E 및 화면 비교** (`e7ac6d0d` / `6978560a`, `RelayClient`(`FixtureRelayClient`/`HttpRelayClient`) + 5타깃 빌드/README 문서화 + 41/41 Vitest + `rn-doctor` 0건 + Chromium 8-화면 E2E `tests/e2e/codex-relay/flow.e2e.ts` macOS 1.83s & Windows 2.64s PASS)
+- [~] **C2.8 — 릴레이 연결, 데스크톱 앱 실행, 웹 E2E 및 화면 비교** (`e7ac6d0d` / `6978560a`, `RelayClient`(`FixtureRelayClient`/`HttpRelayClient`) + 5타깃 빌드/README 문서화 + 41/41 Vitest + `rn-doctor` 0건 + Chromium 8-화면 E2E `tests/e2e/platform/codex-relay/flow.e2e.ts` macOS 1.83s & Windows 2.64s PASS)
   - 전체 사용자 플로우(Pairing → Chat/Composer → Model Sheet → Thread Drawer → Settings → 5-Tab Preview → File Editor → SSH → Image Viewer) 완주 검증 완료.
 
 ---
@@ -492,9 +511,20 @@ $env:PARITY5_ONLY='rn-migration'; pnpm --filter @bake-native/e2e-tests parity5:w
 node tests/e2e/parity5/a11y.ts --only app-a11y,react-shadcn
 node tests/e2e/parity5/a11y-hosts.ts --selftest
 
-# 7. react-shadcn 기능 E2E
+# 7. react-shadcn 기능 E2E 및 5플랫폼 통합 E2E (단일 설정 · --tag parity)
 node tests/e2e/prepare.ts web --only examples/react-shadcn
 pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
+pnpm e2e:web --tag parity
+
+# 8. 레지스트리 모듈 25종 단위 테스트 & 복사 무결성
+node tools/registry-module-tests.ts --target all
+node tools/check-module-copies.ts
+
+# 9. Web/ECMA 적합성 · 글로벌 감사 · 속성 기반 오라클
+pnpm globals:audit
+pnpm conformance:hermes
+pnpm exec vitest run --config vitest.oracle.config.ts
+pnpm oracles
 ```
 
 ---
@@ -512,6 +542,25 @@ pnpm e2e:web scenarios/react-shadcn platform/react-shadcn
 > - **Findings / Blockers**: 새로 발견한 엔진·호스트 이슈
 > - **Next Recommended Task**: `<Task ID>` — 다음 세션이 바로 집을 작업
 > ```
+
+### Iteration 71 — 2026-12-18 — `origin/main` PR #50–#179 동기화 & 레지스트리 모듈 25종 전면 단위 테스트·Fail-Closed 보강
+
+- **Commits (`origin/main` 동기화 범위)**: `5a7e315cc` (PR #49) → **`e64e89a3` (PR #179; PR #50–#179 반영, `v0.11.0` = `88bac067`, PR #172 = `1ee2f5ac`)** + 현 브랜치 레지스트리 모듈 25종 테스트/버그 수정:
+  - 패키지/CI: `@bake-native/compiler` (#81), `@bake-native/codegen` (#82), 독립 배포 (#79/#84), `tools/check-cache.ts` (#110), 레거시 매직 명칭 금지 (#153), `fail-closed-and-oracles.yml` 분할 CI (#167).
+  - 런타임/스냅샷: Frame-0 `fetch()` 프리페치 (#158/#161/#165), 시스템 `fontScale` (#169), Web/ECMA 적합성 & `globals-audit` (#143/#144/#162/#171), fail-closed allowlist & SVG CSS 검증 & strict host runtime (#142/#145/#170), GPUI `.baked` 불일치 폴백 (#168), `@tanstack/oracles` 확장 (#172/#177), `<List>` 5플랫폼 동적 타임라인 (#179).
+  - E2E/호스트: 단일 E2E 설정 5커맨드 (#141), 5플랫폼 Chromium 시각 패리티 `--tag parity` & 성능 트레이스 (#163/#164), SwiftUI `ContextMenu` 포털 (#83), Android `backdrop-filter` 드로타임 억제 (#85) · Predictive Back (#146), macOS 탭 바/헤더 a11y (#117), `bake inspect baked` (#148), 모바일 입력/뷰포트/모듈 링킹 (#150), opacity/pre-line/strikethrough/SVG img/animated images (#155/#156), 모듈화 리팩터링 (#175/#176/#178).
+- **Completed Tasks**: `C1.4`, `C1.5` 완료, `B2.2` 체크박스 현행화, `tools/registry-module-tests.ts` 5타깃 복구(`mac`/`ios`/`windows`/`android`/`web`), `native/android/registry-modules` Gradle 하네스 및 `@BakeNativeTestingApi` 복구.
+- **Metric Deltas**:
+  - **레지스트리 모듈 단위 테스트 커버리지**: Swift `4 → 21/21` (`87/87` XCTest + iOS Simulator Swift 6 `build-for-testing` PASS), Kotlin `5 → 25/25` (`121/121` JUnit/Robolectric), Rust `11 → 20/20` MSVC 컴파일 (`0` 경고) + `8` 포터블 모듈 `27/27` 네이티브 실행, Web `0 → 26파일 124/124` Vitest(`has-native-fail-closed.test.ts` 및 Android `appUnits` Context 배선 검증 포함).
+  - **발견·수정한 주요 제품 버그**: `@bake-native/codegen` Kotlin `buildMap` 내부 `MutableMap.size` 필드 섀도잉(`this@<Type>.<field>` 한정 + 회귀 테스트), Android/iOS 내장 `BakeWebView` URL 스킴 허용 목록·`javaScriptEnabled` 가드(`BakeCameraAndWebViewTest` · `CameraAndWebViewTests`), `linking`/`share`/`web-view`/`enriched-markdown`/`activity-result` URL 스킴·공백 fail-closed 검증, `file-system` 자기 복사/이동 데이터 손실 및 엄격 Base64, `sqlite` Swift 6 async 락·`Int64` 오버플로·Rust 빈 `SQLITE_TEXT`/`ROLLBACK`, `audio`/`screen-utils`/`location` Swift 6 async 락, `permissions`/`network`/`notifications`/`camera-view`/`arrangement-view` fail-open 해소.
+- **Verification**:
+  - `node tools/registry-module-tests.ts --target web`: **26/26 파일, 124/124 테스트 PASS**.
+  - `node tools/registry-module-tests.ts --target mac`: **21/21 모듈, 87/87 XCTest PASS** (+ iOS Simulator `xcodebuild build-for-testing` Swift 6 PASS).
+  - `node tools/registry-module-tests.ts --target android`: **25/25 모듈, 121/121 JUnit/Robolectric PASS** (+ `:bakenative:testDebugUnitTest --tests com.bakenative.BakeCameraAndWebViewTest` PASS).
+  - `node tools/registry-module-tests.ts --target windows`: **20/20 모듈 MSVC 컴파일(경고 0) + 8개 포터블 모듈 27/27 PASS**.
+  - `pnpm check`: **19/19 스테이지 전원 PASS** (`js-build`, `rules`, `native-tools`, `deps`, `brownfield`, `names`, `swift-api`, `kotlin-api`, `android-host`, `rust-apple`, `signal-engine`, `rust`, `apple-host`, `apple-text`, `react`, `licenses`, `web-virtual`, `e2e-helpers`, `docs`).
+  - `node tools/globals-audit.ts --no-probe --check` · `node tools/check-kotlin-api.ts --if-available` · `node tools/check-module-copies.ts` 전부 PASS.
+- **Next Recommended Task**: `A4.3` 5플랫폼 인터랙션 A11y 스위트 확장 및 `B2.2` 잔여 `css.webOnly` 12종 소각.
 
 ### Iteration 70 — 2026-12-18 — `<List>` 5플랫폼 바인딩 슬롯 좌표 `bake-core` 정합 + 채팅 타임라인(동적 높이 · `stickyToBottom` · `alignToEnd` · `inverted` · 스트리밍 append 무플리커)
 

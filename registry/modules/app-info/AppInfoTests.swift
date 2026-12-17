@@ -26,7 +26,12 @@ final class AppInfoTests: XCTestCase {
     let m = AppInfoModule(values: .init(appVersion: nil, buildNumber: nil, bundleId: nil, deviceModel: nil,
                                         deviceName: nil, osName: "macOS", osVersion: ""))
     XCTAssertTrue(try m.invoke("appVersion") is NSNull)
+    XCTAssertTrue(try m.invoke("buildNumber") is NSNull)
+    XCTAssertTrue(try m.invoke("bundleId") is NSNull)
+    XCTAssertTrue(try m.invoke("deviceModel") is NSNull)
     XCTAssertTrue(try m.invoke("deviceName") is NSNull)
+    XCTAssertEqual(try m.invoke("osName") as? String, "macOS")
+    XCTAssertEqual(try m.invoke("osVersion") as? String, "")
   }
 
   func testInfoPlistValues() throws {
@@ -49,10 +54,27 @@ final class AppInfoTests: XCTestCase {
 
   func testSimulatorModelAndGenericNames() {
     XCTAssertEqual(AppInfoModule.model(environment: ["SIMULATOR_MODEL_IDENTIFIER": "iPhone17,1"]), "iPhone17,1")
+    XCTAssertNotEqual(AppInfoModule.model(environment: ["SIMULATOR_MODEL_IDENTIFIER": ""]), "")
     XCTAssertEqual(AppInfoModule.genericName(model: "iPhone17,1"), "iPhone")
     XCTAssertEqual(AppInfoModule.genericName(model: "iPad16,3"), "iPad")
+    XCTAssertEqual(AppInfoModule.genericName(model: "iPod9,1"), "iPod touch")
     XCTAssertNil(AppInfoModule.genericName(model: "Mac15,3"))
+    XCTAssertNil(AppInfoModule.genericName(model: nil))
     XCTAssertEqual(AppInfoModule.version(major: 18, minor: 2, patch: 0), "18.2")
     XCTAssertEqual(AppInfoModule.version(major: 15, minor: 1, patch: 1), "15.1.1")
+  }
+
+  func testUnknownMemberAndWrongInvocationFailClosed() async {
+    let m = AppInfoModule(values: .init(appVersion: "1.0", buildNumber: "1", bundleId: "com.example",
+                                        deviceModel: nil, deviceName: nil, osName: "macOS", osVersion: "15.0"))
+    XCTAssertThrowsError(try m.invoke("noSuchMember")) {
+      XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_UNKNOWN_FUNCTION")
+    }
+    do {
+      _ = try await m.invokeAsync("osName")
+      XCTFail("expected constant to reject invokeAsync")
+    } catch {
+      XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_NATIVE")
+    }
   }
 }

@@ -13,6 +13,10 @@ function shareable(data: ShareContent): boolean {
   try { return typeof nav.canShare === 'function' ? nav.canShare(data) : true; } catch { return false; }
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 const web: Share = {
   async share(input) {
     if (!input?.text && !input?.url) throw failure('E_ARGUMENT', 'Share.share: nothing to share (give text or url)');
@@ -28,14 +32,14 @@ const web: Share = {
         return { action: 'shared' };
       } catch (e) {
         if ((e as Error)?.name === 'AbortError') return { action: 'dismissed' };
-        throw failure('E_FAILED', `Share.share: ${(e as Error).message}`, e);
+        throw failure('E_FAILED', `Share.share: ${errorMessage(e)}`, e);
       }
     }
     const text = [data.text, data.url].filter(Boolean).join('\n');
     try {
       await globalThis.navigator.clipboard.writeText(text);
     } catch (e) {
-      throw failure('E_UNAVAILABLE', `Share.share: this browser has no share sheet, and copying instead failed (${(e as Error)?.message})`, e);
+      throw failure('E_UNAVAILABLE', `Share.share: this browser has no share sheet, and copying instead failed (${errorMessage(e)})`, e);
     }
     return { action: 'copied' };
   },

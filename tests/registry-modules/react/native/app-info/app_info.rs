@@ -78,8 +78,19 @@ fn wide(buf: &[u16]) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// Extracts the executable name without a trailing `.exe` (case-insensitive).
+fn exe_stem_str(path: &str) -> Option<String> {
+    let file = path.rsplit(['\\', '/']).next()?;
+    let stem = if file.len() >= 4 && file[file.len() - 4..].eq_ignore_ascii_case(".exe") {
+        &file[..file.len() - 4]
+    } else {
+        file
+    };
+    (!stem.is_empty()).then(|| stem.to_string())
+}
+
 mod win32 {
-    use super::{dotted, wide, Values};
+    use super::{dotted, exe_stem_str, wide, Values};
     use std::ffi::c_void;
 
     const ERROR_SUCCESS: i32 = 0;
@@ -166,10 +177,7 @@ mod win32 {
     }
 
     fn exe_stem(path: &[u16]) -> Option<String> {
-        let path = wide(path)?;
-        let file = path.rsplit(['\\', '/']).next()?;
-        let stem = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file);
-        (!stem.is_empty()).then(|| stem.to_string())
+        exe_stem_str(&wide(path)?)
     }
 
     /// (ProductVersion string or the fixed product version, the last part of the file version).
@@ -194,8 +202,11 @@ mod win32 {
             let fixed = query("\\").and_then(|(p, len)| {
                 (len as usize >= std::mem::size_of::<FixedFileInfo>()).then(|| &*(p as *const FixedFileInfo))
             });
-            // The first language of the string table.
-            let product = query("\\VarFileInfo\\Translation").and_then(|(p, _)| {
+            // The first language of the string table (two u16s: lang and codepage).
+            let product = query("\\VarFileInfo\\Translation").and_then(|(p, len)| {
+                if (len as usize) < 2 * std::mem::size_of::<u16>() {
+                    return None;
+                }
                 let lang = *(p as *const u16);
                 let cp = *(p as *const u16).add(1);
                 query(&format!("\\StringFileInfo\\{lang:04x}{cp:04x}\\ProductVersion"))
@@ -262,6 +273,7 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
 
     fn values() -> Values {
         Values {
@@ -289,9 +301,30 @@ mod tests {
 
     #[test]
     fn missing_values_are_null() {
-        let m = app_info_module(AppInfoModule::with_values(Values { app_version: None, device_name: None, ..values() }));
+        let m = app_info_module(AppInfoModule::with_values(Values {
+            app_version: None,
+            build_number: None,
+            bundle_id: None,
+            device_model: None,
+            device_name: None,
+            os_name: "Windows".into(),
+            os_version: String::new(),
+        }));
         assert!(m.invoke("appVersion", &[]).unwrap().is_null());
+        assert!(m.invoke("buildNumber", &[]).unwrap().is_null());
+        assert!(m.invoke("bundleId", &[]).unwrap().is_null());
+        assert!(m.invoke("deviceModel", &[]).unwrap().is_null());
         assert!(m.invoke("deviceName", &[]).unwrap().is_null());
+        assert_eq!(m.invoke("osName", &[]).unwrap().as_str(), Some("Windows"));
+        assert_eq!(m.invoke("osVersion", &[]).unwrap().as_str(), Some(""));
+    }
+
+    #[test]
+    fn bad_invocations_fail_closed() {
+        let m = app_info_module(AppInfoModule::with_values(values()));
+        assert_eq!(m.invoke("noSuchMember", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("osName", &[Any::from("extra")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("osName", &[]).unwrap_err().code, "E_ARGUMENT");
     }
 
     #[test]
@@ -307,5 +340,22 @@ mod tests {
         assert_eq!(dotted(0x0001_0004, 0x0002_0000), "1.4.2");
         assert_eq!(dotted(0x0002_0000, 0), "2.0");
         assert_eq!(dotted(0x0001_0000, 0x0000_0011), "1.0.0.17");
+        assert_eq!(dotted(0, 0), "0.0");
+    }
+
+    #[test]
+    fn wide_and_exe_stem_parsing() {
+        let hello: Vec<u16> = "  hello \0ignored".encode_utf16().collect();
+        assert_eq!(wide(&hello).as_deref(), Some("hello"));
+        let blank: Vec<u16> = "   \0".encode_utf16().collect();
+        assert_eq!(wide(&blank), None);
+        assert_eq!(wide(&[]), None);
+
+        assert_eq!(exe_stem_str("C:\\Program Files\\App\\MyApp.exe").as_deref(), Some("MyApp"));
+        assert_eq!(exe_stem_str("C:\\App\\MYAPP.EXE").as_deref(), Some("MYAPP"));
+        assert_eq!(exe_stem_str("/usr/bin/MyApp.Exe").as_deref(), Some("MyApp"));
+        assert_eq!(exe_stem_str("C:\\App\\bare").as_deref(), Some("bare"));
+        assert_eq!(exe_stem_str(".exe"), None);
+        assert_eq!(exe_stem_str(""), None);
     }
 }

@@ -153,6 +153,7 @@ mod win32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
 
     fn opts(service: &str) -> Option<SecureStorageOptions> {
         Some(SecureStorageOptions { service: Some(service.into()), accessible: None, accessGroup: None, format: None })
@@ -181,9 +182,46 @@ mod tests {
     }
 
     #[test]
+    fn empty_key_fails_closed_on_every_member() {
+        let m = SecureStorageModule;
+        assert_eq!(m.get_item(String::new(), None).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.get_item_sync(String::new(), None).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.set_item(String::new(), "v".into(), None).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.delete_item(String::new(), None).unwrap_err().code, "E_ARGUMENT");
+    }
+
+    #[test]
     fn values_over_the_blob_limit_are_refused() {
         let m = SecureStorageModule;
         let err = m.set_item("big".into(), "x".repeat(MAX_BLOB + 1), opts("bakenative.tests.big")).unwrap_err();
         assert_eq!(err.code, "E_ARGUMENT");
+        // Multi-byte UTF-8: fewer than MAX_BLOB chars, but exceeds MAX_BLOB UTF-8 bytes.
+        let utf8 = "✓".repeat(MAX_BLOB / 3 + 1);
+        assert!(utf8.chars().count() < MAX_BLOB && utf8.len() > MAX_BLOB);
+        assert_eq!(m.set_item("utf8".into(), utf8, opts("bakenative.tests.big")).unwrap_err().code, "E_ARGUMENT");
+    }
+
+    #[test]
+    fn spec_invoke_rejects_bad_arguments_and_unknown_members() {
+        let m = secure_storage_module(SecureStorageModule);
+        assert_eq!(m.invoke("getItemSync", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("getItemSync", &[Any::from(123)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("getItem", &[Any::from("")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("setItem", &[Any::from("k")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("setItem", &[Any::from("k"), Any::from(42)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(
+            m.invoke_async("getItem", &[Any::from("k"), serde_json::json!({ "format": "bogus" })]).unwrap_err().code,
+            "E_ARGUMENT"
+        );
+        assert_eq!(
+            m.invoke_async("setItem", &[Any::from("k"), Any::from("v"), serde_json::json!({ "accessible": "bogus" })])
+                .unwrap_err()
+                .code,
+            "E_ARGUMENT"
+        );
+        // Sync vs async mismatch and unknown member.
+        assert_eq!(m.invoke("getItem", &[Any::from("k")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("getItemSync", &[Any::from("k")]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("noSuchMember", &[]).unwrap_err().code, "E_ARGUMENT");
     }
 }

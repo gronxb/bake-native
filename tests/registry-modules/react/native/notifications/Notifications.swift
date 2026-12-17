@@ -22,7 +22,7 @@ import AppKit
 
 /// `native.Notifications`: local scheduling, badge counts, push token, and notification events.
 public final class NotificationsModule: NotificationsSpec {
-  private final class Hub: @unchecked Sendable {
+  final class Hub: @unchecked Sendable {
     let lock = NSLock()
     var pushToken: String?
     var pendingResponse: NotificationPayload?
@@ -32,12 +32,103 @@ public final class NotificationsModule: NotificationsSpec {
     var responseListeners: [UUID: @Sendable (NotificationPayload) -> Void] = [:]
   }
 
-  private static let hub = Hub()
+  struct Center: Sendable {
+    var add: @Sendable (UNNotificationRequest) async throws -> Void
+    var remove: @Sendable ([String]) -> Void
+    var removeAll: @Sendable () -> Void
+    var getBadge: @Sendable () async -> Int?
+    var setBadge: @Sendable (Int) async -> Void
+  }
 
-  public init() {}
+  private static let hub = Hub()
+  private let instanceHub: Hub
+  private let center: Center
+
+  public convenience init() {
+    self.init(hub: Self.hub, center: Self.liveCenter())
+  }
+
+  init(hub: Hub, center: Center) {
+    self.instanceHub = hub
+    self.center = center
+  }
+
+  #if os(macOS)
+  static var hasAppBundle: Bool {
+    Bundle.main.bundleIdentifier != nil && Bundle.main.bundleURL.pathExtension == "app"
+  }
+  #endif
+
+  private static func liveCenter() -> Center {
+    Center(
+      add: { unRequest in
+        #if os(macOS)
+        guard Self.hasAppBundle else {
+          throw BakeNativeModuleError(
+            code: "E_UNAVAILABLE",
+            "Notifications.scheduleLocal requires a bundled macOS application"
+          )
+        }
+        #endif
+        try await UNUserNotificationCenter.current().add(unRequest)
+      },
+      remove: { ids in
+        #if os(macOS)
+        guard Self.hasAppBundle else { return }
+        #endif
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: ids)
+        center.removeDeliveredNotifications(withIdentifiers: ids)
+      },
+      removeAll: {
+        #if os(macOS)
+        guard Self.hasAppBundle else { return }
+        #endif
+        let center = UNUserNotificationCenter.current()
+        center.removeAllPendingNotificationRequests()
+        center.removeAllDeliveredNotifications()
+      },
+      getBadge: { @MainActor in
+        #if canImport(UIKit)
+        return UIApplication.shared.applicationIconBadgeNumber
+        #elseif canImport(AppKit)
+        if let label = NSApplication.shared.dockTile.badgeLabel, let n = Int(label) {
+          return n
+        }
+        return nil
+        #else
+        return nil
+        #endif
+      },
+      setBadge: { @MainActor count in
+        #if os(macOS)
+        let hasBundle = Self.hasAppBundle
+        #else
+        let hasBundle = true
+        #endif
+        if hasBundle, #available(iOS 16.0, macOS 13.0, *) {
+          do {
+            try await UNUserNotificationCenter.current().setBadgeCount(count)
+            return
+          } catch {
+            // Fall through to platform badge setter if authorization has not been granted yet.
+          }
+        }
+        #if canImport(UIKit)
+        UIApplication.shared.applicationIconBadgeNumber = count
+        #elseif canImport(AppKit)
+        NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
+        #endif
+      }
+    )
+  }
 
   /// Records the APNs device token string supplied by the host application.
   public static func setPushToken(_ token: String?) {
+    setPushToken(token, in: hub)
+  }
+
+  static func setPushToken(_ token: String?, in hub: Hub) {
     hub.lock.lock()
     let previous = hub.pushToken
     hub.pushToken = token
@@ -50,6 +141,10 @@ public final class NotificationsModule: NotificationsSpec {
 
   /// Forwards a foreground notification payload to active JS `onReceive` subscribers.
   public static func dispatchReceive(_ payload: NotificationPayload) {
+    dispatchReceive(payload, in: hub)
+  }
+
+  static func dispatchReceive(_ payload: NotificationPayload, in hub: Hub) {
     hub.lock.lock()
     let listeners = Array(hub.receiveListeners.values)
     hub.lock.unlock()
@@ -58,6 +153,10 @@ public final class NotificationsModule: NotificationsSpec {
 
   /// Forwards a notification tap/action payload to active JS `onResponse` subscribers.
   public static func dispatchResponse(_ payload: NotificationPayload) {
+    dispatchResponse(payload, in: hub)
+  }
+
+  static func dispatchResponse(_ payload: NotificationPayload, in hub: Hub) {
     hub.lock.lock()
     let listeners = Array(hub.responseListeners.values)
     if listeners.isEmpty { hub.pendingResponse = payload }
@@ -105,7 +204,9 @@ public final class NotificationsModule: NotificationsSpec {
 
     let unRequest = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
     do {
-      try await UNUserNotificationCenter.current().add(unRequest)
+      try await center.add(unRequest)
+    } catch let error as BakeNativeModuleError {
+      throw error
     } catch {
       throw BakeNativeModuleError(code: "E_FAILED", "Notifications.scheduleLocal failed: \(error.localizedDescription)")
     }
@@ -113,64 +214,30 @@ public final class NotificationsModule: NotificationsSpec {
   }
 
   public func cancel(id: String) async throws {
-    let center = UNUserNotificationCenter.current()
-    center.removePendingNotificationRequests(withIdentifiers: [id])
-    center.removeDeliveredNotifications(withIdentifiers: [id])
+    center.remove([id])
   }
 
   public func cancelAll() async throws {
-    let center = UNUserNotificationCenter.current()
-    center.removeAllPendingNotificationRequests()
-    center.removeAllDeliveredNotifications()
+    center.removeAll()
   }
 
-  @MainActor public func getBadgeCount() async throws -> Int {
-    #if canImport(UIKit)
-    return UIApplication.shared.applicationIconBadgeNumber
-    #elseif canImport(AppKit)
-    if let label = NSApplication.shared.dockTile.badgeLabel, let n = Int(label) {
-      return n
+  public func getBadgeCount() async throws -> Int {
+    if let platformCount = await center.getBadge() {
+      return platformCount
     }
-    Self.hub.lock.lock()
-    let count = Self.hub.badgeCount
-    Self.hub.lock.unlock()
-    return count
-    #else
-    Self.hub.lock.lock()
-    let count = Self.hub.badgeCount
-    Self.hub.lock.unlock()
-    return count
-    #endif
+    return instanceHub.lock.withLock { instanceHub.badgeCount }
   }
 
-  @MainActor public func setBadgeCount(count: Int) async throws {
+  public func setBadgeCount(count: Int) async throws {
     guard count >= 0 else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Notifications.setBadgeCount: count must be >= 0")
     }
-    Self.hub.lock.lock()
-    Self.hub.badgeCount = count
-    Self.hub.lock.unlock()
-
-    if #available(iOS 16.0, macOS 13.0, *) {
-      do {
-        try await UNUserNotificationCenter.current().setBadgeCount(count)
-        return
-      } catch {
-        // Fall through to platform badge setter if authorization has not been granted yet.
-      }
-    }
-    #if canImport(UIKit)
-    UIApplication.shared.applicationIconBadgeNumber = count
-    #elseif canImport(AppKit)
-    NSApplication.shared.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
-    #endif
+    instanceHub.lock.withLock { instanceHub.badgeCount = count }
+    await center.setBadge(count)
   }
 
   public func getPushToken() async throws -> String? {
-    Self.hub.lock.lock()
-    let token = Self.hub.pushToken
-    Self.hub.lock.unlock()
-    return token
+    instanceHub.lock.withLock { instanceHub.pushToken }
   }
 
   public func getDevicePushToken() async throws -> DevicePushToken? {
@@ -183,40 +250,35 @@ public final class NotificationsModule: NotificationsSpec {
 
   public func onTokenChange(emit: @escaping @Sendable (String) -> Void) throws -> BakeNativeSubscription {
     let key = UUID()
-    Self.hub.lock.withLock { Self.hub.tokenListeners[key] = emit }
+    let hub = instanceHub
+    hub.lock.withLock { hub.tokenListeners[key] = emit }
     return BakeNativeSubscription {
-      Self.hub.lock.withLock { Self.hub.tokenListeners[key] = nil }
+      hub.lock.withLock { hub.tokenListeners[key] = nil }
     }
   }
 
   public func getInitialResponse() async throws -> NotificationPayload? {
-    Self.hub.lock.withLock {
-      defer { Self.hub.pendingResponse = nil }
-      return Self.hub.pendingResponse
+    instanceHub.lock.withLock {
+      defer { instanceHub.pendingResponse = nil }
+      return instanceHub.pendingResponse
     }
   }
 
   public func onReceive(emit: @escaping @Sendable (NotificationPayload) -> Void) throws -> BakeNativeSubscription {
     let token = UUID()
-    Self.hub.lock.lock()
-    Self.hub.receiveListeners[token] = emit
-    Self.hub.lock.unlock()
+    let hub = instanceHub
+    hub.lock.withLock { hub.receiveListeners[token] = emit }
     return BakeNativeSubscription {
-      Self.hub.lock.lock()
-      Self.hub.receiveListeners.removeValue(forKey: token)
-      Self.hub.lock.unlock()
+      hub.lock.withLock { _ = hub.receiveListeners.removeValue(forKey: token) }
     }
   }
 
   public func onResponse(emit: @escaping @Sendable (NotificationPayload) -> Void) throws -> BakeNativeSubscription {
     let token = UUID()
-    Self.hub.lock.lock()
-    Self.hub.responseListeners[token] = emit
-    Self.hub.lock.unlock()
+    let hub = instanceHub
+    hub.lock.withLock { hub.responseListeners[token] = emit }
     return BakeNativeSubscription {
-      Self.hub.lock.lock()
-      Self.hub.responseListeners.removeValue(forKey: token)
-      Self.hub.lock.unlock()
+      hub.lock.withLock { _ = hub.responseListeners.removeValue(forKey: token) }
     }
   }
 }

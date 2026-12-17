@@ -18,15 +18,23 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
-/** `native.Clipboard.writeText(text)`, `.readText()`. `context`: the view's context. */
-class ClipboardModule(private val context: Context) : ClipboardSpec() {
+/**
+ * `native.Clipboard.writeText(text)`, `.readText()`. `context`: the view's context. `post` replaces
+ * the main-thread dispatch in tests.
+ */
+class ClipboardModule(
+    private val context: Context,
+    private val post: (Runnable) -> Unit = {
+        if (Looper.myLooper() == Looper.getMainLooper()) it.run() else main.post(it)
+    },
+) : ClipboardSpec() {
     private val clipboard: ClipboardManager?
         get() = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
     override suspend fun writeText(text: String) = suspendCoroutine { done ->
-        main.post {
-            val board = clipboard ?: return@post done.resumeWithException(BakeNativeModuleError("E_FAILED", "no clipboard service"))
+        post(Runnable {
             try {
+                val board = clipboard ?: return@Runnable done.resumeWithException(BakeNativeModuleError("E_FAILED", "no clipboard service"))
                 board.setPrimaryClip(ClipData.newPlainText("text", text))
                 done.resume(Unit)
             } catch (e: SecurityException) {
@@ -34,14 +42,21 @@ class ClipboardModule(private val context: Context) : ClipboardSpec() {
             } catch (e: RuntimeException) {
                 done.resumeWithException(BakeNativeModuleError("E_FAILED", e.message ?: "the clipboard did not take the text"))
             }
-        }
+        })
     }
 
     override suspend fun readText(): String? = suspendCoroutine { done ->
-        main.post {
-            val clip = clipboard?.primaryClip
-            done.resume(if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).coerceToText(context)?.toString())
-        }
+        post(Runnable {
+            try {
+                val board = clipboard ?: return@Runnable done.resumeWithException(BakeNativeModuleError("E_FAILED", "no clipboard service"))
+                val clip = board.primaryClip
+                done.resume(if (clip == null || clip.itemCount == 0) null else clip.getItemAt(0).coerceToText(context)?.toString())
+            } catch (e: SecurityException) {
+                done.resumeWithException(BakeNativeModuleError("E_PERMISSION", e.message ?: "the system did not allow reading the clipboard"))
+            } catch (e: RuntimeException) {
+                done.resumeWithException(BakeNativeModuleError("E_FAILED", e.message ?: "failed to read the clipboard"))
+            }
+        })
     }
 
     companion object {

@@ -66,6 +66,38 @@ class BakeCameraAndWebViewTest {
     }
 
     @Test
+    fun bakeWebViewBlocksDisallowedUrlSchemesAndAllowsHttpHttpsAndAboutBlank() {
+        val events = mutableListOf<Pair<String, String?>>()
+        val wv = BakeWebView(appContext())
+        wv.setCustomEventEmitter { event, payload -> events.add(event to payload) }
+
+        for (blocked in listOf(
+            "javascript:alert(1)",
+            "JAVASCRIPT:void(0)",
+            "file:///etc/passwd",
+            "data:text/html,<script>alert(1)</script>",
+            "blob:https://example.com/abc",
+            "https://example.com/a b",
+            " https://example.com",
+            "https://example.com ",
+            "https://example.com/\nfoo",
+        )) {
+            events.clear()
+            wv.applyCustomPayload(JSONObject().put("uri", blocked).toString())
+            assertEquals("must not load disallowed uri: $blocked", null, wv.loadedUri())
+            assertTrue("must emit error for $blocked", events.any { it.first == "error" })
+        }
+
+        events.clear()
+        wv.applyCustomPayload("""{"uri":"https://bake-native.com/docs"}""")
+        assertEquals("https://bake-native.com/docs", wv.loadedUri())
+        assertTrue(events.none { it.first == "error" })
+
+        wv.applyCustomPayload("""{"uri":"about:blank"}""")
+        assertEquals("about:blank", wv.loadedUri())
+    }
+
+    @Test
     fun decodeQrLuminanceDecodesNormalAndInvertedPairingQrFromGrayscaleYPlane() {
         val payload = "codex-relay://pair?serverUrl=http%3A%2F%2F192.168.1.42%3A8787&serverPublicKey=abc123"
         val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, 480, 480)

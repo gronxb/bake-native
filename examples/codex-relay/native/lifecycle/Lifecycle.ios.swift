@@ -17,16 +17,19 @@ import UIKit
 public final class LifecycleModule: LifecycleSpec, @unchecked Sendable {
   private let lock = NSLock()
   private var currentState: AppLifecycleState = .active
+  private var hasObservedTransition = false
   private var listeners: [UUID: @Sendable (AppLifecycleState) -> Void] = [:]
   private var trackingTokens: [NSObjectProtocol] = []
   private let center: NotificationCenter
 
   public init(center: NotificationCenter = .default) {
     self.center = center
-    // Sync initial state on the main actor without blocking the JS thread.
-    DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
-      self.updateState(Self.map(UIApplication.shared.applicationState))
+    if center === NotificationCenter.default {
+      // Sync initial state on the main actor without blocking the JS thread.
+      DispatchQueue.main.async { [weak self] in
+        guard let self else { return }
+        self.applyInitialStateIfUnobserved(Self.map(UIApplication.shared.applicationState))
+      }
     }
     trackingTokens = [
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { [weak self] _ in
@@ -66,9 +69,25 @@ public final class LifecycleModule: LifecycleSpec, @unchecked Sendable {
     }
   }
 
+  private func applyInitialStateIfUnobserved(_ next: AppLifecycleState) {
+    let snapshot: [@Sendable (AppLifecycleState) -> Void]
+    lock.lock()
+    if hasObservedTransition || currentState == next {
+      lock.unlock()
+      return
+    }
+    currentState = next
+    snapshot = Array(listeners.values)
+    lock.unlock()
+    for emit in snapshot {
+      emit(next)
+    }
+  }
+
   private func updateState(_ next: AppLifecycleState) {
     let snapshot: [@Sendable (AppLifecycleState) -> Void]
     lock.lock()
+    hasObservedTransition = true
     if currentState == next {
       lock.unlock()
       return

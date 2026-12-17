@@ -1,6 +1,6 @@
 {
   "name": "screen-utils",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Keep-awake lock, screen brightness, orientation locking, and screen capture prevention.",
   "bake": ">=0.0.1"
 }

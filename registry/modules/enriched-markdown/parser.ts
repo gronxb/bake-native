@@ -40,15 +40,19 @@ function splitTableRow(line: string): string[] {
   return trimmed.split('|').map((cell) => cell.trim());
 }
 
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+
 export function isSafeLinkUrl(url: string): boolean {
-  const lower = url.trim().toLowerCase();
+  const trimmed = url.trim();
+  if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return false;
+  const lower = trimmed.toLowerCase();
   return (
     lower.startsWith('https://') ||
     lower.startsWith('http://') ||
     lower.startsWith('mailto:') ||
     lower.startsWith('tel:') ||
-    lower.startsWith('/') ||
-    lower.startsWith('#')
+    (trimmed.startsWith('/') && !trimmed.startsWith('//')) ||
+    trimmed.startsWith('#')
   );
 }
 
@@ -91,7 +95,7 @@ export function parseInline(text: string): InlineNode[] {
         if (closeParen > closeBracket + 2) {
           const label = text.slice(i + 1, closeBracket);
           const url = text.slice(closeBracket + 2, closeParen).trim();
-          if (url.length > 0) {
+          if (url.length > 0 && isSafeLinkUrl(url)) {
             flushPlain();
             out.push({ kind: 'link', url, children: parseInline(label) });
             i = closeParen + 1;
@@ -115,8 +119,15 @@ export function parseInline(text: string): InlineNode[] {
     // Bold: **...** or __...__
     if (text.startsWith('**', i) || text.startsWith('__', i)) {
       const delim = text.slice(i, i + 2);
-      const close = text.indexOf(delim, i + 2);
+      let close = text.indexOf(delim, i + 2);
       if (close > i + 2) {
+        if (delim === '**' && text[close + 2] === '*') {
+          let stars = 0;
+          for (let k = i + 2; k < close; k++) {
+            if (text[k] === '*') stars++;
+          }
+          if (stars % 2 === 1) close++;
+        }
         flushPlain();
         out.push({ kind: 'strong', children: parseInline(text.slice(i + 2, close)) });
         i = close + 2;

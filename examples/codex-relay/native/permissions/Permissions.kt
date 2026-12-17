@@ -31,37 +31,68 @@ import kotlin.coroutines.suspendCoroutine
  * [onRequestPermissionsResult] to be forwarded from the host Activity.
  */
 class PermissionsModule(
-    private val context: Context,
+    private val context: Context?,
     private val requester: (suspend (Array<String>) -> Map<String, Boolean>)? = null,
+    private val env: Environment? = null,
 ) : PermissionsSpec() {
-    private val prefs by lazy { context.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE) }
+    /** Injectable Android environment for JVM unit tests. */
+    interface Environment {
+        val sdkInt: Int
+        fun isGranted(permission: String): Boolean
+        fun areNotificationsEnabled(): Boolean?
+        fun biometricsStatus(): PermissionState
+        fun shouldShowRationale(permission: String): Boolean
+        fun wasAsked(permission: String): Boolean
+        fun markAsked(permission: String)
+    }
+
+    private val prefs by lazy { context?.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE) }
+
+    private fun sdkInt(): Int = env?.sdkInt ?: Build.VERSION.SDK_INT
+
+    private fun isGranted(permission: String): Boolean =
+        env?.isGranted(permission)
+            ?: (context?.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED)
+
+    private fun areNotificationsEnabled(): Boolean? =
+        if (env != null) env.areNotificationsEnabled()
+        else context?.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled()
+
+    private fun shouldShowRationale(permission: String): Boolean =
+        env?.shouldShowRationale(permission)
+            ?: (context?.activity()?.shouldShowRequestPermissionRationale(permission) ?: false)
 
     override suspend fun status(name: PermissionName): PermissionState {
         if (name == PermissionName.BIOMETRICS) {
-            return biometricsStatus()
+            return env?.biometricsStatus() ?: biometricsStatus()
         }
+        val sdk = sdkInt()
         if (name == PermissionName.NOTIFICATIONS) {
-            val nm = context.getSystemService(NotificationManager::class.java)
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                return if (nm?.areNotificationsEnabled() != false) PermissionState.GRANTED else PermissionState.DENIED
+            val enabled = areNotificationsEnabled()
+            if (sdk < Build.VERSION_CODES.TIRAMISU) {
+                return when (enabled) {
+                    true -> PermissionState.GRANTED
+                    false -> PermissionState.DENIED
+                    null -> PermissionState.RESTRICTED
+                }
             }
-            val granted = context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            if (granted) {
-                return if (nm?.areNotificationsEnabled() != false) PermissionState.GRANTED else PermissionState.DENIED
+            if (isGranted(Manifest.permission.POST_NOTIFICATIONS)) {
+                return when (enabled) {
+                    true -> PermissionState.GRANTED
+                    false -> PermissionState.DENIED
+                    null -> PermissionState.RESTRICTED
+                }
             }
             return deniedOrUndetermined(Manifest.permission.POST_NOTIFICATIONS)
         }
-        if (name == PermissionName.PHOTOS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val full = context.checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES) == PackageManager.PERMISSION_GRANTED
-            if (full) return PermissionState.GRANTED
-            val partial = context.checkSelfPermission(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) == PackageManager.PERMISSION_GRANTED
-            if (partial) return PermissionState.LIMITED
+        if (name == PermissionName.PHOTOS && sdk >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (isGranted(Manifest.permission.READ_MEDIA_IMAGES)) return PermissionState.GRANTED
+            if (isGranted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)) return PermissionState.LIMITED
             return deniedOrUndetermined(Manifest.permission.READ_MEDIA_IMAGES)
         }
-        val perms = manifestPermissions(name)
+        val perms = manifestPermissions(name, sdk)
         if (perms.isEmpty()) return PermissionState.GRANTED
-        val missing = perms.firstOrNull { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            ?: return PermissionState.GRANTED
+        val missing = perms.firstOrNull { !isGranted(it) } ?: return PermissionState.GRANTED
         return deniedOrUndetermined(missing)
     }
 
@@ -70,25 +101,25 @@ class PermissionsModule(
         if (current == PermissionState.GRANTED || name == PermissionName.BIOMETRICS) {
             return current
         }
+        val sdk = sdkInt()
         // Android 11+ (API 30) forbids requesting foreground and background location together;
         // request foreground location first, then background location only if foreground was granted.
-        if (name == PermissionName.LOCATION_ALWAYS && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (name == PermissionName.LOCATION_ALWAYS && sdk >= Build.VERSION_CODES.R) {
             val fg = Manifest.permission.ACCESS_FINE_LOCATION
             val bg = Manifest.permission.ACCESS_BACKGROUND_LOCATION
-            var fgGranted = context.checkSelfPermission(fg) == PackageManager.PERMISSION_GRANTED
+            var fgGranted = isGranted(fg)
             if (!fgGranted) {
                 val fgResults = requestPermissionsList(arrayOf(fg))
-                fgGranted = fgResults[fg] == true ||
-                    context.checkSelfPermission(fg) == PackageManager.PERMISSION_GRANTED
+                fgGranted = fgResults[fg] == true || isGranted(fg)
                 if (!fgGranted) return status(name)
             }
-            if (context.checkSelfPermission(bg) != PackageManager.PERMISSION_GRANTED) {
+            if (!isGranted(bg)) {
                 val bgResults = requestPermissionsList(arrayOf(bg))
                 if (bgResults[bg] == true) return PermissionState.GRANTED
             }
             return status(name)
         }
-        val perms = manifestPermissions(name)
+        val perms = manifestPermissions(name, sdk)
         if (perms.isEmpty()) return status(name)
         val results = requestPermissionsList(perms)
         if (perms.all { results[it] == true }) return PermissionState.GRANTED
@@ -103,13 +134,11 @@ class PermissionsModule(
         ) {
             return false
         }
-        val perms = manifestPermissions(name)
+        val perms = manifestPermissions(name, sdkInt())
         if (perms.isEmpty()) return false
-        val primary = perms.firstOrNull { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-            ?: return false
+        val primary = perms.firstOrNull { !isGranted(it) } ?: return false
         if (!wasAsked(primary)) return true
-        val activity = context.activity() ?: return false
-        return activity.shouldShowRequestPermissionRationale(primary)
+        return shouldShowRationale(primary)
     }
 
     private suspend fun requestPermissionsList(perms: Array<String>): Map<String, Boolean> {
@@ -118,7 +147,7 @@ class PermissionsModule(
         if (custom != null) {
             return custom(perms)
         }
-        val activity = context.activity() ?: return emptyMap()
+        val activity = context?.activity() ?: return emptyMap()
         val requestCode = nextCode.getAndIncrement()
         return suspendCoroutine { cont ->
             pending[requestCode] = cont
@@ -137,30 +166,30 @@ class PermissionsModule(
         return PermissionState.DENIED
     }
 
-    private fun wasAsked(permission: String): Boolean = prefs.getBoolean(permission, false)
+    private fun wasAsked(permission: String): Boolean =
+        env?.wasAsked(permission) ?: (prefs?.getBoolean(permission, false) ?: false)
 
     private fun markAsked(permission: String) {
-        prefs.edit().putBoolean(permission, true).apply()
+        if (env != null) {
+            env.markAsked(permission)
+        } else {
+            prefs?.edit()?.putBoolean(permission, true)?.apply()
+        }
     }
 
     private fun biometricsStatus(): PermissionState {
+        val ctx = context ?: return PermissionState.RESTRICTED
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val bm = context.getSystemService(BiometricManager::class.java) ?: return PermissionState.RESTRICTED
+            val bm = ctx.getSystemService(BiometricManager::class.java) ?: return PermissionState.RESTRICTED
             @Suppress("DEPRECATION")
             val result = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK)
             } else {
                 bm.canAuthenticate()
             }
-            return when (result) {
-                BiometricManager.BIOMETRIC_SUCCESS -> PermissionState.GRANTED
-                BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> PermissionState.UNDETERMINED
-                BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
-                BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> PermissionState.RESTRICTED
-                else -> PermissionState.DENIED
-            }
+            return mapBiometricResult(result)
         }
-        val hasFingerprint = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
+        val hasFingerprint = ctx.packageManager.hasSystemFeature(PackageManager.FEATURE_FINGERPRINT)
         return if (hasFingerprint) PermissionState.GRANTED else PermissionState.RESTRICTED
     }
 
@@ -169,6 +198,14 @@ class PermissionsModule(
         private val main by lazy { Handler(Looper.getMainLooper()) }
         private val nextCode = AtomicInteger(9100)
         private val pending = ConcurrentHashMap<Int, Continuation<Map<String, Boolean>>>()
+
+        internal fun mapBiometricResult(result: Int): PermissionState = when (result) {
+            BiometricManager.BIOMETRIC_SUCCESS -> PermissionState.GRANTED
+            BiometricManager.BIOMETRIC_ERROR_NONE_ENROLLED -> PermissionState.UNDETERMINED
+            BiometricManager.BIOMETRIC_ERROR_NO_HARDWARE,
+            BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE -> PermissionState.RESTRICTED
+            else -> PermissionState.DENIED
+        }
 
         /** Forward from the host Activity's `onRequestPermissionsResult` to settle pending requests. */
         @JvmStatic
@@ -183,12 +220,12 @@ class PermissionsModule(
             return true
         }
 
-        /** The Android manifest permissions corresponding to [name] for the current SDK level. */
-        fun manifestPermissions(name: PermissionName): Array<String> = when (name) {
+        /** The Android manifest permissions corresponding to [name] for the given SDK level. */
+        fun manifestPermissions(name: PermissionName, sdkInt: Int = Build.VERSION.SDK_INT): Array<String> = when (name) {
             PermissionName.CAMERA -> arrayOf(Manifest.permission.CAMERA)
             PermissionName.MICROPHONE -> arrayOf(Manifest.permission.RECORD_AUDIO)
             PermissionName.PHOTOS -> when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
+                sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(
                     Manifest.permission.READ_MEDIA_IMAGES,
                     Manifest.permission.READ_MEDIA_VIDEO,
                 )
@@ -196,21 +233,21 @@ class PermissionsModule(
             }
             PermissionName.LOCATION -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
             PermissionName.LOCATION_ALWAYS -> when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> arrayOf(
+                sdkInt >= Build.VERSION_CODES.Q -> arrayOf(
                     Manifest.permission.ACCESS_FINE_LOCATION,
                     Manifest.permission.ACCESS_BACKGROUND_LOCATION,
                 )
                 else -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
             }
             PermissionName.NOTIFICATIONS -> when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                sdkInt >= Build.VERSION_CODES.TIRAMISU -> arrayOf(Manifest.permission.POST_NOTIFICATIONS)
                 else -> emptyArray()
             }
             PermissionName.BIOMETRICS -> emptyArray()
             PermissionName.CONTACTS -> arrayOf(Manifest.permission.READ_CONTACTS)
             PermissionName.CALENDARS -> arrayOf(Manifest.permission.READ_CALENDAR)
             PermissionName.BLUETOOTH -> when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> arrayOf(
+                sdkInt >= Build.VERSION_CODES.S -> arrayOf(
                     Manifest.permission.BLUETOOTH_SCAN,
                     Manifest.permission.BLUETOOTH_CONNECT,
                 )

@@ -1,7 +1,7 @@
 import type { PushServiceAdapter } from './push';
 
 export function ExpoPushServiceAdapter({ projectId }: { projectId: string }): PushServiceAdapter {
-  if (!projectId.trim()) throw new Error('Expo push requires a project ID.');
+  if (typeof projectId !== 'string' || !projectId.trim()) throw new Error('Expo push requires a project ID.');
   return {
     async getPushToken(device) {
       const response = await fetch('https://exp.host/--/api/v2/push/getExpoPushToken', {

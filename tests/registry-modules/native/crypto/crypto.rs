@@ -232,3 +232,147 @@ mod bcrypt {
         Ok(buf)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::modules::Any;
+
+    #[test]
+    fn encodes_hex_and_base64_vectors() {
+        assert_eq!(encode(b"", DigestEncoding::Hex), "");
+        assert_eq!(encode(b"", DigestEncoding::Base64), "");
+        assert_eq!(encode(b"f", DigestEncoding::Base64), "Zg==");
+        assert_eq!(encode(b"fo", DigestEncoding::Base64), "Zm8=");
+        assert_eq!(encode(b"foo", DigestEncoding::Base64), "Zm9v");
+        assert_eq!(encode(b"foobar", DigestEncoding::Base64), "Zm9vYmFy");
+        assert_eq!(encode(&[0x00, 0x0a, 0xff], DigestEncoding::Hex), "000aff");
+    }
+
+    #[test]
+    fn maps_all_algorithm_names() {
+        assert_eq!(alg_name(&DigestAlgorithm::Sha256), "SHA256");
+        assert_eq!(alg_name(&DigestAlgorithm::Sha384), "SHA384");
+        assert_eq!(alg_name(&DigestAlgorithm::Sha512), "SHA512");
+        assert_eq!(alg_name(&DigestAlgorithm::Sha1), "SHA1");
+        assert_eq!(alg_name(&DigestAlgorithm::Md5), "MD5");
+    }
+
+    #[test]
+    fn fails_closed_on_bad_arguments_without_os_calls() {
+        let m = crypto_module(CryptoModule::default());
+
+        let err = m
+            .invoke_async(
+                "hmac",
+                &[serde_json::json!({
+                    "algorithm": "SHA-256",
+                    "key": "",
+                    "data": "msg",
+                })],
+            )
+            .unwrap_err();
+        assert_eq!(err.code, "E_ARGUMENT");
+
+        for bad in [0i64, -1, -100, 1_048_577] {
+            let err = m.invoke_async("randomBytes", &[Any::from(bad)]).unwrap_err();
+            assert_eq!(err.code, "E_ARGUMENT", "byteCount={bad}");
+        }
+
+        let err = m
+            .invoke_async("digestString", &[Any::from("SHA-999"), Any::from("abc")])
+            .unwrap_err();
+        assert_eq!(err.code, "E_ARGUMENT");
+
+        let err = m
+            .invoke_async("randomBytes", &[Any::from(16i64), Any::from("utf8")])
+            .unwrap_err();
+        assert_eq!(err.code, "E_ARGUMENT");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bcrypt_digest_hmac_and_random_bytes_match_rfc_vectors() {
+        let m = crypto_module(CryptoModule::default());
+
+        let sha256_abc = m
+            .invoke_async("digestString", &[Any::from("SHA-256"), Any::from("abc")])
+            .unwrap();
+        assert_eq!(
+            sha256_abc,
+            Any::from("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
+
+        let sha256_b64 = m
+            .invoke_async(
+                "digestString",
+                &[Any::from("SHA-256"), Any::from("abc"), Any::from("base64")],
+            )
+            .unwrap();
+        assert_eq!(sha256_b64, Any::from("ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="));
+
+        let sha384_abc = m
+            .invoke_async("digestString", &[Any::from("SHA-384"), Any::from("abc")])
+            .unwrap();
+        assert_eq!(
+            sha384_abc,
+            Any::from("cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7")
+        );
+
+        let sha512_abc = m
+            .invoke_async("digestString", &[Any::from("SHA-512"), Any::from("abc")])
+            .unwrap();
+        assert_eq!(
+            sha512_abc,
+            Any::from("ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f")
+        );
+
+        let sha1_abc = m
+            .invoke_async("digestString", &[Any::from("SHA-1"), Any::from("abc")])
+            .unwrap();
+        assert_eq!(sha1_abc, Any::from("a9993e364706816aba3e25717850c26c9cd0d89d"));
+
+        let md5_abc = m
+            .invoke_async("digestString", &[Any::from("MD5"), Any::from("abc")])
+            .unwrap();
+        assert_eq!(md5_abc, Any::from("900150983cd24fb0d6963f7d28e17f72"));
+
+        let hmac_sha256 = m
+            .invoke_async(
+                "hmac",
+                &[serde_json::json!({
+                    "algorithm": "SHA-256",
+                    "key": "key",
+                    "data": "The quick brown fox jumps over the lazy dog",
+                })],
+            )
+            .unwrap();
+        assert_eq!(
+            hmac_sha256,
+            Any::from("f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+        );
+
+        let hmac_sha256_b64 = m
+            .invoke_async(
+                "hmac",
+                &[serde_json::json!({
+                    "algorithm": "SHA-256",
+                    "key": "key",
+                    "data": "The quick brown fox jumps over the lazy dog",
+                    "encoding": "base64",
+                })],
+            )
+            .unwrap();
+        assert_eq!(
+            hmac_sha256_b64,
+            Any::from("97yD9DBThCSxMpjmqm+xQ+9NWaFJRhdZl0edvC0aPNg=")
+        );
+
+        let r1 = m.invoke_async("randomBytes", &[Any::from(32i64)]).unwrap();
+        let r2 = m.invoke_async("randomBytes", &[Any::from(32i64)]).unwrap();
+        assert_ne!(r1, r2);
+        let r1_str = r1.as_str().expect("hex string");
+        assert_eq!(r1_str.len(), 64);
+        assert!(r1_str.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
+    }
+}

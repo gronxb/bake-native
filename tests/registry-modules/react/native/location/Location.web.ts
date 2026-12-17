@@ -11,15 +11,31 @@ function finiteOrUndefined(v: number | null | undefined): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
 }
 
+const VALID_ACCURACIES: ReadonlySet<string> = new Set(['lowest', 'low', 'balanced', 'high', 'best']);
+
 function validateOptions(options: LocationOptions | null | undefined, method: string): void {
-  if (!options) return;
+  if (options === undefined || options === null) return;
+  if (typeof options !== 'object' || Array.isArray(options)) {
+    throw failure('E_ARGUMENT', `Location.${method}: options must be an object`);
+  }
+  if (options.accuracy !== undefined && (typeof options.accuracy !== 'string' || !VALID_ACCURACIES.has(options.accuracy))) {
+    throw failure('E_ARGUMENT', `Location.${method}: invalid accuracy ${JSON.stringify(options.accuracy)}`);
+  }
   if (options.distanceInterval !== undefined) {
-    if (!Number.isFinite(options.distanceInterval) || options.distanceInterval < 0) {
+    if (
+      typeof options.distanceInterval !== 'number' ||
+      !Number.isFinite(options.distanceInterval) ||
+      options.distanceInterval < 0
+    ) {
       throw failure('E_ARGUMENT', `Location.${method}: distanceInterval must be finite and >= 0`);
     }
   }
   if (options.timeIntervalMs !== undefined) {
-    if (!Number.isInteger(options.timeIntervalMs) || options.timeIntervalMs < 0) {
+    if (
+      typeof options.timeIntervalMs !== 'number' ||
+      !Number.isInteger(options.timeIntervalMs) ||
+      options.timeIntervalMs < 0
+    ) {
       throw failure('E_ARGUMENT', `Location.${method}: timeIntervalMs must be an integer >= 0`);
     }
   }
@@ -51,7 +67,7 @@ const web: Location = {
   async getCurrentPosition(options) {
     validateOptions(options, 'getCurrentPosition');
     const geo = globalThis.navigator?.geolocation;
-    if (!geo) {
+    if (!geo || typeof geo.getCurrentPosition !== 'function') {
       throw failure('E_UNAVAILABLE', 'Location.getCurrentPosition: Geolocation API is unavailable');
     }
     return new Promise((resolve, reject) => {
@@ -66,12 +82,15 @@ const web: Location = {
     });
   },
   async configureWatch(options) {
+    if (!options || typeof options !== 'object' || Array.isArray(options)) {
+      throw failure('E_ARGUMENT', 'Location.configureWatch: options must be an object');
+    }
     validateOptions(options, 'configureWatch');
     watchOptions = options;
   },
   onLocation(emit) {
     const geo = globalThis.navigator?.geolocation;
-    if (!geo) {
+    if (!geo || typeof geo.watchPosition !== 'function') {
       throw failure('E_UNAVAILABLE', 'Location.onLocation: Geolocation API is unavailable');
     }
     const id = geo.watchPosition(

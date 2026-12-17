@@ -25,11 +25,28 @@ import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
 /** `native.ScreenUtils`. `context`: the view's context (an Activity or wrapper of one). */
-class ScreenUtilsModule(private val context: Context) : ScreenUtilsSpec() {
+class ScreenUtilsModule(
+    private val context: Context,
+    private val runOnMain: ((() -> Unit) -> Unit)? = null,
+) : ScreenUtilsSpec() {
+
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
+    private fun postMain(task: () -> Unit) {
+        val custom = runOnMain
+        if (custom != null) {
+            custom(task)
+            return
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task()
+        } else {
+            mainHandler.post(task)
+        }
+    }
+
     private suspend fun <T> onMain(block: () -> T): T = suspendCoroutine { cont ->
-        mainHandler.post {
+        postMain {
             try {
                 cont.resume(block())
             } catch (e: BakeNativeModuleError) {
@@ -110,11 +127,11 @@ class ScreenUtilsModule(private val context: Context) : ScreenUtilsSpec() {
                 }
             }
         }
-        mainHandler.post {
+        postMain {
             if (listener.canDetectOrientation()) listener.enable()
         }
         return BakeNativeSubscription {
-            mainHandler.post { listener.disable() }
+            postMain { listener.disable() }
         }
     }
 

@@ -73,7 +73,11 @@ class StoreReviewModule(
 
     override suspend fun isAvailable(): Boolean {
         val play = play ?: return false
-        return onMain<Any> { play.requestFlow(it) }.isSuccess
+        return try {
+            onMain<Any> { play.requestFlow(it) }.isSuccess
+        } catch (_: BakeNativeModuleError) {
+            false
+        }
     }
 
     override suspend fun requestReview() {
@@ -109,7 +113,10 @@ class StoreReviewModule(
 
         private tailrec fun Context.activity(): Activity? = when (this) {
             is Activity -> this
-            is ContextWrapper -> baseContext.activity()
+            is ContextWrapper -> {
+                val base = baseContext
+                if (base == null || base === this) null else base.activity()
+            }
             else -> null
         }
     }

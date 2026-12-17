@@ -125,17 +125,62 @@ final class SecureStorageTests: XCTestCase {
                    kSecAttrAccessibleAfterFirstUnlock as String)
   }
 
-  func testEmptyKeyAndKeychainErrors() async throws {
+  func testAccessGroupsAreSeparate() async throws {
+    let fake = FakeKeychain()
+    let m = SecureStorageModule(keychain: fake.keychain)
+    _ = try await m.invokeAsync("setItem", ["k", "shared-a", ["accessGroup": "group.a"]])
+    _ = try await m.invokeAsync("setItem", ["k", "shared-b", ["accessGroup": "group.b"]])
+    XCTAssertEqual(try m.invoke("getItemSync", ["k", ["accessGroup": "group.a"]]) as? String, "shared-a")
+    XCTAssertEqual(try m.invoke("getItemSync", ["k", ["accessGroup": "group.b"]]) as? String, "shared-b")
+    XCTAssertTrue(try m.invoke("getItemSync", ["k"]) is NSNull)
+    _ = try await m.invokeAsync("deleteItem", ["k", ["accessGroup": "group.a"]])
+    XCTAssertTrue(try m.invoke("getItemSync", ["k", ["accessGroup": "group.a"]]) is NSNull)
+    XCTAssertEqual(try m.invoke("getItemSync", ["k", ["accessGroup": "group.b"]]) as? String, "shared-b")
+  }
+
+  func testAllAccessibilityMappings() {
+    XCTAssertEqual(SecureStorageModule.accessible(nil) as String, kSecAttrAccessibleWhenUnlocked as String)
+    XCTAssertEqual(SecureStorageModule.accessible(.whenUnlocked) as String, kSecAttrAccessibleWhenUnlocked as String)
+    XCTAssertEqual(SecureStorageModule.accessible(.whenUnlockedThisDeviceOnly) as String, kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+    XCTAssertEqual(SecureStorageModule.accessible(.afterFirstUnlock) as String, kSecAttrAccessibleAfterFirstUnlock as String)
+    XCTAssertEqual(SecureStorageModule.accessible(.afterFirstUnlockThisDeviceOnly) as String, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+    XCTAssertEqual(SecureStorageModule.accessible(.whenPasscodeSetThisDeviceOnly) as String, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly as String)
+  }
+
+  func testEmptyKeyBadArgsAndKeychainErrors() async throws {
     let m = SecureStorageModule(keychain: FakeKeychain().keychain)
     XCTAssertThrowsError(try m.invoke("getItemSync", [""])) { XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_ARGUMENT") }
+    for (name, args) in [
+      ("getItem", [""] as [Any]),
+      ("setItem", ["", "v"] as [Any]),
+      ("deleteItem", [""] as [Any]),
+      ("getItem", [123] as [Any]),
+      ("setItem", ["k", 123] as [Any]),
+      ("setItem", ["k"] as [Any]),
+      ("getItem", ["k", ["format": "invalid"]] as [Any]),
+      ("setItem", ["k", "v", ["accessible": "bogus"]] as [Any]),
+    ] {
+      do {
+        _ = try await m.invokeAsync(name, args)
+        XCTFail("\(name)(\(args)) resolved")
+      } catch {
+        XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_ARGUMENT", "\(name)(\(args))")
+      }
+    }
+    XCTAssertThrowsError(try m.invoke("noSuchMember", [])) {
+      XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_UNKNOWN_FUNCTION")
+    }
+
     let failing = SecureStorageModule(keychain: .init(add: { _ in errSecInteractionNotAllowed }, update: { _, _ in errSecInteractionNotAllowed },
                                                       copy: { _ in (errSecInteractionNotAllowed, nil) }, delete: { _ in errSecInteractionNotAllowed }))
     XCTAssertThrowsError(try failing.invoke("getItemSync", ["k"])) { XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_FAILED") }
-    do {
-      _ = try await failing.invokeAsync("setItem", ["k", "v"])
-      XCTFail("setItem resolved")
-    } catch {
-      XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_FAILED")
+    for (name, args) in [("getItem", ["k"] as [Any]), ("setItem", ["k", "v"] as [Any]), ("deleteItem", ["k"] as [Any])] {
+      do {
+        _ = try await failing.invokeAsync(name, args)
+        XCTFail("\(name) resolved on failing keychain")
+      } catch {
+        XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_FAILED", name)
+      }
     }
   }
 
@@ -146,11 +191,14 @@ final class SecureStorageTests: XCTestCase {
     fake.addAsExpo(key: "session", value: "from-expo", service: "app:no-auth")
     fake.addAsExpo(key: "legacy", value: "from-old-expo", service: "app")
     fake.addAsExpo(key: "custom", value: "own-service", service: "auth-tokens:no-auth")
+    fake.addAsExpo(key: "bio", value: "biometric-only", service: "app:auth")
     let m = SecureStorageModule(keychain: fake.keychain)
     let r3 = try await m.invokeAsync("getItem", ["session", expo])
     XCTAssertEqual(r3 as? String, "from-expo")
     XCTAssertEqual(try m.invoke("getItemSync", ["legacy", expo]) as? String, "from-old-expo")
     XCTAssertEqual(try m.invoke("getItemSync", ["custom", ["format": "expo-secure-store", "service": "auth-tokens"]]) as? String, "own-service")
+    // Authenticated expo items are never read (would prompt biometrics).
+    XCTAssertTrue(try m.invoke("getItemSync", ["bio", expo]) is NSNull)
     // The module's own layout does not see expo's items.
     XCTAssertTrue(try m.invoke("getItemSync", ["session"]) is NSNull)
   }
@@ -158,6 +206,7 @@ final class SecureStorageTests: XCTestCase {
   func testWritesWhatExpoSecureStoreReads() async throws {
     let fake = FakeKeychain()
     fake.addAsExpo(key: "session", value: "old", service: "app")
+    fake.addAsExpo(key: "session", value: "bio-old", service: "app:auth")
     let m = SecureStorageModule(keychain: fake.keychain)
     _ = try await m.invokeAsync("setItem", ["session", "new", expo])
     // expo-secure-store's getItemAsync looks in "app:no-auth" first, with account and generic = the key.
@@ -166,6 +215,7 @@ final class SecureStorageTests: XCTestCase {
     XCTAssertEqual(item.attributes[kSecAttrGeneric as String] as? Data, Data("session".utf8))
     XCTAssertEqual(item.attributes[kSecAttrAccessible as String] as? String, kSecAttrAccessibleWhenUnlocked as String)
     XCTAssertNil(fake.item(service: "app", key: "session"), "the legacy item goes, as expo-secure-store removes it")
+    XCTAssertNil(fake.item(service: "app:auth", key: "session"), "the authenticated item goes on overwrite")
     _ = try await m.invokeAsync("deleteItem", ["session", expo])
     XCTAssertEqual(fake.services, [])
   }

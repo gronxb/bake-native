@@ -1,0 +1,130 @@
+{
+  "format": 2,
+  "name": "camera-view",
+  "module": "CameraView",
+  "kind": "view",
+  "version": "1.0.2",
+  "description": "Native camera preview and QR/barcode scanner view with typed React/Octane components and Web getUserMedia fallback.",
+  "bake": ">=0.0.1",
+  "dependencies": [],
+  "platforms": [
+    "web",
+    "ios",
+    "android",
+    "mac",
+    "windows"
+  ],
+  "files": [
+    {
+      "path": "CameraView.kt",
+      "role": "impl",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "f54d4ac15662051958c8ff327cc0ebe9135516f9d637de26d0f52f71ace1966c",
+      "content": "package bakenative.app.cameraview\n\nimport android.content.Context\nimport android.widget.FrameLayout\nimport com.bakenative.BakeNativeCustomView\nimport org.json.JSONObject\n\n/**\n * Registry view entry for `CameraView`.\n * `BakeViewHost` provides the built-in Camera2 + ZXing QR host view for\n * `BakeNativeCustomViewRegistry.typeIdFor(\"CameraView\")`; apps can customize and register this view.\n */\nclass CameraViewView(context: Context) : FrameLayout(context), BakeNativeCustomView {\n    private var eventEmitter: ((event: String, payloadJson: String?) -> Unit)? = null\n    private var lastPayload: String = \"\"\n\n    internal var active: Boolean = true\n        private set\n    internal var facing: String = \"back\"\n        private set\n    internal var barcodeTypes: List<String> = listOf(\"qr\")\n        private set\n    internal var requestPermission: Boolean = false\n        private set\n\n    override fun applyCustomPayload(payload: String) {\n        if (payload == lastPayload) return\n        val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return\n        lastPayload = payload\n\n        active = obj.optBoolean(\"active\", true)\n        facing = normalizeFacing(if (obj.isNull(\"facing\")) null else obj.optString(\"facing\", \"back\"))\n        requestPermission = obj.optBoolean(\"requestPermission\", false)\n\n        val arr = obj.optJSONArray(\"barcodeTypes\")\n        barcodeTypes = if (arr != null) {\n            val list = ArrayList<String>(arr.length())\n            for (i in 0 until arr.length()) {\n                val item = arr.optString(i, \"\").trim()\n                if (item.isNotEmpty() && !list.contains(item)) list.add(item)\n            }\n            if (list.isNotEmpty()) list else listOf(\"qr\")\n        } else {\n            listOf(\"qr\")\n        }\n    }\n\n    override fun setCustomEventEmitter(emitter: ((event: String, payloadJson: String?) -> Unit)?) {\n        eventEmitter = emitter\n    }\n\n    internal fun emitPermission(granted: Boolean, status: String, canAskAgain: Boolean) {\n        val normalizedStatus = when (status) {\n            \"granted\", \"denied\", \"undetermined\" -> status\n            else -> if (granted) \"granted\" else \"denied\"\n        }\n        val json = JSONObject()\n            .put(\"granted\", granted)\n            .put(\"status\", normalizedStatus)\n            .put(\"canAskAgain\", canAskAgain)\n            .toString()\n        eventEmitter?.invoke(\"permission\", json)\n    }\n\n    internal fun emitBarcodeScanned(type: String, data: String) {\n        val json = JSONObject()\n            .put(\"type\", type.ifBlank { \"qr\" })\n            .put(\"data\", data)\n            .toString()\n        eventEmitter?.invoke(\"barcodeScanned\", json)\n    }\n\n    internal fun emitReady() {\n        val json = JSONObject().put(\"facing\", facing).toString()\n        eventEmitter?.invoke(\"ready\", json)\n    }\n\n    internal fun emitError(message: String) {\n        val json = JSONObject().put(\"message\", message).toString()\n        eventEmitter?.invoke(\"error\", json)\n    }\n\n    companion object {\n        fun normalizeFacing(raw: String?): String = if (raw == \"front\") \"front\" else \"back\"\n    }\n}\n"
+    },
+    {
+      "path": "CameraView.native.ts",
+      "role": "spec",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "712551a308e8827fe96ea6cbdf4fc10fbe8c2040c879a3cf2ecd5507f8d63265",
+      "content": "import type { NativeView } from '@bake-native/core';\n\nexport type CameraFacing = 'back' | 'front';\nexport type CameraPermissionStatus = 'granted' | 'denied' | 'undetermined';\n\nexport interface CameraPermissionEvent {\n  granted: boolean;\n  status: CameraPermissionStatus;\n  canAskAgain: boolean;\n}\n\nexport interface BarcodeScannedEvent {\n  type: string;\n  data: string;\n}\n\nexport interface CameraReadyEvent {\n  facing: CameraFacing;\n}\n\nexport interface CameraErrorEvent {\n  message: string;\n}\n\n/**\n * Native camera preview and QR/barcode scanner view: AVFoundation on iOS, Camera2 + ZXing on Android,\n * getUserMedia + BarcodeDetector on web.\n * @role region\n * @size css\n * @permission camera\n */\nexport interface CameraView extends NativeView {\n  /**\n   * Whether the camera capture session is running.\n   * @default true\n   */\n  active?: boolean;\n  /**\n   * Camera lens facing direction.\n   * @default 'back'\n   */\n  facing?: CameraFacing;\n  /**\n   * Request OS camera permission when undetermined.\n   * @default false\n   */\n  requestPermission?: boolean;\n  /** Emitted when camera permission status changes or is queried. */\n  onPermission(event: CameraPermissionEvent): void;\n  /** Emitted when a QR/barcode is decoded from the camera feed. */\n  onBarcodeScanned(event: BarcodeScannedEvent): void;\n  /** Emitted when the camera preview starts running. */\n  onReady(event: CameraReadyEvent): void;\n  /** Emitted when the camera session encounters an error. */\n  onError(event: CameraErrorEvent): void;\n}\n"
+    },
+    {
+      "path": "CameraView.swift",
+      "role": "impl",
+      "platforms": [
+        "ios",
+        "mac"
+      ],
+      "sha256": "64c1e7a6622893ce60a32d0a58ded4b0bf1b323de1ef85c5bbd9c29dd6d4fb97",
+      "content": "#if canImport(UIKit)\nimport BakeNativeKit\nimport UIKit\n\n/// Registry view entry for `CameraView`.\n/// `BakeUIKitHost` provides the built-in AVFoundation QR/camera host view for\n/// `BakeNativeCustomViewRegistry.typeId(for: \"CameraView\")`; apps that want to\n/// customize camera behavior can replace this class and call\n/// `BakeNativeCustomViewRegistry.shared.register(name: \"CameraView\") { CameraViewView() }`.\n@MainActor\npublic final class CameraViewView: UIView, BakeNativeCustomView {\n  public var onCustomEvent: (@MainActor (_ event: String, _ payloadJson: String?) -> Void)?\n  private var lastPayload: String = \"\"\n\n  public func applyCustomPayload(_ payload: String) {\n    lastPayload = payload\n  }\n}\n#endif\n"
+    },
+    {
+      "path": "CameraViewTest.kt",
+      "role": "test",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "0ba4d84aad230b170ec124f3d63874db33c966005117ad2588cec4baa4d95082",
+      "content": "package bakenative.app.cameraview\n\nimport org.json.JSONArray\nimport org.json.JSONObject\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertFalse\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\nimport org.junit.runner.RunWith\nimport org.robolectric.RobolectricTestRunner\nimport org.robolectric.RuntimeEnvironment\nimport org.robolectric.annotation.Config\n\n@RunWith(RobolectricTestRunner::class)\n@Config(sdk = [34])\nclass CameraViewTest {\n    private fun createView() = CameraViewView(RuntimeEnvironment.getApplication())\n\n    @Test fun parsesPropsAndAppliesSpecDefaults() {\n        val view = createView()\n        assertTrue(view.active)\n        assertEquals(\"back\", view.facing)\n        assertEquals(listOf(\"qr\"), view.barcodeTypes)\n        assertFalse(view.requestPermission)\n\n        view.applyCustomPayload(\n            JSONObject()\n                .put(\"active\", false)\n                .put(\"facing\", \"front\")\n                .put(\"barcodeTypes\", JSONArray(listOf(\"qr\", \"ean13\", \"qr\", \"\")))\n                .put(\"requestPermission\", true)\n                .toString(),\n        )\n        assertFalse(view.active)\n        assertEquals(\"front\", view.facing)\n        assertEquals(listOf(\"qr\", \"ean13\"), view.barcodeTypes)\n        assertTrue(view.requestPermission)\n    }\n\n    @Test fun invalidFacingAndMalformedPayloadFailClosed() {\n        val view = createView()\n        view.applyCustomPayload(\"\"\"{\"facing\":\"sideways\",\"barcodeTypes\":[]}\"\"\")\n        assertEquals(\"back\", view.facing)\n        assertEquals(listOf(\"qr\"), view.barcodeTypes)\n\n        view.applyCustomPayload(\"\"\"{\"facing\":\"front\",\"active\":true}\"\"\")\n        assertEquals(\"front\", view.facing)\n\n        // Malformed JSON is ignored without throwing or corrupting state.\n        view.applyCustomPayload(\"not-json{\")\n        view.applyCustomPayload(\"\")\n        assertEquals(\"front\", view.facing)\n        assertTrue(view.active)\n    }\n\n    @Test fun emitsNormalizedPermissionBarcodeReadyAndErrorEvents() {\n        val view = createView()\n        val events = mutableListOf<Pair<String, String?>>()\n        view.setCustomEventEmitter { event, payload -> events.add(event to payload) }\n        view.applyCustomPayload(\"\"\"{\"facing\":\"front\"}\"\"\")\n\n        view.emitPermission(granted = false, status = \"bogus\", canAskAgain = false)\n        view.emitPermission(granted = true, status = \"granted\", canAskAgain = true)\n        view.emitReady()\n        view.emitBarcodeScanned(\"qr\", \"https://bake-native.com/pair\")\n        view.emitError(\"Camera hardware unavailable\")\n\n        assertEquals(5, events.size)\n\n        val p0 = JSONObject(events[0].second!!)\n        assertEquals(\"permission\", events[0].first)\n        assertFalse(p0.getBoolean(\"granted\"))\n        assertEquals(\"denied\", p0.getString(\"status\"))\n        assertFalse(p0.getBoolean(\"canAskAgain\"))\n\n        val p1 = JSONObject(events[1].second!!)\n        assertTrue(p1.getBoolean(\"granted\"))\n        assertEquals(\"granted\", p1.getString(\"status\"))\n\n        val ready = JSONObject(events[2].second!!)\n        assertEquals(\"ready\", events[2].first)\n        assertEquals(\"front\", ready.getString(\"facing\"))\n\n        val scan = JSONObject(events[3].second!!)\n        assertEquals(\"barcodeScanned\", events[3].first)\n        assertEquals(\"qr\", scan.getString(\"type\"))\n        assertEquals(\"https://bake-native.com/pair\", scan.getString(\"data\"))\n\n        val err = JSONObject(events[4].second!!)\n        assertEquals(\"error\", events[4].first)\n        assertEquals(\"Camera hardware unavailable\", err.getString(\"message\"))\n    }\n}\n"
+    },
+    {
+      "path": "camera_view.rs",
+      "role": "impl",
+      "platforms": [
+        "windows"
+      ],
+      "sha256": "58a2a3ee734471a8e2353b2aef9871c9856ed2c5c811d51c5032875fab716e7a",
+      "content": "//! Desktop/Windows placeholder for the `camera-view` registry custom view.\n\n#[derive(Default)]\npub struct CameraViewView {\n    pub last_payload: String,\n}\n\nimpl CameraViewView {\n    pub fn apply_custom_payload(&mut self, payload: &str) {\n        self.last_payload = payload.to_owned();\n    }\n}\n"
+    },
+    {
+      "path": "index.tsrx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "ac4ece25e78d8f3ae70443ed94dfffc775fe1617850a501123da52a4c9d3dec3",
+      "content": "import { defineCustomView } from '@bake-native/octane';\n\nexport const CameraView = defineCustomView({\n  name: 'CameraView',\n  serializePayload: (props) => ({\n    active: props.active ?? true,\n    facing: props.facing ?? 'back',\n    barcodeTypes: props.barcodeTypes ?? ['qr'],\n    requestPermission: props.requestPermission ?? false,\n  }),\n  onEvent: (ev, props) => {\n    const detail = (ev.detail ?? {}) as Record<string, unknown>;\n    if (ev.type === 'permission') {\n      const granted = Boolean(detail.granted);\n      const rawStatus = detail.status;\n      const status =\n        rawStatus === 'granted' || rawStatus === 'denied' || rawStatus === 'undetermined'\n          ? rawStatus\n          : granted\n            ? 'granted'\n            : 'denied';\n      props.onPermissionChange?.({\n        granted,\n        status,\n        canAskAgain: detail.canAskAgain !== false,\n      });\n    } else if (ev.type === 'barcodeScanned' && typeof detail.data === 'string') {\n      props.onBarcodeScanned?.({\n        type: typeof detail.type === 'string' ? detail.type : 'qr',\n        data: detail.data,\n      });\n    } else if (ev.type === 'ready') {\n      props.onReady?.({ facing: detail.facing === 'front' ? 'front' : 'back' });\n    } else if (ev.type === 'error' && typeof detail.message === 'string') {\n      props.onError?.({ message: detail.message });\n    }\n  },\n});\n"
+    },
+    {
+      "path": "index.tsx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "cc74936088e7abaa6b8b2d77f8f7d9a8f0aee80e3ac66b63943a9b8662fc504f",
+      "content": "export { CameraView, type CameraViewProps } from './render';\nexport type {\n  BarcodeScannedEvent,\n  CameraErrorEvent,\n  CameraFacing,\n  CameraPermissionEvent,\n  CameraPermissionStatus,\n  CameraReadyEvent,\n} from './types';\n"
+    },
+    {
+      "path": "render.tsx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "bc537ff1c6f54cc09e38dd260449099c0626f485786c82a3e8ee83425254978d",
+      "content": "import { defineCustomView, type ViewProps } from '@bake-native/react';\nimport type { CameraPermissionStatus, CameraViewProps as CameraViewBaseProps } from './types';\n\nexport type CameraViewProps = ViewProps & CameraViewBaseProps;\n\n/**\n * Native implementation of `CameraView` backed by `BakeNativeCustomViewRegistry.register(name: \"CameraView\")`.\n * On web, BakeNative resolves `./render.web.tsx` instead.\n */\nexport const CameraView = defineCustomView<CameraViewProps>({\n  name: 'CameraView',\n  serializePayload: (props) => ({\n    active: props.active ?? true,\n    facing: props.facing ?? 'back',\n    barcodeTypes: props.barcodeTypes ?? ['qr'],\n    requestPermission: props.requestPermission ?? false,\n  }),\n  onEvent: (ev, props) => {\n    const detail = (ev.detail ?? {}) as Record<string, unknown>;\n    if (ev.type === 'permission') {\n      const granted = Boolean(detail.granted);\n      const rawStatus = detail.status;\n      const status: CameraPermissionStatus =\n        rawStatus === 'granted' || rawStatus === 'denied' || rawStatus === 'undetermined'\n          ? rawStatus\n          : granted\n            ? 'granted'\n            : 'denied';\n      props.onPermissionChange?.({\n        granted,\n        status,\n        canAskAgain: detail.canAskAgain !== false,\n      });\n    } else if (ev.type === 'barcodeScanned' && typeof detail.data === 'string') {\n      props.onBarcodeScanned?.({\n        type: typeof detail.type === 'string' ? detail.type : 'qr',\n        data: detail.data,\n      });\n    } else if (ev.type === 'ready') {\n      props.onReady?.({ facing: detail.facing === 'front' ? 'front' : 'back' });\n    } else if (ev.type === 'error' && typeof detail.message === 'string') {\n      props.onError?.({ message: detail.message });\n    }\n  },\n});\n"
+    },
+    {
+      "path": "render.web.tsx",
+      "role": "impl",
+      "platforms": [
+        "web"
+      ],
+      "sha256": "0b3cddbc52051256531b99315383fa07220f72e43871557113fc1ad47b452bd6",
+      "content": "import { useEffect, useRef } from 'react';\nimport type { ViewProps } from '@bake-native/react';\nimport type {\n  BarcodeScannedEvent,\n  CameraErrorEvent,\n  CameraFacing,\n  CameraPermissionEvent,\n  CameraReadyEvent,\n  CameraViewProps as CameraViewBaseProps,\n} from './types';\n\nexport type CameraViewProps = ViewProps & CameraViewBaseProps;\n\nconst BARCODE_FORMAT_MAP: Record<string, string> = {\n  qr: 'qr_code',\n  qr_code: 'qr_code',\n  ean13: 'ean_13',\n  ean_13: 'ean_13',\n  ean8: 'ean_8',\n  ean_8: 'ean_8',\n  code128: 'code_128',\n  code_128: 'code_128',\n  code39: 'code_39',\n  code_39: 'code_39',\n  pdf417: 'pdf417',\n  aztec: 'aztec',\n  datamatrix: 'data_matrix',\n  data_matrix: 'data_matrix',\n  upc_a: 'upc_a',\n  upc_e: 'upc_e',\n};\n\nexport function mapFacingToMode(facing?: CameraFacing): 'user' | 'environment' {\n  return facing === 'front' ? 'user' : 'environment';\n}\n\nexport function normalizeBarcodeFormats(barcodeTypes?: readonly string[]): string[] {\n  if (!barcodeTypes || barcodeTypes.length === 0) return ['qr_code'];\n  const out: string[] = [];\n  for (const raw of barcodeTypes) {\n    const mapped = BARCODE_FORMAT_MAP[String(raw).trim().toLowerCase()];\n    if (mapped && !out.includes(mapped)) out.push(mapped);\n  }\n  return out.length > 0 ? out : ['qr_code'];\n}\n\nexport interface WebCameraSessionOptions {\n  active: boolean;\n  facing: CameraFacing;\n  barcodeTypes?: readonly string[];\n  getVideoElement: () => {\n    srcObject: unknown;\n    readyState: number;\n    play: () => Promise<unknown>;\n  } | null;\n  mediaDevices?: {\n    getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;\n  } | null;\n  BarcodeDetectorCtor?: new (opts: { formats: string[] }) => {\n    detect: (el: unknown) => Promise<Array<{ rawValue?: unknown; format?: unknown }>>;\n  };\n  onBarcodeScanned?: (event: BarcodeScannedEvent) => void;\n  onError?: (event: CameraErrorEvent) => void;\n  onPermissionChange?: (event: CameraPermissionEvent) => void;\n  onReady?: (event: CameraReadyEvent) => void;\n}\n\n/**\n * Starts a web camera preview/scanning session and returns a cleanup function.\n * Separated from React wiring so lifecycle and fail-closed error paths are directly unit-testable.\n */\nexport function startWebCameraSession(opts: WebCameraSessionOptions): () => void {\n  if (!opts.active) {\n    return () => {};\n  }\n  if (!opts.mediaDevices?.getUserMedia) {\n    opts.onPermissionChange?.({ granted: false, status: 'denied', canAskAgain: false });\n    opts.onError?.({ message: 'Camera API is unavailable in this environment' });\n    return () => {};\n  }\n\n  let cancelled = false;\n  let stream: MediaStream | null = null;\n  let timer: ReturnType<typeof setInterval> | null = null;\n  const formats = normalizeBarcodeFormats(opts.barcodeTypes);\n\n  opts.mediaDevices\n    .getUserMedia({ video: { facingMode: mapFacingToMode(opts.facing) } })\n    .then((media) => {\n      if (cancelled) {\n        for (const track of media.getTracks()) track.stop();\n        return;\n      }\n      stream = media;\n      opts.onPermissionChange?.({ granted: true, status: 'granted', canAskAgain: true });\n      const el = opts.getVideoElement();\n      if (el) {\n        el.srcObject = media;\n        void Promise.resolve(el.play()).catch(() => undefined);\n      }\n      opts.onReady?.({ facing: opts.facing });\n      if (typeof opts.BarcodeDetectorCtor === 'function') {\n        let detector: { detect: (el: unknown) => Promise<Array<{ rawValue?: unknown; format?: unknown }>> } | null =\n          null;\n        try {\n          detector = new opts.BarcodeDetectorCtor({ formats });\n        } catch {\n          // Browser does not support one of the requested barcode formats; keep video preview active.\n        }\n        if (detector) {\n          timer = setInterval(async () => {\n            const currentEl = opts.getVideoElement();\n            if (!currentEl || currentEl.readyState < 2) return;\n            try {\n              const codes = await detector.detect(currentEl);\n              if (Array.isArray(codes) && codes.length > 0 && typeof codes[0]?.rawValue === 'string') {\n                const format = typeof codes[0].format === 'string' && codes[0].format !== 'qr_code'\n                  ? codes[0].format\n                  : 'qr';\n                opts.onBarcodeScanned?.({ type: format, data: codes[0].rawValue });\n              }\n            } catch {\n              // Ignore transient frame decode errors.\n            }\n          }, 300);\n        }\n      }\n    })\n    .catch((err) => {\n      if (!cancelled) {\n        opts.onPermissionChange?.({ granted: false, status: 'denied', canAskAgain: false });\n        opts.onError?.({ message: err instanceof Error ? err.message : 'Camera access denied' });\n      }\n    });\n\n  return () => {\n    cancelled = true;\n    if (timer) clearInterval(timer);\n    if (stream) {\n      for (const track of stream.getTracks()) track.stop();\n      stream = null;\n    }\n    const el = opts.getVideoElement();\n    if (el && el.srcObject) {\n      el.srcObject = null;\n    }\n  };\n}\n\n/**\n * Web implementation of `CameraView` using `navigator.mediaDevices.getUserMedia`\n * and `BarcodeDetector` (when supported by the browser).\n */\nexport function CameraView({\n  active = true,\n  barcodeTypes,\n  facing = 'back',\n  onBarcodeScanned,\n  onError,\n  onPermissionChange,\n  onReady,\n  testID,\n}: CameraViewProps) {\n  const videoRef = useRef<HTMLVideoElement | null>(null);\n  const onScanRef = useRef(onBarcodeScanned);\n  const onPermRef = useRef(onPermissionChange);\n  const onReadyRef = useRef(onReady);\n  const onErrorRef = useRef(onError);\n  onScanRef.current = onBarcodeScanned;\n  onPermRef.current = onPermissionChange;\n  onReadyRef.current = onReady;\n  onErrorRef.current = onError;\n\n  const barcodeTypesKey = barcodeTypes ? barcodeTypes.join(',') : '';\n\n  useEffect(() => {\n    return startWebCameraSession({\n      active,\n      facing,\n      barcodeTypes,\n      getVideoElement: () => videoRef.current,\n      mediaDevices: typeof navigator !== 'undefined' ? navigator.mediaDevices : null,\n      BarcodeDetectorCtor: (globalThis as Record<string, any>).BarcodeDetector,\n      onBarcodeScanned: (ev) => onScanRef.current?.(ev),\n      onError: (ev) => onErrorRef.current?.(ev),\n      onPermissionChange: (ev) => onPermRef.current?.(ev),\n      onReady: (ev) => onReadyRef.current?.(ev),\n    });\n  }, [active, facing, barcodeTypesKey]);\n\n  return (\n    <video\n      autoPlay\n      data-testid={testID}\n      muted\n      playsInline\n      ref={videoRef}\n      style={{\n        position: 'absolute',\n        inset: 0,\n        width: '100%',\n        height: '100%',\n        objectFit: 'cover',\n        backgroundColor: '#000000',\n      }}\n    />\n  );\n}\n"
+    },
+    {
+      "path": "types.ts",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "e5721d258811acab03ec1e6fd37fd74f0880ef29021ae61e0077bff32462f65f",
+      "content": "import type {\n  BarcodeScannedEvent,\n  CameraErrorEvent,\n  CameraFacing,\n  CameraPermissionEvent,\n  CameraPermissionStatus,\n  CameraReadyEvent,\n} from './CameraView.native';\n\nexport type {\n  BarcodeScannedEvent,\n  CameraErrorEvent,\n  CameraFacing,\n  CameraPermissionEvent,\n  CameraPermissionStatus,\n  CameraReadyEvent,\n};\n\nexport interface CameraViewProps {\n  /** Optional CSS / Tailwind class name. */\n  readonly className?: string;\n  /** Optional native identifier. */\n  readonly nativeID?: string;\n  /** Optional test identifier (`data-testid` on web, `testID` on native). */\n  readonly testID?: string;\n  /** Optional accessibility label. */\n  readonly accessibilityLabel?: string;\n  /** Whether the camera preview and scanner are active. Defaults to `true`. */\n  readonly active?: boolean;\n  /** Barcode formats to scan on native hosts. Defaults to `['qr']`. */\n  readonly barcodeTypes?: readonly string[];\n  /** Lens facing direction (`'back'` or `'front'`). Defaults to `'back'`. */\n  readonly facing?: CameraFacing;\n  /** Trigger permission request when status is `'undetermined'`. */\n  readonly requestPermission?: boolean;\n  /** Invoked when a barcode / QR code is scanned. */\n  readonly onBarcodeScanned?: (event: BarcodeScannedEvent) => void;\n  /** Invoked when the camera session encounters an error. */\n  readonly onError?: (event: CameraErrorEvent) => void;\n  /** Invoked when camera permission state updates. */\n  readonly onPermissionChange?: (event: CameraPermissionEvent) => void;\n  /** Invoked when the camera preview becomes ready. */\n  readonly onReady?: (event: CameraReadyEvent) => void;\n}\n"
+    }
+  ]
+}

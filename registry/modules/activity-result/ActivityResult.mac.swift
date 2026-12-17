@@ -17,16 +17,25 @@ import UniformTypeIdentifiers
 
 /// `native.ActivityResult`: macOS media/document pickers (`NSOpenPanel`), browser and auth sessions.
 public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable {
-  /// Injectable presentation closures for camera capture, auth sessions, or tests.
+  /// Injectable presentation closures for pickers, camera capture, browsers, auth sessions, or tests.
   public struct Handlers: Sendable {
+    public var pickMedia: (@MainActor (MediaPickerOptions?) async throws -> PickerResult)?
     public var captureMedia: (@MainActor (CameraCaptureOptions?) async throws -> PickerResult)?
+    public var pickDocument: (@MainActor (DocumentPickerOptions?) async throws -> DocumentPickerResult)?
+    public var openBrowser: (@MainActor (URL, BrowserOptions?) async throws -> BrowserResult)?
     public var openAuthSession: (@MainActor (URL, URL) async throws -> AuthSessionResult)?
 
     public init(
+      pickMedia: (@MainActor (MediaPickerOptions?) async throws -> PickerResult)? = nil,
       captureMedia: (@MainActor (CameraCaptureOptions?) async throws -> PickerResult)? = nil,
+      pickDocument: (@MainActor (DocumentPickerOptions?) async throws -> DocumentPickerResult)? = nil,
+      openBrowser: (@MainActor (URL, BrowserOptions?) async throws -> BrowserResult)? = nil,
       openAuthSession: (@MainActor (URL, URL) async throws -> AuthSessionResult)? = nil
     ) {
+      self.pickMedia = pickMedia
       self.captureMedia = captureMedia
+      self.pickDocument = pickDocument
+      self.openBrowser = openBrowser
       self.openAuthSession = openAuthSession
     }
   }
@@ -40,6 +49,9 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
   @MainActor
   public func pickMedia(options: MediaPickerOptions?) async throws -> PickerResult {
     try Self.validateMediaOptions(options)
+    if let custom = handlers.pickMedia {
+      return try await custom(options)
+    }
     let panel = NSOpenPanel()
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
@@ -75,6 +87,9 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
 
   @MainActor
   public func pickDocument(options: DocumentPickerOptions?) async throws -> DocumentPickerResult {
+    if let custom = handlers.pickDocument {
+      return try await custom(options)
+    }
     let panel = NSOpenPanel()
     panel.canChooseFiles = true
     panel.canChooseDirectories = false
@@ -108,6 +123,9 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
   @MainActor
   public func openBrowser(url: String, options: BrowserOptions?) async throws -> BrowserResult {
     let target = try Self.validateHttpURL(url, where: "ActivityResult.openBrowser")
+    if let custom = handlers.openBrowser {
+      return try await custom(target, options)
+    }
     let ok = await Self.openInWorkspace(target)
     return ok ? .opened : .cancel
   }
@@ -147,7 +165,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     }
   }
 
-  private static func asset(from fileURL: URL) -> PickedAsset {
+  public static func asset(from fileURL: URL) -> PickedAsset {
     let values = try? fileURL.resourceValues(forKeys: [.fileSizeKey, .nameKey])
     let mime = UTType(filenameExtension: fileURL.pathExtension)?.preferredMIMEType
     var width: Int?
@@ -172,14 +190,18 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     )
   }
 
-  private static func document(from fileURL: URL, copyToCache: Bool) throws -> PickedDocument {
+  public static func document(from fileURL: URL, copyToCache: Bool) throws -> PickedDocument {
     var target = fileURL
     if copyToCache {
-      let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-documents", isDirectory: true)
-      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      let dest = dir.appendingPathComponent("\(UUID().uuidString)-\(fileURL.lastPathComponent)")
-      try FileManager.default.copyItem(at: fileURL, to: dest)
-      target = dest
+      do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-documents", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent("\(UUID().uuidString)-\(fileURL.lastPathComponent)")
+        try FileManager.default.copyItem(at: fileURL, to: dest)
+        target = dest
+      } catch {
+        throw BakeNativeModuleError(code: "E_FAILED", "ActivityResult.pickDocument: could not copy document (\(error.localizedDescription))")
+      }
     }
     let values = try? target.resourceValues(forKeys: [.fileSizeKey, .nameKey])
     let mime = UTType(filenameExtension: target.pathExtension)?.preferredMIMEType
@@ -208,7 +230,8 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
 
   private static func validateHttpURL(_ raw: String, where context: String) throws -> URL {
     let lower = raw.lowercased()
-    guard (lower.hasPrefix("http://") || lower.hasPrefix("https://")),
+    guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          (lower.hasPrefix("http://") || lower.hasPrefix("https://")),
           let url = URL(string: raw),
           let scheme = url.scheme?.lowercased(),
           (scheme == "http" || scheme == "https"),
@@ -219,7 +242,8 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
   }
 
   private static func validateRedirectURL(_ raw: String, where context: String) throws -> URL {
-    guard let colon = raw.firstIndex(of: ":") else {
+    guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          let colon = raw.firstIndex(of: ":") else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "\(context): invalid redirectUrl \"\(raw)\"")
     }
     let schemePart = String(raw[..<colon])

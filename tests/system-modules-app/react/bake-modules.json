@@ -5,44 +5,49 @@
     "clipboard": {
       "registry": "bakenative",
       "module": "Clipboard",
-      "version": "2.0.4",
-      "sha256": "40472edae569ae5db239a6f8910a15040779e1b13b4d6870c06a3b986681d991",
+      "version": "2.0.5",
+      "sha256": "70b943ff843d5356ef7ddc49a2a20bc965982122f6b80a3991339b9f4ca96c1b",
       "files": {
         "Clipboard.ios.swift": "871fad2ddbaf096f2cb19e6ef2817a08a629a431880160d0871fde71c0aeb2d6",
-        "Clipboard.kt": "0a0cce1cc2681b316e150b87b2351302abb764fea264bed39aef4a2d5947fa05",
+        "Clipboard.kt": "cf135b20dd014b92204ee1d0bd45fed7dc618ff046c84fb1eb012f1fd978231a",
         "Clipboard.mac.swift": "9192c55abbf45b031bea6805d3702a011418dc8a826a42a476cf93d99a95b91a",
         "Clipboard.native.ts": "f96410dad65b653a9ff46162a23d5c524b46ceb067868d60f090b349b0fb0695",
-        "Clipboard.web.ts": "7f8d932d3a120e1bc9fafa06d53cb45f73466c7858b64c43427ca448abbea5e0",
-        "clipboard.rs": "a44b86140f590083be4ef116161988112242e8f37054a2151c9fc106ab5ab511"
+        "Clipboard.web.ts": "d9cbf203caf911eb3fcfb97e32131b2e88fc9b79ce368f08954588a38568ab37",
+        "ClipboardTest.kt": "8d32e745cde37f83fb1d0a32de0e5e0bcd16cbe449c0d12d577ccd41b92ca9a5",
+        "ClipboardTests.swift": "12891087d097c5f9dea7600e47b77cf840c091b6312447652c799c7b43aa5f62",
+        "clipboard.rs": "256cca6ab9069ae04f6668005c75b7587990f18c7c27f9101a93e9fa6f603558"
       }
     },
     "linking": {
       "registry": "/private/tmp/bn-fix-050/registry/r",
       "module": "Linking",
-      "version": "2.1.6",
-      "sha256": "77b636d2f9b95c3cbe224b3fd3ffb38bf70151488786696f351676edbd17c372",
+      "version": "2.1.7",
+      "sha256": "8df91cb4a634bfc0e73d2440f2c580643fb2d4c66643bdea76b6dee2cffb0db0",
       "files": {
-        "Linking.ios.swift": "5bb13631174d81772f7cd2cb57e278e929c476bc97c0f968623cfe837f662d89",
-        "Linking.kt": "293820478ecb2fb8e390590aa35cd886172b4364099c3496258df5de6bcc205a",
-        "Linking.mac.swift": "406a60d3f85242f0825fde96aa34caf354d76dd8cb08ec3628a97436d7b1ed9b",
+        "Linking.ios.swift": "e46e95ede17ee921c660fab7241aaa1868dfffe507e739fdac779131d01346d9",
+        "Linking.kt": "5400e2441274f7c4dd763fc4e15a665baeeb7f2abfd8bc06b33e229e97d1d962",
+        "Linking.mac.swift": "144a4250b704fc4b3655732b7ad5224a9a01a10d8cd8c4dd3beb9e3680a1da66",
         "Linking.native.ts": "83470be55b1524449912bd4d23f86d6439cb3d9d82d40ca3f117ad8c4c1f3239",
-        "Linking.web.ts": "609bfdcd6fe9c068b7e8637ddbcf1e5e9f41692e6acfa3699a35994d74bb0654",
-        "LinkingTest.kt": "5afabbc0f6899612a746a3ef9b9acd0675bb793ad1be049ccd61495fca8e52ac",
-        "linking.rs": "7a221c704002ebd7ef93f48e55c2b67e703a817999fb59ffd165c72da48b96ec"
+        "Linking.web.ts": "469866454a49d5d140f5e9f9d66191c6418cf3e84aa6d0a4fa45d8a72b6978fe",
+        "LinkingTest.kt": "e40ac690205e33776bedd8f5466e356459e6b67ea75f8fed690a3e1f55c1a8d7",
+        "LinkingTests.swift": "bb7f0ede4bc0ca3bef13d2ef1b959cca9cb42225273e1b4320ab1a9b8a3e76ef",
+        "linking.rs": "7d71238f1605030fae9d66828653f390f51294ce81a2dc1730684a9637ae4a77"
       }
     },
     "share": {
       "registry": "bakenative",
       "module": "Share",
-      "version": "2.0.6",
-      "sha256": "65e4c8a2e0c09019e3ed02a88cb61b00618f4d80b78682e6c639ce28fbfa08e0",
+      "version": "2.0.7",
+      "sha256": "6d513fa48779f49bad945ae090b0267898b0b82df5d59c264dbe9924b77d79cb",
       "files": {
-        "Share.ios.swift": "eff7a908291d097f79cd615d08c271d3820f06bcab51b8984cb4f837a2e3122c",
-        "Share.kt": "0edcafc22ebc41ed62392672f801e28eb64837984d81993cbe6bf8546f014ac0",
-        "Share.mac.swift": "e4e4fab4e765e8026ca2f840fd691dab1c49051c40e13182c72636936028844c",
+        "Share.ios.swift": "ccff067a09aebb8e3ea6371e702975b938103467a685920e10ae538c83945f2e",
+        "Share.kt": "9994fe1e8281fe56c2aaca3bfb7d4b0dfdbeb0531cecfca13a4d0d665bf42c03",
+        "Share.mac.swift": "5923599b7d7c902d4d2055b1cc509ed35c26f1b7d9592c8fe822e336e14e574a",
         "Share.native.ts": "476a77714bc103d01b27631a12b205481066356842787aaf9d77a38ef0ba58e7",
-        "Share.web.ts": "d53c59139558296fdc7d94b74f889b105800d540b88fcfe85c8964ea32c8d9a5",
-        "share.rs": "a619acd751b4fdc42650d392e10221df831cdeec200f34c284af33bc2c241190"
+        "Share.web.ts": "50f800c02481e4aec55fc0ec600c3697a74159f87bcdbd03dc8ceccda5f71b5f",
+        "ShareTest.kt": "3487d13ed96cb7046ca0481e4d788d0e2d2d5ec55cc230c0fe86b51ead9f290b",
+        "ShareTests.swift": "705f7388aefa674e1b738eab9d7b12cc21879b6b2926d7618faf628a7b45bebc",
+        "share.rs": "dcfc6f11fa570f652f62bc2fd1badd328ac0eec73367d9d51dc7d271c452b839"
       }
     }
   }

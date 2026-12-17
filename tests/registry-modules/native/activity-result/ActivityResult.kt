@@ -51,7 +51,21 @@ import kotlin.coroutines.suspendCoroutine
 class ActivityResultModule(
     private val context: Context,
     private val launcher: (suspend (Intent) -> Pair<Int, Intent?>)? = null,
+    private val runOnMain: ((() -> Unit) -> Unit)? = null,
 ) : ActivityResultSpec() {
+
+    private fun postMain(task: () -> Unit) {
+        val custom = runOnMain
+        if (custom != null) {
+            custom(task)
+            return
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task()
+        } else {
+            main.post(task)
+        }
+    }
 
     override suspend fun pickMedia(options: MediaPickerOptions?): PickerResult {
         validateMediaOptions(options)
@@ -124,13 +138,15 @@ class ActivityResultModule(
         validateRedirectUrl(redirectUrl, "ActivityResult.openAuthSession")
         val intent = customTabIntent(parsed, null)
         return suspendCoroutine { done ->
+            val previous = pendingAuth
             pendingAuth = PendingAuth(redirectUrl, done)
-            main.post {
+            previous?.cont?.resume(AuthSessionResult.Dismissed)
+            postMain {
                 val activity = context.activity()
                 try {
                     if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     (activity ?: context).startActivity(intent)
-                } catch (e: ActivityNotFoundException) {
+                } catch (_: ActivityNotFoundException) {
                     val p = pendingAuth
                     pendingAuth = null
                     p?.cont?.resume(AuthSessionResult.Cancel)
@@ -145,7 +161,7 @@ class ActivityResultModule(
 
     private suspend fun startViewIntent(intent: Intent, what: String): BrowserResult =
         suspendCoroutine { done ->
-            main.post {
+            postMain {
                 val activity = context.activity()
                 try {
                     if (activity == null) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -167,7 +183,7 @@ class ActivityResultModule(
         val code = nextRequestCode.getAndIncrement()
         return suspendCoroutine { cont ->
             pendingResults[code] = cont
-            main.post {
+            postMain {
                 try {
                     @Suppress("DEPRECATION")
                     activity.startActivityForResult(intent, code)
@@ -236,14 +252,22 @@ class ActivityResultModule(
         var outUri = uri.toString()
         var outSize = size
         if (copyToCache) {
-            val dir = File(context.cacheDir, "bakenative-documents").apply { mkdirs() }
-            val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val dest = File(dir, "${UUID.randomUUID()}-$safeName")
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
+            try {
+                val dir = File(context.cacheDir, "bakenative-documents").apply { mkdirs() }
+                val safeName = name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val dest = File(dir, "${UUID.randomUUID()}-$safeName")
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw BakeNativeModuleError("E_FAILED", "ActivityResult.pickDocument: could not open $uri")
+                input.use { src ->
+                    dest.outputStream().use { output -> src.copyTo(output) }
+                }
+                outUri = dest.toURI().toString()
+                outSize = dest.length()
+            } catch (e: BakeNativeModuleError) {
+                throw e
+            } catch (e: Exception) {
+                throw BakeNativeModuleError("E_FAILED", "ActivityResult.pickDocument: could not copy document (${e.message ?: e})")
             }
-            outUri = dest.toURI().toString()
-            outSize = dest.length()
         }
         return PickedDocument(uri = outUri, name = name, mimeType = mime, size = outSize)
     }
@@ -343,7 +367,9 @@ class ActivityResultModule(
         }
 
         private fun validateHttpUri(raw: String, where: String): Uri {
-            if (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true)) {
+            if (raw.any { it.isWhitespace() } ||
+                (!raw.startsWith("http://", ignoreCase = true) && !raw.startsWith("https://", ignoreCase = true))
+            ) {
                 throw BakeNativeModuleError("E_ARGUMENT", "$where: \"$raw\" must be an http:// or https:// URL")
             }
             val uri = Uri.parse(raw)
@@ -355,7 +381,7 @@ class ActivityResultModule(
         }
 
         private fun validateRedirectUrl(raw: String, where: String): Uri {
-            if (!SCHEME_RE.containsMatchIn(raw)) {
+            if (raw.any { it.isWhitespace() } || !SCHEME_RE.containsMatchIn(raw)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "$where: invalid redirectUrl \"$raw\"")
             }
             val scheme = raw.substringBefore(':').lowercase()

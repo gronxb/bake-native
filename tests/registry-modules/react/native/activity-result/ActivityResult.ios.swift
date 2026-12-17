@@ -143,11 +143,15 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
   public static func document(from fileURL: URL, copyToCache: Bool) throws -> PickedDocument {
     var target = fileURL
     if copyToCache {
-      let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-documents", isDirectory: true)
-      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      let dest = dir.appendingPathComponent("\(UUID().uuidString)-\(fileURL.lastPathComponent)")
-      try FileManager.default.copyItem(at: fileURL, to: dest)
-      target = dest
+      do {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-documents", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dest = dir.appendingPathComponent("\(UUID().uuidString)-\(fileURL.lastPathComponent)")
+        try FileManager.default.copyItem(at: fileURL, to: dest)
+        target = dest
+      } catch {
+        throw BakeNativeModuleError(code: "E_FAILED", "ActivityResult.pickDocument: could not copy document (\(error.localizedDescription))")
+      }
     }
     let values = try? target.resourceValues(forKeys: [.fileSizeKey, .nameKey])
     let mime = UTType(filenameExtension: target.pathExtension)?.preferredMIMEType
@@ -176,7 +180,8 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
 
   private static func validateHttpURL(_ raw: String, where context: String) throws -> URL {
     let lower = raw.lowercased()
-    guard (lower.hasPrefix("http://") || lower.hasPrefix("https://")),
+    guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          (lower.hasPrefix("http://") || lower.hasPrefix("https://")),
           let url = URL(string: raw),
           let scheme = url.scheme?.lowercased(),
           (scheme == "http" || scheme == "https"),
@@ -187,7 +192,8 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
   }
 
   private static func validateRedirectURL(_ raw: String, where context: String) throws -> URL {
-    guard let colon = raw.firstIndex(of: ":") else {
+    guard raw.rangeOfCharacter(from: .whitespacesAndNewlines) == nil,
+          let colon = raw.firstIndex(of: ":") else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "\(context): invalid redirectUrl \"\(raw)\"")
     }
     let schemePart = String(raw[..<colon])

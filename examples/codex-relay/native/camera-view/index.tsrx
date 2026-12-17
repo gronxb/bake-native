@@ -12,9 +12,16 @@ export const CameraView = defineCustomView({
     const detail = (ev.detail ?? {}) as Record<string, unknown>;
     if (ev.type === 'permission') {
       const granted = Boolean(detail.granted);
+      const rawStatus = detail.status;
+      const status =
+        rawStatus === 'granted' || rawStatus === 'denied' || rawStatus === 'undetermined'
+          ? rawStatus
+          : granted
+            ? 'granted'
+            : 'denied';
       props.onPermissionChange?.({
         granted,
-        status: detail.status ?? (granted ? 'granted' : 'denied'),
+        status,
         canAskAgain: detail.canAskAgain !== false,
       });
     } else if (ev.type === 'barcodeScanned' && typeof detail.data === 'string') {

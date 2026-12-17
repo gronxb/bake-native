@@ -88,8 +88,15 @@ function renderInline(
           </code>
         );
       case 'link': {
+        if (!isSafeLinkUrl(node.url)) {
+          return (
+            <Fragment key={key}>
+              {renderInline(node.children, style, onLinkPress, onLinkLongPress, key)}
+            </Fragment>
+          );
+        }
         const navigation = web
-          ? { href: isSafeLinkUrl(node.url) ? node.url : '#', rel: 'noopener noreferrer', target: '_blank' }
+          ? { href: node.url, rel: 'noopener noreferrer', target: '_blank' }
           : undefined;
         return (
           <a

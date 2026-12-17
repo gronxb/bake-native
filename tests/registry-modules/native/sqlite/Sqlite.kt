@@ -5,9 +5,9 @@ package bakenative.app.sqlite
 
 import android.content.Context
 import android.database.Cursor
+import android.database.SQLException
 import android.database.sqlite.SQLiteCursor
 import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteProgram
 import com.bakenative.generated.SqliteExecuteResult
 import com.bakenative.generated.SqliteQueryResult
@@ -29,9 +29,7 @@ class SqliteModule(context: Context) : SqliteSpec() {
     private val databases = ConcurrentHashMap<String, DbEntry>()
 
     override suspend fun open(name: String): String {
-        if (name.isEmpty()) {
-            throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open: database name is empty")
-        }
+        validateDatabaseName(name)
         val db = try {
             if (name == ":memory:") {
                 SQLiteDatabase.create(null)
@@ -40,7 +38,13 @@ class SqliteModule(context: Context) : SqliteSpec() {
                 file.parentFile?.mkdirs()
                 SQLiteDatabase.openOrCreateDatabase(file, null)
             }
-        } catch (e: SQLiteException) {
+        } catch (e: BakeNativeModuleError) {
+            throw e
+        } catch (e: SQLException) {
+            throw BakeNativeModuleError("E_FAILED", "Sqlite.open failed: ${e.message ?: e}")
+        } catch (e: IllegalArgumentException) {
+            throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open failed: ${e.message ?: e}")
+        } catch (e: SecurityException) {
             throw BakeNativeModuleError("E_FAILED", "Sqlite.open failed: ${e.message ?: e}")
         }
         val handle = UUID.randomUUID().toString()
@@ -55,7 +59,7 @@ class SqliteModule(context: Context) : SqliteSpec() {
             entry.closed = true
             try {
                 entry.db.close()
-            } catch (e: SQLiteException) {
+            } catch (e: SQLException) {
                 throw BakeNativeModuleError("E_FAILED", "Sqlite.close failed: ${e.message ?: e}")
             }
         }
@@ -64,6 +68,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
     override suspend fun execute(handle: String, sql: String, params: List<Any?>?): SqliteExecuteResult {
         if (sql.isBlank()) {
             throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.execute: SQL statement is empty")
+        }
+        if (sql.indexOf('\u0000') >= 0) {
+            throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.execute: SQL contains NUL byte")
         }
         val entry = requireEntry(handle)
         return synchronized(entry.lock) {
@@ -86,7 +93,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
                     }
                 }
                 SqliteExecuteResult(changes = changes, lastInsertRowId = lastInsertRowId)
-            } catch (e: SQLiteException) {
+            } catch (e: BakeNativeModuleError) {
+                throw e
+            } catch (e: SQLException) {
                 throw BakeNativeModuleError("E_FAILED", "Sqlite.execute failed: ${e.message ?: e}")
             }
         }
@@ -95,6 +104,9 @@ class SqliteModule(context: Context) : SqliteSpec() {
     override suspend fun query(handle: String, sql: String, params: List<Any?>?): SqliteQueryResult {
         if (sql.isBlank()) {
             throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.query: SQL statement is empty")
+        }
+        if (sql.indexOf('\u0000') >= 0) {
+            throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.query: SQL contains NUL byte")
         }
         val entry = requireEntry(handle)
         val boundParams = params ?: emptyList()
@@ -130,13 +142,20 @@ class SqliteModule(context: Context) : SqliteSpec() {
                     }
                     SqliteQueryResult(columns = columns, rows = rows)
                 }
-            } catch (e: SQLiteException) {
+            } catch (e: BakeNativeModuleError) {
+                throw e
+            } catch (e: SQLException) {
                 throw BakeNativeModuleError("E_FAILED", "Sqlite.query failed: ${e.message ?: e}")
             }
         }
     }
 
     override suspend fun executeBatch(handle: String, statements: List<String>) {
+        for (sql in statements) {
+            if (sql.indexOf('\u0000') >= 0) {
+                throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.executeBatch: SQL contains NUL byte")
+            }
+        }
         val entry = requireEntry(handle)
         synchronized(entry.lock) {
             if (entry.closed) {
@@ -149,7 +168,7 @@ class SqliteModule(context: Context) : SqliteSpec() {
                     db.execSQL(sql)
                 }
                 db.setTransactionSuccessful()
-            } catch (e: SQLiteException) {
+            } catch (e: SQLException) {
                 throw BakeNativeModuleError("E_FAILED", "Sqlite.executeBatch failed: ${e.message ?: e}")
             } finally {
                 db.endTransaction()
@@ -164,20 +183,45 @@ class SqliteModule(context: Context) : SqliteSpec() {
     private fun bindProgram(program: SQLiteProgram, params: List<Any?>) {
         for (i in params.indices) {
             val idx = i + 1
-            when (val v = params[i]) {
-                null -> program.bindNull(idx)
-                is Boolean -> program.bindLong(idx, if (v) 1L else 0L)
-                is Byte, is Short, is Int, is Long -> program.bindLong(idx, (v as Number).toLong())
-                is Float, is Double -> {
-                    val d = (v as Number).toDouble()
-                    if (d % 1.0 == 0.0 && d >= Long.MIN_VALUE && d <= Long.MAX_VALUE) {
-                        program.bindLong(idx, d.toLong())
-                    } else {
-                        program.bindDouble(idx, d)
+            try {
+                when (val v = params[i]) {
+                    null -> program.bindNull(idx)
+                    is Boolean -> program.bindLong(idx, if (v) 1L else 0L)
+                    is Byte, is Short, is Int, is Long -> program.bindLong(idx, (v as Number).toLong())
+                    is Float, is Double -> {
+                        val d = (v as Number).toDouble()
+                        if (d.isFinite() && d % 1.0 == 0.0 && d >= Long.MIN_VALUE.toDouble() && d < 9223372036854775808.0) {
+                            program.bindLong(idx, d.toLong())
+                        } else {
+                            program.bindDouble(idx, d)
+                        }
                     }
+                    is String -> program.bindString(idx, v)
+                    else -> program.bindString(idx, v.toString())
                 }
-                is String -> program.bindString(idx, v)
-                else -> program.bindString(idx, v.toString())
+            } catch (e: IllegalArgumentException) {
+                throw BakeNativeModuleError("E_ARGUMENT", "Sqlite: failed to bind parameter at index $i: ${e.message ?: e}")
+            }
+        }
+    }
+
+    companion object {
+        private fun validateDatabaseName(name: String) {
+            if (name.isBlank()) {
+                throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open: database name is empty")
+            }
+            if (name.indexOf('\u0000') >= 0) {
+                throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open: database name contains NUL byte")
+            }
+            if (name == ":memory:") return
+            val segments = name.split('/', '\\')
+            if (segments.any { it == ".." }) {
+                throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open: database path must not contain \"..\"")
+            }
+            if (!name.startsWith("/")) {
+                if (name == "." || name.contains('/') || name.contains('\\')) {
+                    throw BakeNativeModuleError("E_ARGUMENT", "Sqlite.open: relative database name must not contain path separators")
+                }
             }
         }
     }

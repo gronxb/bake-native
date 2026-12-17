@@ -19,6 +19,7 @@ import com.bakenative.generated.HingeState
 import com.bakenative.generated.HingeStatus
 import com.bakenative.modules.BakeNativeSubscription
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,7 +29,8 @@ class HingeModule(context: Context) : HingeSpec(), SensorEventListener, Applicat
     private val activity = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
         .filterIsInstance<Activity>().firstOrNull()
     private val manager = context.getSystemService(SensorManager::class.java)
-    private val listeners = CopyOnWriteArrayList<(HingeState?) -> Unit>()
+    private class ListenerEntry(val emit: (HingeState?) -> Unit)
+    private val listeners = CopyOnWriteArrayList<ListenerEntry>()
     private var job: Job? = null
     private var status = HingeStatus.UNKNOWN
     @Volatile private var sample: HingeState? = null
@@ -50,13 +52,16 @@ class HingeModule(context: Context) : HingeSpec(), SensorEventListener, Applicat
         return sample
     }
     override fun onChange(emit: (HingeState?) -> Unit): BakeNativeSubscription {
-        listeners.add(emit)
+        val entry = ListenerEntry(emit)
+        listeners.add(entry)
         main.post {
             main.removeCallbacks(finishRead)
             if (listeners.isNotEmpty()) observe()
         }
+        val active = AtomicBoolean(true)
         return BakeNativeSubscription {
-            listeners.remove(emit)
+            if (!active.getAndSet(false)) return@BakeNativeSubscription
+            listeners.remove(entry)
             main.post { if (listeners.isEmpty()) detach() }
         }
     }
@@ -89,25 +94,33 @@ class HingeModule(context: Context) : HingeSpec(), SensorEventListener, Applicat
         job = CoroutineScope(Dispatchers.Main.immediate).launch {
             WindowInfoTracker.getOrCreate(activity).windowLayoutInfo(activity).collect { info ->
                 val fold = info.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
-                status = when (fold?.state) {
-                    FoldingFeature.State.HALF_OPENED -> HingeStatus.PARTIALLY_OPEN
-                    FoldingFeature.State.FLAT -> HingeStatus.FULLY_OPEN
-                    else -> HingeStatus.UNKNOWN
-                }
-                publish(sample?.copy(status = status))
+                handleFoldState(fold?.state)
             }
         }
+    }
+
+    internal fun handleFoldState(foldState: FoldingFeature.State?) {
+        status = when (foldState) {
+            FoldingFeature.State.HALF_OPENED -> HingeStatus.PARTIALLY_OPEN
+            FoldingFeature.State.FLAT -> HingeStatus.FULLY_OPEN
+            else -> HingeStatus.UNKNOWN
+        }
+        publish(sample?.copy(status = status))
+    }
+
+    internal fun handleAngle(angle: Double) {
+        if (angle.isFinite()) publish(HingeState(angle.coerceIn(0.0, 180.0), status))
     }
 
     private fun publish(value: HingeState?) {
         if (sample == value) return
         sample = value
-        for (listener in listeners) listener(value)
+        for (listener in listeners) listener.emit(value)
     }
 
     override fun onSensorChanged(event: SensorEvent) {
-        val angle = event.values.firstOrNull()?.toDouble() ?: return
-        if (angle.isFinite()) publish(HingeState(angle.coerceIn(0.0, 180.0), status))
+        val angle = event.values?.firstOrNull()?.toDouble() ?: return
+        handleAngle(angle)
     }
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
     override fun onActivityResumed(activity: Activity) = start(activity)

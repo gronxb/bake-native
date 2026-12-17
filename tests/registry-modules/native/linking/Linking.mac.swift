@@ -37,11 +37,41 @@ public final class LinkingModule: LinkingSpec {
       canOpen: { NSWorkspace.shared.urlForApplication(toOpen: $0) != nil })
   }
 
+  private static let blockedSchemes: Set<String> = ["javascript", "data", "blob", "about"]
+
+  /// Validates an absolute URL and refuses script/inline schemes (`javascript:`, `data:`, `blob:`, `about:`).
+  static func validatedURL(_ raw: String) throws -> URL {
+    guard !raw.isEmpty,
+          raw.first?.isWhitespace != true,
+          let link = URL(string: raw),
+          let scheme = link.scheme?.lowercased(),
+          let first = scheme.utf8.first,
+          (first >= 0x61 && first <= 0x7A),
+          scheme.utf8.allSatisfy({ c in
+            (c >= 0x61 && c <= 0x7A) || (c >= 0x30 && c <= 0x39) || c == 0x2B || c == 0x2D || c == 0x2E
+          }) else {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "\"\(raw)\" is not an absolute URL")
+    }
+    if blockedSchemes.contains(scheme) {
+      throw BakeNativeModuleError(code: "E_ARGUMENT", "\(scheme): URLs cannot be opened")
+    }
+    return link
+  }
+
   private let opener: Opener
-  public init(opener: Opener = .system) { self.opener = opener }
+  private let initialURLOverride: String??
+  public init(opener: Opener = .system) {
+    self.opener = opener
+    self.initialURLOverride = nil
+  }
+
+  public init(opener: Opener = .system, initialURL: String?) {
+    self.opener = opener
+    self.initialURLOverride = .some(initialURL)
+  }
 
   @MainActor public func openURL(url: String) async throws {
-    guard let link = URL(string: url) else { throw BakeNativeModuleError(code: "E_ARGUMENT", "\"\(url)\" is not a URL") }
+    let link = try Self.validatedURL(url)
     guard opener.canOpen(link) else { throw BakeNativeModuleError(code: "E_UNAVAILABLE", "no app opens \(url)") }
     let error = await withCheckedContinuation { (done: CheckedContinuation<ErrorBox, Never>) in
       opener.open(link) { done.resume(returning: ErrorBox($0)) }
@@ -50,16 +80,20 @@ public final class LinkingModule: LinkingSpec {
   }
 
   @MainActor public func canOpenURL(url: String) async throws -> Bool {
-    guard let link = URL(string: url) else { return false }
+    guard let link = try? Self.validatedURL(url) else { return false }
     return opener.canOpen(link)
   }
 
   @MainActor public func getInitialURL() async throws -> String? {
-    BakeNativeLinking.initialURL?.absoluteString
+    if let override = initialURLOverride { return override }
+    return BakeNativeLinking.initialURL?.absoluteString
   }
 
   /// The URL the app was launched with, synchronously (a router picks its first screen from it).
-  public func getInitialURLSync() -> String? { BakeNativeLinking.initialURLString.get() }
+  public func getInitialURLSync() -> String? {
+    if let override = initialURLOverride { return override }
+    return BakeNativeLinking.initialURLString.get()
+  }
 
   /// System Settings URLs. macOS has no per-app settings page: permissions live under Privacy &
   /// Security, notifications under Notifications (both open the pane on macOS 13 and later).

@@ -1,0 +1,130 @@
+{
+  "format": 2,
+  "name": "web-view",
+  "module": "WebView",
+  "kind": "view",
+  "version": "1.1.2",
+  "description": "Embedded native WebView (WKWebView / Android WebView / iframe) with typed React/Octane components and postMessage bridge.",
+  "bake": ">=0.0.1",
+  "dependencies": [],
+  "platforms": [
+    "web",
+    "ios",
+    "android",
+    "mac",
+    "windows"
+  ],
+  "files": [
+    {
+      "path": "WebView.kt",
+      "role": "impl",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "3928fb3c3d51f158ccba5f1f24c713f5571db6b937e368166401fc6add849d05",
+      "content": "package bakenative.app.webview\n\nimport android.content.Context\nimport android.widget.FrameLayout\nimport com.bakenative.BakeNativeCustomView\nimport org.json.JSONObject\n\n/**\n * Registry view entry for `WebView`.\n * `BakeViewHost` provides the built-in Android WebView host view for\n * `BakeNativeCustomViewRegistry.typeIdFor(\"WebView\")`; apps can customize and register this view.\n */\nclass WebViewView(context: Context) : FrameLayout(context), BakeNativeCustomView {\n    private var eventEmitter: ((event: String, payloadJson: String?) -> Unit)? = null\n    private var lastPayload: String = \"\"\n\n    internal var html: String? = null\n        private set\n    internal var uri: String? = null\n        private set\n    internal var baseUrl: String? = null\n        private set\n    internal var backgroundColorHex: String = \"#191919\"\n        private set\n    internal var javaScriptEnabled: Boolean = true\n        private set\n    internal var injectedJavaScript: String? = null\n        private set\n    internal var injectedJavaScriptBeforeContentLoaded: String? = null\n        private set\n    internal var evalJs: String? = null\n        private set\n    internal var evalId: Int? = null\n        private set\n\n    override fun applyCustomPayload(payload: String) {\n        if (payload == lastPayload) return\n        val obj = runCatching { JSONObject(payload) }.getOrNull() ?: return\n        lastPayload = payload\n\n        html = optNullableString(obj, \"html\")\n        baseUrl = optNullableString(obj, \"baseUrl\")\n        backgroundColorHex = optNullableString(obj, \"backgroundColor\")?.takeIf { it.isNotEmpty() } ?: \"#191919\"\n        javaScriptEnabled = obj.optBoolean(\"javaScriptEnabled\", true)\n        injectedJavaScript = optNullableString(obj, \"injectedJavaScript\")\n        injectedJavaScriptBeforeContentLoaded = optNullableString(obj, \"injectedJavaScriptBeforeContentLoaded\")\n        evalJs = optNullableString(obj, \"evalJs\")\n        evalId = if (obj.has(\"evalId\") && !obj.isNull(\"evalId\")) {\n            val raw = obj.optDouble(\"evalId\", Double.NaN)\n            if (raw.isFinite()) raw.toInt() else null\n        } else {\n            null\n        }\n\n        val rawUri = optNullableString(obj, \"uri\")?.trim()?.takeIf { it.isNotEmpty() }\n        if (html == null && rawUri != null) {\n            if (isAllowedUrl(rawUri)) {\n                uri = rawUri\n            } else {\n                uri = null\n                emitError(\"Blocked disallowed WebView URI scheme\")\n            }\n        } else {\n            uri = rawUri?.takeIf { isAllowedUrl(it) }\n        }\n    }\n\n    override fun setCustomEventEmitter(emitter: ((event: String, payloadJson: String?) -> Unit)?) {\n        eventEmitter = emitter\n    }\n\n    internal fun emitLoad() {\n        eventEmitter?.invoke(\"load\", null)\n    }\n\n    internal fun emitMessage(data: String) {\n        eventEmitter?.invoke(\"message\", JSONObject().put(\"data\", data).toString())\n    }\n\n    internal fun emitError(message: String) {\n        eventEmitter?.invoke(\"error\", JSONObject().put(\"message\", message).toString())\n    }\n\n    private fun optNullableString(obj: JSONObject, key: String): String? =\n        if (!obj.has(key) || obj.isNull(key)) null else obj.optString(key)\n\n    companion object {\n        fun isAllowedUrl(url: String): Boolean {\n            val trimmed = url.trim()\n            if (trimmed.isEmpty()) return false\n            if (trimmed.any { it.code < 0x20 || it.code == 0x7F }) return false\n            val lower = trimmed.lowercase()\n            if (lower == \"about:blank\") return true\n            if (lower.startsWith(\"https://\") || lower.startsWith(\"http://\")) return true\n            if (trimmed.startsWith(\"/\") && !trimmed.startsWith(\"//\")) return true\n            return false\n        }\n    }\n}\n"
+    },
+    {
+      "path": "WebView.native.ts",
+      "role": "spec",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "c71ccc82e58c99b13da9d308285fc6557dcfffe76bcd831d649180ed4dff05d0",
+      "content": "import type { NativeView } from '@bake-native/core';\n\nexport interface WebViewMessageEvent {\n  data: string;\n}\n\nexport interface WebViewErrorEvent {\n  message: string;\n}\n\n/**\n * Embedded native WebView: WKWebView on iOS, android.webkit.WebView on Android, sandboxed iframe on web.\n * @role region\n * @size css\n * @interactive\n */\nexport interface WebView extends NativeView {\n  /** Inline HTML document string to render. */\n  html?: string;\n  /** Remote URL to load. */\n  uri?: string;\n  /** Base URL used to resolve relative URLs inside inline HTML. */\n  baseUrl?: string;\n  /** CSS hex background color for the WebView surface. */\n  backgroundColor?: string;\n  /**\n   * Enable JavaScript execution.\n   * @default true\n   */\n  javaScriptEnabled?: boolean;\n  /** JavaScript snippet evaluated when the page loads. */\n  injectedJavaScript?: string;\n  /** JavaScript snippet evaluated before document scripts run. */\n  injectedJavaScriptBeforeContentLoaded?: string;\n  /** Imperative JavaScript snippet evaluated when `evalId` changes. */\n  evalJs?: string;\n  /** Monotonic sequence id paired with `evalJs`. */\n  evalId?: number;\n  /** Emitted when the document finishes loading. */\n  onLoad(): void;\n  /** Emitted when page JavaScript calls `window.ReactNativeWebView.postMessage(data)`. */\n  onMessage(event: WebViewMessageEvent): void;\n  /** Emitted when navigation or document loading fails. */\n  onError(event: WebViewErrorEvent): void;\n}\n"
+    },
+    {
+      "path": "WebView.swift",
+      "role": "impl",
+      "platforms": [
+        "ios",
+        "mac"
+      ],
+      "sha256": "8df9c6ea5c0a4039fe2c421cf846d46ae86b52a348e5830c0ad5bc11a72004ae",
+      "content": "#if canImport(UIKit)\nimport BakeNativeKit\nimport UIKit\n\n/// Registry view entry for `WebView`.\n/// `BakeUIKitHost` provides the built-in WKWebView host view for\n/// `BakeNativeCustomViewRegistry.typeId(for: \"WebView\")`; apps can customize and register this view.\n@MainActor\npublic final class WebViewView: UIView, BakeNativeCustomView {\n  public var onCustomEvent: (@MainActor (_ event: String, _ payloadJson: String?) -> Void)?\n  private var lastPayload: String = \"\"\n\n  public func applyCustomPayload(_ payload: String) {\n    lastPayload = payload\n  }\n}\n#endif\n"
+    },
+    {
+      "path": "WebViewTest.kt",
+      "role": "test",
+      "platforms": [
+        "android"
+      ],
+      "sha256": "7221e29e976964dc598d7ba87ece21e349b3db8c969d23b0c4f2b2c6961c1703",
+      "content": "package bakenative.app.webview\n\nimport org.json.JSONObject\nimport org.junit.Assert.assertEquals\nimport org.junit.Assert.assertFalse\nimport org.junit.Assert.assertNull\nimport org.junit.Assert.assertTrue\nimport org.junit.Test\nimport org.junit.runner.RunWith\nimport org.robolectric.RobolectricTestRunner\nimport org.robolectric.RuntimeEnvironment\nimport org.robolectric.annotation.Config\n\n@RunWith(RobolectricTestRunner::class)\n@Config(sdk = [34])\nclass WebViewTest {\n    private fun createView() = WebViewView(RuntimeEnvironment.getApplication())\n\n    @Test fun urlAllowlistAndFailClosedDisallowedSchemes() {\n        assertTrue(WebViewView.isAllowedUrl(\"https://bake-native.com/docs\"))\n        assertTrue(WebViewView.isAllowedUrl(\"http://localhost:3000/page\"))\n        assertTrue(WebViewView.isAllowedUrl(\"HTTPS://EXAMPLE.COM\"))\n        assertTrue(WebViewView.isAllowedUrl(\"about:blank\"))\n        assertTrue(WebViewView.isAllowedUrl(\"/local/path\"))\n\n        for (bad in listOf(\n            \"\",\n            \"   \",\n            \"javascript:alert(1)\",\n            \"JAVASCRIPT:alert(1)\",\n            \"java\\tscript:alert(1)\",\n            \"vbscript:msgbox(1)\",\n            \"data:text/html,<script>alert(1)</script>\",\n            \"file:///etc/passwd\",\n            \"blob:https://example.com/123\",\n            \"//evil.example/phish\",\n            \"https://example.com/\\nInjected\",\n        )) {\n            assertFalse(\"must reject $bad\", WebViewView.isAllowedUrl(bad))\n        }\n    }\n\n    @Test fun parsesPropsAndAppliesDefaults() {\n        val view = createView()\n        view.applyCustomPayload(\n            JSONObject()\n                .put(\"uri\", \"https://bake-native.com\")\n                .put(\"backgroundColor\", \"#000000\")\n                .put(\"javaScriptEnabled\", false)\n                .put(\"evalJs\", \"1+1\")\n                .put(\"evalId\", 3)\n                .toString(),\n        )\n        assertEquals(\"https://bake-native.com\", view.uri)\n        assertNull(view.html)\n        assertEquals(\"#000000\", view.backgroundColorHex)\n        assertFalse(view.javaScriptEnabled)\n        assertEquals(\"1+1\", view.evalJs)\n        assertEquals(3, view.evalId)\n\n        // Missing optional properties fall back to spec defaults.\n        view.applyCustomPayload(\"\"\"{\"html\":\"<p>hi</p>\"}\"\"\")\n        assertEquals(\"<p>hi</p>\", view.html)\n        assertNull(view.uri)\n        assertEquals(\"#191919\", view.backgroundColorHex)\n        assertTrue(view.javaScriptEnabled)\n    }\n\n    @Test fun disallowedUriBlocksLoadAndEmitsErrorEvent() {\n        val view = createView()\n        val events = mutableListOf<Pair<String, String?>>()\n        view.setCustomEventEmitter { event, payload -> events.add(event to payload) }\n\n        view.applyCustomPayload(\"\"\"{\"uri\":\"javascript:alert(1)\"}\"\"\")\n        assertNull(view.uri)\n        assertEquals(1, events.size)\n        assertEquals(\"error\", events[0].first)\n        assertTrue(JSONObject(events[0].second!!).getString(\"message\").contains(\"disallowed\"))\n    }\n\n    @Test fun malformedPayloadFailsClosedWithoutCrashing() {\n        val view = createView()\n        view.applyCustomPayload(\"\"\"{\"uri\":\"https://bake-native.com\"}\"\"\")\n        view.applyCustomPayload(\"not-valid-json{{{\")\n        view.applyCustomPayload(\"\")\n        assertEquals(\"https://bake-native.com\", view.uri)\n    }\n\n    @Test fun forwardsLoadMessageAndErrorEvents() {\n        val view = createView()\n        val events = mutableListOf<Pair<String, String?>>()\n        view.setCustomEventEmitter { event, payload -> events.add(event to payload) }\n\n        view.emitLoad()\n        view.emitMessage(\"\"\"{\"type\":\"ping\"}\"\"\")\n        view.emitError(\"net::ERR_FAILED\")\n\n        assertEquals(3, events.size)\n        assertEquals(\"load\", events[0].first)\n        assertNull(events[0].second)\n        assertEquals(\"message\", events[1].first)\n        assertEquals(\"\"\"{\"type\":\"ping\"}\"\"\", JSONObject(events[1].second!!).getString(\"data\"))\n        assertEquals(\"error\", events[2].first)\n        assertEquals(\"net::ERR_FAILED\", JSONObject(events[2].second!!).getString(\"message\"))\n    }\n}\n"
+    },
+    {
+      "path": "index.tsrx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "5436e406dedfadf58ae23e1bb7c6f8e5845ee0edbbcace8ae6fb3022a1ddd490",
+      "content": "import { defineCustomView } from '@bake-native/octane';\n\nexport const WebView = defineCustomView({\n  name: 'WebView',\n  serializePayload: (props) => ({\n    backgroundColor: props.backgroundColor ?? '#191919',\n    baseUrl: props.baseUrl,\n    evalId: props.evalId,\n    evalJs: props.evalJs,\n    html: props.html,\n    injectedJavaScript: props.injectedJavaScript,\n    injectedJavaScriptBeforeContentLoaded: props.injectedJavaScriptBeforeContentLoaded,\n    javaScriptEnabled: props.javaScriptEnabled ?? true,\n    uri: props.uri,\n  }),\n  onEvent: (ev, props) => {\n    const detail = (ev.detail ?? {}) as Record<string, unknown>;\n    if (ev.type === 'message' && typeof detail.data === 'string') {\n      props.onMessage?.(detail.data);\n    } else if (ev.type === 'load') {\n      props.onLoad?.();\n    } else if (ev.type === 'error' && typeof detail.message === 'string') {\n      props.onError?.({ message: detail.message });\n    }\n  },\n});\n"
+    },
+    {
+      "path": "index.tsx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "d06c84db3aff31eec2d0d3112b819660f9ff5e8117b72fba08b5b210d65a0811",
+      "content": "export { WebView, type WebViewProps } from './render';\nexport type { WebViewErrorEvent, WebViewMessageEvent } from './types';\n"
+    },
+    {
+      "path": "render.tsx",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "75d897e990003db93f510b459dfb4a2642a72bc328e358b5b92028868d01c593",
+      "content": "import { defineCustomView, type ViewProps } from '@bake-native/react';\nimport type { WebViewProps as WebViewBaseProps } from './types';\n\nexport type WebViewProps = ViewProps & WebViewBaseProps;\n\n/**\n * Native implementation of `WebView` backed by `BakeNativeCustomViewRegistry.register(name: \"WebView\")`.\n * On web, BakeNative resolves `./render.web.tsx` instead.\n */\nexport const WebView = defineCustomView<WebViewProps>({\n  name: 'WebView',\n  serializePayload: (props) => ({\n    backgroundColor: props.backgroundColor ?? '#191919',\n    baseUrl: props.baseUrl,\n    evalId: props.evalId,\n    evalJs: props.evalJs,\n    html: props.html,\n    injectedJavaScript: props.injectedJavaScript,\n    injectedJavaScriptBeforeContentLoaded: props.injectedJavaScriptBeforeContentLoaded,\n    javaScriptEnabled: props.javaScriptEnabled ?? true,\n    uri: props.uri,\n  }),\n  onEvent: (ev, props) => {\n    const detail = (ev.detail ?? {}) as Record<string, unknown>;\n    if (ev.type === 'message' && typeof detail.data === 'string') {\n      props.onMessage?.(detail.data);\n    } else if (ev.type === 'load') {\n      props.onLoad?.();\n    } else if (ev.type === 'error' && typeof detail.message === 'string') {\n      props.onError?.({ message: detail.message });\n    }\n  },\n});\n"
+    },
+    {
+      "path": "render.web.tsx",
+      "role": "impl",
+      "platforms": [
+        "web"
+      ],
+      "sha256": "7e7d66445d73e822dfdc95ceda0e3f70ef223ca5cc22a85d8b69822b418da3b0",
+      "content": "import { useEffect, useMemo, useRef } from 'react';\nimport { StyleSheet, type ViewProps } from '@bake-native/react';\nimport type { WebViewProps as WebViewBaseProps } from './types';\n\nexport type WebViewProps = ViewProps & WebViewBaseProps;\n\nconst CONTROL_CHARS_RE = /[\\u0000-\\u001F\\u007F]/;\n\n/**\n * Allow only safe navigation targets for `<iframe src>`: `http:`, `https:`, `about:blank`,\n * or same-origin relative paths starting with a single `/`.\n * Rejects `javascript:`, `vbscript:`, `data:`, `blob:`, `file:`, protocol-relative `//`, and control chars.\n */\nexport function isAllowedWebViewUri(uri: string): boolean {\n  const trimmed = uri.trim();\n  if (!trimmed || CONTROL_CHARS_RE.test(trimmed)) return false;\n  const lower = trimmed.toLowerCase();\n  if (lower === 'about:blank') return true;\n  if (lower.startsWith('https://') || lower.startsWith('http://')) return true;\n  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;\n  return false;\n}\n\nexport function resolveWebViewUri(uri: string | undefined): {\n  uri: string | undefined;\n  blockedReason: string | null;\n} {\n  if (uri === undefined) return { uri: undefined, blockedReason: null };\n  const trimmed = uri.trim();\n  if (!trimmed) return { uri: undefined, blockedReason: null };\n  if (isAllowedWebViewUri(trimmed)) return { uri: trimmed, blockedReason: null };\n  return { uri: undefined, blockedReason: 'Blocked disallowed WebView URI scheme' };\n}\n\nexport function injectIntoHtml(html: string, beforeLoad?: string, javaScriptEnabled = true): string {\n  if (!javaScriptEnabled) return html;\n  const bridge =\n    'window.ReactNativeWebView=window.ReactNativeWebView||{postMessage:function(d){window.parent.postMessage(String(d),\"*\");}};';\n  const snippet = `<script>${bridge}${beforeLoad ? `\\n${beforeLoad}` : ''}</script>`;\n  const match = /<head\\b[^>]*>/i.exec(html);\n  if (match) {\n    const insertAt = match.index + match[0].length;\n    return html.slice(0, insertAt) + snippet + html.slice(insertAt);\n  }\n  return snippet + html;\n}\n\n/**\n * Web implementation of `WebView` using a sandboxed `<iframe>` and `window.message` listener.\n */\nexport function WebView({\n  backgroundColor = '#191919',\n  evalId,\n  evalJs,\n  html,\n  injectedJavaScript,\n  injectedJavaScriptBeforeContentLoaded,\n  javaScriptEnabled = true,\n  onError,\n  onLoad,\n  onMessage,\n  style,\n  testID,\n  title = 'WebView',\n  uri,\n}: WebViewProps) {\n  const iframeRef = useRef<HTMLIFrameElement | null>(null);\n  const onMessageRef = useRef(onMessage);\n  const onErrorRef = useRef(onError);\n  const lastEvalIdRef = useRef<number | undefined>(undefined);\n  onMessageRef.current = onMessage;\n  onErrorRef.current = onError;\n\n  const resolvedUri = useMemo(\n    () => (html !== undefined ? { uri: undefined, blockedReason: null } : resolveWebViewUri(uri)),\n    [html, uri],\n  );\n\n  useEffect(() => {\n    if (resolvedUri.blockedReason) {\n      onErrorRef.current?.({ message: resolvedUri.blockedReason });\n    }\n  }, [resolvedUri.blockedReason, uri]);\n\n  useEffect(() => {\n    if (typeof window === 'undefined') return;\n    const handler = (event: MessageEvent) => {\n      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;\n      const data = typeof event.data === 'string' ? event.data : JSON.stringify(event.data);\n      onMessageRef.current?.(data);\n    };\n    window.addEventListener('message', handler);\n    return () => window.removeEventListener('message', handler);\n  }, []);\n\n  useEffect(() => {\n    if (!javaScriptEnabled || !evalJs || evalId === undefined || evalId === lastEvalIdRef.current) return;\n    lastEvalIdRef.current = evalId;\n    try {\n      const win = iframeRef.current?.contentWindow as (Window & { eval?: (s: string) => unknown }) | null | undefined;\n      win?.eval?.(evalJs);\n    } catch {\n      // Cross-origin iframes reject direct eval.\n    }\n  }, [evalId, evalJs, javaScriptEnabled]);\n\n  const preparedHtml = useMemo(\n    () => (html ? injectIntoHtml(html, injectedJavaScriptBeforeContentLoaded, javaScriptEnabled) : undefined),\n    [html, injectedJavaScriptBeforeContentLoaded, javaScriptEnabled],\n  );\n\n  const flat = StyleSheet.flatten(style) as Record<string, unknown> | undefined;\n  const hasFlex = typeof flat?.flex === 'number' && flat.flex > 0;\n  return (\n    <iframe\n      data-testid={testID}\n      onLoad={() => {\n        if (javaScriptEnabled && injectedJavaScript) {\n          try {\n            const win = iframeRef.current?.contentWindow as\n              | (Window & { eval?: (s: string) => unknown })\n              | null\n              | undefined;\n            win?.eval?.(injectedJavaScript);\n          } catch {}\n        }\n        onLoad?.();\n      }}\n      ref={iframeRef}\n      sandbox={javaScriptEnabled ? 'allow-scripts allow-same-origin' : 'allow-same-origin'}\n      src={preparedHtml ? undefined : resolvedUri.uri}\n      srcDoc={preparedHtml}\n      style={{\n        backgroundColor,\n        border: 'none',\n        display: 'block',\n        flex: hasFlex ? (flat?.flex as number) : undefined,\n        height: typeof flat?.height === 'number' ? flat.height : hasFlex ? '100%' : 240,\n        width: '100%',\n        borderRadius: typeof flat?.borderRadius === 'number' ? flat.borderRadius : 0,\n      }}\n      title={title}\n    />\n  );\n}\n"
+    },
+    {
+      "path": "types.ts",
+      "role": "client",
+      "platforms": [
+        "web",
+        "ios",
+        "android",
+        "mac",
+        "windows"
+      ],
+      "sha256": "58e90f53819854a063e266044b9e11e31b0ac3cefc3d561f1b458f78c19e7436",
+      "content": "import type { WebViewErrorEvent, WebViewMessageEvent } from './WebView.native';\n\nexport type { WebViewErrorEvent, WebViewMessageEvent };\n\nexport interface WebViewProps {\n  /** Optional CSS / Tailwind class name. */\n  readonly className?: string;\n  /** Optional native identifier. */\n  readonly nativeID?: string;\n  /** Optional test identifier (`data-testid` on web, `testID` on native). */\n  readonly testID?: string;\n  /** Optional accessibility label. */\n  readonly accessibilityLabel?: string;\n  /** Background color applied to the WebView surface. Defaults to `'#191919'`. */\n  readonly backgroundColor?: string;\n  /** Base URL for relative assets when rendering inline `html`. */\n  readonly baseUrl?: string;\n  /** Inline HTML document string to render. */\n  readonly html?: string;\n  /** JavaScript injected on document load (native). */\n  readonly injectedJavaScript?: string;\n  /** JavaScript injected before document scripts run. */\n  readonly injectedJavaScriptBeforeContentLoaded?: string;\n  /** Imperative JavaScript evaluated when `evalId` changes. */\n  readonly evalJs?: string;\n  /** Monotonic sequence id paired with `evalJs`. */\n  readonly evalId?: number;\n  /** Whether JavaScript execution is enabled. Defaults to `true`. */\n  readonly javaScriptEnabled?: boolean;\n  /** Accessible title for the web `<iframe>`. */\n  readonly title?: string;\n  /** Remote URL to load when `html` is not provided. */\n  readonly uri?: string;\n  /** Invoked when document loading fails. */\n  readonly onError?: (event: WebViewErrorEvent) => void;\n  /** Invoked when the document finishes loading. */\n  readonly onLoad?: () => void;\n  /** Invoked when page JS posts a message string. */\n  readonly onMessage?: (data: string) => void;\n}\n"
+    },
+    {
+      "path": "web_view.rs",
+      "role": "impl",
+      "platforms": [
+        "windows"
+      ],
+      "sha256": "94c53ac6145fe38c490760000c28bd30cba82c9cc4ac89e43b19468ef02e53b9",
+      "content": "//! Desktop/Windows placeholder for the `web-view` registry custom view.\n\n#[derive(Default)]\npub struct WebViewView {\n    pub last_payload: String,\n}\n\nimpl WebViewView {\n    pub fn apply_custom_payload(&mut self, payload: &str) {\n        self.last_payload = payload.to_owned();\n    }\n}\n"
+    }
+  ]
+}

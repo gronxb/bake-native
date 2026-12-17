@@ -11,6 +11,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.ProviderException
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -80,9 +81,47 @@ class SecureStorageTest {
         assertNull(m.invoke("getItemSync", "k"))
     }
 
-    @Test fun emptyKeyIsAnArgumentError() {
-        val e = assertThrows(BakeNativeModuleError::class.java) { m.invoke("getItemSync", "") }
-        assertEquals("E_ARGUMENT", e.code)
+    @Test fun emptyKeyAndBadArgsFailClosed() {
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invoke("getItemSync", "") }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("getItem", "") }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("setItem", "", "v") }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("deleteItem", "") }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("getItem", 123) }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("setItem", "k", 123) }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("getItem", "k", mapOf("format" to "bogus")) }.code)
+        assertEquals("E_ARGUMENT", assertThrows(BakeNativeModuleError::class.java) { m.invokeAsync("setItem", "k", "v", mapOf("accessible" to "bogus")) }.code)
+        assertEquals("E_UNKNOWN_FUNCTION", assertThrows(BakeNativeModuleError::class.java) { m.invoke("noSuchMember") }.code)
+        assertThrows(IllegalArgumentException::class.java) { SecureStorageModule(null, null, null) }
+    }
+
+    @Test fun corruptedEnvelopeAndKeyCreationFailureFailClosed() {
+        files.edit("bakenative.secure-storage", mapOf("bakenative.secure-storage-bad" to "not-json"), emptyList())
+        assertEquals("E_FAILED", assertThrows(BakeNativeModuleError::class.java) { m.invoke("getItemSync", "bad") }.code)
+
+        files.edit("bakenative.secure-storage", mapOf("bakenative.secure-storage-trail" to """{"scheme":"aes"}trailing"""), emptyList())
+        assertEquals("E_FAILED", assertThrows(BakeNativeModuleError::class.java) { m.invoke("getItemSync", "trail") }.code)
+
+        // Short GCM tag length (< 96 bits) is rejected as unreadable (null).
+        val key = keys.create("bakenative.secure-storage:bakenative.secure-storage")
+        files.edit("bakenative.secure-storage", mapOf("bakenative.secure-storage-short" to """{"ct":"AA==","iv":"AAAAAAAAAAAA","tlen":64,"scheme":"aes"}"""), emptyList())
+        assertNull(m.invoke("getItemSync", "short"))
+
+        // Tampered ciphertext (valid base64, corrupted bytes -> GCM auth tag mismatch) reads as null rather than throwing.
+        val valid = expoEnvelope("secret", key, "bakenative.secure-storage", suffix = false)
+        val ctPrefix = "\"ct\":\""
+        val ctStart = valid.indexOf(ctPrefix) + ctPrefix.length
+        val flipped = if (valid[ctStart] == 'A') 'B' else 'A'
+        val tampered = valid.substring(0, ctStart) + flipped + valid.substring(ctStart + 1)
+        files.edit("bakenative.secure-storage", mapOf("bakenative.secure-storage-tampered" to tampered), emptyList())
+        assertNull(m.invoke("getItemSync", "tampered"))
+
+        // Keystore provider failure on setItem rejects with E_FAILED.
+        val brokenKeys = object : SecureStorageModule.Keys {
+            override fun get(alias: String): SecretKey? = null
+            override fun create(alias: String): SecretKey = throw ProviderException("keystore locked")
+        }
+        val failing = SecureStorageModule(null, files, brokenKeys)
+        assertEquals("E_FAILED", assertThrows(BakeNativeModuleError::class.java) { failing.invokeAsync("setItem", "k", "v") }.code)
     }
 
     @Test fun anEntryWhoseKeyIsGoneReadsAsNullAndStays() {

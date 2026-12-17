@@ -6,8 +6,10 @@
 // location permission before calling these methods.
 package bakenative.app.location
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -27,10 +29,27 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.coroutines.suspendCoroutine
 
-/** `native.Location`. `context`: the view's context. */
-class LocationModule(context: Context) : LocationSpec() {
-    private val appContext: Context = context.applicationContext ?: context
-    private val manager: LocationManager? = appContext.getSystemService(LocationManager::class.java)
+/** `native.Location`. `context`: the view's context. `backend` replaces Android LocationManager in tests. */
+class LocationModule(
+    context: Context?,
+    private val backend: Backend? = null,
+) : LocationSpec() {
+    /** Injectable location source for JVM unit tests. */
+    interface Backend {
+        val hasManager: Boolean
+        fun isProviderEnabled(provider: String): Boolean
+        fun hasLocationPermission(): Boolean
+        fun getCurrentPosition(provider: String): LocationCoords?
+        fun watch(
+            provider: String,
+            minTimeMs: Long,
+            minDistanceM: Float,
+            emit: (LocationCoords) -> Unit,
+        ): BakeNativeSubscription
+    }
+
+    private val appContext: Context? = context?.applicationContext ?: context
+    private val manager: LocationManager? = appContext?.getSystemService(LocationManager::class.java)
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
     private val mainExecutor = Executor { command -> mainHandler.post(command) }
 
@@ -40,9 +59,31 @@ class LocationModule(context: Context) : LocationSpec() {
     @SuppressLint("MissingPermission")
     override suspend fun getCurrentPosition(options: LocationOptions?): LocationCoords {
         validateOptions(options, "getCurrentPosition")
+        if (backend != null) {
+            if (!backend.hasManager) {
+                throw BakeNativeModuleError("E_UNAVAILABLE", "LocationManager is unavailable")
+            }
+            val provider = selectProvider(options?.accuracy) { backend.isProviderEnabled(it) }
+                ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
+            return try {
+                backend.getCurrentPosition(provider)
+                    ?: throw BakeNativeModuleError("E_FAILED", "Location fix returned null")
+            } catch (e: BakeNativeModuleError) {
+                throw e
+            } catch (e: SecurityException) {
+                throw BakeNativeModuleError("E_PERMISSION", e.message ?: "Location permission not granted")
+            } catch (e: RuntimeException) {
+                throw BakeNativeModuleError("E_FAILED", e.message ?: "Location.getCurrentPosition failed")
+            }
+        }
         val lm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "LocationManager is unavailable")
-        val provider = selectProvider(lm, options?.accuracy)
-            ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
+        val provider = selectProvider(options?.accuracy) { p ->
+            try {
+                lm.isProviderEnabled(p)
+            } catch (_: RuntimeException) {
+                false
+            }
+        } ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
 
         return suspendCoroutine { cont ->
             var settled = false
@@ -103,12 +144,41 @@ class LocationModule(context: Context) : LocationSpec() {
 
     @SuppressLint("MissingPermission")
     override fun onLocation(emit: (LocationCoords) -> Unit): BakeNativeSubscription {
-        val lm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "LocationManager is unavailable")
         val options = watchOptions
-        val provider = selectProvider(lm, options?.accuracy)
-            ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
         val minTimeMs = (options?.timeIntervalMs ?: 1000L).coerceAtLeast(0L)
         val minDistanceM = (options?.distanceInterval ?: 0.0).toFloat().coerceAtLeast(0f)
+
+        if (backend != null) {
+            if (!backend.hasManager) {
+                throw BakeNativeModuleError("E_UNAVAILABLE", "LocationManager is unavailable")
+            }
+            if (!backend.hasLocationPermission()) {
+                throw BakeNativeModuleError("E_PERMISSION", "Location.onLocation requires location permission")
+            }
+            val provider = selectProvider(options?.accuracy) { backend.isProviderEnabled(it) }
+                ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
+            return try {
+                backend.watch(provider, minTimeMs, minDistanceM, emit)
+            } catch (e: SecurityException) {
+                throw BakeNativeModuleError("E_PERMISSION", e.message ?: "Location permission not granted")
+            }
+        }
+
+        val lm = manager ?: throw BakeNativeModuleError("E_UNAVAILABLE", "LocationManager is unavailable")
+        val hasFine = appContext?.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        val hasCoarse = appContext?.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+        if (!hasFine && !hasCoarse) {
+            throw BakeNativeModuleError("E_PERMISSION", "Location.onLocation requires location permission")
+        }
+        val provider = selectProvider(options?.accuracy) { p ->
+            try {
+                lm.isProviderEnabled(p)
+            } catch (_: RuntimeException) {
+                false
+            }
+        } ?: throw BakeNativeModuleError("E_UNAVAILABLE", "No enabled location provider is available")
 
         val listener = object : LocationListener {
             override fun onLocationChanged(location: Location) {
@@ -139,22 +209,6 @@ class LocationModule(context: Context) : LocationSpec() {
         }
     }
 
-    private fun selectProvider(lm: LocationManager, accuracy: LocationAccuracy?): String? {
-        val preferGps = accuracy == LocationAccuracy.HIGH || accuracy == LocationAccuracy.BEST
-        val order = if (preferGps) {
-            listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-        } else {
-            listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER)
-        }
-        return order.firstOrNull { provider ->
-            try {
-                lm.isProviderEnabled(provider)
-            } catch (_: RuntimeException) {
-                false
-            }
-        }
-    }
-
     private fun validateOptions(options: LocationOptions?, method: String) {
         val dist = options?.distanceInterval
         if (dist != null && (!dist.isFinite() || dist < 0.0)) {
@@ -181,4 +235,19 @@ class LocationModule(context: Context) : LocationSpec() {
         speed = if (loc.hasSpeed()) loc.speed.toDouble() else null,
         timestamp = loc.time.toDouble(),
     )
+
+    companion object {
+        internal fun selectProvider(
+            accuracy: LocationAccuracy?,
+            isEnabled: (String) -> Boolean,
+        ): String? {
+            val preferGps = accuracy == LocationAccuracy.HIGH || accuracy == LocationAccuracy.BEST
+            val order = if (preferGps) {
+                listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            } else {
+                listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            }
+            return order.firstOrNull(isEnabled)
+        }
+    }
 }

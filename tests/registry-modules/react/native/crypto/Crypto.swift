@@ -14,8 +14,24 @@ import Foundation
 import Security
 
 /// `native.Crypto`: hashing, HMAC, and secure random bytes via CryptoKit and Security.
-public final class CryptoModule: CryptoSpec {
-  public init() {}
+public final class CryptoModule: CryptoSpec, @unchecked Sendable {
+  internal typealias RandomBytesProvider = @Sendable (Int) -> (OSStatus, [UInt8])
+
+  private let randomBytesProvider: RandomBytesProvider
+
+  public convenience init() {
+    self.init(randomBytesProvider: Self.systemRandomBytes)
+  }
+
+  internal init(randomBytesProvider: @escaping RandomBytesProvider) {
+    self.randomBytesProvider = randomBytesProvider
+  }
+
+  private static func systemRandomBytes(_ count: Int) -> (OSStatus, [UInt8]) {
+    var bytes = [UInt8](repeating: 0, count: count)
+    let status = SecRandomCopyBytes(kSecRandomDefault, count, &bytes)
+    return (status, bytes)
+  }
 
   public func digestString(algorithm: DigestAlgorithm, data: String, encoding: DigestEncoding?) async throws -> String {
     let bytes = Data(data.utf8)
@@ -61,9 +77,8 @@ public final class CryptoModule: CryptoSpec {
     guard byteCount >= 1 && byteCount <= 1_048_576 else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Crypto.randomBytes: byteCount must be between 1 and 1048576")
     }
-    var bytes = [UInt8](repeating: 0, count: byteCount)
-    let status = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
-    guard status == errSecSuccess else {
+    let (status, bytes) = randomBytesProvider(byteCount)
+    guard status == errSecSuccess && bytes.count == byteCount else {
       throw BakeNativeModuleError(code: "E_FAILED", "SecRandomCopyBytes failed with status \(status)")
     }
     return Self.encode(Data(bytes), encoding: encoding ?? .hex)

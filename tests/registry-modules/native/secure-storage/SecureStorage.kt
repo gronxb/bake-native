@@ -213,9 +213,14 @@ class SecureStorageModule(
                     when (c) {
                         '"' -> return sb.toString()
                         '\\' -> {
+                            require(i < text.length) { "unterminated escape" }
                             val e = text[i++]
                             when (e) {
-                                'u' -> { sb.append(text.substring(i, i + 4).toInt(16).toChar()); i += 4 }
+                                'u' -> {
+                                    require(i + 4 <= text.length) { "truncated unicode escape" }
+                                    sb.append(text.substring(i, i + 4).toInt(16).toChar())
+                                    i += 4
+                                }
                                 'n' -> sb.append('\n')
                                 't' -> sb.append('\t')
                                 'r' -> sb.append('\r')
@@ -230,6 +235,7 @@ class SecureStorageModule(
             }
             fun scalar(): Any? {
                 ws()
+                require(i < text.length) { "unexpected end of JSON" }
                 if (text[i] == '"') return string()
                 val start = i
                 while (i < text.length && text[i] !in ",}" && !text[i].isWhitespace()) i++
@@ -243,14 +249,23 @@ class SecureStorageModule(
             val out = LinkedHashMap<String, Any?>()
             expect('{')
             ws()
-            if (i < text.length && text[i] == '}') return out
+            if (i < text.length && text[i] == '}') {
+                i++
+                ws()
+                require(i == text.length) { "trailing characters at $i" }
+                return out
+            }
             while (true) {
                 val k = string()
                 expect(':')
                 out[k] = scalar()
                 ws()
                 require(i < text.length) { "unterminated object" }
-                if (text[i++] == '}') return out
+                if (text[i++] == '}') {
+                    ws()
+                    require(i == text.length) { "trailing characters at $i" }
+                    return out
+                }
                 require(text[i - 1] == ',') { "expected ',' at ${i - 1}" }
             }
         }

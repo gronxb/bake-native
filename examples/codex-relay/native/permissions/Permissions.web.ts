@@ -3,6 +3,30 @@
 import { registerWebModule } from '@bake-native/core';
 import type { PermissionName, Permissions, PermissionState } from './Permissions.native';
 
+function failure(code: string, message: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+const VALID_PERMISSIONS: ReadonlySet<string> = new Set<PermissionName>([
+  'camera',
+  'photos',
+  'microphone',
+  'location',
+  'locationAlways',
+  'notifications',
+  'biometrics',
+  'contacts',
+  'calendars',
+  'bluetooth',
+]);
+
+function checkName(name: unknown, method: string): PermissionName {
+  if (typeof name !== 'string' || !VALID_PERMISSIONS.has(name)) {
+    throw failure('E_ARGUMENT', `Permissions.${method}: unknown permission ${JSON.stringify(name)}`);
+  }
+  return name as PermissionName;
+}
+
 function mapWebState(state: string | undefined): PermissionState {
   switch (state) {
     case 'granted':
@@ -13,7 +37,7 @@ function mapWebState(state: string | undefined): PermissionState {
     case 'default':
       return 'undetermined';
     default:
-      return 'undetermined';
+      return 'restricted';
   }
 }
 
@@ -31,17 +55,28 @@ async function queryBrowserPermission(descriptorName: string): Promise<Permissio
 async function getStatus(name: PermissionName): Promise<PermissionState> {
   switch (name) {
     case 'notifications': {
-      const notif = (globalThis as { Notification?: { permission?: string } }).Notification;
-      if (notif?.permission) return mapWebState(notif.permission);
-      return (await queryBrowserPermission('notifications')) ?? 'restricted';
+      const notif = (globalThis as { Notification?: { permission?: string; requestPermission?: unknown } })
+        .Notification;
+      if (typeof notif?.permission === 'string') return mapWebState(notif.permission);
+      if (typeof notif?.requestPermission === 'function') {
+        return (await queryBrowserPermission('notifications')) ?? 'undetermined';
+      }
+      return 'restricted';
     }
     case 'camera':
-      return (await queryBrowserPermission('camera')) ?? 'undetermined';
-    case 'microphone':
-      return (await queryBrowserPermission('microphone')) ?? 'undetermined';
+    case 'microphone': {
+      if (typeof globalThis.navigator?.mediaDevices?.getUserMedia !== 'function') {
+        return 'restricted';
+      }
+      return (await queryBrowserPermission(name)) ?? 'undetermined';
+    }
     case 'location':
-    case 'locationAlways':
+    case 'locationAlways': {
+      if (typeof globalThis.navigator?.geolocation?.getCurrentPosition !== 'function') {
+        return 'restricted';
+      }
       return (await queryBrowserPermission('geolocation')) ?? 'undetermined';
+    }
     case 'photos':
       // Browsers grant access per file-picker gesture without a persistent photos permission.
       return 'granted';
@@ -56,11 +91,12 @@ async function getStatus(name: PermissionName): Promise<PermissionState> {
 
 const web: Permissions = {
   async status(name) {
-    return getStatus(name);
+    return getStatus(checkName(name, 'status'));
   },
 
   async request(name) {
-    switch (name) {
+    const valid = checkName(name, 'request');
+    switch (valid) {
       case 'notifications': {
         const notif = (globalThis as { Notification?: { requestPermission?: () => Promise<string> } }).Notification;
         if (typeof notif?.requestPermission === 'function') {
@@ -77,7 +113,7 @@ const web: Permissions = {
         const mediaDevices = globalThis.navigator?.mediaDevices;
         if (typeof mediaDevices?.getUserMedia !== 'function') return 'restricted';
         try {
-          const stream = await mediaDevices.getUserMedia(name === 'camera' ? { video: true } : { audio: true });
+          const stream = await mediaDevices.getUserMedia(valid === 'camera' ? { video: true } : { audio: true });
           for (const track of stream.getTracks()) track.stop();
           return 'granted';
         } catch (err) {
@@ -99,21 +135,26 @@ const web: Permissions = {
         });
       }
       default:
-        return getStatus(name);
+        return getStatus(valid);
     }
   },
 
   async canAskAgain(name) {
+    const valid = checkName(name, 'canAskAgain');
     if (
-      name === 'biometrics' ||
-      name === 'photos' ||
-      name === 'contacts' ||
-      name === 'calendars' ||
-      name === 'bluetooth'
+      valid === 'biometrics' ||
+      valid === 'photos' ||
+      valid === 'contacts' ||
+      valid === 'calendars' ||
+      valid === 'bluetooth'
     ) {
       return false;
     }
-    const state = await getStatus(name);
+    if (valid === 'notifications') {
+      const notif = (globalThis as { Notification?: { requestPermission?: unknown } }).Notification;
+      if (typeof notif?.requestPermission !== 'function') return false;
+    }
+    const state = await getStatus(valid);
     return state === 'undetermined';
   },
 };

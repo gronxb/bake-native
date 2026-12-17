@@ -1,6 +1,6 @@
 {
   "name": "network",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Network connectivity state and live reachability change events.",
   "bake": ">=0.0.1"
 }

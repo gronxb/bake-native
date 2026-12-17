@@ -184,6 +184,7 @@ impl KvStorageSpec for KvStorageModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
 
     fn id(id: &str) -> Option<KvStorageOptions> {
         Some(KvStorageOptions { id: Some(id.into()) })
@@ -248,13 +249,61 @@ mod tests {
 
     #[test]
     fn bad_arguments_fail_closed() {
-        let m = KvStorageModule::with_dir(temp("args"));
+        let dir = temp("args");
+        let m = KvStorageModule::with_dir(dir.clone());
         assert_eq!(m.get_string(String::new(), None).unwrap_err().code, "E_ARGUMENT");
         assert_eq!(m.set(String::new(), "v".into(), None).unwrap_err().code, "E_ARGUMENT");
-        for bad in ["", "a/b", "..\\x", "é"] {
+        assert_eq!(m.delete(String::new(), None).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.contains(String::new(), None).unwrap_err().code, "E_ARGUMENT");
+        for bad in ["", "a/b", "..\\x", "é", "has space"] {
             assert_eq!(m.get_all_keys(id(bad)).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
+            assert_eq!(m.set("k".into(), "v".into(), id(bad)).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
+            assert_eq!(m.delete("k".into(), id(bad)).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
+            assert_eq!(m.contains("k".into(), id(bad)).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
+            assert_eq!(m.clear_all(id(bad)).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
         }
         assert_eq!(m.get_all_keys(id(&"x".repeat(65))).unwrap_err().code, "E_ARGUMENT");
         assert!(m.get_all_keys(id(&"x".repeat(64))).unwrap().is_empty());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn spec_invoke_roundtrip_and_argument_checks() {
+        let dir = temp("invoke");
+        let m = kv_storage_module(KvStorageModule::with_dir(dir.clone()));
+        assert!(m.invoke("getString", &[Any::from("k")]).unwrap().is_null());
+        assert_eq!(m.invoke("contains", &[Any::from("k")]).unwrap().as_bool(), Some(false));
+        m.invoke("set", &[Any::from("k"), Any::from("v")]).unwrap();
+        assert_eq!(m.invoke("getString", &[Any::from("k")]).unwrap().as_str(), Some("v"));
+        assert_eq!(m.invoke("contains", &[Any::from("k")]).unwrap().as_bool(), Some(true));
+        let opts = serde_json::json!({ "id": "a.b_c-1" });
+        m.invoke("set", &[Any::from("k"), Any::from("v2"), opts.clone()]).unwrap();
+        assert_eq!(m.invoke("getString", &[Any::from("k"), opts.clone()]).unwrap().as_str(), Some("v2"));
+        m.invoke("clearAll", &[opts.clone()]).unwrap();
+        assert_eq!(m.invoke("getString", &[Any::from("k")]).unwrap().as_str(), Some("v"));
+        // Invalid counts, types, and unknown members fail closed.
+        assert_eq!(m.invoke("getString", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("getString", &[Any::from(1)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("set", &[Any::from("k"), Any::from(2)]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("set", &[Any::from("k"), Any::Null]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("getAllKeys", &[serde_json::json!({ "id": 3 })]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke("noSuchMember", &[]).unwrap_err().code, "E_ARGUMENT");
+        assert_eq!(m.invoke_async("getAllKeys", &[]).unwrap_err().code, "E_ARGUMENT");
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn write_failure_rolls_back_cache() {
+        let dir = temp("rollback");
+        let m = KvStorageModule::with_dir(dir.clone());
+        // Pre-populate a valid store, then block writing by creating a directory at the store path after removing it.
+        m.set("k".into(), "before".into(), id("ro")).unwrap();
+        fs::remove_file(dir.join("ro.json")).unwrap();
+        fs::create_dir(dir.join("ro.json")).unwrap();
+        let err = m.set("k".into(), "after".into(), id("ro")).unwrap_err();
+        assert_eq!(err.code, "E_FAILED");
+        // Cache must keep the previous value because the disk write failed.
+        assert_eq!(m.get_string("k".into(), id("ro")).unwrap().as_deref(), Some("before"));
+        let _ = fs::remove_dir_all(dir);
     }
 }

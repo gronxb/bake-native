@@ -22,11 +22,20 @@ export interface EnrichedMarkdown extends NativeView {
   markdown?: string;
   /** JSON-encoded MarkdownStyle theme overrides. */
   markdownStyleJson?: string;
-  /** Enable native text selection and copy handles. @default true */
+  /**
+   * Enable native text selection and copy handles.
+   * @default true
+   */
   selectable?: boolean;
-  /** Respect OS dynamic font scaling. @default true */
+  /**
+   * Respect OS dynamic font scaling.
+   * @default true
+   */
   allowFontScaling?: boolean;
-  /** Hint that content is actively streaming tokens. @default false */
+  /**
+   * Hint that content is actively streaming tokens.
+   * @default false
+   */
   streaming?: boolean;
   /** Emitted when a user taps a markdown link. */
   onLinkPress(event: LinkPressEvent): void;

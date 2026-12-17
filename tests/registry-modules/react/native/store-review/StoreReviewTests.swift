@@ -23,13 +23,39 @@ final class StoreReviewTests: XCTestCase {
     XCTAssertEqual(n, 1)
   }
 
-  func testWithoutAWindowItIsUnavailable() async {
+  func testWithoutAWindowItIsUnavailable() async throws {
     let m = StoreReviewModule(requester: .init(request: { false }))
+    let available = try await m.invokeAsync("isAvailable") as? Bool
+    XCTAssertEqual(available, true)
     do {
       _ = try await m.invokeAsync("requestReview")
       XCTFail("requestReview resolved without a window")
     } catch {
       XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_UNAVAILABLE")
+    }
+  }
+
+  func testBadArgumentsAndUnknownMembersFailClosed() async {
+    let m = StoreReviewModule(requester: .init(request: { true }))
+    for (name, args) in [("isAvailable", ["extra"] as [Any]), ("requestReview", [1] as [Any])] {
+      do {
+        _ = try await m.invokeAsync(name, args)
+        XCTFail("\(name) accepted unexpected arguments")
+      } catch {
+        XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_ARGUMENT", name)
+      }
+    }
+    XCTAssertThrowsError(try m.invoke("isAvailable")) {
+      XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_NATIVE")
+    }
+    XCTAssertThrowsError(try m.invoke("requestReview")) {
+      XCTAssertEqual(($0 as? BakeNativeModuleError)?.code, "E_NATIVE")
+    }
+    do {
+      _ = try await m.invokeAsync("noSuchMember")
+      XCTFail("unknown member resolved")
+    } catch {
+      XCTAssertEqual((error as? BakeNativeModuleError)?.code, "E_UNKNOWN_FUNCTION")
     }
   }
 }

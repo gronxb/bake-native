@@ -20,3 +20,4 @@ dependencyResolutionManagement {
 rootProject.name = "bakenative-android"
 include(":bakenative")
 include(":bakenative-demo")
+include(":registry-modules")

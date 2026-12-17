@@ -31,6 +31,7 @@ impl Default for LifecycleModule {
 
 impl LifecycleModule {
     /// Updates the current lifecycle state and notifies all active subscribers if it changed.
+    #[allow(dead_code)]
     pub fn set_state(&self, next: AppLifecycleState) {
         let changed = {
             let mut guard = self.state.lock().unwrap();
@@ -79,6 +80,7 @@ impl LifecycleSpec for LifecycleModule {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::modules::Any;
 
     #[test]
     fn defaults_to_active_and_notifies_subscribers() {
@@ -104,5 +106,39 @@ mod tests {
             vec![AppLifecycleState::Inactive, AppLifecycleState::Background]
         );
         assert_eq!(lifecycle.get_state().unwrap(), AppLifecycleState::Active);
+    }
+
+    #[test]
+    fn supports_multiple_subscribers_and_spec_invocation() {
+        let lifecycle = LifecycleModule::default();
+        let a = Arc::new(Mutex::new(Vec::new()));
+        let b = Arc::new(Mutex::new(Vec::new()));
+        let ac = Arc::clone(&a);
+        let bc = Arc::clone(&b);
+        let stop_a = lifecycle
+            .on_state_change(Box::new(move |s| ac.lock().unwrap().push(s)))
+            .unwrap();
+        let stop_b = lifecycle
+            .on_state_change(Box::new(move |s| bc.lock().unwrap().push(s)))
+            .unwrap();
+
+        lifecycle.set_state(AppLifecycleState::Inactive);
+        stop_a();
+        lifecycle.set_state(AppLifecycleState::Background);
+        stop_b();
+        lifecycle.set_state(AppLifecycleState::Active);
+
+        assert_eq!(*a.lock().unwrap(), vec![AppLifecycleState::Inactive]);
+        assert_eq!(
+            *b.lock().unwrap(),
+            vec![AppLifecycleState::Inactive, AppLifecycleState::Background]
+        );
+
+        let m = lifecycle_module(lifecycle);
+        assert_eq!(m.invoke("getState", &[]).unwrap(), Any::from("active"));
+        assert_eq!(
+            m.invoke("getState", &[Any::from("extra")]).unwrap_err().code,
+            "E_ARGUMENT"
+        );
     }
 }

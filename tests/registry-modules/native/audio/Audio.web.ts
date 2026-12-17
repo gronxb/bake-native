@@ -147,13 +147,29 @@ const web: Audio = {
       }
       throw failure('E_FAILED', `Audio.startRecording failed: ${msg}`);
     }
+    if (mediaRecorder) {
+      try {
+        if (mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+      } catch {}
+      try {
+        for (const track of mediaRecorder.stream.getTracks()) track.stop();
+      } catch {}
+      mediaRecorder = null;
+    }
     recordedChunks = [];
-    const rec = new globalThis.MediaRecorder(stream);
-    rec.ondataavailable = (ev) => {
-      if (ev.data.size > 0) recordedChunks.push(ev.data);
-    };
-    recordingStartMs = Date.now();
-    rec.start();
+    let rec: MediaRecorder;
+    try {
+      rec = new globalThis.MediaRecorder(stream);
+      rec.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordedChunks.push(ev.data);
+      };
+      recordingStartMs = Date.now();
+      rec.start();
+    } catch (err) {
+      for (const track of stream.getTracks()) track.stop();
+      const msg = err instanceof Error ? err.message : String(err);
+      throw failure('E_FAILED', `Audio.startRecording failed: ${msg}`);
+    }
     mediaRecorder = rec;
   },
   async stopRecording(): Promise<AudioRecordingResult> {
@@ -161,15 +177,33 @@ const web: Audio = {
     if (!rec) throw failure('E_FAILED', 'Audio.stopRecording: no active recording');
     mediaRecorder = null;
     const durationSeconds = Math.max(0, (Date.now() - recordingStartMs) / 1000);
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const cleanupTracks = () => {
+        try {
+          for (const track of rec.stream.getTracks()) track.stop();
+        } catch {}
+      };
       rec.onstop = () => {
-        for (const track of rec.stream.getTracks()) track.stop();
+        if (settled) return;
+        settled = true;
+        cleanupTracks();
         const blob = new Blob(recordedChunks, { type: rec.mimeType || 'audio/webm' });
         recordedChunks = [];
         const uri = URL.createObjectURL(blob);
         resolve({ uri, durationSeconds });
       };
-      rec.stop();
+      try {
+        rec.stop();
+      } catch (err) {
+        if (!settled) {
+          settled = true;
+          cleanupTracks();
+          recordedChunks = [];
+          const msg = err instanceof Error ? err.message : String(err);
+          reject(failure('E_FAILED', `Audio.stopRecording failed: ${msg}`));
+        }
+      }
     });
   },
   onStatusUpdate(emit) {

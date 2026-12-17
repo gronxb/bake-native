@@ -16,14 +16,23 @@ import com.bakenative.generated.NetworkType
 import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.BakeNativeSubscription
 
-/** `native.Network`. `context`: the view's context. */
-class NetworkModule(context: Context) : NetworkSpec() {
-    private val appContext: Context = context.applicationContext ?: context
+/** `native.Network`. `context`: the view's context. `backend` replaces ConnectivityManager in tests. */
+class NetworkModule(
+    context: Context?,
+    private val backend: Backend? = null,
+) : NetworkSpec() {
+    /** Injectable connectivity source for JVM unit tests. */
+    interface Backend {
+        fun currentState(): NetworkState
+        fun observe(emit: (NetworkState) -> Unit): BakeNativeSubscription
+    }
+
+    private val appContext: Context? = context?.applicationContext ?: context
     private val connectivity: ConnectivityManager? =
-        appContext.getSystemService(ConnectivityManager::class.java)
+        appContext?.getSystemService(ConnectivityManager::class.java)
 
     override suspend fun getState(): NetworkState = try {
-        currentState()
+        backend?.currentState() ?: currentState()
     } catch (_: SecurityException) {
         throw BakeNativeModuleError(
             "E_PERMISSION",
@@ -32,6 +41,16 @@ class NetworkModule(context: Context) : NetworkSpec() {
     }
 
     override fun onChange(emit: (NetworkState) -> Unit): BakeNativeSubscription {
+        if (backend != null) {
+            return try {
+                backend.observe(emit)
+            } catch (_: SecurityException) {
+                throw BakeNativeModuleError(
+                    "E_PERMISSION",
+                    "Network requires android.permission.ACCESS_NETWORK_STATE",
+                )
+            }
+        }
         val cm = connectivity ?: return BakeNativeSubscription {}
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
@@ -78,30 +97,46 @@ class NetworkModule(context: Context) : NetworkSpec() {
 
     private fun stateFrom(caps: NetworkCapabilities?): NetworkState {
         if (caps == null) return OFFLINE
-        val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        val type = when {
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> NetworkType.WIFI
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> NetworkType.CELLULAR
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> NetworkType.ETHERNET
-            caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH) -> NetworkType.OTHER
-            hasInternet -> NetworkType.UNKNOWN
-            else -> NetworkType.NONE
-        }
-        val connected = type != NetworkType.NONE && hasInternet
-        return NetworkState(
-            isConnected = connected,
-            isInternetReachable = connected && validated,
-            connectionType = if (connected) type else NetworkType.NONE,
+        return mapCapabilities(
+            hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
+            validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
+            wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+            cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+            ethernet = caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+            other = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH),
         )
     }
 
     companion object {
-        private val OFFLINE = NetworkState(
+        internal val OFFLINE = NetworkState(
             isConnected = false,
             isInternetReachable = false,
             connectionType = NetworkType.NONE,
         )
+
+        internal fun mapCapabilities(
+            hasInternet: Boolean,
+            validated: Boolean,
+            wifi: Boolean = false,
+            cellular: Boolean = false,
+            ethernet: Boolean = false,
+            other: Boolean = false,
+        ): NetworkState {
+            val type = when {
+                wifi -> NetworkType.WIFI
+                cellular -> NetworkType.CELLULAR
+                ethernet -> NetworkType.ETHERNET
+                other -> NetworkType.OTHER
+                hasInternet -> NetworkType.UNKNOWN
+                else -> NetworkType.NONE
+            }
+            val connected = type != NetworkType.NONE && hasInternet
+            return NetworkState(
+                isConnected = connected,
+                isInternetReachable = connected && validated,
+                connectionType = if (connected) type else NetworkType.NONE,
+            )
+        }
     }
 }

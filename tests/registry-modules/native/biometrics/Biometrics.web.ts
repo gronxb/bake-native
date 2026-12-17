@@ -19,7 +19,7 @@ const web: Biometrics = {
     return [];
   },
   async authenticate(options: BiometricPromptOptions) {
-    if (!options?.promptMessage || options.promptMessage.trim().length === 0) {
+    if (typeof options?.promptMessage !== 'string' || options.promptMessage.trim().length === 0) {
       throw failure('E_ARGUMENT', 'Biometrics.authenticate: promptMessage must not be empty');
     }
     return {

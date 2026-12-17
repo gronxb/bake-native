@@ -47,6 +47,13 @@ function storage(): Storage {
   return s;
 }
 
+function storageError(action: string, e: unknown) {
+  const name = (e as { name?: string } | null)?.name;
+  const message = e instanceof Error ? e.message : String(e);
+  if (name === 'SecurityError') return failure('E_UNAVAILABLE', `this browser blocks localStorage (${message})`, e);
+  return failure('E_FAILED', `could not ${action}: ${message}`, e);
+}
+
 function keysOf(s: Storage, p: string): string[] {
   const out: string[] = [];
   for (let i = 0; i < s.length; i++) {
@@ -59,7 +66,12 @@ function keysOf(s: Storage, p: string): string[] {
 const web: KvStorage = {
   getString(k, options) {
     const full = prefix(options) + key(k);
-    return storage().getItem(full);
+    const s = storage();
+    try {
+      return s.getItem(full);
+    } catch (e) {
+      throw storageError(`read "${k}"`, e);
+    }
   },
   set(k, value, options) {
     const full = prefix(options) + key(k);
@@ -68,25 +80,44 @@ const web: KvStorage = {
     try {
       s.setItem(full, v);
     } catch (e) {
-      throw failure('E_FAILED', `could not store "${k}": ${(e as Error).message}`, e);
+      throw storageError(`store "${k}"`, e);
     }
   },
   delete(k, options) {
     const full = prefix(options) + key(k);
-    storage().removeItem(full);
+    const s = storage();
+    try {
+      s.removeItem(full);
+    } catch (e) {
+      throw storageError(`delete "${k}"`, e);
+    }
   },
   contains(k, options) {
     const full = prefix(options) + key(k);
-    return storage().getItem(full) !== null;
+    const s = storage();
+    try {
+      return s.getItem(full) !== null;
+    } catch (e) {
+      throw storageError(`read "${k}"`, e);
+    }
   },
   getAllKeys(options) {
     const p = prefix(options);
-    return keysOf(storage(), p);
+    const s = storage();
+    try {
+      return keysOf(s, p);
+    } catch (e) {
+      throw storageError('list keys', e);
+    }
   },
   clearAll(options) {
     const p = prefix(options);
     const s = storage();
-    for (const k of keysOf(s, p)) s.removeItem(p + k);
+    try {
+      for (const k of keysOf(s, p)) s.removeItem(p + k);
+    } catch (e) {
+      throw storageError('clear store', e);
+    }
   },
 };
 

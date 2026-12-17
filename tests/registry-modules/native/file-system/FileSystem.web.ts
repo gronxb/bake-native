@@ -26,15 +26,26 @@ const decoder = new TextDecoder();
 
 function normalizeUri(uri: string, asDir = false): string {
   if (!uri) throw failure('E_ARGUMENT', 'FileSystem: URI must not be empty');
+  if (uri.includes('\0')) throw failure('E_ARGUMENT', 'FileSystem: URI must not contain NUL byte');
   let rawPath: string;
   if (/^file:\/\//i.test(uri)) {
     rawPath = uri.slice('file://'.length);
+    if (!rawPath) throw failure('E_ARGUMENT', `FileSystem: invalid file URI "${uri}"`);
   } else if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(uri)) {
     throw failure('E_ARGUMENT', `FileSystem: unsupported URI scheme in "${uri}"`);
   } else {
     rawPath = uri;
   }
-  let path = `/${rawPath}`.replace(/\/+/g, '/');
+  const parts: string[] = [];
+  for (const seg of rawPath.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') {
+      parts.pop();
+    } else {
+      parts.push(seg);
+    }
+  }
+  let path = `/${parts.join('/')}`;
   if (asDir && !path.endsWith('/')) path += '/';
   if (!asDir && path.endsWith('/') && path !== '/') path = path.slice(0, -1);
   return `file://${path}`;
@@ -48,11 +59,17 @@ function parentDir(uri: string): string {
 
 function ensureParents(uri: string) {
   let cur = parentDir(uri);
+  const toAdd: string[] = [];
   while (cur.length >= 'file:///'.length) {
-    dirs.add(cur);
+    const asFile = cur.endsWith('/') && cur !== 'file:///' ? cur.slice(0, -1) : cur;
+    if (files.has(asFile)) {
+      throw failure('E_FAILED', `FileSystem: parent "${asFile}" exists and is not a directory`);
+    }
+    toAdd.push(cur);
     if (cur === 'file:///') break;
     cur = parentDir(cur);
   }
+  for (const d of toAdd) dirs.add(d);
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -138,6 +155,10 @@ const web: FileSystem = {
       return makeInfo(dest);
     }
     const src = normalizeUri(uri, false);
+    const srcDir = normalizeUri(uri, true);
+    if (dirs.has(srcDir)) {
+      throw failure('E_ARGUMENT', `FileSystem.toTempFile: "${uri}" is a directory`);
+    }
     const entry = files.get(src);
     if (!entry) throw failure('E_NOT_FOUND', `FileSystem.toTempFile: "${uri}" does not exist`);
     ensureParents(dest);
@@ -151,6 +172,10 @@ const web: FileSystem = {
 
   async readAsString(uri, options) {
     const key = normalizeUri(uri, false);
+    const dirKey = normalizeUri(uri, true);
+    if (dirs.has(dirKey)) {
+      throw failure('E_FAILED', `FileSystem.readAsString: "${uri}" is a directory`);
+    }
     const entry = files.get(key);
     if (!entry) throw failure('E_NOT_FOUND', `FileSystem.readAsString: "${uri}" does not exist`);
     return (options?.encoding ?? 'utf8') === 'base64' ? bytesToBase64(entry.data) : decoder.decode(entry.data);
@@ -158,6 +183,10 @@ const web: FileSystem = {
 
   async writeAsString(uri, content, options) {
     const key = normalizeUri(uri, false);
+    const dirKey = normalizeUri(uri, true);
+    if (dirs.has(dirKey)) {
+      throw failure('E_FAILED', `FileSystem.writeAsString: "${uri}" is a directory`);
+    }
     const data = (options?.encoding ?? 'utf8') === 'base64' ? base64ToBytes(content) : encoder.encode(content);
     ensureParents(key);
     files.set(key, { data, mtime: Date.now() / 1000, mimeType: guessMime(key) });
@@ -183,6 +212,7 @@ const web: FileSystem = {
     const entry = files.get(srcFile);
     if (entry) {
       const dst = normalizeUri(to, false);
+      if (dst === srcFile) return;
       const dstAsDir = normalizeUri(to, true);
       if (dirs.has(dstAsDir)) {
         await web.delete(dstAsDir, { idempotent: true });

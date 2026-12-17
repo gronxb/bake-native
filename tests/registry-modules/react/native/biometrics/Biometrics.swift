@@ -16,12 +16,49 @@ import LocalAuthentication
 
 /// `native.Biometrics`: Face ID, Touch ID, and Optic ID through `LAContext`.
 public final class BiometricsModule: BiometricsSpec {
-  public init() {}
+  protocol AuthContext: AnyObject, Sendable {
+    var biometryType: LABiometryType { get }
+    var localizedCancelTitle: String? { get set }
+    var localizedFallbackTitle: String? { get set }
+    func canEvaluate(_ policy: LAPolicy) -> (Bool, Error?)
+    func evaluate(_ policy: LAPolicy, localizedReason: String) async throws -> Bool
+  }
+
+  private final class LiveContext: AuthContext, @unchecked Sendable {
+    private let context = LAContext()
+    var biometryType: LABiometryType { context.biometryType }
+    var localizedCancelTitle: String? {
+      get { context.localizedCancelTitle }
+      set { context.localizedCancelTitle = newValue }
+    }
+    var localizedFallbackTitle: String? {
+      get { context.localizedFallbackTitle }
+      set { context.localizedFallbackTitle = newValue }
+    }
+    func canEvaluate(_ policy: LAPolicy) -> (Bool, Error?) {
+      var error: NSError?
+      let ok = context.canEvaluatePolicy(policy, error: &error)
+      return (ok, error)
+    }
+    func evaluate(_ policy: LAPolicy, localizedReason: String) async throws -> Bool {
+      try await context.evaluatePolicy(policy, localizedReason: localizedReason)
+    }
+  }
+
+  private let makeContext: @Sendable () -> any AuthContext
+
+  public init() {
+    self.makeContext = { LiveContext() }
+  }
+
+  init(makeContext: @escaping @Sendable () -> any AuthContext) {
+    self.makeContext = makeContext
+  }
 
   public func isAvailable() async throws -> Bool {
-    let context = LAContext()
-    var error: NSError?
-    if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+    let context = makeContext()
+    let (ok, error) = context.canEvaluate(.deviceOwnerAuthenticationWithBiometrics)
+    if ok {
       return true
     }
     if let laError = error as? LAError {
@@ -36,9 +73,9 @@ public final class BiometricsModule: BiometricsSpec {
   }
 
   public func isEnrolled() async throws -> Bool {
-    let context = LAContext()
-    var error: NSError?
-    if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) {
+    let context = makeContext()
+    let (ok, error) = context.canEvaluate(.deviceOwnerAuthenticationWithBiometrics)
+    if ok {
       return true
     }
     if let laError = error as? LAError, laError.code == .biometryLockout {
@@ -48,9 +85,8 @@ public final class BiometricsModule: BiometricsSpec {
   }
 
   public func supportedTypes() async throws -> [BiometryType] {
-    let context = LAContext()
-    var error: NSError?
-    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+    let context = makeContext()
+    _ = context.canEvaluate(.deviceOwnerAuthenticationWithBiometrics)
     switch context.biometryType {
     case .touchID:
       return [.touchId]
@@ -74,7 +110,7 @@ public final class BiometricsModule: BiometricsSpec {
     guard !prompt.isEmpty else {
       throw BakeNativeModuleError(code: "E_ARGUMENT", "Biometrics.authenticate: promptMessage must not be empty")
     }
-    let context = LAContext()
+    let context = makeContext()
     if let cancelLabel = options.cancelLabel {
       context.localizedCancelTitle = cancelLabel
     }
@@ -88,8 +124,8 @@ public final class BiometricsModule: BiometricsSpec {
       ? .deviceOwnerAuthenticationWithBiometrics
       : .deviceOwnerAuthentication
 
-    var canError: NSError?
-    guard context.canEvaluatePolicy(policy, error: &canError) else {
+    let (canEval, canError) = context.canEvaluate(policy)
+    guard canEval else {
       return BiometricAuthResult(
         success: false,
         code: Self.errorCode(from: canError) ?? .unavailable,
@@ -98,7 +134,7 @@ public final class BiometricsModule: BiometricsSpec {
     }
 
     do {
-      let ok = try await context.evaluatePolicy(policy, localizedReason: prompt)
+      let ok = try await context.evaluate(policy, localizedReason: prompt)
       return BiometricAuthResult(
         success: ok,
         code: ok ? nil : .failed,
@@ -113,7 +149,7 @@ public final class BiometricsModule: BiometricsSpec {
     }
   }
 
-  private static func errorCode(from error: Error?) -> BiometricErrorCode? {
+  static func errorCode(from error: Error?) -> BiometricErrorCode? {
     guard let laError = error as? LAError else { return nil }
     switch laError.code {
     case .userCancel, .systemCancel, .appCancel:
