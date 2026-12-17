@@ -180,91 +180,59 @@ function buildProductDetailSample(): Uint8Array {
 :root {
   --bg: #faf8f5;
   --card: #ffffff;
-  --surface: #f2ede6;
+  --skel: #e7e2da;
+  --skel-soft: #efeae2;
   --ink: #1c1917;
   --muted: #675e56;
-  --border: rgba(28, 25, 23, 0.1);
+  --border: rgba(28, 25, 23, 0.08);
   --accent: #b4421c;
-  --accent-soft: rgba(180, 66, 28, 0.12);
-  --promo-bg: rgba(21, 128, 61, 0.12);
-  --promo-fg: #15803d;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #121110;
     --card: #1b1917;
-    --surface: #25221f;
+    --skel: #2c2824;
+    --skel-soft: #24201d;
     --ink: #f5f2ee;
     --muted: #a69d95;
-    --border: rgba(255, 255, 255, 0.1);
+    --border: rgba(255, 255, 255, 0.08);
     --accent: #ff8956;
-    --accent-soft: rgba(255, 137, 86, 0.16);
-    --promo-bg: rgba(74, 222, 128, 0.16);
-    --promo-fg: #4ade80;
   }
 }
 body { margin: 0; background-color: var(--bg); color: var(--ink); }
 * { box-sizing: border-box; }
 p { margin: 0; }
 .screen { display: flex; flex-direction: column; height: 100vh; background-color: var(--bg); }
-.content { display: flex; flex-direction: column; gap: 16px; padding: 14px 18px 36px 18px; }
-.hero-card {
-  display: flex;
-  flex-direction: column;
+.content { display: flex; flex-direction: column; gap: 16px; padding: 16px 18px 36px 18px; }
+.hero {
+  width: 100%;
+  height: 240px;
   border-radius: 16px;
-  overflow: hidden;
-  background-color: var(--card);
-  border: 1px solid var(--border);
+  object-fit: cover;
+  background-color: var(--skel);
 }
-.hero-photo { width: 100%; height: 240px; object-fit: cover; }
-.hero-body { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
-.eyebrow-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
-.sku { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
-.promo-pill {
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
+.title {
+  width: 100%;
+  min-height: 28px;
+  font-size: 22px;
   font-weight: 700;
-  background-color: var(--promo-bg);
-  color: var(--promo-fg);
+  color: var(--ink);
+  line-height: 28px;
 }
-.title { font-size: 22px; font-weight: 700; color: var(--ink); line-height: 28px; }
-.price-row { display: flex; flex-direction: row; align-items: center; justify-content: space-between; }
-.price { font-size: 20px; font-weight: 700; color: var(--ink); }
-.rating { font-size: 12px; font-weight: 600; color: var(--muted); }
-.section-card {
+.skel-price { width: 96px; height: 22px; border-radius: 7px; background-color: var(--skel); }
+.card {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 15px 16px;
+  padding: 16px;
   border-radius: 14px;
   background-color: var(--card);
   border: 1px solid var(--border);
 }
-.section-label { font-size: 11px; font-weight: 700; letter-spacing: 0.7px; color: var(--muted); text-transform: uppercase; }
-.kv-grid { display: flex; flex-direction: row; gap: 10px; }
-.kv-box {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background-color: var(--surface);
-}
-.kv-k { font-size: 11px; color: var(--muted); }
-.kv-v { font-size: 14px; font-weight: 700; color: var(--ink); }
-.promo-banner {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding: 12px 14px;
-  border-radius: 12px;
-  background-color: var(--accent-soft);
-}
-.promo-title { font-size: 13px; font-weight: 700; color: var(--accent); }
-.promo-note { font-size: 12px; color: var(--muted); }
+.skel-line { width: 100%; height: 12px; border-radius: 6px; background-color: var(--skel-soft); }
+.skel-line-md { width: 82%; height: 12px; border-radius: 6px; background-color: var(--skel-soft); }
+.skel-line-sm { width: 58%; height: 12px; border-radius: 6px; background-color: var(--skel-soft); }
+.skel-block { width: 100%; height: 140px; border-radius: 10px; background-color: var(--skel-soft); }
 .cta {
   display: flex;
   flex-direction: row;
@@ -275,33 +243,10 @@ p { margin: 0; }
   background-color: var(--accent);
 }
 .cta-label { font-size: 15px; font-weight: 700; color: #ffffff; }
-.spec-row {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border);
-}
-.spec-k { font-size: 13px; color: var(--muted); }
-.spec-v { font-size: 13px; font-weight: 600; color: var(--ink); }
-.desc { font-size: 13px; line-height: 20px; color: var(--muted); }
 `.trim();
 
-  const idTok = bakedToken('params.id', 'NRW-402');
-  const colorTok = bakedToken('search.color', 'Forest');
-  const sizeTok = bakedToken('search.size', 'Medium');
-  const promoTok = bakedToken('search.promo', 'WINTER20');
-
-  const specs: Array<[string, string]> = [
-    ['Product ID (:id)', idTok],
-    ['Color (?color)', colorTok],
-    ['Size (?size)', sizeTok],
-    ['Promo (?promo)', promoTok],
-    ['Material', '18 oz waxed organic cotton canvas'],
-    ['Capacity', '24 L · fits 16-inch laptop'],
-    ['Shipping', 'Free express delivery in 2 days'],
-    ['Warranty', 'Lifetime seam & hardware repair'],
-  ];
+  const titleTok = bakedToken('search.title', '');
+  const imageTok = bakedToken('search.image', '');
 
   const root = {
     children: [
@@ -314,7 +259,6 @@ p { margin: 0; }
             handlers: 1,
             customPayload: JSON.stringify({
               title: 'Product Detail',
-              subtitle: `Item #${idTok}`,
               largeTitle: false,
             }),
           },
@@ -327,107 +271,31 @@ p { margin: 0; }
                 tag: 'div',
                 className: 'content',
                 children: [
+                  { tag: 'img', className: 'hero', imageSrc: imageTok },
+                  { tag: 'p', className: 'title', text: titleTok },
+                  { tag: 'div', className: 'skel-price' },
+                  {
+                    tag: 'Pressable',
+                    className: 'cta',
+                    handlers: 1,
+                    children: [{ tag: 'Text', className: 'cta-label', text: 'Add to Bag' }],
+                  },
                   {
                     tag: 'div',
-                    className: 'hero-card',
+                    className: 'card',
                     children: [
-                      {
-                        tag: 'img',
-                        className: 'hero-photo',
-                        imageSrc: 'asset://backpack.bc323a36.jpg',
-                      },
-                      {
-                        tag: 'div',
-                        className: 'hero-body',
-                        children: [
-                          {
-                            tag: 'div',
-                            className: 'eyebrow-row',
-                            children: [
-                              { tag: 'span', className: 'sku', text: `SKU #${idTok} · NORROW STUDIO` },
-                              { tag: 'span', className: 'promo-pill', text: `CODE ${promoTok}` },
-                            ],
-                          },
-                          { tag: 'p', className: 'title', text: `Alpine Canvas Pack — ${colorTok}` },
-                          {
-                            tag: 'div',
-                            className: 'price-row',
-                            children: [
-                              { tag: 'span', className: 'price', text: '$168.00' },
-                              { tag: 'span', className: 'rating', text: '★ 4.9 (214 reviews)' },
-                            ],
-                          },
-                        ],
-                      },
+                      { tag: 'div', className: 'skel-line' },
+                      { tag: 'div', className: 'skel-line-md' },
+                      { tag: 'div', className: 'skel-line-sm' },
                     ],
                   },
                   {
                     tag: 'div',
-                    className: 'section-card',
+                    className: 'card',
                     children: [
-                      { tag: 'span', className: 'section-label', text: 'SELECTED CONFIGURATION (FRAME-0 PARAMS)' },
-                      {
-                        tag: 'div',
-                        className: 'kv-grid',
-                        children: [
-                          {
-                            tag: 'div',
-                            className: 'kv-box',
-                            children: [
-                              { tag: 'span', className: 'kv-k', text: 'Color (?color)' },
-                              { tag: 'span', className: 'kv-v', text: colorTok },
-                            ],
-                          },
-                          {
-                            tag: 'div',
-                            className: 'kv-box',
-                            children: [
-                              { tag: 'span', className: 'kv-k', text: 'Size (?size)' },
-                              { tag: 'span', className: 'kv-v', text: sizeTok },
-                            ],
-                          },
-                        ],
-                      },
-                      {
-                        tag: 'div',
-                        className: 'promo-banner',
-                        children: [
-                          { tag: 'span', className: 'promo-title', text: `Promo ${promoTok} applied` },
-                          { tag: 'span', className: 'promo-note', text: '20% off at checkout' },
-                        ],
-                      },
-                      {
-                        tag: 'Pressable',
-                        className: 'cta',
-                        handlers: 1,
-                        children: [
-                          {
-                            tag: 'Text',
-                            className: 'cta-label',
-                            text: `Add to Bag · ${sizeTok} (${colorTok})`,
-                          },
-                        ],
-                      },
-                    ],
-                  },
-                  {
-                    tag: 'div',
-                    className: 'section-card',
-                    children: [
-                      { tag: 'span', className: 'section-label', text: 'DETAILS & SPECIFICATIONS' },
-                      {
-                        tag: 'p',
-                        className: 'desc',
-                        text: 'Weather-sealed daily pack built for commute and trail. Route and query parameters substitute directly into the native frame before JavaScript boots.',
-                      },
-                      ...specs.map(([k, v]) => ({
-                        tag: 'div',
-                        className: 'spec-row',
-                        children: [
-                          { tag: 'span', className: 'spec-k', text: k },
-                          { tag: 'span', className: 'spec-v', text: v },
-                        ],
-                      })),
+                      { tag: 'div', className: 'skel-block' },
+                      { tag: 'div', className: 'skel-line' },
+                      { tag: 'div', className: 'skel-line-sm' },
                     ],
                   },
                 ],
@@ -930,23 +798,23 @@ function writeSamples() {
     {
       id: 'product-detail',
       name: 'Product Detail',
-      subtitle: 'Route :id + query ?color, ?size, ?promo live substitution',
+      subtitle: 'Skeleton first frame · fill ?title and ?image live',
       file: 'product-detail.baked',
-      assetsBaseUrl: '/studio/samples/norrow/assets/',
       defaultPreset: 'iphone-16',
       exampleQueries: [
         {
-          label: 'Sand · Large · SPRING15',
+          label: 'Alpine Canvas Pack',
           params: {
-            'params.id': 'NRW-815',
-            'search.color': 'Sand',
-            'search.size': 'Large',
-            'search.promo': 'SPRING15',
+            'search.title': 'Alpine Canvas Pack',
+            'search.image': 'https://picsum.photos/seed/bake-pack/800/600',
           },
         },
         {
-          label: 'Slate · Small · VIP30',
-          params: { 'params.id': 'NRW-901', 'search.color': 'Slate', 'search.size': 'Small', 'search.promo': 'VIP30' },
+          label: 'Minimal Desk Lamp',
+          params: {
+            'search.title': 'Minimal Desk Lamp',
+            'search.image': 'https://picsum.photos/seed/bake-lamp/800/600',
+          },
         },
       ],
       data: buildProductDetailSample(),

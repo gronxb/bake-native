@@ -669,51 +669,66 @@ export function SceneStage({
                   onSelectNode(rec.nodeId);
                 }}
               >
-                {rec.content.kind === 'text' && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      top: rec.content.insets[0],
-                      right: rec.content.insets[1],
-                      bottom: rec.content.insets[2],
-                      left: rec.content.insets[3],
-                      color: argbToCss(rec.content.colorArgb),
-                      fontSize: rec.content.fontSize,
-                      fontWeight: rec.content.fontWeight,
-                      fontStyle: rec.content.italic ? 'italic' : 'normal',
-                      lineHeight:
-                        rec.content.lineHeight > 0
-                          ? `${rec.content.lineHeight}px`
-                          : `${Math.ceil(rec.content.fontSize * 1.25)}px`,
-                      letterSpacing: rec.content.letterSpacing ? `${rec.content.letterSpacing}px` : undefined,
-                      textAlign: textAlignName(rec.content.textAlign),
-                      textDecoration:
-                        rec.content.textDecoration === 1
-                          ? 'underline'
-                          : rec.content.textDecoration === 2
-                            ? 'line-through'
-                            : undefined,
-                      whiteSpace:
-                        rec.content.whiteSpace === 1
-                          ? 'nowrap'
-                          : rec.content.whiteSpace === 2
-                            ? 'pre'
-                            : rec.content.whiteSpace === 3
-                              ? 'pre-wrap'
-                              : 'pre-line',
-                      wordBreak: rec.content.wordBreak === 1 ? 'break-all' : 'normal',
-                      overflowWrap: rec.content.overflowWrap >= 1 ? 'anywhere' : 'break-word',
-                      overflow: rec.content.maxLines > 0 || rec.content.ellipsis ? 'hidden' : 'visible',
-                      textOverflow: rec.content.ellipsis ? 'ellipsis' : undefined,
-                      display: rec.content.maxLines > 1 ? '-webkit-box' : 'block',
-                      WebkitLineClamp: rec.content.maxLines > 1 ? rec.content.maxLines : undefined,
-                      WebkitBoxOrient: rec.content.maxLines > 1 ? 'vertical' : undefined,
-                      pointerEvents: 'none',
-                    }}
-                  >
-                    {rec.content.text}
-                  </div>
-                )}
+                {rec.content.kind === 'text' &&
+                  (rec.content.text ? (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: rec.content.insets[0],
+                        right: rec.content.insets[1],
+                        bottom: rec.content.insets[2],
+                        left: rec.content.insets[3],
+                        color: argbToCss(rec.content.colorArgb),
+                        fontSize: rec.content.fontSize,
+                        fontWeight: rec.content.fontWeight,
+                        fontStyle: rec.content.italic ? 'italic' : 'normal',
+                        lineHeight:
+                          rec.content.lineHeight > 0
+                            ? `${rec.content.lineHeight}px`
+                            : `${Math.ceil(rec.content.fontSize * 1.25)}px`,
+                        letterSpacing: rec.content.letterSpacing ? `${rec.content.letterSpacing}px` : undefined,
+                        textAlign: textAlignName(rec.content.textAlign),
+                        textDecoration:
+                          rec.content.textDecoration === 1
+                            ? 'underline'
+                            : rec.content.textDecoration === 2
+                              ? 'line-through'
+                              : undefined,
+                        whiteSpace:
+                          rec.content.whiteSpace === 1
+                            ? 'nowrap'
+                            : rec.content.whiteSpace === 2
+                              ? 'pre'
+                              : rec.content.whiteSpace === 3
+                                ? 'pre-wrap'
+                                : 'pre-line',
+                        wordBreak: rec.content.wordBreak === 1 ? 'break-all' : 'normal',
+                        overflowWrap: rec.content.overflowWrap >= 1 ? 'anywhere' : 'break-word',
+                        overflow: rec.content.maxLines > 0 || rec.content.ellipsis ? 'hidden' : 'visible',
+                        textOverflow: rec.content.ellipsis ? 'ellipsis' : undefined,
+                        display: rec.content.maxLines > 1 ? '-webkit-box' : 'block',
+                        WebkitLineClamp: rec.content.maxLines > 1 ? rec.content.maxLines : undefined,
+                        WebkitBoxOrient: rec.content.maxLines > 1 ? 'vertical' : undefined,
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {rec.content.text}
+                    </div>
+                  ) : b.w >= 24 && b.h >= 12 ? (
+                    <div
+                      data-testid="studio-text-skeleton"
+                      style={{
+                        position: 'absolute',
+                        top: Math.max(0, (b.h - Math.min(22, b.h)) / 2),
+                        left: rec.content.insets[3],
+                        width: '68%',
+                        height: Math.min(22, b.h),
+                        borderRadius: 6,
+                        backgroundColor: viewport.darkMode ? 'rgba(255,255,255,0.1)' : 'rgba(28,25,23,0.09)',
+                        pointerEvents: 'none',
+                      }}
+                    />
+                  ) : null)}
 
                 {rec.content.kind === 'svg' && rec.content.xml && (
                   <div
@@ -754,6 +769,7 @@ export function SceneStage({
                     }
                     return (
                       <div
+                        data-testid={rec.content.src ? undefined : 'studio-image-skeleton'}
                         style={{
                           width: '100%',
                           height: '100%',
@@ -762,15 +778,15 @@ export function SceneStage({
                           alignItems: 'center',
                           justifyContent: 'center',
                           gap: 4,
-                          backgroundColor: viewport.darkMode ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
-                          color: viewport.darkMode ? '#71717a' : '#71717a',
+                          backgroundColor: viewport.darkMode ? 'rgba(255,255,255,0.06)' : 'rgba(28,25,23,0.05)',
+                          color: viewport.darkMode ? 'rgba(255,255,255,0.28)' : 'rgba(28,25,23,0.28)',
                           fontSize: 10,
                           padding: 6,
                           textAlign: 'center',
                         }}
                       >
-                        <ImageIcon size={Math.min(20, Math.max(12, b.h * 0.3))} />
-                        {b.w >= 64 && b.h >= 40 && (
+                        <ImageIcon size={Math.min(24, Math.max(12, b.h * 0.25))} />
+                        {rec.content.src && b.w >= 64 && b.h >= 40 && (
                           <span
                             style={{
                               overflow: 'hidden',
@@ -779,7 +795,7 @@ export function SceneStage({
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            {rec.content.src.split('/').pop() || 'image'}
+                            {rec.content.src.split('/').pop()}
                           </span>
                         )}
                       </div>
