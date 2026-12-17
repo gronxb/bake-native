@@ -3,6 +3,7 @@ package com.bakenative
 import android.app.Activity
 import android.content.Context
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.InputMethodManager
 import android.widget.CheckBox
@@ -365,5 +366,90 @@ class BakeControlAndImeTest {
         assertTrue(root.isFocused)
         assertFalse(field.isFocused)
         assertFalse(root.isFocusableInTouchMode)
+    }
+
+    @Test
+    fun escapeDismissesSoftKeyboardOnlyWhenFocusedEditTextHasVisibleIme() {
+        assertTrue(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ESCAPE,
+                action = KeyEvent.ACTION_UP,
+                isCanceled = false,
+                hasFocusedEditText = true,
+                imeVisible = true,
+            ),
+        )
+        assertFalse(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ESCAPE,
+                action = KeyEvent.ACTION_DOWN,
+                isCanceled = false,
+                hasFocusedEditText = true,
+                imeVisible = true,
+            ),
+        )
+        assertFalse(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ESCAPE,
+                action = KeyEvent.ACTION_UP,
+                isCanceled = true,
+                hasFocusedEditText = true,
+                imeVisible = true,
+            ),
+        )
+        assertFalse(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ESCAPE,
+                action = KeyEvent.ACTION_UP,
+                isCanceled = false,
+                hasFocusedEditText = false,
+                imeVisible = true,
+            ),
+        )
+        assertFalse(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ESCAPE,
+                action = KeyEvent.ACTION_UP,
+                isCanceled = false,
+                hasFocusedEditText = true,
+                imeVisible = false,
+            ),
+        )
+        assertFalse(
+            shouldDismissSoftKeyboardOnEscape(
+                keyCode = KeyEvent.KEYCODE_ENTER,
+                action = KeyEvent.ACTION_UP,
+                isCanceled = false,
+                hasFocusedEditText = true,
+                imeVisible = true,
+            ),
+        )
+    }
+
+    @Test
+    fun dispatchKeyEventEscapeHidesSoftKeyboardForFocusedEditText() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().visible().get()
+        BakeNativeRootView.skipNativeInitForTest = true
+        val root = try {
+            BakeNativeRootView(activity)
+        } finally {
+            BakeNativeRootView.skipNativeInitForTest = false
+        }
+        activity.setContentView(root)
+        val field = EditText(activity)
+        root.pageScrollView.addView(field)
+        root.layout(0, 0, 400, 800)
+        field.layout(0, 0, 400, 80)
+        assertTrue(field.requestFocus())
+
+        val imm = activity.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.showSoftInput(field, 0)
+        assertTrue(shadowOf(imm).isSoftInputVisible)
+
+        val imeField = BakeNativeRootView::class.java.getDeclaredField("imeBottomInsetPx").apply { isAccessible = true }
+        imeField.setInt(root, 700)
+
+        assertTrue(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)))
+        assertFalse(shadowOf(imm).isSoftInputVisible)
     }
 }
