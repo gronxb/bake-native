@@ -134,6 +134,16 @@ export default function App() {
         spellCheck={false}
       />
       <p className="mirror">{'traits: ' + traits}</p>
+      <p className="mirror" data-testid="soft-trace">
+        {trace}
+      </p>
+      <div>
+        <button onClick={() => arm('key')}>Block key</button>
+        <button onClick={() => arm('edit')}>Block edit</button>
+        <button onClick={() => arm('set')}>Set value on key</button>
+        <button onClick={() => editDigits(!digits)}>{digits ? 'Use letters' : 'Use digits'}</button>
+      </div>
+      <p className="mirror">{'keys:' + keys}</p>
       <input
         className="field"
         aria-label="Max 100"
@@ -169,16 +179,6 @@ export default function App() {
       <p className="mirror" data-testid="imperative-mirror">
         {'imperative: ' + imperativeSeen}
       </p>
-      <p className="mirror" data-testid="soft-trace">
-        {trace}
-      </p>
-      <div>
-        <button onClick={() => arm('key')}>Block key</button>
-        <button onClick={() => arm('edit')}>Block edit</button>
-        <button onClick={() => arm('set')}>Set value on key</button>
-        <button onClick={() => editDigits(!digits)}>{digits ? 'Use letters' : 'Use digits'}</button>
-      </div>
-      <p className="mirror">{'keys:' + keys}</p>
     </main>
   );
 }

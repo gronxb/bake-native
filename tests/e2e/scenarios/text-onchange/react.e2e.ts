@@ -72,6 +72,9 @@ test.describe('controlled clamping and imperative value writes', () => {
       await expect(clamped).toHaveValue('100');
       await clamped.tap();
       await clamped.pressSequentially('9');
+      if ((platform === 'ios' || platform === 'android') && typeof device?.dismissKeyboard === 'function') {
+        await device.dismissKeyboard();
+      }
       await expect(screen.getByText('clamped: 100')).toBeVisible();
       await expect(clamped).toHaveValue('100');
     },
@@ -87,6 +90,9 @@ test.describe('controlled clamping and imperative value writes', () => {
       await expect(field).toHaveValue('50');
       await field.tap();
       await field.pressSequentially('9');
+      if ((platform === 'ios' || platform === 'android') && typeof device?.dismissKeyboard === 'function') {
+        await device.dismissKeyboard();
+      }
       await expect(screen.getByText('imperative: 50')).toBeVisible();
       await expect(field).toHaveValue('50');
     },
