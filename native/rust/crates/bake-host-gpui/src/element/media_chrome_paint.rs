@@ -160,14 +160,18 @@ pub(super) fn paint_bg_image(
         && origin_y.abs() < 0.5
         && (draw_w - bw).abs() < 0.5
         && (draw_h - bh).abs() < 0.5;
-    let radii_px = [
-        f32::from(corners.top_left) * scale,
-        f32::from(corners.top_right) * scale,
-        f32::from(corners.bottom_right) * scale,
-        f32::from(corners.bottom_left) * scale,
+    let radii_css = [
+        f32::from(corners.top_left),
+        f32::from(corners.top_right),
+        f32::from(corners.bottom_right),
+        f32::from(corners.bottom_left),
     ];
-    let has_rounded_clip = !single_full && radii_px.iter().any(|&r| r > 0.0);
+    let has_rounded_clip = !single_full
+        && bg_needs_rounded_clip(
+            bw, bh, radii_css, origin_x, origin_y, draw_w, draw_h, rep_x, rep_y,
+        );
     if has_rounded_clip {
+        let radii_px = radii_css.map(|r| r * scale);
         if let DecodedMedia::Raster { bgra_pixels, width, height, .. } = &media {
             let pw = (bw * scale).round().max(1.0) as u32;
             let ph = (bh * scale).round().max(1.0) as u32;
@@ -243,6 +247,39 @@ pub(super) fn paint_bg_image(
     });
 }
 
+/// Returns true when the painted background-image region extends into any of the box's four
+/// rounded-corner cutouts and therefore requires CPU rounded-rect clipping instead of direct
+/// GPU `paint_image` quads.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn bg_needs_rounded_clip(
+    bw: f32,
+    bh: f32,
+    radii: [f32; 4],
+    origin_x: f32,
+    origin_y: f32,
+    draw_w: f32,
+    draw_h: f32,
+    rep_x: bool,
+    rep_y: bool,
+) -> bool {
+    if radii.iter().all(|&r| r <= 0.0) {
+        return false;
+    }
+    let x0 = if rep_x { 0.0 } else { origin_x.max(0.0) };
+    let x1 = if rep_x { bw } else { (origin_x + draw_w).min(bw) };
+    let y0 = if rep_y { 0.0 } else { origin_y.max(0.0) };
+    let y1 = if rep_y { bh } else { (origin_y + draw_h).min(bh) };
+    if x1 <= x0 || y1 <= y0 {
+        return false;
+    }
+    let [tl, tr, br, bl] = radii;
+    let outside_arc = |dx: f32, dy: f32, r: f32| r > 0.0 && dx > 0.0 && dy > 0.0 && dx * dx + dy * dy > r * r;
+    outside_arc(tl - x0, tl - y0, tl)
+        || outside_arc(x1 - (bw - tr), tr - y0, tr)
+        || outside_arc(x1 - (bw - br), y1 - (bh - br), br)
+        || outside_arc(bl - x0, y1 - (bh - bl), bl)
+}
+
 /// The width of a chart's line and the diameter of its end dot, as the iOS and Android hosts draw
 /// them.
 const CHART_LINE_WIDTH: f32 = 1.5;
@@ -293,7 +330,21 @@ pub(super) fn paint_chart_content(
 
 #[cfg(test)]
 mod chart_tests {
-    use super::chart_line;
+    use super::{bg_needs_rounded_clip, chart_line};
+
+    #[test]
+    fn bg_needs_rounded_clip_skips_interior_contain_and_clips_cover_and_tile() {
+        // .bg-contain: 68x52 box with 8px radius, 64x42.67 image centered at (2, 4.67) stays inside arcs.
+        assert!(!bg_needs_rounded_clip(68.0, 52.0, [8.0; 4], 2.0, 4.67, 64.0, 42.67, false, false));
+        // .bg-x: horizontal strip vertically centered at y=[22, 30] misses 8px top/bottom corners.
+        assert!(!bg_needs_rounded_clip(68.0, 52.0, [8.0; 4], 2.0, 22.0, 8.0, 8.0, true, false));
+        // .bg-cover: overflows left/right edges into corner cutouts.
+        assert!(bg_needs_rounded_clip(68.0, 52.0, [8.0; 4], -2.0, 2.0, 72.0, 48.0, false, false));
+        // .bg-tile: repeats both axes into all four corners.
+        assert!(bg_needs_rounded_clip(68.0, 52.0, [8.0; 4], 2.0, 2.0, 8.0, 8.0, true, true));
+        // Zero radii never need rounded clipping.
+        assert!(!bg_needs_rounded_clip(68.0, 52.0, [0.0; 4], 0.0, 0.0, 8.0, 8.0, true, true));
+    }
 
     #[test]
     fn a_chart_draws_its_pairs_as_given_and_ends_in_a_dot_on_the_last() {
