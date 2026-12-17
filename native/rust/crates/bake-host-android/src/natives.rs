@@ -52,6 +52,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeScrollLimit();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetFontScale();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetGlobal();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetInsets();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize();
@@ -118,6 +119,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeScrollLimit", c"(JZ)F", Java_com_bakenative_BakeNativeRootView_nativeScrollLimit),
             (c"nativeSetEnvironment", c"(JZFZLjava/lang/String;)V", Java_com_bakenative_BakeNativeRootView_nativeSetEnvironment),
             (c"nativeSetExternalChrome", c"(JZZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetExternalChrome),
+            (c"nativeSetFontScale", c"(JF)Z", Java_com_bakenative_BakeNativeRootView_nativeSetFontScale),
             (c"nativeSetGlobal", c"(JLjava/lang/String;Ljava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSetGlobal),
             (c"nativeSetInsets", c"(JFFFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetInsets),
             (c"nativeSetIntrinsicSize", c"(JFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetIntrinsicSize),
