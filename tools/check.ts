@@ -163,7 +163,9 @@ const startSccache = () => {
     spawnSync('sccache', ['--start-server'], { stdio: 'ignore', env });
     const stats = () => {
       try {
-        return JSON.parse(execFileSync('sccache', ['--show-stats', '--stats-format', 'json'], { encoding: 'utf8', env }));
+        return JSON.parse(
+          execFileSync('sccache', ['--show-stats', '--stats-format', 'json'], { encoding: 'utf8', env }),
+        );
       } catch {
         return null;
       }
@@ -175,7 +177,8 @@ const startSccache = () => {
 // The Apple slices share no artifacts with the host workspace build of the Rust tests, so they
 // get their own target directory and no stage waits on another's cargo lock.
 const cargoTarget = env.CARGO_TARGET_DIR || join(repo, 'native/rust/target');
-const debugBinary = (name: string) => resolve(cargoTarget, 'debug', process.platform === 'win32' ? name + '.exe' : name);
+const debugBinary = (name: string) =>
+  resolve(cargoTarget, 'debug', process.platform === 'win32' ? name + '.exe' : name);
 // The release CSS linter (native-tools), the Studio WASM and the docs' demo builds share their own
 // target directory too: short builds that never wait for the Rust tests' cargo lock.
 const toolsTarget = join(cargoTarget, 'tools');
@@ -377,10 +380,20 @@ const STEPS = {
     // Build before starting the timed tests. A nested release build can block on the
     // workspace's cargo lock. The CSS tool is built separately to keep it free of Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
-      'build', '--manifest-path', 'native/rust/Cargo.toml', '-p', 'bake-jsi', '--bin', 'bake_headless',
+      'build',
+      '--manifest-path',
+      'native/rust/Cargo.toml',
+      '-p',
+      'bake-jsi',
+      '--bin',
+      'bake_headless',
     ]),
     step('build the CSS checker for native bundles', 'cargo', [
-      'build', '--manifest-path', 'native/rust/Cargo.toml', '-p', 'bake-css-lint',
+      'build',
+      '--manifest-path',
+      'native/rust/Cargo.toml',
+      '-p',
+      'bake-css-lint',
     ]),
     step(
       'first screen, lazy chunks, resumable first input and OTA in Hermes',
@@ -415,6 +428,11 @@ const STEPS = {
       join(stateDir, 'direct-bench', 'app.js'),
       '--baked',
       join(stateDir, 'direct-bench', 'frame.baked'),
+    ]),
+    step('live Hermes WPT & Web-standard conformance gate (tools/conformance/run-hermes.ts)', 'node', [
+      'tools/conformance/run-hermes.ts',
+      '--bake-bin',
+      debugBinary('bake_gpui_check'),
     ]),
     // Exercise Radix and Base UI controls on the desktop host above.
     ...(process.platform === 'darwin' || process.platform === 'win32'
@@ -512,11 +530,12 @@ const STEPS = {
         '@bake-native/bundler-vite',
         '--filter',
         '@bake-native/debugger-frontend',
-      '--filter',
-      'bake-native',
-      '--fail-if-no-match',
-      'build',
-    ]),
+        '--filter',
+        'bake-native',
+        '--fail-if-no-match',
+        'build',
+      ],
+    ),
     step('build @bake-native/react, @bake-native/octane, and create-bake-app', 'pnpm', [
       '--filter',
       '@bake-native/react',
@@ -570,17 +589,21 @@ const STEPS = {
     //   vendor/ copy), which passes here and breaks in every clone (tools/check-ignored-imports.ts);
     // - the repository's apps keep their registry modules as the registry ships them: a fix to a
     //   module reaches every copy (tools/check-module-copies.ts).
-    step('dependency rules, check plan, xcframework source merge, no Objective-C, no ignored imports, module copies', vitest, [
-      'run',
-      'tools/check-deps.test.ts',
-      'tools/check-plan.test.ts',
-      'tools/check-cache.test.ts',
-      'tools/check-process.test.ts',
-      'tools/build-xcframework/build.test.ts',
-      'tools/check-no-objc.test.ts',
-      'tools/check-ignored-imports.test.ts',
-      'tools/check-module-copies.test.ts',
-    ]),
+    step(
+      'dependency rules, check plan, xcframework source merge, no Objective-C, no ignored imports, module copies',
+      vitest,
+      [
+        'run',
+        'tools/check-deps.test.ts',
+        'tools/check-plan.test.ts',
+        'tools/check-cache.test.ts',
+        'tools/check-process.test.ts',
+        'tools/build-xcframework/build.test.ts',
+        'tools/check-no-objc.test.ts',
+        'tools/check-ignored-imports.test.ts',
+        'tools/check-module-copies.test.ts',
+      ],
+    ),
     step('@bake-native/core public API (tools/check-js-api.ts)', 'node', ['tools/check-js-api.ts']),
     // The version table (packages/core/compat.json) vs the packages, the Hermes pin
     // and the toolchain packages; bake build's fail-closed check against it.
@@ -594,16 +617,34 @@ const STEPS = {
     // on their own (markup, globals, SwiftUI, element API and dialog rules, and the support data they
     // read), the compiler, the Vite bundler adapter, the DevTools frontend, Rozenite plugin and CDP
     // CLI, and the codegen package.
-    step('fail-closed rules, compiler, Vite adapter, DevTools / Rozenite / CDP, codegen unit tests', vitest, [
+    step(
+      'fail-closed rules, SSOT sync, conformance manifest, globals-audit, compiler, Vite adapter, DevTools / Rozenite / CDP, codegen unit tests',
+      vitest,
+      [
+        'run',
+        'packages/cli/test/fail-closed.test.ts',
+        'packages/cli/test/fail-closed-support-sync.test.ts',
+        'tools/conformance/manifest.test.ts',
+        'tools/globals-audit.test.ts',
+        'tools/globals-audit/surface-audit.test.ts',
+        'packages/compiler/test',
+        'packages/bundler-vite/test',
+        'packages/debugger-frontend/test',
+        'packages/plugin-rozenite/test',
+        'packages/cli/test/devtools-cdp.test.ts',
+        'packages/cli/test/cdp-cli.test.ts',
+        'packages/codegen/test',
+      ],
+    ),
+    step('globals-audit support list & design doc sync (tools/globals-audit.ts --no-probe --check)', 'node', [
+      'tools/globals-audit.ts',
+      '--no-probe',
+      '--check',
+    ]),
+    step('property-based oracle suites (vitest.oracle.config.ts)', vitest, [
       'run',
-      'packages/cli/test/fail-closed.test.ts',
-      'packages/compiler/test',
-      'packages/bundler-vite/test',
-      'packages/debugger-frontend/test',
-      'packages/plugin-rozenite/test',
-      'packages/cli/test/devtools-cdp.test.ts',
-      'packages/cli/test/cdp-cli.test.ts',
-      'packages/codegen/test',
+      '--config',
+      'vitest.oracle.config.ts',
     ]),
   ],
   // The iOS and Android Brownfield apps list one Signal Engine catalog (examples/brownfield-catalog.json):
@@ -680,11 +721,13 @@ const STEPS = {
       'tools/check-native-api.ts',
     ]),
     // The Direct Rust workspace (bake-core, bake-jsi, bake-host-gpui, bake-host-android, bake-css, bake-text, bake-svg).
-    step('Rust workspace tests (cargo test --workspace)', 'cargo', [
+    // Uses `unit-perf` (opt-level 2, no fat LTO) so CI and local checks avoid shipping fat-LTO link cost/disk bloat.
+    step('Rust workspace tests (cargo test --profile unit-perf --workspace)', 'cargo', [
       'test',
       '--manifest-path',
       'native/rust/Cargo.toml',
-      '--release',
+      '--profile',
+      'unit-perf',
       '--workspace',
       '-q',
     ]),
@@ -743,9 +786,14 @@ const STEPS = {
   ],
   docs: () => [
     // Its Studio WASM and demo app builds use cargo: the tools target, not the one the Rust tests lock.
-    step('docs site build (pnpm docs:build)', 'pnpm', ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build'], {
-      env: toolsCargo,
-    }),
+    step(
+      'docs site build (pnpm docs:build)',
+      'pnpm',
+      ['--filter', '@bake-native/docs', '--fail-if-no-match', 'build'],
+      {
+        env: toolsCargo,
+      },
+    ),
     step('Bake Inspector Playwright E2E (tests/e2e/bake-studio/web.ts)', 'node', [
       'tests/e2e/bake-studio/web.ts',
       '--skip-wasm-build',
@@ -1021,10 +1069,17 @@ if (passes && keys.size) {
   if (passed.length) {
     try {
       const after = stageKeys(passed);
-      const commit = diff.mb ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim() : undefined;
+      const commit = diff.mb
+        ? execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim()
+        : undefined;
       for (const id of passed)
         if (after.get(id) === keys.get(id))
-          passes.put(id, keys.get(id), { at: new Date().toISOString(), worktree: repo, commit, ms: results.get(id).ms });
+          passes.put(id, keys.get(id), {
+            at: new Date().toISOString(),
+            worktree: repo,
+            commit,
+            ms: results.get(id).ms,
+          });
         else console.log(`▸ ${id}: its inputs changed during the run; its pass is not cached`);
       passes.prune();
     } catch (e) {

@@ -114,11 +114,21 @@ class Inventory {
         }
     }
 
+    private static CompilerConfiguration newConfiguration() throws Exception {
+        try {
+            var factory = Class.forName("org.jetbrains.kotlin.cli.CompilerConfigurationCreationKt");
+            var companion = CompilerConfiguration.class.getField("Companion").get(null);
+            return (CompilerConfiguration) factory.getMethod("create", companion.getClass()).invoke(null, companion);
+        } catch (ClassNotFoundException | NoSuchFieldException | NoSuchMethodException ignored) {
+            return new CompilerConfiguration();
+        }
+    }
+
     public static void main(String[] roots) throws Exception {
         var disposable = Disposer.newDisposable();
         try {
             var environment = KotlinCoreEnvironment.createForProduction(
-                disposable, new CompilerConfiguration(), EnvironmentConfigFiles.JVM_CONFIG_FILES);
+                disposable, newConfiguration(), EnvironmentConfigFiles.JVM_CONFIG_FILES);
             var syntax = new KtPsiFactory(environment.getProject(), false);
             var lines = new TreeSet<String>();
             for (String root : roots) {

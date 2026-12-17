@@ -1,0 +1,59 @@
+name: Fail-closed & Oracles
+
+# Lightweight PR gate on ubuntu-latest (~1-2 min, <1.5 GB disk, no Xcode/Android/Hermes/Playwright).
+# Verifies fail-closed static & runtime contracts, SSOT <-> live runtime sync, conformance manifests,
+# globals-audit sync, all property-based oracle suites, and zero-dependency Rust CSS approximation rules.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: fail-closed-and-oracles-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  fail-closed-and-oracles:
+    name: Fail-closed, Conformance Manifest & Oracles
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Build JS workspace packages
+        run: pnpm build
+
+      - name: Fail-closed rules, SSOT sync, runtime contracts, conformance manifest & globals-audit tests
+        run: |
+          pnpm exec vitest run \
+            packages/cli/test/fail-closed.test.ts \
+            packages/cli/test/fail-closed-support-sync.test.ts \
+            packages/compiler/test \
+            tests/parity/fail-closed-regression.test.ts \
+            tools/conformance/manifest.test.ts \
+            tools/globals-audit.test.ts \
+            tools/globals-audit/surface-audit.test.ts
+
+      - name: Globals-audit support list & design doc sync
+        run: node tools/globals-audit.ts --no-probe --check
+
+      - name: Property-based oracle suites (all 6 oracles)
+        run: pnpm exec vitest run --config vitest.oracle.config.ts
+
+      - name: Rust CSS fail-closed & approximation checks (zero-dep bake-css)
+        run: cargo test --manifest-path native/rust/Cargo.toml --locked -p bake-css

@@ -101,6 +101,16 @@ function parseArgs(argv: string[]): { json: boolean; bakeBin?: string; waitMs: n
   return { json, bakeBin, waitMs };
 }
 
+function bakeCheckEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  if (process.platform === 'win32') {
+    const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    const artifacts = env.BAKE_HERMES_ARTIFACTS ?? join(repoRoot, 'native/hermes/artifacts');
+    env[pathKey] = `${join(artifacts, 'windows/x64')};${env[pathKey] ?? ''}`;
+  }
+  return env;
+}
+
 async function main(): Promise<void> {
   const args = parseArgs(process.argv.slice(2));
   const bin = resolveBakeCheckBinary(repoRoot, args.bakeBin);
@@ -157,6 +167,7 @@ async function main(): Promise<void> {
     const bundlePath = join(outDir, 'bundle.js');
     const res = spawnSync(bin, ['--bundle', bundlePath, '--script', scriptFile], {
       encoding: 'utf8',
+      env: bakeCheckEnv(),
       maxBuffer: 32 * 1024 * 1024,
     });
     const output = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
