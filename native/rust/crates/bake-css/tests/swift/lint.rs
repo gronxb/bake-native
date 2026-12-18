@@ -653,3 +653,79 @@ fn minified_adjacent_vars_preserve_token_boundaries() {
     "#;
     assert!(lint(css).is_empty(), "expected no diagnostics, got: {:?}", lint(css));
 }
+
+#[test]
+fn custom_property_values_validate_unreadable_syntax_and_unsupported_functions() {
+    // Valid custom properties (including shadcn channel triples, fonts, shadows, calc, var, safe-area env) pass.
+    let valid = r#"
+        x {
+            --gap: 8px;
+            --offset: -4;
+            --fg: #111;
+            --alpha: 0.5;
+            --radius: 0.625rem;
+            --hsl-channels: 222.2 84% 4.9%;
+            --font-sans: 'Geist', sans-serif;
+            --font-ko: 맑은고딕, sans-serif;
+            --sep: —;
+            --ref-unit-like: var(--2ch);
+            --ref-lh-like: var(--10lh);
+            --ref-ex-like: var(--1ex);
+            --ref-under-like: var(--_2ch);
+            --data-uri: url(data:image/svg+xml;base64,PHN2Zz4=);
+            --label-env: "env(foo)";
+            --shadow: 0 1px 2px rgba(0, 0, 0, 0.1), 0 2px 4px #000;
+            --normal-bg: var(--popover);
+            --radius-sm: calc(var(--radius) * 0.6);
+            --safe-top: env(safe-area-inset-top, 0px);
+            --mix-ok: color-mix(in oklab, currentcolor 50%, transparent);
+            --color-srgb: color(srgb 0.2 0.4 0.6 / 0.8);
+            --light-dark-ok: light-dark(#111, #eee);
+            --transform-ok: translateX(-50%) scale(1.1);
+            --ratio: 16 / 9;
+            --quoted: "a; b { c } (unbalanced";
+            --tw-empty: ;
+            --reset: initial;
+        }
+    "#;
+    assert!(lint(valid).is_empty(), "expected valid custom properties to pass, got: {:?}", lint(valid));
+
+    // Unreadable syntax and runtime-unsupported functions inside custom properties fail closed.
+    let bad_cases: &[(&str, &str)] = &[
+        ("x { --bg: oklch(0.6 0.2 250); }", "css-value"),
+        ("x { --bg: oklab(0.5 0.1 0.1); }", "css-value"),
+        ("x { --bg: lab(50% 20 30); }", "css-value"),
+        ("x { --bg: lch(50% 40 200); }", "css-value"),
+        ("x { --bg: color-mix(in srgb, red, blue); }", "css-value"),
+        ("x { --bg: color-mix(in oklab, currentcolor 50%, red); }", "css-value"),
+        ("x { --bg: color(rec2020 1 0 0); }", "css-value"),
+        ("x { --bg: color(display-p3 1 0 0); }", "css-color-p3"),
+        ("x { --w: 10ch; }", "css-unit"),
+        ("x { --f: sepia(1); }", "css-filter-function"),
+        ("x { --x: unknown-fn(1); }", "css-value"),
+        (r#"x { --x: (\") oklch(0.6 0.2 250); }"#, "css-value"),
+        ("x { --x: light-dark(oklch(0.6 0.2 250), #fff); }", "css-value"),
+        ("x { --x: rgb(1, 2; }", "css-value"),
+        ("x { --x: calc(10px)); }", "css-value"),
+        ("x { --x: [1fr; }", "css-value"),
+        (r#"x { --x: "unterminated; }"#, "css-value"),
+        (r"x { --x: 10px \; }", "css-value"),
+        (r"x { --a: 10px \", "css-value"),
+        (r#"x { --x: var(--a\", oklch(0.6 0.2 250)); }"#, "css-value"),
+        ("x { --x: var(); }", "css-value"),
+        ("x { --x: var(not-custom); }", "css-value"),
+        ("x { --x: env(keyboard-inset-height); }", "css-env"),
+    ];
+    for (css, expected_id) in bad_cases {
+        assert_eq!(ids(css), [*expected_id], "{css}");
+    }
+
+    // Inline custom properties collected across sources validate var() usages in stylesheets.
+    let json_in = r#"[
+        {"file": "src/styles.css", "line": 1, "css": ".box { background-color: var(--bg); display: var(--d); }"},
+        {"file": "src/App.tsx", "line": 10, "css": "x { --bg: not-a-color; --d: table }"}
+    ]"#;
+    let out = lint_cli(json_in).expect("lint_cli should succeed");
+    assert!(out.contains("css-value"), "expected css-value for invalid inline --bg substitution: {out}");
+    assert!(out.contains("css-display-table"), "expected css-display-table for invalid inline --d substitution: {out}");
+}

@@ -434,7 +434,7 @@ function checkSource(
         }
       }
       if (component === null) {
-        const css = styleCss(val);
+        const css = styleCss(val, (expr) => alternatives(expr, scope, new Set(), false));
         if (css) result.styles.push({ ...loc(file, source, val.start), css });
       }
     }

@@ -196,14 +196,111 @@ const UNITLESS = new Set([
   'animation-iteration-count',
 ]);
 
+const encodeInvalidInlineCssVar = (raw: string): string =>
+  `__bake_invalid_var__(${JSON.stringify(raw)
+    .replaceAll('(', '\\u0028')
+    .replaceAll(')', '\\u0029')
+    .replaceAll('{', '\\u007b')
+    .replaceAll('}', '\\u007d')
+    .replaceAll(';', '\\u003b')})`;
+
+function hasInvalidInlineCssSyntax(s: string): boolean {
+  if (s.trim() === '') return true;
+  let quote = 0;
+  const stack: number[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c === 10 || c === 13) return true;
+    if (quote !== 0) {
+      if (c === 92) {
+        if (i + 1 >= s.length) return true;
+        i++;
+        continue;
+      }
+      if (c === quote) quote = 0;
+      continue;
+    }
+    if (c === 92) {
+      if (i + 1 >= s.length) return true;
+      i++;
+      continue;
+    }
+    if (c === 47 && s.charCodeAt(i + 1) === 42) {
+      const end = s.indexOf('*/', i + 2);
+      if (end < 0) return true;
+      i = end + 1;
+      continue;
+    }
+    if (c === 34 || c === 39) quote = c;
+    else if (c === 123 || c === 125) return true;
+    else if (c === 40) stack.push(41);
+    else if (c === 91) stack.push(93);
+    else if (c === 41 || c === 93) {
+      if (stack.pop() !== c) return true;
+    } else if (c === 59 && stack.length === 0) return true;
+  }
+  return quote !== 0 || stack.length > 0;
+}
+
+function staticCustomPropDecl(name: string, n: any): string | null {
+  while (
+    n &&
+    (n.type === 'TSAsExpression' ||
+      n.type === 'TSSatisfiesExpression' ||
+      n.type === 'TSNonNullExpression' ||
+      n.type === 'ParenthesizedExpression')
+  ) {
+    n = n.expression;
+  }
+  if (!n) return null;
+  if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
+    const v = lit(n);
+    if (v === null || v === '') return null;
+    if (typeof v === 'number') {
+      return Number.isFinite(v) ? `${name}: ${v}` : `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
+    }
+    if (typeof v === 'string') {
+      return hasInvalidInlineCssSyntax(v) ? `${name}: ${encodeInvalidInlineCssVar(v)}` : `${name}: ${v}`;
+    }
+    return `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
+  }
+  if (n.type === 'Identifier') {
+    if (n.name === 'undefined') return null;
+    if (n.name === 'NaN' || n.name === 'Infinity') return `${name}: ${encodeInvalidInlineCssVar(n.name)}`;
+    return null;
+  }
+  if (n.type === 'UnaryExpression' && (n.operator === '-' || n.operator === '+')) {
+    if (n.argument?.type === 'Identifier' && n.argument.name === 'Infinity') {
+      return `${name}: ${encodeInvalidInlineCssVar(`${n.operator}Infinity`)}`;
+    }
+    const num = lit(n.argument);
+    if (typeof num === 'number') {
+      const v = n.operator === '-' ? -num : +num;
+      return Number.isFinite(v) ? `${name}: ${v}` : `${name}: ${encodeInvalidInlineCssVar(String(v))}`;
+    }
+    return null;
+  }
+  if (n.type === 'ObjectExpression') return `${name}: ${encodeInvalidInlineCssVar('[object Object]')}`;
+  if (n.type === 'ArrayExpression') return `${name}: ${encodeInvalidInlineCssVar('[array]')}`;
+  if (FUNCTION_TYPES.has(n.type)) return `${name}: ${encodeInvalidInlineCssVar('[function]')}`;
+  return null;
+}
+
 /** CSS text for a style binding value (object or string literal), declarations whose value is not literal checked by name only. */
-export function styleCss(node: any): string | null {
+export function styleCss(node: any, resolve?: (expr: any) => any[]): string | null {
   if (node?.type === 'ObjectExpression') {
     const decls: string[] = [];
     for (const p of node.properties) {
       if (p.type !== 'Property' || p.computed) continue;
       const name = camelToKebab(p.key.type === 'Identifier' ? p.key.name : String(lit(p.key)));
-      if (name.startsWith('--')) continue;
+      if (name.startsWith('--')) {
+        const branches = resolve ? resolve(p.value) : [p.value];
+        for (const branch of branches) {
+          const decl = staticCustomPropDecl(name, branch);
+          if (decl && !decls.includes(decl)) decls.push(decl);
+        }
+        continue;
+      }
       let v = lit(p.value);
       if (typeof v === 'number') v = v === 0 || UNITLESS.has(name) ? String(v) : `${v}px`;
       decls.push(`${name}: ${typeof v === 'string' ? v : 'initial'}`);

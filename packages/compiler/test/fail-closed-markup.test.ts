@@ -8,14 +8,61 @@ import { markupIssues, rootPropParams } from '../src/fail-closed/markup.ts';
 import { checkImageSourceSyntax, checkSafeAreaEdgesSyntax } from '../src/fail-closed/octane-primitives.ts';
 
 describe('fail-closed/markup, list, primitives, and header-icons', () => {
-  test('converts inline style ASTs to CSS declarations', () => {
+  test('converts inline style ASTs to CSS declarations including static custom properties', () => {
     const expr = (code: string) => (parseAst(`(${code})`).body[0] as any).expression;
     assert.equal(
-      styleCss(expr('{ paddingTop: 12, opacity: 0.5, "--skip": 1 }')),
-      'x { padding-top: 12px; opacity: 0.5 }',
+      styleCss(expr('{ paddingTop: 12, opacity: 0.5, "--gap": 8, "--offset": -4, "--bg": "#111" }')),
+      'x { padding-top: 12px; opacity: 0.5; --gap: 8; --offset: -4; --bg: #111 }',
     );
     assert.equal(styleCss(expr('"color: red"')), 'x { color: red }');
     assert.equal(styleCss(expr('{}')), null);
+    // Dynamic, null, undefined, and empty-string custom property values are omitted (checked at runtime).
+    assert.equal(styleCss(expr('{ "--gap": spacing, "--a": null, "--b": undefined, "--c": "" }')), null);
+    // Static custom property values with unsupported CSS functions or data URIs with `;` inside url() are emitted directly.
+    assert.equal(styleCss(expr('{ "--bg": "oklch(0.6 0.2 250)" }')), 'x { --bg: oklch(0.6 0.2 250) }');
+    assert.equal(
+      styleCss(expr('{ "--icon": "url(data:image/svg+xml;base64,PHN2Zz4=)" }')),
+      'x { --icon: url(data:image/svg+xml;base64,PHN2Zz4=) }',
+    );
+    // TS type assertions / parenthesized literals are unwrapped even without a scope resolver.
+    assert.equal(
+      styleCss({
+        type: 'ObjectExpression',
+        properties: [
+          {
+            type: 'Property',
+            computed: false,
+            key: { type: 'Literal', value: '--bg' },
+            value: { type: 'TSAsExpression', expression: { type: 'Literal', value: 'oklch(0.6 0.2 250)' } },
+          },
+        ],
+      }),
+      'x { --bg: oklch(0.6 0.2 250) }',
+    );
+    // Unreadable JS values (blank, semicolon/brace injection, unclosed quotes/comments/parens, trailing backslash, non-primitives)
+    // are encoded as invalid declarations so they cannot smuggle past sibling declarations.
+    for (const code of [
+      '{ "--x": "   " }',
+      '{ "--x": "12px; color: red" }',
+      '{ "--x": "{bad}" }',
+      '{ "--x": "a } b" }',
+      '{ "--x": "\\"unclosed" }',
+      '{ "--x": "calc(10px" }',
+      '{ "--x": "10px /* unclosed" }',
+      '{ "--x": "10px \\\\" }',
+      '{ "--x": true }',
+      '{ "--x": { a: 1 } }',
+      '{ "--x": [1, 2] }',
+      '{ "--x": NaN }',
+      '{ "--x": Infinity }',
+    ]) {
+      const css = styleCss(expr(code));
+      assert.ok(
+        css && css.includes('--x: __bake_invalid_var__('),
+        `expected invalid custom property marker for ${code}, got ${css}`,
+      );
+      assert.ok(!css.includes('; color: red'), `must not split injected declaration in ${css}`);
+    }
   });
 
   test('extracts rootPropParams from App function declarations', () => {

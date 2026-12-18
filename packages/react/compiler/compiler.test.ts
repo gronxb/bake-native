@@ -653,4 +653,25 @@ export function callOptClone(getEl, props) {
       (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
     );
   });
+
+  test('emits inline CSS custom property declarations for CSS linting including local constants', async () => {
+    const res = await checkJsx(`
+      const BAD_COLOR = 'oklch(0.6 0.2 250)';
+      export function App({ spacing }: { spacing: number }) {
+        return (
+          <div style={{ '--bg': BAD_COLOR, '--mix': 'color-mix(in srgb, red, blue)', '--gap': spacing }}>
+            <span style={{ '--x': '12px; color: red', '--valid': '0.5rem' }} />
+          </div>
+        );
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+    const allCss = res.styles.map((s) => s.css).join('\n');
+    assert.ok(allCss.includes('--bg: oklch(0.6 0.2 250)'), `expected --bg in styles, got: ${allCss}`);
+    assert.ok(allCss.includes('--mix: color-mix(in srgb, red, blue)'), `expected --mix in styles, got: ${allCss}`);
+    assert.ok(allCss.includes('--valid: 0.5rem'), `expected --valid in styles, got: ${allCss}`);
+    assert.ok(allCss.includes('--x:'), `expected --x in styles, got: ${allCss}`);
+    assert.ok(!allCss.includes('; color: red'), `must not split injected semicolon into valid declaration: ${allCss}`);
+    assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
+  });
 });

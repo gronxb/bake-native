@@ -1,3 +1,4 @@
+import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
 import { encodeTransform as encodeTransformEntries } from './style-transform.js';
 import {
@@ -456,22 +457,7 @@ const EXTRA_CSS_KEYS = new Set([
   'positionArea',
 ]);
 
-export function parseCssInlineString(cssText) {
-  const out = {};
-  if (typeof cssText !== 'string') return out;
-  const decls = cssText.split(';');
-  for (let i = 0; i < decls.length; i++) {
-    const d = decls[i].trim();
-    if (!d) continue;
-    const colon = d.indexOf(':');
-    if (colon <= 0) continue;
-    const rawKey = d.slice(0, colon).trim();
-    const val = d.slice(colon + 1).trim();
-    if (!rawKey || !val) continue;
-    out[rawKey.startsWith('--') ? rawKey : styleKey(rawKey.toLowerCase())] = val;
-  }
-  return out;
-}
+export { parseCssInlineString };
 
 function styleKey(key) {
   if (!key.includes('-') || key.startsWith('--')) return key;
@@ -595,7 +581,7 @@ export function encodeExtraInlineCss(style) {
       continue;
     }
     if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {
-      extraCss += `${toCssPropName(k)}:${v};`;
+      if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) extraCss += `${toCssPropName(k)}:${v};`;
       continue;
     }
     if (typeof v === 'string' && CSS_FN_RE.test(v)) {

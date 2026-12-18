@@ -427,26 +427,38 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
 }
 
 /// A dimension token with an unsupported unit (`12ch`), outside strings and `#hex` colors.
-fn bad_unit(t: &str) -> Option<String> {
+pub(crate) fn bad_unit(t: &str) -> Option<String> {
     let b = t.as_bytes();
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
         // A URL is no dimension (`url(photo-2ex.png)`).
-        if t[i..].starts_with("url(") {
-            i += t[i..].find(')').map_or(t.len() - i, |e| e + 1);
+        if b[i..].starts_with(b"url(") {
+            i = text::matching_paren(b, i + 3).map_or(b.len(), |e| e + 1);
             continue;
         }
         if c == b'"' || c == b'\'' {
             i += 1;
             while i < b.len() && b[i] != c {
+                if b[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
                 i += 1;
             }
-            i += 1;
+            if i < b.len() {
+                i += 1;
+            }
             continue;
         }
-        if c == b'#' || c.is_ascii_alphabetic() || c == b'-' && i + 1 < b.len() && b[i + 1].is_ascii_alphabetic() {
-            // An identifier or hex color: skip it whole.
+        if c == b'#'
+            || c.is_ascii_alphabetic()
+            || c == b'_'
+            || (c == b'-'
+                && i + 1 < b.len()
+                && (b[i + 1].is_ascii_alphabetic() || b[i + 1] == b'-' || b[i + 1] == b'_'))
+        {
+            // An identifier, custom property name (`--2ch`), or hex color: skip it whole.
             while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'-' || b[i] == b'_' || b[i] == b'#') {
                 i += 1;
             }
@@ -456,7 +468,12 @@ fn bad_unit(t: &str) -> Option<String> {
             while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
                 i += 1;
             }
-            if i < b.len() && (b[i] == b'e' || b[i] == b'E') && i + 1 < b.len() && (b[i + 1].is_ascii_digit() || b[i + 1] == b'-' || b[i + 1] == b'+') && !t[i..].starts_with("ex") {
+            if i < b.len()
+                && (b[i] == b'e' || b[i] == b'E')
+                && i + 1 < b.len()
+                && (b[i + 1].is_ascii_digit() || b[i + 1] == b'-' || b[i + 1] == b'+')
+                && !b[i..].starts_with(b"ex")
+            {
                 i += 2;
                 while i < b.len() && b[i].is_ascii_digit() {
                     i += 1;
@@ -466,8 +483,9 @@ fn bad_unit(t: &str) -> Option<String> {
             while i < b.len() && b[i].is_ascii_alphabetic() {
                 i += 1;
             }
-            let unit = &t[start..i];
-            if BAD_UNITS.contains(&unit) {
+            if let Ok(unit) = std::str::from_utf8(&b[start..i])
+                && BAD_UNITS.contains(&unit)
+            {
                 return Some(unit.to_owned());
             }
             continue;

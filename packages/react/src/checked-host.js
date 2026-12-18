@@ -6,7 +6,7 @@
 // `process.env.BAKE_STRICT_HOST === '1'`), unsupported markup fails with the site and supported
 // alternative. Otherwise on device, unsupported attributes from spread props are reported once
 // and omitted so the rest of the element can render.
-import { checkElement, valueChecked } from '@bake-native/core/host';
+import { checkElement, validateInlineCssVarValue, valueChecked } from '@bake-native/core/host';
 
 // Strict, value-validated dynamic inline style allowlist: ONLY CSS properties and values that
 // `bake-core` actually implements across all 5 platforms are permitted through spread/cloneElement.
@@ -18,7 +18,7 @@ const TRANSFORM_FN = String.raw`(?:(?:translate|scale)(?:[xyz]|3d)?|rotatez?)\([
 const CSS_TRANSFORM = new RegExp(String.raw`^\s*(?:none|${TRANSFORM_FN}(?:\s*${TRANSFORM_FN})*)\s*$`, 'i');
 const CSS_COLOR =
   /^(?:transparent|currentcolor|inherit|#[0-9a-f]{3,8}|(?:rgba?|hsla?|oklch|oklab|lab|lch|color-mix)\([^()]*(?:\([^()]*\)[^()]*)*\)|var\(--[a-zA-Z0-9_-]+(?:\s*,\s*[^)]+)?\)|[a-z]{3,20})$/i;
-const CSS_VAR_VALUE = /^(?!.*url\s*\()[^\n;{}]{1,256}$/i;
+const CSS_VAR_MAX_LEN = 256;
 
 const isLength = (v) => (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && CSS_LENGTH.test(v));
 const isNonNegLength = (v) =>
@@ -110,13 +110,11 @@ function checkStyle(at, tag, style) {
     const value = style[name];
     if (value == null) continue;
     if (name.startsWith('--')) {
-      const ok =
-        (typeof value === 'number' && Number.isFinite(value)) ||
-        (typeof value === 'string' && CSS_VAR_VALUE.test(value));
-      if (ok) continue;
+      const reason = validateInlineCssVarValue(name, value, { allowUrl: false, maxLength: CSS_VAR_MAX_LEN });
+      if (reason === null) continue;
       fail(
         at,
-        `the inline style \`${name}: ${value}\` reaches <${tag}> through props bake build cannot read, and CSS custom property values must be a finite number or safe CSS value string.`,
+        `the inline style \`${name}: ${value}\` reaches <${tag}> through props bake build cannot read, and ${reason}.`,
       );
     }
     const rule = INLINE_STYLE_RULES[name];
