@@ -292,12 +292,14 @@ export function BakeList(props) @{
   }
 
   const syncDomScroll = (targetY) => {
-    const node = el.current;
-    if (!node) return;
-    if (smoothTargetRef.current !== null) return;
-    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
-      programmaticScrollRef.current = { target: targetY, time: Date.now() };
-      node.scrollTop = targetY;
+    if (import.meta.env.BAKE_TARGET === 'web') {
+      const node = el.current;
+      if (!node) return;
+      if (smoothTargetRef.current !== null) return;
+      if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+        programmaticScrollRef.current = { target: targetY, time: Date.now() };
+        node.scrollTop = targetY;
+      }
     }
   };
 
