@@ -76,6 +76,16 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Cache Gradle and Robolectric Maven jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
       - name: pnpm check (android-host, kotlin-api)
         run: pnpm check --only android-host,kotlin-api --no-cache
 

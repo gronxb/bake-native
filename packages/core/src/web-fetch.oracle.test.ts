@@ -104,35 +104,111 @@ function normalizeHeaderValueForSnap(name: string, value: string): string {
   return value;
 }
 
-function normalizeMimeForBlob(rawCt: string | null): string {
-  if (!rawCt) return '';
-  const trimmed = rawCt.trim();
+const HTTP_TOKEN_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const HTTP_QUOTED_STR_RE = /^[\t\x20-\x7e\x80-\xff]*$/;
+
+// WHATWG Fetch §2.2.2 "get, decode, and split" on a combined header value string.
+function splitCombinedHeaderValues(raw: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let inQuotes = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inQuotes) {
+      if (ch === '\\' && i + 1 < raw.length) i++;
+      else if (ch === '"') inQuotes = false;
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      out.push(raw.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(raw.slice(start).trim());
+  return out;
+}
+
+// WHATWG MIME Sniffing §4.4 "parse a MIME type" for a single header value item.
+function parseSingleMimeType(raw: string): { essence: string; params: Map<string, string> } | null {
+  const trimmed = raw.trim();
   const slash = trimmed.indexOf('/');
-  if (slash <= 0) return '';
+  if (slash <= 0) return null;
   const semi = trimmed.indexOf(';', slash + 1);
   const type = trimmed.slice(0, slash).toLowerCase();
   const subtype = (semi < 0 ? trimmed.slice(slash + 1) : trimmed.slice(slash + 1, semi)).trim().toLowerCase();
-  if (!/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(type) || !/^[!#$%&'*+\-.^_`|~0-9a-z]+$/.test(subtype)) {
-    return '';
-  }
+  if (!HTTP_TOKEN_RE.test(type) || !HTTP_TOKEN_RE.test(subtype)) return null;
   const essence = `${type}/${subtype}`;
-  if (semi < 0) return essence;
-  if (essence === 'multipart/form-data') return 'multipart/form-data;boundary=<boundary>';
-  // Normalize standard `; charset=...` parameter spacing/casing per WHATWG MIME Sniffing §4.4-4.5.
   const params = new Map<string, string>();
-  const rest = trimmed.slice(semi + 1).split(';');
-  for (const part of rest) {
-    const eq = part.indexOf('=');
-    if (eq <= 0) continue;
-    const pName = part.slice(0, eq).trim().toLowerCase();
-    let pVal = part.slice(eq + 1).trim();
-    if (pVal.startsWith('"') && pVal.endsWith('"') && pVal.length >= 2) {
-      pVal = pVal.slice(1, -1);
+  if (semi >= 0) {
+    let i = semi + 1;
+    while (i < trimmed.length) {
+      while (
+        i < trimmed.length &&
+        (trimmed[i] === ' ' || trimmed[i] === '\t' || trimmed[i] === '\r' || trimmed[i] === '\n')
+      ) {
+        i++;
+      }
+      let nameEnd = i;
+      while (nameEnd < trimmed.length && trimmed[nameEnd] !== ';' && trimmed[nameEnd] !== '=') nameEnd++;
+      const pName = trimmed.slice(i, nameEnd).toLowerCase();
+      i = nameEnd;
+      if (i < trimmed.length && trimmed[i] === ';') {
+        i++;
+        continue;
+      }
+      if (i >= trimmed.length) break;
+      i++; // skip '='
+      let pVal = '';
+      if (i < trimmed.length && trimmed[i] === '"') {
+        i++;
+        while (i < trimmed.length) {
+          const c = trimmed[i++];
+          if (c === '"') break;
+          if (c === '\\' && i < trimmed.length) pVal += trimmed[i++];
+          else pVal += c;
+        }
+        const nextSemi = trimmed.indexOf(';', i);
+        i = nextSemi < 0 ? trimmed.length : nextSemi + 1;
+      } else {
+        const nextSemi = trimmed.indexOf(';', i);
+        const end = nextSemi < 0 ? trimmed.length : nextSemi;
+        pVal = trimmed.slice(i, end).replace(/[ \t\r\n]+$/, '');
+        i = nextSemi < 0 ? trimmed.length : nextSemi + 1;
+        if (!pVal) continue;
+      }
+      if (pName && HTTP_TOKEN_RE.test(pName) && HTTP_QUOTED_STR_RE.test(pVal) && !params.has(pName)) {
+        params.set(pName, pVal);
+      }
     }
-    if (pName && pVal && !params.has(pName)) params.set(pName, pVal);
   }
-  let out = essence;
-  for (const [k, v] of params) out += `;${k}=${v}`;
+  return { essence, params };
+}
+
+// WHATWG Fetch §2.2.4 "extract a MIME type" + WHATWG MIME Sniffing §4.5 serialization + File API §3.1 Blob type normalization.
+function normalizeMimeForBlob(rawCt: string | null): string {
+  if (!rawCt) return '';
+  const values = splitCombinedHeaderValues(rawCt);
+  let charset: string | null = null;
+  let essence: string | null = null;
+  let mime: { essence: string; params: Map<string, string> } | null = null;
+  for (const value of values) {
+    const candidate = parseSingleMimeType(value);
+    if (!candidate || candidate.essence === '*/*') continue;
+    mime = candidate;
+    if (mime.essence !== essence) {
+      charset = mime.params.get('charset') ?? null;
+      essence = mime.essence;
+    } else if (!mime.params.has('charset') && charset !== null) {
+      mime.params.set('charset', charset);
+    }
+  }
+  if (!mime) return '';
+  if (mime.essence === 'multipart/form-data') return 'multipart/form-data;boundary=<boundary>';
+  let out = mime.essence;
+  for (const [k, v] of mime.params) {
+    const serialized = v.length > 0 && HTTP_TOKEN_RE.test(v) ? v : `"${v.replace(/["\\]/g, '\\$&')}"`;
+    out += `;${k}=${serialized}`;
+  }
   // Blob constructor lowercases the entire serialized MIME type per WHATWG File API §3.1.
   return new globalThis.Blob([], { type: out }).type;
 }
@@ -1135,6 +1211,32 @@ const reqConstructed = [
       cloneAfterRead: false,
     }),
   },
+  {
+    name: 'duplicate Content-Type headers extract the last valid MIME type on Request.blob()',
+    enters: ['request-body-and-consume'],
+    build: (): RequestHistory => ({
+      url: 'https://example.com/api',
+      method: 'POST',
+      headers: [
+        ['Content-Type', 'v1'],
+        ['Content-Type', 'application/json'],
+      ],
+      body: { kind: 'str', v: '{"ok":true,"n":42}' },
+      mode: null,
+      credentials: null,
+      cache: null,
+      redirect: null,
+      referrerPolicy: null,
+      windowInvalid: false,
+      signalKind: 'omitted',
+      headerMutations: [],
+      cloneBeforeRead: false,
+      copyToNewRequest: 'none',
+      firstReader: 'blob',
+      secondReader: 'text',
+      cloneAfterRead: false,
+    }),
+  },
 ];
 
 oracleProperty<RequestHistory, RequestExpected>({
@@ -1771,6 +1873,25 @@ const resConstructed = [
       firstReader: 'formData',
       secondReader: 'blob',
       cloneAfterRead: true,
+    }),
+  },
+  {
+    name: 'appending invalid Content-Type preserves valid URLSearchParams MIME type on Response.blob()',
+    enters: ['response-body-readers-and-single-use'],
+    build: (): ResponseHistory => ({
+      factory: {
+        kind: 'ctor',
+        body: { kind: 'usp', pairs: [['a', '1']] },
+        status: null,
+        statusText: null,
+        headers: [],
+      },
+      headerMutations: [{ op: 'append', name: 'Content-Type', value: 'v1' }],
+      cloneBeforeRead: false,
+      mutateClonedHeaders: false,
+      firstReader: 'blob',
+      secondReader: 'text',
+      cloneAfterRead: false,
     }),
   },
 ];
