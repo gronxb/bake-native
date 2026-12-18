@@ -23,8 +23,11 @@ internal object BakePointerPassThrough {
         }
     }
 
-    fun isPassThrough(view: View): Boolean =
-        if (view is BakeView) view.passesPointerThrough else nonBoxViews[view] == true
+    fun isPassThrough(view: View): Boolean = when (view) {
+        is BakeScroll -> view.passesPointerThrough || view.boxPassesTouches
+        is BakeView -> view.passesPointerThrough
+        else -> nonBoxViews[view] == true
+    }
 
     fun clear(view: View) {
         if (view is BakeView) {
@@ -225,6 +228,22 @@ internal fun hitTestDeepestView(view: View, x: Float, y: Float, excludeSelf: Boo
 }
 
 /**
+ * Returns `true` when [child] (or an unclipped opaque descendant of [child]) occupies `(localX, localY)`
+ * and is not pointer pass-through (`pointer-events: none | box-none`), meaning [child] blocks touches
+ * from falling through to lower-painted siblings behind it.
+ */
+internal fun childHasOpaqueHitAt(
+    child: View,
+    localX: Float,
+    localY: Float,
+    inChildBounds: Boolean,
+): Boolean {
+    if (inChildBounds && !BakePointerPassThrough.isPassThrough(child)) return true
+    if (child !is ViewGroup) return false
+    return hitTestDeepestView(child, localX, localY, excludeSelf = true) != null
+}
+
+/**
  * Finds the nearest ancestor (starting from the deepest view hit at `(x, y)` in [root]'s local
  * coordinates, up to but excluding [root]) matching [predicate].
  */
@@ -240,4 +259,182 @@ internal fun hitTestMatchingView(
         cur = cur.parent as? View
     }
     return null
+}
+
+/**
+ * Per-view touch-dispatch state machine for [BakeView], shared by all Bake container views.
+ *
+ * Standard [ViewGroup.dispatchTouchEvent] skips children whenever a touch lies outside their own
+ * frame (breaking `overflow: visible` descendants) and falls through from a non-interactive front
+ * sibling to siblings painted behind it (such as a `z-index: -1` slider or a covered button).
+ * This dispatcher walks children in reverse paint/Z order, descends into unclipped containers,
+ * stops behind-sibling fall-through once an opaque sibling covers the hit point, and still honors
+ * `pointer-events: none | box-none`, clickable ancestor bubbling, and scroll interception.
+ */
+internal class BakeViewTouchDispatcher {
+    var touchListener: View.OnTouchListener? = null
+    var disallowIntercept: Boolean = false
+    private var activeTouchTarget: View? = null
+    private var selfHandlingTouch: Boolean = false
+
+    fun dispatch(
+        view: BakeView,
+        ev: MotionEvent,
+        filterForSecurity: (MotionEvent) -> Boolean,
+        intercept: (MotionEvent) -> Boolean,
+        handleOnTouchEvent: (MotionEvent) -> Boolean,
+    ): Boolean {
+        if (!filterForSecurity(ev)) return false
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelActiveTouchTarget(view, ev)
+            selfHandlingTouch = false
+            disallowIntercept = false
+
+            val inSelf = BakeHitTestLogic.isPointInBox(ev.x, ev.y, view.width, view.height)
+            if (view.clipsHitTesting() && !inSelf) return false
+
+            val intercepted = inSelf && !disallowIntercept && intercept(ev)
+            if (!intercepted) {
+                val localPt = FloatArray(2)
+                for (child in snapshotChildrenInReversePaintOrder(view)) {
+                    if (child.parent !== view || !isChildVisibleForTouch(child)) continue
+                    if (!transformPointToChildLocal(view, child, ev.x, ev.y, localPt)) continue
+                    val childIsBake = child is BakeView
+                    val childClips = !childIsBake || child.clipsHitTesting()
+                    val inChild = BakeHitTestLogic.isPointInBox(localPt[0], localPt[1], child.width, child.height)
+                    if (!BakeHitTestLogic.shouldDispatchToChild(
+                            visible = true,
+                            inChildBounds = inChild,
+                            childIsBakeContainer = childIsBake,
+                            childClipsHitTest = childClips,
+                            childPassesPointerThrough = BakePointerPassThrough.isPassThrough(child),
+                        )
+                    ) {
+                        continue
+                    }
+                    val blocksBehind = BakeHitTestLogic.shouldBlockBehindSiblings(
+                        childHasOpaqueHitAt(child, localPt[0], localPt[1], inChild),
+                    )
+                    val childEv = obtainChildMotionEvent(view, child, ev) ?: continue
+                    val handled = try {
+                        child.dispatchTouchEvent(childEv)
+                    } finally {
+                        childEv.recycle()
+                    }
+                    if (handled) {
+                        activeTouchTarget = child
+                        return true
+                    }
+                    if (blocksBehind) {
+                        // Topmost opaque sibling covers the hit point: stop checking siblings
+                        // painted behind it (e.g. a z-index: -1 slider or covered button) while
+                        // still allowing the touch to bubble to this parent or scroll container.
+                        break
+                    }
+                }
+            }
+            val hitOverflowDescendant = !inSelf && !view.clipsHitTesting() &&
+                hitTestDeepestView(view, ev.x, ev.y, excludeSelf = true) != null
+            if (BakeHitTestLogic.canSelfConsumeHit(
+                    inSelf || hitOverflowDescendant,
+                    BakePointerPassThrough.isPassThrough(view),
+                ) &&
+                dispatchToSelf(view, ev, hitOnOverflowDescendant = hitOverflowDescendant, handleOnTouchEvent)
+            ) {
+                selfHandlingTouch = true
+                return true
+            }
+            return false
+        }
+
+        val isEnd = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+        val target = activeTouchTarget
+        if (target != null) {
+            if (target.parent !== view) {
+                activeTouchTarget = null
+                if (isEnd) disallowIntercept = false
+                return false
+            }
+            val intercepted = action != MotionEvent.ACTION_CANCEL && !disallowIntercept && intercept(ev)
+            if (intercepted) {
+                cancelActiveTouchTarget(view, ev)
+                selfHandlingTouch = !isEnd
+                if (isEnd) disallowIntercept = false
+                return true
+            }
+            val childEv = obtainChildMotionEvent(view, target, ev)
+            val handled = if (childEv != null) {
+                try {
+                    target.dispatchTouchEvent(childEv)
+                } finally {
+                    childEv.recycle()
+                }
+            } else {
+                false
+            }
+            if (isEnd) {
+                activeTouchTarget = null
+                disallowIntercept = false
+            }
+            return handled
+        }
+
+        if (selfHandlingTouch) {
+            val inSelf = BakeHitTestLogic.isPointInBox(ev.x, ev.y, view.width, view.height)
+            val hitOverflowDescendant = !inSelf && !view.clipsHitTesting() &&
+                hitTestDeepestView(view, ev.x, ev.y, excludeSelf = true) != null
+            val handled = dispatchToSelf(view, ev, hitOnOverflowDescendant = hitOverflowDescendant, handleOnTouchEvent)
+            if (isEnd) {
+                selfHandlingTouch = false
+                disallowIntercept = false
+            }
+            return handled
+        }
+
+        if (isEnd) {
+            disallowIntercept = false
+        }
+        return false
+    }
+
+    private fun cancelActiveTouchTarget(view: BakeView, ev: MotionEvent) {
+        val target = activeTouchTarget ?: return
+        activeTouchTarget = null
+        if (target.parent !== view) return
+        val cancelEv = obtainChildMotionEvent(view, target, ev, overrideAction = MotionEvent.ACTION_CANCEL) ?: return
+        try {
+            target.dispatchTouchEvent(cancelEv)
+        } finally {
+            cancelEv.recycle()
+        }
+    }
+
+    private fun dispatchToSelf(
+        view: BakeView,
+        ev: MotionEvent,
+        hitOnOverflowDescendant: Boolean,
+        handleOnTouchEvent: (MotionEvent) -> Boolean,
+    ): Boolean {
+        val listener = touchListener
+        if (listener != null && view.isEnabled && listener.onTouch(view, ev)) {
+            return true
+        }
+        if (hitOnOverflowDescendant && view !is BakeScroll && view !is BakeModalView) {
+            // View.onTouchEvent clears PRESSED on ACTION_MOVE/UP when coordinates fall outside
+            // [0, width) x [0, height). While the touch remains over an unclipped descendant
+            // (e.g. an overflowing label/badge inside a clickable button), clamp the copy passed
+            // to onTouchEvent so press/click completes cleanly, while dragging off still cancels.
+            val clamped = MotionEvent.obtain(ev)
+            val cx = if (view.width > 0) ev.x.coerceIn(0f, (view.width - 1).toFloat()) else 0f
+            val cy = if (view.height > 0) ev.y.coerceIn(0f, (view.height - 1).toFloat()) else 0f
+            clamped.setLocation(cx, cy)
+            return try {
+                handleOnTouchEvent(clamped)
+            } finally {
+                clamped.recycle()
+            }
+        }
+        return handleOnTouchEvent(ev)
+    }
 }

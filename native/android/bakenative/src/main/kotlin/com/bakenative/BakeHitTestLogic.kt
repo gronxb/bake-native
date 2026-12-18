@@ -76,4 +76,16 @@ internal object BakeHitTestLogic {
         }
         return inChildBounds && !childPassesPointerThrough
     }
+
+    /**
+     * Whether a front sibling that occupies the hit point with a non-pass-through box (or an
+     * unclipped non-pass-through descendant) must stop touch dispatch from falling through to
+     * lower-painted siblings behind it (such as a `z-index: -1` range slider or a covered button),
+     * even when the front sibling itself has no click/touch listener.
+     *
+     * Ancestor bubbling (to a clickable parent or enclosing scroll container) still proceeds
+     * normally after stopping the sibling loop.
+     */
+    fun shouldBlockBehindSiblings(childHasOpaqueHitAtPoint: Boolean): Boolean =
+        childHasOpaqueHitAtPoint
 }

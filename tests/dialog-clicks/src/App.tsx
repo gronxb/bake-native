@@ -29,7 +29,7 @@ export default function App() {
       </button>
       {open && (
         <>
-          <div className="overlay" aria-hidden="true" onPointerDown={(e) => e.stopPropagation()} />
+          <div className="overlay" aria-hidden="true" />
           <div
             className="content"
             role="alertdialog"

@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -511,6 +512,13 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     /** `opacity: 0`: the control is laid out, pressable and accessible, and draws nothing. */
     internal var drawsNothing = false
         private set
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (BakePointerPassThrough.isPassThrough(this) && ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            return false
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     override fun draw(canvas: Canvas) {
         if (!drawsNothing) super.draw(canvas)

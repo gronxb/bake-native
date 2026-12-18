@@ -125,4 +125,10 @@ class BakeHitTestLogicTest {
             ),
         )
     }
+
+    @Test
+    fun shouldBlockBehindSiblingsBlocksOnlyWhenChildHasOpaqueHit() {
+        assertTrue(BakeHitTestLogic.shouldBlockBehindSiblings(childHasOpaqueHitAtPoint = true))
+        assertFalse(BakeHitTestLogic.shouldBlockBehindSiblings(childHasOpaqueHitAtPoint = false))
+    }
 }

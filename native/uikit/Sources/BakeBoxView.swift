@@ -61,6 +61,10 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
 
+  /// Marks the page's root content host (`BakeNativeRootView.pageContentView`) where root DOM
+  /// children and lifted negative-z descendants live.
+  var isRootContainer: Bool = false
+
   private func syncPointerInteraction(ignoring removed: UIView? = nil) {
     // Preserve `isUserInteractionEnabled = false` on hidden portal roots (`BakeUIKitHost`).
     if isHidden && accessibilityElementsHidden { return }
@@ -69,30 +73,22 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    if isHidden || !isUserInteractionEnabled || alpha <= 0.01 { return nil }
-    let inside = self.point(inside: point, with: event)
-    if !inside && clipsToBounds { return nil }
-    // UIKit normally walks insertion order. Follow the painted order when z-index
-    // moves a sibling in front, retaining insertion order for equal layers.
-    let children = subviews
-    let ordered = children.contains { $0.layer.zPosition != 0 }
-      ? children.sorted { $0.layer.zPosition < $1.layer.zPosition }
-      : children
-    for sub in ordered.reversed() {
-      if let hit = sub.hitTest(sub.convert(point, from: self), with: event) {
-        // An accessible leaf control (e.g. checkbox/radio with an expanded ::after
-        // hit box, or an icon button wrapping non-accessible subviews) owns hits on its
-        // non-interactive descendants so UIKit and AX hit-testing resolve the control
-        // itself rather than reporting a covering child view.
-        if isAccessibilityElement && !Self.hasInteractiveDescendant(from: hit, upTo: self) {
-          return self
-        }
-        return hit
+    bakeZOrderedHitTest(
+      container: self,
+      point: point,
+      with: event,
+      passesPointerThrough: bakePassesPointerThrough,
+      isRootContainer: isRootContainer
+    ) { hit in
+      // An accessible leaf control (e.g. checkbox/radio with an expanded ::after
+      // hit box, or an icon button wrapping non-accessible subviews) owns hits on its
+      // non-interactive descendants so UIKit and AX hit-testing resolve the control
+      // itself rather than reporting a covering child view.
+      if self.isAccessibilityElement && !Self.hasInteractiveDescendant(from: hit, upTo: self) {
+        return self
       }
+      return hit
     }
-    // Bit 3 (0x08) marks `pointer-events: none` / `box-none`: children with `pointer-events: auto`
-    // above still receive hits, while self lets taps pass through to underlying views.
-    return (inside && !bakePassesPointerThrough) ? self : nil
   }
 
   private static func hasInteractiveDescendant(from leaf: UIView, upTo ancestor: UIView) -> Bool {
