@@ -3,7 +3,7 @@ import { expect, type Screen, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { isMobile } from '../../support/platform.ts';
-import { scrollPageUntilVisible } from '../../support/scroll.ts';
+import { PAGE_SWIPE_MS, pageSwipe, scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // React View and Text with class rules (tests/view-defaults/app): a class that sets a property the
 // primitives give a default wins over that default, as a class wins over a browser's defaults,
@@ -375,11 +375,16 @@ test(
   },
 );
 
-/** Finds the bounding box and pixel count of all pixels matching `pred` at or below `yStart`. */
+/**
+ * Finds the bounding box and pixel count of all pixels matching `pred` at or below `yStart`.
+ * Only pixels belonging to a contiguous horizontal run of at least `minRun` matching pixels are
+ * included so 1–2px ClearType subpixel fringes on adjacent text cannot expand the bounding box.
+ */
 function colorShapeStats(
   png: PNG,
   yStart: number,
   pred: (r: number, g: number, b: number) => boolean,
+  minRun = 4,
 ): { count: number; x0: number; y0: number; x1: number; y1: number } {
   const { width, height, data } = png;
   let count = 0;
@@ -388,14 +393,22 @@ function colorShapeStats(
   let x1 = -1;
   let y1 = -1;
   for (let y = Math.max(0, yStart); y < height; y++) {
-    for (let x = 0; x < width; x++) {
+    let runStart = -1;
+    for (let x = 0; x <= width; x++) {
       const i = (y * width + x) * 4;
-      if (pred(data[i], data[i + 1], data[i + 2])) {
-        count++;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
+      const match = x < width && pred(data[i], data[i + 1], data[i + 2]);
+      if (match) {
+        if (runStart < 0) runStart = x;
+      } else if (runStart >= 0) {
+        const runLen = x - runStart;
+        if (runLen >= minRun) {
+          count += runLen;
+          if (runStart < x0) x0 = runStart;
+          if (x - 1 > x1) x1 = x - 1;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+        runStart = -1;
       }
     }
   }
@@ -411,14 +424,20 @@ test(
     const mobile = isMobile(platform);
     const showBtn = screen.getByRole('button', 'Show mask');
     await scrollPageUntilVisible(screen, mobile, showBtn);
+    if (mobile && (await showBtn.boundingBox()).y / unit > 650) {
+      await screen.swipe({ ...pageSwipe('down'), duration: PAGE_SWIPE_MS });
+    }
     await showBtn.tap();
-    await expect(screen.getByText('mask:blue')).toBeVisible();
     await scrollPageUntilVisible(screen, mobile, screen.getByTestId('mask-status'));
+    await expect(screen.getByText('mask:blue')).toBeVisible();
 
-    // Scale `preline-after`'s bottom edge into screenshot physical pixels so the blue `.cell`
-    // boxes above it are excluded on 1x, 2x Retina, and 3x mobile displays alike.
+    // Scale `Show mask`'s bottom edge into screenshot physical pixels so the blue `.cell` boxes
+    // and `.fade-row` buttons above `.mask-section` are excluded on 1x, 2x Retina, and 3x mobile
+    // displays alike. If `Show mask` scrolled above the viewport on mobile, scan from `y = 0`.
     const pageBox = await box(screen, 'view-defaults-page', unit);
-    const afterBox = await box(screen, 'preline-after', unit);
+    const showBtnBottomCss = (await showBtn.isVisible())
+      ? await showBtn.boundingBox().then((b) => (b.y + b.height) / unit)
+      : 0;
     const isBlue = (r: number, g: number, b: number) => b > 180 && r < 110 && g > 55 && g < 165;
     // `#e11d48` is (225, 29, 72) in sRGB and ~(206, 54, 76) in Display P3; requiring `b > 48`
     // rejects `#ff0000` red borders whose Display P3 blue channel stays <= 35.
@@ -431,7 +450,7 @@ test(
 
     const bluePng = PNG.sync.read(readFileSync(await app.screenshot('view-defaults-mask-blue')));
     const pxPerCss = bluePng.width / pageBox.width;
-    const yStart = Math.min(bluePng.height - 1, Math.max(0, Math.floor((afterBox.y + afterBox.height) * pxPerCss)));
+    const yStart = Math.min(bluePng.height - 1, Math.max(0, Math.floor(showBtnBottomCss * pxPerCss)));
     const minPx = Math.floor(28 * pxPerCss);
     const blueShape = colorShapeStats(bluePng, yStart, isBlue);
     const bw = blueShape.x1 - blueShape.x0 + 1;
