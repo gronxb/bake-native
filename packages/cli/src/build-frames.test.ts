@@ -64,10 +64,87 @@ test('a native build with locales pairs its one frame.baked with the bundle', ()
   assert.deepEqual(plan.frameFiles, ['frame.baked']);
   const input = { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '7', hbcIdentity: 0n, bake: true, excluded: false };
   const { metadata } = emitFrames(input, { preview, vp: [390, 844] } as any, plan);
-  const sha = createHash('sha256').update(readFileSync(join(outDir, 'frame.baked'))).digest('hex');
+  const sha = createHash('sha256')
+    .update(readFileSync(join(outDir, 'frame.baked')))
+    .digest('hex');
   writeFileSync(
     join(outDir, 'manifest.json'),
     JSON.stringify({ ...metadata, locales: ['en', 'ko'], files: { 'frame.baked': sha } }),
   );
   verifyFrames(input, plan);
+});
+
+test('emitFrames refuses to bake frame.baked and emits a warning when an ErrorBoundary caught a render error', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-caught-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const preview = {
+    ...previewWithAppSheet(),
+    caughtErrors: [
+      {
+        message: 'missing initial context',
+        stack: 'Error: missing initial context\n    at Widget (app.js:10:5)',
+        boundary: 'AppErrorBoundary',
+      },
+    ],
+  };
+  const plan = framePlan({ preview, declaredScreens: null } as any, []);
+  assert.deepEqual(plan.frameFiles, []);
+  const res = emitFrames(
+    { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '0', hbcIdentity: 0n, bake: false, excluded: false },
+    { preview, vp: [390, 844] } as any,
+    plan,
+  );
+  assert.equal(res.files['frame.baked'], undefined);
+  assert.equal(res.metadata.frame, null);
+  assert.ok(Array.isArray(res.warnings) && res.warnings.length === 1);
+  assert.match(res.warnings[0], /AppErrorBoundary/);
+  assert.match(res.warnings[0], /missing initial context/);
+});
+
+test('emitFrames skips only screens whose ErrorBoundary caught a render error in multi-screen apps', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-multi-caught-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const brokenHome = {
+    ...previewWithAppSheet(),
+    caughtErrors: [{ message: 'home crashed', stack: '', boundary: 'HomeBoundary' }],
+  };
+  const cleanAbout = { ...previewWithAppSheet(), caughtErrors: [] };
+  const declaredScreens = {
+    names: ['home', 'about'],
+    defaultScreen: 'home',
+    entries: [
+      { name: 'home', default: true },
+      { name: 'about', default: false },
+    ],
+    allHaveEntries: false,
+  };
+  const screenPreviews = new Map<string, any>([
+    ['home', brokenHome],
+    ['about', cleanAbout],
+  ]);
+  const previews = {
+    preview: brokenHome,
+    declaredScreens,
+    screenPreviews,
+    notFoundPreview: null,
+    vp: [390, 844],
+  } as any;
+  const plan = framePlan(previews, []);
+  assert.equal(plan.defaultScreenIsBaked, false);
+  assert.deepEqual(plan.frameFiles, ['frames/about.baked']);
+  const res = emitFrames(
+    { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '0', hbcIdentity: 0n, bake: false, excluded: false },
+    previews,
+    plan,
+  );
+  assert.equal(res.files['frame.baked'], undefined);
+  assert.equal(res.files['frames/home.baked'], undefined);
+  assert.ok(res.files['frames/about.baked']);
+  assert.equal(res.metadata.frame, null);
+  assert.deepEqual(res.metadata.screens?.home, { baked: false });
+  assert.equal((res.metadata.screens?.about as any)?.file, 'frames/about.baked');
+  assert.ok(Array.isArray(res.warnings) && res.warnings.length === 1);
+  assert.match(res.warnings[0], /home/);
+  assert.match(res.warnings[0], /HomeBoundary/);
+  assert.match(res.warnings[0], /home crashed/);
 });

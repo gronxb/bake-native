@@ -11,6 +11,13 @@ import { createMockHost } from '@bake-native/core/host';
 import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintCSS } from './build-checks.ts';
 import { bakePreludeSource } from './build-hermes.ts';
 
+export interface CaughtRenderError {
+  message: string;
+  stack: string;
+  componentStack?: string;
+  boundary?: string;
+}
+
 // Evaluate the initial native bundle in Node VM with the Signal Engine mock host (`__bn`),
 // capturing the exact first-screen node tree + scoped CSS stylesheets for the binary `frame.baked`.
 export function previewCommit(
@@ -44,6 +51,7 @@ export function previewCommit(
   context.__bnPlatform = target;
   context.__bnViewport = { width: viewport[0], height: viewport[1] };
   context.__bakeAppCss = css || '';
+  context.__bakeCaptureCaughtErrors = true;
   if (screenName !== undefined) context.__bnScreen = screenName;
   if (baking) {
     context.__bakeBakePreview = true;
@@ -69,7 +77,7 @@ export function previewCommit(
       Promise.resolve().then(callback).catch(() => {});
     };
     globalThis.__host = { post(channel, json) {
-      if (channel === 'batch' || channel === 'styles' || channel === 'firstScreenProps') posts.push([String(channel), String(json)]);
+      if (channel === 'batch' || channel === 'styles' || channel === 'firstScreenProps' || channel === 'caughtError') posts.push([String(channel), String(json)]);
     } };
   `,
     context,
@@ -126,6 +134,11 @@ export function previewCommit(
     propReads: posts
       .filter(([channel]) => channel === 'firstScreenProps')
       .flatMap(([, json]) => JSON.parse(json) as { key: string; stack: string }[]),
+    // Render errors caught by ErrorBoundaries (React getDerivedStateFromError / componentDidCatch,
+    // Octane @try/@catch) during the first-frame render.
+    caughtErrors: posts
+      .filter(([channel]) => channel === 'caughtError')
+      .map(([, json]) => JSON.parse(json) as CaughtRenderError),
   };
 }
 
@@ -154,6 +167,24 @@ function hostError({ at, id, message }: { at: unknown; id: unknown; message: unk
   };
 }
 
+export function formatCaughtError(
+  err: CaughtRenderError,
+  entry: string,
+  label: string,
+  where?: (line: number, column: number) => { file: string; line: number; column: number } | null | undefined,
+): string {
+  const mapped = where
+    ? stackFrames(err.stack)
+        .map((f) => where(f.line, f.column))
+        .filter((pos): pos is { file: string; line: number; column: number } => Boolean(pos))
+    : [];
+  const at =
+    mapped.find((pos) => pos.file.startsWith('src/')) ?? mapped.find((pos) => !pos.file.includes('node_modules'));
+  const prefix = label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : '';
+  const boundary = err.boundary ? `ErrorBoundary "${err.boundary}"` : 'An error boundary';
+  return `${prefix}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${boundary} caught a render error during first-frame baking: ${err.message}`;
+}
+
 interface PreviewOptions {
   root: string;
   baked: boolean;
@@ -179,6 +210,7 @@ export function previewScreens(
   const lazyChunkCode = split?.lazyChunkCode;
   // Keep the static findings so failClosed can suppress duplicate first-commit findings.
   const errors = [...bundle.errors];
+  const warnings: string[] = [];
   // The first commit (cascade, user-agent styles, live markup): once the sources are clean.
   // An app the build bakes is previewed as the bake renders it: prepared, no refs or effects.
   const { baked } = opts;
@@ -200,7 +232,18 @@ export function previewScreens(
    *  that failed or committed nothing. `label`: the screen, or '' for the app's one. */
   const checkBake = (p: ReturnType<typeof previewCommit>, entry: string, label: string) => {
     if (p.hasCommit) errors.push(...pageListIssues(p, postcss));
-    if (!baked) return;
+    if (!baked) {
+      if (p.caughtErrors.length) {
+        const rootFile = relative(opts.root, resolve(opts.root, entry)).replaceAll('\\', '/');
+        lookups = dev
+          ? sourceLookups(chunks, opts.root, dev, rootFile)
+          : (lookups ??= sourceLookups(chunks, opts.root));
+        for (const err of p.caughtErrors) {
+          warnings.push(`warning: ${formatCaughtError(err, entry, label, lookups.where)} (skipping baked first frame)`);
+        }
+      }
+      return;
+    }
     if (p.hostErrors?.length) throwErrors(p.hostErrors, target);
     // The root component is the screen's own entry module (screens: { name: { entry } }), else
     // src/App.tsx / src/App.tsrx.
@@ -236,6 +279,12 @@ export function previewScreens(
       ],
       target,
     );
+    if (p.caughtErrors.length) {
+      throw firstScreenBakeError(
+        target,
+        p.caughtErrors.map((err) => formatCaughtError(err, entry, label, lookups!.where)).join('\n'),
+      );
+    }
     if (loadError || !p.hasCommit) {
       const at = stackFrames(stack)
         .map((f: any) => lookups!.where(f.line, f.column))
@@ -302,5 +351,5 @@ export function previewScreens(
     }
   }
   throwErrors(failClosed(errors, opts.root), target);
-  return { preview, declaredScreens, screenPreviews, notFoundPreview, vp };
+  return { preview, declaredScreens, screenPreviews, notFoundPreview, vp, warnings };
 }

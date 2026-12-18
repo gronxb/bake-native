@@ -1,0 +1,386 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compile as compileOctane } from 'octane/compiler';
+import { build } from 'vite';
+import { onTestFinished, test } from 'vitest';
+import { emitFrames, framePlan } from './build-frames.ts';
+import { previewCommit, previewScreens } from './build-preview.ts';
+
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
+
+const NATIVE_DEFINES: Record<string, string> = {
+  __BAKE_DEV__: 'false',
+  __BAKE_DIRECT__: 'false',
+  __BAKE_HOST_TEMPLATES__: 'false',
+  __BAKE_FRAME_EXCLUDED__: 'false',
+  __BAKE_WEB_FETCH__: 'false',
+  __BAKE_WEB_SOCKET__: 'false',
+  __BAKE_WEB_CRYPTO__: 'false',
+  __BAKE_DIALOGS__: 'false',
+  __BAKE_VISIBILITY__: 'false',
+  __BAKE_VISUAL_VIEWPORT__: 'false',
+  __BAKE_VIEW_REF__: 'false',
+  __BAKE_PAGE_ELEMENTS__: 'false',
+  __BAKE_ELEMENT_API__: 'false',
+  __BAKE_CANVAS__: 'false',
+  __BAKE_MEDIA__: 'false',
+  __BAKE_POPOVER__: 'false',
+  __BAKE_PHASE_TIMINGS__: 'false',
+  'process.env.NODE_ENV': '"production"',
+};
+
+async function bundleReactApp(appSource: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-preview-react-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'src/App.tsx'), appSource);
+  writeFileSync(
+    join(dir, 'entry.tsx'),
+    `import { mount } from '@bake-native/react/renderer';\nimport { App } from './src/App.tsx';\nmount(App);\n`,
+  );
+  const out = (await build({
+    root: dir,
+    mode: 'production',
+    logLevel: 'silent',
+    oxc: { jsx: { runtime: 'automatic', development: false } },
+    define: NATIVE_DEFINES,
+    resolve: {
+      alias: {
+        '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
+        '@bake-native/core/host': join(repo, 'packages/core/src/host.js'),
+        '@bake-native/core': join(repo, 'packages/core/src/index.js'),
+        '@bake-native/react/renderer': join(repo, 'packages/react/src/renderer.js'),
+        '@bake-native/react': join(repo, 'packages/react/src/index.js'),
+      },
+    },
+    build: {
+      write: false,
+      minify: false,
+      sourcemap: true,
+      rollupOptions: {
+        input: join(dir, 'entry.tsx'),
+        output: { format: 'iife', entryFileNames: 'app.js' },
+      },
+    },
+  })) as any;
+  const output = Array.isArray(out) ? out[0].output : out.output;
+  const chunk = output.find((c: any) => c.type === 'chunk');
+  return { root: dir, code: chunk.code as string, chunk };
+}
+
+async function bundleOctaneApp(tsrxSource: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'bake-preview-octane-'));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, 'src/App.tsrx'), tsrxSource);
+  const compiled = compileOctane(tsrxSource, join(dir, 'src/App.tsrx'), {
+    mode: 'client',
+    hmr: false,
+    renderer: {
+      id: 'native',
+      target: 'universal',
+      text: 'host',
+      module: 'octane/universal/native',
+      capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+    },
+  });
+  writeFileSync(join(dir, 'src/App.compiled.js'), compiled.code);
+  writeFileSync(
+    join(dir, 'entry.js'),
+    `import { mount } from '@bake-native/octane/renderer';\nimport { App } from './src/App.compiled.js';\nmount(App);\n`,
+  );
+  const out = (await build({
+    root: dir,
+    mode: 'production',
+    logLevel: 'silent',
+    oxc: { jsx: { runtime: 'automatic', development: false } },
+    define: NATIVE_DEFINES,
+    resolve: {
+      alias: {
+        '@bake-native/core/host-runtime': join(repo, 'packages/core/src/host-runtime.js'),
+        '@bake-native/core/host': join(repo, 'packages/core/src/host.js'),
+        '@bake-native/core': join(repo, 'packages/core/src/index.js'),
+        '@bake-native/octane/renderer': join(repo, 'packages/octane/src/renderer.js'),
+        '@bake-native/octane': join(repo, 'packages/octane/src/index.js'),
+      },
+    },
+    build: {
+      write: false,
+      minify: false,
+      sourcemap: true,
+      rollupOptions: {
+        input: join(dir, 'entry.js'),
+        output: { format: 'iife', entryFileNames: 'app.js' },
+      },
+    },
+  })) as any;
+  const output = Array.isArray(out) ? out[0].output : out.output;
+  const chunk = output.find((c: any) => c.type === 'chunk');
+  return { root: dir, code: chunk.code as string, chunk };
+}
+
+test('React ErrorBoundary (getDerivedStateFromError) catching a render error is reported by previewCommit and fails closed during first-frame bake', async () => {
+  const { root, code, chunk } = await bundleReactApp(`
+import { Component, type ReactNode } from 'react';
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) return <div>Fallback: {this.state.error.message}</div>;
+    return this.props.children;
+  }
+}
+
+function BrokenWidget() {
+  throw new Error('render boom in widget');
+}
+
+export function App() {
+  return (
+    <AppErrorBoundary>
+      <BrokenWidget />
+    </AppErrorBoundary>
+  );
+}
+`);
+
+  const preview = previewCommit(code, 'src/App.tsx', '', 'ios', true);
+  assert.equal(preview.caughtErrors.length, 1);
+  assert.equal(preview.caughtErrors[0].message, 'render boom in widget');
+  assert.equal(preview.caughtErrors[0].boundary, 'AppErrorBoundary');
+
+  assert.throws(
+    () =>
+      previewScreens(
+        { root, baked: true },
+        'ios',
+        { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+        {
+          js: code,
+          css: '',
+          chunks: [chunk],
+          dev: false,
+          lintTarget: { target: 'ios' },
+          bundle: { errors: [] },
+        } as any,
+      ),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(err.message, /First-screen bake failed for ios/);
+      assert.match(err.message, /AppErrorBoundary/);
+      assert.match(err.message, /render boom in widget/);
+      assert.match(err.message, /src\/App\.tsx:/);
+      return true;
+    },
+  );
+});
+
+test('React ErrorBoundary (componentDidCatch only) catching a render error is reported and fails closed during first-frame bake', async () => {
+  const { root, code, chunk } = await bundleReactApp(`
+import { Component, type ReactNode } from 'react';
+
+class DidCatchOnlyBoundary extends Component<{ children: ReactNode }> {
+  componentDidCatch() {}
+  render() {
+    return this.props.children;
+  }
+}
+
+function BrokenSection() {
+  throw new Error('componentDidCatch only boom');
+}
+
+export function App() {
+  return (
+    <div>
+      <span>Header</span>
+      <DidCatchOnlyBoundary>
+        <BrokenSection />
+      </DidCatchOnlyBoundary>
+    </div>
+  );
+}
+`);
+
+  const preview = previewCommit(code, 'src/App.tsx', '', 'ios', true);
+  assert.equal(preview.caughtErrors.length, 1);
+  assert.equal(preview.caughtErrors[0].message, 'componentDidCatch only boom');
+  assert.equal(preview.caughtErrors[0].boundary, 'DidCatchOnlyBoundary');
+
+  assert.throws(
+    () =>
+      previewScreens(
+        { root, baked: true },
+        'ios',
+        { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+        {
+          js: code,
+          css: '',
+          chunks: [chunk],
+          dev: false,
+          lintTarget: { target: 'ios' },
+          bundle: { errors: [] },
+        } as any,
+      ),
+    /DidCatchOnlyBoundary.*componentDidCatch only boom/,
+  );
+});
+
+test('Octane @try/@catch boundary catching a render error is reported by previewCommit, fails closed when baked, and skips frame.baked with a warning when unbaked', async () => {
+  const { root, code, chunk } = await bundleOctaneApp(`
+function BrokenChild() @{
+  throw new Error('octane render boom');
+}
+
+export function App() @{
+  @try {
+    <BrokenChild />
+  } @catch (err) {
+    <p>{'Fallback: ' + err.message}</p>
+  }
+}
+`);
+
+  const bakedPreview = previewCommit(code, 'src/App.tsrx', '', 'ios', true);
+  assert.equal(bakedPreview.caughtErrors.length, 1);
+  assert.equal(bakedPreview.caughtErrors[0].message, 'octane render boom');
+
+  assert.throws(
+    () =>
+      previewScreens(
+        { root, baked: true },
+        'ios',
+        { react: null, parseAst: () => null, postcss: null } as any,
+        {
+          js: code,
+          css: '',
+          chunks: [chunk],
+          dev: false,
+          lintTarget: { target: 'ios' },
+          bundle: { errors: [] },
+        } as any,
+      ),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(err.message, /First-screen bake failed for ios/);
+      assert.match(err.message, /octane render boom/);
+      return true;
+    },
+  );
+
+  // Unbaked (plain Octane build without --bake): does not throw in previewScreens,
+  // but emitFrames refuses to bake the error fallback into frame.baked and emits a warning.
+  const unbakedPreviews = previewScreens(
+    { root, baked: false },
+    'ios',
+    { react: null, parseAst: () => null, postcss: null } as any,
+    { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
+  );
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-preview-octane-out-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const plan = framePlan(unbakedPreviews, []);
+  const emitted = emitFrames(
+    { target: 'ios', outDir, appCss: '', hbcFnv: '0', hbcIdentity: 0n, bake: false, excluded: false },
+    unbakedPreviews,
+    plan,
+  );
+  assert.equal(existsSync(join(outDir, 'frame.baked')), false);
+  assert.equal(emitted.metadata.frame, null);
+  assert.ok(emitted.warnings.length >= 1);
+  assert.match(emitted.warnings[0], /octane render boom/);
+});
+
+test('a clean React app wrapped in an ErrorBoundary still bakes normally with zero caughtErrors', async () => {
+  const { root, code, chunk } = await bundleReactApp(`
+import { Component, type ReactNode } from 'react';
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  render() {
+    if (this.state.error) return <div>Fallback</div>;
+    return this.props.children;
+  }
+}
+
+export function App() {
+  return (
+    <AppErrorBoundary>
+      <div>Healthy first frame</div>
+    </AppErrorBoundary>
+  );
+}
+`);
+
+  const previews = previewScreens(
+    { root, baked: true },
+    'ios',
+    { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+    { js: code, css: '', chunks: [chunk], dev: false, lintTarget: { target: 'ios' }, bundle: { errors: [] } } as any,
+  );
+  assert.equal(previews.preview.hasCommit, true);
+  assert.deepEqual(previews.preview.caughtErrors, []);
+});
+
+test('root componentDidCatch-only ErrorBoundary reports the caught render error instead of a generic empty-frame error', async () => {
+  const { root, code, chunk } = await bundleReactApp(`
+import { Component, type ReactNode } from 'react';
+
+class RootDidCatchBoundary extends Component<{ children: ReactNode }> {
+  componentDidCatch() {}
+  render() {
+    return this.props.children;
+  }
+}
+
+function ExplodingRootChild() {
+  throw new Error('root child boom');
+}
+
+export function App() {
+  return (
+    <RootDidCatchBoundary>
+      <ExplodingRootChild />
+    </RootDidCatchBoundary>
+  );
+}
+`);
+
+  const preview = previewCommit(code, 'src/App.tsx', '', 'ios', true);
+  assert.equal(preview.caughtErrors.length, 1);
+  assert.equal(preview.caughtErrors[0].message, 'root child boom');
+  assert.equal(preview.caughtErrors[0].boundary, 'RootDidCatchBoundary');
+
+  assert.throws(
+    () =>
+      previewScreens(
+        { root, baked: true },
+        'ios',
+        { react: { reactRootParams: () => null }, parseAst: () => null, postcss: null } as any,
+        {
+          js: code,
+          css: '',
+          chunks: [chunk],
+          dev: false,
+          lintTarget: { target: 'ios' },
+          bundle: { errors: [] },
+        } as any,
+      ),
+    (err: unknown) => {
+      assert.ok(err instanceof Error);
+      assert.match(err.message, /RootDidCatchBoundary/);
+      assert.match(err.message, /root child boom/);
+      return true;
+    },
+  );
+});

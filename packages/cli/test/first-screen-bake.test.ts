@@ -97,6 +97,35 @@ test('a React first render is held to the same reads', () => {
   assert.deepEqual(r.reads, [['src/App.tsx', 2, 'the first render reads Date.now()']]);
 });
 
+test('a React ErrorBoundary catching a render error fails the bake instead of baking the error fallback', () => {
+  const r = bake({
+    'src/App.tsx': `import { Component, type ReactNode } from 'react';
+class AppBoundary extends Component<{ children: ReactNode }, { err: Error | null }> {
+  state = { err: null as Error | null };
+  static getDerivedStateFromError(err: Error) {
+    return { err };
+  }
+  render() {
+    return this.state.err ? <p>{'Fallback: ' + this.state.err.message}</p> : this.props.children;
+  }
+}
+function Broken() {
+  throw new Error('first frame render crash');
+}
+export function App() {
+  return (
+    <AppBoundary>
+      <Broken />
+    </AppBoundary>
+  );
+}
+`,
+  });
+  assert.equal(r.ok, false);
+  assert.equal(r.baked, false);
+  assert.match((r.diagnostics ?? []).join('\n'), /AppBoundary.*first frame render crash/);
+});
+
 test('Strong also fails a read in module initialization', () => {
   const r = bake({
     'bake.config.ts': "export default { compiler: { strong: true }, targets: ['mac'] };",

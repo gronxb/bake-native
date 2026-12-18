@@ -4,7 +4,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import './bake-prelude.js';
-import { installBakeTraps, recordRead, throwIfRead } from './first-screen.js';
+import {
+  createCaughtErrorReporter,
+  installBakeTraps,
+  recordRead,
+  serializeCaughtError,
+  shouldCaptureCaughtErrors,
+  throwIfRead,
+} from './first-screen.js';
 import { invoke, NativeModuleRegistry } from './native.js';
 import { Dimensions, PixelRatio } from './platform.js';
 import { createStyleEngine } from './style.js';
@@ -210,4 +217,42 @@ test('StyleSheet.hairlineWidth is not a first-screen read', () => {
   const { StyleSheet } = createStyleEngine(false);
   baking(() => assert.ok(StyleSheet.hairlineWidth > 0));
   throwIfRead();
+});
+
+test('caught error reporter captures ErrorBoundary details during baking/preview and is disabled in live runtime or prefetch probe', () => {
+  assert.equal(shouldCaptureCaughtErrors({}), false);
+  assert.equal(shouldCaptureCaughtErrors({ __bakeBaking: true }), true);
+  assert.equal(shouldCaptureCaughtErrors({ __bakeBakePreview: true }), true);
+  assert.equal(shouldCaptureCaughtErrors({ __bakeCaptureCaughtErrors: true }), true);
+  assert.equal(shouldCaptureCaughtErrors({ __bakeCaptureCaughtErrors: true, __bakePrefetchProbe: true }), false);
+
+  class MyBoundary {}
+  const serialized = serializeCaughtError(new Error('widget boom'), {
+    componentStack: '\n    at BrokenWidget\n    at MyBoundary',
+    errorBoundary: new MyBoundary(),
+  });
+  assert.equal(serialized.message, 'widget boom');
+  assert.match(serialized.stack, /widget boom/);
+  assert.equal(serialized.boundary, 'MyBoundary');
+  assert.equal(serialized.componentStack, '\n    at BrokenWidget\n    at MyBoundary');
+
+  // Plain object or missing errorBoundary omits boundary cleanly.
+  assert.equal(serializeCaughtError('string throw', { errorBoundary: {} }).boundary, undefined);
+  assert.equal(serializeCaughtError('string throw', undefined).message, 'string throw');
+
+  const posted: Array<[string, string]> = [];
+  assert.equal(
+    createCaughtErrorReporter({}, () => {}),
+    undefined,
+  );
+  const reporter = createCaughtErrorReporter({ __bakeCaptureCaughtErrors: true }, (ch, json) =>
+    posted.push([ch, json]),
+  );
+  assert.equal(typeof reporter, 'function');
+  reporter!(new Error('boundary caught'), { errorBoundary: new MyBoundary() });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0][0], 'caughtError');
+  const payload = JSON.parse(posted[0][1]);
+  assert.equal(payload.message, 'boundary caught');
+  assert.equal(payload.boundary, 'MyBoundary');
 });

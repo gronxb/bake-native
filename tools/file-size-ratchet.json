@@ -46,7 +46,7 @@
   "packages/cli/src/native-hmr-incremental.ts": 1482,
   "packages/cli/src/xcframework.ts": 1060,
   "packages/core/src/dev-bridge.js": 959,
-  "packages/core/src/host-runtime.js": 1059,
+  "packages/core/src/host-runtime.js": 1058,
   "packages/core/src/platform.js": 994,
   "packages/core/src/screen.js": 1329,
   "packages/core/src/signal/events.js": 1688,

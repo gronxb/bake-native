@@ -32,3 +32,53 @@ export const takePropReads = () => bake()?.takePropReads() ?? [];
 export function throwIfRead(cause) {
   bake()?.throwIfRead(cause);
 }
+
+/** True when the current evaluation should report ErrorBoundary-caught render errors to the baker. */
+export function shouldCaptureCaughtErrors(scope = globalThis) {
+  return Boolean(
+    !scope?.__bakePrefetchProbe &&
+    (scope?.__bakeCaptureCaughtErrors === true || scope?.__bakeBaking || scope?.__bakeBakePreview === true),
+  );
+}
+
+/** Extracts a JSON-serializable summary of a render error caught by an ErrorBoundary. */
+export function serializeCaughtError(error, info) {
+  let message = '';
+  let stack = '';
+  try {
+    message = String(error?.message ?? error);
+  } catch {
+    message = 'Unknown render error';
+  }
+  try {
+    stack = String(error?.stack ?? '');
+  } catch {}
+  let componentStack;
+  try {
+    if (typeof info?.componentStack === 'string' && info.componentStack) componentStack = info.componentStack;
+  } catch {}
+  let boundary;
+  try {
+    if (typeof info?.errorBoundary === 'string' && info.errorBoundary) {
+      boundary = info.errorBoundary;
+    } else if (info?.errorBoundary && typeof info.errorBoundary === 'object') {
+      const ctor = info.errorBoundary.constructor;
+      const name = ctor?.displayName || ctor?.name;
+      if (typeof name === 'string' && name && name !== 'Object') boundary = name;
+    }
+  } catch {}
+  return {
+    message,
+    stack,
+    ...(componentStack ? { componentStack } : {}),
+    ...(boundary ? { boundary } : {}),
+  };
+}
+
+/** Returns an `onCaughtError` handler that forwards caught render errors during first-frame preview/baking. */
+export function createCaughtErrorReporter(scope, post) {
+  if (!shouldCaptureCaughtErrors(scope)) return undefined;
+  return (error, info) => {
+    post('caughtError', JSON.stringify(serializeCaughtError(error, info)));
+  };
+}

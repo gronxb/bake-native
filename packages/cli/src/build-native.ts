@@ -76,7 +76,7 @@ function prepareBootShell(
       split.lazyChunkCode?.set(chunk.hbcRel, chunk.code);
       return plan;
     };
-    if (!declaredScreens && preview?.mockBn?._root) {
+    if (!declaredScreens && preview?.mockBn?._root && !preview.caughtErrors?.length) {
       const qrlPlan = prepareScreen(chunkByLogical.get('app-main')!, preview.mockBn._root);
       if (qrlPlan) {
         const qc = qrlPlan.chunk;
@@ -101,7 +101,7 @@ function prepareBootShell(
         const logicalId = routeChunkMap.get(s.name);
         const screenChunk = logicalId ? chunkByLogical.get(logicalId) : undefined;
         const sp = screenPreviews.get(s.name);
-        if (!screenChunk || !sp?.mockBn?._root) continue;
+        if (!screenChunk || !sp?.mockBn?._root || sp.caughtErrors?.length) continue;
         const slug = s.name.replace(/^\/+|\/+$/g, '').replace(/[^a-zA-Z0-9_-]/g, '_') || 'index';
         const plan = prepareScreen(screenChunk, sp.mockBn._root, slug);
         if (plan) screenPlans.set(s.name, plan);
@@ -417,7 +417,12 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     failUnpinned();
     const native = nativeSigs();
     calledSpecs(specs, appCalls);
-    const warnings = [...moduleCheck.warnings, ...new Set(sourceWarnings), ...prefetches.warnings];
+    const warnings = [
+      ...moduleCheck.warnings,
+      ...new Set(sourceWarnings),
+      ...previews.warnings,
+      ...prefetches.warnings,
+    ];
     return {
       checked: true,
       jsBytes: Buffer.byteLength(inputs.js),
@@ -578,6 +583,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     metadata: { frame, ...screenMetadata },
     report,
     files: frameFiles,
+    warnings: frameWarnings,
   } = emitFrames(frameInput, previews, plan, prefetches);
   res.frame = report;
   const hashes = { ...files, 'app.css': sha256(appCss), ...fontFiles, ...emitted.files, ...frameFiles };
@@ -625,6 +631,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (moduleCheck.warnings.length) res.warnings = [...(res.warnings ?? []), ...moduleCheck.warnings];
   if (sourceWarnings.length) res.warnings = [...(res.warnings ?? []), ...new Set(sourceWarnings)];
   if (prefetches.warnings.length) res.warnings = [...(res.warnings ?? []), ...prefetches.warnings];
+  const bakeWarnings = previews.warnings.length ? previews.warnings : frameWarnings;
+  if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
   res.registration = linkModules(
     opts.root,

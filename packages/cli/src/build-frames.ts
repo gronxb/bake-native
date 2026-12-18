@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { encodeBaked } from '@bake-native/core/host';
 import { firstScreenBakeError } from './build-checks.ts';
-import type { NativePreviews } from './build-preview.ts';
+import type { CaughtRenderError, NativePreviews } from './build-preview.ts';
 import type { NativePrefetchMap, PrefetchSpec } from './build-prefetch.ts';
 import { sha256 } from './native-chunks.ts';
 
@@ -38,17 +38,35 @@ const routeFrameFile = (routeKey: string): string => {
   return `frames/${segs.map((seg) => (seg.startsWith('$') ? `param_${seg.slice(1)}` : seg)).join('__')}.baked`;
 };
 
-export function framePlan({ preview, declaredScreens }: NativePreviews, locales: string[]) {
+const hasCaughtErrors = (p?: { caughtErrors?: readonly CaughtRenderError[] } | null): boolean =>
+  Boolean(p?.caughtErrors?.length);
+
+function caughtFrameWarning(err: CaughtRenderError, label: string): string {
+  const prefix = label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : '';
+  const boundary = err.boundary ? `ErrorBoundary "${err.boundary}"` : 'An error boundary';
+  return `warning: ${prefix}${boundary} caught a render error during first-frame baking: ${err.message} (skipping baked first frame)`;
+}
+
+export function framePlan(
+  { preview, declaredScreens, screenPreviews, notFoundPreview }: NativePreviews,
+  locales: string[],
+) {
   const registeredHasNotFound = Boolean(preview.registeredScreens?.hasNotFound);
   const registeredFiles = preview.registeredScreens?.files ?? {};
   const defaultScreenIsBaked = Boolean(
-    declaredScreens && declaredScreens.entries.find((e) => e.name === declaredScreens.defaultScreen)?.bake !== false,
+    declaredScreens &&
+    declaredScreens.entries.find((e) => e.name === declaredScreens.defaultScreen)?.bake !== false &&
+    !hasCaughtErrors(screenPreviews?.get(declaredScreens.defaultScreen) ?? preview),
   );
+  const singleScreenIsBaked = !declaredScreens && !hasCaughtErrors(preview);
+  const notFoundIsBaked = Boolean(declaredScreens && registeredHasNotFound && !hasCaughtErrors(notFoundPreview));
   const fileFor = (name: string) => registeredFiles[name] ?? routeFrameFile(name);
   const frameFiles = [
-    ...(!declaredScreens || defaultScreenIsBaked ? ['frame.baked'] : []),
-    ...(declaredScreens?.entries.filter((e) => e.bake !== false).map((e) => fileFor(e.name)) ?? []),
-    ...(declaredScreens && registeredHasNotFound ? ['frames/__notFound.baked'] : []),
+    ...(singleScreenIsBaked || defaultScreenIsBaked ? ['frame.baked'] : []),
+    ...(declaredScreens?.entries
+      .filter((e) => e.bake !== false && !hasCaughtErrors(screenPreviews?.get(e.name)))
+      .map((e) => fileFor(e.name)) ?? []),
+    ...(notFoundIsBaked ? ['frames/__notFound.baked'] : []),
   ];
   // One first screen, baked in locales[0]: the native hosts render `locale()` as the first
   // configured tag until per-locale baking returns (docs/design/first-screen-locales.md).
@@ -85,12 +103,13 @@ export function emitFrames(
 ) {
   const files: Record<string, string> = {};
   const metadata: FrameSet = { frame: null };
-  if (excluded) return { files, metadata, report: { ms: 0, log: 'not baked: bake.config.ts bake: false' } };
+  const warnings: string[] = [];
+  if (excluded) return { files, metadata, warnings, report: { ms: 0, log: 'not baked: bake.config.ts bake: false' } };
   const hasContent = declaredScreens
     ? [...screenPreviews.values()].some((p) => p.mockBn?._root?.children?.length > 0) ||
       Boolean(notFoundPreview?.mockBn?._root?.children?.length)
     : preview.mockBn?._root?.children?.length > 0;
-  if (!bake && !hasContent && !declaredScreens) return { files, metadata, report: null };
+  if (!bake && !hasContent && !declaredScreens) return { files, metadata, warnings, report: null };
 
   const t0 = performance.now();
   const [width, height] = vp;
@@ -124,7 +143,10 @@ export function emitFrames(
     const registered = preview.registeredScreens;
     const screens: NonNullable<FrameSet['screens']> = {};
     const summaries: string[] = [];
-    if (declaredScreens.entries.some((s) => s.bake !== false) || (registeredHasNotFound && notFoundPreview))
+    if (
+      declaredScreens.entries.some((s) => s.bake !== false && !hasCaughtErrors(screenPreviews.get(s.name))) ||
+      (registeredHasNotFound && notFoundPreview && !hasCaughtErrors(notFoundPreview))
+    )
       mkdirSync(join(outDir, 'frames'), { recursive: true });
     for (const { name, bake: screenBake } of declaredScreens.entries) {
       const group = registered?.screenGroups?.[name];
@@ -136,6 +158,12 @@ export function emitFrames(
         ...(search?.length ? { search } : {}),
       };
       const screenPreview = screenPreviews.get(name);
+      if (hasCaughtErrors(screenPreview)) {
+        for (const err of screenPreview!.caughtErrors!) warnings.push(caughtFrameWarning(err, name));
+        screens[name] = { baked: false, ...route };
+        summaries.push(`${name}=skipped(error-boundary)`);
+        continue;
+      }
       if (screenBake === false || (!bake && (screenPreview?.mockBn?._root?.children?.length ?? 0) === 0)) {
         screens[name] = { baked: false, ...route };
         summaries.push(`${name}=dynamic(bake:false)`);
@@ -152,9 +180,14 @@ export function emitFrames(
       );
     }
     if (registeredHasNotFound && notFoundPreview) {
-      const frame = writeFrame(notFoundPreview, 'frames/__notFound.baked');
-      metadata.notFound = frame;
-      summaries.push(`__notFound=${frame.bytes} B (${frame.nodes} nodes)`);
+      if (hasCaughtErrors(notFoundPreview)) {
+        for (const err of notFoundPreview.caughtErrors!) warnings.push(caughtFrameWarning(err, '__notFound'));
+        summaries.push('__notFound=skipped(error-boundary)');
+      } else {
+        const frame = writeFrame(notFoundPreview, 'frames/__notFound.baked');
+        metadata.notFound = frame;
+        summaries.push(`__notFound=${frame.bytes} B (${frame.nodes} nodes)`);
+      }
     }
     if (registered?.groups && Object.keys(registered.groups).length > 0) {
       metadata.defaultGroup = registered.defaultGroup ?? Object.keys(registered.groups)[0];
@@ -162,12 +195,15 @@ export function emitFrames(
     }
     metadata.screens = screens;
     log = `Signal Engine first-screen snapshots (${declaredScreens.names.length} screens${registeredHasNotFound ? ' + notFound' : ''}, default=${declaredScreens.defaultScreen}): ${summaries.join(', ')}`;
+  } else if (hasCaughtErrors(preview)) {
+    for (const err of preview.caughtErrors!) warnings.push(caughtFrameWarning(err, ''));
+    log = 'not baked: ErrorBoundary caught a render error during first-frame preview';
   } else {
     const frame = writeFrame(preview, 'frame.baked');
     metadata.frame = prefetches?.single?.length ? { ...frame, prefetch: prefetches.single } : frame;
     log = `Signal Engine frame.baked: ${frame.bytes} B (${frame.nodes} nodes${prefetches?.single?.length ? `, ${prefetches.single.length} prefetch` : ''})`;
   }
-  return { files, metadata, report: { ms: performance.now() - t0, log } };
+  return { files, metadata, warnings, report: { ms: performance.now() - t0, log } };
 }
 
 export function verifyFrames(

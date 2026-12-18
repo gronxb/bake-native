@@ -32,7 +32,7 @@ import { installPageElements } from './page-elements.js';
 import { installCloseWatcher } from './close-watcher.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
 import { transformFunctions, unitOpacity } from './view-ref.js';
-import { bakeProps, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
+import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 import { syncDimensions } from './platform.js';
 
 // Lightweight polyfill for Intl.NumberFormat `notation: 'compact'` and `formatToParts` on
@@ -309,9 +309,7 @@ function installIntlNumberFormatPolyfill(g) {
   }
   I.NumberFormat = PatchedNumberFormat;
 }
-if (!globalThis.__bakeBaking) {
-  installIntlNumberFormatPolyfill(globalThis);
-}
+if (!globalThis.__bakeBaking) installIntlNumberFormatPolyfill(globalThis);
 
 // Signal Engine host (`globalThis.__bn`): all mutations, styles, and events go directly
 // through `__bn.*` NativeState handles. The JSON `post` fallback serves build-time baking
@@ -923,6 +921,7 @@ export function mountNative(App, adapter) {
   const root = adapter.createRoot(driver, {
     scheduleMicrotask: signalSession?.scheduleAfterCommit ?? queueMicrotask,
     onUncaughtError: report && ((e) => report('render', e)),
+    onCaughtError: createCaughtErrorReporter(globalThis, post),
   });
   mountedRoot = root;
   if (signalSession) {
