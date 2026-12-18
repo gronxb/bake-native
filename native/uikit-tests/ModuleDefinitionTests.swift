@@ -43,8 +43,8 @@ final class ModuleDefinitionTests: XCTestCase {
     }
     let js = """
       var syncCode;
-      try { native.Account.read() } catch (e) { syncCode = e.code }
-      native.Immediate.read().catch(e => console.log([syncCode, e.code, e.message].join(':')));
+      try { __bn.invokeModule("Account", "read", []) } catch (e) { syncCode = e.code }
+      __bn.invokeModule("Immediate", "read", []).catch(e => console.log([syncCode, e.code, e.message].join(':')));
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     wait(for: [caught], timeout: 3)
@@ -70,16 +70,19 @@ final class ModuleDefinitionTests: XCTestCase {
       }
     }
     let js = """
-      var greeting = native.Greeting;
-      greeting.visit();
-      var prefix = [native.Legacy.read(), greeting.hello(), greeting.add(2, 3)].join(":");
+      __bn.invokeModule("Greeting", "visit", []);
+      var prefix = [
+        __bn.invokeModule("Legacy", "read", []),
+        __bn.invokeModule("Greeting", "hello", []),
+        __bn.invokeModule("Greeting", "add", [2, 3])
+      ].join(":");
       var errors = 0;
-      try { greeting.add(1); } catch (e) { if (e.message.includes("E_ARGUMENT")) errors++; }
-      try { greeting.add(1, 2, 3); } catch (e) { if (e.message.includes("E_ARGUMENT")) errors++; }
+      try { __bn.invokeModule("Greeting", "add", [1]); } catch (e) { if (e.message.includes("E_ARGUMENT")) errors++; }
+      try { __bn.invokeModule("Greeting", "add", [1, 2, 3]); } catch (e) { if (e.message.includes("E_ARGUMENT")) errors++; }
       console.log(errors + " arity errors");
-      greeting.lookup("Sam").then(function(value) { console.log(prefix + ":" + value); });
-      greeting.lookup(42).catch(function(error) { console.log(error.code); });
-      greeting.fail().catch(function(error) { console.log(error.code); });
+      __bn.invokeModule("Greeting", "lookup", ["Sam"]).then(function(value) { console.log(prefix + ":" + value); });
+      __bn.invokeModule("Greeting", "lookup", [42]).catch(function(error) { console.log(error.code); });
+      __bn.invokeModule("Greeting", "fail", []).catch(function(error) { console.log(error.code); });
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     wait(for: [success, arity, invalid, failed], timeout: 3)

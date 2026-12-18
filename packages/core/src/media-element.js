@@ -3,8 +3,8 @@
 // media element's members on top of the element APIs' (element-api.js, when the bundle has them):
 // currentTime, duration, paused, ended, videoWidth, videoHeight, error, play(), pause().
 // State comes with every media event (the core puts it on `target`); play() / pause() /
-// currentTime = t call the player (`native.$views.Video`, installed by hosts that link it: bake
-// build links it when the bundle renders <video>).
+// currentTime = t call the player (`__bn.invokeViewCommand` / `__bnViews.Video`, installed by hosts
+// that link it: bake build links it when the bundle renders <video>).
 //
 // host-runtime.js installs this only in bundles that render <video> (`bake build`: __BAKE_MEDIA__):
 // the rest pay nothing for it.
@@ -21,22 +21,29 @@ function mediaError(message, code) {
 }
 
 function player(id, command, args) {
-  const fn = globalThis.native?.$views?.Video?.[command];
-  if (typeof fn !== 'function') {
-    return Promise.reject(
-      mediaError(
-        '<video>.' +
-          command +
-          ': this host has no video player (rebuild the app: bake build links it when a bundle renders <video>)',
-        'E_UNAVAILABLE',
-      ),
-    );
+  const fn = globalThis.__bnViews?.Video?.[command];
+  if (typeof fn === 'function') {
+    try {
+      return Promise.resolve(fn(id, ...args));
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
-  try {
-    return Promise.resolve(fn(id, ...args));
-  } catch (e) {
-    return Promise.reject(e);
+  if (typeof globalThis.__bn?.invokeViewCommand === 'function') {
+    try {
+      return Promise.resolve(globalThis.__bn.invokeViewCommand(id, 'Video', command, args));
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
+  return Promise.reject(
+    mediaError(
+      '<video>.' +
+        command +
+        ': this host has no video player (rebuild the app: bake build links it when a bundle renders <video>)',
+      'E_UNAVAILABLE',
+    ),
+  );
 }
 
 /** Installs the <video> handle prototype over `base` (the element handles' prototype, or null).

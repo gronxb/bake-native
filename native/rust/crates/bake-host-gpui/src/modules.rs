@@ -201,20 +201,20 @@ impl ModuleDefinition {
         }
     }
 
-    /// The bootstrap installs `[name]` as a method and `[name, value]` as a readonly constant.
-    pub(crate) fn bindings(&self) -> JsiValue {
-        JsiValue::Array(
-            self.members
-                .iter()
-                .map(|(name, member)| {
-                    let mut entry = vec![JsiValue::from(name.as_ref())];
-                    if let Member::Constant(value) = member {
-                        entry.push(value.clone());
-                    }
-                    JsiValue::Array(entry)
-                })
-                .collect(),
-        )
+    /// Member names registered on this module (methods, events, and constants).
+    pub(crate) fn member_names(&self) -> Vec<String> {
+        self.members.keys().map(|name| name.as_ref().to_owned()).collect()
+    }
+
+    /// Readonly constant members registered on this module.
+    pub(crate) fn constants(&self) -> Vec<(String, JsiValue)> {
+        self.members
+            .iter()
+            .filter_map(|(name, member)| match member {
+                Member::Constant(value) => Some((name.as_ref().to_owned(), value.clone())),
+                _ => None,
+            })
+            .collect()
     }
 }
 

@@ -400,7 +400,7 @@ describe('probeScreenPrefetches (6-step VM differential probe)', () => {
   it('captures NativeModuleRegistry KvStorage and SecureStorage tokens while tolerating internal Date.now() (TanStack Query)', async () => {
     const kvCode = makeMiniBundle(`
       const _updatedAt = Date.now();
-      const KvStorage = globalThis.native.KvStorage;
+      const KvStorage = globalThis.__bnModules.KvStorage;
       setTimeout(() => {
         const token = KvStorage.getString('accessToken', { id: 'auth' });
         if (!token) return;
@@ -419,7 +419,7 @@ describe('probeScreenPrefetches (6-step VM differential probe)', () => {
     ]);
 
     const secCode = makeMiniBundle(`
-      const SecureStorage = globalThis.native.SecureStorage;
+      const SecureStorage = globalThis.__bnModules.SecureStorage;
       setTimeout(async () => {
         const token = await SecureStorage.getItem('sessionToken');
         if (!token) return;

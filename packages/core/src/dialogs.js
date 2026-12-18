@@ -20,16 +20,19 @@
 // Bundled only when the app names `alert`, `confirm` or `prompt` (bake build, __BAKE_DIALOGS__);
 // the bundle's manifest then requires the runtime global `dialogs` (compat.ts).
 
+import { NativeModuleRegistry } from './native.js';
+
 /** Installs `g.alert`, `g.confirm` and `g.prompt` (Promise-returning). */
 export function installDialogs(g) {
   let tail = Promise.resolve();
-  const dialogs = () => g.native?.BakeDialogs;
+  const dialogs = () => (g === globalThis ? NativeModuleRegistry.get('BakeDialogs') : g.__bnModules?.BakeDialogs);
 
   /** Runs `call` after every dialog before it closed; `cancel` when there is nothing to show it in. */
   const queue = (what, args, cancel) => {
     const run = () => {
       const module = dialogs();
-      if (typeof module?.[what] !== 'function') {
+      const fn = module && what in module && typeof module[what] === 'function' ? module[what] : null;
+      if (!fn) {
         // bake build's layout preview has no host: nothing to warn about.
         if (g.__bakeBakePreview !== true)
           g.console?.warn?.(`${what}(): this root has no system dialogs (BakeDialogs); resolving as Cancel`);
@@ -40,7 +43,7 @@ export function installDialogs(g) {
         return cancel;
       };
       return Promise.resolve()
-        .then(() => module[what](...args))
+        .then(() => fn.apply(module, args))
         .then(
           (value) =>
             what === 'confirm'

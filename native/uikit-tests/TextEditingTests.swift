@@ -250,15 +250,15 @@ final class TextEditingTests: XCTestCase {
   func testBakeDialogsPromptDetachedRootRejectsUnavailable() {
     let js = """
       Promise.all([
-        native.BakeDialogs.prompt("Your name?", "Ada").then(
+        Promise.resolve(__bn.invokeModule("BakeDialogs", "prompt", ["Your name?", "Ada"])).then(
           function(v) { return "OK:" + v; },
           function(e) { return "ERR:" + (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : String(e)); }
         ),
-        native.BakeDialogs.confirm("Proceed?").then(
+        Promise.resolve(__bn.invokeModule("BakeDialogs", "confirm", ["Proceed?"])).then(
           function(v) { return "OK:" + v; },
           function(e) { return "ERR:" + (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : String(e)); }
         ),
-        native.BakeDialogs.alert("Notice").then(
+        Promise.resolve(__bn.invokeModule("BakeDialogs", "alert", ["Notice"])).then(
           function(v) { return "OK:" + v; },
           function(e) { return "ERR:" + (e && e.code ? e.code + ": " : "") + (e && e.message ? e.message : String(e)); }
         )

@@ -22,7 +22,7 @@ We will describe what runs, and keep the design's contract as a list of what is 
 | Props | one JSON string (`__bn.customPayload`) applied with `applyCustomPayload` | `BakeUIKitHost.swift:371`, `BakeViewHost.kt:748` |
 | Events | the host emits `(event, payloadJson)`; the driver parses it and calls the listener for that name, or `customevent` | `BakeUIKitHost.swift:877`, `signal-driver.js:3248-3252` |
 | Natural size | the host reports it; CSS width still wins, height is not aspect-scaled | `BakeUIKitHost.swift:1064`, `custom_view.rs:117-141` |
-| Commands | `native.$views.<View>.<cmd>(node, ...args)` is a JS Proxy that passes the arguments as one JSON array string to `__bn.invokeViewCommand`, then the host's `invoke_view_command` | `native/jsi/bake_jsi.cpp:2138-2170`, `:1278-1321` |
+| Commands | `viewCommand` calls `__bn.invokeViewCommand(node, view, command, args)` (or `__bnViews.<View>.<cmd>`), then the host's `invoke_view_command` | `packages/core/src/views.js`, `native/jsi/bake_jsi_bridge.cpp` |
 | `.baked` | rows keep the custom type id and payload; loading rebuilds them with the same setters JS uses | `bake-core/src/baked.rs:461-486` |
 
 Commands per host:

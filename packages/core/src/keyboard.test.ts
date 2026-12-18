@@ -15,7 +15,7 @@ afterEach(() => {
   FocusedInput._resetForTest();
   delete (globalThis as Record<string, unknown>).__bakeTextFields;
   delete (globalThis as Record<string, unknown>).__bakeHostListeners;
-  delete (globalThis as Record<string, unknown>).native;
+  delete (globalThis as Record<string, unknown>).__bnModules;
   delete (globalThis as Record<string, unknown>).__bnViewport;
 });
 
@@ -90,7 +90,7 @@ test('Keyboard receives __bakeKeyboard host events and updates state + endCoordi
 
 test('Keyboard ref-counted manual avoidance toggles native setAvoidanceMode cleanly and dismiss calls host', () => {
   const calls: Array<[string, unknown?]> = [];
-  (globalThis as Record<string, unknown>).native = {
+  (globalThis as Record<string, unknown>).__bnModules = {
     Keyboard: {
       dismiss: () => calls.push(['dismiss']),
       setAvoidanceMode: (mode: string) => calls.push(['setAvoidanceMode', mode]),

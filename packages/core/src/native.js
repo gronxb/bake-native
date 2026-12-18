@@ -1,6 +1,6 @@
-// Native modules: host functions installed into this runtime as JSI host functions
-// (`globalThis.native.<Module>.<member>`, before the bundle evaluates). Calls are synchronous;
-// `AsyncFunction`s return Promises.
+// Native modules: host functions invoked through the internal JSI bridge (`globalThis.__bn`, or
+// `globalThis.__bnModules` on embedded/test hosts). Calls are synchronous; `AsyncFunction`s return
+// Promises. No global `native` property is ever installed.
 //
 //   import { NativeModuleRegistry, host } from '@bake-native/core';
 //   import { Haptics } from '../native/haptics/Haptics.native';
@@ -22,8 +22,120 @@
 import { recordRead } from './first-screen.js';
 export { ModuleDefinition, NativeModule } from './module-definition.js';
 
-// The host installs this data property before the bundle runs. Apps using other root exports can omit the read.
-const installed = /* @__PURE__ */ Reflect.get(globalThis, 'native');
+// Direct module table installed by legacy/embedded/probe hosts (`globalThis.__bnModules`),
+// captured once if already present and also checked dynamically for test/probe environments.
+const ASYNC_MODULE_METHODS = {
+  Clipboard: { writeText: 1, setString: 1, readText: 1, getString: 1 },
+  Linking: { getInitialURL: 1, canOpenURL: 1, openURL: 1, openSettings: 1, openNotificationSettings: 1 },
+  Share: { share: 1 },
+  Storage: { get: 1, getItem: 1, set: 1, setItem: 1, remove: 1, removeItem: 1, clear: 1, keys: 1 },
+  Platform: { delay: 1 },
+  BakeDialogs: { alert: 1, confirm: 1, prompt: 1, showAlert: 1 },
+};
+
+let cachedSignalBn = null;
+let cachedSignalModules = new Map();
+
+function signalHostModule(name) {
+  const bn = globalThis.__bn;
+  if (!bn || typeof bn.invokeModule !== 'function') return undefined;
+  const allowUnregistered = globalThis.__bnAllowUnregisteredModules === true;
+  const allowedList = globalThis.__bnAllowedModules;
+  if (Array.isArray(allowedList) && !allowUnregistered && !allowedList.includes(name)) {
+    return undefined;
+  }
+  if (cachedSignalBn !== bn) {
+    cachedSignalBn = bn;
+    cachedSignalModules = new Map();
+  }
+  let mod = cachedSignalModules.get(name);
+  if (mod) return mod;
+  const methodCache = Object.create(null);
+  const hasAllowedMethod = (key) => {
+    const modConsts = globalThis.__bnModuleConstants?.[name];
+    if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return true;
+    const failed = globalThis.__bnFailedConstants?.[name];
+    if (Array.isArray(failed) && failed.includes(key)) return true;
+    if (globalThis.__bnAllowUnregisteredModules !== true) {
+      const allowedMethods = globalThis.__bnAllowedMethods?.[name];
+      if (Array.isArray(allowedMethods)) return allowedMethods.includes(key);
+    }
+    return true;
+  };
+  mod = new Proxy(Object.create(null), {
+    get(_, key) {
+      if (typeof key !== 'string' || inert(key)) return undefined;
+      const modConsts = globalThis.__bnModuleConstants?.[name];
+      if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return modConsts[key];
+      const failed = globalThis.__bnFailedConstants?.[name];
+      if (Array.isArray(failed) && failed.includes(key)) return bn.invokeModule(name, key, []);
+      if (globalThis.__bnAllowUnregisteredModules !== true) {
+        const allowedMethods = globalThis.__bnAllowedMethods?.[name];
+        if (Array.isArray(allowedMethods) && !allowedMethods.includes(key)) return undefined;
+      }
+      if (!methodCache[key]) {
+        const isAsync = Boolean(ASYNC_MODULE_METHODS[name]?.[key]);
+        methodCache[key] = function () {
+          const args = Array.prototype.slice.call(arguments);
+          if (isAsync) {
+            try {
+              const r = bn.invokeModule(name, key, args);
+              return r && typeof r.then === 'function' ? r : Promise.resolve(r);
+            } catch (err) {
+              return Promise.reject(err);
+            }
+          }
+          return bn.invokeModule(name, key, args);
+        };
+      }
+      return methodCache[key];
+    },
+    has(_, key) {
+      return typeof key === 'string' && !inert(key) && hasAllowedMethod(key);
+    },
+    ownKeys() {
+      const keys = new Set();
+      const modConsts = globalThis.__bnModuleConstants?.[name];
+      if (modConsts) for (const k of Object.keys(modConsts)) keys.add(k);
+      const allowedMethods = globalThis.__bnAllowedMethods?.[name];
+      if (Array.isArray(allowedMethods)) for (const k of allowedMethods) keys.add(k);
+      const failed = globalThis.__bnFailedConstants?.[name];
+      if (Array.isArray(failed)) for (const k of failed) keys.add(k);
+      return [...keys];
+    },
+    getOwnPropertyDescriptor(_, key) {
+      if (typeof key !== 'string' || inert(key) || !hasAllowedMethod(key)) return undefined;
+      const modConsts = globalThis.__bnModuleConstants?.[name];
+      if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) {
+        return { enumerable: true, configurable: true, writable: false, value: modConsts[key] };
+      }
+      return { enumerable: true, configurable: true, writable: false, value: mod[key] };
+    },
+  });
+  cachedSignalModules.set(name, mod);
+  return mod;
+}
+
+function hostInstalled() {
+  return Boolean(globalThis.__bnModules || typeof globalThis.__bn?.invokeModule === 'function');
+}
+
+function hostModule(name) {
+  if (globalThis.__bnModules) return globalThis.__bnModules[name];
+  return signalHostModule(name);
+}
+
+function knownHostModuleNames() {
+  const names = new Set();
+  if (globalThis.__bnModules && typeof globalThis.__bnModules === 'object') {
+    for (const k of Object.keys(globalThis.__bnModules)) names.add(k);
+  }
+  if (Array.isArray(globalThis.__bnAllowedModules)) {
+    for (const k of globalThis.__bnAllowedModules) names.add(k);
+  }
+  return [...names];
+}
+
 const webModules = new Map();
 /** Test-only overrides registered by `@bake-native/<renderer>/test` (`mockNativeModule`). */
 const testMocks = new Map();
@@ -51,31 +163,33 @@ function lookup(name) {
     const mocked = testMocks.get(name);
     return mocked === TEST_UNAVAILABLE ? undefined : mocked;
   }
-  if (WEB && !installed?.[name] && webSpecs.has(name) && webModules.has(name)) {
+  const hostMod = hostModule(name);
+  if (WEB && !hostMod && webSpecs.has(name) && webModules.has(name)) {
     // The web module as its spec's glue wraps it: calls check their arguments (native-args.js).
     const impl = webModules.get(name);
     let w = checked.get(impl);
     if (!w) checked.set(impl, (w = webSpecs.get(name)(impl)));
     return w;
   }
-  return installed?.[name] ?? webModules.get(name);
+  return hostMod ?? webModules.get(name);
 }
 
 function missingModule(name) {
-  if (!installed && typeof globalThis.__host === 'object') {
+  const hasHost = hostInstalled();
+  if (!hasHost && typeof globalThis.__host === 'object') {
     // A runtime without host modules: the build-time snapshot bake (bake build --bake).
     return error(
       `native.${name} is not installed in this runtime (the snapshot bake runs without native modules: keep native calls out of render, e.g. in effects or handlers, or guard them with hasNative('${name}'))`,
       'E_UNAVAILABLE',
     );
   }
-  if (!installed) {
+  if (!hasHost) {
     return error(
       `native.${name} is not available on web (register one with registerWebModule('${name}', {...}))`,
       'E_UNAVAILABLE',
     );
   }
-  const known = Object.keys(installed).join(', ') || 'none';
+  const known = knownHostModuleNames().join(', ') || 'none';
   // A first-party module is linked only when the app's build registration includes it.
   const firstParty = FIRST_PARTY.includes(name)
     ? `; ${name} is a first-party module the host links through the registration \`bake build\` generates (BakeNativeAppModules): rebuild the app and pass \`BakeNativeAppModules.modules()\` to the host view (Android: register it) (guides/system-modules)`
@@ -85,7 +199,7 @@ function missingModule(name) {
 
 // Keep class methods and dynamic host proxies, but don't expose inherited Object built-ins on web.
 const hasMember = (name, module, key) =>
-  key in Object.prototype && webModules.has(name) && !installed?.[name] ? Object.hasOwn(module, key) : key in module;
+  key in Object.prototype && webModules.has(name) && !hostModule(name) ? Object.hasOwn(module, key) : key in module;
 
 const moduleProxies = new Map();
 function moduleProxy(name) {
@@ -185,7 +299,7 @@ function startEvent(name, key, path) {
     });
     return typeof stop === 'function' ? stop : null;
   }
-  const mod = installed?.[name];
+  const mod = hostModule(name);
   if (mod) {
     mod[key](true);
     return () => mod[key](false);

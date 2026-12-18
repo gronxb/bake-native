@@ -227,7 +227,7 @@ export function swiftView(v: ViewSpec, source: string): string {
     L.push(`  }`);
   }
   L.push('');
-  L.push(`  /// Installs native.$views.${v.name}.* on a new runtime (core thread, before the bundle runs).`);
+  L.push(`  /// Installs __bnViews.${v.name}.* on a new runtime (core thread, before the bundle runs).`);
   L.push(`  public nonisolated final override func installCommands(engine: UnsafeMutableRawPointer) -> Bool {`);
   L.push(`    ${v.name}ViewInterop.install(`);
   L.push(`      engine: engine,`);
@@ -322,7 +322,7 @@ export function appleHeader(v: ViewSpec, source: string): string {
   L.push(`};`);
   L.push('');
   L.push(
-    `/// Installs native.$views.${v.name}.* on the runtime of \`engine\` (an \`bake_engine *\`; JS thread, before`,
+    `/// Installs __bnViews.${v.name}.* on the runtime of \`engine\` (an \`bake_engine *\`; JS thread, before`,
   );
   L.push(`/// the bundle runs). Takes the table (released with it). False, with the table released, when it cannot.`);
   L.push(`bool install(void *engine, Table table);`);

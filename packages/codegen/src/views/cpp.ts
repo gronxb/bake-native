@@ -24,7 +24,7 @@ const cppArg = (t: ViewValueType, i: number): string => {
 export function cppView(v: ViewSpec, source: string): string {
   const ns = viewSnake(v.name);
   const L = [viewBanner('//', v, source)];
-  L.push(`// native.$views.${v.name}.<command>(node, ...args) -> Promise: one JSI host function per command.`);
+  L.push(`// __bnViews.${v.name}.<command>(node, ...args) -> Promise: one JSI host function per command.`);
   L.push(`// Each converts its JSI arguments to C++ types here (no JSON, no lookup by name) and calls the`);
   L.push(`// platform's generated entry point: Swift (C++ interop: ${v.name}ViewSpec.call<Command>), Kotlin`);
   L.push(`// (kolibri: ${v.name}ViewSpec.call<Command>) or Rust (extern "C" bake_view_${ns}_<command>).`);
@@ -60,7 +60,7 @@ export function cppView(v: ViewSpec, source: string): string {
   L.push(`};`);
   L.push('');
   L.push(
-    `/// Installs native.$views.${v.name}.{${v.commands.map((c) => c.name).join(', ')}} on \`rt\` (the JS thread, before the bundle runs).`,
+    `/// Installs __bnViews.${v.name}.{${v.commands.map((c) => c.name).join(', ')}} on \`rt\` (the JS thread, before the bundle runs).`,
   );
   L.push(`inline void install(facebook::jsi::Runtime &rt, std::shared_ptr<Commands> impl) {`);
   L.push(`  using namespace facebook;`);
@@ -211,7 +211,7 @@ export function cppAndroidView(v: ViewSpec, source: string): string {
   for (const c of v.commands) L.push(`  JSpec::call${upperFirst(c.name)}.id(env);`);
   L.push(`}`);
   L.push('');
-  L.push(`/// The engine hook (JS thread, before the bundle runs): native.$views.${v.name}.* for \`engine\`, whose`);
+  L.push(`/// The engine hook (JS thread, before the bundle runs): __bnViews.${v.name}.* for \`engine\`, whose`);
   L.push(`/// root serves the view at \`index\` of the app's views.`);
   L.push(`inline void install(facebook::jsi::Runtime &rt, bake_engine *engine, size_t index) {`);
   L.push(`  ${ns}::install(rt, std::make_shared<Bridge>(engine, index));`);

@@ -34,9 +34,9 @@ test('hostStyle accepts pointerEvents: auto | none and rejects unknown values', 
 });
 
 test('Alert.alert invokes confirm/cancel button callbacks for multi-button dialogs', async () => {
-  const prevNative = (globalThis as Record<string, unknown>).native;
+  const prevModules = (globalThis as Record<string, unknown>).__bnModules;
   let confirmResult = true;
-  (globalThis as Record<string, unknown>).native = {
+  (globalThis as Record<string, unknown>).__bnModules = {
     BakeDialogs: {
       confirm: async () => confirmResult,
       alert: async () => {},
@@ -61,7 +61,8 @@ test('Alert.alert invokes confirm/cancel button callbacks for multi-button dialo
     await Promise.resolve();
     assert.deepEqual(calls, ['discard', 'cancel']);
   } finally {
-    (globalThis as Record<string, unknown>).native = prevNative;
+    if (prevModules === undefined) delete (globalThis as Record<string, unknown>).__bnModules;
+    else (globalThis as Record<string, unknown>).__bnModules = prevModules;
   }
 });
 

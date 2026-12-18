@@ -583,7 +583,7 @@ mod tests {
         let mut host = crate::host::BakeDesktopHost::new(320.0, 480.0, 1.0);
         host.boot_hermes_and_eval(
             br#"
-            native.Platform.delay(30).then(
+            __bn.invokeModule('Platform', 'delay', [30]).then(
                 function (ms) { console.log("waited=" + (ms >= 25)); },
                 function (e) { console.log("rejected=" + e); });
             console.log("after the call");

@@ -168,18 +168,19 @@ public func pluginFreeStr(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
     }
 
     let js = br#"
-        if (native.SwiftEcho.version !== '0.9.0-plugin') throw Error('bad constant: ' + native.SwiftEcho.version);
-        if (native.SwiftEcho.shout('bake') !== 'BAKE!') throw Error('bad sync');
+        if ('native' in globalThis) throw Error('global native must not exist');
+        if (globalThis.__bnModuleConstants.SwiftEcho.version !== '0.9.0-plugin') throw Error('bad constant: ' + globalThis.__bnModuleConstants.SwiftEcho.version);
+        if (__bn.invokeModule('SwiftEcho', 'shout', ['bake']) !== 'BAKE!') throw Error('bad sync');
         let caught = null;
-        try { native.SwiftEcho.failSync(); } catch (e) { caught = e; }
+        try { __bn.invokeModule('SwiftEcho', 'failSync', []); } catch (e) { caught = e; }
         if (!caught || caught.code !== 'E_CUSTOM') throw Error('bad sync error: ' + (caught && caught.code));
         globalThis.__bnHostEvent = (name, ev) => console.log(name + ':' + ev.seq);
-        native.SwiftEcho.onPulse(true);
-        native.SwiftEcho.delayedUpper('hello').then(v => {
+        __bn.invokeModule('SwiftEcho', 'onPulse', [true]);
+        __bn.invokeModule('SwiftEcho', 'delayedUpper', ['hello']).then(v => {
             console.log('ok:' + v);
-            native.SwiftEcho.onPulse(false);
+            __bn.invokeModule('SwiftEcho', 'onPulse', [false]);
         });
-        native.SwiftEcho.delayedUpper('').catch(e => console.log('err:' + e.code));
+        __bn.invokeModule('SwiftEcho', 'delayedUpper', ['']).catch(e => console.log('err:' + e.code));
     "#;
     host.boot_hermes_and_eval(js, "plugin_e2e.js").unwrap();
 
@@ -309,10 +310,10 @@ for (const f of files) writeFileSync(join(out, f.path), f.text, 'utf8');
         host.register_module(module).unwrap();
     }
     let js = br#"
-        native.Crypto.digestString('SHA-256', 'hello').then(hash => {
+        __bn.invokeModule('Crypto', 'digestString', ['SHA-256', 'hello']).then(hash => {
             console.log('sha256:' + hash);
         }).catch(e => console.log('sha256_err:' + e));
-        native.Crypto.randomBytes(16, 'hex').then(hex => {
+        __bn.invokeModule('Crypto', 'randomBytes', [16, 'hex']).then(hex => {
             console.log('rand_len:' + (typeof hex === 'string' ? hex.length : -1));
         }).catch(e => console.log('rand_err:' + e));
     "#;

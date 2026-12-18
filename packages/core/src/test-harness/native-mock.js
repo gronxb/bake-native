@@ -19,60 +19,6 @@ export function registerHostEventScope(scope) {
   return () => eventScopes.delete(scope);
 }
 
-/** Tracks globalThis.native keys we modified so `restore()` leaves the global clean. */
-const savedGlobalNative = new Map();
-let savedGlobalNativeRoot = null;
-
-function ensureGlobalNative() {
-  if (!savedGlobalNativeRoot) {
-    const existed = Object.prototype.hasOwnProperty.call(globalThis, 'native');
-    const descriptor = existed ? Object.getOwnPropertyDescriptor(globalThis, 'native') : undefined;
-    const isObj = existed && globalThis.native !== null && typeof globalThis.native === 'object';
-    if (!isObj) {
-      savedGlobalNativeRoot = { existed, descriptor, replaced: true };
-      globalThis.native = {};
-    } else {
-      savedGlobalNativeRoot = { existed, descriptor, replaced: false };
-    }
-  }
-  return globalThis.native;
-}
-
-function setGlobalNativeEntry(name, value) {
-  const g = ensureGlobalNative();
-  if (!savedGlobalNative.has(name)) {
-    savedGlobalNative.set(name, {
-      existed: Object.prototype.hasOwnProperty.call(g, name),
-      value: g[name],
-    });
-  }
-  if (value === null) {
-    delete g[name];
-  } else {
-    g[name] = value;
-  }
-}
-
-function restoreGlobalNativeEntry(name) {
-  const saved = savedGlobalNative.get(name);
-  if (!saved) return;
-  savedGlobalNative.delete(name);
-  if (globalThis.native && typeof globalThis.native === 'object') {
-    if (saved.existed) globalThis.native[name] = saved.value;
-    else delete globalThis.native[name];
-  }
-  if (savedGlobalNative.size === 0 && savedGlobalNativeRoot) {
-    if (savedGlobalNativeRoot.replaced) {
-      if (savedGlobalNativeRoot.existed && savedGlobalNativeRoot.descriptor) {
-        Object.defineProperty(globalThis, 'native', savedGlobalNativeRoot.descriptor);
-      } else {
-        delete globalThis.native;
-      }
-    }
-    savedGlobalNativeRoot = null;
-  }
-}
-
 __setTestHostEventDispatcher((path, payload) => emitHostEvent(path, payload));
 
 /**
@@ -93,7 +39,6 @@ export function mockNativeModule(name, implementation) {
 
   if (implementation === null) {
     __setTestNativeModule(name, null);
-    setGlobalNativeEntry(name, null);
     return {
       name,
       calls,
@@ -105,7 +50,6 @@ export function mockNativeModule(name, implementation) {
       },
       restore() {
         __deleteTestNativeModule(name);
-        restoreGlobalNativeEntry(name);
       },
     };
   }
@@ -147,7 +91,6 @@ export function mockNativeModule(name, implementation) {
   }
 
   __setTestNativeModule(name, wrapped);
-  setGlobalNativeEntry(name, wrapped);
 
   return {
     name,
@@ -166,7 +109,6 @@ export function mockNativeModule(name, implementation) {
       }
       eventStoppers.clear();
       __deleteTestNativeModule(name);
-      restoreGlobalNativeEntry(name);
     },
   };
 }
@@ -174,9 +116,6 @@ export function mockNativeModule(name, implementation) {
 /** Remove all active native module mocks and clear host event listeners registered during tests. */
 export function restoreNativeMocks() {
   __clearTestNativeModules();
-  for (const name of [...savedGlobalNative.keys()]) {
-    restoreGlobalNativeEntry(name);
-  }
 }
 
 /** Dispatch a native -> JS host event (delivered to `host.on(name, fn)` and `Module.onX(fn)`). */

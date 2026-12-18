@@ -162,7 +162,7 @@ open class VideoViewSpec<V: AnyObject>: BakeNativeNativeView<V> {
     onMain(node: node, promise: promise) { view in self.seek(view, seconds: seconds, promise: promise) }
   }
 
-  /// Installs native.$views.Video.* on a new runtime (core thread, before the bundle runs).
+  /// Installs __bnViews.Video.* on a new runtime (core thread, before the bundle runs).
   public nonisolated final override func installCommands(engine: UnsafeMutableRawPointer) -> Bool {
     VideoViewInterop.install(
       engine: engine,

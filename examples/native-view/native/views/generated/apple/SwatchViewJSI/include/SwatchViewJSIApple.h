@@ -18,7 +18,7 @@ struct Table {
   void (*flash)(void *ctx, int64_t node, void *promise) = nullptr;
 };
 
-/// Installs native.$views.Swatch.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
+/// Installs __bnViews.Swatch.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
 /// the bundle runs). Takes the table (released with it). False, with the table released, when it cannot.
 bool install(void *engine, Table table);
 

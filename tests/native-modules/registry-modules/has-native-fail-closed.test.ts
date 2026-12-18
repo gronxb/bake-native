@@ -157,7 +157,7 @@ describe('registry modules: 25-module metadata, specs, and platform contracts', 
 
 describe('hasNative() and NativeModuleRegistry fail-closed contract across all 21 non-view modules', () => {
   test('unregistered modules fail closed on web (E_UNAVAILABLE) and native hosts (E_UNKNOWN_MODULE)', async () => {
-    // Fresh native.js instance with zero registered web modules and no globalThis.native.
+    // Fresh native.js instance with zero registered web modules and no host module bridge.
     const webMod = await import(
       /* @vite-ignore */ new URL('../../../packages/core/src/native.js?fail-closed-web', import.meta.url).href
     );
@@ -172,9 +172,9 @@ describe('hasNative() and NativeModuleRegistry fail-closed contract across all 2
     }
 
     // Fresh native.js instance simulating a native host whose installed table omits all registry modules.
-    const prevNative = (globalThis as any).native;
+    const prevModules = (globalThis as any).__bnModules;
     try {
-      (globalThis as any).native = { Platform: { os: 'ios' } };
+      (globalThis as any).__bnModules = { Platform: { os: 'ios' } };
       const hostMod = await import(
         /* @vite-ignore */ new URL('../../../packages/core/src/native.js?fail-closed-host', import.meta.url).href
       );
@@ -191,8 +191,8 @@ describe('hasNative() and NativeModuleRegistry fail-closed contract across all 2
       assert.equal(hostMod.hasNative('Platform.os'), true);
       assert.equal(hostMod.hasNative('Platform.nonExistent'), false);
     } finally {
-      if (prevNative === undefined) delete (globalThis as any).native;
-      else (globalThis as any).native = prevNative;
+      if (prevModules === undefined) delete (globalThis as any).__bnModules;
+      else (globalThis as any).__bnModules = prevModules;
     }
   });
 

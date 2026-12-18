@@ -197,7 +197,7 @@ void installUrlBindings(jsi::Runtime &rt, jsi::Object &bnObj) {
 
 void installWebBootstrap(jsi::Runtime &rt) {
   // Bootstrap standard Web globals (DOMException, AbortSignal/AbortController, Rust-backed
-  // URL/URLSearchParams, queueMicrotask fallback, minimal fetch, native Proxy, host event bus).
+  // URL/URLSearchParams, queueMicrotask fallback, minimal fetch, host event bus).
   // Split across std::string chunks to stay well under MSVC's 16,380-byte literal limit (C2026).
   std::string bootstrap_js = std::string(R"JS(
     (function(g) {
@@ -417,83 +417,6 @@ void installWebBootstrap(jsi::Runtime &rt) {
             };
           });
         };
-      }
-
-      if (typeof g.native === 'undefined') {
-        var isNativeKey = function(k) {
-          return typeof k === 'string' && k !== 'then' && k !== 'toJSON' && k !== '$$typeof';
-        };
-        var viewCache = {};
-        var viewsProxy = new Proxy({}, {
-          has: function(_, viewName) { return isNativeKey(viewName); },
-          getOwnPropertyDescriptor: function(_, viewName) {
-            return isNativeKey(viewName) ? { configurable: true, enumerable: true, writable: true, value: undefined } : undefined;
-          },
-          get: function(_, viewName) {
-            if (!isNativeKey(viewName)) return undefined;
-            if (!viewCache[viewName]) {
-              viewCache[viewName] = new Proxy({}, {
-                has: function(__, cmdName) { return isNativeKey(cmdName); },
-                getOwnPropertyDescriptor: function(__, cmdName) {
-                  return isNativeKey(cmdName) ? { configurable: true, enumerable: true, writable: true, value: undefined } : undefined;
-                },
-                get: function(__, cmdName) {
-                  if (!isNativeKey(cmdName)) return undefined;
-                  return function(nodeOrKey) {
-                    var rest = Array.prototype.slice.call(arguments, 1);
-                    return __bn.invokeViewCommand(nodeOrKey, viewName, cmdName, rest);
-                  };
-                }
-              });
-            }
-            return viewCache[viewName];
-          }
-        });
-        var asyncModules = {
-          Clipboard: { writeText: 1, readText: 1 },
-          Linking: { getInitialURL: 1, canOpenURL: 1, openURL: 1, openSettings: 1, openNotificationSettings: 1 },
-          Share: { share: 1 }
-        };
-        var modCache = {};
-        g.native = new Proxy({ $views: viewsProxy }, {
-          has: function(target, modName) {
-            return modName === '$views' || isNativeKey(modName);
-          },
-          getOwnPropertyDescriptor: function(_, modName) {
-            return (modName === '$views' || isNativeKey(modName))
-              ? { configurable: true, enumerable: true, writable: true, value: undefined }
-              : undefined;
-          },
-          get: function(target, modName) {
-            if (modName === '$views') return target.$views;
-            if (!isNativeKey(modName)) return undefined;
-            if (!modCache[modName]) {
-              var modAsync = asyncModules[modName] || null;
-              modCache[modName] = new Proxy({}, {
-                has: function(__, methodName) { return isNativeKey(methodName); },
-                getOwnPropertyDescriptor: function(__, methodName) {
-                  return isNativeKey(methodName) ? { configurable: true, enumerable: true, writable: true, value: undefined } : undefined;
-                },
-                get: function(__, methodName) {
-                  if (!isNativeKey(methodName)) return undefined;
-                  var isAsync = !!(modAsync && modAsync[methodName]);
-                  return function() {
-                    var args = Array.prototype.slice.call(arguments);
-                    if (isAsync) {
-                      try {
-                        return Promise.resolve(__bn.invokeModule(modName, methodName, args));
-                      } catch (err) {
-                        return Promise.reject(err);
-                      }
-                    }
-                    return __bn.invokeModule(modName, methodName, args);
-                  };
-                }
-              });
-            }
-            return modCache[modName];
-          }
-        });
       }
 
       if (typeof g.__bnHostListeners === 'undefined') {

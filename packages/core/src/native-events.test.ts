@@ -8,8 +8,8 @@ import { test } from 'vitest';
 let fresh = 0;
 /** native.js as a host with `installed` modules loads it (a fresh module instance each time). */
 async function load(installed) {
-  if (installed) globalThis.native = installed;
-  else delete globalThis.native;
+  if (installed) globalThis.__bnModules = installed;
+  else delete globalThis.__bnModules;
   globalThis.__bakeHostListeners = new Map();
   return import(/* @vite-ignore */ new URL(`./native.js?case=${fresh++}`, import.meta.url).href);
 }

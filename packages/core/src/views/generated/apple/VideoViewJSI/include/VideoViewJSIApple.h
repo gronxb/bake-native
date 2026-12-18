@@ -20,7 +20,7 @@ struct Table {
   void (*seek)(void *ctx, int64_t node, double seconds, void *promise) = nullptr;
 };
 
-/// Installs native.$views.Video.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
+/// Installs __bnViews.Video.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
 /// the bundle runs). Takes the table (released with it). False, with the table released, when it cannot.
 bool install(void *engine, Table table);
 

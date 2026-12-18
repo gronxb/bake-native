@@ -17,7 +17,7 @@ struct Table {
   void (*release)(void *ctx) = nullptr;
 };
 
-/// Installs native.$views.Gauge.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
+/// Installs __bnViews.Gauge.* on the runtime of `engine` (an `bake_engine *`; JS thread, before
 /// the bundle runs). Takes the table (released with it). False, with the table released, when it cannot.
 bool install(void *engine, Table table);
 

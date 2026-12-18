@@ -2,6 +2,8 @@
 
 import { recordRead } from './first-screen.js';
 import { float32Decimal, hostViewport } from './host-metrics.js';
+import { NativeModuleRegistry } from './native.js';
+const nativeFn = (mod, fn) => { const m = NativeModuleRegistry.get(mod); return m && fn in m && typeof m[fn] === 'function' ? m[fn] : null; };
 
 function getScale() {
   const vp = globalThis.__bnViewport;
@@ -205,21 +207,23 @@ ensureLinkingBridge();
 
 export const Linking = {
   async openURL(url) {
-    if (globalThis.native?.Linking?.openURL) return globalThis.native.Linking.openURL(url);
-    if (typeof globalThis.window !== 'undefined' && globalThis.window.open) {
-      globalThis.window.open(url, '_blank');
-    }
+    const fn = nativeFn('Linking', 'openURL');
+    if (fn) return fn(url);
+    if (typeof globalThis.window !== 'undefined' && globalThis.window.open) globalThis.window.open(url, '_blank');
   },
   async canOpenURL(url) {
-    if (globalThis.native?.Linking?.canOpenURL) return globalThis.native.Linking.canOpenURL(url);
+    const fn = nativeFn('Linking', 'canOpenURL');
+    if (fn) return fn(url);
     return /^https?:\/\//i.test(String(url));
   },
   async getInitialURL() {
-    if (globalThis.native?.Linking?.getInitialURL) return globalThis.native.Linking.getInitialURL();
+    const fn = nativeFn('Linking', 'getInitialURL');
+    if (fn) return fn();
     return typeof globalThis.window !== 'undefined' ? (globalThis.window.location?.href ?? null) : null;
   },
   async openSettings() {
-    if (globalThis.native?.Linking?.openSettings) return globalThis.native.Linking.openSettings();
+    const fn = nativeFn('Linking', 'openSettings');
+    if (fn) return fn();
   },
   addEventListener(type, handler) {
     if (type === 'url' && typeof handler === 'function') {
@@ -249,8 +253,9 @@ export const Share = {
   sharedAction: 'sharedAction',
   dismissedAction: 'dismissedAction',
   async share(content) {
-    if (globalThis.native?.Share?.share) {
-      const res = await globalThis.native.Share.share(content);
+    const fn = nativeFn('Share', 'share');
+    if (fn) {
+      const res = await fn(content);
       return { action: res?.action === 'dismissed' ? 'dismissedAction' : 'sharedAction' };
     }
     return { action: 'sharedAction' };
@@ -289,7 +294,7 @@ export const Alert = {
     const btnList = Array.isArray(buttons) ? buttons : [];
     const cancelable = Boolean(options?.cancelable);
 
-    if (globalThis.native?.BakeDialogs?.showAlert) {
+    if (nativeFn('BakeDialogs', 'showAlert')) {
       const payload = JSON.stringify({
         title: titleStr,
         message: msgStr,
@@ -300,14 +305,11 @@ export const Alert = {
         cancelable,
       });
       void enqueueAlert(async () => {
-        const showAlert = globalThis.native?.BakeDialogs?.showAlert;
+        const showAlert = nativeFn('BakeDialogs', 'showAlert');
         if (!showAlert) return;
         const idx = await showAlert(payload);
-        if (typeof idx === 'number' && idx >= 0 && idx < btnList.length) {
-          btnList[idx]?.onPress?.();
-        } else if (idx === -1) {
-          options?.onDismiss?.();
-        }
+        if (typeof idx === 'number' && idx >= 0 && idx < btnList.length) btnList[idx]?.onPress?.();
+        else if (idx === -1) options?.onDismiss?.();
       });
       return;
     }
@@ -320,18 +322,15 @@ export const Alert = {
         if (accepted) confirmBtn?.onPress?.();
         else cancelBtn?.onPress?.();
       };
-      if (globalThis.native?.BakeDialogs?.confirm) {
+      if (nativeFn('BakeDialogs', 'confirm')) {
         void enqueueAlert(async () => {
-          const confirmFn = globalThis.native?.BakeDialogs?.confirm;
-          if (!confirmFn) return;
-          invokeResult(Boolean(await confirmFn(text)));
+          const confirmFn = nativeFn('BakeDialogs', 'confirm');
+          if (confirmFn) invokeResult(Boolean(await confirmFn(text)));
         });
         return;
       }
       if (typeof globalThis.confirm === 'function') {
-        void enqueueAlert(async () => {
-          invokeResult(Boolean(await globalThis.confirm(text)));
-        });
+        void enqueueAlert(async () => invokeResult(Boolean(await globalThis.confirm(text))));
         return;
       }
       if (typeof console !== 'undefined') console.log('[Alert]', text);
@@ -339,13 +338,11 @@ export const Alert = {
     }
 
     const invokeSingle = () => {
-      if (btnList.length === 1 && typeof btnList[0]?.onPress === 'function') {
-        btnList[0].onPress();
-      }
+      if (btnList.length === 1 && typeof btnList[0]?.onPress === 'function') btnList[0].onPress();
     };
-    if (globalThis.native?.BakeDialogs?.alert) {
+    if (nativeFn('BakeDialogs', 'alert')) {
       void enqueueAlert(async () => {
-        const alertFn = globalThis.native?.BakeDialogs?.alert;
+        const alertFn = nativeFn('BakeDialogs', 'alert');
         if (!alertFn) return;
         await alertFn(text);
         invokeSingle();
@@ -653,7 +650,7 @@ function ensureKeyboardBridge() {
 function syncNativeAvoidanceMode() {
   const mode = kbExplicitMode ?? (kbManualAvoidanceRefs > 0 ? 'manual' : 'auto');
   try {
-    globalThis.native?.Keyboard?.setAvoidanceMode?.(mode);
+    nativeFn('Keyboard', 'setAvoidanceMode')?.(mode);
   } catch {
     // Host does not expose Keyboard module (e.g. web or older runtime).
   }
@@ -662,10 +659,8 @@ function syncNativeAvoidanceMode() {
 export const Keyboard = {
   dismiss() {
     try {
-      if (globalThis.native?.Keyboard?.dismiss) {
-        globalThis.native.Keyboard.dismiss();
-        return;
-      }
+      const dismissFn = nativeFn('Keyboard', 'dismiss');
+      if (dismissFn) { dismissFn(); return; }
     } catch {
       // Ignore host dismissal errors.
     }

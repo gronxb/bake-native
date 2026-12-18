@@ -423,11 +423,15 @@ fn hermes_10k_node_lifecycle_zero_leaks_and_runtime_builtins() {
       var fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(1234.5);
       console.log('intl=' + fmt);
 
-      var modRes = native.Platform.info();
+      if ('native' in globalThis) {
+        throw new Error('global native property must not exist');
+      }
+
+      var modRes = __bn.invokeModule('Platform', 'info', []);
       if (!modRes || !modRes.ok || modRes.os !== 'macos') throw new Error('bad module result');
 
       var vNode = __bn.create(0);
-      var cmdRes = native.$views.Video.play(vNode);
+      var cmdRes = __bn.invokeViewCommand(vNode, 'Video', 'play', []);
       if (cmdRes !== 'played') throw new Error('bad view cmd result: ' + cmdRes);
       vNode = null;
 
@@ -522,13 +526,13 @@ fn hermes_events_host_events_and_async_promise_settlement() {
       globalThis.__bakeHostEvent = function(name, parsed) {
         console.log('bakeHost=' + name + ':' + (parsed && parsed.msg));
       };
-      native.AsyncMod.asyncOp('a').then(function(res) {
+      __bn.invokeModule('AsyncMod', 'asyncOp', ['a']).then(function(res) {
         console.log('resolved=' + res.val);
       });
-      native.AsyncMod.asyncOp('b').catch(function(err) {
+      __bn.invokeModule('AsyncMod', 'asyncOp', ['b']).catch(function(err) {
         console.log('rejected=' + err.message);
       });
-      native.AsyncMod.asyncOp('c').catch(function(err) {
+      __bn.invokeModule('AsyncMod', 'asyncOp', ['c']).catch(function(err) {
         console.log('coded=' + err.code + ' ' + err.message);
       });
       globalThis.__dumpSeen = function() { console.log('seen=' + seen.join(',')); };
@@ -583,7 +587,7 @@ fn late_module_completion_cannot_settle_a_reloaded_runtime() {
     let doc_ptr: *mut Doc = &mut *doc;
     let load = || {
         let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
-        rt.eval_bundle(b"native.AsyncMod.asyncOp().then(v => console.log(v))", "async.js").unwrap();
+        rt.eval_bundle(b"__bn.invokeModule('AsyncMod', 'asyncOp', []).then(v => console.log(v))", "async.js").unwrap();
         rt
     };
     drop(load());
@@ -898,28 +902,28 @@ fn hermes_zero_json_jsi_boundaries_work_with_json_poisoned() {
 
       // 2. Module call with nested object/array/primitives
       var nested = { a: [1, true, null, 'hi'], b: { nested: 3.5 } };
-      var echoed = native.TestMod.echoValue(nested);
+      var echoed = __bn.invokeModule('TestMod', 'echoValue', [nested]);
       if (!echoed || echoed.a[0] !== 1 || echoed.a[1] !== true || echoed.a[2] !== null || echoed.a[3] !== 'hi' || echoed.b.nested !== 3.5) {
         throw new Error('nested value round-trip mismatch');
       }
 
       // 3. Binary Uint8Array round-trip (zero base64, zero JSON)
       var raw = new Uint8Array([0x00, 0x11, 0xfe, 0xff]);
-      var rev = native.TestMod.echoBytes(raw);
+      var rev = __bn.invokeModule('TestMod', 'echoBytes', [raw]);
       if (!(rev instanceof Uint8Array) || rev.length !== 4 || rev[0] !== 0xff || rev[1] !== 0xfe || rev[2] !== 0x11 || rev[3] !== 0x00) {
         throw new Error('binary Uint8Array round-trip mismatch');
       }
 
       // 4. >16KB string return (previously truncated at 8KB stack buffer)
       var big = 'x'.repeat(20000);
-      var bigOut = native.TestMod.echoLarge(big);
+      var bigOut = __bn.invokeModule('TestMod', 'echoLarge', [big]);
       if (bigOut.length !== 20005 || bigOut.slice(0, 5) !== 'echo:') {
         throw new Error('large string truncated: ' + bigOut.length);
       }
 
       // 5. View command with structured args
       var vNode = __bn.create(0);
-      var cmdRes = native.$views.Video.seek(vNode, 12.5, { accurate: true });
+      var cmdRes = __bn.invokeViewCommand(vNode, 'Video', 'seek', [12.5, { accurate: true }]);
       if (cmdRes !== 'played') throw new Error('bad view cmd: ' + cmdRes);
 
       // 6. JS-originated invokeHostEvent passes live object directly (same reference, zero JSON)
@@ -935,7 +939,7 @@ fn hermes_zero_json_jsi_boundaries_work_with_json_poisoned() {
       globalThis.__bnHostListeners['nativeEvt'] = [function(p) {
         console.log('nativeEvt=' + p.k + ':' + p.n);
       }];
-      native.AsyncMod.asyncOp({ step: 1 }).then(function(res) {
+      __bn.invokeModule('AsyncMod', 'asyncOp', [{ step: 1 }]).then(function(res) {
         console.log('settled=' + res.ok + ':' + res.count);
       });
       fetch('https://example.test/hdr', { headers: { 'x-token': 'abc' } }).then(function(r) {

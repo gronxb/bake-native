@@ -374,9 +374,9 @@ final class BakeUIKitTests: XCTestCase {
         __bn.insert(container, page, null);
         __bn.insert(__bn.root(), container, null);
         __bn.commit();
-        native.BakeNativeScreen.stack(id, "activate", {});
+        __bn.invokeModule("BakeNativeScreen", "stack", [id, "activate", {}]);
       }
-      native.BakeNativeScreen.stack("home", "activate", {});
+      __bn.invokeModule("BakeNativeScreen", "stack", ["home", "activate", {}]);
       __bn.commit();
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
@@ -413,13 +413,13 @@ final class BakeUIKitTests: XCTestCase {
         __bn.insert(container, page, null);
         __bn.insert(__bn.root(), container, null);
         __bn.commit();
-        native.BakeNativeScreen.stack(id, "activate", {});
+        __bn.invokeModule("BakeNativeScreen", "stack", [id, "activate", {}]);
       }
-      native.BakeNativeScreen.stack("home", "activate", {});
+      __bn.invokeModule("BakeNativeScreen", "stack", ["home", "activate", {}]);
       __bn.commit();
       globalThis.__bakeHostEvent = (name, payload) => {
         if (name === "pushAbout") {
-          native.BakeNativeScreen.stack("home", "push", { key: "about", template: "default", context: { hideTabBar: true } });
+          __bn.invokeModule("BakeNativeScreen", "stack", ["home", "push", { key: "about", template: "default", context: { hideTabBar: true } }]);
           const container = __bn.create(0);
           const about = __bn.create(0);
           __bn.attr(about, "id", "about");
@@ -429,7 +429,7 @@ final class BakeUIKitTests: XCTestCase {
           __bn.insert(__bn.root(), container, null);
           __bn.commit();
         } else if (name === "selectTab") {
-          native.BakeNativeScreen.stack(payload, "activate", {});
+          __bn.invokeModule("BakeNativeScreen", "stack", [payload, "activate", {}]);
         }
       };
     """
@@ -480,7 +480,7 @@ final class BakeUIKitTests: XCTestCase {
     let nav = UINavigationController(rootViewController: owner)
     root.installScreenStack(in: owner)
     let js = """
-      native.BakeNativeScreen.push("city", "default", {});
+      __bn.invokeModule("BakeNativeScreen", "push", ["city", "default", {}]);
       var page = __bn.create(0);
       __bn.attr(page, "id", "city");
       __bn.style(page, 3, 390, 0);
@@ -508,7 +508,7 @@ final class BakeUIKitTests: XCTestCase {
     let nav = UINavigationController(rootViewController: owner)
     root.installScreenStack(in: owner)
     let js = """
-      native.BakeNativeScreen.push("photo", "zoom", {context: {postpone: true}});
+      __bn.invokeModule("BakeNativeScreen", "push", ["photo", "zoom", {context: {postpone: true}}]);
       var photo = __bn.create(0);
       __bn.attr(photo, "id", "photo");
       __bn.style(photo, 3, 390, 0);
@@ -546,10 +546,13 @@ final class BakeUIKitTests: XCTestCase {
       __bn.insert(root, custom, null);
       __bn.commit();
       // Storage and Linking are promise-based (async modules); Platform.getOS is sync.
-      native.Storage.setItem("iosKey", "iosVal").then(function() {
-        return Promise.all([native.Storage.getItem("iosKey"), native.Linking.canOpenURL("https://bakenative.dev")]);
+      Promise.resolve(__bn.invokeModule("Storage", "setItem", ["iosKey", "iosVal"])).then(function() {
+        return Promise.all([
+          Promise.resolve(__bn.invokeModule("Storage", "getItem", ["iosKey"])),
+          Promise.resolve(__bn.invokeModule("Linking", "canOpenURL", ["https://bakenative.dev"]))
+        ]);
       }).then(function(r) {
-        console.log("mod:" + native.Platform.getOS() + "|" + r[0] + "|" + r[1]);
+        console.log("mod:" + __bn.invokeModule("Platform", "getOS", []) + "|" + r[0] + "|" + r[1]);
       });
     """
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -758,14 +761,14 @@ final class BakeUIKitTests: XCTestCase {
     let js = """
       var out = [];
       out.push("variant=" + (globalThis.__bakeInitialProps && globalThis.__bakeInitialProps.variant));
-      out.push("hasOrder=" + ("OrderScreen" in native));
-      out.push("hasGhost=" + ("GhostModule" in native));
-      out.push("route=" + native.GalleryScreen.route);
-      out.push("sync=" + native.OrderScreen.setTip(5));
+      out.push("hasOrder=" + globalThis.__bnAllowedModules.includes("OrderScreen"));
+      out.push("hasGhost=" + globalThis.__bnAllowedModules.includes("GhostModule"));
+      out.push("route=" + globalThis.__bnModuleConstants.GalleryScreen.route);
+      out.push("sync=" + __bn.invokeModule("OrderScreen", "setTip", [5]));
       globalThis.__bnHostListeners["speed"] = [function(payload) {
         console.log("HOST_SPEED=" + payload);
       }];
-      native.AsyncDemo.echo("hello").then(function(res) {
+      __bn.invokeModule("AsyncDemo", "echo", ["hello"]).then(function(res) {
         console.log("ASYNC_RES=" + res);
       });
       console.log("SUMMARY=" + out.join("|"));
@@ -1326,7 +1329,7 @@ final class BakeUIKitTests: XCTestCase {
     defer { root.destroy() }
 
     let js = """
-      native.BakeDialogs.showAlert(JSON.stringify({
+      __bn.invokeModule("BakeDialogs", "showAlert", [JSON.stringify({
         title: "Confirm",
         message: "Choose",
         buttons: [
@@ -1335,7 +1338,7 @@ final class BakeUIKitTests: XCTestCase {
           { text: "Yes", style: "default" }
         ],
         cancelable: true
-      }));
+      })]);
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: window.bounds.size, deferHermes: false)
     RunLoop.main.run(until: Date().addingTimeInterval(0.1))

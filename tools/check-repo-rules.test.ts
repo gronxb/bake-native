@@ -1053,6 +1053,21 @@ test('file-size-ratchet hardening: parseBaseRatchetJson, CLI flags, NUL-byte gua
   }
 });
 
+test('no-global-native: rejects the retired global native proxy and $views references', () => {
+  const prop = ['nat', 'ive'].join('');
+  assert.deepEqual(rules('packages/core/src/foo.js', `const x = globalThis.${prop};\n`), ['no-global-native']);
+  assert.deepEqual(rules('packages/core/src/foo.ts', `(globalThis as any).${prop} = {};\n`), ['no-global-native']);
+  assert.deepEqual(rules('packages/core/src/foo.js', `globalThis['${prop}'];\n`), ['no-global-native']);
+  assert.deepEqual(rules('native/jsi/foo.cpp', `g.${prop} = {};\n`), []);
+  assert.deepEqual(rules('native/jsi/foo.cpp', `window.${prop}.Haptics();\n`), ['no-global-native']);
+  assert.deepEqual(rules('packages/core/src/foo.js', `Reflect.get(globalThis, '${prop}');\n`), ['no-global-native']);
+  assert.deepEqual(rules('packages/core/src/views.js', `const v = ${prop}.$views.Video;\n`), ['no-global-native']);
+  // Historical CHANGELOG entries and modern __bn / NativeModuleRegistry APIs are allowed.
+  assert.deepEqual(rules('packages/core/CHANGELOG.md', `Removed globalThis.${prop}.\n`), []);
+  assert.deepEqual(rules('packages/core/src/foo.js', "NativeModuleRegistry.get('Haptics');\n"), []);
+  assert.deepEqual(rules('packages/core/src/foo.js', "globalThis.__bn.invokeModule('Haptics', 'impact', []);\n"), []);
+});
+
 test('the repository follows the rules', () => {
   const r = spawnSync(process.execPath, [script], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

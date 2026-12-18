@@ -41,7 +41,7 @@
   "packages/cli/src/xcframework.ts": 1060,
   "packages/core/src/dev-bridge.js": 959,
   "packages/core/src/host-runtime.js": 1035,
-  "packages/core/src/platform.js": 994,
+  "packages/core/src/platform.js": 989,
   "packages/core/src/screen.js": 1329,
   "packages/core/src/signal/events.js": 1682,
   "packages/core/src/signal/signal-driver.js": 1321,

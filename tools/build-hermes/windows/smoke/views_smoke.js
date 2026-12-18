@@ -6,7 +6,7 @@ function report(label, p) {
     (e) => __host.post('err', label + ' ' + e.code + ' ' + e.message),
   );
 }
-var v = native.$views.Video;
+var v = __bnViews.Video;
 report('play', v.play(7));
 report('seek', v.seek(7, 2.5));
 report('seek-bad', v.seek(7, 'x'));

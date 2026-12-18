@@ -35,7 +35,7 @@ inline void warm(JNIEnv *env) {
   JSpec::javaClass(env);
 }
 
-/// The engine hook (JS thread, before the bundle runs): native.$views.Gauge.* for `engine`, whose
+/// The engine hook (JS thread, before the bundle runs): __bnViews.Gauge.* for `engine`, whose
 /// root serves the view at `index` of the app's views.
 inline void install(facebook::jsi::Runtime &rt, bake_engine *engine, size_t index) {
   gauge::install(rt, std::make_shared<Bridge>(engine, index));

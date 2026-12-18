@@ -34,10 +34,9 @@ final class ModuleRegistrationTests: XCTestCase {
       if message == "E_ARGUMENT" { rejected.fulfill() }
     }
     let js = """
-      var catalog = native.Catalog;
-      var prefix = catalog.currency + ":" + catalog.current();
-      catalog.lookup("monthly").then(function(value) { console.log(prefix + ":" + value); });
-      catalog.lookup(42).catch(function(error) { console.log(error.code); });
+      var prefix = globalThis.__bnModuleConstants.Catalog.currency + ":" + __bn.invokeModule("Catalog", "current", []);
+      __bn.invokeModule("Catalog", "lookup", ["monthly"]).then(function(value) { console.log(prefix + ":" + value); });
+      __bn.invokeModule("Catalog", "lookup", [42]).catch(function(error) { console.log(error.code); });
     """
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     wait(for: [success, rejected], timeout: 3)

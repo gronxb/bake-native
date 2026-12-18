@@ -526,18 +526,24 @@ test('viewCommand: the element method on the web, the JSI host function on nativ
   assert.equal(await viewCommand(el, 'Video', 'seek', [3]), 'done');
   assert.deepEqual(calls, [3]);
   await assert.rejects(viewCommand(el, 'Video', 'play', []), { code: 'E_UNAVAILABLE' });
-  // Native: the node handle ({id}) goes to native.$views.<View>.<command>(node, ...args).
+  // Native: the node handle ({id}) goes to __bnViews.<View>.<command> or __bn.invokeViewCommand.
   const node = { id: 42 };
   await assert.rejects(
     viewCommand(node, 'Video', 'play', []),
     { code: 'E_UNAVAILABLE' },
     'the host does not implement it',
   );
-  globalThis.native = { $views: { Video: { seek: (id, s) => Promise.resolve([id, s]) } } };
+  globalThis.__bnViews = { Video: { seek: (id, s) => Promise.resolve([id, s]) } };
   try {
     assert.deepEqual(await viewCommand(node, 'Video', 'seek', [1.5]), [42, 1.5]);
   } finally {
-    delete globalThis.native;
+    delete globalThis.__bnViews;
+  }
+  globalThis.__bn = { invokeViewCommand: (id, view, cmd, args) => Promise.resolve([id, view, cmd, ...args]) };
+  try {
+    assert.deepEqual(await viewCommand(node, 'Video', 'seek', [2.5]), [42, 'Video', 'seek', 2.5]);
+  } finally {
+    delete globalThis.__bn;
   }
 });
 
