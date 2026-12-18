@@ -427,14 +427,38 @@ impl HostCallbacks {
         })
     }
 
-    /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
-    /// font's `normal`). None without [`HostCallbacks::font_metrics`].
+    /// `node`'s font metrics, consulting `styled_font_metrics` with the node's inherited CSS
+    /// `font-family` list before falling back to [`HostCallbacks::query_font_metrics`].
     ///
     /// # Safety
-    /// `node` must be live.
-    pub(crate) unsafe fn query_line_font(&self, node: *const Node) -> Option<(HostFontMetrics, f32)> {
+    /// `node` and its ancestors must be live.
+    pub(crate) unsafe fn query_node_font_metrics(
+        &self,
+        styled_font_metrics: Option<StyledFontMetricsFn>,
+        node: *const Node,
+    ) -> Option<HostFontMetrics> {
         let i = &(*node).computed.inherited;
-        let m = self.query_font_metrics(i.font_size, i.font_weight)?;
+        let families = node_font_families(&*node);
+        styled_font_metrics
+            .and_then(|fm| fm(self.ctx, families, i.font_size, i.font_weight, i.font_style != 0))
+            .filter(|m| {
+                m.ascent.is_finite() && m.descent.is_finite() && m.normal_line_height > 0.0
+            })
+            .or_else(|| self.query_font_metrics(i.font_size, i.font_weight))
+    }
+
+    /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
+    /// font's `normal`). None without font metrics.
+    ///
+    /// # Safety
+    /// `node` and its ancestors must be live.
+    pub(crate) unsafe fn query_line_font(
+        &self,
+        styled_font_metrics: Option<StyledFontMetricsFn>,
+        node: *const Node,
+    ) -> Option<(HostFontMetrics, f32)> {
+        let i = &(*node).computed.inherited;
+        let m = self.query_node_font_metrics(styled_font_metrics, node)?;
         let line_h = if i.line_height > 0.0 { i.line_height } else { m.normal_line_height };
         Some((m, line_h))
     }
@@ -448,12 +472,13 @@ impl Doc {
     }
 
     /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
-    /// font's `normal`). None without [`HostCallbacks::font_metrics`].
+    /// font's `normal`). Consults [`Doc::styled_font_metrics`] with the node's CSS `font-family`
+    /// list before falling back to [`HostCallbacks::font_metrics`].
     ///
     /// # Safety
-    /// `node` must be live.
+    /// `node` and its ancestors must be live.
     pub unsafe fn line_font(&self, node: *const Node) -> Option<(HostFontMetrics, f32)> {
-        self.host.query_line_font(node)
+        self.host.query_line_font(self.styled_font_metrics, node)
     }
 
     pub unsafe fn measure_text_raw(
@@ -514,71 +539,6 @@ impl Doc {
             }
         }
         self.measure_text_raw(text, font_size, weight, 1, f32::INFINITY).0
-    }
-
-    /// How far a paragraph's strut reaches above and below its inline boxes on the first line:
-    /// (room above the boxes' highest baseline, room below their lowest descent), each at least
-    /// 0. None without font metrics. Each inline box is taken as one line of its own font and
-    /// line-height (its vertical padding and border take no room in the line).
-    pub(super) unsafe fn strut_room(&self, node: *mut Node) -> Option<(f32, f32)> {
-        let (sm, sl) = self.line_font(node)?;
-        let strut_up = sm.baseline_in(sl, self.dpr);
-        let strut_down = sl - strut_up;
-        let (mut up, mut down) = (f32::NEG_INFINITY, f32::NEG_INFINITY);
-        for &c in &(*node).children {
-            let cn = &*c;
-            if cn.removed
-                || cn.computed.display == DISPLAY_NONE
-                || matches!(cn.computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
-            {
-                continue;
-            }
-            let (m, l) = self.line_font(c)?;
-            let mut b = m.baseline_in(l, self.dpr);
-            let mut height = l;
-            if crate::layout::is_inline_replaced(cn)
-                || (matches!(
-                    cn.computed.display,
-                    DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK
-                ) && cn.control.is_none())
-            {
-                let s = &cn.computed;
-                let px = |d| if let Dim::Point(v) = d { v } else { 0.0 };
-                let top = px(s.padding_top) + s.border_width_top;
-                let edges = top + px(s.padding_bottom) + s.border_width_bottom;
-                if crate::layout::is_inline_replaced(cn) || !subtree_has_text(c) {
-                    // CSS 2.2 §10.8.1: inline replaced elements and empty atomic inlines
-                    // without in-flow line boxes use their bottom edge as their baseline.
-                    height = atomic_box_height_no_text(cn);
-                    b = height;
-                } else {
-                    height = match s.height {
-                        Dim::Point(h) if s.box_sizing == 0 => h + edges,
-                        Dim::Point(h) => h.max(edges),
-                        _ => {
-                            let inner_h = if s.display == DISPLAY_INLINE_FLEX
-                                && matches!(s.flex_direction, 0 | 2)
-                            {
-                                l.max(max_non_text_child_height(cn))
-                            } else {
-                                l
-                            };
-                            inner_h + edges
-                        }
-                    };
-                    b += top;
-                    if s.display == DISPLAY_INLINE_FLEX {
-                        b += crate::layout::flex_text_offset(s, 0.0, height - edges - l).1;
-                    }
-                }
-            }
-            up = up.max(b);
-            down = down.max(height - b);
-        }
-        if !up.is_finite() {
-            return None;
-        }
-        Some(((strut_up - up).max(0.0), (strut_down - down).max(0.0)))
     }
 
     /// The content insets of `node`'s text (or image) from its frame: its padding + border, and
@@ -695,53 +655,4 @@ impl Doc {
             h: (lines - 1.0) * line_h + content_area + top + bottom,
         }
     }
-}
-
-unsafe fn subtree_has_text(node: *const Node) -> bool {
-    let n = &*node;
-    if n.removed || n.computed.display == DISPLAY_NONE {
-        return false;
-    }
-    if n.text.as_deref().is_some_and(|t| !t.is_empty()) {
-        return true;
-    }
-    n.children.iter().any(|&c| {
-        !c.is_null()
-            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
-            && subtree_has_text(c)
-    })
-}
-
-unsafe fn atomic_box_height_no_text(n: &Node) -> f32 {
-    let s = &n.computed;
-    let px = |d| if let Dim::Point(v) = d { v } else { 0.0 };
-    let edges =
-        px(s.padding_top) + s.border_width_top + px(s.padding_bottom) + s.border_width_bottom;
-    match s.height {
-        Dim::Point(h) if s.box_sizing == 0 => h + edges,
-        Dim::Point(h) => h.max(edges),
-        _ => {
-            let intrinsic = n
-                .image_natural_size
-                .or_else(|| n.custom.as_ref().and_then(|c| c.intrinsic_size))
-                .map(|(_, ih)| ih)
-                .or_else(|| (n.kind == Tag::Video).then_some(150.0))
-                .unwrap_or_else(|| max_non_text_child_height(n));
-            intrinsic + edges
-        }
-    }
-}
-
-unsafe fn max_non_text_child_height(n: &Node) -> f32 {
-    n.children
-        .iter()
-        .filter(|&&c| {
-            !c.is_null()
-                && !(*c).removed
-                && (*c).computed.display != DISPLAY_NONE
-                && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
-                && !subtree_has_text(c)
-        })
-        .map(|&c| atomic_box_height_no_text(&*c))
-        .fold(0.0f32, f32::max)
 }

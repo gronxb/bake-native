@@ -80,6 +80,7 @@ impl Doc {
             );
             self.layout.set_env(crate::layout::LayoutEnv {
                 host,
+                styled_font_metrics: self.styled_font_metrics,
                 dpr: self.dpr,
                 external_header: self.external_header,
                 external_tabbar: self.external_tabbar,
@@ -691,7 +692,8 @@ impl Doc {
             }
             // An inline box of text in a line: its vertical padding and border take no room in the
             // line (apply_tree draws them around its content area).
-            (*node).line_box = crate::layout::line_inline_box(node, self.host);
+            (*node).line_box =
+                crate::layout::line_inline_box(node, self.host, self.styled_font_metrics);
             if (*node).line_box {
                 computed_for_layout.padding_top = Dim::Point(0.0);
                 computed_for_layout.padding_bottom = Dim::Point(0.0);
@@ -699,28 +701,8 @@ impl Doc {
                 computed_for_layout.border_width_bottom = 0.0;
             }
             // A line includes its block's strut (CSS 2.2 §10.8.1): a zero-width box in the block's
-            // own font and line-height that its inline boxes align with by baseline. The block's
-            // first line is taller, or its text lower, when the strut reaches further above or
-            // below the baseline than the inline boxes do (Chromium: a 12px span in a 16px block
-            // sits 5px down a 24px line).
-            if (*node).computed.display != DISPLAY_INLINE
-                && crate::layout::inline_role(node) == crate::layout::InlineRole::Paragraph
-            {
-                if let Some((above, below)) = self.strut_room(node) {
-                    let add = |d: Dim, e: f32| match d {
-                        Dim::Point(v) => Dim::Point(v + e), Dim::Percent(p) => Dim::Calc(e, p),
-                        Dim::Calc(v, p) => Dim::Calc(v + e, p),
-                        Dim::Math(id) => Dim::Math(id.add_px(f64::from(e))),
-                        Dim::Auto => Dim::Point(e),
-                    };
-                    if above > 0.0 {
-                        computed_for_layout.padding_top = add(computed_for_layout.padding_top, above);
-                    }
-                    if below > 0.0 {
-                        computed_for_layout.padding_bottom = add(computed_for_layout.padding_bottom, below);
-                    }
-                }
-            }
+            // own font and line-height that its inline boxes align with by baseline.
+            self.apply_strut_room(node, &mut computed_for_layout);
             // A List scrolls its rows inside itself: for layout it is a scroll container along its
             // axis (automatic minimum size 0, its rows don't size it), as the web's List is.
             if (*node).effective_view_kind() == VIEW_KIND_LIST {
