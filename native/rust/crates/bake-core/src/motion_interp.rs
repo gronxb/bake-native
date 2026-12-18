@@ -22,14 +22,14 @@ pub struct ActiveDimTransition {
 }
 
 /// Decompose a `<length-percentage>` `Dim` into `(px, percent)`. Returns `None` for non-interpolable
-/// variants (`Dim::Auto`) so callers fail closed rather than aliasing `Dim::Point(0.0)`.
+/// variants (`Dim::Auto`, `Dim::Math`) so callers fail closed rather than aliasing `Dim::Point(0.0)`.
 #[inline]
 fn dim_to_px_pct(dim: Dim) -> Option<(f32, f32)> {
     match dim {
         Dim::Point(px) => Some((px, 0.0)),
         Dim::Percent(pct) => Some((0.0, pct)),
         Dim::Calc(px, pct) => Some((px, pct)),
-        Dim::Auto => None,
+        Dim::Auto | Dim::Math(_) => None,
     }
 }
 
@@ -267,6 +267,16 @@ mod tests {
         assert!(dim_approx_eq(Dim::Point(0.0), Dim::Percent(0.0)));
         assert!(!dim_approx_eq(Dim::Point(40.0), Dim::Percent(40.0)));
         assert!(!dim_approx_eq(Dim::Auto, Dim::Point(0.0)));
+
+        let math_id = bake_css::MathId::intern(bake_css::MathExpr::Min(vec![
+            bake_css::MathExpr::Linear { px: 100.0, percent: 0.0 },
+            bake_css::MathExpr::Linear { px: 0.0, percent: 50.0 },
+        ]));
+        assert!(!is_interpolable_dim(Dim::Math(math_id)));
+        assert!(dim_approx_eq(Dim::Math(math_id), Dim::Math(math_id)));
+        assert!(!dim_approx_eq(Dim::Math(math_id), Dim::Point(0.0)));
+        assert_eq!(lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.25), Dim::Math(math_id));
+        assert_eq!(lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.75), Dim::Point(100.0));
     }
 
     #[test]
