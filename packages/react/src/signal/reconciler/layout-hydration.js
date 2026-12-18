@@ -9,6 +9,7 @@ export function linkHydrationChildren(state, bn, nodes, parentHandle) {
     const meta = state.getMeta(item.h);
     meta.kind = item.kind;
     meta.customType = item.customType || 0;
+    meta.bakedText = typeof item.text === 'string' ? item.text : '';
     state.ensureKey(bn, item.h, meta);
     if (parentHandle) state.parentOf.set(item.h, parentHandle);
     meta.firstChild = linkHydrationChildren(state, bn, item.children, item.h);

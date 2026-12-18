@@ -9,6 +9,7 @@ export function createInitialMeta() {
     extraStyle: '',
     className: '',
     text: undefined,
+    bakedText: '',
     value: '',
     checked: false,
     scrollTop: 0,
@@ -66,6 +67,8 @@ export function createRendererState() {
     metaByHandle,
     parentOf,
     domElementByHandle,
+    hydrationDiagnostics: null,
+    hydrationUnclaimed: 0,
     getMeta,
     ensureKey,
   };

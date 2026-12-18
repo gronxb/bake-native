@@ -1,6 +1,6 @@
-import { test } from 'vitest';
+import { test, onTestFinished } from 'vitest';
 import assert from 'node:assert/strict';
-import React, { useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -671,4 +671,198 @@ test('CustomView creates customTypeId node, syncs customPayload, and delivers cu
   } finally {
     globalThis.__bn = prevBn;
   }
+});
+
+test('hydrateRoot emits diagnostic warning on text/kind/extra-sibling mismatch and zero warnings on exact match', () => {
+  const warnings: string[] = [];
+  const reported: any[] = [];
+  const origWarn = console.warn;
+  const origReport = (globalThis as any).__bakeReportWarning;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+  (globalThis as any).__bakeReportWarning = (r: any) => reported.push(r);
+  onTestFinished(() => {
+    console.warn = origWarn;
+    (globalThis as any).__bakeReportWarning = origReport;
+  });
+
+  // 1. Exact match -> ZERO warnings
+  const bakerMatch = createMockHost();
+  createRenderer(bakerMatch)
+    .createRoot()
+    .render(React.createElement(View, null, React.createElement(Text, null, 'Exact')));
+  const liveMatch = createMockHost({ initialTree: bakerMatch.root() });
+  createRenderer(liveMatch).hydrateRoot(React.createElement(View, null, React.createElement(Text, null, 'Exact')));
+  assert.deepEqual(warnings, []);
+  assert.deepEqual(reported, []);
+
+  // 2. Text mismatch on <Text> -> warns with baked vs client text and still patches
+  const bakerText = createMockHost();
+  createRenderer(bakerText)
+    .createRoot()
+    .render(React.createElement(View, null, React.createElement(Text, null, 'Hello')));
+  const liveText = createMockHost({ initialTree: bakerText.root() });
+  createRenderer(liveText).hydrateRoot(React.createElement(View, null, React.createElement(Text, null, 'World')));
+  assert.equal(bakerText.root().children[0].children[0].text, 'World');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Hydration mismatch/i);
+  assert.match(warnings[0], /Hello/);
+  assert.match(warnings[0], /World/);
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0].code, 'hydration-mismatch');
+
+  // 3. Kind mismatch -> warns with kind mismatch and heals cleanly
+  warnings.length = 0;
+  reported.length = 0;
+  const bakerKind = createMockHost();
+  createRenderer(bakerKind)
+    .createRoot()
+    .render(React.createElement('div', null, React.createElement('p', null, 'Same')));
+  const liveKind = createMockHost({ initialTree: bakerKind.root() });
+  createRenderer(liveKind).hydrateRoot(React.createElement('span', null, 'Same'), {
+    onRecoverableError() {},
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Hydration mismatch/i);
+  assert.match(warnings[0], /span/);
+  assert.match(warnings[0], /div/);
+
+  // 4. Extra baked sibling pruned -> warns
+  warnings.length = 0;
+  const bakerExtra = createMockHost();
+  createRenderer(bakerExtra)
+    .createRoot()
+    .render(
+      React.createElement(
+        View,
+        null,
+        React.createElement(Text, null, 'Keep'),
+        React.createElement(Text, null, 'Extra'),
+      ),
+    );
+  const liveExtra = createMockHost({ initialTree: bakerExtra.root() });
+  createRenderer(liveExtra).hydrateRoot(React.createElement(View, null, React.createElement(Text, null, 'Keep')), {
+    onRecoverableError() {},
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Hydration mismatch/i);
+
+  // 5. Text instance mismatch inside non-text container (<div>Hello</div> vs <div>World</div>)
+  warnings.length = 0;
+  const bakerTextInst = createMockHost();
+  createRenderer(bakerTextInst)
+    .createRoot()
+    .render(React.createElement('div', null, 'Loading...'));
+  const liveTextInst = createMockHost({ initialTree: bakerTextInst.root() });
+  createRenderer(liveTextInst).hydrateRoot(React.createElement('div', null, 'Ready'));
+  assert.equal(bakerTextInst.root().children[0].children[0].text, 'Ready');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Loading\.\.\./);
+  assert.match(warnings[0], /Ready/);
+
+  // 6. Baked "Hello" vs client "" -> warns and clears text
+  warnings.length = 0;
+  const bakerNonEmpty = createMockHost();
+  createRenderer(bakerNonEmpty)
+    .createRoot()
+    .render(React.createElement(View, null, React.createElement(Text, null, 'Hello')));
+  const liveEmpty = createMockHost({ initialTree: bakerNonEmpty.root() });
+  createRenderer(liveEmpty).hydrateRoot(React.createElement(View, null, React.createElement(Text, null, '')));
+  assert.equal(bakerNonEmpty.root().children[0].children[0].text, '');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /"Hello"/);
+  assert.match(warnings[0], /""/);
+
+  // 7. Baked "" vs client "Hello" -> warns and patches text
+  warnings.length = 0;
+  const bakerEmpty = createMockHost();
+  createRenderer(bakerEmpty)
+    .createRoot()
+    .render(React.createElement(View, null, React.createElement(Text, null, '')));
+  const liveNonEmpty = createMockHost({ initialTree: bakerEmpty.root() });
+  createRenderer(liveNonEmpty).hydrateRoot(React.createElement(View, null, React.createElement(Text, null, 'Hello')));
+  assert.equal(bakerEmpty.root().children[0].children[0].text, 'Hello');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /""/);
+  assert.match(warnings[0], /"Hello"/);
+
+  // 8. Client appends extra child where baked tree ended -> warns with missing baked node
+  warnings.length = 0;
+  const bakerShort = createMockHost();
+  createRenderer(bakerShort)
+    .createRoot()
+    .render(React.createElement(View, null, React.createElement(Text, null, 'First')));
+  const liveLong = createMockHost({ initialTree: bakerShort.root() });
+  createRenderer(liveLong).hydrateRoot(
+    React.createElement(
+      View,
+      null,
+      React.createElement(Text, null, 'First'),
+      React.createElement('button', null, 'Extra'),
+    ),
+    { onRecoverableError() {} },
+  );
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /missing baked node/i);
+
+  // 9. customType mismatch -> warns (both customTypeId A vs B and customTypeId A vs non-custom)
+  warnings.length = 0;
+  const bakerCustom = createMockHost();
+  createRenderer(bakerCustom)
+    .createRoot()
+    .render(React.createElement(CustomView, { customTypeId: 201 }));
+  const liveCustom = createMockHost({ initialTree: bakerCustom.root() });
+  createRenderer(liveCustom).hydrateRoot(React.createElement(CustomView, { customTypeId: 202 }), {
+    onRecoverableError() {},
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /custom\(202\)/);
+  assert.match(warnings[0], /custom\(201\)/);
+
+  warnings.length = 0;
+  const bakerCustomZero = createMockHost();
+  createRenderer(bakerCustomZero)
+    .createRoot()
+    .render(React.createElement(CustomView, { customTypeId: 201 }));
+  const liveCustomZero = createMockHost({ initialTree: bakerCustomZero.root() });
+  createRenderer(liveCustomZero).hydrateRoot(React.createElement('bake-custom', null), {
+    onRecoverableError() {},
+  });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /custom\(201\)/);
+});
+
+test('hydrateRoot emits ZERO warnings when useLayoutEffect adds or removes a child on mount after exact hydration', () => {
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+  onTestFinished(() => {
+    console.warn = origWarn;
+  });
+
+  function DynamicOnMount({ trigger }: { trigger: boolean }) {
+    const [mounted, setMounted] = useState(false);
+    useLayoutEffect(() => {
+      if (trigger) setMounted(true);
+    }, [trigger]);
+    return React.createElement(
+      View,
+      null,
+      !mounted && React.createElement(Text, null, 'Initial'),
+      mounted && React.createElement(Text, null, 'After layout effect'),
+    );
+  }
+
+  // Bake pass (no layout effect fired during bake)
+  const baker = createMockHost();
+  createRenderer(baker)
+    .createRoot()
+    .render(React.createElement(DynamicOnMount, { trigger: false }));
+
+  // Live hydration matches initial render, then useLayoutEffect swaps the child post-commit
+  const live = createMockHost({ initialTree: baker.root() });
+  createRenderer(live).hydrateRoot(React.createElement(DynamicOnMount, { trigger: true }));
+
+  assert.equal(baker.root().children[0].children.length, 1);
+  assert.equal(baker.root().children[0].children[0].text, 'After layout effect');
+  assert.deepEqual(warnings, [], 'post-hydration useLayoutEffect mutations must not trigger hydration warnings');
 });

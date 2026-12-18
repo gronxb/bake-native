@@ -95,10 +95,14 @@ export function createOctaneSignalAdapter(bnOverride) {
 
     if (props.text !== undefined) {
       if (typeof props.text === 'function' && typeof props.text.subscribe === 'function') {
-        bn.text(handle, String(props.text() ?? ''));
+        const initialText = String(props.text() ?? '');
+        adoption?.recordText?.(handle, initialText);
+        bn.text(handle, initialText);
         props.text.subscribe((v) => bn.text(handle, String(v ?? '')));
       } else {
-        bn.text(handle, String(props.text ?? ''));
+        const initialText = String(props.text ?? '');
+        adoption?.recordText?.(handle, initialText);
+        bn.text(handle, initialText);
       }
     }
 

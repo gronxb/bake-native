@@ -220,6 +220,10 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
       var tree = __bn.takeHydrationTree();
       if (!tree || tree.children.length !== 1) throw new Error('bad hydration tree');
       if (__bn.takeHydrationTree() !== null) throw new Error('second call must return null');
+      if (tree.children[0].text !== undefined) throw new Error('container should omit text');
+      if (tree.children[0].children[0].text !== 'Count: 0') {
+        throw new Error('expected baked text Count: 0, got ' + JSON.stringify(tree.children[0].children[0].text));
+      }
       var container = tree.children[0].h;
       var txt = tree.children[0].children[0].h;
       var count = 0;
@@ -251,6 +255,38 @@ fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
     assert_eq!(env.views_created, views_before_hermes);
 
     drop(rt);
+}
+
+#[test]
+fn hermes_hydration_tree_includes_utf8_baked_text_and_omits_empty() {
+    let mut env = TestEnv::default();
+    let (host, jsi_env) = make_hosts(&mut env);
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    unsafe {
+        let box_node = doc.create_node(Tag::View);
+        let empty_txt = doc.create_node(Tag::Text);
+        doc.set_text(empty_txt, "");
+        let utf8_txt = doc.create_node(Tag::Text);
+        doc.set_text(utf8_txt, "Hello 안녕 🍞");
+        doc.insert_node(box_node, empty_txt, std::ptr::null_mut());
+        doc.insert_node(box_node, utf8_txt, std::ptr::null_mut());
+        doc.insert_node(doc.root, box_node, std::ptr::null_mut());
+        let rt = BakeRuntime::new(&mut *doc, &jsi_env, 390.0, 844.0, 2.0);
+        rt.eval_bundle(
+            r#"
+              var tree = __bn.takeHydrationTree();
+              var root = tree.children[0];
+              if (root.text !== undefined) throw new Error('expected undefined text on View');
+              if (root.children[0].text !== undefined) throw new Error('expected undefined text on empty Text');
+              if (root.children[1].text !== 'Hello 안녕 🍞') {
+                throw new Error('unexpected UTF-8 baked text: ' + JSON.stringify(root.children[1].text));
+              }
+            "#
+            .as_bytes(),
+            "hydration_text.js",
+        )
+        .expect("hydration UTF-8 text check passes");
+    }
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

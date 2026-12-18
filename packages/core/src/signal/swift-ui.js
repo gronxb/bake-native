@@ -284,7 +284,9 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
           bn.insert(rec.handle, rec.buttonLabelHandle, adoption?.nextUnclaimedHandle(rec.handle));
         }
       }
-      bn.text(rec.buttonLabelHandle, String(props.label));
+      const labelText = String(props.label);
+      adoption?.recordText?.(rec.buttonLabelHandle, labelText);
+      bn.text(rec.buttonLabelHandle, labelText);
       bn.style(rec.buttonLabelHandle, STYLE_KEY.color, labelColor, UNIT_POINT);
       bn.style(rec.buttonLabelHandle, STYLE_KEY.textAlign, 1, UNIT_POINT);
       bn.style(rec.buttonLabelHandle, STYLE_KEY.fontSize, explicitFontSize ?? 16, UNIT_POINT);
@@ -320,6 +322,7 @@ export function applySwiftUiProps(bn, rec, props, prevStyleMap, bindToggle, isIn
           );
         }
       }
+      adoption?.recordText?.(rec.toggleLabelHandle, labelStr);
       bn.text(rec.toggleLabelHandle, labelStr);
       bn.style(rec.toggleLabelHandle, STYLE_KEY.fontSize, explicitFontSize ?? 16, UNIT_POINT);
       bn.style(rec.toggleLabelHandle, STYLE_KEY.flexShrink, 1, UNIT_POINT);

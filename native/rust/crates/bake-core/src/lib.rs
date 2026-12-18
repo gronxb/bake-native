@@ -18,6 +18,7 @@ pub mod custom_view;
 pub mod doc;
 pub mod events;
 pub mod ffi;
+pub mod ffi_node_inspect;
 pub mod layout;
 pub mod motion;
 pub mod node;

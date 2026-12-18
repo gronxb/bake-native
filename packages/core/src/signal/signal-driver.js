@@ -27,7 +27,7 @@ import {
   SIMPLE_STYLE_TAGS,
 } from './properties.js';
 import { createNodeStore } from './node-store.js';
-import { createAdoptionSession } from './adoption.js';
+import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { NO_DIRECT } from '../direct-style.js';
 import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
@@ -147,7 +147,8 @@ export function createSignalSession(bn, opts = {}) {
 
   function ensurePortalRoot() {
     if (portalRootRec) return portalRootRec;
-    const h = bn.create(TAG_ID.View);
+    const claimed = adoption?.tryClaim(rootRec.handle, TAG_ID.View);
+    const h = claimed || bn.create(TAG_ID.View);
     bn.style(h, STYLE_KEY.position, 1, UNIT_POINT); // absolute
     bn.style(h, STYLE_KEY.top, 0, UNIT_POINT);
     bn.style(h, STYLE_KEY.left, 0, UNIT_POINT);
@@ -155,9 +156,8 @@ export function createSignalSession(bn, opts = {}) {
     bn.style(h, STYLE_KEY.height, 0, UNIT_POINT);
     bn.style(h, STYLE_KEY.overflow, 1, UNIT_POINT); // hidden
     if (typeof bn.customPayload === 'function') bn.customPayload(h, 'bake-portal-root');
-    bn.insert(rootRec.handle, h, null);
-    portalRootRec = { handle: h, children: [] };
-    return portalRootRec;
+    if (!claimed) bn.insert(rootRec.handle, h, adoption?.nextUnclaimedHandle(rootRec.handle));
+    return (portalRootRec = { handle: h, children: [] });
   }
 
   function clearSubtreeHandles(rec) {
@@ -257,12 +257,11 @@ export function createSignalSession(bn, opts = {}) {
   if (hasDocumentPointerDown()) updateHandlerMask(rootRec);
 
   const tree = bn.takeHydrationTree?.();
-  let adoption = tree && createAdoptionSession(bn, rootHandle, tree.children);
+  let adoption = tree && createHydrationAdoptionSession(bn, rootHandle, tree.children);
+  const setText = (h, s) => (adoption?.recordText(h, s), bn.text(h, s));
   let adoptedCount = 0;
   globalThis.__bakeAdopting = Boolean(adoption);
   const keyedSheets = new Set();
-
-  // Layout notifications can trigger another render and flush pending mount effects.
   // Keep both behind the same frame boundary while the first commit adopts the screen.
   function scheduleAfterCommit(callback) {
     if (adoptedCount && globalThis.__bakeAdopting) requestAnimationFrame(() => callback());
@@ -293,7 +292,7 @@ export function createSignalSession(bn, opts = {}) {
       return;
     const children = parentRec.children;
     if (parentRec.wasCollapsedText) {
-      bn.text(parentRec.handle, '');
+      setText(parentRec.handle, '');
       parentRec.wasCollapsedText = false;
     }
     if (parentRec.type === 'label' && children.some((c) => c.type !== '#text')) {
@@ -332,13 +331,13 @@ export function createSignalSession(bn, opts = {}) {
         }
         store.bindHandle(leader, claimed);
         bn.attr(claimed, 'data-bake-text', '1');
-        bn.text(claimed, text);
+        setText(claimed, text);
         leader.renderedText = text;
         if (isNew) {
           bn.insert(parentRec.handle, claimed, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
         }
       } else if (leader.renderedText !== text) {
-        bn.text(leader.handle, text);
+        setText(leader.handle, text);
         leader.renderedText = text;
       }
     }
@@ -364,7 +363,7 @@ export function createSignalSession(bn, opts = {}) {
             c.renderedText = undefined;
           }
         }
-        bn.text(parentRec.handle, collectText(parentRec));
+        setText(parentRec.handle, collectText(parentRec));
         parentRec.wasCollapsedText = true;
         return;
       }
@@ -431,7 +430,7 @@ export function createSignalSession(bn, opts = {}) {
         bn.insert(parentRec.handle, rec.handle, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
       } else if (leafText && !collapseLeafText && rec.lastInlineText === undefined) {
         // A baked leaf stores text on the parent itself. Pruning children cannot clear it.
-        bn.text(rec.handle, '');
+        setText(rec.handle, '');
       }
     } else {
       bn.insert(parentRec.handle, rec.handle, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
@@ -455,7 +454,7 @@ export function createSignalSession(bn, opts = {}) {
 
     // Recurse top-down to materialize/adopt all children in exact pre-order!
     if (collapseLeafText) {
-      bn.text(rec.handle, collectText(rec));
+      setText(rec.handle, collectText(rec));
       rec.wasCollapsedText = true;
     } else {
       if (rec.type === 'label' && rec.children.some((c) => c.type !== '#text')) {
@@ -485,11 +484,11 @@ export function createSignalSession(bn, opts = {}) {
             }
             store.bindHandle(leader, claimed);
             bn.attr(claimed, 'data-bake-text', '1');
-            bn.text(claimed, text);
+            setText(claimed, text);
             leader.renderedText = text;
             if (isNew) bn.insert(rec.handle, claimed, adoption?.nextUnclaimedHandle(rec.handle));
           } else if (leader.renderedText !== text) {
-            bn.text(leader.handle, text);
+            setText(leader.handle, text);
             leader.renderedText = text;
           }
         } else {
@@ -702,12 +701,12 @@ export function createSignalSession(bn, opts = {}) {
             const p = rec.parent;
             if (p) {
               if (p.wasCollapsedText && p.children.length === 1 && p.handle) {
-                bn.text(p.handle, nextText);
+                setText(p.handle, nextText);
               } else {
                 syncParentLeafText(p);
               }
             } else if (rec.handle) {
-              bn.text(rec.handle, nextText);
+              setText(rec.handle, nextText);
             }
           }
         } else {

@@ -689,6 +689,7 @@ export function createPropertyWriter(bn, bindToggle, subtrees, onModalOpen = nul
       rec.type !== 'swiftui-textfield' &&
       rec.type !== 'swiftui-securefield'
     ) {
+      adoption?.recordText?.(h, props.text);
       bn.text(h, props.text);
       rec.lastInlineText = props.text;
     }

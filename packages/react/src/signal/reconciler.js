@@ -9,6 +9,7 @@ import {
   DiscreteEventPriority,
   NoEventPriority,
 } from 'react-reconciler/constants.js';
+import { createHydrationDiagnostics } from '@bake-native/core/host';
 import { validateHydrationStrategy } from './reconciler/constants.js';
 import { createDispatcher } from './reconciler/dispatch.js';
 import { createHostConfig } from './reconciler/host-config.js';
@@ -140,6 +141,9 @@ export function createRenderer(bnOverride) {
     };
 
     const prevPriority = currentUpdatePriority;
+    const diagnostics = createHydrationDiagnostics();
+    state.hydrationDiagnostics = diagnostics;
+    state.hydrationUnclaimed = 0;
     let fiberRoot;
     try {
       currentUpdatePriority = DiscreteEventPriority;
@@ -159,10 +163,18 @@ export function createRenderer(bnOverride) {
         null,
       );
       reconciler.flushSyncWork();
+      if (state.hydrationDiagnostics) {
+        if (state.hydrationUnclaimed > 0) {
+          state.hydrationDiagnostics.recordUnclaimedNodes(state.hydrationUnclaimed);
+        }
+        state.hydrationDiagnostics.finish();
+      }
     } catch (e) {
       defaultErrorHandler(e);
       throw e;
     } finally {
+      state.hydrationDiagnostics = null;
+      state.hydrationUnclaimed = 0;
       currentUpdatePriority = prevPriority;
     }
 

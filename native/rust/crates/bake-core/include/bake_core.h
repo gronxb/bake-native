@@ -412,6 +412,8 @@ void     bake_node_release_async(bake_node *node);
 
 uint32_t bake_node_kind(const bake_node *node);
 uint32_t bake_node_custom_type(const bake_node *node);
+/* Borrowed UTF-8 bytes of node text (not NUL-terminated), or NULL when absent/empty. */
+const char *bake_node_get_text(const bake_node *node, size_t *out_len);
 bake_node *bake_node_first_child(const bake_node *node);
 bake_node *bake_node_next_sibling(const bake_node *node);
 void    *bake_node_view(const bake_node *node);

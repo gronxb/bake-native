@@ -1,8 +1,18 @@
-import { test } from 'vitest';
+import { test, onTestFinished } from 'vitest';
 import assert from 'node:assert/strict';
 
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { createOctaneSignalAdapter } from '@bake-native/octane/signal';
+
+function captureWarnings() {
+  const warnings: string[] = [];
+  const orig = console.warn;
+  console.warn = (...args: unknown[]) => warnings.push(args.map(String).join(' '));
+  onTestFinished(() => {
+    console.warn = orig;
+  });
+  return warnings;
+}
 
 test('Octane direct adapter: fine-grained signal writes directly to Node with viewsCreatedOnAdopt === 0', () => {
   // Phase 1: Bake pass
@@ -111,4 +121,31 @@ test('Octane keeps the adopted parent when a new sibling precedes a retained but
   assert.equal(parent.children[0].kind, TAG_ID.span);
   assert.equal(parent.children[1], button);
   assert.equal(host._stats.nodesCreated, 4);
+});
+
+test('Octane hydration warns on text mismatch and emits zero warnings on exact match', () => {
+  const warnings = captureWarnings();
+
+  // Exact match -> zero warnings
+  const bakerA = createMockHost();
+  createOctaneSignalAdapter(bakerA).hydrateRoot(() =>
+    createOctaneSignalAdapter(bakerA).element('Text', { text: 'Hello' }),
+  );
+  const liveA = createMockHost({ initialTree: bakerA.root() });
+  const adapterA = createOctaneSignalAdapter(liveA);
+  adapterA.hydrateRoot(() => adapterA.element('Text', { text: 'Hello' }));
+  assert.deepEqual(warnings, []);
+
+  // Text mismatch -> warns and patches to client text
+  const bakerB = createMockHost();
+  const bakeAdapterB = createOctaneSignalAdapter(bakerB);
+  bakeAdapterB.hydrateRoot(() => bakeAdapterB.element('Text', { text: 'Hello' }));
+  const liveB = createMockHost({ initialTree: bakerB.root() });
+  const liveAdapterB = createOctaneSignalAdapter(liveB);
+  liveAdapterB.hydrateRoot(() => liveAdapterB.element('Text', { text: 'World' }));
+  assert.equal(bakerB.root().children[0].text, 'World');
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /Hydration mismatch/i);
+  assert.match(warnings[0], /Hello/);
+  assert.match(warnings[0], /World/);
 });

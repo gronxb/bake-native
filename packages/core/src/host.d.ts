@@ -164,7 +164,13 @@ export declare function buildRouteParams(defaultParams: unknown, allowParams: un
 export declare function buildRouteSearch(defaultSearch: unknown, allowParams: unknown): any;
 export declare function __resolveRegisteredScreen(): any;
 export declare function __resetScreenForTests(): void;
-export declare function createAdoptionSession(bn: unknown, rootHandle: unknown, children: unknown): any;
+export declare function createAdoptionSession(
+  bn: unknown,
+  rootHandle: unknown,
+  children: unknown,
+  options?: Record<string, unknown>,
+): any;
+export declare function createHydrationDiagnostics(options?: Record<string, unknown>): any;
 export declare function createMockHost(options?: Record<string, unknown>): any;
 export declare function createSignalSession(bn: unknown, opts?: Record<string, unknown>): any;
 export declare function composeBakeTransformMatrix(t: unknown): any;
