@@ -427,6 +427,9 @@ extension BakeUIKitHost {
       return
     }
     if child.superview !== parent {
+      if let oldParent = child.superview {
+        bakeNoteRemovingSubview(child, from: oldParent)
+      }
       child.removeFromSuperview()
       // The core's index counts children only: a background the view draws in a subview
       // (padding-box background, background image) is not one.
@@ -504,6 +507,9 @@ extension BakeUIKitHost {
     child.bakeHoistedOriginOffset = nil
     child.bakeStickyOffset = .zero
     pendingSticky.removeValue(forKey: ObjectIdentifier(child))
+    if let superview = child.superview {
+      bakeNoteRemovingSubview(child, from: superview)
+    }
     child.removeFromSuperview()
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {
       sui.portalContentDidLayout(parent)

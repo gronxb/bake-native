@@ -44,6 +44,28 @@ func bakeZOrderedHitTest(
 @MainActor
 private var bakeSyncingNegativeZContainers = Set<ObjectIdentifier>()
 
+/// Whether `bakeSyncNegativeZSubviewOrder` is actively reordering `parent`'s subviews.
+/// UIKit calls `didAddSubview(_:)` re-entrantly when `insertSubview(_:belowSubview:)` moves an
+/// already-attached subview; containers check this to skip duplicate bookkeeping.
+@MainActor
+func bakeIsSyncingNegativeZSubviewOrder(in parent: UIView) -> Bool {
+  bakeSyncingNegativeZContainers.contains(ObjectIdentifier(parent))
+}
+
+/// Clears `bakeHasNegativeZContentSubview` on `parent` when its last negative-`zPosition`
+/// content subview is removed. Zero overhead when `parent` has no negative-z content subviews.
+@MainActor
+func bakeNoteRemovingSubview(_ subview: UIView, from parent: UIView) {
+  guard parent.bakeHasNegativeZContentSubview,
+        !(subview is BakeDecorationView),
+        subview.layer.zPosition < 0 else {
+    return
+  }
+  parent.bakeHasNegativeZContentSubview = parent.subviews.contains {
+    $0 !== subview && !($0 is BakeDecorationView) && $0.layer.zPosition < 0
+  }
+}
+
 /// Reorders negative-`zPosition` content subviews in `parent` so they precede non-negative
 /// content subviews in ascending `zPosition` order, while keeping `BakeDecorationView`s at
 /// the very back and preserving non-negative content subviews in DOM order.

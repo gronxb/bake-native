@@ -163,5 +163,78 @@ final class BakeHitTestUIKitTests: XCTestCase {
     XCTAssertTrue(container.subviews[2] === body)
     XCTAssertNil(container.accessibilityElements, "decorated container must not override accessibilityElements")
   }
+
+  func testPlainSubviewCountStaysAccurateAcrossNegativeZReorderAndRemoval() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    frontCard.applyVisual(makeVisual(zIndex: 2))
+    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
+
+    container.addSubview(frontCard)
+    XCTAssertEqual(container.plainSubviewCount, 1)
+
+    // Reordering `slider` below `frontCard` via `insertSubview(_:belowSubview:)` must not
+    // double-increment `plainSubviewCount` on UIKit's re-entrant `didAddSubview(_:)`.
+    container.addSubview(slider)
+    XCTAssertEqual(container.subviews.count, 2)
+    XCTAssertEqual(container.plainSubviewCount, 2)
+    XCTAssertTrue(container.subviews[0] === slider)
+    XCTAssertTrue(container.subviews[1] === frontCard)
+
+    // Re-applying a lower negative z-index triggers another reorder without drifting the count.
+    slider.applyVisual(makeVisual(zIndex: -5))
+    XCTAssertEqual(container.plainSubviewCount, 2)
+
+    slider.removeFromSuperview()
+    XCTAssertEqual(container.subviews.count, 1)
+    XCTAssertEqual(container.plainSubviewCount, 1)
+
+    frontCard.removeFromSuperview()
+    XCTAssertEqual(container.subviews.count, 0)
+    XCTAssertEqual(container.plainSubviewCount, 0)
+  }
+
+  func testClearingNegativeZPositionResetsHasNegativeZFlag() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
+
+    container.addSubview(frontCard)
+    container.addSubview(slider)
+    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
+
+    bakeApplyZPosition(0, to: slider)
+    XCTAssertFalse(container.bakeHasNegativeZContentSubview)
+  }
+
+  func testRemovingNegativeZSubviewResetsHasNegativeZFlag() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let sliderA = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
+    let sliderB = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -2)
+
+    container.addSubview(frontCard)
+    container.addSubview(sliderA)
+    container.addSubview(sliderB)
+    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
+
+    // Removing one of two negative-z subviews keeps the flag true until the last is removed.
+    sliderA.removeFromSuperview()
+    XCTAssertTrue(container.bakeHasNegativeZContentSubview)
+
+    sliderB.removeFromSuperview()
+    XCTAssertFalse(container.bakeHasNegativeZContentSubview)
+
+    // Same flag cleanup on BakeScrollView.
+    let scroll = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let scrollFront = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let scrollSlider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
+    scroll.addSubview(scrollFront)
+    scroll.addSubview(scrollSlider)
+    XCTAssertTrue(scroll.bakeHasNegativeZContentSubview)
+
+    scrollSlider.removeFromSuperview()
+    XCTAssertFalse(scroll.bakeHasNegativeZContentSubview)
+  }
 }
 #endif

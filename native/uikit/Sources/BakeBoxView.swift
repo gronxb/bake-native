@@ -115,6 +115,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if let count = plainSubviewCount {
       plainSubviewCount = subview is BakeDecorationView ? nil : count + 1
     }
@@ -141,6 +142,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
+    bakeNoteRemovingSubview(subview, from: self)
     super.willRemoveSubview(subview)
     syncPointerInteraction(ignoring: subview)
   }

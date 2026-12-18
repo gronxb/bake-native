@@ -50,9 +50,15 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
       bakeSyncNegativeZSubviewOrder(in: self)
     }
+  }
+
+  override func willRemoveSubview(_ subview: UIView) {
+    bakeNoteRemovingSubview(subview, from: self)
+    super.willRemoveSubview(subview)
   }
 
   override func willMove(toSuperview newSuperview: UIView?) {
