@@ -881,69 +881,10 @@ pub unsafe extern "C" fn bake_node_release_async(node: *mut Node) {
     Doc::release_node_async(node);
 }
 
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_kind(node: *const Node) -> u32 {
-    if node.is_null() {
-        return 0;
-    }
-    (*node).kind as u32
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_custom_type(node: *const Node) -> u32 {
-    if node.is_null() {
-        return 0;
-    }
-    (*node).custom_type_id()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_first_child(node: *const Node) -> *mut Node {
-    if node.is_null() {
-        return std::ptr::null_mut();
-    }
-    (*node)
-        .children
-        .iter()
-        .copied()
-        .find(|&c| !(*c).is_generated())
-        .unwrap_or(std::ptr::null_mut())
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_next_sibling(node: *const Node) -> *mut Node {
-    if node.is_null() || (*node).parent.is_null() {
-        return std::ptr::null_mut();
-    }
-    let parent = &*(*node).parent;
-    let node_mut = node as *mut Node;
-    let mut pos = parent.walk_index.get();
-    if parent.children.get(pos) != Some(&node_mut) {
-        // A new walk, an interleaved reader or an edit can invalidate the hint.
-        let Some(found) = parent.children.iter().position(|&c| c == node_mut) else {
-            return std::ptr::null_mut();
-        };
-        pos = found;
-    }
-    let mut next_pos = pos + 1;
-    while let Some(&c) = parent.children.get(next_pos) {
-        if !(*c).is_generated() {
-            parent.walk_index.set(next_pos);
-            return c;
-        }
-        next_pos += 1;
-    }
-    parent.walk_index.set(next_pos);
-    std::ptr::null_mut()
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_view(node: *const Node) -> *mut c_void {
-    if node.is_null() {
-        return std::ptr::null_mut();
-    }
-    (*node).view
-}
+pub use crate::ffi_node_inspect::{
+    bake_node_custom_type, bake_node_first_child, bake_node_get_text, bake_node_kind,
+    bake_node_next_sibling, bake_node_view,
+};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn bake_style_key_name(key: u16) -> *const c_char {

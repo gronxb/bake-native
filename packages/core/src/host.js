@@ -50,7 +50,10 @@ export {
   routeFrameFile,
   savedGroupOnWeb,
 } from './screen.js';
-export { createAdoptionSession } from './signal/adoption.js';
+export {
+  createHydrationAdoptionSession as createAdoptionSession,
+  createHydrationDiagnostics,
+} from './signal/hydration-diagnostics.js';
 export {
   BAKED_MAGIC,
   BAKED_VERSION,

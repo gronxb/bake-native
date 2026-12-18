@@ -151,12 +151,14 @@ export function createMockHost(options = {}) {
         return null;
       }
       function wrap(node) {
-        return {
+        const entry = {
           h: node,
           kind: node.kind,
           customType: node.customTypeId || 0,
           children: node.children.map(wrap),
         };
+        if (node.text) entry.text = node.text;
+        return entry;
       }
       return {
         root: hydrationTree,

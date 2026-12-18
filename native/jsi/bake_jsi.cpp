@@ -77,6 +77,14 @@ jsi::Object JsiBridge::buildHydrationSubtree(bake_node *node) {
   entry.setProperty(rt_, "h", makeNodeHandle(node, false));
   entry.setProperty(rt_, "kind", static_cast<double>(bake_node_kind(node)));
   entry.setProperty(rt_, "customType", static_cast<double>(bake_node_custom_type(node)));
+  size_t text_len = 0;
+  const char *text_ptr = bake_node_get_text(node, &text_len);
+  if (text_ptr != nullptr && text_len > 0) {
+    entry.setProperty(
+        rt_,
+        "text",
+        jsi::String::createFromUtf8(rt_, reinterpret_cast<const uint8_t *>(text_ptr), text_len));
+  }
 
   std::vector<bake_node *> kids;
   for (bake_node *c = bake_node_first_child(node); c != nullptr; c = bake_node_next_sibling(c)) {
