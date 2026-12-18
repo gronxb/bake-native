@@ -14,6 +14,7 @@ mod a11y_scroll;
 mod callbacks;
 mod commands;
 mod console_sink;
+mod control_activation;
 mod focus_report;
 mod handle;
 mod ime;

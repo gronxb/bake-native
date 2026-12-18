@@ -127,33 +127,8 @@ impl BakeDesktopHost {
                 self.insert_text_at_cursor(value.unwrap_or(""))
             }
             "toggle" => {
-                unsafe {
-                    if let Some(ctrl) = &mut (*target).control {
-                        if matches!(
-                            ctrl.kind,
-                            ControlKind::Checkbox | ControlKind::Radio | ControlKind::Toggle
-                        ) {
-                            let next = match ctrl.kind {
-                                ControlKind::Radio => true,
-                                _ => !ctrl.checked,
-                            };
-                            ctrl.checked = next;
-                            mark_dirty(target, DIRTY_CONTROL | DIRTY_A11Y);
-                            if let Some(rt) = &self.runtime {
-                                let s = JsiValue::String(
-                                    if next { "true" } else { "false" }.to_owned(),
-                                );
-                                rt.dispatch_event(
-                                    target,
-                                    "change",
-                                    if next { 1.0 } else { 0.0 },
-                                    Some(&s),
-                                );
-                            }
-                            self.commit_current();
-                            return true;
-                        }
-                    }
+                if self.activate_checkable_control(target, false).is_some() {
+                    return true;
                 }
                 // A menu item, a pressed button or any role that toggles without a native
                 // control toggles on a click.
@@ -551,5 +526,156 @@ mod tests {
         assert_eq!(find(&tree, "slider", "Volume").text_selection, None);
         assert!(!host.a11y_perform_action(slider, "setSelection", Some("0,0")));
         assert!(!host.a11y_perform_action(slider, "replaceSelection", Some("x")));
+    }
+
+    /// A page with an unchecked checkbox and an unchecked radio logging every dispatched event as
+    /// `ev=<type>:<payload>:<checked_extra>`. Sets `globalThis.__preventPress = true` to test
+    /// `preventDefault()` on click.
+    fn host_with_checkables() -> BakeDesktopHost {
+        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+        host.load_stylesheet(
+            "body { margin: 0 } .c { display: block; width: 40px; height: 40px }",
+        );
+        let js = format!(
+            r#"
+            var root = __bn.root();
+            var cb = __bn.create({input});
+            __bn.className(cb, "c");
+            __bn.attr(cb, "type", "checkbox");
+            __bn.attr(cb, "aria-label", "Accept");
+            __bn.handlers(cb, {press});
+            __bn.insert(root, cb, null);
+
+            var radio = __bn.create({input});
+            __bn.className(radio, "c");
+            __bn.attr(radio, "type", "radio");
+            __bn.attr(radio, "aria-label", "Pro");
+            __bn.handlers(radio, {press});
+            __bn.insert(root, radio, null);
+
+            var disabledCb = __bn.create({input});
+            __bn.className(disabledCb, "c");
+            __bn.attr(disabledCb, "type", "checkbox");
+            __bn.attr(disabledCb, "disabled", "true");
+            __bn.attr(disabledCb, "aria-label", "Locked");
+            __bn.handlers(disabledCb, {press});
+            __bn.insert(root, disabledCb, null);
+
+            var preventCb = __bn.create({input});
+            __bn.className(preventCb, "c");
+            __bn.attr(preventCb, "type", "checkbox");
+            __bn.attr(preventCb, "checked", "true");
+            __bn.attr(preventCb, "aria-label", "Prevented");
+            __bn.handlers(preventCb, {press});
+            __bn.insert(root, preventCb, null);
+
+            var syncPreventCb = __bn.create({input});
+            __bn.className(syncPreventCb, "c");
+            __bn.attr(syncPreventCb, "type", "checkbox");
+            __bn.attr(syncPreventCb, "aria-label", "SyncPrevent");
+            __bn.handlers(syncPreventCb, {press});
+            __bn.insert(root, syncPreventCb, null);
+
+            globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                if (type === "focus" || type === "blur" || type === "keydown" || type === "keyup") return 0;
+                var name = key === __bn.key(cb) ? "cb"
+                    : key === __bn.key(radio) ? "radio"
+                    : key === __bn.key(preventCb) ? "prevent"
+                    : key === __bn.key(syncPreventCb) ? "syncPrevent"
+                    : "locked";
+                var chk = extra && typeof extra === "object" && "checked" in extra ? String(extra.checked) : String(extra);
+                console.log("ev=" + name + ":" + type + ":" + payload + ":" + chk);
+                if (type === "press" && name === "prevent") return 3;
+                if (type === "press" && name === "syncPrevent") {{
+                    __bn.attr(syncPreventCb, "checked", "true");
+                    return 3;
+                }}
+                return 1;
+            }};
+            __bn.commit();
+            "#,
+            input = Tag::Input as u32,
+            press = bake_core::style_keys::HANDLER_PRESS,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "checkable_click.js")
+            .expect("eval");
+        host.build_scene(320.0, 480.0, 1.0);
+        host
+    }
+
+    #[test]
+    fn checkbox_and_radio_fire_press_before_input_and_change_on_click_keyboard_and_a11y_toggle() {
+        let mut host = host_with_checkables();
+        let tree = host.a11y_tree().unwrap();
+        let cb = find(&tree, "checkbox", "Accept").clone();
+        let radio = find(&tree, "radio", "Pro").clone();
+        let locked = find(&tree, "checkbox", "Locked").clone();
+        let prevented = find(&tree, "checkbox", "Prevented").clone();
+        let sync_prevented = find(&tree, "checkbox", "SyncPrevent").clone();
+
+        // 1. Mouse click on checkbox: press -> input -> change in HTML order.
+        host.handle_click(cb.frame.x + cb.frame.w / 2.0, cb.frame.y + cb.frame.h / 2.0);
+        assert_eq!(
+            events(&host),
+            ["cb:press:1:true", "cb:input:1:true", "cb:change:1:true"]
+        );
+
+        // 2. Keyboard Space on focused checkbox: press -> input -> change (unchecking).
+        let before = events(&host).len();
+        host.handle_key_down(" ", false);
+        assert_eq!(
+            &events(&host)[before..],
+            ["cb:press:0:false", "cb:input:0:false", "cb:change:0:false"]
+        );
+
+        // 3. A11y toggle on checkbox: press -> input -> change (checking).
+        let before = events(&host).len();
+        assert!(host.a11y_perform_action(cb.node_key, "toggle", None));
+        assert_eq!(
+            &events(&host)[before..],
+            ["cb:press:1:true", "cb:input:1:true", "cb:change:1:true"]
+        );
+
+        // 4. Mouse click on unchecked radio -> press, input, change; second click -> press only.
+        let before = events(&host).len();
+        host.handle_click(radio.frame.x + radio.frame.w / 2.0, radio.frame.y + radio.frame.h / 2.0);
+        assert_eq!(
+            &events(&host)[before..],
+            ["radio:press:1:true", "radio:input:1:true", "radio:change:1:true"]
+        );
+        let before = events(&host).len();
+        host.handle_click(radio.frame.x + radio.frame.w / 2.0, radio.frame.y + radio.frame.h / 2.0);
+        assert_eq!(&events(&host)[before..], ["radio:press:1:true"]);
+
+        // 5. Disabled checkbox emits nothing on click.
+        let before = events(&host).len();
+        host.handle_click(locked.frame.x + locked.frame.w / 2.0, locked.frame.y + locked.frame.h / 2.0);
+        assert_eq!(&events(&host)[before..], Vec::<String>::new());
+
+        // 6. preventDefault() in press reverts checked state and suppresses input & change.
+        let before = events(&host).len();
+        host.handle_click(
+            prevented.frame.x + prevented.frame.w / 2.0,
+            prevented.frame.y + prevented.frame.h / 2.0,
+        );
+        assert_eq!(&events(&host)[before..], ["prevent:press:0:false"]);
+        assert_eq!(
+            find(&host.a11y_tree().unwrap(), "checkbox", "Prevented").checked,
+            Some(true),
+            "preventDefault must revert checkbox back to checked"
+        );
+
+        // 7. preventDefault() + synchronous checked attr update keeps the JS-written checked state.
+        let before = events(&host).len();
+        host.handle_click(
+            sync_prevented.frame.x + sync_prevented.frame.w / 2.0,
+            sync_prevented.frame.y + sync_prevented.frame.h / 2.0,
+        );
+        assert_eq!(&events(&host)[before..], ["syncPrevent:press:1:true"]);
+        assert_eq!(
+            find(&host.a11y_tree().unwrap(), "checkbox", "SyncPrevent").checked,
+            Some(true),
+            "synchronous checked update during preventDefault must not be reverted"
+        );
     }
 }

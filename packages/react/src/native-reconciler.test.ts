@@ -161,6 +161,40 @@ test("onChange of a text field, textarea or range is on input, as React DOM's; a
   root.dispose();
 });
 
+test('React checkbox and radio bind onClick independently of onChange', () => {
+  const { root, batches } = nativeRoot();
+  const calls = [];
+  function Screen() {
+    return h(
+      'main',
+      {},
+      h('input', { id: 'cb-click', type: 'checkbox', onClick: (e) => calls.push('cb:' + e.target.checked) }),
+      h('input', { id: 'radio-click', type: 'radio', onClick: (e) => calls.push('radio:' + e.target.checked) }),
+      h('input', {
+        id: 'cb-both',
+        type: 'checkbox',
+        onClick: () => calls.push('both:click'),
+        onChange: () => calls.push('both:change'),
+      }),
+    );
+  }
+  root.render(Screen, {});
+  const commands = batches[0].commands;
+  const node = (id) => commands.find((c) => c.op === 'create' && c.props.id === id).id;
+  const eventsOf = (id) => commands.filter((c) => c.op === 'event' && c.id === node(id));
+  assert.deepEqual(
+    ['cb-click', 'radio-click', 'cb-both'].map((id) => eventsOf(id).map((c) => c.type)),
+    [['click'], ['click'], ['click', 'change']],
+  );
+  const lid = (id, type) => eventsOf(id).find((c) => c.type === type).listener.id;
+  root.dispatchEvent(lid('cb-click', 'click'), { type: 'click', target: { checked: true } });
+  root.dispatchEvent(lid('radio-click', 'click'), { type: 'click', target: { checked: true } });
+  root.dispatchEvent(lid('cb-both', 'click'), { type: 'click', target: { checked: true } });
+  root.dispatchEvent(lid('cb-both', 'change'), { type: 'change', target: { checked: true } });
+  assert.deepEqual(calls, ['cb:true', 'radio:true', 'both:click', 'both:change']);
+  root.dispose();
+});
+
 test('keyed siblings move or insert in order; removed descendants and stale native deliveries are released', () => {
   const { root, batches } = nativeRoot();
   const calls = [];

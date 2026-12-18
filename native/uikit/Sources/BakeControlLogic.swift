@@ -52,6 +52,25 @@ struct BakeControlPayload: Equatable, Sendable {
   }
 }
 
+/// Planned state transition for a user activation on a checkbox, radio, or toggle control.
+struct BakeControlActivationPlan: Equatable, Sendable {
+  let wasChecked: Bool
+  let nextChecked: Bool
+  let stateChanged: Bool
+}
+
+/// Follow-up event emitted after `press` (`click`) on a checkable/toggleable control.
+enum BakeControlActivationEvent: Equatable, Sendable {
+  case input(checked: Bool)
+  case change(checked: Bool)
+}
+
+/// Post-`press` outcome: whether the pre-click visual toggle must revert and which events follow.
+struct BakeControlActivationOutcome: Equatable, Sendable {
+  let shouldRevertChecked: Bool
+  let followUpEvents: [BakeControlActivationEvent]
+}
+
 /// Pure control value math, JSON payload parsing, progress clamping, and sizing helpers.
 enum BakeControlLogic {
   /// Parses a finite `Double` from JSON numbers or numeric strings; rejects booleans and `NaN`/`Inf`.
@@ -178,5 +197,41 @@ enum BakeControlLogic {
   static func checkboxSymbolSize(boxSide: CGFloat) -> CGFloat {
     guard boxSide.isFinite else { return 12 }
     return max(8, min(12, boxSide * 0.65))
+  }
+
+  /// Plans a user activation on `.checkbox`, `.radio`, or `.toggle` following HTML activation
+  /// semantics: disabled or non-checkable controls return `nil`; an already-checked radio reports
+  /// `stateChanged == false` so `press` (`click`) still fires without `input`/`change`.
+  static func planActivation(
+    kind: BakeControlKind,
+    isChecked: Bool,
+    isDisabled: Bool
+  ) -> BakeControlActivationPlan? {
+    guard !isDisabled else { return nil }
+    switch kind {
+    case .checkbox, .toggle:
+      return BakeControlActivationPlan(wasChecked: isChecked, nextChecked: !isChecked, stateChanged: true)
+    case .radio:
+      return BakeControlActivationPlan(wasChecked: isChecked, nextChecked: true, stateChanged: !isChecked)
+    case .slider, .select, .spinner, .progress:
+      return nil
+    }
+  }
+
+  /// Resolves post-`press` follow-up events and whether the pre-click toggle must revert.
+  static func resolveActivationOutcome(
+    plan: BakeControlActivationPlan,
+    clickAllowed: Bool
+  ) -> BakeControlActivationOutcome {
+    if !clickAllowed {
+      return BakeControlActivationOutcome(shouldRevertChecked: plan.stateChanged, followUpEvents: [])
+    }
+    guard plan.stateChanged else {
+      return BakeControlActivationOutcome(shouldRevertChecked: false, followUpEvents: [])
+    }
+    return BakeControlActivationOutcome(
+      shouldRevertChecked: false,
+      followUpEvents: [.input(checked: plan.nextChecked), .change(checked: plan.nextChecked)]
+    )
   }
 }

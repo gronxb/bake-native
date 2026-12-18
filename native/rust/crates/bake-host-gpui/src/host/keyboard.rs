@@ -4,7 +4,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::controls::ControlKind;
-use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, mark_dirty};
 use bake_jsi::JsiValue;
 
 use crate::platform::{read_os_clipboard, write_os_clipboard};
@@ -468,35 +467,14 @@ impl BakeDesktopHost {
                 stop_propagation: false,
             };
         } else if norm_key == "Enter" || norm_key == " " {
-            unsafe {
-                if let Some(ctrl_state) = &mut (*focused).control {
-                    if !ctrl_state.disabled
-                        && matches!(
-                            ctrl_state.kind,
-                            ControlKind::Checkbox | ControlKind::Radio | ControlKind::Toggle
-                        )
-                    {
-                        let next = match ctrl_state.kind {
-                            ControlKind::Radio => true,
-                            _ => !ctrl_state.checked,
-                        };
-                        if ctrl_state.checked != next {
-                            ctrl_state.checked = next;
-                            mark_dirty(focused, DIRTY_CONTROL | DIRTY_A11Y);
-                            if let Some(rt) = &self.runtime {
-                                let s = JsiValue::String(if next { "true" } else { "false" }.to_owned());
-                                rt.dispatch_event(
-                                    focused,
-                                    "change",
-                                    if next { 1.0 } else { 0.0 },
-                                    Some(&s),
-                                );
-                            }
-                            self.commit_current();
-                            return handled;
-                        }
-                    }
+            if let Some(dirty) = self.activate_checkable_control(focused, true) {
+                if dirty {
+                    return handled;
                 }
+                return KeyDownOutcome {
+                    dirty: js_handled,
+                    stop_propagation: js_handled,
+                };
             }
             if let Some(rt) = &self.runtime {
                 if rt.dispatch_event(focused, "press", 0.0, Some(&keyboard_press())) {

@@ -105,7 +105,7 @@ internal fun BakeViewHost.setA11yImpl(
             if (update.setCheckable) {
                 info.isCheckable = true
                 @Suppress("DEPRECATION")
-                info.isChecked = update.isChecked
+                info.isChecked = (host as? BakeControlView)?.isControlChecked ?: update.isChecked
             }
             if (update.isSelected) {
                 info.isSelected = true

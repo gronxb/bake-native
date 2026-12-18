@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.CheckBox
+import android.widget.CompoundButton
 import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.RadioButton
@@ -110,6 +111,11 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
     private var activeKind = -1
     private var childControl: View? = null
     private var suppressEvents = false
+    private var controlApplyGeneration = 0
+
+    /** Live checked state of the inner CompoundButton (`CheckBox`/`RadioButton`/`Switch`), if any. */
+    internal val isControlChecked: Boolean?
+        get() = (childControl as? CompoundButton)?.isChecked
 
     private var sliderMin = 0.0
     private var sliderMax = 100.0
@@ -137,13 +143,71 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         bar.indeterminateTintList = if (argb ushr 24 == 0) null else ColorStateList.valueOf(argb)
     }
 
+    private var onControlPressListener: ((Boolean) -> Boolean)? = null
+    private var onToggleInputListener: ((Boolean) -> Unit)? = null
     private var onToggleListener: ((Boolean) -> Unit)? = null
     private var onSliderInputListener: ((Double) -> Unit)? = null
     private var onSliderChangeListener: ((Double) -> Unit)? = null
     private var onSelectChangeListener: ((Int, String) -> Unit)? = null
+    private var outerHasPress = false
+    private var outerGenericPress: (() -> Unit)? = null
+
+    internal fun setControlPressHandler(listener: ((Boolean) -> Boolean)?) {
+        onControlPressListener = listener
+    }
+
+    internal fun setToggleInputHandler(listener: ((Boolean) -> Unit)?) {
+        onToggleInputListener = listener
+    }
 
     fun setToggleHandler(listener: ((Boolean) -> Unit)?) {
         onToggleListener = listener
+    }
+
+    internal fun bindOuterClick(hasPress: Boolean, onGenericPress: (() -> Unit)?) {
+        outerHasPress = hasPress
+        outerGenericPress = onGenericPress
+        syncOuterClickable()
+    }
+
+    private fun syncOuterClickable() {
+        val checkable = activeKind == KIND_CHECKBOX || activeKind == KIND_RADIO
+        if (checkable || outerHasPress) {
+            isClickable = true
+            setOnClickListener {
+                if (!isEnabled) return@setOnClickListener
+                val c = childControl
+                if (c is CheckBox || c is RadioButton) {
+                    c.performClick()
+                } else if (outerHasPress) {
+                    outerGenericPress?.invoke()
+                }
+            }
+        } else {
+            setOnClickListener(null)
+            isClickable = false
+        }
+    }
+
+    private fun dispatchCheckableActivation(wasChecked: Boolean, kind: Int, revert: () -> Unit) {
+        val plan = BakeControlLogic.planCheckableActivation(kind, wasChecked, disabled = !isEnabled) ?: return
+        val genBefore = controlApplyGeneration
+        val allowed = onControlPressListener?.invoke(plan.nextChecked) ?: true
+        if (!allowed) {
+            if (plan.stateChanged && controlApplyGeneration == genBefore) {
+                suppressEvents = true
+                try {
+                    revert()
+                } finally {
+                    suppressEvents = false
+                }
+            }
+            return
+        }
+        if (plan.stateChanged) {
+            onToggleInputListener?.invoke(plan.nextChecked)
+            onToggleListener?.invoke(plan.nextChecked)
+        }
     }
 
     fun setSliderHandlers(onInput: ((Double) -> Unit)?, onChange: ((Double) -> Unit)?) {
@@ -163,6 +227,7 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         numericValue: Double,
     ) {
         val kind = if (controlKind == KIND_NONE && activeKind >= 0) activeKind else controlKind
+        controlApplyGeneration++
         ensureChildForKind(kind)
         isEnabled = !disabled
         val c = childControl ?: return
@@ -282,23 +347,37 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
         removeAllViews()
         authorLabel = null
         val created: View = when (effectiveKind) {
-            KIND_CHECKBOX -> CheckBox(context).apply {
+            KIND_CHECKBOX -> object : CheckBox(context) {
+                override fun performClick(): Boolean {
+                    if (!isEnabled || !this@BakeControlView.isEnabled) return false
+                    val wasChecked = isChecked
+                    val handled = super.performClick()
+                    if (!suppressEvents) {
+                        dispatchCheckableActivation(wasChecked, KIND_CHECKBOX) { isChecked = wasChecked }
+                    }
+                    return handled
+                }
+            }.apply {
                 minimumWidth = 0
                 minimumHeight = 0
                 setPadding(0, 0, 0, 0)
                 gravity = Gravity.CENTER
-                setOnCheckedChangeListener { _, isChecked ->
-                    if (!suppressEvents) onToggleListener?.invoke(isChecked)
-                }
             }
-            KIND_RADIO -> RadioButton(context).apply {
+            KIND_RADIO -> object : RadioButton(context) {
+                override fun performClick(): Boolean {
+                    if (!isEnabled || !this@BakeControlView.isEnabled) return false
+                    val wasChecked = isChecked
+                    val handled = super.performClick()
+                    if (!suppressEvents) {
+                        dispatchCheckableActivation(wasChecked, KIND_RADIO) { isChecked = wasChecked }
+                    }
+                    return handled
+                }
+            }.apply {
                 minimumWidth = 0
                 minimumHeight = 0
                 setPadding(0, 0, 0, 0)
                 gravity = Gravity.CENTER
-                setOnCheckedChangeListener { _, isChecked ->
-                    if (!suppressEvents) onToggleListener?.invoke(isChecked)
-                }
             }
             KIND_SLIDER -> SeekBar(context).apply {
                 max = 1000
@@ -342,12 +421,17 @@ class BakeControlView(context: Context) : FrameLayout(context), BakeFramedView {
             }
             else -> Switch(context).apply {
                 setOnCheckedChangeListener { _, isChecked ->
-                    if (!suppressEvents) onToggleListener?.invoke(isChecked)
+                    if (!suppressEvents && isEnabled && this@BakeControlView.isEnabled) {
+                        dispatchCheckableActivation(wasChecked = !isChecked, kind = KIND_TOGGLE) {
+                            this.isChecked = !isChecked
+                        }
+                    }
                 }
             }
         }
         childControl = created
         addView(created, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
+        syncOuterClickable()
     }
 
     private fun layoutChildNow() {

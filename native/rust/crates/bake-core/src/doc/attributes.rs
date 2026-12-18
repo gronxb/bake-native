@@ -240,6 +240,7 @@ impl Doc {
             mark_dirty(node, DIRTY_A11Y);
             if let Some(ctrl) = &mut (*node).control {
                 ctrl.checked = chk;
+                ctrl.checked_generation = ctrl.checked_generation.wrapping_add(1);
                 mark_dirty(node, DIRTY_CONTROL | DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("value") {

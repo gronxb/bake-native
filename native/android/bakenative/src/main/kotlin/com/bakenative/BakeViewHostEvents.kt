@@ -253,7 +253,7 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     BakeTouchAction.set(view, mask)
     if (view is BakeScroll) view.boxPassesTouches = hasHandlerFlag(mask, HANDLER_SCROLL_BOX_NONE)
     val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
-    if (view !is BakeHeaderView && view !is BakeTabBarView) {
+    if (view !is BakeHeaderView && view !is BakeTabBarView && view !is BakeControlView) {
         if (hasPress) {
             view.isClickable = true
             view.setOnClickListener {
@@ -526,11 +526,50 @@ private fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, mas
             )
         }
         is BakeControlView -> {
+            val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
             val hasChange = hasHandlerFlag(mask, HANDLER_CHANGE)
             val hasInput = hasHandlerFlag(mask, HANDLER_INPUT)
+            view.setControlPressHandler(
+                if (nodePtr != 0L) {
+                    { isChecked ->
+                        val flags = dispatchEventFlags(
+                            nodePtr,
+                            "press",
+                            if (isChecked) 1.0 else 0.0,
+                            linkedMapOf<String, Any?>("checked" to isChecked),
+                        )
+                        !isPreventDefaultFlagged(flags)
+                    }
+                } else null,
+            )
+            view.setToggleInputHandler(
+                if (nodePtr != 0L) {
+                    { isChecked ->
+                        onDispatchEvent(
+                            nodePtr,
+                            "input",
+                            if (isChecked) 1.0 else 0.0,
+                            if (isChecked) "true" else "false",
+                        )
+                    }
+                } else null,
+            )
             view.setToggleHandler(
-                if (hasChange) {
-                    { isChecked -> onDispatchEvent(nodePtr, "change", if (isChecked) 1.0 else 0.0, null) }
+                if (nodePtr != 0L) {
+                    { isChecked ->
+                        onDispatchEvent(
+                            nodePtr,
+                            "change",
+                            if (isChecked) 1.0 else 0.0,
+                            if (isChecked) "true" else "false",
+                        )
+                    }
+                } else null,
+            )
+            view.bindOuterClick(
+                hasPress = hasPress,
+                onGenericPress = if (nodePtr != 0L && hasPress) {
+                    { onDispatchEvent(nodePtr, "press", 0.0, null) }
                 } else null,
             )
             view.setSliderHandlers(

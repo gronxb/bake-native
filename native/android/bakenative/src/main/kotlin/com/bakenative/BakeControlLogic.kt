@@ -19,6 +19,12 @@ internal data class BakeSliderPayload(
     val value: Double?,
 )
 
+internal data class BakeCheckableActivationPlan(
+    val wasChecked: Boolean,
+    val nextChecked: Boolean,
+    val stateChanged: Boolean,
+)
+
 /**
  * Pure value quantization, progress scaling, and payload parsing for native controls.
  */
@@ -109,6 +115,32 @@ internal object BakeControlLogic {
             return min(boxW.toFloat() / naturalW.toFloat(), boxH.toFloat() / naturalH.toFloat()).coerceIn(0.25f, 1f)
         }
         return 1f
+    }
+
+    /**
+     * Plans a user activation on a checkable/toggleable control (`KIND_CHECKBOX`, `KIND_RADIO`,
+     * or `KIND_TOGGLE`) following HTML activation semantics: disabled or non-checkable controls
+     * produce `null`; radios always transition toward `true` (so an already-checked radio reports
+     * `stateChanged = false` and emits `click` without `input`/`change`).
+     */
+    fun planCheckableActivation(
+        kind: Int,
+        wasChecked: Boolean,
+        disabled: Boolean,
+    ): BakeCheckableActivationPlan? {
+        if (disabled) return null
+        return when (kind) {
+            BakeControlView.KIND_CHECKBOX, BakeControlView.KIND_TOGGLE -> {
+                val next = !wasChecked
+                BakeCheckableActivationPlan(wasChecked = wasChecked, nextChecked = next, stateChanged = true)
+            }
+            BakeControlView.KIND_RADIO -> BakeCheckableActivationPlan(
+                wasChecked = wasChecked,
+                nextChecked = true,
+                stateChanged = !wasChecked,
+            )
+            else -> null
+        }
     }
 }
 

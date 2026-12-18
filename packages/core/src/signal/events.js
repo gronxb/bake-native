@@ -18,7 +18,17 @@ import {
 } from './style-keys.js';
 import { dispatchDocumentPointerDown, hasDocumentPointerDown } from '../document-pointer.js';
 import { syncDimensions } from '../platform.js';
-import { applyInputPropsPayload, isTextFieldRec } from './input-props.js';
+import {
+  isCheckableRec,
+  isTextFieldRec,
+  isToggleableRec,
+  planLabelCheckableActivation,
+  resolveCheckableClickState,
+  restoreControlledCheckable,
+  restoreControlledTextInput,
+  revertCheckableClick,
+  syncUncontrolledCheckableChange,
+} from './input-props.js';
 import { popoverInvocation } from './popover-target.js';
 
 export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
@@ -1014,9 +1024,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         : typeof payload === 'string'
           ? payload
           : String(numPayload);
-    const checkable =
-      targetRec.type === 'input' && (targetRec.props.type === 'checkbox' || targetRec.props.type === 'radio');
-    if (type === 'input' && !checkable) {
+    const checkable = isCheckableRec(targetRec);
+    const toggleable = isToggleableRec(targetRec);
+    let toggleClick = null;
+    if (toggleable && (type === 'press' || type === 'click')) {
+      toggleClick = resolveCheckableClickState(targetRec, parsedPayload);
+      targetRec.lastChecked = toggleClick.nextChecked;
+      if (targetEl) {
+        setWritableProp(targetEl, 'checked', toggleClick.nextChecked);
+        if (checkable) syncTargetValue(targetEl, String(targetRec.props.value ?? 'on'));
+      }
+    }
+    if (type === 'input' && !toggleable) {
       matchTypes.push('textchange', 'valuechange');
       const v = isNumericSlider && !isInputJson && strPayload === '' ? String(numPayload) : inputValStr;
       targetRec.lastValue = v;
@@ -1041,20 +1060,26 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
-    if (type === 'change' || (type === 'input' && checkable)) {
+    if (type === 'change' || (type === 'input' && toggleable)) {
       if (type === 'change') matchTypes.push('isonchange', 'valuechange', 'selectionchange');
-      if (
-        targetRec.type === 'Switch' ||
-        targetRec.type === 'bake-switch' ||
-        targetRec.type === 'swiftui-toggle' ||
-        targetRec.props?.type === 'checkbox' ||
-        targetRec.props?.type === 'radio'
-      ) {
+      if (toggleable) {
         const chk = numPayload !== 0 && strPayload !== 'false';
         targetRec.lastChecked = chk;
         if (targetEl) {
           setWritableProp(targetEl, 'checked', chk);
           if (checkable) syncTargetValue(targetEl, String(targetRec.props.value ?? 'on'));
+        }
+        if (type === 'change' && checkable) {
+          syncUncontrolledCheckableChange(
+            bn,
+            targetRec,
+            chk,
+            nodes,
+            elementFn,
+            isConnectedToRoot,
+            setWritableProp,
+            scheduleDirectCommit,
+          );
         }
       } else {
         const v = strPayload !== '' ? strPayload : String(numPayload);
@@ -1230,8 +1255,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       timeStamp: typeof basePayload.timeStamp === 'number' ? basePayload.timeStamp : Date.now(),
       value: eventValue,
       text: type === 'input' ? valStr : type === 'submit' ? (targetRec.lastValue ?? '') : basePayload.text,
-      checked: type === 'change' ? numPayload !== 0 && strPayload !== 'false' : basePayload.checked,
-      isOn: type === 'change' ? numPayload !== 0 && strPayload !== 'false' : basePayload.isOn,
+      checked:
+        type === 'change' || (type === 'input' && toggleable)
+          ? numPayload !== 0 && strPayload !== 'false'
+          : (toggleClick?.nextChecked ?? basePayload.checked),
+      isOn:
+        type === 'change' || (type === 'input' && toggleable)
+          ? numPayload !== 0 && strPayload !== 'false'
+          : (toggleClick?.nextChecked ?? basePayload.isOn),
       selection: type === 'change' ? valStr : basePayload.selection,
       id: type === 'headeritem' || type === 'itempress' || type === 'tabselect' ? valStr : basePayload.id,
       scrollTop: type === 'scroll' ? targetRec.scrollTop : undefined,
@@ -1412,22 +1443,24 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       event.currentTarget = null;
       event.eventPhase = 0;
     }
+    if (toggleClick && event.defaultPrevented) {
+      revertCheckableClick(targetRec, targetEl, toggleClick, setWritableProp);
+    }
     if (resolvedEventType === 'click' && !event.defaultPrevented) {
       const control = labelControl(path);
       if (control) {
         if (isTextFieldRec(control)) focusNode(control.id);
-        const send = (name, value) =>
-          dispatchFromNative(root, elementFn, closeRequestFn, control.key, name, value, '', mediaApiArg);
-        const result = send('click', 0);
-        if (control.type === 'input' && !(result & 2) && isConnectedToRoot(control)) {
-          const kind = control.props.type;
-          const checked = control.props.checked ?? control.lastChecked ?? control.props.defaultChecked;
-          if (kind === 'checkbox' || (kind === 'radio' && !checked)) {
-            const next = checked ? 0 : 1;
-            if (control.props.checked == null) bn.attr?.(control.handle, 'checked', next ? 'true' : null);
-            send('input', next);
-            send('change', next);
+        const plan = planLabelCheckableActivation(control);
+        const send = (name, value, extraArg = '') =>
+          dispatchFromNative(root, elementFn, closeRequestFn, control.key, name, value, extraArg, mediaApiArg);
+        const result = send('click', plan.next, plan.isCheckable ? { checked: Boolean(plan.next) } : '');
+        if (plan.willToggle && !(result & 2) && isConnectedToRoot(control)) {
+          if (control.props.checked == null) {
+            bn.attr?.(control.handle, 'checked', plan.next ? 'true' : null);
+            scheduleDirectCommit();
           }
+          send('input', plan.next);
+          send('change', plan.next);
         }
         handled = true;
       }
@@ -1438,47 +1471,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         handled = true;
       }
     }
-    // Controlled text inputs: if onChange rejected or transformed the input without changing
-    // props.value (e.g. numeric clamping or max-length slicing), snap the native control back
-    // to the controlled prop value (matching React DOM's restoreControlledState).
-    // Preserve active non-ASCII IME composition (Hangul/CJK syllables) until `compositionend`
-    // so mid-syllable composition is never broken, while still snapping back ASCII/digit edits
-    // even when Android Gboard attaches a composing span (`isComposing: true`).
-    if ((type === 'input' || type === 'compositionend') && !targetRec.destroyed) {
-      const composingSample = inputMetaObj?.data ? String(inputMetaObj.data) : String(targetRec.lastValue ?? '');
-      const isNonAsciiComposing =
-        type === 'input' && Boolean(inputMetaObj?.isComposing) && /[^\x00-\x7F]/.test(composingSample);
-      if (!isNonAsciiComposing) {
-        const p = targetRec.props;
-        const inputType = String(p?.type || '').toLowerCase();
-        const isControlledText =
-          (targetRec.type === 'swiftui-textfield' ||
-            targetRec.type === 'swiftui-securefield' ||
-            targetRec.type === 'TextInput' ||
-            targetRec.type === 'bake-textinput' ||
-            targetRec.type === 'textarea' ||
-            (targetRec.type === 'input' &&
-              inputType !== 'checkbox' &&
-              inputType !== 'radio' &&
-              inputType !== 'range')) &&
-          (p?.value !== undefined || p?.text !== undefined);
-        if (isControlledText) {
-          const controlled = p.value !== undefined ? String(p.value) : String(p.text);
-          if (targetRec.lastValue !== controlled) {
-            targetRec.lastValue = controlled;
-            targetRec.controlValue = controlled;
-            if (targetEl) syncTargetValue(targetEl, controlled);
-            if (targetRec.handle && typeof bn.attr === 'function') {
-              bn.attr(targetRec.handle, 'value', controlled);
-              if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', controlled);
-            }
-            targetRec.lastInputPayload = '';
-            applyInputPropsPayload(bn, targetRec, p, false);
-            if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
-          }
-        }
-      }
-    }
+    restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
+    restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
     if (type === 'dismiss' || type === 'toggle') {
       schedulePostBatchFlush(root || boundRoot, elementFn || boundElementFn);
     }

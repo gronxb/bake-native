@@ -3,9 +3,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use bake_core::controls::ControlKind;
 use bake_core::events::bounding_client_rect;
-use bake_core::node::{DIRTY_A11Y, DIRTY_CONTROL, Node, mark_dirty};
+use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{
     HANDLER_LIST_BIND_ONLY, HANDLER_POINTER, HANDLER_PRESS, HANDLER_SCROLL,
@@ -613,25 +612,11 @@ impl BakeDesktopHost {
         } else {
             self.set_focus_with_events(std::ptr::null_mut(), false);
         }
-        unsafe {
-            if let Some(ctrl) = &mut (*hit).control {
-                if !ctrl.disabled
-                    && matches!(ctrl.kind, ControlKind::Checkbox | ControlKind::Radio | ControlKind::Toggle)
-                {
-                    let next = match ctrl.kind {
-                        ControlKind::Radio => true,
-                        _ => !ctrl.checked,
-                    };
-                    if ctrl.checked != next {
-                        ctrl.checked = next;
-                        mark_dirty(hit, DIRTY_CONTROL | DIRTY_A11Y);
-                        if let Some(rt) = &self.runtime {
-                            let s = JsiValue::String(if next { "true" } else { "false" }.to_owned());
-                            rt.dispatch_event(hit, "change", if next { 1.0 } else { 0.0 }, Some(&s));
-                        }
-                    }
-                }
+        if let Some(dirty) = self.activate_checkable_control(hit, false) {
+            if !dirty {
+                self.commit_current();
             }
+            return dirty;
         }
         let mut cur = hit;
         while !cur.is_null() {
