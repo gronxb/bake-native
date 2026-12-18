@@ -252,7 +252,10 @@ fn html_aam_section_img_svg_paragraph_details_and_native_inputs_match_chromium()
         assert!(json.contains("{\"role\":\"img\",\"testId\":\"svg-vis\""), "visible <svg> must be img: {json}");
         assert!(!json.contains("\"testId\":\"svg-hidden\""), "aria-hidden <svg> must be omitted: {json}");
 
-        assert!(json.contains("{\"role\":\"paragraph\",\"testId\":\"p-block\""), "block <p> must be paragraph: {json}");
+        assert!(
+            json.contains("{\"role\":\"paragraph\",\"value\":\"Title\",\"testId\":\"p-block\""),
+            "block <p> must be paragraph: {json}"
+        );
         assert!(json.contains("{\"role\":\"generic\",\"testId\":\"p-flex\""), "flex <p> must be generic: {json}");
 
         assert!(json.contains("{\"role\":\"group\",\"testId\":\"det-closed\""), "<details> must be group: {json}");

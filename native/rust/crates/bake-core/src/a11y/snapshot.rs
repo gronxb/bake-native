@@ -6,6 +6,7 @@ use super::name::{
     label_element_name, resolve_labelled_by, root_of,
 };
 use super::role::{heading_level_for_tag, role_name_from_author_only, AxRole, TriState};
+use super::text_value::plain_child_text_value;
 use super::{
     AppliedA11y, BAKE_A11Y_CHECKABLE, BAKE_A11Y_CHECKED, BAKE_A11Y_CLICKABLE, BAKE_A11Y_DISABLED,
     BAKE_A11Y_EXPANDED, BAKE_A11Y_HAS_EXPANDED, BAKE_A11Y_HEADING, BAKE_A11Y_HIDDEN,
@@ -287,14 +288,14 @@ pub unsafe fn build_a11y_snapshot(
             String::new()
         }
     };
-    let value = n
+    let mut value = n
         .a11y
         .value
         .as_deref()
         .or_else(|| n.control.as_ref().map(|c| c.value.as_str()))
         .or_else(|| {
             if role_name_from_author_only(role) {
-                n.text.as_deref()
+                n.text.as_deref().filter(|s| !s.trim().is_empty())
             } else {
                 None
             }
@@ -324,6 +325,11 @@ pub unsafe fn build_a11y_snapshot(
         }
         if let Some(snap) = build_a11y_snapshot(c, child_x, child_y, focused_node) {
             children.push(snap);
+        }
+    }
+    if value.is_empty() && n.a11y.value.is_none() && n.control.is_none() {
+        if let Some(child_text) = plain_child_text_value(role, &children) {
+            value = child_text;
         }
     }
 
@@ -595,6 +601,147 @@ mod tests {
             let applied = compute_applied_a11y(std::ptr::null());
             assert!(applied.is_trivial());
             assert!(build_a11y_snapshot(std::ptr::null(), 0.0, 0.0, std::ptr::null()).is_none());
+        }
+    }
+
+    #[test]
+    fn text_only_author_named_containers_populate_value_from_child_text() {
+        unsafe {
+            let mut doc = crate::doc::Doc::new(
+                crate::doc::HostCallbacks::default(),
+                std::ptr::null_mut(),
+            );
+            // Dynamic Octane / React JSX: <div role="status"> with child Tag::Text matches own text.
+            let status = doc.create_node(Tag::Div);
+            doc.set_attr(status, "role", Some("status"));
+            let status_txt = doc.create_node(Tag::Text);
+            doc.set_text(status_txt, "Ready");
+            doc.insert_node(status, status_txt, std::ptr::null_mut());
+            doc.insert_node(doc.root, status, std::ptr::null_mut());
+
+            // Static own text on <div role="status"> for 1:1 parity check.
+            let static_status = doc.create_node(Tag::Div);
+            doc.set_attr(static_status, "role", Some("status"));
+            doc.set_text(static_status, "Ready");
+            doc.insert_node(doc.root, static_status, std::ptr::null_mut());
+
+            // alert, log, note, and paragraph with child Tag::Text and nested <span> wrappers.
+            let alert = doc.create_node(Tag::Div);
+            doc.set_attr(alert, "role", Some("alert"));
+            let alert_span = doc.create_node(Tag::Span);
+            let alert_txt = doc.create_node(Tag::Text);
+            doc.set_text(alert_txt, "Connection lost");
+            doc.insert_node(alert_span, alert_txt, std::ptr::null_mut());
+            doc.insert_node(alert, alert_span, std::ptr::null_mut());
+            doc.insert_node(doc.root, alert, std::ptr::null_mut());
+
+            let log = doc.create_node(Tag::Div);
+            doc.set_attr(log, "role", Some("log"));
+            let log_span1 = doc.create_node(Tag::Span);
+            doc.set_text(log_span1, "Step 1");
+            let log_span2 = doc.create_node(Tag::Span);
+            let log_txt2 = doc.create_node(Tag::Text);
+            doc.set_text(log_txt2, "of 3");
+            doc.insert_node(log_span2, log_txt2, std::ptr::null_mut());
+            doc.insert_node(log, log_span1, std::ptr::null_mut());
+            doc.insert_node(log, log_span2, std::ptr::null_mut());
+            doc.insert_node(doc.root, log, std::ptr::null_mut());
+
+            let paragraph = doc.create_node(Tag::P);
+            let p_span = doc.create_node(Tag::Span);
+            let p_txt = doc.create_node(Tag::Text);
+            doc.set_text(p_txt, "Sprint 08");
+            doc.insert_node(p_span, p_txt, std::ptr::null_mut());
+            doc.insert_node(paragraph, p_span, std::ptr::null_mut());
+            doc.insert_node(doc.root, paragraph, std::ptr::null_mut());
+
+            let note = doc.create_node(Tag::Div);
+            doc.set_attr(note, "role", Some("note"));
+            let note_txt = doc.create_node(Tag::Text);
+            doc.set_text(note_txt, "Saved locally");
+            doc.insert_node(note, note_txt, std::ptr::null_mut());
+            doc.insert_node(doc.root, note, std::ptr::null_mut());
+
+            doc.commit(200.0, 200.0);
+
+            let status_snap = build_a11y_snapshot(status, 0.0, 0.0, std::ptr::null()).unwrap();
+            let static_snap =
+                build_a11y_snapshot(static_status, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(status_snap.label, "");
+            assert_eq!(status_snap.value, "Ready");
+            assert_eq!(status_snap.label, static_snap.label);
+            assert_eq!(status_snap.value, static_snap.value);
+
+            let alert_snap = build_a11y_snapshot(alert, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(alert_snap.label, "");
+            assert_eq!(alert_snap.value, "Connection lost");
+
+            let log_snap = build_a11y_snapshot(log, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(log_snap.label, "");
+            assert_eq!(log_snap.value, "Step 1 of 3");
+
+            let p_snap = build_a11y_snapshot(paragraph, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(p_snap.role, AxRole::Paragraph);
+            assert_eq!(p_snap.label, "");
+            assert_eq!(p_snap.value, "Sprint 08");
+
+            let note_snap = build_a11y_snapshot(note, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(note_snap.label, "");
+            assert_eq!(note_snap.value, "Saved locally");
+        }
+    }
+
+    #[test]
+    fn text_only_author_named_containers_do_not_flatten_interactive_or_override_explicit_attrs() {
+        unsafe {
+            let mut doc = crate::doc::Doc::new(
+                crate::doc::HostCallbacks::default(),
+                std::ptr::null_mut(),
+            );
+            // Interactive <button> child inside role="status" must NOT be flattened into value.
+            let status_with_btn = doc.create_node(Tag::Div);
+            doc.set_attr(status_with_btn, "role", Some("status"));
+            let saved_txt = doc.create_node(Tag::Text);
+            doc.set_text(saved_txt, "Saved");
+            let undo_btn = doc.create_node(Tag::Button);
+            let undo_txt = doc.create_node(Tag::Text);
+            doc.set_text(undo_txt, "Undo");
+            doc.insert_node(undo_btn, undo_txt, std::ptr::null_mut());
+            doc.insert_node(status_with_btn, saved_txt, std::ptr::null_mut());
+            doc.insert_node(status_with_btn, undo_btn, std::ptr::null_mut());
+            doc.insert_node(doc.root, status_with_btn, std::ptr::null_mut());
+
+            // Explicit aria-label and explicit aria-valuetext must be preserved.
+            let labeled = doc.create_node(Tag::Div);
+            doc.set_attr(labeled, "role", Some("status"));
+            doc.set_attr(labeled, "aria-label", Some("Progress"));
+            let labeled_txt = doc.create_node(Tag::Text);
+            doc.set_text(labeled_txt, "2 of 4 shipped");
+            doc.insert_node(labeled, labeled_txt, std::ptr::null_mut());
+            doc.insert_node(doc.root, labeled, std::ptr::null_mut());
+
+            let explicit_val = doc.create_node(Tag::Div);
+            doc.set_attr(explicit_val, "role", Some("status"));
+            doc.set_attr(explicit_val, "aria-valuetext", Some("Custom value"));
+            let ev_txt = doc.create_node(Tag::Text);
+            doc.set_text(ev_txt, "Ignored child");
+            doc.insert_node(explicit_val, ev_txt, std::ptr::null_mut());
+            doc.insert_node(doc.root, explicit_val, std::ptr::null_mut());
+
+            doc.commit(200.0, 200.0);
+
+            let btn_snap =
+                build_a11y_snapshot(status_with_btn, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(btn_snap.label, "");
+            assert_eq!(btn_snap.value, "");
+
+            let labeled_snap = build_a11y_snapshot(labeled, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(labeled_snap.label, "Progress");
+            assert_eq!(labeled_snap.value, "2 of 4 shipped");
+
+            let ev_snap = build_a11y_snapshot(explicit_val, 0.0, 0.0, std::ptr::null()).unwrap();
+            assert_eq!(ev_snap.value, "Custom value");
+            assert_eq!(ev_snap.value_text, "Custom value");
         }
     }
 }

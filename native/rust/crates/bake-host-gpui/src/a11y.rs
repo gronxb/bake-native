@@ -206,24 +206,21 @@ impl DesktopA11yNode {
     pub fn aggregate_text(&self) -> String {
         let mut buf = String::new();
         fn walk(n: &DesktopA11yNode, out: &mut String) {
-            let candidate = if !n.label.trim().is_empty() {
-                n.label.trim()
-            } else if !n.value.trim().is_empty() {
-                n.value.trim()
-            } else {
-                ""
-            };
-            if !candidate.is_empty() {
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(candidate);
-                if n.children.is_empty() {
-                    return;
-                }
-            }
+            let label = n.label.trim();
+            let value = n.value.trim();
+            let candidate = if !label.is_empty() { label } else { value };
+            let mut child_buf = String::new();
             for c in &n.children {
-                walk(c, out);
+                walk(c, &mut child_buf);
+            }
+            let own = if !candidate.is_empty() && candidate != child_buf { candidate } else { "" };
+            for part in [own, child_buf.as_str()] {
+                if !part.is_empty() {
+                    if !out.is_empty() {
+                        out.push(' ');
+                    }
+                    out.push_str(part);
+                }
             }
         }
         walk(self, &mut buf);

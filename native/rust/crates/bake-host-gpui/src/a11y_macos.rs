@@ -46,3 +46,35 @@ impl MacA11yBridge {
     ) {
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bake_core::tags::Tag;
+
+    use super::mapping::mac_label_and_value;
+    use crate::host::BakeDesktopHost;
+
+    #[test]
+    fn status_with_child_text_node_exposes_text_as_mac_label_and_single_announcement() {
+        let mut host = BakeDesktopHost::new(390.0, 200.0, 1.0);
+        unsafe {
+            let status = host.doc.create_node(Tag::Div);
+            host.doc.set_attr(status, "role", Some("status"));
+            host.doc.set_attr(status, "aria-live", Some("polite"));
+            host.doc.set_attr(status, "data-testid", Some("live-status"));
+            let txt = host.doc.create_node(Tag::Text);
+            host.doc.set_text(txt, "Ready");
+            host.doc.insert_node(status, txt, std::ptr::null_mut());
+            host.doc.insert_node(host.doc.root, status, std::ptr::null_mut());
+        }
+        host.commit_current();
+
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let status_node = tree.find_by_test_id("live-status").expect("status node");
+        assert_eq!(status_node.role, "status");
+        assert_eq!(status_node.label, "");
+        assert_eq!(status_node.value, "Ready");
+        assert_eq!(mac_label_and_value(status_node), ("Ready", ""));
+        assert_eq!(status_node.aggregate_text(), "Ready");
+    }
+}
