@@ -132,7 +132,7 @@ pub(super) fn inset_corners(c: Corners<Pixels>, insets: [f32; 4]) -> Corners<Pix
     }
 }
 
-pub(super) fn compute_object_fit_box(
+pub(crate) fn compute_object_fit_box(
     nat_w: f32,
     nat_h: f32,
     cw: f32,

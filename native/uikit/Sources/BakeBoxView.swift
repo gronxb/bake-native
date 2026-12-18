@@ -224,6 +224,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       case .affine(let affine):
         layer.transform = CATransform3DMakeAffineTransform(affine)
       }
+      if (lastVisual.map(bakeIsOuterRing) ?? false) || bakeHasSuperlayerDecorations(self) {
+        bakeLayoutOuterRing(of: self)
+      }
       return
     }
     switch mode {
@@ -256,7 +259,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       }
       layer.transform = CATransform3DMakeAffineTransform(affine)
     }
-    if let visual = lastVisual, bakeIsOuterRing(visual) {
+    if (lastVisual.map(bakeIsOuterRing) ?? false) || bakeHasSuperlayerDecorations(self) {
       bakeLayoutOuterRing(of: self)
     }
   }
@@ -447,6 +450,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if effectsOverlay != nil || bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
+    }
+    if bakeAuxState(for: self, create: false)?.backdropBlurLayer != nil {
+      bakeLayoutBackdropBlurLayer(of: self)
     }
   }
 

@@ -258,11 +258,13 @@ private func bakeHideForegroundViews(
 /// `backgroundColor` (e.g. `bg-black/10`) composites cleanly on top.
 @MainActor
 func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CGFloat) {
-  guard radiusPt > 0,
-        !view.isHidden,
-        view.alpha > 0,
-        view.bounds.width > 0.5,
-        view.bounds.height > 0.5,
+  guard BakeBackdropBlurLogic.shouldCaptureBackdrop(
+          radiusPt: radiusPt,
+          isHidden: view.isHidden,
+          alpha: view.alpha,
+          boundsSize: view.bounds.size,
+          hasSuperlayer: view.superview?.layer != nil
+        ),
         let superlayer = view.superview?.layer
   else {
     bakeClearBackdropBlurLayer(of: view)
@@ -339,22 +341,35 @@ func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CG
     return
   }
 
+  let resolved = BakeBackdropBlurLogic.resolveLayerSync(
+    .init(
+      boundsSize: view.layer.bounds.size,
+      anchorPoint: view.layer.anchorPoint,
+      position: view.layer.position,
+      zPosition: view.layer.zPosition,
+      opacity: view.layer.opacity,
+      cornerRadius: view.layer.cornerRadius,
+      isHidden: view.isHidden,
+      hasSuperview: view.superview != nil
+    )
+  )
   CATransaction.begin()
   CATransaction.setDisableActions(true)
   blurLayer.removeFromSuperlayer()
   superlayer.insertSublayer(blurLayer, below: view.layer)
-  blurLayer.bounds = CGRect(origin: .zero, size: view.layer.bounds.size)
-  blurLayer.position = view.layer.position
+  blurLayer.anchorPoint = resolved.anchorPoint
+  blurLayer.bounds = resolved.bounds
+  blurLayer.position = resolved.position
   blurLayer.transform = view.layer.transform
-  blurLayer.zPosition = view.layer.zPosition
-  blurLayer.opacity = view.layer.opacity
-  blurLayer.cornerRadius = view.layer.cornerRadius
+  blurLayer.zPosition = resolved.zPosition
+  blurLayer.opacity = resolved.opacity
+  blurLayer.cornerRadius = resolved.cornerRadius
   blurLayer.cornerCurve = view.layer.cornerCurve
-  blurLayer.masksToBounds = view.layer.cornerRadius > 0
+  blurLayer.masksToBounds = resolved.masksToBounds
   blurLayer.contents = blurredCG
   blurLayer.contentsScale = scale
   blurLayer.contentsGravity = .resize
-  blurLayer.isHidden = false
+  blurLayer.isHidden = resolved.isHidden
   CATransaction.commit()
 }
 #endif

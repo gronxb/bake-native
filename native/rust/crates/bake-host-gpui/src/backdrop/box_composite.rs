@@ -12,6 +12,34 @@ use crate::decorations::Decoration;
 use crate::element::clamp_css_radii;
 use crate::scene::{PaintContent, PaintRecord};
 
+pub(crate) fn shift_backdrop_records(records: &[PaintRecord], dx: f32, dy: f32) -> Vec<PaintRecord> {
+    if dx.abs() <= 1e-4 && dy.abs() <= 1e-4 {
+        return records.to_vec();
+    }
+    records
+        .iter()
+        .map(|rec| {
+            let mut shifted = rec.clone();
+            if shifted.has_general_transform() {
+                shifted.transform.tx += dx;
+                shifted.transform.ty += dy;
+            } else {
+                shifted.bounds.x += dx;
+                shifted.bounds.y += dy;
+            }
+            if let Some(ref mut clip) = shifted.clip_rect {
+                clip.x += dx;
+                clip.y += dy;
+            }
+            if let Some(ref mut clip) = shifted.content_clip {
+                clip.x += dx;
+                clip.y += dy;
+            }
+            shifted
+        })
+        .collect()
+}
+
 pub(super) fn fingerprint_backdrop(
     records: &[PaintRecord],
     target: &PaintRecord,
@@ -19,6 +47,7 @@ pub(super) fn fingerprint_backdrop(
     blur_css: f32,
     scale: f32,
     root_bg_argb: u32,
+    image_ready: &impl Fn(&str) -> Option<(u32, u32)>,
 ) -> u64 {
     let mut h = DefaultHasher::new();
     cap.hash(&mut h);
@@ -35,10 +64,11 @@ pub(super) fn fingerprint_backdrop(
     let cap_r = (cap.0 + cap.2 as i32) as f32 / scale;
     let cap_b = (cap.1 + cap.3 as i32) as f32 / scale;
     for r in records {
-        if r.bounds.x + r.bounds.w + 32.0 < cap_l
-            || r.bounds.x - 32.0 > cap_r
-            || r.bounds.y + r.bounds.h + 32.0 < cap_t
-            || r.bounds.y - 32.0 > cap_b
+        let wb = r.world_aabb();
+        if wb.x + wb.w + 32.0 < cap_l
+            || wb.x - 32.0 > cap_r
+            || wb.y + wb.h + 32.0 < cap_t
+            || wb.y - 32.0 > cap_b
         {
             continue;
         }
@@ -47,6 +77,30 @@ pub(super) fn fingerprint_backdrop(
         r.bounds.y.to_bits().hash(&mut h);
         r.bounds.w.to_bits().hash(&mut h);
         r.bounds.h.to_bits().hash(&mut h);
+        r.transform.a.to_bits().hash(&mut h);
+        r.transform.b.to_bits().hash(&mut h);
+        r.transform.c.to_bits().hash(&mut h);
+        r.transform.d.to_bits().hash(&mut h);
+        r.transform.tx.to_bits().hash(&mut h);
+        r.transform.ty.to_bits().hash(&mut h);
+        if let Some(c) = r.clip_rect {
+            1u8.hash(&mut h);
+            c.x.to_bits().hash(&mut h);
+            c.y.to_bits().hash(&mut h);
+            c.w.to_bits().hash(&mut h);
+            c.h.to_bits().hash(&mut h);
+        } else {
+            0u8.hash(&mut h);
+        }
+        if let Some(c) = r.content_clip {
+            1u8.hash(&mut h);
+            c.x.to_bits().hash(&mut h);
+            c.y.to_bits().hash(&mut h);
+            c.w.to_bits().hash(&mut h);
+            c.h.to_bits().hash(&mut h);
+        } else {
+            0u8.hash(&mut h);
+        }
         r.bg_argb.hash(&mut h);
         r.border_colors.hash(&mut h);
         r.ring_color_argb.hash(&mut h);
@@ -72,9 +126,26 @@ pub(super) fn fingerprint_backdrop(
                 xml.len().hash(&mut h);
                 color_argb.hash(&mut h);
             }
-            PaintContent::Image { src, .. } => {
+            PaintContent::Image {
+                src,
+                object_fit,
+                pos_x_pct,
+                pos_x_px,
+                pos_y_pct,
+                pos_y_px,
+                insets,
+            } => {
                 3u8.hash(&mut h);
                 src.hash(&mut h);
+                object_fit.hash(&mut h);
+                pos_x_pct.to_bits().hash(&mut h);
+                pos_x_px.to_bits().hash(&mut h);
+                pos_y_pct.to_bits().hash(&mut h);
+                pos_y_px.to_bits().hash(&mut h);
+                for inset in insets {
+                    inset.to_bits().hash(&mut h);
+                }
+                image_ready(src).hash(&mut h);
             }
             PaintContent::Control {
                 checked,
@@ -294,5 +365,123 @@ pub(super) fn composite_record_box(
     }
     if rec.ring_width > 0.0 && ((rec.ring_color_argb >> 24) & 0xFF) > 0 {
         draw_outer_ring(canvas, [rec.ring_width; 4], rec.ring_color_argb);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backdrop::backdrop_blur_css_px;
+    use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
+    use bake_core::tags::Tag;
+
+    fn sample_record(bounds: Frame, opacity: f32, content: PaintContent) -> PaintRecord {
+        PaintRecord {
+            node_ptr: 1,
+            tag: Tag::Div,
+            bounds,
+            transform: Transform2D::IDENTITY,
+            clip_rect: Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 400.0 }),
+            content_clip: None,
+            bg_argb: 0xFFFF_0000,
+            bg_image: None,
+            gradient: GradientSpec::default(),
+            css_background: bake_css::Rare::new(),
+            css_effects: bake_css::Rare::new(),
+            text_color_argb: 0xFF00_0000,
+            effect_children: Vec::new(),
+            radius: [0.0; 4],
+            border_widths: [0.0; 4],
+            border_colors: [0; 4],
+            border_style: 0,
+            border_is_ring: false,
+            ring_width: 0.0,
+            ring_color_argb: 0,
+            background_clip: 0,
+            opacity,
+            opacity_group: None,
+            opacity_group_has_ancestor_bg: false,
+            shadow: ShadowSpec::default(),
+            handlers: 0,
+            focus_visible: false,
+            dark_mode: false,
+            subpixel_transform: false,
+            content,
+        }
+    }
+
+    #[test]
+    fn fingerprint_tracks_opacity_transform_and_image_ready_transitions() {
+        let target = sample_record(Frame { x: 0.0, y: 0.0, w: 200.0, h: 200.0 }, 1.0, PaintContent::Box);
+        let cap = (0, 0, 200, 200);
+
+        let mut behind = sample_record(Frame { x: 20.0, y: 20.0, w: 100.0, h: 100.0 }, 0.0, PaintContent::Box);
+        let k_op0 = fingerprint_backdrop(&[behind.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        behind.opacity = 0.5;
+        let k_op05 = fingerprint_backdrop(&[behind.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        behind.opacity = 1.0;
+        let k_op1 = fingerprint_backdrop(&[behind.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        assert_ne!(k_op0, k_op05);
+        assert_ne!(k_op05, k_op1);
+
+        // General transform transition changes fingerprint even when local bounds stay fixed.
+        let mut xformed = sample_record(Frame { x: 0.0, y: 0.0, w: 80.0, h: 80.0 }, 1.0, PaintContent::Box);
+        xformed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 100.0, ty: 20.0 };
+        let k_rot0 = fingerprint_backdrop(&[xformed.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        xformed.transform.tx = 120.0;
+        let k_rot1 = fingerprint_backdrop(&[xformed], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        assert_ne!(k_rot0, k_rot1);
+
+        // Async image finishing decode and inset/content_clip changes invalidate the backdrop fingerprint.
+        let mut img_rec = sample_record(
+            Frame { x: 10.0, y: 10.0, w: 80.0, h: 80.0 },
+            1.0,
+            PaintContent::Image {
+                src: "asset://hero.png".to_owned(),
+                object_fit: 0,
+                pos_x_pct: 0.5,
+                pos_x_px: 0.0,
+                pos_y_pct: 0.5,
+                pos_y_px: 0.0,
+                insets: [0.0; 4],
+            },
+        );
+        let k_pending = fingerprint_backdrop(&[img_rec.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| None);
+        let k_ready = fingerprint_backdrop(&[img_rec.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| Some((64, 64)));
+        assert_ne!(k_pending, k_ready);
+        if let PaintContent::Image { ref mut insets, .. } = img_rec.content {
+            *insets = [4.0, 4.0, 4.0, 4.0];
+        }
+        let k_insets = fingerprint_backdrop(&[img_rec.clone()], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| Some((64, 64)));
+        assert_ne!(k_ready, k_insets);
+        img_rec.content_clip = Some(Frame { x: 14.0, y: 14.0, w: 72.0, h: 72.0 });
+        let k_cclip = fingerprint_backdrop(&[img_rec], &target, cap, 8.0, 1.0, 0xFFFF_FFFF, &|_| Some((64, 64)));
+        assert_ne!(k_insets, k_cclip);
+    }
+
+    #[test]
+    fn backdrop_blur_css_px_skips_fully_transparent_target_and_restores_on_fade_in() {
+        let mut target = sample_record(Frame { x: 0.0, y: 0.0, w: 100.0, h: 100.0 }, 0.0, PaintContent::Box);
+        target.css_effects.write().backdrop_filter.push(bake_css::CssFilterOp::Blur(8.0));
+        assert_eq!(backdrop_blur_css_px(&target), None);
+        target.opacity = 0.25;
+        assert_eq!(backdrop_blur_css_px(&target), Some(8.0));
+        target.opacity = 1.0;
+        assert_eq!(backdrop_blur_css_px(&target), Some(8.0));
+    }
+
+    #[test]
+    fn shift_backdrop_records_offsets_normal_transformed_and_clip_rects() {
+        let normal = sample_record(Frame { x: 10.0, y: 20.0, w: 50.0, h: 30.0 }, 1.0, PaintContent::Box);
+        let mut xformed = sample_record(Frame { x: 0.0, y: 0.0, w: 40.0, h: 40.0 }, 1.0, PaintContent::Box);
+        xformed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 50.0, ty: 10.0 };
+        xformed.content_clip = Some(Frame { x: 5.0, y: 6.0, w: 20.0, h: 20.0 });
+
+        let shifted = shift_backdrop_records(&[normal, xformed], 0.0, 34.0);
+        assert_eq!(shifted[0].bounds.y, 54.0);
+        assert_eq!(shifted[0].clip_rect.unwrap().y, 34.0);
+        assert_eq!(shifted[1].bounds.y, 0.0);
+        assert_eq!(shifted[1].transform.ty, 44.0);
+        assert_eq!(shifted[1].content_clip.unwrap().y, 40.0);
     }
 }

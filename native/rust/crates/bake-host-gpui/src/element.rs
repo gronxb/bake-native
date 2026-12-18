@@ -24,15 +24,17 @@ pub use geometry::{
     ring_quad_bounds_and_corners,
 };
 #[allow(unused_imports)]
+pub(crate) use box_paint::paint_with_opacity;
+#[allow(unused_imports)]
 pub(crate) use geometry::{
-    argb_to_hsla, clamp_css_radii, font_weight_for_gpui_family, font_weight_from_u16,
-    letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
+    argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,
+    font_weight_from_u16, letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
 use crate::host::BakeDesktopHost;
 use crate::scene::{PaintContent, PaintRecord, SceneFrame};
 
-use box_paint::{paint_box_overlays, paint_box_surface, paint_with_opacity};
+use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
 use geometry::snapped_box;
 use media_chrome_paint::{
@@ -487,7 +489,11 @@ impl Element for BakeGpuiRootElement {
             );
         }
 
-        if !separate_modals {
+        if separate_modals {
+            self.svg_cache.borrow_mut().page_backdrop_snapshot =
+                Some((origin, prepaint.scene.records.clone()));
+        } else {
+            self.svg_cache.borrow_mut().page_backdrop_snapshot = None;
             if let Some(register) = &self.ime_register {
                 if self.host.borrow().focused_is_text_input() {
                     register(bounds, window, cx);
@@ -584,18 +590,58 @@ impl Element for BakeGpuiModalOverlayElement {
         cx: &mut App,
     ) {
         let origin = bounds.origin;
-        let (default_font, single_face, ellipsis_gid, app_fonts, cursor_style) = {
+        let (default_font, single_face, ellipsis_gid, app_fonts, root_bg_argb, cursor_style) = {
             let h = self.host.borrow();
             (
                 h.default_font_family().map(ToOwned::to_owned),
                 h.is_single_face_font(),
                 h.ellipsis_cmap_glyph(),
                 h.app_fonts(),
+                unsafe { h.doc.canvas_argb() },
                 h.hovered_cursor_style(),
             )
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
-        for rec in &prepaint.scene.records {
+        let shifted_page_records = if prepaint
+            .scene
+            .records
+            .iter()
+            .any(|r| crate::backdrop::backdrop_blur_css_px(r).is_some())
+        {
+            self.svg_cache
+                .borrow()
+                .page_backdrop_snapshot
+                .as_ref()
+                .map(|(page_origin, recs)| {
+                    let dx: f32 = (page_origin.x - origin.x).into();
+                    let dy: f32 = (page_origin.y - origin.y).into();
+                    crate::backdrop::shift_backdrop_records(recs, dx, dy)
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        for (rec_idx, rec) in prepaint.scene.records.iter().enumerate() {
+            if let Some(blur_css) = crate::backdrop::backdrop_blur_css_px(rec) {
+                let mut behind = Vec::with_capacity(shifted_page_records.len() + rec_idx);
+                behind.extend_from_slice(&shifted_page_records);
+                behind.extend_from_slice(&prepaint.scene.records[..rec_idx]);
+                crate::backdrop::paint_backdrop_blur(
+                    &behind,
+                    rec,
+                    blur_css,
+                    root_bg_argb,
+                    bounds,
+                    origin,
+                    default_font.as_deref(),
+                    single_face,
+                    ellipsis_gid,
+                    &app_fonts,
+                    &self.svg_cache,
+                    window,
+                    cx,
+                );
+            }
             paint_record(
                 rec,
                 prepaint.views.get_mut(&rec.node_ptr),

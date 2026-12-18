@@ -143,10 +143,12 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   return true
 }
 
-/// Updates the geometry, transform, opacity and host superlayer of `view`'s outside ring (if any).
+/// Updates the geometry, transform, opacity and host superlayer of `view`'s superlayer-hosted
+/// decorations (`effectsHostLayer`, `backdropBlurLayer`, `outerRingLayer`).
 @MainActor
 func bakeLayoutOuterRing(of view: UIView) {
   bakeLayoutEffectsHostLayer(of: view)
+  bakeLayoutBackdropBlurLayer(of: view)
   guard let state = bakeAuxState(for: view, create: false),
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
@@ -236,6 +238,7 @@ func bakeBackdropBlurLayer(of view: UIView, create: Bool) -> CALayer? {
   guard create else { return nil }
   let layer = CALayer()
   layer.actions = [
+    "anchorPoint": NSNull(),
     "bounds": NSNull(),
     "position": NSNull(),
     "frame": NSNull(),
@@ -243,11 +246,75 @@ func bakeBackdropBlurLayer(of view: UIView, create: Bool) -> CALayer? {
     "hidden": NSNull(),
     "opacity": NSNull(),
     "cornerRadius": NSNull(),
+    "cornerCurve": NSNull(),
+    "masksToBounds": NSNull(),
     "transform": NSNull(),
     "zPosition": NSNull(),
   ]
   state.backdropBlurLayer = layer
   return layer
+}
+
+@MainActor
+func bakeLayoutBackdropBlurLayer(of view: UIView) {
+  guard let state = bakeAuxState(for: view, create: false),
+        let blurLayer = state.backdropBlurLayer
+  else { return }
+  let resolved = BakeBackdropBlurLogic.resolveLayerSync(
+    .init(
+      boundsSize: view.layer.bounds.size,
+      anchorPoint: view.layer.anchorPoint,
+      position: view.layer.position,
+      zPosition: view.layer.zPosition,
+      opacity: view.layer.opacity,
+      cornerRadius: view.layer.cornerRadius,
+      isHidden: view.isHidden,
+      hasSuperview: view.superview != nil
+    )
+  )
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
+  if resolved.shouldAttachToSuperlayer, let parent = view.superview {
+    let needsReinsert: Bool
+    if blurLayer.superlayer !== parent.layer {
+      needsReinsert = true
+    } else if let sublayers = parent.layer.sublayers,
+              let blurIdx = sublayers.firstIndex(of: blurLayer),
+              let viewIdx = sublayers.firstIndex(of: view.layer)
+    {
+      needsReinsert = blurIdx > viewIdx
+    } else {
+      needsReinsert = false
+    }
+    if needsReinsert {
+      blurLayer.removeFromSuperlayer()
+      parent.layer.insertSublayer(blurLayer, below: view.layer)
+    }
+    blurLayer.anchorPoint = resolved.anchorPoint
+    blurLayer.bounds = resolved.bounds
+    blurLayer.position = resolved.position
+    blurLayer.transform = view.layer.transform
+    blurLayer.zPosition = resolved.zPosition
+    blurLayer.opacity = resolved.opacity
+    blurLayer.cornerRadius = resolved.cornerRadius
+    blurLayer.cornerCurve = view.layer.cornerCurve
+    blurLayer.masksToBounds = resolved.masksToBounds
+    blurLayer.isHidden = resolved.isHidden
+  } else {
+    blurLayer.removeFromSuperlayer()
+  }
+  CATransaction.commit()
+}
+
+@MainActor
+func bakeHasSuperlayerDecorations(_ view: UIView) -> Bool {
+  guard let state = bakeAuxState(for: view, create: false) else { return false }
+  return BakeBackdropBlurLogic.needsSuperlayerDecorationSync(
+    isOuterRing: false,
+    hasOuterRingLayer: state.outerRingLayer != nil,
+    hasEffectsHostLayer: state.effectsHostLayer != nil,
+    hasBackdropBlurLayer: state.backdropBlurLayer != nil
+  )
 }
 
 @MainActor
