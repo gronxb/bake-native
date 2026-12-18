@@ -17,6 +17,9 @@ const NAMES = [
   'focus-parent',
   'key',
   'key-parent',
+  'pointer-down',
+  'pointer-up',
+  'pointer-click-parent',
   ...(WEB ? [] : ['submit']),
 ];
 const ROWS = Array.from({ length: 12 }, (_, i) => i + 1);
@@ -42,6 +45,8 @@ export default function App() {
   const [checks, setChecks] = useState<Record<string, string>>(() => Object.fromEntries(NAMES.map((n) => [n, '-'])));
   const form = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
+  const pointerParent = useRef<HTMLDivElement>(null);
+  const pointerChild = useRef<HTMLDivElement>(null);
   const record = (name: string, e: Event, expect: Expect) => {
     const during = judge(e, expect);
     // After dispatch (this microtask runs once the host's event call has returned).
@@ -106,6 +111,24 @@ export default function App() {
           </div>
         ))}
       </section>
+      <div
+        ref={pointerParent}
+        className="pointer-parent"
+        data-testid="pointer-parent"
+        onClick={(e) => record('pointer-click-parent', e, { current: pointerParent.current })}
+      >
+        <div
+          ref={pointerChild}
+          className="pointer-child"
+          data-testid="pointer-child"
+          onPointerDown={(e) =>
+            record('pointer-down', e, { current: pointerChild.current, target: pointerChild.current })
+          }
+          onPointerUp={(e) => record('pointer-up', e, { current: pointerChild.current, target: pointerChild.current })}
+        >
+          Tap pointer child
+        </div>
+      </div>
       <div className="checks">
         {NAMES.map((n) => (
           <p className="check" key={n} data-testid={'check-' + n}>

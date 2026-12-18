@@ -4,5 +4,7 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .field { height: 36px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; font-size: 15px; }
 .list { height: 96px; overflow-y: auto; border: 1px solid #d1d5db; border-radius: 6px; }
 .row { height: 32px; padding: 0 8px; display: flex; align-items: center; }
+.pointer-parent { border: 1px solid #9ca3af; border-radius: 6px; padding: 4px; }
+.pointer-child { height: 32px; padding: 0 8px; display: flex; align-items: center; }
 .checks { display: flex; flex-direction: column; gap: 2px; }
 .check { margin: 0; font-size: 13px; line-height: 18px; }
