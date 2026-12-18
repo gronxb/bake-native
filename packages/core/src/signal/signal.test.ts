@@ -3372,3 +3372,37 @@ test('switch/toggle input does not double-fire valuechange, uncontrolled checkab
   assert.equal(session.getHandle(7).attrs.get('defaultChecked'), 'true', 'radio in different group stays untouched');
   assert.equal(session.getHandle(8).attrs.get('checked'), 'true', 'controlled sibling radio stays untouched');
 });
+
+test('signal-driver forwards lowercase HTML tabindex identically to React tabIndex', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const elementFn = (id) => ({ id });
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'div', props: { role: 'radio', tabindex: '0' } },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'create', id: 2, type: 'div', props: { role: 'radio', tabIndex: 0 } },
+    { op: 'insert', id: 2, parent: null },
+  );
+
+  assert.equal(session.getHandle(1).attrs.get('tabindex'), '0', 'initial lowercase tabindex forwards to native attr');
+  assert.equal(session.getHandle(2).attrs.get('tabIndex'), '0', 'initial React tabIndex forwards to native attr');
+
+  apply(
+    { op: 'update', id: 1, props: { role: 'radio', tabindex: '-1' } },
+    { op: 'update', id: 2, props: { role: 'radio', tabIndex: -1 } },
+  );
+
+  assert.equal(session.getHandle(1).attrs.get('tabindex'), '-1', 'updated lowercase tabindex forwards to native attr');
+  assert.equal(session.getHandle(2).attrs.get('tabIndex'), '-1', 'updated React tabIndex forwards to native attr');
+
+  apply(
+    { op: 'update', id: 1, props: { role: 'radio' } },
+    { op: 'update', id: 2, props: { role: 'radio' } },
+  );
+
+  assert.equal(session.getHandle(1).attrs.get('tabindex'), undefined, 'removed lowercase tabindex clears native attr');
+  assert.equal(session.getHandle(2).attrs.get('tabIndex'), undefined, 'removed React tabIndex clears native attr');
+});

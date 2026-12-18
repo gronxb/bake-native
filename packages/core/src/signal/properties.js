@@ -46,6 +46,7 @@ const PASSTHROUGH_ATTRS = new Set([
   'hidden',
   'role',
   'tabIndex',
+  'tabindex',
   'type',
   'value',
   'defaultValue',
