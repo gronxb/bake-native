@@ -20,6 +20,7 @@ function ContextEcho() {
 export default function App() {
   const [faded, setFaded] = useState(false);
   const [relayoutTick, setRelayoutTick] = useState(0);
+  const [showKeepAll, setShowKeepAll] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -113,7 +114,28 @@ export default function App() {
             data-testid="fade-box"
           />
           <span data-testid="relayout-status">{`relayout:${relayoutTick}`}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setShowKeepAll(true);
+            }}
+          >
+            Keep-all
+          </button>
         </div>
+        {showKeepAll && (
+          <div className="keep-all-section">
+            <div className="keep-all-row">
+              <div className="min-content-normal" data-testid="min-content-normal">
+                안녕하세요 세계
+              </div>
+              <div className="min-content-keep-all" data-testid="min-content-keep-all">
+                안녕하세요 세계
+              </div>
+            </div>
+            <span data-testid="keep-all-end">keep-all-end</span>
+          </div>
+        )}
       </main>
     </ThemeContext.Provider>
   );

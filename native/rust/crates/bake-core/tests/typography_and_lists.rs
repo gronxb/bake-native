@@ -442,3 +442,67 @@ fn text_run_leaf_remeasures_when_fixed_box_ancestor_toggles_tabular_nums_and_inp
         assert_eq!((*form).dirty & bake_core::node::DIRTY_CHILDREN, 0);
     }
 }
+
+#[test]
+fn word_break_keep_all_preserves_cjk_words_in_min_content_flex_and_grid() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.set_stylesheet(
+            "keep-all-min-content",
+            r#"
+            .base { font-size: 16px; line-height: 20px; }
+            .min-normal { width: min-content; }
+            .min-keep { width: min-content; word-break: keep-all; }
+            .min-keep-break-word { width: min-content; word-break: keep-all; overflow-wrap: break-word; }
+            .min-keep-anywhere { width: min-content; word-break: keep-all; overflow-wrap: anywhere; }
+            .narrow-flex { display: flex; flex-direction: row; width: 20px; }
+            .flex-keep { word-break: keep-all; }
+            .grid-min { display: grid; grid-template-columns: min-content 1fr; width: 200px; }
+            .grid-keep { word-break: keep-all; }
+            "#,
+        );
+
+        let make_text_div = |doc: &mut Doc, cls: &str, text: &str| {
+            let el = doc.create_node(Tag::Div);
+            doc.set_class_list(el, cls);
+            let t = doc.create_node(Tag::Text);
+            doc.set_text(t, text);
+            doc.insert_node(el, t, std::ptr::null_mut());
+            el
+        };
+
+        let normal = make_text_div(&mut doc, "base min-normal", "안녕하세요 세계");
+        let keep = make_text_div(&mut doc, "base min-keep", "안녕하세요 세계");
+        let keep_bw = make_text_div(&mut doc, "base min-keep-break-word", "안녕하세요 세계");
+        let keep_any = make_text_div(&mut doc, "base min-keep-anywhere", "안녕하세요 세계");
+
+        let flex_row = doc.create_node(Tag::Div);
+        doc.set_class_list(flex_row, "base narrow-flex");
+        let flex_item = make_text_div(&mut doc, "flex-keep", "안녕하세요 세계");
+        doc.insert_node(flex_row, flex_item, std::ptr::null_mut());
+
+        let grid = doc.create_node(Tag::Div);
+        doc.set_class_list(grid, "base grid-min");
+        let grid_cell = make_text_div(&mut doc, "grid-keep", "안녕하세요 세계");
+        let grid_rest = make_text_div(&mut doc, "", "rest");
+        doc.insert_node(grid, grid_cell, std::ptr::null_mut());
+        doc.insert_node(grid, grid_rest, std::ptr::null_mut());
+
+        doc.insert_node(doc.root, normal, std::ptr::null_mut());
+        doc.insert_node(doc.root, keep, std::ptr::null_mut());
+        doc.insert_node(doc.root, keep_bw, std::ptr::null_mut());
+        doc.insert_node(doc.root, keep_any, std::ptr::null_mut());
+        doc.insert_node(doc.root, flex_row, std::ptr::null_mut());
+        doc.insert_node(doc.root, grid, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+
+        // `measure_fixed` uses 0.5 * font_size = 8px per char.
+        // "안녕하세요" = 5 chars = 40px; single char = 8px.
+        assert_eq!((*normal).applied.frame.unwrap().w, 8.0);
+        assert_eq!((*keep).applied.frame.unwrap().w, 40.0);
+        assert_eq!((*keep_bw).applied.frame.unwrap().w, 40.0);
+        assert_eq!((*keep_any).applied.frame.unwrap().w, 8.0);
+        assert_eq!((*flex_item).applied.frame.unwrap().w, 40.0);
+        assert_eq!((*grid_cell).applied.frame.unwrap().w, 40.0);
+    }
+}

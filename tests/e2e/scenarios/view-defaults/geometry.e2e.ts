@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, type Screen, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
+import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // React View and Text with class rules (tests/view-defaults/app): a class that sets a property the
 // primitives give a default wins over that default, as a class wins over a browser's defaults,
@@ -239,5 +241,32 @@ test(
       return count;
     })();
     expect(greenPixels, 'forwards fade-out box (#16a34a) must stay invisible after relayout').toBeLessThan(10);
+  },
+);
+
+test(
+  'word-break: keep-all keeps CJK words intact under width: min-content',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    const mobile = isMobile(platform);
+    const toggle = screen.getByRole('button', 'Keep-all');
+    await scrollPageUntilVisible(screen, mobile, toggle);
+    await toggle.tap();
+    await scrollPageUntilVisible(screen, mobile, screen.getByTestId('keep-all-end'));
+    const normal = await box(screen, 'min-content-normal', unit);
+    const keepAll = await box(screen, 'min-content-keep-all', unit);
+    // "안녕하세요 세계" at 16px: normal breaks to a single Hangul syllable (~16px wide), while
+    // keep-all keeps the full 5-syllable word intact (~5x wider) and wraps at the space into 2 lines.
+    expect(normal.width, `min-content normal width should be ~1 syllable, got ${normal.width}`).toBeGreaterThan(8);
+    expect(
+      keepAll.width,
+      `min-content keep-all width (${keepAll.width}) must keep the 5-char Korean word intact vs normal (${normal.width})`,
+    ).toBeGreaterThan(normal.width * 3);
+    expect(
+      keepAll.height,
+      `min-content keep-all height (${keepAll.height}) must wrap into 2 lines (~40px), much shorter than normal (${normal.height})`,
+    ).toBeLessThan(normal.height * 0.6);
   },
 );

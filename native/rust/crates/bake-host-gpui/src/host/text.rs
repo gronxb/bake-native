@@ -248,21 +248,32 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
                 | '〖' | '〘' | '〚' | '（' | '［' | '｛'
         )
     };
+    for (b, c) in para.char_indices() {
+        if c == '\u{200B}' {
+            let after = b + c.len_utf8();
+            if after < para.len()
+                && para[after..].chars().next().is_some_and(|n| !n.is_whitespace())
+            {
+                ops.push(after);
+            }
+        }
+    }
     match word_break {
         1 => {
             let mut prev: Option<char> = None;
             for (b, c) in para.char_indices() {
+                if c == '\u{200B}' {
+                    continue;
+                }
                 if let Some(p) = prev {
                     let allow = (c.is_alphanumeric() && !p.is_whitespace() && !is_opening(p))
-                        || (c == '-' && p.is_alphanumeric());
+                        || ((c == '-' || c == '\u{2010}') && p.is_alphanumeric());
                     if allow {
                         ops.push(b);
                     }
                 }
                 prev = Some(c);
             }
-            ops.sort_unstable();
-            ops.dedup();
         }
         2 => {
             ops.retain(|&b| {
@@ -273,6 +284,8 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
         }
         _ => {}
     }
+    ops.sort_unstable();
+    ops.dedup();
     ops
 }
 
@@ -392,7 +405,7 @@ pub(super) unsafe fn gpui_styled_measure_text(
     let mut reg = st.app_fonts.borrow_mut();
     let use_bake_text_win = cfg!(target_os = "windows") && bake_text::TextSystem::installed().is_some();
     if !use_bake_text_win && !reg.should_use_custom_faces(families, default_font, Some(text), false) {
-        if font_variant_numeric == 0 {
+        if font_variant_numeric == 0 && word_break == 0 {
             return None;
         }
         drop(reg);
@@ -610,6 +623,22 @@ mod tests {
         assert_eq!(
             out,
             vec![("abc defg".to_owned(), false), ("hijkl".to_owned(), false)]
+        );
+    }
+
+    #[test]
+    fn word_break_break_all_keeps_hyphen_opportunity_with_injected_zwsp() {
+        let ops = wrap_opportunities("a\u{200B}-\u{200B}b", 1);
+        assert_eq!(ops, vec![4, 8]);
+        let measure = |s: &str| (s.chars().filter(|&c| c != '\u{200B}').count() as f32) * 10.0;
+        let out = wrap_text_lines_styled("a\u{200B}-\u{200B}b", 10.0, 0, false, false, false, 1, measure);
+        assert_eq!(
+            out,
+            vec![
+                ("a\u{200B}".to_owned(), false),
+                ("-\u{200B}".to_owned(), false),
+                ("b".to_owned(), false),
+            ]
         );
     }
 

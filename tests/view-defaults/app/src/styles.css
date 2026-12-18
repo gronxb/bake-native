@@ -20,3 +20,7 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .fade-box { width: 40px; height: 24px; background-color: #16a34a; opacity: 1; }
 .fade-box.faded { animation: fadeOutBox 120ms linear forwards; }
 .fade-box.wider { width: 72px; }
+.keep-all-section { display: flex; flex-direction: column; gap: 8px; padding-bottom: 48px; }
+.keep-all-row { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; }
+.min-content-normal { width: min-content; font-size: 16px; line-height: 20px; }
+.min-content-keep-all { width: min-content; word-break: keep-all; font-size: 16px; line-height: 20px; }

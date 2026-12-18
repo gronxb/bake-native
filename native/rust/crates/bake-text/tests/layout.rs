@@ -278,3 +278,34 @@ fn break_opportunities_wait_for_a_line_that_does_not_fit() {
     assert!(nowrap.break_opportunities().is_empty());
     assert_eq!(asked(), 4);
 }
+
+#[test]
+fn word_break_keep_all_min_content_and_overflow_wrap_modes() {
+    let s = style(10.0);
+    let make = |text: &str, word_break, overflow_wrap| {
+        TextLayout::new(
+            Arc::new(FixedBackend),
+            vec![TextRun::new(text, s.clone())],
+            BlockStyle { text: s.clone(), word_break, overflow_wrap, ..Default::default() },
+        )
+    };
+    // FixedBackend gives wide CJK/Hangul chars 1em = 10px each.
+    // "안녕하세요" (5 chars = 50px) + space + "세계" (2 chars = 20px).
+    let normal = make("안녕하세요 세계", WordBreak::Normal, OverflowWrap::Normal);
+    assert_eq!(normal.min_content_width(), 10.0);
+
+    let keep_all = make("안녕하세요 세계", WordBreak::KeepAll, OverflowWrap::Normal);
+    assert_eq!(keep_all.min_content_width(), 50.0);
+
+    // `overflow-wrap: break-word` does not shrink min-content under `keep-all`.
+    let keep_bw = make("안녕하세요 세계", WordBreak::KeepAll, OverflowWrap::BreakWord);
+    assert_eq!(keep_bw.min_content_width(), 50.0);
+
+    // `overflow-wrap: anywhere` overrides `keep-all` for min-content sizing.
+    let keep_any = make("안녕하세요 세계", WordBreak::KeepAll, OverflowWrap::Anywhere);
+    assert_eq!(keep_any.min_content_width(), 10.0);
+
+    // Hyphens and spaces still provide break opportunities under `keep-all`.
+    let hyphen = make("안녕-세계", WordBreak::KeepAll, OverflowWrap::Normal);
+    assert_eq!(hyphen.min_content_width(), 25.0); // "안녕-" = 10 + 10 + 5 = 25px > "세계" (20px)
+}

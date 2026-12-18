@@ -136,7 +136,7 @@ impl Doc {
         let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
         let measure_with = |s: &str, mw: f32| -> (f32, f32) {
             if let Some(sm) = self.styled_measure {
-                if !families.is_empty() || fvn != 0 {
+                if !families.is_empty() || fvn != 0 || n.computed.inherited.word_break != 0 {
                     if let Some(pair) = sm(
                         self.host.ctx,
                         families,
