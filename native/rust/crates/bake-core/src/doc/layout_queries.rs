@@ -78,6 +78,11 @@ impl Doc {
             }
             let parent_inh = (*c).computed.inherited;
             let parent_css = (*c).css_computed.clone();
+            let parent_clamp = line_clamp::node_child_clamp_context(
+                &*c,
+                &(*c).computed,
+                line_clamp::ClampContext::default(),
+            );
             let in_modal = self.overlays.is_modal(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
@@ -96,6 +101,7 @@ impl Doc {
                         kid,
                         parent_inh,
                         parent_css.as_ref(),
+                        parent_clamp,
                         true,
                         in_modal,
                         parent_hidden,

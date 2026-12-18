@@ -13,6 +13,7 @@ mod interaction;
 mod layout_dump;
 mod layout_queries;
 mod layout_state;
+pub(crate) mod line_clamp;
 pub(crate) mod list_marker;
 mod overlays;
 mod paint;

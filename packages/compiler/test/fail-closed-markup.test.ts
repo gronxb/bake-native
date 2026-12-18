@@ -14,6 +14,10 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
       styleCss(expr('{ paddingTop: 12, opacity: 0.5, "--gap": 8, "--offset": -4, "--bg": "#111" }')),
       'x { padding-top: 12px; opacity: 0.5; --gap: 8; --offset: -4; --bg: #111 }',
     );
+    assert.equal(
+      styleCss(expr('{ display: "-webkit-box", WebkitBoxOrient: "vertical", WebkitLineClamp: 2, overflow: "hidden" }')),
+      'x { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden }',
+    );
     assert.equal(styleCss(expr('"color: red"')), 'x { color: red }');
     assert.equal(styleCss(expr('{}')), null);
     // Dynamic, null, undefined, and empty-string custom property values are omitted (checked at runtime).

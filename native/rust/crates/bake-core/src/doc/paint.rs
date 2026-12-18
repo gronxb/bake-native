@@ -193,9 +193,35 @@ pub(super) fn propagate_non_atomic_text_decoration(
     }
 }
 
+/// Whether any text-shaping / line-breaking metric changed between `old` and `new` (or the CSS
+/// `font-family` list changed), requiring the layout tree to re-measure the text leaf.
+pub(super) fn text_metrics_differ(
+    old: &StyleComputed,
+    new: &StyleComputed,
+    font_family_changed: bool,
+) -> bool {
+    let oi = &old.inherited;
+    let ni = &new.inherited;
+    font_family_changed
+        || new.number_of_lines != old.number_of_lines
+        || ni.direction != oi.direction
+        || ni.font_size.to_bits() != oi.font_size.to_bits()
+        || ni.font_weight != oi.font_weight
+        || ni.font_style != oi.font_style
+        || ni.line_height.to_bits() != oi.line_height.to_bits()
+        || ni.letter_spacing.to_bits() != oi.letter_spacing.to_bits()
+        || ni.text_transform != oi.text_transform
+        || ni.white_space != oi.white_space
+        || ni.word_break != oi.word_break
+        || ni.overflow_wrap != oi.overflow_wrap
+        || ni.font_variant_numeric != oi.font_variant_numeric
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{propagate_non_atomic_text_decoration, propagate_text_run_non_inherited};
+    use super::{
+        propagate_non_atomic_text_decoration, propagate_text_run_non_inherited, text_metrics_differ,
+    };
     use crate::sticky::POSITION_ABSOLUTE;
     use crate::style::{InheritedStyle, StyleComputed, StyleSpecified};
     use crate::tags::{Tag, DISPLAY_INLINE_BLOCK};
@@ -227,6 +253,26 @@ mod tests {
         assert_eq!(child.text_decoration, 2);
         assert_eq!(child.text_overflow, 1);
         assert_eq!(child.number_of_lines, 2);
+    }
+
+    #[test]
+    fn text_metrics_differ_detects_line_clamp_and_font_metric_changes() {
+        let base = StyleComputed::resolve(
+            Tag::Span,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        assert!(!text_metrics_differ(&base, &base, false));
+        assert!(text_metrics_differ(&base, &base, true));
+        let mut clamped = base;
+        clamped.number_of_lines = 2;
+        assert!(text_metrics_differ(&base, &clamped, false));
+        let mut sized = base;
+        sized.inherited.font_size = 20.0;
+        assert!(text_metrics_differ(&base, &sized, false));
     }
 
     #[test]

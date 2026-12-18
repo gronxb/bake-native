@@ -194,6 +194,8 @@ const UNITLESS = new Set([
   'fill-opacity',
   'stroke-opacity',
   'animation-iteration-count',
+  '-webkit-line-clamp',
+  'line-clamp',
 ]);
 
 const encodeInvalidInlineCssVar = (raw: string): string =>

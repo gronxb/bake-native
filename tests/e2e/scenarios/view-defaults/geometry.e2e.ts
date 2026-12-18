@@ -319,3 +319,58 @@ test(
     ).toBeLessThan(4);
   },
 );
+
+test(
+  '-webkit-line-clamp clamps text wrapped in single, nested, and sibling spans and updates on dynamic toggle',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    const mobile = isMobile(platform);
+    const openBtn = screen.getByRole('button', 'Line-clamp');
+    await scrollPageUntilVisible(screen, mobile, openBtn);
+    await openBtn.tap();
+    await scrollPageUntilVisible(screen, mobile, screen.getByTestId('line-clamp-end'));
+
+    const plain = await box(screen, 'clamp-plain', unit);
+    const span = await box(screen, 'clamp-span', unit);
+    const nested = await box(screen, 'clamp-nested', unit);
+    const multi = await box(screen, 'clamp-multi', unit);
+    const inlineStyle = await box(screen, 'clamp-inline-style', unit);
+    const dynBefore = await box(screen, 'clamp-dynamic', unit);
+    const unclamped = await box(screen, 'clamp-unclamped', unit);
+
+    // Every 2-line-clamped container (20px line-height => ~40px) must match the plain clamped box
+    // closely and stay strictly shorter than the unclamped reference box containing the same text.
+    expect(unclamped.height, `unclamped height should exceed 3 lines, got ${unclamped.height}`).toBeGreaterThan(
+      plain.height * 2,
+    );
+    for (const [label, b] of [
+      ['clamp-span', span],
+      ['clamp-nested', nested],
+      ['clamp-multi', multi],
+      ['clamp-inline-style', inlineStyle],
+      ['clamp-dynamic (clamped)', dynBefore],
+    ] as const) {
+      expect(
+        Math.abs(b.height - plain.height),
+        `${label} height (${b.height}) must match plain 2-line clamp height (${plain.height})`,
+      ).toBeLessThanOrEqual(2);
+      expect(
+        b.height,
+        `${label} height (${b.height}) must be strictly shorter than unclamped (${unclamped.height})`,
+      ).toBeLessThan(unclamped.height * 0.6);
+    }
+
+    const toggleClamp = screen.getByRole('button', 'Toggle clamp');
+    await scrollPageUntilVisible(screen, mobile, toggleClamp);
+    await toggleClamp.tap();
+    await expect(async () => {
+      const dynAfter = await box(screen, 'clamp-dynamic', unit);
+      expect(
+        dynAfter.height,
+        `unclamped dynamic box (${dynAfter.height}) must expand near unclamped reference (${unclamped.height})`,
+      ).toBeGreaterThan(plain.height * 2);
+    }).toPass({ timeout: 5000 });
+  },
+);

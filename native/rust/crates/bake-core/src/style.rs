@@ -875,7 +875,7 @@ impl StyleComputed {
             || self.grid_row_end != other.grid_row_end
             || self.grid_auto_flow != other.grid_auto_flow
             || self.inherited.direction != other.inherited.direction
-            || self.establishes_fixed_cb() != other.establishes_fixed_cb()
+            || self.number_of_lines != other.number_of_lines || self.text_overflow != other.text_overflow || self.establishes_fixed_cb() != other.establishes_fixed_cb()
     }
 }
 

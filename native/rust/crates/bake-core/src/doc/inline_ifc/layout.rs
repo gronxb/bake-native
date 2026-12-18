@@ -250,11 +250,16 @@ impl Doc {
             return false;
         }
 
-        let lines = break_tokens_into_lines(&tokens, avail_w);
-        // Only engage IFC overrides when the paragraph wraps (>= 2 lines), leaving single-line
-        // paragraphs (e.g. `p.ifc.metrics`, simple nav items) on Taffy's existing layout.
-        if lines.len() < 2 {
+        let mut lines = break_tokens_into_lines(&tokens, avail_w);
+        let clamp_lines = (*para).computed.number_of_lines as usize;
+        let clamped = clamp_lines > 0 && lines.len() > clamp_lines;
+        // Only engage IFC overrides when the paragraph wraps (>= 2 lines) or clamps, leaving
+        // single-line unclamped paragraphs on Taffy's existing layout.
+        if !clamped && lines.len() < 2 {
             return false;
+        }
+        if clamped {
+            lines.truncate(clamp_lines);
         }
 
         let is_rtl = (*para).computed.inherited.direction == 1;
@@ -314,6 +319,11 @@ impl Doc {
                 if let LineChunk::TextRun { node, text, w, .. } = ch {
                     *w = self.ifc_measure_text(*node, text);
                 }
+            }
+            if clamped && li + 1 == lines.len() {
+                super::clamp::truncate_clamped_line_chunks(&mut chunks, avail_w, |node, text| {
+                    self.ifc_measure_text(node, text)
+                });
             }
 
             // 2. Compute line height and baseline from strut + chunks.
@@ -542,6 +552,15 @@ impl Doc {
         for (n, ls) in node_lines {
             (*n).inline_line_count = ls.len() as u16;
         }
+        if clamped {
+            let mut visited: Vec<*mut Node> = Vec::new();
+            collect_ifc_subtree_nodes(para, &mut visited);
+            for n in visited {
+                if !node_bounds.contains_key(&n) {
+                    zero_omitted_ifc_subtree(n);
+                }
+            }
+        }
 
         // Feed the exact IFC height back into Taffy when an auto-height paragraph packs into a
         // different line count than Taffy's unsplit-child estimate so following siblings shift.
@@ -558,5 +577,56 @@ impl Doc {
             return true;
         }
         false
+    }
+}
+
+unsafe fn collect_ifc_subtree_nodes(container: *mut Node, out: &mut Vec<*mut Node>) {
+    let len = (*container).children.len();
+    for i in 0..len {
+        let c = *(*container).children.as_ptr().add(i);
+        if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
+            continue;
+        }
+        if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+            continue;
+        }
+        out.push(c);
+        let cn = &*c;
+        if (is_text_run(cn)
+            || (cn.computed.display == DISPLAY_INLINE && !crate::layout::is_inline_replaced(cn)))
+            && !cn.children.is_empty()
+        {
+            collect_ifc_subtree_nodes(c, out);
+        }
+    }
+}
+
+unsafe fn zero_omitted_ifc_subtree(node: *mut Node) {
+    if node.is_null() || (*node).removed {
+        return;
+    }
+    (*node).ifc_frame = Some(Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
+    (*node).inline_line_count = 0;
+    if (*node).effective_view_kind() == VIEW_KIND_TEXT {
+        (*node).inline_fragments = vec![InlineFragment {
+            text: String::new(),
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            insets: [0.0; 4],
+            line_idx: 0,
+        }];
+    }
+    let len = (*node).children.len();
+    for i in 0..len {
+        let c = *(*node).children.as_ptr().add(i);
+        if !c.is_null()
+            && !(*c).removed
+            && (*c).computed.display != DISPLAY_NONE
+            && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+        {
+            zero_omitted_ifc_subtree(c);
+        }
     }
 }
