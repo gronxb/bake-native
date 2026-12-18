@@ -393,7 +393,9 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
               jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
             bake_commit_stats stats{};
             bake_doc_commit_current(doc, &stats);
-            if (on_commit && (stats.host_calls > 0 || stats.layout_ms > 0.0)) {
+            if (on_commit &&
+                (stats.host_calls > 0 || stats.layout_ms > 0.0 ||
+                 bake_doc_has_active_motion(doc) != 0)) {
               on_commit(env_ctx, stats);
             }
             jsi::Object out(rt);

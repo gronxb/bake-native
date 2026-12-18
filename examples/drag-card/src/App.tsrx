@@ -33,6 +33,24 @@ export function App() @{
   // not a render ran in between.
   const [gesture] = useState(() => ({ drag: null }));
   const [last, setLast] = useState('Drag the card');
+  const [inlineActive, setInlineActive] = useState(false);
+  const [inlineDone, setInlineDone] = useState('Inline idle');
+  const [inlineTracker] = useState(() => ({ props: [] }));
+
+  const triggerInlineTransition = () => {
+    inlineTracker.props = [];
+    setTimeout(() => {
+      setInlineActive(true);
+    }, 20);
+  };
+  const onInlineTransitionEnd = (e) => {
+    const prop = e.propertyName || '';
+    if ((prop === 'opacity' || prop === 'transform') && !inlineTracker.props.includes(prop)) {
+      inlineTracker.props.push(prop);
+      inlineTracker.props.sort();
+      setInlineDone('Inline done: ' + inlineTracker.props.join(','));
+    }
+  };
 
   const down = (e) => {
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -94,6 +112,37 @@ export function App() @{
       </div>
     </div>
     <p class="log" data-testid="log">{last}</p>
-    <button class="reset" onClick={() => { setIndex(0); setDx(0); setLast('Drag the card'); }}>Start over</button>
+    <div class="actions">
+      <button
+        class="reset"
+        onClick={() => {
+          setIndex(0);
+          setDx(0);
+          setLast('Drag the card');
+          inlineTracker.props = [];
+          setInlineActive(false);
+          setInlineDone('Inline idle');
+        }}
+      >
+        Start over
+      </button>
+      <button class="reset" data-testid="inline-kick-btn" onClick={triggerInlineTransition}>
+        Inline transition
+      </button>
+    </div>
+    <div class="inline-kick">
+      <div class="inline-kick-track" data-testid="inline-kick-track">
+        <div
+          class="inline-kick-box"
+          data-testid="inline-kick-target"
+          style={{
+            transform: 'translateX(' + (inlineActive ? 60 : 0) + 'px)',
+            opacity: inlineActive ? 1 : 0.25,
+          }}
+          onTransitionEnd={onInlineTransitionEnd}
+        />
+      </div>
+      <p class="log" data-testid="inline-kick-status">{inlineDone}</p>
+    </div>
   </div>
 }

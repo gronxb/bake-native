@@ -3,7 +3,7 @@
 use std::ffi::{c_char, c_int, c_void, CStr};
 
 use bake_core::baked::{encode_baked_from_doc, load_baked};
-use bake_core::doc::{Doc, HostCallbacks};
+use bake_core::doc::{CommitStats, Doc, HostCallbacks};
 use bake_core::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_jsi::{BakeJsiValueRaw, BakeRuntime, JsiEnvC, JsiValue};
@@ -22,6 +22,7 @@ struct TestEnv {
     pending_promises: Vec<u32>,
     module_calls: Vec<(String, String, JsiValue)>,
     view_cmds: Vec<(String, String, JsiValue)>,
+    commit_events: Vec<CommitStats>,
     now: f64,
 }
 
@@ -68,6 +69,11 @@ unsafe extern "C" fn j_now_ms(ctx: *mut c_void) -> f64 {
 unsafe extern "C" fn j_console_log(ctx: *mut c_void, _lvl: c_int, msg: *const c_char) {
     let e = &mut *(ctx as *mut TestEnv);
     e.logs.push(CStr::from_ptr(msg).to_string_lossy().into_owned());
+}
+
+unsafe extern "C" fn j_on_commit(ctx: *mut c_void, stats: CommitStats) {
+    let e = &mut *(ctx as *mut TestEnv);
+    e.commit_events.push(stats);
 }
 
 unsafe extern "C" fn j_fetch_start(
@@ -1742,5 +1748,133 @@ fn hermes_performance_time_origin_tracks_initial_monotonic_offset() {
         "perf_t1.js",
     )
     .expect("perf_t1");
+    drop(rt);
+}
+
+#[test]
+fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
+    let mut env = TestEnv::default();
+    let (host, mut jsi_env) = make_hosts(&mut env);
+    jsi_env.on_commit = Some(j_on_commit);
+    let mut doc = Doc::new(host, 1 as *mut c_void);
+    let doc_ptr: *mut Doc = &mut *doc;
+    let rt = unsafe { BakeRuntime::new(doc_ptr, &jsi_env, 390.0, 844.0, 2.0) };
+
+    let script = format!(
+        r#"
+          __bn.stylesheet(".mover {{ width: 80px; height: 40px; transition: opacity 200ms linear, transform 200ms linear; }}");
+          var root = __bn.root();
+          var opacityBox = __bn.create({div_tag});
+          __bn.className(opacityBox, "mover");
+          __bn.style(opacityBox, {opacity_key}, 0.2, {unit_pt});
+          __bn.insert(root, opacityBox, null);
+
+          var transformBox = __bn.create({div_tag});
+          __bn.className(transformBox, "mover");
+          __bn.style(transformBox, {tx_key}, 0, {unit_pt});
+          __bn.insert(root, transformBox, null);
+
+          var inlineTransitionBox = __bn.create({div_tag});
+          __bn.attr(inlineTransitionBox, "style", "transition: opacity 200ms linear, transform 200ms linear;");
+          __bn.style(inlineTransitionBox, {width_key}, 80, {unit_pt});
+          __bn.style(inlineTransitionBox, {height_key}, 40, {unit_pt});
+          __bn.style(inlineTransitionBox, {opacity_key}, 0.25, {unit_pt});
+          __bn.style(inlineTransitionBox, {tx_key}, 0, {unit_pt});
+          __bn.insert(root, inlineTransitionBox, null);
+
+          __bn.commit();
+
+          globalThis.__stats = [];
+          setTimeout(function() {{
+            __bn.style(opacityBox, {opacity_key}, 0.9, {unit_pt});
+            globalThis.__stats.push(__bn.commit());
+          }}, 10);
+          setTimeout(function() {{
+            __bn.style(transformBox, {tx_key}, 40, {unit_pt});
+            globalThis.__stats.push(__bn.commit());
+          }}, 20);
+          setTimeout(function() {{
+            __bn.style(inlineTransitionBox, {opacity_key}, 1.0, {unit_pt});
+            __bn.style(inlineTransitionBox, {tx_key}, 60, {unit_pt});
+            globalThis.__stats.push(__bn.commit());
+          }}, 30);
+        "#,
+        div_tag = Tag::Div as u16,
+        opacity_key = StyleKey::Opacity as u16,
+        tx_key = StyleKey::TranslateX as u16,
+        width_key = StyleKey::Width as u16,
+        height_key = StyleKey::Height as u16,
+        unit_pt = UNIT_POINT,
+    );
+
+    rt.eval_bundle(script.as_bytes(), "inline_transition_kick.js")
+        .expect("eval inline_transition_kick.js");
+    assert_eq!(env.pending_timers.len(), 3);
+    assert!(!env.commit_events.is_empty(), "initial mount should invoke on_commit");
+
+    // 1. Timer triggers ONLY inline opacity change (host_calls == 0, layout_ms == 0.0 on Frame 0)
+    env.commit_events.clear();
+    let opacity_timer = env.pending_timers[0];
+    rt.fire_timer(opacity_timer);
+    assert_eq!(
+        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        1,
+        "inline opacity change should activate CSS transition"
+    );
+    assert_eq!(
+        env.commit_events.len(),
+        1,
+        "on_commit must fire for inline-only opacity transition even when host_calls == 0 && layout_ms == 0"
+    );
+    assert_eq!(env.commit_events[0].host_calls, 0);
+    assert_eq!(env.commit_events[0].layout_ms, 0.0);
+
+    // Finish opacity transition before testing transform-only
+    unsafe {
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1000.0);
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 1250.0);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+    }
+
+    // 2. Timer triggers ONLY inline transform change (host_calls == 0, layout_ms == 0.0 on Frame 0)
+    env.commit_events.clear();
+    let transform_timer = env.pending_timers[1];
+    rt.fire_timer(transform_timer);
+    assert_eq!(
+        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        1,
+        "inline transform change should activate CSS transition"
+    );
+    assert_eq!(
+        env.commit_events.len(),
+        1,
+        "on_commit must fire for inline-only transform transition even when host_calls == 0 && layout_ms == 0"
+    );
+    assert_eq!(env.commit_events[0].host_calls, 0);
+    assert_eq!(env.commit_events[0].layout_ms, 0.0);
+
+    unsafe {
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2000.0);
+        bake_core::ffi::bake_doc_tick_motion(doc_ptr, 2250.0);
+        assert_eq!(bake_core::ffi::bake_doc_has_active_motion(doc_ptr), 0);
+    }
+
+    // 3. Timer triggers inline opacity + transform when `transition` itself is in inline `style` attr
+    env.commit_events.clear();
+    let inline_tr_timer = env.pending_timers[2];
+    rt.fire_timer(inline_tr_timer);
+    assert_eq!(
+        unsafe { bake_core::ffi::bake_doc_has_active_motion(doc_ptr) },
+        1,
+        "inline style transition attr should activate transition on inline opacity/transform update"
+    );
+    assert_eq!(
+        env.commit_events.len(),
+        1,
+        "on_commit must fire when inline transition attribute drives active motion"
+    );
+    assert_eq!(env.commit_events[0].host_calls, 0);
+    assert_eq!(env.commit_events[0].layout_ms, 0.0);
+
     drop(rt);
 }
