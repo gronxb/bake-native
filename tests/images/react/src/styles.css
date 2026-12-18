@@ -26,3 +26,9 @@
 .bg-pos { background-image: url(./images/badge.svg); background-repeat: no-repeat; background-position: right 4px bottom 4px; background-size: 24px; }
 .scroll-strip { display: flex; flex-direction: row; gap: 8px; align-items: center; height: 48px; overflow-y: auto; background-color: #ffffff; }
 .scroll-pad { width: 8px; height: 96px; }
+.inline-media-line { margin: 0; font-size: 14px; line-height: 20px; }
+.inline-flex-icon { display: inline-flex; align-items: center; margin: 0 4px; }
+.inline-block-icon { display: inline-block; margin: 0 4px; }
+.inline-media-box { width: 280px; }
+.inline-media-hdr { display: block; font-size: 12px; line-height: 16px; }
+.inline-flex-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px; font-size: 13px; line-height: 18px; background-color: #e0f2f1; }

@@ -76,7 +76,8 @@ impl Doc {
             return;
         }
 
-        let is_non_atomic_inline = is_text_run(n) || n.computed.display == DISPLAY_INLINE;
+        let is_non_atomic_inline = is_text_run(n)
+            || (n.computed.display == DISPLAY_INLINE && !crate::layout::is_inline_replaced(n));
         if !is_non_atomic_inline {
             // Atomic inline (inline-block, inline-flex, img, svg, button, input, etc.)
             let raw = self.layout.frame(n.layout_id);
@@ -502,6 +503,7 @@ impl Doc {
             if !raw_frags.contains_key(&n)
                 && (*n).computed.display == DISPLAY_INLINE
                 && !is_text_run(&*n)
+                && !crate::layout::is_inline_replaced(&*n)
             {
                 let pl = dim_px((*n).computed.padding_left) + (*n).computed.border_width_left;
                 let pr = dim_px((*n).computed.padding_right) + (*n).computed.border_width_right;

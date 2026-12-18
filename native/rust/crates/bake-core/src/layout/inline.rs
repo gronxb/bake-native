@@ -103,12 +103,32 @@ pub(super) fn css_declares_display(n: &Node) -> bool {
     n.css_computed.as_ref().is_some_and(|c| c.declared.contains_key("display"))
 }
 
-/// An atomic inline leaf (such as an empty `<span class="dot">` inline-block or an inline-block
-/// label) that participates in a paragraph's line boxes.
-fn atomic_inline_leaf(n: &Node) -> bool {
-    matches!(n.computed.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK)
-        && n.children.is_empty()
+/// Whether `n` is an inline replaced element (`<img>`, `<svg>`, `<video>`, `<canvas>`)
+/// explicitly styled with `display: inline` (for example Tailwind's `class="inline"`).
+pub(crate) fn is_inline_replaced(n: &Node) -> bool {
+    n.computed.display == DISPLAY_INLINE
+        && matches!(n.kind, Tag::Img | Tag::Image | Tag::Svg | Tag::Video | Tag::Canvas)
+}
+
+/// An atomic inline-level box (`display: inline-flex`, `display: inline-block`, or an inline
+/// replaced element) that participates in a paragraph's line boxes as an indivisible inline item,
+/// whether empty, holding text, or containing children such as `<img>` or icon+label pairs.
+fn is_atomic_inline(n: &Node) -> bool {
+    (matches!(n.computed.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK)
+        || is_inline_replaced(n))
         && n.control.is_none()
+}
+
+/// Horizontal self-alignment for an in-flow inline-level box inside a block container, derived
+/// from inherited `text-align` and writing direction so Taffy's block layout sizes it
+/// shrink-to-fit (`fit-content`) and aligns it like an inline box.
+pub(super) fn inline_block_justify_self(s: &StyleComputed) -> AlignSelf {
+    let rtl = s.inherited.direction == 1;
+    match (s.inherited.text_align, rtl) {
+        (1, _) => AlignSelf::CENTER,
+        (2, false) | (0, true) => AlignSelf::END,
+        _ => AlignSelf::START,
+    }
 }
 
 /// An atomic inline box exports its label's baseline, but the whole box takes
@@ -170,7 +190,7 @@ unsafe fn is_inline_container(node: *const Node) -> bool {
         {
             continue;
         }
-        if !is_inline_text(c) && !atomic_inline_leaf(cn) && !is_inline_container(c) {
+        if !is_inline_text(c) && !is_atomic_inline(cn) && !is_inline_container(c) {
             return false;
         }
         in_flow += 1;
@@ -214,7 +234,7 @@ pub unsafe fn inline_role(node: *const Node) -> InlineRole {
         {
             continue;
         }
-        if !is_inline_text(c) && !atomic_inline_leaf(cn) && !is_inline_container(c) {
+        if !is_inline_text(c) && !is_atomic_inline(cn) && !is_inline_container(c) {
             return InlineRole::None;
         }
         in_flow += 1;
@@ -228,19 +248,21 @@ pub unsafe fn inline_role(node: *const Node) -> InlineRole {
 
 /// Maps an [`InlineRole`] onto the Taffy style built from the box's own CSS.
 pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: InlineRole) {
-    let rtl = s.inherited.direction == 1;
+    let in_flow = !matches!(s.position, POSITION_ABSOLUTE | POSITION_FIXED);
+    let atomic_inline_display =
+        matches!(s.display, DISPLAY_INLINE_FLEX | DISPLAY_INLINE_BLOCK);
     match inline {
-        InlineRole::None => {}
+        InlineRole::None => {
+            if in_flow && atomic_inline_display && ts.justify_self.is_none() {
+                ts.justify_self = Some(inline_block_justify_self(s));
+            }
+        }
         // In a block container: shrink-to-fit, placed by `text-align` (a `justify-self` other
         // than normal/stretch makes Taffy's block layout size it fit-content). A flex or grid
         // parent ignores it: there the box is blockified, as in CSS.
         InlineRole::Text => {
             if ts.justify_self.is_none() {
-                ts.justify_self = Some(match (s.inherited.text_align, rtl) {
-                    (1, _) => AlignSelf::CENTER,
-                    (2, false) | (0, true) => AlignSelf::END,
-                    _ => AlignSelf::START,
-                });
+                ts.justify_self = Some(inline_block_justify_self(s));
             }
             if s.text_overflow == 1 && s.inherited.white_space == 1 {
                 ts.max_size.width = LengthPercentageAuto::percent(1.0);
@@ -268,6 +290,12 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
                 width: LengthPercentage::length(0.0),
                 height: LengthPercentage::length(0.0),
             };
+            if in_flow
+                && (atomic_inline_display || s.display == DISPLAY_INLINE)
+                && ts.justify_self.is_none()
+            {
+                ts.justify_self = Some(inline_block_justify_self(s));
+            }
         }
     }
 }
@@ -379,6 +407,34 @@ mod tests {
         assert_eq!(ts_p.flex_wrap, FlexWrap::Wrap);
         assert_eq!(ts_p.align_items, AlignItems::BASELINE);
         assert_eq!(ts_p.justify_content, JustifyContent::CENTER);
+        assert_eq!(ts_p.justify_self, None, "block paragraph must still fill parent width");
+
+        // In-flow inline-flex and inline-block get shrink-to-fit justify_self in block layout
+        let mut s_ifx = default_computed();
+        s_ifx.display = DISPLAY_INLINE_FLEX;
+        let mut ts_ifx = Style::default();
+        apply_inline_role(&mut ts_ifx, &s_ifx, InlineRole::None);
+        assert_eq!(ts_ifx.justify_self, Some(AlignSelf::START));
+
+        let mut s_iblk = default_computed();
+        s_iblk.display = DISPLAY_INLINE_BLOCK;
+        s_iblk.inherited.text_align = 2; // right
+        let mut ts_iblk = Style::default();
+        apply_inline_role(&mut ts_iblk, &s_iblk, InlineRole::Paragraph);
+        assert_eq!(ts_iblk.justify_self, Some(AlignSelf::END));
+
+        // Out-of-flow inline-flex does not set shrink-to-fit justify_self
+        s_ifx.position = POSITION_ABSOLUTE;
+        let mut ts_oof = Style::default();
+        apply_inline_role(&mut ts_oof, &s_ifx, InlineRole::None);
+        assert_eq!(ts_oof.justify_self, None);
+
+        // Regular block / flex leave justify_self None so they fill parent width
+        let mut s_flex = default_computed();
+        s_flex.display = DISPLAY_FLEX;
+        let mut ts_flex = Style::default();
+        apply_inline_role(&mut ts_flex, &s_flex, InlineRole::None);
+        assert_eq!(ts_flex.justify_self, None);
     }
 
     #[test]

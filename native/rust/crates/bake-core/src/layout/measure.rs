@@ -9,7 +9,9 @@ use super::inline::{
 };
 use crate::doc::HostCallbacks;
 use crate::node::Node;
-use crate::tags::{Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_TEXT};
+use crate::tags::{
+    Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
+};
 
 /// Width constraint passed to the text measure callback so `MinContent` measures
 /// the widest unbreakable word rather than clamping to 0px on native hosts.
@@ -278,7 +280,12 @@ where
         };
     }
 
-    if node.effective_view_kind() != VIEW_KIND_TEXT {
+    // Leaf container elements with direct own text (e.g. `Tag::Div` populated via `doc.set_text`)
+    // must measure that text so shrink-to-fit inline-block/inline-flex boxes do not collapse to 0px.
+    let has_own_text = node.effective_view_kind() == VIEW_KIND_VIEW
+        && node.children.is_empty()
+        && node.text.as_deref().is_some_and(|s| !s.is_empty());
+    if node.effective_view_kind() != VIEW_KIND_TEXT && !has_own_text {
         return Size::ZERO;
     }
 
@@ -309,7 +316,8 @@ pub(super) fn apply_leaf_baselines(
     let node_ref = unsafe { &*text_ptr };
     let has_text = node_ref.text.as_deref().is_some_and(|s| !s.is_empty());
     let is_empty_atomic = !has_text
-        && matches!(node_ref.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+        && (matches!(node_ref.computed.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+            || super::inline::is_inline_replaced(node_ref))
         && node_ref.children.is_empty();
     let mut own_line_h = node_ref.computed.inherited.line_height;
     if is_empty_atomic {

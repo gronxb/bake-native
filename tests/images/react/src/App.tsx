@@ -60,6 +60,23 @@ export default function App() {
         <img src={APNG_DOT} width="32" height="32" alt="animated apng" />
         <div className="scroll-pad" />
       </div>
+      <p className="inline-media-line">
+        <span>InlineStart</span>
+        <span className="inline-flex-icon">
+          <img src={DOT} width="24" height="16" alt="inline flex icon" />
+        </span>
+        <span className="inline-block-icon">
+          <img src={DOT} width="24" height="16" alt="inline block icon" />
+        </span>
+        <span>InlineEnd</span>
+      </p>
+      <div className="inline-media-box">
+        <div className="inline-media-hdr">Inline badge</div>
+        <span className="inline-flex-badge" data-testid="inline-flex-badge">
+          <img src={DOT} width="16" height="16" alt="badge icon" />
+          <span>Chip</span>
+        </span>
+      </div>
       <div className="spacer"></div>
       <img className="lazy" src={photoJpg} width="120" height="80" loading="lazy" alt="lazy" />
     </main>

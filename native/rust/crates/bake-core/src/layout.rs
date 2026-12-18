@@ -16,16 +16,19 @@ use taffy::prelude::{
 };
 
 use fieldset::Fieldset;
-use inline::css_declares_display;
+use inline::{css_declares_display, inline_block_justify_self};
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{cell_content_style, to_taffy_style};
 
 use crate::node::Node;
+use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{Frame, StyleComputed};
-use crate::tags::{Tag, DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_INLINE_BLOCK};
+use crate::tags::{
+    Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK,
+};
 
 pub use inline::{inline_role, is_inline_text, line_inline_box, InlineRole};
-pub(crate) use inline::{atomic_inline_label, flex_text_offset};
+pub(crate) use inline::{flex_text_offset, is_inline_replaced};
 pub(crate) use measure::LayoutEnv;
 pub use measure::MeasureWidth;
 
@@ -341,6 +344,37 @@ impl LayoutEngine for TaffyLayout {
         h: f32,
     ) {
         let mut ts = to_taffy_style(style, css, is_root, is_top_layer, inline, w, h);
+        // Inline replaced elements (`<img style="display: inline">`, `<svg style="display: inline">`)
+        // shrink-to-fit inside a block container just like `inline-block`. Conversely, a grid item
+        // (walking past `display: contents` wrappers) whose inline display was not blockified via
+        // CSS must not inherit synthetic inline `justify_self`, so grid items still stretch to
+        // their tracks.
+        if let Some(&node_ptr) = self.tree.get_node_context(id) {
+            if !node_ptr.is_null() {
+                // SAFETY: node_ptr and its ancestors are live while syncing styles.
+                unsafe {
+                    let mut layout_parent = (*node_ptr).parent;
+                    while !layout_parent.is_null()
+                        && (*layout_parent).computed.display == DISPLAY_CONTENTS
+                    {
+                        layout_parent = (*layout_parent).parent;
+                    }
+                    if !layout_parent.is_null()
+                        && (*layout_parent).computed.display == DISPLAY_GRID
+                    {
+                        // `to_taffy_style` does not map CSS `justify-self`, so any `ts.justify_self`
+                        // here is synthetic inline shrink-to-fit alignment; clear it for grid items.
+                        ts.justify_self = None;
+                    } else if ts.justify_self.is_none()
+                        && !is_top_layer
+                        && !matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED)
+                        && is_inline_replaced(&*node_ptr)
+                    {
+                        ts.justify_self = Some(inline_block_justify_self(style));
+                    }
+                }
+            }
+        }
         // CSS `vertical-align: top | bottom` on children of an inline paragraph maps directly to
         // line-box cross-start / cross-end alignment. Check the parent's block container display
         // rather than `inline_role(p)` because `restyle_and_sync_layout` styles children in order

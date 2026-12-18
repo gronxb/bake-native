@@ -1,5 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { isMobile } from '../../support/platform.ts';
+import { scrollPageUntilVisible } from '../../support/scroll.ts';
 
 // The Images screen (tests/images): the box of an <img> follows its markup, not the bitmap.
 // - width="90" height="30" on a photo of another shape: the box is 3 : 1.
@@ -43,6 +45,61 @@ for (const id of ['images', 'images-react'] as const) {
         const apngBox = (await apng.boundingBox())!;
         expect(apngBox.width).toBeGreaterThan(20);
         expect(apngBox.height).toBeGreaterThan(20);
+
+        // Inline-flex and inline-block wrappers containing replaced <img> stay on the same line
+        // and shrink-to-fit their content instead of breaking lines or stretching to parent width.
+        const mobile = isMobile(platform);
+        const inlineStart = screen.getByText('InlineStart', { exact: true });
+        const flexIcon = screen.getByRole('image', 'inline flex icon');
+        const blockIcon = screen.getByRole('image', 'inline block icon');
+        const inlineEnd = screen.getByText('InlineEnd', { exact: true });
+        await scrollPageUntilVisible(screen, mobile, inlineStart);
+        await expect(inlineStart).toBeVisible();
+        await expect(flexIcon).toBeVisible();
+        await expect(blockIcon).toBeVisible();
+        await expect(inlineEnd).toBeVisible();
+
+        const startBox = (await inlineStart.boundingBox())!;
+        const flexIconBox = (await flexIcon.boundingBox())!;
+        const blockIconBox = (await blockIcon.boundingBox())!;
+        const endBox = (await inlineEnd.boundingBox())!;
+
+        expect(
+          Math.abs(flexIconBox.y - startBox.y),
+          `inline-flex img must share line with InlineStart: start=${JSON.stringify(startBox)} flex=${JSON.stringify(flexIconBox)}`,
+        ).toBeLessThan(14);
+        expect(
+          Math.abs(blockIconBox.y - startBox.y),
+          `inline-block img must share line with InlineStart: start=${JSON.stringify(startBox)} block=${JSON.stringify(blockIconBox)}`,
+        ).toBeLessThan(14);
+        expect(
+          Math.abs(endBox.y - startBox.y),
+          `InlineEnd must stay on the same line: start=${JSON.stringify(startBox)} end=${JSON.stringify(endBox)}`,
+        ).toBeLessThan(14);
+        expect(flexIconBox.x).toBeGreaterThanOrEqual(startBox.x + startBox.width - 2);
+        expect(blockIconBox.x).toBeGreaterThanOrEqual(flexIconBox.x + flexIconBox.width - 2);
+        expect(endBox.x).toBeGreaterThanOrEqual(blockIconBox.x + blockIconBox.width - 2);
+        expect(
+          blockIconBox.x - (flexIconBox.x + flexIconBox.width),
+          `inline-flex wrapper must shrink-to-fit instead of stretching: flex=${JSON.stringify(flexIconBox)} block=${JSON.stringify(blockIconBox)}`,
+        ).toBeLessThan(24);
+        expect(
+          endBox.x - (blockIconBox.x + blockIconBox.width),
+          `inline-block wrapper must shrink-to-fit instead of stretching: block=${JSON.stringify(blockIconBox)} end=${JSON.stringify(endBox)}`,
+        ).toBeLessThan(24);
+
+        const badge = screen.getByTestId('inline-flex-badge');
+        await scrollPageUntilVisible(screen, mobile, badge);
+        await expect(badge).toBeVisible();
+        const badgeBox = (await badge.boundingBox())!;
+        expect(
+          badgeBox.width,
+          `inline-flex icon+text badge in a 280px block container must shrink-to-fit, got ${JSON.stringify(badgeBox)}`,
+        ).toBeGreaterThan(30);
+        expect(
+          badgeBox.width,
+          `inline-flex icon+text badge in a 280px block container must not stretch to 280px, got ${JSON.stringify(badgeBox)}`,
+        ).toBeLessThan(140);
       }
     },
   );

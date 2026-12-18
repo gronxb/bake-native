@@ -1274,3 +1274,320 @@ fn sub_and_super_vertical_align_use_dpr_zoomed_blink_shift() {
         );
     }
 }
+
+#[test]
+fn inline_flex_and_inline_block_with_img_stay_inline_and_shrink_to_fit() {
+    unsafe {
+        let mut doc = doc_with_metrics(
+            "body, p { margin: 0 }
+             .p { width: 300px; font-size: 16px; line-height: 24px }
+             .box { width: 300px }
+             .ifx { display: inline-flex; align-items: center }
+             .iblk { display: inline-block }
+             .img-inline { display: inline }
+             .blk-hdr { display: block; height: 20px }",
+        );
+        let root = doc.root;
+
+        // (a1) <p>Before <span style="display:inline-flex"><img width="20" height="20"/></span> After</p>
+        let p_flex = el(&mut doc, root, Tag::P, "p");
+        let t_before = text(&mut doc, p_flex, Tag::Text, "", "Before ");
+        doc.set_attr(t_before, "data-bake-text", Some("1"));
+        let span_ifx = el(&mut doc, p_flex, Tag::Span, "ifx");
+        let img1 = el(&mut doc, span_ifx, Tag::Img, "");
+        doc.set_attr(img1, "width", Some("20"));
+        doc.set_attr(img1, "height", Some("20"));
+        let t_after = text(&mut doc, p_flex, Tag::Text, "", " After");
+        doc.set_attr(t_after, "data-bake-text", Some("1"));
+
+        // (a2) <p>Before <div style="display:inline-block"><img width="20" height="20"/></div> After</p>
+        let p_blk = el(&mut doc, root, Tag::P, "p");
+        let t_before2 = text(&mut doc, p_blk, Tag::Text, "", "Before ");
+        doc.set_attr(t_before2, "data-bake-text", Some("1"));
+        let div_iblk = el(&mut doc, p_blk, Tag::Div, "iblk");
+        let img2 = el(&mut doc, div_iblk, Tag::Img, "");
+        doc.set_attr(img2, "width", Some("20"));
+        doc.set_attr(img2, "height", Some("20"));
+        let t_after2 = text(&mut doc, p_blk, Tag::Text, "", " After");
+        doc.set_attr(t_after2, "data-bake-text", Some("1"));
+
+        // (a3) inline-flex and inline-block alone in 300px block containers
+        let wrap_ifx = el(&mut doc, root, Tag::Div, "box");
+        let solo_ifx = el(&mut doc, wrap_ifx, Tag::Span, "ifx");
+        let img3 = el(&mut doc, solo_ifx, Tag::Img, "");
+        doc.set_attr(img3, "width", Some("20"));
+        doc.set_attr(img3, "height", Some("20"));
+
+        let wrap_iblk = el(&mut doc, root, Tag::Div, "box");
+        let solo_iblk = el(&mut doc, wrap_iblk, Tag::Div, "iblk");
+        let img4 = el(&mut doc, solo_iblk, Tag::Img, "");
+        doc.set_attr(img4, "width", Some("20"));
+        doc.set_attr(img4, "height", Some("20"));
+
+        // (a4) inline-flex and inline-block inside a Display::Block parent with a block sibling
+        // (parent stays Display::Block / InlineRole::None, so shrink-to-fit must still apply!)
+        let mixed = el(&mut doc, root, Tag::Div, "box");
+        let _hdr = el(&mut doc, mixed, Tag::Div, "blk-hdr");
+        let mixed_ifx = el(&mut doc, mixed, Tag::Span, "ifx");
+        let img5 = el(&mut doc, mixed_ifx, Tag::Img, "");
+        doc.set_attr(img5, "width", Some("20"));
+        doc.set_attr(img5, "height", Some("20"));
+        let mixed_iblk = el(&mut doc, mixed, Tag::Div, "iblk");
+        let img6 = el(&mut doc, mixed_iblk, Tag::Img, "");
+        doc.set_attr(img6, "width", Some("20"));
+        doc.set_attr(img6, "height", Some("20"));
+
+        // (a5) Bare <img> with explicit display: inline alongside text in <p>
+        let p_bare = el(&mut doc, root, Tag::P, "p");
+        let tb1 = text(&mut doc, p_bare, Tag::Text, "", "A ");
+        doc.set_attr(tb1, "data-bake-text", Some("1"));
+        let bare_img = el(&mut doc, p_bare, Tag::Img, "img-inline");
+        doc.set_attr(bare_img, "width", Some("20"));
+        doc.set_attr(bare_img, "height", Some("20"));
+        let tb2 = text(&mut doc, p_bare, Tag::Text, "", " B");
+        doc.set_attr(tb2, "data-bake-text", Some("1"));
+
+        doc.commit(390.0, 844.0);
+
+        // Verify (a1): inline-flex stays inline on the same line and shrinks to 20px
+        let rb = rect_in(t_before, p_flex);
+        let rs = rect_in(span_ifx, p_flex);
+        let ra = rect_in(t_after, p_flex);
+        assert!(
+            (rs[2] - 20.0).abs() < 0.5,
+            "inline-flex with 20px img must shrink-to-fit ~20px, got {rs:?}"
+        );
+        assert!(
+            rs[0] >= rb[2] - 0.5 && ra[0] >= rs[0] + rs[2] - 0.5,
+            "inline-flex must sit inline between Before and After: before={rb:?} span={rs:?} after={ra:?}"
+        );
+        assert!(
+            (rs[1] - rb[1]).abs() < 12.0 && (ra[1] - rb[1]).abs() < 12.0,
+            "Before, inline-flex, and After must share the same line: before={rb:?} span={rs:?} after={ra:?}"
+        );
+
+        // Verify (a2): inline-block stays inline on the same line and shrinks to 20px
+        let rb2 = rect_in(t_before2, p_blk);
+        let rd2 = rect_in(div_iblk, p_blk);
+        let ra2 = rect_in(t_after2, p_blk);
+        assert!(
+            (rd2[2] - 20.0).abs() < 0.5,
+            "inline-block with 20px img must shrink-to-fit ~20px, got {rd2:?}"
+        );
+        assert!(
+            rd2[0] >= rb2[2] - 0.5 && ra2[0] >= rd2[0] + rd2[2] - 0.5,
+            "inline-block must sit inline between Before and After: before={rb2:?} div={rd2:?} after={ra2:?}"
+        );
+        assert!(
+            (rd2[1] - rb2[1]).abs() < 12.0 && (ra2[1] - rb2[1]).abs() < 12.0,
+            "Before, inline-block, and After must share the same line: before={rb2:?} div={rd2:?} after={ra2:?}"
+        );
+
+        // Verify (a3): solo inline-flex & inline-block in 300px containers shrink to 20px
+        let r_solo_ifx = rect_in(solo_ifx, wrap_ifx);
+        let r_solo_iblk = rect_in(solo_iblk, wrap_iblk);
+        assert!(
+            (r_solo_ifx[2] - 20.0).abs() < 0.5,
+            "solo inline-flex in 300px div must shrink to ~20px, got {r_solo_ifx:?}"
+        );
+        assert!(
+            (r_solo_iblk[2] - 20.0).abs() < 0.5,
+            "solo inline-block in 300px div must shrink to ~20px, got {r_solo_iblk:?}"
+        );
+
+        // Verify (a4): mixed block+inline parent still shrink-to-fits inline-flex & inline-block
+        let r_m_ifx = rect_in(mixed_ifx, mixed);
+        let r_m_iblk = rect_in(mixed_iblk, mixed);
+        assert!(
+            (r_m_ifx[2] - 20.0).abs() < 0.5,
+            "inline-flex in mixed block container must shrink to ~20px, got {r_m_ifx:?}"
+        );
+        assert!(
+            (r_m_iblk[2] - 20.0).abs() < 0.5,
+            "inline-block in mixed block container must shrink to ~20px, got {r_m_iblk:?}"
+        );
+
+        // Verify (a5): bare <img style="display:inline"> stays inline on the same line
+        let r_tb1 = rect_in(tb1, p_bare);
+        let r_bi = rect_in(bare_img, p_bare);
+        let r_tb2 = rect_in(tb2, p_bare);
+        assert!(
+            (r_bi[2] - 20.0).abs() < 0.5 && r_bi[0] >= r_tb1[2] - 0.5 && r_tb2[0] >= r_bi[0] + r_bi[2] - 0.5,
+            "bare display:inline img must stay inline: tb1={r_tb1:?} img={r_bi:?} tb2={r_tb2:?}"
+        );
+    }
+}
+
+#[test]
+fn inline_flex_icon_badge_with_img_and_text_stays_inline_and_shrink_to_fit() {
+    unsafe {
+        let mut doc = doc_with_metrics(
+            "body, p { margin: 0 }
+             .p { width: 320px; font-size: 14px; line-height: 20px }
+             .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px }",
+        );
+        let root = doc.root;
+        let p = el(&mut doc, root, Tag::P, "p");
+        let t_pre = text(&mut doc, p, Tag::Text, "", "Status: ");
+        doc.set_attr(t_pre, "data-bake-text", Some("1"));
+        let chip = el(&mut doc, p, Tag::Span, "chip");
+        let icon = el(&mut doc, chip, Tag::Img, "");
+        doc.set_attr(icon, "width", Some("16"));
+        doc.set_attr(icon, "height", Some("16"));
+        let _lbl = text(&mut doc, chip, Tag::Span, "", "New");
+        let t_post = text(&mut doc, p, Tag::Text, "", " item");
+        doc.set_attr(t_post, "data-bake-text", Some("1"));
+
+        doc.commit(390.0, 844.0);
+        let r_pre = rect_in(t_pre, p);
+        let r_chip = rect_in(chip, p);
+        let r_post = rect_in(t_post, p);
+
+        // chip width = 6 + 16 + 4 + width("New") + 6 ~ 55px (definitely << 320px)
+        assert!(
+            r_chip[2] > 30.0 && r_chip[2] < 120.0,
+            "inline-flex icon badge must shrink-to-fit its icon+label, got {r_chip:?}"
+        );
+        assert!(
+            r_chip[0] >= r_pre[2] - 0.5 && r_post[0] >= r_chip[0] + r_chip[2] - 0.5,
+            "inline-flex icon badge must sit inline between Status and item: pre={r_pre:?} chip={r_chip:?} post={r_post:?}"
+        );
+        assert!(
+            (r_chip[1] - r_pre[1]).abs() < 10.0 && (r_post[1] - r_pre[1]).abs() < 10.0,
+            "inline-flex icon badge must stay on the same line: pre={r_pre:?} chip={r_chip:?} post={r_post:?}"
+        );
+    }
+}
+
+#[test]
+fn explicit_width_and_block_or_flex_and_blockified_children_preserve_sizing() {
+    unsafe {
+        let mut doc = doc_with_metrics(
+            "body { margin: 0 }
+             .box { width: 300px }
+             .ifx-w { display: inline-flex; width: 120px }
+             .iblk-w { display: inline-block; width: 140px }
+             .blk { display: block }
+             .flx { display: flex }
+             .col { display: flex; flex-direction: column; width: 300px }
+             .grd { display: grid; grid-template-columns: 1fr; width: 300px }
+             .ifx { display: inline-flex }",
+        );
+        let root = doc.root;
+
+        // Explicit widths on inline-flex / inline-block inside block container
+        let b1 = el(&mut doc, root, Tag::Div, "box");
+        let ifx_w = el(&mut doc, b1, Tag::Span, "ifx-w");
+        let i1 = el(&mut doc, ifx_w, Tag::Img, "");
+        doc.set_attr(i1, "width", Some("20"));
+        doc.set_attr(i1, "height", Some("20"));
+
+        let b2 = el(&mut doc, root, Tag::Div, "box");
+        let iblk_w = el(&mut doc, b2, Tag::Div, "iblk-w");
+        let i2 = el(&mut doc, iblk_w, Tag::Img, "");
+        doc.set_attr(i2, "width", Some("20"));
+        doc.set_attr(i2, "height", Some("20"));
+
+        // Plain block & flex still stretch to 300px
+        let b3 = el(&mut doc, root, Tag::Div, "box");
+        let blk = el(&mut doc, b3, Tag::Div, "blk");
+        let i3 = el(&mut doc, blk, Tag::Img, "");
+        doc.set_attr(i3, "width", Some("20"));
+        doc.set_attr(i3, "height", Some("20"));
+        let flx = el(&mut doc, b3, Tag::Div, "flx");
+        let i4 = el(&mut doc, flx, Tag::Img, "");
+        doc.set_attr(i4, "width", Some("20"));
+        doc.set_attr(i4, "height", Some("20"));
+
+        // Blockification: inline-flex inside flex-column or grid still stretches to 300px
+        let col = el(&mut doc, root, Tag::Div, "col");
+        let col_ifx = el(&mut doc, col, Tag::Span, "ifx");
+        let i5 = el(&mut doc, col_ifx, Tag::Img, "");
+        doc.set_attr(i5, "width", Some("20"));
+        doc.set_attr(i5, "height", Some("20"));
+
+        let grd = el(&mut doc, root, Tag::Div, "grd");
+        let grd_ifx = el(&mut doc, grd, Tag::Span, "ifx");
+        let i6 = el(&mut doc, grd_ifx, Tag::Img, "");
+        doc.set_attr(i6, "width", Some("20"));
+        doc.set_attr(i6, "height", Some("20"));
+
+        doc.commit(390.0, 844.0);
+
+        assert!((rect_in(ifx_w, b1)[2] - 120.0).abs() < 0.5, "explicit width inline-flex: {:?}", rect_in(ifx_w, b1));
+        assert!((rect_in(iblk_w, b2)[2] - 140.0).abs() < 0.5, "explicit width inline-block: {:?}", rect_in(iblk_w, b2));
+        assert!((rect_in(blk, b3)[2] - 300.0).abs() < 0.5, "block must fill parent: {:?}", rect_in(blk, b3));
+        assert!((rect_in(flx, b3)[2] - 300.0).abs() < 0.5, "flex must fill parent: {:?}", rect_in(flx, b3));
+        assert!((rect_in(col_ifx, col)[2] - 300.0).abs() < 0.5, "blockified inline-flex in flex column must stretch: {:?}", rect_in(col_ifx, col));
+        assert!((rect_in(grd_ifx, grd)[2] - 300.0).abs() < 0.5, "blockified inline-flex in grid must stretch: {:?}", rect_in(grd_ifx, grd));
+    }
+}
+
+#[test]
+fn inline_flex_button_with_icon_and_label_does_not_inflate_parent_strut() {
+    unsafe {
+        let mut doc = doc_with_metrics(
+            "body { margin: 0 }
+             .wrap { font-size: 16px; line-height: 24px }
+             .btn { display: inline-flex; box-sizing: border-box; height: 36px;
+               align-items: center; gap: 6px; padding: 0 12px;
+               font-size: 14px; line-height: 20px }",
+        );
+        let root = doc.root;
+        let wrap = el(&mut doc, root, Tag::Div, "wrap");
+        let btn = el(&mut doc, wrap, Tag::Button, "btn");
+        let ico = el(&mut doc, btn, Tag::Svg, "");
+        doc.set_attr(ico, "width", Some("16"));
+        doc.set_attr(ico, "height", Some("16"));
+        let _label = text(&mut doc, btn, Tag::Span, "", "Save");
+
+        doc.commit(390.0, 844.0);
+        let wrap_f = (*wrap).applied.frame.expect("wrap frame");
+        let btn_r = rect_in(btn, wrap);
+        assert!(
+            (wrap_f.h - 36.0).abs() < 0.05,
+            "block wrapper around 36px inline-flex button must not gain phantom strut height: wrap={wrap_f:?} btn={btn_r:?}"
+        );
+        assert!(
+            btn_r[1].abs() < 0.05,
+            "36px inline-flex button must sit at y=0 without phantom top strut offset: wrap={wrap_f:?} btn={btn_r:?}"
+        );
+        assert!(
+            btn_r[2] > 40.0 && btn_r[2] < 150.0,
+            "inline-flex button must shrink-to-fit its icon+label, got {btn_r:?}"
+        );
+    }
+}
+
+#[test]
+fn multiline_ifc_does_not_double_expand_padded_display_inline_img() {
+    unsafe {
+        let mut doc = doc_with_metrics(
+            "body, p { margin: 0 }
+             .p { width: 140px; font-size: 16px; line-height: 24px }
+             .pic { display: inline; padding: 4px; border: 2px solid #000 }",
+        );
+        doc.supports_inline_fragments = true;
+        let root = doc.root;
+        let p = el(&mut doc, root, Tag::P, "p");
+        let t1 = text(&mut doc, p, Tag::Text, "", "Leading words ");
+        doc.set_attr(t1, "data-bake-text", Some("1"));
+        let img = el(&mut doc, p, Tag::Img, "pic");
+        doc.set_attr(img, "width", Some("20"));
+        doc.set_attr(img, "height", Some("20"));
+        let t2 = text(&mut doc, p, Tag::Text, "", " trailing words wrap");
+        doc.set_attr(t2, "data-bake-text", Some("1"));
+
+        doc.commit(390.0, 844.0);
+        // Content-box default: border-box width = 20 + 4*2 + 2*2 = 32px (must NOT double-add 12px -> 44px).
+        let img_ifc = (*img).ifc_frame.expect("multi-line IFC must assign ifc_frame to inline img");
+        assert!(
+            (img_ifc.w - 32.0).abs() < 0.5,
+            "padded/bordered display:inline img must keep border-box width 32px in multi-line IFC, got {img_ifc:?}"
+        );
+        assert!(
+            (img_ifc.h - 32.0).abs() < 0.5,
+            "padded/bordered display:inline img must keep border-box height 32px in multi-line IFC, got {img_ifc:?}"
+        );
+    }
+}
