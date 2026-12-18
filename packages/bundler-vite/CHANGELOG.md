@@ -1,5 +1,11 @@
 # @bake-native/bundler-vite
 
+## 0.12.0
+
+### Minor Changes
+
+- f64e6ff: Support the `"bake-native"` `package.json` `exports` condition on native targets (iOS, Android, macOS, Windows, native Web Workers, and incremental native HMR) and add `"customConditions": ["bake-native"]` to `@bake-native/core/tsconfig.native.json`, while keeping standard web resolution on web builds and web prefetch probes.
+
 ## 0.11.0
 
 No changes in this release.

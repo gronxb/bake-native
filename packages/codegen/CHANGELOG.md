@@ -1,5 +1,45 @@
 # @bake-native/codegen
 
+## 0.12.0
+
+### Patch Changes
+
+- b92151f: Qualify Kotlin `toJS()` record and union field reads (`this@<Type>.<field>`) inside `buildMap` so `MutableMap` properties like `size`, `keys`, `values`, and `entries` cannot shadow spec fields such as `FileInfo.size` or `PickedDocument.size`.
+- 4284737: Remove the retired global `native` proxy and per-platform host bootstrap JS shims across C++, Android, iOS, and Desktop GPUI. `NativeModuleRegistry`, `hasNative`, `invoke`, and `viewCommand` now dispatch directly through the internal `__bn` JSI bridge and host metadata globals with zero host-prelude JS evaluation at Hermes boot.
+- Updated dependencies [731504a]
+- Updated dependencies [6976504]
+- Updated dependencies [6976504]
+- Updated dependencies [f64e6ff]
+- Updated dependencies [e65af80]
+- Updated dependencies [6976504]
+- Updated dependencies [11dec8a]
+- Updated dependencies [6976504]
+- Updated dependencies [f547be5]
+- Updated dependencies [25fc27c]
+- Updated dependencies [5ba3b4c]
+- Updated dependencies [1028a98]
+- Updated dependencies [1364820]
+- Updated dependencies [07c08d4]
+- Updated dependencies [9ef3116]
+- Updated dependencies [0807f1e]
+- Updated dependencies [72f4e6b]
+- Updated dependencies [6045174]
+- Updated dependencies [e64e89a]
+- Updated dependencies [6976504]
+- Updated dependencies [dc62587]
+- Updated dependencies [6516bea]
+- Updated dependencies [963484e]
+- Updated dependencies [f69c501]
+- Updated dependencies [4284737]
+- Updated dependencies [02b4655]
+- Updated dependencies [fa97243]
+- Updated dependencies [e5a9bc7]
+- Updated dependencies [67516da]
+- Updated dependencies [0bacc96]
+- Updated dependencies [3e97393]
+  - @bake-native/core@0.12.0
+  - @bake-native/compiler@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes

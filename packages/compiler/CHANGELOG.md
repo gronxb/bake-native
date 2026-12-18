@@ -1,5 +1,52 @@
 # @bake-native/compiler
 
+## 0.12.0
+
+### Minor Changes
+
+- 6976504: Support arbitrarily nested CSS `calc()`, `min()`, `max()`, and `clamp()` math expressions mixed with percentages, lengths, viewport units, and `env(safe-area-inset-*)` across native layout, dynamic `gap` relayout, `@keyframes` `translate` interpolation, and 4-value image positions. Removes the obsolete `css-math-mixed` fail-closed rule while keeping non-linear percentage math fail-closed on linear-only image properties.
+- e64e89a: Add dynamic item height measurement (`estimatedItemHeight`), chat timeline controls (`stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, and `ListHandle` ref), and accurate per-slot bound/unbound coordinate reporting to `bake-core` for `<List>` across Web, iOS, Android, macOS, and Windows.
+- dc62587: Implement native 5-platform support for `text-underline-offset`, `font-variant-numeric` (`normal`, `tabular-nums`, `proportional-nums`, `lining-nums`, `oldstyle-nums`, `slashed-zero`), `::placeholder` (`color`, `opacity`, and `color-mix(in <space>, currentcolor <p>%, transparent)`), and outside `list-style-type` markers (`disc`, `circle`, `square`, `decimal`, `decimal-leading-zero`, `lower-alpha`/`lower-latin`, `upper-alpha`/`upper-latin`, `lower-roman`, `upper-roman`), while keeping unsupported values fail-closed.
+- 0bacc96: Harden native Web/ECMA runtime APIs against WHATWG/W3C/Bun conformance suites and add missing standard globals (`Event`, `CustomEvent`, `EventTarget`, `structuredClone`, `Performance`/`PerformanceObserver` User Timing APIs, full `console.*` methods, `requestIdleCallback`/`cancelIdleCallback`, and `Float16Array` allow-list promotion).
+
+### Patch Changes
+
+- 07c08d4: Validate inline style CSS custom property (`--*`) values at build time and runtime instead of silently dropping unreadable or unsupported values: emit static custom properties from `styleCss()` to `bake-css-lint` (including cross-source `var()` substitution checks), reject malformed syntax and unlowered/unsupported CSS functions in `bake-css`, and enforce the same checks in `checked-host` and `encodeExtraInlineCss`.
+- 72f4e6b: Propagate `-webkit-line-clamp` and `text-overflow: ellipsis` from clamping block containers through `<span>` and nested inline elements, clamp multi-run inline formatting contexts with trailing ellipsis truncation, and forward React inline `display: '-webkit-box'`, `WebkitLineClamp`, and `WebkitBoxOrient` styles on native targets.
+- 02b4655: Remove all third-party UI library compat and stand-in modules (`packages/react/src/compat/*` and `packages/react/src/radix/*`, build-time third-party import substitution in `@bake-native/react/compiler`, `cmdk-*` core attributes, and `react-native-module` rule) and enforce the no-third-party-compat repository rule.
+- Updated dependencies [731504a]
+- Updated dependencies [6976504]
+- Updated dependencies [6976504]
+- Updated dependencies [f64e6ff]
+- Updated dependencies [e65af80]
+- Updated dependencies [6976504]
+- Updated dependencies [11dec8a]
+- Updated dependencies [6976504]
+- Updated dependencies [f547be5]
+- Updated dependencies [25fc27c]
+- Updated dependencies [5ba3b4c]
+- Updated dependencies [1028a98]
+- Updated dependencies [1364820]
+- Updated dependencies [07c08d4]
+- Updated dependencies [9ef3116]
+- Updated dependencies [0807f1e]
+- Updated dependencies [72f4e6b]
+- Updated dependencies [6045174]
+- Updated dependencies [e64e89a]
+- Updated dependencies [6976504]
+- Updated dependencies [dc62587]
+- Updated dependencies [6516bea]
+- Updated dependencies [963484e]
+- Updated dependencies [f69c501]
+- Updated dependencies [4284737]
+- Updated dependencies [02b4655]
+- Updated dependencies [fa97243]
+- Updated dependencies [e5a9bc7]
+- Updated dependencies [67516da]
+- Updated dependencies [0bacc96]
+- Updated dependencies [3e97393]
+  - @bake-native/core@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes

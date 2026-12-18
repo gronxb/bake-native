@@ -1,5 +1,57 @@
 # bake-native
 
+## 0.12.0
+
+### Minor Changes
+
+- f64e6ff: Support the `"bake-native"` `package.json` `exports` condition on native targets (iOS, Android, macOS, Windows, native Web Workers, and incremental native HMR) and add `"customConditions": ["bake-native"]` to `@bake-native/core/tsconfig.native.json`, while keeping standard web resolution on web builds and web prefetch probes.
+- 6976504: Support arbitrarily nested CSS `calc()`, `min()`, `max()`, and `clamp()` math expressions mixed with percentages, lengths, viewport units, and `env(safe-area-inset-*)` across native layout, dynamic `gap` relayout, `@keyframes` `translate` interpolation, and 4-value image positions. Removes the obsolete `css-math-mixed` fail-closed rule while keeping non-linear percentage math fail-closed on linear-only image properties.
+- 25fc27c: Enable right-to-left (`direction: rtl`, `dir="rtl"`, and RTL `locales`) on Windows via DirectWrite `shape_directed` / UAX #9 L1–L2 reordering and enable `filter: blur()` and `filter: drop-shadow()` on Android API 29–30 via shared `bake-core::paint_effects` software rasterization, eliminating the last two CSS target asymmetries across all five platforms.
+
+### Patch Changes
+
+- f547be5: Detect render errors caught by ErrorBoundaries (React `getDerivedStateFromError` / `componentDidCatch` and Octane `@try`/`@catch`) during first-frame `.baked` pre-rendering instead of silently baking the error fallback UI. Checked first-frame bakes now fail closed with the source location, boundary name, and caught error message, and unbaked previews skip emitting `frame.baked` with an explicit build warning.
+- e64e89a: Add dynamic item height measurement (`estimatedItemHeight`), chat timeline controls (`stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, and `ListHandle` ref), and accurate per-slot bound/unbound coordinate reporting to `bake-core` for `<List>` across Web, iOS, Android, macOS, and Windows.
+- f69c501: Preserve Frame-0 baked `fetch()` prefetches when modules call `NativeModuleRegistry.getEnforcing()` at top level, and surface clear build warnings when prefetch probing fails before discovering any request.
+- 4284737: Remove the retired global `native` proxy and per-platform host bootstrap JS shims across C++, Android, iOS, and Desktop GPUI. `NativeModuleRegistry`, `hasNative`, `invoke`, and `viewCommand` now dispatch directly through the internal `__bn` JSI bridge and host metadata globals with zero host-prelude JS evaluation at Hermes boot.
+- 02b4655: Remove all third-party UI library compat and stand-in modules (`packages/react/src/compat/*` and `packages/react/src/radix/*`, build-time third-party import substitution in `@bake-native/react/compiler`, `cmdk-*` core attributes, and `react-native-module` rule) and enforce the no-third-party-compat repository rule.
+- Updated dependencies [731504a]
+- Updated dependencies [6976504]
+- Updated dependencies [6976504]
+- Updated dependencies [f64e6ff]
+- Updated dependencies [e65af80]
+- Updated dependencies [b92151f]
+- Updated dependencies [6976504]
+- Updated dependencies [11dec8a]
+- Updated dependencies [6976504]
+- Updated dependencies [f547be5]
+- Updated dependencies [25fc27c]
+- Updated dependencies [5ba3b4c]
+- Updated dependencies [1028a98]
+- Updated dependencies [1364820]
+- Updated dependencies [07c08d4]
+- Updated dependencies [9ef3116]
+- Updated dependencies [0807f1e]
+- Updated dependencies [72f4e6b]
+- Updated dependencies [6045174]
+- Updated dependencies [e64e89a]
+- Updated dependencies [6976504]
+- Updated dependencies [dc62587]
+- Updated dependencies [6516bea]
+- Updated dependencies [963484e]
+- Updated dependencies [f69c501]
+- Updated dependencies [4284737]
+- Updated dependencies [02b4655]
+- Updated dependencies [fa97243]
+- Updated dependencies [e5a9bc7]
+- Updated dependencies [67516da]
+- Updated dependencies [0bacc96]
+- Updated dependencies [3e97393]
+  - @bake-native/core@0.12.0
+  - @bake-native/bundler-vite@0.12.0
+  - @bake-native/codegen@0.12.0
+  - @bake-native/compiler@0.12.0
+
 ## 0.11.0
 
 ### Minor Changes

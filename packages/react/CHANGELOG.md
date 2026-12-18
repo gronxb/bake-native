@@ -1,5 +1,57 @@
 # @bake-native/react
 
+## 0.12.0
+
+### Minor Changes
+
+- e64e89a: Add dynamic item height measurement (`estimatedItemHeight`), chat timeline controls (`stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, and `ListHandle` ref), and accurate per-slot bound/unbound coordinate reporting to `bake-core` for `<List>` across Web, iOS, Android, macOS, and Windows.
+- 02b4655: Remove all third-party UI library compat and stand-in modules (`packages/react/src/compat/*` and `packages/react/src/radix/*`, build-time third-party import substitution in `@bake-native/react/compiler`, `cmdk-*` core attributes, and `react-native-module` rule) and enforce the no-third-party-compat repository rule.
+
+### Patch Changes
+
+- 00d7db3: Allow dynamic expressions such as function calls in `createElement` and compiled `jsx` type arguments by wrapping them in a single-evaluation runtime host check (`checked-host.js#create`), preserving fail-closed validation of unsupported host tags and props without double-evaluating the element expression.
+- f547be5: Detect render errors caught by ErrorBoundaries (React `getDerivedStateFromError` / `componentDidCatch` and Octane `@try`/`@catch`) during first-frame `.baked` pre-rendering instead of silently baking the error fallback UI. Checked first-frame bakes now fail closed with the source location, boundary name, and caught error message, and unbaked previews skip emitting `frame.baked` with an explicit build warning.
+- 0759392: Animate CSS `height` transitions across `<length-percentage>` values with layout reflow and `transitionend`, and normalize `transitionend` / `animationend` `propertyName`, `animationName`, and `elapsedTime` fields across string and object native event payloads.
+- 1364820: Emit a clear, deduplicated hydration mismatch warning (via `console.warn` and `__bakeReportWarning`) when the first-frame `.baked` snapshot differs from the initial client render in text content, element kind/custom type, missing baked nodes, or unclaimed baked siblings, while still self-healing to the live client render and staying silent when the baked frame matches.
+- 07c08d4: Validate inline style CSS custom property (`--*`) values at build time and runtime instead of silently dropping unreadable or unsupported values: emit static custom properties from `styleCss()` to `bake-css-lint` (including cross-source `var()` substitution checks), reject malformed syntax and unlowered/unsupported CSS functions in `bake-css`, and enforce the same checks in `checked-host` and `encodeExtraInlineCss`.
+- 6516bea: Compute `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `offsetParent`, and `clientLeft`/`clientTop`/`clientWidth`/`clientHeight` per CSSOM View relative to `offsetParent`'s padding edge without applying CSS `transform` or ancestor scroll offsets, instead of aliasing `getBoundingClientRect()`.
+- 963484e: Fix case-insensitive `<input type>` and default `<button type="submit">` form-submission precedence in declarative `popovertarget` activation, fix CSS `grad` angle parsing in `composeBakeTransformMatrix`, emit synthetic `focus`/`blur` events for programmatic `focus()`/`blur()` on non-text elements on mobile hosts, and simplify native `RovingFocusGroup` ref and slot wiring.
+- a5be061: Add opt-in strict host runtime mode (`globalThis.__bakeStrictHost === true` or `process.env.BAKE_STRICT_HOST === '1'`) to `@bake-native/react` so unsupported spread attributes fail closed with `bakeHostErrors` instead of being silently dropped and warned.
+- e5a9bc7: Support system text-size scaling (`fontScale`) across `.baked` first-screen snapshots and live JS metrics (`Dimensions.get('window').fontScale`, `PixelRatio.getFontScale()`, and `useWindowDimensions().fontScale`) on iOS Dynamic Type, Android `fontScale`, Windows Accessibility Text size, and Web.
+- Updated dependencies [731504a]
+- Updated dependencies [6976504]
+- Updated dependencies [6976504]
+- Updated dependencies [f64e6ff]
+- Updated dependencies [e65af80]
+- Updated dependencies [6976504]
+- Updated dependencies [11dec8a]
+- Updated dependencies [6976504]
+- Updated dependencies [f547be5]
+- Updated dependencies [25fc27c]
+- Updated dependencies [5ba3b4c]
+- Updated dependencies [1028a98]
+- Updated dependencies [1364820]
+- Updated dependencies [07c08d4]
+- Updated dependencies [9ef3116]
+- Updated dependencies [0807f1e]
+- Updated dependencies [72f4e6b]
+- Updated dependencies [6045174]
+- Updated dependencies [e64e89a]
+- Updated dependencies [6976504]
+- Updated dependencies [dc62587]
+- Updated dependencies [6516bea]
+- Updated dependencies [963484e]
+- Updated dependencies [f69c501]
+- Updated dependencies [4284737]
+- Updated dependencies [02b4655]
+- Updated dependencies [fa97243]
+- Updated dependencies [e5a9bc7]
+- Updated dependencies [67516da]
+- Updated dependencies [0bacc96]
+- Updated dependencies [3e97393]
+  - @bake-native/core@0.12.0
+  - bake-native@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes
