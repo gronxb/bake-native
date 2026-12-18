@@ -148,3 +148,67 @@ test('emitFrames skips only screens whose ErrorBoundary caught a render error in
   assert.match(res.warnings[0], /HomeBoundary/);
   assert.match(res.warnings[0], /home crashed/);
 });
+
+test('emitFrames still emits warning and report for single-screen unbaked preview with empty tree and caughtErrors', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-empty-caught-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const mockBn: any = createMockHost();
+  const preview = {
+    mockBn,
+    css: '',
+    caughtErrors: [{ message: 'root didCatch boom', stack: '', boundary: 'RootDidCatch' }],
+  };
+  const plan = framePlan({ preview, declaredScreens: null } as any, []);
+  const res = emitFrames(
+    { target: 'ios', outDir, appCss: '', hbcFnv: '0', hbcIdentity: 0n, bake: false, excluded: false },
+    { preview, vp: [390, 844] } as any,
+    plan,
+  );
+  assert.equal(res.files['frame.baked'], undefined);
+  assert.equal(res.metadata.frame, null);
+  assert.ok(res.report !== null);
+  assert.match(res.report.log, /ErrorBoundary/);
+  assert.equal(res.warnings.length, 1);
+  assert.match(res.warnings[0], /RootDidCatch/);
+  assert.match(res.warnings[0], /root didCatch boom/);
+});
+
+test('emitFrames keeps bake: false screens as dynamic(bake:false) without caught-error warnings', () => {
+  const outDir = mkdtempSync(join(tmpdir(), 'bake-frames-optout-caught-'));
+  onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+  const optedOutPreview = {
+    ...previewWithAppSheet(),
+    caughtErrors: [{ message: 'should be ignored for bake:false', stack: '', boundary: 'OptOutBoundary' }],
+  };
+  const cleanAbout = { ...previewWithAppSheet(), caughtErrors: [] };
+  const declaredScreens = {
+    names: ['live', 'about'],
+    defaultScreen: 'about',
+    entries: [
+      { name: 'live', default: false, bake: false },
+      { name: 'about', default: true },
+    ],
+    allHaveEntries: false,
+  };
+  const screenPreviews = new Map<string, any>([
+    ['live', optedOutPreview],
+    ['about', cleanAbout],
+  ]);
+  const previews = {
+    preview: cleanAbout,
+    declaredScreens,
+    screenPreviews,
+    notFoundPreview: null,
+    vp: [390, 844],
+  } as any;
+  const plan = framePlan(previews, []);
+  const res = emitFrames(
+    { target: 'ios', outDir, appCss: APP_CSS, hbcFnv: '0', hbcIdentity: 0n, bake: false, excluded: false },
+    previews,
+    plan,
+  );
+  assert.deepEqual(res.warnings, []);
+  assert.deepEqual(res.metadata.screens?.live, { baked: false });
+  assert.match(res.report?.log ?? '', /live=dynamic\(bake:false\)/);
+  assert.ok(res.files['frame.baked']);
+});

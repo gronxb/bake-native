@@ -378,6 +378,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     {
       root: opts.root,
       baked: Boolean(opts.bake && !excluded),
+      excluded,
       screens: opts.screens,
       viewport: opts.viewport,
       verifyAdoption: opts.verifyAdoption,

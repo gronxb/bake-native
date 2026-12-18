@@ -7,7 +7,7 @@ import { compile as compileOctane } from 'octane/compiler';
 import { build } from 'vite';
 import { onTestFinished, test } from 'vitest';
 import { emitFrames, framePlan } from './build-frames.ts';
-import { previewCommit, previewScreens } from './build-preview.ts';
+import { formatCaughtError, previewCommit, previewScreens } from './build-preview.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 
@@ -382,5 +382,74 @@ export function App() {
       assert.match(err.message, /root child boom/);
       return true;
     },
+  );
+});
+
+test('excluded (bake: false) previews do not capture or emit first-frame baking warnings for caught errors', async () => {
+  const { root, code, chunk } = await bundleOctaneApp(`
+function BrokenChild() @{
+  throw new Error('excluded render boom');
+}
+
+export function App() @{
+  @try {
+    <BrokenChild />
+  } @catch (err) {
+    <p>{'Fallback: ' + err.message}</p>
+  }
+}
+`);
+
+  const previews = previewScreens(
+    { root, baked: false, excluded: true },
+    'ios',
+    { react: null, parseAst: () => null, postcss: null } as any,
+    {
+      js: code,
+      css: '',
+      chunks: [chunk],
+      dev: false,
+      lintTarget: { target: 'ios' },
+      bundle: { errors: [] },
+    } as any,
+  );
+  assert.deepEqual(previews.warnings, []);
+  assert.deepEqual(previews.preview.caughtErrors, []);
+});
+
+test('formatCaughtError ignores framework/runtime frames and falls back to non-src app frames or entry', () => {
+  const stack = [
+    'Error: boom',
+    '    at reconciler (app.js:10:1)',
+    '    at core (app.js:20:1)',
+    '    at gen (app.js:30:1)',
+    '    at bundle (app.js:40:1)',
+    '    at Widget (app.js:50:1)',
+  ].join('\n');
+  const map = new Map<number, { file: string; line: number; column: number }>([
+    [10, { file: 'packages/react/src/native-reconciler.js', line: 100, column: 5 }],
+    [20, { file: 'node_modules/react/index.js', line: 12, column: 3 }],
+    [30, { file: '.bake/entry.tsx', line: 4, column: 1 }],
+    [40, { file: 'app.js', line: 40, column: 1 }],
+    [50, { file: 'app/Widget.tsx', line: 7, column: 9 }],
+  ]);
+  const msg = formatCaughtError({ message: 'boom', stack, boundary: 'AppBoundary' }, 'src/App.tsx', '', (line) =>
+    map.get(line),
+  );
+  assert.equal(
+    msg,
+    'app/Widget.tsx:7:9: ErrorBoundary "AppBoundary" caught a render error during first-frame baking: boom',
+  );
+
+  // When only framework/runtime frames map, fall back to entry:1:1.
+  const onlyRuntime = formatCaughtError(
+    { message: 'boom', stack, boundary: 'AppBoundary' },
+    'src/App.tsx',
+    'home',
+    (line) => (line < 50 ? map.get(line) : undefined),
+  );
+  assert.equal(
+    onlyRuntime,
+    'screen "home": src/App.tsx:1:1: ErrorBoundary "AppBoundary" caught a render error during first-frame baking: boom',
   );
 });

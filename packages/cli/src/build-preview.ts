@@ -30,6 +30,7 @@ export function previewCommit(
   screenName?: string,
   strong = false,
   lazyChunkCode?: Map<string, string>,
+  captureCaughtErrors = true,
 ) {
   const context = createContext(Object.create(null), {
     codeGeneration: { strings: false, wasm: false },
@@ -51,7 +52,7 @@ export function previewCommit(
   context.__bnPlatform = target;
   context.__bnViewport = { width: viewport[0], height: viewport[1] };
   context.__bakeAppCss = css || '';
-  context.__bakeCaptureCaughtErrors = true;
+  if (captureCaughtErrors) context.__bakeCaptureCaughtErrors = true;
   if (screenName !== undefined) context.__bnScreen = screenName;
   if (baking) {
     context.__bakeBakePreview = true;
@@ -167,6 +168,9 @@ function hostError({ at, id, message }: { at: unknown; id: unknown; message: unk
   };
 }
 
+const isAppFrame = (file: string): boolean =>
+  !/(^|\/)(node_modules|\.bake|packages\/(?:core|octane|react))\//.test(file) && file !== 'app.js';
+
 export function formatCaughtError(
   err: CaughtRenderError,
   entry: string,
@@ -178,8 +182,7 @@ export function formatCaughtError(
         .map((f) => where(f.line, f.column))
         .filter((pos): pos is { file: string; line: number; column: number } => Boolean(pos))
     : [];
-  const at =
-    mapped.find((pos) => pos.file.startsWith('src/')) ?? mapped.find((pos) => !pos.file.includes('node_modules'));
+  const at = mapped.find((pos) => pos.file.startsWith('src/')) ?? mapped.find((pos) => isAppFrame(pos.file));
   const prefix = label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : '';
   const boundary = err.boundary ? `ErrorBoundary "${err.boundary}"` : 'An error boundary';
   return `${prefix}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${boundary} caught a render error during first-frame baking: ${err.message}`;
@@ -188,6 +191,7 @@ export function formatCaughtError(
 interface PreviewOptions {
   root: string;
   baked: boolean;
+  excluded?: boolean;
   verifyAdoption?: boolean;
   strictPreview?: boolean;
   viewport?: string;
@@ -213,7 +217,8 @@ export function previewScreens(
   const warnings: string[] = [];
   // The first commit (cascade, user-agent styles, live markup): once the sources are clean.
   // An app the build bakes is previewed as the bake renders it: prepared, no refs or effects.
-  const { baked } = opts;
+  const { baked, excluded } = opts;
+  const captureCaught = !excluded;
   const source = react ? 'src/App.tsx' : 'src/App.tsrx';
   const vpParts = String(opts.viewport || '800x600')
     .split('x')
@@ -233,7 +238,7 @@ export function previewScreens(
   const checkBake = (p: ReturnType<typeof previewCommit>, entry: string, label: string) => {
     if (p.hasCommit) errors.push(...pageListIssues(p, postcss));
     if (!baked) {
-      if (p.caughtErrors.length) {
+      if (!excluded && p.caughtErrors.length) {
         const rootFile = relative(opts.root, resolve(opts.root, entry)).replaceAll('\\', '/');
         lookups = dev
           ? sourceLookups(chunks, opts.root, dev, rootFile)
@@ -300,7 +305,7 @@ export function previewScreens(
     for (const s of declaredScreens.entries) {
       if (s.bake === false) continue;
       const entrySource = s.entry ?? source;
-      const p = previewCommit(js, entrySource, css, target, baked, vp, s.name, strong, lazyChunkCode);
+      const p = previewCommit(js, entrySource, css, target, baked, vp, s.name, strong, lazyChunkCode, captureCaught);
       checkBake(p, entrySource, s.name);
       errors.push(...lintCSS({ sources: [], ...lintTarget, preview: p }));
       screenPreviews.set(s.name, p);
@@ -308,9 +313,9 @@ export function previewScreens(
     preview =
       screenPreviews.get(declaredScreens.defaultScreen) ??
       [...screenPreviews.values()][0] ??
-      previewCommit(js, source, css, target, false, vp, undefined, false, lazyChunkCode);
+      previewCommit(js, source, css, target, false, vp, undefined, false, lazyChunkCode, false);
   } else {
-    preview = previewCommit(js, source, css, target, baked, vp, undefined, strong, lazyChunkCode);
+    preview = previewCommit(js, source, css, target, baked, vp, undefined, strong, lazyChunkCode, captureCaught);
     const defaultUnbaked = Boolean(
       preview.registeredScreens?.unbaked?.includes(preview.registeredScreens.defaultScreen),
     );
@@ -337,13 +342,24 @@ export function previewScreens(
           screenPreviews.set(s.name, preview);
           continue;
         }
-        const p = previewCommit(js, source, css, target, baked, vp, s.name, strong, lazyChunkCode);
+        const p = previewCommit(js, source, css, target, baked, vp, s.name, strong, lazyChunkCode, captureCaught);
         checkBake(p, source, s.name);
         errors.push(...lintCSS({ sources: [], ...lintTarget, preview: p }));
         screenPreviews.set(s.name, p);
       }
       if (reg.hasNotFound) {
-        const nfp = previewCommit(js, source, css, target, baked, vp, '__notFound', strong, lazyChunkCode);
+        const nfp = previewCommit(
+          js,
+          source,
+          css,
+          target,
+          baked,
+          vp,
+          '__notFound',
+          strong,
+          lazyChunkCode,
+          captureCaught,
+        );
         checkBake(nfp, source, '__notFound');
         errors.push(...lintCSS({ sources: [], ...lintTarget, preview: nfp }));
         notFoundPreview = nfp;

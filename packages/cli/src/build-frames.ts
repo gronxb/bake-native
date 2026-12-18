@@ -109,7 +109,8 @@ export function emitFrames(
     ? [...screenPreviews.values()].some((p) => p.mockBn?._root?.children?.length > 0) ||
       Boolean(notFoundPreview?.mockBn?._root?.children?.length)
     : preview.mockBn?._root?.children?.length > 0;
-  if (!bake && !hasContent && !declaredScreens) return { files, metadata, warnings, report: null };
+  if (!bake && !hasContent && !declaredScreens && !hasCaughtErrors(preview))
+    return { files, metadata, warnings, report: null };
 
   const t0 = performance.now();
   const [width, height] = vp;
@@ -158,13 +159,18 @@ export function emitFrames(
         ...(search?.length ? { search } : {}),
       };
       const screenPreview = screenPreviews.get(name);
+      if (screenBake === false) {
+        screens[name] = { baked: false, ...route };
+        summaries.push(`${name}=dynamic(bake:false)`);
+        continue;
+      }
       if (hasCaughtErrors(screenPreview)) {
         for (const err of screenPreview!.caughtErrors!) warnings.push(caughtFrameWarning(err, name));
         screens[name] = { baked: false, ...route };
         summaries.push(`${name}=skipped(error-boundary)`);
         continue;
       }
-      if (screenBake === false || (!bake && (screenPreview?.mockBn?._root?.children?.length ?? 0) === 0)) {
+      if (!bake && (screenPreview?.mockBn?._root?.children?.length ?? 0) === 0) {
         screens[name] = { baked: false, ...route };
         summaries.push(`${name}=dynamic(bake:false)`);
         continue;

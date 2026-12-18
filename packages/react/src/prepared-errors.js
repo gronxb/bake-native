@@ -23,6 +23,7 @@ export function flushPreparedCaughtErrors(wipRoot) {
     const callbacks = fiber.updateQueue?.callbacks;
     if (!Array.isArray(callbacks)) continue;
     for (let i = 0; i < callbacks.length; i++) {
+      if (typeof callbacks[i] !== 'function') continue;
       try {
         callbacks[i].call(noopBoundary);
       } catch {}

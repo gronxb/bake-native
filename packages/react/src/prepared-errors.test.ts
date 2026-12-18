@@ -10,6 +10,8 @@ test('flushPreparedCaughtErrors invokes callbacks only on ClassComponent fibers 
     flags: 128,
     updateQueue: {
       callbacks: [
+        null,
+        'not-a-function',
         function (this: any) {
           seen.push('inner');
           this.componentDidCatch();
