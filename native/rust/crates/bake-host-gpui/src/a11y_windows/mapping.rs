@@ -166,10 +166,16 @@ pub fn uia_supports_pattern(node: &DesktopA11yNode, pattern_id: i32) -> bool {
             _ => false,
         },
         UIA_SELECTION_PATTERN => {
-            matches!(node.role, "combobox" | "tablist" | "listbox" | "radiogroup")
+            matches!(
+                node.role,
+                "combobox" | "tablist" | "listbox" | "radiogroup" | "grid"
+            )
         }
         UIA_SELECTIONITEM_PATTERN => {
-            matches!(node.role, "tab" | "radio" | "option" | "menuitemradio")
+            matches!(
+                node.role,
+                "tab" | "radio" | "option" | "menuitemradio" | "gridcell"
+            )
         }
         UIA_RANGEVALUE_PATTERN => {
             matches!(node.role, "slider" | "spinbutton")
@@ -552,6 +558,58 @@ mod tests {
             uia_supported_patterns(&tab),
             vec![UIA_SELECTIONITEM_PATTERN]
         );
+    }
+
+    #[test]
+    fn grid_and_gridcell_expose_selection_patterns_and_preserve_uia_name() {
+        let grid = test_node(1, "grid");
+        assert_eq!(uia_supported_patterns(&grid), vec![UIA_SELECTION_PATTERN]);
+
+        let mut cell = test_node(2, "gridcell");
+        cell.label = "November 1".into();
+        cell.selected = true;
+        assert_eq!(
+            uia_supported_patterns(&cell),
+            vec![UIA_SELECTIONITEM_PATTERN]
+        );
+        assert_eq!(uia_name(&cell), "November 1");
+
+        let mut host = crate::host::BakeDesktopHost::new(390.0, 200.0, 1.0);
+        unsafe {
+            let g = host.doc.create_node(bake_core::tags::Tag::Div);
+            host.doc.set_attr(g, "role", Some("grid"));
+            host.doc.set_attr(g, "aria-label", Some("Calendar"));
+            host.doc.set_attr(g, "data-testid", Some("cal-grid"));
+            let c = host.doc.create_node(bake_core::tags::Tag::Div);
+            host.doc.set_attr(c, "role", Some("gridcell"));
+            host.doc.set_attr(c, "aria-selected", Some("true"));
+            host.doc.set_attr(c, "data-testid", Some("day-1"));
+            let btn = host.doc.create_node(bake_core::tags::Tag::Button);
+            host.doc.set_attr(btn, "aria-label", Some("November 1"));
+            let txt = host.doc.create_node(bake_core::tags::Tag::Text);
+            host.doc.set_text(txt, "1");
+            host.doc.insert_node(btn, txt, std::ptr::null_mut());
+            host.doc.insert_node(c, btn, std::ptr::null_mut());
+            host.doc.insert_node(g, c, std::ptr::null_mut());
+            host.doc.insert_node(host.doc.root, g, std::ptr::null_mut());
+        }
+        host.commit_current();
+
+        let tree = host.a11y_tree().expect("live a11y tree");
+        let grid_node = tree.find_by_test_id("cal-grid").expect("grid node");
+        assert_eq!(
+            uia_supported_patterns(grid_node),
+            vec![UIA_SELECTION_PATTERN]
+        );
+        assert_eq!(uia_name(grid_node), "Calendar");
+
+        let cell_node = tree.find_by_test_id("day-1").expect("gridcell node");
+        assert!(cell_node.selected);
+        assert_eq!(
+            uia_supported_patterns(cell_node),
+            vec![UIA_SELECTIONITEM_PATTERN]
+        );
+        assert_eq!(uia_name(cell_node), "November 1");
     }
 
     #[test]

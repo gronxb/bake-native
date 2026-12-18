@@ -22,6 +22,18 @@ val copyBundles = tasks.register<Sync>("copyBundles") {
     }
     into(bundleAssets)
 }
+val registryViewModules = listOf("enriched-markdown", "arrangement-view")
+val registryViewSources = layout.buildDirectory.dir("generated/registry-views")
+val copyRegistryViews = tasks.register<Sync>("copyRegistryViews") {
+    for (module in registryViewModules) {
+        from(projectDir.resolve("../../../registry/modules/$module")) {
+            include("**/*.kt")
+            exclude("**/*Test.kt")
+            into(module)
+        }
+    }
+    into(registryViewSources)
+}
 val bakeNativeAbis = providers.gradleProperty("bakenative.abis").orElse("arm64-v8a").get()
     .split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
@@ -42,8 +54,7 @@ android {
 
     buildFeatures { compose = true }
     sourceSets.getByName("main").assets.directories += bundleAssets.get().asFile.path
-    sourceSets.getByName("main").kotlin.srcDir("../../../registry/modules/enriched-markdown")
-    sourceSets.getByName("main").kotlin.srcDir("../../../registry/modules/arrangement-view")
+    sourceSets.getByName("main").kotlin.directories += registryViewSources.get().asFile.path
     sourceSets.getByName("main").kotlin.srcDir("../build/registry")
     val diagnostics = "../../../packages/create-bake-app/templates/base/android/app/src/debug/kotlin"
     sourceSets.getByName("debug").kotlin.directories += "$diagnostics/monitor"
@@ -65,7 +76,7 @@ android {
     }
 }
 
-tasks.named("preBuild") { dependsOn(copyBundles) }
+tasks.named("preBuild") { dependsOn(copyBundles, copyRegistryViews) }
 
 dependencies {
     testImplementation(libs.junit)
