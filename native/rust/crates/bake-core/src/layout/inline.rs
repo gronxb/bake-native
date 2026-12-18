@@ -6,7 +6,7 @@ use taffy::prelude::{
     LengthPercentage, LengthPercentageAuto, Size, Style,
 };
 
-use crate::doc::HostCallbacks;
+use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::{Dim, StyleComputed};
@@ -64,13 +64,14 @@ pub unsafe fn is_inline_text(node: *const Node) -> bool {
 pub(super) unsafe fn text_first_baseline(
     node: *mut Node,
     host: HostCallbacks,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
     dpr: f32,
 ) -> Option<(f32, f32)> {
     let n = &*node;
     if n.effective_view_kind() != VIEW_KIND_TEXT || n.control.is_some() {
         return None;
     }
-    let (m, line_h) = host.query_line_font(node)?;
+    let (m, line_h) = host.query_line_font(styled_font_metrics, node)?;
     Some((m.baseline_in(line_h, dpr), line_h))
 }
 
@@ -82,7 +83,11 @@ pub(super) unsafe fn text_first_baseline(
 ///
 /// # Safety
 /// `node`, its parent and its parent's children must be live.
-pub unsafe fn line_inline_box(node: *const Node, host: HostCallbacks) -> bool {
+pub unsafe fn line_inline_box(
+    node: *const Node,
+    host: HostCallbacks,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
+) -> bool {
     let n = &*node;
     if n.parent.is_null() || !is_inline_text(node) {
         return false;
@@ -95,7 +100,7 @@ pub unsafe fn line_inline_box(node: *const Node, host: HostCallbacks) -> bool {
     let border = !c.border_is_ring && (c.border_width_top > 0.0 || c.border_width_bottom > 0.0);
     // With the host's font metrics every inline box of text gets its content-area rect, as in
     // Chromium; without them only one with vertical padding or border needs it.
-    let metrics = host.query_font_metrics(c.inherited.font_size, c.inherited.font_weight).is_some();
+    let metrics = host.query_node_font_metrics(styled_font_metrics, node).is_some();
     in_line && (metrics || border || !zero(c.padding_top) || !zero(c.padding_bottom))
 }
 

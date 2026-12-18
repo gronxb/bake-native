@@ -10,17 +10,7 @@ impl Doc {
     pub(super) unsafe fn ifc_font_metrics(&self, node: *const Node) -> (f32, f32, f32) {
         let i = &(*node).computed.inherited;
         let dpr = self.dpr.max(1.0);
-        let families = super::super::text_measure::node_font_families(&*node);
-        let m = self
-            .styled_font_metrics
-            .and_then(|fm| {
-                if families.is_empty() {
-                    None
-                } else {
-                    fm(self.host.ctx, families, i.font_size, i.font_weight, i.font_style != 0)
-                }
-            })
-            .or_else(|| self.host.query_font_metrics(i.font_size, i.font_weight));
+        let m = self.host.query_node_font_metrics(self.styled_font_metrics, node);
         let (asc, desc, nat_lh) = match m {
             Some(hm) => {
                 let a = round_dev(hm.ascent.abs(), dpr);

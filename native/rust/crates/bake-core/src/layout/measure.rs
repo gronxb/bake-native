@@ -7,7 +7,7 @@ use super::inline::{
     atomic_inline_label, flex_text_offset, inline_role, text_first_baseline,
     vertical_align_baseline_shift, InlineRole,
 };
-use crate::doc::HostCallbacks;
+use crate::doc::{HostCallbacks, StyledFontMetricsFn};
 use crate::node::Node;
 use crate::tags::{
     Tag, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_TEXT, VIEW_KIND_VIEW,
@@ -27,6 +27,7 @@ pub enum MeasureWidth {
 #[derive(Clone, Copy)]
 pub(crate) struct LayoutEnv {
     pub host: HostCallbacks,
+    pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub dpr: f32,
     pub external_header: bool,
     pub external_tabbar: bool,
@@ -36,6 +37,7 @@ impl Default for LayoutEnv {
     fn default() -> Self {
         Self {
             host: HostCallbacks::default(),
+            styled_font_metrics: None,
             dpr: 1.0,
             external_header: false,
             external_tabbar: false,
@@ -325,7 +327,9 @@ pub(super) fn apply_leaf_baselines(
         // bottom margin edge as its baseline.
         out.baselines.first = Some(out.size.height);
         out.baselines.last = Some(out.size.height);
-    } else if let Some((b, line_h)) = unsafe { text_first_baseline(text_ptr, env.host, env.dpr) } {
+    } else if let Some((b, line_h)) =
+        unsafe { text_first_baseline(text_ptr, env.host, env.styled_font_metrics, env.dpr) }
+    {
         own_line_h = line_h;
         let lp = |v: LengthPercentage| {
             let raw = v.into_raw();
@@ -364,10 +368,11 @@ pub(super) fn apply_leaf_baselines(
             let in_para = !parent.is_null() && unsafe { inline_role(parent) == InlineRole::Paragraph };
             if in_para {
                 let p_inh = unsafe { (*parent).computed.inherited };
-                let p_metrics = env
-                    .host
-                    .query_font_metrics(p_inh.font_size, p_inh.font_weight)
-                    .map(|pm| (pm.ascent, pm.descent));
+                let p_metrics = unsafe {
+                    env.host
+                        .query_node_font_metrics(env.styled_font_metrics, parent)
+                }
+                .map(|pm| (pm.ascent, pm.descent));
                 let base_b = out.baselines.first.unwrap_or(out.size.height);
                 let shifted = vertical_align_baseline_shift(
                     va,

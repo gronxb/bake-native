@@ -22,6 +22,7 @@ mod perf;
 mod presentation;
 mod pseudo;
 mod properties;
+mod strut;
 mod stylesheets;
 mod text;
 mod picker;

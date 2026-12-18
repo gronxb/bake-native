@@ -101,15 +101,8 @@ impl Doc {
         let italic = n.computed.inherited.font_style != 0;
         let families = super::text_measure::node_font_families(n);
         let one = self
-            .styled_font_metrics
-            .and_then(|fm| {
-                if families.is_empty() {
-                    None
-                } else {
-                    fm(self.host.ctx, families, fs, weight, italic)
-                }
-            })
-            .or_else(|| self.host.query_font_metrics(fs, weight))
+            .host
+            .query_node_font_metrics(self.styled_font_metrics, n)
             .map(|m| m.normal_line_height)
             .unwrap_or_else(|| self.measure_text_raw("Ag", fs, weight, 1, f32::INFINITY).1);
         if one <= 0.0 || content_w <= 0.0 {
