@@ -2,6 +2,7 @@ import { Fragment, use, version as reactVersion } from 'react';
 import { jsx, jsxs } from 'react/jsx-runtime';
 import createReconciler from 'react-reconciler';
 import { ConcurrentRoot, DefaultEventPriority, NoEventPriority } from 'react-reconciler/constants.js';
+import { flushPreparedCaughtErrors } from './prepared-errors.js';
 
 const emptyContext = {};
 const noError = Symbol();
@@ -660,6 +661,9 @@ function createSession(driver, options) {
       });
     options.onUncaughtError?.(error);
   }
+  function onCaughtError(error, errorInfo) {
+    options.onCaughtError?.(error, errorInfo);
+  }
   const root = renderer.createContainer(
     container,
     ConcurrentRoot,
@@ -668,7 +672,7 @@ function createSession(driver, options) {
     null,
     '',
     onUncaughtError,
-    () => {},
+    onCaughtError,
     onUncaughtError,
     null,
   );
@@ -715,6 +719,7 @@ function createSession(driver, options) {
     capturedTree = { props: screen.props };
     try {
       render(jsxs(Fragment, { children: [screen, jsx(HoldCommit, {}, 'hold')] }));
+      if (options.onCaughtError) flushPreparedCaughtErrors(root.current?.alternate);
     } finally {
       // Cancel suspended work before the isolated bake session leaves scope.
       render(null);

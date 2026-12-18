@@ -460,3 +460,37 @@ test('an Octane mount effect opens its content after the baked frame is adopted'
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(parent.children.length, 0);
 });
+
+test('octaneRenderer forwards onCaughtError when @try/@catch catches a render error during prepare()', async () => {
+  const { octaneRenderer } = await import('./octane-renderer.js');
+  const source = `
+    function BrokenChild() @{
+      throw new Error('octane boundary boom');
+    }
+    export function App() @{
+      @try {
+        <BrokenChild />
+      } @catch (err) {
+        <p>{'Fallback: ' + err.message}</p>
+      }
+    }
+  `;
+  const { App } = await compileApp(source, 'caught-boundary.tsrx');
+  const caught: unknown[] = [];
+  const root = octaneRenderer.createRoot(
+    {
+      id: 'native',
+      prepareBatch: () => ({ apply() {}, abort() {} }),
+    },
+    {
+      onCaughtError(err: unknown) {
+        caught.push(err);
+      },
+    },
+  );
+  const attempt = root.prepare(App, {});
+  assert.equal(attempt.status, 'prepared');
+  assert.equal(caught.length, 1);
+  assert.equal((caught[0] as Error).message, 'octane boundary boom');
+  root.unmount();
+});

@@ -1,6 +1,15 @@
 import assert from 'node:assert/strict';
 import { onTestFinished, test } from 'vitest';
-import { createElement as h, Suspense, use, useEffect, useInsertionEffect, useLayoutEffect, useState } from 'react';
+import {
+  Component,
+  createElement as h,
+  Suspense,
+  use,
+  useEffect,
+  useInsertionEffect,
+  useLayoutEffect,
+  useState,
+} from 'react';
 import * as transformMod from '../../core/src/transform.js';
 const { isTransformOnlyUpdate, isTransformValue, transform } = transformMod as any;
 import { host as checkedHost } from './checked-host.js';
@@ -847,4 +856,115 @@ test('the host follows external keys, retains an exiting screen and only reports
   } finally {
     root.dispose();
   }
+});
+
+test('prepare() and render() report ErrorBoundary caught render errors via onCaughtError without running componentDidCatch during prepare()', () => {
+  const caught: Array<{ message: string; boundary?: string; componentStack?: string }> = [];
+  const didCatchCalls: string[] = [];
+  const root = reactRenderer.createRoot(
+    {
+      id: 'native',
+      events: { classify: () => null },
+      updates: { classify: () => 'update' },
+      getPublicInstance: (_, id) => ({ id }),
+      prepareBatch: () => ({ apply() {} }),
+    },
+    {
+      onCaughtError(error, info) {
+        caught.push({
+          message: error instanceof Error ? error.message : String(error),
+          boundary: info?.errorBoundary?.constructor?.name,
+          componentStack: info?.componentStack,
+        });
+      },
+    },
+  );
+
+  class DerivedOnlyBoundary extends Component<{ children?: any }, { err: Error | null }> {
+    state = { err: null as Error | null };
+    static getDerivedStateFromError(err: Error) {
+      return { err };
+    }
+    render() {
+      return this.state.err ? h('div', {}, `Fallback: ${this.state.err.message}`) : this.props.children;
+    }
+  }
+
+  class DidCatchOnlyBoundary extends Component<{ children?: any }> {
+    componentDidCatch(err: Error) {
+      didCatchCalls.push(`DidCatchOnly:${err.message}`);
+    }
+    render() {
+      return this.props.children;
+    }
+  }
+
+  class FullBoundary extends Component<{ children?: any }, { err: Error | null }> {
+    state = { err: null as Error | null };
+    static getDerivedStateFromError(err: Error) {
+      return { err };
+    }
+    componentDidCatch(err: Error) {
+      didCatchCalls.push(`Full:${err.message}`);
+    }
+    render() {
+      return this.state.err ? h('div', {}, `FullFallback: ${this.state.err.message}`) : this.props.children;
+    }
+  }
+
+  function BrokenChild({ msg }: { msg: string }) {
+    throw new Error(msg);
+  }
+
+  // 1. Clean render triggers no caught errors
+  root.prepare(() => h(DerivedOnlyBoundary, {}, h('div', {}, 'ok')), {});
+  assert.deepEqual(caught, []);
+
+  // 2. getDerivedStateFromError-only boundary during prepare()
+  root.prepare(() => h(DerivedOnlyBoundary, {}, h(BrokenChild, { msg: 'derived boom' })), {});
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].message, 'derived boom');
+  assert.equal(caught[0].boundary, 'DerivedOnlyBoundary');
+  assert.match(caught[0].componentStack ?? '', /BrokenChild/);
+  assert.deepEqual(didCatchCalls, []);
+
+  // 3. componentDidCatch-only boundary (with sibling content so tree is non-empty) during prepare()
+  caught.length = 0;
+  root.prepare(
+    () => h('div', {}, h('span', {}, 'header'), h(DidCatchOnlyBoundary, {}, h(BrokenChild, { msg: 'cdc boom' }))),
+    {},
+  );
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].message, 'cdc boom');
+  assert.equal(caught[0].boundary, 'DidCatchOnlyBoundary');
+  assert.deepEqual(didCatchCalls, [], 'componentDidCatch must not execute during prepare()');
+
+  // 4. componentDidCatch-only boundary as root (empty tree after swallow) still reports onCaughtError before throwing
+  caught.length = 0;
+  assert.throws(
+    () => root.prepare(() => h(DidCatchOnlyBoundary, {}, h(BrokenChild, { msg: 'root cdc boom' })), {}),
+    /no first frame/,
+  );
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].message, 'root cdc boom');
+  assert.equal(caught[0].boundary, 'DidCatchOnlyBoundary');
+  assert.deepEqual(didCatchCalls, []);
+
+  // 5. Boundary with both getDerivedStateFromError + componentDidCatch during prepare()
+  caught.length = 0;
+  root.prepare(() => h(FullBoundary, {}, h(BrokenChild, { msg: 'both boom' })), {});
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].message, 'both boom');
+  assert.equal(caught[0].boundary, 'FullBoundary');
+  assert.deepEqual(didCatchCalls, [], 'componentDidCatch must not execute during prepare()');
+
+  // 6. Live render() invokes BOTH onCaughtError and componentDidCatch
+  caught.length = 0;
+  root.render(() => h(FullBoundary, {}, h(BrokenChild, { msg: 'live boom' })), {});
+  assert.equal(caught.length, 1);
+  assert.equal(caught[0].message, 'live boom');
+  assert.equal(caught[0].boundary, 'FullBoundary');
+  assert.deepEqual(didCatchCalls, ['Full:live boom']);
+
+  root.dispose();
 });
