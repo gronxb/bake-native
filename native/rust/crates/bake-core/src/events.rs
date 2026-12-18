@@ -206,6 +206,81 @@ fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option
     ))
 }
 
+unsafe fn hit_test_children_and_self(
+    node: *mut Node,
+    px: f32,
+    py: f32,
+    inside: bool,
+    next_sx: f32,
+    next_sy: f32,
+    overlays: &OverlayStack,
+) -> *mut Node {
+    let n = &*node;
+    // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
+    let pe = n.computed.inherited.pointer_events;
+    let ordered = if pe != 3 {
+        paint_children(node, overlays)
+    } else {
+        Vec::new()
+    };
+    let child_x = px + n.scroll_x;
+    let child_y = py + n.scroll_y;
+    let test_child = |child: *mut Node| -> *mut Node {
+        if (*child).parent == node {
+            hit_test_node(child, child_x, child_y, next_sx, next_sy, overlays)
+        } else if overlays.is_open(child) {
+            let (ox, oy) = absolute_origin(child);
+            hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
+        } else {
+            let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
+            hit_test_node(child, child_x - ox, child_y - oy, next_sx, next_sy, overlays)
+        }
+    };
+
+    // 1. Test non-negative z-index and normal-flow children front-to-back.
+    for &child in ordered.iter().rev() {
+        if crate::paint_order::classify_hit_layer((*child).computed.z_index)
+            != crate::paint_order::HitTestLayer::NonNegative
+        {
+            continue;
+        }
+        let hit = test_child(child);
+        if !hit.is_null() {
+            return hit;
+        }
+    }
+
+    // 2. Per CSS 2.2 Appendix E, a stacking context paints its own background/borders (Step 1)
+    //    behind its `z-index < 0` children (Step 2). So inside a stacking context (or root),
+    //    uncovered `z-index < 0` children are hit-tested BEFORE `node` itself.
+    //    For a non-stacking container (e.g. `overflow: hidden` that kept a `z-index < 0` child
+    //    from lifting), test `node` itself BEFORE `z-index < 0` children so an opaque wrapper
+    //    blocks hits to negative-z children behind it.
+    let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
+    let is_sc = crate::paint_order::establishes_stacking_context(node, overlays);
+    if !is_sc && self_matches {
+        return node;
+    }
+
+    // 3. Test negative z-index children front-to-back.
+    for &child in ordered.iter().rev() {
+        if crate::paint_order::classify_hit_layer((*child).computed.z_index)
+            != crate::paint_order::HitTestLayer::Negative
+        {
+            continue;
+        }
+        let hit = test_child(child);
+        if !hit.is_null() {
+            return hit;
+        }
+    }
+
+    if is_sc && self_matches {
+        return node;
+    }
+    std::ptr::null_mut()
+}
+
 /// 2D hit-test inside a subtree root `node` at `(local_x, local_y)` relative to `node`'s
 /// host-placed origin (e.g. a centered `<dialog open>` sheet positioned by the desktop host).
 /// Applies `node`'s own 2D transform and respects `overflow: visible` vs clip, descendant
@@ -234,29 +309,7 @@ pub unsafe fn hit_test_subtree_local(
     if clips && !inside && !n.is_root {
         return std::ptr::null_mut();
     }
-    let pe = n.computed.inherited.pointer_events;
-    if pe != 3 {
-        let child_x = px + n.scroll_x;
-        let child_y = py + n.scroll_y;
-        for child in paint_children(node, overlays).into_iter().rev() {
-            let hit = if (*child).parent == node {
-                hit_test_node(child, child_x, child_y, n.scroll_x, n.scroll_y, overlays)
-            } else if overlays.is_open(child) {
-                let (ox, oy) = absolute_origin(child);
-                hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
-            } else {
-                let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
-                hit_test_node(child, child_x - ox, child_y - oy, n.scroll_x, n.scroll_y, overlays)
-            };
-            if !hit.is_null() {
-                return hit;
-            }
-        }
-    }
-    if inside && pe != 1 && pe != 2 && !n.is_root {
-        return node;
-    }
-    std::ptr::null_mut()
+    hit_test_children_and_self(node, px, py, inside, n.scroll_x, n.scroll_y, overlays)
 }
 
 unsafe fn hit_test_node(
@@ -298,33 +351,9 @@ unsafe fn hit_test_node(
         return std::ptr::null_mut();
     }
 
-    // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
-    let pe = n.computed.inherited.pointer_events;
-    if pe != 3 {
-        let child_x = px + n.scroll_x;
-        let child_y = py + n.scroll_y;
-        let next_sx = acc_sx - sticky_dx + n.scroll_x;
-        let next_sy = acc_sy - sticky_dy + n.scroll_y;
-        for child in paint_children(node, overlays).into_iter().rev() {
-            let hit = if (*child).parent == node {
-                hit_test_node(child, child_x, child_y, next_sx, next_sy, overlays)
-            } else if overlays.is_open(child) {
-                let (ox, oy) = absolute_origin(child);
-                hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
-            } else {
-                let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
-                hit_test_node(child, child_x - ox, child_y - oy, next_sx, next_sy, overlays)
-            };
-            if !hit.is_null() {
-                return hit;
-            }
-        }
-    }
-
-    if inside && pe != 1 && pe != 2 && !n.is_root {
-        return node;
-    }
-    std::ptr::null_mut()
+    let next_sx = acc_sx - sticky_dx + n.scroll_x;
+    let next_sy = acc_sy - sticky_dy + n.scroll_y;
+    hit_test_children_and_self(node, px, py, inside, next_sx, next_sy, overlays)
 }
 
 /// A sticky ancestor already carries its descendants by its own displacement.

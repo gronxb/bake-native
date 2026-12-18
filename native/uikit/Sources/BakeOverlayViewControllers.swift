@@ -9,8 +9,12 @@ import UIKit
 @MainActor
 final class BakePassThroughContainerView: UIView {
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    let hit = super.hitTest(point, with: event)
-    return hit === self ? nil : hit
+    bakeZOrderedHitTest(
+      container: self,
+      point: point,
+      with: event,
+      passesPointerThrough: true
+    )
   }
 }
 
@@ -27,6 +31,15 @@ final class BakeOverlayContainerView: UIView {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    bakeZOrderedHitTest(
+      container: self,
+      point: point,
+      with: event,
+      passesPointerThrough: false
+    )
+  }
 
   override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
     guard let pan = gesture as? UIPanGestureRecognizer else { return super.gestureRecognizerShouldBegin(gesture) }

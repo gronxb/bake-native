@@ -16,6 +16,8 @@ export function App() @{
   const [radioClicks, setRadioClicks, getRadioClicks] = useState(0);
   const [orderLog, setOrderLog, getOrderLog] = useState('');
   const [preventedLog, setPreventedLog, getPreventedLog] = useState('');
+  const [behindRangeVal, setBehindRangeVal] = useState(20);
+  const [frontCoverClicks, setFrontCoverClicks, getFrontCoverClicks] = useState(0);
 
   const appendOrder = (entry: string) => {
     const cur = getOrderLog();
@@ -36,6 +38,11 @@ export function App() @{
       /* A native-look button with an element child is drawn as a CSS box: its user-agent border
          (outset) would be drawn solid, so say solid. */
       .iconic { border-style: solid; }
+      .neg-z-block { display: flex; flex-direction: column; gap: 6px; }
+      .neg-z-stage { position: relative; width: 280px; height: 48px; }
+      .neg-z-front { position: relative; display: flex; align-items: center; justify-content: space-between; width: 280px; height: 48px; padding: 0 8px; background: #e5e7eb; border: 1px solid #9ca3af; border-radius: 6px; box-sizing: border-box; }
+      .neg-z-card { flex: 1; height: 100%; display: flex; align-items: center; }
+      .neg-z-range { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; }
     </style>
     <main class="page">
       <div class="row">
@@ -93,6 +100,33 @@ export function App() @{
           onChange={() => appendPrevented('change')}
         />
         <span>{'Prevented: ' + (preventedLog || 'none')}</span>
+      </div>
+      <div class="neg-z-block">
+        <div class="row">
+          <span>{'Behind range: ' + behindRangeVal}</span>
+          <span>{'Front cover clicks: ' + frontCoverClicks}</span>
+        </div>
+        <div class="neg-z-stage">
+          <div class="neg-z-front">
+            <div class="neg-z-card">Front cover card</div>
+            <button
+              class="t"
+              onClick={() => setFrontCoverClicks(getFrontCoverClicks() + 1)}
+            >
+              Front cover button
+            </button>
+          </div>
+          <input
+            type="range"
+            aria-label="Behind range slider"
+            min={0}
+            max={100}
+            value={behindRangeVal}
+            onInput={(e) => setBehindRangeVal(Number(e.target.value))}
+            onChange={(e) => setBehindRangeVal(Number(e.target.value))}
+            class="neg-z-range"
+          />
+        </div>
       </div>
     </main>
   </>

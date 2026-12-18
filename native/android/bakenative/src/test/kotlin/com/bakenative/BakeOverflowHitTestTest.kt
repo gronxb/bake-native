@@ -420,18 +420,21 @@ class BakeOverflowHitTestTest {
         val root = BakeView(activity)
         val backChild = BakeView(activity)
         val middleChild = BakeView(activity)
-        val frontChild = BakeView(activity)
+        // Pass-through front container whose ACTION_DOWN removes middleChild and lets dispatch continue.
+        val frontChild = object : BakeView(activity) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+                    root.removeView(middleChild)
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
+            passesPointerThrough = true
+        }
 
         var backClicks = 0
         backChild.isClickable = true
         backChild.setOnClickListener { backClicks++ }
-        // Front child's ACTION_DOWN removes middleChild and declines the touch
-        frontChild.setOnTouchListener { _, ev ->
-            if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-                root.removeView(middleChild)
-            }
-            false
-        }
 
         root.addView(backChild)
         root.addView(middleChild)
