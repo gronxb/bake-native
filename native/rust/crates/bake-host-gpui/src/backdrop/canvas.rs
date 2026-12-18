@@ -24,14 +24,16 @@ pub(crate) fn backdrop_blur_css_px(rec: &PaintRecord) -> Option<f32> {
     (radius > 0.05).then_some(radius)
 }
 
-/// Expand `target` by `pad_css` and clamp strictly to `[0..viewport_w, 0..viewport_h]` in device
-/// pixels so interior blurs sample real neighboring content while viewport-edge blurs reflect via
-/// `SkTileMode::kMirror`.
+/// Clamp `target`'s border box strictly to `[0..viewport_w, 0..viewport_h]` in device pixels.
+///
+/// Per CSS Filter Effects Level 2 / Chromium `SkiaRenderer`, `backdrop-filter` samples only
+/// pixels inside the element's own border box (intersected with the viewport) and reflects
+/// out-of-bounds blur taps via `SkTileMode::kMirror`. Expanding the capture outside the element
+/// pulls surrounding page background (typically white) into the blur kernel and washes out edges.
 pub(crate) fn compute_capture_rect_px(
     target: Frame,
     viewport_w: f32,
     viewport_h: f32,
-    pad_css: f32,
     scale: f32,
 ) -> Option<(i32, i32, u32, u32)> {
     if !(target.w > 0.0 && target.h > 0.0 && viewport_w > 0.0 && viewport_h > 0.0) {
@@ -40,15 +42,16 @@ pub(crate) fn compute_capture_rect_px(
     let s = scale.max(1.0);
     let vp_w_px = (viewport_w * s).round().max(1.0) as i32;
     let vp_h_px = (viewport_h * s).round().max(1.0) as i32;
-    let pad_px = (pad_css * s).ceil() as i32;
-    let tx0 = (target.x * s).floor() as i32;
-    let ty0 = (target.y * s).floor() as i32;
-    let tx1 = ((target.x + target.w) * s).ceil() as i32;
-    let ty1 = ((target.y + target.h) * s).ceil() as i32;
-    let x0 = (tx0 - pad_px).max(0);
-    let y0 = (ty0 - pad_px).max(0);
-    let x1 = (tx1 + pad_px).min(vp_w_px);
-    let y1 = (ty1 + pad_px).min(vp_h_px);
+    // Match `box_composite.rs` and `snapped_box` (`.round()` on both edges) so fractional CSS
+    // coordinates never include a 1px sliver of the surrounding canvas background.
+    let tx0 = (target.x * s).round() as i32;
+    let ty0 = (target.y * s).round() as i32;
+    let tx1 = ((target.x + target.w) * s).round() as i32;
+    let ty1 = ((target.y + target.h) * s).round() as i32;
+    let x0 = tx0.max(0);
+    let y0 = ty0.max(0);
+    let x1 = tx1.min(vp_w_px);
+    let y1 = ty1.min(vp_h_px);
     if x1 <= x0 || y1 <= y0 {
         return None;
     }
@@ -472,37 +475,106 @@ mod tests {
     use bake_core::paint_effects::blur_premul_rgba_mirror;
 
     #[test]
-    fn capture_rect_clamps_to_viewport_and_pads_interior() {
+    fn capture_rect_clamps_strictly_to_target_and_viewport_without_bleed() {
+        // Full-viewport scrim clamps to viewport.
         assert_eq!(
             compute_capture_rect_px(
                 Frame { x: 0.0, y: 0.0, w: 390.0, h: 844.0 },
                 390.0,
                 844.0,
-                12.0,
                 2.0
             ),
             Some((0, 0, 780, 1688))
         );
+        // Interior glass element stays strictly within its own border box (no outward expansion).
         assert_eq!(
             compute_capture_rect_px(
                 Frame { x: 50.0, y: 60.0, w: 100.0, h: 40.0 },
                 390.0,
                 844.0,
-                12.0,
                 2.0
             ),
-            Some((76, 96, 248, 128))
+            Some((100, 120, 200, 80))
         );
+        // Subpixel coordinates round identically to box_composite.rs (`round` on both edges).
+        assert_eq!(
+            compute_capture_rect_px(
+                Frame { x: 10.3, y: 20.6, w: 50.0, h: 30.0 },
+                390.0,
+                844.0,
+                2.0
+            ),
+            Some((21, 41, 100, 60))
+        );
+        // Partially off-screen element clamps strictly to the visible viewport intersection.
+        assert_eq!(
+            compute_capture_rect_px(
+                Frame { x: -20.0, y: 10.0, w: 100.0, h: 40.0 },
+                390.0,
+                844.0,
+                2.0
+            ),
+            Some((0, 20, 160, 80))
+        );
+        // Degenerate or completely off-screen elements return None.
         assert_eq!(
             compute_capture_rect_px(
                 Frame { x: 0.0, y: 0.0, w: 0.0, h: 10.0 },
                 100.0,
                 100.0,
-                4.0,
                 1.0
             ),
             None
         );
+        assert_eq!(
+            compute_capture_rect_px(
+                Frame { x: -120.0, y: 10.0, w: 100.0, h: 40.0 },
+                100.0,
+                100.0,
+                1.0
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn backdrop_capture_over_dark_box_on_white_root_has_zero_white_edge_bleed() {
+        let scale = 2.0f32;
+        let target = Frame { x: 40.3, y: 40.6, w: 60.0, h: 24.0 };
+        let (cx0, cy0, cw, ch) = compute_capture_rect_px(target, 390.0, 844.0, scale).unwrap();
+        let mut canvas = BackdropCanvas::new(cx0, cy0, cw, ch, 0xFFFF_FFFF);
+        let sc = canvas.full_scissor();
+        // Paint the underlying #1d4ed8 box using the same `.round()` edges as `box_composite.rs`.
+        let bx0 = (target.x * scale).round() as i32;
+        let by0 = (target.y * scale).round() as i32;
+        let bx1 = ((target.x + target.w) * scale).round() as i32;
+        let by1 = ((target.y + target.h) * scale).round() as i32;
+        canvas.fill_rect(bx0, by0, bx1, by1, 0xFF1D_4ED8, 1.0, sc);
+        blur_premul_rgba_mirror(&mut canvas.rgba, cw, ch, 20.0 * scale);
+        let cropped = canvas
+            .crop_to_straight_bgra(bx0, by0, (bx1 - bx0) as u32, (by1 - by0) as u32)
+            .unwrap();
+        // Every pixel (edges, corners, center) must stay exact #1d4ed8 (BGRA: 0xD8, 0x4E, 0x1D, 0xFF).
+        for px in cropped.as_raw().chunks_exact(4) {
+            assert_eq!(px, &[0xD8, 0x4E, 0x1D, 0xFF], "white edge bleed detected: {px:?}");
+        }
+    }
+
+    #[test]
+    fn backdrop_capture_partial_offscreen_dark_box_edge_clamps_without_white_bleed() {
+        let scale = 2.0f32;
+        let target = Frame { x: -10.0, y: 0.0, w: 50.0, h: 20.0 };
+        let (cx0, cy0, cw, ch) = compute_capture_rect_px(target, 200.0, 200.0, scale).unwrap();
+        assert_eq!((cx0, cy0, cw, ch), (0, 0, 80, 40));
+        let mut canvas = BackdropCanvas::new(cx0, cy0, cw, ch, 0xFFFF_FFFF);
+        let sc = canvas.full_scissor();
+        canvas.fill_rect(0, 0, 80, 40, 0xFF1E_293B, 1.0, sc);
+        blur_premul_rgba_mirror(&mut canvas.rgba, cw, ch, 16.0 * scale);
+        let cropped = canvas.crop_to_straight_bgra(-20, 0, 100, 40).unwrap();
+        // Both off-screen edge-clamped pixels and on-screen edge pixels stay solid #1e293b.
+        for px in cropped.as_raw().chunks_exact(4) {
+            assert_eq!(px, &[0x3B, 0x29, 0x1E, 0xFF], "off-screen edge bleed detected: {px:?}");
+        }
     }
 
     #[test]

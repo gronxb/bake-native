@@ -221,6 +221,31 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     // and 2px right at (7, 2) = original x=2 (R=120).
     XCTAssertEqual(out[(2 * 8 + 6) * 4], 180)
     XCTAssertEqual(out[(2 * 8 + 7) * 4], 120)
+
+    // Padding larger than image dimension (padPx=6 > w=4) must tile periodically without truncation.
+    guard let deep = bakeMirrorPad(src, padPx: 6) else {
+      XCTFail("Expected deep periodic mirror-padded image")
+      return
+    }
+    XCTAssertEqual(deep.pad, 6)
+    XCTAssertEqual(deep.image.width, 16)
+    XCTAssertEqual(deep.image.height, 16)
+    var deepOut = [UInt8](repeating: 0, count: 16 * 16 * 4)
+    let deepCtx = CGContext(
+      data: &deepOut,
+      width: 16,
+      height: 16,
+      bitsPerComponent: 8,
+      bytesPerRow: 16 * 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )
+    deepCtx?.draw(deep.image, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+    // Row y=6 (original y=0) periodic mirror sequence across x=0..15: [2, 3, 3, 2, 1, 0, 0, 1, 2, 3, 3, 2, 1, 0, 0, 1] * 60.
+    let expectedR: [UInt8] = [120, 180, 180, 120, 60, 0, 0, 60, 120, 180, 180, 120, 60, 0, 0, 60]
+    for x in 0..<16 {
+      XCTAssertEqual(deepOut[(6 * 16 + x) * 4], expectedR[x], "periodic mirror mismatch at x=\(x)")
+    }
   }
 
   @MainActor

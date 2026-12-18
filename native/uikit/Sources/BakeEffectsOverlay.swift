@@ -138,12 +138,13 @@ private let bakeBackdropCIContext: CIContext = CIContext(options: [
   .outputColorSpace: NSNull(),
 ])
 
-/// Mirror-pads `cgImage` outward by `padPx` on every side (`SkTileMode::kMirror`), matching
-/// Chromium's `SkiaRenderer` backdrop-filter boundary behavior at the viewport edge.
+/// Mirror-pads `cgImage` outward by `padPx` on every side using periodic `SkTileMode::kMirror`
+/// tiling, matching Chromium's `SkiaRenderer` backdrop-filter boundary behavior even on thin bars
+/// where `padPx > min(width, height)`.
 func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)? {
   let w = cgImage.width
   let h = cgImage.height
-  let pad = min(max(0, padPx), min(w, h))
+  let pad = max(0, padPx)
   guard w > 0, h > 0 else { return nil }
   guard pad > 0 else { return (cgImage, 0) }
   let outW = w + pad * 2
@@ -159,20 +160,14 @@ func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)
   ) else { return nil }
   ctx.interpolationQuality = .none
   let imgRect = CGRect(x: 0, y: 0, width: w, height: h)
-  for dy in -1...1 {
-    let ry = dy == -1 ? 0 : (dy == 0 ? pad : pad + h)
-    let rh = dy == 0 ? h : pad
-    let ty = CGFloat(dy == 1 ? pad + 2 * h : pad)
-    let sy: CGFloat = dy == 0 ? 1 : -1
-    for dx in -1...1 {
-      let rx = dx == -1 ? 0 : (dx == 0 ? pad : pad + w)
-      let rw = dx == 0 ? w : pad
-      let tx = CGFloat(dx == 1 ? pad + 2 * w : pad)
-      let sx: CGFloat = dx == 0 ? 1 : -1
+  let xTiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: w, padPx: pad)
+  let yTiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: h, padPx: pad)
+  for ty in yTiles {
+    for tx in xTiles {
       ctx.saveGState()
-      ctx.clip(to: CGRect(x: rx, y: ry, width: rw, height: rh))
-      ctx.translateBy(x: tx, y: ty)
-      ctx.scaleBy(x: sx, y: sy)
+      ctx.clip(to: CGRect(x: tx.clipStart, y: ty.clipStart, width: tx.clipLength, height: ty.clipLength))
+      ctx.translateBy(x: tx.translate, y: ty.translate)
+      ctx.scaleBy(x: tx.scale, y: ty.scale)
       ctx.draw(cgImage, in: imgRect)
       ctx.restoreGState()
     }
@@ -182,7 +177,7 @@ func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)
 }
 
 /// Applies a Gaussian blur matching CSS `backdrop-filter: blur(radiusPt)` to `cgImage` using
-/// mirrored edge reflection (`SkTileMode::kMirror`) and crops the result to `outputRectPx`
+/// periodic mirrored edge reflection (`SkTileMode::kMirror`) and crops the result to `outputRectPx`
 /// (in CoreImage bottom-left pixel coordinates of `cgImage`, defaulting to the full extent).
 func bakeApplyGaussianBlur(
   to cgImage: CGImage,
@@ -190,8 +185,8 @@ func bakeApplyGaussianBlur(
   scale: CGFloat,
   outputRectPx: CGRect? = nil
 ) -> CGImage? {
-  guard radiusPt > 0, cgImage.width > 0, cgImage.height > 0 else { return nil }
-  let sigmaPx = Double(radiusPt * max(1, scale))
+  let sigmaPx = BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: radiusPt, scale: scale)
+  guard sigmaPx > 0, cgImage.width > 0, cgImage.height > 0 else { return nil }
   let padReq = Int(ceil(sigmaPx * 3.0))
   let padded = bakeMirrorPad(cgImage, padPx: padReq)
   let sourceCG = padded?.image ?? cgImage
@@ -287,13 +282,15 @@ func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CG
   }
 
   let scale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
-  // Expand the capture rect by 3*sigma within `snapshotRoot.bounds` so interior backdrop-blur
-  // elements sample real neighboring content while edges at the viewport boundary stop strictly
-  // at `snapshotRoot.bounds` and are mirror-reflected by `bakeApplyGaussianBlur` (`kMirror`),
-  // matching Chromium's RenderPass backdrop blur.
-  let padPt = ceil(radiusPt * 3.0)
-  let captureRect = rectInRoot.insetBy(dx: -padPt, dy: -padPt).intersection(snapshotRoot.bounds)
-  guard !captureRect.isNull, captureRect.width > 0.5, captureRect.height > 0.5 else {
+  // Capture strictly inside the element's own border box intersected with `snapshotRoot.bounds`
+  // on exact device-pixel boundaries, matching CSS Filter Effects Level 2 / Chromium
+  // `SkiaRenderer`. Out-of-bounds blur taps are synthesized by periodic `kMirror` reflection in
+  // `bakeApplyGaussianBlur`, preventing surrounding white page pixels from bleeding into edges.
+  guard let captureRect = BakeBackdropBlurLogic.computeCaptureRectPt(
+    targetInRoot: rectInRoot,
+    rootBounds: snapshotRoot.bounds,
+    scale: scale
+  ) else {
     bakeClearBackdropBlurLayer(of: view)
     return
   }
@@ -328,11 +325,13 @@ func bakeRefreshBackdropBlur(for view: UIView, in rootView: UIView, radiusPt: CG
     bakeClearBackdropBlurLayer(of: view)
     return
   }
-  let outX = max(0, ((rectInRoot.minX - captureRect.minX) * scale).rounded())
-  let outY = max(0, ((captureRect.maxY - rectInRoot.maxY) * scale).rounded())
-  let outW = min(CGFloat(snapCG.width) - outX, max(1, (rectInRoot.width * scale).rounded()))
-  let outH = min(CGFloat(snapCG.height) - outY, max(1, (rectInRoot.height * scale).rounded()))
-  let outputRectPx = CGRect(x: outX, y: outY, width: outW, height: outH)
+  let outputRectPx = BakeBackdropBlurLogic.computeBlurOutputRectPx(
+    targetInRoot: rectInRoot,
+    captureRect: captureRect,
+    snapWidthPx: snapCG.width,
+    snapHeightPx: snapCG.height,
+    scale: scale
+  )
 
   guard let blurredCG = bakeApplyGaussianBlur(to: snapCG, radiusPt: radiusPt, scale: scale, outputRectPx: outputRectPx),
         let blurLayer = bakeBackdropBlurLayer(of: view, create: true)

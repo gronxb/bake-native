@@ -107,4 +107,101 @@ final class BackdropBlurLogicTests: XCTestCase {
       )
     )
   }
+
+  func testEffectiveBlurSigmaCapsAt64PxAndRejectsInvalidInputs() {
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 20, scale: 2), 40, accuracy: 1e-6)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 30, scale: 3), 64, accuracy: 1e-6)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 10, scale: 0.5), 10, accuracy: 1e-6)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 0, scale: 2), 0)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: -5, scale: 2), 0)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: .nan, scale: 2), 0)
+    XCTAssertEqual(BakeBackdropBlurLogic.effectiveBlurSigmaPx(radiusPt: 8, scale: .infinity), 0)
+  }
+
+  func testComputeCaptureRectClampsStrictlyToTargetAndRootOnDevicePixels() {
+    let root = CGRect(x: 0, y: 0, width: 390, height: 844)
+    // Interior glass element stays strictly within its own border box (zero outward expansion).
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeCaptureRectPt(
+        targetInRoot: CGRect(x: 40, y: 60, width: 200, height: 80),
+        rootBounds: root,
+        scale: 2
+      ),
+      CGRect(x: 40, y: 60, width: 200, height: 80)
+    )
+    // Subpixel edges snap to exact device-pixel coordinates so no 1px white fringe is captured.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeCaptureRectPt(
+        targetInRoot: CGRect(x: 10.3, y: 20.6, width: 50, height: 30),
+        rootBounds: root,
+        scale: 2
+      ),
+      CGRect(x: 10.5, y: 20.5, width: 50, height: 30)
+    )
+    // Partially off-screen target clamps strictly to rootBounds.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeCaptureRectPt(
+        targetInRoot: CGRect(x: -20, y: 10, width: 100, height: 40),
+        rootBounds: root,
+        scale: 2
+      ),
+      CGRect(x: 0, y: 10, width: 80, height: 40)
+    )
+    // Completely off-screen or degenerate target returns nil.
+    XCTAssertNil(
+      BakeBackdropBlurLogic.computeCaptureRectPt(
+        targetInRoot: CGRect(x: -120, y: 10, width: 100, height: 40),
+        rootBounds: root,
+        scale: 2
+      )
+    )
+    XCTAssertNil(
+      BakeBackdropBlurLogic.computeCaptureRectPt(
+        targetInRoot: CGRect(x: 10, y: 10, width: 0.2, height: 40),
+        rootBounds: root,
+        scale: 2
+      )
+    )
+  }
+
+  func testComputeBlurOutputRectAlignsInteriorAndPartialOffscreenTargets() {
+    // Fully inside root: 1:1 crop matching snapCG extent.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: 40, y: 60, width: 200, height: 80),
+        captureRect: CGRect(x: 40, y: 60, width: 200, height: 80),
+        snapWidthPx: 400,
+        snapHeightPx: 160,
+        scale: 2
+      ),
+      CGRect(x: 0, y: 0, width: 400, height: 160)
+    )
+    // Partially off-screen left edge (-20pt -> -40px): negative outX keeps on-screen pixels 1:1.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: -20, y: 10, width: 100, height: 40),
+        captureRect: CGRect(x: 0, y: 10, width: 80, height: 40),
+        snapWidthPx: 160,
+        snapHeightPx: 80,
+        scale: 2
+      ),
+      CGRect(x: -40, y: 0, width: 200, height: 80)
+    )
+  }
+
+  func testMirrorTilesCoverThinElementsPeriodicallyBeyondLength() {
+    // Thin 4px element with 6px padding on each side -> output length 16, tiles -2...2.
+    let tiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: 4, padPx: 6)
+    XCTAssertEqual(tiles.map(\.index), [-2, -1, 0, 1, 2])
+    XCTAssertEqual(tiles.map(\.clipStart), [0, 2, 6, 10, 14])
+    XCTAssertEqual(tiles.map(\.clipLength), [2, 4, 4, 4, 2])
+    XCTAssertEqual(tiles.map(\.scale), [1, -1, 1, -1, 1])
+    XCTAssertEqual(tiles.map(\.translate), [-2, 6, 6, 14, 14])
+    XCTAssertEqual(tiles.reduce(0) { $0 + $1.clipLength }, 16)
+
+    // Zero padding yields only the identity tile.
+    let noPad = BakeBackdropBlurLogic.mirrorTiles(lengthPx: 8, padPx: 0)
+    XCTAssertEqual(noPad.count, 1)
+    XCTAssertEqual(noPad[0], .init(index: 0, clipStart: 0, clipLength: 8, translate: 0, scale: 1))
+  }
 }

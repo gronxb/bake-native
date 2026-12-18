@@ -268,14 +268,14 @@ class TextOverflowTest {
     @Test
     fun backdropBlurCapturesUnderlyingViewsOnlyAndClampsToViewport() {
         val ctx = RuntimeEnvironment.getApplication()
-        // 1. Capture bounds clamp strictly to viewport while padding interior edges.
+        // 1. Capture bounds clamp strictly to the element's border box and viewport (no outward pad).
         assertEquals(
             android.graphics.Rect(0, 0, 100, 80),
-            computeBackdropCaptureBounds(android.graphics.Rect(0, 0, 100, 80), 100, 80, 12),
+            computeBackdropCaptureBounds(android.graphics.Rect(0, 0, 100, 80), 100, 80),
         )
         assertEquals(
-            android.graphics.Rect(18, 8, 72, 62),
-            computeBackdropCaptureBounds(android.graphics.Rect(30, 20, 60, 50), 100, 80, 12),
+            android.graphics.Rect(30, 20, 60, 50),
+            computeBackdropCaptureBounds(android.graphics.Rect(30, 20, 60, 50), 100, 80),
         )
 
         // 2. Backdrop capture excludes target + foreground siblings and composites target bg on top.

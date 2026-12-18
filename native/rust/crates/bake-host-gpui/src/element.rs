@@ -29,6 +29,7 @@ pub(crate) use box_paint::paint_with_opacity;
 pub(crate) use geometry::{
     argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,
     font_weight_from_u16, letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
+    snapped_box,
 };
 
 use crate::host::BakeDesktopHost;
@@ -36,7 +37,6 @@ use crate::scene::{PaintContent, PaintRecord, SceneFrame};
 
 use box_paint::{paint_box_overlays, paint_box_surface};
 use controls_paint::{ControlPaintParams, paint_control_content};
-use geometry::snapped_box;
 use media_chrome_paint::{
     paint_chart_content, paint_header_content, paint_image_content, paint_svg_content,
     paint_tabbar_content,

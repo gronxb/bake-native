@@ -31,6 +31,8 @@ export function App() @{
       .glass-self-fade { position: absolute; left: 110px; top: 0; width: 110px; height: 84px; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.2); backdrop-filter: blur(6px); opacity: 0; transform: translateY(10px); transition: opacity 150ms linear, transform 150ms linear; }
       .glass-self-fade.shown { opacity: 1; transform: translateY(0px); }
       .emerald-pill { width: 64px; height: 36px; border-radius: 6px; background: #16a34a; }
+      .edge-bleed-box { position: relative; width: 200px; height: 80px; background: #1d4ed8; }
+      .edge-bleed-glass { position: absolute; inset: 0; backdrop-filter: blur(20px); }
     </style>
     <main class="page">
       <button class="b" ref={trigger} style={{ anchorName: '--actions' }} onClick={() => menu.current?.togglePopover({ source: trigger.current })}>Actions</button>
@@ -62,6 +64,9 @@ export function App() @{
         <div class={reveal ? 'glass-self-fade shown' : 'glass-self-fade'}>
           <div class="emerald-pill" />
         </div>
+      </div>
+      <div class="edge-bleed-box" data-testid="edge-bleed-box">
+        <div class="edge-bleed-glass" />
       </div>
     </main>
   </>
