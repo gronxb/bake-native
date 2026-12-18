@@ -308,6 +308,7 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
             jniClearModalViewport(h)
         }
     }
+    reconcileImeAfterModalDismiss()
 }
 
 private fun BakeNativeRootView.restoreHoistedSheetView(): View? {

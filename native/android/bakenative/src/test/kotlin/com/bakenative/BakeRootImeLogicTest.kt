@@ -9,12 +9,15 @@ class BakeRootImeLogicTest {
     @Test
     fun imeInsetsGateSuppressesChangesWhileAnimating() {
         val gate = ImeInsetsGate()
+        assertFalse(gate.isAnimating)
         assertTrue(gate.reportsChange(0, 700))
         assertFalse(gate.reportsChange(700, 700))
 
         gate.prepare()
+        assertTrue(gate.isAnimating)
         assertFalse(gate.reportsChange(0, 700))
         gate.end()
+        assertFalse(gate.isAnimating)
         assertTrue(gate.reportsChange(700, 0))
     }
 
@@ -26,6 +29,126 @@ class BakeRootImeLogicTest {
         assertFalse(shouldDismissSoftKeyboardOnEscape(KEYCODE_ESCAPE_PURE, KEY_ACTION_UP_PURE, false, false, true))
         assertFalse(shouldDismissSoftKeyboardOnEscape(KEYCODE_ESCAPE_PURE, KEY_ACTION_UP_PURE, false, true, false))
         assertFalse(shouldDismissSoftKeyboardOnEscape(66, KEY_ACTION_UP_PURE, false, true, true))
+    }
+
+    @Test
+    fun softKeyboardVisibleForBackUsesLiveInsetsAuthoritativelyOnApi30Plus() {
+        // Stale cached imeBottomInsetPx must NOT override explicit closed live WindowInsets.
+        assertFalse(
+            isSoftKeyboardVisibleForBack(
+                sdkInt = 34,
+                imeBottomInsetPx = 700,
+                imeAnimating = false,
+                hasLiveWindowInsets = true,
+                rootWindowImeInsetPx = 0,
+                rootWindowImeVisible = false,
+                modalWindowImeInsetPx = 0,
+                modalWindowImeVisible = false,
+                sheetWindowImeInsetPx = 0,
+                sheetWindowImeVisible = false,
+            ),
+        )
+        // Cached inset is respected while an IME animation is running or live insets are unavailable.
+        assertTrue(
+            isSoftKeyboardVisibleForBack(
+                sdkInt = 34,
+                imeBottomInsetPx = 700,
+                imeAnimating = true,
+                hasLiveWindowInsets = true,
+                rootWindowImeInsetPx = 0,
+                rootWindowImeVisible = false,
+                modalWindowImeInsetPx = 0,
+                modalWindowImeVisible = false,
+                sheetWindowImeInsetPx = 0,
+                sheetWindowImeVisible = false,
+            ),
+        )
+        assertTrue(
+            isSoftKeyboardVisibleForBack(
+                sdkInt = 34,
+                imeBottomInsetPx = 700,
+                imeAnimating = false,
+                hasLiveWindowInsets = false,
+                rootWindowImeInsetPx = 0,
+                rootWindowImeVisible = false,
+                modalWindowImeInsetPx = 0,
+                modalWindowImeVisible = false,
+                sheetWindowImeInsetPx = 0,
+                sheetWindowImeVisible = false,
+            ),
+        )
+        // Live WindowInsets across main, modal, sheet (bottom > 0 or floating visible) return true.
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 640, false, 0, false, 0, false))
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, true, 0, false, 0, false))
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 720, false, 0, false))
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 0, true, 0, false))
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 0, false, 500, false))
+        assertTrue(isSoftKeyboardVisibleForBack(34, 0, false, true, 0, false, 0, false, 0, true))
+
+        // API < 30 display-frame overlap requires meeting the realistic minimum IME height threshold.
+        assertFalse(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 150, 300))
+        assertTrue(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 300, 300))
+        assertTrue(isSoftKeyboardVisibleForBack(29, 600, false, false, 0, false, 0, false, 0, false, 0, 300))
+        assertFalse(isSoftKeyboardVisibleForBack(29, 0, false, false, 0, false, 0, false, 0, false, 0, 300))
+    }
+
+    @Test
+    fun selectBackImeTargetWindowPrefersLiveImeOwnerThenActiveDialogFallback() {
+        // Modal window live IME -> MODAL.
+        assertEquals(
+            BackImeTargetWindow.MODAL,
+            selectBackImeTargetWindow(
+                hasActiveModal = true,
+                hasActiveSheet = false,
+                rootWindowImeInsetPx = 0,
+                rootWindowImeVisible = false,
+                modalWindowImeInsetPx = 720,
+                modalWindowImeVisible = true,
+                sheetWindowImeInsetPx = 0,
+                sheetWindowImeVisible = false,
+            ),
+        )
+        // Root live IME even while a modal dialog with non-input focus is open -> ROOT.
+        assertEquals(
+            BackImeTargetWindow.ROOT,
+            selectBackImeTargetWindow(
+                hasActiveModal = true,
+                hasActiveSheet = false,
+                rootWindowImeInsetPx = 680,
+                rootWindowImeVisible = true,
+                modalWindowImeInsetPx = 0,
+                modalWindowImeVisible = false,
+                sheetWindowImeInsetPx = 0,
+                sheetWindowImeVisible = false,
+            ),
+        )
+        // Sheet window live IME -> SHEET.
+        assertEquals(
+            BackImeTargetWindow.SHEET,
+            selectBackImeTargetWindow(
+                hasActiveModal = false,
+                hasActiveSheet = true,
+                rootWindowImeInsetPx = 0,
+                rootWindowImeVisible = false,
+                modalWindowImeInsetPx = 0,
+                modalWindowImeVisible = false,
+                sheetWindowImeInsetPx = 560,
+                sheetWindowImeVisible = true,
+            ),
+        )
+        // API < 30 / null live insets fallback prefers active modal, then sheet, then root.
+        assertEquals(
+            BackImeTargetWindow.MODAL,
+            selectBackImeTargetWindow(true, false, 0, false, 0, false, 0, false),
+        )
+        assertEquals(
+            BackImeTargetWindow.SHEET,
+            selectBackImeTargetWindow(false, true, 0, false, 0, false, 0, false),
+        )
+        assertEquals(
+            BackImeTargetWindow.ROOT,
+            selectBackImeTargetWindow(false, false, 0, false, 0, false, 0, false),
+        )
     }
 
     @Test

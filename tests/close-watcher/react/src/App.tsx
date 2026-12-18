@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useKeyboardState } from '@bake-native/react';
 
 // An in-app panel (a sub-screen, a sheet the page draws) that the platform's back closes, through
 // the HTML CloseWatcher: while the panel is open a watcher is on the root's close-request stack,
@@ -7,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 // drops unsaved work). Closed, no watcher is left and back is the host's again (Android: the
 // Activity finishes). tests/e2e/platform/close-watcher drives the app on each host.
 export default function App() {
+  const kb = useKeyboardState();
   const [open, setOpen] = useState(false);
   const [keep, setKeep] = useState(false);
   const [closes, setCloses] = useState(0);
@@ -43,6 +45,8 @@ export default function App() {
       {open && (
         <div className="panel" role="region" aria-label="Panel">
           <p className="panel-title">Panel</p>
+          <p className="count">{kb.visible ? 'Keyboard: open' : 'Keyboard: closed'}</p>
+          <input className="panel-input" type="text" aria-label="Panel input" placeholder="Type in panel" />
           <button className="action" onClick={() => setOpen(false)}>
             Close panel
           </button>

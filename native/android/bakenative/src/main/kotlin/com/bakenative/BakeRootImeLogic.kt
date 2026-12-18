@@ -15,6 +15,9 @@ internal const val KEY_ACTION_UP_PURE: Int = 1
 internal class ImeInsetsGate {
     private var animating = false
 
+    val isAnimating: Boolean
+        get() = animating
+
     fun prepare() {
         animating = true
     }
@@ -44,6 +47,84 @@ internal fun shouldDismissSoftKeyboardOnEscape(
         !isCanceled &&
         hasFocusedEditText &&
         imeVisible
+
+/**
+ * Identifies which Android window should receive the primary soft-keyboard hide request on Back.
+ */
+internal enum class BackImeTargetWindow {
+    MODAL,
+    SHEET,
+    ROOT,
+}
+
+/**
+ * Decides whether a soft keyboard (IME) is currently open for Back-press handling.
+ *
+ * On API 30+ when live `WindowInsets` are available and no IME animation is running, live window
+ * insets are authoritative so a stale cached [imeBottomInsetPx] cannot permanently swallow Back
+ * presses after the keyboard has already closed. Cached [imeBottomInsetPx] is used only when live
+ * window insets are unavailable or an IME animation is in progress; [preApi30OverlapPx] is only
+ * considered on API < 30 once it meets [preApi30MinImeHeightPx].
+ */
+internal fun isSoftKeyboardVisibleForBack(
+    sdkInt: Int,
+    imeBottomInsetPx: Int,
+    imeAnimating: Boolean,
+    hasLiveWindowInsets: Boolean,
+    rootWindowImeInsetPx: Int,
+    rootWindowImeVisible: Boolean,
+    modalWindowImeInsetPx: Int,
+    modalWindowImeVisible: Boolean,
+    sheetWindowImeInsetPx: Int,
+    sheetWindowImeVisible: Boolean,
+    preApi30OverlapPx: Int = 0,
+    preApi30MinImeHeightPx: Int = 0,
+): Boolean {
+    if (sdkInt >= 30) {
+        val liveImeVisible =
+            rootWindowImeInsetPx > 0 ||
+                rootWindowImeVisible ||
+                modalWindowImeInsetPx > 0 ||
+                modalWindowImeVisible ||
+                sheetWindowImeInsetPx > 0 ||
+                sheetWindowImeVisible
+        if (liveImeVisible) return true
+        if (hasLiveWindowInsets && !imeAnimating) return false
+        return imeBottomInsetPx > 0
+    }
+    if (imeBottomInsetPx > 0) return true
+    return preApi30OverlapPx > 0 && preApi30OverlapPx >= preApi30MinImeHeightPx
+}
+
+/**
+ * Picks which window should receive the primary `hideSoftInputFromWindow` token on Back press.
+ *
+ * 1. Prefer the window whose live `WindowInsets` actually report an open IME (modal -> sheet -> root).
+ * 2. When live window IME insets are unavailable (API < 30 or null/zero insets during animation),
+ *    prefer an active modal dialog, then an active sheet dialog, then the root view.
+ */
+internal fun selectBackImeTargetWindow(
+    hasActiveModal: Boolean,
+    hasActiveSheet: Boolean,
+    rootWindowImeInsetPx: Int,
+    rootWindowImeVisible: Boolean,
+    modalWindowImeInsetPx: Int,
+    modalWindowImeVisible: Boolean,
+    sheetWindowImeInsetPx: Int,
+    sheetWindowImeVisible: Boolean,
+): BackImeTargetWindow {
+    val modalLiveIme = hasActiveModal && (modalWindowImeInsetPx > 0 || modalWindowImeVisible)
+    val sheetLiveIme = hasActiveSheet && (sheetWindowImeInsetPx > 0 || sheetWindowImeVisible)
+    val rootLiveIme = rootWindowImeInsetPx > 0 || rootWindowImeVisible
+    return when {
+        modalLiveIme -> BackImeTargetWindow.MODAL
+        sheetLiveIme -> BackImeTargetWindow.SHEET
+        rootLiveIme -> BackImeTargetWindow.ROOT
+        hasActiveModal -> BackImeTargetWindow.MODAL
+        hasActiveSheet -> BackImeTargetWindow.SHEET
+        else -> BackImeTargetWindow.ROOT
+    }
+}
 
 internal fun computeImeKeyboardAvoidance(
     rootHeightPx: Int,

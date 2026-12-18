@@ -335,6 +335,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         onDismissFromScrim = { dismissTopOverlayFromScrim() },
     )
     internal var backPressOverrideForTest: (() -> Boolean)? = null
+    internal var closeRequestDispatcherForTest: (() -> Int)? = null
     internal val backDispatcher = BakeBackDispatcher(
         invokedDispatcherProvider = {
             if (Build.VERSION.SDK_INT >= 33) findOnBackInvokedDispatcher() ?: hostActivity()?.onBackInvokedDispatcher else null

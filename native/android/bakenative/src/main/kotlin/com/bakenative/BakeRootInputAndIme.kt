@@ -4,6 +4,7 @@ import android.annotation.TargetApi
 import android.content.Context
 import android.graphics.Rect
 import android.os.Build
+import android.os.IBinder
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -163,7 +164,167 @@ internal fun BakeNativeRootView.setImePan(panPx: Float) {
     pageScrollView.translationY = panPx
 }
 
+private fun windowImeState(insets: WindowInsets?): Pair<Int, Boolean> {
+    if (Build.VERSION.SDK_INT < 30 || insets == null) return 0 to false
+    val bottomPx = insets.getInsets(WindowInsets.Type.ime()).bottom
+    val visible = insets.isVisible(WindowInsets.Type.ime())
+    return bottomPx to visible
+}
+
+internal fun BakeNativeRootView.reconcileImeAfterModalDismiss() {
+    imeState.imeInsetsGate.end()
+    val prevIme = imeBottomInsetPx
+    val nextIme = windowImeBottomPx()
+    imeBottomInsetPx = nextIme
+    if (prevIme > 0 && nextIme == 0) {
+        val overlap = computeImeOverlapPx()
+        imeState.imeAnimTargetOverlapPx = overlap
+        updateImeKeyboardAvoidance(overlap)
+        emitKeyboardEvent(
+            state = "didHide",
+            overlapPx = overlap,
+            targetOverlapPx = overlap,
+            progress = 0f,
+            durationMs = 0L,
+        )
+        emitVisualViewportIfChanged()
+    }
+    if (isAttachedToWindow) {
+        requestApplyInsets()
+    }
+}
+
+internal fun BakeNativeRootView.dismissVisibleImeOnBack(
+    hideSoftInput: ((IBinder) -> Boolean)? = null,
+): Boolean {
+    val activeModalDialog = modalState.dialog?.takeIf { it.isShowing }
+    val activeSheetDialog = sheetState.dialog?.takeIf { it.isShowing }
+    val rootInsets = if (Build.VERSION.SDK_INT >= 30) rootView?.rootWindowInsets ?: rootWindowInsets else null
+    val modalInsets = if (Build.VERSION.SDK_INT >= 30 && activeModalDialog != null) {
+        activeModalDialog.window?.decorView?.rootWindowInsets ?: modalState.container?.rootWindowInsets
+    } else {
+        null
+    }
+    val sheetInsets = if (Build.VERSION.SDK_INT >= 30 && activeSheetDialog != null) {
+        activeSheetDialog.window?.decorView?.rootWindowInsets ?: sheetState.container?.rootWindowInsets
+    } else {
+        null
+    }
+    val (rootImePx, rootImeVisible) = windowImeState(rootInsets)
+    val (modalImePx, modalImeVisible) = windowImeState(modalInsets)
+    val (sheetImePx, sheetImeVisible) = windowImeState(sheetInsets)
+
+    val liveImeConfirmed =
+        rootImePx > 0 ||
+            rootImeVisible ||
+            modalImePx > 0 ||
+            modalImeVisible ||
+            sheetImePx > 0 ||
+            sheetImeVisible
+    val hasLiveWindowInsets = Build.VERSION.SDK_INT >= 30 &&
+        (activeModalDialog == null || modalInsets != null) &&
+        (activeSheetDialog == null || sheetInsets != null) &&
+        (activeModalDialog != null || activeSheetDialog != null || rootInsets != null)
+
+    val preApi30OverlapPx = if (Build.VERSION.SDK_INT < 30) {
+        val rawOverlapPx = computeImeOverlapPx()
+        if (activeModalDialog != null || ignoresSafeArea || effectiveSafeInsetsPx()[2] == 0) {
+            (rawOverlapPx - windowSafeBottomPx).coerceAtLeast(0)
+        } else {
+            rawOverlapPx
+        }
+    } else {
+        0
+    }
+    val preApi30MinImeHeightPx = if (Build.VERSION.SDK_INT < 30) (100f * density).toInt() else 0
+
+    if (!isSoftKeyboardVisibleForBack(
+            sdkInt = Build.VERSION.SDK_INT,
+            imeBottomInsetPx = imeBottomInsetPx,
+            imeAnimating = imeState.imeInsetsGate.isAnimating,
+            hasLiveWindowInsets = hasLiveWindowInsets,
+            rootWindowImeInsetPx = rootImePx,
+            rootWindowImeVisible = rootImeVisible,
+            modalWindowImeInsetPx = modalImePx,
+            modalWindowImeVisible = modalImeVisible,
+            sheetWindowImeInsetPx = sheetImePx,
+            sheetWindowImeVisible = sheetImeVisible,
+            preApi30OverlapPx = preApi30OverlapPx,
+            preApi30MinImeHeightPx = preApi30MinImeHeightPx,
+        )
+    ) {
+        if (Build.VERSION.SDK_INT >= 30 && hasLiveWindowInsets && !imeState.imeInsetsGate.isAnimating && imeBottomInsetPx > 0) {
+            imeBottomInsetPx = 0
+        }
+        return false
+    }
+
+    val hideWithToken: (IBinder) -> Boolean = hideSoftInput ?: run {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        { token -> imm?.hideSoftInputFromWindow(token, 0) == true }
+    }
+    val targetWindow = selectBackImeTargetWindow(
+        hasActiveModal = activeModalDialog != null,
+        hasActiveSheet = activeSheetDialog != null,
+        rootWindowImeInsetPx = rootImePx,
+        rootWindowImeVisible = rootImeVisible,
+        modalWindowImeInsetPx = modalImePx,
+        modalWindowImeVisible = modalImeVisible,
+        sheetWindowImeInsetPx = sheetImePx,
+        sheetWindowImeVisible = sheetImeVisible,
+    )
+
+    val modalToken = activeModalDialog?.currentFocus?.windowToken
+        ?: activeModalDialog?.window?.decorView?.windowToken
+        ?: modalState.container?.takeIf { activeModalDialog != null }?.windowToken
+    val sheetToken = activeSheetDialog?.currentFocus?.windowToken
+        ?: activeSheetDialog?.window?.decorView?.windowToken
+        ?: sheetState.container?.takeIf { activeSheetDialog != null }?.windowToken
+    val rootToken = findFocus()?.windowToken
+        ?: rootView?.findFocus()?.windowToken
+        ?: windowToken
+        ?: rootView?.windowToken
+
+    val orderedTokens = when (targetWindow) {
+        BackImeTargetWindow.MODAL -> listOfNotNull(modalToken, rootToken, sheetToken)
+        BackImeTargetWindow.SHEET -> listOfNotNull(sheetToken, rootToken, modalToken)
+        BackImeTargetWindow.ROOT -> listOfNotNull(rootToken, modalToken, sheetToken)
+    }.distinct()
+
+    for (token in orderedTokens) {
+        if (hideWithToken(token)) {
+            return true
+        }
+    }
+
+    if (Build.VERSION.SDK_INT >= 30 && liveImeConfirmed) {
+        val controllerView = when (targetWindow) {
+            BackImeTargetWindow.MODAL -> activeModalDialog?.currentFocus
+                ?: activeModalDialog?.window?.decorView
+                ?: modalState.container
+            BackImeTargetWindow.SHEET -> activeSheetDialog?.currentFocus
+                ?: activeSheetDialog?.window?.decorView
+                ?: sheetState.container
+            BackImeTargetWindow.ROOT -> findFocus() ?: rootView ?: this
+        } ?: this
+        controllerView.windowInsetsController?.hide(WindowInsets.Type.ime())
+        return true
+    }
+
+    // Neither InputMethodManager nor live WindowInsets confirmed an open IME: clear any stale
+    // cached inset so Back falls through cleanly to CloseWatcher / overlays without deadlocking.
+    if (imeBottomInsetPx > 0) {
+        imeBottomInsetPx = 0
+    }
+    return false
+}
+
 internal fun BakeNativeRootView.handleBackPressImpl(): Boolean {
+    if (dismissVisibleImeOnBack()) return true
+    val testCloseRequest = closeRequestDispatcherForTest
+    if (testCloseRequest != null) {
+        return testCloseRequest() != 0
+    }
     val h = nativeHandle
     if (h == 0L) return false
     val flags = jniDispatchEventFlags(h, 0L, "closerequest", 0.0, null)

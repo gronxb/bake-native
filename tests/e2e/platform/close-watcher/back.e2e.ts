@@ -109,3 +109,41 @@ test(
     }
   },
 );
+
+test(
+  'on Android, back dismisses an open soft keyboard before closing the panel',
+  {
+    tags,
+    ...only(
+      ['android'],
+      "presses Android's system back while the soft keyboard is open inside an active CloseWatcher panel",
+    ),
+  },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'close-watcher-react');
+    await screen.getByRole('button', 'Open panel').tap();
+    await expect(screen.getByText('Panel open', { exact: true })).toBeVisible();
+    await expect(screen.getByText('Keyboard: closed', { exact: true })).toBeVisible();
+
+    await screen.getByRole('textbox', 'Panel input').tap();
+    await expect(screen.getByText('Keyboard: open', { exact: true })).toBeVisible();
+
+    // First Back press dismisses the soft keyboard without closing the panel's CloseWatcher.
+    await device!.back();
+    await expect(
+      screen.getByText('Keyboard: closed', { exact: true }),
+      'first back dismissed the soft keyboard',
+    ).toBeVisible();
+    await expect(
+      screen.getByText('Panel open', { exact: true }),
+      'panel stays open after dismissing the keyboard',
+    ).toBeVisible();
+    await expect(screen.getByText('Closed by back: 0')).toBeVisible();
+
+    // Second Back press closes the panel via CloseWatcher while keeping the screen open.
+    await device!.back();
+    await expect(screen.getByText('Panel closed', { exact: true }), 'second back closed the panel').toBeVisible();
+    await expect(screen.getByText('Closed by back: 1')).toBeVisible();
+    await expect(screen.getByText('Close watcher').first()).toBeVisible();
+  },
+);
