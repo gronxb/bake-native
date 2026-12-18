@@ -651,18 +651,21 @@ impl BakeDesktopHost {
         }
         let now = self.state.now_ms();
         let completions = unsafe { self.doc.tick_motion(now) };
-        if let Some(rt) = &self.runtime {
-            for c in &completions {
-                let ev_type = if c.is_animation {
-                    "animationend"
-                } else {
-                    "transitionend"
-                };
-                let extra = JsiValue::String(c.name.clone());
-                rt.dispatch_event(c.node, ev_type, c.elapsed_ms, Some(&extra));
-            }
-        }
         self.commit_current();
+        if !completions.is_empty() {
+            if let Some(rt) = &self.runtime {
+                for c in &completions {
+                    let ev_type = if c.is_animation {
+                        "animationend"
+                    } else {
+                        "transitionend"
+                    };
+                    let extra = JsiValue::String(c.name.clone());
+                    rt.dispatch_event(c.node, ev_type, c.elapsed_ms, Some(&extra));
+                }
+            }
+            self.commit_current();
+        }
         self.doc.motion.active_count()
     }
 

@@ -51,3 +51,7 @@ h1 { font-size: 20px; margin: 0; }
 .dialog h2 { font-size: 17px; margin: 0; }
 .dialog p { font-size: 14px; margin: 0; color: rgb(82, 82, 82); }
 .dialog .status { font-size: 12px; color: rgb(113, 113, 122); }
+
+.height-demo { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 84px; }
+.height-panel { width: 160px; height: 40px; border-radius: 6px; background: rgb(37, 99, 235); transition: height 600ms linear; }
+.height-panel.expanded { height: 160px; }

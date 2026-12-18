@@ -325,11 +325,37 @@ export function createSyntheticEvent({
   } else if (evType === 'error') {
     ev.nativeEvent = { error: String(extra ?? '') };
   } else if (evType === 'animationend') {
-    ev.animationName = extra ?? '';
-    ev.nativeEvent = { animationName: extra ?? '' };
+    const animationName =
+      parsed && typeof parsed.animationName === 'string'
+        ? parsed.animationName
+        : typeof extra === 'string' && !parsed
+          ? extra
+          : '';
+    const elapsedTime =
+      parsed && typeof parsed.elapsedTime === 'number'
+        ? parsed.elapsedTime
+        : typeof payload === 'number'
+          ? payload / 1000
+          : 0;
+    ev.animationName = animationName;
+    ev.elapsedTime = elapsedTime;
+    ev.nativeEvent = { ...(parsed || {}), animationName, elapsedTime };
   } else if (evType === 'transitionend') {
-    ev.propertyName = extra ?? '';
-    ev.nativeEvent = { propertyName: extra ?? '' };
+    const propertyName =
+      parsed && typeof parsed.propertyName === 'string'
+        ? parsed.propertyName
+        : typeof extra === 'string' && !parsed
+          ? extra
+          : '';
+    const elapsedTime =
+      parsed && typeof parsed.elapsedTime === 'number'
+        ? parsed.elapsedTime
+        : typeof payload === 'number'
+          ? payload / 1000
+          : 0;
+    ev.propertyName = propertyName;
+    ev.elapsedTime = elapsedTime;
+    ev.nativeEvent = { ...(parsed || {}), propertyName, elapsedTime };
   } else {
     ev.type = rawType || evType;
     ev.detail = parsed ?? (extra !== undefined ? extra : null);

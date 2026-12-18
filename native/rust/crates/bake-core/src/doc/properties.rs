@@ -102,8 +102,7 @@ impl Doc {
             || (*node).view.is_null() || self.layout_dirty() || (*self.root).dirty != 0
             || (*node).dirty != 0 || (*node).direct_transform.is_some()
             || !(*node).computed.has_transform
-            || !self.motion.active.is_empty() || !self.motion.active_transforms.is_empty()
-            || !self.motion.animations.is_empty()
+            || !self.motion.is_empty()
             || (*node).css_computed.as_ref().is_some_and(|css| {
                 !css.transform.is_empty() || !css.motion.transitions.is_empty() || !css.motion.animations.is_empty()
             })

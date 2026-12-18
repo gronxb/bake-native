@@ -24,6 +24,7 @@ mod stylesheets;
 mod text;
 mod picker;
 mod text_measure;
+mod transitions;
 mod tree;
 
 use layout_state::LayoutState;

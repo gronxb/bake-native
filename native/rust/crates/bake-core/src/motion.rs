@@ -3,8 +3,10 @@
 use bake_css::{AnimationSpec, KeyframeValues, TimingFunction, TransformOp};
 
 use crate::css_bridge::{rgba_to_argb, transform_from_css_ops};
+pub use crate::motion_interp::{lerp_argb, ActiveDimTransition};
+use crate::motion_interp::{interpolate_transform_ops, tick_height_transitions};
 use crate::node::Node;
-use crate::style::Transform2D;
+use crate::style::{Dim, Transform2D};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MotionProp {
@@ -154,6 +156,7 @@ struct CompletedAnimation {
 pub struct MotionEngine {
     pub active: Vec<ActiveTransition>,
     pub active_transforms: Vec<ActiveTransformTransition>,
+    pub active_heights: Vec<ActiveDimTransition>,
     pub animations: Vec<ActiveAnimation>,
     /// Finite animations that finished while still attached to `node`, preventing
     /// `sync_animations` from re-starting them on subsequent unrelated restyles and
@@ -182,6 +185,28 @@ impl MotionEngine {
     pub fn cancel_prop_transition(&mut self, node: *mut Node, prop: MotionProp) {
         self.active
             .retain(|t| !(t.node == node && t.prop == prop && !t.is_animation));
+    }
+
+    pub fn start_height_transition(&mut self, tr: ActiveDimTransition) {
+        self.active_heights.retain(|existing| existing.node != tr.node);
+        self.active_heights.push(tr);
+    }
+
+    pub fn cancel_height_transition(&mut self, node: *mut Node) {
+        self.active_heights.retain(|t| t.node != node);
+    }
+
+    pub fn active_height_target(&self, node: *mut Node) -> Option<Dim> {
+        self.active_heights
+            .iter()
+            .find(|t| t.node == node)
+            .map(|t| t.to)
+    }
+
+    pub fn has_height_animation(&self, node: *mut Node) -> bool {
+        self.animations
+            .iter()
+            .any(|a| a.node == node && a.frames.iter().any(|f| f.height.is_some()))
     }
 
     pub fn active_transform_target(&self, node: *mut Node) -> Option<Transform2D> {
@@ -298,6 +323,7 @@ impl MotionEngine {
     pub fn remove_node(&mut self, node: *mut Node) {
         self.active.retain(|t| t.node != node);
         self.active_transforms.retain(|t| t.node != node);
+        self.active_heights.retain(|t| t.node != node);
         self.animations.retain(|a| a.node != node);
         self.completed_animations.retain(|c| c.node != node);
     }
@@ -382,11 +408,17 @@ impl MotionEngine {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.active.is_empty() && self.active_transforms.is_empty() && self.animations.is_empty()
+        self.active.is_empty()
+            && self.active_transforms.is_empty()
+            && self.active_heights.is_empty()
+            && self.animations.is_empty()
     }
 
     pub fn active_count(&self) -> u32 {
-        (self.active.len() + self.active_transforms.len() + self.animations.len()) as u32
+        (self.active.len()
+            + self.active_transforms.len()
+            + self.active_heights.len()
+            + self.animations.len()) as u32
     }
 
     // The first host commit can be presented before the first display-link tick.
@@ -479,12 +511,18 @@ impl MotionEngine {
     /// Collect all node pointers currently driven by active transitions/animations.
     pub fn active_nodes(&self) -> Vec<*mut Node> {
         let mut out = Vec::with_capacity(
-            self.active.len() + self.active_transforms.len() + self.animations.len(),
+            self.active.len()
+                + self.active_transforms.len()
+                + self.active_heights.len()
+                + self.animations.len(),
         );
         for tr in &self.active {
             out.push(tr.node);
         }
         for tr in &self.active_transforms {
+            out.push(tr.node);
+        }
+        for tr in &self.active_heights {
             out.push(tr.node);
         }
         for anim in &self.animations {
@@ -637,6 +675,9 @@ impl MotionEngine {
             }
         }
         self.active_transforms = remaining_tr;
+
+        // 2b. CSS `height` transitions (`<length-percentage>` interpolation)
+        tick_height_transitions(&mut self.active_heights, now_ms, &mut completions);
 
         // 3. CSS `@keyframes` animations (including repeating / infinite)
         let mut remaining_anims = Vec::with_capacity(self.animations.len());
@@ -815,86 +856,6 @@ impl MotionEngine {
     }
 }
 
-fn interpolate_transform_ops(
-    from: &[TransformOp],
-    to: &[TransformOp],
-    t: f32,
-    box_w: f32,
-    box_h: f32,
-) -> Option<Transform2D> {
-    if from.is_empty() && to.is_empty() {
-        return None;
-    }
-    let t64 = t as f64;
-    if from.is_empty() {
-        let mut ops = Vec::with_capacity(to.len());
-        for op in to {
-            match *op {
-                TransformOp::Translate(lx, ly) => {
-                    let tx = lx.resolve(Some(box_w as f64)).unwrap_or(0.0) * t64;
-                    let ty = ly.resolve(Some(box_h as f64)).unwrap_or(0.0) * t64;
-                    ops.push(TransformOp::Translate(bake_css::Length::Px(tx), bake_css::Length::Px(ty)));
-                }
-                TransformOp::Scale(sx, sy) => {
-                    ops.push(TransformOp::Scale(1.0 + (sx - 1.0) * t64, 1.0 + (sy - 1.0) * t64));
-                }
-                TransformOp::Rotate(deg) => {
-                    ops.push(TransformOp::Rotate(deg * t64));
-                }
-            }
-        }
-        return Some(transform_from_css_ops(&ops, box_w, box_h));
-    }
-    if to.is_empty() {
-        let mut ops = Vec::with_capacity(from.len());
-        for op in from {
-            match *op {
-                TransformOp::Translate(lx, ly) => {
-                    let tx = lx.resolve(Some(box_w as f64)).unwrap_or(0.0) * (1.0 - t64);
-                    let ty = ly.resolve(Some(box_h as f64)).unwrap_or(0.0) * (1.0 - t64);
-                    ops.push(TransformOp::Translate(bake_css::Length::Px(tx), bake_css::Length::Px(ty)));
-                }
-                TransformOp::Scale(sx, sy) => {
-                    ops.push(TransformOp::Scale(sx + (1.0 - sx) * t64, sy + (1.0 - sy) * t64));
-                }
-                TransformOp::Rotate(deg) => {
-                    ops.push(TransformOp::Rotate(deg * (1.0 - t64)));
-                }
-            }
-        }
-        return Some(transform_from_css_ops(&ops, box_w, box_h));
-    }
-    if from.len() != to.len() {
-        return None;
-    }
-    let mut ops = Vec::with_capacity(from.len());
-    for (a, b) in from.iter().zip(to.iter()) {
-        match (*a, *b) {
-            (TransformOp::Translate(ax, ay), TransformOp::Translate(bx, by)) => {
-                let x0 = ax.resolve(Some(box_w as f64)).unwrap_or(0.0);
-                let y0 = ay.resolve(Some(box_h as f64)).unwrap_or(0.0);
-                let x1 = bx.resolve(Some(box_w as f64)).unwrap_or(0.0);
-                let y1 = by.resolve(Some(box_h as f64)).unwrap_or(0.0);
-                ops.push(TransformOp::Translate(
-                    bake_css::Length::Px(x0 + (x1 - x0) * t64),
-                    bake_css::Length::Px(y0 + (y1 - y0) * t64),
-                ));
-            }
-            (TransformOp::Scale(ax, ay), TransformOp::Scale(bx, by)) => {
-                ops.push(TransformOp::Scale(
-                    ax + (bx - ax) * t64,
-                    ay + (by - ay) * t64,
-                ));
-            }
-            (TransformOp::Rotate(ad), TransformOp::Rotate(bd)) => {
-                ops.push(TransformOp::Rotate(ad + (bd - ad) * t64));
-            }
-            _ => return None,
-        }
-    }
-    Some(transform_from_css_ops(&ops, box_w, box_h))
-}
-
 fn animation_end_progress(iterations: f64, direction: &str) -> f64 {
     let (iter_idx, raw_p) = if iterations <= 0.0 {
         (0u64, 0.0f64)
@@ -1067,40 +1028,4 @@ fn sample_paint(node: &mut Node, k0: &KeyframeValues, k1: &KeyframeValues, t: f3
     let frame = node.applied.frame.unwrap_or_default();
     let flags = sample_keyframe_pair_into(&mut node.computed, frame, k0, k1, t, false);
     apply_sample_flags(node, flags);
-}
-
-pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
-    let t = t.clamp(0.0, 1.0);
-    // Interpolate premultiplied channels, then return straight ARGB to the hosts.
-    let wa = (a >> 24) as f32 * (1.0 - t);
-    let wb = (b >> 24) as f32 * t;
-    let alpha = wa + wb;
-    if alpha == 0.0 {
-        return 0;
-    }
-    let channel = |shift: u32| -> u32 {
-        let ca = ((a >> shift) & 0xff) as f32;
-        let cb = ((b >> shift) & 0xff) as f32;
-        ((ca * wa + cb * wb) / alpha).round() as u32
-    };
-    ((alpha.round() as u32) << 24) | (channel(16) << 16) | (channel(8) << 8) | channel(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::lerp_argb;
-
-    #[test]
-    fn fading_a_white_page_button_never_paints_gray_on_white() {
-        for step in 0..=10 {
-            let t = step as f32 / 10.0;
-            for color in [lerp_argb(0, 0xffffffff, t), lerp_argb(0xffffffff, 0, t)] {
-                if color >> 24 != 0 {
-                    assert_eq!(color & 0xffffff, 0xffffff);
-                }
-            }
-        }
-        assert_eq!(lerp_argb(0x40ff0000, 0xc00000ff, 0.5), 0x804000bf);
-        assert_eq!(lerp_argb(0, 0, 0.5), 0);
-    }
 }
