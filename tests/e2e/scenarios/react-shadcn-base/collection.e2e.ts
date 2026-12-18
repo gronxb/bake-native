@@ -54,7 +54,13 @@ test('Studio kit changes weeks and expands the daily totals', options, async ({ 
   await screen.getByRole('button', 'Week 2').tap();
   await screen.getByRole('button', 'Daily breakdown').tap();
   await expect(screen.getByText(/29 of 40 hours/)).toBeVisible(wait);
-  await expect(isMobile(platform) ? screen.getByText('9') : screen.getByRole('cell', '9')).toBeVisible(wait);
+  await expect(
+    platform === 'ios'
+      ? screen.getByRole('text', '9')
+      : isMobile(platform)
+        ? screen.getByText('9')
+        : screen.getByRole('cell', '9'),
+  ).toBeVisible(wait);
 });
 
 test('Studio kit picks a project in the command dialog', options, async ({ app, device, platform, screen }) => {
@@ -62,7 +68,12 @@ test('Studio kit picks a project in the command dialog', options, async ({ app, 
   await screen.getByRole('button', 'Studio kit').tap();
   await screen.getByRole(ariaRole(platform, 'tab', 'button'), 'Tools').tap();
   await screen.getByRole('button', 'Find project').tap();
-  const dialog = isMobile(platform) ? screen.getByText('Projects') : screen.getByRole('dialog', 'Projects');
+  const dialog =
+    platform === 'ios'
+      ? screen.getByRole('text', 'Projects')
+      : isMobile(platform)
+        ? screen.getByText('Projects')
+        : screen.getByRole('dialog', 'Projects');
   await expect(dialog).toBeVisible(wait);
   await screen.getByRole(ariaRole(platform, 'option', 'button', 'text') as 'option', 'Orbit player').tap();
   await screen.getByRole('button', 'Done').tap();

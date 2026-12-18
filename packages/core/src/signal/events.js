@@ -30,6 +30,15 @@ import {
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import { popoverInvocation } from './popover-target.js';
+import {
+  findElementById,
+  findFirstFocusable,
+  isAriaModalActive as isRecAriaModalActive,
+  isDisabledRec,
+  isFocusableRec,
+  isRecConnectedToRoot,
+  labelControl as findLabelControl,
+} from './focus-tree.js';
 
 export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
 
@@ -167,7 +176,23 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
+  let eventScopeDepth = 0;
   let disposed = false;
+
+  // Tracks active root.eventScope('discrete', ...) frames including post-handler commit/layout flushes
+  // so mobile synthetic focus()/blur() invoked from layout effects defers instead of re-entering.
+  function runInEventScope(root, fn) {
+    if (!root?.eventScope) {
+      fn();
+      return;
+    }
+    eventScopeDepth += 1;
+    try {
+      root.eventScope('discrete', fn);
+    } finally {
+      eventScopeDepth -= 1;
+    }
+  }
 
   function schedulePostBatchFlush(root, elementFn) {
     if (root) boundRoot = root;
@@ -183,61 +208,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     });
   }
 
-  const FOCUSABLE_TAGS = new Set([
-    'button',
-    'input',
-    'textarea',
-    'select',
-    'a',
-    'TextInput',
-    'bake-textinput',
-    'Switch',
-    'bake-switch',
-  ]);
-
-  function isFocusableRec(rec) {
-    if (!rec || rec.destroyed || rec.hiddenState) return false;
-    const p = rec.props || {};
-    if (p.disabled === true || p.disabled === 'true' || p['aria-disabled'] === 'true') return false;
-    const ti = p.tabIndex ?? p.tabindex;
-    if (FOCUSABLE_TAGS.has(rec.type)) {
-      if (ti !== undefined && ti !== null && ti !== '' && Number(ti) < 0) return false;
-      return true;
-    }
-    if (ti !== undefined && ti !== null && ti !== '' && Number(ti) >= 0) return true;
-    return false;
-  }
-
-  function isConnectedToRoot(rec) {
-    let cur = rec;
-    while (cur) {
-      if (cur === rootRec) return true;
-      if (cur.destroyed || cur.hiddenState) return false;
-      cur = cur.parent;
-    }
-    return false;
-  }
-
-  function isAriaModalActive(rec) {
-    if (!rec || rec.destroyed || rec.hiddenState) return false;
-    const am = rec.props?.['aria-modal'];
-    if (am !== true && am !== 'true') return false;
-    const pop = rec.props?.popover;
-    if (pop !== undefined && pop !== false && pop !== null && !rec.popoverOpen) return false;
-    return isConnectedToRoot(rec);
-  }
-
-  function findFirstFocusable(rec) {
-    if (!rec || rec.destroyed || rec.hiddenState) return null;
-    for (let i = 0; i < rec.children.length; i++) {
-      const c = rec.children[i];
-      if (c.destroyed || c.hiddenState) continue;
-      if (isFocusableRec(c)) return c;
-      const nested = findFirstFocusable(c);
-      if (nested) return nested;
-    }
-    return null;
-  }
+  const isConnectedToRoot = (rec) => isRecConnectedToRoot(rec, rootRec);
+  const isAriaModalActive = (rec) => isRecAriaModalActive(rec, rootRec);
+  const labelControl = (path) => findLabelControl(path, rootRec);
+  const elementById = (id) => findElementById(rootRec, id);
 
   function isMobileHost() {
     const platform = bn.platform ?? (typeof __bnPlatform !== 'undefined' ? __bnPlatform : undefined);
@@ -253,29 +227,36 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (moved) focusChangeListener?.(id);
   }
 
-  // Resolve the live association after listeners run. A press on an interactive descendant
-  // already has its own default action (including the click forwarded by the label).
-  function labelControl(path) {
-    for (const rec of path) {
-      if (rec.type === 'label') {
-        const id = rec.props.htmlFor ?? rec.props.for;
-        const find = (parent) => {
-          for (const child of parent.children) {
-            if (id != null ? child.props.id === id : labelable(child)) return child;
-            const nested = find(child);
-            if (nested) return nested;
-          }
-        };
-        const control = find(id == null ? rec : rootRec);
-        if (control && labelable(control) && isConnectedToRoot(control) && !control.props.disabled) return control;
-        return;
+  function emitMobileFocus(id) {
+    if (disposed || !boundRoot || !boundElementFn) return;
+    const rec = nodes.get(id);
+    const prevId = reportedFocusedId;
+    if (prevId != null && prevId !== id && prevId !== activeElementId) {
+      const prevRec = nodes.get(prevId);
+      if (prevRec && !prevRec.destroyed && !isTextFieldRec(prevRec)) {
+        dispatchSyntheticEvent(boundRoot, boundElementFn, prevRec, 'blur');
       }
-      if (labelable(rec) || (rec.type === 'a' && rec.props.href != null)) return;
+    }
+    if (
+      activeElementId === id &&
+      rec &&
+      !rec.destroyed &&
+      !isDisabledRec(rec) &&
+      !isTextFieldRec(rec) &&
+      isConnectedToRoot(rec) &&
+      reportedFocusedId !== id
+    ) {
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
     }
   }
 
-  function labelable(rec) {
-    return rec.type !== 'a' && FOCUSABLE_TAGS.has(rec.type) && rec.props.type !== 'hidden';
+  function emitMobileBlur(id) {
+    if (disposed || !boundRoot || !boundElementFn) return;
+    if (activeElementId === id || reportedFocusedId !== id) return;
+    const rec = nodes.get(id);
+    if (rec && !rec.destroyed && !isTextFieldRec(rec)) {
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur');
+    }
   }
 
   function hasLiveCloseTargets() {
@@ -312,19 +293,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   function popoverSource(sourceId) {
     const source = sourceId == null ? undefined : nodes.get(sourceId);
     return source?.handle && !source.destroyed ? source.handle : null;
-  }
-
-  // The connected element with this `id` attribute, first in tree order.
-  function elementById(id) {
-    const find = (parent) => {
-      for (const child of parent.children) {
-        if (child.destroyed) continue;
-        if (child.props?.id === id) return child;
-        const nested = find(child);
-        if (nested) return nested;
-      }
-    };
-    return find(rootRec);
   }
 
   function pushCloseEntry(entry) {
@@ -579,8 +547,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      if (root?.eventScope) root.eventScope('discrete', run);
-      else run();
+      runInEventScope(root, run);
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
@@ -855,8 +822,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
       };
       try {
-        if (root?.eventScope) root.eventScope('discrete', runClose);
-        else runClose();
+        runInEventScope(root, runClose);
       } finally {
         syncCloseTargets();
       }
@@ -884,14 +850,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           : { type, slot, target, currentTarget: target };
       if (listeners.size === 1) {
         const id = listeners.values().next().value;
-        if (root?.eventScope) root.eventScope('discrete', () => root.dispatchEvent(id, event));
-        else root.dispatchEvent(id, event);
+        runInEventScope(root, () => root.dispatchEvent(id, event));
       } else {
         const run = () => {
           for (const id of [...listeners]) root.dispatchEvent(id, event);
         };
-        if (root?.eventScope) root.eventScope('discrete', run);
-        else run();
+        runInEventScope(root, run);
       }
       return 1;
     }
@@ -1437,8 +1401,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      if (root?.eventScope) root.eventScope('discrete', runDispatch);
-      else runDispatch();
+      runInEventScope(root, runDispatch);
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
@@ -1566,31 +1529,13 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (typeof elementFn === 'function') boundElementFn = elementFn;
       },
       focus(id) {
-        const rec = nodes.get(id);
         focusNode(id);
         // Mobile hosts (UIKit / Android Views) only echo focus/blur for native text inputs.
         // Dispatch synthetic blur/focus for non-text elements so programmatic focus() behaves
         // consistently with web and desktop GPUI without double-firing on text fields.
         if (!isMobileHost() || !boundRoot || !boundElementFn) return;
-        const prevId = reportedFocusedId;
-        if (prevId != null && prevId !== id) {
-          const prevRec = nodes.get(prevId);
-          if (prevRec && !prevRec.destroyed && !isTextFieldRec(prevRec)) {
-            dispatchSyntheticEvent(boundRoot, boundElementFn, prevRec, 'blur');
-          }
-        }
-        const disabled = rec?.props?.disabled === true || rec?.props?.disabled === 'true';
-        if (
-          activeElementId === id &&
-          rec &&
-          !rec.destroyed &&
-          !disabled &&
-          !isTextFieldRec(rec) &&
-          isConnectedToRoot(rec) &&
-          reportedFocusedId !== id
-        ) {
-          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
-        }
+        if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileFocus(id));
+        else emitMobileFocus(id);
       },
       isTextField(id) {
         const rec = nodes.get(id);
@@ -1618,10 +1563,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (activeElementId === id) activeElementId = null;
         if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
         if (!isMobileHost() || !boundRoot || !boundElementFn) return;
-        if (reportedFocusedId !== id) return;
-        if (rec && !rec.destroyed && !isTextFieldRec(rec)) {
-          dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur');
-        }
+        if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileBlur(id));
+        else emitMobileBlur(id);
       },
       // `sourceId`: the node that showed the popover (`showPopover({ source })`), if any. The
       // host does not light-dismiss the popover on a press inside it.

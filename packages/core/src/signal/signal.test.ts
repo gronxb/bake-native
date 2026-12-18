@@ -3192,6 +3192,121 @@ test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-t
   }
 });
 
+test('mobile focus() and blur() inside eventScope layout flush defer synthetic events until after commit', async () => {
+  for (const platform of ['ios', 'android']) {
+    const bn = Object.assign(createMockHost(), { platform });
+    const session = createSignalSession(bn);
+    const events = [];
+    const elementFn = (id) => ({ id });
+    let inCommitLayout = false;
+    let layoutEffect = null;
+
+    // Mirrors Octane's root.eventScope('discrete', fn): after fn finishes, Octane clears its own
+    // eventScopeDepth and runs flushScheduledWork() -> commitLayout() -> useLayoutEffect(). Calling
+    // root.eventScope or root.dispatchEvent synchronously during commitLayout aborts the committed
+    // universal transaction.
+    const root = {
+      eventScope(_kind, fn) {
+        if (inCommitLayout) {
+          throw new Error('A universal transaction cannot be aborted after its host batch committed');
+        }
+        try {
+          fn();
+        } finally {
+          if (layoutEffect) {
+            const runEffect = layoutEffect;
+            layoutEffect = null;
+            inCommitLayout = true;
+            try {
+              runEffect();
+            } finally {
+              inCommitLayout = false;
+            }
+          }
+        }
+      },
+      dispatchEvent(lid, ev) {
+        if (inCommitLayout) {
+          throw new Error('A universal transaction cannot be aborted after its host batch committed');
+        }
+        events.push(`${lid}:${ev.type}`);
+      },
+    };
+    session.setHostContext(root, elementFn);
+    session.applyBatch(
+      {
+        commands: [
+          { op: 'create', id: 1, type: 'button', props: {} },
+          { op: 'insert', id: 1, parent: null },
+          { op: 'event', id: 1, type: 'click', listener: { id: 100 } },
+          { op: 'event', id: 1, type: 'focus', listener: { id: 101 } },
+          { op: 'event', id: 1, type: 'blur', listener: { id: 102 } },
+          { op: 'create', id: 2, type: 'button', props: {} },
+          { op: 'insert', id: 2, parent: null },
+          { op: 'event', id: 2, type: 'focus', listener: { id: 201 } },
+          { op: 'event', id: 2, type: 'blur', listener: { id: 202 } },
+          { op: 'create', id: 3, type: 'button', props: {} },
+          { op: 'insert', id: 3, parent: null },
+          { op: 'event', id: 3, type: 'focus', listener: { id: 301 } },
+          { op: 'event', id: 3, type: 'blur', listener: { id: 302 } },
+        ],
+      },
+      root,
+      elementFn,
+    );
+
+    // Focus button 1 outside an eventScope: synchronous dispatch still works.
+    session.focus(1);
+    assert.deepEqual(events, ['101:focus'], `${platform}: focus outside eventScope stays synchronous`);
+    events.length = 0;
+
+    // 1) Click button 1 triggers a layout effect that calls session.focus(2) during commitLayout.
+    layoutEffect = () => session.focus(2);
+    session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, '');
+    assert.deepEqual(events, ['100:click'], `${platform}: focus/blur deferred while inside eventScope flush`);
+    assert.equal(session.activeElementId, 2);
+
+    await Promise.resolve();
+    assert.deepEqual(
+      events,
+      ['100:click', '102:blur', '201:focus'],
+      `${platform}: deferred blur/focus fires once after commit completes`,
+    );
+
+    // 2) Superseded focus inside layout flush (focus(3) then focus(1)) never emits stale 301:focus.
+    events.length = 0;
+    layoutEffect = () => {
+      session.focus(3);
+      session.focus(1);
+    };
+    session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, '');
+    await Promise.resolve();
+    assert.deepEqual(
+      events,
+      ['100:click', '202:blur', '101:focus'],
+      `${platform}: superseded deferred focus skips stale intermediate target`,
+    );
+
+    // 3) Deferred blur inside layout flush fires blur once after commit completes.
+    events.length = 0;
+    layoutEffect = () => session.blur(1);
+    session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, '');
+    assert.deepEqual(events, ['100:click']);
+    await Promise.resolve();
+    assert.deepEqual(events, ['100:click', '102:blur'], `${platform}: deferred blur fires once after commit`);
+
+    // 4) Unmounted target before microtask runs does not emit focus.
+    events.length = 0;
+    layoutEffect = () => {
+      session.focus(3);
+      session.applyBatch({ commands: [{ op: 'remove', id: 3 }] }, root, elementFn);
+    };
+    session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, '');
+    await Promise.resolve();
+    assert.deepEqual(events, ['100:click'], `${platform}: unmounted target before deferred microtask emits no focus`);
+  }
+});
+
 test('checkbox and radio register HANDLER_PRESS by default, expose post-toggle checked during click, and revert on preventDefault', () => {
   const bn = createMockHost();
   const session = createSignalSession(bn);
@@ -3398,10 +3513,7 @@ test('signal-driver forwards lowercase HTML tabindex identically to React tabInd
   assert.equal(session.getHandle(1).attrs.get('tabindex'), '-1', 'updated lowercase tabindex forwards to native attr');
   assert.equal(session.getHandle(2).attrs.get('tabIndex'), '-1', 'updated React tabIndex forwards to native attr');
 
-  apply(
-    { op: 'update', id: 1, props: { role: 'radio' } },
-    { op: 'update', id: 2, props: { role: 'radio' } },
-  );
+  apply({ op: 'update', id: 1, props: { role: 'radio' } }, { op: 'update', id: 2, props: { role: 'radio' } });
 
   assert.equal(session.getHandle(1).attrs.get('tabindex'), undefined, 'removed lowercase tabindex clears native attr');
   assert.equal(session.getHandle(2).attrs.get('tabIndex'), undefined, 'removed React tabIndex clears native attr');

@@ -8,7 +8,7 @@ for (const [renderer, id, landmark] of [
   ['Octane', 'shadcn', 'Notifications'],
 ] as const) {
   test(
-    `Catalog opens UI components → shadcn/ui → ${renderer}`,
+    `Catalog opens UI components → Studio board → ${renderer}`,
     {
       ...only(['ios', 'android'], 'walks the native catalog list of the Brownfield host from its home screen'),
       tags: scenarioTags(id),
@@ -21,7 +21,7 @@ for (const [renderer, id, landmark] of [
         .first()
         .tap();
       await screen
-        .getByText(/^shadcn\/ui/)
+        .getByText(/^Studio board/)
         .first()
         .tap();
       await expect(screen.getByText(/^React\b/).first()).toBeVisible();

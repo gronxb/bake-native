@@ -20,4 +20,22 @@ final class BakeHitTestLogicTests: XCTestCase {
     XCTAssertEqual(order.negative, [2, 0, 1])
     XCTAssertEqual(BakeHitTestLogic.orderFrontToBack(zPositions: [-1, -2, -1]), [2, 0, 1])
   }
+
+  func testOrderAccessibilityBackToFrontReturnsNilWhenAlreadyOrdered() {
+    XCTAssertNil(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: []))
+    XCTAssertNil(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [0]))
+    XCTAssertNil(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [0, 0, 0]))
+    XCTAssertNil(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [-2, -1, 0, 0, 2]))
+  }
+
+  func testOrderAccessibilityBackToFrontSortsAscendingAndPreservesDomOrderForTies() {
+    XCTAssertEqual(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [2, -1]), [1, 0])
+    XCTAssertEqual(BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [0, -1]), [1, 0])
+    // DOM: [front(0), behindRange(-1), topBadge(2), midOverlay(0), deepNeg(-5)]
+    // Back-to-front ascending z with DOM tie order: [-5(4), -1(1), 0(0), 0(3), 2(2)]
+    XCTAssertEqual(
+      BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: [0, -1, 2, 0, -5]),
+      [4, 1, 0, 3, 2]
+    )
+  }
 }

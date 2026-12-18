@@ -105,5 +105,33 @@ final class BakeHitTestUIKitTests: XCTestCase {
     let coveredHit = contentView.hitTest(CGPoint(x: 140, y: 24), with: nil)
     XCTAssertTrue(coveredHit === frontWrapper, "front z=0 sibling in pageContentView must block z=-1 slider")
   }
+
+  func testAccessibilityElementsOrdersNegativeZSiblingBeforePositiveZSibling() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let frontCard = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    frontCard.applyVisual(makeVisual(zIndex: 2))
+    let slider = makeRangeControl(frame: CGRect(x: 0, y: 0, width: 280, height: 48), zIndex: -1)
+
+    container.addSubview(frontCard)
+    container.addSubview(slider)
+
+    guard let elements = container.accessibilityElements as? [UIView] else {
+      XCTFail("expected z-ordered accessibilityElements array when earlier sibling has higher zPosition")
+      return
+    }
+    XCTAssertEqual(elements.count, 2)
+    XCTAssertTrue(elements[0] === slider, "negative-z sibling must precede higher-z sibling in accessibilityElements")
+    XCTAssertTrue(elements[1] === frontCard, "front sibling must come last (unobstructed) in accessibilityElements")
+  }
+
+  func testAccessibilityElementsReturnsNilWhenSubviewsAreAlreadyNonDecreasing() {
+    let container = BakeView(frame: CGRect(x: 0, y: 0, width: 280, height: 48))
+    let a = BakeView(frame: CGRect(x: 0, y: 0, width: 100, height: 48))
+    let b = BakeView(frame: CGRect(x: 100, y: 0, width: 100, height: 48))
+    container.addSubview(a)
+    container.addSubview(b)
+
+    XCTAssertNil(container.accessibilityElements)
+  }
 }
 #endif
