@@ -24,6 +24,7 @@ pub mod motion;
 pub(crate) mod motion_interp;
 pub mod node;
 mod node_release;
+pub mod offset_metrics;
 pub mod overlay;
 pub mod paint_effects;
 pub mod prefetch;

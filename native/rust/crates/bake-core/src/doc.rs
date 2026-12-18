@@ -446,7 +446,7 @@ fn is_flex_text(n: &Node) -> bool {
 }
 
 /// The containing block of an absolutely or fixed positioned box (the root when none is nearer).
-unsafe fn containing_block_of(node: *const Node, pos: u8) -> *mut Node {
+pub(crate) unsafe fn containing_block_of(node: *const Node, pos: u8) -> *mut Node {
     if (*node).generated == Some(crate::node::GeneratedKind::Marker) {
         return (*node).parent;
     }

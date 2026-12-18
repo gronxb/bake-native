@@ -442,6 +442,33 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
 
   bnObj.setProperty(
       rt,
+      "offsetMetrics",
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "offsetMetrics"),
+          1,
+          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+            bake_offset_metrics m{0, 0, 0, 0, 0, 0, 0, 0, nullptr};
+            if (count >= 1) {
+              if (bake_node *node = unwrapNode(rt, args[0])) {
+                bake_node_get_offset_metrics(node, &m);
+              }
+            }
+            jsi::Object o(rt);
+            o.setProperty(rt, "left", static_cast<double>(m.offset_left));
+            o.setProperty(rt, "top", static_cast<double>(m.offset_top));
+            o.setProperty(rt, "width", static_cast<double>(m.offset_width));
+            o.setProperty(rt, "height", static_cast<double>(m.offset_height));
+            o.setProperty(rt, "clientLeft", static_cast<double>(m.client_left));
+            o.setProperty(rt, "clientTop", static_cast<double>(m.client_top));
+            o.setProperty(rt, "clientWidth", static_cast<double>(m.client_width));
+            o.setProperty(rt, "clientHeight", static_cast<double>(m.client_height));
+            o.setProperty(rt, "parentKey", m.offset_parent ? node_event_key(m.offset_parent) : 0.0);
+            return o;
+          }));
+
+  bnObj.setProperty(
+      rt,
       "scrollSize",
       jsi::Function::createFromHostFunction(
           rt,

@@ -28,6 +28,9 @@ export default function App() {
   const tr = useRef<HTMLButtonElement>(null);
   const bl = useRef<HTMLButtonElement>(null);
   const br = useRef<HTMLButtonElement>(null);
+  const offsetStage = useRef<HTMLDivElement>(null);
+  const offsetBox = useRef<HTMLDivElement>(null);
+  const offsetFixed = useRef<HTMLDivElement>(null);
   // What document.activeElement is, by ref (the same names on the web and native).
   const describe = (el: Element | null) => {
     const named = (
@@ -41,6 +44,7 @@ export default function App() {
   };
   const [dialog, setDialog] = useState<'closed' | 'open' | 'closing'>('closed');
   const [menu, setMenu] = useState<Corner | null>(null);
+  const [showOffset, setShowOffset] = useState(false);
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const [log, setLog] = useState('Open the dialog or a popover');
   const [showHeightDemo, setShowHeightDemo] = useState(false);
@@ -145,6 +149,18 @@ export default function App() {
     };
   }, [menu]);
 
+  useLayoutEffect(() => {
+    if (!showOffset) return;
+    const stage = offsetStage.current;
+    const box = offsetBox.current;
+    const fixed = offsetFixed.current;
+    if (!stage || !box || !fixed) return;
+    const rect = box.getBoundingClientRect();
+    setLog(
+      `offset: ${box.offsetLeft},${box.offsetTop} ${box.offsetWidth}x${box.offsetHeight} parent=${box.offsetParent === stage ? 'stage' : 'other'} rect=${Math.round(rect.width)}x${Math.round(rect.height)} fixed=${fixed.offsetLeft},${fixed.offsetTop},${fixed.offsetParent === null ? 'null' : 'el'}`,
+    );
+  }, [showOffset]);
+
   const toggle = (id: Corner) => {
     setPos({ x: 0, y: 0, placement: '', placed: false });
     setMenu(menu === id ? null : id);
@@ -166,6 +182,18 @@ export default function App() {
           <button className="btn" onClick={() => setShowHeightDemo(true)}>
             Height transition
           </button>
+        </div>
+        <div className="offset-controls">
+          <button className="btn" data-testid="measure-offset" onClick={() => setShowOffset((v) => !v)}>
+            Measure offset
+          </button>
+          {showOffset && (
+            <div className="offset-stage" data-testid="offset-stage" ref={offsetStage}>
+              <div className="offset-wrap">
+                <div className="offset-box" data-testid="offset-box" ref={offsetBox} />
+              </div>
+            </div>
+          )}
         </div>
         <button className="btn corner tl" data-testid="anchor-tl" ref={tl} onClick={() => toggle('tl')}>
           Top left
@@ -208,6 +236,7 @@ export default function App() {
           </div>
         )}
       </div>
+      {showOffset && <div className="offset-fixed" data-testid="offset-fixed" ref={offsetFixed} />}
       {menu != null && (
         <div
           className={pos.placed ? 'popover placed' : 'popover'}

@@ -628,30 +628,7 @@ if (signalSession) {
 }
 if (signalSession && !globalThis.__bakeElement) {
   globalThis.__bakeElement = (op, id, a, b) => {
-    if (op === 0) {
-      const r = signalSession.getRect(id);
-      const s = signalSession.getScrollOffset(id);
-      const size = signalSession.getScrollSize(id);
-      return [
-        r.x,
-        r.y,
-        r.width,
-        r.height,
-        r.x,
-        r.y,
-        r.width,
-        r.height,
-        0,
-        0,
-        r.width,
-        r.height,
-        s.x,
-        s.y,
-        size.width,
-        size.height,
-        NaN,
-      ];
-    }
+    if (op === 0) return signalSession.readElementGeometry(id);
     if (op === 1) {
       signalSession.focus(id);
       return;

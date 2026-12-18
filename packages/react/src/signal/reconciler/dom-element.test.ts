@@ -202,3 +202,54 @@ test('getDomElement addEventListener/removeEventListener enforces supported even
   assert.deepEqual(maskUpdates, [HANDLER_PRESS, HANDLER_PRESS | HANDLER_KEY, HANDLER_PRESS, 0]);
   assert.equal(state.getMeta(handle).refListeners, null);
 });
+
+test('getDomElement exposes offset* and client* from bn.offsetMetrics and resolves offsetParent', () => {
+  const state = createRendererState();
+  const parentHandle = { id: 20 };
+  const childHandle = { id: 21 };
+  state.handleByKey.set(200, parentHandle);
+  state.handleByKey.set(201, childHandle);
+
+  const bn = {
+    key: (h: any) => (h === parentHandle ? 200 : 201),
+    rect: () => ({ x: 180, y: 240, width: 160, height: 80 }),
+    offsetMetrics: (h: any) =>
+      h === childHandle
+        ? {
+            left: 16.4,
+            top: 24.6,
+            width: 80.2,
+            height: 40.4,
+            clientLeft: 2,
+            clientTop: 2,
+            clientWidth: 76.2,
+            clientHeight: 36.4,
+            parentKey: 200,
+          }
+        : {
+            left: 0,
+            top: 0,
+            width: 300,
+            height: 300,
+            clientLeft: 4,
+            clientTop: 4,
+            clientWidth: 292,
+            clientHeight: 292,
+            parentKey: 0,
+          },
+  };
+  const ctx = { state, getBn: () => bn, scheduleHydrationCommit: () => {} };
+  const parentEl = getDomElement(parentHandle, ctx)!;
+  const childEl = getDomElement(childHandle, ctx)!;
+
+  assert.equal(childEl.offsetLeft, 16);
+  assert.equal(childEl.offsetTop, 25);
+  assert.equal(childEl.offsetWidth, 80);
+  assert.equal(childEl.offsetHeight, 40);
+  assert.equal(childEl.clientLeft, 2);
+  assert.equal(childEl.clientTop, 2);
+  assert.equal(childEl.clientWidth, 76);
+  assert.equal(childEl.clientHeight, 36);
+  assert.equal(childEl.offsetParent, parentEl);
+  assert.equal(parentEl.offsetParent, null);
+});
