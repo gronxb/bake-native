@@ -125,6 +125,7 @@ pub(super) fn dim_px(d: Dim) -> f32 {
     match d {
         Dim::Point(v) => v,
         Dim::Calc(px, _) => px,
+        Dim::Math(id) => id.eval(0.0) as f32,
         Dim::Auto | Dim::Percent(_) => 0.0,
     }
 }

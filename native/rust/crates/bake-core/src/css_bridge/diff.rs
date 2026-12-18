@@ -71,19 +71,19 @@ pub(crate) fn list_style_changed(
     }
 }
 
-/// Whether CSS grid tracks or placement changed (not mirrored in `StyleComputed`).
+/// Whether CSS grid tracks, placement, or percentage/math gaps changed (not mirrored in `StyleComputed`).
 #[inline]
 pub(crate) fn css_grid_changed(
     prev: Option<&CssComputed>,
     next: Option<&CssComputed>,
 ) -> bool {
     match (prev, next) {
-        (Some(a), Some(b)) => a.grid != b.grid,
-        (None, Some(b)) => {
-            !b.grid.grid_template_columns.is_empty() || !b.grid.grid_template_rows.is_empty()
-        }
-        (Some(a), None) => {
-            !a.grid.grid_template_columns.is_empty() || !a.grid.grid_template_rows.is_empty()
+        (Some(a), Some(b)) => a.grid != b.grid || a.row_gap != b.row_gap || a.column_gap != b.column_gap,
+        (None, Some(x)) | (Some(x), None) => {
+            !x.grid.grid_template_columns.is_empty()
+                || !x.grid.grid_template_rows.is_empty()
+                || x.row_gap != bake_css::Length::Px(0.0)
+                || x.column_gap != bake_css::Length::Px(0.0)
         }
         (None, None) => false,
     }
@@ -192,6 +192,11 @@ mod tests {
         assert!(!list_style_changed(Some(&decimal), Some(&decimal)));
 
         assert!(!css_grid_changed(None, Some(&def)));
+        let mut gapped = ComputedStyle::default();
+        gapped.row_gap = bake_css::Length::Percent(5.0);
+        assert!(css_grid_changed(None, Some(&gapped)));
+        assert!(css_grid_changed(Some(&def), Some(&gapped)));
+        assert!(!css_grid_changed(Some(&gapped), Some(&gapped)));
         assert!(!css_visual_changed(None, Some(&def)));
         // Non-normalized Rare<T> equal to initial values must not false-positive.
         let mut non_normalized = ComputedStyle::default();

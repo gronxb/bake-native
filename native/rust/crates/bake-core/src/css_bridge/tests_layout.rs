@@ -605,3 +605,115 @@ fn inline_font_size_recomputes_unitless_css_line_height() {
         );
     }
 }
+
+#[test]
+fn nested_and_mixed_percent_math_layout() {
+    let css = "
+        .box-min { width: min(200px, 100%); height: 20px; }
+        .box-clamp { width: clamp(100px, 50%, 180px); height: 20px; }
+        .box-calc-min { width: calc(100% - min(40px, 20%)); height: 20px; }
+        .box-pad { box-sizing: border-box; width: 100%; padding-left: max(12px, min(10%, 32px)); }
+        .box-pad-child { width: 100%; height: 10px; }
+    ";
+    let measure = |container_w: f32, cls: &str| -> (f32, f32) {
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+            doc.load_stylesheet(css);
+            let container = doc.create_node(Tag::Div);
+            doc.set_attr(container, "style", Some(&format!("width: {container_w}px; display: block;")));
+            doc.insert_node(doc.root, container, std::ptr::null_mut());
+            let target = doc.create_node(Tag::Div);
+            doc.set_class_list(target, cls);
+            doc.insert_node(container, target, std::ptr::null_mut());
+            let child = if cls == "box-pad" {
+                let c = doc.create_node(Tag::Div);
+                doc.set_class_list(c, "box-pad-child");
+                doc.insert_node(target, c, std::ptr::null_mut());
+                Some(c)
+            } else {
+                None
+            };
+            doc.commit(600.0, 600.0);
+            let w = doc.node_rect(target).w;
+            let child_x = child.map(|c| doc.node_rect(c).x - doc.node_rect(target).x).unwrap_or(0.0);
+            (w, child_x)
+        }
+    };
+
+    // width: min(200px, 100%) -> 200px in 300px, 150px in 150px
+    assert!((measure(300.0, "box-min").0 - 200.0).abs() < 0.05);
+    assert!((measure(150.0, "box-min").0 - 150.0).abs() < 0.05);
+
+    // width: clamp(100px, 50%, 180px) -> 100px in 160px, 150px in 300px, 180px in 500px
+    assert!((measure(160.0, "box-clamp").0 - 100.0).abs() < 0.05);
+    assert!((measure(300.0, "box-clamp").0 - 150.0).abs() < 0.05);
+    assert!((measure(500.0, "box-clamp").0 - 180.0).abs() < 0.05);
+
+    // width: calc(100% - min(40px, 20%)) -> 80px in 100px, 260px in 300px
+    assert!((measure(100.0, "box-calc-min").0 - 80.0).abs() < 0.05);
+    assert!((measure(300.0, "box-calc-min").0 - 260.0).abs() < 0.05);
+
+    // padding-left: max(12px, min(10%, 32px)) -> 20px in 200px, 32px in 400px, 12px in 80px
+    assert!((measure(200.0, "box-pad").1 - 20.0).abs() < 0.05);
+    assert!((measure(400.0, "box-pad").1 - 32.0).abs() < 0.05);
+    assert!((measure(80.0, "box-pad").1 - 12.0).abs() < 0.05);
+}
+
+#[test]
+fn math_clamp_min_gt_max_grid_border_radius_and_dynamic_gap_relayout() {
+    let css = "
+        body { margin: 0; }
+        .clamp-inverted { width: clamp(140px, 50%, 100px); height: 20px; }
+        .row-a { display: flex; flex-direction: row; width: 400px; gap: min(12px, 5%); }
+        .row-b { display: flex; flex-direction: row; width: 400px; gap: min(32px, 10%); }
+        .item { width: 50px; height: 20px; }
+        .grid-math { display: grid; width: 400px; grid-template-columns: min(120px, 25%) 1fr; }
+        .rounded { width: 200px; height: 100px; border-radius: min(24px, 10%); }
+    ";
+    unsafe {
+        let mut doc = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        doc.load_stylesheet(css);
+
+        // 1. clamp(min > max): min wins (CSS Values 4: max(140, min(50%, 100)) = 140).
+        let clamped = doc.create_node(Tag::Div);
+        doc.set_class_list(clamped, "clamp-inverted");
+        doc.insert_node(doc.root, clamped, std::ptr::null_mut());
+
+        // 2. Dynamic gap change: min(12px, 5% of 400=20) = 12px -> min(32px, 10% of 400=40) = 32px.
+        let row = doc.create_node(Tag::Div);
+        doc.set_class_list(row, "row-a");
+        doc.insert_node(doc.root, row, std::ptr::null_mut());
+        let i1 = doc.create_node(Tag::Div);
+        doc.set_class_list(i1, "item");
+        doc.insert_node(row, i1, std::ptr::null_mut());
+        let i2 = doc.create_node(Tag::Div);
+        doc.set_class_list(i2, "item");
+        doc.insert_node(row, i2, std::ptr::null_mut());
+
+        // 3. grid-template-columns: min(120px, 25% of 400 = 100px) 1fr -> 100px + 300px.
+        let grid = doc.create_node(Tag::Div);
+        doc.set_class_list(grid, "grid-math");
+        doc.insert_node(doc.root, grid, std::ptr::null_mut());
+        let g1 = doc.create_node(Tag::Div);
+        let g2 = doc.create_node(Tag::Div);
+        doc.insert_node(grid, g1, std::ptr::null_mut());
+        doc.insert_node(grid, g2, std::ptr::null_mut());
+
+        // 4. border-radius: min(24px, 10% of min(200, 100) = 10px) -> 10px.
+        let rounded = doc.create_node(Tag::Div);
+        doc.set_class_list(rounded, "rounded");
+        doc.insert_node(doc.root, rounded, std::ptr::null_mut());
+
+        doc.commit(400.0, 600.0);
+        assert!((doc.node_rect(clamped).w - 140.0).abs() < 0.05);
+        assert!((doc.node_rect(i2).x - doc.node_rect(row).x - 62.0).abs() < 0.05); // 50 + 12
+        assert!((doc.node_rect(g1).w - 100.0).abs() < 0.05);
+        assert!((doc.node_rect(g2).w - 300.0).abs() < 0.05);
+        assert!(((*rounded).computed.border_radius_tl - 10.0).abs() < 0.05);
+
+        // Toggle class to trigger dynamic CSS gap relayout.
+        doc.set_class_list(row, "row-b");
+        doc.commit(400.0, 600.0);
+        assert!((doc.node_rect(i2).x - doc.node_rect(row).x - 82.0).abs() < 0.05); // 50 + 32
+    }
+}

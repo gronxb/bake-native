@@ -281,6 +281,7 @@ fn format_dim(d: Dim) -> String {
         Dim::Point(v) => format_px(v),
         Dim::Percent(p) => format!("{}%", format_num(p)),
         Dim::Calc(px, pct) => format!("calc({}% + {}px)", format_num(pct), format_num(px)),
+        Dim::Math(id) => id.format_css(),
     }
 }
 
@@ -293,6 +294,7 @@ fn format_css_length(l: bake_css::Length) -> String {
         bake_css::Length::Calc { px, percent } => {
             format!("calc({}% + {}px)", format_num(percent as f32), format_num(px as f32))
         }
+        bake_css::Length::Math(id) => id.format_css(),
     }
 }
 

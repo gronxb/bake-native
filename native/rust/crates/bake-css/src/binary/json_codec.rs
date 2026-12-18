@@ -22,6 +22,7 @@ fn length_json(l: &Length) -> Json {
         Length::Auto => case("auto", vec![]),
         Length::None => case("none", vec![]),
         Length::Calc { px, percent } => case("calc", vec![("px", num(px)), ("percent", num(percent))]),
+        Length::Math(id) => case("math", vec![("_0", Json::Str(id.format_css()))]),
     }
 }
 
@@ -185,6 +186,12 @@ fn length_from(j: &Json) -> Option<Length> {
         "auto" => Length::Auto,
         "none" => Length::None,
         "calc" => Length::Calc { px: f(b, "px")?, percent: f(b, "percent")? },
+        "math" => {
+            let raw = b.get("_0")?.as_str()?;
+            let expr = crate::lengths::parse_math_len(raw)?;
+            let c = crate::lengths::LenCtx { em: 0.0, rem: 0.0, vw: 0.0, vh: 0.0 };
+            c.length_expr(&expr)
+        }
         _ => return None,
     })
 }
@@ -387,5 +394,14 @@ mod tests {
         assert_eq!(keyframe_from(&bad_kf), None);
         let bad_tr = json::parse(r#"{"skew":{"_0":10}}"#).unwrap();
         assert_eq!(transform_from(&bad_tr), None);
+
+        // Length::Math round-trip through TransformOp JSON.
+        let math_id = crate::math_expr::MathId::intern(crate::math_expr::MathExpr::Min(vec![
+            crate::math_expr::MathExpr::linear(120.0, 0.0),
+            crate::math_expr::MathExpr::linear(0.0, 50.0),
+        ]));
+        let tr_math = TransformOp::Translate(Length::Math(math_id), Length::Px(8.0));
+        let tr_json = json::parse(&transform_json(&tr_math).encode_sorted().ok().unwrap()).unwrap();
+        assert_eq!(transform_from(&tr_json), Some(tr_math));
     }
 }

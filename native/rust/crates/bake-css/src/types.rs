@@ -189,7 +189,8 @@ impl SafeAreaInsets {
 
 /// A computed length. Relative-to-container values stay relative.
 /// `Percent(50.0)` means 50%. `Calc { px, percent }` is a mixed `calc()` meaning
-/// `px + percent/100 * basis`.
+/// `px + percent/100 * basis`. `Math(id)` is a non-linear percentage-dependent expression
+/// (e.g. `min(200px, 100%)`, `clamp(100px, 50%, 180px)`, `calc(100% - min(40px, 20%))`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Length {
     Px(f64),
@@ -198,6 +199,7 @@ pub enum Length {
     /// Only for max-width / max-height.
     None,
     Calc { px: f64, percent: f64 },
+    Math(crate::math_expr::MathId),
 }
 
 impl Length {
@@ -207,6 +209,7 @@ impl Length {
             Length::Px(v) => Some(v),
             Length::Percent(p) => basis.map(|b| b * p / 100.0),
             Length::Calc { px, percent } => basis.map(|b| px + b * percent / 100.0),
+            Length::Math(id) => basis.map(|b| id.eval(b)),
             Length::Auto | Length::None => None,
         }
     }

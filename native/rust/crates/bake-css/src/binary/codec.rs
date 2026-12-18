@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use crate::effects::{CssFilterOp, CssShadow};
 use crate::gradients::GradientStop;
 use crate::json::{self, Json};
+use crate::math_expr::{MAX_MATH_DEPTH, MathExpr, MathId};
 use crate::types::*;
 
 use super::StyleBinaryError;
@@ -68,6 +69,49 @@ impl StyleBinaryWriter {
                 self.u8(4);
                 self.f64(px);
                 self.f64(percent);
+            }
+            Length::Math(id) => {
+                self.u8(5);
+                self.math_expr(&id.expr());
+            }
+        }
+    }
+    fn math_expr(&mut self, expr: &MathExpr) {
+        match expr {
+            MathExpr::Linear { px, percent } => {
+                self.u8(0);
+                self.f64(*px);
+                self.f64(*percent);
+            }
+            MathExpr::Add(a, b) => {
+                self.u8(1);
+                self.math_expr(a);
+                self.math_expr(b);
+            }
+            MathExpr::Scale(k, x) => {
+                self.u8(2);
+                self.f64(*k);
+                self.math_expr(x);
+            }
+            MathExpr::Min(args) => {
+                self.u8(3);
+                self.u32(args.len() as u32);
+                for a in args {
+                    self.math_expr(a);
+                }
+            }
+            MathExpr::Max(args) => {
+                self.u8(4);
+                self.u32(args.len() as u32);
+                for a in args {
+                    self.math_expr(a);
+                }
+            }
+            MathExpr::Clamp(a, b, c) => {
+                self.u8(5);
+                self.math_expr(a);
+                self.math_expr(b);
+                self.math_expr(c);
             }
         }
     }
@@ -303,6 +347,50 @@ impl<'a> StyleBinaryReader<'a> {
             2 => Ok(Length::Auto),
             3 => Ok(Length::None),
             4 => Ok(Length::Calc { px: self.f64()?, percent: self.f64()? }),
+            5 => Ok(Length::Math(MathId::intern(self.math_expr(0)?))),
+            t => Err(StyleBinaryError::BadValue(t)),
+        }
+    }
+    fn math_expr(&mut self, depth: usize) -> Result<MathExpr, StyleBinaryError> {
+        if depth > MAX_MATH_DEPTH {
+            return Err(StyleBinaryError::BadValue(5));
+        }
+        match self.u8()? {
+            0 => {
+                let px = self.f64()?;
+                let percent = self.f64()?;
+                if !px.is_finite() || !percent.is_finite() {
+                    return Err(StyleBinaryError::BadValue(5));
+                }
+                Ok(MathExpr::linear(px, percent))
+            }
+            1 => Ok(MathExpr::Add(Box::new(self.math_expr(depth + 1)?), Box::new(self.math_expr(depth + 1)?))),
+            2 => {
+                let k = self.f64()?;
+                if !k.is_finite() {
+                    return Err(StyleBinaryError::BadValue(5));
+                }
+                Ok(MathExpr::Scale(k, Box::new(self.math_expr(depth + 1)?)))
+            }
+            tag @ (3 | 4) => {
+                let n = self.u32()? as usize;
+                if n == 0 {
+                    return Err(StyleBinaryError::BadValue(tag));
+                }
+                if n > self.remaining() {
+                    return Err(StyleBinaryError::Truncated);
+                }
+                let mut args = Vec::with_capacity(n);
+                for _ in 0..n {
+                    args.push(self.math_expr(depth + 1)?);
+                }
+                Ok(if tag == 3 { MathExpr::Min(args) } else { MathExpr::Max(args) })
+            }
+            5 => Ok(MathExpr::Clamp(
+                Box::new(self.math_expr(depth + 1)?),
+                Box::new(self.math_expr(depth + 1)?),
+                Box::new(self.math_expr(depth + 1)?),
+            )),
             t => Err(StyleBinaryError::BadValue(t)),
         }
     }

@@ -225,7 +225,7 @@ fn background_layer_parts(layer: &str) -> Option<(String, String, String, Vec<St
             continue;
         }
         let positional = matches!(lt.as_str(), "left" | "right" | "top" | "bottom" | "center")
-            || crate::lengths::lin(&lt).is_some();
+            || crate::lengths::parse_math_len(&lt).is_some();
         if after_slash && (positional || matches!(lt.as_str(), "auto" | "cover" | "contain")) && size.len() < 2
             && !matches!(lt.as_str(), "left" | "right" | "top" | "bottom" | "center")
         {

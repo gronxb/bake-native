@@ -144,6 +144,7 @@ fn dim_px(d: Dim, basis: f32) -> f32 {
         Dim::Point(v) => v,
         Dim::Percent(p) => basis * (p / 100.0),
         Dim::Calc(px, pct) => px + basis * (pct / 100.0),
+        Dim::Math(id) => id.eval(f64::from(basis)) as f32,
         Dim::Auto => 0.0,
     }
 }

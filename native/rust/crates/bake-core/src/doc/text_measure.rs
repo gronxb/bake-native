@@ -670,6 +670,7 @@ impl Doc {
             Dim::Point(v) => v,
             Dim::Percent(p) => cb_w * p / 100.0,
             Dim::Calc(v, p) => v + cb_w * p / 100.0,
+            Dim::Math(id) => id.eval(f64::from(cb_w)) as f32,
             Dim::Auto => 0.0,
         };
         let ring = c.border_is_ring;

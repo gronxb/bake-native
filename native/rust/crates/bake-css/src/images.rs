@@ -88,7 +88,8 @@ type LenFn<'a> = &'a dyn Fn(&str) -> Option<Length>;
 /// `object-position` / `background-position`: 1, 2 or 4 values (`right 10px bottom 5px`).
 pub fn parse_position(value: &str, len: LenFn<'_>) -> Option<CssImagePosition> {
     let lower = text::lower(text::trim(value));
-    let words = text::split_spaces(&lower);
+    let parts = text::components_ex(&lower, false);
+    let words: Vec<&str> = parts.iter().map(String::as_str).collect();
     let is_kw = |w: &str| matches!(w, "left" | "right" | "top" | "bottom" | "center");
     let kw_len = |w: &str| -> Option<(Option<bool>, Length)> {
         // (horizontal?, value): Some(true) x-only keyword, Some(false) y-only, None either.
@@ -151,6 +152,7 @@ pub fn parse_position(value: &str, len: LenFn<'_>) -> Option<CssImagePosition> {
                     Length::Px(p) => Length::Calc { px: -p, percent: 100.0 },
                     Length::Percent(p) => Length::Percent(100.0 - p),
                     Length::Calc { px, percent } => Length::Calc { px: -px, percent: 100.0 - percent },
+                    Length::Math(id) => Length::Math(id.sub_from_percent(100.0)),
                     other => other,
                 };
                 Some(match kw {
@@ -179,7 +181,8 @@ pub fn parse_position(value: &str, len: LenFn<'_>) -> Option<CssImagePosition> {
 /// the origin along the z axis, which a 2D transform does not see: it is validated, not kept.
 pub fn parse_transform_origin(value: &str, len: LenFn<'_>) -> Option<CssImagePosition> {
     let lower = text::lower(text::trim(value));
-    let words = text::split_spaces(&lower);
+    let parts = text::components_ex(&lower, false);
+    let words: Vec<&str> = parts.iter().map(String::as_str).collect();
     match words.len() {
         1 | 2 => parse_position(&lower, len),
         3 => {
@@ -218,7 +221,8 @@ pub fn resolve_transform_origin(value: &str, font_size: f64, root_font_size: f64
 
 pub fn parse_background_size(value: &str, len: LenFn<'_>) -> Option<CssBackgroundSize> {
     let lower = text::lower(text::trim(value));
-    let words = text::split_spaces(&lower);
+    let parts = text::components_ex(&lower, false);
+    let words: Vec<&str> = parts.iter().map(String::as_str).collect();
     let one = |w: &str| -> Option<Length> {
         if w == "auto" {
             return Some(Length::Auto);
@@ -315,6 +319,16 @@ mod tests {
         assert_eq!(p("left right"), None);
         assert_eq!(p("5px top 3px"), None);
         assert_eq!(p("top 5px"), None);
+
+        let math_len = |t: &str| {
+            let ctx = crate::lengths::LenCtx { em: 16.0, rem: 16.0, vw: 800.0, vh: 600.0 };
+            crate::lengths::parse_math_len(t).map(|e| ctx.length_expr(&e))
+        };
+        let pos = parse_position("right min(20px, 10%) bottom max(10px, 5%)", &math_len).unwrap();
+        assert_eq!(pos.x.resolve(Some(100.0)), Some(90.0)); // 100 - min(20, 10)
+        assert_eq!(pos.x.resolve(Some(300.0)), Some(280.0)); // 300 - min(20, 30)
+        assert_eq!(pos.y.resolve(Some(100.0)), Some(90.0)); // 100 - max(10, 5)
+        assert_eq!(pos.y.resolve(Some(400.0)), Some(380.0)); // 400 - max(10, 20)
     }
 
     #[test]

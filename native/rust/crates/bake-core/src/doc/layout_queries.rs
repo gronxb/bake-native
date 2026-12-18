@@ -223,6 +223,7 @@ impl Doc {
                     Dim::Point(v) => Some(v),
                     Dim::Percent(p) => Some(p / 100.0 * base),
                     Dim::Calc(v, p) => Some(v + p / 100.0 * base),
+                    Dim::Math(id) => Some(id.eval(f64::from(base)) as f32),
                     Dim::Auto => None,
                 };
                 let m = |d: Dim| px(d, cb.w).unwrap_or(0.0);

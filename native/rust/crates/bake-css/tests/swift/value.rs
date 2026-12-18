@@ -91,6 +91,81 @@ fn calc() {
 }
 
 #[test]
+fn nested_and_mixed_percent_math() {
+    let css = "div {
+  width: min(200px, 100%);
+  height: clamp(100px, 50%, 180px);
+  min-width: calc(100% - min(40px, 20%));
+  padding-left: max(12px, min(10%, 32px));
+  max-width: clamp(16px, calc(2vw + 8px), 32px);
+  margin-left: min(100px, max(40px, 10%));
+  padding-right: calc(min(200px, 100%) / 2);
+}";
+    // env_test() is 800x600, so 2vw = 16px, calc(2vw + 8px) = 24px -> folds to Px(24.0).
+    let st = style(css, n("div"));
+    assert_eq!(st.width.resolve(Some(300.0)), Some(200.0));
+    assert_eq!(st.width.resolve(Some(150.0)), Some(150.0));
+    assert_eq!(st.width.resolve(None), None);
+
+    assert_eq!(st.height.resolve(Some(160.0)), Some(100.0));
+    assert_eq!(st.height.resolve(Some(300.0)), Some(150.0));
+    assert_eq!(st.height.resolve(Some(500.0)), Some(180.0));
+
+    assert_eq!(st.min_width.resolve(Some(100.0)), Some(80.0));
+    assert_eq!(st.min_width.resolve(Some(300.0)), Some(260.0));
+
+    assert_eq!(st.padding.left.resolve(Some(200.0)), Some(20.0));
+    assert_eq!(st.padding.left.resolve(Some(400.0)), Some(32.0));
+    assert_eq!(st.padding.left.resolve(Some(80.0)), Some(12.0));
+
+    // Pure-px nested expression folds immediately to Length::Px.
+    assert_eq!(st.max_width, px(24.0));
+
+    assert_eq!(st.margin.left.resolve(Some(200.0)), Some(40.0));
+    assert_eq!(st.margin.left.resolve(Some(600.0)), Some(60.0));
+    assert_eq!(st.margin.left.resolve(Some(1500.0)), Some(100.0));
+
+    assert_eq!(st.padding.right.resolve(Some(150.0)), Some(75.0));
+    assert_eq!(st.padding.right.resolve(Some(300.0)), Some(100.0));
+
+    // StyleBinary round-trip preserves non-linear math lengths losslessly.
+    let bytes = st.to_binary();
+    let decoded = ComputedStyle::from_binary(&bytes).unwrap();
+    assert_eq!(decoded.width, st.width);
+    assert_eq!(decoded.height, st.height);
+    assert_eq!(decoded.min_width, st.min_width);
+    assert_eq!(decoded.padding.left, st.padding.left);
+    assert_eq!(decoded.width.resolve(Some(150.0)), Some(150.0));
+    assert_eq!(decoded.padding.left.resolve(Some(200.0)), Some(20.0));
+
+    // Infix arithmetic inside min()/max()/clamp(), plus font-size & line-height math.
+    // Use a class selector so the synthetic `<div id="root">` stays at 16px.
+    let infix = style(
+        ".box {
+  width: min(100% - 32px, 480px);
+  font-size: clamp(14px, 120%, 24px);
+  line-height: max(18px, 150%);
+}",
+        n("div").cls("box"),
+    );
+    assert_eq!(infix.width.resolve(Some(400.0)), Some(368.0));
+    assert_eq!(infix.width.resolve(Some(600.0)), Some(480.0));
+    // Default parent font-size is 16px -> 120% = 19.2px clamped in [14, 24] = 19.2px.
+    assert!((infix.font_size - 19.2).abs() < 1e-6);
+    // line-height: max(18px, 150% of 19.2px = 28.8px) = 28.8px.
+    assert!(matches!(infix.line_height, CssLineHeight::Px(v) if (v - 28.8).abs() < 1e-9));
+
+    // Non-finite overflow & excessively deep non-linear chains are rejected cleanly.
+    let overflow = style("div { width: 50px; width: calc(1e308px * 10); }", n("div"));
+    assert_eq!(overflow.width, px(50.0));
+    let deep_chain = format!(
+        "div {{ width: 50px; width: calc({}); }}",
+        (0..70).map(|_| "min(1px, 1%)").collect::<Vec<_>>().join(" + ")
+    );
+    assert_eq!(style(&deep_chain, n("div")).width, px(50.0));
+}
+
+#[test]
 fn font_size_keywords_and_relative() {
     let fs = |parent: &str, value: &str| -> f64 {
         let tree = n("div").cls("p").kids(vec![n("span").cls("c").key("c")]);

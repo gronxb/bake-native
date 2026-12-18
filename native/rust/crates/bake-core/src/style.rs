@@ -86,8 +86,8 @@ pub enum Dim {
     Auto,
     Point(f32),
     Percent(f32),
-    /// Mixed CSS `calc(px + percent%)`, where `percent` is in 0..100 units.
-    Calc(f32, f32),
+    Calc(f32, f32), // Mixed CSS `calc(px + percent%)`, where `percent` is in 0..100 units.
+    Math(bake_css::MathId),
 }
 
 impl Dim {

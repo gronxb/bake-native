@@ -11,7 +11,7 @@
 //! When a feature becomes supported on every native host, delete its rule (and its fixture in
 //! tests/fail-closed): the lint then accepts it and the generated docs list it.
 
-use crate::lengths::{self, LenSpec};
+use crate::lengths;
 use crate::properties::{self, Prop};
 use crate::text;
 
@@ -143,8 +143,6 @@ rules! {
     "css-intrinsic-size" => "stretch / fill-available for width and height, fit-content / stretch for min-width and max-width, and min-content / max-content / fit-content / stretch for min-height, max-height and flex-basis",
         "they would be approximated by auto (or none); width and height size to min-content / max-content / fit-content, and min-width / max-width to min-content / max-content",
         "auto, a length, width / height: fit-content, or flex / grid sizing";
-    "css-math-mixed" => "min() / max() / clamp() mixing % with other units", "they cannot be resolved without a basis and would use one argument",
-        "the same unit in every argument, or calc()";
     "css-inline-formatting" => "inline boxes sharing a line with text or other boxes next to block-level siblings",
         "a block container that mixes block-level children with inline content gets no anonymous block boxes: the inline boxes would stack vertically",
         "wrap the inline content in its own element (a <p> or <div>), or use display: flex for the row";
@@ -270,7 +268,7 @@ pub(crate) fn clip_path_is_empty_inset(value: &str) -> bool {
 
 /// A `filter` value with a function native does not draw.
 fn has_unsupported_filter(value: &str) -> bool {
-    let len = |t: &str| crate::lengths::lin(t).filter(|l| !l.has_pct).map(|_| 0.0);
+    let len = |t: &str| crate::lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|_| 0.0);
     let col = |t: &str| crate::colors::parse(t).map(|_| crate::types::Rgba::rgb(0.0, 0.0, 0.0));
     crate::effects::filters(value, &len, &col, crate::types::Rgba::rgb(0.0, 0.0, 0.0))
         .is_some_and(|ops| ops.iter().any(|o| !o.is_supported()))
@@ -415,13 +413,7 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
         P::FlexBasis if matches!(t.trim_start_matches("-webkit-"), "min-content" | "max-content" | "fit-content" | "stretch" | "fill-available") => {
             "css-intrinsic-size"
         }
-        _ => {
-            if mixed_math(&t) {
-                "css-math-mixed"
-            } else {
-                return None;
-            }
-        }
+        _ => return None,
     };
     Some((id, decl()))
 }
@@ -493,23 +485,6 @@ pub(crate) fn bad_unit(t: &str) -> Option<String> {
         i += 1;
     }
     None
-}
-
-/// `min()` / `max()` / `clamp()` whose arguments mix percentages with other units.
-fn mixed_math(t: &str) -> bool {
-    let Some((name, _)) = text::function(t) else { return false };
-    if !matches!(name.as_str(), "min" | "max" | "clamp") {
-        return false;
-    }
-    match lengths::spec(t, lengths::ANY) {
-        Some(LenSpec::Fn(_, args)) => {
-            let pct = args.iter().any(|a| a.has_pct);
-            let other = args.iter().any(|a| a.px != 0.0 || a.em != 0.0 || a.rem != 0.0 || a.vw != 0.0 || a.vh != 0.0 || a.vmin != 0.0 || a.vmax != 0.0);
-            let only_pct = args.iter().all(|a| a.has_pct && a.px == 0.0 && a.em == 0.0 && a.rem == 0.0 && a.vw == 0.0 && a.vh == 0.0 && a.vmin == 0.0 && a.vmax == 0.0);
-            pct && other && !only_pct
-        }
-        _ => false,
-    }
 }
 
 /// Candidate keywords for the support list and the "accepted but not supported" test: every
@@ -616,11 +591,9 @@ mod tests {
     #[test]
     fn units_and_math() {
         assert_eq!(bad_unit("calc(100% - 2ch)").as_deref(), Some("ch"));
+        assert_eq!(bad_unit("min(10ch, 20px)").as_deref(), Some("ch"));
         assert_eq!(bad_unit("1.5lh"), Some("lh".into()));
         assert_eq!(bad_unit("#1ch2ab 1e3px 2em"), None);
-        assert!(mixed_math("min(100%, 600px)"));
-        assert!(!mixed_math("min(10px, 2em)"));
-        assert!(!mixed_math("clamp(10%, 20%, 30%)"));
     }
 
     /// The docs' target table reads `rule_targets`: it must say where the lint rejects.

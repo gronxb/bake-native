@@ -57,10 +57,10 @@ fn display_map(t: &str) -> Option<&'static str> {
 pub(crate) const BORDER_STYLES: [&str; 10] =
     ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
 
-/// A length-percentage token that parses (its value is irrelevant: parse-time validation).
+/// A length-percentage token supported by image position/size host specs (linear or pure-px math;
+/// non-linear percentage math fails closed because the host image ABI carries `(pct, px)` pairs).
 fn probe_len(t: &str) -> Option<Length> {
-    let l = lengths::lin(t)?;
-    Some(if l.has_pct { Length::Percent(l.pct) } else { Length::Px(l.px) })
+    lengths::parse_math_len(t)?.probe_linear()
 }
 
 /// A background image native draws: `none`, one `linear-gradient()`, `radial-gradient()` or
@@ -73,7 +73,7 @@ fn is_gradient_or_none(value: &str) -> bool {
     text::lower(text::trim(value)) == "none"
         || gradients::any(
             value,
-            &|t| lengths::lin(t).map(|l| if l.has_pct { Length::Percent(0.0) } else { Length::Px(0.0) }),
+            &|t| lengths::parse_math_len(t).map(|e| if e.has_pct() { Length::Percent(0.0) } else { Length::Px(0.0) }),
             &|t| if colors::parse(t).is_some() { Some(Rgba::rgb(0.0, 0.0, 0.0)) } else { None },
         )
         .is_some()
@@ -81,7 +81,7 @@ fn is_gradient_or_none(value: &str) -> bool {
 
 /// Validation resolvers for the effect parsers: any non-percentage length, any color.
 fn any_len(t: &str) -> Option<f64> {
-    lengths::lin(t).filter(|l| !l.has_pct).map(|_| 0.0)
+    lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|_| 0.0)
 }
 fn any_color(t: &str) -> Option<Rgba> {
     colors::parse(t).map(|_| Rgba::rgb(0.0, 0.0, 0.0))
@@ -174,7 +174,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
         }
         P::ScrollMarginTop | P::ScrollMarginRight | P::ScrollMarginBottom | P::ScrollMarginLeft => {
             lengths::spec(value, lengths::ANY)
-                .filter(|ls| !matches!(ls, LenSpec::Lin(l) if l.has_pct) && !matches!(ls, LenSpec::Fn(_, args) if args.iter().any(|a| a.has_pct)))
+                .filter(|ls| !ls.has_pct())
                 .map(Spec::Len)
         }
         P::ScrollPaddingTop | P::ScrollPaddingRight | P::ScrollPaddingBottom | P::ScrollPaddingLeft => {
@@ -372,14 +372,14 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             None
         }
         P::Transform => {
-            let ok = motion::transform(value, &|s| if lengths::lin(s).is_some() { Some(Length::Px(0.0)) } else { None })
+            let ok = motion::transform(value, &|s| if lengths::parse_math_len(s).is_some() { Some(Length::Px(0.0)) } else { None })
                 .is_some();
             if ok { Some(Spec::Raw(Some(value.to_owned()))) } else { None }
         }
         P::Translate | P::Rotate | P::Scale => {
             let ok = match prop {
                 P::Translate => {
-                    motion::translate_property(value, &|s| if lengths::lin(s).is_some() { Some(Length::Px(0.0)) } else { None })
+                    motion::translate_property(value, &|s| if lengths::parse_math_len(s).is_some() { Some(Length::Px(0.0)) } else { None })
                         .is_some()
                 }
                 P::Rotate => motion::rotate_property(value).is_some(),
@@ -517,11 +517,7 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             // `invert` is not supported by Chrome either.
             colors::parse(value).map(Spec::Color)
         }
-        P::OutlineOffset => match lengths::spec(value, lengths::ANY)? {
-            LenSpec::Lin(x) if !x.has_pct => Some(Spec::Len(LenSpec::Lin(x))),
-            l @ LenSpec::Fn(..) => Some(Spec::Len(l)),
-            _ => None,
-        },
+        P::OutlineOffset => lengths::spec(value, lengths::ANY).filter(|ls| !ls.has_pct()).map(Spec::Len),
         P::StrokeWidth => {
             if let Some(n) = text::number(&t)
                 && n >= 0.0
@@ -596,11 +592,7 @@ pub(crate) fn border_width(t: &str) -> Option<LenSpec> {
         "thin" => Some(LenSpec::Lin(Lin::px(1.0))),
         "medium" => Some(LenSpec::Lin(Lin::px(3.0))),
         "thick" => Some(LenSpec::Lin(Lin::px(5.0))),
-        _ => match lengths::spec(t, NON_NEG) {
-            Some(LenSpec::Lin(l)) if !l.has_pct => Some(LenSpec::Lin(l)),
-            Some(l @ LenSpec::Fn(..)) => Some(l),
-            _ => None,
-        },
+        _ => lengths::spec(t, NON_NEG).filter(|ls| !ls.has_pct()),
     }
 }
 

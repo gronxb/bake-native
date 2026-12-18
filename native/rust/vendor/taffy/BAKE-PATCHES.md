@@ -356,3 +356,22 @@ and the table kept its cached layout. bake-core sets the flag on those parts.
 
 **Verification.** `bake-core/tests/table.rs` (`col_span_follows_the_attribute`,
 `a_table_relays_out_after_changes`).
+
+## 16. Custom calc handles for non-linear CSS math expressions
+
+`src/util/mod.rs`: `custom_calc_handle(id)`, `custom_calc_id(handle)`, and
+`set_custom_calc_resolver(fn(u32, f32) -> f32)`. Handles encode a non-zero 29-bit expression ID
+in the low 32 bits (`id << 3`) with the high 32 bits set to zero, distinguishing them from patch
+10's `length_percentage_calc` (whose high 32 bits carry a non-zero `f32` fraction).
+`resolve_length_percentage_calc` dispatches custom calc handles to the registered resolver and
+applies `layout_unit` (patch 9/12).
+
+**Why.** Non-linear percentage-dependent CSS math expressions (`min(200px, 100%)`,
+`clamp(100px, 50%, 180px)`, `calc(100% - min(40px, 20%))`, `max(12px, min(10%, 32px))`) cannot
+be represented as a single `px + fraction * basis` pair; interning them in `bake-css` and
+dispatching through `CalcHandle` lets every Taffy algorithm (block, flex, grid, leaf, table)
+resolve them against the exact containing-block basis without breaking `CompactLength`'s `Copy`
+64-bit representation on 32-bit or 64-bit targets.
+
+**Verification.** `bake-core` `css_bridge::tests_layout::nested_and_mixed_percent_math_layout`,
+`layout::style_map::tests::negated_sum_handles_lengths_percentages_and_math`.
