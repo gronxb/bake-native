@@ -1,7 +1,7 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 
-// tests/dialog-clicks: a Radix alert dialog whose card is centered by
+// tests/dialog-clicks: a transform-centered alert dialog whose card is centered by
 // `transform: translate(-50%, -50%)`, as shadcn/ui draws it. Chromium is the reference: a click
 // where a button of the card is drawn runs its handler, and the overlay keeps a click from the
 // page button under it. A host's own pointer path (AppKit's hit test of the views, then their
