@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { build as viteBuild, parseAst } from 'vite';
 import { parseSync } from 'bake-native/compiler';
 import { compile } from 'octane/compiler';
+import { globalIssues, markupIssues } from '../../compiler/src/index.ts';
 import { createMockHost, STYLE_KEY, TAG_ID } from '@bake-native/core/host';
 import { StyleSheet, mapRole, octaneStyle, wrapNativeLayoutHandler, wrapPressHandler } from './style.js';
 import { Alert, AppState, Dimensions, Linking, PixelRatio, Platform, Share } from '@bake-native/core';
@@ -130,10 +132,7 @@ test('Octane StyleSheet and octaneStyle support RN style objects, conditional ar
   // app sets, as in React: the defaults are not the app's own, more specific edges.
   const edgeDefaults = { paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0 };
   const axes = octaneStyle({ paddingVertical: 14, paddingHorizontal: 20 }, edgeDefaults);
-  assert.deepEqual(
-    [axes.paddingTop, axes.paddingRight, axes.paddingBottom, axes.paddingLeft],
-    [14, 20, 14, 20],
-  );
+  assert.deepEqual([axes.paddingTop, axes.paddingRight, axes.paddingBottom, axes.paddingLeft], [14, 20, 14, 20]);
   const all = octaneStyle({ padding: 10, paddingTop: 4 }, edgeDefaults);
   assert.deepEqual([all.paddingTop, all.paddingRight, all.paddingBottom, all.paddingLeft], [4, 10, 10, 10]);
   assert.equal(octaneStyle({ paddingLeft: 6 }, edgeDefaults).paddingTop, 0);
@@ -390,4 +389,60 @@ test('Octane RN components mount directly onto Signal Engine native host tags (b
   await flush();
   assert.deepEqual(events[0], ['press', 0]);
   assert.equal(btn.children[0].text, 'Count:1');
+});
+
+test('Octane List passes native fail-closed checks (including element-scroll-write) across all native targets', async () => {
+  const listPath = join(here, 'list.tsrx');
+  for (const target of ['ios', 'android', 'mac', 'windows'] as const) {
+    const output = await viteBuild({
+      logLevel: 'silent',
+      define: {
+        'import.meta.env.BAKE_TARGET': JSON.stringify(target),
+      },
+      plugins: [
+        {
+          name: 'compile-tsrx-native',
+          transform(code, id) {
+            if (!id.endsWith('.tsrx')) return null;
+            const compiled = compile(code, id, {
+              mode: 'client',
+              hmr: false,
+              renderer: {
+                id: 'native',
+                target: 'universal',
+                text: 'host',
+                module: 'bake:renderer',
+                capabilities: ['scoped-styles', 'visibility', 'class-name-alias', 'signal-bindings'],
+              },
+            });
+            return { code: compiled.code, map: null };
+          },
+        },
+      ],
+      build: {
+        write: false,
+        minify: false,
+        lib: {
+          entry: listPath,
+          formats: ['es'],
+          fileName: 'list',
+        },
+        rollupOptions: {
+          external: ['octane', 'bake:renderer', '@bake-native/core', '@bake-native/core/host', './style.js'],
+        },
+      },
+    });
+    const chunks = Array.isArray(output) ? output : [output];
+    const jsChunk = chunks.flatMap((o) => ('output' in o ? o.output : [])).find((item) => item.type === 'chunk');
+    assert.ok(jsChunk && jsChunk.type === 'chunk', `expected JS chunk for ${target}`);
+    const ast = parseAst(jsChunk.code);
+    const markup = markupIssues(ast, target, { code: jsChunk.code });
+    assert.deepEqual(
+      markup.issues,
+      [],
+      `unexpected markup fail-closed issues on ${target}: ${JSON.stringify(markup.issues)}`,
+    );
+    const globals = globalIssues(ast);
+    assert.deepEqual(globals, [], `unexpected global fail-closed issues on ${target}: ${JSON.stringify(globals)}`);
+  }
 });
