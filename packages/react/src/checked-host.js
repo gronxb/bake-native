@@ -206,3 +206,13 @@ export function clone(at, target, cloneElement, element, props, ...children) {
   if (typeof element?.type === 'string') check(at, target, element.type, props);
   return cloneElement(element, props, ...children);
 }
+
+/** Optional createElement / jsx: preserves optional-chain short-circuiting. */
+export function wrapCreate(at, target, fn) {
+  return typeof fn === 'function' ? (...args) => create(at, target, fn, ...args) : fn;
+}
+
+/** Optional cloneElement: preserves optional-chain short-circuiting. */
+export function wrapClone(at, target, fn) {
+  return typeof fn === 'function' ? (...args) => clone(at, target, fn, ...args) : fn;
+}

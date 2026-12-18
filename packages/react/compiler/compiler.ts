@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import MagicString from 'magic-string';
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import {
   checkElement,
@@ -28,6 +27,7 @@ export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codeg
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
+import { instrumentCheckedHost } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
 
 export const firstFramePolicy = {
@@ -575,6 +575,10 @@ function checkSource(
     for (const attr of attributes) {
       if (!attr.name) {
         if (native && intrinsic && attr.value) {
+          if (call && attr.value.type === 'SpreadElement') {
+            instrument?.('element', call);
+            continue;
+          }
           if (use === tagNode || ['JSXIdentifier', 'Identifier'].includes(use.type)) {
             const expression =
               use === tagNode || tagNode.type === 'JSXIdentifier'
@@ -1043,23 +1047,7 @@ export function reactChecks(root, target, catalog = []) {
             (method, node, tag) => edits.set(`${method}:${node.start}`, { method, node, tag }),
           );
           if (!edits.size) return null;
-          let checker = '__bakeCheckedHost';
-          while (code.includes(checker)) checker += '_';
-          const output = new MagicString(code);
-          output.prepend(`import * as ${checker} from ${JSON.stringify(checkedHost)};\n`);
-          for (const { method, node, tag } of edits.values()) {
-            const at = loc(file.replace(/^.*\/node_modules\//, ''), code, node.start);
-            const helper = method === 'clone' ? 'clone' : method === 'element' ? 'create' : 'host';
-            const check = `${checker}.${helper}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
-            if (method === 'spread') {
-              // {...props} -> {...host(at, target, tag, props)}
-              output.appendLeft(node.start, `${check}${tag}, `).prependRight(node.end, ')');
-            } else {
-              // cloneElement(el, props) / createElement(Type, props) -> clone/create(at, target, fn, ...)
-              output.appendLeft(node.callee.start, check).overwrite(node.callee.end, node.arguments[0].start, ', ');
-            }
-          }
-          return { code: output.toString(), map: output.generateMap({ hires: true }) };
+          return instrumentCheckedHost(code, file, target, checkedHost, edits.values(), loc);
         });
       },
     },

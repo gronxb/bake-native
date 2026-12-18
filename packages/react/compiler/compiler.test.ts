@@ -437,4 +437,220 @@ export function makeGeneric(getTag: () => any) {
     assert.doesNotMatch(tsTransformed.code, /createElement</);
     assert.match(tsTransformed.code, /__bakeCheckedHost\.create\(/);
   });
+
+  test('preserves children and key for spread arguments in props position and enforces fail-closed checks', async () => {
+    const source = `
+import { createElement } from 'react';
+import { jsx } from 'react/jsx-runtime';
+
+export function makeDivSpread(rest) {
+  return createElement('div', ...rest);
+}
+export function makeJsxSpread(rest) {
+  return jsx('div', ...rest);
+}
+export function makeCondTagSpread(cond, getTag, rest) {
+  const Tag = cond ? 'div' : getTag();
+  return createElement(Tag, ...rest);
+}
+`;
+    const staticCheck = await checkJsx(source, 'src/SpreadProps.js');
+    assert.deepEqual(staticCheck.errors, []);
+
+    const checks = reactChecks(root, 'android');
+    const transformed = checks.plugin.transform.handler(source, join(root, 'src/SpreadProps.js'));
+    assert.ok(transformed && typeof transformed.code === 'string');
+
+    const executableBody = transformed.code
+      .replace(/^import \* as (__bakeCheckedHost_*) from .*;\n/, '')
+      .replace(/^import \{ createElement \} from 'react';\n/m, '')
+      .replace(/^import \{ jsx \} from 'react\/jsx-runtime';\n/m, '')
+      .replaceAll('export function ', 'function ');
+    const fakeJsx = (type: any, props: any, key?: any) => ({ $$typeof: 'jsx', type, props, key });
+    const mod = new Function(
+      '__bakeCheckedHost',
+      'createElement',
+      'jsx',
+      `${executableBody}\nreturn { makeDivSpread, makeJsxSpread, makeCondTagSpread };`,
+    )(checkedHost, React.createElement, fakeJsx);
+
+    // 1. createElement('div', ...rest) preserves props and all trailing children.
+    const divEl = mod.makeDivSpread([{ id: 'a' }, 'c1', 'c2']);
+    assert.equal(divEl.type, 'div');
+    assert.deepEqual(divEl.props, { id: 'a', children: ['c1', 'c2'] });
+    const emptySpreadEl = mod.makeDivSpread([]);
+    assert.equal(emptySpreadEl.type, 'div');
+    assert.deepEqual(emptySpreadEl.props, {});
+    assert.throws(
+      () => mod.makeDivSpread([{ onDragStart: () => {} }, 'c1']),
+      (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
+    );
+
+    // 2. jsx('div', ...rest) preserves props and key.
+    const jsxEl = mod.makeJsxSpread([{ children: 'hi' }, 'k-spread']);
+    assert.equal(jsxEl.type, 'div');
+    assert.deepEqual(jsxEl.props, { children: 'hi' });
+    assert.equal(jsxEl.key, 'k-spread');
+    assert.throws(
+      () => mod.makeJsxSpread([{ style: { backdropFilter: 'blur(4px)' } }, 'k-bad']),
+      (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
+    );
+
+    // 3. const Tag = cond ? 'div' : getTag(); createElement(Tag, ...rest) preserves children and fails closed.
+    let tagCalls = 0;
+    const condDiv = mod.makeCondTagSpread(
+      true,
+      () => {
+        tagCalls++;
+        return 'span';
+      },
+      [{ id: 'd' }, 'child'],
+    );
+    assert.equal(tagCalls, 0);
+    assert.equal(condDiv.type, 'div');
+    assert.deepEqual(condDiv.props, { id: 'd', children: 'child' });
+
+    const condSpan = mod.makeCondTagSpread(
+      false,
+      () => {
+        tagCalls++;
+        return 'span';
+      },
+      [{ id: 's' }, 'c1', 'c2'],
+    );
+    assert.equal(tagCalls, 1);
+    assert.equal(condSpan.type, 'span');
+    assert.deepEqual(condSpan.props, { id: 's', children: ['c1', 'c2'] });
+
+    assert.throws(
+      () => mod.makeCondTagSpread(false, () => 'iframe', [{ id: 'bad' }, 'child']),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+    assert.throws(
+      () => mod.makeCondTagSpread(true, () => 'span', [{ onDragStart: () => {} }, 'child']),
+      (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
+    );
+  });
+
+  test('preserves optional-chain short-circuiting for optional createElement and cloneElement calls', async () => {
+    const source = `
+import React, { cloneElement, createElement } from 'react';
+
+export function callOptFn(getTag, props, child) {
+  return createElement?.(getTag(), props, child);
+}
+export function callOptMember(getTag, props, child) {
+  return React?.createElement(getTag(), props, child);
+}
+export function callOptBoth(getTag, props) {
+  return React?.createElement?.(getTag(), props);
+}
+export function callOptChainKey(getTag, props) {
+  return React?.createElement(getTag(), props).key;
+}
+export function callOptClone(getEl, props) {
+  return React?.cloneElement(getEl(), props);
+}
+`;
+    const staticCheck = await checkJsx(source, 'src/OptionalCreate.js');
+    assert.deepEqual(staticCheck.errors, []);
+
+    const checks = reactChecks(root, 'android');
+    const transformed = checks.plugin.transform.handler(source, join(root, 'src/OptionalCreate.js'));
+    assert.ok(transformed && typeof transformed.code === 'string');
+
+    const executableBody = transformed.code
+      .replace(/^import \* as (__bakeCheckedHost_*) from .*;\n/, '')
+      .replace(/^import React, \{ cloneElement, createElement \} from 'react';\n/m, '')
+      .replaceAll('export function ', 'function ');
+    const makeMod = (reactObj: any, createFn: any, cloneFn: any) =>
+      new Function(
+        '__bakeCheckedHost',
+        'React',
+        'createElement',
+        'cloneElement',
+        `${executableBody}\nreturn { callOptFn, callOptMember, callOptBoth, callOptChainKey, callOptClone };`,
+      )(checkedHost, reactObj, createFn, cloneFn);
+
+    // 1. Nullish callees short-circuit without evaluating arguments or throwing on trailing `.key`.
+    const nullMod = makeMod(undefined, undefined, undefined);
+    let skipped = 0;
+    const bump = () => {
+      skipped++;
+      return 'div';
+    };
+    assert.equal(nullMod.callOptFn(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(nullMod.callOptMember(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(nullMod.callOptBoth(bump, { id: 'x' }), undefined);
+    assert.equal(nullMod.callOptChainKey(bump, { key: 'k1' }), undefined);
+    assert.equal(nullMod.callOptClone(bump, { id: 'x' }), undefined);
+    assert.equal(skipped, 0, 'arguments must not be evaluated when optional callee is nullish');
+
+    const emptyObjMod = makeMod({}, null, null);
+    assert.equal(emptyObjMod.callOptBoth(bump, { id: 'x' }), undefined);
+    assert.equal(emptyObjMod.callOptFn(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(skipped, 0);
+
+    // 2. Defined callees evaluate arguments ONCE, preserve return values, and enforce fail-closed checks.
+    const liveMod = makeMod(React, React.createElement, React.cloneElement);
+
+    let fnCalls = 0;
+    const optFnEl = liveMod.callOptFn(
+      () => {
+        fnCalls++;
+        return 'div';
+      },
+      { id: 'f' },
+      'hi',
+    );
+    assert.equal(fnCalls, 1);
+    assert.equal(optFnEl.type, 'div');
+    assert.deepEqual(optFnEl.props, { id: 'f', children: 'hi' });
+    assert.throws(
+      () => liveMod.callOptFn(() => 'iframe', null, null),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+
+    let memberCalls = 0;
+    const optMemberEl = liveMod.callOptMember(
+      () => {
+        memberCalls++;
+        return 'span';
+      },
+      { id: 'm' },
+      'ok',
+    );
+    assert.equal(memberCalls, 1);
+    assert.equal(optMemberEl.type, 'span');
+    assert.throws(
+      () => liveMod.callOptMember(() => 'marquee', null, null),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
+    );
+
+    let keyCalls = 0;
+    const keyVal = liveMod.callOptChainKey(
+      () => {
+        keyCalls++;
+        return 'div';
+      },
+      { key: 'k-opt' },
+    );
+    assert.equal(keyCalls, 1);
+    assert.equal(keyVal, 'k-opt');
+
+    let cloneCalls = 0;
+    const cloned = liveMod.callOptClone(
+      () => {
+        cloneCalls++;
+        return React.createElement('div', { id: 'orig' });
+      },
+      { className: 'added' },
+    );
+    assert.equal(cloneCalls, 1);
+    assert.equal(cloned.props.className, 'added');
+    assert.throws(
+      () => liveMod.callOptClone(() => React.createElement('div'), { style: { backdropFilter: 'blur(4px)' } }),
+      (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
+    );
+  });
 });
