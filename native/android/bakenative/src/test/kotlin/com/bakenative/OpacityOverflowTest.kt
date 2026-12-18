@@ -85,4 +85,60 @@ class OpacityOverflowTest {
         root.draw(Canvas(pixels))
         assertEquals(Color.WHITE, pixels.getPixel(20, 25))
     }
+
+    @Test
+    fun opacityTransitionsAcrossZeroHalfAndOpaqueNeverFlashOpaqueOrLeaveStaleGroupAlpha() {
+        val context = RuntimeEnvironment.getApplication()
+        val root = BakeView(context)
+        val box = BakeView(context)
+        root.addView(box)
+        root.applyFrame(0, 0, 80, 80)
+        box.applyFrame(10, 10, 50, 50)
+        val pixels = Bitmap.createBitmap(80, 80, Bitmap.Config.ARGB_8888)
+
+        fun renderAndReadGreen(opacity: Float): Int {
+            box.applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, opacity, false, 0f, 0, 0)
+            pixels.eraseColor(Color.WHITE)
+            root.draw(Canvas(pixels))
+            return Color.green(pixels.getPixel(25, 25))
+        }
+
+        // 0 -> 0.5 -> 0.2 -> 0 -> 0.5: every semi-transparent frame blends over white, never solid red (g == 0).
+        assertEquals(255, renderAndReadGreen(0f))
+        assertEquals(255, box.groupAlpha)
+
+        val gHalf1 = renderAndReadGreen(0.5f)
+        assertEquals(128f, gHalf1.toFloat(), 2f)
+        assertEquals(127, box.groupAlpha)
+
+        val gLow = renderAndReadGreen(0.2f)
+        assertEquals(204f, gLow.toFloat(), 2f)
+        assertEquals(51, box.groupAlpha)
+
+        assertEquals(255, renderAndReadGreen(0f))
+        assertEquals(255, box.groupAlpha)
+
+        val gHalf2 = renderAndReadGreen(0.5f)
+        assertEquals(128f, gHalf2.toFloat(), 2f)
+        assertEquals(127, box.groupAlpha)
+
+        // 0.5 -> 1.0 must reset groupAlpha to 255 and paint solid red (g == 0) immediately.
+        val gOpaque = renderAndReadGreen(1.0f)
+        assertEquals(0, gOpaque)
+        assertEquals(255, box.groupAlpha)
+
+        // 1.0 -> 0.5 must immediately blend back to 50% without flashing opaque.
+        val gHalf3 = renderAndReadGreen(0.5f)
+        assertEquals(128f, gHalf3.toFloat(), 2f)
+        assertEquals(127, box.groupAlpha)
+
+        // Detach (display: none) and reattach at 0.5 must paint 50% on its very first frame.
+        root.removeView(box)
+        box.applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 0.5f, false, 0f, 0, 0)
+        root.addView(box)
+        box.applyFrame(10, 10, 50, 50)
+        pixels.eraseColor(Color.WHITE)
+        root.draw(Canvas(pixels))
+        assertEquals(128f, Color.green(pixels.getPixel(25, 25)).toFloat(), 2f)
+    }
 }

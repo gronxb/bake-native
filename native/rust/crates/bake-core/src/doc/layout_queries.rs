@@ -81,6 +81,15 @@ impl Doc {
             let in_modal = self.overlays.is_modal(c);
             let scope = self.css.scope_of(c);
             let kids = (*c).children.clone();
+            let mut parent_hidden = false;
+            let mut ancestor = c;
+            while !ancestor.is_null() && !(*ancestor).is_root {
+                if (*ancestor).computed.display == DISPLAY_NONE {
+                    parent_hidden = true;
+                    break;
+                }
+                ancestor = (*ancestor).parent;
+            }
             for kid in kids {
                 if !kid.is_null() && !(*kid).removed {
                     self.restyle_and_sync_layout(
@@ -89,6 +98,8 @@ impl Doc {
                         parent_css.as_ref(),
                         true,
                         in_modal,
+                        parent_hidden,
+                        parent_hidden,
                         scope,
                         vw,
                         vh,

@@ -118,7 +118,10 @@ impl Doc {
                     }
                 }
                 if (d & DIRTY_VISUAL) != 0 {
-                    let vis = build_applied_visual(&*node);
+                    let mut vis = build_applied_visual(&*node);
+                    if let Some(rank) = self.overlays.top_layer_rank(node) {
+                        vis.z_index = 100_000 + (rank as i32) * 10;
+                    }
                     if (*node).applied.visual != Some(vis) {
                         if let Some(f) = self.host.set_visual {
                             f(self.host.ctx, view, &vis);

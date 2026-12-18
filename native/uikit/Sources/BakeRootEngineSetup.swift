@@ -622,16 +622,25 @@ extension BakeNativeRootView {
   @discardableResult
   func handleMotionTick(nowMs: Double) -> UInt32 {
     guard let d = doc else { return 0 }
-    let remaining = bake_doc_tick_motion(d, nowMs)
-    syncFixedWrapperBackdropAlpha()
-    if fitsContent {
-      updateContentHeightIfNeeded()
-    }
-    if BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(
-      activeBlurViewCount: host.backdropBlurViews.allObjects.count,
-      remainingMotionCount: remaining
-    ) {
-      host.refreshBackdropBlurs(in: self)
+    // Motion ticks supply per-frame interpolated opacity/transform values directly from bake-core;
+    // suppress Core Animation's implicit 0.25s layer actions for synchronous layer writes so
+    // transitions never lag or flash opaque (cb.on_motion_end re-enables actions for JS listeners).
+    let remaining: UInt32
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    do {
+      defer { CATransaction.commit() }
+      remaining = bake_doc_tick_motion(d, nowMs)
+      syncFixedWrapperBackdropAlpha()
+      if fitsContent {
+        updateContentHeightIfNeeded()
+      }
+      if BakeBackdropBlurLogic.shouldRefreshBackdropBlursOnMotionTick(
+        activeBlurViewCount: host.backdropBlurViews.allObjects.count,
+        remainingMotionCount: remaining
+      ) {
+        host.refreshBackdropBlurs(in: self)
+      }
     }
     if remaining == 0 {
       motionDisplayLink?.invalidate()

@@ -4,6 +4,10 @@ use bake_css::{ComputedStyle as CssComputed, TransitionSpec};
 
 use super::*;
 use crate::motion_interp::{dim_approx_eq, is_interpolable_dim, ActiveDimTransition};
+use crate::motion_policy::{
+    ColorTransitionAction, OPACITY_TRANSITION_EPS, ScalarTransitionAction, can_start_transition,
+    plan_color_transition, plan_scalar_transition,
+};
 
 /// Resolve the winning `TransitionSpec` for CSS property `prop`, respecting CSS cascade order
 /// (a later `height 0s` overrides an earlier `all 200ms`) and CSS Transitions §3 combined duration
@@ -29,6 +33,8 @@ impl Doc {
         prev_css: Option<&CssComputed>,
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
+        old_in_display_none: bool,
+        new_in_display_none: bool,
     ) {
         let Some(css_ref) = (*node).css_computed.as_deref() else {
             if prev_css.is_some() {
@@ -56,7 +62,10 @@ impl Doc {
         // alongside a style change on an already-rendered node still transitions.
         let had_prior_style =
             prev_css.is_some() || (self.css.is_empty() && (*node).applied.frame.is_some());
-        if !had_prior_style {
+        if !can_start_transition(had_prior_style, old_in_display_none, new_in_display_none) {
+            if old_in_display_none || new_in_display_none {
+                self.motion.cancel_node_transitions(node);
+            }
             return;
         }
 
@@ -75,43 +84,42 @@ impl Doc {
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
     ) {
-        let Some(tr) = find_transition(transitions, "opacity") else {
-            self.motion.cancel_prop_transition(node, MotionProp::Opacity);
-            return;
-        };
-        if (*node).direct_opacity.is_some() {
-            self.motion.cancel_prop_transition(node, MotionProp::Opacity);
-            return;
-        }
-        let changed = (old_computed.opacity - new_computed.opacity).abs() > 1e-4;
-        if let Some(existing_to) = self.motion.active_prop_target_f32(node, MotionProp::Opacity) {
-            if (existing_to - new_computed.opacity).abs() <= 1e-4 {
-                new_computed.opacity = old_computed.opacity;
-                return;
+        let opacity_tr = find_transition(transitions, "opacity");
+        let opacity_blocked =
+            (*node).direct_opacity.is_some() || self.motion.has_active_keyframe_opacity(node);
+        match plan_scalar_transition(
+            opacity_tr.is_some(),
+            opacity_blocked,
+            self.motion.active_prop_target_f32(node, MotionProp::Opacity),
+            old_computed.opacity,
+            new_computed.opacity,
+            OPACITY_TRANSITION_EPS,
+        ) {
+            ScalarTransitionAction::HoldCurrent => new_computed.opacity = old_computed.opacity,
+            ScalarTransitionAction::Start { from, to } => {
+                let tr = opacity_tr.unwrap();
+                self.motion.start_transition(ActiveTransition {
+                    node,
+                    prop: MotionProp::Opacity,
+                    prop_name: "opacity".to_owned(),
+                    start_ms: f64::NAN,
+                    duration_ms: tr.duration,
+                    delay_ms: tr.delay,
+                    easing: Easing::from_css(tr.timing),
+                    from,
+                    to,
+                    from_color: 0,
+                    to_color: 0,
+                    is_animation: false,
+                    animation_name: String::new(),
+                });
+                new_computed.opacity = from;
             }
-            if !changed {
+            ScalarTransitionAction::Cancel => {
                 self.motion.cancel_prop_transition(node, MotionProp::Opacity);
-                return;
             }
-        } else if !changed {
-            return;
+            ScalarTransitionAction::None => {}
         }
-        self.motion.start_transition(ActiveTransition {
-            node,
-            prop: MotionProp::Opacity,
-            prop_name: "opacity".to_owned(),
-            start_ms: f64::NAN,
-            duration_ms: tr.duration,
-            delay_ms: tr.delay,
-            easing: Easing::from_css(tr.timing),
-            from: old_computed.opacity,
-            to: new_computed.opacity,
-            from_color: 0,
-            to_color: 0,
-            is_animation: false,
-            animation_name: String::new(),
-        });
-        new_computed.opacity = old_computed.opacity;
     }
 
     unsafe fn sync_bg_color_transition(
@@ -121,44 +129,42 @@ impl Doc {
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
     ) {
-        let Some(tr) = find_transition(transitions, "background-color") else {
+        let bg_tr = find_transition(transitions, "background-color");
+        match plan_color_transition(
+            bg_tr.is_some(),
             self.motion
-                .cancel_prop_transition(node, MotionProp::BackgroundColor);
-            return;
-        };
-        let changed = old_computed.background_color != new_computed.background_color;
-        if let Some(existing_to) = self
-            .motion
-            .active_prop_target_color(node, MotionProp::BackgroundColor)
-        {
-            if existing_to == new_computed.background_color {
+                .active_prop_target_color(node, MotionProp::BackgroundColor),
+            old_computed.background_color,
+            new_computed.background_color,
+        ) {
+            ColorTransitionAction::HoldCurrent => {
                 new_computed.background_color = old_computed.background_color;
-                return;
             }
-            if !changed {
+            ColorTransitionAction::Start { from, to } => {
+                let tr = bg_tr.unwrap();
+                self.motion.start_transition(ActiveTransition {
+                    node,
+                    prop: MotionProp::BackgroundColor,
+                    prop_name: "background-color".to_owned(),
+                    start_ms: f64::NAN,
+                    duration_ms: tr.duration,
+                    delay_ms: tr.delay,
+                    easing: Easing::from_css(tr.timing),
+                    from: 0.0,
+                    to: 1.0,
+                    from_color: from,
+                    to_color: to,
+                    is_animation: false,
+                    animation_name: String::new(),
+                });
+                new_computed.background_color = from;
+            }
+            ColorTransitionAction::Cancel => {
                 self.motion
                     .cancel_prop_transition(node, MotionProp::BackgroundColor);
-                return;
             }
-        } else if !changed {
-            return;
+            ColorTransitionAction::None => {}
         }
-        self.motion.start_transition(ActiveTransition {
-            node,
-            prop: MotionProp::BackgroundColor,
-            prop_name: "background-color".to_owned(),
-            start_ms: f64::NAN,
-            duration_ms: tr.duration,
-            delay_ms: tr.delay,
-            easing: Easing::from_css(tr.timing),
-            from: 0.0,
-            to: 1.0,
-            from_color: old_computed.background_color,
-            to_color: new_computed.background_color,
-            is_animation: false,
-            animation_name: String::new(),
-        });
-        new_computed.background_color = old_computed.background_color;
     }
 
     unsafe fn sync_text_color_transition(
@@ -168,39 +174,41 @@ impl Doc {
         old_computed: &StyleComputed,
         new_computed: &mut StyleComputed,
     ) {
-        let Some(tr) = find_transition(transitions, "color") else {
-            self.motion.cancel_prop_transition(node, MotionProp::Color);
-            return;
-        };
-        let changed = old_computed.inherited.color != new_computed.inherited.color;
-        if let Some(existing_to) = self.motion.active_prop_target_color(node, MotionProp::Color) {
-            if existing_to == new_computed.inherited.color {
+        let color_tr = find_transition(transitions, "color");
+        match plan_color_transition(
+            color_tr.is_some(),
+            self.motion
+                .active_prop_target_color(node, MotionProp::Color),
+            old_computed.inherited.color,
+            new_computed.inherited.color,
+        ) {
+            ColorTransitionAction::HoldCurrent => {
                 new_computed.inherited.color = old_computed.inherited.color;
-                return;
             }
-            if !changed {
+            ColorTransitionAction::Start { from, to } => {
+                let tr = color_tr.unwrap();
+                self.motion.start_transition(ActiveTransition {
+                    node,
+                    prop: MotionProp::Color,
+                    prop_name: "color".to_owned(),
+                    start_ms: f64::NAN,
+                    duration_ms: tr.duration,
+                    delay_ms: tr.delay,
+                    easing: Easing::from_css(tr.timing),
+                    from: 0.0,
+                    to: 1.0,
+                    from_color: from,
+                    to_color: to,
+                    is_animation: false,
+                    animation_name: String::new(),
+                });
+                new_computed.inherited.color = from;
+            }
+            ColorTransitionAction::Cancel => {
                 self.motion.cancel_prop_transition(node, MotionProp::Color);
-                return;
             }
-        } else if !changed {
-            return;
+            ColorTransitionAction::None => {}
         }
-        self.motion.start_transition(ActiveTransition {
-            node,
-            prop: MotionProp::Color,
-            prop_name: "color".to_owned(),
-            start_ms: f64::NAN,
-            duration_ms: tr.duration,
-            delay_ms: tr.delay,
-            easing: Easing::from_css(tr.timing),
-            from: 0.0,
-            to: 1.0,
-            from_color: old_computed.inherited.color,
-            to_color: new_computed.inherited.color,
-            is_animation: false,
-            animation_name: String::new(),
-        });
-        new_computed.inherited.color = old_computed.inherited.color;
     }
 
     unsafe fn sync_transform_transition(

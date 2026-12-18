@@ -42,7 +42,19 @@ impl Doc {
         if self.rtl {
             root_inherited.direction = 1;
         }
-        self.restyle_and_sync_layout(root, root_inherited, None, false, false, None, w, h, &mut stats);
+        self.restyle_and_sync_layout(
+            root,
+            root_inherited,
+            None,
+            false,
+            false,
+            false,
+            false,
+            None,
+            w,
+            h,
+            &mut stats,
+        );
         // After the restyle, which can show or hide a label.
         if self.labels_dirty {
             self.labels_dirty = false;
@@ -191,6 +203,7 @@ impl Doc {
         stats
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn restyle_and_sync_layout(
         &mut self,
         node: *mut Node,
@@ -198,6 +211,8 @@ impl Doc {
         parent_css: Option<&Arc<CssComputed>>,
         force_inherit: bool,
         in_modal: bool,
+        parent_old_display_none: bool,
+        parent_new_display_none: bool,
         scope: Option<u16>,
         w: f32,
         h: f32,
@@ -208,6 +223,10 @@ impl Doc {
             return;
         }
         stats.nodes_visited += 1;
+
+        let old_self_display_none = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
+        let old_in_display_none = parent_old_display_none || old_self_display_none;
+        let mut new_in_display_none = parent_new_display_none || old_self_display_none;
 
         let in_modal = in_modal || self.overlays.is_modal(node);
         let modal = if in_modal { self.overlays.modal_viewport() } else { None };
@@ -463,8 +482,25 @@ impl Doc {
                 new_computed.opacity = do_;
             }
 
+            new_in_display_none =
+                parent_new_display_none || (!(*node).is_root && new_computed.display == DISPLAY_NONE);
+            if new_in_display_none {
+                if !old_in_display_none {
+                    self.motion.cancel_subtree_transitions(node);
+                } else {
+                    self.motion.cancel_node_transitions(node);
+                }
+            }
+
             // Wire CSS transitions & `@keyframes` animations into MotionEngine
-            self.sync_node_motion(node, prev_css.as_deref(), &old_computed, &mut new_computed);
+            self.sync_node_motion(
+                node,
+                prev_css.as_deref(),
+                &old_computed,
+                &mut new_computed,
+                old_in_display_none,
+                new_in_display_none,
+            );
             if let Some(c) = self.motion.initial_color(node) {
                 new_computed.inherited.color = c;
             }
@@ -610,6 +646,8 @@ impl Doc {
                     my_css.as_ref(),
                     propagate_inherit || child_resync_ordinals,
                     in_modal,
+                    old_in_display_none,
+                    new_in_display_none,
                     scope,
                     w,
                     h,

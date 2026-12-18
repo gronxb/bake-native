@@ -566,6 +566,11 @@ extension BakeUIKitHost {
         let eventType = isAnim != 0 ? "animationend" : "transitionend"
         let key = isAnim != 0 ? "animationName" : "propertyName"
         let payload: [String: Any] = [key: name, "elapsedTime": elapsedMs / 1000.0]
+        // Re-enable Core Animation actions for JS transitionend/animationend listeners so UIKit
+        // animations triggered from event callbacks are not suppressed by handleMotionTick.
+        CATransaction.begin()
+        CATransaction.setDisableActions(false)
+        defer { CATransaction.commit() }
         host.onDispatchEvent?(nodePtr, eventType, elapsedMs, payload)
       }
     }
