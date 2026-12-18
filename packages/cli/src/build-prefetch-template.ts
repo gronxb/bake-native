@@ -349,6 +349,49 @@ export interface StaticValidationIssue {
   message: string;
 }
 
+export interface PrefetchProbeError {
+  name: string;
+  message: string;
+  stack: string;
+}
+
+const WEB_DOM_REF_RE =
+  /^(?:document|navigator|history|screen|sessionStorage|indexedDB|HTMLElement|SVGElement|Element|Node|NodeList|DOMParser|MutationObserver|ResizeObserver|IntersectionObserver|XMLHttpRequest|WebSocket|Worker|SharedWorker|ServiceWorker|CSS|CSSStyleSheet|customElements|getComputedStyle|matchMedia|visualViewport|ShadowRoot|Range|Selection|HTMLCanvasElement|CanvasRenderingContext2D|MediaQueryList|AudioContext|Notification|BroadcastChannel|MessageChannel|FileReader|EventSource|DOMMatrix|DOMRect|addEventListener|removeEventListener|dispatchEvent|requestIdleCallback|cancelIdleCallback|getSelection|scrollTo|self|Image|CustomEvent|devicePixelRatio)\s+is not defined$/;
+
+const WEB_DOM_TYPE_RE =
+  /^(?:window|globalThis|document|navigator|CSS|visualViewport|customElements|sessionStorage|indexedDB)\.[A-Za-z_$][\w$]* is not a (?:function|constructor)\b/i;
+
+/** Return true when a webMode probe error is caused by accessing an unshimmed browser DOM API. */
+export function isWebDomProbeError(err: Pick<PrefetchProbeError, 'name' | 'message'>): boolean {
+  const name = String(err.name || '');
+  const message = String(err.message || '').trim();
+  if (name === 'ReferenceError') return WEB_DOM_REF_RE.test(message);
+  if (name === 'TypeError') return WEB_DOM_TYPE_RE.test(message);
+  return false;
+}
+
+/** Format a concise, actionable build warning when prefetch probing fails before discovering any fetch. */
+export function formatPrefetchProbeWarning(opts: {
+  error: Pick<PrefetchProbeError, 'name' | 'message'>;
+  screenName?: string;
+  location?: { file: string; line: number; column: number } | null;
+  webMode?: boolean;
+}): string {
+  const firstLine = String(opts.error.message || '')
+    .split('\n')[0]
+    .trim();
+  const errName = String(opts.error.name || 'Error').trim();
+  const summary =
+    firstLine && errName && !firstLine.startsWith(`${errName}:`) ? `${errName}: ${firstLine}` : firstLine || errName;
+  const prefix = opts.webMode ? 'web prefetch probe failed' : 'first-frame prefetch probe failed';
+  const screenPart = opts.screenName ? ` for screen "${opts.screenName}"` : '';
+  const locPart = opts.location ? ` at ${opts.location.file}:${opts.location.line}:${opts.location.column}` : '';
+  const suffix = opts.webMode
+    ? 'first-frame prefetches were skipped'
+    : 'first-frame prefetches were skipped (fix the mount error or set prefetch: false in bake.config.ts)';
+  return `${prefix}${screenPart}${locPart} (${summary}); ${suffix}`;
+}
+
 /** Validate a resolved/templated prefetch request fail-closed at build time. */
 export function validatePrefetchCapture(
   capture: CapturedFetch,

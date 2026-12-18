@@ -417,7 +417,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     failUnpinned();
     const native = nativeSigs();
     calledSpecs(specs, appCalls);
-    const warnings = [...moduleCheck.warnings, ...new Set(sourceWarnings)];
+    const warnings = [...moduleCheck.warnings, ...new Set(sourceWarnings), ...prefetches.warnings];
     return {
       checked: true,
       jsBytes: Buffer.byteLength(inputs.js),
@@ -624,6 +624,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   );
   if (moduleCheck.warnings.length) res.warnings = [...(res.warnings ?? []), ...moduleCheck.warnings];
   if (sourceWarnings.length) res.warnings = [...(res.warnings ?? []), ...new Set(sourceWarnings)];
+  if (prefetches.warnings.length) res.warnings = [...(res.warnings ?? []), ...prefetches.warnings];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
   res.registration = linkModules(
     opts.root,
