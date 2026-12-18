@@ -9,7 +9,7 @@
 //!   space advance 0.5em;
 //! - line breaks (the UAX #14 part): after a hyphen-minus or U+2010 that follows a letter or
 //!   digit, and before and after every wide character except before closing punctuation
-//!   (`、。，．）」』】〉》！？：；` and their ASCII forms).
+//!   (`、。，．）」』】〉》！？：；` and their ASCII forms) or hyphens (`-`, U+2010).
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 use crate::style::TextStyle;
@@ -90,7 +90,13 @@ impl TextBackend for FixedBackend {
                 && k >= 2
                 && char::from_u32(cs[k - 2].1).is_some_and(|c| c.is_alphanumeric())
                 && char::from_u32(c).is_some_and(|c| c.is_alphanumeric());
-            let wide = (is_wide(p) || is_wide(c)) && !is_closing(c) && !is_zero_width(c) && c != 0x20 && p != 0x20;
+            let wide = (is_wide(p) || is_wide(c))
+                && !is_closing(c)
+                && !is_zero_width(c)
+                && c != 0x20
+                && p != 0x20
+                && c != 0x2D
+                && c != 0x2010;
             if after_hyphen || wide {
                 out.push(at);
             }

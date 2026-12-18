@@ -29,7 +29,10 @@ mod tree;
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
-use text::{apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_tokens};
+use text::{
+    apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
+    min_content_tokens,
+};
 
 use std::ffi::c_void;
 use std::sync::atomic::Ordering;

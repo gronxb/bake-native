@@ -37,15 +37,33 @@ fn is_cjk_breakable(ch: char) -> bool {
         || (0xF900..=0xFAFF).contains(&cp)
 }
 
+fn is_breakable_whitespace(ch: char) -> bool {
+    ch.is_whitespace() && !matches!(ch, '\u{00A0}' | '\u{2007}' | '\u{202F}')
+}
+
+fn is_cjk_closing_punctuation(ch: char) -> bool {
+    matches!(
+        ch,
+        '、' | '。' | '，' | '．' | '！' | '？' | '：' | '；' | '」' | '』' | '】' | '）' | '〉'
+            | '》' | '〕' | '〗' | '〙' | '〛' | '］' | '｝'
+    )
+}
+
 /// Split text into unbreakable inline segments for CSS `min-content` sizing.
-pub(super) fn min_content_tokens(text: &str, break_all: bool) -> Vec<&str> {
+///
+/// - `break_all`: `word-break: break-all` or `overflow-wrap: anywhere` (breaks every
+///   non-whitespace character, overriding `keep_all` per CSS Text Level 3).
+/// - `keep_all`: `word-break: keep-all` (suppresses breaks between CJK/Hangul characters so
+///   words stay intact unless separated by breakable whitespace, ZWSP, hyphens, or CJK closing
+///   punctuation).
+pub(super) fn min_content_tokens(text: &str, break_all: bool, keep_all: bool) -> Vec<&str> {
     let mut out = Vec::new();
     if text.is_empty() {
         return out;
     }
     if break_all {
         for (idx, ch) in text.char_indices() {
-            if !ch.is_whitespace() {
+            if !is_breakable_whitespace(ch) && ch != '\u{200B}' {
                 out.push(&text[idx..idx + ch.len_utf8()]);
             }
         }
@@ -53,18 +71,18 @@ pub(super) fn min_content_tokens(text: &str, break_all: bool) -> Vec<&str> {
     }
     let mut seg_start: Option<usize> = None;
     for (idx, ch) in text.char_indices() {
-        if ch.is_whitespace() {
+        if is_breakable_whitespace(ch) || ch == '\u{200B}' {
             if let Some(s) = seg_start.take() {
                 out.push(&text[s..idx]);
             }
-        } else if is_cjk_breakable(ch) {
+        } else if !keep_all && is_cjk_breakable(ch) {
             if let Some(s) = seg_start.take() {
                 out.push(&text[s..idx]);
             }
             out.push(&text[idx..idx + ch.len_utf8()]);
-        } else if ch == '-' {
+        } else if ch == '-' || ch == '\u{2010}' || (keep_all && is_cjk_closing_punctuation(ch)) {
             let start = seg_start.take().unwrap_or(idx);
-            out.push(&text[start..idx + 1]);
+            out.push(&text[start..idx + ch.len_utf8()]);
         } else if seg_start.is_none() {
             seg_start = Some(idx);
         }
@@ -73,6 +91,12 @@ pub(super) fn min_content_tokens(text: &str, break_all: bool) -> Vec<&str> {
         out.push(&text[s..]);
     }
     out
+}
+
+/// Approximate relative width weight of a `min-content` candidate token so wide CJK/Hangul words
+/// are not ranked below slightly longer narrow ASCII words when selecting top candidates.
+pub(super) fn min_content_token_weight(token: &str) -> usize {
+    token.chars().map(|ch| if is_cjk_breakable(ch) { 2 } else { 1 }).sum()
 }
 
 /// CSS Text §4.2: expand `\t` characters to tab stops of `tab_size` spaces in preserved
@@ -295,10 +319,71 @@ mod tests {
     fn min_content_keeps_words_and_breaks_at_hyphens_and_cjk() {
         let text = "한글 bake-core 合同";
         assert_eq!(
-            min_content_tokens(text, false),
+            min_content_tokens(text, false, false),
             ["한", "글", "bake-", "core", "合", "同"]
         );
-        assert_eq!(min_content_tokens("é 한ab", true), ["é", "한", "a", "b"]);
+        assert_eq!(min_content_tokens("é 한ab", true, false), ["é", "한", "a", "b"]);
+    }
+
+    #[test]
+    fn min_content_keep_all_preserves_korean_and_cjk_words() {
+        assert_eq!(
+            min_content_tokens("안녕하세요 세계", false, true),
+            ["안녕하세요", "세계"]
+        );
+        assert_eq!(
+            min_content_tokens("안녕하세요 세계", false, false),
+            ["안", "녕", "하", "세", "요", "세", "계"]
+        );
+        assert_eq!(
+            min_content_tokens("한글 bake-core 合同", false, true),
+            ["한글", "bake-", "core", "合同"]
+        );
+        assert_eq!(
+            min_content_tokens("안녕-세계 한글foo 日本語\u{3000}漢字", false, true),
+            ["안녕-", "세계", "한글foo", "日本語", "漢字"]
+        );
+        // `break_all` (`word-break: break-all` or `overflow-wrap: anywhere`) overrides `keep_all`.
+        assert_eq!(
+            min_content_tokens("안녕하세요 세계", true, true),
+            ["안", "녕", "하", "세", "요", "세", "계"]
+        );
+    }
+
+    #[test]
+    fn min_content_handles_unicode_hyphen_nbsp_zwsp_and_cjk_punctuation() {
+        // Unicode hyphen U+2010 breaks after itself like ASCII '-'.
+        assert_eq!(
+            min_content_tokens("안녕\u{2010}세계 bake\u{2010}core", false, true),
+            ["안녕\u{2010}", "세계", "bake\u{2010}", "core"]
+        );
+        assert_eq!(
+            min_content_tokens("bake\u{2010}core", false, false),
+            ["bake\u{2010}", "core"]
+        );
+        // Non-breaking spaces (NBSP U+00A0, NNBSP U+202F) keep surrounding tokens joined.
+        assert_eq!(
+            min_content_tokens("foo\u{00A0}bar baz\u{202F}qux", false, false),
+            ["foo\u{00A0}bar", "baz\u{202F}qux"]
+        );
+        assert_eq!(
+            min_content_tokens("한글\u{00A0}단어 한글\u{202F}테스트", false, true),
+            ["한글\u{00A0}단어", "한글\u{202F}테스트"]
+        );
+        // ZWSP U+200B is a soft wrap opportunity and is excluded from `break_all` tokens.
+        assert_eq!(
+            min_content_tokens("안녕\u{200B}하세요 hello\u{200B}world", false, true),
+            ["안녕", "하세요", "hello", "world"]
+        );
+        assert_eq!(
+            min_content_tokens("a\u{200B}-\u{200B}b", true, false),
+            ["a", "-", "b"]
+        );
+        // Under `keep-all`, CJK closing/sentence punctuation allows breaking after itself.
+        assert_eq!(
+            min_content_tokens("東京。大阪、京都「日本」世界", false, true),
+            ["東京。", "大阪、", "京都「日本」", "世界"]
+        );
     }
 
     #[test]

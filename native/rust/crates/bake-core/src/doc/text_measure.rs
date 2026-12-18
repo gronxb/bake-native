@@ -195,6 +195,7 @@ pub(super) unsafe fn measurer(
         let max_lines = if nowrap { 1 } else { n.computed.number_of_lines };
         let break_all =
             n.computed.inherited.word_break == 1 || n.computed.inherited.overflow_wrap == 2;
+        let keep_all = n.computed.inherited.word_break == 2;
         let line_h_override = n.computed.inherited.line_height;
         let letter_spacing = n.computed.inherited.letter_spacing;
 
@@ -206,7 +207,10 @@ pub(super) unsafe fn measurer(
                 0.0
             };
             if let Some(sm) = styled_measure {
-                if !families.is_empty() || font_variant_numeric != 0 {
+                if !families.is_empty()
+                    || font_variant_numeric != 0
+                    || n.computed.inherited.word_break != 0
+                {
                     let host_max_w = if eff_max_w.is_finite() && eff_max_w > 0.0 && extra_w < 0.0 {
                         eff_max_w - extra_w
                     } else {
@@ -379,17 +383,21 @@ pub(super) unsafe fn measurer(
                 if nowrap || pre {
                     return measure_slice(text, f32::INFINITY, max_lines);
                 }
-                let tokens = min_content_tokens(text, break_all);
+                let tokens = min_content_tokens(text, break_all, keep_all);
                 if tokens.is_empty() {
                     return measure_slice(text, f32::INFINITY, max_lines);
                 }
                 if tokens.len() == 1 {
                     return measure_slice(tokens[0], f32::INFINITY, max_lines);
                 }
-                // Measure up to the 8 longest candidate words by char length to keep
+                // Measure up to the 8 longest candidate words by approximate width weight to keep
                 // min-content O(1) even for large paragraphs.
                 let mut cands = tokens;
-                cands.sort_unstable_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+                cands.sort_unstable_by(|a, b| {
+                    min_content_token_weight(b)
+                        .cmp(&min_content_token_weight(a))
+                        .then_with(|| b.cmp(a))
+                });
                 cands.dedup();
                 let mut min_w = 0.0f32;
                 for tok in cands.iter().take(8) {
