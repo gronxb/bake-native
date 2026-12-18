@@ -1,0 +1,313 @@
+use super::*;
+use bake_core::style_keys::HANDLER_PRESS;
+use bake_core::tags::Tag;
+
+use crate::host::BakeDesktopHost;
+
+#[test]
+fn css_cursor_to_style_maps_standard_values_and_text_default() {
+    assert_eq!(css_cursor_to_style(0, false), None);
+    assert_eq!(css_cursor_to_style(1, false), Some(CursorStyle::PointingHand));
+    assert_eq!(css_cursor_to_style(2, false), Some(CursorStyle::IBeam));
+    assert_eq!(css_cursor_to_style(4, false), Some(CursorStyle::Arrow));
+    assert_eq!(css_cursor_to_style(4, true), Some(CursorStyle::IBeam));
+    assert_eq!(css_cursor_to_style(8, false), Some(CursorStyle::ResizeLeftRight));
+}
+
+#[test]
+fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
+    let field = |fields: &[(String, JsiValue)], name: &str| {
+        fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {
+            JsiValue::Number(n) => n.to_string(),
+            JsiValue::String(s) => s.clone(),
+            _ => String::new(),
+        })
+    };
+    // A press of the secondary button, with the page scrolled 120 down.
+    let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 120.0), SECONDARY_BUTTON, SECONDARY_BUTTONS);
+    assert_eq!(field(&fields, "button").as_deref(), Some("2"));
+    assert_eq!(field(&fields, "buttons").as_deref(), Some("2"));
+    assert_eq!(field(&fields, "clientY").as_deref(), Some("20"));
+    assert_eq!(field(&fields, "pageY").as_deref(), Some("140"));
+    assert_eq!(field(&fields, "pointerType").as_deref(), Some("mouse"));
+    // The primary button held during a move.
+    let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 0.0), 0, 1);
+    assert_eq!(field(&fields, "button").as_deref(), Some("0"));
+    assert_eq!(field(&fields, "buttons").as_deref(), Some("1"));
+}
+
+#[test]
+fn filter_scroll_for_touch_action_enforces_locks_only_while_pressed() {
+    // Not pressed -> passes through unchanged
+    assert_eq!(filter_scroll_for_touch_action(false, 1, 10.0, 20.0), Some((10.0, 20.0)));
+    // Pressed + none -> blocked
+    assert_eq!(filter_scroll_for_touch_action(true, 1, 10.0, 20.0), None);
+    // Pressed + pan-x -> zeroes Y, rejects pure Y scroll
+    assert_eq!(filter_scroll_for_touch_action(true, 2, 10.0, 20.0), Some((10.0, 0.0)));
+    assert_eq!(filter_scroll_for_touch_action(true, 2, 0.0, 20.0), None);
+    // Pressed + pan-y -> zeroes X, rejects pure X scroll
+    assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 20.0), Some((0.0, 20.0)));
+    assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 0.0), None);
+}
+
+#[test]
+fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } .count { display: block; width: 100px; height: 40px } \
+         .menu { width: 100px; height: 100px }",
+    );
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var count = __bn.create({button});
+        __bn.className(count, "count");
+        __bn.handlers(count, {press});
+        __bn.insert(root, count, null);
+        var menu = __bn.create({div});
+        __bn.className(menu, "menu");
+        __bn.attr(menu, "popover", "auto");
+        __bn.insert(root, menu, null);
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            if (type === "press" || type === "dismiss")
+                console.log("ev=" + type + "@" + (key === __bn.key(count) ? "count" : "menu"));
+            return 1;
+        }};
+        __bn.commit();
+        __bn.showPopover(menu, true);
+        __bn.commit();
+        "#,
+        button = Tag::Button as u32,
+        div = Tag::Div as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss.js")
+        .expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
+
+    assert!(host.handle_click(20.0, 20.0));
+    let events: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("ev="))
+        .collect();
+    assert_eq!(events, ["dismiss@menu", "press@count"]);
+    assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
+}
+
+#[test]
+fn a_press_on_the_element_that_showed_the_popover_reaches_it_without_a_light_dismiss() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } .anchor { display: block; width: 100px; height: 40px } \
+         .trigger { display: block; width: 100px; height: 40px } \
+         .other { display: block; width: 100px; height: 40px } \
+         .menu { width: 100px; height: 100px }",
+    );
+    // The menu is shown with its trigger's anchor (the trigger's parent) as the source, as
+    // `showPopover({ source })` does.
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var anchor = __bn.create({div});
+        __bn.className(anchor, "anchor");
+        __bn.insert(root, anchor, null);
+        var trigger = __bn.create({button});
+        __bn.className(trigger, "trigger");
+        __bn.handlers(trigger, {press});
+        __bn.insert(anchor, trigger, null);
+        var other = __bn.create({button});
+        __bn.className(other, "other");
+        __bn.handlers(other, {press});
+        __bn.insert(root, other, null);
+        var menu = __bn.create({div});
+        __bn.className(menu, "menu");
+        __bn.attr(menu, "popover", "auto");
+        __bn.insert(root, menu, null);
+        globalThis.__bnDispatch = function(key, type, payload, extra) {{
+            if (type === "press" || type === "dismiss")
+                console.log("ev=" + type + "@" + (key === __bn.key(trigger) ? "trigger"
+                    : key === __bn.key(other) ? "other" : "menu"));
+            return 1;
+        }};
+        __bn.commit();
+        __bn.showPopover(menu, true, anchor);
+        __bn.commit();
+        "#,
+        button = Tag::Button as u32,
+        div = Tag::Div as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss_source.js")
+        .expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
+
+    // On the trigger: its own handler hears the press, the menu stays for it to toggle.
+    assert!(host.handle_click(20.0, 20.0));
+    assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is still open");
+    // Elsewhere: the light dismiss closes it first.
+    assert!(host.handle_click(20.0, 60.0));
+    let events: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("ev="))
+        .collect();
+    assert_eq!(events, ["press@trigger", "dismiss@menu", "press@other"]);
+    assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
+}
+
+#[test]
+fn clicking_overflowing_child_over_sibling_hits_child_and_overflow_hidden_clips() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .stage { position: relative; width: 260px; height: 120px } \
+         .back { position: absolute; left: 0; top: 0; width: 200px; height: 48px } \
+         .parent-vis { position: absolute; left: 0; top: 64px; width: 100px; height: 32px; overflow: visible } \
+         .parent-hid { position: absolute; left: 0; top: 64px; width: 100px; height: 32px; overflow: hidden } \
+         .over { position: absolute; left: 0; top: -64px; width: 120px; height: 48px }",
+    );
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var s1 = __bn.create({div});
+        __bn.className(s1, "stage");
+        __bn.insert(root, s1, null);
+        var back1 = __bn.create({button});
+        __bn.className(back1, "back");
+        __bn.handlers(back1, {press});
+        __bn.insert(s1, back1, null);
+        var p1 = __bn.create({div});
+        __bn.className(p1, "parent-vis");
+        __bn.insert(s1, p1, null);
+        var over1 = __bn.create({button});
+        __bn.className(over1, "over");
+        __bn.handlers(over1, {press});
+        __bn.insert(p1, over1, null);
+
+        var s2 = __bn.create({div});
+        __bn.className(s2, "stage");
+        __bn.insert(root, s2, null);
+        var back2 = __bn.create({button});
+        __bn.className(back2, "back");
+        __bn.handlers(back2, {press});
+        __bn.insert(s2, back2, null);
+        var p2 = __bn.create({div});
+        __bn.className(p2, "parent-hid");
+        __bn.insert(s2, p2, null);
+        var over2 = __bn.create({button});
+        __bn.className(over2, "over");
+        __bn.handlers(over2, {press});
+        __bn.insert(p2, over2, null);
+
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type !== "press") return 0;
+            var name = key === __bn.key(over1) ? "over1"
+                : key === __bn.key(back1) ? "back1"
+                : key === __bn.key(over2) ? "over2"
+                : key === __bn.key(back2) ? "back2" : "other";
+            console.log("hit=" + name);
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        div = Tag::Div as u32,
+        button = Tag::Button as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "overflow_hit.js")
+        .expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+
+    // Stage 1 (overflow: visible): (50, 24) hits overflowing child, not back sibling
+    assert!(host.handle_click(50.0, 24.0));
+    // Stage 2 (overflow: hidden, y starts at 120): (50, 144) hits back sibling, not clipped child
+    assert!(host.handle_click(50.0, 144.0));
+
+    let hits: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("hit="))
+        .collect();
+    assert_eq!(hits, ["over1", "back2"]);
+}
+
+#[test]
+fn clicking_overflowing_child_inside_open_sheet_hits_child_instead_of_sibling_behind() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 } \
+         .sheet { width: 240px; height: 180px; padding: 0; border: none } \
+         .stage { position: relative; width: 240px; height: 180px } \
+         .back { position: absolute; left: 0; top: 0; width: 200px; height: 48px } \
+         .parent { position: absolute; left: 0; top: 72px; width: 100px; height: 32px; overflow: visible } \
+         .over { position: absolute; left: 0; top: -72px; width: 120px; height: 48px }",
+    );
+    let js = format!(
+        r#"
+        var root = __bn.root();
+        var dlg = __bn.create({dialog});
+        __bn.className(dlg, "sheet");
+        __bn.attr(dlg, "open", "");
+        __bn.insert(root, dlg, null);
+
+        var stage = __bn.create({div});
+        __bn.className(stage, "stage");
+        __bn.insert(dlg, stage, null);
+
+        var back = __bn.create({button});
+        __bn.className(back, "back");
+        __bn.handlers(back, {press});
+        __bn.insert(stage, back, null);
+
+        var parent = __bn.create({div});
+        __bn.className(parent, "parent");
+        __bn.insert(stage, parent, null);
+
+        var over = __bn.create({button});
+        __bn.className(over, "over");
+        __bn.handlers(over, {press});
+        __bn.insert(parent, over, null);
+
+        globalThis.__bnDispatch = function(key, type) {{
+            if (type !== "press") return 0;
+            console.log("hit=" + (key === __bn.key(over) ? "sheet-over" : "sheet-back"));
+            return 1;
+        }};
+        __bn.commit();
+        "#,
+        dialog = Tag::Dialog as u32,
+        div = Tag::Div as u32,
+        button = Tag::Button as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "sheet_overflow_hit.js")
+        .expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+
+    let sheet = unsafe { find_open_sheet_node(&host.doc) }.expect("open sheet");
+    let sb = unsafe {
+        compute_sheet_bounds(
+            sheet,
+            Frame {
+                x: 0.0,
+                y: 0.0,
+                w: 320.0,
+                h: 480.0,
+            },
+        )
+    };
+    // Click inside the sheet over the overflowing child region (local (50, 24))
+    assert!(host.handle_click(sb.x + 50.0, sb.y + 24.0));
+    // Click inside the sheet over the uncovered portion of the back sibling (local (160, 24))
+    assert!(host.handle_click(sb.x + 160.0, sb.y + 24.0));
+
+    let hits: Vec<&str> = host
+        .logs()
+        .iter()
+        .filter_map(|(_, m)| m.strip_prefix("hit="))
+        .collect();
+    assert_eq!(hits, ["sheet-over", "sheet-back"]);
+}

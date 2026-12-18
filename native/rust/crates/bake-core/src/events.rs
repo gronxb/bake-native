@@ -182,6 +182,83 @@ pub unsafe fn hit_test(
     hit_test_node(root, x, y, 0.0, 0.0, overlays)
 }
 
+#[inline]
+fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option<(f32, f32)> {
+    let tf = n.direct_transform.unwrap_or(n.computed.transform);
+    let rx = rel_x - tf.tx;
+    let ry = rel_y - tf.ty;
+    if tf.is_identity() {
+        return Some((rx, ry));
+    }
+    let det = tf.a * tf.d - tf.b * tf.c;
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let inv_det = 1.0 / det;
+    let (opx, opy) = n.computed.transform_origin_pct(f.w, f.h);
+    let ox = f.w * (opx * 0.01);
+    let oy = f.h * (opy * 0.01);
+    let dx = rx - ox;
+    let dy = ry - oy;
+    Some((
+        (tf.d * dx - tf.c * dy) * inv_det + ox,
+        (-tf.b * dx + tf.a * dy) * inv_det + oy,
+    ))
+}
+
+/// 2D hit-test inside a subtree root `node` at `(local_x, local_y)` relative to `node`'s
+/// host-placed origin (e.g. a centered `<dialog open>` sheet positioned by the desktop host).
+/// Applies `node`'s own 2D transform and respects `overflow: visible` vs clip, descendant
+/// transforms, z-index/paint order, and `pointer-events`.
+pub unsafe fn hit_test_subtree_local(
+    node: *mut Node,
+    local_x: f32,
+    local_y: f32,
+    overlays: &OverlayStack,
+) -> *mut Node {
+    if node.is_null() {
+        return std::ptr::null_mut();
+    }
+    let n = &*node;
+    if n.removed || n.computed.is_hidden() || crate::node::is_list_slot_unbound(node) {
+        return std::ptr::null_mut();
+    }
+    let f = n.applied.frame.unwrap_or_default();
+    let Some((px, py)) = inverse_transform_local(n, f, local_x, local_y) else {
+        return std::ptr::null_mut();
+    };
+    let inside = px >= 0.0 && py >= 0.0 && px <= f.w && py <= f.h;
+    let clips = n.computed.overflow_x != 0
+        || n.computed.overflow_y != 0
+        || n.effective_view_kind() == VIEW_KIND_LIST;
+    if clips && !inside && !n.is_root {
+        return std::ptr::null_mut();
+    }
+    let pe = n.computed.inherited.pointer_events;
+    if pe != 3 {
+        let child_x = px + n.scroll_x;
+        let child_y = py + n.scroll_y;
+        for child in paint_children(node, overlays).into_iter().rev() {
+            let hit = if (*child).parent == node {
+                hit_test_node(child, child_x, child_y, n.scroll_x, n.scroll_y, overlays)
+            } else if overlays.is_open(child) {
+                let (ox, oy) = absolute_origin(child);
+                hit_test_node(child, px - ox, py - oy, 0.0, 0.0, overlays)
+            } else {
+                let (ox, oy) = crate::paint_order::lifted_parent_offset(child, node);
+                hit_test_node(child, child_x - ox, child_y - oy, n.scroll_x, n.scroll_y, overlays)
+            };
+            if !hit.is_null() {
+                return hit;
+            }
+        }
+    }
+    if inside && pe != 1 && pe != 2 && !n.is_root {
+        return node;
+    }
+    std::ptr::null_mut()
+}
+
 unsafe fn hit_test_node(
     node: *mut Node,
     local_x: f32,
@@ -204,27 +281,13 @@ unsafe fn hit_test_node(
     };
 
     // Inverse transform point relative to node frame (compensating sticky/fixed/list-slot offsets)
-    let tf = n.direct_transform.unwrap_or(n.computed.transform);
-    let rel_x = local_x - f.x - lx - sticky_dx - tf.tx;
-    let rel_y = local_y - f.y - ly - sticky_dy - tf.ty;
-    let (px, py) = if !tf.is_identity() {
-        let t = tf;
-        let det = t.a * t.d - t.b * t.c;
-        if det.abs() < 1e-6 {
-            return std::ptr::null_mut();
-        }
-        let inv_det = 1.0 / det;
-        let (opx, opy) = n.computed.transform_origin_pct(f.w, f.h);
-        let ox = f.w * (opx * 0.01);
-        let oy = f.h * (opy * 0.01);
-        let dx = rel_x - ox;
-        let dy = rel_y - oy;
-        (
-            (t.d * dx - t.c * dy) * inv_det + ox,
-            (-t.b * dx + t.a * dy) * inv_det + oy,
-        )
-    } else {
-        (rel_x, rel_y)
+    let Some((px, py)) = inverse_transform_local(
+        n,
+        f,
+        local_x - f.x - lx - sticky_dx,
+        local_y - f.y - ly - sticky_dy,
+    ) else {
+        return std::ptr::null_mut();
     };
 
     let inside = px >= 0.0 && py >= 0.0 && px <= f.w && py <= f.h;
@@ -574,144 +637,5 @@ pub unsafe fn move_focus_next(
 }
 
 #[cfg(test)]
-mod pre_hermes_tests {
-    use super::*;
-
-    #[test]
-    fn only_interactive_input_on_a_pending_baked_frame_wakes_hermes() {
-        for name in [
-            "press", "click", "input", "beforeinput", "change", "keydown", "keyup",
-            "submit", "select", "valuechange", "isonchange",
-        ] {
-            assert_eq!(pre_hermes_input(name, 63, true, false, true), PreHermesInput::QueueAndWake);
-            assert_eq!(pre_hermes_input(name, 64, true, false, true), PreHermesInput::Wake);
-        }
-        for name in ["scroll", "layout", "bind", "pointermove"] {
-            assert_eq!(pre_hermes_input(name, 0, true, false, true), PreHermesInput::Ignore);
-        }
-        for (baked, held, pending) in [(false, false, true), (true, true, true), (true, false, false)] {
-            assert_eq!(pre_hermes_input("press", 0, baked, held, pending), PreHermesInput::Ignore);
-        }
-    }
-
-    #[test]
-    fn replay_requires_confirmed_in_place_adoption() {
-        assert!(can_replay_pre_hermes(0));
-        assert!(!can_replay_pre_hermes(-1));
-        assert!(!can_replay_pre_hermes(1));
-    }
-
-    fn test_node(is_root: bool) -> Node {
-        Node::new(
-            std::ptr::null_mut(),
-            std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
-            Tag::View,
-            is_root,
-            taffy::NodeId::from(0u64),
-            1,
-            true,
-        )
-    }
-
-    #[test]
-    fn bounding_client_rect_applies_ancestor_rotate_transform() {
-        let mut root = test_node(true);
-        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
-
-        let mut parent = test_node(false);
-        parent.parent = &mut root as *mut Node;
-        parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
-        // 90deg clockwise rotation around default 50% 50% origin (local (100, 50), root (200, 250))
-        parent.computed.has_transform = true;
-        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
-
-        let mut child = test_node(false);
-        child.parent = &mut parent as *mut Node;
-        child.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 50.0, h: 20.0 });
-
-        let rect = unsafe { bounding_client_rect(&child as *const Node) };
-        assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
-        assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
-        assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
-        assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
-    }
-
-    #[test]
-    fn bounding_client_rect_applies_self_rotate_and_scale_around_origin() {
-        let mut root = test_node(true);
-        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
-
-        let mut child = test_node(false);
-        child.parent = &mut root as *mut Node;
-        child.applied.frame = Some(Frame { x: 100.0, y: 100.0, w: 80.0, h: 40.0 });
-        child.computed.has_transform = true;
-        // Scale 2x around center (140, 120) -> 160x80 centered at (140, 120) => x=60, y=80
-        child.computed.transform = Transform2D { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
-
-        let rect = unsafe { bounding_client_rect(&child as *const Node) };
-        assert!((rect.x - 60.0).abs() < 1e-3, "expected x=60, got {}", rect.x);
-        assert!((rect.y - 80.0).abs() < 1e-3, "expected y=80, got {}", rect.y);
-        assert!((rect.w - 160.0).abs() < 1e-3, "expected w=160, got {}", rect.w);
-        assert!((rect.h - 80.0).abs() < 1e-3, "expected h=80, got {}", rect.h);
-    }
-
-    #[test]
-    fn bounding_client_rect_applies_ancestor_scroll_before_ancestor_rotation() {
-        let mut root = test_node(true);
-        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
-
-        let mut parent = test_node(false);
-        parent.parent = &mut root as *mut Node;
-        parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
-        parent.scroll_y = 10.0;
-        parent.computed.has_transform = true;
-        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
-
-        let mut child = test_node(false);
-        child.parent = &mut parent as *mut Node;
-        child.applied.frame = Some(Frame { x: 0.0, y: 10.0, w: 50.0, h: 20.0 });
-
-        // With scroll_y = 10 and child.y = 10, child is at scrolled local (0, 0) before rotation
-        let rect = unsafe { bounding_client_rect(&child as *const Node) };
-        assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
-        assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
-        assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
-        assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
-    }
-
-    #[test]
-    fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
-        let mut root = test_node(true);
-        root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
-        root.scroll_y = 120.0;
-
-        let mut parent = test_node(false);
-        parent.parent = &mut root as *mut Node;
-        parent.applied.frame = Some(Frame { x: 50.0, y: 100.0, w: 200.0, h: 100.0 });
-        parent.scroll_y = 40.0;
-        parent.computed.has_transform = true;
-        parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
-
-        // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
-        let mut modal = test_node(false);
-        modal.parent = &mut parent as *mut Node;
-        modal.element_state = ElementState::MODAL;
-        modal.applied.frame = Some(Frame { x: -50.0, y: -100.0, w: 400.0, h: 800.0 });
-
-        let mut inside = test_node(false);
-        inside.parent = &mut modal as *mut Node;
-        inside.applied.frame = Some(Frame { x: 20.0, y: 60.0, w: 100.0, h: 40.0 });
-
-        let modal_rect = unsafe { bounding_client_rect(&modal as *const Node) };
-        assert!((modal_rect.x - 0.0).abs() < 1e-3, "modal x={}", modal_rect.x);
-        assert!((modal_rect.y - 0.0).abs() < 1e-3, "modal y={}", modal_rect.y);
-        assert!((modal_rect.w - 400.0).abs() < 1e-3, "modal w={}", modal_rect.w);
-        assert!((modal_rect.h - 800.0).abs() < 1e-3, "modal h={}", modal_rect.h);
-
-        let inside_rect = unsafe { bounding_client_rect(&inside as *const Node) };
-        assert!((inside_rect.x - 20.0).abs() < 1e-3, "inside x={}", inside_rect.x);
-        assert!((inside_rect.y - 60.0).abs() < 1e-3, "inside y={}", inside_rect.y);
-        assert!((inside_rect.w - 100.0).abs() < 1e-3, "inside w={}", inside_rect.w);
-        assert!((inside_rect.h - 40.0).abs() < 1e-3, "inside h={}", inside_rect.h);
-    }
-}
+#[path = "events_tests.rs"]
+mod pre_hermes_tests;

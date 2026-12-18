@@ -15,7 +15,7 @@ import android.widget.FrameLayout
 
 internal class ModalOverlayState {
     var dialog: Dialog? = null
-    var container: FrameLayout? = null
+    var container: ViewGroup? = null
     var backdropView: View? = null
     var hoistedView: View? = null
     var hoistedOrigParent: ViewGroup? = null
@@ -27,6 +27,31 @@ internal class ModalOverlayState {
     var lastInsetBottom: Float = 0f
     var lastInsetLeft: Float = 0f
     var syncing: Boolean = false
+}
+
+/**
+ * Full-screen host container for modal `<dialog>` windows. Extends [BakeView] so children
+ * overflowing outside the hoisted modal's frame receive touches before falling through to
+ * [backdrop], while measuring to the dialog window's `MATCH_PARENT` bounds.
+ */
+internal class BakeModalDialogContainer(
+    context: android.content.Context,
+    private val backdrop: View,
+    private val hoistedViewProvider: () -> View?,
+) : BakeView(context) {
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(
+            MeasureSpec.getSize(widthMeasureSpec),
+            MeasureSpec.getSize(heightMeasureSpec),
+        )
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val h = b - t
+        backdrop.layout(0, 0, w, h)
+        (hoistedViewProvider() as? BakeView)?.reapplyLastFrame()
+    }
 }
 
 internal class SheetOverlayState {
@@ -160,19 +185,16 @@ private fun BakeNativeRootView.presentOrUpdateModalDialog(topModal: View, backdr
     var backdrop = modalState.backdropView
     if (dlg == null || !dlg.isShowing || container == null || backdrop == null) {
         val newBackdrop = View(act).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
         }
-        val newContainer = object : FrameLayout(act) {
-            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-                val w = right - left
-                val h = bottom - top
-                newBackdrop.layout(0, 0, w, h)
-                (modalState.hoistedView as? BakeView)?.reapplyLastFrame()
-            }
-        }.apply {
+        val newContainer = BakeModalDialogContainer(
+            context = act,
+            backdrop = newBackdrop,
+            hoistedViewProvider = { modalState.hoistedView },
+        ).apply {
             clipChildren = false
             clipToPadding = false
             addView(newBackdrop)

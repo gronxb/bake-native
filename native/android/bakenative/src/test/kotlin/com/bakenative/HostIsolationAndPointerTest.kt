@@ -198,10 +198,14 @@ class HostIsolationAndPointerTest {
             MotionEvent.PointerCoords().apply { x = p0Local[0]; y = p0Local[1]; pressure = 1f; size = 1f },
             MotionEvent.PointerCoords().apply { x = p1Local[0]; y = p1Local[1]; pressure = 1f; size = 1f },
         )
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, p0Local[0] - 4f, p0Local[1] - 4f, 0)
         val move = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, 2, props, coords, 0, 0, 1f, 1f, 0, 0, 0, 0)
         try {
+            card.dispatchTouchEvent(down)
+            events.clear()
             card.dispatchTouchEvent(move)
         } finally {
+            down.recycle()
             move.recycle()
         }
 

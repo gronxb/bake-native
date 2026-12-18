@@ -61,16 +61,17 @@ pub(super) fn utf8_slice_to_str<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(bytes).unwrap_or("")
 }
 
-/// Packs border style, background-clip, outer-ring, and paint-level flags into the bitfield
-/// expected by `BakeViewHost.setVisual`.
+/// Packs border style, background-clip, outer-ring, paint-level, and pointer pass-through flags
+/// into the bitfield expected by `BakeViewHost.setVisual`.
 ///
 /// - Bits 0-7: `border_style` (style + side mask)
 /// - Bit 8: `background_clip` padding-box bit
-/// - Bits 9-10: outer ring and above-flow paint level from `border_curve >> 1`
+/// - Bits 9-11: outer ring (`0x02`), above-flow paint level (`0x04`), and pointer pass-through
+///   (`0x08`) from `border_curve >> 1`
 pub(super) fn encode_visual_flags(vis: &AppliedVisual) -> i32 {
     vis.border_style as i32
         | ((vis.background_clip as i32 & 1) << 8)
-        | (((vis.border_curve as i32 >> 1) & 3) << 9)
+        | (((vis.border_curve as i32 >> 1) & 7) << 9)
 }
 
 /// Returns `true` when at least two positive border sides have different widths, requiring an
@@ -452,11 +453,16 @@ mod tests {
         assert_eq!((flags >> 9) & 3, 3);
 
         vis.background_clip = 0;
-        vis.border_curve = 0b010; // (>> 1) & 3 == 1
+        vis.border_curve = 0b010; // (>> 1) & 7 == 1
         let flags2 = encode_visual_flags(&vis);
         assert_eq!(flags2 & 0xFF, 0x5A);
         assert_eq!((flags2 >> 8) & 1, 0);
-        assert_eq!((flags2 >> 9) & 3, 1);
+        assert_eq!((flags2 >> 9) & 7, 1);
+
+        vis.border_curve = 0b1000; // pointer-events: none | box-none -> bit 11
+        let flags3 = encode_visual_flags(&vis);
+        assert_eq!((flags3 >> 11) & 1, 1);
+        assert_eq!((flags3 >> 9) & 3, 0);
     }
 
     #[test]

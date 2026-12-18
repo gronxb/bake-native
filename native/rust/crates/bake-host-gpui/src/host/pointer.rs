@@ -174,28 +174,9 @@ impl BakeDesktopHost {
         false
     }
 
-    unsafe fn hit_test_sheet_descendant(node: *mut Node, lx: f32, ly: f32) -> *mut Node {
-        let n = &*node;
-        if n.removed || n.computed.is_hidden() {
-            return std::ptr::null_mut();
-        }
-        for &child in n.children.iter().rev() {
-            let cn = &*child;
-            if cn.removed || cn.computed.is_hidden() {
-                continue;
-            }
-            let cf = cn.applied.frame.unwrap_or_default();
-            let cx = lx + n.scroll_x - cf.x;
-            let cy = ly + n.scroll_y - cf.y;
-            if cx >= 0.0 && cy >= 0.0 && cx <= cf.w && cy <= cf.h {
-                let deep = Self::hit_test_sheet_descendant(child, cx, cy);
-                if !deep.is_null() {
-                    return deep;
-                }
-                return child;
-            }
-        }
-        node
+    unsafe fn hit_test_sheet_descendant(&self, sheet: *mut Node, lx: f32, ly: f32) -> *mut Node {
+        let hit = bake_core::events::hit_test_subtree_local(sheet, lx, ly, &self.doc.overlays);
+        if hit.is_null() { sheet } else { hit }
     }
 
     /// Resolve the GPUI OS mouse cursor for the currently hovered node.
@@ -529,10 +510,24 @@ impl BakeDesktopHost {
                 };
                 let sb = unsafe { compute_sheet_bounds(sheet, vp) };
                 if !inside(sb) {
+                    let overflow_hit = unsafe {
+                        bake_core::events::hit_test_subtree_local(
+                            sheet,
+                            x - sb.x,
+                            y - sb.y,
+                            &self.doc.overlays,
+                        )
+                    };
+                    if !overflow_hit.is_null() {
+                        return ClickRoute::Node {
+                            hit: overflow_hit,
+                            light_dismiss: None,
+                        };
+                    }
                     return ClickRoute::DismissSheet(sheet);
                 }
                 return ClickRoute::Node {
-                    hit: unsafe { Self::hit_test_sheet_descendant(sheet, x - sb.x, y - sb.y) },
+                    hit: unsafe { self.hit_test_sheet_descendant(sheet, x - sb.x, y - sb.y) },
                     light_dismiss: None,
                 };
             }
@@ -801,168 +796,5 @@ impl BakeDesktopHost {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn css_cursor_to_style_maps_standard_values_and_text_default() {
-        assert_eq!(css_cursor_to_style(0, false), None);
-        assert_eq!(css_cursor_to_style(1, false), Some(CursorStyle::PointingHand));
-        assert_eq!(css_cursor_to_style(2, false), Some(CursorStyle::IBeam));
-        assert_eq!(css_cursor_to_style(4, false), Some(CursorStyle::Arrow));
-        assert_eq!(css_cursor_to_style(4, true), Some(CursorStyle::IBeam));
-        assert_eq!(css_cursor_to_style(8, false), Some(CursorStyle::ResizeLeftRight));
-    }
-
-    #[test]
-    fn mouse_pointer_fields_name_the_button_and_place_the_page_point() {
-        let field = |fields: &[(String, JsiValue)], name: &str| {
-            fields.iter().find(|(key, _)| key == name).map(|(_, value)| match value {
-                JsiValue::Number(n) => n.to_string(),
-                JsiValue::String(s) => s.clone(),
-                _ => String::new(),
-            })
-        };
-        // A press of the secondary button, with the page scrolled 120 down.
-        let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 120.0), SECONDARY_BUTTON, SECONDARY_BUTTONS);
-        assert_eq!(field(&fields, "button").as_deref(), Some("2"));
-        assert_eq!(field(&fields, "buttons").as_deref(), Some("2"));
-        assert_eq!(field(&fields, "clientY").as_deref(), Some("20"));
-        assert_eq!(field(&fields, "pageY").as_deref(), Some("140"));
-        assert_eq!(field(&fields, "pointerType").as_deref(), Some("mouse"));
-        // The primary button held during a move.
-        let fields = mouse_pointer_fields(10.0, 20.0, (0.0, 0.0), 0, 1);
-        assert_eq!(field(&fields, "button").as_deref(), Some("0"));
-        assert_eq!(field(&fields, "buttons").as_deref(), Some("1"));
-    }
-
-    #[test]
-    fn filter_scroll_for_touch_action_enforces_locks_only_while_pressed() {
-        // Not pressed -> passes through unchanged
-        assert_eq!(filter_scroll_for_touch_action(false, 1, 10.0, 20.0), Some((10.0, 20.0)));
-        // Pressed + none -> blocked
-        assert_eq!(filter_scroll_for_touch_action(true, 1, 10.0, 20.0), None);
-        // Pressed + pan-x -> zeroes Y, rejects pure Y scroll
-        assert_eq!(filter_scroll_for_touch_action(true, 2, 10.0, 20.0), Some((10.0, 0.0)));
-        assert_eq!(filter_scroll_for_touch_action(true, 2, 0.0, 20.0), None);
-        // Pressed + pan-y -> zeroes X, rejects pure X scroll
-        assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 20.0), Some((0.0, 20.0)));
-        assert_eq!(filter_scroll_for_touch_action(true, 3, 10.0, 0.0), None);
-    }
-}
-
-#[cfg(test)]
-mod light_dismiss_tests {
-    use bake_core::style_keys::HANDLER_PRESS;
-    use bake_core::tags::Tag;
-
-    use crate::host::BakeDesktopHost;
-
-    #[test]
-    fn a_press_outside_an_open_popover_closes_it_and_reaches_what_is_under_it() {
-        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-        host.load_stylesheet(
-            "body { margin: 0 } .count { display: block; width: 100px; height: 40px } \
-             .menu { width: 100px; height: 100px }",
-        );
-        let js = format!(
-            r#"
-            var root = __bn.root();
-            var count = __bn.create({button});
-            __bn.className(count, "count");
-            __bn.handlers(count, {press});
-            __bn.insert(root, count, null);
-            var menu = __bn.create({div});
-            __bn.className(menu, "menu");
-            __bn.attr(menu, "popover", "auto");
-            __bn.insert(root, menu, null);
-            globalThis.__bnDispatch = function(key, type, payload, extra) {{
-                if (type === "press" || type === "dismiss")
-                    console.log("ev=" + type + "@" + (key === __bn.key(count) ? "count" : "menu"));
-                return 1;
-            }};
-            __bn.commit();
-            __bn.showPopover(menu, true);
-            __bn.commit();
-            "#,
-            button = Tag::Button as u32,
-            div = Tag::Div as u32,
-            press = HANDLER_PRESS,
-        );
-        host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss.js")
-            .expect("eval");
-        host.build_scene(320.0, 480.0, 1.0);
-        assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
-
-        assert!(host.handle_click(20.0, 20.0));
-        let events: Vec<&str> = host
-            .logs()
-            .iter()
-            .filter_map(|(_, m)| m.strip_prefix("ev="))
-            .collect();
-        assert_eq!(events, ["dismiss@menu", "press@count"]);
-        assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
-    }
-
-    #[test]
-    fn a_press_on_the_element_that_showed_the_popover_reaches_it_without_a_light_dismiss() {
-        let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
-        host.load_stylesheet(
-            "body { margin: 0 } .anchor { display: block; width: 100px; height: 40px } \
-             .trigger { display: block; width: 100px; height: 40px } \
-             .other { display: block; width: 100px; height: 40px } \
-             .menu { width: 100px; height: 100px }",
-        );
-        // The menu is shown with its trigger's anchor (the trigger's parent) as the source, as
-        // `showPopover({ source })` does.
-        let js = format!(
-            r#"
-            var root = __bn.root();
-            var anchor = __bn.create({div});
-            __bn.className(anchor, "anchor");
-            __bn.insert(root, anchor, null);
-            var trigger = __bn.create({button});
-            __bn.className(trigger, "trigger");
-            __bn.handlers(trigger, {press});
-            __bn.insert(anchor, trigger, null);
-            var other = __bn.create({button});
-            __bn.className(other, "other");
-            __bn.handlers(other, {press});
-            __bn.insert(root, other, null);
-            var menu = __bn.create({div});
-            __bn.className(menu, "menu");
-            __bn.attr(menu, "popover", "auto");
-            __bn.insert(root, menu, null);
-            globalThis.__bnDispatch = function(key, type, payload, extra) {{
-                if (type === "press" || type === "dismiss")
-                    console.log("ev=" + type + "@" + (key === __bn.key(trigger) ? "trigger"
-                        : key === __bn.key(other) ? "other" : "menu"));
-                return 1;
-            }};
-            __bn.commit();
-            __bn.showPopover(menu, true, anchor);
-            __bn.commit();
-            "#,
-            button = Tag::Button as u32,
-            div = Tag::Div as u32,
-            press = HANDLER_PRESS,
-        );
-        host.boot_hermes_and_eval(js.as_bytes(), "light_dismiss_source.js")
-            .expect("eval");
-        host.build_scene(320.0, 480.0, 1.0);
-        assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is open");
-
-        // On the trigger: its own handler hears the press, the menu stays for it to toggle.
-        assert!(host.handle_click(20.0, 20.0));
-        assert_eq!(host.doc.overlays.entries.len(), 1, "the menu is still open");
-        // Elsewhere: the light dismiss closes it first.
-        assert!(host.handle_click(20.0, 60.0));
-        let events: Vec<&str> = host
-            .logs()
-            .iter()
-            .filter_map(|(_, m)| m.strip_prefix("ev="))
-            .collect();
-        assert_eq!(events, ["press@trigger", "dismiss@menu", "press@other"]);
-        assert!(host.doc.overlays.entries.is_empty(), "the menu closed");
-    }
-}
+#[path = "pointer_tests.rs"]
+mod tests;

@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.graphics.Matrix
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
@@ -97,7 +96,7 @@ internal fun BakeViewHost.routePagePointerDown(ev: MotionEvent) {
     if (childAt(container, pt) !== page) return
     val pageX = pt[0]
     val pageY = pt[1]
-    if (page is ViewGroup && pointerViewAt(page, pt) != null) return
+    if (page is ViewGroup && pointerViewAt(page, pageX, pageY) != null) return
     val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
     val extra = buildPointerEventPayload(
         pointerId = pointerId,
@@ -134,8 +133,7 @@ internal fun BakeViewHost.routeHover(ev: MotionEvent, rootWidth: Int, rootHeight
     val y = ev.y
     val node = when (ev.actionMasked) {
         MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> {
-            val pt = floatArrayOf(x, y)
-            val view = pointerViewAt(container, pt)
+            val view = pointerViewAt(container, x, y)
             when {
                 view != null -> viewNodePtrs[view] ?: 0L
                 childAt(container, floatArrayOf(x, y)) === page -> pagePointerNode
@@ -177,7 +175,7 @@ internal fun BakeViewHost.routeWheel(ev: MotionEvent, scrollFactorX: Float, scro
     if (ev.actionMasked != MotionEvent.ACTION_SCROLL || wheelViews.isEmpty()) return false
     val page = rootViewProvider?.invoke() ?: return false
     val container = page.parent as? ViewGroup ?: return false
-    val view = wheelViewAt(container, floatArrayOf(ev.x, ev.y)) ?: return false
+    val view = wheelViewAt(container, ev.x, ev.y) ?: return false
     val node = viewNodePtrs[view] ?: return false
     val (sxPx, syPx) = rootScrollProvider?.invoke() ?: (0 to 0)
     val extra = buildWheelEventPayload(
@@ -195,43 +193,43 @@ internal fun BakeViewHost.routeWheel(ev: MotionEvent, scrollFactorX: Float, scro
     return isPreventDefaultFlagged(dispatchEventFlags(node, "wheel", 0.0, extra))
 }
 
-/** The view with `wheel` listeners nearest above the topmost view under `pt`. */
-private fun BakeViewHost.wheelViewAt(parent: ViewGroup, pt: FloatArray): View? {
-    val child = childAt(parent, pt) ?: return null
-    val inner = if (child is ViewGroup) wheelViewAt(child, pt) else null
-    return inner ?: child.takeIf { wheelViews.containsKey(it) }
-}
+/** The view with `wheel` listeners nearest above the topmost view under `(x, y)`. */
+private fun BakeViewHost.wheelViewAt(parent: ViewGroup, x: Float, y: Float): View? =
+    hitTestMatchingView(parent, x, y) { wheelViews.containsKey(it) }
 
 /**
- * The topmost visible child of `parent` under `pt` (in `parent`'s coordinates), as ViewGroup
- * hit-tests a touch; `pt` becomes the point in the child's coordinates.
+ * The topmost visible direct child of `parent` under `pt` (in `parent`'s coordinates) in reverse
+ * paint/Z order; `pt` becomes the point in the child's coordinates.
  */
 private fun childAt(parent: ViewGroup, pt: FloatArray): View? {
     val local = FloatArray(2)
-    for (c in parent.childCount - 1 downTo 0) {
-        val child = parent.getChildAt(c)
-        if (child.visibility != View.VISIBLE) continue
-        local[0] = pt[0] + parent.scrollX - child.left
-        local[1] = pt[1] + parent.scrollY - child.top
-        if (!child.matrix.isIdentity) {
-            val inverse = Matrix()
-            if (child.matrix.invert(inverse)) inverse.mapPoints(local)
+    var found: View? = null
+    firstChildInReversePaintOrder(parent) { child ->
+        if (child.visibility != View.VISIBLE) return@firstChildInReversePaintOrder false
+        if (!transformPointToChildLocal(parent, child, pt[0], pt[1], local)) {
+            return@firstChildInReversePaintOrder false
         }
-        if (local[0] >= 0f && local[1] >= 0f && local[0] < child.width && local[1] < child.height) {
+        val inChild = BakeHitTestLogic.isPointInBox(local[0], local[1], child.width, child.height)
+        val matched = if (child is BakeView) {
+            hitTestDeepestView(child, local[0], local[1]) != null
+        } else {
+            inChild && !BakePointerPassThrough.isPassThrough(child)
+        }
+        if (matched) {
             pt[0] = local[0]
             pt[1] = local[1]
-            return child
+            found = child
+            true
+        } else {
+            false
         }
     }
-    return null
+    return found
 }
 
-/** The view with pointer handlers nearest above the topmost view under `pt`. */
-private fun BakeViewHost.pointerViewAt(parent: ViewGroup, pt: FloatArray): View? {
-    val child = childAt(parent, pt) ?: return null
-    val inner = if (child is ViewGroup) pointerViewAt(child, pt) else null
-    return inner ?: child.takeIf { pointerViews.containsKey(it) }
-}
+/** The view with pointer handlers nearest above the topmost view under `(x, y)`. */
+private fun BakeViewHost.pointerViewAt(parent: ViewGroup, x: Float, y: Float): View? =
+    hitTestMatchingView(parent, x, y) { pointerViews.containsKey(it) }
 
 internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) {
     // The page root (the root node's view, a ScrollView the root view owns and listens to):
