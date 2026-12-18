@@ -246,6 +246,18 @@ final class BakeFontFaceAndEffectsTests: XCTestCase {
     for x in 0..<16 {
       XCTAssertEqual(deepOut[(6 * 16 + x) * 4], expectedR[x], "periodic mirror mismatch at x=\(x)")
     }
+
+    // 1x1 viewport-corner sliver with max 192px padding stays fast (O(1) draws) and uniform.
+    let onePx: [UInt8] = [29, 78, 216, 255]
+    let sliverSrc = onePx.withUnsafeBufferPointer { buf in
+      makeBakePremulCGImage(widthPx: 1, heightPx: 1, rgba: buf.baseAddress!, rgbaLen: buf.count)
+    }
+    guard let sliverSrc, let sliverPad = bakeMirrorPad(sliverSrc, padPx: 192) else {
+      XCTFail("Expected 1x1 sliver mirror-padded image")
+      return
+    }
+    XCTAssertEqual(sliverPad.image.width, 385)
+    XCTAssertEqual(sliverPad.image.height, 385)
   }
 
   @MainActor

@@ -23,7 +23,9 @@ use crate::images::{DecodedMedia, SvgImageCache};
 use crate::scene::{PaintContent, PaintRecord};
 
 pub(crate) use box_composite::shift_backdrop_records;
-pub(crate) use canvas::{BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px};
+pub(crate) use canvas::{
+    BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px, compute_target_crop_rect_px,
+};
 
 use box_composite::{composite_record_box, fingerprint_backdrop};
 use text_composite::composite_record_text;
@@ -92,16 +94,10 @@ pub(crate) fn paint_backdrop_blur(
     let Some(cap) = compute_capture_rect_px(target.bounds, vp_w, vp_h, scale) else {
         return;
     };
-    let (cx0, cy0, cw, ch) = cap;
-    let tx0 = (target.bounds.x * scale).round() as i32;
-    let ty0 = (target.bounds.y * scale).round() as i32;
-    let tx1 = ((target.bounds.x + target.bounds.w) * scale).round() as i32;
-    let ty1 = ((target.bounds.y + target.bounds.h) * scale).round() as i32;
-    let tw = (tx1 - tx0).max(1) as u32;
-    let th = (ty1 - ty0).max(1) as u32;
-    if (cw as u64) * (ch as u64) > 8_388_608 {
+    let Some((tx0, ty0, tw, th)) = compute_target_crop_rect_px(target.bounds, scale) else {
         return;
-    }
+    };
+    let (cx0, cy0, cw, ch) = cap;
 
     let key = {
         let cache = svg_cache.borrow();

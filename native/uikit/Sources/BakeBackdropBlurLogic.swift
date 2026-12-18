@@ -152,11 +152,23 @@ enum BakeBackdropBlurLogic {
   }
 
   /// Computes periodic `SkTileMode::kMirror` tile placements along one axis of `lengthPx` padded
-  /// outward by `padPx` on both sides. Handles thin/small elements where `padPx > lengthPx`.
+  /// outward by `padPx` on both sides. Handles thin/small elements where `padPx > lengthPx`, and
+  /// collapses 1px slivers to a single stretched tile to avoid `O(pad)` draws on the main thread.
   static func mirrorTiles(lengthPx: Int, padPx: Int) -> [MirrorTile] {
     guard lengthPx > 0 else { return [] }
     let pad = max(0, padPx)
     let outLen = lengthPx + pad * 2
+    if lengthPx == 1 {
+      return [
+        MirrorTile(
+          index: 0,
+          clipStart: 0,
+          clipLength: outLen,
+          translate: 0,
+          scale: CGFloat(outLen)
+        )
+      ]
+    }
     let count = pad > 0 ? (pad + lengthPx - 1) / lengthPx : 0
     var tiles: [MirrorTile] = []
     tiles.reserveCapacity(count * 2 + 1)

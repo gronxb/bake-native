@@ -187,9 +187,61 @@ final class BackdropBlurLogicTests: XCTestCase {
       ),
       CGRect(x: -40, y: 0, width: 200, height: 80)
     )
+    // Partially off-screen right edge: outX stays 0, outW covers full target width.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: 340, y: 10, width: 100, height: 40),
+        captureRect: CGRect(x: 340, y: 10, width: 50, height: 40),
+        snapWidthPx: 100,
+        snapHeightPx: 80,
+        scale: 2
+      ),
+      CGRect(x: 0, y: 0, width: 200, height: 80)
+    )
+    // Partially off-screen top edge (UIKit minY=-20, maxY=60; CoreImage Y is bottom-up so outY=0, outH=160).
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: 10, y: -20, width: 100, height: 80),
+        captureRect: CGRect(x: 10, y: 0, width: 100, height: 60),
+        snapWidthPx: 200,
+        snapHeightPx: 120,
+        scale: 2
+      ),
+      CGRect(x: 0, y: 0, width: 200, height: 160)
+    )
+    // Partially off-screen bottom edge (UIKit maxY=864 > rootMaxY=844 -> CoreImage outY = -40).
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: 10, y: 784, width: 100, height: 80),
+        captureRect: CGRect(x: 10, y: 784, width: 100, height: 60),
+        snapWidthPx: 200,
+        snapHeightPx: 120,
+        scale: 2
+      ),
+      CGRect(x: 0, y: -40, width: 200, height: 160)
+    )
+    // Oversized off-screen target (> maxOutputPixels) falls back safely to snapCG extent.
+    XCTAssertEqual(
+      BakeBackdropBlurLogic.computeBlurOutputRectPx(
+        targetInRoot: CGRect(x: 0, y: -5000, width: 2000, height: 5100),
+        captureRect: CGRect(x: 0, y: 0, width: 2000, height: 100),
+        snapWidthPx: 4000,
+        snapHeightPx: 200,
+        scale: 2
+      ),
+      CGRect(x: 0, y: 0, width: 4000, height: 200)
+    )
   }
 
   func testMirrorTilesCoverThinElementsPeriodicallyBeyondLength() {
+    // Non-positive lengths return empty.
+    XCTAssertEqual(BakeBackdropBlurLogic.mirrorTiles(lengthPx: 0, padPx: 10), [])
+    XCTAssertEqual(BakeBackdropBlurLogic.mirrorTiles(lengthPx: -1, padPx: 10), [])
+
+    // 1px sliver collapses to a single stretched tile even for maximum 192px padding (O(1) draws).
+    let sliver = BakeBackdropBlurLogic.mirrorTiles(lengthPx: 1, padPx: 192)
+    XCTAssertEqual(sliver, [.init(index: 0, clipStart: 0, clipLength: 385, translate: 0, scale: 385)])
+
     // Thin 4px element with 6px padding on each side -> output length 16, tiles -2...2.
     let tiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: 4, padPx: 6)
     XCTAssertEqual(tiles.map(\.index), [-2, -1, 0, 1, 2])

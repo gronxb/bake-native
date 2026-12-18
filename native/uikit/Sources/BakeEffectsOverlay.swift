@@ -138,9 +138,9 @@ private let bakeBackdropCIContext: CIContext = CIContext(options: [
   .outputColorSpace: NSNull(),
 ])
 
-/// Mirror-pads `cgImage` outward by `padPx` on every side using periodic `SkTileMode::kMirror`
-/// tiling, matching Chromium's `SkiaRenderer` backdrop-filter boundary behavior even on thin bars
-/// where `padPx > min(width, height)`.
+/// Mirror-pads `cgImage` outward by `padPx` on every side using 2-pass separable periodic
+/// `SkTileMode::kMirror` tiling (`O(X + Y)` draws instead of `O(X * Y)`), matching Chromium's
+/// `SkiaRenderer` backdrop-filter boundary behavior even on thin bars or 1px viewport slivers.
 func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)? {
   let w = cgImage.width
   let h = cgImage.height
@@ -149,30 +149,52 @@ func bakeMirrorPad(_ cgImage: CGImage, padPx: Int) -> (image: CGImage, pad: Int)
   guard pad > 0 else { return (cgImage, 0) }
   let outW = w + pad * 2
   let outH = h + pad * 2
-  guard let ctx = CGContext(
+  let space = cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB()
+  let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
+
+  // Pass 1: horizontal mirror padding (`w x h` -> `outW x h`).
+  guard let horizCtx = CGContext(
+    data: nil,
+    width: outW,
+    height: h,
+    bitsPerComponent: 8,
+    bytesPerRow: outW * 4,
+    space: space,
+    bitmapInfo: bitmapInfo
+  ) else { return nil }
+  horizCtx.interpolationQuality = .none
+  let srcRect = CGRect(x: 0, y: 0, width: w, height: h)
+  for tx in BakeBackdropBlurLogic.mirrorTiles(lengthPx: w, padPx: pad) {
+    horizCtx.saveGState()
+    horizCtx.clip(to: CGRect(x: tx.clipStart, y: 0, width: tx.clipLength, height: h))
+    horizCtx.translateBy(x: tx.translate, y: 0)
+    horizCtx.scaleBy(x: tx.scale, y: 1)
+    horizCtx.draw(cgImage, in: srcRect)
+    horizCtx.restoreGState()
+  }
+  guard let horizImage = horizCtx.makeImage() else { return nil }
+
+  // Pass 2: vertical mirror padding (`outW x h` -> `outW x outH`).
+  guard let vertCtx = CGContext(
     data: nil,
     width: outW,
     height: outH,
     bitsPerComponent: 8,
     bytesPerRow: outW * 4,
-    space: cgImage.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    space: space,
+    bitmapInfo: bitmapInfo
   ) else { return nil }
-  ctx.interpolationQuality = .none
-  let imgRect = CGRect(x: 0, y: 0, width: w, height: h)
-  let xTiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: w, padPx: pad)
-  let yTiles = BakeBackdropBlurLogic.mirrorTiles(lengthPx: h, padPx: pad)
-  for ty in yTiles {
-    for tx in xTiles {
-      ctx.saveGState()
-      ctx.clip(to: CGRect(x: tx.clipStart, y: ty.clipStart, width: tx.clipLength, height: ty.clipLength))
-      ctx.translateBy(x: tx.translate, y: ty.translate)
-      ctx.scaleBy(x: tx.scale, y: ty.scale)
-      ctx.draw(cgImage, in: imgRect)
-      ctx.restoreGState()
-    }
+  vertCtx.interpolationQuality = .none
+  let horizRect = CGRect(x: 0, y: 0, width: outW, height: h)
+  for ty in BakeBackdropBlurLogic.mirrorTiles(lengthPx: h, padPx: pad) {
+    vertCtx.saveGState()
+    vertCtx.clip(to: CGRect(x: 0, y: ty.clipStart, width: outW, height: ty.clipLength))
+    vertCtx.translateBy(x: 0, y: ty.translate)
+    vertCtx.scaleBy(x: 1, y: ty.scale)
+    vertCtx.draw(horizImage, in: horizRect)
+    vertCtx.restoreGState()
   }
-  guard let padded = ctx.makeImage() else { return nil }
+  guard let padded = vertCtx.makeImage() else { return nil }
   return (padded, pad)
 }
 
