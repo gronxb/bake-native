@@ -236,6 +236,30 @@ pub(super) fn encode_computed(style: &ComputedStyle, w: &mut StyleBinaryWriter) 
     put!(132, fx.backdrop_filter, |w, v| w.filters(v));
     put!(133, c1.text_underline_offset, |w, v| w.length(v));
     put!(134, c1.font_variant_numeric, |w, v| w.u8(v.bits()));
+    put!(135, bg.mask.image, |w, v| w.optional(v, |w, x| w.string(x)));
+    put!(136, bg.mask.gradient, |w, v| w.optional(v, |w, g| w.json(&gradient_json(g))));
+    put!(137, bg.mask.radial, |w, v| w.optional(v, |w, g| w.radial(g)));
+    put!(138, bg.mask.conic, |w, v| w.optional(v, |w, g| {
+        w.f64(g.from);
+        w.length(&g.center.0);
+        w.length(&g.center.1);
+        w.stops(&g.stops);
+    }));
+    put!(139, bg.mask.size, |w, v| match v {
+        crate::images::CssBackgroundSize::Cover => w.u8(0),
+        crate::images::CssBackgroundSize::Contain => w.u8(1),
+        crate::images::CssBackgroundSize::Explicit(a, b) => {
+            w.u8(2);
+            w.length(a);
+            w.length(b);
+        }
+    });
+    put!(140, bg.mask.position, |w, v| {
+        w.length(&v.x);
+        w.length(&v.y);
+    });
+    put!(141, bg.mask.repeat, |w, v| w.u8(u8::from(v.x) | (u8::from(v.y) << 1)));
+    put!(142, bg.mask.mode, |w, v| w.string(v.as_str()));
     w.u8(0xFF);
 }
 
@@ -461,6 +485,30 @@ pub(super) fn decode_computed(r: &mut StyleBinaryReader<'_>) -> Result<ComputedS
             132 => crate::rare_set!(s.fx, backdrop_filter, r.filters(132)?),
             133 => crate::rare_set!(s.c1, text_underline_offset, r.length()?),
             134 => crate::rare_set!(s.c1, font_variant_numeric, crate::FontVariantNumeric::from_bits(r.u8()?)),
+            135 => crate::rare_set!(s.bg, mask.image, r.optional(|r| r.string())?),
+            136 => crate::rare_set!(s.bg, mask.gradient, r.optional(|r| r.json(id, gradient_from))?),
+            137 => crate::rare_set!(s.bg, mask.radial, r.optional(|r| r.radial())?),
+            138 => {
+                s.bg.write().mask.conic = r.optional(|r| {
+                    let from = r.f64()?;
+                    let center = (r.length()?, r.length()?);
+                    Ok(ConicGradient { from, center, stops: r.stops()? })
+                })?
+            }
+            139 => {
+                s.bg.write().mask.size = match r.u8()? {
+                    0 => crate::images::CssBackgroundSize::Cover,
+                    1 => crate::images::CssBackgroundSize::Contain,
+                    2 => crate::images::CssBackgroundSize::Explicit(r.length()?, r.length()?),
+                    _ => return Err(StyleBinaryError::BadValue(139)),
+                }
+            }
+            140 => crate::rare_set!(s.bg, mask.position, crate::images::CssImagePosition { x: r.length()?, y: r.length()? }),
+            141 => {
+                let b = r.u8()?;
+                crate::rare_set!(s.bg, mask.repeat, crate::images::CssBackgroundRepeat { x: b & 1 != 0, y: b & 2 != 0 });
+            }
+            142 => crate::rare_set!(s.bg, mask.mode, r.raw(crate::mask::CssMaskMode::from_keyword)?),
             _ => return Err(StyleBinaryError::UnknownField(id)),
         }
     }
@@ -516,6 +564,11 @@ mod tests {
             )
         );
         crate::rare_set!(s.fx, backdrop_filter, vec![CssFilterOp::Blur(8.0), CssFilterOp::Saturate(1.2)]);
+        crate::rare_set!(s.bg, mask.image, Some(r#"url("data:image/svg+xml,<svg/>")"#.into()));
+        crate::rare_set!(s.bg, mask.size, crate::images::CssBackgroundSize::Contain);
+        crate::rare_set!(s.bg, mask.position, crate::images::CssImagePosition::CENTER);
+        crate::rare_set!(s.bg, mask.repeat, crate::images::CssBackgroundRepeat { x: false, y: false });
+        crate::rare_set!(s.bg, mask.mode, crate::mask::CssMaskMode::Alpha);
 
         let bytes = s.to_binary();
         let decoded = ComputedStyle::from_binary(&bytes).unwrap();

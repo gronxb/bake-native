@@ -125,6 +125,7 @@ extension BakeText {
   }
 
   func clearEffectsBitmap() {
+    bakeAuxState(for: self, create: false)?.suppressCornerMaskForEffects = false
     guard let ov = effectsOverlay else { return }
     ov.removeFromSuperview()
     effectsOverlay = nil
@@ -147,10 +148,18 @@ extension BakeText {
       sub.isHidden = true
     }
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
-    if let ov = effectsOverlay, (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0) {
-      clipsToBounds = false
-      layer.mask = nil
+    let suppressCorner = if let ov = effectsOverlay,
+       (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0)
+    {
+      true
+    } else {
+      false
     }
+    if suppressCorner {
+      clipsToBounds = false
+    }
+    bakeAuxState(for: self, create: suppressCorner)?.suppressCornerMaskForEffects = suppressCorner
+    bakeApplyLayerMaskOwner(on: self)
   }
 
   func applyBackgroundImage(url: String, spec: bake_bg_image_spec, bundleDirectory: URL?) {
@@ -318,6 +327,9 @@ extension BakeText {
         cornerMaskLayer: cornerMaskLayer,
         borderOverlayLayer: borderOverlayLayer
       )
+      if cornerMaskLayer != nil, bakeAuxState(for: self, create: false)?.maskState != nil {
+        bakeLayoutMaskLayer(of: self, forceRedraw: true)
+      }
     }
   }
 

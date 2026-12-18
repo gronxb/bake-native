@@ -157,6 +157,7 @@ unsafe fn walk_node(
         sync_text_extras(inst, env, node);
         sync_inline_fragments(inst, env, node);
         sync_backdrop_blur(inst, env, node);
+        crate::css_mask::sync_mask(inst, env, node, dpr);
         if n.effective_view_kind() == VIEW_KIND_LIST {
             sync_list_flags_for_view(inst, env, n.view, inst.doc.list_flags(node));
             sync_list_commands_for_view(inst, env, node, n.view);

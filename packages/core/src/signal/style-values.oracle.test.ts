@@ -142,6 +142,10 @@ const cssKeyArb = fc.constantFrom(
   'color',
   'background-color',
   'Background-Color',
+  'background-image',
+  'mask-image',
+  '-webkit-mask-image',
+  'content',
   'border-top-left-radius',
   '-webkit-line-clamp',
   'font-size',
@@ -150,7 +154,19 @@ const cssKeyArb = fc.constantFrom(
   'OPACITY',
 );
 const cssCustomKeyArb = fc.constantFrom('--brand-color', '--spacing-2', '--my-var');
-const cssValArb = fc.constantFrom('red', '#0f172a', '12px', 'url(https://a.b/c.png)', '1px solid #ccc', '0.5');
+const cssValArb = fc.constantFrom(
+  'red',
+  '#0f172a',
+  '12px',
+  'url(https://a.b/c.png)',
+  'url("data:image/svg+xml;base64,PHN2Zy8+")',
+  "url('data:image/svg+xml;utf8,<svg/>')",
+  'url(data:image/svg+xml;base64,PHN2Zy8+)',
+  '"a\\";b"',
+  ')red',
+  '1px solid #ccc',
+  '0.5',
+);
 
 const declSpecArb: fc.Arbitrary<DeclSpec> = fc.oneof(
   {
@@ -218,6 +234,7 @@ const CSS_INLINE_STATES = [
   'camel-case-hyphen',
   'custom-property-preserved',
   'colon-in-value-preserved',
+  'semicolon-in-value-preserved',
   'malformed-skipped',
   'duplicate-last-wins',
 ] as const;
@@ -231,11 +248,13 @@ function cssInlineReached(h: CssInlineHistory): string[] {
     if (d.kind === 'valid') {
       if (d.key.includes('-')) out.push('camel-case-hyphen');
       if (d.val.includes(':')) out.push('colon-in-value-preserved');
+      if (d.val.includes(';')) out.push('semicolon-in-value-preserved');
       const k = camelCaseCssName(d.key.trim().toLowerCase());
       if (seen.has(k)) hasDup = true;
       seen.add(k);
     } else if (d.kind === 'custom') {
       out.push('custom-property-preserved');
+      if (d.val.includes(';')) out.push('semicolon-in-value-preserved');
       if (seen.has(d.key.trim())) hasDup = true;
       seen.add(d.key.trim());
     } else {
@@ -251,6 +270,11 @@ const cssInlineConstructed = [
     name: 'non-string input returns empty object',
     enters: ['non-string-empty'],
     build: (): CssInlineHistory => ({ mode: 'non-string', tag: 'null' }),
+  },
+  {
+    name: 'empty string returns empty object with zero loop iterations',
+    enters: [],
+    build: (): CssInlineHistory => ({ mode: 'string', decls: [], trailingSemi: false }),
   },
   {
     name: 'hyphenated props camelCase while custom properties stay raw and colons in values survive',
@@ -291,6 +315,58 @@ const cssInlineConstructed = [
       trailingSemi: true,
     }),
   },
+  {
+    name: 'semicolons inside quotes, escaped quotes, and parenthesized data URIs survive',
+    enters: ['semicolon-in-value-preserved', 'colon-in-value-preserved', 'camel-case-hyphen'],
+    build: (): CssInlineHistory => ({
+      mode: 'string',
+      decls: [
+        {
+          kind: 'valid',
+          key: 'mask-image',
+          val: 'url("data:image/svg+xml;base64,PHN2Zy8+")',
+          leadSpace: false,
+          trailSpace: false,
+        },
+        {
+          kind: 'valid',
+          key: '-webkit-mask-image',
+          val: "url('data:image/svg+xml;utf8,<svg/>')",
+          leadSpace: true,
+          trailSpace: false,
+        },
+        {
+          kind: 'valid',
+          key: 'background-image',
+          val: 'url(data:image/svg+xml;base64,PHN2Zy8+)',
+          leadSpace: true,
+          trailSpace: false,
+        },
+        {
+          kind: 'valid',
+          key: 'content',
+          val: '"a\\";b"',
+          leadSpace: true,
+          trailSpace: false,
+        },
+        {
+          kind: 'valid',
+          key: 'color',
+          val: ')red',
+          leadSpace: true,
+          trailSpace: false,
+        },
+        {
+          kind: 'valid',
+          key: 'opacity',
+          val: '0.5',
+          leadSpace: true,
+          trailSpace: false,
+        },
+      ],
+      trailingSemi: true,
+    }),
+  },
 ];
 
 oracleProperty<CssInlineHistory, Record<string, string>>({
@@ -298,9 +374,9 @@ oracleProperty<CssInlineHistory, Record<string, string>>({
   owns: ['packages/core/src/signal/style-values.js#parseCssInlineString'],
   law: {
     statement:
-      'For every string or non-string input, parseCssInlineString returns {} for non-strings and otherwise parses semicolon-delimited declarations, preserving --* custom properties, camelCasing hyphenated names, keeping colons inside values, and letting later duplicates win.',
+      'For every string or non-string input, parseCssInlineString returns {} for non-strings and otherwise parses top-level semicolon-delimited declarations, preserving --* custom properties, camelCasing hyphenated names, keeping colons and quoted/parenthesized semicolons inside values, and letting later duplicates win.',
     authority: 'CSS Syntax Module Level 3 §8.1 (declaration lists) & DOM CSSStyleDeclaration camelCase mapping.',
-    limits: 'Assumes values do not contain unescaped semicolons; trims whitespace around keys and values.',
+    limits: 'Trims whitespace around keys and values; does not validate CSS property grammar.',
   },
   histories: {
     arbitrary: cssInlineArb,

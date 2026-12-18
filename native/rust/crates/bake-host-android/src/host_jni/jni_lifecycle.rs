@@ -72,6 +72,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeCreat
         text_extras_cache: RefCell::new(HashMap::new()),
         inline_fragments_cache: RefCell::new(HashMap::new()),
         backdrop_blur_cache: RefCell::new(HashMap::new()),
+        mask_cache: RefCell::new(HashMap::new()),
         list_flags_cache: RefCell::new(HashMap::new()),
         list_prepend_seq_cache: RefCell::new(HashMap::new()),
         list_scroll_index_seq_cache: RefCell::new(HashMap::new()),

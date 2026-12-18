@@ -130,7 +130,7 @@ rules! {
     "css-background-clip" => "background-clip: content-box / text",
         "native paints a background within the border box or the padding box only (no content-box inset, no glyph mask)",
         "border-box or padding-box (padding on an inner element for content-box)";
-    "css-background-repeat" => "background-repeat: space / round", "native tiles repeat only (no spacing or rounding of the tile size)",
+    "css-background-repeat" => "background-repeat / mask-repeat: space / round", "native tiles repeat only (no spacing or rounding of the tile size)",
         "repeat, no-repeat, repeat-x or repeat-y";
     "css-svg-paint-server" => "fill / stroke: context-fill / context-stroke", "context paints are not drawn (nothing is used)",
         "a color";
@@ -385,7 +385,7 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
         {
             "css-svg-paint-server"
         }
-        P::BackgroundRepeat if words.iter().any(|w| matches!(*w, "space" | "round")) => "css-background-repeat",
+        P::BackgroundRepeat | P::MaskRepeat if words.iter().any(|w| matches!(*w, "space" | "round")) => "css-background-repeat",
         P::BackgroundClip if !matches!(t.as_str(), "border-box" | "padding-box") => "css-background-clip",
         P::TabSize if lengths::parse_number(&t).is_none() => "css-tab-size",
         P::ClipPath if t != "none" && !clip_path_is_empty_inset(&t) => "css-clip-path",
@@ -516,6 +516,7 @@ pub const KEYWORD_CORPUS: &[&str] = &[
     "dense column", "pan-x", "pan-y", "pan-x pan-y", "isolate", "manipulation", "pinch-zoom", "pan-left", "ellipsis", "fade", "break-all", "keep-all", "break-word", "anywhere", "auto-phrase", "all", "contain",
     "horizontal", "vertical", "inline-axis", "block-axis", "visiblepainted", "painted", "fill", "stroke",
     "lining-nums", "oldstyle-nums", "proportional-nums", "tabular-nums", "slashed-zero", "ordinal", "diagonal-fractions", "stacked-fractions",
+    "match-source", "alpha", "luminance",
 ];
 
 /// Longhands whose value is one of a closed set of keywords (the docs list their accepted values).
@@ -527,7 +528,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::AlignItems, P::AlignSelf, P::AlignContent, P::JustifyItems, P::JustifySelf, P::ListStyleType, P::Cursor, P::Appearance,
         P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
-        P::OutlineStyle, P::BackgroundClip, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
         P::FontVariantNumeric,
     ]
     .iter()

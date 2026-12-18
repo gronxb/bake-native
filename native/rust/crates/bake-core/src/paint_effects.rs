@@ -12,6 +12,8 @@ mod box_pipeline;
 mod filters;
 mod geometry;
 mod gradient;
+mod mask;
+mod mask_composite;
 mod outline;
 
 pub use box_pipeline::{
@@ -24,6 +26,16 @@ pub use geometry::{
     needs_effects_or_complex_gradient, needs_gradient_image,
 };
 pub use gradient::raster_gradient_straight_rgba;
+pub use mask::{
+    MAX_MASK_BITMAP_DIM, MaskSpec, MaskTileLayout, bg_gradient_fingerprint,
+    compute_mask_tile_layout, extract_mask_spec, mask_alpha_from_straight_rgba,
+    mask_gradient_fingerprint, mask_layout_spec, raster_mask_gradient_straight_rgba,
+};
+pub use mask_composite::{
+    MaskedBgImageLayer, apply_mask_to_premul_rgba_with_offset, apply_mask_to_straight_bgra,
+    composite_bg_image_into_premul_rgba, mask_alpha_from_premul_rgba, raster_bgra_to_alpha_mask,
+    raster_masked_box_effects_premul_rgba, tile_alpha_mask,
+};
 
 use bake_css::{BackgroundStyle, EffectsStyle, Rare};
 

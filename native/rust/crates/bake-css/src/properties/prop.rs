@@ -176,7 +176,12 @@ props! {
     TextWrap = "text-wrap",
     BackdropFilter = "backdrop-filter",
     TextUnderlineOffset = "text-underline-offset",
-    FontVariantNumeric = "font-variant-numeric"
+    FontVariantNumeric = "font-variant-numeric",
+    MaskImage = "mask-image",
+    MaskSize = "mask-size",
+    MaskPosition = "mask-position",
+    MaskRepeat = "mask-repeat",
+    MaskMode = "mask-mode"
 }
 
 impl Prop {
@@ -245,6 +250,9 @@ impl Prop {
                 ("-webkit-appearance", Prop::Appearance), ("-webkit-transform", Prop::Transform),
                 ("word-wrap", Prop::OverflowWrap), ("-webkit-user-select", Prop::UserSelect),
                 ("-webkit-backdrop-filter", Prop::BackdropFilter),
+                ("-webkit-mask-image", Prop::MaskImage), ("-webkit-mask-size", Prop::MaskSize),
+                ("-webkit-mask-position", Prop::MaskPosition), ("-webkit-mask-repeat", Prop::MaskRepeat),
+                ("-webkit-mask-mode", Prop::MaskMode),
             ];
             for &(k, v) in aliases {
                 d.insert(k, v);

@@ -357,7 +357,7 @@ pub(crate) fn snapped_box(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> 
     Bounds { origin: start, size: size(end.x - start.x, end.y - start.y) }
 }
 
-pub(super) fn subpixel_rounded(b: Bounds<Pixels>, s: f32) -> (Bounds<Pixels>, u8, u8) {
+pub(crate) fn subpixel_rounded(b: Bounds<Pixels>, s: f32) -> (Bounds<Pixels>, u8, u8) {
     let s = s.max(1.0);
     let qx = (f32::from(b.origin.x) * s * 4.0).round() as i32;
     let qy = (f32::from(b.origin.y) * s * 4.0).round() as i32;

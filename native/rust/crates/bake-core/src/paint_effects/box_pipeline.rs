@@ -9,6 +9,7 @@ use super::geometry::{
     make_rrect, needs_gradient_image, padding_rrect, svg_rgba,
 };
 use super::gradient::composite_gradient_into;
+use super::mask_composite::{MaskedBgImageLayer, composite_bg_image_into_premul_rgba};
 use super::outline::{paint_outline, paint_ua_focus_ring};
 use super::{BoxEffectSpec, RasterizedBitmap};
 
@@ -25,6 +26,18 @@ pub fn raster_box_effects_premul_rgba_subpixel(
     scale: f32,
     sub_x_q: u8,
     sub_y_q: u8,
+) -> Option<RasterizedBitmap> {
+    raster_box_effects_premul_rgba_inner(spec, scale, sub_x_q, sub_y_q, None, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn raster_box_effects_premul_rgba_inner(
+    spec: &BoxEffectSpec,
+    scale: f32,
+    sub_x_q: u8,
+    sub_y_q: u8,
+    per_side_borders: Option<([f32; 4], [u32; 4])>,
+    bg_image: Option<&MaskedBgImageLayer<'_>>,
 ) -> Option<RasterizedBitmap> {
     if !(spec.w > 0.0 && spec.h > 0.0) {
         return None;
@@ -107,6 +120,20 @@ pub fn raster_box_effects_premul_rgba_subpixel(
             scale,
         );
     }
+    if let Some(bg) = bg_image {
+        composite_bg_image_into_premul_rgba(
+            &mut rgba,
+            cw,
+            ch,
+            ox_px,
+            oy_px,
+            spec.w,
+            spec.h,
+            scale,
+            spec.radii,
+            bg,
+        );
+    }
 
     // Resume on a fresh BoxCanvas for inset shadows, border, children, and outline.
     let mut top_canvas = BoxCanvas::new(
@@ -147,8 +174,21 @@ pub fn raster_box_effects_premul_rgba_subpixel(
         );
     }
 
-    // 4. Border ring
-    if spec.border_widths.iter().any(|&w| w > 0.0) && (spec.border_color >> 24) > 0 {
+    // 4. Border ring (or per-side colored borders)
+    if let Some(([bt, br, bb, bl], bc)) = per_side_borders {
+        let sides = [
+            (0.0, 0.0, spec.w, bt, bc[0]),
+            ((spec.w - br).max(0.0), 0.0, br, spec.h, bc[1]),
+            (0.0, (spec.h - bb).max(0.0), spec.w, bb, bc[2]),
+            (0.0, 0.0, bl, spec.h, bc[3]),
+        ];
+        for (sx, sy, sw, sh, argb) in sides {
+            if sw > 0.0 && sh > 0.0 && (argb >> 24) > 0 {
+                let rr = RoundedRect::new(sx, sy, sw, sh, [(0.0, 0.0); 4]);
+                top_canvas.fill_rrect(&rr, argb_to_svg_rgba(argb));
+            }
+        }
+    } else if spec.border_widths.iter().any(|&w| w > 0.0) && (spec.border_color >> 24) > 0 {
         top_canvas.fill_ring(&outer, &inner, argb_to_svg_rgba(spec.border_color));
     }
 

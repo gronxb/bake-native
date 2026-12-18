@@ -66,6 +66,7 @@ pub(crate) struct AndroidDirectInstance {
     pub(crate) text_extras_cache: RefCell<HashMap<usize, crate::css_extras::CachedTextExtras>>,
     pub(crate) inline_fragments_cache: RefCell<HashMap<usize, Vec<InlineFragment>>>,
     pub(crate) backdrop_blur_cache: RefCell<HashMap<usize, u32>>,
+    pub(crate) mask_cache: RefCell<HashMap<usize, crate::css_mask::CachedMaskKey>>,
     pub(crate) list_flags_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) list_prepend_seq_cache: RefCell<HashMap<usize, u32>>,
     pub(crate) list_scroll_index_seq_cache: RefCell<HashMap<usize, u32>>,
@@ -152,6 +153,7 @@ impl AndroidDirectInstance {
         self.text_extras_cache.borrow_mut().clear();
         self.inline_fragments_cache.borrow_mut().clear();
         self.backdrop_blur_cache.borrow_mut().clear();
+        self.mask_cache.borrow_mut().clear();
         self.list_flags_cache.borrow_mut().clear();
         self.list_prepend_seq_cache.borrow_mut().clear();
         self.list_scroll_index_seq_cache.borrow_mut().clear();

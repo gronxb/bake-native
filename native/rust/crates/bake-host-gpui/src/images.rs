@@ -116,6 +116,7 @@ pub(crate) struct CachedFontLine {
 
 pub struct SvgImageCache {
     pub(crate) decorations: crate::decorations::DecorationCache,
+    pub(crate) masks: crate::mask::MaskCache,
     pub(crate) backdrops: crate::backdrop::BackdropCache,
     pub(crate) page_backdrop_snapshot: Option<(gpui::Point<gpui::Pixels>, Vec<crate::scene::PaintRecord>)>,
     #[cfg(target_os = "macos")]
@@ -138,6 +139,7 @@ impl Default for SvgImageCache {
     fn default() -> Self {
         Self {
             decorations: Default::default(),
+            masks: Default::default(),
             backdrops: Default::default(),
             page_backdrop_snapshot: None,
             canvases: HashMap::new(),

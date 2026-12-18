@@ -10,6 +10,7 @@
 mod cache;
 mod effects;
 mod inline_fragments;
+mod mask;
 mod styled_text;
 mod text_extras;
 
@@ -22,6 +23,7 @@ use bake_core::node::Node;
 use cache::{doc_caches, release_doc_cache};
 use effects::{resolve_effective_dpr, sync_backdrop_blur, walk_css_extras};
 use inline_fragments::sync_inline_fragments;
+use mask::sync_masks;
 use styled_text::install_styled_text;
 
 pub type BakeAppleStyledMeasureFn = unsafe extern "C" fn(
@@ -106,6 +108,33 @@ pub type BakeAppleInlineFragmentsCb = unsafe extern "C" fn(
     count: usize,
 );
 
+#[repr(C)]
+pub struct BakeAppleMaskSpec {
+    pub url: *const c_char,
+    pub url_len: usize,
+    pub size_mode: u8,
+    pub repeat_mode: u8,
+    pub width_auto: u8,
+    pub height_auto: u8,
+    pub width_pct: f32,
+    pub width_px: f32,
+    pub height_pct: f32,
+    pub height_px: f32,
+    pub pos_x_pct: f32,
+    pub pos_x_px: f32,
+    pub pos_y_pct: f32,
+    pub pos_y_px: f32,
+    pub mask_mode: u8,
+    pub has_gradient: u8,
+    pub grad_width: u32,
+    pub grad_height: u32,
+    pub grad_rgba: *const u8,
+    pub grad_rgba_len: usize,
+}
+
+pub type BakeAppleMaskCb =
+    unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, spec: *const BakeAppleMaskSpec);
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_apple_doc_install_styled_text(
     doc: *mut Doc,
@@ -185,6 +214,25 @@ pub unsafe extern "C" fn bake_apple_doc_sync_inline_fragments(
     let Ok(mut map) = doc_caches().lock() else { return };
     let cache = map.entry(doc_key).or_default();
     sync_inline_fragments(cache, ctx, doc_ref.root, cb);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_apple_doc_sync_masks(
+    doc: *const Doc,
+    ctx: *mut c_void,
+    dpr: f32,
+    on_mask: Option<BakeAppleMaskCb>,
+) {
+    let Some(doc_ref) = doc.as_ref() else { return };
+    if doc_ref.root.is_null() {
+        return;
+    }
+    let Some(cb) = on_mask else { return };
+    let effective_dpr = resolve_effective_dpr(dpr, doc_ref.dpr);
+    let doc_key = doc as usize;
+    let Ok(mut map) = doc_caches().lock() else { return };
+    let cache = map.entry(doc_key).or_default();
+    sync_masks(cache, ctx, doc_ref.root, effective_dpr, cb);
 }
 
 #[unsafe(no_mangle)]

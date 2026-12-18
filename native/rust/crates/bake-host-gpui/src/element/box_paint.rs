@@ -176,6 +176,31 @@ pub(super) fn paint_box_surface(
     window: &mut Window,
     cx: &mut App,
 ) -> BoxSurfaceState {
+    // 0. CSS `mask-image` compositing (icon tinting, gradient masks, effects, borders, bg-image,
+    //    and masked child boxes via unified `bake_core::paint_effects`).
+    if rec.css_background.mask.is_active() {
+        let uniform_border = rec.uniform_border_color();
+        crate::mask::paint_masked_box_surface(
+            rec,
+            content_bounds,
+            bounds,
+            clamped_r,
+            svg_cache,
+            window,
+            cx,
+        );
+        return BoxSurfaceState {
+            painted_effects: true,
+            has_bg: false,
+            has_border: false,
+            has_media_layer: false,
+            uniform_border,
+            bc: gpui::transparent_black(),
+            borders: Edges::all(px(0.0)),
+            bstyle: BorderStyle::Solid,
+        };
+    }
+
     // 1. Unified CSS paint effects path (outer/multiple/inset `box-shadow`, `outline`,
     //    `filter` chain, and filtered child boxes) rasterized via Skia-parity `BoxCanvas`.
     let uniform_border = rec.uniform_border_color();

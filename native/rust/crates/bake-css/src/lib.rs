@@ -34,6 +34,7 @@ mod json;
 mod lengths;
 mod lint;
 mod lint_custom_prop;
+mod mask;
 mod math_expr;
 mod media;
 pub use media::flatten_media;
@@ -72,6 +73,7 @@ pub use font_face::{ALL_CODE_POINTS, FontDisplay, FontFaceError, FontFaceRule, F
 pub use effects::{blur_extent, ink_outsets};
 pub use gradients::{GradientDirection, GradientStop, LinearGradient, resolve_stops};
 pub use images::{CssBackgroundRepeat, CssBackgroundSize, CssImagePosition, CssObjectFit, background_url, resolve_transform_origin, url_of};
+pub use mask::{CssMaskMode, CssMaskStyle};
 pub use inline::InlineValue;
 pub use invalidation::{ElementChange, InvalidationIndex};
 pub use lint::{CssDiagnostic, DiagnosticKind, IGNORED_HINTS, SVG_PROPERTIES, Vars, collect_vars, lint, lint_cli, lint_cli_min_sdk, lint_cli_target, lint_with, lint_with_min_sdk, supported_properties};

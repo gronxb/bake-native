@@ -75,14 +75,48 @@ fn comments_keep_line_numbers() {
 fn native_gate() {
     // Web-only blocks are neither linted nor applied; native-only blocks are both.
     let css = "@supports not (-bake-native: true) { .a { box-shadow: none } }
-@supports (-bake-native:true) { .a { mask: none } }
+@supports (-bake-native:true) { .a { mix-blend-mode: multiply } }
 @supports (display: grid) { .a { color: red } }";
-    let mask_column = css.lines().nth(1).unwrap().find("mask:").unwrap() + 1;
-    assert_eq!(messages(css), [format!("2:{mask_column} property"), "3:1 at-rule".to_owned()]);
+    let blend_column = css.lines().nth(1).unwrap().find("mix-blend-mode:").unwrap() + 1;
+    assert_eq!(messages(css), [format!("2:{blend_column} property"), "3:1 at-rule".to_owned()]);
     let sheet = StyleSheet::new(
         "@supports not (-bake-native: true) { .a { color: red } } @supports (-bake-native: true) { .a { color: blue } }",
     );
     assert_eq!(sheet.rule_count(), 1);
+}
+
+#[test]
+fn mask_properties_positive_and_fail_closed() {
+    let ok = r#"
+.icon {
+  mask-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg/%3E");
+  mask-size: contain;
+  -webkit-mask-size: 24px 24px;
+  mask-position: center;
+  -webkit-mask-position: 50% 50%;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: repeat-x;
+  mask-mode: alpha;
+  -webkit-mask-mode: luminance;
+}
+.grad {
+  mask-image: linear-gradient(to right, black, transparent);
+}
+.short {
+  mask: url("icon.svg") center / contain no-repeat alpha;
+  -webkit-mask: url("icon.svg") center / cover no-repeat;
+}
+.reset {
+  mask-image: none;
+  mask: none;
+}
+"#;
+    assert_eq!(messages(ok), Vec::<String>::new());
+    assert_eq!(ids(".a { mask-repeat: space }"), ["css-background-repeat"]);
+    assert_eq!(ids(".a { -webkit-mask-repeat: round }"), ["css-background-repeat"]);
+    assert_eq!(ids(".a { mask-image: url(a.svg), url(b.svg) }"), ["css-value"]);
+    assert_eq!(ids(".a { mask-mode: bogus }"), ["css-value"]);
 }
 
 /// One input per approximation the runtime would make silently.

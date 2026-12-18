@@ -29,7 +29,7 @@ pub(crate) use box_paint::paint_with_opacity;
 pub(crate) use geometry::{
     argb_to_hsla, clamp_css_radii, compute_object_fit_box, font_weight_for_gpui_family,
     font_weight_from_u16, letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
-    snapped_box,
+    snapped_box, subpixel_rounded,
 };
 
 use crate::host::BakeDesktopHost;
@@ -429,6 +429,7 @@ impl Element for BakeGpuiRootElement {
         #[cfg(target_os = "macos")]
         self.svg_cache.borrow_mut().glyphs.begin_frame(window);
         self.svg_cache.borrow_mut().decorations.begin_frame(window);
+        self.svg_cache.borrow_mut().masks.begin_frame(window);
         self.svg_cache.borrow_mut().backdrops.begin_frame(window);
         self.svg_cache.borrow_mut().release_canvas_frames(window);
         let origin = bounds.origin;

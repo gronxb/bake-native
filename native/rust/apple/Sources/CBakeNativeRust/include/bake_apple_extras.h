@@ -114,6 +114,38 @@ typedef void (*bake_apple_inline_fragments_cb)(
     const bake_apple_inline_fragment *fragments,
     size_t count);
 
+/// Resolved single-layer CSS `mask-image` specification forwarded to Apple hosts.
+/// When `has_gradient != 0`, `grad_rgba` is `grad_width * grad_height * 4` bytes of straight RGBA8
+/// (valid only during the callback). Otherwise `url` holds the mask image URL.
+typedef struct {
+    const char *url;
+    size_t url_len;
+    uint8_t size_mode;
+    uint8_t repeat_mode;
+    uint8_t width_auto;
+    uint8_t height_auto;
+    float width_pct;
+    float width_px;
+    float height_pct;
+    float height_px;
+    float pos_x_pct;
+    float pos_x_px;
+    float pos_y_pct;
+    float pos_y_px;
+    uint8_t mask_mode;
+    uint8_t has_gradient;
+    uint32_t grad_width;
+    uint32_t grad_height;
+    const uint8_t *grad_rgba;
+    size_t grad_rgba_len;
+} bake_apple_mask_spec;
+
+/// Called when a view's CSS `mask-image` changes (`spec == NULL` clears the mask).
+typedef void (*bake_apple_mask_cb)(
+    void *ctx,
+    void *view,
+    const bake_apple_mask_spec *spec);
+
 /// Opts `doc` into `bake-core`'s multi-run CSS IFC fragment layout (`Doc::supports_inline_fragments`).
 void bake_apple_doc_set_supports_inline_fragments(bake_doc *doc, bool enabled);
 
@@ -137,6 +169,13 @@ void bake_apple_doc_sync_inline_fragments(
     const bake_doc *doc,
     void *ctx,
     bake_apple_inline_fragments_cb on_inline_fragments);
+
+/// Walks `doc` after a commit and emits cached CSS `mask-image` specs.
+void bake_apple_doc_sync_masks(
+    const bake_doc *doc,
+    void *ctx,
+    float dpr,
+    bake_apple_mask_cb on_mask);
 
 /// Releases per-document CSS extras caches when `doc` is destroyed or reset.
 void bake_apple_doc_release_extras(const bake_doc *doc);

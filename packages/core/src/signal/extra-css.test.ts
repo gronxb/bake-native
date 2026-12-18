@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseCssInlineString as parseCssInlineValidation } from '../css-var-validation.js';
 import { encodeExtraInlineCss, parseCssInlineString } from './style-keys.js';
-import { hasExtraInlineCssProp, toCssPropName } from './extra-css.js';
+import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
 
 describe('extra-css', () => {
   it('preserves vendor-prefixed webkit properties in both PascalCase and camelCase', () => {
@@ -53,5 +54,60 @@ describe('extra-css', () => {
     } finally {
       (globalThis as Record<string, unknown>).__bakeStrictHost = prevStrict;
     }
+  });
+
+  it('normalizes and serializes standard and webkit-prefixed mask properties', () => {
+    expect(toCssPropName('maskImage')).toBe('mask-image');
+    expect(toCssPropName('WebkitMaskImage')).toBe('-webkit-mask-image');
+    expect(toCssPropName('webkitMaskImage')).toBe('-webkit-mask-image');
+    expect(toCssPropName('WebkitMaskSize')).toBe('-webkit-mask-size');
+    expect(toCssPropName('webkitMaskRepeat')).toBe('-webkit-mask-repeat');
+    expect(toCssPropName('WebkitMask')).toBe('-webkit-mask');
+    expect(styleKey('-webkit-mask-image')).toBe('WebkitMaskImage');
+    expect(styleKey('mask-image')).toBe('maskImage');
+    expect(hasExtraInlineCssProp('maskImage', 'none')).toBe(true);
+    expect(hasExtraInlineCssProp('webkitMaskImage', 'none')).toBe(true);
+    expect(hasExtraInlineCssProp('mask', 'none')).toBe(true);
+
+    const icon = 'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E")';
+    expect(
+      encodeExtraInlineCss({
+        width: 24,
+        height: 24,
+        backgroundColor: '#2563eb',
+        maskImage: icon,
+        WebkitMaskImage: icon,
+        maskSize: 'contain',
+        WebkitMaskSize: 'contain',
+        maskPosition: 'center',
+        maskRepeat: 'no-repeat',
+        maskMode: 'alpha',
+      }),
+    ).toBe(
+      `mask-image:${icon};-webkit-mask-image:${icon};mask-size:contain;-webkit-mask-size:contain;mask-position:center;mask-repeat:no-repeat;mask-mode:alpha;`,
+    );
+
+    expect(
+      encodeExtraInlineCss({
+        webkitMaskImage: 'none',
+        webkitMaskPosition: 'center',
+        mask: 'url("icon.svg") center / contain no-repeat',
+      }),
+    ).toBe('-webkit-mask-image:none;-webkit-mask-position:center;mask:url("icon.svg") center / contain no-repeat;');
+  });
+
+  it('parseCssInlineString preserves semicolons inside base64 and utf8 data URIs', () => {
+    const css =
+      'width: 24px; mask-image: url("data:image/svg+xml;base64,PHN2Zy8+"); -webkit-mask-image: url(\'data:image/svg+xml;utf8,<svg/>\'); background-image: url(data:image/svg+xml;base64,QUJD); content: "a\\";b"; background-color: #2563eb;';
+    const expected = {
+      width: '24px',
+      maskImage: 'url("data:image/svg+xml;base64,PHN2Zy8+")',
+      WebkitMaskImage: "url('data:image/svg+xml;utf8,<svg/>')",
+      backgroundImage: 'url(data:image/svg+xml;base64,QUJD)',
+      content: '"a\\";b"',
+      backgroundColor: '#2563eb',
+    };
+    expect(parseCssInlineString(css)).toEqual(expected);
+    expect(parseCssInlineValidation(css)).toEqual(expected);
   });
 });

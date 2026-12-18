@@ -124,6 +124,7 @@ impl StyleResolver {
                     P::Position => s.position = CssPosition::from_keyword(k).unwrap_or(CssPosition::Static),
                     P::BoxSizing => s.box_sizing = CssBoxSizing::from_keyword(k).unwrap_or(CssBoxSizing::ContentBox),
                     P::BackgroundClip => crate::rare_set!(s.bg, background_clip, CssBackgroundClip::from_keyword(k).unwrap_or(CssBackgroundClip::BorderBox)),
+                    P::MaskMode => crate::rare_set!(s.bg, mask.mode, crate::mask::CssMaskMode::from_keyword(k).unwrap_or_default()),
                     P::BorderCollapse => crate::rare_set!(s.c1, border_collapse, CssBorderCollapse::from_keyword(k).unwrap_or(CssBorderCollapse::Separate)),
                     P::CaptionSide => crate::rare_set!(s.c1, caption_side, CssCaptionSide::from_keyword(k).unwrap_or(CssCaptionSide::Top)),
                     P::FieldSizing => crate::rare_set!(s.c1, field_sizing, CssFieldSizing::from_keyword(k).unwrap_or(CssFieldSizing::Fixed)),
@@ -395,7 +396,7 @@ impl StyleResolver {
             Spec::Raw(Some(r)) if p == P::ClipPath => {
                 crate::rare_set!(s.c1, clip_path_empty, crate::support::clip_path_is_empty_inset(r));
             }
-            Spec::Raw(Some(r)) if matches!(p, P::ObjectFit | P::ObjectPosition | P::BackgroundSize | P::BackgroundPosition | P::BackgroundRepeat) => {
+            Spec::Raw(Some(r)) if matches!(p, P::ObjectFit | P::ObjectPosition | P::BackgroundSize | P::BackgroundPosition | P::BackgroundRepeat | P::MaskSize | P::MaskPosition | P::MaskRepeat) => {
                 // Image properties: validated at parse time, computed here.
                 use crate::images as im;
                 let len = |t: &str| lengths::parse_math_len(t).map(|e| c.length_expr(&e));
@@ -404,8 +405,32 @@ impl StyleResolver {
                     P::ObjectPosition => crate::rare_set!(s.bg, object_position, im::parse_position(r, &len).unwrap_or(im::CssImagePosition::CENTER)),
                     P::BackgroundPosition => crate::rare_set!(s.bg, background_position, im::parse_position(r, &len).unwrap_or(im::CssImagePosition::TOP_LEFT)),
                     P::BackgroundSize => crate::rare_set!(s.bg, background_size, im::parse_background_size(r, &len).unwrap_or_default()),
-                    _ => crate::rare_set!(s.bg, background_repeat, im::parse_background_repeat(r).unwrap_or_default()),
+                    P::BackgroundRepeat => crate::rare_set!(s.bg, background_repeat, im::parse_background_repeat(r).unwrap_or_default()),
+                    P::MaskPosition => crate::rare_set!(s.bg, mask.position, im::parse_position(r, &len).unwrap_or(im::CssImagePosition::TOP_LEFT)),
+                    P::MaskSize => crate::rare_set!(s.bg, mask.size, im::parse_background_size(r, &len).unwrap_or_default()),
+                    _ => crate::rare_set!(s.bg, mask.repeat, im::parse_background_repeat(r).unwrap_or_default()),
                 }
+            }
+            Spec::Raw(r) if p == P::MaskImage => {
+                crate::rare_set!(s.bg, mask.image, r.clone());
+                let current = s.color;
+                let scheme = s.color_scheme;
+                let g = r.as_ref().and_then(|r| {
+                    gradients::any(
+                        r,
+                        &|t| lengths::lin(t).map(|l| c.length_lin(&l)),
+                        &|t| colors::parse(t).map(|cs| cs.resolve(current, scheme)),
+                    )
+                });
+                let (linear, radial, conic) = match g {
+                    Some(gradients::AnyGradient::Linear(g)) => (Some(g), None, None),
+                    Some(gradients::AnyGradient::Radial(g)) => (None, Some(g), None),
+                    Some(gradients::AnyGradient::Conic(g)) => (None, None, Some(g)),
+                    None => (None, None, None),
+                };
+                crate::rare_set!(s.bg, mask.gradient, linear);
+                crate::rare_set!(s.bg, mask.radial, radial);
+                crate::rare_set!(s.bg, mask.conic, conic);
             }
             // Validated at parse time; the declared map carries it (no motion longhand).
             Spec::Raw(_) if p == P::TransformOrigin => {}

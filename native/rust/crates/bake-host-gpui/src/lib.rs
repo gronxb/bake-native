@@ -26,6 +26,7 @@ mod image_picker;
 pub mod images;
 #[cfg(target_os = "macos")]
 mod mac_glyphs;
+mod mask;
 mod modules;
 pub mod net;
 pub mod platform;
