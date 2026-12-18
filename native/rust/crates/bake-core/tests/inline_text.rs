@@ -1591,3 +1591,209 @@ fn multiline_ifc_does_not_double_expand_padded_display_inline_img() {
         );
     }
 }
+
+#[test]
+fn s_strike_and_del_resolve_line_through_and_lay_out_inline() {
+    unsafe {
+        let mut doc = doc_with(
+            "p { margin: 0; width: 320px; font-size: 16px; line-height: 20px; }",
+        );
+        let root = doc.root;
+        let p = el(&mut doc, root, Tag::P, "");
+        let lead = text(&mut doc, p, Tag::Text, "", "Was ");
+        doc.set_attr(lead, "data-bake-text", Some("1"));
+        let s_node = text(&mut doc, p, Tag::S, "", "$10");
+        let sep = text(&mut doc, p, Tag::Text, "", " ");
+        doc.set_attr(sep, "data-bake-text", Some("1"));
+        let strike_node = text(&mut doc, p, Tag::Strike, "", "$20");
+        let sep2 = text(&mut doc, p, Tag::Text, "", " ");
+        doc.set_attr(sep2, "data-bake-text", Some("1"));
+        let del_node = text(&mut doc, p, Tag::Del, "", "$30");
+
+        // Mixed children inside `<s>`: anonymous `#text` run and nested `<b>` both keep line-through.
+        let mixed_p = el(&mut doc, root, Tag::P, "");
+        let mixed_s = el(&mut doc, mixed_p, Tag::S, "");
+        let mixed_run = text(&mut doc, mixed_s, Tag::Text, "", "old ");
+        doc.set_attr(mixed_run, "data-bake-text", Some("1"));
+        let mixed_b = text(&mut doc, mixed_s, Tag::B, "", "price");
+
+        doc.commit(390.0, 844.0);
+
+        for (tag, node, expected_name) in [
+            (Tag::S, s_node, "s"),
+            (Tag::Strike, strike_node, "strike"),
+            (Tag::Del, del_node, "del"),
+        ] {
+            assert_eq!(tag.css_tag_name(), expected_name);
+            assert!(tag.is_text_host(), "{expected_name} must be a text host");
+            assert_eq!(
+                (*node).computed.text_decoration & 2,
+                2,
+                "UA stylesheet must apply line-through to <{expected_name}>"
+            );
+            assert_eq!(
+                (*node).computed.display,
+                bake_core::tags::DISPLAY_INLINE,
+                "<{expected_name}> must be display: inline"
+            );
+            assert_eq!(
+                bake_core::a11y::AxRole::from_node(&*node),
+                bake_core::a11y::AxRole::Text,
+                "leaf <{expected_name}> must have Text accessibility role"
+            );
+        }
+
+        let r_lead = rect_in(lead, p);
+        let r_s = rect_in(s_node, p);
+        let r_strike = rect_in(strike_node, p);
+        let r_del = rect_in(del_node, p);
+        assert!(r_s[0] >= r_lead[2] - 0.5, "<s> must sit inline after lead: lead={r_lead:?} s={r_s:?}");
+        assert!(r_strike[0] > r_s[0], "<strike> must sit inline after <s>: s={r_s:?} strike={r_strike:?}");
+        assert!(r_del[0] > r_strike[0], "<del> must sit inline after <strike>: strike={r_strike:?} del={r_del:?}");
+        assert!(
+            (r_s[1] - r_lead[1]).abs() < 2.0
+                && (r_strike[1] - r_lead[1]).abs() < 2.0
+                && (r_del[1] - r_lead[1]).abs() < 2.0,
+            "s/strike/del must share the same line: lead={r_lead:?} s={r_s:?} strike={r_strike:?} del={r_del:?}"
+        );
+
+        assert_eq!((*mixed_s).computed.text_decoration & 2, 2);
+        assert_eq!(
+            (*mixed_run).computed.text_decoration & 2,
+            2,
+            "anonymous text run inside <s> must inherit line-through"
+        );
+        assert_eq!(
+            (*mixed_b).computed.text_decoration & 2,
+            2,
+            "nested <b> inside <s> must inherit line-through"
+        );
+        assert_eq!(
+            bake_core::a11y::AxRole::from_node(&*mixed_s),
+            bake_core::a11y::AxRole::Generic,
+            "container <s> with children must have Generic accessibility role"
+        );
+
+        // Zero-CSS fast path also applies line-through default.
+        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let plain_root = plain.root;
+        for tag in [Tag::S, Tag::Strike, Tag::Del] {
+            let n = plain.create_node(tag);
+            plain.set_text(n, "x");
+            plain.insert_node(plain_root, n, std::ptr::null_mut());
+            plain.commit(390.0, 844.0);
+            assert_eq!(
+                (*n).computed.text_decoration & 2,
+                2,
+                "zero-CSS fast path must apply line-through to {tag:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn inline_text_decoration_overrides_and_propagates_across_css_and_zero_css_descendants() {
+    use bake_core::style_keys::{StyleKey, UNIT_POINT};
+    use bake_core::tags::DISPLAY_INLINE_BLOCK;
+
+    unsafe {
+        // 1. CSS-enabled doc: `<s style="text-decoration: none">plain</s>` clears UA line-through.
+        let mut doc = doc_with("p { margin: 0; font-size: 16px; }");
+        let root = doc.root;
+        let p = el(&mut doc, root, Tag::P, "");
+
+        let css_clear = text(&mut doc, p, Tag::S, "", "plain");
+        doc.set_attr(css_clear, "style", Some("text-decoration: none"));
+
+        // 2. CSS-enabled doc: numeric `StyleKey::TextDecoration = 0` on `<s>` clears both
+        //    anonymous `#text` run and nested `<span>` descendant.
+        let num_clear_s = el(&mut doc, p, Tag::S, "");
+        doc.set_style(num_clear_s, StyleKey::TextDecoration, 0.0, UNIT_POINT);
+        let num_clear_run = text(&mut doc, num_clear_s, Tag::Text, "", "outer ");
+        doc.set_attr(num_clear_run, "data-bake-text", Some("1"));
+        let num_clear_span = text(&mut doc, num_clear_s, Tag::Span, "", "inner");
+
+        // 3. CSS-enabled doc: numeric `StyleKey::TextDecoration = 2` on `<span>` propagates
+        //    to both anonymous `#text` run and nested `<b>` descendant.
+        let num_strike_span = el(&mut doc, p, Tag::Span, "");
+        doc.set_style(num_strike_span, StyleKey::TextDecoration, 2.0, UNIT_POINT);
+        let num_strike_run = text(&mut doc, num_strike_span, Tag::Text, "", "outer ");
+        doc.set_attr(num_strike_run, "data-bake-text", Some("1"));
+        let num_strike_b = text(&mut doc, num_strike_span, Tag::B, "", "inner");
+
+        doc.commit(390.0, 844.0);
+
+        assert_eq!((*css_clear).computed.text_decoration, 0);
+        assert_eq!((*num_clear_s).computed.text_decoration, 0);
+        assert_eq!(
+            (*num_clear_run).computed.text_decoration,
+            0,
+            "anonymous text run under <s style={{textDecoration: 'none'}}> must clear line-through"
+        );
+        assert_eq!(
+            (*num_clear_span).computed.text_decoration,
+            0,
+            "nested <span> under <s style={{textDecoration: 'none'}}> must not inherit UA line-through"
+        );
+        assert_eq!((*num_strike_span).computed.text_decoration & 2, 2);
+        assert_eq!(
+            (*num_strike_run).computed.text_decoration & 2,
+            2,
+            "anonymous text run under <span style={{textDecoration: 'line-through'}}> must inherit line-through"
+        );
+        assert_eq!(
+            (*num_strike_b).computed.text_decoration & 2,
+            2,
+            "nested <b> under <span style={{textDecoration: 'line-through'}}> must inherit line-through"
+        );
+
+        // 4. Zero-CSS fast path (`!use_css`):
+        //    - `<s>outer <span>inner</span></s>` propagates `2` to both run and `<span>`
+        //    - `<s style={{ textDecoration: 'none' }}>outer <span>inner</span></s>` stays `0`
+        //    - `<s><span style={{ display: 'inline-block' }}>atomic</span></s>` does not propagate
+        let mut plain = Doc::new(HostCallbacks::default(), std::ptr::null_mut());
+        let plain_root = plain.root;
+
+        let s_plain = el(&mut plain, plain_root, Tag::S, "");
+        let run_plain = text(&mut plain, s_plain, Tag::Text, "", "outer ");
+        plain.set_attr(run_plain, "data-bake-text", Some("1"));
+        let span_plain = text(&mut plain, s_plain, Tag::Span, "", "inner");
+
+        let s_cleared = el(&mut plain, plain_root, Tag::S, "");
+        plain.set_style(s_cleared, StyleKey::TextDecoration, 0.0, UNIT_POINT);
+        let run_cleared = text(&mut plain, s_cleared, Tag::Text, "", "outer ");
+        plain.set_attr(run_cleared, "data-bake-text", Some("1"));
+        let span_cleared = text(&mut plain, s_cleared, Tag::Span, "", "inner");
+
+        let s_atomic = el(&mut plain, plain_root, Tag::S, "");
+        let span_atomic = text(&mut plain, s_atomic, Tag::Span, "", "atomic");
+        plain.set_style(
+            span_atomic,
+            StyleKey::Display,
+            f64::from(DISPLAY_INLINE_BLOCK),
+            UNIT_POINT,
+        );
+
+        plain.commit(390.0, 844.0);
+
+        assert_eq!((*s_plain).computed.text_decoration & 2, 2);
+        assert_eq!((*run_plain).computed.text_decoration & 2, 2);
+        assert_eq!(
+            (*span_plain).computed.text_decoration & 2,
+            2,
+            "zero-CSS <s> must propagate line-through to nested <span>"
+        );
+        assert_eq!((*s_cleared).computed.text_decoration, 0);
+        assert_eq!((*run_cleared).computed.text_decoration, 0);
+        assert_eq!(
+            (*span_cleared).computed.text_decoration,
+            0,
+            "zero-CSS <s style={{textDecoration: 'none'}}> must keep nested <span> at 0"
+        );
+        assert_eq!(
+            (*span_atomic).computed.text_decoration,
+            0,
+            "zero-CSS atomic inline-block child must not inherit line-through from <s>"
+        );
+    }
+}

@@ -270,3 +270,52 @@ test(
     ).toBeLessThan(normal.height * 0.6);
   },
 );
+
+test(
+  's, strike, and del tags render visible inline text on the same line',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    const unit = await cssUnit(screen);
+    const mobile = isMobile(platform);
+    const toggle = screen.getByRole('button', 'Line-through');
+    await scrollPageUntilVisible(screen, mobile, toggle);
+    await toggle.tap();
+    await scrollPageUntilVisible(screen, mobile, screen.getByTestId('line-through-end'));
+
+    await expect(screen.getByTestId('tag-s')).toBeVisible();
+    await expect(screen.getByTestId('tag-strike')).toBeVisible();
+    await expect(screen.getByTestId('tag-del')).toBeVisible();
+
+    const sBox = await box(screen, 'tag-s', unit);
+    const strikeBox = await box(screen, 'tag-strike', unit);
+    const delBox = await box(screen, 'tag-del', unit);
+
+    for (const [label, b] of [
+      ['<s>', sBox],
+      ['<strike>', strikeBox],
+      ['<del>', delBox],
+    ] as const) {
+      expect(b.width, `${label} width should be > 10 CSS px, got ${b.width}`).toBeGreaterThan(10);
+      expect(b.height, `${label} height should be between 10 and 36 CSS px, got ${b.height}`).toBeGreaterThan(10);
+      expect(b.height, `${label} height should be between 10 and 36 CSS px, got ${b.height}`).toBeLessThan(36);
+    }
+
+    expect(
+      strikeBox.x,
+      `<strike> (x=${strikeBox.x}) must sit inline after <s> (right=${sBox.x + sBox.width})`,
+    ).toBeGreaterThanOrEqual(sBox.x + sBox.width - 2);
+    expect(
+      delBox.x,
+      `<del> (x=${delBox.x}) must sit inline after <strike> (right=${strikeBox.x + strikeBox.width})`,
+    ).toBeGreaterThanOrEqual(strikeBox.x + strikeBox.width - 2);
+    expect(
+      Math.abs(strikeBox.y - sBox.y),
+      `<s> (y=${sBox.y}) and <strike> (y=${strikeBox.y}) must share the same line`,
+    ).toBeLessThan(4);
+    expect(
+      Math.abs(delBox.y - sBox.y),
+      `<s> (y=${sBox.y}) and <del> (y=${delBox.y}) must share the same line`,
+    ).toBeLessThan(4);
+  },
+);

@@ -736,7 +736,7 @@ impl StyleComputed {
             transform_origin_px_x: 0.0,
             transform_origin_px_y: 0.0,
             inherited,
-            text_decoration: u8_val(StyleKey::TextDecoration, 0),
+            text_decoration: u8_val(StyleKey::TextDecoration, defs.text_decoration),
             text_overflow: u8_val(StyleKey::TextOverflow, 0),
             number_of_lines: num_px(StyleKey::NumberOfLines, font_size)
                 .map(|v| v.max(0.0) as u8)

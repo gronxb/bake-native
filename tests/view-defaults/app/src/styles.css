@@ -24,3 +24,5 @@ body { background-color: #ffffff; color: #111827; font-family: var(--font-sans, 
 .keep-all-row { display: flex; flex-direction: row; align-items: flex-start; gap: 12px; }
 .min-content-normal { width: min-content; font-size: 16px; line-height: 20px; }
 .min-content-keep-all { width: min-content; word-break: keep-all; font-size: 16px; line-height: 20px; }
+.line-through-section { display: flex; flex-direction: column; gap: 4px; padding-bottom: 48px; }
+.line-through-inline { margin: 0; font-size: 16px; line-height: 22px; }

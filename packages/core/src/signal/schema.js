@@ -110,6 +110,9 @@ export const TAG_NAMES = [
   'caption',
   'kbd',
   'b',
+  's',
+  'strike',
+  'del',
 ];
 
 export const STYLE_KEY_NAMES = [

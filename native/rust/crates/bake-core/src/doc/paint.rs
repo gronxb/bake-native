@@ -1,9 +1,10 @@
 use crate::controls::ControlKind;
 use crate::node::Node;
-use crate::style::{AppliedTextMeta, AppliedVisual, GradientSpec};
+use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
+use crate::style::{AppliedTextMeta, AppliedVisual, GradientSpec, StyleComputed};
 use crate::tags::{
-    VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM, VIEW_KIND_IMAGE, VIEW_KIND_INPUT, VIEW_KIND_SVG, VIEW_KIND_TEXTAREA,
-    VIEW_KIND_VIDEO,
+    DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_CUSTOM,
+    VIEW_KIND_IMAGE, VIEW_KIND_INPUT, VIEW_KIND_SVG, VIEW_KIND_TEXTAREA, VIEW_KIND_VIDEO,
 };
 
 /// Whether Chromium paints the author's background under `node`: a checkbox, radio, switch or
@@ -162,5 +163,115 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         inset_right: insets[1],
         inset_bottom: insets[2],
         inset_left: insets[3],
+    }
+}
+
+/// Propagates parent non-inherited text presentation (`text-overflow: ellipsis`,
+/// `-webkit-line-clamp`, and active `text-decoration` lines) onto an anonymous `#text` run.
+pub(super) fn propagate_text_run_non_inherited(parent: &StyleComputed, child: &mut StyleComputed) {
+    if parent.overflow_x != 0 && parent.text_overflow == 1 {
+        child.text_overflow = 1;
+    }
+    if parent.number_of_lines > 0 && child.number_of_lines == 0 {
+        child.number_of_lines = parent.number_of_lines;
+    }
+    if parent.text_decoration != 0 {
+        child.text_decoration |= parent.text_decoration;
+    }
+}
+
+/// Propagates active underline / line-through decorations (`text_decoration & 3`) from a parent
+/// onto a non-atomic element on the zero-CSS fast path (CSS Text Decoration 3 §3.1).
+pub(super) fn propagate_non_atomic_text_decoration(
+    parent: &StyleComputed,
+    child: &mut StyleComputed,
+) {
+    let atomic = matches!(child.display, DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX)
+        || matches!(child.position, POSITION_ABSOLUTE | POSITION_FIXED);
+    if !atomic {
+        child.text_decoration |= parent.text_decoration & 3;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{propagate_non_atomic_text_decoration, propagate_text_run_non_inherited};
+    use crate::sticky::POSITION_ABSOLUTE;
+    use crate::style::{InheritedStyle, StyleComputed, StyleSpecified};
+    use crate::tags::{Tag, DISPLAY_INLINE_BLOCK};
+
+    #[test]
+    fn text_run_propagates_clipping_and_text_decoration_from_parent() {
+        let mut parent = StyleComputed::resolve(
+            Tag::S,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        parent.overflow_x = 1;
+        parent.text_overflow = 1;
+        parent.number_of_lines = 2;
+
+        let mut child = StyleComputed::resolve(
+            Tag::Text,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        assert_eq!(child.text_decoration, 0);
+        propagate_text_run_non_inherited(&parent, &mut child);
+        assert_eq!(child.text_decoration, 2);
+        assert_eq!(child.text_overflow, 1);
+        assert_eq!(child.number_of_lines, 2);
+    }
+
+    #[test]
+    fn non_atomic_text_decoration_propagates_and_stops_at_atomic_boxes() {
+        let parent = StyleComputed::resolve(
+            Tag::S,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        let mut inline_child = StyleComputed::resolve(
+            Tag::Span,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        propagate_non_atomic_text_decoration(&parent, &mut inline_child);
+        assert_eq!(inline_child.text_decoration, 2);
+
+        let mut inline_block = StyleComputed::resolve(
+            Tag::Span,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        inline_block.display = DISPLAY_INLINE_BLOCK;
+        propagate_non_atomic_text_decoration(&parent, &mut inline_block);
+        assert_eq!(inline_block.text_decoration, 0);
+
+        let mut abs_child = StyleComputed::resolve(
+            Tag::Span,
+            &StyleSpecified::default(),
+            InheritedStyle::default(),
+            390.0,
+            844.0,
+            16.0,
+        );
+        abs_child.position = POSITION_ABSOLUTE;
+        propagate_non_atomic_text_decoration(&parent, &mut abs_child);
+        assert_eq!(abs_child.text_decoration, 0);
     }
 }

@@ -674,4 +674,19 @@ export function callOptClone(getEl, props) {
     assert.ok(!allCss.includes('; color: red'), `must not split injected semicolon into valid declaration: ${allCss}`);
     assert.ok(!allCss.includes('--gap:'), `dynamic --gap should not emit static value: ${allCss}`);
   });
+
+  test('accepts s, strike, and del inline line-through tags', async () => {
+    const res = await checkJsx(`
+      export function Prices() {
+        return (
+          <p>
+            <s>Old S</s>
+            <strike>Old Strike</strike>
+            <del>Old Del</del>
+          </p>
+        );
+      }
+    `);
+    assert.deepEqual(res.errors, []);
+  });
 });
