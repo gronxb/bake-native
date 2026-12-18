@@ -1,5 +1,50 @@
 # @bake-native/octane
 
+## 0.12.0
+
+### Minor Changes
+
+- e64e89a: Add dynamic item height measurement (`estimatedItemHeight`), chat timeline controls (`stickyToBottom`, `alignToEnd`, `inverted`, `onScroll`, and `ListHandle` ref), and accurate per-slot bound/unbound coordinate reporting to `bake-core` for `<List>` across Web, iOS, Android, macOS, and Windows.
+
+### Patch Changes
+
+- 1364820: Emit a clear, deduplicated hydration mismatch warning (via `console.warn` and `__bakeReportWarning`) when the first-frame `.baked` snapshot differs from the initial client render in text content, element kind/custom type, missing baked nodes, or unclaimed baked siblings, while still self-healing to the live client render and staying silent when the baked frame matches.
+- ea1862c: Guard the web-only `node.scrollTop` assignment in `@bake-native/octane`'s `<List>` (`syncDomScroll`) with `import.meta.env.BAKE_TARGET === 'web'` so native builds (`ios`, `android`, `mac`, `windows`) pass the `element-scroll-write` fail-closed check while preserving web timeline scrolling behavior.
+- e5a9bc7: Support system text-size scaling (`fontScale`) across `.baked` first-screen snapshots and live JS metrics (`Dimensions.get('window').fontScale`, `PixelRatio.getFontScale()`, and `useWindowDimensions().fontScale`) on iOS Dynamic Type, Android `fontScale`, Windows Accessibility Text size, and Web.
+- Updated dependencies [731504a]
+- Updated dependencies [6976504]
+- Updated dependencies [6976504]
+- Updated dependencies [f64e6ff]
+- Updated dependencies [e65af80]
+- Updated dependencies [6976504]
+- Updated dependencies [11dec8a]
+- Updated dependencies [6976504]
+- Updated dependencies [f547be5]
+- Updated dependencies [25fc27c]
+- Updated dependencies [5ba3b4c]
+- Updated dependencies [1028a98]
+- Updated dependencies [1364820]
+- Updated dependencies [07c08d4]
+- Updated dependencies [9ef3116]
+- Updated dependencies [0807f1e]
+- Updated dependencies [72f4e6b]
+- Updated dependencies [6045174]
+- Updated dependencies [e64e89a]
+- Updated dependencies [6976504]
+- Updated dependencies [dc62587]
+- Updated dependencies [6516bea]
+- Updated dependencies [963484e]
+- Updated dependencies [f69c501]
+- Updated dependencies [4284737]
+- Updated dependencies [02b4655]
+- Updated dependencies [fa97243]
+- Updated dependencies [e5a9bc7]
+- Updated dependencies [67516da]
+- Updated dependencies [0bacc96]
+- Updated dependencies [3e97393]
+  - @bake-native/core@0.12.0
+  - bake-native@0.12.0
+
 ## 0.11.0
 
 ### Patch Changes
