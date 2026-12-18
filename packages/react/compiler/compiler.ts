@@ -530,7 +530,7 @@ function checkSource(
     }
   }
 
-  function host(tagNode, attributes, use = tagNode) {
+  function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = reference(tagNode, scope);
     const publicName = binding?.name ?? nameOf(tagNode);
     const name =
@@ -574,19 +574,21 @@ function checkSource(
       handlers = [];
     for (const attr of attributes) {
       if (!attr.name) {
-        if (
-          native &&
-          intrinsic &&
-          attr.value &&
-          (use === tagNode || ['JSXIdentifier', 'Identifier'].includes(use.type))
-        ) {
-          const expression =
-            use === tagNode || tagNode.type === 'JSXIdentifier'
-              ? JSON.stringify(name)
-              : source.slice(use.start, use.end);
-          instrument?.('spread', attr.value, expression);
-        } else
-          report(attr.node, 'markup-spread', `Pass props to <${name}> explicitly so the build can check their names.`);
+        if (native && intrinsic && attr.value) {
+          if (use === tagNode || ['JSXIdentifier', 'Identifier'].includes(use.type)) {
+            const expression =
+              use === tagNode || tagNode.type === 'JSXIdentifier'
+                ? JSON.stringify(name)
+                : source.slice(use.start, use.end);
+            instrument?.('spread', attr.value, expression);
+            continue;
+          }
+          if (call) {
+            instrument?.('element', call);
+            continue;
+          }
+        }
+        report(attr.node, 'markup-spread', `Pass props to <${name}> explicitly so the build can check their names.`);
         continue;
       }
       const { name: key, value, node: at } = attr;
@@ -747,7 +749,7 @@ function checkSource(
           const ownerFactory = owner?.type === 'CallExpression' ? reference(owner.callee, scope) : null;
           if (ownerFactory?.module === 'react' && ownerFactory.name === 'createContext') continue;
         }
-        if (call && ['Identifier', 'MemberExpression'].includes(node.type)) instrument?.('element', call);
+        if (call) instrument?.('element', call);
         else
           report(
             node,
@@ -756,7 +758,7 @@ function checkSource(
           );
         continue;
       }
-      host(tag, attrs, node);
+      host(tag, attrs, node, call);
     }
   }
 
@@ -1045,21 +1047,16 @@ export function reactChecks(root, target, catalog = []) {
           while (code.includes(checker)) checker += '_';
           const output = new MagicString(code);
           output.prepend(`import * as ${checker} from ${JSON.stringify(checkedHost)};\n`);
-          const text = (node) => code.slice(node.start, node.end);
           for (const { method, node, tag } of edits.values()) {
             const at = loc(file.replace(/^.*\/node_modules\//, ''), code, node.start);
-            const check = `${checker}.${method === 'clone' ? 'clone' : 'host'}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
+            const helper = method === 'clone' ? 'clone' : method === 'element' ? 'create' : 'host';
+            const check = `${checker}.${helper}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
             if (method === 'spread') {
               // {...props} -> {...host(at, target, tag, props)}
               output.appendLeft(node.start, `${check}${tag}, `).prependRight(node.end, ')');
-            } else if (method === 'clone') {
-              // cloneElement(element, props) -> clone(at, target, cloneElement, element, props)
-              output.appendLeft(node.callee.start, check).overwrite(node.callee.end, node.arguments[0].start, ', ');
             } else {
-              // jsx(Type, props) -> jsx(Type, host(at, target, Type, props))
-              const [type, props] = node.arguments;
-              if (props) output.appendLeft(props.start, `${check}${text(type)}, `).prependRight(props.end, ')');
-              else output.appendRight(type.end, `, ${check}${text(type)})`);
+              // cloneElement(el, props) / createElement(Type, props) -> clone/create(at, target, fn, ...)
+              output.appendLeft(node.callee.start, check).overwrite(node.callee.end, node.arguments[0].start, ', ');
             }
           }
           return { code: output.toString(), map: output.generateMap({ hires: true }) };
