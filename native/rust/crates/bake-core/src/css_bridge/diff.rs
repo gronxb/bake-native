@@ -1,0 +1,201 @@
+//! Pure diff helpers comparing a node's previous and next `bake-css` `ComputedStyle`.
+
+use std::sync::Arc;
+
+use bake_css::ComputedStyle as CssComputed;
+
+/// Summary of `bake-css` fields not mirrored in `StyleComputed` that changed between commits.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CssDiff {
+    pub custom_props: bool,
+    pub list_style: bool,
+    pub grid: bool,
+    pub visual: bool,
+    pub font_family: bool,
+}
+
+/// Compare two `ComputedStyle` snapshots using O(1) `Arc::ptr_eq` fast paths where possible.
+#[inline]
+pub(crate) fn diff_css_computed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> CssDiff {
+    CssDiff {
+        custom_props: custom_props_changed(prev, next),
+        list_style: list_style_changed(prev, next),
+        grid: css_grid_changed(prev, next),
+        visual: css_visual_changed(prev, next),
+        font_family: css_font_family_changed(prev, next),
+    }
+}
+
+/// Whether a node's inherited CSS custom properties (`--*`) changed between commits.
+/// Uses `Arc::ptr_eq` as an O(1) fast path so unchanged subtrees avoid map comparisons.
+#[inline]
+pub(crate) fn custom_props_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => {
+            !Arc::ptr_eq(&a.custom_properties, &b.custom_properties)
+                && a.custom_properties != b.custom_properties
+        }
+        (None, Some(b)) => !b.custom_properties.is_empty(),
+        (Some(a), None) => !a.custom_properties.is_empty(),
+        (None, None) => false,
+    }
+}
+
+/// Whether `list-style-type` (inherited by list items and markers) changed.
+#[inline]
+pub(crate) fn list_style_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => a.list_style_type != b.list_style_type,
+        (None, Some(b)) => b.list_style_type != "disc",
+        (Some(a), None) => a.list_style_type != "disc",
+        (None, None) => false,
+    }
+}
+
+/// Whether CSS grid tracks or placement changed (not mirrored in `StyleComputed`).
+#[inline]
+pub(crate) fn css_grid_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => a.grid != b.grid,
+        (None, Some(b)) => {
+            !b.grid.grid_template_columns.is_empty() || !b.grid.grid_template_rows.is_empty()
+        }
+        (Some(a), None) => {
+            !a.grid.grid_template_columns.is_empty() || !a.grid.grid_template_rows.is_empty()
+        }
+        (None, None) => false,
+    }
+}
+
+/// Whether CSS visual-only rare groups (`bg` / `fx`) stored on `ComputedStyle` changed.
+#[inline]
+pub(crate) fn css_visual_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => a.bg != b.bg || a.fx != b.fx,
+        (None, Some(b)) => b.bg != Default::default() || b.fx != Default::default(),
+        (Some(a), None) => a.bg != Default::default() || a.fx != Default::default(),
+        (None, None) => false,
+    }
+}
+
+/// Whether inherited `font-family` (stored only on `ComputedStyle`) changed.
+/// Uses `Arc::ptr_eq` as an O(1) fast path so unchanged subtrees avoid slice comparisons.
+#[inline]
+pub(crate) fn css_font_family_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => {
+            !Arc::ptr_eq(&a.font_family, &b.font_family) && a.font_family != b.font_family
+        }
+        (None, Some(b)) => b.font_family.as_slice() != ["Times"],
+        (Some(a), None) => a.font_family.as_slice() != ["Times"],
+        (None, None) => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    use bake_css::{ComputedStyle, Rgba};
+
+    use super::{
+        css_font_family_changed, css_grid_changed, css_visual_changed, custom_props_changed,
+        list_style_changed,
+    };
+
+    fn with_custom(entries: &[(&str, &str)]) -> ComputedStyle {
+        let mut s = ComputedStyle::default();
+        let map: HashMap<String, String> = entries
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        s.custom_properties = Arc::new(map);
+        s
+    }
+
+    #[test]
+    fn custom_props_changed_handles_shared_arc_equal_values_and_transitions() {
+        let empty = ComputedStyle::default();
+        assert!(!custom_props_changed(None, None));
+        assert!(!custom_props_changed(None, Some(&empty)));
+        assert!(!custom_props_changed(Some(&empty), None));
+
+        let a = with_custom(&[("--bg", "#ff0000")]);
+        let a_shared = a.clone();
+        assert!(Arc::ptr_eq(&a.custom_properties, &a_shared.custom_properties));
+        assert!(!custom_props_changed(Some(&a), Some(&a_shared)));
+
+        let a_equal_distinct_arc = with_custom(&[("--bg", "#ff0000")]);
+        assert!(!Arc::ptr_eq(
+            &a.custom_properties,
+            &a_equal_distinct_arc.custom_properties
+        ));
+        assert!(!custom_props_changed(Some(&a), Some(&a_equal_distinct_arc)));
+
+        let b = with_custom(&[("--bg", "#0000ff")]);
+        assert!(custom_props_changed(Some(&a), Some(&b)));
+        assert!(custom_props_changed(None, Some(&a)));
+        assert!(custom_props_changed(Some(&a), None));
+    }
+
+    #[test]
+    fn list_style_grid_visual_and_font_family_diff_detect_only_real_changes() {
+        let def = ComputedStyle::default();
+        assert!(!list_style_changed(None, Some(&def)));
+        let mut decimal = ComputedStyle::default();
+        decimal.list_style_type = "decimal".to_owned();
+        assert!(list_style_changed(None, Some(&decimal)));
+        assert!(list_style_changed(Some(&def), Some(&decimal)));
+        assert!(!list_style_changed(Some(&decimal), Some(&decimal)));
+
+        assert!(!css_grid_changed(None, Some(&def)));
+        assert!(!css_visual_changed(None, Some(&def)));
+        // Non-normalized Rare<T> equal to initial values must not false-positive.
+        let mut non_normalized = ComputedStyle::default();
+        let _ = non_normalized.fx.write();
+        assert!(!non_normalized.fx.is_initial_ptr());
+        assert!(!css_visual_changed(None, Some(&non_normalized)));
+        assert!(!css_visual_changed(Some(&non_normalized), None));
+
+        let mut accented = ComputedStyle::default();
+        accented.fx.write().accent_color = Some(Rgba::from_u8(0.0, 128.0, 255.0, 1.0));
+        assert!(css_visual_changed(Some(&def), Some(&accented)));
+        assert!(css_visual_changed(None, Some(&accented)));
+        assert!(!css_visual_changed(Some(&accented), Some(&accented)));
+
+        // font-family fast path & value equality
+        assert!(!css_font_family_changed(None, None));
+        assert!(!css_font_family_changed(None, Some(&def)));
+        assert!(!css_font_family_changed(Some(&def), None));
+        let mut mono = ComputedStyle::default();
+        mono.font_family = Arc::new(vec!["monospace".to_owned()]);
+        let mono_shared = mono.clone();
+        assert!(Arc::ptr_eq(&mono.font_family, &mono_shared.font_family));
+        assert!(!css_font_family_changed(Some(&mono), Some(&mono_shared)));
+        let mut mono_equal = ComputedStyle::default();
+        mono_equal.font_family = Arc::new(vec!["monospace".to_owned()]);
+        assert!(!css_font_family_changed(Some(&mono), Some(&mono_equal)));
+        assert!(css_font_family_changed(Some(&def), Some(&mono)));
+        assert!(css_font_family_changed(None, Some(&mono)));
+        assert!(css_font_family_changed(Some(&mono), None));
+    }
+}

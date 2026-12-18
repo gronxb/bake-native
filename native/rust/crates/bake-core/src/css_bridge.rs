@@ -7,6 +7,7 @@
 //! beneath `Node.style` so inline `style` objects/arrays ALWAYS take precedence.
 
 mod convert;
+mod diff;
 mod element;
 mod engine;
 mod merge;
@@ -25,6 +26,7 @@ pub(crate) use convert::{
     css_transform_has_percent, inline_has_transform, len_to_dim, rgba_to_argb,
     transform_from_css_ops,
 };
+pub(crate) use diff::diff_css_computed;
 pub use element::NodeCssHandle;
 pub use engine::CssEngine;
 pub use scope::{STYLE_SCOPE_ATTR, StyleContext};

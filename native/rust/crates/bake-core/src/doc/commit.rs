@@ -243,6 +243,7 @@ impl Doc {
             let old_inherited = old_computed.inherited;
             let prev_css = (*node).css_computed.clone();
             let mut new_computed = if !use_css {
+                (*node).css_computed = None;
                 // Zero-CSS numeric fast path (RN & inline styles)
                 let mut resolved = StyleComputed::resolve(
                     (*node).kind,
@@ -713,26 +714,13 @@ impl Doc {
             new_computed.border_width_bottom = snap_border_width(new_computed.border_width_bottom, self.dpr);
             new_computed.border_width_left = snap_border_width(new_computed.border_width_left, self.dpr);
             let inherited_changed = new_computed.inherited != old_inherited;
-            let list_style_changed =
-                match (prev_css.as_deref(), (*node).css_computed.as_deref()) {
-                    (Some(a), Some(b)) => a.list_style_type != b.list_style_type,
-                    (None, Some(b)) => b.list_style_type != "disc",
-                    (Some(a), None) => a.list_style_type != "disc",
-                    (None, None) => false,
-                };
-            let css_grid_changed = match (prev_css.as_deref(), (*node).css_computed.as_deref()) {
-                (Some(a), Some(b)) => a.grid != b.grid,
-                (None, Some(b)) => {
-                    !b.grid.grid_template_columns.is_empty() || !b.grid.grid_template_rows.is_empty()
-                }
-                (Some(a), None) => {
-                    !a.grid.grid_template_columns.is_empty() || !a.grid.grid_template_rows.is_empty()
-                }
-                (None, None) => false,
-            };
-            if new_computed != (*node).computed || css_grid_changed {
+            let css_diff = crate::css_bridge::diff_css_computed(
+                prev_css.as_deref(),
+                (*node).css_computed.as_deref(),
+            );
+            if new_computed != (*node).computed || css_diff.grid {
                 let layout_changed =
-                    new_computed.layout_differs(&(*node).computed) || css_grid_changed;
+                    new_computed.layout_differs(&(*node).computed) || css_diff.grid;
                 // A label that shows or hides names its control or stops naming it (Chromium
                 // reads no name from a hidden label).
                 if new_computed.is_hidden() != (*node).computed.is_hidden() {
@@ -748,33 +736,39 @@ impl Doc {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if (*node).kind.is_text_host() && inherited_changed {
-                    (*node).dirty |= DIRTY_TEXT;
-                    let text_metrics_changed = new_computed.inherited.direction
-                        != old_inherited.direction
-                        || new_computed.inherited.font_size.to_bits()
-                            != old_inherited.font_size.to_bits()
-                        || new_computed.inherited.font_weight != old_inherited.font_weight
-                        || new_computed.inherited.font_style != old_inherited.font_style
-                        || new_computed.inherited.line_height.to_bits()
-                            != old_inherited.line_height.to_bits()
-                        || new_computed.inherited.letter_spacing.to_bits()
-                            != old_inherited.letter_spacing.to_bits()
-                        || new_computed.inherited.text_transform != old_inherited.text_transform
-                        || new_computed.inherited.white_space != old_inherited.white_space
-                        || new_computed.inherited.word_break != old_inherited.word_break
-                        || new_computed.inherited.overflow_wrap != old_inherited.overflow_wrap
-                        || new_computed.inherited.font_variant_numeric
-                            != old_inherited.font_variant_numeric;
-                    let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
-                        && matches!(new_computed.height, Dim::Point(_));
-                    if text_metrics_changed && !fixed_box {
-                        self.layout.mark_dirty((*node).layout_id);
-                        self.layout_state.invalidate();
-                    }
+            } else if css_diff.visual {
+                (*node).dirty |= DIRTY_VISUAL;
+            }
+            if (*node).kind.is_text_host() && (inherited_changed || css_diff.font_family) {
+                (*node).dirty |= DIRTY_TEXT;
+                let text_metrics_changed = css_diff.font_family
+                    || new_computed.inherited.direction != old_inherited.direction
+                    || new_computed.inherited.font_size.to_bits()
+                        != old_inherited.font_size.to_bits()
+                    || new_computed.inherited.font_weight != old_inherited.font_weight
+                    || new_computed.inherited.font_style != old_inherited.font_style
+                    || new_computed.inherited.line_height.to_bits()
+                        != old_inherited.line_height.to_bits()
+                    || new_computed.inherited.letter_spacing.to_bits()
+                        != old_inherited.letter_spacing.to_bits()
+                    || new_computed.inherited.text_transform != old_inherited.text_transform
+                    || new_computed.inherited.white_space != old_inherited.white_space
+                    || new_computed.inherited.word_break != old_inherited.word_break
+                    || new_computed.inherited.overflow_wrap != old_inherited.overflow_wrap
+                    || new_computed.inherited.font_variant_numeric
+                        != old_inherited.font_variant_numeric;
+                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
+                    && matches!(new_computed.height, Dim::Point(_));
+                if text_metrics_changed && !fixed_box {
+                    self.layout.mark_dirty((*node).layout_id);
+                    self.layout_state.invalidate();
                 }
             }
-            if inherited_changed || list_style_changed {
+            if inherited_changed
+                || css_diff.list_style
+                || css_diff.custom_props
+                || css_diff.font_family
+            {
                 propagate_inherit = true;
             }
         }
@@ -862,6 +856,9 @@ impl Doc {
                     h,
                     stats,
                 );
+                if (*c).dirty != 0 {
+                    (*node).dirty |= DIRTY_SUBTREE;
+                }
             }
         }
         self.sync_list_marker_ordinals(node);
