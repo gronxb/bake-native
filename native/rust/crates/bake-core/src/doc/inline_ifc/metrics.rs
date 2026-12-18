@@ -150,29 +150,14 @@ impl Doc {
             return false;
         }
         if p.computed.inherited.white_space != 0
-            || p.computed.number_of_lines > 0
-            || p.computed.text_overflow != 0
+            || (p.computed.number_of_lines == 0 && p.computed.text_overflow != 0)
         {
             return false;
         }
-        let mut visible_children = 0usize;
+        let mut leaf_items = 0usize;
         let mut has_inline_text_or_box = false;
-        for &c in &p.children {
-            if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
-                continue;
-            }
-            if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
-                continue;
-            }
-            visible_children += 1;
-            if is_text_run(&*c)
-                || ((*c).computed.display == DISPLAY_INLINE
-                    && !crate::layout::is_inline_replaced(&*c))
-            {
-                has_inline_text_or_box = true;
-            }
-        }
-        visible_children >= 2 && has_inline_text_or_box
+        count_ifc_leaves(p, &mut leaf_items, &mut has_inline_text_or_box);
+        leaf_items >= 2 && has_inline_text_or_box
     }
 
     pub(super) unsafe fn collapse_wrapped_paragraph_leading_ws(
@@ -265,6 +250,36 @@ impl Doc {
         for i in 0..len {
             let c = *(*node).children.as_ptr().add(i);
             self.collapse_wrapped_paragraph_leading_ws(c, changed);
+        }
+    }
+}
+
+unsafe fn count_ifc_leaves(container: &Node, leaf_items: &mut usize, has_inline: &mut bool) {
+    for &c in &container.children {
+        if c.is_null() || (*c).removed || (*c).computed.display == DISPLAY_NONE {
+            continue;
+        }
+        if matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+            continue;
+        }
+        let cn = &*c;
+        let non_atomic_inline = is_text_run(cn)
+            || (cn.computed.display == DISPLAY_INLINE && !crate::layout::is_inline_replaced(cn));
+        if non_atomic_inline {
+            *has_inline = true;
+            let has_in_flow_kids = cn.children.iter().any(|&k| {
+                !k.is_null()
+                    && !(*k).removed
+                    && (*k).computed.display != DISPLAY_NONE
+                    && !matches!((*k).computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+            });
+            if has_in_flow_kids {
+                count_ifc_leaves(cn, leaf_items, has_inline);
+            } else {
+                *leaf_items += 1;
+            }
+        } else {
+            *leaf_items += 1;
         }
     }
 }

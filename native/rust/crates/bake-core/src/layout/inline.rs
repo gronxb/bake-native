@@ -296,6 +296,11 @@ pub(super) fn apply_inline_role(ts: &mut Style, s: &StyleComputed, inline: Inlin
             {
                 ts.justify_self = Some(inline_block_justify_self(s));
             }
+            if s.display == DISPLAY_INLINE && s.text_overflow == 1 && s.inherited.white_space == 1 {
+                ts.max_size.width = LengthPercentageAuto::percent(1.0);
+                ts.min_size.width = LengthPercentageAuto::length(0.0);
+                ts.flex_shrink = 1.0;
+            }
         }
     }
 }

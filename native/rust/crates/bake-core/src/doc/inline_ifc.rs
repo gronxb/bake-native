@@ -5,6 +5,7 @@
 //! per CSS Text 3 §4.1, aligns baselines and `text-align` to Blink's device-pixel metrics, and
 //! populates `Node::ifc_frame`, `Node::inline_fragments`, and `Node::inline_line_count`.
 
+mod clamp;
 mod layout;
 mod metrics;
 mod model;

@@ -1,6 +1,8 @@
-import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
+import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
+import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
 import { encodeTransform as encodeTransformEntries } from './style-transform.js';
+export { parseCssInlineString };
 import {
   STYLE_KEY_NAMES,
   UNIT_AUTO,
@@ -374,60 +376,23 @@ function encodeTransform(transform, map) {
   });
 }
 
-const CSS_FN_RE =
-  /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(|!\s*important\s*$/i;
-
-const EXTRA_CSS_KEYS = new Set([
-  'accentColor',
-  'backgroundImage',
-  'backgroundSize',
-  'backgroundPosition',
-  'backgroundRepeat',
-  'fontFamily',
-  'fontSynthesis',
-  'fontVariantNumeric',
-  'objectPosition',
-  'touchAction',
-  'transition',
-  'transitionProperty',
-  'transitionDuration',
-  'transitionTimingFunction',
-  'transitionDelay',
-  'animation',
-  'animationName',
-  'animationDuration',
-  'animationTimingFunction',
-  'animationDelay',
-  'animationIterationCount',
-  'animationDirection',
-  'animationFillMode',
-  'animationPlayState',
-  'anchorName',
-  'positionAnchor',
-  'positionTryFallbacks',
-  'positionArea',
-]);
-
-export { parseCssInlineString };
-
-function styleKey(key) {
-  if (!key.includes('-') || key.startsWith('--')) return key;
-  return key.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-}
-
-function toCssPropName(k) {
-  if (k.startsWith('--')) return k;
-  return k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
-}
+const EXTRA_CSS_DEPS = {
+  flattenStyle,
+  getStyleOverlay,
+  tryParseColor,
+};
 
 /**
  * Extract inline CSS declarations that cannot be represented as a single numeric `(value, unit)`
  * style entry (e.g. `env(...)`, `var(...)`, `calc(...)`, `max(...)`, `min(...)`, `clamp(...)`,
- * `anchor(...)`, CSS custom properties `--*`, gradients, transitions, animations).
+ * `anchor(...)`, CSS custom properties `--*`, gradients, transitions, animations, line-clamp).
  * Returns a semicolon-terminated CSS declaration string suitable for `bn.attr(h, 'style', cssText)`,
  * or `''` when all properties are handled by direct numeric styles.
  */
-const frozenExtraCssCache = new WeakMap();
+export function encodeExtraInlineCss(style) {
+  return encodeExtraInlineCssWithDeps(style, EXTRA_CSS_DEPS);
+}
+
 const frozenStyleMapCache = new WeakMap();
 
 function getFrozenStyleMap(style) {
@@ -475,82 +440,6 @@ function encodeSingleStyleProp(k, v) {
   }
   const d = parseDim(v);
   return d ? { keyId, value: d.value, unit: d.unit } : null;
-}
-
-function hasExtraInlineCssProp(k, v) {
-  if (v === undefined || v === null || v === '') return false;
-  if (k === 'background') return typeof v === 'string';
-  if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) return true;
-  return typeof v === 'string' && CSS_FN_RE.test(v);
-}
-
-export function encodeExtraInlineCss(style) {
-  if (!style) return '';
-  if (typeof style === 'object' && !Array.isArray(style)) {
-    const cached = frozenExtraCssCache.get(style);
-    if (cached !== undefined) return cached;
-    const overlay = getStyleOverlay(style);
-    if (overlay) {
-      const baseExtra = encodeExtraInlineCss(overlay.base);
-      if (!baseExtra && !hasExtraInlineCssProp(styleKey(overlay.key), overlay.val)) {
-        if (Object.isFrozen(style)) frozenExtraCssCache.set(style, '');
-        return '';
-      }
-    }
-  }
-  const isFrozenObj = typeof style === 'object' && !Array.isArray(style) && Object.isFrozen(style);
-  let flat;
-  if (typeof style === 'string') {
-    flat = parseCssInlineString(style);
-  } else if (Array.isArray(style)) {
-    flat = flattenStyle(style, {});
-  } else if (typeof style === 'object') {
-    flat = style;
-  } else {
-    return '';
-  }
-
-  let extraCss = '';
-  const keys = Object.keys(flat);
-  for (let i = 0; i < keys.length; i++) {
-    const k = styleKey(keys[i]);
-    const v = flat[keys[i]];
-    if (v === undefined || v === null || v === '') continue;
-    if (k === 'background') {
-      if (typeof v === 'string') {
-        const lower = v.trim().toLowerCase();
-        if (
-          !lower.includes('gradient') &&
-          !lower.includes('url(') &&
-          !CSS_FN_RE.test(lower) &&
-          tryParseColor(v) !== null
-        ) {
-          continue; // Solid color already encoded into STYLE_KEY.backgroundColor
-        }
-        extraCss += `background:${v};`;
-      }
-      continue;
-    }
-    if (k.startsWith('--') || EXTRA_CSS_KEYS.has(k)) {
-      if (!k.startsWith('--') || checkRuntimeCssVar(k, v)) extraCss += `${toCssPropName(k)}:${v};`;
-      continue;
-    }
-    if (typeof v === 'string' && CSS_FN_RE.test(v)) {
-      if (k === 'paddingHorizontal') {
-        extraCss += `padding-left:${v};padding-right:${v};`;
-      } else if (k === 'paddingVertical') {
-        extraCss += `padding-top:${v};padding-bottom:${v};`;
-      } else if (k === 'marginHorizontal') {
-        extraCss += `margin-left:${v};margin-right:${v};`;
-      } else if (k === 'marginVertical') {
-        extraCss += `margin-top:${v};margin-bottom:${v};`;
-      } else {
-        extraCss += `${toCssPropName(k)}:${v};`;
-      }
-    }
-  }
-  if (isFrozenObj) frozenExtraCssCache.set(style, extraCss);
-  return extraCss;
 }
 
 function encodeOneStyleObject(obj, map) {

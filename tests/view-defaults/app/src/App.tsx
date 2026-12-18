@@ -12,6 +12,10 @@ function ContextEcho() {
   );
 }
 
+const CLAMP_PART_A = 'First sentence wraps across multiple lines ';
+const CLAMP_PART_B = 'inside the narrow container box so two-line clamping clearly truncates the overflow.';
+const CLAMP_SAMPLE = CLAMP_PART_A + CLAMP_PART_B;
+
 // A class that sets a property the primitives give a default (position, border-width,
 // flex-direction, font-size, white-space) wins over that default, as a class wins over a
 // browser's defaults: each View or Text renders as the same class on a div or span. Properties
@@ -22,6 +26,8 @@ export default function App() {
   const [relayoutTick, setRelayoutTick] = useState(0);
   const [showKeepAll, setShowKeepAll] = useState(false);
   const [showLineThrough, setShowLineThrough] = useState(false);
+  const [showLineClamp, setShowLineClamp] = useState(false);
+  const [dynamicClamped, setDynamicClamped] = useState(true);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -131,6 +137,14 @@ export default function App() {
           >
             Line-through
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLineClamp(true);
+            }}
+          >
+            Line-clamp
+          </button>
         </div>
         {showKeepAll && (
           <div className="keep-all-section">
@@ -152,6 +166,54 @@ export default function App() {
               <del data-testid="tag-del">$30</del>
             </p>
             <span data-testid="line-through-end">line-through-end</span>
+          </div>
+        )}
+        {showLineClamp && (
+          <div className="line-clamp-section">
+            <div className="line-clamp-grid">
+              <div className="clamp-box clamp-2" data-testid="clamp-plain">
+                {CLAMP_SAMPLE}
+              </div>
+              <div className="clamp-box clamp-2" data-testid="clamp-span">
+                <span>{CLAMP_SAMPLE}</span>
+              </div>
+              <div className="clamp-box clamp-2" data-testid="clamp-nested">
+                <span>
+                  <strong>{CLAMP_SAMPLE}</strong>
+                </span>
+              </div>
+              <div className="clamp-box clamp-2" data-testid="clamp-multi">
+                <span>{CLAMP_PART_A}</span>
+                <span>{CLAMP_PART_B}</span>
+              </div>
+              <div
+                className="clamp-box"
+                data-testid="clamp-inline-style"
+                style={{
+                  display: '-webkit-box',
+                  WebkitBoxOrient: 'vertical',
+                  WebkitLineClamp: 2,
+                  overflow: 'hidden',
+                }}
+              >
+                <span>{CLAMP_SAMPLE}</span>
+              </div>
+              <div className={`clamp-box${dynamicClamped ? ' clamp-2' : ''}`} data-testid="clamp-dynamic">
+                <span>{CLAMP_SAMPLE}</span>
+              </div>
+              <div className="clamp-box" data-testid="clamp-unclamped">
+                <span>{CLAMP_SAMPLE}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDynamicClamped((c) => !c);
+              }}
+            >
+              Toggle clamp
+            </button>
+            <span data-testid="line-clamp-end">line-clamp-end</span>
           </div>
         )}
       </main>

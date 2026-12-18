@@ -46,6 +46,7 @@ impl Doc {
             root,
             root_inherited,
             None,
+            line_clamp::ClampContext::default(),
             false,
             false,
             false,
@@ -209,6 +210,7 @@ impl Doc {
         node: *mut Node,
         parent_inherited: InheritedStyle,
         parent_css: Option<&Arc<CssComputed>>,
+        parent_clamp: line_clamp::ClampContext,
         force_inherit: bool,
         in_modal: bool,
         parent_old_display_none: bool,
@@ -236,16 +238,14 @@ impl Doc {
         // A style scope's root inherits nothing from outside it (`css_bridge::scope`).
         let scope_root = self.css.scope_root(node);
         let scope = scope_root.or(scope);
-        let (parent_inherited, parent_css) = if scope_root.is_some() {
+        let (parent_inherited, parent_css, parent_clamp) = if scope_root.is_some() {
             (
-                InheritedStyle {
-                    font_size: self.root_font_size,
-                    ..InheritedStyle::default()
-                },
+                InheritedStyle { font_size: self.root_font_size, ..InheritedStyle::default() },
                 None,
+                line_clamp::ClampContext::default(),
             )
         } else {
-            (parent_inherited, parent_css)
+            (parent_inherited, parent_css, parent_clamp)
         };
         let cx = StyleContext { modal: use_modal_css, scope };
         let eff_root_font_size = self.css.html_font_size_for(cx).unwrap_or(self.root_font_size);
@@ -369,7 +369,8 @@ impl Doc {
                 }
             };
 
-            // Propagate non-inherited clipping & text-decoration from parent onto text runs / zero-CSS children.
+            // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
+            line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
             if is_text_run(&*node) && !(*node).parent.is_null() {
                 paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
             } else if !use_css && !(*node).parent.is_null() {
@@ -515,6 +516,10 @@ impl Doc {
                 prev_css.as_deref(),
                 (*node).css_computed.as_deref(),
             );
+            let old_child_clamp = line_clamp::node_child_clamp_context(&*node, &old_computed, parent_clamp);
+            let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
+            let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
+                || new_computed.text_overflow != old_computed.text_overflow;
             if new_computed != (*node).computed || css_diff.grid {
                 let layout_changed =
                     new_computed.layout_differs(&(*node).computed) || css_diff.grid;
@@ -537,25 +542,11 @@ impl Doc {
                 (*node).dirty |= DIRTY_VISUAL;
             }
             if (*node).kind.is_text_host()
-                && (inherited_changed || css_diff.font_family || text_decoration_changed)
+                && (inherited_changed || css_diff.font_family || text_decoration_changed || clamp_changed)
             {
                 (*node).dirty |= DIRTY_TEXT;
-                let text_metrics_changed = css_diff.font_family
-                    || new_computed.inherited.direction != old_inherited.direction
-                    || new_computed.inherited.font_size.to_bits()
-                        != old_inherited.font_size.to_bits()
-                    || new_computed.inherited.font_weight != old_inherited.font_weight
-                    || new_computed.inherited.font_style != old_inherited.font_style
-                    || new_computed.inherited.line_height.to_bits()
-                        != old_inherited.line_height.to_bits()
-                    || new_computed.inherited.letter_spacing.to_bits()
-                        != old_inherited.letter_spacing.to_bits()
-                    || new_computed.inherited.text_transform != old_inherited.text_transform
-                    || new_computed.inherited.white_space != old_inherited.white_space
-                    || new_computed.inherited.word_break != old_inherited.word_break
-                    || new_computed.inherited.overflow_wrap != old_inherited.overflow_wrap
-                    || new_computed.inherited.font_variant_numeric
-                        != old_inherited.font_variant_numeric;
+                let text_metrics_changed =
+                    paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
                 let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
                     && matches!(new_computed.height, Dim::Point(_));
                 if text_metrics_changed && !fixed_box {
@@ -563,7 +554,11 @@ impl Doc {
                     self.layout_state.invalidate();
                 }
             }
-            if inherited_changed || css_diff.propagates_to_children() || text_decoration_changed {
+            if inherited_changed
+                || css_diff.propagates_to_children()
+                || text_decoration_changed
+                || new_child_clamp != old_child_clamp
+            {
                 propagate_inherit = true;
             }
         }
@@ -571,6 +566,7 @@ impl Doc {
         let mut dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
 
         let my_inherited = (*node).computed.inherited;
+        let my_clamp = line_clamp::node_child_clamp_context(&*node, &(*node).computed, parent_clamp);
         let my_css = match (*node).css_computed.as_deref() {
             Some(css) => {
                 let with_inline = if !(*node).style.is_empty() {
@@ -644,6 +640,7 @@ impl Doc {
                     c,
                     my_inherited,
                     my_css.as_ref(),
+                    my_clamp,
                     propagate_inherit || child_resync_ordinals,
                     in_modal,
                     old_in_display_none,
