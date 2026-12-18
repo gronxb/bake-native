@@ -48,12 +48,17 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
       }
       if let elements = super.accessibilityElements { return elements }
-      guard subviews.contains(where: paintsOutside) else { return nil }
-      // Present a raised popover before the content it covers, even when its
-      // empty anchor was attached after that content. Preserve ties in DOM order.
-      let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
-      let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
-      return children
+      if subviews.contains(where: paintsOutside) {
+        // Present a raised popover before the content it covers, even when its
+        // empty anchor was attached after that content. Preserve ties in DOM order.
+        let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
+        let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
+        return children
+      }
+      if let order = BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: subviews.map { $0.layer.zPosition }) {
+        return order.map { subviews[$0] }
+      }
+      return nil
     }
     set { super.accessibilityElements = newValue }
   }

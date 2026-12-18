@@ -54,4 +54,34 @@ enum BakeHitTestLogic {
     let order = partitionFrontToBack(zPositions: zPositions)
     return order.nonNegative + order.negative
   }
+
+  /// Returns subview indices stable-sorted back-to-front by ascending `zPosition` (preserving
+  /// DOM order for ties), or `nil` when `zPositions` is already monotonically non-decreasing.
+  ///
+  /// UIKit's default `accessibilityElements` walks `subviews` in DOM order, leaving a DOM-later
+  /// negative-`zPosition` sibling after a DOM-earlier front sibling so XCUITest reports the rear
+  /// sibling as covering the front one. Aligning accessibility order with back-to-front paint
+  /// order keeps front siblings unobstructed while avoiding allocation in the common ordered case.
+  static func orderAccessibilityBackToFront(zPositions: [CGFloat]) -> [Int]? {
+    let count = zPositions.count
+    guard count > 1 else { return nil }
+    var hasInversion = false
+    for i in 1..<count where zPositions[i - 1] > zPositions[i] {
+      hasInversion = true
+      break
+    }
+    guard hasInversion else { return nil }
+    var indices = Array(0..<count)
+    for i in 1..<count {
+      let key = indices[i]
+      let keyZ = zPositions[key]
+      var j = i - 1
+      while j >= 0 && zPositions[indices[j]] > keyZ {
+        indices[j + 1] = indices[j]
+        j -= 1
+      }
+      indices[j + 1] = key
+    }
+    return indices
+  }
 }
