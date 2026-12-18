@@ -1,4 +1,5 @@
 import { getStyleOverlay } from '../direct-style.js';
+import { encodeTransform as encodeTransformEntries } from './style-transform.js';
 import {
   TAG_NAMES,
   STYLE_KEY_NAMES,
@@ -413,85 +414,12 @@ export function flattenStyle(style, out = {}) {
 }
 
 function encodeTransform(transform, map) {
-  if (Array.isArray(transform)) {
-    // React Native transform array: [{ translateX: 10 }, { translateY: 4 }, { scale: 1.2 }, { rotate: '45deg' }]
-    for (let i = 0; i < transform.length; i++) {
-      const item = transform[i];
-      if (!item || typeof item !== 'object') continue;
-      if (item.translateX !== undefined) {
-        const d = parseDim(item.translateX);
-        if (d) map.set(STYLE_KEY.translateX, d);
-      }
-      if (item.translateY !== undefined) {
-        const d = parseDim(item.translateY);
-        if (d) map.set(STYLE_KEY.translateY, d);
-      }
-      if (item.scale !== undefined) {
-        map.set(STYLE_KEY.scaleX, { value: Number(item.scale), unit: UNIT_POINT });
-        map.set(STYLE_KEY.scaleY, { value: Number(item.scale), unit: UNIT_POINT });
-      }
-      if (item.scaleX !== undefined) {
-        map.set(STYLE_KEY.scaleX, { value: Number(item.scaleX), unit: UNIT_POINT });
-      }
-      if (item.scaleY !== undefined) {
-        map.set(STYLE_KEY.scaleY, { value: Number(item.scaleY), unit: UNIT_POINT });
-      }
-      if (item.rotate !== undefined) {
-        const a = parseAngle(item.rotate);
-        if (a) map.set(STYLE_KEY.rotate, a);
-      }
-      if (item.skewX !== undefined) {
-        const a = parseAngle(item.skewX);
-        if (a) map.set(STYLE_KEY.skewX, a);
-      }
-      if (item.skewY !== undefined) {
-        const a = parseAngle(item.skewY);
-        if (a) map.set(STYLE_KEY.skewY, a);
-      }
-    }
-    return;
-  }
-  if (typeof transform === 'string') {
-    // CSS transform string: "translate(10px, 20px) translateX(5px) scale(1.5) rotate(45deg)"
-    const re = /([a-zA-Z]+)\(([^)]*)\)/g;
-    let m;
-    while ((m = re.exec(transform)) !== null) {
-      const fn = m[1].toLowerCase();
-      const args = m[2].split(',').map((s) => s.trim());
-      if (fn === 'translate' || fn === 'translate3d') {
-        const dx = parseDim(args[0]);
-        const dy = args[1] !== undefined ? parseDim(args[1]) : { value: 0, unit: UNIT_POINT };
-        if (dx) map.set(STYLE_KEY.translateX, dx);
-        if (dy) map.set(STYLE_KEY.translateY, dy);
-      } else if (fn === 'translatex') {
-        const dx = parseDim(args[0]);
-        if (dx) map.set(STYLE_KEY.translateX, dx);
-      } else if (fn === 'translatey') {
-        const dy = parseDim(args[0]);
-        if (dy) map.set(STYLE_KEY.translateY, dy);
-      } else if (fn === 'scale') {
-        const sx = Number(args[0]);
-        const sy = args[1] !== undefined ? Number(args[1]) : sx;
-        if (!Number.isNaN(sx)) map.set(STYLE_KEY.scaleX, { value: sx, unit: UNIT_POINT });
-        if (!Number.isNaN(sy)) map.set(STYLE_KEY.scaleY, { value: sy, unit: UNIT_POINT });
-      } else if (fn === 'scalex') {
-        const sx = Number(args[0]);
-        if (!Number.isNaN(sx)) map.set(STYLE_KEY.scaleX, { value: sx, unit: UNIT_POINT });
-      } else if (fn === 'scaley') {
-        const sy = Number(args[0]);
-        if (!Number.isNaN(sy)) map.set(STYLE_KEY.scaleY, { value: sy, unit: UNIT_POINT });
-      } else if (fn === 'rotate' || fn === 'rotatez') {
-        const a = parseAngle(args[0]);
-        if (a) map.set(STYLE_KEY.rotate, a);
-      } else if (fn === 'skewx') {
-        const a = parseAngle(args[0]);
-        if (a) map.set(STYLE_KEY.skewX, a);
-      } else if (fn === 'skewy') {
-        const a = parseAngle(args[0]);
-        if (a) map.set(STYLE_KEY.skewY, a);
-      }
-    }
-  }
+  encodeTransformEntries(transform, map, {
+    styleKey: STYLE_KEY,
+    parseDim,
+    parseAngle,
+    unitPoint: UNIT_POINT,
+  });
 }
 
 const CSS_FN_RE =

@@ -50,6 +50,10 @@ fn patched_style_is_the_cascade() {
         ("translate(1px, 2px) rotate(10deg)", "translate(2em, 1rem) rotate(0.25turn)"),
         ("rotate(10deg)", "translateX(10vw) translateY(5vh) rotate(-30deg)"),
         ("scale(2)", "none"),
+        ("none", "translateZ(0)"),
+        ("translateZ(0)", "none"),
+        ("none", "scaleZ(1)"),
+        ("none", "translate3d(0, 0, 0)"),
         ("none", "translate(-4px, 4px) scale(1.5, 0.5)"),
         // Parsed once: the trimmed value is what the cascade declares; case and spacing as written.
         ("none", "  TRANSLATE(1px,2px)   Rotate(3DEG)  "),

@@ -53,13 +53,32 @@ fn transitions() {
 
 #[test]
 fn flat_3d_transforms() {
-    // tw-animate's enter / exit: z parts change nothing on a flat box without perspective.
+    // tw-animate's enter / exit: z parts change nothing visually on a flat box without perspective,
+    // yet any non-`none` transform (including pure-Z `translateZ` / `scaleZ`) must remain non-empty
+    // so downstream layout establishes a containing block for `position: fixed` descendants.
     let st = style("div { transform: translate3d(10px, 20px, 0) scale3d(0.95, 0.95, 0.95) rotate(0) }", n("div"));
     assert_eq!(
         st.transform,
         vec![TransformOp::Translate(px(10.0), px(20.0)), TransformOp::Scale(0.95, 0.95), TransformOp::Rotate(0.0)]
     );
-    assert_eq!(style("div { transform: translateZ(5px) scaleZ(2) }", n("div")).transform, vec![]);
+    let tz = style("div { transform: translateZ(0) }", n("div"));
+    assert_eq!(tz.transform, vec![TransformOp::Translate(px(0.0), px(0.0))]);
+    assert_eq!(ComputedStyle::from_binary(&tz.to_binary()).unwrap().transform, tz.transform);
+
+    let sz = style("div { transform: scaleZ(1) }", n("div"));
+    assert_eq!(sz.transform, vec![TransformOp::Scale(1.0, 1.0)]);
+    assert_eq!(ComputedStyle::from_binary(&sz.to_binary()).unwrap().transform, sz.transform);
+
+    let both = style("div { transform: translateZ(5px) scaleZ(2) }", n("div"));
+    assert_eq!(both.transform, vec![TransformOp::Translate(px(0.0), px(0.0)), TransformOp::Scale(1.0, 1.0)]);
+
+    let t3d = style("div { transform: translate3d(0, 0, 0) }", n("div"));
+    assert_eq!(t3d.transform, vec![TransformOp::Translate(px(0.0), px(0.0))]);
+
+    let s3d = style("div { transform: scale3d(1, 1, 1) }", n("div"));
+    assert_eq!(s3d.transform, vec![TransformOp::Scale(1.0, 1.0)]);
+
+    assert_eq!(style("div { transform: none }", n("div")).transform, vec![]);
 }
 
 #[test]

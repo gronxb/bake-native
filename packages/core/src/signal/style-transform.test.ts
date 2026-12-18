@@ -1,0 +1,128 @@
+import { describe, expect, it } from 'vitest';
+import { STYLE_KEY, UNIT_DEG, UNIT_POINT, encodePropsStyles } from './style-keys.js';
+import { parseScaleNum } from './style-transform.js';
+
+function toRecord(style: Record<string, unknown>) {
+  return Object.fromEntries(encodePropsStyles({ style }));
+}
+
+describe('parseScaleNum', () => {
+  it('parses finite numbers and percentages and rejects empty or non-finite inputs', () => {
+    expect(parseScaleNum(2)).toBe(2);
+    expect(parseScaleNum('1.5')).toBe(1.5);
+    expect(parseScaleNum('100%')).toBe(1);
+    expect(parseScaleNum('50%')).toBe(0.5);
+    expect(parseScaleNum(' 25% ')).toBe(0.25);
+    expect(parseScaleNum('')).toBeNull();
+    expect(parseScaleNum('   ')).toBeNull();
+    expect(parseScaleNum('%')).toBeNull();
+    expect(parseScaleNum('bogus')).toBeNull();
+    expect(parseScaleNum('Infinity')).toBeNull();
+    expect(parseScaleNum(Number.NaN)).toBeNull();
+    expect(parseScaleNum(Number.POSITIVE_INFINITY)).toBeNull();
+  });
+});
+
+describe('encodePropsStyles transform fixed-CB support', () => {
+  it('encodes translateZ(0), scaleZ(1), translate3d(0,0,0), and scale3d(1,1,1) with non-empty transform keys', () => {
+    expect(toRecord({ transform: 'translateZ(0)' })).toEqual({
+      [STYLE_KEY.translateX]: { value: 0, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scaleZ(1)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 1, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'translate3d(0, 0, 0)' })).toEqual({
+      [STYLE_KEY.translateX]: { value: 0, unit: UNIT_POINT },
+      [STYLE_KEY.translateY]: { value: 0, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scale3d(1, 1, 1)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 1, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 1, unit: UNIT_POINT },
+    });
+  });
+
+  it('supports percentage scale values across scale, scaleX, scaleY, scaleZ, and scale3d', () => {
+    expect(toRecord({ transform: 'scale(50%)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 0.5, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 0.5, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scale(50%, 150%)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 0.5, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 1.5, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scaleX(200%)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 2, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scaleY(25%)' })).toEqual({
+      [STYLE_KEY.scaleY]: { value: 0.25, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scaleZ(100%)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 1, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scale3d(100%, 50%, 100%)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 1, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 0.5, unit: UNIT_POINT },
+    });
+  });
+
+  it('enforces argument counts and rejects empty, invalid, or unsupported functions consistently with bake-css', () => {
+    for (const invalid of [
+      'none',
+      'scale()',
+      'scale(1, )',
+      'scale(1, 2, 3)',
+      'scale3d()',
+      'scale3d(1, 1)',
+      'scale3d(1, 1, bogus)',
+      'scale3d(1, 1, )',
+      'scaleZ()',
+      'scaleZ(Infinity)',
+      'translate3d(0)',
+      'translate3d(10px, 20px)',
+      'translate3d(0, 0, bogus)',
+      'translate3d(0, 0, auto)',
+      'translateZ()',
+      'translateZ(bogus)',
+      'translateZ(auto)',
+      'perspective(500px)',
+    ]) {
+      expect(toRecord({ transform: invalid }), invalid).toEqual({});
+    }
+  });
+
+  it('preserves existing 2D translateX/scaleX when combined with translateZ/scaleZ', () => {
+    expect(toRecord({ transform: 'translateX(12px) translateZ(0)' })).toEqual({
+      [STYLE_KEY.translateX]: { value: 12, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'scaleX(2) scaleZ(3)' })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 2, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: 'translate3d(10px, 20px, 0)' })).toEqual({
+      [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
+      [STYLE_KEY.translateY]: { value: 20, unit: UNIT_POINT },
+    });
+  });
+
+  it('encodes RN transform array forms including translateZ, scaleZ, rotateZ, and percentage scales', () => {
+    expect(toRecord({ transform: [{ translateZ: 0 }] })).toEqual({
+      [STYLE_KEY.translateX]: { value: 0, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: [{ translateX: 10 }, { translateZ: 5 }] })).toEqual({
+      [STYLE_KEY.translateX]: { value: 10, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: [{ scaleZ: 1 }] })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 1, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: [{ scaleX: 2 }, { scaleZ: 3 }] })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 2, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: [{ rotateZ: '45deg' }] })).toEqual({
+      [STYLE_KEY.rotate]: { value: 45, unit: UNIT_DEG },
+    });
+    expect(toRecord({ transform: [{ scale: '50%' }] })).toEqual({
+      [STYLE_KEY.scaleX]: { value: 0.5, unit: UNIT_POINT },
+      [STYLE_KEY.scaleY]: { value: 0.5, unit: UNIT_POINT },
+    });
+    expect(toRecord({ transform: [{ scale: '' }, { translateZ: 'bogus' }, { scaleZ: 'NaN' }] })).toEqual({});
+  });
+});
