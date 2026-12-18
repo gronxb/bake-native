@@ -291,6 +291,9 @@ impl AxRole {
                 | Tag::Code
                 | Tag::Pre
                 | Tag::Small
+                | Tag::S
+                | Tag::Strike
+                | Tag::Del
         ) && !node.children.is_empty()
         {
             return Self::Generic;
@@ -310,7 +313,10 @@ impl AxRole {
             | Tag::B
             | Tag::Em
             | Tag::Code
-            | Tag::Small => Self::Text,
+            | Tag::Small
+            | Tag::S
+            | Tag::Strike
+            | Tag::Del => Self::Text,
             Tag::H1 | Tag::H2 | Tag::H3 | Tag::H4 | Tag::H5 | Tag::H6 => Self::Heading,
             Tag::Image | Tag::Img | Tag::Svg => Self::Image,
             Tag::TextInput | Tag::Input | Tag::Textarea => Self::TextField,

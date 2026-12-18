@@ -142,7 +142,10 @@
     "tfoot",
     "caption",
     "kbd",
-    "b"
+    "b",
+    "s",
+    "strike",
+    "del"
   ],
   "StyleKey": [
     "display",

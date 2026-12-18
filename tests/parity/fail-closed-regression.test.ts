@@ -639,3 +639,15 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
     else process.env.BAKE_STRICT_HOST = prevEnv;
   }
 });
+
+test('fail-closed: s, strike, and del inline line-through tags are accepted on all native targets', () => {
+  for (const target of NATIVE_TARGETS) {
+    for (const tag of ['s', 'strike', 'del']) {
+      assert.deepEqual(checkElement(tag, [], [], target), [], `expected <${tag}> to be supported on ${target}`);
+      assert.doesNotThrow(
+        () => host('App.tsx:10', target, tag, { className: 'price' }),
+        `expected checked-host to allow <${tag}> on ${target}`,
+      );
+    }
+  }
+});

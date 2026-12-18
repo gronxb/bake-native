@@ -13,6 +13,7 @@ import {
   HANDLER_POINTER,
   STYLE_KEY,
   TAG_ID,
+  TEXT_TAG_SET,
   UNIT_PERCENT,
   UNIT_POINT,
   UNIT_UNSET,
@@ -60,27 +61,7 @@ const VALUE_CONTROL_TAGS = new Set([
 
 export { composeBakeTransformMatrix };
 
-const LEAF_TEXT_TAGS = new Set([
-  'Text',
-  'bake-text',
-  'span',
-  'p',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'label',
-  'a',
-  'strong',
-  'b',
-  'em',
-  'code',
-  'pre',
-  'small',
-  'option',
-]);
+const LEAF_TEXT_TAGS = new Set([...TEXT_TAG_SET, 'option']);
 
 // A text field always reports focus and blur, as a DOM text field does whatever listens: an
 // ancestor's focus listener (React's bubbling onFocus, focusin) and document.activeElement

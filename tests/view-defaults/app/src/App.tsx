@@ -21,6 +21,7 @@ export default function App() {
   const [faded, setFaded] = useState(false);
   const [relayoutTick, setRelayoutTick] = useState(0);
   const [showKeepAll, setShowKeepAll] = useState(false);
+  const [showLineThrough, setShowLineThrough] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
@@ -122,6 +123,14 @@ export default function App() {
           >
             Keep-all
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowLineThrough(true);
+            }}
+          >
+            Line-through
+          </button>
         </div>
         {showKeepAll && (
           <div className="keep-all-section">
@@ -134,6 +143,15 @@ export default function App() {
               </div>
             </div>
             <span data-testid="keep-all-end">keep-all-end</span>
+          </div>
+        )}
+        {showLineThrough && (
+          <div className="line-through-section">
+            <p className="line-through-inline" data-testid="line-through-inline">
+              Was <s data-testid="tag-s">$10</s> <strike data-testid="tag-strike">$20</strike>{' '}
+              <del data-testid="tag-del">$30</del>
+            </p>
+            <span data-testid="line-through-end">line-through-end</span>
           </div>
         )}
       </main>

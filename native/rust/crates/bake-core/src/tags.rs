@@ -122,6 +122,9 @@ pub enum Tag {
     Caption = 72,
     Kbd = 73,
     B = 74,
+    S = 75,
+    Strike = 76,
+    Del = 77,
 }
 
 pub const TAG_NAMES_C: &[&CStr] = &[
@@ -206,6 +209,9 @@ pub const TAG_NAMES_C: &[&CStr] = &[
     c"caption",
     c"kbd",
     c"b",
+    c"s",
+    c"strike",
+    c"del",
 ];
 
 pub const TAG_COUNT: u32 = TAG_NAMES_C.len() as u32;
@@ -223,6 +229,7 @@ pub struct TagDefaults {
     pub font_size: Option<f32>,
     pub font_weight: Option<u16>,
     pub font_style_italic: bool,
+    pub text_decoration: u8,
     pub is_rn_primitive: bool,
 }
 
@@ -341,6 +348,9 @@ impl Tag {
             | Tag::Kbd
             | Tag::Pre
             | Tag::Small
+            | Tag::S
+            | Tag::Strike
+            | Tag::Del
             | Tag::Br => VIEW_KIND_TEXT,
 
             Tag::ScrollView => VIEW_KIND_SCROLL,
@@ -382,6 +392,7 @@ impl Tag {
             font_size: None,
             font_weight: None,
             font_style_italic: false,
+            text_decoration: 0,
             is_rn_primitive: true,
         };
         // Web CSS block defaults: display: block, flexDirection: row (when switched to flex), content-box.
@@ -397,6 +408,7 @@ impl Tag {
             font_size: None,
             font_weight: None,
             font_style_italic: false,
+            text_decoration: 0,
             is_rn_primitive: false,
         };
 
@@ -484,6 +496,10 @@ impl Tag {
             },
             Tag::Small => TagDefaults {
                 font_size: Some(13.333),
+                ..base_block
+            },
+            Tag::S | Tag::Strike | Tag::Del => TagDefaults {
+                text_decoration: 2,
                 ..base_block
             },
             Tag::H1 => TagDefaults {

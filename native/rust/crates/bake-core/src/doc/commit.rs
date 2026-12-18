@@ -350,18 +350,11 @@ impl Doc {
                 }
             };
 
-            // A text run (`data-bake-text` / `AnonymousText`) inside a clipping block element (such
-            // as `<div class="truncate">` or `<div class="line-clamp-2">`) must receive its block's
-            // non-inherited `text-overflow: ellipsis` and `-webkit-line-clamp` so every host paints
-            // the ellipsis against the block's clipped width.
+            // Propagate non-inherited clipping & text-decoration from parent onto text runs / zero-CSS children.
             if is_text_run(&*node) && !(*node).parent.is_null() {
-                let p = &*(*node).parent;
-                if p.computed.overflow_x != 0 && p.computed.text_overflow == 1 {
-                    new_computed.text_overflow = 1;
-                }
-                if p.computed.number_of_lines > 0 && new_computed.number_of_lines == 0 {
-                    new_computed.number_of_lines = p.computed.number_of_lines;
-                }
+                paint::propagate_text_run_non_inherited(&(*(*node).parent).computed, &mut new_computed);
+            } else if !use_css && !(*node).parent.is_null() {
+                paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
             }
 
             // HTML/SVG presentational `width` / `height` attributes act as zero-specificity
@@ -714,6 +707,7 @@ impl Doc {
             new_computed.border_width_bottom = snap_border_width(new_computed.border_width_bottom, self.dpr);
             new_computed.border_width_left = snap_border_width(new_computed.border_width_left, self.dpr);
             let inherited_changed = new_computed.inherited != old_inherited;
+            let text_decoration_changed = new_computed.text_decoration != old_computed.text_decoration;
             let css_diff = crate::css_bridge::diff_css_computed(
                 prev_css.as_deref(),
                 (*node).css_computed.as_deref(),
@@ -739,7 +733,9 @@ impl Doc {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            if (*node).kind.is_text_host() && (inherited_changed || css_diff.font_family) {
+            if (*node).kind.is_text_host()
+                && (inherited_changed || css_diff.font_family || text_decoration_changed)
+            {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed = css_diff.font_family
                     || new_computed.inherited.direction != old_inherited.direction
@@ -764,11 +760,7 @@ impl Doc {
                     self.layout_state.invalidate();
                 }
             }
-            if inherited_changed
-                || css_diff.list_style
-                || css_diff.custom_props
-                || css_diff.font_family
-            {
+            if inherited_changed || css_diff.list_style || css_diff.custom_props || css_diff.font_family || text_decoration_changed {
                 propagate_inherit = true;
             }
         }
@@ -779,7 +771,7 @@ impl Doc {
         let my_css = match (*node).css_computed.as_deref() {
             Some(css) => {
                 let with_inline = if !(*node).style.is_empty() {
-                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited)
+                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited, parent_css.map(Arc::as_ref))
                 } else {
                     None
                 };
