@@ -17,13 +17,15 @@ use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 use smallvec::smallvec;
 
-use crate::element::{clamp_css_radii, compute_object_fit_box, paint_with_opacity};
+use crate::element::{clamp_css_radii, compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
 use crate::scene::{PaintContent, PaintRecord};
 
 pub(crate) use box_composite::shift_backdrop_records;
-pub(crate) use canvas::{BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px};
+pub(crate) use canvas::{
+    BackdropCanvas, backdrop_blur_css_px, compute_capture_rect_px, compute_target_crop_rect_px,
+};
 
 use box_composite::{composite_record_box, fingerprint_backdrop};
 use text_composite::composite_record_text;
@@ -89,18 +91,13 @@ pub(crate) fn paint_backdrop_blur(
     let scale = window.scale_factor().max(1.0);
     let vp_w: f32 = viewport_bounds.size.width.into();
     let vp_h: f32 = viewport_bounds.size.height.into();
-    let pad_css = (blur_css * 3.0).ceil();
-    let Some(cap) = compute_capture_rect_px(target.bounds, vp_w, vp_h, pad_css, scale) else {
+    let Some(cap) = compute_capture_rect_px(target.bounds, vp_w, vp_h, scale) else {
+        return;
+    };
+    let Some((tx0, ty0, tw, th)) = compute_target_crop_rect_px(target.bounds, scale) else {
         return;
     };
     let (cx0, cy0, cw, ch) = cap;
-    let tx0 = (target.bounds.x * scale).round() as i32;
-    let ty0 = (target.bounds.y * scale).round() as i32;
-    let tw = (target.bounds.w * scale).round().max(1.0) as u32;
-    let th = (target.bounds.h * scale).round().max(1.0) as u32;
-    if (cw as u64) * (ch as u64) > 8_388_608 {
-        return;
-    }
 
     let key = {
         let cache = svg_cache.borrow();
@@ -277,9 +274,14 @@ pub(crate) fn paint_backdrop_blur(
     };
 
     let clamped_r = clamp_css_radii(target.radius, target.bounds.w, target.bounds.h);
-    let paint_bounds = Bounds {
+    let raw_paint_bounds = Bounds {
         origin: point(origin.x + px(target.bounds.x), origin.y + px(target.bounds.y)),
         size: size(px(target.bounds.w), px(target.bounds.h)),
+    };
+    let paint_bounds = if target.has_general_transform() {
+        raw_paint_bounds
+    } else {
+        snapped_box(raw_paint_bounds, scale)
     };
     let corners = Corners {
         top_left: px(clamped_r[0]),

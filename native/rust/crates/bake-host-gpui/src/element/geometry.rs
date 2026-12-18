@@ -350,7 +350,7 @@ pub(crate) fn light_on_dark_gamma_boost(fg_argb: u32, bg_argb: u32) -> f32 {
     (delta_c * 2.8).clamp(0.0, 0.55)
 }
 
-pub(super) fn snapped_box(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
+pub(crate) fn snapped_box(bounds: Bounds<Pixels>, scale: f32) -> Bounds<Pixels> {
     let snap = |v: Pixels| px(bake_core::doc::snap_edge(f32::from(v), scale));
     let start = bounds.origin.map(snap);
     let end = bounds.bottom_right().map(snap);

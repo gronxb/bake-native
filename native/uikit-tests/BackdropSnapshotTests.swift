@@ -236,5 +236,63 @@ final class BackdropSnapshotTests: XCTestCase {
     }
     _ = window
   }
+
+  private func sampleRGB(of cgImage: CGImage, x: Int, y: Int) -> (r: UInt8, g: UInt8, b: UInt8) {
+    let w = cgImage.width
+    let h = cgImage.height
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let ctx = CGContext(
+      data: &pixels,
+      width: w,
+      height: h,
+      bitsPerComponent: 8,
+      bytesPerRow: w * 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    )!
+    ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let cx = min(max(0, x), w - 1)
+    let cy = min(max(0, y), h - 1)
+    let off = (cy * w + cx) * 4
+    return (pixels[off], pixels[off + 1], pixels[off + 2])
+  }
+
+  func testBackdropBlurOverDarkBoxOnWhiteRootDoesNotBleedWhiteAtEdges() {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 240))
+    let root = BakeView(frame: window.bounds)
+    root.backgroundColor = .white
+    let darkBox = BakeView(frame: CGRect(x: 40, y: 60, width: 120, height: 48))
+    darkBox.backgroundColor = UIColor(red: 29.0 / 255.0, green: 78.0 / 255.0, blue: 216.0 / 255.0, alpha: 1)
+    let glass = BakeView(frame: darkBox.bounds)
+    darkBox.addSubview(glass)
+    root.addSubview(darkBox)
+    window.addSubview(root)
+    window.isHidden = false
+    root.layoutIfNeeded()
+
+    bakeSetBackdropBlurRadius(20, on: glass)
+    bakeRefreshBackdropBlur(for: glass, in: root, radiusPt: 20)
+
+    guard let blurLayer = bakeBackdropBlurLayer(of: glass, create: false),
+          let raw = blurLayer.contents
+    else {
+      XCTFail("expected backdropBlurLayer contents")
+      return
+    }
+    let cg = raw as! CGImage
+    let center = sampleRGB(of: cg, x: cg.width / 2, y: cg.height / 2)
+    let edges = [
+      sampleRGB(of: cg, x: 1, y: cg.height / 2),
+      sampleRGB(of: cg, x: cg.width - 2, y: cg.height / 2),
+      sampleRGB(of: cg, x: cg.width / 2, y: 1),
+      sampleRGB(of: cg, x: cg.width / 2, y: cg.height - 2),
+    ]
+    for edge in edges {
+      XCTAssertLessThanOrEqual(abs(Int(edge.r) - Int(center.r)), 4)
+      XCTAssertLessThanOrEqual(abs(Int(edge.g) - Int(center.g)), 4)
+      XCTAssertLessThanOrEqual(abs(Int(edge.b) - Int(center.b)), 4)
+    }
+    _ = window
+  }
 }
 #endif

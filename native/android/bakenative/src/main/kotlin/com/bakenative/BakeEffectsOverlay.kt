@@ -12,7 +12,6 @@ import java.nio.ByteBuffer
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -216,24 +215,41 @@ internal class BakeBackdropBlurState(var radiusDp: Float) {
     }
 }
 
+/** Maximum Gaussian blur sigma in physical pixels, matching `bake-core::paint_effects`. */
+internal const val MAX_BACKDROP_BLUR_SIGMA_PX = 64f
+
 /**
- * Expands [rectInRoot] by [padPx] and clamps strictly to `[0, 0, rootW, rootH]` so interior
- * backdrop blurs sample neighboring pixels while viewport-edge blurs mirror at the viewport
- * boundary (`SkTileMode::kMirror`), matching Chromium `SkiaRenderer`.
+ * Resolves the physical-pixel blur sigma capped to [MAX_BACKDROP_BLUR_SIGMA_PX] (64 px),
+ * matching `bake_core::paint_effects::blur_premul_rgba_mirror`. Returns `0f` for invalid or
+ * negligible radii.
+ */
+internal fun computeBackdropBlurSigmaPx(radiusDp: Float, density: Float): Float {
+    if (!radiusDp.isFinite() || radiusDp <= 0.05f || !density.isFinite() || density <= 0f) {
+        return 0f
+    }
+    return (radiusDp * density).coerceIn(0.1f, MAX_BACKDROP_BLUR_SIGMA_PX)
+}
+
+/**
+ * Clamps [rectInRoot] strictly to `[0, 0, rootW, rootH]` with zero outward expansion.
+ *
+ * Per CSS Filter Effects Level 2 / Chromium `SkiaRenderer`, a `backdrop-filter` samples only
+ * pixels inside the element's own border box (intersected with the root) and mirrors out-of-
+ * bounds blur taps via `SkTileMode::kMirror`. Expanding outside the border box pulls surrounding
+ * page pixels (typically white) into the blur kernel and washes out edges.
  */
 internal fun computeBackdropCaptureBounds(
     rectInRoot: Rect,
     rootW: Int,
     rootH: Int,
-    padPx: Int,
 ): Rect? {
     if (rootW <= 0 || rootH <= 0 || rectInRoot.width() <= 0 || rectInRoot.height() <= 0) {
         return null
     }
-    val l = max(0, rectInRoot.left - padPx)
-    val t = max(0, rectInRoot.top - padPx)
-    val r = min(rootW, rectInRoot.right + padPx)
-    val b = min(rootH, rectInRoot.bottom + padPx)
+    val l = max(0, rectInRoot.left)
+    val t = max(0, rectInRoot.top)
+    val r = min(rootW, rectInRoot.right)
+    val b = min(rootH, rectInRoot.bottom)
     return if (r > l && b > t) Rect(l, t, r, b) else null
 }
 
@@ -347,7 +363,8 @@ internal fun refreshBackdropBlur(
 ) {
     val state = target.backdropBlur ?: return
     val radiusDp = state.radiusDp
-    if (radiusDp <= 0.05f || target.visibility != View.VISIBLE || target.alpha <= 0.01f) {
+    val sigmaPx = computeBackdropBlurSigmaPx(radiusDp, density)
+    if (sigmaPx <= 0f || target.visibility != View.VISIBLE || target.alpha <= 0.01f) {
         val hadBitmap = state.hasBitmap
         state.clearBitmap()
         if (hadBitmap) target.invalidate()
@@ -356,9 +373,7 @@ internal fun refreshBackdropBlur(
     val rootW = snapshotRoot.width
     val rootH = snapshotRoot.height
     val rectInRoot = rectInSnapshotRoot(target, snapshotRoot)
-    val sigmaPx = (radiusDp * density).coerceAtLeast(0.1f)
-    val padPx = ceil(sigmaPx * 3.0).toInt()
-    val cap = rectInRoot?.let { computeBackdropCaptureBounds(it, rootW, rootH, padPx) }
+    val cap = rectInRoot?.let { computeBackdropCaptureBounds(it, rootW, rootH) }
     if (rectInRoot == null || cap == null) {
         val hadBitmap = state.hasBitmap
         state.clearBitmap()
