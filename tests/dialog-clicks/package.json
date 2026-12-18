@@ -2,10 +2,9 @@
   "name": "@bake-native/test-dialog-clicks",
   "private": true,
   "type": "module",
-  "description": "A Radix alert dialog centered with a CSS transform, as shadcn/ui draws it: clicks on its buttons reach their handlers and its overlay keeps clicks from the page behind it. tests/e2e/scenarios/dialog-clicks drives it on every host.",
+  "description": "A transform-centered alert dialog, as shadcn/ui draws it: clicks on its buttons reach their handlers and its overlay keeps clicks from the page behind it. tests/e2e/scenarios/dialog-clicks drives it on every host.",
   "dependencies": {
     "@bake-native/react": "workspace:*",
-    "@radix-ui/react-alert-dialog": "1.2.1",
     "react": "catalog:react",
     "react-dom": "catalog:react",
     "vite": "catalog:devtools"

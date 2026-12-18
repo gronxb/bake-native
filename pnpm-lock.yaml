@@ -980,9 +980,6 @@ importers:
       '@bake-native/react':
         specifier: workspace:*
         version: link:../../packages/react
-      '@radix-ui/react-alert-dialog':
-        specifier: 1.2.1
-        version: 1.2.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       react:
         specifier: catalog:react
         version: 19.3.1

@@ -1073,7 +1073,7 @@
       "section": "screen",
       "order": 81,
       "title": "Dialog clicks",
-      "description": "A Radix alert dialog centered by a CSS transform: its buttons take their clicks and its overlay keeps clicks from the page (tests/e2e/scenarios/dialog-clicks)",
+      "description": "A transform-centered alert dialog: its buttons take their clicks and its overlay keeps clicks from the page (tests/e2e/scenarios/dialog-clicks)",
       "example": "tests/dialog-clicks",
       "bundle": "dialog-clicks"
     },
