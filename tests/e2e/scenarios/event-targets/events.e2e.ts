@@ -85,3 +85,15 @@ test(
     await expect(ok(screen, 'key-parent')).toBeVisible();
   },
 );
+
+test(
+  'pointer-only child: tapping it fires its pointerdown and pointerup as well as its parent onClick',
+  { tags },
+  async ({ app, device, platform, screen }: Fixtures) => {
+    await open({ app, device, platform, screen });
+    await screen.getByTestId('pointer-child').tap();
+    await expect(ok(screen, 'pointer-down')).toBeVisible();
+    await expect(ok(screen, 'pointer-up')).toBeVisible();
+    await expect(ok(screen, 'pointer-click-parent')).toBeVisible();
+  },
+);

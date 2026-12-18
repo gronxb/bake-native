@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewConfiguration
 import java.io.File
 import java.lang.ref.WeakReference
 import java.nio.ByteBuffer
@@ -34,6 +35,7 @@ class BakeViewHost(
     }
 
     internal val density: Float = context.resources.displayMetrics.density
+    internal val touchSlopPx: Float = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     internal val backdropBlurViews = LinkedHashSet<BakeView>()
     private val measurer = BakeTextMeasurer(
         density,
@@ -88,6 +90,7 @@ class BakeViewHost(
     internal var pagePointerNode = 0L
     // The views with pointer handlers (an OnTouchListener that sends pointer events).
     internal val pointerViews = WeakHashMap<View, Boolean>()
+    internal val pointerTapTrackers = WeakHashMap<View, PointerTapTracker>()
     internal val pointerMoves = BakePointerMoves()
     // The views with `wheel` listeners (`routeWheel`).
     internal val wheelViews = WeakHashMap<View, Boolean>()

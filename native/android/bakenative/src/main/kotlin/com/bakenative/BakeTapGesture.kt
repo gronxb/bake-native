@@ -30,3 +30,47 @@ internal class BakeTapGesture(private val slopPx: Float) {
         return dragged
     }
 }
+
+/**
+ * Tracks whether a single-finger touch sequence on a pointer-only view (a view with
+ * [HANDLER_POINTER] and without [HANDLER_PRESS]) qualifies as a tap that should still invoke
+ * the nearest pressable ancestor on lift, matching Web, iOS, and desktop hosts.
+ */
+internal class PointerTapTracker(slopPx: Float) {
+    private val tap = BakeTapGesture(slopPx)
+    private var active = false
+    private var pointerId = -1
+
+    fun onDown(pointerId: Int, rawX: Float, rawY: Float) {
+        this.pointerId = pointerId
+        active = true
+        tap.down(rawX, rawY)
+    }
+
+    fun onSecondaryPointerDown() {
+        active = false
+    }
+
+    fun onMove(pointerId: Int, rawX: Float, rawY: Float) {
+        if (!active || pointerId != this.pointerId) return
+        if (tap.move(rawX, rawY)) {
+            active = false
+        }
+    }
+
+    fun onUp(pointerId: Int, rawX: Float, rawY: Float): Boolean {
+        val wasActive = active && pointerId == this.pointerId
+        active = false
+        this.pointerId = -1
+        if (!wasActive) return false
+        return !tap.move(rawX, rawY)
+    }
+
+    fun onCancel() {
+        active = false
+        pointerId = -1
+    }
+}
+
+internal fun isPointInBounds(x: Float, y: Float, width: Int, height: Int): Boolean =
+    x >= 0f && x < width && y >= 0f && y < height

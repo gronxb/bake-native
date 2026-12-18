@@ -17,6 +17,32 @@ import java.lang.ref.WeakReference
  * rotated drags). Falls back to screen-space raw coordinates when [v] is not a descendant of
  * [rootView] (e.g., hoisted modal/sheet dialogs).
  */
+internal fun mapViewPointToAncestorPx(
+    v: View,
+    ancestor: View,
+    localX: Float,
+    localY: Float,
+): Pair<Float, Float>? {
+    val pts = floatArrayOf(localX, localY)
+    var cur: View = v
+    while (cur !== ancestor) {
+        val anim = BakeStickyHelper.activeAnimationMatrix(cur) ?: cur.animationMatrix
+        if (anim != null && !anim.isIdentity) {
+            anim.mapPoints(pts)
+        }
+        if (!cur.matrix.isIdentity) {
+            cur.matrix.mapPoints(pts)
+        }
+        pts[0] += cur.left.toFloat()
+        pts[1] += cur.top.toFloat()
+        val p = cur.parent as? View ?: return null
+        pts[0] -= p.scrollX.toFloat()
+        pts[1] -= p.scrollY.toFloat()
+        cur = p
+    }
+    return pts[0] to pts[1]
+}
+
 internal fun mapViewTouchToRootPx(
     v: View,
     rootView: View?,
@@ -25,27 +51,8 @@ internal fun mapViewTouchToRootPx(
     rawX: Float? = null,
     rawY: Float? = null,
 ): Pair<Float, Float> {
-    val pts = floatArrayOf(localX, localY)
     if (rootView != null) {
-        var cur: View = v
-        while (cur !== rootView) {
-            val anim = BakeStickyHelper.activeAnimationMatrix(cur) ?: cur.animationMatrix
-            if (anim != null && !anim.isIdentity) {
-                anim.mapPoints(pts)
-            }
-            if (!cur.matrix.isIdentity) {
-                cur.matrix.mapPoints(pts)
-            }
-            pts[0] += cur.left.toFloat()
-            pts[1] += cur.top.toFloat()
-            val p = cur.parent as? View ?: break
-            pts[0] -= p.scrollX.toFloat()
-            pts[1] -= p.scrollY.toFloat()
-            cur = p
-        }
-        if (cur === rootView) {
-            return pts[0] to pts[1]
-        }
+        mapViewPointToAncestorPx(v, rootView, localX, localY)?.let { return it }
     }
     if (rawX != null && rawY != null) {
         if (rootView != null) {
@@ -262,6 +269,8 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (wantsPointer) pointerViews[view] = true else pointerViews.remove(view)
     if (wantsWheelHandler(mask)) wheelViews[view] = true else wheelViews.remove(view)
     val blocksScroll = blocksScrollHandler(mask)
+    val consumesTouch = touchListenerConsumesEvent(mask)
+    if (!consumesTouch) pointerTapTrackers.remove(view)
     if (wantsTouchListener(mask)) {
         view.setOnTouchListener { v, ev ->
             if (blocksScroll) {
@@ -272,18 +281,88 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
+            val shouldClickAncestor = if (consumesTouch) trackPointerOnlyTap(v, ev) else false
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
+            if (shouldClickAncestor && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
+                val ancestor = findPressableAncestor(v)
+                if (ancestor != null && isLiftInsideViewOrAncestor(v, ancestor, ev.x, ev.y)) {
+                    ancestor.performClick()
+                }
+            }
             // If clickable (HANDLER_PRESS), let View.onTouchEvent also run so click fires
             // while still keeping the gesture active for move/up/cancel.
-            touchListenerConsumesEvent(mask)
+            consumesTouch
         }
     } else {
         view.setOnTouchListener(null)
     }
 
     bindViewSpecificHandlers(view, nodePtr, mask)
+}
+
+internal fun isLiftInsideViewOrAncestor(v: View, ancestor: View, localX: Float, localY: Float): Boolean {
+    if (isPointInBounds(localX, localY, v.width, v.height)) return true
+    val (ax, ay) = mapViewPointToAncestorPx(v, ancestor, localX, localY) ?: return false
+    return isPointInBounds(ax, ay, ancestor.width, ancestor.height)
+}
+
+internal fun BakeViewHost.findPressableAncestor(view: View): View? {
+    val rootView = rootViewProvider?.invoke()
+    var cur = view.parent
+    while (cur is View) {
+        if (cur === rootView || cur is BakeNativeRootView) return null
+        if (cur.visibility != View.VISIBLE) return null
+        if (cur.isClickable) {
+            return if (cur.isEnabled && cur.hasOnClickListeners() && viewNodePtrs.containsKey(cur)) {
+                cur
+            } else {
+                null
+            }
+        }
+        // Stop at modal boundary (after allowing a clickable BakeModalView itself above)
+        // or once we leave BakeNative-managed views (e.g. Dialog FrameLayout / brownfield host).
+        if (cur is BakeModalView) return null
+        if (cur !is BakeFramedView && cur !is BakeNativeCustomView && !viewNodePtrs.containsKey(cur)) {
+            if (cur.parent !is BakeRecyclerList) return null
+        }
+        cur = cur.parent
+    }
+    return null
+}
+
+private fun BakeViewHost.trackPointerOnlyTap(v: View, ev: MotionEvent): Boolean {
+    val tracker = pointerTapTrackers.getOrPut(v) { PointerTapTracker(touchSlopPx) }
+    return when (ev.actionMasked) {
+        MotionEvent.ACTION_DOWN -> {
+            val nonPrimaryButton = ev.buttonState != 0 && ev.buttonState != MotionEvent.BUTTON_PRIMARY
+            if (nonPrimaryButton) {
+                tracker.onCancel()
+            } else {
+                tracker.onDown(ev.getPointerId(ev.actionIndex), ev.rawX, ev.rawY)
+            }
+            false
+        }
+        MotionEvent.ACTION_POINTER_DOWN -> {
+            tracker.onSecondaryPointerDown()
+            false
+        }
+        MotionEvent.ACTION_MOVE -> {
+            if (ev.pointerCount > 0) {
+                tracker.onMove(ev.getPointerId(0), ev.rawX, ev.rawY)
+            }
+            false
+        }
+        MotionEvent.ACTION_UP -> {
+            tracker.onUp(ev.getPointerId(ev.actionIndex), ev.rawX, ev.rawY)
+        }
+        MotionEvent.ACTION_CANCEL -> {
+            tracker.onCancel()
+            false
+        }
+        else -> false
+    }
 }
 
 private fun BakeViewHost.dispatchPointerTouchEvent(v: View, ev: MotionEvent, nodePtr: Long) {
