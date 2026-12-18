@@ -18,6 +18,13 @@ impl Doc {
         }
         let changed = (*node).style.set(key, value, unit);
         if !changed {
+            if key.is_transform() && (*node).direct_transform.is_some() {
+                (*node).direct_transform = None;
+                mark_dirty(node, DIRTY_STYLE | DIRTY_TRANSFORM);
+            } else if key == StyleKey::Opacity && (*node).direct_opacity.is_some() {
+                (*node).direct_opacity = None;
+                mark_dirty(node, DIRTY_STYLE | DIRTY_VISUAL);
+            }
             return;
         }
         // Direct color-only fast path for live `<Text>` nodes: update computed color without
@@ -152,11 +159,14 @@ impl Doc {
         {
             return true;
         }
+        let had_direct = (*node).direct_transform.is_some();
         (*node).direct_transform = Some(t);
         (*node).computed.transform = t;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
+            && ((had_direct && ((*node).dirty & DIRTY_TRANSFORM) == 0)
+                || !(*node).applied.has_lift_candidate)
         {
             self.apply_view_transform(node, t);
             (*node).dirty &= !DIRTY_TRANSFORM;

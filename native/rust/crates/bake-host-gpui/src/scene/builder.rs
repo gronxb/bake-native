@@ -803,16 +803,12 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
     for child in paint_children(node, &doc.overlays) {
         if !doc.overlays.is_open(child) && child != st.skip_node {
             // A lifted box keeps its layout frame relative to the skipped DOM parents.
-            let mut transform = child_transform;
-            if (*child).parent != node {
-                let mut parent = (*child).parent;
-                while parent != node {
-                    let frame = (*parent).applied.frame.unwrap_or_default();
-                    transform.tx += frame.x;
-                    transform.ty += frame.y;
-                    parent = (*parent).parent;
-                }
-            }
+            let transform = if (*child).parent != node {
+                let (ox, oy) = bake_core::paint_order::lifted_parent_offset(child, node);
+                Transform2D::multiply(child_transform, Transform2D { tx: ox, ty: oy, ..Transform2D::IDENTITY })
+            } else {
+                child_transform
+            };
             visit_node(
                 env,
                 child,

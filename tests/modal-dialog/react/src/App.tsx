@@ -21,6 +21,7 @@ export default function App() {
   const sheetRef = useRef<DialogHandle | null>(null);
 
   const [pageTaps, setPageTaps] = useState(0);
+  const [paintHit, setPaintHit] = useState('none');
   const [blockCancel, setBlockCancel] = useState(false);
   const blockCancelRef = useRef(blockCancel);
   blockCancelRef.current = blockCancel;
@@ -161,6 +162,20 @@ export default function App() {
         Open RN modal
       </button>
       <p className="status">{`rn modal requests: ${rnRequests}`}</p>
+      <section className="paint-stage" aria-label="Paint order stage">
+        <button type="button" className="paint-abs" onClick={() => setPaintHit('abs')} aria-label="Absolute layer" />
+        <div className="paint-wrap">
+          <button
+            type="button"
+            className="paint-inner"
+            onClick={() => setPaintHit('inner')}
+            aria-label="Nested relative"
+          >
+            Nested relative
+          </button>
+        </div>
+      </section>
+      <p className="status" role="status">{`Paint hit: ${paintHit}`}</p>
 
       <Modal visible={rnOpen} onRequestClose={requestCloseRn}>
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>

@@ -985,8 +985,8 @@ pub struct Applied {
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,
-    /// The host origin of a view attached to the root instead of its layout parent.
-    pub lifted_origin: Option<(f32, f32)>,
+    pub snapped_origin: (f32, f32),
+    pub lifted: Option<(*mut crate::node::Node, (f32, f32))>,
     pub a11y: Option<crate::a11y::AppliedA11y>,
     pub background_image: Option<(String, AppliedBgImageSpec)>,
 }

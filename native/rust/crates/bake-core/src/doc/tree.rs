@@ -128,8 +128,9 @@ impl Doc {
         if !n.view_attached {
             return 0;
         }
-        let parent = if n.applied.lifted_origin.is_some() { self.root } else { n.parent };
+        let parent = n.applied.lifted.map_or(n.parent, |(p, _)| p);
         n.view_attached = false;
+        n.applied.lifted = None;
         if let Some(remove) = self.host.remove_child {
             if !parent.is_null() && !(*parent).view.is_null() && !n.view.is_null() {
                 remove(self.host.ctx, (*parent).view, n.view);
@@ -149,6 +150,7 @@ impl Doc {
                 (*old_parent).children.remove(pos);
             }
             self.detach_view(child);
+            self.detach_lifted_descendants_quiet(child);
             mark_dirty(old_parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
         }
 

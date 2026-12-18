@@ -73,6 +73,8 @@ impl Doc {
             if (*node).is_root
                 || (*node).view.is_null()
                 || (d & !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT)) != 0
+                || ((*node).applied.has_lift_candidate
+                    && (d & (DIRTY_VISUAL | DIRTY_TRANSFORM)) != 0)
             {
                 needs_full_commit = true;
             } else if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() != VIEW_KIND_TEXT {

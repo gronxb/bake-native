@@ -13,17 +13,6 @@ impl Doc {
         ((self.viewport_w, self.viewport_h), [0.0; 4])
     }
 
-    unsafe fn detach_lifted_descendants(&self, node: *mut Node, stats: &mut CommitStats) {
-        if (*node).applied.has_lift_candidate {
-            for &child in &(*node).children {
-                if (*child).applied.lifted_origin.is_some() {
-                    stats.host_calls += self.detach_view(child);
-                }
-                self.detach_lifted_descendants(child, stats);
-            }
-        }
-    }
-
     pub(super) unsafe fn apply_tree(
         &mut self,
         node: *mut Node,
@@ -34,8 +23,33 @@ impl Doc {
         parent_in_scroll: Frame,
         stats: &mut CommitStats,
     ) {
+        self.apply_tree_inner(
+            node,
+            layout_ran,
+            false,
+            doc_origin,
+            snapped_origin,
+            scroll_origin,
+            parent_in_scroll,
+            stats,
+        );
+    }
+
+    unsafe fn apply_tree_inner(
+        &mut self,
+        node: *mut Node,
+        layout_ran: bool,
+        recheck_lifts: bool,
+        doc_origin: (f32, f32),
+        snapped_origin: (f32, f32),
+        scroll_origin: (f32, f32),
+        parent_in_scroll: Frame,
+        stats: &mut CommitStats,
+    ) {
         let mut dirty = (*node).dirty;
-        if !layout_ran && dirty == 0 {
+        let lift_recheck = recheck_lifts
+            && ((*node).applied.has_lift_candidate || crate::paint_order::can_lift(&*node));
+        if !layout_ran && dirty == 0 && !lift_recheck {
             return;
         }
 
@@ -133,16 +147,18 @@ impl Doc {
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
+        let mut recreated_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && (*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
         {
             let old_view = (*node).view;
             for &c in &(*node).children {
-                if (*c).applied.lifted_origin.is_none() {
+                if (*c).applied.lifted.is_none() {
                     stats.host_calls += self.detach_view(c);
                 }
             }
+            self.detach_views_lifted_to(node, node, stats);
             stats.host_calls += self.detach_view(node);
             if let Some(release_fn) = self.host.release_view {
                 release_fn(self.host.ctx, old_view);
@@ -152,6 +168,7 @@ impl Doc {
             (*node).applied = Applied::default();
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
+            recreated_view = true;
         }
 
         // Prewarm: create host view if missing (for non-root nodes).
@@ -187,38 +204,9 @@ impl Doc {
         } else {
             my_frame
         };
+        (*node).applied.snapped_origin = my_snapped_origin;
         if !(*node).is_root {
-            let lifted = if !self.root.is_null() && !(*self.root).view.is_null()
-                && (*node).parent != self.root && crate::events::lifts_to_root(node, &self.overlays)
-            {
-                Some(my_snapped_origin)
-            } else {
-                None
-            };
-            let previous = (*node).applied.lifted_origin;
-            if previous.is_some() != lifted.is_some() {
-                stats.host_calls += self.detach_view(node);
-            }
-            (*node).applied.lifted_origin = lifted;
-            if (*node).applied.snapped_frame != Some(emit_frame) || previous != lifted {
-                if !(*node).view.is_null() {
-                    if let Some(f) = self.host.set_frame {
-                        f(
-                            self.host.ctx,
-                            (*node).view,
-                            lifted.map_or(emit_frame.x, |origin| origin.0),
-                            lifted.map_or(emit_frame.y, |origin| origin.1),
-                            emit_frame.w,
-                            emit_frame.h,
-                        );
-                        stats.host_calls += 1;
-                    }
-                }
-                (*node).applied.snapped_frame = Some(emit_frame);
-            }
-            if (*node).applied.frame != Some(exact_frame) {
-                (*node).applied.frame = Some(exact_frame);
-            }
+            self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
 
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
@@ -784,49 +772,27 @@ impl Doc {
             };
 
         let child_len = (*node).children.len();
+        let child_recheck_lifts = recheck_lifts
+            || recreated_view
+            || ((dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_TRANSFORM | DIRTY_HANDLERS)) != 0
+                && (*node).applied.has_lift_candidate);
         let mut has_candidate = false;
         for idx in 0..child_len {
             let c = *(*node).children.as_ptr().add(idx);
-            self.apply_tree(
+            self.apply_tree_inner(
                 c,
                 layout_ran,
+                child_recheck_lifts,
                 my_doc_origin,
                 my_snapped_origin,
                 child_scroll_origin,
                 child_parent_in_scroll,
                 stats,
             );
-            has_candidate |= (*c).applied.has_lift_candidate || crate::events::can_lift(&*c);
+            has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
         }
         (*node).applied.has_lift_candidate = has_candidate;
-
-        // Attach any unattached children to `node.view` in exact order (counting only visible
-        // host views so `display: none` siblings never shift host subview indices).
-        if !(*node).view.is_null() {
-            let ordered = ((*node).is_root && has_candidate)
-                .then(|| crate::events::paint_children(node, &self.overlays));
-            let children = ordered.as_deref().unwrap_or(&(*node).children);
-            let mut attach_idx = 0i32;
-            for &c in children {
-                if !(*node).is_root && (*c).applied.lifted_origin.is_some() {
-                    continue;
-                }
-                if ((*c).computed.display == DISPLAY_NONE
-                    && !matches!((*c).kind, Tag::NativeHeader | Tag::NativeTabBar))
-                    || (*c).view.is_null()
-                {
-                    continue;
-                }
-                if !(*c).view_attached {
-                    if let Some(insert_fn) = self.host.insert_child {
-                        insert_fn(self.host.ctx, (*node).view, (*c).view, attach_idx);
-                        stats.host_calls += 1;
-                    }
-                    (*c).view_attached = true;
-                }
-                attach_idx += 1;
-            }
-        }
+        self.attach_host_children(node, has_candidate, stats);
 
         (*node).dirty = 0;
     }
