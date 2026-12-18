@@ -647,8 +647,12 @@ function popperTree(t, rects: Record<string, { x: number; y: number; width: numb
   return { ...tree, calls, wrapper };
 }
 
-/** Floating UI resolves the placement in a promise: let it land and the content re-render. */
-const placedOnce = () => new Promise((resolve) => setTimeout(resolve, 0));
+/** Floating UI resolves placement asynchronously and PopperArrow / anchor-width updates can
+ *  trigger a follow-up placement pass: drain several macrotask turns so React's MessageChannel
+ *  commits and Floating UI promises always settle, even under CI CPU load. */
+const placedOnce = async () => {
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+};
 
 test('computePlacement places, flips, shifts and aligns as Floating UI does', async () => {
   const { computePlacement } = await import('./radix/popper.js');
