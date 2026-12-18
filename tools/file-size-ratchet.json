@@ -4,7 +4,7 @@
   "native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift": 1670,
   "native/rust/crates/bake-core/src/baked.rs": 1069,
   "native/rust/crates/bake-core/src/css_bridge/merge.rs": 819,
-  "native/rust/crates/bake-core/src/doc/commit.rs": 965,
+  "native/rust/crates/bake-core/src/doc/commit.rs": 962,
   "native/rust/crates/bake-core/src/doc/host_apply.rs": 833,
   "native/rust/crates/bake-core/src/events.rs": 809,
   "native/rust/crates/bake-core/src/ffi.rs": 1128,
