@@ -420,7 +420,8 @@ impl HostCallbacks {
         let (mut ascent, mut descent, mut normal) = (0.0f32, 0.0f32, 0.0f32);
         // SAFETY: the host callback writes three floats through valid pointers.
         let ok = unsafe { f(self.ctx, font_size, weight, &mut ascent, &mut descent, &mut normal) } != 0;
-        (ok && ascent.is_finite() && descent.is_finite() && normal > 0.0).then_some(HostFontMetrics {
+        (ok && ascent.is_finite() && descent.is_finite() && normal.is_finite() && normal > 0.0)
+            .then_some(HostFontMetrics {
             ascent,
             descent,
             normal_line_height: normal,
@@ -442,7 +443,10 @@ impl HostCallbacks {
         styled_font_metrics
             .and_then(|fm| fm(self.ctx, families, i.font_size, i.font_weight, i.font_style != 0))
             .filter(|m| {
-                m.ascent.is_finite() && m.descent.is_finite() && m.normal_line_height > 0.0
+                m.ascent.is_finite()
+                    && m.descent.is_finite()
+                    && m.normal_line_height.is_finite()
+                    && m.normal_line_height > 0.0
             })
             .or_else(|| self.query_font_metrics(i.font_size, i.font_weight))
     }

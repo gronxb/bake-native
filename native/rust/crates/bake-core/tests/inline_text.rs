@@ -2031,3 +2031,207 @@ fn mixed_block_with_trailing_inline_flex_badge_applies_flexbox_baseline_and_stru
         );
     }
 }
+
+/// Regression tests for mixed-block strut guards, CSS 2.2 §10.8.1 overflow-clipped `inline-block`
+/// baselines, row `inline-flex` auto-height & shared `align-items: baseline`, and vertical margins.
+#[test]
+fn mixed_block_strut_and_flexbox_baseline_edge_cases() {
+    use bake_core::doc::HostFontMetrics;
+
+    unsafe fn times_metrics(
+        _ctx: *mut std::ffi::c_void,
+        _families: &[String],
+        font_size: f32,
+        _weight: u16,
+        _italic: bool,
+    ) -> Option<HostFontMetrics> {
+        if (font_size - 16.0).abs() < 0.5 {
+            // 16px strut: ascent=14, descent=4, normal=18 (strut_up=14, strut_down=4).
+            Some(HostFontMetrics { ascent: 14.0, descent: 4.0, normal_line_height: 18.0 })
+        } else if (font_size - 13.0).abs() < 0.5 {
+            Some(HostFontMetrics { ascent: 11.0, descent: 3.0, normal_line_height: 14.0 })
+        } else if (font_size - 10.0).abs() < 0.5 {
+            // 10px: ascent=8, descent=2, normal=10 (in line-height 10px: above=8, below=2).
+            Some(HostFontMetrics { ascent: 8.0, descent: 2.0, normal_line_height: 10.0 })
+        } else {
+            Some(HostFontMetrics { ascent: 10.0, descent: 3.0, normal_line_height: 13.0 })
+        }
+    }
+
+    unsafe {
+        let mut doc = Doc::new(
+            HostCallbacks {
+                measure_text: Some(measure),
+                create_view: Some(create_view),
+                ..Default::default()
+            },
+            std::ptr::null_mut(),
+        );
+        doc.styled_font_metrics = Some(times_metrics);
+        doc.set_stylesheet(
+            "test",
+            "body { margin: 0 }
+             .box { width: 280px }
+             .box-clip { width: 280px; overflow: hidden }
+             .box-maxh { width: 280px; max-height: 100px }
+             .box-pad { width: 280px; padding-bottom: 1px }
+             .hdr { display: block; font-size: 12px; line-height: 16px }
+             .badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+               font-size: 13px; line-height: 18px }
+             .badge-mb { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+               font-size: 13px; line-height: 18px; margin-bottom: 4px }
+             .badge-tall-lh { display: inline-flex; align-items: center; gap: 4px; padding: 2px 6px;
+               font-size: 13px; line-height: 40px }
+             .chip-16 { font-size: 13px; line-height: 16px }
+             .badge-bl { display: inline-flex; align-items: baseline; padding: 0 6px }
+             .chip-10 { font-size: 10px; line-height: 10px }
+             .iblk-clip { display: inline-block; overflow: hidden; padding: 2px 6px;
+               font-size: 13px; line-height: 18px }
+             .iblk-vis { display: inline-block; padding: 2px 6px;
+               font-size: 13px; line-height: 18px }
+             .btn { display: inline-block; height: 20px; padding: 0; border: 0;
+               font-size: 12px; line-height: 20px }",
+        );
+
+        let root = doc.root;
+
+        // 1. `overflow: hidden` & `max-height` mixed block containers get NO synthetic padding_bottom.
+        let clip_box = el(&mut doc, root, Tag::Div, "box-clip");
+        let _ = text(&mut doc, clip_box, Tag::Div, "hdr", "Clipped");
+        let b_clip = el(&mut doc, clip_box, Tag::Span, "badge");
+        let i1 = el(&mut doc, b_clip, Tag::Img, "");
+        doc.set_attr(i1, "width", Some("16"));
+        doc.set_attr(i1, "height", Some("16"));
+        let _ = text(&mut doc, b_clip, Tag::Span, "", "Chip");
+
+        let maxh_box = el(&mut doc, root, Tag::Div, "box-maxh");
+        let _ = text(&mut doc, maxh_box, Tag::Div, "hdr", "MaxH");
+        let b_maxh = el(&mut doc, maxh_box, Tag::Span, "badge");
+        let i2 = el(&mut doc, b_maxh, Tag::Img, "");
+        doc.set_attr(i2, "width", Some("16"));
+        doc.set_attr(i2, "height", Some("16"));
+        let _ = text(&mut doc, b_maxh, Tag::Span, "", "Chip");
+
+        // 2. `inline-block` with `overflow: hidden` uses bottom margin edge as baseline (+4px strut).
+        let iblk_clip_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = text(&mut doc, iblk_clip_box, Tag::Div, "hdr", "Overflow");
+        let _ = text(&mut doc, iblk_clip_box, Tag::Span, "iblk-clip", "Chip");
+
+        let iblk_vis_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = text(&mut doc, iblk_vis_box, Tag::Div, "hdr", "Visible");
+        let _ = text(&mut doc, iblk_vis_box, Tag::Span, "iblk-vis", "Chip");
+
+        // 3. Controlled / button inline siblings preceding the badge produce NO synthetic padding_bottom.
+        let btn_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = text(&mut doc, btn_box, Tag::Div, "hdr", "WithButton");
+        let _ = text(&mut doc, btn_box, Tag::Button, "btn", "Go");
+        let b_btn = el(&mut doc, btn_box, Tag::Span, "badge");
+        let i3 = el(&mut doc, b_btn, Tag::Img, "");
+        doc.set_attr(i3, "width", Some("16"));
+        doc.set_attr(i3, "height", Some("16"));
+        let _ = text(&mut doc, b_btn, Tag::Span, "", "Chip");
+
+        let input_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = el(&mut doc, input_box, Tag::Input, "");
+        let b_inp = el(&mut doc, input_box, Tag::Span, "badge");
+        let i4 = el(&mut doc, b_inp, Tag::Img, "");
+        doc.set_attr(i4, "width", Some("16"));
+        doc.set_attr(i4, "height", Some("16"));
+        let _ = text(&mut doc, b_inp, Tag::Span, "", "Chip");
+
+        // 4. Row `inline-flex` with container `line-height: 40px` > child heights (16px) does not
+        //    inflate estimated height: badge=20px (b=18, below=2), overhang=4-2=2 -> box=38px.
+        let tall_lh_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = text(&mut doc, tall_lh_box, Tag::Div, "hdr", "TallLH");
+        let b_tall = el(&mut doc, tall_lh_box, Tag::Span, "badge-tall-lh");
+        let i5 = el(&mut doc, b_tall, Tag::Img, "");
+        doc.set_attr(i5, "width", Some("16"));
+        doc.set_attr(i5, "height", Some("16"));
+        let _ = text(&mut doc, b_tall, Tag::Span, "chip-16", "Chip");
+
+        // 5. `margin-bottom: 4px` on trailing atomic inline clears strut (3+4=7 >= 4) without
+        //    double-counting synthetic padding_bottom: 16 + 22 + 4 + 1(pad) = 43px.
+        let mb_box = el(&mut doc, root, Tag::Div, "box-pad");
+        let _ = text(&mut doc, mb_box, Tag::Div, "hdr", "MarginBottom");
+        let b_mb = el(&mut doc, mb_box, Tag::Span, "badge-mb");
+        let i6 = el(&mut doc, b_mb, Tag::Img, "");
+        doc.set_attr(i6, "width", Some("16"));
+        doc.set_attr(i6, "height", Some("16"));
+        let _ = text(&mut doc, b_mb, Tag::Span, "", "Chip");
+
+        // 6. `align-items: baseline` with `<span>` (above=8, below=2) preceding taller `<img>`
+        //    (20px, above=20, below=0): shared baseline=20, height=22, below=2 -> overhang=2 -> box=40px.
+        let bl_box = el(&mut doc, root, Tag::Div, "box");
+        let _ = text(&mut doc, bl_box, Tag::Div, "hdr", "Baseline");
+        let b_bl = el(&mut doc, bl_box, Tag::Span, "badge-bl");
+        let _ = text(&mut doc, b_bl, Tag::Span, "chip-10", "Chip");
+        let i7 = el(&mut doc, b_bl, Tag::Img, "");
+        doc.set_attr(i7, "width", Some("20"));
+        doc.set_attr(i7, "height", Some("20"));
+
+        doc.commit(390.0, 844.0);
+
+        // 1. overflow: hidden & max-height
+        assert!(
+            ((*clip_box).applied.frame.unwrap().h - 38.0).abs() < 0.05,
+            "overflow:hidden container must not get synthetic padding_bottom: {:?}",
+            (*clip_box).applied.frame
+        );
+        assert!(
+            ((*maxh_box).applied.frame.unwrap().h - 38.0).abs() < 0.05,
+            "max-height container must not get synthetic padding_bottom: {:?}",
+            (*maxh_box).applied.frame
+        );
+
+        // 2. overflow: hidden inline-block baseline at bottom margin edge (16 + 22 + 4 = 42)
+        assert!(
+            ((*iblk_clip_box).applied.frame.unwrap().h - 42.0).abs() < 0.05,
+            "overflow:hidden inline-block must use bottom margin edge baseline (42px): {:?}",
+            (*iblk_clip_box).applied.frame
+        );
+        assert!(
+            ((*iblk_vis_box).applied.frame.unwrap().h - 38.0).abs() < 0.05,
+            "overflow:visible inline-block keeps text baseline (38px): {:?}",
+            (*iblk_vis_box).applied.frame
+        );
+
+        // 3. button & input siblings
+        assert!(
+            ((*btn_box).applied.frame.unwrap().h - 58.0).abs() < 0.05,
+            "button sibling before badge must not add synthetic padding_bottom (16+20+22=58px): {:?}",
+            (*btn_box).applied.frame
+        );
+        let inp_h = (*input_box).applied.frame.unwrap().h;
+        let b_inp_r = rect_in(b_inp, input_box);
+        assert!(
+            (inp_h - (b_inp_r[1] + b_inp_r[3])).abs() < 0.05,
+            "input + badge without preceding block must not add synthetic padding_bottom: box_h={inp_h} badge={b_inp_r:?}"
+        );
+
+        // 4. tall container line-height does not inflate auto-height row inline-flex
+        let b_tall_r = rect_in(b_tall, tall_lh_box);
+        assert!(
+            (b_tall_r[3] - 20.0).abs() < 0.05,
+            "row inline-flex height must follow children (20px), not container line-height: {b_tall_r:?}"
+        );
+        assert!(
+            ((*tall_lh_box).applied.frame.unwrap().h - 38.0).abs() < 0.05,
+            "row inline-flex overhang must use actual child height (16+20+2=38px): {:?}",
+            (*tall_lh_box).applied.frame
+        );
+
+        // 5. margin-bottom clears strut without double-counting
+        assert!(
+            ((*mb_box).applied.frame.unwrap().h - 43.0).abs() < 0.05,
+            "margin-bottom:4px clears strut without extra padding_bottom (16+22+4+1=43px): {:?}",
+            (*mb_box).applied.frame
+        );
+
+        // 6. align-items: baseline shared alignment baseline
+        assert!(
+            ((*bl_box).applied.frame.unwrap().h - 40.0).abs() < 0.05,
+            "align-items:baseline with span before taller img must use shared baseline (16+22+2=40px): {:?}",
+            (*bl_box).applied.frame
+        );
+    }
+}
