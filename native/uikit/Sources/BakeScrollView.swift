@@ -32,6 +32,26 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
+  var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if isHidden || !isUserInteractionEnabled || alpha <= 0.01 { return nil }
+    let inside = self.point(inside: point, with: event)
+    if !inside && clipsToBounds { return nil }
+    // Follow painted zPosition order (preserving insertion order for ties), matching BakeView.hitTest.
+    let children = subviews
+    let ordered = children.contains { $0.layer.zPosition != 0 }
+      ? children.sorted { $0.layer.zPosition < $1.layer.zPosition }
+      : children
+    for sub in ordered.reversed() {
+      if let hit = sub.hitTest(sub.convert(point, from: self), with: event) {
+        return hit
+      }
+    }
+    return (inside && !bakePassesPointerThrough) ? self : nil
+  }
+
   override func willMove(toSuperview newSuperview: UIView?) {
     super.willMove(toSuperview: newSuperview)
     if newSuperview == nil {

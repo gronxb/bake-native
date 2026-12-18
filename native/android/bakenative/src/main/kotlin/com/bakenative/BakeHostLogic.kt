@@ -7,6 +7,7 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal const val BORDER_STYLE_POSITIONED_FLAG: Int = 1 shl 10
+internal const val BORDER_STYLE_PASSES_POINTER_FLAG: Int = 1 shl 11
 internal const val BORDER_STYLE_MASK: Int = 0x3ff
 internal const val LIST_BIND_SLOT_MULTIPLIER: Double = 16777216.0
 internal const val EVENT_FLAG_PREVENT_DEFAULT: Int = 2

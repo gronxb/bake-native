@@ -243,64 +243,163 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         BakeA11yPrune.dropInert(outChildren, from)
     }
 
-    private var overflowTarget: BakeView? = null
+    internal var passesPointerThrough: Boolean = false
+    private var touchListener: OnTouchListener? = null
+    private var activeTouchTarget: View? = null
+    private var selfHandlingTouch: Boolean = false
+    private var disallowInterceptTouch: Boolean = false
 
-    // ViewGroup ignores touches outside a child's frame. If no regular child took
-    // the down, let an unclipped anchor dispatch it to its overflowing children.
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (dispatchOverflowTouch(event)) return true
-        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
-            (event.x < 0 || event.x >= width || event.y < 0 || event.y >= height)
-        ) return false
-        return super.onTouchEvent(event)
+    override fun setOnTouchListener(l: OnTouchListener?) {
+        touchListener = l
+        super.setOnTouchListener(l)
     }
 
-    internal fun dispatchOverflowTouch(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            overflowTarget = null
-            for (i in childCount - 1 downTo 0) {
-                val child = getChildAt(i) as? BakeView ?: continue
-                if (child is BakeScroll || child.box.overflowClip || child.visibility != VISIBLE || child.childCount == 0) continue
-                val x = event.x + scrollX - child.x
-                val y = event.y + scrollY - child.y
-                if (x >= 0 && x < child.width && y >= 0 && y < child.height) continue
-                if (child.containsOverflowPoint(x, y) && child.dispatchOverflow(event, x, y)) {
-                    overflowTarget = child
-                    return true
+    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        disallowInterceptTouch = disallowIntercept
+        super.requestDisallowInterceptTouchEvent(disallowIntercept)
+    }
+
+    // Standard ViewGroup.dispatchTouchEvent skips children whenever a touch lies outside their
+    // own frame, letting touches on an overflowing child fall through to earlier siblings behind.
+    // Dispatch in reverse paint/Z order and descend into unclipped (`overflow: visible`) BakeViews
+    // even when the point is outside their bounds, while still honoring clip, transforms,
+    // `pointer-events: none | box-none`, and scroll interception.
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (!onFilterTouchEventForSecurity(ev)) return false
+        val action = ev.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            cancelActiveTouchTarget(ev)
+            selfHandlingTouch = false
+            disallowInterceptTouch = false
+
+            val inSelf = BakeHitTestLogic.isPointInBox(ev.x, ev.y, width, height)
+            if (clipsHitTesting() && !inSelf) return false
+
+            val intercepted = inSelf && !disallowInterceptTouch && onInterceptTouchEvent(ev)
+            if (!intercepted) {
+                val localPt = FloatArray(2)
+                for (child in snapshotChildrenInReversePaintOrder(this)) {
+                    if (child.parent !== this || !isChildVisibleForTouch(child)) continue
+                    if (!transformPointToChildLocal(this, child, ev.x, ev.y, localPt)) continue
+                    val childIsBake = child is BakeView
+                    val childClips = !childIsBake || child.clipsHitTesting()
+                    val inChild = BakeHitTestLogic.isPointInBox(localPt[0], localPt[1], child.width, child.height)
+                    if (!BakeHitTestLogic.shouldDispatchToChild(
+                            visible = true,
+                            inChildBounds = inChild,
+                            childIsBakeContainer = childIsBake,
+                            childClipsHitTest = childClips,
+                            childPassesPointerThrough = BakePointerPassThrough.isPassThrough(child),
+                        )
+                    ) {
+                        continue
+                    }
+                    val childEv = obtainChildMotionEvent(this, child, ev) ?: continue
+                    val handled = try {
+                        child.dispatchTouchEvent(childEv)
+                    } finally {
+                        childEv.recycle()
+                    }
+                    if (handled) {
+                        activeTouchTarget = child
+                        return true
+                    }
                 }
             }
-        } else {
-            overflowTarget?.let { child ->
-                if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) overflowTarget = null
-                child.dispatchOverflow(event, event.x + scrollX - child.x, event.y + scrollY - child.y)
+            val hitOverflowDescendant = !inSelf && !clipsHitTesting() &&
+                hitTestDeepestView(this, ev.x, ev.y, excludeSelf = true) != null
+            if (BakeHitTestLogic.canSelfConsumeHit(inSelf || hitOverflowDescendant, passesPointerThrough) &&
+                dispatchToSelf(ev, hitOnOverflowDescendant = hitOverflowDescendant)
+            ) {
+                selfHandlingTouch = true
                 return true
             }
+            return false
+        }
+
+        val isEnd = action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL
+        val target = activeTouchTarget
+        if (target != null) {
+            if (target.parent !== this) {
+                activeTouchTarget = null
+                if (isEnd) disallowInterceptTouch = false
+                return false
+            }
+            val intercepted = action != MotionEvent.ACTION_CANCEL && !disallowInterceptTouch && onInterceptTouchEvent(ev)
+            if (intercepted) {
+                cancelActiveTouchTarget(ev)
+                selfHandlingTouch = !isEnd
+                if (isEnd) disallowInterceptTouch = false
+                return true
+            }
+            val childEv = obtainChildMotionEvent(this, target, ev)
+            val handled = if (childEv != null) {
+                try {
+                    target.dispatchTouchEvent(childEv)
+                } finally {
+                    childEv.recycle()
+                }
+            } else {
+                false
+            }
+            if (isEnd) {
+                activeTouchTarget = null
+                disallowInterceptTouch = false
+            }
+            return handled
+        }
+
+        if (selfHandlingTouch) {
+            val inSelf = BakeHitTestLogic.isPointInBox(ev.x, ev.y, width, height)
+            val hitOverflowDescendant = !inSelf && !clipsHitTesting() &&
+                hitTestDeepestView(this, ev.x, ev.y, excludeSelf = true) != null
+            val handled = dispatchToSelf(ev, hitOnOverflowDescendant = hitOverflowDescendant)
+            if (isEnd) {
+                selfHandlingTouch = false
+                disallowInterceptTouch = false
+            }
+            return handled
+        }
+
+        if (isEnd) {
+            disallowInterceptTouch = false
         }
         return false
     }
 
-    // A pointer listener runs before onTouchEvent and can consume even an out-of-bounds
-    // down. Never dispatch a speculative touch to a branch that the pointer missed.
-    private fun containsOverflowPoint(x: Float, y: Float): Boolean {
-        for (i in childCount - 1 downTo 0) {
-            val child = getChildAt(i)
-            if (child.visibility != VISIBLE) continue
-            val cx = x + scrollX - child.x
-            val cy = y + scrollY - child.y
-            if (cx >= 0 && cx < child.width && cy >= 0 && cy < child.height) return true
-            if (child is BakeView && child !is BakeScroll && !child.box.overflowClip &&
-                child.containsOverflowPoint(cx, cy)
-            ) return true
+    private fun cancelActiveTouchTarget(ev: MotionEvent) {
+        val target = activeTouchTarget ?: return
+        activeTouchTarget = null
+        if (target.parent !== this) return
+        val cancelEv = obtainChildMotionEvent(this, target, ev, overrideAction = MotionEvent.ACTION_CANCEL) ?: return
+        try {
+            target.dispatchTouchEvent(cancelEv)
+        } finally {
+            cancelEv.recycle()
         }
-        return false
     }
 
-    private fun dispatchOverflow(event: MotionEvent, x: Float, y: Float): Boolean {
-        val local = MotionEvent.obtain(event)
-        local.setLocation(x, y)
-        val handled = dispatchTouchEvent(local)
-        local.recycle()
-        return handled
+    private fun dispatchToSelf(ev: MotionEvent, hitOnOverflowDescendant: Boolean): Boolean {
+        val listener = touchListener
+        if (listener != null && isEnabled && listener.onTouch(this, ev)) {
+            return true
+        }
+        if (hitOnOverflowDescendant && this !is BakeScroll && this !is BakeModalView) {
+            // View.onTouchEvent clears PRESSED on ACTION_MOVE/UP when coordinates fall outside
+            // [0, width) x [0, height). While the touch remains over an unclipped descendant
+            // (e.g. an overflowing label/badge inside a clickable button), clamp the copy passed
+            // to onTouchEvent so press/click completes cleanly, while dragging off still cancels.
+            val clamped = MotionEvent.obtain(ev)
+            val cx = if (width > 0) ev.x.coerceIn(0f, (width - 1).toFloat()) else 0f
+            val cy = if (height > 0) ev.y.coerceIn(0f, (height - 1).toFloat()) else 0f
+            clamped.setLocation(cx, cy)
+            return try {
+                onTouchEvent(clamped)
+            } finally {
+                clamped.recycle()
+            }
+        }
+        return onTouchEvent(ev)
     }
 
     internal fun currentBackgroundArgb(): Int? = if (box.hasBg) box.bgArgb else null

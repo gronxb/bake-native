@@ -13,6 +13,10 @@ export default function App() {
   const [keep, setKeep] = useState(false);
   const [closes, setCloses] = useState(0);
   const [kept, setKept] = useState(0);
+  const [overflowHits, setOverflowHits] = useState(0);
+  const [backHits, setBackHits] = useState(0);
+  const [clippedHits, setClippedHits] = useState(0);
+  const [clippedBackHits, setClippedBackHits] = useState(0);
   const keepRef = useRef(keep);
   keepRef.current = keep;
   useEffect(() => {
@@ -52,6 +56,28 @@ export default function App() {
           </button>
         </div>
       )}
+      <div className="overflow-stage">
+        <button type="button" className="back-btn" onClick={() => setBackHits((n) => n + 1)}>
+          Back sibling
+        </button>
+        <div className="overflow-parent-visible">
+          <button type="button" className="overflow-child" onClick={() => setOverflowHits((n) => n + 1)}>
+            Overflow child
+          </button>
+        </div>
+      </div>
+      <p className="count">{`Overflow child: ${overflowHits}, Back sibling: ${backHits}`}</p>
+      <div className="overflow-stage">
+        <button type="button" className="back-btn" onClick={() => setClippedBackHits((n) => n + 1)}>
+          Behind clipped
+        </button>
+        <div className="overflow-parent-hidden">
+          <button type="button" className="overflow-child" onClick={() => setClippedHits((n) => n + 1)}>
+            Clipped child
+          </button>
+        </div>
+      </div>
+      <p className="count">{`Clipped child: ${clippedHits}, Behind clipped: ${clippedBackHits}`}</p>
     </div>
   );
 }

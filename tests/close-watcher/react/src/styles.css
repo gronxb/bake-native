@@ -10,3 +10,8 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 12px; background-color: #eef2ff; }
 .panel-title { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
 .panel-input { height: 40px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #ffffff; color: #111827; font-size: 15px; }
+.overflow-stage { position: relative; width: 220px; height: 76px; }
+.back-btn { position: absolute; left: 0; top: 0; width: 220px; height: 36px; border: none; border-radius: 8px; background-color: #e5e7eb; color: #111827; font-size: 14px; }
+.overflow-parent-visible { position: absolute; left: 0; top: 44px; width: 100px; height: 28px; overflow: visible; background-color: #dbeafe; border-radius: 6px; }
+.overflow-parent-hidden { position: absolute; left: 0; top: 44px; width: 100px; height: 28px; overflow: hidden; background-color: #fee2e2; border-radius: 6px; }
+.overflow-child { position: absolute; left: 0; top: -44px; width: 130px; height: 36px; border: none; border-radius: 8px; background-color: #2563eb; color: #ffffff; font-size: 14px; }

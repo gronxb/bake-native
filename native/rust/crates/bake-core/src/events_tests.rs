@@ -1,0 +1,245 @@
+use super::*;
+
+#[test]
+fn only_interactive_input_on_a_pending_baked_frame_wakes_hermes() {
+    for name in [
+        "press", "click", "input", "beforeinput", "change", "keydown", "keyup",
+        "submit", "select", "valuechange", "isonchange",
+    ] {
+        assert_eq!(pre_hermes_input(name, 63, true, false, true), PreHermesInput::QueueAndWake);
+        assert_eq!(pre_hermes_input(name, 64, true, false, true), PreHermesInput::Wake);
+    }
+    for name in ["scroll", "layout", "bind", "pointermove"] {
+        assert_eq!(pre_hermes_input(name, 0, true, false, true), PreHermesInput::Ignore);
+    }
+    for (baked, held, pending) in [(false, false, true), (true, true, true), (true, false, false)] {
+        assert_eq!(pre_hermes_input("press", 0, baked, held, pending), PreHermesInput::Ignore);
+    }
+}
+
+#[test]
+fn replay_requires_confirmed_in_place_adoption() {
+    assert!(can_replay_pre_hermes(0));
+    assert!(!can_replay_pre_hermes(-1));
+    assert!(!can_replay_pre_hermes(1));
+}
+
+fn test_node(is_root: bool) -> Node {
+    Node::new(
+        std::ptr::null_mut(),
+        std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
+        Tag::View,
+        is_root,
+        taffy::NodeId::from(0u64),
+        1,
+        true,
+    )
+}
+
+#[test]
+fn bounding_client_rect_applies_ancestor_rotate_transform() {
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+    let mut parent = test_node(false);
+    parent.parent = &mut root as *mut Node;
+    parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+    // 90deg clockwise rotation around default 50% 50% origin (local (100, 50), root (200, 250))
+    parent.computed.has_transform = true;
+    parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+    let mut child = test_node(false);
+    child.parent = &mut parent as *mut Node;
+    child.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 50.0, h: 20.0 });
+
+    let rect = unsafe { bounding_client_rect(&child as *const Node) };
+    assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
+    assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
+    assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
+    assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
+}
+
+#[test]
+fn bounding_client_rect_applies_self_rotate_and_scale_around_origin() {
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+    let mut child = test_node(false);
+    child.parent = &mut root as *mut Node;
+    child.applied.frame = Some(Frame { x: 100.0, y: 100.0, w: 80.0, h: 40.0 });
+    child.computed.has_transform = true;
+    // Scale 2x around center (140, 120) -> 160x80 centered at (140, 120) => x=60, y=80
+    child.computed.transform = Transform2D { a: 2.0, b: 0.0, c: 0.0, d: 2.0, tx: 0.0, ty: 0.0 };
+
+    let rect = unsafe { bounding_client_rect(&child as *const Node) };
+    assert!((rect.x - 60.0).abs() < 1e-3, "expected x=60, got {}", rect.x);
+    assert!((rect.y - 80.0).abs() < 1e-3, "expected y=80, got {}", rect.y);
+    assert!((rect.w - 160.0).abs() < 1e-3, "expected w=160, got {}", rect.w);
+    assert!((rect.h - 80.0).abs() < 1e-3, "expected h=80, got {}", rect.h);
+}
+
+#[test]
+fn bounding_client_rect_applies_ancestor_scroll_before_ancestor_rotation() {
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+
+    let mut parent = test_node(false);
+    parent.parent = &mut root as *mut Node;
+    parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+    parent.scroll_y = 10.0;
+    parent.computed.has_transform = true;
+    parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+    let mut child = test_node(false);
+    child.parent = &mut parent as *mut Node;
+    child.applied.frame = Some(Frame { x: 0.0, y: 10.0, w: 50.0, h: 20.0 });
+
+    // With scroll_y = 10 and child.y = 10, child is at scrolled local (0, 0) before rotation
+    let rect = unsafe { bounding_client_rect(&child as *const Node) };
+    assert!((rect.x - 230.0).abs() < 1e-3, "expected x=230, got {}", rect.x);
+    assert!((rect.y - 150.0).abs() < 1e-3, "expected y=150, got {}", rect.y);
+    assert!((rect.w - 20.0).abs() < 1e-3, "expected w=20, got {}", rect.w);
+    assert!((rect.h - 50.0).abs() < 1e-3, "expected h=50, got {}", rect.h);
+}
+
+#[test]
+fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 400.0, h: 800.0 });
+    root.scroll_y = 120.0;
+
+    let mut parent = test_node(false);
+    parent.parent = &mut root as *mut Node;
+    parent.applied.frame = Some(Frame { x: 50.0, y: 100.0, w: 200.0, h: 100.0 });
+    parent.scroll_y = 40.0;
+    parent.computed.has_transform = true;
+    parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
+
+    // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+    let mut modal = test_node(false);
+    modal.parent = &mut parent as *mut Node;
+    modal.element_state = ElementState::MODAL;
+    modal.applied.frame = Some(Frame { x: -50.0, y: -100.0, w: 400.0, h: 800.0 });
+
+    let mut inside = test_node(false);
+    inside.parent = &mut modal as *mut Node;
+    inside.applied.frame = Some(Frame { x: 20.0, y: 60.0, w: 100.0, h: 40.0 });
+
+    let modal_rect = unsafe { bounding_client_rect(&modal as *const Node) };
+    assert!((modal_rect.x - 0.0).abs() < 1e-3, "modal x={}", modal_rect.x);
+    assert!((modal_rect.y - 0.0).abs() < 1e-3, "modal y={}", modal_rect.y);
+    assert!((modal_rect.w - 400.0).abs() < 1e-3, "modal w={}", modal_rect.w);
+    assert!((modal_rect.h - 800.0).abs() < 1e-3, "modal h={}", modal_rect.h);
+
+    let inside_rect = unsafe { bounding_client_rect(&inside as *const Node) };
+    assert!((inside_rect.x - 20.0).abs() < 1e-3, "inside x={}", inside_rect.x);
+    assert!((inside_rect.y - 60.0).abs() < 1e-3, "inside y={}", inside_rect.y);
+    assert!((inside_rect.w - 100.0).abs() < 1e-3, "inside w={}", inside_rect.w);
+    assert!((inside_rect.h - 40.0).abs() < 1e-3, "inside h={}", inside_rect.h);
+}
+
+#[test]
+fn hit_test_prefers_overflowing_child_over_earlier_sibling_and_honors_clip_and_pointer_events() {
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 300.0, h: 300.0 });
+
+    let mut sibling_behind = test_node(false);
+    sibling_behind.parent = &mut root as *mut Node;
+    sibling_behind.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 200.0, h: 80.0 });
+
+    let mut parent_box = test_node(false);
+    parent_box.parent = &mut root as *mut Node;
+    parent_box.applied.frame = Some(Frame { x: 0.0, y: 100.0, w: 100.0, h: 40.0 });
+
+    let mut overflowing_child = test_node(false);
+    overflowing_child.parent = &mut parent_box as *mut Node;
+    overflowing_child.applied.frame = Some(Frame { x: 0.0, y: -80.0, w: 120.0, h: 50.0 });
+
+    parent_box.children.push(&mut overflowing_child as *mut Node);
+    root.children.push(&mut sibling_behind as *mut Node);
+    root.children.push(&mut parent_box as *mut Node);
+
+    let overlays = OverlayStack::default();
+    let root_ptr = &mut root as *mut Node;
+    let sibling_ptr = &mut sibling_behind as *mut Node;
+    let child_ptr = &mut overflowing_child as *mut Node;
+
+    // Overflowing child (overflow: visible) wins over sibling behind
+    assert_eq!(unsafe { hit_test(root_ptr, &overlays, 50.0, 45.0) }, child_ptr);
+    // Point outside overflowing child hits sibling behind
+    assert_eq!(unsafe { hit_test(root_ptr, &overlays, 160.0, 45.0) }, sibling_ptr);
+
+    // pointer-events: none on parent still lets pointer-events: auto overflowing child win
+    parent_box.computed.inherited.pointer_events = 1;
+    assert_eq!(unsafe { hit_test(root_ptr, &overlays, 50.0, 45.0) }, child_ptr);
+
+    // pointer-events: none on overflowing child passes through to sibling behind
+    overflowing_child.computed.inherited.pointer_events = 1;
+    assert_eq!(unsafe { hit_test(root_ptr, &overlays, 50.0, 45.0) }, sibling_ptr);
+    overflowing_child.computed.inherited.pointer_events = 0;
+    parent_box.computed.inherited.pointer_events = 0;
+
+    // overflow: hidden on parent clips the overflowing child so sibling behind wins
+    parent_box.computed.overflow_x = 1;
+    parent_box.computed.overflow_y = 1;
+    assert_eq!(unsafe { hit_test(root_ptr, &overlays, 50.0, 45.0) }, sibling_ptr);
+}
+
+#[test]
+fn hit_test_subtree_local_handles_overflowing_and_transformed_children_in_sheet() {
+    let mut sheet = test_node(false);
+    sheet.kind = Tag::Dialog;
+    sheet.applied.frame = Some(Frame { x: 999.0, y: 999.0, w: 260.0, h: 200.0 });
+
+    let mut sibling_behind = test_node(false);
+    sibling_behind.parent = &mut sheet as *mut Node;
+    sibling_behind.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 200.0, h: 80.0 });
+
+    let mut parent_box = test_node(false);
+    parent_box.parent = &mut sheet as *mut Node;
+    parent_box.applied.frame = Some(Frame { x: 0.0, y: 100.0, w: 100.0, h: 40.0 });
+
+    let mut overflowing_child = test_node(false);
+    overflowing_child.parent = &mut parent_box as *mut Node;
+    overflowing_child.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 100.0, h: 40.0 });
+    overflowing_child.computed.has_transform = true;
+    overflowing_child.computed.transform = Transform2D { tx: 0.0, ty: -80.0, ..Transform2D::IDENTITY };
+
+    parent_box.children.push(&mut overflowing_child as *mut Node);
+    sheet.children.push(&mut sibling_behind as *mut Node);
+    sheet.children.push(&mut parent_box as *mut Node);
+
+    let overlays = OverlayStack::default();
+    let sheet_ptr = &mut sheet as *mut Node;
+    let sibling_ptr = &mut sibling_behind as *mut Node;
+    let child_ptr = &mut overflowing_child as *mut Node;
+
+    // Sheet-local (50, 40) lands on translated overflowing child instead of sibling behind
+    assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 50.0, 40.0, &overlays) }, child_ptr);
+    // Clipping parent blocks overflowing child so sibling behind wins
+    parent_box.computed.overflow_y = 1;
+    assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 50.0, 40.0, &overlays) }, sibling_ptr);
+}
+
+#[test]
+fn hit_test_subtree_local_applies_sheet_root_transform() {
+    let mut sheet = test_node(false);
+    sheet.kind = Tag::Dialog;
+    sheet.applied.frame = Some(Frame { x: 0.0, y: 0.0, w: 200.0, h: 160.0 });
+    // Sheet shifted by translate(30px, 20px)
+    sheet.computed.has_transform = true;
+    sheet.computed.transform = Transform2D { tx: 30.0, ty: 20.0, ..Transform2D::IDENTITY };
+
+    let mut button = test_node(false);
+    button.parent = &mut sheet as *mut Node;
+    button.applied.frame = Some(Frame { x: 10.0, y: 10.0, w: 60.0, h: 40.0 });
+    sheet.children.push(&mut button as *mut Node);
+
+    let overlays = OverlayStack::default();
+    let sheet_ptr = &mut sheet as *mut Node;
+    let button_ptr = &mut button as *mut Node;
+
+    // Untransformed (20, 20) misses the translated sheet & button; translated (60, 50) hits button at local (30, 30)
+    assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 20.0, 20.0, &overlays) }, std::ptr::null_mut());
+    assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 60.0, 50.0, &overlays) }, button_ptr);
+}

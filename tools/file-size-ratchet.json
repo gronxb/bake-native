@@ -19,7 +19,6 @@
   "native/rust/crates/bake-host-gpui/src/element/text_paint.rs": 860,
   "native/rust/crates/bake-host-gpui/src/fonts/backend.rs": 864,
   "native/rust/crates/bake-host-gpui/src/fonts/mac_ct.rs": 821,
-  "native/rust/crates/bake-host-gpui/src/host/pointer.rs": 968,
   "native/rust/crates/bake-host-gpui/src/plugin.rs": 818,
   "native/rust/crates/bake-host-gpui/src/prefetch.rs": 1099,
   "native/rust/crates/bake-host-gpui/src/scene/builder.rs": 858,

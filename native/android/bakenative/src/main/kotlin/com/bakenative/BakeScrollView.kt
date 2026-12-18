@@ -245,22 +245,47 @@ class BakeScroll(context: Context) : BakeView(context) {
 
     private fun hitAllowedTouchAxes(view: View, x: Float, y: Float, inheritedAxes: Int): Int {
         if (view.visibility != VISIBLE) return -1
-        if (x < 0f || y < 0f || x >= view.width || y >= view.height) return -1
-        if (view is BakeScroll && view !== this) innerScroll = view
+        val inSelf = BakeHitTestLogic.isPointInBox(x, y, view.width, view.height)
+        val clips = view !is BakeView || view.clipsHitTesting()
+        if (clips && !inSelf) return -1
         val mask = BakeTouchAction.get(view)
         val merged = inheritedAxes and BakeScrollMath.touchActionAllowedAxes(mask)
-        if (merged == 0) return 0
         if (view is ViewGroup) {
-            val sx = view.scrollX
-            val sy = view.scrollY
-            for (i in view.childCount - 1 downTo 0) {
-                val c = view.getChildAt(i)
-                val cx = x + sx - c.left - c.translationX
-                val cy = y + sy - c.top - c.translationY
-                val hit = hitAllowedTouchAxes(c, cx, cy, merged)
-                if (hit != -1) return hit
+            val local = FloatArray(2)
+            var childHit = -1
+            firstChildInReversePaintOrder(view) { c ->
+                if (c.visibility != VISIBLE) return@firstChildInReversePaintOrder false
+                if (!transformPointToChildLocal(view, c, x, y, local)) return@firstChildInReversePaintOrder false
+                val childIsBake = c is BakeView
+                val childClips = !childIsBake || c.clipsHitTesting()
+                val inChild = BakeHitTestLogic.isPointInBox(local[0], local[1], c.width, c.height)
+                if (!BakeHitTestLogic.shouldDispatchToChild(
+                        visible = true,
+                        inChildBounds = inChild,
+                        childIsBakeContainer = childIsBake,
+                        childClipsHitTest = childClips,
+                        childPassesPointerThrough = BakePointerPassThrough.isPassThrough(c),
+                    )
+                ) {
+                    return@firstChildInReversePaintOrder false
+                }
+                val hit = hitAllowedTouchAxes(c, local[0], local[1], merged)
+                if (hit != -1) {
+                    childHit = hit
+                    true
+                } else {
+                    false
+                }
+            }
+            if (childHit != -1) {
+                if (innerScroll == null && view is BakeScroll && view !== this) innerScroll = view
+                return childHit
             }
         }
+        if (!BakeHitTestLogic.canSelfConsumeHit(inSelf, BakePointerPassThrough.isPassThrough(view))) {
+            return -1
+        }
+        if (innerScroll == null && view is BakeScroll && view !== this) innerScroll = view
         return merged
     }
 
@@ -334,7 +359,6 @@ class BakeScroll(context: Context) : BakeView(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (dispatchOverflowTouch(ev)) return true
         if (scrollLocked) {
             return false
         }

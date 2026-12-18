@@ -62,6 +62,11 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) unused") }
 
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    if ((lastVisual?.border_curve ?? 0) & 0x08) != 0 { return nil }
+    return super.hitTest(point, with: event)
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     if lastLayoutSize != bounds.size {

@@ -431,16 +431,28 @@ private fun BakeNativeRootView.panVisualViewport(
 /** Whether a view under `(x, y)` (in `group`'s coordinates) other than the locked page can
  *  scroll in `direction`. */
 private fun BakeNativeRootView.scrollsUnder(group: ViewGroup, x: Float, y: Float, direction: Int): Boolean {
-    for (i in group.childCount - 1 downTo 0) {
-        val c = group.getChildAt(i)
-        if (c.visibility != View.VISIBLE) continue
-        val cx = x + group.scrollX - c.left - c.translationX
-        val cy = y + group.scrollY - c.top - c.translationY
-        if (cx < 0 || cy < 0 || cx >= c.width || cy >= c.height) continue
-        if (c !== pageScrollView && c.canScrollVertically(direction)) return true
-        if (c is ViewGroup && scrollsUnder(c, cx, cy, direction)) return true
+    val local = FloatArray(2)
+    return firstChildInReversePaintOrder(group) { c ->
+        if (c.visibility != View.VISIBLE) return@firstChildInReversePaintOrder false
+        if (!transformPointToChildLocal(group, c, x, y, local)) return@firstChildInReversePaintOrder false
+        val childIsBake = c is BakeView
+        val childClips = !childIsBake || c.clipsHitTesting()
+        val inChild = BakeHitTestLogic.isPointInBox(local[0], local[1], c.width, c.height)
+        if (!BakeHitTestLogic.shouldDispatchToChild(
+                visible = true,
+                inChildBounds = inChild,
+                childIsBakeContainer = childIsBake,
+                childClipsHitTest = childClips,
+                childPassesPointerThrough = BakePointerPassThrough.isPassThrough(c),
+            )
+        ) {
+            return@firstChildInReversePaintOrder false
+        }
+        if (inChild && c !== pageScrollView && !BakePointerPassThrough.isPassThrough(c) && c.canScrollVertically(direction)) {
+            return@firstChildInReversePaintOrder true
+        }
+        c is ViewGroup && scrollsUnder(c, local[0], local[1], direction)
     }
-    return false
 }
 
 internal fun BakeNativeRootView.dispatchTouchEventImpl(

@@ -36,6 +36,7 @@ internal fun BakeViewHost.unregisterViewImpl(id: Int) {
             }
             listSlotParents.remove(view)
             if (view is BakeView) backdropBlurViews.remove(view)
+            BakePointerPassThrough.clear(view)
             if (view is DefinedView<*>) view.setCustomEventEmitter(null)
             viewNodePtrs.remove(view)?.let { ptr ->
                 handlerBindings.remove(ptr)
@@ -286,6 +287,7 @@ internal fun BakeViewHost.setVisualImpl(
     borderStyle: Int,
 ) {
     val level = computeVisualZLevel(borderStyle, zIndex, BakeStickyHelper.stickyMinZPx(view))
+    BakePointerPassThrough.set(view, (borderStyle and BORDER_STYLE_PASSES_POINTER_FLAG) != 0)
     if (view is BakeFramedView) {
         view.applyVisual(
             bgArgb = bgArgb,
