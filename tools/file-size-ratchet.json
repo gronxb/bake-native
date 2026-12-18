@@ -6,7 +6,7 @@
   "native/rust/crates/bake-core/src/doc/host_apply.rs": 833,
   "native/rust/crates/bake-core/src/events.rs": 809,
   "native/rust/crates/bake-core/src/ffi.rs": 1128,
-  "native/rust/crates/bake-core/src/motion.rs": 1031,
+  "native/rust/crates/bake-core/src/motion.rs": 1021,
   "native/rust/crates/bake-core/src/style.rs": 1001,
   "native/rust/crates/bake-core/src/url_whatwg.rs": 966,
   "native/rust/crates/bake-css/src/lint.rs": 1032,

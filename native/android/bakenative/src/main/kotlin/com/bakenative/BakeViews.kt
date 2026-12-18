@@ -13,7 +13,6 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * Direct-frame view contract driven by `bake-core` via cached JNI callbacks (zero Android measure/layout passes).
@@ -187,7 +186,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     private fun resyncGroupAlpha() {
         val current = alpha
-        if (current < 1f) {
+        if (current > 0f && current < 1f) {
             alpha = 1f
             alpha = current
         }
@@ -408,16 +407,17 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         // dispatchDraw clips overflowClip views once at the container level; keeping clipChildren=false
         // avoids Android HWUI forcing a per-child RenderNode clipToBounds scissor that breaks Skia batching.
         clipChildren = false
-        if (prevOverflowClip != overflowClip && alpha < 1f) {
-            groupAlpha = 255
-            if (alpha == opacity) {
+        val targetOpacity = BakeAlphaLogic.clampOpacity(opacity)
+        val hasEffects = effectsOverlay?.isActive == true
+        if (BakeAlphaLogic.needsAlphaModeResync(prevOverflowClip, overflowClip, hasEffects, hasEffects, alpha)) {
+            if (alpha == targetOpacity) {
                 // View.setAlpha short-circuits when the value is unchanged; toggle through 1f so
                 // Android re-evaluates onSetAlpha and switches between groupAlpha and RenderNode alpha.
                 alpha = 1f
             }
-            alpha = opacity
-        } else if (alpha != opacity) {
-            alpha = opacity
+            alpha = targetOpacity
+        } else if (alpha != targetOpacity) {
+            alpha = targetOpacity
         }
         if (elevation != elevationPx) elevation = elevationPx
         val tz = if (zIndex == 0 && BakeStickyHelper.hasActiveSticky(this)) {
@@ -465,39 +465,56 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     // Android's implicit alpha layer ends at the view bounds, even with clipChildren=false.
     // Composite the group once in the parent clip so overflowing children remain visible.
-    private var groupAlpha = 255
+    internal var groupAlpha = 255
+        private set
 
-    override fun onSetAlpha(alpha: Int): Boolean {
-        if ((alpha == 0 || box.overflowClip) && effectsOverlay?.isActive != true) {
-            if (groupAlpha != 255) {
-                groupAlpha = 255
-                updateWillNotDraw()
-                invalidate()
-            }
-            return false
-        }
-        if (groupAlpha != alpha) {
-            groupAlpha = alpha
+    private fun applyAlphaDecision(decision: BakeAlphaDecision): Boolean {
+        if (decision.needsInvalidation) {
+            groupAlpha = decision.nextGroupAlpha
             updateWillNotDraw()
             invalidate()
         }
-        return true
+        return decision.handledByView
     }
 
-    // View reports alpha × transitionAlpha to onSetAlpha only while it is below 1, and never
-    // reports it again when the transition alpha returns to 1: a Fade would leave the group
-    // composited at its first frame's alpha (a blank screen after zoom).
-    override fun setTransitionAlpha(alpha: Float) {
-        super.setTransitionAlpha(alpha)
-        val restingAlpha = (this.alpha * 255).roundToInt()
-        if (alpha >= 1f && groupAlpha != 255 && groupAlpha != restingAlpha) {
-            onSetAlpha(restingAlpha)
-            invalidate()
+    private fun syncGroupAlphaAfterAlphaChange() {
+        val decision = BakeAlphaLogic.resolvePostAlphaSync(
+            viewAlpha = alpha,
+            transitionAlpha = transitionAlpha,
+            currentGroupAlpha = groupAlpha,
+            overflowClip = box.overflowClip,
+            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
+        )
+        if (decision != null) {
+            applyAlphaDecision(decision)
         }
     }
 
+    override fun onSetAlpha(alpha: Int): Boolean {
+        val decision = BakeAlphaLogic.resolveOnSetAlpha(
+            alphaByte = alpha,
+            currentGroupAlpha = groupAlpha,
+            overflowClip = box.overflowClip,
+            hasActiveEffectsOverlay = effectsOverlay?.isActive == true,
+        )
+        return applyAlphaDecision(decision)
+    }
+
+    // View reports alpha × transitionAlpha to onSetAlpha only while it is below 1, and never
+    // reports it again when alpha or transitionAlpha returns to 1. Resync groupAlpha on both
+    // setters so transitions ending at 1.0 never leave a stale saveLayerAlpha active.
+    override fun setAlpha(alpha: Float) {
+        super.setAlpha(BakeAlphaLogic.clampOpacity(alpha))
+        syncGroupAlphaAfterAlphaChange()
+    }
+
+    override fun setTransitionAlpha(alpha: Float) {
+        super.setTransitionAlpha(alpha)
+        syncGroupAlphaAfterAlphaChange()
+    }
+
     override fun draw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0) return
+        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
         if (groupAlpha == 255) {
             super.draw(canvas)
             return

@@ -114,6 +114,13 @@ final class BakeBorderRing: UIView, BakeDecorationView {
   }
 }
 
+/// Shared `CALayer.actions` dictionary disabling Core Animation's implicit 0.25s actions on
+/// BakeNative decoration layers driven directly by `bake-core` commits and motion ticks.
+@MainActor
+let bakeDisabledLayerActions: [String: CAAction] = Dictionary(
+  uniqueKeysWithValues: BakeBackdropBlurLogic.disabledLayerActionKeys.map { ($0, NSNull()) }
+)
+
 /// Syncs or removes `view`'s outside ring layer (`border_is_ring`). Returns `true` when an outside
 /// ring is active (so callers do not also draw an inset `CALayer` border).
 @MainActor
@@ -131,6 +138,7 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
   guard let state = bakeAuxState(for: view, create: true) else { return false }
   let shape = state.outerRingLayer ?? {
     let s = CAShapeLayer()
+    s.actions = bakeDisabledLayerActions
     s.fillRule = .evenOdd
     s.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
     state.outerRingLayer = s
@@ -237,20 +245,7 @@ func bakeBackdropBlurLayer(of view: UIView, create: Bool) -> CALayer? {
   }
   guard create else { return nil }
   let layer = CALayer()
-  layer.actions = [
-    "anchorPoint": NSNull(),
-    "bounds": NSNull(),
-    "position": NSNull(),
-    "frame": NSNull(),
-    "contents": NSNull(),
-    "hidden": NSNull(),
-    "opacity": NSNull(),
-    "cornerRadius": NSNull(),
-    "cornerCurve": NSNull(),
-    "masksToBounds": NSNull(),
-    "transform": NSNull(),
-    "zPosition": NSNull(),
-  ]
+  layer.actions = bakeDisabledLayerActions
   state.backdropBlurLayer = layer
   return layer
 }
@@ -383,12 +378,15 @@ func bakeApplySuperlayerEffectsBitmap(
   else { return false }
   let hostLayer = state.effectsHostLayer ?? {
     let l = CALayer()
+    l.actions = bakeDisabledLayerActions
     l.masksToBounds = false
+    l.opacity = view.layer.opacity
     state.effectsHostLayer = l
     return l
   }()
   let imgLayer = state.effectsImageLayer ?? {
     let l = CALayer()
+    l.actions = bakeDisabledLayerActions
     l.contentsGravity = .resize
     l.magnificationFilter = .nearest
     l.minificationFilter = .nearest
@@ -397,8 +395,11 @@ func bakeApplySuperlayerEffectsBitmap(
     return l
   }()
   let s = max(1, scale)
+  CATransaction.begin()
+  CATransaction.setDisableActions(true)
   imgLayer.contents = cgImage
   imgLayer.contentsScale = s
+  CATransaction.commit()
   state.effectsHostRect = CGRect(
     x: -padLeft,
     y: -padTop,
@@ -542,7 +543,7 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
   if paddingBox && bakeSyncPaddingBoxBackground(view, visual, color: !drawsGradient || visual.gradient.stop_count < 2) {
     view.backgroundColor = .clear
   }
-  view.alpha = CGFloat(visual.opacity)
+  view.alpha = BakeBackdropBlurLogic.clampedViewOpacity(visual.opacity)
   let r = CGFloat(max(visual.radius_tl, max(visual.radius_tr, max(visual.radius_br, visual.radius_bl))))
   view.layer.cornerRadius = bakeClampedRadius(r, bounds: view.bounds)
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
@@ -626,6 +627,7 @@ func bakeSyncShapeBorder(
     view.layer.borderWidth = 0
     let blayer = borderOverlayLayer ?? {
       let s = CAShapeLayer()
+      s.actions = bakeDisabledLayerActions
       s.fillColor = nil
       s.contentsScale = max(1.0, view.window?.screen.scale ?? UIScreen.main.scale)
       view.layer.addSublayer(s)

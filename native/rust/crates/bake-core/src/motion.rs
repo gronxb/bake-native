@@ -1,10 +1,12 @@
 //! CSS transitions, keyframe animations, and clock-driven motion sampling for BakeNative.
 
-use bake_css::{AnimationSpec, KeyframeValues, TimingFunction, TransformOp};
+use bake_css::{AnimationSpec, KeyframeValues, TransformOp};
 
 use crate::css_bridge::{rgba_to_argb, transform_from_css_ops};
 pub use crate::motion_interp::{lerp_argb, ActiveDimTransition};
 use crate::motion_interp::{interpolate_transform_ops, tick_height_transitions};
+pub use crate::motion_policy::Easing;
+use crate::motion_policy::{animation_end_progress, resolve_base_opacity};
 use crate::node::Node;
 use crate::style::{Dim, Transform2D};
 
@@ -18,65 +20,6 @@ pub enum MotionProp {
     Scale,
     Rotate,
     Height,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Easing {
-    Linear,
-    Ease,
-    EaseIn,
-    EaseOut,
-    EaseInOut,
-    CubicBezier(f32, f32, f32, f32),
-    Steps(i32, bool),
-}
-
-impl Easing {
-    pub fn from_css(tf: TimingFunction) -> Self {
-        match tf {
-            TimingFunction::Linear => Easing::Linear,
-            TimingFunction::Cubic(x1, y1, x2, y2) => {
-                Easing::CubicBezier(x1 as f32, y1 as f32, x2 as f32, y2 as f32)
-            }
-            TimingFunction::Steps { count, start } => Easing::Steps(count as i32, start),
-        }
-    }
-
-    pub fn sample(self, t: f32) -> f32 {
-        let t = t.clamp(0.0, 1.0);
-        match self {
-            Easing::Linear => t,
-            Easing::Ease => cubic_bezier_y(0.25, 0.1, 0.25, 1.0, t),
-            Easing::EaseIn => cubic_bezier_y(0.42, 0.0, 1.0, 1.0, t),
-            Easing::EaseOut => cubic_bezier_y(0.0, 0.0, 0.58, 1.0, t),
-            Easing::EaseInOut => cubic_bezier_y(0.42, 0.0, 0.58, 1.0, t),
-            Easing::CubicBezier(x1, y1, x2, y2) => cubic_bezier_y(x1, y1, x2, y2, t),
-            Easing::Steps(count, start) => {
-                let n = count.max(1) as f32;
-                let mut k = (t * n).floor() + if start { 1.0 } else { 0.0 };
-                if t >= 0.0 && k < 0.0 {
-                    k = 0.0;
-                }
-                (k.min(n) / n).clamp(0.0, 1.0)
-            }
-        }
-    }
-}
-
-fn cubic_bezier_y(x1: f32, y1: f32, x2: f32, y2: f32, x: f32) -> f32 {
-    // 6-step Newton-Raphson solve for parameter u where bx(u) == x
-    let mut u = x;
-    for _ in 0..6 {
-        let inv = 1.0 - u;
-        let bx = 3.0 * inv * inv * u * x1 + 3.0 * inv * u * u * x2 + u * u * u;
-        let dx = 3.0 * inv * inv * x1 + 6.0 * inv * u * (x2 - x1) + 3.0 * u * u * (1.0 - x2);
-        if dx.abs() < 1e-6 {
-            break;
-        }
-        u = (u - (bx - x) / dx).clamp(0.0, 1.0);
-    }
-    let inv = 1.0 - u;
-    3.0 * inv * inv * u * y1 + 3.0 * inv * u * u * y2 + u * u * u
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +150,35 @@ impl MotionEngine {
         self.animations
             .iter()
             .any(|a| a.node == node && a.frames.iter().any(|f| f.height.is_some()))
+    }
+
+    /// Cancels all CSS transitions (`opacity`, colors, `transform`, `height`, etc.) on `node`.
+    pub fn cancel_node_transitions(&mut self, node: *mut Node) {
+        self.active.retain(|t| !(t.node == node && !t.is_animation));
+        self.active_transforms.retain(|t| t.node != node);
+        self.active_heights.retain(|t| t.node != node);
+    }
+
+    /// Cancels all CSS transitions on `root` and every descendant (used when a subtree becomes `display: none`).
+    pub unsafe fn cancel_subtree_transitions(&mut self, root: *mut Node) {
+        if root.is_null() {
+            return;
+        }
+        self.cancel_node_transitions(root);
+        if self.active.is_empty()
+            && self.active_transforms.is_empty()
+            && self.active_heights.is_empty()
+        {
+            return;
+        }
+        let mut stack = (*root).children.clone();
+        while let Some(child) = stack.pop() {
+            if child.is_null() {
+                continue;
+            }
+            self.cancel_node_transitions(child);
+            stack.extend_from_slice(&(*child).children);
+        }
     }
 
     pub fn active_transform_target(&self, node: *mut Node) -> Option<Transform2D> {
@@ -348,8 +320,22 @@ impl MotionEngine {
         }
         fills.sort_by_key(|(order, _)| *order);
         let frame = (*node).applied.frame.unwrap_or_default();
+        let base_opacity = resolve_base_opacity(
+            (*node).direct_opacity,
+            &(*node).style,
+            (*node).css_computed.as_deref().map(|c| c.opacity),
+        )
+        .unwrap_or(computed.opacity);
         for (_, fill) in fills {
-            sample_keyframes_into(computed, frame, &fill.frames, fill.progress, fill.easing, true);
+            sample_keyframes_into(
+                computed,
+                frame,
+                base_opacity,
+                &fill.frames,
+                fill.progress,
+                fill.easing,
+                true,
+            );
         }
     }
 
@@ -392,11 +378,18 @@ impl MotionEngine {
             w: box_w,
             h: box_h,
         };
+        let base_opacity = resolve_base_opacity(
+            (*node).direct_opacity,
+            &(*node).style,
+            (*node).css_computed.as_deref().map(|c| c.opacity),
+        )
+        .unwrap_or((*node).computed.opacity);
         let mut resolved = false;
         for (_, fill) in fills {
             let flags = sample_keyframes_into(
                 &mut (*node).computed,
                 frame,
+                base_opacity,
                 &fill.frames,
                 fill.progress,
                 fill.easing,
@@ -488,14 +481,17 @@ impl MotionEngine {
                 .any(|a| a.node == node && a.frames.iter().any(|f| f.transform.is_some()))
     }
 
+    pub(crate) fn has_active_keyframe_opacity(&self, node: *mut Node) -> bool {
+        self.animations
+            .iter()
+            .any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
+    }
+
     pub(crate) fn is_opacity_animated(&self, node: *mut Node) -> bool {
         self.active
             .iter()
             .any(|t| t.node == node && t.prop == MotionProp::Opacity)
-            || self
-                .animations
-                .iter()
-                .any(|a| a.node == node && a.frames.iter().any(|f| f.opacity.is_some()))
+            || self.has_active_keyframe_opacity(node)
     }
 
     fn is_color_animated(&self, node: *mut Node) -> bool {
@@ -821,11 +817,12 @@ impl MotionEngine {
                 && !self.is_opacity_animated(node_ptr)
                 && !forwards_opacity_nodes.contains(&node_ptr)
             {
-                if let Some(do_) = node.direct_opacity {
-                    node.computed.opacity = do_;
-                    node.dirty |= crate::node::DIRTY_VISUAL;
-                } else if let Some(css) = node.css_computed.as_deref() {
-                    node.computed.opacity = css.opacity as f32;
+                if let Some(restored) = resolve_base_opacity(
+                    node.direct_opacity,
+                    &node.style,
+                    node.css_computed.as_deref().map(|c| c.opacity),
+                ) {
+                    node.computed.opacity = restored;
                     node.dirty |= crate::node::DIRTY_VISUAL;
                 }
             }
@@ -856,34 +853,6 @@ impl MotionEngine {
     }
 }
 
-fn animation_end_progress(iterations: f64, direction: &str) -> f64 {
-    let (iter_idx, raw_p) = if iterations <= 0.0 {
-        (0u64, 0.0f64)
-    } else {
-        let idx = (iterations.ceil() as u64).saturating_sub(1);
-        let frac = iterations.fract();
-        (idx, if frac == 0.0 { 1.0 } else { frac })
-    };
-    match direction {
-        "reverse" => 1.0 - raw_p,
-        "alternate" => {
-            if iter_idx % 2 == 1 {
-                1.0 - raw_p
-            } else {
-                raw_p
-            }
-        }
-        "alternate-reverse" => {
-            if iter_idx % 2 == 0 {
-                1.0 - raw_p
-            } else {
-                raw_p
-            }
-        }
-        _ => raw_p,
-    }
-}
-
 #[derive(Default, Clone, Copy)]
 struct KeyframeSampleFlags {
     visual: bool,
@@ -895,6 +864,7 @@ struct KeyframeSampleFlags {
 fn sample_keyframe_pair_into(
     computed: &mut crate::style::StyleComputed,
     frame: crate::style::Frame,
+    base_opacity: f32,
     k0: &KeyframeValues,
     k1: &KeyframeValues,
     t: f32,
@@ -903,9 +873,8 @@ fn sample_keyframe_pair_into(
     let mut flags = KeyframeSampleFlags::default();
 
     if k0.opacity.is_some() || k1.opacity.is_some() {
-        let base = computed.opacity;
-        let a = k0.opacity.map(|v| v as f32).unwrap_or(base);
-        let b = k1.opacity.map(|v| v as f32).unwrap_or(base);
+        let a = k0.opacity.map(|v| v as f32).unwrap_or(base_opacity);
+        let b = k1.opacity.map(|v| v as f32).unwrap_or(base_opacity);
         computed.opacity = (a + (b - a) * t).clamp(0.0, 1.0);
         flags.visual = true;
     }
@@ -963,6 +932,7 @@ fn sample_keyframe_pair_into(
 fn sample_keyframes_into(
     computed: &mut crate::style::StyleComputed,
     frame: crate::style::Frame,
+    base_opacity: f32,
     frames: &[KeyframeValues],
     p: f64,
     default_easing: Easing,
@@ -997,7 +967,7 @@ fn sample_keyframes_into(
     };
     let seg_easing = k0.timing.map(Easing::from_css).unwrap_or(default_easing);
     let t = seg_easing.sample(seg_raw);
-    sample_keyframe_pair_into(computed, frame, k0, k1, t, include_height)
+    sample_keyframe_pair_into(computed, frame, base_opacity, k0, k1, t, include_height)
 }
 
 fn apply_sample_flags(node: &mut Node, flags: KeyframeSampleFlags) {
@@ -1020,12 +990,32 @@ fn apply_sample_flags(node: &mut Node, flags: KeyframeSampleFlags) {
 
 fn sample_keyframes(node: &mut Node, frames: &[KeyframeValues], p: f64, default_easing: Easing) {
     let frame = node.applied.frame.unwrap_or_default();
-    let flags = sample_keyframes_into(&mut node.computed, frame, frames, p, default_easing, true);
+    let base_opacity = resolve_base_opacity(
+        node.direct_opacity,
+        &node.style,
+        node.css_computed.as_deref().map(|c| c.opacity),
+    )
+    .unwrap_or(node.computed.opacity);
+    let flags = sample_keyframes_into(
+        &mut node.computed,
+        frame,
+        base_opacity,
+        frames,
+        p,
+        default_easing,
+        true,
+    );
     apply_sample_flags(node, flags);
 }
 
 fn sample_paint(node: &mut Node, k0: &KeyframeValues, k1: &KeyframeValues, t: f32) {
     let frame = node.applied.frame.unwrap_or_default();
-    let flags = sample_keyframe_pair_into(&mut node.computed, frame, k0, k1, t, false);
+    let base_opacity = resolve_base_opacity(
+        node.direct_opacity,
+        &node.style,
+        node.css_computed.as_deref().map(|c| c.opacity),
+    )
+    .unwrap_or(node.computed.opacity);
+    let flags = sample_keyframe_pair_into(&mut node.computed, frame, base_opacity, k0, k1, t, false);
     apply_sample_flags(node, flags);
 }

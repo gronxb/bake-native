@@ -22,6 +22,7 @@ pub mod ffi_node_inspect;
 pub mod layout;
 pub mod motion;
 pub(crate) mod motion_interp;
+pub mod motion_policy;
 pub mod node;
 mod node_release;
 pub mod overlay;

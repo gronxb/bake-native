@@ -363,7 +363,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         }
       }
       if prev.opacity != visual.opacity {
-        alpha = CGFloat(visual.opacity)
+        alpha = BakeBackdropBlurLogic.clampedViewOpacity(visual.opacity)
         bakeLayoutOuterRing(of: self)
       }
       if prev.z_index != visual.z_index {
@@ -382,6 +382,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if stopCount >= 2 {
       let gl = gradientLayer ?? {
         let g = CAGradientLayer()
+        g.actions = bakeDisabledLayerActions
         g.zPosition = -1000
         layer.insertSublayer(g, at: 0)
         gradientLayer = g
