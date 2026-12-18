@@ -1,6 +1,6 @@
 // Host elements `bake build` cannot read are checked when they are created: props spread onto a
 // host, an element type chosen at run time, and cloneElement. The React compiler wraps those
-// sites in `host` and `clone`. The check is the build's own (native-support.json through
+// sites in `host`, `create`, and `clone`. The check is the build's own (native-support.json through
 // markup-support.js) on the real tag and props. During the build's first-frame bake (or when
 // opt-in strict host mode is enabled via `globalThis.__bakeStrictHost === true` or
 // `process.env.BAKE_STRICT_HOST === '1'`), unsupported markup fails with the site and supported
@@ -191,8 +191,28 @@ export function host(at, target, type, props) {
   return typeof type === 'string' ? check(at, target, type, props, true) : props;
 }
 
+/** createElement / jsx: evaluates `type` once and checks host tags and props. */
+export function create(at, target, createElement, type, props, ...rest) {
+  if (arguments.length <= 3) return createElement();
+  if (arguments.length === 4) {
+    if (typeof type === 'string') check(at, target, type, undefined, true);
+    return createElement(type);
+  }
+  return createElement(type, host(at, target, type, props), ...rest);
+}
+
 /** cloneElement: the added props are checked against the cloned host. */
 export function clone(at, target, cloneElement, element, props, ...children) {
   if (typeof element?.type === 'string') check(at, target, element.type, props);
   return cloneElement(element, props, ...children);
+}
+
+/** Optional createElement / jsx: preserves optional-chain short-circuiting. */
+export function wrapCreate(at, target, fn) {
+  return typeof fn === 'function' ? (...args) => create(at, target, fn, ...args) : fn;
+}
+
+/** Optional cloneElement: preserves optional-chain short-circuiting. */
+export function wrapClone(at, target, fn) {
+  return typeof fn === 'function' ? (...args) => clone(at, target, fn, ...args) : fn;
 }

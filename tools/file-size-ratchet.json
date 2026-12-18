@@ -58,7 +58,7 @@
   "packages/core/src/web-performance.js": 892,
   "packages/core/src/web-url.js": 2325,
   "packages/octane/compiler/aot-check.ts": 1781,
-  "packages/react/compiler/compiler.ts": 1199,
+  "packages/react/compiler/compiler.ts": 1184,
   "packages/react/src/radix/menu.js": 836,
   "packages/react/src/radix/navigation-menu.js": 984,
   "packages/react/src/radix/select.js": 1013,

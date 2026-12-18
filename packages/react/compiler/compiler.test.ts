@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import React from 'react';
 import { describe, test } from 'vitest';
+import * as checkedHost from '../src/checked-host.js';
 import { reactChecks } from './compiler.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -125,6 +127,530 @@ describe('react compiler fail-closed checks', () => {
     assert.ok(
       bad.errors.some((e) => e.id === 'react-style'),
       `expected conditional useMemo branch with unsupported key to fail closed, got: ${JSON.stringify(bad.errors)}`,
+    );
+  });
+
+  test('accepts dynamic expressions in createElement and jsx calls while keeping JSX and literal checks fail-closed', async () => {
+    const ok = await checkJsx(`
+      import React, { createElement } from 'react';
+      import { jsx } from 'react/jsx-runtime';
+      function getTag(kind?: string): any { return kind ?? 'div'; }
+      export function App({ cond, as, obj, rest, props }: any) {
+        return createElement(
+          'div',
+          null,
+          createElement(getTag(), { id: 'call' }, 'hello'),
+          React.createElement(getTag('span'), null),
+          createElement(getTag()),
+          createElement(cond ? getTag('div') : getTag('span'), { id: 'cond' }),
+          createElement(cond ? 'div' : getTag(), { ...rest }),
+          createElement(as || getTag(), props),
+          createElement((getTag()) as any, null),
+          createElement(obj?.getTag?.(), null),
+          jsx(getTag(), { children: 'ok' }, 'k'),
+        );
+      }
+    `);
+    assert.deepEqual(ok.errors, []);
+
+    // Dynamic JSX tags without a call site must still fail closed.
+    const badJsx = await checkJsx(`
+      function getTag(): any { return 'div'; }
+      export function App() {
+        const Tag = getTag();
+        return <Tag />;
+      }
+    `);
+    assert.ok(
+      badJsx.errors.some((e) => e.id === 'react-element'),
+      `expected dynamic JSX tag to fail closed, got: ${JSON.stringify(badJsx.errors)}`,
+    );
+
+    // Non-string literals in createElement still fail closed statically.
+    const badLiteral = await checkJsx(`
+      import { createElement } from 'react';
+      export function App() {
+        return createElement(123 as any, null);
+      }
+    `);
+    assert.ok(
+      badLiteral.errors.some((e) => e.id === 'react-element'),
+      `expected non-string literal createElement tag to fail closed, got: ${JSON.stringify(badLiteral.errors)}`,
+    );
+
+    // Known unsupported literal branch in a conditional createElement tag still fails statically.
+    const badBranch = await checkJsx(`
+      import { createElement } from 'react';
+      function getTag(): any { return 'div'; }
+      export function App({ cond }: { cond: boolean }) {
+        return createElement(cond ? 'iframe' : getTag(), null);
+      }
+    `);
+    assert.ok(
+      badBranch.errors.some((e) => e.id === 'element-iframe'),
+      `expected unsupported literal branch to fail closed statically, got: ${JSON.stringify(badBranch.errors)}`,
+    );
+
+    // Known literal branch with unsupported static prop still fails statically.
+    const badPropBranch = await checkJsx(`
+      import { createElement } from 'react';
+      function getTag(): any { return 'span'; }
+      export function App({ cond }: { cond: boolean }) {
+        return createElement(cond ? 'div' : getTag(), { title: 'tip' });
+      }
+    `);
+    assert.ok(
+      badPropBranch.errors.some((e) => e.id === 'attribute-title'),
+      `expected unsupported prop on literal branch to fail closed statically, got: ${JSON.stringify(badPropBranch.errors)}`,
+    );
+  });
+
+  test('instruments createElement(fn(), ...) to evaluate type once and enforce fail-closed host checks at runtime', () => {
+    const checks = reactChecks(root, 'android');
+    const source = `
+import React, { createElement } from 'react';
+import { jsx } from 'react/jsx-runtime';
+
+export function makeFromCall(getTag, props, child) {
+  return createElement(getTag(), props, child);
+}
+export function makeNoProps(getTag) {
+  return createElement(getTag());
+}
+export function makeFromMember(getObj, props) {
+  return React.createElement(getObj().Tag, props);
+}
+export function makeNested(getOuter, getInner) {
+  return createElement(getOuter(), null, createElement(getInner(), { id: 'inner' }, 'ok'));
+}
+export function makeJsx(getTag, props, key) {
+  return jsx(getTag(), props, key);
+}
+export function makeCondSpread(cond, getTag, rest) {
+  return createElement(cond ? 'div' : getTag(), { ...rest });
+}
+export function makeSpreadArgs(args) {
+  return createElement(...args);
+}
+`;
+    const transformed = checks.plugin.transform.handler(source, join(root, 'src/DynamicCreate.js'));
+    assert.ok(transformed && typeof transformed.code === 'string', 'expected transform to instrument dynamic calls');
+
+    // Execute the transformed module body against the real checked-host module and React.createElement.
+    const executableBody = transformed.code
+      .replace(/^import \* as (__bakeCheckedHost_*) from .*;\n/, '')
+      .replace(/^import React, \{ createElement \} from 'react';\n/m, '')
+      .replace(/^import \{ jsx \} from 'react\/jsx-runtime';\n/m, '')
+      .replaceAll('export function ', 'function ');
+    const jsxCalls: any[] = [];
+    const fakeJsx = (type: any, props: any, key?: any) => {
+      jsxCalls.push({ type, props, key });
+      return { $$typeof: 'jsx', type, props, key };
+    };
+    const fn = new Function(
+      '__bakeCheckedHost',
+      'React',
+      'createElement',
+      'jsx',
+      `${executableBody}\nreturn { makeFromCall, makeNoProps, makeFromMember, makeNested, makeJsx, makeCondSpread, makeSpreadArgs };`,
+    );
+    const mod = fn(checkedHost, React, React.createElement, fakeJsx);
+
+    // 1. Supported host tag ('div'): evaluated ONCE and creates a valid React element.
+    let calls = 0;
+    const divEl = mod.makeFromCall(
+      () => {
+        calls++;
+        return 'div';
+      },
+      { id: 'box' },
+      'hello',
+    );
+    assert.equal(calls, 1, 'getTag() must be evaluated exactly once');
+    assert.equal(divEl.type, 'div');
+    assert.deepEqual(divEl.props, { id: 'box', children: 'hello' });
+
+    // 2. React function component: evaluated ONCE and accepts component-specific props.
+    const MyComp = (props: any) => React.createElement('span', null, props.label);
+    let compCalls = 0;
+    const compEl = mod.makeFromCall(
+      () => {
+        compCalls++;
+        return MyComp;
+      },
+      { customFn: () => {}, label: 'hi' },
+      'child',
+    );
+    assert.equal(compCalls, 1, 'getTag() returning a component must be evaluated exactly once');
+    assert.equal(compEl.type, MyComp);
+    assert.equal(compEl.props.label, 'hi');
+
+    // 3. Unsupported host tag ('iframe'): evaluated ONCE and throws fail-closed TypeError.
+    let badCalls = 0;
+    assert.throws(
+      () =>
+        mod.makeFromCall(
+          () => {
+            badCalls++;
+            return 'iframe';
+          },
+          { id: 'bad' },
+          null,
+        ),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+    assert.equal(badCalls, 1, 'getTag() returning unsupported tag must still be evaluated only once');
+
+    // 4. One-argument createElement(getTag()): evaluated ONCE, accepts 'div', rejects 'marquee'.
+    let oneArgOkCalls = 0;
+    const oneArgEl = mod.makeNoProps(() => {
+      oneArgOkCalls++;
+      return 'div';
+    });
+    assert.equal(oneArgOkCalls, 1);
+    assert.equal(oneArgEl.type, 'div');
+
+    let oneArgBadCalls = 0;
+    assert.throws(
+      () =>
+        mod.makeNoProps(() => {
+          oneArgBadCalls++;
+          return 'marquee';
+        }),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
+    );
+    assert.equal(oneArgBadCalls, 1);
+
+    // 5. MemberExpression with side-effecting receiver (getObj().Tag): evaluated ONCE.
+    let memberCalls = 0;
+    const memberEl = mod.makeFromMember(
+      () => {
+        memberCalls++;
+        return { Tag: 'span' };
+      },
+      { id: 'm' },
+    );
+    assert.equal(memberCalls, 1, 'getObj() in MemberExpression must be evaluated exactly once');
+    assert.equal(memberEl.type, 'span');
+
+    // 6. Nested createElement(getOuter(), null, createElement(getInner(), ...)): each evaluated ONCE.
+    let outerCalls = 0;
+    let innerCalls = 0;
+    const nestedEl = mod.makeNested(
+      () => {
+        outerCalls++;
+        return 'div';
+      },
+      () => {
+        innerCalls++;
+        return 'span';
+      },
+    );
+    assert.equal(outerCalls, 1);
+    assert.equal(innerCalls, 1);
+    assert.equal(nestedEl.type, 'div');
+    assert.equal(nestedEl.props.children.type, 'span');
+
+    // 7. Compiled jsx(getTag(), props, key): evaluated ONCE and forwards key.
+    let jsxTagCalls = 0;
+    const jsxEl = mod.makeJsx(
+      () => {
+        jsxTagCalls++;
+        return 'p';
+      },
+      { children: 'text' },
+      'k-1',
+    );
+    assert.equal(jsxTagCalls, 1);
+    assert.equal(jsxEl.type, 'p');
+    assert.equal(jsxEl.key, 'k-1');
+    assert.equal(jsxCalls.length, 1);
+
+    // 8. Unsupported event/style/strict-attr on dynamically resolved host tag fails closed.
+    assert.throws(
+      () => mod.makeFromCall(() => 'div', { onDragStart: () => {} }, null),
+      (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
+    );
+    assert.throws(
+      () => mod.makeFromCall(() => 'div', { style: { backdropFilter: 'blur(4px)' } }, null),
+      (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
+    );
+    const prevBaking = (globalThis as any).__bakeBaking;
+    (globalThis as any).__bakeBaking = true;
+    try {
+      assert.throws(
+        () => mod.makeFromCall(() => 'div', { title: 'tip' }, null),
+        (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'attribute-title',
+      );
+    } finally {
+      (globalThis as any).__bakeBaking = prevBaking;
+    }
+
+    // 9. Fragment symbol, conditional+spread, and spread-args createElement calls.
+    const fragEl = mod.makeFromCall(() => React.Fragment, null, 'item');
+    assert.equal(fragEl.type, React.Fragment);
+    assert.equal(fragEl.props.children, 'item');
+
+    let condCalls = 0;
+    const condDiv = mod.makeCondSpread(
+      true,
+      () => {
+        condCalls++;
+        return 'span';
+      },
+      { id: 'c1' },
+    );
+    assert.equal(condCalls, 0);
+    assert.equal(condDiv.type, 'div');
+    const condDyn = mod.makeCondSpread(
+      false,
+      () => {
+        condCalls++;
+        return 'span';
+      },
+      { id: 'c2' },
+    );
+    assert.equal(condCalls, 1);
+    assert.equal(condDyn.type, 'span');
+    assert.throws(
+      () => mod.makeCondSpread(false, () => 'iframe', { id: 'c3' }),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+
+    const spreadEl = mod.makeSpreadArgs(['div', { id: 's1' }, 'body']);
+    assert.equal(spreadEl.type, 'div');
+    assert.deepEqual(spreadEl.props, { id: 's1', children: 'body' });
+    assert.throws(
+      () => mod.makeSpreadArgs(['iframe']),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+
+    // 10. TypeScript generic type arguments on createElement are cleanly rewritten.
+    const tsSource = `
+import { createElement } from 'react';
+export function makeGeneric(getTag: () => any) {
+  return createElement<{ id: string }>(getTag(), { id: 'g' });
+}
+`;
+    const tsTransformed = checks.plugin.transform.handler(tsSource, join(root, 'src/GenericCreate.tsx'));
+    assert.ok(tsTransformed && typeof tsTransformed.code === 'string');
+    assert.doesNotMatch(tsTransformed.code, /createElement</);
+    assert.match(tsTransformed.code, /__bakeCheckedHost\.create\(/);
+  });
+
+  test('preserves children and key for spread arguments in props position and enforces fail-closed checks', async () => {
+    const source = `
+import { createElement } from 'react';
+import { jsx } from 'react/jsx-runtime';
+
+export function makeDivSpread(rest) {
+  return createElement('div', ...rest);
+}
+export function makeJsxSpread(rest) {
+  return jsx('div', ...rest);
+}
+export function makeCondTagSpread(cond, getTag, rest) {
+  const Tag = cond ? 'div' : getTag();
+  return createElement(Tag, ...rest);
+}
+`;
+    const staticCheck = await checkJsx(source, 'src/SpreadProps.js');
+    assert.deepEqual(staticCheck.errors, []);
+
+    const checks = reactChecks(root, 'android');
+    const transformed = checks.plugin.transform.handler(source, join(root, 'src/SpreadProps.js'));
+    assert.ok(transformed && typeof transformed.code === 'string');
+
+    const executableBody = transformed.code
+      .replace(/^import \* as (__bakeCheckedHost_*) from .*;\n/, '')
+      .replace(/^import \{ createElement \} from 'react';\n/m, '')
+      .replace(/^import \{ jsx \} from 'react\/jsx-runtime';\n/m, '')
+      .replaceAll('export function ', 'function ');
+    const fakeJsx = (type: any, props: any, key?: any) => ({ $$typeof: 'jsx', type, props, key });
+    const mod = new Function(
+      '__bakeCheckedHost',
+      'createElement',
+      'jsx',
+      `${executableBody}\nreturn { makeDivSpread, makeJsxSpread, makeCondTagSpread };`,
+    )(checkedHost, React.createElement, fakeJsx);
+
+    // 1. createElement('div', ...rest) preserves props and all trailing children.
+    const divEl = mod.makeDivSpread([{ id: 'a' }, 'c1', 'c2']);
+    assert.equal(divEl.type, 'div');
+    assert.deepEqual(divEl.props, { id: 'a', children: ['c1', 'c2'] });
+    const emptySpreadEl = mod.makeDivSpread([]);
+    assert.equal(emptySpreadEl.type, 'div');
+    assert.deepEqual(emptySpreadEl.props, {});
+    assert.throws(
+      () => mod.makeDivSpread([{ onDragStart: () => {} }, 'c1']),
+      (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
+    );
+
+    // 2. jsx('div', ...rest) preserves props and key.
+    const jsxEl = mod.makeJsxSpread([{ children: 'hi' }, 'k-spread']);
+    assert.equal(jsxEl.type, 'div');
+    assert.deepEqual(jsxEl.props, { children: 'hi' });
+    assert.equal(jsxEl.key, 'k-spread');
+    assert.throws(
+      () => mod.makeJsxSpread([{ style: { backdropFilter: 'blur(4px)' } }, 'k-bad']),
+      (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
+    );
+
+    // 3. const Tag = cond ? 'div' : getTag(); createElement(Tag, ...rest) preserves children and fails closed.
+    let tagCalls = 0;
+    const condDiv = mod.makeCondTagSpread(
+      true,
+      () => {
+        tagCalls++;
+        return 'span';
+      },
+      [{ id: 'd' }, 'child'],
+    );
+    assert.equal(tagCalls, 0);
+    assert.equal(condDiv.type, 'div');
+    assert.deepEqual(condDiv.props, { id: 'd', children: 'child' });
+
+    const condSpan = mod.makeCondTagSpread(
+      false,
+      () => {
+        tagCalls++;
+        return 'span';
+      },
+      [{ id: 's' }, 'c1', 'c2'],
+    );
+    assert.equal(tagCalls, 1);
+    assert.equal(condSpan.type, 'span');
+    assert.deepEqual(condSpan.props, { id: 's', children: ['c1', 'c2'] });
+
+    assert.throws(
+      () => mod.makeCondTagSpread(false, () => 'iframe', [{ id: 'bad' }, 'child']),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+    assert.throws(
+      () => mod.makeCondTagSpread(true, () => 'span', [{ onDragStart: () => {} }, 'child']),
+      (err: any) => err instanceof TypeError && /onDragStart/.test(err.message),
+    );
+  });
+
+  test('preserves optional-chain short-circuiting for optional createElement and cloneElement calls', async () => {
+    const source = `
+import React, { cloneElement, createElement } from 'react';
+
+export function callOptFn(getTag, props, child) {
+  return createElement?.(getTag(), props, child);
+}
+export function callOptMember(getTag, props, child) {
+  return React?.createElement(getTag(), props, child);
+}
+export function callOptBoth(getTag, props) {
+  return React?.createElement?.(getTag(), props);
+}
+export function callOptChainKey(getTag, props) {
+  return React?.createElement(getTag(), props).key;
+}
+export function callOptClone(getEl, props) {
+  return React?.cloneElement(getEl(), props);
+}
+`;
+    const staticCheck = await checkJsx(source, 'src/OptionalCreate.js');
+    assert.deepEqual(staticCheck.errors, []);
+
+    const checks = reactChecks(root, 'android');
+    const transformed = checks.plugin.transform.handler(source, join(root, 'src/OptionalCreate.js'));
+    assert.ok(transformed && typeof transformed.code === 'string');
+
+    const executableBody = transformed.code
+      .replace(/^import \* as (__bakeCheckedHost_*) from .*;\n/, '')
+      .replace(/^import React, \{ cloneElement, createElement \} from 'react';\n/m, '')
+      .replaceAll('export function ', 'function ');
+    const makeMod = (reactObj: any, createFn: any, cloneFn: any) =>
+      new Function(
+        '__bakeCheckedHost',
+        'React',
+        'createElement',
+        'cloneElement',
+        `${executableBody}\nreturn { callOptFn, callOptMember, callOptBoth, callOptChainKey, callOptClone };`,
+      )(checkedHost, reactObj, createFn, cloneFn);
+
+    // 1. Nullish callees short-circuit without evaluating arguments or throwing on trailing `.key`.
+    const nullMod = makeMod(undefined, undefined, undefined);
+    let skipped = 0;
+    const bump = () => {
+      skipped++;
+      return 'div';
+    };
+    assert.equal(nullMod.callOptFn(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(nullMod.callOptMember(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(nullMod.callOptBoth(bump, { id: 'x' }), undefined);
+    assert.equal(nullMod.callOptChainKey(bump, { key: 'k1' }), undefined);
+    assert.equal(nullMod.callOptClone(bump, { id: 'x' }), undefined);
+    assert.equal(skipped, 0, 'arguments must not be evaluated when optional callee is nullish');
+
+    const emptyObjMod = makeMod({}, null, null);
+    assert.equal(emptyObjMod.callOptBoth(bump, { id: 'x' }), undefined);
+    assert.equal(emptyObjMod.callOptFn(bump, { id: 'x' }, 'c'), undefined);
+    assert.equal(skipped, 0);
+
+    // 2. Defined callees evaluate arguments ONCE, preserve return values, and enforce fail-closed checks.
+    const liveMod = makeMod(React, React.createElement, React.cloneElement);
+
+    let fnCalls = 0;
+    const optFnEl = liveMod.callOptFn(
+      () => {
+        fnCalls++;
+        return 'div';
+      },
+      { id: 'f' },
+      'hi',
+    );
+    assert.equal(fnCalls, 1);
+    assert.equal(optFnEl.type, 'div');
+    assert.deepEqual(optFnEl.props, { id: 'f', children: 'hi' });
+    assert.throws(
+      () => liveMod.callOptFn(() => 'iframe', null, null),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+    );
+
+    let memberCalls = 0;
+    const optMemberEl = liveMod.callOptMember(
+      () => {
+        memberCalls++;
+        return 'span';
+      },
+      { id: 'm' },
+      'ok',
+    );
+    assert.equal(memberCalls, 1);
+    assert.equal(optMemberEl.type, 'span');
+    assert.throws(
+      () => liveMod.callOptMember(() => 'marquee', null, null),
+      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
+    );
+
+    let keyCalls = 0;
+    const keyVal = liveMod.callOptChainKey(
+      () => {
+        keyCalls++;
+        return 'div';
+      },
+      { key: 'k-opt' },
+    );
+    assert.equal(keyCalls, 1);
+    assert.equal(keyVal, 'k-opt');
+
+    let cloneCalls = 0;
+    const cloned = liveMod.callOptClone(
+      () => {
+        cloneCalls++;
+        return React.createElement('div', { id: 'orig' });
+      },
+      { className: 'added' },
+    );
+    assert.equal(cloneCalls, 1);
+    assert.equal(cloned.props.className, 'added');
+    assert.throws(
+      () => liveMod.callOptClone(() => React.createElement('div'), { style: { backdropFilter: 'blur(4px)' } }),
+      (err: any) => err instanceof TypeError && /backdropFilter/.test(err.message),
     );
   });
 });
