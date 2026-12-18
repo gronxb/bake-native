@@ -28,6 +28,7 @@ import {
   SIMPLE_STYLE_TAGS,
 } from './properties.js';
 import { createNodeStore } from './node-store.js';
+import { createGeometryReader } from './geometry.js';
 import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { NO_DIRECT } from '../direct-style.js';
@@ -105,6 +106,7 @@ export function createSignalSession(bn, opts = {}) {
   const rootHandle = bn.root();
   const store = createNodeStore(bn, rootHandle, updateHandlerMask);
   const { nodes, byKey, rootRec, failClosed } = store;
+  const geometry = createGeometryReader({ bn, nodes, byKey });
   const subtrees = createSubtrees(bn, store.clearHandle, handlePortalAttach, handlePortalDetach);
 
   function applyPortalContainerStyles(rec) {
@@ -1185,25 +1187,11 @@ export function createSignalSession(bn, opts = {}) {
       scheduleDirectCommit();
       return true;
     },
-    getRect(id) {
-      const rec = nodes.get(id);
-      if (!rec?.handle || typeof bn.rect !== 'function') return { x: 0, y: 0, width: 0, height: 0 };
-      return bn.rect(rec.handle) || { x: 0, y: 0, width: 0, height: 0 };
-    },
-    // scrollWidth / scrollHeight from the core's layout (the box's own size where it has none).
-    getScrollSize(id) {
-      const rec = nodes.get(id);
-      if (rec?.handle && typeof bn.scrollSize === 'function') {
-        const s = bn.scrollSize(rec.handle);
-        if (s) return s;
-      }
-      const r = this.getRect(id);
-      return { width: r.width, height: r.height };
-    },
-    getScrollOffset(id) {
-      const rec = nodes.get(id);
-      return { x: rec?.scrollLeft || 0, y: rec?.scrollTop || 0 };
-    },
+    getRect: geometry.getRect,
+    getOffsetMetrics: geometry.getOffsetMetrics,
+    getScrollSize: geometry.getScrollSize,
+    getScrollOffset: geometry.getScrollOffset,
+    readElementGeometry: geometry.readElementGeometry,
     getComputedStyle(id, prop) {
       const rec = nodes.get(id);
       if (!rec) return '';

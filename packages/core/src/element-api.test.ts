@@ -46,3 +46,22 @@ test('the bounding box and the scroll position keep their fractions', () => {
   assert.equal(el.scrollTop, 12.5);
   assert.equal(el.offsetParent, null);
 });
+
+test('offsetParent resolves the cached handle for slot 16 (including root id 0)', () => {
+  const handles = new Map<number, { id: number }>();
+  const getEl = (id: number) => {
+    let el = handles.get(id);
+    if (!el) handles.set(id, (el = { id }));
+    return el;
+  };
+  let geom = [...box];
+  geom[16] = 42;
+  const g = { __bakeElement: (op: number) => (op === 0 ? geom : undefined) };
+  const { proto } = installElementApi(g, getEl);
+  const el = Object.assign(Object.create(proto), { id: 1 });
+  assert.equal(el.offsetParent, getEl(42));
+  geom[16] = 0;
+  assert.equal(el.offsetParent, getEl(0));
+  geom[16] = NaN;
+  assert.equal(el.offsetParent, null);
+});

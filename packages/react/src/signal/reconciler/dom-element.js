@@ -38,13 +38,47 @@ export function normalizeBoundingRect(rect) {
   return { x, y, left: x, top: y, width, height, right: x + width, bottom: y + height };
 }
 
+function readOffsetMetrics(bn, handle) {
+  if (typeof bn.offsetMetrics === 'function') {
+    const m = bn.offsetMetrics(handle);
+    if (m) return m;
+  }
+  const r = typeof bn.rect === 'function' ? bn.rect(handle) : null;
+  const n = normalizeBoundingRect(r);
+  return {
+    left: n.x,
+    top: n.y,
+    width: n.width,
+    height: n.height,
+    clientLeft: 0,
+    clientTop: 0,
+    clientWidth: n.width,
+    clientHeight: n.height,
+    parentKey: 0,
+  };
+}
+
+function resolveOffsetParentHandle(parentKey, handle, state, bn) {
+  if (!parentKey) return null;
+  const hit = state.handleByKey.get(parentKey);
+  if (hit) return hit;
+  if (typeof bn.key !== 'function') return null;
+  let cur = state.parentOf.get(handle);
+  while (cur) {
+    if (bn.key(cur) === parentKey) return cur;
+    cur = state.parentOf.get(cur);
+  }
+  return null;
+}
+
 export function normalizeRefListenerKey(type, options) {
   const base = String(type).toLowerCase();
   const capture = typeof options === 'boolean' ? options : Boolean(options?.capture);
   return { base, capture, key: base + (capture ? 'capture' : '') };
 }
 
-export function createDomElement(handle, { state, getBn, scheduleHydrationCommit }) {
+export function createDomElement(handle, ctx) {
+  const { state, getBn, scheduleHydrationCommit } = ctx;
   const meta = state.getMeta(handle);
   const el = {
     handle,
@@ -136,6 +170,35 @@ export function createDomElement(handle, { state, getBn, scheduleHydrationCommit
       const bn = getBn();
       const r = typeof bn.rect === 'function' ? bn.rect(handle) : null;
       return normalizeBoundingRect(r);
+    },
+    get offsetLeft() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).left) || 0);
+    },
+    get offsetTop() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).top) || 0);
+    },
+    get offsetWidth() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).width) || 0);
+    },
+    get offsetHeight() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).height) || 0);
+    },
+    get offsetParent() {
+      const bn = getBn();
+      const parentHandle = resolveOffsetParentHandle(readOffsetMetrics(bn, handle).parentKey, handle, state, bn);
+      return parentHandle ? getDomElement(parentHandle, ctx) : null;
+    },
+    get clientLeft() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).clientLeft) || 0);
+    },
+    get clientTop() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).clientTop) || 0);
+    },
+    get clientWidth() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).clientWidth) || 0);
+    },
+    get clientHeight() {
+      return Math.round(Number(readOffsetMetrics(getBn(), handle).clientHeight) || 0);
     },
     setTransform(a, b, c, d, tx, ty) {
       const bn = getBn();

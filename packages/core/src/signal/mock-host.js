@@ -292,6 +292,21 @@ export function createMockHost(options = {}) {
       return { x: 0, y: 0, width: 0, height: 0 };
     },
 
+    offsetMetrics(h) {
+      const r = bn.rect(h) || { x: 0, y: 0, width: 0, height: 0 };
+      return {
+        left: r.x,
+        top: r.y,
+        width: r.width,
+        height: r.height,
+        clientLeft: 0,
+        clientTop: 0,
+        clientWidth: r.width,
+        clientHeight: r.height,
+        parentKey: 0,
+      };
+    },
+
     focus(h) {
       if (h) h.focused = true;
     },

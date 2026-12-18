@@ -125,6 +125,10 @@ impl Doc {
         bounding_client_rect(node)
     }
 
+    pub unsafe fn node_offset_metrics(&self, node: *const Node) -> crate::offset_metrics::OffsetMetrics {
+        crate::offset_metrics::offset_metrics(node)
+    }
+
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its
     /// content reaches past it) and its largest scroll offsets, from the last layout.
     pub unsafe fn node_scroll_metrics(&self, node: *const Node) -> ((f32, f32), (f32, f32)) {

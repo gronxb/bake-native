@@ -1,4 +1,4 @@
-import { test } from 'e2e';
+import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 import { expectPopoversPlaced } from '../../support/element-api/popovers.ts';
 
@@ -14,3 +14,20 @@ test(
     await expectPopoversPlaced(screen);
   },
 );
+
+const EXPECTED_OFFSET_LOG = 'offset: 24,18 60x24 parent=stage rect=180x72 fixed=16,20,null';
+
+for (const [label, id] of [
+  ['Octane', 'element-api'],
+  ['React', 'element-api-react'],
+] as const) {
+  test(
+    `offsetLeft, offsetTop, offsetWidth, offsetHeight, and offsetParent match CSSOM View inside transformed containers (${label})`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      await screen.getByRole('button', 'Measure offset').tap();
+      await expect(screen.getByText(EXPECTED_OFFSET_LOG, { exact: true })).toBeVisible();
+    },
+  );
+}

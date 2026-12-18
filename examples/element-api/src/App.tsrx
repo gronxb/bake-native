@@ -24,6 +24,9 @@ export function App() @{
   const tr = useRef(null);
   const bl = useRef(null);
   const br = useRef(null);
+  const offsetStage = useRef(null);
+  const offsetBox = useRef(null);
+  const offsetFixed = useRef(null);
   // What document.activeElement is, by ref (the same names on the web and native).
   const describe = (el) => {
     const named = [[trigger, 'open-dialog'], [first, 'dialog-first'], [last, 'dialog-last']].find(([r]) => r.current === el);
@@ -32,6 +35,7 @@ export function App() @{
   // 'closed' | 'open' | 'closing'
   const [dialog, setDialog] = useState('closed');
   const [menu, setMenu] = useState(null);
+  const [showOffset, setShowOffset] = useState(false);
   const [pos, setPos] = useState({ x: 0, y: 0, placement: '', placed: false });
   const [log, setLog] = useState('Open the dialog or a popover');
 
@@ -91,6 +95,37 @@ export function App() @{
     };
   }, [menu]);
 
+  useLayoutEffect(() => {
+    if (!showOffset) return;
+    const stage = offsetStage.current;
+    const box = offsetBox.current;
+    const fixed = offsetFixed.current;
+    if (!stage || !box || !fixed) return;
+    const rect = box.getBoundingClientRect();
+    setLog(
+      'offset: ' +
+        box.offsetLeft +
+        ',' +
+        box.offsetTop +
+        ' ' +
+        box.offsetWidth +
+        'x' +
+        box.offsetHeight +
+        ' parent=' +
+        (box.offsetParent === stage ? 'stage' : 'other') +
+        ' rect=' +
+        Math.round(rect.width) +
+        'x' +
+        Math.round(rect.height) +
+        ' fixed=' +
+        fixed.offsetLeft +
+        ',' +
+        fixed.offsetTop +
+        ',' +
+        (fixed.offsetParent === null ? 'null' : 'el'),
+    );
+  }, [showOffset]);
+
   const toggle = (id) => {
     setPos({ x: 0, y: 0, placement: '', placed: false });
     setMenu(menu === id ? null : id);
@@ -102,12 +137,25 @@ export function App() @{
       <p class="log" data-testid="log">{log}</p>
     </div>
     <div class="page" inert={dialog === 'open'}>
-      <button class="btn primary" data-testid="open-dialog" ref={trigger} onClick={() => setDialog('open')}>{'Open dialog'}</button>
+      <div class="row">
+        <button class="btn primary" data-testid="open-dialog" ref={trigger} onClick={() => setDialog('open')}>{'Open dialog'}</button>
+        <button class="btn" data-testid="measure-offset" onClick={() => setShowOffset((v) => !v)}>{'Measure offset'}</button>
+      </div>
+      @if (showOffset) {
+        <div class="offset-stage" data-testid="offset-stage" ref={offsetStage}>
+          <div class="offset-wrap">
+            <div class="offset-box" data-testid="offset-box" ref={offsetBox}></div>
+          </div>
+        </div>
+      }
       <button class="btn corner tl" data-testid="anchor-tl" ref={tl} onClick={() => toggle('tl')}>{'Top left'}</button>
       <button class="btn corner tr" data-testid="anchor-tr" ref={tr} onClick={() => toggle('tr')}>{'Top right'}</button>
       <button class="btn corner bl" data-testid="anchor-bl" ref={bl} onClick={() => toggle('bl')}>{'Bottom left'}</button>
       <button class="btn corner br" data-testid="anchor-br" ref={br} onClick={() => toggle('br')}>{'Bottom right'}</button>
     </div>
+    @if (showOffset) {
+      <div class="offset-fixed" data-testid="offset-fixed" ref={offsetFixed}></div>
+    }
     @if (menu != null) {
       <div
         class={pos.placed ? 'popover placed' : 'popover'}
