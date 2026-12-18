@@ -97,13 +97,13 @@ class HermesEngine {
   /// Whether console output is waiting (no allocation).
   bool hasLogs() const;
 
-  /// Native function `globalThis.native.<path>` (e.g. "Haptics.impact"; intermediate objects are
+  /// Native function `globalThis.__bnModules.<path>` (e.g. "Haptics.impact"; intermediate objects are
   /// created; a "globalThis." prefix defines a plain global instead). `fn` gets the arguments as an array and runs synchronously on the calling (JS)
   /// thread. Setting `error` (an object with `message`, optionally `code`, ...) throws a JS Error.
   using HostFunction = std::function<bake_value(const bake_value &args, bake_value &error)>;
   bool defineFunction(const std::string &path, HostFunction fn) const;
 
-  /// Plain value at `globalThis.native.<path>` (module constants).
+  /// Plain value at `globalThis.__bnModules.<path>` (module constants).
   bool defineValue(const std::string &path, const bake_value &value) const;
 
   /// Like defineFunction, but JS gets a Promise; `fn` receives its id. Settle it later with

@@ -106,7 +106,7 @@ Active CSS animations take precedence ([`examples/bouncing-balls`](https://githu
 
 <FailClosedPillarsCard />
 
-- **Native modules without JSON:** Swift, Kotlin, and Rust modules bind under `globalThis.native.<Module>.<member>` and settle Promises via `bake_jsi_settle_promise` ([Native modules](/docs/guides/native-modules)).
+- **Native modules without JSON:** Swift, Kotlin, and Rust modules dispatch directly through `__bn.invokeModule` via `NativeModuleRegistry` and settle Promises via `bake_jsi_settle_promise` ([Native modules](/docs/guides/native-modules)).
 - **Why Hermes bytecode (`.hbc`):** Standard Hermes bytecode skips JS parsing at launch while keeping instant over-the-air updates without native rebuilds ([OTA updates](/docs/guides/updates#zero-cascade-delta-ota)).
 
 ## Next steps

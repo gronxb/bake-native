@@ -277,7 +277,7 @@ struct HermesEngine::Impl {
     open.clear();
   }
 
-  /// `globalThis.native.<a>.<b>...` parent object of `path`'s last segment (created as needed).
+  /// `globalThis.__bnModules.<a>.<b>...` parent object of `path`'s last segment (created as needed).
   bool definePath(const std::string &path, jsi::Value value) {
     auto &rt = *runtime;
     std::vector<std::string> parts;
@@ -296,10 +296,10 @@ struct HermesEngine::Impl {
       parent.setProperty(rt, name.c_str(), fresh);
       return fresh;
     };
-    // "a.b" -> globalThis.native.a.b; "globalThis.x" -> globalThis.x (host plumbing).
+    // "a.b" -> globalThis.__bnModules.a.b; "globalThis.x" -> globalThis.x (host plumbing).
     auto global = rt.global();
     bool rooted = parts.size() > 1 && parts[0] == "globalThis";
-    auto current = rooted ? std::move(global) : object(global, "native");
+    auto current = rooted ? std::move(global) : object(global, "__bnModules");
     for (size_t i = rooted ? 1 : 0; i + 1 < parts.size(); ++i) current = object(current, parts[i]);
     current.setProperty(rt, parts.back().c_str(), value);
     return true;

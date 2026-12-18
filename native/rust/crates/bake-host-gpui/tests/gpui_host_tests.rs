@@ -305,11 +305,12 @@ fn standalone_host_reports_only_installed_native_members() {
     let mut host = BakeDesktopHost::new(1280.0, 800.0, 1.0);
     host.boot_hermes_and_eval(
         br#"
-        if (native.Crypto || 'Crypto' in native) throw Error("unavailable AES-GCM advertised");
-        if ('missing' in native.Storage || native.Storage.missing) throw Error("absent member advertised");
-        if (!('getItem' in native.Storage)) throw Error("missing built-in storage");
-        native.Storage.setItem("test", "value");
-        if (native.Storage.getItem("test") !== "value") throw Error("storage round trip");
+        if ('native' in globalThis) throw Error("global native must not exist");
+        if (globalThis.__bnAllowedModules.includes('Crypto')) throw Error("unavailable AES-GCM advertised");
+        if (globalThis.__bnAllowedMethods.Storage.includes('missing')) throw Error("absent member advertised");
+        if (!globalThis.__bnAllowedMethods.Storage.includes('getItem')) throw Error("missing built-in storage");
+        __bn.invokeModule("Storage", "setItem", ["test", "value"]);
+        if (__bn.invokeModule("Storage", "getItem", ["test"]) !== "value") throw Error("storage round trip");
         "#,
         "module_availability.js",
     ).unwrap();
@@ -336,11 +337,11 @@ fn gpui_builtin_modules_and_svg_chart_scene_records() {
         __bn.chart(chart, [10, 20, 15, 30]);
         __bn.insert(root, chart, null);
 
-        native.Clipboard.setString("hello-gpui");
-        var got = native.Clipboard.getString();
-        native.Storage.setItem("k1", "v1");
-        var v1 = native.Storage.getItem("k1");
-        console.log(got + "|" + v1 + "|" + native.Platform.getOS());
+        __bn.invokeModule("Clipboard", "setString", ["hello-gpui"]);
+        var got = __bn.invokeModule("Clipboard", "getString", []);
+        __bn.invokeModule("Storage", "setItem", ["k1", "v1"]);
+        var v1 = __bn.invokeModule("Storage", "getItem", ["k1"]);
+        console.log(got + "|" + v1 + "|" + __bn.invokeModule("Platform", "getOS", []));
         __bn.commit();
         "##,
         Tag::Svg as u32,
@@ -528,7 +529,7 @@ fn gpui_parity_anchor_cards_images_header_tabbar_touch_action_and_jsi_in() {
 
     let js = format!(
         r#"
-        console.log("in_clip:" + ('Clipboard' in native) + "," + ('setString' in native.Clipboard) + "," + ('then' in native) + "," + ('$views' in native) + "," + ('setZoomScale' in native.$views.Gallery));
+        console.log("in_clip:" + globalThis.__bnAllowedModules.includes('Clipboard') + "," + globalThis.__bnAllowedMethods.Clipboard.includes('setString') + "," + ('native' in globalThis) + "," + (typeof __bn.invokeModule === 'function') + "," + (typeof __bn.invokeViewCommand === 'function'));
 
         globalThis.__events = [];
         globalThis.__bnDispatch = function(key, type, payload, extra) {{
@@ -803,15 +804,15 @@ fn gpui_custom_sync_module_and_builtin_fallback_and_quit() {
     }));
 
     let js = r#"
-        var res = native.ExampleDesktop.ping("example");
-        var info = native.Platform.info();
+        var res = __bn.invokeModule("ExampleDesktop", "ping", ["example"]);
+        var info = __bn.invokeModule("Platform", "info", []);
         var errMsg = "";
         try {
-            native.ExampleDesktop.boom();
+            __bn.invokeModule("ExampleDesktop", "boom", []);
         } catch (e) {
             errMsg = String(e && e.message ? e.message : e);
         }
-        var quitOk = native.ExampleDesktop.quit();
+        var quitOk = __bn.invokeModule("ExampleDesktop", "quit", []);
         console.log("sync:" + res.pong + "|" + info.backend + "|" + info.os + "|" + errMsg + "|" + quitOk);
     "#;
 
@@ -873,7 +874,7 @@ fn gpui_custom_async_module_settle_promise_from_worker_thread() {
         __bn.insert(root, lbl, null);
         __bn.commit();
 
-        var p1 = native.ExampleDesktop.status();
+        var p1 = __bn.invokeModule("ExampleDesktop", "status", []);
         console.log("is_promise:" + (typeof p1 === "object" && typeof p1.then === "function"));
         p1.then(function(st) {{
             __bn.text(lbl, "port:" + st.port);
@@ -881,7 +882,7 @@ fn gpui_custom_async_module_settle_promise_from_worker_thread() {
             console.log("async_ok:" + st.running + ":" + st.port);
         }});
 
-        native.ExampleDesktop.failAsync().catch(function(e) {{
+        __bn.invokeModule("ExampleDesktop", "failAsync", []).catch(function(e) {{
             console.log("async_err:" + (e && e.message ? e.message : String(e)));
         }});
         "#,
@@ -954,7 +955,7 @@ fn gpui_emit_host_event_delivers_to_module_listener() {
             var path = "ExampleDesktop.onHostEvent";
             globalThis.__bnHostListeners[path] = globalThis.__bnHostListeners[path] || [];
             globalThis.__bnHostListeners[path].push(fn);
-            native.ExampleDesktop.onHostEvent(true);
+            __bn.invokeModule("ExampleDesktop", "onHostEvent", [true]);
         }
         subscribeExampleEvent(function(payload) {
             console.log("host_evt:" + payload.kind + ":" + payload.url);
@@ -1427,10 +1428,10 @@ fn gpui_dialogs_headless_unavailable_and_custom_async_override() {
                 console.log(name + ":err:" + String(e && e.message ? e.message : e));
             }
         }
-        callSafe("alert", function() { native.BakeDialogs.alert("Hello"); });
-        callSafe("confirm", function() { native.BakeDialogs.confirm("Sure?"); });
-        callSafe("prompt", function() { native.BakeDialogs.prompt("Name", "Ada"); });
-        callSafe("pickImages", function() { native.BakeDialogs.pickImages(2, 4096); });
+        callSafe("alert", function() { __bn.invokeModule("BakeDialogs", "alert", ["Hello"]); });
+        callSafe("confirm", function() { __bn.invokeModule("BakeDialogs", "confirm", ["Sure?"]); });
+        callSafe("prompt", function() { __bn.invokeModule("BakeDialogs", "prompt", ["Name", "Ada"]); });
+        callSafe("pickImages", function() { __bn.invokeModule("BakeDialogs", "pickImages", [2, 4096]); });
     "#;
     headless
         .boot_hermes_and_eval(js_headless.as_bytes(), "dialogs_headless.js")
@@ -1476,16 +1477,16 @@ fn gpui_dialogs_headless_unavailable_and_custom_async_override() {
     }));
 
     let js_async = r#"
-        native.BakeDialogs.alert("hi").then(function(v) {
+        __bn.invokeModule("BakeDialogs", "alert", ["hi"]).then(function(v) {
             console.log("dlg_alert:" + String(v));
         });
-        native.BakeDialogs.confirm("ok?").then(function(v) {
+        __bn.invokeModule("BakeDialogs", "confirm", ["ok?"]).then(function(v) {
             console.log("dlg_confirm:" + String(v));
         });
-        native.BakeDialogs.prompt("who?", "Grace").then(function(v) {
+        __bn.invokeModule("BakeDialogs", "prompt", ["who?", "Grace"]).then(function(v) {
             console.log("dlg_prompt:" + String(v));
         });
-        native.BakeDialogs.pickImages(2, 4096).then(function(images) {
+        __bn.invokeModule("BakeDialogs", "pickImages", [2, 4096]).then(function(images) {
             var bytes = images[0].bytes;
             console.log("dlg_bytes:" + (bytes instanceof Uint8Array) + ":" + bytes.join(","));
         });

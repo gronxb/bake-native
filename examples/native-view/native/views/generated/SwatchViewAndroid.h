@@ -43,7 +43,7 @@ inline void warm(JNIEnv *env) {
   JSpec::callFlash.id(env);
 }
 
-/// The engine hook (JS thread, before the bundle runs): native.$views.Swatch.* for `engine`, whose
+/// The engine hook (JS thread, before the bundle runs): __bnViews.Swatch.* for `engine`, whose
 /// root serves the view at `index` of the app's views.
 inline void install(facebook::jsi::Runtime &rt, bake_engine *engine, size_t index) {
   swatch::install(rt, std::make_shared<Bridge>(engine, index));

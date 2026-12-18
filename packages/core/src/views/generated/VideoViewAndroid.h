@@ -59,7 +59,7 @@ inline void warm(JNIEnv *env) {
   JSpec::callSeek.id(env);
 }
 
-/// The engine hook (JS thread, before the bundle runs): native.$views.Video.* for `engine`, whose
+/// The engine hook (JS thread, before the bundle runs): __bnViews.Video.* for `engine`, whose
 /// root serves the view at `index` of the app's views.
 inline void install(facebook::jsi::Runtime &rt, bake_engine *engine, size_t index) {
   video::install(rt, std::make_shared<Bridge>(engine, index));

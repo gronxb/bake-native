@@ -24,17 +24,18 @@ fn calls_registered_functions_and_rejects_bad_arguments_in_hermes() {
     host.register_module(ModuleDefinition::new("Inventory").function("count", || Ok(3)))
         .unwrap();
     let js = br#"
-        if (native.Missing || native.Greeting.unknown || !('hello' in native.Greeting)) throw Error('wrong members');
-        if (native.Platform.info().backend !== 'gpui' || native.Inventory.count() !== 3) throw Error('wrong fallback');
-        if (native.Greeting.hello() !== 'Hello from desktop' || native.Greeting.repeat('abc', true) !== 'ABC') throw Error('sync');
-        for (const invalid of [() => native.Greeting.hello(1), () => native.Greeting.repeat(42, true), () => native.Greeting.repeat('abc')]) {
+        if ('native' in globalThis) throw Error('global native must not exist');
+        if (globalThis.__bnAllowedModules.includes('Missing') || globalThis.__bnAllowedMethods.Greeting.includes('unknown') || !globalThis.__bnAllowedMethods.Greeting.includes('hello')) throw Error('wrong members');
+        if (__bn.invokeModule('Platform', 'info', []).backend !== 'gpui' || __bn.invokeModule('Inventory', 'count', []) !== 3) throw Error('wrong fallback');
+        if (__bn.invokeModule('Greeting', 'hello', []) !== 'Hello from desktop' || __bn.invokeModule('Greeting', 'repeat', ['abc', true]) !== 'ABC') throw Error('sync');
+        for (const invalid of [() => __bn.invokeModule('Greeting', 'hello', [1]), () => __bn.invokeModule('Greeting', 'repeat', [42, true]), () => __bn.invokeModule('Greeting', 'repeat', ['abc'])]) {
             let rejected = false;
             try { invalid() } catch (e) { rejected = e.message.includes('E_ARGUMENT') }
             if (!rejected) throw Error('bad arguments');
         }
-        native.Greeting.fetchUser('42').then(id => console.log('user ' + id));
-        native.Greeting.fetchUser('').catch(e => console.log('error ' + e.message));
-        native.Greeting.fetchUser(42).catch(e => console.log('invalid ' + e.code));
+        __bn.invokeModule('Greeting', 'fetchUser', ['42']).then(id => console.log('user ' + id));
+        __bn.invokeModule('Greeting', 'fetchUser', ['']).catch(e => console.log('error ' + e.message));
+        __bn.invokeModule('Greeting', 'fetchUser', [42]).catch(e => console.log('invalid ' + e.code));
     "#;
     host.boot_hermes_and_eval(js, "modules.js").unwrap();
     wait_for_logs(
@@ -56,14 +57,13 @@ fn native_errors_stay_catchable_and_the_runtime_keeps_working() {
     host.register_module(module).unwrap();
     host.boot_hermes_and_eval(
         br#"
-        const m = native.Failure;
         function check(msg, code) {
             let caught;
-            try { m.fail(msg) } catch (error) { caught = error }
+            try { __bn.invokeModule('Failure', 'fail', [msg]) } catch (error) { caught = error }
             if (!(caught instanceof Error) || caught.code !== code || caught.message !== msg)
                 throw Error('bad sync error: ' + caught + ' code=' + (caught && caught.code));
-            m.reject(msg).catch(error => {
-                if (error instanceof Error && m.alive())
+            __bn.invokeModule('Failure', 'reject', [msg]).catch(error => {
+                if (error instanceof Error && __bn.invokeModule('Failure', 'alive', []))
                     console.log(code + ' -> ' + error.code + ' ' + error.message);
             });
         }
@@ -101,11 +101,10 @@ fn unwinding_module_code_does_not_cross_ffi_or_abandon_a_promise() {
     host.register_module(module).unwrap();
     host.boot_hermes_and_eval(
         br#"
-        const m = native.Failure;
-        try { m.sync() } catch (e) { console.log("sync " + e.code) }
-        m.future().catch(e => console.log("future " + e.code));
-        m.start().catch(e => console.log("start " + e.code));
-        m.worker().catch(e => console.log("worker " + e.code));
+        try { __bn.invokeModule('Failure', 'sync', []) } catch (e) { console.log("sync " + e.code) }
+        __bn.invokeModule('Failure', 'future', []).catch(e => console.log("future " + e.code));
+        __bn.invokeModule('Failure', 'start', []).catch(e => console.log("start " + e.code));
+        __bn.invokeModule('Failure', 'worker', []).catch(e => console.log("worker " + e.code));
         "#,
         "panics.js",
     )
@@ -129,11 +128,11 @@ fn modules_are_scoped_to_the_host_and_cannot_replace_an_existing_registration() 
         host.register_module(ModuleDefinition::new("Greeting"))
             .is_err()
     );
-    host.boot_hermes_and_eval(br#"native.Greeting.hello()"#, "registered.js")
+    host.boot_hermes_and_eval(br#"__bn.invokeModule('Greeting', 'hello', [])"#, "registered.js")
         .unwrap();
     let mut other = BakeDesktopHost::new(300.0, 200.0, 1.0);
     other
-        .boot_hermes_and_eval(br#"if (native.Greeting) throw Error('leak')"#, "other.js")
+        .boot_hermes_and_eval(br#"if (globalThis.__bnAllowedModules.includes('Greeting')) throw Error('leak')"#, "other.js")
         .unwrap();
 }
 
@@ -177,12 +176,13 @@ fn registry_members_preserve_constants_events_and_calls_alongside_a_host_handler
         _ => DesktopModuleResult::Unhandled,
     }));
     host.boot_hermes_and_eval(br#"
-        if (native.Window.title() !== 'Player') throw Error('handler unavailable');
-        if (native.Audio.onBattery !== true || Object.getOwnPropertyDescriptor(native.Audio, 'onBattery').writable)
+        if (globalThis.__bnAllowUnregisteredModules !== true) throw Error('custom handler flag missing');
+        if (__bn.invokeModule('Window', 'title', []) !== 'Player') throw Error('handler unavailable');
+        if (globalThis.__bnModuleConstants.Audio.onBattery !== true)
           throw Error('constant unavailable');
         globalThis.__bnHostEvent = (name, payload) => console.log(name + ' ' + payload);
-        native.Audio.onStatus(true);
-        native.Audio.play('track').then(value => console.log('played ' + value));
+        __bn.invokeModule('Audio', 'onStatus', [true]);
+        __bn.invokeModule('Audio', 'play', ['track']).then(value => console.log('played ' + value));
     "#, "registry.js").unwrap();
     wait_for_logs(&mut host, &["Audio.onStatus playing", "played track"]);
 }

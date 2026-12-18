@@ -8,7 +8,7 @@ import { classify, desktopViewDefinition, targetFiles } from '@bake-native/codeg
 
 export type DesktopTarget = 'mac' | 'windows';
 
-/** Methods built directly into the prebuilt GPUI desktop host (`bakenative-app`, `builtin_modules.js`). */
+/** Methods built directly into the prebuilt GPUI desktop host (`bakenative-app`, `host/runtime.rs`). */
 export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>> = {
   Platform: new Set(['info', 'getOS']),
   Clipboard: new Set(['writeText', 'readText', 'setString', 'getString']),
@@ -19,7 +19,7 @@ export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>>
   Storage: new Set(['set', 'setItem', 'get', 'getItem', 'keys']),
 };
 
-/** Modules built directly into the prebuilt GPUI desktop host (`bakenative-app`, `builtin_modules.js`). */
+/** Modules built directly into the prebuilt GPUI desktop host (`bakenative-app`, `host/runtime.rs`). */
 export const GPUI_BUILTIN_MODULES = new Set(Object.keys(GPUI_BUILTIN_METHODS));
 
 /** Windows DLLs loaded by `bakenative-app.exe` and shipped in `@bake-native/toolchain-win32-x64/bin`. */

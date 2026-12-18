@@ -142,7 +142,7 @@ impl BakeDesktopHost {
     pub fn set_module_handler(&mut self, handler: DesktopModuleHandler) {
         self.state.module_handler = Some(handler);
         if let Some(rt) = &self.runtime {
-            rt.set_global("__bakeDesktopCustomModules", &JsiValue::Bool(true));
+            rt.set_global("__bnAllowUnregisteredModules", &JsiValue::Bool(true));
         }
     }
 

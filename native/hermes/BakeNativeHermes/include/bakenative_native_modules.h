@@ -27,7 +27,7 @@ typedef void (*bake_engine_hook_fn)(void *host_ctx, void *engine);
 /// Process-wide (any thread); affects runtimes created afterwards. NULL clears it.
 void bake_set_engine_hook(bake_engine_hook_fn hook);
 
-// Native functions (JSI host functions under `globalThis.native`). Values cross as an
+// Native functions (JSI host functions under `globalThis.__bnModules`). Values cross as an
 // `bake_value` tree (no JSON). Define them before loading the bundle.
 
 typedef enum bake_value_kind {
@@ -72,12 +72,12 @@ typedef void (*bake_native_async_function)(void *context, const bake_value *args
 /// Called once when the runtime drops the function (engine destroyed).
 typedef void (*bake_release_context)(void *context);
 
-/// `globalThis.native.<path>` = function (path like "Haptics.impact"; parents are created).
+/// `globalThis.__bnModules.<path>` = function (path like "Haptics.impact"; parents are created).
 BAKE_HERMES_API bool bake_engine_define_function(bake_engine *engine, const char *path, bake_native_function fn, void *context,
                                 bake_release_context release);
 BAKE_HERMES_API bool bake_engine_define_async_function(bake_engine *engine, const char *path, bake_native_async_function fn,
                                       void *context, bake_release_context release);
-/// `globalThis.native.<path>` = value (borrowed).
+/// `globalThis.__bnModules.<path>` = value (borrowed).
 BAKE_HERMES_API bool bake_engine_define_value(bake_engine *engine, const char *path, const bake_value *value);
 /// Resolves (ok) / rejects (value = error, as for `*error`) a promise and drains microtasks.
 /// Call on the engine's thread. Consumes `value` (may be NULL). False if `promise` is unknown.

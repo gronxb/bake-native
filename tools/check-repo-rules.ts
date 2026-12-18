@@ -66,7 +66,8 @@ const DAEMON_ENV = w('AGENT_DEVICE_', 'DAEMON_'),
   FBJNI = w('fb', 'jni'),
   JAVA_ = w('Java', '_');
 const SHERMES = w('sher', 'mes'),
-  COLLAPSABLE = w('collap', 'sable');
+  COLLAPSABLE = w('collap', 'sable'),
+  NATIVE_GLOBAL_PROP = w('nat', 'ive');
 const BUILD_FILES =
   /(\.mjs|\.cjs|\.js|\.ts|\.sh|\.ps1|\.py|CMakeLists\.txt|\.cmake|\.gradle|\.gradle\.kts|Package\.swift|\.toml|\.json)$/;
 const RENDERER_SOURCES = /^packages\/[^/]+\/(?!.*\.test\.)[^]*\.(ts|tsx|tsrx|mjs|js|d\.ts)$/;
@@ -267,6 +268,19 @@ export const RULES = [
       'Never add third-party library compat layers or stand-in modules under packages/*/src/{compat,radix}/ ' +
       '(AGENTS.md "Core decoupling"). Keep framework packages limited to general-purpose, vendor-neutral ' +
       'capabilities; author UI with BakeNative primitives or standard HTML/ARIA elements.',
+  },
+  {
+    id: 'no-global-native',
+    files: /\.(js|mjs|cjs|ts|tsx|tsrx|cpp|h|swift|kt|rs|md|mdx)$/,
+    allow: (file) => /(?:^|\/)CHANGELOG\.md$/.test(file) || /^tools\/check-repo-rules(?:\.test)?\.ts$/.test(file),
+    pattern: new RegExp(
+      `\\b(?:globalThis|global|window)\\.${NATIVE_GLOBAL_PROP}\\b|\\(globalThis\\s+as\\s+[^)]+\\)\\.${NATIVE_GLOBAL_PROP}\\b|\\bglobalThis\\s*\\[\\s*['"]${NATIVE_GLOBAL_PROP}['"]\\s*\\]|Reflect\\.get\\(\\s*globalThis\\s*,\\s*['"]${NATIVE_GLOBAL_PROP}['"]\\s*\\)|\\b${NATIVE_GLOBAL_PROP}\\.\\$views\\b`,
+      'g',
+    ),
+    fix:
+      'The retired global native proxy has been removed. Use NativeModuleRegistry / hasNative / invoke from ' +
+      '@bake-native/core (backed by __bn.invokeModule and __bnAllowedModules/__bnModuleConstants), or ' +
+      '__bn.invokeViewCommand / __bnViews for native view commands.',
   },
 ];
 

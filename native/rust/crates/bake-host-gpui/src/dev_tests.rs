@@ -230,7 +230,7 @@ fn a_reload_frame_loads_the_new_build_in_place() {
         seen.lock().unwrap().push((req_id, handle.clone()));
         DesktopModuleResult::AsyncPending
     }));
-    let ask = "native.Slow.wait().then(function (v) { console.log('slow ' + globalThis.__app.name + ' ' + v); });";
+    let ask = "__bn.invokeModule('Slow', 'wait', []).then(function (v) { console.log('slow ' + globalThis.__app.name + ' ' + v); });";
     server.send(json!({ "type": "js", "seq": 1, "modules": [] }), format!("globalThis.__left = 1; {ask}").as_bytes());
     assert_eq!(server.next(&mut host)["type"], "applied");
     let (old_req, old_handle) = pending.lock().unwrap().pop().expect("the first runtime asked");
@@ -372,7 +372,7 @@ fn reload_cancels_module_subscriptions_and_drops_old_notifications_only() {
         DesktopModuleResult::Sync(Ok(JsiValue::Null))
     });
     host.register_module(module).unwrap();
-    host.boot_hermes_and_eval(b"native.Sensor.onChange(true)", "old.js").unwrap();
+    host.boot_hermes_and_eval(b"__bn.invokeModule('Sensor', 'onChange', [true])", "old.js").unwrap();
     let old = calls.lock().unwrap()[0].1.clone();
     old.emit_host_event("Sensor.onChange", "queued".into());
     let next = BuildDir::new("module-reload", "globalThis.__bnHostEvent = (name, value) => console.log(name + ' ' + value)", "");

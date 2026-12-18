@@ -3,10 +3,9 @@
 // `viewCommand`:
 //
 //   web     the element's own method (the custom element implements the command)
-//   native  the JSI host function the host installs from the generated glue
-//           (`native.$views.<View>.<command>(node, ...args)`, <Name>ViewJSI.h): the host hops to
-//           main once, runs the command on the node's view (queued until the view is attached),
-//           and settles the Promise
+//   native  the JSI host bridge (`__bn.invokeViewCommand(node, view, command, args)` or
+//           `__bnViews.<View>.<command>(node, ...args)`): the host hops to main once, runs the
+//           command on the node's view (queued until the view is attached), and settles the Promise
 //
 // Errors carry `code`: E_DETACHED (the view is gone), E_UNAVAILABLE (this host does not
 // implement the view: a fail-closed build should have refused the bundle), plus whatever the
@@ -102,18 +101,25 @@ export function viewCommand(el, view, command, args) {
       return Promise.reject(e);
     }
   }
-  const fn = globalThis.native?.$views?.[view]?.[command];
-  if (typeof fn !== 'function') {
-    return Promise.reject(
-      error(
-        `${view}.${command}: this host does not implement the ${view} view (its build registration links only the views the bundle uses: rebuild the app)`,
-        'E_UNAVAILABLE',
-      ),
-    );
+  const fn = globalThis.__bnViews?.[view]?.[command];
+  if (typeof fn === 'function') {
+    try {
+      return Promise.resolve(fn(el.id, ...args));
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
-  try {
-    return Promise.resolve(fn(el.id, ...args));
-  } catch (e) {
-    return Promise.reject(e);
+  if (typeof globalThis.__bn?.invokeViewCommand === 'function') {
+    try {
+      return Promise.resolve(globalThis.__bn.invokeViewCommand(el.id, view, command, args));
+    } catch (e) {
+      return Promise.reject(e);
+    }
   }
+  return Promise.reject(
+    error(
+      `${view}.${command}: this host does not implement the ${view} view (its build registration links only the views the bundle uses: rebuild the app)`,
+      'E_UNAVAILABLE',
+    ),
+  );
 }

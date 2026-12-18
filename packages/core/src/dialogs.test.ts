@@ -14,8 +14,8 @@ function sandbox(module = 'fake') {
       new Promise((resolve, reject) => shown.push({ what, message, defaultValue, resolve, reject }));
   const g = { console: { warn: (m) => warnings.push(m) } };
   if (module === 'fake')
-    g.native = { BakeDialogs: { alert: answer('alert'), confirm: answer('confirm'), prompt: answer('prompt') } };
-  else if (module) g.native = { BakeDialogs: module };
+    g.__bnModules = { BakeDialogs: { alert: answer('alert'), confirm: answer('confirm'), prompt: answer('prompt') } };
+  else if (module) g.__bnModules = { BakeDialogs: module };
   installDialogs(g);
   return { g, shown, warnings };
 }

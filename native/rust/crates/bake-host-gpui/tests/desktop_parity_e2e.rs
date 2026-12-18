@@ -297,7 +297,7 @@ fn desktop_e2e_fetch_and_http_stream_over_real_loopback_server() {
         globalThis.__bnHostListeners["HttpStream.done"] = [function(ev) {{
             console.log("stream_done:" + ev.status + ":" + streamed.replace(/\n/g, "|"));
         }}];
-        native.HttpStream.open(base + "/stream", {{ method: "GET" }});
+        __bn.invokeModule("HttpStream", "open", [base + "/stream", {{ method: "GET" }}]);
         "#,
         port = addr.port(),
     );

@@ -43,19 +43,12 @@ class BakeRootBundleLogicTest {
     }
 
     @Test
-    fun allowedModulesAndBootstrapShimPreserveContract() {
+    fun collectAllowedModulesCombinesBuiltinsRegisteredAndConstants() {
         val allowed = collectAllowedModules(listOf("CustomA", "Platform"), setOf("ConstsB"))
         assertTrue(allowed.containsAll(BUILTIN_MODULES))
         assertTrue(allowed.contains("CustomA"))
         assertTrue(allowed.contains("ConstsB"))
         assertEquals(BUILTIN_MODULES.size + 2, allowed.size)
-
-        val shim = buildNativeModulesBootstrapShim()
-        assertTrue(shim.contains("globalThis.__bnAllowedModules"))
-        assertTrue(shim.contains("globalThis.__bnModuleConstants"))
-        assertTrue(shim.contains("globalThis.__bnFailedConstants"))
-        assertTrue(shim.contains("if (prop === '\$views')"))
-        assertTrue(shim.contains("__bn.invokeModule(prop, k, [])"))
     }
 
     @Test

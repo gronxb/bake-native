@@ -78,7 +78,7 @@ unsafe extern "C" {
     fn bake_view_gauge_install(engine: *mut std::ffi::c_void, host: *const std::ffi::c_void, release: unsafe extern "C" fn(*const std::ffi::c_void)) -> bool;
 }
 
-/// Installs native.$views.Gauge.* on a runtime (`Modules::on_engine`, the JS thread) for a Rust host whose
+/// Installs __bnViews.Gauge.* on a runtime (`Modules::on_engine`, the JS thread) for a Rust host whose
 /// build compiles GaugeViewJSI.h with BAKE_VIEWS_RUST_HOST. False when the engine is not an BakeNative one.
 pub fn install_jsi(engine: *mut std::ffi::c_void, host: std::sync::Arc<bake_runtime::native_views::ViewHost>) -> bool {
     unsafe { bake_view_gauge_install(engine, host.into_raw(), bake_runtime::native_views::ViewHost::release_raw) }

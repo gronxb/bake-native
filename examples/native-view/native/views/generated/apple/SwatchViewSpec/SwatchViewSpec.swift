@@ -77,7 +77,7 @@ open class SwatchViewSpec<V: AnyObject>: BakeNativeNativeView<V> {
     onMain(node: node, promise: promise) { view in self.flash(view, promise: promise) }
   }
 
-  /// Installs native.$views.Swatch.* on a new runtime (core thread, before the bundle runs).
+  /// Installs __bnViews.Swatch.* on a new runtime (core thread, before the bundle runs).
   public nonisolated final override func installCommands(engine: UnsafeMutableRawPointer) -> Bool {
     SwatchViewInterop.install(
       engine: engine,

@@ -6,7 +6,7 @@ type GlobalShim = typeof globalThis & {
   __bnViewport?: { width: number; height: number; scale?: number; fontScale?: number };
   __bnPlatform?: string;
   __bakeHostListeners?: Map<string, Set<(payload: unknown) => void>>;
-  native?: {
+  __bnModules?: {
     BakeDialogs?: {
       showAlert?: (payload: string) => Promise<number>;
       alert?: (msg: string) => Promise<void>;
@@ -26,7 +26,7 @@ function emitHostEvent(name: string, payload: unknown) {
 afterEach(() => {
   delete g.__bnViewport;
   delete g.__bnPlatform;
-  delete g.native;
+  delete g.__bnModules;
 });
 
 describe('Dimensions production sync', () => {
@@ -102,7 +102,7 @@ describe('Alert.alert', () => {
   it('passes title, message, custom buttons, styles, and cancelable to native.BakeDialogs.showAlert', async () => {
     let capturedPayload = '';
     const calls: string[] = [];
-    g.native = {
+    g.__bnModules = {
       BakeDialogs: {
         showAlert: async (payload: string) => {
           capturedPayload = payload;
@@ -138,7 +138,7 @@ describe('Alert.alert', () => {
 
   it('invokes options.onDismiss when native dialog resolves -1', async () => {
     const onDismiss = vi.fn();
-    g.native = {
+    g.__bnModules = {
       BakeDialogs: {
         showAlert: async () => -1,
       },
@@ -151,7 +151,7 @@ describe('Alert.alert', () => {
   it('awaits single-button BakeDialogs.alert before firing onPress', async () => {
     let resolveAlert!: () => void;
     const onPress = vi.fn();
-    g.native = {
+    g.__bnModules = {
       BakeDialogs: {
         alert: () =>
           new Promise<void>((r) => {
@@ -172,7 +172,7 @@ describe('Alert.alert', () => {
   it('serializes concurrent Alert.alert calls so native modals never overlap', async () => {
     const started: string[] = [];
     const resolvers: Array<(idx: number) => void> = [];
-    g.native = {
+    g.__bnModules = {
       BakeDialogs: {
         showAlert: (payload: string) => {
           started.push(JSON.parse(payload).title);

@@ -72,7 +72,7 @@ function rustEntryPoints(L: string[], v: ViewSpec) {
   L.push(`}`);
   L.push('');
   L.push(
-    `/// Installs native.$views.${v.name}.* on a runtime (\`Modules::on_engine\`, the JS thread) for a Rust host whose`,
+    `/// Installs __bnViews.${v.name}.* on a runtime (\`Modules::on_engine\`, the JS thread) for a Rust host whose`,
   );
   L.push(
     `/// build compiles ${v.name}ViewJSI.h with BAKE_VIEWS_RUST_HOST. False when the engine is not an BakeNative one.`,

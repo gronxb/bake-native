@@ -480,8 +480,8 @@ extension BakeNativeRootView {
     updateMotionLink()
   }
 
-  /// Injects `globalThis.__bakeInitialProps` and tightens `globalThis.native` so `hasNative(name)`
-  /// reflects the actual built-in + per-root registered modules and readonly module constants.
+  /// Injects `globalThis.__bakeInitialProps` and host module registry metadata (`__bnAllowedModules`,
+  /// `__bnModuleConstants`) for `NativeModuleRegistry` / `hasNative(name)` with zero JS eval.
   func injectBootstrapPrelude(rt: OpaquePointer) {
     if let props = initialProps {
       let rawProps = BakeJsiValueCodec.toRaw(props)
@@ -501,82 +501,6 @@ extension BakeNativeRootView {
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in
       bake_jsi_set_global(rt, namePtr, rawConsts)
-    }
-
-    let script = """
-      (function() {
-        var allowed = Object.create(null);
-        var names = globalThis.__bnAllowedModules || [];
-        var consts = globalThis.__bnModuleConstants || {};
-        delete globalThis.__bnAllowedModules;
-        delete globalThis.__bnModuleConstants;
-        for (var i = 0; i < names.length; i++) allowed[names[i]] = true;
-        var asyncModules = {
-          Clipboard: { writeText: 1, setString: 1, readText: 1, getString: 1 },
-          Linking: { getInitialURL: 1, canOpenURL: 1, openURL: 1, openSettings: 1 },
-          Share: { share: 1 },
-          Storage: { get: 1, getItem: 1, set: 1, setItem: 1, remove: 1, removeItem: 1 },
-          Platform: { delay: 1 },
-          BakeDialogs: { alert: 1, confirm: 1, prompt: 1, showAlert: 1 }
-        };
-        var viewsProxy = globalThis.native && globalThis.native.$views ? globalThis.native.$views : {};
-        var modCache = Object.create(null);
-        globalThis.native = new Proxy({ $views: viewsProxy }, {
-          get: function(target, modName) {
-            if (modName === '$views') return target.$views;
-            if (typeof modName !== 'string' || !allowed[modName]) return undefined;
-            if (!modCache[modName]) {
-              var modConsts = consts[modName] || null;
-              var modAsync = asyncModules[modName] || null;
-              modCache[modName] = new Proxy({}, {
-                get: function(__, methodName) {
-                  if (typeof methodName !== 'string') return undefined;
-                  if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, methodName)) {
-                    return modConsts[methodName];
-                  }
-                  var isAsync = !!(modAsync && modAsync[methodName]);
-                  return function() {
-                    var args = Array.prototype.slice.call(arguments);
-                    if (isAsync) {
-                      try {
-                        return Promise.resolve(__bn.invokeModule(modName, methodName, args));
-                      } catch (err) {
-                        return Promise.reject(err);
-                      }
-                    }
-                    return __bn.invokeModule(modName, methodName, args);
-                  };
-                },
-                has: function(__, key) {
-                  return typeof key === 'string';
-                }
-              });
-            }
-            return modCache[modName];
-          },
-          has: function(_, key) {
-            return key === '$views' || (typeof key === 'string' && !!allowed[key]);
-          },
-          ownKeys: function() {
-            return Object.keys(allowed);
-          },
-          getOwnPropertyDescriptor: function(_, key) {
-            if (typeof key === 'string' && allowed[key]) {
-              return { enumerable: true, configurable: true, value: true };
-            }
-            return undefined;
-          }
-        });
-      })();
-      """
-
-    var errBuf = [CChar](repeating: 0, count: 512)
-    let data = Data(script.utf8)
-    _ = data.withUnsafeBytes { raw -> Int32 in
-      guard let ptr = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return -1 }
-      return "bake_ios_prelude.js".withCString { urlPtr in
-        bake_jsi_eval_bundle(rt, ptr, raw.count, urlPtr, &errBuf, errBuf.count)
-      }
     }
   }
 

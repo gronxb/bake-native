@@ -319,7 +319,6 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
     jniSetGlobal(handle, "__bnAllowedModules", knownModules)
     jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
     if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
-    jniEvalScript(handle, buildNativeModulesBootstrapShim(), "bake_native_modules_shim.js")
 }
 
 internal fun BakeNativeRootView.startHermesIfNeeded() {

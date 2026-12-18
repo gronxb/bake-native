@@ -356,7 +356,7 @@
                "console"],
     "hermesInternal": ["HermesInternal", "print", "eval", "gc", "$SHBuiltin", "HermesAsyncIteratorsInternal", "TimeoutError", "QuitError"],
     "console": ["log", "debug", "info", "warn", "error", "assert", "count", "countReset", "group", "groupCollapsed", "groupEnd", "table", "time", "timeEnd", "timeLog", "trace", "dir", "clear"],
-    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "native", "getComputedStyle", "CloseWatcher", "Worker"],
+    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "getComputedStyle", "CloseWatcher", "Worker"],
     "bundles": {
       "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
@@ -397,7 +397,7 @@
       "console.createTask": { "why": "console.createTask is a Chromium async stack DevTools hook", "instead": "remove it or guard with typeof console.createTask === 'function'" },
       "console.dirxml": { "why": "native targets have no DOM or XML tree inspector for console.dirxml", "instead": "console.dir() or console.log()" }
     },
-    "runtimePrefixes": ["__bake", "__BAKE", "__host"],
+    "runtimePrefixes": ["__bake", "__BAKE", "__host", "__bn"],
     "intl": { "targets": ["ios", "mac", "android", "windows"], "note": "Intl.Collator, Intl.DateTimeFormat, Intl.NumberFormat and Intl.getCanonicalLocales, over the platform's ICU (Foundation on iOS and macOS). Hermes has no Intl.PluralRules, RelativeTimeFormat, ListFormat, DisplayNames, Segmenter, Locale, DurationFormat or supportedValuesOf, and the Intl lint names what to use instead" },
     "unsupported": {
       "document": { "why": "there is no DOM on native targets: only document.activeElement, document.visibilityState, document.hidden, the visibilitychange and pointerdown events, and the class, id, attributes and inline style of document.documentElement and document.body, are supported", "instead": "element handles from refs (getBoundingClientRect, focus, contains, addEventListener); branch on import.meta.env.BAKE_TARGET === 'web' for web-only code" },

@@ -238,7 +238,7 @@ export async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOu
       open(u, o) { return globalThis.__bn.invokeModule('HttpStream', 'open', [u, o]); },
       abort() {},
     };
-    globalThis.native = hostNative;
+    globalThis.__bnModules = hostNative;
 
     const RealDate = globalThis.Date;
     const CLOCK = ${input.clockMs};

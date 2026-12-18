@@ -1031,7 +1031,7 @@ pnpm oracles
 - **Findings / Blockers**:
   - Android `BakeNativeRootView.kt:692-704` `layoutDumpJson()`이 회전된 뷰(`rotate-90` on `ResizableHandle`)에 `getLocationOnScreen` + 미변환 `width/height`를 써서 `[292.5, 4366, 4, 24]` vs Chromium `[268.5, 4366, 24, 4]` 오차를 만들고, `.sr-only` 클립 텍스트의 `lines: 0`을 `tv.dumpLineCount()`(`1`)로 덮어씀 → 다음 커밋에서 수정 예정.
   - `react-shadcn-forms` `viewsCreatedOnAdopt == 3`은 `radix/slider.js:390`이 렌더 1에 `value === undefined`로 `display: 'none'`을 줘서 3개 thumb가 `.baked`에 뷰를 안 만들고 마운트 직후 표시되기 때문; `react-shadcn-data` `viewsCreatedOnAdopt == 1`은 `scroll-area.js`의 효과 후 스크롤바 마운트 때문.
-  - GPUI `globalThis.native` 프록시가 미등록 모듈에도 `true`를 반환(`hasNative('Camera')`) — Track C2.2/C1.5에서 조이기 필요.
+  - GPUI 호스트 모듈 레지스트리 프록시가 미등록 모듈에도 `true`를 반환(`hasNative('Camera')`) — Track C2.2/C1.5에서 조이기 필요.
 - **Next Recommended Task**: Android `BakeNativeRootView.layoutDumpJson` 회전 AABB·`sr-only` `lines` 수정 + `react-shadcn-data` Calendar `table/thead/tr` 정합 + `react-shadcn-forms` Android 실측 → MacBook Air macOS parity5 & Mac mini C2.2 통합.
 
 ### Iteration 13 — 2026-12-11 — shadcn 51/52, `css.webOnly` 19, macOS 13/31 (`react-shadcn` 6/6), iOS 3x 5셀 통과, 국룰 투명 다크 네비바, Track B3.1

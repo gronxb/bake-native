@@ -51,7 +51,7 @@ open class GaugeViewSpec<V: AnyObject>: BakeNativeNativeView<V> {
 
   // MARK: generated (JSI host functions -> commands; GaugeViewJSI.h calls these through C++ interop)
 
-  /// Installs native.$views.Gauge.* on a new runtime (core thread, before the bundle runs).
+  /// Installs __bnViews.Gauge.* on a new runtime (core thread, before the bundle runs).
   public nonisolated final override func installCommands(engine: UnsafeMutableRawPointer) -> Bool {
     GaugeViewInterop.install(
       engine: engine,

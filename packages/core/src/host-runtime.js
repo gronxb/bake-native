@@ -3,7 +3,7 @@
 //   native -> JS: __bakeDispatch(listenerId, payload), __bakeDispatchEvent(event) (one DOM
 //                 event along its capture / bubble path), __bakeTimer(id), __bakeHostEvent(name, payload),
 //                 __bakeNet(id, event) (fetch answers, web-fetch.js)
-//   installed by the host before this runs: globalThis.native.<Module>.<fn> (JSI functions),
+//   installed by the host before this runs: globalThis.__bn (JSI bridge + module allowlist/constants),
 //   __bakeInitialProps (root component props), __bakeEmit(name, payload) (JS -> host events),
 //   __bakeReportError({kind, message, stack, code}) (debug cores only: the red error overlay)
 import { transform } from './transform.js';

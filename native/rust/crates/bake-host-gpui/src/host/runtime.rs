@@ -574,20 +574,61 @@ impl BakeDesktopHost {
                 let _ = rt.eval_bundle(script.as_bytes(), "initial_props.js");
             }
         }
-        if !self.state.modules.is_empty() {
-            let modules = self
-                .state
-                .modules
-                .values()
-                .map(|module| (module.name.as_ref().to_owned(), module.bindings()))
-                .collect();
-            rt.set_global("__bakeDesktopModules", &JsiValue::Object(modules));
-            if self.state.module_handler.is_some() {
-                rt.set_global("__bakeDesktopCustomModules", &JsiValue::Bool(true));
+        const DESKTOP_BUILTIN_MODULES: &[(&str, &[&str])] = &[
+            ("Platform", &["info", "getOS", "delay"]),
+            ("Clipboard", &["writeText", "readText", "setString", "getString"]),
+            ("Linking", &["canOpenURL", "getInitialURL", "getInitialURLSync", "openURL"]),
+            ("Share", &["share"]),
+            ("BakeDialogs", &["alert", "confirm", "prompt", "showAlert", "pickImages"]),
+            ("HttpStream", &["open", "abort"]),
+            ("Storage", &["set", "setItem", "get", "getItem", "keys"]),
+        ];
+        let mut allowed_modules: Vec<String> = Vec::new();
+        let mut allowed_methods: Vec<(String, Vec<String>)> = Vec::new();
+        for (name, methods) in DESKTOP_BUILTIN_MODULES {
+            allowed_modules.push((*name).to_owned());
+            allowed_methods.push((
+                (*name).to_owned(),
+                methods.iter().map(|m| (*m).to_owned()).collect(),
+            ));
+        }
+        let mut module_constants: Vec<(String, JsiValue)> = Vec::new();
+        for module in self.state.modules.values() {
+            let name = module.name.as_ref().to_owned();
+            let members = module.member_names();
+            if let Some((_, existing)) = allowed_methods.iter_mut().find(|(n, _)| n == &name) {
+                for m in members {
+                    if !existing.contains(&m) {
+                        existing.push(m);
+                    }
+                }
+            } else {
+                allowed_modules.push(name.clone());
+                allowed_methods.push((name.clone(), members));
+            }
+            let consts = module.constants();
+            if !consts.is_empty() {
+                module_constants.push((name, JsiValue::Object(consts)));
             }
         }
-        if self.state.module_handler.is_none() || !self.state.modules.is_empty() {
-            rt.eval_bundle(include_bytes!("../builtin_modules.js"), "builtin_modules.js")?;
+        rt.set_global(
+            "__bnAllowedModules",
+            &JsiValue::Array(allowed_modules.into_iter().map(JsiValue::String).collect()),
+        );
+        rt.set_global(
+            "__bnAllowedMethods",
+            &JsiValue::Object(
+                allowed_methods
+                    .into_iter()
+                    .map(|(n, ms)| (n, JsiValue::Array(ms.into_iter().map(JsiValue::String).collect())))
+                    .collect(),
+            ),
+        );
+        if !module_constants.is_empty() {
+            rt.set_global("__bnModuleConstants", &JsiValue::Object(module_constants));
+        }
+        if self.state.module_handler.is_some() {
+            rt.set_global("__bnAllowUnregisteredModules", &JsiValue::Bool(true));
         }
         if let Some(pre) = prelude_js {
             if !pre.trim().is_empty() {

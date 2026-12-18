@@ -1,5 +1,5 @@
 // Runtime support for generated JSI glue (`<Name>ViewJSI.h`, docs/design/native-views.md): a
-// native view's commands as JSI host functions under `globalThis.native.$views.<View>`, each
+// native view's commands as JSI host functions under `globalThis.__bnViews.<View>`, each
 // returning a Promise its platform settles once, from any thread.
 //
 // The glue reads `jsi::Value`s straight into C++ types (no `bake_value` tree, no JSON) and hands a
@@ -75,14 +75,14 @@ inline facebook::jsi::Object child(facebook::jsi::Runtime &rt, facebook::jsi::Ob
 }
 }  // namespace detail
 
-/// `globalThis.native.$views.<view>.<command>(node, ...args)` -> Promise. JS thread, before the
+/// `globalThis.__bnViews.<view>.<command>(node, ...args)` -> Promise. JS thread, before the
 /// bundle runs. `fn` runs on the JS thread; an exception it throws rejects the promise
 /// (`E_INVALID` for a JS type error, `E_INTERNAL` otherwise). Throws a `jsi::JSError` when `rt`
 /// is not an BakeNative engine or its core installed no invoker (nothing could settle the promise).
 inline void define(facebook::jsi::Runtime &rt, const char *view, const char *command, unsigned argc, Command fn) {
   namespace jsi = facebook::jsi;
   bake_engine *engine = bake_engine_from_jsi(&rt);
-  if (!engine) throw jsi::JSError(rt, std::string("native.$views.") + view + ": not an BakeNative runtime");
+  if (!engine) throw jsi::JSError(rt, std::string("__bnViews.") + view + ": not an BakeNative runtime");
   std::string label = std::string(view) + "." + command;
   auto host = jsi::Function::createFromHostFunction(
       rt, jsi::PropNameID::forUtf8(rt, command), argc,
@@ -101,8 +101,7 @@ inline void define(facebook::jsi::Runtime &rt, const char *view, const char *com
         return out;
       });
   auto global = rt.global();
-  auto native = detail::child(rt, global, "native");
-  auto views = detail::child(rt, native, "$views");
+  auto views = detail::child(rt, global, "__bnViews");
   auto object = detail::child(rt, views, view);
   object.setProperty(rt, command, host);
 }
