@@ -952,7 +952,7 @@ export async function tryIncrementalNativeHmr(
             plugins: [
               // Run `externalizePlugin` first so its `this.resolve({ skipSelf: true })` delegates to
               // `tsconfigPathsPlugin`, `platform.plugin`, `jsx.plugin`, `removed.plugin`, `modules.plugin`
-              // and then externalizes already-bundled stand-ins (`@radix-ui/*`) and platform files.
+              // and then externalizes already-bundled framework/platform files.
               externalizePlugin,
               tsconfigPathsPlugin(opts.root),
               platform.plugin,

@@ -502,15 +502,6 @@ export const FAIL_CLOSED_RULES: readonly FailClosedRuleSpec[] = [
     docs: '/docs/guides/react-native',
     allowlist: () => SUPPORT.imports?.reactDom ?? ['createPortal', 'flushSync'],
   },
-  {
-    id: 'react-native-module',
-    category: 'imports',
-    severity: 'error',
-    summary: 'Verify installed major version of shimmed Radix/shadcn browser libraries',
-    why: 'BakeNative’s native stand-in modules track a specific major version of each supported browser UI package.',
-    fix: 'Install the matching major version or render the component only on web.',
-    docs: '/docs/guides/react-native',
-  },
 
   // --- Workers ---
   {

@@ -19,7 +19,7 @@ import {
   run,
   click,
   wait,
-} from '../react-shadcn/headless-host.ts';
+} from './headless-host.ts';
 
 // Every test starts its own hosts, which mostly wait on the scripts' real-time steps: they run
 // concurrently (vitest's maxConcurrency at a time).

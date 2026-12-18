@@ -29,7 +29,6 @@ import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { Button } from '../components/ui/button';
 import { Alert, AlertTitle, AlertDescription } from '../components/ui/alert';
-import { InputOTP, InputOTPGroup, InputOTPSlot } from '../components/ui/input-otp';
 import { useState } from 'react';
 
 const people = ['Mira', 'Theo', 'Lena', 'Jae'];
@@ -137,13 +136,7 @@ export function Preferences() {
         <AccordionItem value="access">
           <AccordionTrigger>Access code</AccordionTrigger>
           <AccordionContent>
-            <InputOTP aria-label="Access code" maxLength={4}>
-              <InputOTPGroup>
-                {[0, 1, 2, 3].map((i) => (
-                  <InputOTPSlot key={i} index={i} />
-                ))}
-              </InputOTPGroup>
-            </InputOTP>
+            <Input aria-label="Access code" maxLength={4} placeholder="0000" />
           </AccordionContent>
         </AccordionItem>
       </Accordion>

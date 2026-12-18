@@ -10,7 +10,7 @@ import {
   repo,
   waitText,
   type Node,
-} from '../react-shadcn/headless-host.ts';
+} from '../react-shadcn-base/headless-host.ts';
 import { startE2eeRelayServer } from '../support/codex-relay/relay-server.ts';
 
 test.skipIf(!desktopTarget)(

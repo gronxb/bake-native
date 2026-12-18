@@ -74,7 +74,7 @@ const THIRD_PARTY_MAP: Record<string, { severity: 'migrate' | 'replace' | 'unsup
   },
   '@gorhom/bottom-sheet': {
     severity: 'replace',
-    guidance: 'Replace with BakeNative Top-Layer Sheet / Dialog (`@radix-ui/react-dialog` / `<dialog>`).',
+    guidance: 'Replace with BakeNative Top-Layer Sheet / `<dialog>`.',
   },
   'lucide-react-native': {
     severity: 'replace',

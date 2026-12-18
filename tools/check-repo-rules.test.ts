@@ -315,6 +315,16 @@ test('single-end-to-end-config: the fix names the suite layout and the five comm
   }
 });
 
+test('third-party-compat: forbids third-party compat/radix stand-in directories under packages', () => {
+  assert.deepEqual(rules('packages/react/src/compat/cmdk.js', 'export {};\n'), ['third-party-compat']);
+  assert.deepEqual(rules('packages/react/src/radix/popper.js', 'export {};\n'), ['third-party-compat']);
+  assert.deepEqual(rules('packages/octane/src/compat/vaul.js', 'export {};\n'), ['third-party-compat']);
+  // First-party version/OTA compatibility modules are files, not third-party compat directories.
+  assert.deepEqual(rules('packages/cli/src/compat.ts', 'export {};\n'), []);
+  assert.deepEqual(rules('packages/compiler/src/bundle-compat.ts', 'export {};\n'), []);
+  assert.deepEqual(rules('packages/react/src/dom.js', 'export {};\n'), []);
+});
+
 test('vendored sources are not checked', () => {
   assert.deepEqual(rules('native/rust/vendor/taffy/run.sh', `${w('p', 'kill')} x`), []);
 });

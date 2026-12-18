@@ -65,10 +65,10 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
   - `./ui.css`, `./native-globals`, `./tsconfig.native.json`, `./package.json`: non-JS asset, type-only, tsconfig, and manifest entries.
 - **Never add CLI, per-file internal, or React Native-named subpaths** (e.g. `./cli`, `./compiler`, `./fingerprint`, `./rn-apis`, `./rn-style`, `./signal/*`, `./swift-ui`, `./devtools`) back to `@bake-native/core`.
 
-## Core decoupling (no third-party RN / Expo shims in core)
+## Core decoupling (no third-party shims or compat stand-ins in core)
 
-- **Never add third-party React Native or Expo library shims** (such as `expo-router`, `expo-camera`, `react-native-unistyles`, `react-native-reanimated`, `@gorhom/bottom-sheet`, `@legendapp/list`, `react-native-mmkv`, `react-native-keyboard-controller`, etc.) into `@bake-native/core`, `@bake-native/react`, or `@bake-native/octane`. Keeping core free of third-party mobile SDK emulation prevents tight coupling.
-- When porting an app (e.g. `examples/codex-relay`) to BakeNative, author the app directly with BakeNative's own primitives (`@bake-native/react` / `@bake-native/octane`, Tailwind CSS, registry modules, and generic native views like `BakeCameraView` / `BakeWebView`) while faithfully preserving the target app's exact UI and behavior.
+- **Never add third-party library shims, compat layers, or build-time stand-in modules** — neither React Native / Expo libraries (`expo-router`, `expo-camera`, `react-native-unistyles`, `react-native-reanimated`, `@gorhom/bottom-sheet`, `@legendapp/list`, `react-native-mmkv`, `react-native-keyboard-controller`, etc.) nor third-party browser/DOM UI libraries (`@radix-ui/*`, `vaul`, `cmdk`, `embla-carousel-react`, `input-otp`, `react-day-picker`, `react-resizable-panels`, `sonner`, `next-themes`, etc.) — into `@bake-native/core`, `@bake-native/react`, `@bake-native/octane`, or `@bake-native/compiler` (enforced by `third-party-compat` in `tools/check-repo-rules.ts`). Keeping core free of third-party SDK and UI library emulation prevents tight coupling and version-chasing.
+- When porting an app (e.g. `examples/codex-relay`) or authoring UI components in BakeNative, use BakeNative's own primitives (`@bake-native/react` / `@bake-native/octane`, standard HTML/ARIA elements, Tailwind CSS, registry modules, and generic native views like `BakeCameraView` / `BakeWebView`) or libraries that run cleanly on standard primitives without core stand-ins.
 - Add to BakeNative core only **general-purpose, vendor-neutral capabilities** (layout/CSS/rendering parity, native host views, standard web/JS/TS tooling like `tsconfig.json` `paths`, or shared primitive capabilities) exposed by real app needs.
 
 <!-- BEGIN @tanstack/oracles (template 4) -->
@@ -78,9 +78,8 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 This repository tests its design with `@tanstack/oracles`. An oracle
 captures the code's design as laws and enforces them against an independent
 model. Work oracle first, production second. For BakeNative the usual
-independent model is what the web does: a native adapter of a web library
-(Radix's Popper on Floating UI, for example) is checked against that library
-running over the same boxes, so native output matches Chromium.
+independent model is what the web standard specifies (WHATWG URL, Fetch,
+EventTarget, structuredClone, etc.), so native output matches the standard.
 
 **Who owns what.** The laws belong to the people who maintain this
 repository: what the code promises, the authority for each promise, and its
@@ -146,6 +145,6 @@ optimization project.
   checking them).
 - Oracle files: `packages/**/*.oracle.test.ts`, `tools/**/*.oracle.test.ts`, `tests/**/*.oracle.test.ts`
   (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (add each owned file as another
-  `--source`), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/react/src/radix/popper.js`.
+  `--source`), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js`.
 
 <!-- END @tanstack/oracles -->

@@ -12,7 +12,7 @@
 // - JavaScript: the npm packages of the modules the bundler put into the bundle (each module's
 //   nearest package.json with a name; the app's own package is not listed), and the third-party
 //   files a package declares in ASSETS when the bundle contains one of them (icon geometry, the
-//   Radix-derived modules, the Geist fonts a bundle carries).
+//   Geist fonts a bundle carries).
 // - The runtime: the notices the runtime was built with (the Apple runtime carries them in each
 //   framework, tools/build-xcframework), or, in a BakeNative checkout, the same inventory made
 //   from its sources (tools/release/third-party.ts runtimeInventory).
@@ -122,24 +122,6 @@ export const ASSETS: Record<string, any[]> = {
       url: 'https://chromium.googlesource.com/devtools/devtools-frontend',
       files: ['src/manifest.js', 'CHROMIUM_DEVTOOLS_LICENSE.txt'],
       texts: [{ file: 'CHROMIUM_DEVTOOLS_LICENSE.txt', title: 'Chromium DevTools Frontend (BSD-3-Clause)' }],
-    },
-  ],
-  '@bake-native/react': [
-    {
-      // The modules a native build resolves Radix's DOM modules to: written after the published
-      // ones (their exports, state machines and event order).
-      name: 'Radix UI Primitives (the native modules in radix/ follow the published ones)',
-      version: null,
-      license: 'MIT',
-      url: 'https://github.com/radix-ui/primitives',
-      files: [
-        'src/radix/dismissable-layer.js',
-        'src/radix/focus-scope.js',
-        'src/radix/portal.js',
-        'src/radix/presence.js',
-        'src/radix/primitive.js',
-      ],
-      texts: [{ file: 'src/radix/LICENSE' }],
     },
   ],
 };

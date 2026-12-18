@@ -30,7 +30,6 @@ const examples: Record<Demo, ReturnType<typeof byText>> = {
   'input-group': byText('@'),
   field: byText('Workspace'),
   label: byText('Display name'),
-  'input-otp': byText('Enter four digits'),
   textarea: byRole('textbox', 'Draft'),
   'native-select': byRole('combobox', 'Color'),
   select: byText('Coral'),
@@ -68,10 +67,6 @@ const examples: Record<Demo, ReturnType<typeof byText>> = {
   spinner: byRole('status'),
   table: byRole('cell', 'Mon'),
   chart: (screen) => screen.getByText('Mon').first(),
-  calendar: byText('December 2026'),
-  carousel: byText('Coral'),
-  resizable: byText('Sky'),
-  command: byRole('option', 'Lilac'),
   questionnaire: byRole('radio', 'Mint'),
   attachment: byText('studio.svg'),
   bubble: byText('Mint works for Bloom'),
@@ -107,7 +102,7 @@ test(
     await search.fill('unknown');
     await screen.getByText('No components found').waitFor();
     await search.fill('input');
-    await screen.getByRole('button', 'Input OTP').tap();
+    await screen.getByRole('button', 'Input Group').tap();
     await screen.getByRole('button', 'All components').tap();
     await expect(search).toHaveValue('input');
     await expect(screen.getByRole('button', 'Input Group')).toBeVisible();

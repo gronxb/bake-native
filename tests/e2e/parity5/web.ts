@@ -44,9 +44,9 @@ const MEASURE = () => {
   const sx = window.scrollX + left,
     sy = window.scrollY;
   const SKIP = new Set(['STYLE', 'SCRIPT', 'NOSCRIPT', 'TEMPLATE', 'LINK', 'META', 'TITLE']);
-  // Skip Radix's web-only hidden form-submission BubbleInput (`<input type="checkbox|radio"
-  // aria-hidden="true" tabindex="-1">` at opacity:0, pointer-events:none); native omits it because
-  // native targets have no HTML form submission (packages/react/src/radix/form-control.js).
+  // Skip web-only hidden form-submission inputs (`<input type="checkbox|radio"
+  // aria-hidden="true" tabindex="-1">` at opacity:0, pointer-events:none); native omits them
+  // because native targets have no HTML form submission.
   const isRadixBubbleInput = (el) => {
     if (el.tagName !== 'INPUT') return false;
     if (el.type !== 'checkbox' && el.type !== 'radio') return false;

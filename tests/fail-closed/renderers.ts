@@ -934,31 +934,6 @@ export function App() { return <div className="title"><p>Ready</p></div>; }`);
   }
 });
 
-test('a module BakeNative stands in for on native must be the major version it replaces', (t) => {
-  const { root, build, source } = app(t, 'react');
-  const portal = join(root, 'node_modules/@radix-ui/react-portal');
-  mkdirSync(portal, { recursive: true });
-  writeFileSync(
-    join(portal, 'package.json'),
-    JSON.stringify({ name: '@radix-ui/react-portal', version: '2.0.0', type: 'module', main: 'index.js' }),
-  );
-  writeFileSync(join(portal, 'index.js'), 'export function Portal({ children }) { return children; }\n');
-  source(`import { Portal } from '@radix-ui/react-portal';
-export function App() { return <Portal><p>Ready</p></Portal>; }`);
-  for (const target of ['ios', 'android']) {
-    const report = build(target);
-    assert.equal(report.ok, false);
-    const error = report.errors?.find((e) => e.id === 'react-native-module');
-    assert.ok(error, JSON.stringify(report));
-    assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
-    assert.match(error.message, /@radix-ui\/react-portal 2\.0\.0 is not supported on native targets/);
-    assert.match(
-      error.message,
-      /Instead: install @radix-ui\/react-portal@1, or render the component only where import\.meta\.env\.BAKE_TARGET === 'web'/,
-    );
-  }
-});
-
 test('a React native bundle carries the View and Text defaults in its stylesheet, not on each element', async (t) => {
   const { build, source } = app(t, 'react');
   source(`import { StyleSheet, Text, View } from '@bake-native/react';

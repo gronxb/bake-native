@@ -59,9 +59,8 @@ import {
 } from './kit';
 import { Card, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
-import { Command, CommandInput, CommandList, CommandEmpty, CommandItem } from '../components/ui/command';
+import { Input } from '../components/ui/input';
 import { Kbd } from '../components/ui/kbd';
-import { Calendar } from '../components/ui/calendar';
 import { Empty, EmptyHeader, EmptyTitle } from '../components/ui/empty';
 import { Spinner } from '../components/ui/spinner';
 import { Skeleton } from '../components/ui/skeleton';
@@ -70,10 +69,13 @@ import { projects } from '../board/projects';
 
 export function Tools() {
   const [chosen, choose] = useState('Bloom identity');
+  const [query, setQuery] = useState('');
   const [date, setDate] = useState<Date | undefined>(new Date(2026, 11, 14, 12));
   const [reset, setReset] = useState(false);
   const [preview, setPreview] = useState<string[]>(['Ready']);
   const duplicate = () => choose(chosen + ' copy');
+  const matchingProjects = projects.filter((p) => p.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const dueDates = [new Date(2026, 11, 14, 12), new Date(2026, 11, 18, 12), new Date(2026, 11, 22, 12)];
   return (
     <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:gap-6">
       <Card className="w-full min-w-0 lg:flex-1 gap-4 p-4">
@@ -127,18 +129,31 @@ export function Tools() {
             <DialogContent aria-label="Projects">
               <DialogTitle>Projects</DialogTitle>
               <DialogDescription>Choose the active project.</DialogDescription>
-              <Command>
-                <CommandInput placeholder="Search projects" />
-                <CommandList>
-                  <CommandEmpty>No matches</CommandEmpty>
-                  {projects.map((p) => (
-                    <CommandItem key={p.name} onSelect={() => choose(p.name)}>
-                      {p.name}
+              <Input
+                placeholder="Search projects"
+                aria-label="Search projects"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              <div role="listbox" aria-label="Projects" className="flex flex-col gap-1">
+                {matchingProjects.length === 0 ? (
+                  <p className="py-4 text-center text-sm text-muted-foreground">No matches</p>
+                ) : (
+                  matchingProjects.map((p) => (
+                    <button
+                      key={p.name}
+                      type="button"
+                      role="option"
+                      aria-selected={chosen === p.name}
+                      className="flex items-center justify-between rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+                      onClick={() => choose(p.name)}
+                    >
+                      <span>{p.name}</span>
                       {chosen === p.name && <Kbd>Active</Kbd>}
-                    </CommandItem>
-                  ))}
-                </CommandList>
-              </Command>
+                    </button>
+                  ))
+                )}
+              </div>
               <DialogClose render={<Button />}>Done</DialogClose>
             </DialogContent>
           </Dialog>
@@ -151,8 +166,17 @@ export function Tools() {
                   ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getMonth()]
                 : 'date'}
             </PopoverTrigger>
-            <PopoverContent className="w-auto p-0">
-              <Calendar mode="single" defaultMonth={date} selected={date} onSelect={setDate} />
+            <PopoverContent className="flex w-auto flex-col gap-1 p-2">
+              {dueDates.map((d) => (
+                <Button
+                  key={d.getDate()}
+                  variant={date?.getDate() === d.getDate() ? 'default' : 'ghost'}
+                  size="sm"
+                  onClick={() => setDate(d)}
+                >
+                  {d.getDate()} Dec 2026
+                </Button>
+              ))}
             </PopoverContent>
           </Popover>
           <Drawer>

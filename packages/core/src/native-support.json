@@ -11,7 +11,7 @@
       "details": { "attributes": ["open"] },
       "dfn": {},
       "dialog": { "attributes": ["open"], "note": "An open dialog is a platform sheet; supports showModal(), close(), requestClose(), returnValue, open, onCancel and onClose." },
-      "div": { "attributes": ["cmdk-root", "cmdk-list", "cmdk-list-sizer", "cmdk-empty", "cmdk-group", "cmdk-group-heading", "cmdk-group-items", "cmdk-item", "cmdk-separator", "cmdk-loading", "cmdk-dialog", "cmdk-overlay"] }, "dl": {}, "dt": {}, "em": {},
+      "div": {}, "dl": {}, "dt": {}, "em": {},
       "fieldset": { "note": "A group named by its first <legend> child; the rendered legend is laid out at the top, outside the fieldset's flex or grid layout, as in Chromium. A box painted under a rendered legend (background, border, box-shadow, outline) and the user-agent groove border fail closed when the page renders: reset the border (Tailwind's preflight does). No disabled, form or name." },
       "figcaption": {}, "figure": {}, "footer": {},
       "form": { "note": "A container only: there is no form submission (handle onClick / onChange)." },
@@ -19,7 +19,7 @@
       "input": {
         "attributes": ["type", "value", "defaultValue", "checked", "defaultChecked", "disabled", "placeholder", "name", "min", "max", "step",
                        "maxlength", "maxLength", "switch", "inputmode", "inputMode", "enterkeyhint", "enterKeyHint", "autocomplete", "autoComplete",
-                       "autocorrect", "autoCorrect", "autocapitalize", "autoCapitalize", "spellcheck", "spellCheck", "suppressNativeChangeWarning", "cmdk-input"],
+                       "autocorrect", "autoCorrect", "autocapitalize", "autoCapitalize", "spellcheck", "spellCheck", "suppressNativeChangeWarning"],
         "values": {
           "type": ["text", "password", "email", "search", "tel", "url", "number", "checkbox", "radio", "range", "date", "time", "datetime-local", "color"],
           "inputmode": ["none", "text", "decimal", "numeric", "tel", "search", "email", "url"], "inputMode": ["none", "text", "decimal", "numeric", "tel", "search", "email", "url"],
@@ -29,7 +29,7 @@
           "spellcheck": ["", "true", "false"], "spellCheck": ["", "true", "false"]
         }
       },
-      "kbd": {}, "label": { "attributes": ["for", "htmlFor", "cmdk-label"] },
+      "kbd": {}, "label": { "attributes": ["for", "htmlFor"] },
       "legend": { "note": "The first <legend> child of a <fieldset> names it and is its rendered legend." },
       "li": { "attributes": ["value"] }, "main": {}, "mark": {}, "menu": {},
       "meter": { "attributes": ["value", "min", "max"] },

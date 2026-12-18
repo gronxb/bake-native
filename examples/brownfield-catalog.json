@@ -420,21 +420,6 @@
       "edgeToEdge": true
     },
     {
-      "id": "react-shadcn",
-      "renderer": "react",
-      "category": "ui",
-      "group": "shadcn",
-      "section": "screen",
-      "order": 36,
-      "title": "shadcn/ui",
-      "description": "A gallery of 51 shadcn/ui components: the shadcn CLI's files, on app-owned stand-ins where a package does not build for native (menus, dialogs, forms, a calendar, a carousel and more)",
-      "example": "examples/react-shadcn",
-      "bundle": "react-shadcn",
-      "fonts": {
-        "geist": false
-      }
-    },
-    {
       "id": "ui-sdk-showcase",
       "renderer": "react",
       "category": "ui",
@@ -1001,6 +986,7 @@
       "id": "react-shadcn-base",
       "renderer": "react",
       "category": "ui",
+      "group": "shadcn",
       "section": "screen",
       "order": 74,
       "title": "Studio board",

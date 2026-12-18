@@ -46,7 +46,6 @@ export const A11Y_VARIANTS = [
   'react-view-defaults',
   'rn-migration',
   'rn-parity-suite',
-  'react-shadcn',
 ];
 
 /** Roles both sides list (ARIA names). Everything else is flattened. */

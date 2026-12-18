@@ -56,7 +56,7 @@ test("one app; each tab lists only its renderer's rows, each with its embedded s
   }
   // Check the React ports and the number of Octane rows, including test fixtures.
   const reactRows = rows('ios', d, { renderer: 'react' });
-  assert.ok(reactRows.some((r) => r.id === 'react-shadcn'));
+  assert.ok(reactRows.some((r) => r.id === 'react-shadcn-base'));
   assert.equal(reactRows.find((r) => r.id === 'holo-cards')?.example, 'examples/holo-cards/react');
   assert.equal(reactRows.find((r) => r.id === 'streaming-chat')?.example, 'examples/streaming-chat/react');
   assert.equal(reactRows.find((r) => r.id === 'binary-fetch')?.example, 'examples/binary-fetch/react');
@@ -68,11 +68,11 @@ test("one app; each tab lists only its renderer's rows, each with its embedded s
     d.rows.filter((r) => r.renderer === 'octane' && !r.skip?.ios && !r.e2e).map((r) => r.id),
   );
   // Every Octane screen but the starter app has a React version in the React tab (shadcn's is
-  // examples/react-shadcn); the starter app is the Octane tab's only. The e2e fixtures under tests/
+  // examples/react-shadcn-base); the starter app is the Octane tab's only. The e2e fixtures under tests/
   // (field-focus-value, native-dialogs, ...) may be Octane only: they are listed so their tests run
   // on devices.
   const react = new Set(rows('ios', d, { renderer: 'react' }).map((r) => r.id));
-  const twin = { shadcn: 'react-shadcn' };
+  const twin = { shadcn: 'react-shadcn-base' };
   const octaneOnly = (r) => r.id === 'app' || r.example.startsWith('tests/');
   for (const r of rows('ios', d, { renderer: 'octane' })) {
     if (r.section === 'screen' && !octaneOnly(r))
@@ -93,7 +93,7 @@ test("one app; each tab lists only its renderer's rows, each with its embedded s
 
 test('each example has one category and at most one row per renderer, even with different ids', () => {
   const d = def();
-  const react = d.rows.find((r) => r.id === 'react-shadcn');
+  const react = d.rows.find((r) => r.id === 'react-shadcn-base');
   assert.equal(react.group, 'shadcn');
   const category = react.category;
   react.category = 'apps';
@@ -172,7 +172,7 @@ function sandbox() {
 test("a row's renderer is its example's: an Octane row whose example became React fails", () => {
   const root = sandbox();
   try {
-    // shadcn: an Octane screen whose React version is another row (react-shadcn), so the moved
+    // shadcn: an Octane screen whose React version is another row (react-shadcn-base), so the moved
     // row clashes with none in the React tab.
     const at = def().rows.findIndex((r) => r.renderer === 'octane' && r.id === 'shadcn');
     const screen = join(root, def().rows[at].example, 'src');

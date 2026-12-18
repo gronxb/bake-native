@@ -61,7 +61,6 @@
     "node": ">=22.22.2"
   },
   "dependencies": {
-    "@floating-ui/core": "1.8.0",
     "@bake-native/core": "workspace:*",
     "magic-string": "0.30.21",
     "react-reconciler": "0.34.0"

@@ -5,7 +5,7 @@ import { expect } from 'e2e';
 import { test } from '../android/fixtures.ts';
 import { CATALOG, PKG, apk } from './host.ts';
 
-// examples/react-shadcn as the shadcn/ui row of the React tab (pipeline.android-brownfield.config.ts):
+// examples/react-shadcn-base as the shadcn/ui row of the React tab (pipeline.android-brownfield.config.ts):
 // on its first open, with no frame cached on the device, the settings card is in the window's first
 // frame, drawn from the bundle's baked frame before Hermes starts, and adopting it creates no view.
 // The app's probes report it in logcat: FrameProbe (tag BrownfieldFrames, `--ez probeFrames true`)
@@ -14,8 +14,8 @@ import { CATALOG, PKG, apk } from './host.ts';
 // every platform is scenarios/react-shadcn/; the iOS first frame is platform/react-shadcn/baked-card.e2e.ts.
 // Artifacts: .e2e/react-shadcn/android/card-adopted.png.
 
-const SCREEN = 'react/react-shadcn';
-const NAME = 'react-shadcn';
+const SCREEN = 'react/react-shadcn-base';
+const NAME = 'react-shadcn-base';
 const here = dirname(fileURLToPath(import.meta.url));
 
 async function poll<T>(read: () => Promise<T> | T, ready: (value: T) => boolean, timeoutMs = 15000) {

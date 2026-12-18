@@ -10,7 +10,7 @@ export const groups = {
     'slider',
     'progress',
   ],
-  Fields: ['input', 'input-group', 'field', 'label', 'input-otp', 'textarea', 'native-select', 'select', 'combobox'],
+  Fields: ['input', 'input-group', 'field', 'label', 'textarea', 'native-select', 'select', 'combobox'],
   Navigation: ['tabs', 'breadcrumb', 'pagination', 'navigation-menu', 'sidebar', 'direction', 'scroll-area'],
   Overlays: [
     'dialog',
@@ -40,7 +40,7 @@ export const groups = {
     'skeleton',
     'spinner',
   ],
-  Media: ['table', 'chart', 'calendar', 'carousel', 'resizable', 'command'],
+  Media: ['table', 'chart'],
   Messages: ['questionnaire', 'attachment', 'bubble', 'code-block', 'marker', 'message', 'message-scroller', 'trace'],
 } as const;
 export type Group = keyof typeof groups;

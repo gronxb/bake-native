@@ -64,20 +64,6 @@ export const PASSTHROUGH_ATTRS = [
   'step',
   'popover',
   'open',
-  'cmdk-root',
-  'cmdk-input',
-  'cmdk-list',
-  'cmdk-list-sizer',
-  'cmdk-empty',
-  'cmdk-group',
-  'cmdk-group-heading',
-  'cmdk-group-items',
-  'cmdk-item',
-  'cmdk-separator',
-  'cmdk-loading',
-  'cmdk-dialog',
-  'cmdk-overlay',
-  'cmdk-label',
 ];
 
 export const PASSTHROUGH_ATTR_SET = new Set(PASSTHROUGH_ATTRS);

@@ -258,6 +258,16 @@ export const RULES = [
       'e2e:*, and no e2e or test script runs a pipeline config. Name the script of a measurement pipeline ' +
       'after what it measures (parity5:ios, flicker, pipeline:android-legs).',
   },
+  {
+    id: 'third-party-compat',
+    files: /^packages\/[^/]+\/(?:src|compiler)\/(?:compat|radix)\//,
+    pattern: /^/g,
+    firstLineOnly: true,
+    fix:
+      'Never add third-party library compat layers or stand-in modules under packages/*/src/{compat,radix}/ ' +
+      '(AGENTS.md "Core decoupling"). Keep framework packages limited to general-purpose, vendor-neutral ' +
+      'capabilities; author UI with BakeNative primitives or standard HTML/ARIA elements.',
+  },
 ];
 
 export const RULE_FIXES = new Map<string, string>([
