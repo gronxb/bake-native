@@ -7,6 +7,7 @@ export default defineConfig({
   targets: ['web', 'ios', 'mac', 'android', 'windows'],
   fonts: ['geist'],
   permissions: {
+    camera: 'Scan pairing QR codes and capture photos with the camera.',
     notifications: 'Notify when Codex finishes a run or needs approval.',
   },
 });
