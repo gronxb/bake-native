@@ -131,4 +131,34 @@ class BakeControlLogicTest {
             BakeVideoLogic.videoAssetCandidates("a.mp4", "app/"),
         )
     }
+
+    @Test
+    fun checkableActivationPlanHandlesCheckboxRadioToggleAndDisabled() {
+        assertEquals(
+            BakeCheckableActivationPlan(wasChecked = false, nextChecked = true, stateChanged = true),
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_CHECKBOX, wasChecked = false, disabled = false),
+        )
+        assertEquals(
+            BakeCheckableActivationPlan(wasChecked = true, nextChecked = false, stateChanged = true),
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_CHECKBOX, wasChecked = true, disabled = false),
+        )
+        assertEquals(
+            BakeCheckableActivationPlan(wasChecked = false, nextChecked = true, stateChanged = true),
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_RADIO, wasChecked = false, disabled = false),
+        )
+        assertEquals(
+            BakeCheckableActivationPlan(wasChecked = true, nextChecked = true, stateChanged = false),
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_RADIO, wasChecked = true, disabled = false),
+        )
+        assertEquals(
+            BakeCheckableActivationPlan(wasChecked = false, nextChecked = true, stateChanged = true),
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_TOGGLE, wasChecked = false, disabled = false),
+        )
+        assertNull(
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_CHECKBOX, wasChecked = false, disabled = true),
+        )
+        assertNull(
+            BakeControlLogic.planCheckableActivation(BakeControlView.KIND_SLIDER, wasChecked = false, disabled = false),
+        )
+    }
 }

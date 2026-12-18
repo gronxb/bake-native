@@ -206,14 +206,26 @@ extension BakeUIKitHost {
         onBlur: { [weak self] in self?.onDispatchEvent?(node, "blur", 0, nil) }
       )
     } else if let ctrl = view as? BakeControlContainer {
-      var onToggle: (@MainActor (Bool) -> Void)?
+      let onPress: @MainActor (Bool) -> Bool = { [weak self] checked in
+        guard let self else { return true }
+        let rc = self.dispatchEventFlags(
+          node,
+          "press",
+          checked ? 1.0 : 0.0,
+          ["checked": checked]
+        )
+        return !BakeEventFlagDecoder.isDefaultPrevented(flags: rc)
+      }
+      let onToggleInput: @MainActor (Bool) -> Void = { [weak self] checked in
+        self?.onDispatchEvent?(node, "input", checked ? 1.0 : 0.0, checked ? "true" : "false")
+      }
+      let onToggle: @MainActor (Bool) -> Void = { [weak self] checked in
+        self?.onDispatchEvent?(node, "change", checked ? 1.0 : 0.0, checked ? "true" : "false")
+      }
       var onSliderInput: (@MainActor (Double) -> Void)?
       var onSliderChange: (@MainActor (Double) -> Void)?
       var onSelect: (@MainActor (String) -> Void)?
       if flags.wantsChange {
-        onToggle = { [weak self] checked in
-          self?.onDispatchEvent?(node, "change", checked ? 1.0 : 0.0, checked ? "true" : "false")
-        }
         onSliderChange = { [weak self] val in
           self?.onDispatchEvent?(node, "change", val, String(val))
         }
@@ -227,6 +239,8 @@ extension BakeUIKitHost {
         }
       }
       ctrl.setControlHandlers(
+        onPress: onPress,
+        onToggleInput: onToggleInput,
         onToggle: onToggle,
         onSliderInput: onSliderInput,
         onSliderChange: onSliderChange,

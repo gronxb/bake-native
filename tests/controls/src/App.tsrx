@@ -12,10 +12,23 @@ export function App() @{
   const [paint, setPaint] = useState(false);
   const [theme, setTheme] = useState('system');
   const [pickerEnabled, setPickerEnabled] = useState(true);
+  const [cbClicks, setCbClicks, getCbClicks] = useState(0);
+  const [radioClicks, setRadioClicks, getRadioClicks] = useState(0);
+  const [orderLog, setOrderLog, getOrderLog] = useState('');
+  const [preventedLog, setPreventedLog, getPreventedLog] = useState('');
+
+  const appendOrder = (entry: string) => {
+    const cur = getOrderLog();
+    setOrderLog(cur ? cur + ',' + entry : entry);
+  };
+  const appendPrevented = (entry: string) => {
+    const cur = getPreventedLog();
+    setPreventedLog(cur ? cur + ',' + entry : entry);
+  };
 
   <>
     <style>
-      .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: var(--font-sans, system-ui); }
+      .page { display: flex; flex-direction: column; gap: 12px; padding: 16px; font-family: var(--font-sans, system-ui); overflow-y: auto; }
       .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .t { padding: 4px 10px; border: 1px solid #888; border-radius: 6px; background: #f2f2f2; }
       .painted { background: #2563eb; color: white; border-radius: 999px; }
@@ -53,6 +66,33 @@ export function App() @{
         </Picker>
         <button class="t" onClick={() => setPickerEnabled(!pickerEnabled)}>{pickerEnabled ? 'Disable theme picker' : 'Enable theme picker'}</button>
         <span>{'Theme setting: ' + theme}</span>
+      </div>
+      <div class="row">
+        <input type="checkbox" aria-label="Click only checkbox" onClick={() => setCbClicks(getCbClicks() + 1)} />
+        <span>{'Checkbox clicks: ' + cbClicks}</span>
+        <input type="radio" name="click-only-plan" aria-label="Click only radio" onClick={() => setRadioClicks(getRadioClicks() + 1)} />
+        <span>{'Radio clicks: ' + radioClicks}</span>
+      </div>
+      <div class="row">
+        <input
+          type="checkbox"
+          aria-label="Ordered checkbox"
+          onClick={(e) => appendOrder('click:' + String(e.target.checked))}
+          onChange={(e) => appendOrder('change:' + String(e.target.checked))}
+        />
+        <span>{'Order: ' + (orderLog || 'none')}</span>
+      </div>
+      <div class="row">
+        <input
+          type="checkbox"
+          aria-label="Prevented checkbox"
+          onClick={(e) => {
+            e.preventDefault();
+            appendPrevented('click');
+          }}
+          onChange={() => appendPrevented('change')}
+        />
+        <span>{'Prevented: ' + (preventedLog || 'none')}</span>
       </div>
     </main>
   </>

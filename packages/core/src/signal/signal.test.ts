@@ -3191,3 +3191,184 @@ test('mobile programmatic focus() and blur() emit synthetic focus/blur for non-t
     assert.deepEqual(events, [], `${platform}: desktop defers focus/blur dispatch to GPUI focus_report`);
   }
 });
+
+test('checkbox and radio register HANDLER_PRESS by default, expose post-toggle checked during click, and revert on preventDefault', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const log = [];
+  let preventClick = false;
+  const elements = new Map();
+  const elementFn = (id) => {
+    let el = elements.get(id);
+    if (!el) elements.set(id, (el = { id }));
+    return el;
+  };
+  const root = {
+    dispatchEvent(lid, ev) {
+      log.push([lid, ev.type, ev.target.checked, ev.target.value, ev.checked]);
+      if (preventClick && ev.type === 'click') ev.preventDefault();
+    },
+  };
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'div', props: {} },
+        { op: 'create', id: 2, type: 'input', props: { type: 'checkbox', value: 'agree' } },
+        { op: 'create', id: 3, type: 'input', props: { type: 'radio', name: 'plan', value: 'pro' } },
+        { op: 'create', id: 4, type: 'label', props: { htmlFor: 'terms' } },
+        { op: 'create', id: 5, type: 'input', props: { type: 'checkbox', id: 'terms', value: 'yes' } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'insert', id: 2, parent: 1 },
+        { op: 'insert', id: 3, parent: 1 },
+        { op: 'insert', id: 4, parent: null },
+        { op: 'insert', id: 5, parent: null },
+        // Checkbox with ONLY onClick (no onChange), Radio with ONLY onClick, and Label target with click+input+change.
+        { op: 'event', id: 2, type: 'click', listener: { id: 10 } },
+        { op: 'event', id: 3, type: 'click', listener: { id: 20 } },
+        { op: 'event', id: 5, type: 'click', listener: { id: 30 } },
+        { op: 'event', id: 5, type: 'input', listener: { id: 31 } },
+        { op: 'event', id: 5, type: 'change', listener: { id: 32 } },
+      ],
+    },
+    root,
+    elementFn,
+  );
+
+  // Even a checkbox with no click listener of its own (or before any event) gets HANDLER_PRESS so hosts route clicks.
+  assert.notEqual(session.getHandle(2).handlers & HANDLER_PRESS, 0);
+  assert.notEqual(session.getHandle(3).handlers & HANDLER_PRESS, 0);
+  assert.notEqual(session.getHandle(5).handlers & HANDLER_PRESS, 0);
+
+  // 1) Checkbox with ONLY onClick: sees toggled checked=true on click.
+  const rc1 = session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'press', 1, { checked: true });
+  assert.equal(rc1, 1);
+  assert.deepEqual(log, [[10, 'click', true, 'agree', true]]);
+
+  // 2) Radio with ONLY onClick: sees checked=true and preserves its option value.
+  log.length = 0;
+  const rc2 = session.dispatchFromNative(root, elementFn, null, session.keyForId(3), 'press', 1, { checked: true });
+  assert.equal(rc2, 1);
+  assert.deepEqual(log, [[20, 'click', true, 'pro', true]]);
+
+  // 3) preventDefault() on checkbox click reverts target.checked and sets defaultPrevented flag bit 2.
+  log.length = 0;
+  preventClick = true;
+  const rc3 = session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'press', 0, { checked: false });
+  assert.equal(rc3, 3, 'handled (1) | defaultPrevented (2)');
+  assert.equal(elementFn(2).checked, true, 'preventDefault reverts target.checked to pre-click state');
+  assert.deepEqual(log, [[10, 'click', false, 'agree', false]]);
+
+  // 4) Label tap forwards click -> input -> change in order with post-toggle checked on click,
+  //    and respects preventDefault() on click (no input/change).
+  log.length = 0;
+  preventClick = true;
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'press', 0, '');
+  assert.deepEqual(log, [[30, 'click', true, 'yes', true]]);
+  assert.equal(elementFn(5).checked, false, 'prevented label-click keeps checkbox unchecked');
+
+  log.length = 0;
+  preventClick = false;
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'press', 0, '');
+  assert.deepEqual(log, [
+    [30, 'click', true, 'yes', true],
+    [31, 'input', true, 'yes', true],
+    [32, 'change', true, 'yes', true],
+  ]);
+});
+
+test('switch/toggle input does not double-fire valuechange, uncontrolled checkables sync attrs & radio siblings, and controlled checkables restore', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const elements = new Map();
+  const elementFn = (id) => {
+    let el = elements.get(id);
+    if (!el) elements.set(id, (el = { id }));
+    return el;
+  };
+  const log = [];
+  let onClickHook = null;
+  const root = {
+    dispatchEvent(lid, ev) {
+      log.push([lid, ev.type, ev.target.checked, ev.checked]);
+      onClickHook?.(lid, ev);
+    },
+  };
+  const apply = (...commands) => session.applyBatch({ commands }, root, elementFn);
+
+  apply(
+    { op: 'create', id: 1, type: 'bake-switch', props: {} },
+    { op: 'create', id: 2, type: 'swiftui-toggle', props: {} },
+    { op: 'create', id: 3, type: 'input', props: { type: 'checkbox' } },
+    { op: 'create', id: 4, type: 'input', props: { type: 'checkbox', checked: false } },
+    { op: 'create', id: 5, type: 'input', props: { type: 'radio', name: 'tier', value: 'free', defaultChecked: true } },
+    { op: 'create', id: 6, type: 'input', props: { type: 'radio', name: 'tier', value: 'pro' } },
+    { op: 'create', id: 7, type: 'input', props: { type: 'radio', name: 'other', value: 'x', defaultChecked: true } },
+    { op: 'create', id: 8, type: 'input', props: { type: 'radio', name: 'tier', value: 'ctl', checked: true } },
+    ...[1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ op: 'insert', id, parent: null })),
+    { op: 'event', id: 1, type: 'click', listener: { id: 101 } },
+    { op: 'event', id: 1, type: 'valuechange', listener: { id: 102 } },
+    { op: 'event', id: 2, type: 'valuechange', listener: { id: 202 } },
+    { op: 'event', id: 4, type: 'click', listener: { id: 401 } },
+    { op: 'event', id: 4, type: 'change', listener: { id: 402 } },
+  );
+
+  // 1) bake-switch & swiftui-toggle: press -> input -> change fires valuechange ONCE (not on input).
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 1, { checked: true });
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'input', 1, 'true');
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'change', 1, 'true');
+  assert.deepEqual(log, [
+    [101, 'click', true, true],
+    [102, 'change', true, true],
+  ]);
+
+  log.length = 0;
+  onClickHook = (lid, ev) => {
+    if (lid === 101) ev.preventDefault();
+  };
+  const swPrevented = session.dispatchFromNative(root, elementFn, null, session.keyForId(1), 'press', 0, {
+    checked: false,
+  });
+  onClickHook = null;
+  assert.equal(swPrevented, 3);
+  assert.equal(elementFn(1).checked, true, 'preventDefault reverts bake-switch target.checked');
+
+  log.length = 0;
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'press', 1, { checked: true });
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'input', 1, 'true');
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(2), 'change', 1, 'true');
+  assert.deepEqual(log, [[202, 'change', true, true]], 'swiftui-toggle valuechange fires once');
+
+  // 2) Uncontrolled checkbox syncs checked attr back to bake-core on change.
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(3), 'change', 1, 'true');
+  assert.equal(session.getHandle(3).attrs.get('checked'), 'true');
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(3), 'change', 0, 'false');
+  assert.equal(session.getHandle(3).attrs.get('checked'), undefined);
+
+  // 3) Controlled checkbox whose onChange does NOT update props.checked snaps back after change.
+  log.length = 0;
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'press', 1, { checked: true });
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'input', 1, 'true');
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'change', 1, 'true');
+  assert.equal(elementFn(4).checked, false, 'controlled checkbox restores target.checked after change');
+  assert.equal(session.getHandle(4).attrs.get('checked'), undefined);
+
+  // 4) preventDefault() + synchronous controlled checked update during press keeps the new checked prop.
+  onClickHook = (lid, ev) => {
+    if (lid === 401) {
+      ev.preventDefault();
+      apply({ op: 'update', id: 4, props: { type: 'checkbox', checked: true } });
+    }
+  };
+  const rcSync = session.dispatchFromNative(root, elementFn, null, session.keyForId(4), 'press', 1, { checked: true });
+  onClickHook = null;
+  assert.equal(rcSync, 3);
+  assert.equal(elementFn(4).checked, true, 'synchronous controlled checked update wins over preventDefault revert');
+
+  // 5) Uncontrolled named radio unchecks connected uncontrolled siblings in same group only.
+  session.dispatchFromNative(root, elementFn, null, session.keyForId(6), 'change', 1, 'true');
+  assert.equal(session.getHandle(6).attrs.get('checked'), 'true');
+  assert.equal(elementFn(5).checked, false, 'uncontrolled sibling radio in same name group is unchecked');
+  assert.equal(session.getHandle(5).attrs.get('checked'), undefined);
+  assert.equal(session.getHandle(7).attrs.get('defaultChecked'), 'true', 'radio in different group stays untouched');
+  assert.equal(session.getHandle(8).attrs.get('checked'), 'true', 'controlled sibling radio stays untouched');
+});

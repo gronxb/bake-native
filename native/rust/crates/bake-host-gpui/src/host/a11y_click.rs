@@ -101,24 +101,33 @@ impl BakeDesktopHost {
         } else {
             unsafe { ((*self.doc.root).scroll_x, (*self.doc.root).scroll_y) }
         };
-        let Some(rt) = &self.runtime else {
+        if self.runtime.is_none() {
             return false;
-        };
-        if !listening.is_null() {
-            let down = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 1));
-            rt.dispatch_event(listening, "pointerdown", 1.0, Some(&down));
         }
-        let listening = nearest(HANDLER_POINTER);
-        if !listening.is_null() {
-            let up = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 0));
-            rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
+        if let Some(rt) = &self.runtime {
+            if !listening.is_null() {
+                let down = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 1));
+                rt.dispatch_event(listening, "pointerdown", 1.0, Some(&down));
+            }
+            let listening = nearest(HANDLER_POINTER);
+            if !listening.is_null() {
+                let up = JsiValue::Object(mouse_pointer_fields(x, y, scroll, 0, 0));
+                rt.dispatch_event(listening, "pointerup", 1.0, Some(&up));
+            }
+        }
+        if let Some(dirty) = self.activate_checkable_control(target, false) {
+            return dirty;
         }
         let pressable = if pressable.is_null() {
             nearest(HANDLER_PRESS)
         } else {
             pressable
         };
-        let handled = !pressable.is_null() && rt.dispatch_event(pressable, "press", 0.0, None);
+        let handled = !pressable.is_null()
+            && self
+                .runtime
+                .as_ref()
+                .is_some_and(|rt| rt.dispatch_event(pressable, "press", 0.0, None));
         self.commit_current();
         handled
     }

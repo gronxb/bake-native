@@ -1431,5 +1431,64 @@ final class BakeUIKitTests: XCTestCase {
     let hitInner = page.hitTest(CGPoint(x: 150, y: 150), with: nil)
     XCTAssertEqual(hitInner?.accessibilityIdentifier, "inner")
   }
+
+  @MainActor
+  func testCheckboxAndRadioDispatchPressBeforeInputAndChangeAndHonorPreventDefault() {
+    let host = BakeUIKitHost()
+    var events: [(String, Double)] = []
+    var preventNextPress = false
+    host.onDispatchEvent = { _, type, payload, _ in
+      events.append((type, payload))
+    }
+    host.onDispatchEventFlags = { _, type, payload, _ in
+      events.append((type, payload))
+      return (type == "press" && preventNextPress) ? 3 : 1
+    }
+
+    let cb = BakeControlContainer(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
+    let cbNode = OpaquePointer(bitPattern: 0x1001)!
+    cb.applyControl(kind: 2, value: "", checked: false, disabled: false, numericValue: 0)
+    host.setHandlers(view: cb, node: cbNode, mask: 1) // BAKE_HANDLER_PRESS
+
+    // 1. Checkbox with ONLY HANDLER_PRESS fires press -> input -> change via accessibilityActivate.
+    XCTAssertTrue(cb.accessibilityActivate())
+    XCTAssertEqual(events.map(\.0), ["press", "input", "change"])
+    XCTAssertEqual(events.map(\.1), [1.0, 1.0, 1.0])
+    XCTAssertEqual(cb.accessibilityValue, "checkbox, checked")
+
+    // 2. Programmatic checked update does NOT fire press, input, or change.
+    events.removeAll()
+    cb.applyControl(kind: 2, value: "", checked: false, disabled: false, numericValue: 0)
+    XCTAssertTrue(events.isEmpty)
+    XCTAssertEqual(cb.accessibilityValue, "checkbox, unchecked")
+
+    // 3. preventDefault() on press reverts checkbox and suppresses input/change (no sleep needed).
+    preventNextPress = true
+    XCTAssertTrue(cb.accessibilityActivate())
+    preventNextPress = false
+    XCTAssertEqual(events.map(\.0), ["press"])
+    XCTAssertEqual(cb.accessibilityValue, "checkbox, unchecked")
+
+    // 4. Radio with ONLY HANDLER_PRESS fires press -> input -> change when unchecked,
+    //    and press ONLY when already checked (accessibilityActivate bypasses touch debounce).
+    let radio = BakeControlContainer(frame: CGRect(x: 0, y: 0, width: 24, height: 24))
+    let radioNode = OpaquePointer(bitPattern: 0x1002)!
+    radio.applyControl(kind: 12, value: "", checked: false, disabled: false, numericValue: 0)
+    host.setHandlers(view: radio, node: radioNode, mask: 1) // BAKE_HANDLER_PRESS
+    events.removeAll()
+    XCTAssertTrue(radio.accessibilityActivate())
+    XCTAssertEqual(events.map(\.0), ["press", "input", "change"])
+    XCTAssertEqual(radio.accessibilityValue, "radio button, checked")
+
+    events.removeAll()
+    XCTAssertTrue(radio.accessibilityActivate())
+    XCTAssertEqual(events.map(\.0), ["press"])
+
+    // 5. Disabled checkbox fires nothing.
+    cb.applyControl(kind: 2, value: "", checked: false, disabled: true, numericValue: 0)
+    events.removeAll()
+    XCTAssertFalse(cb.accessibilityActivate())
+    XCTAssertTrue(events.isEmpty)
+  }
 }
 #endif

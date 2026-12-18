@@ -90,6 +90,9 @@ pub struct ControlState {
     pub value: String,
     pub placeholder: String,
     pub checked: bool,
+    /// Monotonic counter incremented on every attribute write to `checked`, so hosts can detect
+    /// synchronous controlled updates performed inside a `preventDefault()` click handler.
+    pub checked_generation: u64,
     pub disabled: bool,
     pub read_only: bool,
     pub secure: bool,

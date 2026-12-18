@@ -137,4 +137,51 @@ final class BakeControlLogicTests: XCTestCase {
     XCTAssertEqual(BakeControlLogic.checkboxSymbolSize(boxSide: 16), 10.4, accuracy: 1e-6)
     XCTAssertEqual(BakeControlLogic.checkboxSymbolSize(boxSide: 24), 12)
   }
+
+  func testCheckableActivationPlanAndOutcomeOrder() {
+    // Checkbox toggles and emits input -> change when press is allowed.
+    let cbPlan = BakeControlLogic.planActivation(kind: .checkbox, isChecked: false, isDisabled: false)
+    XCTAssertEqual(cbPlan, BakeControlActivationPlan(wasChecked: false, nextChecked: true, stateChanged: true))
+    XCTAssertEqual(
+      BakeControlLogic.resolveActivationOutcome(plan: cbPlan!, clickAllowed: true),
+      BakeControlActivationOutcome(
+        shouldRevertChecked: false,
+        followUpEvents: [.input(checked: true), .change(checked: true)]
+      )
+    )
+    // preventDefault() reverts visual state and suppresses input/change.
+    XCTAssertEqual(
+      BakeControlLogic.resolveActivationOutcome(plan: cbPlan!, clickAllowed: false),
+      BakeControlActivationOutcome(shouldRevertChecked: true, followUpEvents: [])
+    )
+
+    // Unchecked radio transitions to checked and emits input -> change.
+    let radioUnchecked = BakeControlLogic.planActivation(kind: .radio, isChecked: false, isDisabled: false)
+    XCTAssertEqual(radioUnchecked, BakeControlActivationPlan(wasChecked: false, nextChecked: true, stateChanged: true))
+    XCTAssertEqual(
+      BakeControlLogic.resolveActivationOutcome(plan: radioUnchecked!, clickAllowed: true),
+      BakeControlActivationOutcome(
+        shouldRevertChecked: false,
+        followUpEvents: [.input(checked: true), .change(checked: true)]
+      )
+    )
+
+    // Already-checked radio still plans activation (so press fires) with stateChanged == false (no input/change).
+    let radioChecked = BakeControlLogic.planActivation(kind: .radio, isChecked: true, isDisabled: false)
+    XCTAssertEqual(radioChecked, BakeControlActivationPlan(wasChecked: true, nextChecked: true, stateChanged: false))
+    XCTAssertEqual(
+      BakeControlLogic.resolveActivationOutcome(plan: radioChecked!, clickAllowed: true),
+      BakeControlActivationOutcome(shouldRevertChecked: false, followUpEvents: [])
+    )
+    XCTAssertEqual(
+      BakeControlLogic.resolveActivationOutcome(plan: radioChecked!, clickAllowed: false),
+      BakeControlActivationOutcome(shouldRevertChecked: false, followUpEvents: [])
+    )
+
+    // Disabled and non-checkable controls produce no activation plan.
+    XCTAssertNil(BakeControlLogic.planActivation(kind: .checkbox, isChecked: false, isDisabled: true))
+    XCTAssertNil(BakeControlLogic.planActivation(kind: .radio, isChecked: false, isDisabled: true))
+    XCTAssertNil(BakeControlLogic.planActivation(kind: .slider, isChecked: false, isDisabled: false))
+    XCTAssertNil(BakeControlLogic.planActivation(kind: .select, isChecked: false, isDisabled: false))
+  }
 }

@@ -452,4 +452,120 @@ class BakeControlAndImeTest {
         assertTrue(root.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE)))
         assertFalse(shadowOf(imm).isSoftInputVisible)
     }
+
+    @Test
+    fun checkboxAndRadioFirePressBeforeChangeAndRespectPreventDefaultAndProgrammaticUpdates() {
+        val events = mutableListOf<Triple<String, Double, Any?>>()
+        var preventNextPress = false
+        val host = BakeViewHost(
+            context = context,
+            onDispatchEvent = { _, type, payload, extra -> events.add(Triple(type, payload, extra)) },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+        ).apply {
+            onDispatchEventFlags = { _, type, payload, extra ->
+                events.add(Triple(type, payload, extra))
+                if (type == "press" && preventNextPress) 3 else 1
+            }
+        }
+
+        // 1. Checkbox with ONLY HANDLER_PRESS fires press (with checked=true) and toggles without double-firing.
+        val cbOnlyClick = host.createView(8) as BakeControlView
+        cbOnlyClick.applyFrame(0, 0, 24, 24)
+        host.setControl(cbOnlyClick, BakeControlView.KIND_CHECKBOX, "", false, false, 0.0)
+        host.setHandlers(cbOnlyClick, 101L, HANDLER_PRESS)
+        val cb1 = (0 until cbOnlyClick.childCount).map { cbOnlyClick.getChildAt(it) }.filterIsInstance<CheckBox>().single()
+        cb1.performClick()
+        assertEquals(listOf("press", "input", "change"), events.map { it.first })
+        assertEquals(1.0, events[0].second, 0.0)
+        assertTrue(cb1.isChecked)
+
+        // 2. Programmatic checked update does NOT fire press, input, or change.
+        events.clear()
+        host.setControl(cbOnlyClick, BakeControlView.KIND_CHECKBOX, "", false, false, 0.0)
+        assertTrue("programmatic checked update must emit no events", events.isEmpty())
+        assertFalse(cb1.isChecked)
+
+        // 3. Checkbox with BOTH HANDLER_PRESS and HANDLER_CHANGE fires press -> input -> change in order.
+        host.setHandlers(cbOnlyClick, 101L, HANDLER_PRESS or HANDLER_CHANGE)
+        cb1.performClick()
+        assertEquals(listOf("press", "input", "change"), events.map { it.first })
+        assertTrue(cb1.isChecked)
+
+        // 4. preventDefault() in press reverts CheckBox.isChecked and suppresses input & change.
+        events.clear()
+        preventNextPress = true
+        cb1.performClick()
+        preventNextPress = false
+        assertEquals(listOf("press"), events.map { it.first })
+        assertTrue("preventDefault on click must revert checkbox back to checked", cb1.isChecked)
+
+        // 5. Outer BakeControlView.performClick delegates once to inner CheckBox without double-firing.
+        events.clear()
+        cbOnlyClick.performClick()
+        assertEquals(listOf("press", "input", "change"), events.map { it.first })
+        assertFalse(cb1.isChecked)
+
+        // 6. Radio with ONLY HANDLER_PRESS fires press -> input -> change when unchecked,
+        //    and fires press ONLY when already checked.
+        val radioView = host.createView(8) as BakeControlView
+        radioView.applyFrame(0, 0, 24, 24)
+        host.setControl(radioView, BakeControlView.KIND_RADIO, "", false, false, 0.0)
+        host.setHandlers(radioView, 102L, HANDLER_PRESS)
+        val rb = (0 until radioView.childCount).map { radioView.getChildAt(it) }.filterIsInstance<RadioButton>().single()
+        events.clear()
+        rb.performClick()
+        assertEquals(listOf("press", "input", "change"), events.map { it.first })
+        assertTrue(rb.isChecked)
+
+        // Clicking an already-checked radio still fires press, but NOT input/change.
+        events.clear()
+        rb.performClick()
+        assertEquals(listOf("press"), events.map { it.first })
+        assertTrue(rb.isChecked)
+
+        // 7. Disabled checkbox fires no events on performClick.
+        host.setControl(cbOnlyClick, BakeControlView.KIND_CHECKBOX, "", false, true, 0.0)
+        events.clear()
+        cb1.performClick()
+        cbOnlyClick.performClick()
+        assertTrue("disabled checkbox must emit no events", events.isEmpty())
+
+        // 8. AccessibilityNodeInfo.isChecked immediately reflects live CheckBox toggle without host.setControl.
+        host.setControl(cbOnlyClick, BakeControlView.KIND_CHECKBOX, "", false, false, 0.0)
+        // Flag bit 8 (hasChecked) marks the checkbox as checkable (unchecked).
+        host.setA11y(cbOnlyClick, role = 7, headingLevel = 0, flags = 1 shl 8, label = "Click only checkbox", value = "", testId = "")
+        @Suppress("DEPRECATION")
+        val infoBefore = android.view.accessibility.AccessibilityNodeInfo.obtain()
+        cbOnlyClick.onInitializeAccessibilityNodeInfo(infoBefore)
+        assertTrue(infoBefore.isCheckable)
+        @Suppress("DEPRECATION")
+        assertFalse("initial a11y isChecked must be false", infoBefore.isChecked)
+
+        cb1.performClick()
+        @Suppress("DEPRECATION")
+        val infoAfter = android.view.accessibility.AccessibilityNodeInfo.obtain()
+        cbOnlyClick.onInitializeAccessibilityNodeInfo(infoAfter)
+        assertTrue(infoAfter.isCheckable)
+        @Suppress("DEPRECATION")
+        assertTrue("a11y isChecked must reflect performClick immediately without host.setControl", infoAfter.isChecked)
+
+        // 9. Synchronous host.setControl inside preventDefault press handler is not overwritten by revert.
+        var syncApplyOnPress = false
+        host.onDispatchEventFlags = { _, type, payload, extra ->
+            events.add(Triple(type, payload, extra))
+            if (type == "press" && syncApplyOnPress) {
+                host.setControl(cbOnlyClick, BakeControlView.KIND_CHECKBOX, "", false, false, 0.0)
+                3
+            } else {
+                1
+            }
+        }
+        assertTrue(cb1.isChecked)
+        syncApplyOnPress = true
+        cb1.performClick()
+        syncApplyOnPress = false
+        assertFalse("synchronous setControl during preventDefault must win over revert", cb1.isChecked)
+    }
 }

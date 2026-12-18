@@ -26,6 +26,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
   private var progressControl: UIProgressView?
 
   private var isChecked: Bool = false
+  private var controlApplyGeneration: UInt64 = 0
   private var sliderMin: Double = 0
   private var sliderMax: Double = 1
   private var sliderStep: Double = 0
@@ -40,6 +41,8 @@ final class BakeControlContainer: UIView, BakeFramedView {
   private var a11yValue: String?
   private var a11yIsCustomTraitRole: Bool = false
 
+  private var onControlPress: (@MainActor (Bool) -> Bool)?
+  private var onToggleInput: (@MainActor (Bool) -> Void)?
   private var onToggleChange: (@MainActor (Bool) -> Void)?
   private var onSliderInput: (@MainActor (Double) -> Void)?
   private var onSliderChange: (@MainActor (Double) -> Void)?
@@ -146,54 +149,86 @@ final class BakeControlContainer: UIView, BakeFramedView {
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-    if activeKind == .radio && !isDisabled, let touch = touches.first {
+    if (activeKind == .radio || activeKind == .checkbox) && !isDisabled, let touch = touches.first {
       let pt = touch.location(in: self)
       if bounds.insetBy(dx: -12, dy: -12).contains(pt) {
-        activateRadio(forceNotify: true)
+        activateCheckable(kind: activeKind)
         return
       }
     }
     super.touchesEnded(touches, with: event)
   }
 
-  private func activateRadio(forceNotify: Bool = false) {
-    guard !isDisabled else { return }
-    let now = CACurrentMediaTime()
-    if now - lastRadioActivateTime < 0.05 { return }
-    lastRadioActivateTime = now
-    let changed = !isChecked
-    if changed {
-      isChecked = true
+  private func applyCheckableVisualAndA11y(checked: Bool, kind: BakeControlKind) {
+    isChecked = checked
+    if kind == .radio {
       updateRadioAppearance()
-      if var t = a11yTraits {
-        t.insert(.selected)
-        t.remove(.button)
-        a11yTraits = t
-      }
-      if a11yValue == "radio button, unchecked" {
-        a11yValue = "radio button, checked"
-      }
-      syncControlA11y()
+    } else if kind == .checkbox {
+      updateCheckboxAppearance()
     }
-    if changed || forceNotify {
-      onToggleChange?(true)
+    if var t = a11yTraits {
+      if checked {
+        t.insert(.selected)
+      } else {
+        t.remove(.selected)
+      }
+      t.remove(.button)
+      a11yTraits = t
+    }
+    let role = kind == .radio ? "radio button" : "checkbox"
+    if a11yValue == "\(role), checked" || a11yValue == "\(role), unchecked" {
+      a11yValue = "\(role), \(checked ? "checked" : "unchecked")"
+    }
+    syncControlA11y()
+  }
+
+  private func activateCheckable(kind: BakeControlKind, bypassDebounce: Bool = false) {
+    guard activeKind == kind,
+          let plan = BakeControlLogic.planActivation(kind: kind, isChecked: isChecked, isDisabled: isDisabled)
+    else { return }
+    if kind == .radio && !bypassDebounce {
+      let now = CACurrentMediaTime()
+      if now - lastRadioActivateTime < 0.05 { return }
+      lastRadioActivateTime = now
+    }
+    if plan.stateChanged {
+      applyCheckableVisualAndA11y(checked: plan.nextChecked, kind: kind)
+    }
+    let genBefore = controlApplyGeneration
+    let allowed = onControlPress?(plan.nextChecked) ?? true
+    let outcome = BakeControlLogic.resolveActivationOutcome(plan: plan, clickAllowed: allowed)
+    if outcome.shouldRevertChecked {
+      if controlApplyGeneration == genBefore {
+        applyCheckableVisualAndA11y(checked: plan.wasChecked, kind: kind)
+      }
+      return
+    }
+    for event in outcome.followUpEvents {
+      switch event {
+      case .input(let checked): onToggleInput?(checked)
+      case .change(let checked): onToggleChange?(checked)
+      }
     }
   }
 
   override func accessibilityActivate() -> Bool {
-    if activeKind == .radio && !isDisabled {
-      activateRadio(forceNotify: true)
+    if (activeKind == .radio || activeKind == .checkbox) && !isDisabled {
+      activateCheckable(kind: activeKind, bypassDebounce: true)
       return true
     }
     return super.accessibilityActivate()
   }
 
   func setControlHandlers(
+    onPress: (@MainActor (Bool) -> Bool)? = nil,
+    onToggleInput: (@MainActor (Bool) -> Void)? = nil,
     onToggle: (@MainActor (Bool) -> Void)?,
     onSliderInput: (@MainActor (Double) -> Void)?,
     onSliderChange: (@MainActor (Double) -> Void)?,
     onSelect: (@MainActor (String) -> Void)?
   ) {
+    self.onControlPress = onPress
+    self.onToggleInput = onToggleInput
     self.onToggleChange = onToggle
     self.onSliderInput = onSliderInput
     self.onSliderChange = onSliderChange
@@ -247,6 +282,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
   /// ControlKind codes from `bake-core/src/controls.rs`:
   /// 1=Toggle, 2=Checkbox, 3=Slider, 4=Select, 5=Progress, 6=Spinner, 7=Meter, 12=Radio
   func applyControl(kind: UInt8, value: String, checked: Bool, disabled: Bool, numericValue: Double) {
+    controlApplyGeneration &+= 1
     isDisabled = disabled
     let mapped = BakeControlKind(coreKind: kind)
     ensureControl(kind: mapped)
@@ -363,8 +399,24 @@ final class BakeControlContainer: UIView, BakeFramedView {
     case .toggle:
       let sw = UISwitch()
       sw.addAction(UIAction { [weak self] _ in
-        guard let self, let s = self.switchControl else { return }
-        self.onToggleChange?(s.isOn)
+        guard let self, let s = self.switchControl,
+              let plan = BakeControlLogic.planActivation(kind: .toggle, isChecked: !s.isOn, isDisabled: self.isDisabled)
+        else { return }
+        let genBefore = self.controlApplyGeneration
+        let allowed = self.onControlPress?(plan.nextChecked) ?? true
+        let outcome = BakeControlLogic.resolveActivationOutcome(plan: plan, clickAllowed: allowed)
+        if outcome.shouldRevertChecked {
+          if self.controlApplyGeneration == genBefore {
+            s.setOn(plan.wasChecked, animated: false)
+          }
+          return
+        }
+        for event in outcome.followUpEvents {
+          switch event {
+          case .input(let checked): self.onToggleInput?(checked)
+          case .change(let checked): self.onToggleChange?(checked)
+          }
+        }
       }, for: .valueChanged)
       addSubview(sw)
       switchControl = sw
@@ -375,10 +427,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
       btn.layer.cornerCurve = .continuous
       btn.clipsToBounds = true
       btn.addAction(UIAction { [weak self] _ in
-        guard let self, !self.isDisabled else { return }
-        self.isChecked.toggle()
-        self.updateCheckboxAppearance()
-        self.onToggleChange?(self.isChecked)
+        self?.activateCheckable(kind: .checkbox)
       }, for: .touchUpInside)
       addSubview(btn)
       checkButton = btn
@@ -395,7 +444,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
       btn.addSubview(dot)
       addSubview(btn)
       let tap = BakeNativeTapGesture { [weak self] _ in
-        self?.activateRadio(forceNotify: true)
+        self?.activateCheckable(kind: .radio)
       }
       addGestureRecognizer(tap)
       radioTapGesture = tap
