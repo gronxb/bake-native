@@ -48,6 +48,19 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     )
   }
 
+  override func didAddSubview(_ subview: UIView) {
+    super.didAddSubview(subview)
+    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
+    if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
+      bakeSyncNegativeZSubviewOrder(in: self)
+    }
+  }
+
+  override func willRemoveSubview(_ subview: UIView) {
+    bakeNoteRemovingSubview(subview, from: self)
+    super.willRemoveSubview(subview)
+  }
+
   override func willMove(toSuperview newSuperview: UIView?) {
     super.willMove(toSuperview: newSuperview)
     if newSuperview == nil {
@@ -179,7 +192,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       stickyEntries[key] = StickyEntry(view: view, constraint: constraint)
       view.bakeIsFixedPosition = (constraint.edge_mask & 16) != 0
       view.bakeHasStickyConstraint = constraint.edge_mask != 0
-      view.layer.zPosition = max(view.layer.zPosition, 10)
+      bakeApplyZPosition(max(view.layer.zPosition, 10), to: view)
     } else {
       stickyEntries.removeValue(forKey: key)
       view.bakeIsFixedPosition = false

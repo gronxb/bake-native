@@ -550,7 +550,7 @@ func applyCommonVisual(_ view: UIView, _ visual: bake_applied_visual, paddingBox
   view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
   view.clipsToBounds = visual.overflow_clip != 0
   let baseZ = bakePaintLevel(visual)
-  view.layer.zPosition = max(baseZ, view.bakeHasStickyConstraint ? 10 : baseZ)
+  bakeApplyZPosition(max(baseZ, view.bakeHasStickyConstraint ? 10 : baseZ), to: view)
   let borderStyleKind = visual.border_style & 0x0F
   let borderSides = (visual.border_style >> 4) & 0x0F
   let isAllSides = borderSides == 0 || borderSides == 0x0F

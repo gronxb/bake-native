@@ -45,9 +45,16 @@ const options = {
 const CONTENT_SWIPE_IOS = 26;
 
 /** The catalog's Developer settings > "Full-width back swipe" (a UISwitch, kept in UserDefaults).
+ *  Opens Brownfield first so an active session exists before querying the device's OS version.
  *  Before iOS 26 the row offers no switch: it says so, and nothing is set. */
-async function setFullWidth(device: Device, screen: Screen, on: boolean, contentSwipe: boolean) {
+async function setFullWidth(
+  device: Device,
+  screen: Screen,
+  on: boolean,
+  knownContentSwipe?: boolean,
+): Promise<boolean> {
   await device.openApp(BUNDLES.iosBrownfield, { relaunch: true });
+  const contentSwipe = knownContentSwipe ?? (await osMajor(device.unstable_raw)) >= CONTENT_SWIPE_IOS;
   await screen.getByTestId('dev-settings').tap();
   const toggle = screen.getByTestId('full-width-back-swipe');
   if (contentSwipe) {
@@ -62,6 +69,7 @@ async function setFullWidth(device: Device, screen: Screen, on: boolean, content
   }
   await screen.getByRole('button', 'Done').tap();
   await expect(toggle).toBeHidden();
+  return contentSwipe;
 }
 
 /** The Inner scroll screen, pushed over the catalog. */
@@ -140,9 +148,8 @@ test(
   'back swipe: edge only by default, never on the strip',
   options,
   async ({ app, device, platform, screen }: Fixtures) => {
-    const contentSwipe = (await osMajor(device!.unstable_raw)) >= CONTENT_SWIPE_IOS;
     // The default, also after an earlier run that stopped with the setting on.
-    await setFullWidth(device!, screen, false, contentSwipe);
+    await setFullWidth(device!, screen, false);
     await openInnerScroll({ app, device, platform, screen });
     const titleY = await headerY(screen);
 
@@ -168,8 +175,7 @@ test(
   'back swipe: full width on, horizontal content keeps its swipe',
   options,
   async ({ app, device, platform, screen }: Fixtures) => {
-    const contentSwipe = (await osMajor(device!.unstable_raw)) >= CONTENT_SWIPE_IOS;
-    await setFullWidth(device!, screen, true, contentSwipe);
+    const contentSwipe = await setFullWidth(device!, screen, true);
     try {
       await openInnerScroll({ app, device, platform, screen });
       if (!contentSwipe) {

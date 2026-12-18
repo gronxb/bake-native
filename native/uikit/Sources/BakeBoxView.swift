@@ -48,17 +48,12 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
         v.bounds.isEmpty && !v.clipsToBounds && !v.isHidden && !v.accessibilityElementsHidden && !v.subviews.isEmpty
       }
       if let elements = super.accessibilityElements { return elements }
-      if subviews.contains(where: paintsOutside) {
-        // Present a raised popover before the content it covers, even when its
-        // empty anchor was attached after that content. Preserve ties in DOM order.
-        let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
-        let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
-        return children
-      }
-      if let order = BakeHitTestLogic.orderAccessibilityBackToFront(zPositions: subviews.map { $0.layer.zPosition }) {
-        return order.map { subviews[$0] }
-      }
-      return nil
+      guard subviews.contains(where: paintsOutside) else { return nil }
+      // Present a raised popover before the content it covers, even when its
+      // empty anchor was attached after that content. Preserve ties in DOM order.
+      let frontFirst = subviews.sorted { $0.layer.zPosition > $1.layer.zPosition }
+      let children: [UIView] = frontFirst.flatMap { paintsOutside($0) ? $0.subviews : [$0] }
+      return children
     }
     set { super.accessibilityElements = newValue }
   }
@@ -120,6 +115,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
 
   override func didAddSubview(_ subview: UIView) {
     super.didAddSubview(subview)
+    if bakeIsSyncingNegativeZSubviewOrder(in: self) { return }
     if let count = plainSubviewCount {
       plainSubviewCount = subview is BakeDecorationView ? nil : count + 1
     }
@@ -138,11 +134,15 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
     if let bl = borderOverlayLayer {
       layer.addSublayer(bl)
     }
+    if !(subview is BakeDecorationView) && (subview.layer.zPosition < 0 || bakeHasNegativeZContentSubview) {
+      bakeSyncNegativeZSubviewOrder(in: self)
+    }
     syncPointerInteraction()
   }
 
   override func willRemoveSubview(_ subview: UIView) {
     if let count = plainSubviewCount { plainSubviewCount = count - 1 }
+    bakeNoteRemovingSubview(subview, from: self)
     super.willRemoveSubview(subview)
     syncPointerInteraction(ignoring: subview)
   }
@@ -369,7 +369,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       }
       if prev.z_index != visual.z_index {
         let baseZ = bakePaintLevel(visual)
-        layer.zPosition = max(baseZ, bakeHasStickyConstraint ? 10 : baseZ)
+        bakeApplyZPosition(max(baseZ, bakeHasStickyConstraint ? 10 : baseZ), to: self)
         bakeLayoutOuterRing(of: self)
       }
       return
