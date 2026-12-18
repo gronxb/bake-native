@@ -617,21 +617,6 @@ final class BakeUIKitHost {
       }
     }
 
-    let onBackdropBlur: bake_apple_backdrop_blur_cb = { ctx, viewPtr, radiusPt in
-      guard let ctx, let viewPtr else { return }
-      MainActor.assumeIsolated {
-        let host = Unmanaged<BakeUIKitHost>.fromOpaque(ctx).takeUnretainedValue()
-        let v = Unmanaged<UIView>.fromOpaque(viewPtr).takeUnretainedValue()
-        let r = CGFloat(radiusPt)
-        bakeSetBackdropBlurRadius(r, on: v)
-        if r > 0 {
-          host.backdropBlurViews.add(v)
-        } else {
-          host.backdropBlurViews.remove(v)
-        }
-      }
-    }
-
     let onInlineFragments: bake_apple_inline_fragments_cb = { _, viewPtr, fragsPtr, count in
       guard let viewPtr else { return }
       MainActor.assumeIsolated {
@@ -663,7 +648,7 @@ final class BakeUIKitHost {
     }
 
     bake_apple_doc_sync_css_extras(doc, ctx, dpr, onEffects, onClearEffects, onTextExtras)
-    bake_apple_doc_sync_backdrop_blur(doc, ctx, onBackdropBlur)
+    bakeSyncHostMasksAndBackdrop(host: self, doc: doc, ctx: ctx, dpr: dpr)
     bake_apple_doc_sync_inline_fragments(doc, ctx, onInlineFragments)
   }
 

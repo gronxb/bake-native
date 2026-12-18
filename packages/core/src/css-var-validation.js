@@ -493,24 +493,4 @@ export function checkRuntimeCssVar(name, value) {
   return false;
 }
 
-/**
- * Parses an inline `style="a: 1; --b: 2"` string into a camelCased style object while preserving
- * `--*` custom property names verbatim.
- */
-export function parseCssInlineString(cssText) {
-  const out = {};
-  if (typeof cssText !== 'string') return out;
-  const decls = cssText.split(';');
-  for (let i = 0; i < decls.length; i++) {
-    const d = decls[i].trim();
-    if (!d) continue;
-    const colon = d.indexOf(':');
-    if (colon <= 0) continue;
-    const rawKey = d.slice(0, colon).trim();
-    const val = d.slice(colon + 1).trim();
-    if (!rawKey || !val) continue;
-    const k = rawKey.startsWith('--') ? rawKey : rawKey.toLowerCase().replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-    out[k] = val;
-  }
-  return out;
-}
+export { parseCssInlineString } from './signal/style-values.js';

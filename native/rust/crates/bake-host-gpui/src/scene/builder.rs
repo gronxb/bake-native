@@ -583,7 +583,7 @@ unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: VisitState) {
     if matches!(content, PaintContent::Text { .. }) {
         inherit_text_shadow(n, &mut css_effects);
     }
-    let has_filter = css_effects.filter.iter().any(bake_css::CssFilterOp::is_supported);
+    let has_filter = css_effects.filter.iter().any(bake_css::CssFilterOp::is_supported) || css_background.mask.is_active();
     let (effect_children, absorb_filtered_children) =
         collect_filtered_children(n, vk, has_filter, scale_x, scale_y, font_scale);
 

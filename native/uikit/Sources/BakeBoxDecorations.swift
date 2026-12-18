@@ -157,6 +157,7 @@ func bakeSyncOuterRing(_ view: UIView, _ visual: bake_applied_visual) -> Bool {
 func bakeLayoutOuterRing(of view: UIView) {
   bakeLayoutEffectsHostLayer(of: view)
   bakeLayoutBackdropBlurLayer(of: view)
+  bakeLayoutMaskLayer(of: view)
   guard let state = bakeAuxState(for: view, create: false),
         let shape = state.outerRingLayer,
         let visual = state.outerRingVisual
@@ -600,19 +601,28 @@ func bakeSyncShapeBorder(
   cornerMaskLayer: inout CAShapeLayer?,
   borderOverlayLayer: inout CAShapeLayer?
 ) {
+  let aux = bakeAuxState(for: view, create: false)
+  let hasCssMask = aux?.maskState != nil
   if !uniformRadius && (tl > 0 || tr > 0 || br > 0 || bl > 0) {
     view.layer.cornerRadius = 0
     if cornerMaskLayer == nil {
       cornerMaskLayer = CAShapeLayer()
     }
-    view.layer.mask = cornerMaskLayer
+    bakeAuxState(for: view, create: true)?.cornerMaskLayer = cornerMaskLayer
+    bakeApplyLayerMaskOwner(on: view)
   } else {
+    let hadCornerMask = cornerMaskLayer != nil
     if view.layer.mask === cornerMaskLayer {
       view.layer.mask = nil
     }
+    aux?.cornerMaskLayer = nil
     cornerMaskLayer = nil
     view.layer.cornerRadius = bakeClampedRadius(tl, bounds: view.bounds)
     view.layer.cornerCurve = (visual.border_curve & 0x01) == 1 ? .continuous : .circular
+    bakeApplyLayerMaskOwner(on: view)
+    if hasCssMask && hadCornerMask {
+      bakeLayoutMaskLayer(of: view, forceRedraw: true)
+    }
   }
 
   let borderStyleKind = visual.border_style & 0x0F

@@ -1,15 +1,44 @@
+function splitCssDeclarations(cssText) {
+  const decls = [];
+  let start = 0;
+  let quote = 0;
+  let parenDepth = 0;
+  for (let i = 0; i < cssText.length; i++) {
+    const ch = cssText.charCodeAt(i);
+    if (quote !== 0) {
+      if (ch === 92) {
+        i++;
+      } else if (ch === quote) {
+        quote = 0;
+      }
+      continue;
+    }
+    if (ch === 34 || ch === 39) {
+      quote = ch;
+    } else if (ch === 40) {
+      parenDepth++;
+    } else if (ch === 41) {
+      if (parenDepth > 0) parenDepth--;
+    } else if (ch === 59 && parenDepth === 0) {
+      decls.push(cssText.slice(start, i));
+      start = i + 1;
+    }
+  }
+  decls.push(cssText.slice(start));
+  return decls;
+}
+
 export function parseCssInlineString(cssText) {
   const out = {};
   if (typeof cssText !== 'string') return out;
-  const decls = cssText.split(';');
+  const decls = splitCssDeclarations(cssText);
   for (let i = 0; i < decls.length; i++) {
     const d = decls[i].trim();
-    if (!d) continue;
     const colon = d.indexOf(':');
     if (colon <= 0) continue;
     const rawKey = d.slice(0, colon).trim();
     const val = d.slice(colon + 1).trim();
-    if (!rawKey || !val) continue;
+    if (!val) continue;
     if (rawKey.startsWith('--')) {
       out[rawKey] = val;
     } else {

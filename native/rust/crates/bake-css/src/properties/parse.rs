@@ -245,10 +245,10 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             }
             kw(CssOverflow::from_keyword(&t).is_some())
         }
-        P::BackgroundImage => Some(Spec::Raw(if t == "none" { None } else { Some(value.to_owned()) })),
+        P::BackgroundImage | P::MaskImage => Some(Spec::Raw(if t == "none" { None } else { Some(value.to_owned()) })),
         // Kept raw, computed with the element's length context (images.rs).
         P::ObjectFit => crate::images::CssObjectFit::from_keyword(&t).map(|_| Spec::Raw(Some(t.clone()))),
-        P::ObjectPosition | P::BackgroundPosition => {
+        P::ObjectPosition | P::BackgroundPosition | P::MaskPosition => {
             crate::images::parse_position(value, &probe_len).map(|_| Spec::Raw(Some(value.to_owned())))
         }
         // Kept raw (the declared map carries it): the core resolves it against the border box.
@@ -261,8 +261,9 @@ pub(crate) fn parse(prop: Prop, raw: &str) -> Option<Spec> {
             Some(if l.has_pct { Length::Percent(l.pct) } else { Length::Px(l.px) })
         })
         .map(|_| Spec::Raw(Some(value.to_owned()))),
-        P::BackgroundSize => crate::images::parse_background_size(value, &probe_len).map(|_| Spec::Raw(Some(value.to_owned()))),
-        P::BackgroundRepeat => crate::images::parse_background_repeat(value).map(|_| Spec::Raw(Some(t.clone()))),
+        P::BackgroundSize | P::MaskSize => crate::images::parse_background_size(value, &probe_len).map(|_| Spec::Raw(Some(value.to_owned()))),
+        P::BackgroundRepeat | P::MaskRepeat => crate::images::parse_background_repeat(value).map(|_| Spec::Raw(Some(t.clone()))),
+        P::MaskMode => kw(crate::mask::CssMaskMode::from_keyword(&t).is_some()),
         P::Opacity | P::FillOpacity | P::StrokeOpacity => {
             if let Some(n) = t.strip_suffix('%')
                 && let Some(n) = text::number(n)

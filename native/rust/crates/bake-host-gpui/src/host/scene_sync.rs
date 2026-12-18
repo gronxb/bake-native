@@ -174,6 +174,11 @@ impl BakeDesktopHost {
                     bg_urls.push(url.clone());
                 }
             }
+            if let Some(mask_url) = (*node).css_computed.as_deref().and_then(|c| c.bg.mask.url()) {
+                if !mask_url.is_empty() {
+                    bg_urls.push(mask_url);
+                }
+            }
             for &c in &(*node).children {
                 walk(c, imgs, bg_urls);
             }

@@ -30,6 +30,8 @@ pub(crate) struct HostMethodIds {
     pub(crate) apply_placeholder_color: JMethodID,
     pub(crate) set_inline_fragments: JMethodID,
     pub(crate) set_backdrop_blur: JMethodID,
+    pub(crate) apply_mask: JMethodID,
+    pub(crate) clear_mask: JMethodID,
     pub(crate) measure_styled_text: JMethodID,
     pub(crate) styled_font_metrics: JMethodID,
     pub(super) set_custom_floats: JMethodID,
@@ -156,6 +158,16 @@ pub(super) fn ensure_methods(env: &mut JNIEnv) -> &'static HostMethodIds {
             set_backdrop_blur: env
                 .get_method_id(&cls, "setBackdropBlur", "(Landroid/view/View;F)V")
                 .expect("setBackdropBlur"),
+            apply_mask: env
+                .get_method_id(
+                    &cls,
+                    "applyMask",
+                    "(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFFIIILjava/nio/ByteBuffer;)V",
+                )
+                .expect("applyMask"),
+            clear_mask: env
+                .get_method_id(&cls, "clearMask", "(Landroid/view/View;)V")
+                .expect("clearMask"),
             measure_styled_text: env
                 .get_method_id(
                     &cls,

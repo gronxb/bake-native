@@ -536,6 +536,7 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       state.effectsHostLayer = nil
       state.effectsImageLayer = nil
     }
+    bakeAuxState(for: self, create: false)?.suppressCornerMaskForEffects = false
     guard hadAny else { return }
     if hadSuppress {
       for sub in subviews where !(sub is BakeDecorationView) {
@@ -560,12 +561,19 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       sub.isHidden = true
     }
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
-    if let ov = effectsOverlay, (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0) {
-      if (lastVisual?.overflow_clip ?? 0) == 0 || ov.suppressChildren {
-        clipsToBounds = false
-        layer.mask = nil
-      }
+    let suppressCorner = if let ov = effectsOverlay,
+       (ov.padLeft > 0 || ov.padTop > 0 || ov.padRight > 0 || ov.padBottom > 0),
+       ((lastVisual?.overflow_clip ?? 0) == 0 || ov.suppressChildren)
+    {
+      true
+    } else {
+      false
     }
+    if suppressCorner {
+      clipsToBounds = false
+    }
+    bakeAuxState(for: self, create: suppressCorner)?.suppressCornerMaskForEffects = suppressCorner
+    bakeApplyLayerMaskOwner(on: self)
   }
 
   private func updateDecorationGeometry() {
@@ -631,6 +639,9 @@ class BakeView: UIView, BakeFramedView, BakePressableView {
       cornerMaskLayer: cornerMaskLayer,
       borderOverlayLayer: borderOverlayLayer
     )
+    if cornerMaskLayer != nil, bakeAuxState(for: self, create: false)?.maskState != nil {
+      bakeLayoutMaskLayer(of: self, forceRedraw: true)
+    }
 
     if let bv = blurView {
       bv.frame = bounds

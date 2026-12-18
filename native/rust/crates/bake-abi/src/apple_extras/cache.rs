@@ -6,6 +6,8 @@ use std::sync::{Mutex, OnceLock};
 use bake_core::node::InlineFragment;
 use bake_core::paint_effects::BoxEffectSpec;
 
+use super::mask::CachedMaskKey;
+
 #[derive(Clone, PartialEq)]
 pub(super) struct CachedEffectsKey {
     pub spec: BoxEffectSpec,
@@ -29,6 +31,7 @@ pub(super) struct DocExtrasCache {
     pub text_extras: HashMap<usize, CachedTextExtras>,
     pub backdrop_blurs: HashMap<usize, u32>,
     pub inline_fragments: HashMap<usize, Vec<InlineFragment>>,
+    pub masks: HashMap<usize, CachedMaskKey>,
 }
 
 pub(super) fn doc_caches() -> &'static Mutex<HashMap<usize, DocExtrasCache>> {

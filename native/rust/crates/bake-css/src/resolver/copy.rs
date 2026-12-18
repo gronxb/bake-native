@@ -231,6 +231,16 @@ impl StyleResolver {
             P::BackgroundPosition => crate::rare_set!(s.bg, background_position, src.bg.background_position.clone()),
             P::BackgroundRepeat => crate::rare_set!(s.bg, background_repeat, src.bg.background_repeat),
             P::BackgroundClip => crate::rare_set!(s.bg, background_clip, src.bg.background_clip),
+            P::MaskImage => {
+                crate::rare_set!(s.bg, mask.image, src.bg.mask.image.clone());
+                crate::rare_set!(s.bg, mask.gradient, src.bg.mask.gradient.clone());
+                crate::rare_set!(s.bg, mask.radial, src.bg.mask.radial.clone());
+                crate::rare_set!(s.bg, mask.conic, src.bg.mask.conic.clone());
+            }
+            P::MaskSize => crate::rare_set!(s.bg, mask.size, src.bg.mask.size.clone()),
+            P::MaskPosition => crate::rare_set!(s.bg, mask.position, src.bg.mask.position.clone()),
+            P::MaskRepeat => crate::rare_set!(s.bg, mask.repeat, src.bg.mask.repeat),
+            P::MaskMode => crate::rare_set!(s.bg, mask.mode, src.bg.mask.mode),
             P::BorderCollapse => crate::rare_set!(s.c1, border_collapse, src.c1.border_collapse),
             P::CaptionSide => crate::rare_set!(s.c1, caption_side, src.c1.caption_side),
             P::FieldSizing => crate::rare_set!(s.c1, field_sizing, src.c1.field_sizing),

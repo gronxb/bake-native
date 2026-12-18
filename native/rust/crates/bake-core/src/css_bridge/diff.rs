@@ -211,6 +211,12 @@ mod tests {
         assert!(css_visual_changed(None, Some(&accented)));
         assert!(!css_visual_changed(Some(&accented), Some(&accented)));
 
+        let mut masked = ComputedStyle::default();
+        masked.bg.write().mask.image = Some(r#"url("data:image/svg+xml,%3Csvg/%3E")"#.into());
+        assert!(css_visual_changed(Some(&def), Some(&masked)));
+        assert!(css_visual_changed(Some(&masked), Some(&def)));
+        assert!(!css_visual_changed(Some(&masked), Some(&masked)));
+
         // font-family fast path & value equality
         assert!(!css_font_family_changed(None, None));
         assert!(!css_font_family_changed(None, Some(&def)));

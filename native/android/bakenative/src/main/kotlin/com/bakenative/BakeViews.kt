@@ -161,6 +161,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     private var bgImgDrawer: BakeBackgroundImageDrawer? = null
+    internal var maskDrawer: BakeMaskDrawer? = null
     internal var effectsOverlay: BakeEffectsOverlay? = null
     internal var backdropBlur: BakeBackdropBlurState? = null
 
@@ -410,6 +411,46 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         return true
     }
 
+    internal fun applyMask(
+        url: String,
+        sizeMode: Int,
+        repeatMode: Int,
+        widthAuto: Boolean,
+        heightAuto: Boolean,
+        widthPct: Float,
+        widthPx: Float,
+        heightPct: Float,
+        heightPx: Float,
+        posXPct: Float,
+        posXPx: Float,
+        posYPct: Float,
+        posYPx: Float,
+        maskMode: Int,
+        gradWidth: Int,
+        gradHeight: Int,
+        gradRgba: ByteBuffer?,
+        bundleAssetPrefix: String?,
+        bundleDir: File?,
+    ) {
+        val drawer = maskDrawer ?: BakeMaskDrawer().also { maskDrawer = it }
+        drawer.apply(
+            this, url, sizeMode, repeatMode, widthAuto, heightAuto,
+            widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
+            maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
+        ) {
+            updateWillNotDraw()
+            invalidate()
+        }
+    }
+
+    internal fun clearMask() {
+        val drawer = maskDrawer ?: return
+        drawer.clear()
+        maskDrawer = null
+        updateWillNotDraw()
+        invalidate()
+    }
+
     internal fun applyBackgroundImage(
         url: String,
         sizeMode: Int,
@@ -614,6 +655,24 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     override fun draw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
+        val md = maskDrawer?.takeIf { it.isActive }
+        if (md != null) {
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) return
+            val maskSave = canvas.saveLayer(0f, 0f, w, h, null)
+            try {
+                drawUnmasked(canvas)
+                md.drawMask(canvas, w, h, resources.displayMetrics.density)
+            } finally {
+                canvas.restoreToCount(maskSave)
+            }
+            return
+        }
+        drawUnmasked(canvas)
+    }
+
+    private fun drawUnmasked(canvas: Canvas) {
         if (groupAlpha == 255) {
             super.draw(canvas)
             return
@@ -667,6 +726,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         return super.isTransitionGroup() ||
             box.hasDrawableContent ||
             bgImgDrawer?.hasBitmap == true ||
+            maskDrawer?.isActive == true ||
             effectsOverlay?.isActive == true ||
             backdropBlur != null
     }
@@ -675,6 +735,7 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
         val needsDraw = groupAlpha != 255 ||
             box.hasDrawableContent ||
             bgImgDrawer?.hasBitmap == true ||
+            maskDrawer?.isActive == true ||
             effectsOverlay?.isActive == true ||
             backdropBlur != null
         if (willNotDraw() == needsDraw) {

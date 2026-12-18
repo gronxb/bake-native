@@ -382,6 +382,8 @@ pub struct BackgroundStyle {
     /// `object-fit` / `object-position` of a replaced element (`<img>`).
     pub object_fit: crate::images::CssObjectFit,
     pub object_position: crate::images::CssImagePosition,
+    /// Single-layer CSS mask (`mask-image`, `mask-size`, `mask-position`, `mask-repeat`, `mask-mode`).
+    pub mask: crate::mask::CssMaskStyle,
 }
 
 impl RareGroup for BackgroundStyle {
@@ -397,6 +399,7 @@ impl RareGroup for BackgroundStyle {
             background_clip: crate::types::CssBackgroundClip::BorderBox,
             object_fit: crate::images::CssObjectFit::Fill,
             object_position: crate::images::CssImagePosition::CENTER,
+            mask: crate::mask::CssMaskStyle::default(),
         });
         &INITIAL
     }

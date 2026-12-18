@@ -16,6 +16,9 @@ const CLAMP_PART_A = 'First sentence wraps across multiple lines ';
 const CLAMP_PART_B = 'inside the narrow container box so two-line clamping clearly truncates the overflow.';
 const CLAMP_SAMPLE = CLAMP_PART_A + CLAMP_PART_B;
 
+const MASK_CIRCLE_SVG =
+  'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2024%2024%27%3E%3Ccircle%20cx=%2712%27%20cy=%2712%27%20r=%2710%27%20fill=%27black%27/%3E%3C/svg%3E")';
+
 // A class that sets a property the primitives give a default (position, border-width,
 // flex-direction, font-size, white-space) wins over that default, as a class wins over a
 // browser's defaults: each View or Text renders as the same class on a div or span. Properties
@@ -28,10 +31,12 @@ export default function App() {
   const [showLineThrough, setShowLineThrough] = useState(false);
   const [showLineClamp, setShowLineClamp] = useState(false);
   const [dynamicClamped, setDynamicClamped] = useState(true);
+  const [showMask, setShowMask] = useState(false);
+  const [maskRose, setMaskRose] = useState(false);
 
   return (
     <ThemeContext.Provider value="ctx-ok">
-      <main className="page">
+      <main className="page" data-testid="view-defaults-page">
         <div className="stage" data-testid="view-stage">
           <span className="tag" data-testid="view-stage-label">
             pin
@@ -145,6 +150,14 @@ export default function App() {
           >
             Line-clamp
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowMask(true);
+            }}
+          >
+            Show mask
+          </button>
         </div>
         {showKeepAll && (
           <div className="keep-all-section">
@@ -214,6 +227,37 @@ export default function App() {
               Toggle clamp
             </button>
             <span data-testid="line-clamp-end">line-clamp-end</span>
+          </div>
+        )}
+        {showMask && (
+          <div className="mask-section">
+            <div className="mask-stage">
+              <div
+                data-testid="mask-icon"
+                style={{
+                  width: 48,
+                  height: 48,
+                  backgroundColor: maskRose ? '#e11d48' : '#2563eb',
+                  maskImage: MASK_CIRCLE_SVG,
+                  WebkitMaskImage: MASK_CIRCLE_SVG,
+                  maskSize: 'contain',
+                  WebkitMaskSize: 'contain',
+                  maskPosition: 'center',
+                  WebkitMaskPosition: 'center',
+                  maskRepeat: 'no-repeat',
+                  WebkitMaskRepeat: 'no-repeat',
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMaskRose(true);
+              }}
+            >
+              Retint mask
+            </button>
+            <span data-testid="mask-status">{maskRose ? 'mask:rose' : 'mask:blue'}</span>
           </div>
         )}
       </main>

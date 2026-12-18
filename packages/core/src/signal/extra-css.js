@@ -1,7 +1,7 @@
 /**
  * Extraction of inline CSS declarations that bypass direct numeric `(value, unit)` style keys
  * and flow through `bn.attr(h, 'style', cssText)` into `bake-css` (CSS functions, custom
- * properties, animations/transitions, fonts, and `-webkit-line-clamp` box idioms).
+ * properties, masks, animations/transitions, fonts, and `-webkit-line-clamp` box idioms).
  */
 
 import { checkRuntimeCssVar, parseCssInlineString } from '../css-var-validation.js';
@@ -15,6 +15,24 @@ export const EXTRA_CSS_KEYS = new Set([
   'backgroundSize',
   'backgroundPosition',
   'backgroundRepeat',
+  'mask',
+  'maskImage',
+  'maskSize',
+  'maskPosition',
+  'maskRepeat',
+  'maskMode',
+  'WebkitMask',
+  'WebkitMaskImage',
+  'WebkitMaskSize',
+  'WebkitMaskPosition',
+  'WebkitMaskRepeat',
+  'WebkitMaskMode',
+  'webkitMask',
+  'webkitMaskImage',
+  'webkitMaskSize',
+  'webkitMaskPosition',
+  'webkitMaskRepeat',
+  'webkitMaskMode',
   'fontFamily',
   'fontSynthesis',
   'fontVariantNumeric',

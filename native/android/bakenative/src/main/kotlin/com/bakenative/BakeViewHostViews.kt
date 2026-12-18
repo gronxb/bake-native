@@ -560,6 +560,38 @@ internal fun BakeViewHost.setBackdropBlurImpl(view: View, radiusDp: Float) {
     }
 }
 
+internal fun BakeViewHost.applyMaskImpl(
+    view: View,
+    url: String,
+    sizeMode: Int,
+    repeatMode: Int,
+    widthAuto: Boolean,
+    heightAuto: Boolean,
+    widthPct: Float,
+    widthPx: Float,
+    heightPct: Float,
+    heightPx: Float,
+    posXPct: Float,
+    posXPx: Float,
+    posYPct: Float,
+    posYPx: Float,
+    maskMode: Int,
+    gradWidth: Int,
+    gradHeight: Int,
+    gradRgba: ByteBuffer?,
+) {
+    val bv = view as? BakeView ?: return
+    bv.applyMask(
+        url, sizeMode, repeatMode, widthAuto, heightAuto,
+        widthPct, widthPx, heightPct, heightPx, posXPct, posXPx, posYPct, posYPx,
+        maskMode, gradWidth, gradHeight, gradRgba, bundleAssetPrefix, bundleDir,
+    )
+}
+
+internal fun clearMaskImpl(view: View) {
+    (view as? BakeView)?.clearMask()
+}
+
 internal fun BakeViewHost.setCustomPayloadImpl(view: View, customTypeId: Int, payload: String) {
     when (view) {
         is BakeSvgView -> view.applySvgWithColor(payload, customTypeId, customTypeId != 0)

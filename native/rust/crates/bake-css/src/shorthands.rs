@@ -151,6 +151,8 @@ pub(crate) const LONGHANDS: &[(&str, &[Prop])] = &[
     ]),
     ("border-radius", &[P::BorderTopLeftRadius, P::BorderTopRightRadius, P::BorderBottomRightRadius, P::BorderBottomLeftRadius]),
     ("background", &[P::BackgroundColor, P::BackgroundImage, P::BackgroundPosition, P::BackgroundSize, P::BackgroundRepeat, P::BackgroundClip]),
+    ("mask", &[P::MaskImage, P::MaskPosition, P::MaskSize, P::MaskRepeat, P::MaskMode]),
+    ("-webkit-mask", &[P::MaskImage, P::MaskPosition, P::MaskSize, P::MaskRepeat, P::MaskMode]),
     ("transition", &[P::TransitionProperty, P::TransitionDuration, P::TransitionTimingFunction, P::TransitionDelay]),
     ("animation", &[
         P::AnimationName, P::AnimationDuration, P::AnimationTimingFunction, P::AnimationDelay,
@@ -374,6 +376,10 @@ pub(crate) fn expand(name: &str, value: &str) -> Option<Vec<(Prop, String)>> {
                 longs,
                 (0..4).map(|i| if hc[i] == vc[i] { hc[i].clone() } else { format!("{} {}", hc[i], vc[i]) }).collect(),
             ))
+        }
+        "mask" | "-webkit-mask" => {
+            let (image, position, size, repeat, mode) = crate::mask::expand_mask_shorthand(value)?;
+            Some(zip(longs, vec![image, position, size, repeat, mode]))
         }
         "background" => {
             let layers = text::split_top_level(value, b',');

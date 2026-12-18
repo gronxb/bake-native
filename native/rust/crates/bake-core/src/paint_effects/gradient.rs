@@ -1,6 +1,6 @@
 //! CSS gradient stop interpolation and pixel-space rasterization (`linear`, `radial`, `conic`).
 
-use bake_css::{BackgroundStyle, LinearGradient, Rgba};
+use bake_css::{BackgroundStyle, ConicGradient, LinearGradient, RadialGradient, Rgba};
 use bake_svg::{BoxCanvas, RoundedRect, SvgRgba, Transform};
 
 /// Interpolate a gradient stop list in premultiplied sRGB, returning straight RGBA8 `[r, g, b, a]`.
@@ -34,6 +34,25 @@ pub fn raster_gradient_straight_rgba(
     height: u32,
     scale: f32,
 ) -> Vec<u8> {
+    raster_any_gradient_straight_rgba(
+        bg.background_gradient.as_ref(),
+        bg.background_radial.as_ref(),
+        bg.background_conic.as_ref(),
+        width,
+        height,
+        scale,
+    )
+}
+
+/// Rasterize an optional linear, radial, or conic gradient into straight RGBA8 (`width * height * 4`).
+pub(super) fn raster_any_gradient_straight_rgba(
+    linear: Option<&LinearGradient>,
+    radial: Option<&RadialGradient>,
+    conic: Option<&ConicGradient>,
+    width: u32,
+    height: u32,
+    scale: f32,
+) -> Vec<u8> {
     let scale = f64::from(scale);
     let (w, h) = (width as f64 / scale, height as f64 / scale);
     let mut out = vec![0u8; (width as usize) * (height as usize) * 4];
@@ -49,7 +68,7 @@ pub fn raster_gradient_straight_rgba(
             }
         }
     };
-    if let Some(g) = &bg.background_radial {
+    if let Some(g) = radial {
         let (cx, cy, rx, ry) = g.geometry(w, h);
         fill(g.resolved_stops(rx), &|x, y| {
             if rx <= 0.0 || ry <= 0.0 {
@@ -60,14 +79,14 @@ pub fn raster_gradient_straight_rgba(
         });
         return out;
     }
-    if let Some(g) = &bg.background_conic {
+    if let Some(g) = conic {
         let (cx, cy) = g.center_px(w, h);
         fill(g.resolved_stops(), &|x, y| {
             ((x - cx).atan2(cy - y).to_degrees() - g.from).rem_euclid(360.0) / 360.0
         });
         return out;
     }
-    if let Some(g) = &bg.background_gradient {
+    if let Some(g) = linear {
         let angle = g.angle(w, h);
         let length = LinearGradient::line_length(w, h, angle);
         let (sin, cos) = angle.to_radians().sin_cos();

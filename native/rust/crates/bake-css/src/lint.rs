@@ -935,7 +935,7 @@ impl<'a> Linter<'a> {
             }
         };
         for (p, v) in &pairs {
-            if *p == Prop::BackgroundImage && properties::wide(&text::lower(text::trim(v))).is_none() && !properties::is_supported_image(v) {
+            if matches!(*p, Prop::BackgroundImage | Prop::MaskImage) && properties::wide(&text::lower(text::trim(v))).is_none() && !properties::is_supported_image(v) {
                 return Some((
                     DiagnosticKind::Value,
                     "css-value",
