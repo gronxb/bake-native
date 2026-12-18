@@ -28,6 +28,7 @@ export {
 } from './list-contract.js';
 export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
 export { checkElement, issue, valueChecked } from './markup-support.js';
+export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
 export {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,

@@ -33,6 +33,7 @@ mod invalidation;
 mod json;
 mod lengths;
 mod lint;
+mod lint_custom_prop;
 mod media;
 pub use media::flatten_media;
 mod motion;

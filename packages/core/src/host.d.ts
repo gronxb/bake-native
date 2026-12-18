@@ -80,6 +80,12 @@ export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function valueChecked(tag: string, name: string): boolean;
+export declare function validateInlineCssVarValue(
+  name: string,
+  value: unknown,
+  options?: { allowUrl?: boolean; maxLength?: number },
+): string | null;
+export declare function checkRuntimeCssVar(name: string, value: unknown): boolean;
 export declare function issue(
   id: string,
   subject: string,

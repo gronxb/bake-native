@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import React, { useEffect, useRef } from 'react';
 import { test } from 'vitest';
 import { checkElement } from '../../packages/core/src/markup-support.js';
+import { encodeExtraInlineCss } from '../../packages/core/src/signal/style-keys.js';
 import { createStyleEngine, validateStyleProperty } from '../../packages/core/src/style.js';
 import { host, clone } from '../../packages/react/src/checked-host.js';
 import { validatePrimitiveProp } from '../../packages/react/src/primitives.contract.js';
@@ -19,7 +20,15 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     { transform: 'scale(1.1) rotate(15deg)' },
     { width: '100px', height: '50%', aspectRatio: 16 / 9 },
     { left: '25%', top: 12, opacity: 0.5, zIndex: 20 },
-    { '--radix-accordion-content-height': '48px', '--gap': 8 },
+    {
+      '--radix-accordion-content-height': '48px',
+      '--gap': 8,
+      '--hsl': '222.2 84% 4.9%',
+      '--font': "'Geist', sans-serif",
+      '--mix': 'color-mix(in oklab, currentcolor 50%, transparent)',
+      '--safe': 'env(safe-area-inset-top)',
+      '--ref': 'var(--popover)',
+    },
   ]) {
     assert.doesNotThrow(
       () => host('App.tsx:1', 'windows', 'div', { style }),
@@ -42,6 +51,21 @@ test('fail-closed: checked-host validates dynamic inline styles via spread and c
     ['aspectRatio', -1],
     ['width', '-10px'],
     ['--radix-bg', 'url(https://example.com/a.png)'],
+    ['--bg', 'oklch(0.6 0.2 250)'],
+    ['--bg', 'color-mix(in srgb, red, blue)'],
+    ['--bg', 'color(display-p3 1 0 0)'],
+    ['--x', '12px; color: red'],
+    ['--x', '{bad}'],
+    ['--x', 'calc(10px + 2px'],
+    ['--x', '"unterminated'],
+    ['--x', 'env(keyboard-inset-height)'],
+    ['--x', 'unknown-fn(1)'],
+    ['--x', 'var()'],
+    ['--x', '10ch'],
+    ['--x', '   '],
+    ['--x', true],
+    ['--x', NaN],
+    ['--x', { a: 1 }],
   ] as const) {
     assert.throws(
       () => host('App.tsx:3', 'windows', 'div', { style: { [key]: value } }),
@@ -572,5 +596,46 @@ test('fail-closed: aria-roledescription is allowed; unknown aria-* attributes st
       checkElement('div', [['aria-owns', 'x']], [], target).length > 0,
       `expected aria-owns to fail on ${target}`,
     );
+  }
+});
+
+test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unreadable inline CSS custom properties', () => {
+  const prevStrict = (globalThis as any).__bakeStrictHost;
+  const prevWarning = (globalThis as any).__bakeReportWarning;
+  const prevEnv = process.env.BAKE_STRICT_HOST;
+  const warnings: any[] = [];
+  (globalThis as any).__bakeStrictHost = false;
+  delete process.env.BAKE_STRICT_HOST;
+  (globalThis as any).__bakeReportWarning = (report: any) => warnings.push(report);
+  try {
+    // Valid custom properties pass silently and encode cleanly.
+    assert.equal(
+      encodeExtraInlineCss({ '--gap': 8, '--bg': '#111', '--hsl': '222.2 84% 4.9%' }),
+      '--gap:8;--bg:#111;--hsl:222.2 84% 4.9%;',
+    );
+    assert.equal(warnings.length, 0);
+
+    // Unreadable values emit a warning and are not injected raw to corrupt sibling declarations.
+    const out = encodeExtraInlineCss({
+      '--bad-semi': '12px; color: red',
+      '--bad-brace': '{bad}',
+      '--bad-fn': 'oklch(0.6 0.2 250)',
+      '--ok': '16px',
+    });
+    assert.equal(out, '--ok:16px;');
+    assert.equal(warnings.length, 3);
+    assert.ok(warnings.every((w) => w.kind === 'warning' && w.code === 'css-value'));
+
+    // In strict host mode, unreadable runtime custom properties throw immediately.
+    (globalThis as any).__bakeStrictHost = true;
+    assert.throws(
+      () => encodeExtraInlineCss({ '--bad-strict': 'color-mix(in srgb, red, blue)' }),
+      /--bad-strict.*color-mix/,
+    );
+  } finally {
+    (globalThis as any).__bakeStrictHost = prevStrict;
+    (globalThis as any).__bakeReportWarning = prevWarning;
+    if (prevEnv === undefined) delete process.env.BAKE_STRICT_HOST;
+    else process.env.BAKE_STRICT_HOST = prevEnv;
   }
 });

@@ -10,8 +10,10 @@
 //!   `@supports (-bake-native: true) { ... }`      native only (linted)
 //! and `/* bake-allow <id> */` on the reported line (applied by `bake build`).
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
+use crate::lint_custom_prop::{self, bad_env, blank_comments};
+pub use crate::lint_custom_prop::{Vars, collect_vars};
 use crate::motion;
 use crate::nesting;
 use crate::properties::{self, Prop};
@@ -84,10 +86,6 @@ pub fn supported_properties() -> Vec<&'static str> {
     names
 }
 
-/// Custom property values declared anywhere in the linted sources: `var()` uses are checked with
-/// every value their property is declared with.
-pub type Vars = BTreeMap<String, Vec<String>>;
-
 pub fn lint(css: &str) -> Vec<CssDiagnostic> {
     let mut vars = Vars::new();
     collect_vars(css, &mut vars);
@@ -103,65 +101,23 @@ pub fn lint_with(css: &str, target: Option<&str>, vars: &Vars) -> Vec<CssDiagnos
 /// [`lint_with`] for an Android app whose minSdk is `android_min_sdk` (bake.config.ts
 /// `android: { minSdk }`; other targets ignore it).
 pub fn lint_with_min_sdk(css: &str, target: Option<&str>, vars: &Vars, android_min_sdk: u32) -> Vec<CssDiagnostic> {
+    let mut var_refs = BTreeSet::new();
+    lint_custom_prop::collect_var_refs(css, &mut var_refs);
+    lint_with_refs(css, target, vars, &var_refs, android_min_sdk)
+}
+
+fn lint_with_refs(
+    css: &str,
+    target: Option<&str>,
+    vars: &Vars,
+    var_refs: &BTreeSet<String>,
+    android_min_sdk: u32,
+) -> Vec<CssDiagnostic> {
     let bytes = blank_comments(css.as_bytes());
-    let mut l = Linter::new(&bytes, target, vars);
+    let mut l = Linter::new(&bytes, target, vars, var_refs);
     l.android_min_sdk = android_min_sdk;
     l.rules(0, bytes.len());
     l.out
-}
-
-/// Adds the `--name: value` declarations of `css` to `vars`.
-pub fn collect_vars(css: &str, vars: &mut Vars) {
-    let b = blank_comments(css.as_bytes());
-    let s = text::decode(&b);
-    let bytes = s.as_bytes();
-    let mut i = 0;
-    while i + 2 < bytes.len() {
-        let boundary = i == 0 || matches!(bytes[i - 1], b'{' | b';' | b' ' | b'\n' | b'\t' | b'\r');
-        if boundary && bytes[i] == b'-' && bytes[i + 1] == b'-' {
-            let mut j = i + 2;
-            while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'-' || bytes[j] == b'_') {
-                j += 1;
-            }
-            let name = s[i..j].to_owned();
-            let mut k = j;
-            while k < bytes.len() && text::is_ws(bytes[k]) {
-                k += 1;
-            }
-            if k < bytes.len() && bytes[k] == b':' {
-                let start = k + 1;
-                let mut depth = 0i32;
-                let mut e = start;
-                while e < bytes.len() {
-                    match bytes[e] {
-                        b'(' | b'[' => depth += 1,
-                        b')' | b']' => depth -= 1,
-                        b';' | b'}' if depth <= 0 => break,
-                        _ => {}
-                    }
-                    e += 1;
-                }
-                let mut value = text::trim(&s[start..e]).to_owned();
-                if let Some(bang) = value.rfind('!')
-                    && text::lower(text::trim(&value[bang + 1..])) == "important"
-                {
-                    value = text::trim(&value[..bang]).to_owned();
-                }
-                let lower_val = text::lower(&value);
-                if !matches!(lower_val.as_str(), "initial" | "inherit" | "unset" | "revert" | "revert-layer") {
-                    let list = vars.entry(name).or_default();
-                    if !list.contains(&value) {
-                        list.push(value);
-                    }
-                }
-                i = e;
-                continue;
-            }
-            i = j;
-            continue;
-        }
-        i += 1;
-    }
 }
 
 /// `value` with every `var()` replaced, once per combination of declared values (and fallbacks).
@@ -327,10 +283,6 @@ fn substitutions_inner(value: &str, vars: &Vars, nest_depth: u32, active: &mut V
     out
 }
 
-/// The first `env()` in `value` the engine does not provide: a name other than
-/// `safe-area-inset-top | right | bottom | left` (keyboard-inset-*, titlebar-area-*,
-/// viewport-segment-* with its indices, safe-area-max-inset-*, ...) or an unclosed call.
-/// Fallbacks are checked too.
 /// A `filter` value in `@keyframes` (its `var()`s not substituted yet) names a filter function
 /// native does not draw.
 fn keyframe_filter_unsupported(value: &str) -> bool {
@@ -357,27 +309,6 @@ fn keyframe_filter_unsupported(value: &str) -> bool {
     false
 }
 
-pub(crate) fn bad_env(value: &str) -> Option<String> {
-    let b = value.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        if resolver::is_env_at(b, i) {
-            let Some(close) = text::matching_paren(b, i + 3) else {
-                return Some(format!("the unclosed `{}`", text::trim(&value[i..])));
-            };
-            let inner = &value[i + 4..close];
-            let name = text::split_top_level(inner, b',').into_iter().next().unwrap_or_default();
-            if !SafeAreaInsets::NAMES.contains(&text::trim(&name)) {
-                return Some(format!("`{}`", &value[i..=close]));
-            }
-            i += 4;
-            continue;
-        }
-        i += 1;
-    }
-    None
-}
-
 /// `@supports` conditions that gate on the native host. None: any other condition.
 pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     let c: String = text::lower(condition).chars().filter(|c| !c.is_whitespace()).collect();
@@ -390,48 +321,6 @@ pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     None
 }
 
-/// Comments become spaces; newlines stay so line numbers survive.
-fn blank_comments(b: &[u8]) -> Vec<u8> {
-    let mut out = b.to_vec();
-    let mut i = 0;
-    let mut quote: u8 = 0;
-    while i < b.len() {
-        let c = b[i];
-        if quote != 0 {
-            if c == b'\\' {
-                i += 2;
-                continue;
-            }
-            if c == quote {
-                quote = 0;
-            }
-            i += 1;
-            continue;
-        }
-        if c == b'"' || c == b'\'' {
-            quote = c;
-            i += 1;
-            continue;
-        }
-        if c == b'/' && i + 1 < b.len() && b[i + 1] == b'*' {
-            let start = i;
-            i += 2;
-            while i + 1 < b.len() && !(b[i] == b'*' && b[i + 1] == b'/') {
-                i += 1;
-            }
-            i = b.len().min(i + 2);
-            for k in start..i {
-                if out[k] != b'\n' {
-                    out[k] = b' ';
-                }
-            }
-            continue;
-        }
-        i += 1;
-    }
-    out
-}
-
 struct Linter<'a> {
     b: &'a [u8],
     line_starts: Vec<usize>,
@@ -439,6 +328,7 @@ struct Linter<'a> {
     /// The Android app's minSdk (rules the host lifts from an API level).
     android_min_sdk: u32,
     vars: &'a Vars,
+    var_refs: &'a BTreeSet<String>,
     out: Vec<CssDiagnostic>,
     /// The declarations (lowercased name, value) of the rule being linted: CSS c1 checks
     /// properties that only work together (the line clamp idiom).
@@ -448,7 +338,7 @@ struct Linter<'a> {
 }
 
 impl<'a> Linter<'a> {
-    fn new(b: &'a [u8], target: Option<&'a str>, vars: &'a Vars) -> Self {
+    fn new(b: &'a [u8], target: Option<&'a str>, vars: &'a Vars, var_refs: &'a BTreeSet<String>) -> Self {
         let mut starts = vec![0];
         for (k, &c) in b.iter().enumerate() {
             if c == b'\n' {
@@ -461,6 +351,7 @@ impl<'a> Linter<'a> {
             target,
             android_min_sdk: crate::support::ANDROID_DEFAULT_MIN_SDK,
             vars,
+            var_refs,
             out: Vec::new(),
             block: Vec::new(),
             in_placeholder: false,
@@ -873,7 +764,8 @@ impl<'a> Linter<'a> {
             self.report(DiagnosticKind::Property, "css-not-declaration", at, format!("`{}`", text::trim(&item)));
             return;
         };
-        let name = text::lower(text::trim(&item[..colon]));
+        let raw_name = text::trim(&item[..colon]);
+        let name = text::lower(raw_name);
         let mut value = text::trim(&item[colon + 1..]).to_owned();
         if let Some(bang) = value.rfind('!')
             && text::lower(text::trim(&value[bang + 1..])) == "important"
@@ -883,10 +775,17 @@ impl<'a> Linter<'a> {
         // Only the four safe-area insets exist in env() (custom properties too: they
         // carry the env() to the declaration that uses them).
         if let Some(call) = bad_env(&value) {
-            self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in `{name}: {value}`)"));
+            self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in `{raw_name}: {value}`)"));
             return;
         }
-        if name.starts_with("--") || IGNORED_HINTS.contains(&name.as_str()) {
+        if raw_name.starts_with("--") {
+            let is_ref = self.var_refs.contains(raw_name);
+            if let Some((id, what)) = lint_custom_prop::check(raw_name, &value, is_ref) {
+                self.report(DiagnosticKind::Value, id, at, what);
+            }
+            return;
+        }
+        if IGNORED_HINTS.contains(&name.as_str()) {
             return;
         }
         if self.in_placeholder && !matches!(name.as_str(), "color" | "opacity") {
@@ -1086,6 +985,7 @@ pub fn lint_cli_min_sdk(input: &str, target: Option<&str>, android_min_sdk: u32)
     let sources = sources.as_array().ok_or("expected an array of sources")?;
     let mut parsed = Vec::new();
     let mut vars = Vars::new();
+    let mut var_refs = BTreeSet::new();
     for s in sources {
         let file = s.get("file").and_then(Json::as_str).ok_or("source without `file`")?;
         let css = s.get("css").and_then(Json::as_str).ok_or("source without `css`")?;
@@ -1094,11 +994,12 @@ pub fn lint_cli_min_sdk(input: &str, target: Option<&str>, android_min_sdk: u32)
             Some(l) => l.as_i64().ok_or("`line` is not an integer")?,
         };
         collect_vars(css, &mut vars);
+        lint_custom_prop::collect_var_refs(css, &mut var_refs);
         parsed.push((file, css, first));
     }
     let mut out = Vec::new();
     for (file, css, first) in parsed {
-        for d in lint_with_min_sdk(css, target, &vars, android_min_sdk) {
+        for d in lint_with_refs(css, target, &vars, &var_refs, android_min_sdk) {
             out.push(Json::obj(vec![
                 ("file", Json::Str(file.to_owned())),
                 ("line", Json::Int(d.line as i64 + first - 1)),
