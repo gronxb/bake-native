@@ -477,6 +477,7 @@ export async function bundleNativeWorkers(
   workers: DiscoveredWorker[],
   opts: {
     root: string;
+    target?: string;
     build: (config: Record<string, any>) => Promise<any>;
     define: Record<string, string>;
     plugins?: any[];
@@ -488,6 +489,7 @@ export async function bundleNativeWorkers(
       root: opts.root,
       entryPath: w.entryPath,
       stem: w.stem,
+      target: opts.target,
       define: opts.define,
       plugins: opts.plugins ?? [],
     });

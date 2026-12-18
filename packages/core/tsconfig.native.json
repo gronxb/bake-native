@@ -9,6 +9,7 @@
     "types": ["@bake-native/core/native-globals"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "customConditions": ["bake-native"],
     "allowImportingTsExtensions": true,
     "allowJs": true,
     "noEmit": true,
